@@ -95,3 +95,18 @@ func TestPrivateCatalogDisableAllInvalidRequest(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidPrivateCatalogAction)
 	}
 }
+
+// A hand-edited file can hold an ID twice. Each entry is compared on its own.
+func TestPrivateRuleChangesWithDuplicateID(t *testing.T) {
+	first, second := *privateHostnameRule(), *privateHostnameRule()
+	second.YAML += "# second copy\n"
+	disabled := first
+	disabled.Disabled = true
+	changes := privateRuleChanges([]products.LocalRule{first, second}, []products.LocalRule{disabled, second})
+	require.Equal(t, []PrivateCatalogRuleChange{{ID: first.ID, Before: &first, After: &disabled}}, changes)
+
+	changes = privateRuleChanges([]products.LocalRule{first, second}, []products.LocalRule{second})
+	require.Equal(t, []PrivateCatalogRuleChange{
+		{ID: first.ID, Before: &first, After: &second}, {ID: first.ID, Before: &second},
+	}, changes)
+}

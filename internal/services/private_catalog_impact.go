@@ -15,21 +15,29 @@ import (
 	"github.com/anstrom/scanorama/internal/products"
 )
 
+// privateRuleChanges pairs the rules by ID. A hand-edited file can hold an ID
+// more than once; those entries are paired in order.
 func privateRuleChanges(before, after []products.LocalRule) []PrivateCatalogRuleChange {
-	changes := make(map[string]PrivateCatalogRuleChange)
+	pairs := make(map[string][]PrivateCatalogRuleChange)
 	for _, rule := range before {
-		changes[rule.ID] = PrivateCatalogRuleChange{ID: rule.ID, Before: &rule}
+		pairs[rule.ID] = append(pairs[rule.ID], PrivateCatalogRuleChange{ID: rule.ID, Before: &rule})
 	}
+	paired := make(map[string]int)
 	for _, rule := range after {
-		change := changes[rule.ID]
-		change.ID, change.After = rule.ID, &rule
-		changes[rule.ID] = change
+		index := paired[rule.ID]
+		paired[rule.ID]++
+		if index < len(pairs[rule.ID]) {
+			pairs[rule.ID][index].After = &rule
+		} else {
+			pairs[rule.ID] = append(pairs[rule.ID], PrivateCatalogRuleChange{ID: rule.ID, After: &rule})
+		}
 	}
 	result := make([]PrivateCatalogRuleChange, 0)
-	for _, id := range slices.Sorted(maps.Keys(changes)) {
-		change := changes[id]
-		if !samePrivateRule(change.Before, change.After) {
-			result = append(result, change)
+	for _, id := range slices.Sorted(maps.Keys(pairs)) {
+		for _, change := range pairs[id] {
+			if !samePrivateRule(change.Before, change.After) {
+				result = append(result, change)
+			}
 		}
 	}
 	return result
