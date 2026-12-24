@@ -41,7 +41,7 @@ type bulkTagRequest struct {
 func (h *HostHandler) ListTags(w http.ResponseWriter, r *http.Request) {
 	tags, err := h.service.ListTags(r.Context())
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list tags: %w", err))
+		handleDatabaseError(w, r, err, "list", "tags", h.logger)
 		return
 	}
 	if tags == nil {
@@ -227,7 +227,7 @@ func (h *HostHandler) BulkUpdateTags(w http.ResponseWriter, r *http.Request) {
 
 	updated, err := h.service.BulkUpdateTags(r.Context(), ids, tags, req.Action)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("bulk tag update failed: %w", err))
+		handleDatabaseError(w, r, err, "bulk update", "tags", h.logger)
 		return
 	}
 

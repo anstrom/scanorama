@@ -1107,3 +1107,21 @@ func TestHandleDatabaseError_Cancellation(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleDatabaseError_LogsCauseOfServerErrors(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	req := httptest.NewRequest(http.MethodGet, "/test", http.NoBody)
+	w := httptest.NewRecorder()
+	err := fmt.Errorf("list hosts: %w", &apierrors.DatabaseError{
+		Code:    apierrors.CodeDatabaseQuery,
+		Message: "Database operation failed: look up slow targets",
+		Cause:   errors.New("driver: bad connection"),
+	})
+
+	handleDatabaseError(w, req, err, "list", "host", logger)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Contains(t, logs.String(), `cause="driver: bad connection"`)
+	assert.NotContains(t, w.Body.String(), "bad connection")
+}
