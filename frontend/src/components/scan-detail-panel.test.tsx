@@ -280,6 +280,33 @@ describe("ScanDetailPanel responding hosts", () => {
   });
 });
 
+describe("ScanDetailPanel origin and result", () => {
+  it.each([
+    [{ source: "auto" }, "Smart scan"],
+    [{ source: "scheduled" }, "Scheduled"],
+    [{ source: "api", network_id: "n1" }, "Network"],
+    [{ source: "api" }, "Manual"],
+  ])("shows the origin of %j", (overrides, label) => {
+    mockResults();
+    renderScan(overrides);
+    expect(metaValue("Origin")).toHaveTextContent(label);
+  });
+
+  it("shows the scan's hosts_up over the hosts that have result rows", () => {
+    mockResults({
+      data: { results: [], summary: { total_ports: 2, total_hosts: 2 } },
+    });
+    renderScan({ hosts_up: 3 });
+    expect(metaValue("Hosts")).toHaveTextContent("3 responding");
+  });
+
+  it("shows the scan's open ports when the results fail to load", () => {
+    mockResults({ data: undefined, isError: true });
+    renderScan({ open_ports: 5 });
+    expect(screen.getByText("Open Ports (5)")).toBeInTheDocument();
+  });
+});
+
 describe("ScanDetailPanel keyboard", () => {
   it("takes focus and closes on Escape", async () => {
     const onClose = vi.fn();
