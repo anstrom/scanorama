@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
+	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1001,6 +1003,107 @@ func TestWriteError_StripsErrorCodePrefix(t *testing.T) {
 			assert.Equal(t, tt.want, raw["message"])
 			assert.NotContains(t, raw["message"], "[CONFLICT]")
 			assert.False(t, strings.HasPrefix(raw["message"].(string), "["))
+		})
+	}
+}
+
+func TestHandleDatabaseError_Cancellation(t *testing.T) {
+	canceledQuery := &apierrors.DatabaseError{
+		Code:    apierrors.CodeCanceled,
+		Message: "Database operation was canceled",
+		Cause:   context.Canceled,
+	}
+	userCancel := &pq.Error{Code: pqerror.QueryCanceled, Message: "canceling statement due to user request"}
+	statementTimeout := &pq.Error{Code: pqerror.QueryCanceled, Message: "canceling statement due to statement timeout"}
+	tests := []struct {
+		name       string
+		err        error
+		clientGone bool
+		wantStatus int
+		wantLevel  string
+	}{
+		{
+			name:       "client gone is not an error",
+			err:        fmt.Errorf("list hosts: %w", canceledQuery),
+			clientGone: true,
+			wantStatus: statusClientClosedRequest,
+			wantLevel:  "level=DEBUG",
+		},
+		{
+			name:       "client gone with an unsanitized cancel",
+			err:        fmt.Errorf("list hosts: %w", context.Canceled),
+			clientGone: true,
+			wantStatus: statusClientClosedRequest,
+			wantLevel:  "level=DEBUG",
+		},
+		{
+			name:       "client gone with a query canceled by PostgreSQL, not sanitized",
+			err:        fmt.Errorf("failed to list networks: %w", userCancel),
+			clientGone: true,
+			wantStatus: statusClientClosedRequest,
+			wantLevel:  "level=DEBUG",
+		},
+		{
+			name:       "raw query cancel while the client waits",
+			err:        fmt.Errorf("failed to list networks: %w", userCancel),
+			wantStatus: http.StatusInternalServerError,
+			wantLevel:  "level=ERROR",
+		},
+		{
+			name:       "statement timeout as the client leaves, not sanitized",
+			err:        fmt.Errorf("failed to list networks: %w", statementTimeout),
+			clientGone: true,
+			wantStatus: http.StatusInternalServerError,
+			wantLevel:  "level=ERROR",
+		},
+		{
+			name: "statement timeout as the client leaves",
+			err: &apierrors.DatabaseError{
+				Code:    apierrors.CodeCanceled,
+				Message: "Database operation was canceled",
+				Cause:   statementTimeout,
+			},
+			clientGone: true,
+			wantStatus: http.StatusInternalServerError,
+			wantLevel:  "level=ERROR",
+		},
+		{
+			name:       "cancel while the client waits, such as a statement timeout",
+			err:        canceledQuery,
+			wantStatus: http.StatusInternalServerError,
+			wantLevel:  "level=ERROR",
+		},
+		{
+			name: "real failure after the client left is still an error",
+			err: &apierrors.DatabaseError{
+				Code:    apierrors.CodeDatabaseQuery,
+				Message: "Database operation failed: list hosts",
+				Cause:   errors.New("pq: syntax error"),
+			},
+			clientGone: true,
+			wantStatus: http.StatusInternalServerError,
+			wantLevel:  "level=ERROR",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tt.clientGone {
+				cancel()
+			}
+			req := httptest.NewRequest(http.MethodGet, "/test", http.NoBody).WithContext(ctx)
+			w := httptest.NewRecorder()
+
+			handleDatabaseError(w, req, tt.err, "list", "host", logger)
+
+			assert.Equal(t, tt.wantStatus, w.Code)
+			assert.Contains(t, logs.String(), tt.wantLevel)
+			if tt.wantLevel != "level=ERROR" {
+				assert.NotContains(t, logs.String(), "level=ERROR")
+			}
 		})
 	}
 }

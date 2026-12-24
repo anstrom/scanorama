@@ -6,6 +6,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 const (
 	dbErrConnectionError = "Database connection error"
+	dbErrCanceled        = "Database operation was canceled"
 	dbDefaultHost        = "localhost"
 	dbDefaultSSLMode     = "disable"
 )
@@ -46,7 +48,7 @@ var pgErrorCodeMap = map[pqerror.Code]pgErrMapping{
 	// a cidr with host bits (10.0.0.5/24) or a malformed inet or uuid
 	pqerror.InvalidTextRepresentation: {errors.CodeValidation, "Invalid value"},
 	// query_canceled
-	pqerror.QueryCanceled: {errors.CodeCanceled, "Database operation was canceled"},
+	pqerror.QueryCanceled: {errors.CodeCanceled, dbErrCanceled},
 	// admin_shutdown
 	pqerror.AdminShutdown: {errors.CodeDatabaseConnection, "Database connection lost"},
 	// connection_exception
@@ -55,6 +57,21 @@ var pgErrorCodeMap = map[pqerror.Code]pgErrMapping{
 	pqerror.ConnectionDoesNotExist: {errors.CodeDatabaseConnection, dbErrConnectionError},
 	// connection_failure
 	pqerror.ConnectionFailure: {errors.CodeDatabaseConnection, dbErrConnectionError},
+}
+
+// userCancelMessage is how PostgreSQL words a query canceled on request. A
+// statement timeout has the same SQLSTATE, so only the message tells them apart.
+const userCancelMessage = "canceling statement due to user request"
+
+// IsCanceled reports whether err comes from a canceled context or a query
+// canceled on request, whether or not sanitizeDBError has seen it. A statement
+// timeout is a failure, not a cancel. A server that translates its messages
+// (lc_messages) is not recognized, so its cancels count as failures.
+func IsCanceled(err error) bool {
+	if pqErr := pq.As(err); pqErr != nil {
+		return pqErr.Code == pqerror.QueryCanceled && pqErr.Message == userCancelMessage
+	}
+	return errors.IsCode(err, errors.CodeCanceled) || stderrors.Is(err, context.Canceled)
 }
 
 // sanitizeDBError converts raw database errors into safe, sanitized errors
@@ -68,6 +85,14 @@ func sanitizeDBError(operation string, err error) error {
 	// Handle specific known database errors.
 	if err == sql.ErrNoRows {
 		dbErr := errors.NewDatabaseError(errors.CodeNotFound, "Resource not found")
+		dbErr.Operation = operation
+		dbErr.Cause = err
+		return dbErr
+	}
+
+	// The caller gave up before the driver got an SQLSTATE to report.
+	if stderrors.Is(err, context.Canceled) {
+		dbErr := errors.NewDatabaseError(errors.CodeCanceled, dbErrCanceled)
 		dbErr.Operation = operation
 		dbErr.Cause = err
 		return dbErr

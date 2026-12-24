@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"net/http"
 
@@ -9,7 +10,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
-	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // DeviceTypeReclassifyStarter starts a background reclassification of every
@@ -255,7 +256,7 @@ func (h *HostHandler) ReclassifyAllDeviceTypes(w http.ResponseWriter, r *http.Re
 		return
 	}
 	n, err := h.reclassifier.Start(r.Context(), h.getHostFilters(r))
-	if errors.IsCode(err, errors.CodeCanceled) {
+	if stderrors.Is(err, services.ErrReclassifierStopped) {
 		writeError(w, r, http.StatusServiceUnavailable, err)
 		return
 	}

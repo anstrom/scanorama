@@ -22,6 +22,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api/requestid"
 	appcrypto "github.com/anstrom/scanorama/internal/crypto"
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
@@ -39,6 +40,10 @@ const (
 	statusSuccess      = "success"
 	statusUnknown      = "unknown"
 )
+
+// statusClientClosedRequest is nginx's 499: the client went away before the
+// answer. Below 500, so it is not counted as a server error.
+const statusClientClosedRequest = 499
 
 // PaginationParams holds pagination parameters.
 type PaginationParams struct {
@@ -362,6 +367,14 @@ func handleDatabaseError(
 ) {
 	requestID := getRequestIDFromContext(r.Context())
 
+	if clientCanceled(r, err) {
+		logger.Debug(fmt.Sprintf("Client canceled request to %s %s", operation, entityType),
+			"request_id", requestID,
+			"error", err)
+		w.WriteHeader(statusClientClosedRequest)
+		return
+	}
+
 	if stderrors.Is(err, appcrypto.ErrMissingKey) {
 		writeError(w, r, http.StatusServiceUnavailable, appcrypto.ErrMissingKey)
 		return
@@ -396,6 +409,13 @@ func handleDatabaseError(
 		"error", err)
 	writeError(w, r, http.StatusInternalServerError,
 		fmt.Errorf("failed to %s %s: %w", operation, entityType, err))
+}
+
+// clientCanceled reports whether err is only the request's own cancellation:
+// the client went away and the query was interrupted. A cancel while the client
+// still waits, such as a statement timeout, is a server error.
+func clientCanceled(r *http.Request, err error) bool {
+	return stderrors.Is(r.Context().Err(), context.Canceled) && db.IsCanceled(err)
 }
 
 // ListOperation is a generic list operation pattern.

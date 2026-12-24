@@ -16,6 +16,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 func reclassifyRequest(hostID string) *http.Request {
@@ -138,7 +139,7 @@ func TestHostHandler_ReclassifyAllDeviceTypes_Errors(t *testing.T) {
 		{"already running", errors.ErrConflictWithReason("device type reclassification", "running"),
 			http.StatusConflict},
 		{"database error", assert.AnError, http.StatusInternalServerError},
-		{"shutting down", errors.NewScanError(errors.CodeCanceled, "shutting down"), http.StatusServiceUnavailable},
+		{"shutting down", services.ErrReclassifierStopped, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -151,6 +152,21 @@ func TestHostHandler_ReclassifyAllDeviceTypes_Errors(t *testing.T) {
 			assert.Equal(t, tc.want, w.Code)
 		})
 	}
+}
+
+// A client cancel carries the same error code as a shutdown.
+func TestHostHandler_ReclassifyAllDeviceTypes_ClientCanceled(t *testing.T) {
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	h.WithDeviceTypeReclassifier(&fakeReclassifyStarter{err: &errors.DatabaseError{
+		Code: errors.CodeCanceled, Message: "Database operation was canceled", Cause: context.Canceled,
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	w := httptest.NewRecorder()
+	h.ReclassifyAllDeviceTypes(w, reclassifyAllRequest("").WithContext(ctx))
+	assert.Equal(t, statusClientClosedRequest, w.Code)
 }
 
 func TestHostHandler_ReclassifyAllDeviceTypes_Unavailable(t *testing.T) {
