@@ -384,60 +384,10 @@ jobs:
       - name: Run tests
         run: npm test --prefix frontend
 
-  # Stage 3a: Integration Tests — no external services required
-  # Packages: auth, daemon, scheduler, workers, scanning, discovery,
-  #           api/handlers, and everything else that only needs nmap.
-  # Runs in parallel with integration-tests-services, using -p 4 since
-  # there is no shared database to contend over.
-  integration-tests-nodb:
-    name: Integration Tests (no services)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Runs in parallel with Unit Tests rather than after it; CI OK still
-    # requires both, so a unit failure blocks the merge either way.
-    needs: [changes]
-    if: |
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      needs.changes.outputs.backend == 'true'
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y nmap
-
-      - name: Download dependencies
-        run: go mod download
-
-      - name: Run integration tests (no services)
-        run: |
-          # Exclude the e2e test package which requires postgres/redis/nmap services.
-          # All other packages are self-contained and safe to run in parallel.
-          go test -v -p 4 -tags=integration -coverprofile=coverage_nodb.out -covermode=atomic \
-            $(go list ./... | grep -v 'github.com/anstrom/scanorama/test$')
-          go tool cover -func=coverage_nodb.out | tail -1
-
-      - name: Upload no-services coverage artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-nodb
-          path: coverage_nodb.out
-          retention-days: 1
-
-  # Stage 3b: Integration Tests — requires database and network services
-  # Packages: test (e2e scans against real postgres + nginx + ssh containers)
-  # Runs in parallel with integration-tests-nodb.
-  integration-tests-services:
-    name: Integration Tests (services)
+  # Stage 3: Integration Tests — every package, with postgres, nmap and the
+  # service containers available
+  integration-tests:
+    name: Integration Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Runs in parallel with Unit Tests rather than after it; CI OK still
@@ -500,36 +450,26 @@ jobs:
           PGPASSWORD=postgres psql -h localhost -U postgres -c "ALTER USER scanorama_test_user CREATEDB;"
           PGPASSWORD=test_password_123 psql -h localhost -U scanorama_test_user -d scanorama_test -c "SELECT 1;" > /dev/null && echo "✅ Test database is ready"
 
-      - name: Run integration tests (services)
+      - name: Run integration tests
         run: |
           set -o pipefail
-          # Every package whose tests need postgres. Packages run in parallel
-          # like `make test` does locally; the migrator's advisory lock makes
-          # concurrent migrations against the shared database safe. -count=1:
-          # the Go cache cannot see database state, so never replay results.
+          # Packages run in parallel like `make test` does locally; the
+          # migrator's advisory lock makes concurrent migrations against the
+          # shared database safe. -count=1: the Go cache cannot see database
+          # state, so never replay results.
           flags=(-v -count=1 -tags=integration -covermode=atomic)
           # Only the e2e and scanning tests may run the real nmap, against the
           # service containers on loopback; tests never run it without
           # SCANORAMA_TEST_REAL_NMAP=1.
           SCANORAMA_TEST_REAL_NMAP=1 go test "${flags[@]}" -coverprofile=coverage_nmap.out \
-            github.com/anstrom/scanorama/test \
-            github.com/anstrom/scanorama/internal/scanning \
-            | tee integration_services.log
-          go test "${flags[@]}" -coverprofile=coverage_db.out \
-            github.com/anstrom/scanorama/internal/api/handlers \
-            github.com/anstrom/scanorama/internal/auth \
-            github.com/anstrom/scanorama/internal/daemon \
-            github.com/anstrom/scanorama/internal/db \
-            github.com/anstrom/scanorama/internal/discovery \
-            github.com/anstrom/scanorama/internal/enrichment \
-            github.com/anstrom/scanorama/internal/profiles \
-            github.com/anstrom/scanorama/internal/scheduler \
-            github.com/anstrom/scanorama/internal/services \
-            | tee -a integration_services.log
+            ./test ./internal/scanning | tee integration.log
+          list=$(go list ./... | grep -vxE 'github.com/anstrom/scanorama/(test|internal/scanning)')
+          mapfile -t packages <<<"$list"
+          go test "${flags[@]}" -coverprofile=coverage_rest.out "${packages[@]}" | tee -a integration.log
           # The packages differ, so the profiles concatenate; drop the second
           # "mode:" header.
-          { cat coverage_nmap.out; tail -n +2 coverage_db.out; } > coverage_services.out
-          go tool cover -func=coverage_services.out | tail -1
+          { cat coverage_nmap.out; tail -n +2 coverage_rest.out; } > integration_coverage.out
+          go tool cover -func=integration_coverage.out | tail -1
 
       # DB tests skip (and so pass) when they cannot reach postgres. This job
       # provides postgres, nmap and the service containers, so any skip not
@@ -539,114 +479,36 @@ jobs:
           allowed=(
             TestPrivilegeDropping # needs root
             TestSynScanType # needs root
-            TestInitAPIServer_EnabledValidConfig # needs port 8080, which nginx uses; Unit Tests runs it
           )
           export LC_ALL=C
           unexpected=$(comm -23 \
-            <(sed -nE 's/^ *--- SKIP: ([^ ]+).*/\1/p' integration_services.log | sort -u) \
+            <(sed -nE 's/^ *--- SKIP: ([^ ]+).*/\1/p' integration.log | sort -u) \
             <(printf '%s\n' "${allowed[@]}" | sort))
           if [ -n "$unexpected" ]; then
             echo "::error::Tests were skipped in the job that provides their services. Make them run, or list them in this step with the reason."
             while IFS= read -r t; do
-              grep -FxA3 -m1 "=== RUN   $t" integration_services.log || echo "$t"
+              grep -FxA3 -m1 "=== RUN   $t" integration.log || echo "$t"
             done <<<"$unexpected"
             exit 1
           fi
 
-      - name: Upload services coverage artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-services
-          path: coverage_services.out
-          retention-days: 1
-
-  # Stage 4: Merge coverage and upload to Codecov
-  # Waits for both integration jobs, then merges their profiles and uploads.
-  coverage-merge:
-    name: Coverage Upload
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: [integration-tests-nodb, integration-tests-services]
-    if: |
-      always() &&
-      (
-        needs.integration-tests-nodb.result == 'success' ||
-        needs.integration-tests-services.result == 'success'
-      )
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
-    steps:
-      # Codecov maps the profiles' module paths to repository files and reads
-      # .codecov.yml from the checkout; without it the upload fails to process.
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Download no-services coverage
-        uses: actions/download-artifact@v8
-        with:
-          name: coverage-nodb
-          path: artifacts/nodb
-        continue-on-error: true
-
-      - name: Download services coverage
-        uses: actions/download-artifact@v8
-        with:
-          name: coverage-services
-          path: artifacts/services
-        continue-on-error: true
-
-      - name: Merge coverage profiles
-        run: |
-          NODB="artifacts/nodb/coverage_nodb.out"
-          SERVICES="artifacts/services/coverage_services.out"
-
-          PROFILES=()
-          for f in "$NODB" "$SERVICES"; do
-            if [ -f "$f" ]; then PROFILES+=("$f"); fi
-          done
-          if [ ${#PROFILES[@]} -eq 0 ]; then
-            echo "No coverage files found"
-            exit 1
-          fi
-
-          # Both profiles cover overlapping packages (the services job's
-          # packages also run in the no-DB job). Concatenating them would
-          # list each such block twice — count 0 from the no-DB run, the real count from the
-          # services run — and Codecov scores that as uncovered. Sum the
-          # counts per block instead, keeping a single mode line and the
-          # order in which blocks first appear.
-          awk '
-            /^mode:/ { if (!mode) { mode = $0 }; next }
-            NF == 3 {
-              key = $1 " " $2
-              if (!(key in count)) { order[++n] = key }
-              count[key] += $3
-            }
-            END {
-              if (!mode) { print "no mode line in coverage profiles" > "/dev/stderr"; exit 2 }
-              print mode
-              for (i = 1; i <= n; i++) { printf "%s %.0f\n", order[i], count[order[i]] }
-            }
-          ' "${PROFILES[@]}" > integration_coverage.out
-          blocks=$(grep -vc '^mode:' integration_coverage.out || true)
-          echo "Merged ${#PROFILES[@]} profile(s) into ${blocks} blocks"
-
-      - name: Upload complete coverage to Codecov
+      # Codecov availability must never block a merge.
+      - name: Upload integration test coverage to Codecov
         uses: codecov/codecov-action@v7
+        continue-on-error: true
+        timeout-minutes: 5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./integration_coverage.out
           disable_search: true
-          name: codecov-umbrella
+          name: integration-coverage
           slug: anstrom/scanorama
           flags: integration
           fail_ci_if_error: false
           verbose: true
 
   # Single required status check for the Main ruleset. Jobs skipped by the
-  # path filter report "skipped", which passes; Coverage Upload is left out
-  # so Codecov availability never blocks a merge.
+  # path filter report "skipped", which passes.
   ci-ok:
     name: CI OK
     runs-on: ubuntu-latest
@@ -660,8 +522,7 @@ jobs:
       - release-dry-run
       - unit-tests
       - frontend-tests
-      - integration-tests-nodb
-      - integration-tests-services
+      - integration-tests
     if: always()
     steps:
       - name: Check job results

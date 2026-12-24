@@ -225,7 +225,7 @@ assert.Equal(t, "expected", raw["snake_case_key"])
 assert.Equal(t, "[]\n", w.Body.String())
 ```
 
-**nmap** — tests never run the real nmap: in a test binary `nmapexec` returns `ErrDisabledInTests` instead. Stub it with `nmapexec.SetForTest(t, runner)`, or `nmapexec.BinaryRunner(path)` for a fake nmap script (not in parallel tests). Tests that need the real nmap skip unless `SCANORAMA_TEST_REAL_NMAP=1`, which only CI's services job sets, for `test/` and `internal/scanning`; `make test` skips them. Never set it for unit runs — a real nmap scans the network.
+**nmap** — tests never run the real nmap: in a test binary `nmapexec` returns `ErrDisabledInTests` instead. Stub it with `nmapexec.SetForTest(t, runner)`, or `nmapexec.BinaryRunner(path)` for a fake nmap script (not in parallel tests). Tests that need the real nmap skip unless `SCANORAMA_TEST_REAL_NMAP=1`, which only CI's integration job sets, for `test/` and `internal/scanning`; `make test` skips them. Never set it for unit runs — a real nmap scans the network.
 
 ### Frontend (TypeScript)
 

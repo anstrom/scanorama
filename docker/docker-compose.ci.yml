@@ -1,4 +1,4 @@
-# Containers for the "Integration Tests (services)" job in main.yml. They are
+# Containers for the "Integration Tests" job in main.yml. They are
 # started in a step rather than as job `services:`, which are pulled before any
 # step can add a registry mirror (.github/actions/docker-mirror). The tests
 # skip a service they cannot reach on its published port.
