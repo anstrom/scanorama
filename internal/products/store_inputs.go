@@ -179,6 +179,12 @@ func (s *Store) write(expected string, rules []LocalRule, rollback bool) error {
 	if err != nil {
 		return err
 	}
+	// Saving the same rules again would make the previous revision a copy of
+	// the current one, and leave nothing to roll back to.
+	if slices.EqualFunc(rules, input.state.Rules, func(a, b LocalRule) bool { return a.Equal(&b) }) {
+		s.active = candidate
+		return nil
+	}
 	previous := cloneLocalRules(input.state.Rules)
 	state := savedCatalog{
 		Format: storeFormat, Generation: input.state.Generation + 1, Rules: rules, Previous: &previous,

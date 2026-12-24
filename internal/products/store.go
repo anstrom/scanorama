@@ -194,6 +194,7 @@ func (s *Store) preview(expected string, rules []LocalRule, rollback bool) (*Pre
 
 // Save activates exactly the rules that were previewed, after checking the
 // live disk revision and revalidating against the current administrator rules.
+// Rules equal to the saved ones keep the revision and the rollback point.
 func (s *Store) Save(preview *Preview) error {
 	if preview == nil || preview.store != s {
 		return errors.New("catalog preview must come from this store")
