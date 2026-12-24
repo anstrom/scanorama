@@ -132,7 +132,7 @@ export function BulkActionBar({
           onClick={onDelete}
           className="text-xs h-7 px-2"
         >
-          Delete selected
+          Delete selected…
         </Button>
       )}
       <button

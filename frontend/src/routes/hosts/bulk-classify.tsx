@@ -25,7 +25,7 @@ function hostCount(n: number): string {
   return `${n} host${n === 1 ? "" : "s"}`;
 }
 
-/** A small dialog shell shared by the bulk classification dialogs. */
+/** A small dialog shell shared by the bulk action dialogs. */
 function Dialog({
   title,
   onClose,
@@ -215,6 +215,36 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
         </Button>
         <Button type="button" loading={isPending} onClick={() => void apply()}>
           Apply to {hostCount(count)}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Asks before deleting the selected hosts; there is no undo. */
+export function BulkDeleteDialog({
+  count,
+  deleting,
+  onClose,
+  onConfirm,
+}: {
+  count: number;
+  deleting: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog title={`Delete ${hostCount(count)}?`} onClose={onClose}>
+      <p className="text-text-secondary">
+        This deletes the {hostCount(count)} selected on this page and what was recorded about{" "}
+        {count === 1 ? "it" : "them"}. It cannot be undone.
+      </p>
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" type="button" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="danger" type="button" loading={deleting} onClick={onConfirm}>
+          Delete {hostCount(count)}
         </Button>
       </div>
     </Dialog>
