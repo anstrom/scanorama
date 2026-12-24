@@ -99,15 +99,19 @@ catalog changes. Keep confirmation under manual approval in your client.
    the previous private rule set, use `rollback` without a rule. Each change requires
    preview and confirmation.
 
-If an upgrade rejects a layer, read `diagnostics` from `list_private_rules`. Check
-`can_rollback` before requesting a rollback. If several private rules conflict, preview
-`disable-all` without a rule or rule ID. This suspends **every private rule**,
-including compatible ones, after confirmation. Review the full change list first.
+If an upgrade rejects a private rule, only that rule stops applying. The Products page and
+`diagnostics` from `list_private_rules` name it and the reason. Revise it with `upsert`, or
+`disable` it. In a preview, `diagnostics` entries with a `recovery` are
+rules that would not apply after saving; the others are notices.
+To suspend everything at once, preview `disable-all` without a rule or rule ID. This suspends
+**every private rule**, including compatible ones, after confirmation. Review the full change
+list first.
 Stored YAML and override pins are preserved even for unsupported definitions.
 Revise disabled entries with `upsert`, then preview and confirm `enable` one at
 a time. Activation validates each definition against the current catalog.
-For unreadable files or administrator conflicts, restore a compatible backup
-or ask the administrator to correct the affected layer.
+An unreadable private file or a rejected administrator catalog blocks every private catalog
+change, including a rollback: repair the file, restore a backup, or ask the administrator to
+correct the administrator catalog.
 
 See [catalog storage and recovery](../internal/products/README.md#local-catalog-storage)
 for backups and conflicts with administrator rules.
