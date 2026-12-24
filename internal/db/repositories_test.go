@@ -756,6 +756,16 @@ func TestProfileRepository_CRUD(t *testing.T) {
 		assert.Equal(t, "connect", p.ScanType)
 	}
 
+	// Search by part of the name, ignoring case; an underscore is not a wildcard.
+	matches, matched, err := profileRepo.ListProfiles(ctx, ProfileFilters{Search: "PROFILE-crud"}, 0, 100)
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	assert.Equal(t, int64(1), matched)
+	assert.Equal(t, profile.ID, matches[0].ID)
+	none, _, err := profileRepo.ListProfiles(ctx, ProfileFilters{Search: "profile_crud"}, 0, 100)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+
 	// Update.
 	ports := "22,443"
 	updated, err := profileRepo.UpdateProfile(ctx, profile.ID, UpdateProfileInput{Ports: &ports})

@@ -11718,6 +11718,8 @@ export interface operations {
                 page_size?: number;
                 /** @description Filter by scan type */
                 scan_type?: string;
+                /** @description Match any part of the profile name, ignoring case */
+                search?: string;
                 /** @description Sort column */
                 sort_by?: string;
                 /** @description Sort direction */

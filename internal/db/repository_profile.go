@@ -111,6 +111,11 @@ func (r *ProfileRepository) ListProfiles(ctx context.Context, filters ProfileFil
 		args = append(args, filters.ScanType)
 		argIndex++
 	}
+	if filters.Search != "" {
+		whereClause += fmt.Sprintf(" AND name ILIKE $%d", argIndex+1)
+		args = append(args, containsPattern(filters.Search))
+		argIndex++
+	}
 
 	// Remove leading "AND" if we have where clauses.
 	if whereClause != "" {

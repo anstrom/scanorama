@@ -9438,6 +9438,10 @@ paths:
         in: query
         name: scan_type
         type: string
+      - description: Match any part of the profile name, ignoring case
+        in: query
+        name: search
+        type: string
       - description: Sort column
         in: query
         name: sort_by

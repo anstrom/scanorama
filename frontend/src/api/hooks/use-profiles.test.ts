@@ -92,20 +92,20 @@ describe("useProfiles", () => {
     expect(result.current.data).toBeUndefined();
   });
 
-  it("forwards page and page_size as query params", async () => {
+  it("forwards paging and search as query params", async () => {
     mockGet.mockResolvedValue(
       ok({ data: [], pagination: { ...mockPagination, total_items: 0 } }),
     );
 
     const { result } = renderHookWithQuery(() =>
-      useProfiles({ page: 2, page_size: 10 }),
+      useProfiles({ page: 2, page_size: 10, search: "web" }),
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(mockGet).toHaveBeenCalledWith(
       "/profiles",
       expect.objectContaining({
-        params: { query: { page: 2, page_size: 10 } },
+        params: { query: { page: 2, page_size: 10, search: "web" } },
       }),
     );
   });

@@ -201,6 +201,18 @@ func TestProfileHandler_GetProfileFilters(t *testing.T) {
 				ScanType: "aggressive",
 			},
 		},
+		{
+			name:        "search is trimmed",
+			queryParams: "?search=%20web%20scan%20",
+			expectedFilter: db.ProfileFilters{
+				Search: "web scan",
+			},
+		},
+		{
+			name:           "blank search",
+			queryParams:    "?search=%20",
+			expectedFilter: db.ProfileFilters{},
+		},
 	}
 
 	for _, tt := range tests {
@@ -208,7 +220,7 @@ func TestProfileHandler_GetProfileFilters(t *testing.T) {
 			req := httptest.NewRequest("GET", "/api/v1/profiles"+tt.queryParams, http.NoBody)
 			filters := handler.getProfileFilters(req)
 
-			assert.Equal(t, tt.expectedFilter.ScanType, filters.ScanType)
+			assert.Equal(t, tt.expectedFilter, filters)
 		})
 	}
 }

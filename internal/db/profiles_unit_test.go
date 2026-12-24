@@ -424,6 +424,24 @@ func TestDeleteProfile_Unit_EdgeCases(t *testing.T) {
 	})
 }
 
+// ── ListProfiles search ───────────────────────────────────────────────────────
+
+func TestListProfiles_Search(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM scan_profiles WHERE scan_type = \$1 AND name ILIKE \$2`).
+		WithArgs("connect", `%50\%%`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(`WHERE scan_type = \$1 AND name ILIKE \$2 ORDER BY .* LIMIT \$3 OFFSET \$4`).
+		WithArgs("connect", `%50\%%`, 10, 20).
+		WillReturnRows(sqlmock.NewRows(profileColumns))
+
+	_, _, err := NewProfileRepository(db).ListProfiles(context.Background(), ProfileFilters{
+		ScanType: "connect", Search: "50%",
+	}, 20, 10)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // ── ListProfiles sorting ──────────────────────────────────────────────────────
 
 func TestListProfiles_Sorting(t *testing.T) {

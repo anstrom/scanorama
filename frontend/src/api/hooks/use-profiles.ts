@@ -56,6 +56,8 @@ export function useProfiles(
   params: {
     page?: number;
     page_size?: number;
+    /** Part of the name, matched ignoring case. */
+    search?: string;
     sort_by?: string;
     sort_order?: "asc" | "desc";
   } = {},
@@ -64,10 +66,7 @@ export function useProfiles(
     queryKey: ["profiles", params],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/profiles", {
-        // Cast to any: the generated types are narrower than what the API
-        // actually accepts (sort_by, sort_order are not in the spec yet).
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        params: { query: params as any },
+        params: { query: params },
       });
       if (error) throw new ApiError(response.status, error);
       return data;
