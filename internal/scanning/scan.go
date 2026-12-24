@@ -564,7 +564,11 @@ func convertNmapResults(result *nmap.Run, scanResult *ScanResult) {
 	scanResult.Hosts = make([]Host, 0, len(result.Hosts))
 	folded := foldedPortsByAddress(result)
 	for i := range result.Hosts {
-		host := convertNmapHost(&result.Hosts[i])
+		var summarized []foldedPorts
+		if addresses := result.Hosts[i].Addresses; len(addresses) > 0 {
+			summarized = folded[addresses[0].Addr]
+		}
+		host := convertNmapHost(&result.Hosts[i], summarized...)
 		if host == nil {
 			continue
 		}
@@ -574,7 +578,6 @@ func convertNmapResults(result *nmap.Run, scanResult *ScanResult) {
 			scanResult.Stats.Up > 0 {
 			scanResult.Stats.Up--
 		}
-		host.folded = folded[host.Address]
 		scanResult.Hosts = append(scanResult.Hosts, *host)
 	}
 }
@@ -659,8 +662,9 @@ func isTargetAddress(h *nmap.Host, ip string) bool {
 	return false
 }
 
-// convertNmapHost converts a single nmap host to our format.
-func convertNmapHost(h *nmap.Host) *Host {
+// convertNmapHost converts a single nmap host to our format. folded are the
+// ports nmap summarized for it (see foldedPortsByAddress).
+func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	if len(h.Addresses) == 0 {
 		return nil
 	}
@@ -669,6 +673,7 @@ func convertNmapHost(h *nmap.Host) *Host {
 		Address: h.Addresses[0].Addr,
 		Status:  hostStatusFromNmap(h),
 		Ports:   make([]Port, 0, len(h.Ports)),
+		folded:  folded,
 	}
 
 	// Capture the DNS name used as the scan target (type="user") or the
@@ -709,7 +714,7 @@ func convertNmapHost(h *nmap.Host) *Host {
 		host.OSName = best.Name
 		host.OSAccuracy = best.Accuracy
 		host.OSMethod = osMethodNmap
-		reliable := osPortEvidence(h)
+		reliable := osPortEvidence(h, folded)
 		host.OSPortEvidence = &reliable
 		applyNmapClasses(host, best.Classes)
 	}
