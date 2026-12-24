@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -90,6 +91,20 @@ func TestSanitizeDBError(t *testing.T) {
 			name:         "query_canceled (57014) returns Canceled",
 			operation:    "query",
 			inputErr:     &pq.Error{Code: "57014", Message: "canceling statement due to user request"},
+			wantCode:     errors.CodeCanceled,
+			wantContains: "Database operation was canceled",
+		},
+		{
+			name:         "context.Canceled returns Canceled",
+			operation:    "look up slow targets",
+			inputErr:     context.Canceled,
+			wantCode:     errors.CodeCanceled,
+			wantContains: "Database operation was canceled",
+		},
+		{
+			name:         "wrapped context.Canceled returns Canceled",
+			operation:    "query",
+			inputErr:     fmt.Errorf("begin transaction: %w", context.Canceled),
 			wantCode:     errors.CodeCanceled,
 			wantContains: "Database operation was canceled",
 		},
