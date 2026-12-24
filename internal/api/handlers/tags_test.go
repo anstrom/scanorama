@@ -706,3 +706,87 @@ func TestAutomaticTagCannotBeAssignedManually(t *testing.T) {
 		require.ErrorContains(t, err, "assigned automatically")
 	}
 }
+
+func TestBulkUpdateTags_HostIDLimit(t *testing.T) {
+	tests := []struct {
+		name       string
+		count      int
+		wantStatus int
+	}{
+		{name: "at the limit", count: maxBulkHostIDs, wantStatus: http.StatusOK},
+		{name: "over the limit", count: maxBulkHostIDs + 1, wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, svc, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			if tt.wantStatus == http.StatusOK {
+				svc.EXPECT().
+					BulkUpdateTags(gomock.Any(), gomock.Len(tt.count), []string{"prod"}, "add").
+					Return(int64(tt.count), nil)
+			}
+			ids := make([]uuid.UUID, tt.count)
+			for i := range ids {
+				ids[i] = uuid.New()
+			}
+			body, err := json.Marshal(map[string]any{"host_ids": ids, "tags": []string{"prod"}, "action": "add"})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPost, "/hosts/bulk/tags", bytes.NewReader(body))
+			w := httptest.NewRecorder()
+
+			newTagsRouter(h).ServeHTTP(w, req)
+
+			assert.Equal(t, tt.wantStatus, w.Code, w.Body.String())
+		})
+	}
+}
+
+// Adding no tags made array_agg return NULL for a host without tags (#1438).
+func TestAddTags_EmptyListRejected(t *testing.T) {
+	id := uuid.New()
+	tests := []struct {
+		name string
+		path string
+		body string
+	}{
+		{
+			name: "bulk add",
+			path: "/hosts/bulk/tags",
+			body: fmt.Sprintf(`{"host_ids":[%q],"tags":[],"action":"add"}`, id),
+		},
+		{
+			name: "bulk add of blank tags",
+			path: "/hosts/bulk/tags",
+			body: fmt.Sprintf(`{"host_ids":[%q],"tags":["  "],"action":"add"}`, id),
+		},
+		{name: "single host add", path: fmt.Sprintf("/hosts/%s/tags", id), body: `{"tags":[]}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			req := httptest.NewRequest(http.MethodPost, tt.path, strings.NewReader(tt.body))
+			w := httptest.NewRecorder()
+
+			newTagsRouter(h).ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "tags must not be empty")
+		})
+	}
+}
+
+func TestBulkUpdateTags_SetEmptyListClearsTags(t *testing.T) {
+	h, svc, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	svc.EXPECT().
+		BulkUpdateTags(gomock.Any(), gomock.Any(), []string{}, "set").
+		Return(int64(1), nil)
+	body := fmt.Sprintf(`{"host_ids":[%q],"tags":[],"action":"set"}`, uuid.New())
+	req := httptest.NewRequest(http.MethodPost, "/hosts/bulk/tags", strings.NewReader(body))
+	w := httptest.NewRecorder()
+
+	newTagsRouter(h).ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
