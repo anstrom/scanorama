@@ -119,11 +119,12 @@ func marshalOSDetails(host *Host) []byte {
 
 // osPortEvidence reports whether nmap had an open and a closed TCP port to
 // fingerprint h against. nmap lists the ports it used in <portused>; when
-// that is missing the port list and <extraports> are used instead. Closed
-// ports usually arrive only as an <extraports> count ("Not shown: 997
-// closed tcp ports"), which is never stored per port, so this has to be
-// decided at scan time.
-func osPortEvidence(h *nmap.Host) bool {
+// that is missing the port list and the summarized ports are used instead.
+// Closed ports usually arrive only in an <extraports> summary ("Not shown:
+// 997 closed tcp ports"), which is never stored per port, so this has to be
+// decided at scan time. A scan that also probed UDP has a summary for each
+// protocol, so one counts only when nmap says it is TCP.
+func osPortEvidence(h *nmap.Host, folded []foldedPorts) bool {
 	var open, closed bool
 	note := func(proto, state string) {
 		if !strings.EqualFold(proto, "tcp") {
@@ -145,11 +146,8 @@ func osPortEvidence(h *nmap.Host) bool {
 	for i := range h.Ports {
 		note(h.Ports[i].Protocol, h.Ports[i].State.State)
 	}
-	for _, x := range h.ExtraPorts {
-		// <extraports> carries no protocol; OS detection probes TCP.
-		if x.State == portStateClosed && x.Count > 0 {
-			closed = true
-		}
+	for _, f := range folded {
+		note(f.Protocol, f.State)
 	}
 	return open && closed
 }

@@ -261,7 +261,8 @@ const nmapHostXML = `<?xml version="1.0"?>
 <status state="up" reason="arp-response"/>
 <address addr="192.168.0.40" addrtype="ipv4"/>
 <ports>
-<extraports state="closed" count="997"><extrareasons reason="reset" count="997"/></extraports>
+<extraports state="closed" count="997">
+<extrareasons reason="reset" count="997" proto="tcp" ports="1-21,23-79,81-442,444-1000"/></extraports>
 <port protocol="tcp" portid="22"><state state="open" reason="syn-ack"/><service name="ssh"/></port>
 <port protocol="tcp" portid="80"><state state="open" reason="syn-ack"/><service name="http"/></port>
 <port protocol="tcp" portid="443"><state state="open" reason="syn-ack"/><service name="https"/></port>
@@ -287,30 +288,92 @@ func parseNmapHost(t *testing.T, portsUsed string) *nmap.Host {
 	return &run.Hosts[0]
 }
 
+// summarizedPorts is the fixture's <extraports>, as a scan passes them on.
+func summarizedPorts(t *testing.T) []foldedPorts {
+	t.Helper()
+	var run nmap.Run
+	require.NoError(t, nmap.Parse([]byte(fmt.Sprintf(nmapHostXML, "")), &run))
+	return foldedPortsByAddress(&run)["192.168.0.40"]
+}
+
 func TestOSPortEvidence(t *testing.T) {
 	t.Run("portused with open and closed tcp", func(t *testing.T) {
-		assert.True(t, osPortEvidence(parseNmapHost(t, nmapPortsUsed)))
+		assert.True(t, osPortEvidence(parseNmapHost(t, nmapPortsUsed), nil))
 	})
 	t.Run("closed ports only in extraports", func(t *testing.T) {
 		h := parseNmapHost(t, "")
 		require.Empty(t, h.OS.PortsUsed)
-		require.NotEmpty(t, h.ExtraPorts)
-		assert.True(t, osPortEvidence(h), "997 closed ports folded into <extraports> count")
+		assert.True(t, osPortEvidence(h, summarizedPorts(t)), "997 closed ports folded into <extraports> count")
 	})
 	t.Run("portused without a closed tcp port", func(t *testing.T) {
 		h := parseNmapHost(t, `<portused state="open" proto="tcp" portid="22"/>
 <portused state="closed" proto="udp" portid="31337"/>`)
-		assert.False(t, osPortEvidence(h))
+		assert.False(t, osPortEvidence(h, summarizedPorts(t)))
 	})
 	t.Run("no open port", func(t *testing.T) {
 		h := parseNmapHost(t, "")
 		h.Ports = nil
-		assert.False(t, osPortEvidence(h))
+		assert.False(t, osPortEvidence(h, summarizedPorts(t)))
 	})
 }
 
+// A combined TCP and UDP scan summarizes each protocol on its own (#1412).
+func TestConvertNmapResults_OSPortEvidenceFromSummarizedPorts(t *testing.T) {
+	const report = `<?xml version="1.0"?>
+<nmaprun><host>
+<status state="up" reason="arp-response"/>
+<address addr="192.168.0.41" addrtype="ipv4"/>
+<ports>
+%s
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack"/></port>
+</ports>
+<os><osmatch name="Linux 5.3 - 5.4" accuracy="100" line="1">
+<osclass type="general purpose" vendor="Linux" osfamily="Linux" osgen="5.X" accuracy="100"/>
+</osmatch></os>
+</host></nmaprun>`
+	tests := []struct {
+		name       string
+		extraports string
+		want       bool
+	}{
+		{
+			name: "only udp ports closed",
+			extraports: `<extraports state="filtered" count="99">
+<extrareasons reason="no-response" count="99" proto="tcp" ports="23-121"/></extraports>
+<extraports state="closed" count="100">
+<extrareasons reason="port-unreach" count="100" proto="udp" ports="1-100"/></extraports>`,
+		},
+		{
+			name: "tcp ports closed as well",
+			extraports: `<extraports state="closed" count="99">
+<extrareasons reason="reset" count="99" proto="tcp" ports="23-121"/></extraports>
+<extraports state="closed" count="100">
+<extrareasons reason="port-unreach" count="100" proto="udp" ports="1-100"/></extraports>`,
+			want: true,
+		},
+		{
+			name: "protocol not reported",
+			extraports: `<extraports state="closed" count="99">
+<extrareasons reason="reset" count="99"/></extraports>`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var run nmap.Run
+			require.NoError(t, nmap.Parse([]byte(fmt.Sprintf(report, tt.extraports)), &run))
+			result := NewScanResult()
+
+			convertNmapResults(&run, result)
+
+			require.Len(t, result.Hosts, 1)
+			require.NotNil(t, result.Hosts[0].OSPortEvidence)
+			assert.Equal(t, tt.want, *result.Hosts[0].OSPortEvidence)
+		})
+	}
+}
+
 func TestConvertNmapHost_StoresOSPortEvidence(t *testing.T) {
-	result := convertNmapHost(parseNmapHost(t, ""))
+	result := convertNmapHost(parseNmapHost(t, ""), summarizedPorts(t)...)
 	require.NotNil(t, result)
 	require.NotNil(t, result.OSPortEvidence)
 	assert.True(t, *result.OSPortEvidence)
