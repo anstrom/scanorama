@@ -353,6 +353,30 @@ describe("SchedulesPage — row data", () => {
 
 // ── Filter ────────────────────────────────────────────────────────────────────
 
+describe("SchedulesPage — pagination", () => {
+  it("falls back to the last page when the open page is gone", async () => {
+    let totalPages = 2;
+    mockUseSchedules.mockImplementation((params) => {
+      const page = params?.page ?? 1;
+      return makeUseSchedulesResult({
+        data: {
+          data: page <= totalPages ? mockSchedules : [],
+          pagination: { page, page_size: 25, total_items: totalPages * 25, total_pages: totalPages },
+        },
+      });
+    });
+    const { rerender } = render(<SchedulesPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+
+    // The only row of page 2 was deleted.
+    totalPages = 1;
+    rerender(<SchedulesPage />);
+    expect(mockUseSchedules.mock.lastCall?.[0]).toMatchObject({ page: 1 });
+    expect(screen.getByText(mockSchedules[0].name)).toBeInTheDocument();
+  });
+});
+
 describe("SchedulesPage — filter", () => {
   it("selecting 'enabled' passes enabled: true to useSchedules", async () => {
     const user = userEvent.setup();

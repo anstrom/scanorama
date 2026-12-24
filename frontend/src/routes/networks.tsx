@@ -8,6 +8,7 @@ import { PaginationBar } from "../components";
 import { AddNetworkModal } from "../components/add-network-modal";
 import { formatRelativeTime, cn } from "../lib/utils";
 import { useCan } from "../lib/permissions";
+import { usePageClamp } from "../hooks/use-page-clamp";
 import {
   DISCOVERY_METHOD_LABELS,
   type NetworkResponse,
@@ -64,7 +65,8 @@ export function NetworksPage() {
     ...(debouncedName.trim() ? { name: debouncedName.trim() } : {}),
   };
 
-  const { data, isLoading } = useNetworks(queryParams);
+  const { data, isLoading, isFetching } = useNetworks(queryParams);
+  usePageClamp(page, setPage, { data, isFetching });
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
 

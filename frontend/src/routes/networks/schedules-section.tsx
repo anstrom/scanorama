@@ -27,6 +27,7 @@ import {
 import { ColumnToggle } from "../../components/column-toggle";
 import type { ColumnDef } from "../../components/column-toggle";
 import { useCan } from "../../lib/permissions";
+import { usePageClamp } from "../../hooks/use-page-clamp";
 import { SCHEDULE_TYPE_LABELS, type ScheduleResponse } from "./constants";
 import { LastErrorIndicator, RunsSummary } from "./schedule-run-stats";
 import { formatLastDuration, lastErrorOf } from "./schedule-run-format";
@@ -618,7 +619,8 @@ export function SchedulesSection() {
     ...(statusFilter === "disabled" ? { enabled: false } : {}),
   };
 
-  const { data, isLoading, isError } = useSchedules(queryParams);
+  const { data, isLoading, isFetching, isError } = useSchedules(queryParams);
+  usePageClamp(page, setPage, { data, isFetching });
 
   const schedules = data?.data ?? [];
   const selectedSchedule =

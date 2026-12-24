@@ -305,6 +305,28 @@ describe("ProfilesPage — row data", () => {
 // ── Pagination ────────────────────────────────────────────────────────────────
 
 describe("ProfilesPage — pagination", () => {
+  it("falls back to the last page when the open page is gone", async () => {
+    let totalPages = 2;
+    mockUseProfiles.mockImplementation((params) => {
+      const page = params?.page ?? 1;
+      return makeUseProfilesResult({
+        data: {
+          data: page <= totalPages ? mockProfiles : [],
+          pagination: { page, page_size: 25, total_items: totalPages * 25, total_pages: totalPages },
+        },
+      });
+    });
+    const { rerender } = render(<ProfilesPage />);
+    await userEvent.click(screen.getByRole("button", { name: /next/i }));
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+
+    // The only row of page 2 was deleted.
+    totalPages = 1;
+    rerender(<ProfilesPage />);
+    expect(mockUseProfiles.mock.lastCall?.[0]).toMatchObject({ page: 1 });
+    expect(screen.getByText(mockProfiles[0].name)).toBeInTheDocument();
+  });
+
   it("shows pagination when there are multiple pages", () => {
     mockUseProfiles.mockReturnValue(
       makeUseProfilesResult({

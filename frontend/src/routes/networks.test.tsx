@@ -593,6 +593,28 @@ describe("NetworksPage — row data", () => {
 // ── Pagination ────────────────────────────────────────────────────────────────
 
 describe("NetworksPage — pagination", () => {
+  it("falls back to the last page when the open page is gone", async () => {
+    let totalPages = 2;
+    mockUseNetworks.mockImplementation((params) => {
+      const page = params?.page ?? 1;
+      return makeUseNetworksResult({
+        data: {
+          data: page <= totalPages ? mockNetworks : [],
+          pagination: { page, page_size: 25, total_items: totalPages * 25, total_pages: totalPages },
+        },
+      });
+    });
+    const { rerender } = render(<NetworksPage />);
+    await userEvent.click(screen.getByRole("button", { name: /next/i }));
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+
+    // The only row of page 2 was deleted.
+    totalPages = 1;
+    rerender(<NetworksPage />);
+    expect(mockUseNetworks.mock.lastCall?.[0]).toMatchObject({ page: 1 });
+    expect(screen.getByText(mockNetworks[0].name)).toBeInTheDocument();
+  });
+
   it("shows pagination when there are multiple pages", () => {
     mockUseNetworks.mockReturnValue(
       makeUseNetworksResult({
