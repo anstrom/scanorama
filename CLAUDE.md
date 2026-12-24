@@ -118,7 +118,7 @@ meantime is refused instead of overwritten:
 
 ```bash
 git fetch origin
-git push --force-with-lease=my-branch:$(git rev-parse origin/my-branch) origin HEAD:my-branch
+git push --force-with-lease="my-branch:$(git rev-parse origin/my-branch)" origin HEAD:my-branch
 ```
 
 Never use `-f`, `--force` or a `+branch` refspec, and never force-push `main`. The project settings
