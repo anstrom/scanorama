@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/anstrom/scanorama/internal/api/handlers/mocks"
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
@@ -209,6 +211,43 @@ func TestListTags_ServiceError(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+// A client that goes away is not a server error on the tag endpoints either.
+func TestTagEndpoints_ClientCanceled(t *testing.T) {
+	canceled := fmt.Errorf("query tags: %w", context.Canceled)
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+		expect func(*mocks.MockHostServicer)
+	}{
+		{name: "list", method: http.MethodGet, path: "/tags", expect: func(svc *mocks.MockHostServicer) {
+			svc.EXPECT().ListTags(gomock.Any()).Return(nil, canceled)
+		}},
+		{name: "bulk", method: http.MethodPost, path: "/hosts/bulk/tags",
+			body: `{"host_ids":["` + uuid.NewString() + `"],"tags":["prod"],"action":"add"}`,
+			expect: func(svc *mocks.MockHostServicer) {
+				svc.EXPECT().BulkUpdateTags(gomock.Any(), gomock.Any(), gomock.Any(), "add").
+					Return(int64(0), canceled)
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, svc, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			tt.expect(svc)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body)).WithContext(ctx)
+			w := httptest.NewRecorder()
+
+			newTagsRouter(h).ServeHTTP(w, req)
+
+			assert.Equal(t, statusClientClosedRequest, w.Code)
+		})
+	}
 }
 
 // ── ReplaceHostTags ───────────────────────────────────────────────────────────

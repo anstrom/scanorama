@@ -406,7 +406,8 @@ func handleDatabaseError(
 
 	logger.Error(fmt.Sprintf("Failed to %s %s", operation, entityType),
 		"request_id", requestID,
-		"error", err)
+		"error", err,
+		"cause", errorCause(err))
 	writeError(w, r, http.StatusInternalServerError,
 		fmt.Errorf("failed to %s %s: %w", operation, entityType, err))
 }
@@ -416,6 +417,17 @@ func handleDatabaseError(
 // still waits, such as a statement timeout, is a server error.
 func clientCanceled(r *http.Request, err error) bool {
 	return stderrors.Is(r.Context().Err(), context.Canceled) && db.IsCanceled(err)
+}
+
+// errorCause returns the driver error a DatabaseError keeps out of its message,
+// which goes to API clients, so a log line can say what failed. It is nil for
+// other errors, whose message already says it.
+func errorCause(err error) error {
+	var dbErr *errors.DatabaseError
+	if stderrors.As(err, &dbErr) {
+		return dbErr.Cause
+	}
+	return nil
 }
 
 // ListOperation is a generic list operation pattern.
