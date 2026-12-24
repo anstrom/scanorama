@@ -9,6 +9,7 @@ import { useToast } from "../components/toast-provider";
 import { Skeleton, PaginationBar } from "../components";
 import { ProfileFormModal } from "../components/profile-form-modal";
 import { useCan } from "../lib/permissions";
+import { usePageClamp } from "../hooks/use-page-clamp";
 import { formatRelativeTime, formatAbsoluteTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 import { ColumnToggle } from "../components/column-toggle";
@@ -491,12 +492,13 @@ export function ProfilesPage() {
     [],
   );
 
-  const { data, isLoading } = useProfiles({
+  const { data, isLoading, isFetching } = useProfiles({
     page,
     page_size: PAGE_SIZE,
     sort_by: sortBy,
     sort_order: sortOrder,
   });
+  usePageClamp(page, setPage, { data, isFetching });
 
   const allProfiles = data?.data ?? [];
   const pagination = data?.pagination;
