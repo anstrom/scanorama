@@ -37,6 +37,7 @@ const (
 	maxHostDescriptionLength = 1000
 	maxHostNotesLength       = 10000
 	maxOSInfoLength          = 100
+	maxOSNameLength          = 255 // a manual OS name; the width of hosts.os_name
 	maxOSVersionLength       = 100
 	maxServicesLength        = 100
 	maxHostTagCount          = 100

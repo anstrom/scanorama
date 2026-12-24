@@ -13,7 +13,7 @@ import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
 import { useDialogDismiss } from "../../hooks/use-dialog-dismiss";
 import { DEVICE_TYPES, DEVICE_TYPE_META, isDeviceType } from "../../lib/device-types";
-import { OS_FAMILIES, isOSFamily } from "../../lib/os-families";
+import { MAX_OS_NAME, MAX_OS_VERSION, OS_FAMILIES, isOSFamily } from "../../lib/os-families";
 import { controlStyles } from "../../lib/table-styles";
 import { cn } from "../../lib/utils";
 
@@ -191,7 +191,7 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
             <input
               type="text"
               value={name}
-              maxLength={100}
+              maxLength={MAX_OS_NAME}
               placeholder="e.g. Shelly firmware"
               onChange={(e) => setName(e.target.value)}
               className={cn(controlStyles.field, "flex-1")}
@@ -202,7 +202,7 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
             <input
               type="text"
               value={version}
-              maxLength={100}
+              maxLength={MAX_OS_VERSION}
               onChange={(e) => setVersion(e.target.value)}
               className={cn(controlStyles.field, "flex-1")}
             />

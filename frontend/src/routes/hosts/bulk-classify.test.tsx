@@ -69,6 +69,7 @@ describe("BulkOSDialog", () => {
     );
     expect(screen.queryByRole("textbox", { name: "Name" })).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Family" }), "Embedded");
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute("maxlength", "255");
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Shelly ");
     await userEvent.click(screen.getByRole("button", { name: "Apply to 2 hosts" }));
     expect(mutateAsync).toHaveBeenCalledWith({

@@ -1461,7 +1461,7 @@ definitions:
           type: string
         type: array
       name:
-        maxLength: 100
+        maxLength: 255
         type: string
       reason:
         description: |-
@@ -1850,9 +1850,7 @@ definitions:
         - Other
         type: string
       name:
-        description: |-
-          Name is the full OS name, e.g. "Apple tvOS"; at most 100 characters
-          unless confirm is set.
+        description: Name is the full OS name, e.g. "Apple tvOS".
         maxLength: 255
         type: string
       reason:

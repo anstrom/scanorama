@@ -104,7 +104,7 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 		InputSchema: schemaFor[SetOSInput](func(p map[string]*jsonschema.Schema) {
 			hostIDSchema(p)
 			p["family"].Enum = osFamilyEnum()
-			p["name"].MaxLength = intPtr(100)    //nolint:mnd // API limit
+			p["name"].MaxLength = intPtr(255)    //nolint:mnd // API limit
 			p["version"].MaxLength = intPtr(100) //nolint:mnd // API limit
 			p["reason"].MaxLength = intPtr(maxReasonRunes)
 		}),

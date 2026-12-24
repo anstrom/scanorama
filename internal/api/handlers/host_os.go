@@ -17,8 +17,7 @@ type HostOSRequest struct {
 	// Family is a normalized OS family; known aliases such as "FreeBSD" or
 	// "Mac OS X" are accepted and normalized.
 	Family string `json:"family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
-	// Name is the full OS name, e.g. "Apple tvOS"; at most 100 characters
-	// unless confirm is set.
+	// Name is the full OS name, e.g. "Apple tvOS".
 	Name string `json:"name,omitempty" maxLength:"255"`
 	// Version is the OS version, e.g. "17.4".
 	Version string `json:"version,omitempty" maxLength:"100"`
@@ -54,8 +53,8 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 		}
 		return nil, nil
 	}
-	if utf8.RuneCountInString(req.Name) > maxOSInfoLength {
-		return nil, fmt.Errorf("name too long (max %d characters)", maxOSInfoLength)
+	if utf8.RuneCountInString(req.Name) > maxOSNameLength {
+		return nil, fmt.Errorf("name too long (max %d characters)", maxOSNameLength)
 	}
 	if utf8.RuneCountInString(req.Version) > maxOSVersionLength {
 		return nil, fmt.Errorf("version too long (max %d characters)", maxOSVersionLength)
@@ -129,7 +128,7 @@ type BulkHostOSRequest struct {
 	AllMatching bool `json:"all_matching,omitempty"`
 	// Family, Name, Version and Automatic are as in PUT /hosts/{id}/os.
 	Family    string `json:"family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
-	Name      string `json:"name,omitempty" maxLength:"100"`
+	Name      string `json:"name,omitempty" maxLength:"255"`
 	Version   string `json:"version,omitempty" maxLength:"100"`
 	Automatic bool   `json:"automatic,omitempty"`
 	// Reason is as in PUT /hosts/{id}/os: kept with the manual OS of every

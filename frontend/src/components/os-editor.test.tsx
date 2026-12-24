@@ -70,6 +70,14 @@ describe("OSEditor", () => {
     expect(screen.queryByText(/nmap guessed/)).not.toBeInTheDocument();
   });
 
+  it("limits the name and version to what the API accepts", async () => {
+    setup();
+    renderEditor();
+    await userEvent.click(screen.getByRole("button", { name: /edit os/i }));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute("maxlength", "255");
+    expect(screen.getByRole("textbox", { name: "Version" })).toHaveAttribute("maxlength", "100");
+  });
+
   it("saves a manual OS from the form", async () => {
     const mutateAsync = setup();
     renderEditor({ family: null, name: null, confidence: null });
