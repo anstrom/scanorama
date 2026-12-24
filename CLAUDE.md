@@ -28,6 +28,19 @@ git push origin vX.Y.Z  # triggers CI → GoReleaser → GitHub release
 
 Never use `gh release create`. Never write changelogs manually. The pipeline owns everything after the tag push.
 
+## Commands and Approvals
+
+These apply to every command you run or put in a brief, script or message, and to anything else that
+needs the user's approval:
+
+- **Explain first.** Before asking for approval, say what the action does, why you want it and what it
+  changes. Approving a goal is not approving a command the user has not had explained.
+- **Safe, quoted shell.** Commands must pass `shellcheck`: quote every variable and command
+  substitution. Run anything beyond a simple command through `shellcheck` before running it.
+- **Keep commands simple.** One visible effect per command: don't build a payload and send it in the
+  same call.
+- Pass these rules on in briefs to subagents and other threads: their approval prompts reach the user too.
+
 ## Branch Workflow
 
 Always branch off `main`. Never commit directly to `main` (branch protection enforced).
