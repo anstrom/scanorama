@@ -34,9 +34,6 @@ func newDeviceHandlerWithMock(t *testing.T) (*DeviceHandler, *mocks.MockDeviceSe
 
 func newDeviceRouter(h *DeviceHandler) *mux.Router {
 	r := mux.NewRouter()
-	// Suggestion routes before {id} wildcard — mirrors production ordering.
-	r.HandleFunc("/devices/suggestions/{id}/accept", h.AcceptSuggestion).Methods(http.MethodPost)
-	r.HandleFunc("/devices/suggestions/{id}/dismiss", h.DismissSuggestion).Methods(http.MethodPost)
 	r.HandleFunc("/devices", h.ListDevices).Methods(http.MethodGet)
 	r.HandleFunc("/devices", h.CreateDevice).Methods(http.MethodPost)
 	r.HandleFunc("/devices/{id}", h.GetDevice).Methods(http.MethodGet)
@@ -493,101 +490,6 @@ func TestDetachHost_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
-// ── AcceptSuggestion ─────────────────────────────────────────────────────────
-
-func TestAcceptSuggestion_Success(t *testing.T) {
-	h, svc, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	id := uuid.New()
-
-	svc.EXPECT().
-		AcceptSuggestion(gomock.Any(), id).
-		Return(nil)
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/"+id.String()+"/accept", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusNoContent, w.Code)
-}
-
-func TestAcceptSuggestion_NotFound(t *testing.T) {
-	h, svc, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	id := uuid.New()
-
-	svc.EXPECT().
-		AcceptSuggestion(gomock.Any(), id).
-		Return(notFoundErr("suggestion", id.String()))
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/"+id.String()+"/accept", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
-func TestAcceptSuggestion_VIPConflict(t *testing.T) {
-	h, svc, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	id := uuid.New()
-	svc.EXPECT().AcceptSuggestion(gomock.Any(), id).
-		Return(apierrors.NewDatabaseError(apierrors.CodeConflict, "host is a VIP"))
-
-	req := httptest.NewRequest(http.MethodPost, "/devices/suggestions/"+id.String()+"/accept", nil)
-	w := httptest.NewRecorder()
-	newDeviceRouter(h).ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusConflict, w.Code)
-}
-
-// ── DismissSuggestion ─────────────────────────────────────────────────────────
-
-func TestDismissSuggestion_Success(t *testing.T) {
-	h, svc, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	id := uuid.New()
-
-	svc.EXPECT().
-		DismissSuggestion(gomock.Any(), id).
-		Return(nil)
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/"+id.String()+"/dismiss", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusNoContent, w.Code)
-}
-
-func TestDismissSuggestion_NotFound(t *testing.T) {
-	h, svc, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	id := uuid.New()
-
-	svc.EXPECT().
-		DismissSuggestion(gomock.Any(), id).
-		Return(notFoundErr("suggestion", id.String()))
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/"+id.String()+"/dismiss", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
 // ── Additional error-path coverage ───────────────────────────────────────────
 
 func TestUpdateDevice_InvalidID(t *testing.T) {
@@ -668,70 +570,6 @@ func TestDetachHost_ServiceError(t *testing.T) {
 	r := newDeviceRouter(h)
 	path := fmt.Sprintf("/devices/%s/hosts/%s", deviceID, hostID)
 	req := httptest.NewRequest(http.MethodDelete, path, nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-}
-
-func TestAcceptSuggestion_InvalidID(t *testing.T) {
-	h, _, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/not-a-uuid/accept", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-}
-
-func TestAcceptSuggestion_ServiceError(t *testing.T) {
-	h, svc, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	id := uuid.New()
-
-	svc.EXPECT().
-		AcceptSuggestion(gomock.Any(), id).
-		Return(fmt.Errorf("database unavailable"))
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/"+id.String()+"/accept", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-}
-
-func TestDismissSuggestion_InvalidID(t *testing.T) {
-	h, _, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/not-a-uuid/dismiss", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-}
-
-func TestDismissSuggestion_ServiceError(t *testing.T) {
-	h, svc, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	id := uuid.New()
-
-	svc.EXPECT().
-		DismissSuggestion(gomock.Any(), id).
-		Return(fmt.Errorf("database unavailable"))
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/"+id.String()+"/dismiss", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 

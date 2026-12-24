@@ -104,35 +104,3 @@ export function useDetachHost() {
     },
   });
 }
-
-export function useAcceptSuggestion() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { error, response } = await api.POST("/devices/suggestions/{id}/accept", {
-        params: { path: { id } },
-      });
-      if (error) throw new ApiError(response.status, error);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["devices"] });
-      queryClient.invalidateQueries({ queryKey: ["hosts"] });
-      queryClient.invalidateQueries({ queryKey: ["discovery"] });
-    },
-  });
-}
-
-export function useDismissSuggestion() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { error, response } = await api.POST("/devices/suggestions/{id}/dismiss", {
-        params: { path: { id } },
-      });
-      if (error) throw new ApiError(response.status, error);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["discovery"] });
-    },
-  });
-}

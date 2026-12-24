@@ -1252,120 +1252,6 @@
                 }
             }
         },
-        "/devices/suggestions/{id}/accept": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Accepts a device suggestion, attaching the host to the device and removing the suggestion.",
-                "tags": [
-                    "Devices"
-                ],
-                "summary": "Accept device suggestion",
-                "operationId": "acceptDeviceSuggestion",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "format": "uuid",
-                        "description": "Suggestion ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "204": {
-                        "description": "Successfully accepted"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Host is a VIP",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/devices/suggestions/{id}/dismiss": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Marks a device suggestion as dismissed so it is not surfaced again.",
-                "tags": [
-                    "Devices"
-                ],
-                "summary": "Dismiss device suggestion",
-                "operationId": "dismissDeviceSuggestion",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "format": "uuid",
-                        "description": "Suggestion ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "204": {
-                        "description": "Successfully dismissed"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    }
-                }
-            }
-        },
         "/devices/{id}": {
             "get": {
                 "security": [
@@ -11773,32 +11659,6 @@
                 }
             }
         },
-        "db.DeviceSuggestion": {
-            "type": "object",
-            "properties": {
-                "confidence_reason": {
-                    "type": "string"
-                },
-                "confidence_score": {
-                    "type": "integer"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "device_id": {
-                    "type": "string"
-                },
-                "dismissed": {
-                    "type": "boolean"
-                },
-                "host_id": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                }
-            }
-        },
         "db.DeviceSummary": {
             "type": "object",
             "properties": {
@@ -11902,13 +11762,6 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/db.DiffHost"
-                    }
-                },
-                "suggestions": {
-                    "description": "Suggestions are non-dismissed device match candidates for new and\nchanged hosts in this diff, ordered by confidence_score DESC.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/db.DeviceSuggestion"
                     }
                 },
                 "unchanged_count": {
@@ -13974,7 +13827,7 @@
                     "type": "boolean"
                 },
                 "is_vip": {
-                    "description": "IsVIP disables MAC conflict alerts and MAC-based host and device matching.",
+                    "description": "IsVIP disables MAC conflict alerts and MAC-based host matching.",
                     "type": "boolean"
                 },
                 "knowledge_score": {

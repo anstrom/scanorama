@@ -173,8 +173,6 @@ type DeviceServicer interface {
 	DeleteDevice(ctx context.Context, id uuid.UUID) error
 	AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
-	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error
-	DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error
 }
 
 // GroupServicer is the service-level interface consumed by GroupHandler.

@@ -9,8 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/anstrom/scanorama/internal/errors"
 )
 
 func vipTestHost(t *testing.T, database *DB, ip, hostname, mac string) uuid.UUID {
@@ -127,21 +125,12 @@ func TestVIPDeviceAndDHCPMatching(t *testing.T) {
 	device, err := devices.CreateDevice(ctx, CreateDeviceInput{Name: "cluster node"})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = devices.DeleteDevice(ctx, device.ID) })
-	require.NoError(t, devices.UpsertSuggestion(ctx, id, device.ID, 80, "shared MAC"))
-	suggestions, err := devices.GetSuggestionsForDiscovery(ctx, []uuid.UUID{id})
-	require.NoError(t, err)
-	require.Len(t, suggestions, 1)
 	flag := true
 	_, err = hosts.UpdateHost(ctx, id, UpdateHostInput{IsVIP: &flag})
 	require.NoError(t, err)
-	err = devices.AcceptSuggestion(ctx, suggestions[0].ID)
-	require.True(t, errors.IsConflict(err), "unexpected error: %v", err)
-	err = devices.AcceptSuggestion(ctx, suggestions[0].ID)
-	require.True(t, errors.IsNotFound(err), "VIP suggestion should be consumed: %v", err)
-	require.NoError(t, devices.UpsertKnownMAC(ctx, device.ID, id))
-	known, err := devices.listKnownMACs(ctx, device.ID)
+	_, err = database.ExecContext(ctx,
+		"INSERT INTO device_known_macs (device_id, mac_address) VALUES ($1, $2)", device.ID, mac)
 	require.NoError(t, err)
-	assert.Empty(t, known)
 
 	sighting := &DiscoveredHost{IPAddress: "192.0.2.205", MACAddress: mac,
 		Status: HostStatusUp, Method: DiscoveryMethodARP}
@@ -152,7 +141,6 @@ func TestVIPDeviceAndDHCPMatching(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx,
 		"SELECT id FROM hosts WHERE ip_address = $1", sighting.IPAddress).Scan(&node))
 	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id = $1", node) })
-	require.NoError(t, devices.UpsertKnownMAC(ctx, device.ID, node))
 	match, err := devices.FindDeviceByMAC(ctx, node)
 	require.NoError(t, err)
 	require.NotNil(t, match)
@@ -162,17 +150,7 @@ func TestVIPDeviceAndDHCPMatching(t *testing.T) {
 	assert.Nil(t, match)
 	host, err := hosts.GetHost(ctx, id)
 	require.NoError(t, err)
-	assert.Nil(t, host.DeviceID)
 	assert.Equal(t, "192.0.2.204", host.IPAddress.String())
-
-	require.NoError(t, devices.UpsertSuggestion(ctx, node, device.ID, 80, "shared MAC"))
-	suggestions, err = devices.GetSuggestionsForDiscovery(ctx, []uuid.UUID{node})
-	require.NoError(t, err)
-	require.Len(t, suggestions, 1)
-	require.NoError(t, devices.AcceptSuggestion(ctx, suggestions[0].ID))
-	host, err = hosts.GetHost(ctx, node)
-	require.NoError(t, err)
-	assert.Equal(t, &device.ID, host.DeviceID)
 }
 
 func TestVIPHintsRequireActivePeers(t *testing.T) {

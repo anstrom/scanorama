@@ -218,7 +218,7 @@ type HostResponse struct {
 	IgnoreScanning bool `json:"ignore_scanning"`
 	// ExcludeScheduledScans applies only when the scheduler selects targets.
 	ExcludeScheduledScans bool `json:"exclude_scheduled_scans"`
-	// IsVIP disables MAC conflict alerts and MAC-based host and device matching.
+	// IsVIP disables MAC conflict alerts and MAC-based host matching.
 	IsVIP     bool    `json:"is_vip"`
 	VIPReason *string `json:"vip_reason,omitempty"`
 	// VIPHint is advisory evidence on host detail. It never sets IsVIP.

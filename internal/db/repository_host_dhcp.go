@@ -629,15 +629,6 @@ func mergeHostChildTables(ctx context.Context, tx *sqlx.Tx, targetID, sourceID u
 				SELECT group_id, $1 FROM host_group_members WHERE host_id = $2
 				ON CONFLICT DO NOTHING`,
 		},
-		{
-			name: "merge device suggestions",
-			query: `INSERT INTO device_suggestions (
-					host_id, device_id, confidence_score, confidence_reason, dismissed, created_at
-				)
-				SELECT $1, device_id, confidence_score, confidence_reason, dismissed, created_at
-				FROM device_suggestions WHERE host_id = $2
-				ON CONFLICT (host_id, device_id) DO NOTHING`,
-		},
 		{name: "merge dns records", query: `UPDATE host_dns_records SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge host history", query: `UPDATE host_history SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge status events", query: `UPDATE host_status_events SET host_id = $1 WHERE host_id = $2`},
