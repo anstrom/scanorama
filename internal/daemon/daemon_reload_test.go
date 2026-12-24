@@ -230,12 +230,10 @@ func TestInitAPIServer_EnabledBadConfig(t *testing.T) {
 func TestInitAPIServer_EnabledValidConfig(t *testing.T) {
 	cfg := config.Default()
 	cfg.API.Enabled = true
+	cfg.API.Port = 0 // any free port: the default may be in use
 
 	d := silentDaemon2(t, cfg)
-	err := d.initAPIServer()
-	if err != nil {
-		t.Skipf("api.New failed in this environment: %v", err)
-	}
+	require.NoError(t, d.initAPIServer())
 	require.NotNil(t, d.apiServer, "apiServer must be set on success")
 	t.Cleanup(func() { _ = d.apiServer.Stop() }) // release the bound port
 }
