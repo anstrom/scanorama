@@ -497,10 +497,11 @@ export function ProfilesPage() {
     page_size: PAGE_SIZE,
     sort_by: sortBy,
     sort_order: sortOrder,
+    ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
   });
   usePageClamp(page, setPage, { data, isFetching });
 
-  const allProfiles = data?.data ?? [];
+  const profiles = data?.data ?? [];
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
 
@@ -509,18 +510,9 @@ export function ProfilesPage() {
   const { data: fetchedProfile } = useProfile(selectedProfile?.id);
   const openProfile: ProfileResponse | null = selectedProfile && (
     fetchedProfile ??
-    allProfiles.find((p) => p.id === selectedProfile.id) ??
+    profiles.find((p) => p.id === selectedProfile.id) ??
     selectedProfile
   );
-
-  // Client-side name filter -- the API does not expose a search query param
-  const profiles = debouncedSearch.trim()
-    ? allProfiles.filter((p) =>
-        (p.name ?? "")
-          .toLowerCase()
-          .includes(debouncedSearch.trim().toLowerCase()),
-      )
-    : allProfiles;
 
   return (
     <div className="flex flex-col gap-4 h-full">

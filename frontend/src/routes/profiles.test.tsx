@@ -302,6 +302,35 @@ describe("ProfilesPage — row data", () => {
   });
 });
 
+// ── Search ────────────────────────────────────────────────────────────────────
+
+describe("ProfilesPage — search", () => {
+  it("asks the API for matching profiles, starting at page 1", async () => {
+    mockUseProfiles.mockImplementation((params) =>
+      makeUseProfilesResult({
+        data: params?.search
+          ? {
+              // Not among the rows of the unfiltered pages.
+              data: [{ ...mockProfiles[0], id: "p60", name: "Zebra printers" }],
+              pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+            }
+          : {
+              data: mockProfiles,
+              pagination: { page: 1, page_size: 25, total_items: 60, total_pages: 3 },
+            },
+      }),
+    );
+    render(<ProfilesPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(mockUseProfiles.mock.lastCall?.[0]).toMatchObject({ page: 2 });
+    await userEvent.type(screen.getByRole("textbox", { name: /search by name/i }), " zebra ");
+
+    expect(await screen.findByText("Zebra printers")).toBeInTheDocument();
+    expect(mockUseProfiles.mock.lastCall?.[0]).toMatchObject({ page: 1, search: "zebra" });
+    expect(screen.queryByText("Quick scan")).not.toBeInTheDocument();
+  });
+});
+
 // ── Pagination ────────────────────────────────────────────────────────────────
 
 describe("ProfilesPage — pagination", () => {

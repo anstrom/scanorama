@@ -181,6 +181,7 @@ type ProfileResponse struct {
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	scan_type query string false "Filter by scan type"
+//	@Param	search query string false "Match any part of the profile name, ignoring case"
 //	@Param	sort_by query string false "Sort column"
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc)
 //	@Success	200 {object} PaginatedResponse{data=[]ProfileResponse}
@@ -801,6 +802,7 @@ func (h *ProfileHandler) getProfileFilters(r *http.Request) db.ProfileFilters {
 	if scanType := r.URL.Query().Get("scan_type"); scanType != "" {
 		filters.ScanType = scanType
 	}
+	filters.Search = strings.TrimSpace(r.URL.Query().Get("search"))
 
 	if sortBy := r.URL.Query().Get("sort_by"); sortBy != "" {
 		filters.SortBy = sortBy

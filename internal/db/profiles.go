@@ -5,7 +5,9 @@ import "github.com/lib/pq"
 
 // ProfileFilters represents filters for listing profiles.
 type ProfileFilters struct {
-	ScanType  string
+	ScanType string
+	// Search matches any part of the name, ignoring case.
+	Search    string
 	SortBy    string
 	SortOrder string
 }

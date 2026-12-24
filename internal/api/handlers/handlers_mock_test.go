@@ -1673,6 +1673,24 @@ func TestProfileHandler_ListProfiles_Mock(t *testing.T) {
 		assert.Len(t, data, 1)
 	})
 
+	t.Run("passes the search to the store and answers an empty list", func(t *testing.T) {
+		h, store, ctrl := newProfileHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		store.EXPECT().
+			ListProfiles(gomock.Any(), db.ProfileFilters{Search: "web"}, 25, 25).
+			Return(nil, int64(0), nil)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/profiles?search=web&page=2&page_size=25", nil)
+		w := httptest.NewRecorder()
+		h.ListProfiles(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, []any{}, resp["data"])
+	})
+
 	t.Run("returns usage_count and last_used on each profile", func(t *testing.T) {
 		h, store, ctrl := newProfileHandlerWithMock(t)
 		defer ctrl.Finish()

@@ -7568,6 +7568,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Match any part of the profile name, ignoring case",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Sort column",
                         "name": "sort_by",
                         "in": "query"
