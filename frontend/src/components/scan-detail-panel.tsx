@@ -23,6 +23,7 @@ import {
   cn,
 } from "../lib/utils";
 import { useCan } from "../lib/permissions";
+import { SCAN_ORIGIN_LABELS, scanOrigin } from "../lib/scan-origin";
 import type { components } from "../api/types";
 
 type ScanResponse = components["schemas"]["handlers.ScanResponse"];
@@ -260,20 +261,23 @@ export function ScanDetailPanel({
   const portCounts = hasSummary
     ? summaryPortCounts(summary)
     : pagePortCounts(openResults);
-  const openPortCount = resultsData?.pagination?.total_items ??
-    (hasSummary ? (summary.open_ports ?? 0) : openResults.length);
+  // Without results, the scan's own count is all there is.
+  const openPortCount = resultsData
+    ? (resultsData.pagination?.total_items ??
+      (hasSummary ? (summary.open_ports ?? 0) : openResults.length))
+    : (scan.open_ports ?? 0);
 
   // Only the summary covers hosts with closed ports. An open-only page can't
   // establish the whole scan was of a single host.
   const scanHostCount = hasSummary ? summary.total_hosts : undefined;
 
-  // Result rows can't show that no host answered: one whose ports nmap
-  // collapsed into a single line leaves none. Without rows, a completed scan's
-  // own hosts_up is the count.
+  // Result rows can't show how many hosts answered: one whose ports nmap
+  // collapsed into a single line leaves none. A completed scan's own hosts_up
+  // is the count; the rows are the fallback for a scan that didn't record it.
   const pageHostCount = new Set(openResults.map((r) => r.host_ip).filter(Boolean)).size;
   const respondingHosts =
-    (scanHostCount || undefined) ??
     (scan.status === "completed" ? scan.hosts_up : undefined) ??
+    (scanHostCount || undefined) ??
     (totalPages <= 1 && pageHostCount > 0 ? pageHostCount : undefined);
 
   // The server usually copies `ports` into `ports_scanned`; don't list it twice.
@@ -433,6 +437,7 @@ export function ScanDetailPanel({
             <div className="space-y-2">
               <MetaRow label="ID" value={scan.id} />
               <MetaRow label="Name" value={scan.name} />
+              <MetaRow label="Origin" value={SCAN_ORIGIN_LABELS[scanOrigin(scan)]} />
               {(scan.targets?.length ?? 0) > TARGETS_SHOWN && (
                 <MetaRow
                   label="Targets"

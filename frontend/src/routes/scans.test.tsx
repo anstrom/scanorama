@@ -747,8 +747,9 @@ describe("ScansPage", () => {
     const rows = screen.getAllByRole("row");
     await userEvent.click(rows[1]);
     const dialog = screen.getByRole("dialog", { name: /scan details/i });
-    // mockResultsData has 2 distinct host_ips: 192.168.1.1 and 192.168.1.2
-    expect(within(dialog).getByText("2 responding")).toBeInTheDocument();
+    // The scan's own hosts_up (12), as in the list row, not the 2 hosts that
+    // happen to have result rows.
+    expect(within(dialog).getByText("12 responding")).toBeInTheDocument();
   });
 
   it("shows whole-scan counts from the summary, not the current page", async () => {
