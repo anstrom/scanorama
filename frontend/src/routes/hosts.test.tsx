@@ -2707,6 +2707,64 @@ describe("HostsPage", () => {
       });
     });
 
+    it("deletes the selected hosts only after a confirmation that names their number", async () => {
+      await setupBulkMocks();
+      const mutateAsync = vi.fn().mockResolvedValue({ deleted: 2 });
+      mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult({ mutateAsync }));
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.2"));
+
+      await userEvent.click(screen.getByRole("button", { name: /delete selected/i }));
+      let dialog = screen.getByRole("dialog", { name: "Delete 2 hosts?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mutateAsync).not.toHaveBeenCalled();
+      expect(screen.getByText("2 selected")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: /delete selected/i }));
+      dialog = screen.getByRole("dialog", { name: "Delete 2 hosts?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Delete 2 hosts" }));
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith(["host-1", "host-2"]);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.queryByText("2 selected")).not.toBeInTheDocument();
+    });
+
+    it("keeps the delete confirmation and the selection when deleting fails", async () => {
+      await setupBulkMocks();
+      const mutateAsync = vi.fn().mockRejectedValue(new Error("database is down"));
+      mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult({ mutateAsync }));
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      await userEvent.click(screen.getByRole("button", { name: /delete selected/i }));
+      await userEvent.click(screen.getByRole("button", { name: "Delete 1 host" }));
+      expect(mutateAsync).toHaveBeenCalledOnce();
+      expect(screen.getByRole("dialog", { name: "Delete 1 host?" })).toBeInTheDocument();
+      expect(screen.getByText("1 selected")).toBeInTheDocument();
+    });
+
+    it("closes the delete confirmation when a refetch drops a selected host", async () => {
+      await setupBulkMocks();
+      const { rerender } = render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      await userEvent.click(screen.getByRole("button", { name: /delete selected/i }));
+      expect(screen.getByRole("dialog", { name: "Delete 1 host?" })).toBeInTheDocument();
+
+      mockUseHosts.mockReturnValue(
+        makeUseHostsResult({
+          data: {
+            data: mockHosts.slice(1),
+            pagination: { page: 1, page_size: 25, total_items: 2, total_pages: 1 },
+          },
+        }),
+      );
+      rerender(<HostsPage />);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      // Selecting another host does not bring it back.
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.2"));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
     it("offers every matching host once the whole page is selected", async () => {
       const { setType } = await setupBulkMocks();
       mockUseHosts.mockReturnValue(

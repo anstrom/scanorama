@@ -56,6 +56,7 @@ import {
 } from "../lib/device-types";
 import { ConfidenceCell, HostTags, OSCell, SkeletonRows } from "./hosts/list-parts";
 import {
+  BulkDeleteDialog,
   BulkDeviceTypeDialog,
   BulkOSDialog,
   ReclassifyAllDialog,
@@ -152,15 +153,17 @@ export function HostsPage() {
   } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanIPs, setBulkScanIPs] = useState<string[] | null>(null);
-  const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "reclassify" | null>(null);
+  const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "reclassify" | "delete" | null>(null);
   // The list filters (as a JSON key) for which the user chose "all matching
   // hosts" instead of the selected page; any filter change drops it.
   const [allMatchingKey, setAllMatchingKey] = useState<string | null>(null);
   // Clearing or replacing the selection also drops "all matching hosts",
-  // so selecting the page again never widens the scope by itself.
+  // so selecting the page again never widens the scope by itself. An open
+  // delete confirmation closes too: it was about the old selection.
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
     setAllMatchingKey(null);
+    setBulkDialog((open) => (open === "delete" ? null : open));
   }, []);
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
@@ -640,7 +643,7 @@ export function HostsPage() {
             onOS={canBulkOS ? () => setBulkDialog("os") : undefined}
             onScan={canScan && scannableSelectedIPs.length > 0 ? handleScanSelected : undefined}
             onAddToGroup={canAddToGroup ? (groupId) => void handleBulkAddToGroup(groupId) : undefined}
-            onDelete={canBulkDelete ? () => void handleBulkDelete() : undefined}
+            onDelete={canBulkDelete ? () => setBulkDialog("delete") : undefined}
             onClear={clearSelection}
           />
         )}
@@ -991,6 +994,14 @@ export function HostsPage() {
             setBulkDialog(null);
             clearSelection();
           }}
+        />
+      )}
+      {bulkDialog === "delete" && (
+        <BulkDeleteDialog
+          count={selectedIds.size}
+          deleting={isBulkDeleting}
+          onClose={() => setBulkDialog(null)}
+          onConfirm={() => void handleBulkDelete()}
         />
       )}
       {bulkDialog === "reclassify" && (
