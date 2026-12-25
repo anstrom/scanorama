@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { certificateUrgency } from "../lib/certificate-urgency";
+import { certificateObservation, certificateUrgency } from "../lib/certificate-urgency";
 
 function durationLabel(ms: number): string {
   // Round down so a countdown never reads longer than the time left (23h59m59.5s
@@ -18,6 +18,12 @@ export function CertificateLifetime({ start, end }: { start: string; end: string
   return lifetime > 0 ? <div>Lifetime: {durationLabel(lifetime)}</div> : null;
 }
 
+/** "2026-01-02 00:00:01 UTC" */
+function utcText(date: Date): string {
+  return `${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+}
+
+/** A time in the browser's zone and in UTC. */
 export function CertificateTime({ value }: { value: string }) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return <>Unknown</>;
@@ -26,14 +32,20 @@ export function CertificateTime({ value }: { value: string }) {
       {date.toLocaleString(undefined, {
         year: "numeric", month: "short", day: "numeric",
         hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
-      })}
+      })}{" "}
+      ({utcText(date)})
     </time>
   );
 }
 
+export function CertificateObserved({ value, now }: { value?: string; now: number }) {
+  const { text, stale } = certificateObservation(value, now);
+  return <span className={stale ? "text-warning" : "text-text-muted"}>{text}</span>;
+}
+
 export function CertificateExpiry({ value, observed }: { value: string; observed?: string }) {
-  // A rotated certificate must start with a fresh clock, even if its
-  // predecessor expired and the timer stopped while the panel was open.
+  // A rotated certificate must start with a fresh clock rather than show the
+  // time its predecessor last ticked.
   return <Countdown key={value} value={value} observed={observed} />;
 }
 
@@ -41,8 +53,10 @@ function Countdown({ value, observed }: { value: string; observed?: string }) {
   const [now, setNow] = useState(Date.now);
   const end = Date.parse(value);
   const remaining = end - now;
-  // Refresh only this label. Switch to second precision for the final hour.
-  const interval = remaining > 0 ? (remaining <= 3600000 ? 1000 : 60000) : 0;
+  // Refresh only this label, to the second in the final hour. It keeps ticking
+  // after expiry, since the observation still ages.
+  const finalHour = remaining > 0 && remaining <= 3600000;
+  const interval = !Number.isFinite(end) ? 0 : finalHour ? 1000 : 60000;
   useEffect(() => {
     if (!interval) return;
     const timer = setInterval(() => setNow(Date.now()), interval);
@@ -55,12 +69,16 @@ function Countdown({ value, observed }: { value: string; observed?: string }) {
     ? "expired when observed"
     : "past expiry · recheck needed";
   return (
-    <time
-      dateTime={new Date(end).toISOString()}
-      title={new Date(end).toISOString()}
-      className={urgency?.className}
-    >
-      {remaining > 0 ? durationLabel(remaining) : elapsed}
-    </time>
+    <>
+      <time
+        dateTime={new Date(end).toISOString()}
+        title={new Date(end).toISOString()}
+        className={urgency?.className}
+      >
+        {remaining > 0 ? durationLabel(remaining) : elapsed}
+      </time>
+      {" · "}
+      <CertificateObserved value={observed} now={now} />
+    </>
   );
 }

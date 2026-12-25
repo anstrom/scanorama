@@ -58,11 +58,17 @@ export function certificateName(c: ExpiringCertificate): string {
   return c.subject_cn || c.hostname || c.host_ip;
 }
 
-/** "expired", "expires today" or "expires in 3 days". */
+/**
+ * "has expired", "expires today" or "expires in 3 days". Only a certificate
+ * observed after its expiry has certainly expired: an earlier observation may
+ * predate a replacement.
+ */
 export function expiryText(c: ExpiringCertificate, now: number): string {
   const urgency = certificateUrgency(c.not_after, now);
   if (!urgency) return "has no valid expiry date";
-  if (urgency.level === "expired") return "has expired";
+  if (urgency.level === "expired") {
+    return Date.parse(c.scanned_at) >= Date.parse(c.not_after) ? "has expired" : "is past its expiry date";
+  }
   if (urgency.daysLeft === 0) return "expires within a day";
   return `expires in ${urgency.daysLeft} ${urgency.daysLeft === 1 ? "day" : "days"}`;
 }

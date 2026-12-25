@@ -613,6 +613,7 @@ describe("HomePage decisions", () => {
     subject_cn: `c${days}.example.com`,
     not_after: new Date(Date.now() + days * DAY + 60_000).toISOString(),
     days_left: days,
+    scanned_at: new Date(Date.now() - 60_000).toISOString(),
     ...extra,
   });
 
@@ -629,6 +630,15 @@ describe("HomePage decisions", () => {
       search: { hostId: HOST_ID, certPort: "443" },
     });
     expect(screen.getByText(`${ip}, port 443`)).toBeInTheDocument();
+    expect(screen.getByText("observed 1m ago")).toBeInTheDocument();
+  });
+
+  it("marks an old observation as stale in the certificate list", async () => {
+    mockQuery(useExpiringCerts, {
+      certificates: [cert(3, { scanned_at: new Date(Date.now() - 9 * DAY).toISOString() })],
+    });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByText("observed 9d ago, stale")).toBeInTheDocument();
   });
 
   it("collects certificates with more time left in one row", async () => {

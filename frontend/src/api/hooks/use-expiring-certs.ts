@@ -22,6 +22,7 @@ export interface ExpiringCertificate {
   subject_cn: string;
   not_after: string;
   days_left: number;
+  scanned_at: string;
 }
 
 export interface ExpiringCertificatesResponse {
