@@ -24,23 +24,19 @@ func NewSNMPRepository(db *DB) *SNMPRepository {
 	return &SNMPRepository{db: db}
 }
 
-// UpsertSNMPData inserts or replaces SNMP data for a host.
+// UpsertSNMPData inserts or replaces SNMP data for a host. Nil Interfaces mean
+// they could not be read: the stored ones are kept.
 func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, d *HostSNMPData) error {
 	if d.HostID == uuid.Nil {
 		return fmt.Errorf("host ID is required")
 	}
 	d.CollectedAt = time.Now().UTC()
 
-	interfaces := d.Interfaces
-	if interfaces == nil {
-		interfaces = JSONB("[]")
-	}
-
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO host_snmp_data
 			(host_id, sys_name, sys_descr, sys_location, sys_contact,
 			 sys_uptime, if_count, interfaces, community, collected_at, sys_object_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::jsonb, '[]'::jsonb),$9,$10,$11)
 		ON CONFLICT (host_id) DO UPDATE SET
 			sys_name     = EXCLUDED.sys_name,
 			sys_descr    = EXCLUDED.sys_descr,
@@ -49,11 +45,11 @@ func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, d *HostSNMPData) er
 			sys_contact  = EXCLUDED.sys_contact,
 			sys_uptime   = EXCLUDED.sys_uptime,
 			if_count     = EXCLUDED.if_count,
-			interfaces   = EXCLUDED.interfaces,
+			interfaces   = COALESCE($8::jsonb, host_snmp_data.interfaces),
 			community    = EXCLUDED.community,
 			collected_at = EXCLUDED.collected_at`,
 		d.HostID, d.SysName, d.SysDescr, d.SysLocation, d.SysContact,
-		d.SysUptime, d.IfCount, interfaces, d.Community, d.CollectedAt, d.SysObjectID)
+		d.SysUptime, d.IfCount, d.Interfaces, d.Community, d.CollectedAt, d.SysObjectID)
 	if err != nil {
 		return sanitizeDBError("upsert SNMP data", err)
 	}

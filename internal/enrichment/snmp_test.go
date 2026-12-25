@@ -2,11 +2,15 @@
 package enrichment
 
 import (
+	"bytes"
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,34 +77,257 @@ func TestSNMPEnricher_StoresSysNameFromUDPReply(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// snmpAgent is a device's SNMPv2c agent. It answers GET and GETNEXT, with
+// noSuchInstance for an OID it does not have, and refuses GETBULK with genErr,
+// as some devices do. mib must be in OID order.
+type snmpAgent struct {
+	mib []gosnmp.SnmpPDU
+	// refuse, if set, reports the requests to answer with genErr.
+	refuse func(request *gosnmp.SnmpPacket) bool
+}
+
+// start serves the agent on loopback until the test ends and returns its UDP
+// port. Over the wire, gosnmp decodes every value as it does a device's.
+func (a snmpAgent) start(t *testing.T) uint16 {
+	t.Helper()
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		_ = conn.Close()
+		<-done
+	})
+	go func() {
+		defer close(done)
+		buf := make([]byte, 65535)
+		for {
+			n, peer, err := conn.ReadFromUDP(buf)
+			if err != nil {
+				return // closed by the cleanup
+			}
+			request, err := (&gosnmp.GoSNMP{}).SnmpDecodePacket(buf[:n])
+			if !assert.NoError(t, err) {
+				continue
+			}
+			encoded, err := a.answer(request).MarshalMsg()
+			if !assert.NoError(t, err) {
+				continue
+			}
+			_, err = conn.WriteToUDP(encoded, peer)
+			assert.NoError(t, err)
+		}
+	}()
+	return conn.LocalAddr().(*net.UDPAddr).AddrPort().Port()
+}
+
+func (a snmpAgent) answer(request *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+	reply := &gosnmp.SnmpPacket{Version: request.Version, Community: request.Community,
+		RequestID: request.RequestID, PDUType: gosnmp.GetResponse}
+	if request.PDUType == gosnmp.GetBulkRequest || (a.refuse != nil && a.refuse(request)) {
+		reply.Error, reply.ErrorIndex = gosnmp.GenErr, 1
+		reply.Variables = request.Variables
+		return reply
+	}
+	for _, want := range request.Variables {
+		if request.PDUType == gosnmp.GetNextRequest {
+			reply.Variables = append(reply.Variables, a.next(want.Name))
+			continue
+		}
+		i := slices.IndexFunc(a.mib, func(v gosnmp.SnmpPDU) bool { return v.Name == want.Name })
+		if i < 0 {
+			reply.Variables = append(reply.Variables, gosnmp.SnmpPDU{Name: want.Name, Type: gosnmp.NoSuchInstance})
+			continue
+		}
+		reply.Variables = append(reply.Variables, a.mib[i])
+	}
+	return reply
+}
+
+// next returns the variable that follows oid, which is one the agent has or
+// the root of a column.
+func (a snmpAgent) next(oid string) gosnmp.SnmpPDU {
+	i := slices.IndexFunc(a.mib, func(v gosnmp.SnmpPDU) bool {
+		return v.Name == oid || strings.HasPrefix(v.Name, oid+".")
+	})
+	if i >= 0 && a.mib[i].Name == oid {
+		i++
+	}
+	if i < 0 || i == len(a.mib) {
+		return gosnmp.SnmpPDU{Name: oid, Type: gosnmp.EndOfMibView}
+	}
+	return a.mib[i]
+}
+
+// ifTableMIB returns ifNumber and an ifTable with the given interface indexes.
+// Each interface is named if<index> and is up, at 1 Gbps.
+func ifTableMIB(indexes ...int) []gosnmp.SnmpPDU {
+	mib := []gosnmp.SnmpPDU{{Name: oidIfNumber, Type: gosnmp.Integer, Value: len(indexes)}}
+	column := func(oid string, ber gosnmp.Asn1BER, value func(i int) any) {
+		for _, i := range indexes {
+			mib = append(mib, gosnmp.SnmpPDU{Name: fmt.Sprintf("%s.%d", oid, i), Type: ber, Value: value(i)})
+		}
+	}
+	column(oidIfDescr, gosnmp.OctetString, func(i int) any { return fmt.Appendf(nil, "if%d", i) })
+	column(oidIfSpeed, gosnmp.Gauge32, func(int) any { return uint32(1_000_000_000) })
+	column(oidIfPhysAddr, gosnmp.OctetString, func(i int) any {
+		return []byte{0x02, 0x00, 0x5e, 0x10, 0x00, byte(i)}
+	})
+	column(oidIfAdminStatus, gosnmp.Integer, func(int) any { return ifOperStatusUp })
+	column(oidIfOperStatus, gosnmp.Integer, func(int) any { return ifOperStatusUp })
+	column(oidIfInOctets, gosnmp.Counter32, func(i int) any { return uint32(1000 + i) })
+	column(oidIfOutOctets, gosnmp.Counter32, func(i int) any { return uint32(2000 + i) })
+	return mib
+}
+
+// enrichedInterfaces runs EnrichHost against agent. It returns the interfaces
+// it stores, nil when it leaves the stored ones alone, and what it logs.
+func enrichedInterfaces(t *testing.T, agent snmpAgent) (ifaces []db.SNMPInterface, logged string) {
+	t.Helper()
+	port := agent.start(t)
+	mockDB, mock := newNetworkMockDB(t)
+	var stored capturedJSON
+	args := make([]driver.Value, 11)
+	for i := range args {
+		args[i] = sqlmock.AnyArg()
+	}
+	args[7] = &stored // interfaces
+	mock.ExpectExec(`INSERT INTO host_snmp_data`).WithArgs(args...).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	require.NoError(t, NewSNMPEnricher(db.NewSNMPRepository(mockDB), logger).
+		EnrichHost(ctx, SNMPTarget{HostID: uuid.New(), IP: "127.0.0.1", Port: port}))
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	if stored == nil {
+		return nil, logs.String()
+	}
+	require.NoError(t, json.Unmarshal(stored, &ifaces))
+	return ifaces, logs.String()
+}
+
+// capturedJSON is a sqlmock argument that keeps the JSON it is given.
+type capturedJSON []byte
+
+func (c *capturedJSON) Match(v driver.Value) bool {
+	switch v := v.(type) {
+	case nil:
+		*c = nil
+	case []byte:
+		*c = slices.Clone(v)
+	case string:
+		*c = capturedJSON(v)
+	default:
+		return false
+	}
+	return true
+}
+
+func TestEnrichHost_StoresInterfacesAtSparseIndexes(t *testing.T) {
+	ifaces, logs := enrichedInterfaces(t, snmpAgent{mib: ifTableMIB(1, 5, 10001)})
+
+	assert.Equal(t, []db.SNMPInterface{
+		{Name: "if1", AdminStatus: "up", Status: "up", Speed: 1000,
+			MAC: "02:00:5e:10:00:01", RxBytes: 1001, TxBytes: 2001},
+		{Name: "if5", AdminStatus: "up", Status: "up", Speed: 1000,
+			MAC: "02:00:5e:10:00:05", RxBytes: 1005, TxBytes: 2005},
+		{Name: "if10001", AdminStatus: "up", Status: "up", Speed: 1000,
+			MAC: "02:00:5e:10:00:11", RxBytes: 11001, TxBytes: 12001},
+	}, ifaces)
+	assert.Empty(t, logs)
+}
+
+func TestEnrichHost_LeavesOutColumnsTheDeviceLacks(t *testing.T) {
+	mib := slices.DeleteFunc(ifTableMIB(1), func(v gosnmp.SnmpPDU) bool {
+		return strings.HasPrefix(v.Name, oidIfOperStatus+".") || strings.HasPrefix(v.Name, oidIfPhysAddr+".")
+	})
+
+	ifaces, _ := enrichedInterfaces(t, snmpAgent{mib: mib})
+	assert.Equal(t, []db.SNMPInterface{
+		{Name: "if1", AdminStatus: "up", Speed: 1000, RxBytes: 1001, TxBytes: 2001},
+	}, ifaces)
+}
+
+func TestEnrichHost_CapsInterfaces(t *testing.T) {
+	indexes := make([]int, snmpMaxInterfaces+10)
+	for i := range indexes {
+		indexes[i] = 101 + i
+	}
+
+	ifaces, logs := enrichedInterfaces(t, snmpAgent{mib: ifTableMIB(indexes...)})
+
+	require.Len(t, ifaces, snmpMaxInterfaces)
+	assert.Equal(t, "if101", ifaces[0].Name)
+	last := ifaces[snmpMaxInterfaces-1]
+	assert.Equal(t, "if164", last.Name)
+	assert.Equal(t, uint64(2164), last.TxBytes, "every batch must be fetched")
+	assert.Empty(t, logs)
+}
+
+func TestEnrichHost_NoInterfaces(t *testing.T) {
+	ifaces, logs := enrichedInterfaces(t, snmpAgent{mib: ifTableMIB()})
+	assert.Equal(t, []db.SNMPInterface{}, ifaces, "the device has none, so stored ones must go")
+	assert.Empty(t, logs)
+}
+
+func TestEnrichHost_KeepsStoredInterfacesWhenTheWalkFails(t *testing.T) {
+	for name, agent := range map[string]snmpAgent{
+		"no interface table": {mib: []gosnmp.SnmpPDU{{Name: oidIfNumber, Type: gosnmp.Integer, Value: 2}}},
+		"GETNEXT refused": {mib: ifTableMIB(1, 5), refuse: func(request *gosnmp.SnmpPacket) bool {
+			return request.PDUType == gosnmp.GetNextRequest
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ifaces, logs := enrichedInterfaces(t, agent)
+			assert.Nil(t, ifaces)
+			assert.Contains(t, logs, "interface walk incomplete")
+			assert.Contains(t, logs, "found=0 if_number=2")
+		})
+	}
+}
+
+func TestEnrichHost_StoresInterfacesFoundBeforeTheWalkFails(t *testing.T) {
+	agent := snmpAgent{mib: ifTableMIB(1, 5, 7), refuse: func(request *gosnmp.SnmpPacket) bool {
+		return request.PDUType == gosnmp.GetNextRequest && request.Variables[0].Name == oidIfDescr+".5"
+	}}
+
+	ifaces, logs := enrichedInterfaces(t, agent)
+
+	require.Len(t, ifaces, 2)
+	assert.Equal(t, "if1", ifaces[0].Name)
+	assert.Equal(t, "if5", ifaces[1].Name)
+	assert.Equal(t, "02:00:5e:10:00:05", ifaces[1].MAC)
+	assert.Contains(t, logs, "found=2 if_number=3")
+}
+
+func TestEnrichHost_WarnsWhenABatchIsRefused(t *testing.T) {
+	agent := snmpAgent{mib: ifTableMIB(1), refuse: func(request *gosnmp.SnmpPacket) bool {
+		return request.PDUType == gosnmp.GetRequest && request.Variables[0].Name == oidIfAdminStatus+".1"
+	}}
+
+	ifaces, logs := enrichedInterfaces(t, agent)
+
+	assert.Equal(t, []db.SNMPInterface{{Name: "if1"}}, ifaces)
+	assert.Contains(t, logs, "interface batch refused")
+	assert.Contains(t, logs, "status=GenErr")
+}
+
 // ── buildIfOIDs ───────────────────────────────────────────────────────────────
 
 func TestBuildIfOIDs(t *testing.T) {
-	oids := buildIfOIDs(2)
-	require.Len(t, oids, 14, "count=2 should produce 14 OIDs (7 per interface)")
-
-	// First interface OIDs — order: descr, adminStatus, operStatus, speed, physAddr, inOctets, outOctets.
-	assert.Equal(t, fmt.Sprintf("%s.1", oidIfDescr), oids[0])
-	assert.Equal(t, fmt.Sprintf("%s.1", oidIfAdminStatus), oids[1])
-	assert.Equal(t, fmt.Sprintf("%s.1", oidIfOperStatus), oids[2])
-	assert.Equal(t, fmt.Sprintf("%s.1", oidIfSpeed), oids[3])
-	assert.Equal(t, fmt.Sprintf("%s.1", oidIfPhysAddr), oids[4])
-	assert.Equal(t, fmt.Sprintf("%s.1", oidIfInOctets), oids[5])
-	assert.Equal(t, fmt.Sprintf("%s.1", oidIfOutOctets), oids[6])
-
-	// Second interface OIDs.
-	assert.Equal(t, fmt.Sprintf("%s.2", oidIfDescr), oids[7])
-	assert.Equal(t, fmt.Sprintf("%s.2", oidIfAdminStatus), oids[8])
-	assert.Equal(t, fmt.Sprintf("%s.2", oidIfOperStatus), oids[9])
-	assert.Equal(t, fmt.Sprintf("%s.2", oidIfSpeed), oids[10])
-	assert.Equal(t, fmt.Sprintf("%s.2", oidIfPhysAddr), oids[11])
-	assert.Equal(t, fmt.Sprintf("%s.2", oidIfInOctets), oids[12])
-	assert.Equal(t, fmt.Sprintf("%s.2", oidIfOutOctets), oids[13])
+	assert.Equal(t, []string{
+		oidIfAdminStatus + ".1", oidIfOperStatus + ".1", oidIfSpeed + ".1",
+		oidIfPhysAddr + ".1", oidIfInOctets + ".1", oidIfOutOctets + ".1",
+		oidIfAdminStatus + ".10001", oidIfOperStatus + ".10001", oidIfSpeed + ".10001",
+		oidIfPhysAddr + ".10001", oidIfInOctets + ".10001", oidIfOutOctets + ".10001",
+	}, buildIfOIDs([]int{1, 10001}))
 }
 
-func TestBuildIfOIDs_Zero(t *testing.T) {
-	oids := buildIfOIDs(0)
-	assert.Empty(t, oids)
+func TestBuildIfOIDs_Empty(t *testing.T) {
+	assert.Empty(t, buildIfOIDs(nil))
 }
 
 // ── indexFromOID ──────────────────────────────────────────────────────────────
@@ -128,17 +355,19 @@ func TestIndexFromOID(t *testing.T) {
 // ── formatMAC ─────────────────────────────────────────────────────────────────
 
 func TestFormatMAC(t *testing.T) {
-	t.Run("valid 6-byte raw string", func(t *testing.T) {
+	t.Run("valid 6 bytes", func(t *testing.T) {
 		raw := "\x00\x1a\x2b\x3c\x4d\x5e"
+		assert.Equal(t, "00:1a:2b:3c:4d:5e", formatMAC([]byte(raw)))
 		assert.Equal(t, "00:1a:2b:3c:4d:5e", formatMAC(raw))
 	})
 
 	t.Run("wrong length returns empty", func(t *testing.T) {
-		assert.Equal(t, "", formatMAC("\x00\x1a"))
+		assert.Equal(t, "", formatMAC([]byte("\x00\x1a")))
 	})
 
-	t.Run("empty string returns empty", func(t *testing.T) {
-		assert.Equal(t, "", formatMAC(""))
+	t.Run("empty value returns empty", func(t *testing.T) {
+		assert.Equal(t, "", formatMAC([]byte{}))
+		assert.Equal(t, "", formatMAC(nil))
 	})
 }
 
@@ -217,21 +446,30 @@ func TestParseSystemOIDs_UnknownOID(t *testing.T) {
 
 func TestApplyIfPDU_Descr(t *testing.T) {
 	entry := &ifData{}
-	pdu := gosnmp.SnmpPDU{Name: oidIfDescr + ".1", Value: "eth0"}
+	pdu := gosnmp.SnmpPDU{Name: oidIfDescr + ".1", Type: gosnmp.OctetString, Value: []byte("eth0")}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, "eth0", entry.name)
 }
 
+// A NUL, which Windows appends to ifDescr, or invalid UTF-8 must not reach the
+// jsonb column.
+func TestApplyIfPDU_DescrCleaned(t *testing.T) {
+	entry := &ifData{}
+	pdu := gosnmp.SnmpPDU{Name: oidIfDescr + ".1", Type: gosnmp.OctetString, Value: []byte("caf\xe9 0\x00")}
+	applyIfPDU(entry, pdu)
+	assert.Equal(t, "caf\uFFFD 0", entry.name)
+}
+
 func TestApplyIfPDU_OperStatus_Up(t *testing.T) {
 	entry := &ifData{}
-	pdu := gosnmp.SnmpPDU{Name: oidIfOperStatus + ".1", Value: uint32(1)}
+	pdu := gosnmp.SnmpPDU{Name: oidIfOperStatus + ".1", Type: gosnmp.Integer, Value: 1}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, "up", entry.status)
 }
 
 func TestApplyIfPDU_OperStatus_Down(t *testing.T) {
 	entry := &ifData{}
-	pdu := gosnmp.SnmpPDU{Name: oidIfOperStatus + ".1", Value: uint32(2)}
+	pdu := gosnmp.SnmpPDU{Name: oidIfOperStatus + ".1", Type: gosnmp.Integer, Value: 2}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, "down", entry.status)
 }
@@ -239,43 +477,43 @@ func TestApplyIfPDU_OperStatus_Down(t *testing.T) {
 func TestApplyIfPDU_Speed(t *testing.T) {
 	entry := &ifData{}
 	// 1 Gbps = 1_000_000_000 bps → 1000 Mbps
-	pdu := gosnmp.SnmpPDU{Name: oidIfSpeed + ".1", Value: uint64(1_000_000_000)}
+	pdu := gosnmp.SnmpPDU{Name: oidIfSpeed + ".1", Type: gosnmp.Gauge32, Value: uint(1_000_000_000)}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, uint(1000), entry.speed)
 }
 
 func TestApplyIfPDU_PhysAddr(t *testing.T) {
 	entry := &ifData{}
-	raw := "\x00\x1a\x2b\x3c\x4d\x5e"
-	pdu := gosnmp.SnmpPDU{Name: oidIfPhysAddr + ".1", Value: raw}
+	raw := []byte{0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e}
+	pdu := gosnmp.SnmpPDU{Name: oidIfPhysAddr + ".1", Type: gosnmp.OctetString, Value: raw}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, "00:1a:2b:3c:4d:5e", entry.mac)
 }
 
 func TestApplyIfPDU_AdminStatus_Up(t *testing.T) {
 	entry := &ifData{}
-	pdu := gosnmp.SnmpPDU{Name: oidIfAdminStatus + ".1", Value: uint32(1)}
+	pdu := gosnmp.SnmpPDU{Name: oidIfAdminStatus + ".1", Type: gosnmp.Integer, Value: 1}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, "up", entry.adminStatus)
 }
 
 func TestApplyIfPDU_AdminStatus_Down(t *testing.T) {
 	entry := &ifData{}
-	pdu := gosnmp.SnmpPDU{Name: oidIfAdminStatus + ".1", Value: uint32(2)}
+	pdu := gosnmp.SnmpPDU{Name: oidIfAdminStatus + ".1", Type: gosnmp.Integer, Value: 2}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, "down", entry.adminStatus)
 }
 
 func TestApplyIfPDU_RxBytes(t *testing.T) {
 	entry := &ifData{}
-	pdu := gosnmp.SnmpPDU{Name: oidIfInOctets + ".1", Value: uint32(1_000_000)}
+	pdu := gosnmp.SnmpPDU{Name: oidIfInOctets + ".1", Type: gosnmp.Counter32, Value: uint(1_000_000)}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, uint64(1_000_000), entry.rxBytes)
 }
 
 func TestApplyIfPDU_TxBytes(t *testing.T) {
 	entry := &ifData{}
-	pdu := gosnmp.SnmpPDU{Name: oidIfOutOctets + ".1", Value: uint32(2_000_000)}
+	pdu := gosnmp.SnmpPDU{Name: oidIfOutOctets + ".1", Type: gosnmp.Counter32, Value: uint(2_000_000)}
 	applyIfPDU(entry, pdu)
 	assert.Equal(t, uint64(2_000_000), entry.txBytes)
 }
@@ -298,15 +536,15 @@ func TestApplyIfPDU_Unknown(t *testing.T) {
 
 func TestParseIfPDUs(t *testing.T) {
 	vars := []gosnmp.SnmpPDU{
-		{Name: oidIfDescr + ".1", Value: "eth0"},
-		{Name: oidIfOperStatus + ".1", Value: uint32(1)},
-		{Name: oidIfSpeed + ".1", Value: uint64(1_000_000_000)},
-		{Name: oidIfPhysAddr + ".1", Value: "\xaa\xbb\xcc\xdd\xee\xff"},
-		{Name: oidIfDescr + ".2", Value: "lo"},
-		{Name: oidIfOperStatus + ".2", Value: uint32(1)},
+		{Name: oidIfDescr + ".1", Type: gosnmp.OctetString, Value: []byte("eth0")},
+		{Name: oidIfOperStatus + ".1", Type: gosnmp.Integer, Value: 1},
+		{Name: oidIfSpeed + ".1", Type: gosnmp.Gauge32, Value: uint(1_000_000_000)},
+		{Name: oidIfPhysAddr + ".1", Type: gosnmp.OctetString, Value: []byte("\xaa\xbb\xcc\xdd\xee\xff")},
+		{Name: oidIfDescr + ".2", Type: gosnmp.OctetString, Value: []byte("lo")},
+		{Name: oidIfOperStatus + ".2", Type: gosnmp.Integer, Value: 1},
 	}
 
-	byIndex := parseIfPDUs(vars, 2)
+	byIndex := parseIfPDUs(vars)
 	require.Len(t, byIndex, 2)
 
 	iface1 := byIndex[1]
@@ -326,26 +564,35 @@ func TestParseIfPDUs_ZeroIndexSkipped(t *testing.T) {
 	// A PDU whose OID ends in a non-numeric segment should be skipped (index==0).
 	vars := []gosnmp.SnmpPDU{
 		{Name: ".1.3.6.1.2.1.2.2.1.2.abc", Value: "orphan"}, // non-numeric → index 0
-		{Name: oidIfDescr + ".1", Value: "eth0"},
+		{Name: oidIfDescr + ".1", Type: gosnmp.OctetString, Value: []byte("eth0")},
 	}
-	byIndex := parseIfPDUs(vars, 2)
+	byIndex := parseIfPDUs(vars)
 	assert.Len(t, byIndex, 1)
 	assert.NotNil(t, byIndex[1])
+}
+
+func TestParseIfPDUs_SkipsMissingInstances(t *testing.T) {
+	vars := []gosnmp.SnmpPDU{
+		{Name: oidIfDescr + ".1", Type: gosnmp.OctetString, Value: []byte("lo")},
+		{Name: oidIfOperStatus + ".1", Type: gosnmp.NoSuchInstance},
+		{Name: oidIfDescr + ".2", Type: gosnmp.NoSuchInstance},
+		{Name: oidIfOperStatus + ".2", Type: gosnmp.NoSuchObject},
+	}
+	assert.Equal(t, map[int]*ifData{1: {name: "lo"}}, parseIfPDUs(vars))
 }
 
 // ── buildIfSlice ──────────────────────────────────────────────────────────────
 
 func TestBuildIfSlice_Ordered(t *testing.T) {
-	// Sparse map: only indices 1 and 3 present out of count=3.
 	byIndex := map[int]*ifData{
 		1: {
 			name: "eth0", adminStatus: "up", status: "up",
 			speed: 1000, mac: "aa:bb:cc:dd:ee:ff", rxBytes: 500, txBytes: 250,
 		},
-		3: {name: "eth2", adminStatus: "up", status: "down", speed: 100},
+		10001: {name: "eth2", adminStatus: "up", status: "down", speed: 100},
 	}
 
-	ifaces := buildIfSlice(byIndex, 3)
+	ifaces := buildIfSlice(byIndex)
 	require.Len(t, ifaces, 2)
 	assert.Equal(t, "eth0", ifaces[0].Name)
 	assert.Equal(t, "up", ifaces[0].AdminStatus)
@@ -357,7 +604,7 @@ func TestBuildIfSlice_Ordered(t *testing.T) {
 }
 
 func TestBuildIfSlice_Empty(t *testing.T) {
-	ifaces := buildIfSlice(map[int]*ifData{}, 3)
+	ifaces := buildIfSlice(map[int]*ifData{})
 	assert.Empty(t, ifaces)
 }
 
