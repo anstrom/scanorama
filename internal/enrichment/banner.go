@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,6 +43,7 @@ const (
 	zgrabUserAgent    = "Mozilla/5.0 zgrab/0.x"
 	zgrabMaxSizeKB    = 64
 	zgrabMaxRedirects = 3
+	zgrabNextProtos   = "h2,http/1.1"
 
 	serviceSSH   = "ssh"
 	serviceHTTP  = "http"
@@ -416,18 +418,33 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 
 // ── ZGrab2 scanners ──────────────────────────────────────────────────────────
 
-// zgrabHTTPScanner builds a configured zgrab2 HTTP scanner and its dialer group.
-// useHTTPS controls whether TLS is used for the initial connection. The dialer
-// group only dials targetIP (see pinDialsToTarget).
-func zgrabHTTPScanner(
-	targetIP net.IP, port int, useHTTPS bool,
-) (*zgrabhttp.Scanner, *zgrab2.DialerGroup, error) {
+// The zgrab2 HTTP scanners, shared by all banner grabs. They are built once, at
+// package initialization, because building one changes the process's global
+// logger (see newZGrabHTTPScanner).
+var (
+	zgrabPlainHTTPScanner = newZGrabHTTPScanner(false)
+	zgrabHTTPSScanner     = newZGrabHTTPScanner(true)
+)
+
+// newZGrabHTTPScanner builds a zgrab2 HTTP scanner. useHTTPS controls whether
+// TLS is used for the initial connection.
+//
+// zgrab2's Init points Go's global logger at io.Discard, which silences the log
+// package and slog.Default() for the whole process. The writer is put back
+// here, but lines logged by other goroutines in between are lost, so only call
+// this during package initialization, never from a banner grab.
+//
+// It panics when zgrab2 rejects the flags. They are all fixed here, so that can
+// only follow a change to them or to zgrab2.
+func newZGrabHTTPScanner(useHTTPS bool) *zgrabhttp.Scanner {
 	flags := &zgrabhttp.Flags{
 		BaseFlags: zgrab2.BaseFlags{
-			Port:           uint(port),
 			ConnectTimeout: bannerDialTimeout,
 			TargetTimeout:  bannerDialTimeout + bannerReadTimeout,
 		},
+		// The value zgrab2 defaults to. Left empty, each scan would fill it in,
+		// which is a data race between scans that share the scanner.
+		TLSFlags:     zgrab2.TLSFlags{NextProtos: zgrabNextProtos},
 		UseHTTPS:     useHTTPS,
 		UserAgent:    zgrabUserAgent,
 		MaxSize:      zgrabMaxSizeKB,
@@ -436,12 +453,26 @@ func zgrabHTTPScanner(
 		Endpoint:     "/",
 	}
 
+	logWriter := log.Writer()
+	defer log.SetOutput(logWriter)
+
 	scanner := new(zgrabhttp.Scanner)
 	if err := scanner.Init(flags); err != nil {
-		return nil, nil, fmt.Errorf("init scanner: %w", err)
+		panic(fmt.Sprintf("init zgrab2 HTTP scanner: %v", err))
 	}
 	if err := scanner.InitPerSender(0); err != nil {
-		return nil, nil, fmt.Errorf("init per-sender: %w", err)
+		panic(fmt.Sprintf("init zgrab2 HTTP scanner per sender: %v", err))
+	}
+	return scanner
+}
+
+// zgrabHTTPScanner returns the shared zgrab2 HTTP scanner and a new dialer group
+// for one grab. useHTTPS controls whether TLS is used for the initial
+// connection. The dialer group only dials targetIP (see pinDialsToTarget).
+func zgrabHTTPScanner(targetIP net.IP, useHTTPS bool) (*zgrabhttp.Scanner, *zgrab2.DialerGroup, error) {
+	scanner := zgrabPlainHTTPScanner
+	if useHTTPS {
+		scanner = zgrabHTTPSScanner
 	}
 
 	dialGroup, err := scanner.GetDialerGroupConfig().GetDefaultDialerGroupFromConfig()
@@ -502,7 +533,7 @@ func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port
 	if ip == nil {
 		return fmt.Errorf("invalid IP: %s", t.IP)
 	}
-	scanner, dialGroup, err := zgrabHTTPScanner(ip, port, true)
+	scanner, dialGroup, err := zgrabHTTPScanner(ip, true)
 	if err != nil {
 		return fmt.Errorf("build scanner: %w", err)
 	}
@@ -541,7 +572,7 @@ func (g *BannerGrabber) grabZGrabHTTP(ctx context.Context, t BannerTarget, port 
 	if ip == nil {
 		return fmt.Errorf("invalid IP: %s", t.IP)
 	}
-	scanner, dialGroup, err := zgrabHTTPScanner(ip, port, false)
+	scanner, dialGroup, err := zgrabHTTPScanner(ip, false)
 	if err != nil {
 		return fmt.Errorf("build scanner: %w", err)
 	}

@@ -9,6 +9,8 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"fmt"
+	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -61,6 +63,21 @@ func TestGrabZGrabHTTP_StoresTitle(t *testing.T) {
 	raw, title := grabHTTPBanner(t, addr)
 	assert.Equal(t, "RouterOS v7", title.String())
 	assert.Equal(t, "HTTP 200 http - RouterOS v7", raw.String())
+}
+
+// zgrab2 can discard the output of Go's global logger, which the scheduler and
+// every slog.Default() component write through. A grab must not do that.
+func TestGrabZGrabHTTP_KeepsGlobalLogger(t *testing.T) {
+	buf := captureGlobalLog(t)
+	addr := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<title>any</title>"))
+	})
+
+	grabHTTPBanner(t, addr)
+
+	assert.Same(t, buf, log.Writer())
+	slog.Default().Warn("logged after the grab")
+	assert.Contains(t, buf.String(), "logged after the grab")
 }
 
 func TestGrabZGrabHTTP_NoTitle(t *testing.T) {
