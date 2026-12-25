@@ -4,9 +4,12 @@ package enrichment
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +24,7 @@ const (
 	snmpTimeout       = 5 * time.Second
 	snmpCommunityStr  = "public"
 	snmpMaxInterfaces = 64
-	ifOIDsPerEntry    = 7
+	ifOIDsPerEntry    = 6  // columns fetched for each interface besides ifDescr
 	snmpMaxOIDsPerGet = 60 // gosnmp hard limit per Get() call
 	bitsPerMbps       = 1_000_000
 	macAddrBytes      = 6
@@ -175,9 +178,11 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 
 	data := parseSystemOIDs(result.Variables)
 
-	// Best-effort interface walk — ignore errors.
-	ifaces := e.walkInterfaces(g, data)
-	data.Interfaces = marshalInterfaces(ifaces)
+	// Best effort: when the interfaces cannot be read, Interfaces stays nil and
+	// the stored ones are kept.
+	if ifaces := e.walkInterfaces(g, data); ifaces != nil {
+		data.Interfaces = marshalInterfaces(ifaces)
+	}
 
 	data.HostID = target.HostID
 
@@ -189,38 +194,76 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 	return nil
 }
 
-// walkInterfaces performs a lightweight walk of the IF-MIB interface table.
-// OIDs are batched into groups of snmpMaxOIDsPerGet (60) to stay within
-// gosnmp's hard per-Get limit.
+// errIfLimitReached stops the ifDescr walk at snmpMaxInterfaces.
+var errIfLimitReached = stderrors.New("interface limit reached")
+
+// walkInterfaces reads the IF-MIB interface table. It walks ifDescr to find
+// the interface indexes, which need not run from 1 to ifNumber, then fetches
+// the other columns for the first snmpMaxInterfaces of them. It returns nil
+// when the device has interfaces but none could be read.
 func (e *SNMPEnricher) walkInterfaces(g *gosnmp.GoSNMP, data *db.HostSNMPData) []db.SNMPInterface {
 	if data.IfCount == nil || *data.IfCount == 0 {
+		return []db.SNMPInterface{}
+	}
+
+	vars := e.walkIfDescr(g, *data.IfCount)
+	if len(vars) == 0 {
 		return nil
 	}
-
-	count := min(*data.IfCount, snmpMaxInterfaces)
-
-	oids := buildIfOIDs(count)
-	var allVars []gosnmp.SnmpPDU
-	for i := 0; i < len(oids); i += snmpMaxOIDsPerGet {
-		end := min(i+snmpMaxOIDsPerGet, len(oids))
-		result, err := g.Get(oids[i:end])
-		if err != nil {
-			e.logger.Warn("snmp: interface batch failed", "err", err)
-			continue
-		}
-		allVars = append(allVars, result.Variables...)
+	indexes := make([]int, len(vars))
+	for i, v := range vars {
+		indexes[i] = indexFromOID(v.Name)
 	}
 
-	byIndex := parseIfPDUs(allVars, count)
-	return buildIfSlice(byIndex, count)
+	// gosnmp refuses more than snmpMaxOIDsPerGet OIDs in one Get.
+	for batch := range slices.Chunk(buildIfOIDs(indexes), snmpMaxOIDsPerGet) {
+		result, err := g.Get(batch)
+		if err != nil {
+			e.logger.Warn("snmp: interface batch failed", "ip", g.Target, "err", err)
+			continue
+		}
+		if result.Error != gosnmp.NoError {
+			e.logger.Warn("snmp: interface batch refused", "ip", g.Target, "status", result.Error.String())
+			continue
+		}
+		vars = append(vars, result.Variables...)
+	}
+
+	return buildIfSlice(parseIfPDUs(vars))
 }
 
-// buildIfOIDs returns per-index OIDs for descr, adminStatus, operStatus, speed, physAddr, inOctets, outOctets.
-func buildIfOIDs(count int) []string {
-	oids := make([]string, 0, count*ifOIDsPerEntry)
-	for i := 1; i <= count; i++ {
+// walkIfDescr returns the ifDescr of the first snmpMaxInterfaces interfaces.
+// It uses GETNEXT, because some agents refuse GETBULK or send no reply as
+// large as it asks for. A walk that ends early returns what it found. gosnmp
+// reports no error when an SNMP error status ends the walk, so the count is
+// compared with ifNumber.
+func (e *SNMPEnricher) walkIfDescr(g *gosnmp.GoSNMP, ifNumber int) []gosnmp.SnmpPDU {
+	vars := make([]gosnmp.SnmpPDU, 0, snmpMaxInterfaces)
+	err := g.Walk(oidIfDescr, func(v gosnmp.SnmpPDU) error {
+		if indexFromOID(v.Name) != 0 {
+			vars = append(vars, v)
+		}
+		if len(vars) == snmpMaxInterfaces {
+			return errIfLimitReached
+		}
+		return nil
+	})
+	if stderrors.Is(err, errIfLimitReached) {
+		return vars
+	}
+	if err != nil || len(vars) < min(ifNumber, snmpMaxInterfaces) {
+		e.logger.Warn("snmp: interface walk incomplete",
+			"ip", g.Target, "found", len(vars), "if_number", ifNumber, "err", err)
+	}
+	return vars
+}
+
+// buildIfOIDs returns the OIDs of adminStatus, operStatus, speed, physAddr,
+// inOctets and outOctets for each interface index.
+func buildIfOIDs(indexes []int) []string {
+	oids := make([]string, 0, len(indexes)*ifOIDsPerEntry)
+	for _, i := range indexes {
 		oids = append(oids,
-			fmt.Sprintf("%s.%d", oidIfDescr, i),
 			fmt.Sprintf("%s.%d", oidIfAdminStatus, i),
 			fmt.Sprintf("%s.%d", oidIfOperStatus, i),
 			fmt.Sprintf("%s.%d", oidIfSpeed, i),
@@ -242,10 +285,14 @@ type ifData struct {
 	txBytes     uint64
 }
 
-// parseIfPDUs groups SNMP variables by interface index.
-func parseIfPDUs(vars []gosnmp.SnmpPDU, count int) map[int]*ifData {
-	byIndex := make(map[int]*ifData, count)
+// parseIfPDUs groups SNMP variables by interface index. It skips variables
+// without a value, such as noSuchInstance answers.
+func parseIfPDUs(vars []gosnmp.SnmpPDU) map[int]*ifData {
+	byIndex := make(map[int]*ifData)
 	for _, v := range vars {
+		if v.Value == nil {
+			continue
+		}
 		idx := indexFromOID(v.Name)
 		if idx == 0 {
 			continue
@@ -283,9 +330,7 @@ func ifStatusString(code int64) string {
 func applyIfPDU(entry *ifData, v gosnmp.SnmpPDU) {
 	switch {
 	case strings.HasPrefix(v.Name, oidIfDescr+"."):
-		if s, ok := v.Value.(string); ok {
-			entry.name = s
-		}
+		entry.name = snmpText(v.Value)
 	case strings.HasPrefix(v.Name, oidIfAdminStatus+"."):
 		entry.adminStatus = ifStatusString(gosnmp.ToBigInt(v.Value).Int64())
 	case strings.HasPrefix(v.Name, oidIfOperStatus+"."):
@@ -294,9 +339,7 @@ func applyIfPDU(entry *ifData, v gosnmp.SnmpPDU) {
 		bps := gosnmp.ToBigInt(v.Value).Uint64()
 		entry.speed = uint(bps / bitsPerMbps)
 	case strings.HasPrefix(v.Name, oidIfPhysAddr+"."):
-		if raw, ok := v.Value.(string); ok {
-			entry.mac = formatMAC(raw)
-		}
+		entry.mac = formatMAC(v.Value)
 	case strings.HasPrefix(v.Name, oidIfInOctets+"."):
 		entry.rxBytes = gosnmp.ToBigInt(v.Value).Uint64()
 	case strings.HasPrefix(v.Name, oidIfOutOctets+"."):
@@ -304,23 +347,36 @@ func applyIfPDU(entry *ifData, v gosnmp.SnmpPDU) {
 	}
 }
 
-// buildIfSlice converts the byIndex map to an ordered slice.
-func buildIfSlice(byIndex map[int]*ifData, count int) []db.SNMPInterface {
-	ifaces := make([]db.SNMPInterface, 0, count)
-	for i := 1; i <= count; i++ {
-		if d, ok := byIndex[i]; ok {
-			ifaces = append(ifaces, db.SNMPInterface{
-				Name:        d.name,
-				AdminStatus: d.adminStatus,
-				Status:      d.status,
-				Speed:       d.speed,
-				MAC:         d.mac,
-				RxBytes:     d.rxBytes,
-				TxBytes:     d.txBytes,
-			})
-		}
+// buildIfSlice converts the byIndex map to a slice ordered by index.
+func buildIfSlice(byIndex map[int]*ifData) []db.SNMPInterface {
+	ifaces := make([]db.SNMPInterface, 0, len(byIndex))
+	for _, i := range slices.Sorted(maps.Keys(byIndex)) {
+		d := byIndex[i]
+		ifaces = append(ifaces, db.SNMPInterface{
+			Name:        d.name,
+			AdminStatus: d.adminStatus,
+			Status:      d.status,
+			Speed:       d.speed,
+			MAC:         d.mac,
+			RxBytes:     d.rxBytes,
+			TxBytes:     d.txBytes,
+		})
 	}
 	return ifaces
+}
+
+// snmpText returns an OctetString value as text PostgreSQL accepts, without
+// NUL and with invalid UTF-8 replaced. gosnmp decodes an OctetString as
+// []byte.
+func snmpText(value any) string {
+	var s string
+	switch v := value.(type) {
+	case []byte:
+		s = string(v)
+	case string:
+		s = v
+	}
+	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "\uFFFD")
 }
 
 // parseSystemOIDs converts SNMP GET variables into HostSNMPData fields.
@@ -329,7 +385,7 @@ func parseSystemOIDs(vars []gosnmp.SnmpPDU) *db.HostSNMPData {
 	for _, v := range vars {
 		if setter, ok := sysOIDSetters[v.Name]; ok {
 			if raw, ok := v.Value.([]byte); ok {
-				v.Value = strings.ToValidUTF8(strings.ReplaceAll(string(raw), "\x00", ""), "\uFFFD")
+				v.Value = snmpText(raw)
 			}
 			setter(d, v)
 		}
@@ -363,12 +419,20 @@ func indexFromOID(oid string) int {
 	return idx
 }
 
-// formatMAC converts a raw SNMP octet string to xx:xx:xx:xx:xx:xx format.
-func formatMAC(raw string) string {
+// formatMAC converts an ifPhysAddress value to xx:xx:xx:xx:xx:xx format, or
+// "" when it is not 6 bytes long.
+func formatMAC(value any) string {
+	var raw []byte
+	switch v := value.(type) {
+	case []byte:
+		raw = v
+	case string:
+		raw = []byte(v)
+	}
 	if len(raw) != macAddrBytes {
 		return ""
 	}
-	return net.HardwareAddr([]byte(raw)).String()
+	return net.HardwareAddr(raw).String()
 }
 
 // ptrStr safely dereferences a *string.

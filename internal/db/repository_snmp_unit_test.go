@@ -77,11 +77,12 @@ func TestSNMPRepository_UpsertSNMPData_DBError(t *testing.T) {
 }
 
 func TestSNMPRepository_UpsertSNMPData_NilInterfaces(t *testing.T) {
-	// When Interfaces is nil the repository should default it to "[]".
+	// Nil Interfaces reach PostgreSQL as NULL, which keeps the stored ones.
 	mockDB, mock := newMockDB(t)
 	hostID := uuid.New()
 
-	mock.ExpectExec(`INSERT INTO host_snmp_data`).
+	mock.ExpectExec(`interfaces\s+= COALESCE\(\$8::jsonb, host_snmp_data\.interfaces\)`).
+		WithArgs(hostID, nil, nil, nil, nil, nil, nil, nil, nil, sqlmock.AnyArg(), nil).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	d := &HostSNMPData{
