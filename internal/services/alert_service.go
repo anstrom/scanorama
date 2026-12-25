@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,19 +15,17 @@ import (
 const (
 	alertDeliveryTimeout = 30 * time.Second
 	alertEvalTimeout     = 30 * time.Second
-	alertEvalWindow      = 5 * time.Minute
 )
 
 // alertRepo is the data-access interface used by AlertService.
 type alertRepo interface {
-	AlertEvaluationTime(ctx context.Context) (time.Time, error)
 	ListAlertRules(ctx context.Context) ([]*db.AlertRule, error)
 	ListAlertRulesForHost(ctx context.Context, hostID uuid.UUID) ([]*db.AlertRule, error)
 	CreateAlertRule(ctx context.Context, input db.CreateAlertRuleInput) (*db.AlertRule, error)
 	GetAlertRule(ctx context.Context, id uuid.UUID) (*db.AlertRule, error)
 	UpdateAlertRule(ctx context.Context, id uuid.UUID, input db.UpdateAlertRuleInput) (*db.AlertRule, error)
 	DeleteAlertRule(ctx context.Context, id uuid.UUID) error
-	GetStatusTransitionsSince(ctx context.Context, since time.Time) ([]db.StatusTransitionRow, error)
+	ClaimStatusTransitions(ctx context.Context) ([]db.StatusTransitionRow, []*db.AlertRule, error)
 }
 
 // alertWebhookDeliverer is the subset of WebhookService used by AlertService.
@@ -43,13 +40,6 @@ type AlertService struct {
 	repo    alertRepo
 	webhook alertWebhookDeliverer
 	logger  *slog.Logger
-}
-
-// Keep the cursor for the daemon's lifetime, including a reload that replaces
-// the HTTP server and its AlertService.
-var alertProgress struct {
-	sync.Mutex
-	lastEval time.Time
 }
 
 // NewAlertService creates a new AlertService.
@@ -128,61 +118,40 @@ type alertPayload struct {
 	RuleID     uuid.UUID `json:"rule_id"`
 }
 
-// EvaluateRecentAlerts checks transitions after scan or discovery writes. Both
-// callers share the same cursor so concurrent completions cannot resend alerts.
+// EvaluateRecentAlerts checks the status transitions that scans and discovery
+// runs have written since the last evaluation.
 func (s *AlertService) EvaluateRecentAlerts() {
-	alertProgress.Lock()
-	defer alertProgress.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), alertEvalTimeout)
 	defer cancel()
-	until, err := s.repo.AlertEvaluationTime(ctx)
-	if err != nil {
-		s.logger.Error("could not read database time for alert evaluation", "error", err)
-		return
-	}
-	since := alertProgress.lastEval
-	if since.IsZero() {
-		since = until.Add(-alertEvalWindow)
-	}
-	if err := s.evaluateAlerts(ctx, since, until); err != nil {
+	if err := s.EvaluateAlerts(ctx); err != nil {
 		s.logger.Error("alert evaluation failed", "error", err)
-		return
 	}
-	alertProgress.lastEval = until
 }
 
-// EvaluateAlerts loads recent status transitions and fires webhook deliveries
-// for each matching enabled alert rule. It returns nil even when individual
-// deliveries fail — they are non-blocking.
-func (s *AlertService) EvaluateAlerts(ctx context.Context, since time.Time) error {
-	return s.evaluateAlerts(ctx, since, time.Time{})
-}
-
-func (s *AlertService) evaluateAlerts(ctx context.Context, since, until time.Time) error {
-	transitions, err := s.repo.GetStatusTransitionsSince(ctx, since)
+// EvaluateAlerts claims the status transitions not evaluated yet and fires a
+// webhook delivery for each matching enabled alert rule that existed when the
+// host changed. Concurrent calls never
+// claim the same transition. It returns nil even when individual deliveries
+// fail — they are non-blocking.
+func (s *AlertService) EvaluateAlerts(ctx context.Context) error {
+	transitions, rules, err := s.repo.ClaimStatusTransitions(ctx)
 	if err != nil {
-		return fmt.Errorf("get status transitions: %w", err)
-	}
-	if len(transitions) == 0 {
-		return nil
-	}
-
-	rules, err := s.repo.ListAlertRules(ctx)
-	if err != nil {
-		return fmt.Errorf("list alert rules: %w", err)
+		return fmt.Errorf("claim status transitions: %w", err)
 	}
 
 	for i := range transitions {
 		t := &transitions[i]
-		if !until.IsZero() && !t.ChangedAt.Before(until) {
-			continue
-		}
 		// A different database status can still describe the same outage.
 		if t.FromStatus == t.ToStatus || (isOfflineStatus(t.FromStatus) && isOfflineStatus(t.ToStatus)) {
 			continue
 		}
 		for _, rule := range rules {
 			if !rule.Enabled {
+				continue
+			}
+			// Changes written while the server was down can be much older than
+			// a rule created since.
+			if t.ChangedAt.Before(rule.CreatedAt) {
 				continue
 			}
 			if !ruleMatchesTransition(rule, t) {

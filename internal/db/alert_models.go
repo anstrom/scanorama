@@ -46,7 +46,7 @@ type UpdateAlertRuleInput struct {
 	Enabled    *bool
 }
 
-// StatusTransitionRow is a row returned by GetStatusTransitionsSince,
+// StatusTransitionRow is a row returned by ClaimStatusTransitions,
 // enriched with the host's current tags for rule matching.
 type StatusTransitionRow struct {
 	HostID     uuid.UUID `db:"host_id"`

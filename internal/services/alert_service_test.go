@@ -29,21 +29,17 @@ type updateAlertFn func(
 ) (*db.AlertRule, error)
 
 type mockAlertRepo struct {
-	alertEvaluationTimeFn       func(context.Context) (time.Time, error)
-	listAlertRulesFn            func(ctx context.Context) ([]*db.AlertRule, error)
-	listAlertRulesForHostFn     func(ctx context.Context, hostID uuid.UUID) ([]*db.AlertRule, error)
-	createAlertRuleFn           func(ctx context.Context, input db.CreateAlertRuleInput) (*db.AlertRule, error)
-	getAlertRuleFn              func(ctx context.Context, id uuid.UUID) (*db.AlertRule, error)
-	updateAlertRuleFn           updateAlertFn
-	deleteAlertRuleFn           func(ctx context.Context, id uuid.UUID) error
-	getStatusTransitionsSinceFn func(ctx context.Context, since time.Time) ([]db.StatusTransitionRow, error)
-}
+	listAlertRulesFn        func(ctx context.Context) ([]*db.AlertRule, error)
+	listAlertRulesForHostFn func(ctx context.Context, hostID uuid.UUID) ([]*db.AlertRule, error)
+	createAlertRuleFn       func(ctx context.Context, input db.CreateAlertRuleInput) (*db.AlertRule, error)
+	getAlertRuleFn          func(ctx context.Context, id uuid.UUID) (*db.AlertRule, error)
+	updateAlertRuleFn       updateAlertFn
+	deleteAlertRuleFn       func(ctx context.Context, id uuid.UUID) error
 
-func (m *mockAlertRepo) AlertEvaluationTime(ctx context.Context) (time.Time, error) {
-	if m.alertEvaluationTimeFn != nil {
-		return m.alertEvaluationTimeFn(ctx)
-	}
-	return time.Now(), nil
+	// Returned by ClaimStatusTransitions.
+	pending  []db.StatusTransitionRow
+	rules    []*db.AlertRule
+	claimErr error
 }
 
 func (m *mockAlertRepo) ListAlertRules(ctx context.Context) ([]*db.AlertRule, error) {
@@ -92,13 +88,10 @@ func (m *mockAlertRepo) DeleteAlertRule(ctx context.Context, id uuid.UUID) error
 	return nil
 }
 
-func (m *mockAlertRepo) GetStatusTransitionsSince(
-	ctx context.Context, since time.Time,
-) ([]db.StatusTransitionRow, error) {
-	if m.getStatusTransitionsSinceFn != nil {
-		return m.getStatusTransitionsSinceFn(ctx, since)
-	}
-	return nil, nil
+func (m *mockAlertRepo) ClaimStatusTransitions(
+	context.Context,
+) ([]db.StatusTransitionRow, []*db.AlertRule, error) {
+	return m.pending, m.rules, m.claimErr
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -283,22 +276,16 @@ func TestAlertService_UpdateAlertRule_NilTrigger(t *testing.T) {
 // EvaluateAlerts tests
 // ─────────────────────────────────────────────────────────────────────────────
 
-func TestAlertService_EvaluateAlerts_NoTransitions(t *testing.T) {
-	listCalled := false
-	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(_ context.Context, _ time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{}, nil
+func TestAlertService_EvaluateAlerts_ReturnsClaimError(t *testing.T) {
+	claimErr := errors.New("connection lost")
+	svc := newTestAlertService(&mockAlertRepo{claimErr: claimErr}, &mockWebhookDeliverer{
+		deliverToURLFn: func(context.Context, string, WebhookEvent) error {
+			t.Error("nothing should be delivered when the claim fails")
+			return nil
 		},
-		listAlertRulesFn: func(_ context.Context) ([]*db.AlertRule, error) {
-			listCalled = true
-			return nil, nil
-		},
-	}
-	svc := newTestAlertService(repo, &mockWebhookDeliverer{})
+	})
 
-	err := svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute))
-	require.NoError(t, err)
-	assert.False(t, listCalled, "ListAlertRules should not be called when there are no transitions")
+	require.ErrorIs(t, svc.EvaluateAlerts(context.Background()), claimErr)
 }
 
 func TestAlertService_EvaluateAlerts_SkipsIdenticalTransitions(t *testing.T) {
@@ -306,18 +293,14 @@ func TestAlertService_EvaluateAlerts_SkipsIdenticalTransitions(t *testing.T) {
 	ruleID := uuid.New()
 
 	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(_ context.Context, _ time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{
-				{HostID: hostID, FromStatus: db.HostStatusUp, ToStatus: db.HostStatusUp, ChangedAt: time.Now()},
-			}, nil
+		pending: []db.StatusTransitionRow{
+			{HostID: hostID, FromStatus: db.HostStatusUp, ToStatus: db.HostStatusUp, ChangedAt: time.Now()},
 		},
-		listAlertRulesFn: func(_ context.Context) ([]*db.AlertRule, error) {
-			return []*db.AlertRule{
-				{
-					ID: ruleID, HostID: &hostID,
-					Trigger: db.AlertTriggerOnline, ChannelURL: "https://x.com", Enabled: true,
-				},
-			}, nil
+		rules: []*db.AlertRule{
+			{
+				ID: ruleID, HostID: &hostID,
+				Trigger: db.AlertTriggerOnline, ChannelURL: "https://x.com", Enabled: true,
+			},
 		},
 	}
 	deliverCalled := false
@@ -329,7 +312,7 @@ func TestAlertService_EvaluateAlerts_SkipsIdenticalTransitions(t *testing.T) {
 	}
 	svc := newTestAlertService(repo, webhook)
 
-	err := svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute))
+	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
 	// Allow a brief moment for any goroutines that might have been spawned.
 	time.Sleep(50 * time.Millisecond)
@@ -341,18 +324,14 @@ func TestAlertService_EvaluateAlerts_FiresForMatchingHostRule(t *testing.T) {
 	ruleID := uuid.New()
 
 	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(_ context.Context, _ time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{
-				{HostID: hostID, FromStatus: db.HostStatusDown, ToStatus: db.HostStatusUp, ChangedAt: time.Now()},
-			}, nil
+		pending: []db.StatusTransitionRow{
+			{HostID: hostID, FromStatus: db.HostStatusDown, ToStatus: db.HostStatusUp, ChangedAt: time.Now()},
 		},
-		listAlertRulesFn: func(_ context.Context) ([]*db.AlertRule, error) {
-			return []*db.AlertRule{
-				{
-					ID: ruleID, HostID: &hostID,
-					Trigger: db.AlertTriggerOnline, ChannelURL: "https://x.com", Enabled: true,
-				},
-			}, nil
+		rules: []*db.AlertRule{
+			{
+				ID: ruleID, HostID: &hostID,
+				Trigger: db.AlertTriggerOnline, ChannelURL: "https://x.com", Enabled: true,
+			},
 		},
 	}
 
@@ -365,7 +344,7 @@ func TestAlertService_EvaluateAlerts_FiresForMatchingHostRule(t *testing.T) {
 	}
 	svc := newTestAlertService(repo, webhook)
 
-	err := svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute))
+	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
 
 	select {
@@ -383,12 +362,10 @@ func TestAlertService_EvaluateAlerts_FiresOfflineWhenDiscoveryMarksHostGone(t *t
 		{ID: uuid.New(), HostID: &hostID, Trigger: db.AlertTriggerBoth, Enabled: true},
 	}
 	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(context.Context, time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{{
-				HostID: hostID, FromStatus: db.HostStatusUp, ToStatus: db.HostStatusGone, ChangedAt: time.Now(),
-			}}, nil
-		},
-		listAlertRulesFn: func(context.Context) ([]*db.AlertRule, error) { return rules, nil },
+		pending: []db.StatusTransitionRow{{
+			HostID: hostID, FromStatus: db.HostStatusUp, ToStatus: db.HostStatusGone, ChangedAt: time.Now(),
+		}},
+		rules: rules,
 	}
 	delivered := make(chan WebhookEvent, len(rules))
 	svc := newTestAlertService(repo, &mockWebhookDeliverer{
@@ -397,7 +374,7 @@ func TestAlertService_EvaluateAlerts_FiresOfflineWhenDiscoveryMarksHostGone(t *t
 			return nil
 		},
 	})
-	require.NoError(t, svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute)))
+	require.NoError(t, svc.EvaluateAlerts(context.Background()))
 	var triggered []string
 	for range rules {
 		select {
@@ -416,15 +393,11 @@ func TestAlertService_EvaluateAlerts_FiresOfflineWhenDiscoveryMarksHostGone(t *t
 func TestAlertService_DoesNotRepeatOfflineAlertsForTheSameOutage(t *testing.T) {
 	hostID := uuid.New()
 	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(context.Context, time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{
-				{HostID: hostID, FromStatus: db.HostStatusGone, ToStatus: db.HostStatusDown},
-				{HostID: hostID, FromStatus: db.HostStatusDown, ToStatus: db.HostStatusGone},
-			}, nil
+		pending: []db.StatusTransitionRow{
+			{HostID: hostID, FromStatus: db.HostStatusGone, ToStatus: db.HostStatusDown},
+			{HostID: hostID, FromStatus: db.HostStatusDown, ToStatus: db.HostStatusGone},
 		},
-		listAlertRulesFn: func(context.Context) ([]*db.AlertRule, error) {
-			return []*db.AlertRule{{HostID: &hostID, Trigger: db.AlertTriggerBoth, Enabled: true}}, nil
-		},
+		rules: []*db.AlertRule{{HostID: &hostID, Trigger: db.AlertTriggerBoth, Enabled: true}},
 	}
 	delivered := make(chan WebhookEvent, 2)
 	svc := newTestAlertService(repo, &mockWebhookDeliverer{
@@ -433,7 +406,7 @@ func TestAlertService_DoesNotRepeatOfflineAlertsForTheSameOutage(t *testing.T) {
 			return nil
 		},
 	})
-	require.NoError(t, svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute)))
+	require.NoError(t, svc.EvaluateAlerts(context.Background()))
 	select {
 	case event := <-delivered:
 		t.Fatalf("unexpected repeated alert for an offline host: %s", event.Type)
@@ -446,18 +419,14 @@ func TestAlertService_EvaluateAlerts_SkipsDisabledRule(t *testing.T) {
 	ruleID := uuid.New()
 
 	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(_ context.Context, _ time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{
-				{HostID: hostID, FromStatus: db.HostStatusDown, ToStatus: db.HostStatusUp, ChangedAt: time.Now()},
-			}, nil
+		pending: []db.StatusTransitionRow{
+			{HostID: hostID, FromStatus: db.HostStatusDown, ToStatus: db.HostStatusUp, ChangedAt: time.Now()},
 		},
-		listAlertRulesFn: func(_ context.Context) ([]*db.AlertRule, error) {
-			return []*db.AlertRule{
-				{
-					ID: ruleID, HostID: &hostID, Trigger: db.AlertTriggerOnline,
-					ChannelURL: "https://x.com", Enabled: false,
-				},
-			}, nil
+		rules: []*db.AlertRule{
+			{
+				ID: ruleID, HostID: &hostID, Trigger: db.AlertTriggerOnline,
+				ChannelURL: "https://x.com", Enabled: false,
+			},
 		},
 	}
 	deliverCalled := false
@@ -469,10 +438,48 @@ func TestAlertService_EvaluateAlerts_SkipsDisabledRule(t *testing.T) {
 	}
 	svc := newTestAlertService(repo, webhook)
 
-	err := svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute))
+	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
 	time.Sleep(50 * time.Millisecond)
 	assert.False(t, deliverCalled, "Deliver should not be called for a disabled rule")
+}
+
+func TestAlertService_EvaluateAlerts_SkipsChangesOlderThanTheRule(t *testing.T) {
+	hostID := uuid.New()
+	created := time.Now()
+	repo := &mockAlertRepo{
+		pending: []db.StatusTransitionRow{
+			{
+				HostID: hostID, FromStatus: db.HostStatusUp, ToStatus: db.HostStatusGone,
+				ChangedAt: created.Add(-time.Second),
+			},
+			{HostID: hostID, FromStatus: db.HostStatusGone, ToStatus: db.HostStatusUp, ChangedAt: created},
+		},
+		rules: []*db.AlertRule{
+			{ID: uuid.New(), HostID: &hostID, Trigger: db.AlertTriggerBoth, Enabled: true, CreatedAt: created},
+		},
+	}
+	delivered := make(chan WebhookEvent, 2)
+	svc := newTestAlertService(repo, &mockWebhookDeliverer{
+		deliverToURLFn: func(_ context.Context, _ string, event WebhookEvent) error {
+			delivered <- event
+			return nil
+		},
+	})
+
+	require.NoError(t, svc.EvaluateAlerts(context.Background()))
+
+	select {
+	case event := <-delivered:
+		assert.Equal(t, EventHostOnline, event.Type)
+	case <-time.After(time.Second):
+		t.Fatal("a change made when the rule existed must be alerted on")
+	}
+	select {
+	case event := <-delivered:
+		t.Fatalf("a change older than the rule was alerted on: %s", event.Type)
+	case <-time.After(50 * time.Millisecond):
+	}
 }
 
 func TestAlertService_EvaluateAlerts_TagMatching(t *testing.T) {
@@ -481,21 +488,17 @@ func TestAlertService_EvaluateAlerts_TagMatching(t *testing.T) {
 	tag := "server"
 
 	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(_ context.Context, _ time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{
-				{
-					HostID:     hostID,
-					FromStatus: db.HostStatusDown,
-					ToStatus:   db.HostStatusUp,
-					ChangedAt:  time.Now(),
-					Tags:       []string{"server", "prod"},
-				},
-			}, nil
+		pending: []db.StatusTransitionRow{
+			{
+				HostID:     hostID,
+				FromStatus: db.HostStatusDown,
+				ToStatus:   db.HostStatusUp,
+				ChangedAt:  time.Now(),
+				Tags:       []string{"server", "prod"},
+			},
 		},
-		listAlertRulesFn: func(_ context.Context) ([]*db.AlertRule, error) {
-			return []*db.AlertRule{
-				{ID: ruleID, Tag: &tag, Trigger: db.AlertTriggerOnline, ChannelURL: "https://x.com", Enabled: true},
-			}, nil
+		rules: []*db.AlertRule{
+			{ID: ruleID, Tag: &tag, Trigger: db.AlertTriggerOnline, ChannelURL: "https://x.com", Enabled: true},
 		},
 	}
 
@@ -511,7 +514,7 @@ func TestAlertService_EvaluateAlerts_TagMatching(t *testing.T) {
 	}
 	svc := newTestAlertService(repo, webhook)
 
-	err := svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute))
+	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
 
 	select {
@@ -528,15 +531,11 @@ func TestAlertService_EvaluateAlerts_TargetedDeliveryToChannelURL(t *testing.T) 
 	wantURL := "https://alerts.example.com/hook"
 
 	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(_ context.Context, _ time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{
-				{HostID: hostID, FromStatus: db.HostStatusDown, ToStatus: db.HostStatusUp, ChangedAt: time.Now()},
-			}, nil
+		pending: []db.StatusTransitionRow{
+			{HostID: hostID, FromStatus: db.HostStatusDown, ToStatus: db.HostStatusUp, ChangedAt: time.Now()},
 		},
-		listAlertRulesFn: func(_ context.Context) ([]*db.AlertRule, error) {
-			return []*db.AlertRule{
-				{ID: ruleID, HostID: &hostID, Trigger: db.AlertTriggerOnline, ChannelURL: wantURL, Enabled: true},
-			}, nil
+		rules: []*db.AlertRule{
+			{ID: ruleID, HostID: &hostID, Trigger: db.AlertTriggerOnline, ChannelURL: wantURL, Enabled: true},
 		},
 	}
 
@@ -549,7 +548,7 @@ func TestAlertService_EvaluateAlerts_TargetedDeliveryToChannelURL(t *testing.T) 
 	}
 	svc := newTestAlertService(repo, webhook)
 
-	err := svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute))
+	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
 
 	select {
@@ -565,19 +564,15 @@ func TestAlertService_EvaluateAlerts_TriggerMismatch(t *testing.T) {
 	ruleID := uuid.New()
 
 	repo := &mockAlertRepo{
-		getStatusTransitionsSinceFn: func(_ context.Context, _ time.Time) ([]db.StatusTransitionRow, error) {
-			return []db.StatusTransitionRow{
-				// Host went down, but rule only fires on online.
-				{HostID: hostID, FromStatus: db.HostStatusUp, ToStatus: db.HostStatusDown, ChangedAt: time.Now()},
-			}, nil
+		pending: []db.StatusTransitionRow{
+			// Host went down, but rule only fires on online.
+			{HostID: hostID, FromStatus: db.HostStatusUp, ToStatus: db.HostStatusDown, ChangedAt: time.Now()},
 		},
-		listAlertRulesFn: func(_ context.Context) ([]*db.AlertRule, error) {
-			return []*db.AlertRule{
-				{
-					ID: ruleID, HostID: &hostID,
-					Trigger: db.AlertTriggerOnline, ChannelURL: "https://x.com", Enabled: true,
-				},
-			}, nil
+		rules: []*db.AlertRule{
+			{
+				ID: ruleID, HostID: &hostID,
+				Trigger: db.AlertTriggerOnline, ChannelURL: "https://x.com", Enabled: true,
+			},
 		},
 	}
 	deliverCalled := false
@@ -589,7 +584,7 @@ func TestAlertService_EvaluateAlerts_TriggerMismatch(t *testing.T) {
 	}
 	svc := newTestAlertService(repo, webhook)
 
-	err := svc.EvaluateAlerts(context.Background(), time.Now().Add(-time.Minute))
+	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
 	time.Sleep(50 * time.Millisecond)
 	assert.False(t, deliverCalled, "Deliver should not be called when trigger direction does not match")

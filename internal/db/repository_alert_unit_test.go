@@ -228,32 +228,86 @@ func TestAlertRepository_DeleteAlertRule_NotFound(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── GetStatusTransitionsSince ───────────────────────────────────────────────
+// ── ClaimStatusTransitions ──────────────────────────────────────────────────
 
-func TestAlertRepository_GetStatusTransitionsSince(t *testing.T) {
+const claimTransitionsPattern = "UPDATE host_status_events .* SET alert_evaluated_at"
+
+func pendingTransitionRows(hostID uuid.UUID) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{"host_id", "from_status", "to_status", "changed_at", "tags"}).
+		AddRow(hostID, "down", "up", time.Now().UTC(), pq.Array([]string{"web", "prod"}))
+}
+
+func TestAlertRepository_ClaimStatusTransitions(t *testing.T) {
 	database, mock := newMockDB(t)
-	repo := NewAlertRepository(database)
+	hostID, ruleID := uuid.New(), uuid.New()
+	now := time.Now().UTC()
 
-	hostID := uuid.New()
-	changedAt := time.Now().UTC()
-	since := changedAt.Add(-time.Hour)
+	mock.ExpectBegin()
+	mock.ExpectQuery(claimTransitionsPattern).WillReturnRows(pendingTransitionRows(hostID))
+	mock.ExpectQuery("SELECT .* FROM alert_rules").WillReturnRows(sqlmock.NewRows(alertRuleCols).
+		AddRow(ruleID, hostID, nil, nil, "both", "webhook", "https://alerts.example.com", true, now, now))
+	mock.ExpectCommit()
 
-	// statusTransitionCols matches the SELECT columns in GetStatusTransitionsSince.
-	statusTransitionCols := []string{"host_id", "from_status", "to_status", "changed_at", "tags"}
-
-	rows := sqlmock.NewRows(statusTransitionCols).
-		AddRow(hostID, "down", "up", changedAt, pq.Array([]string{"web", "prod"}))
-
-	mock.ExpectQuery("SELECT .* FROM host_status_events").
-		WithArgs(since).
-		WillReturnRows(rows)
-
-	result, err := repo.GetStatusTransitionsSince(context.Background(), since)
+	transitions, rules, err := NewAlertRepository(database).ClaimStatusTransitions(context.Background())
 	require.NoError(t, err)
-	require.Len(t, result, 1)
-	assert.Equal(t, hostID, result[0].HostID)
-	assert.Equal(t, "down", result[0].FromStatus)
-	assert.Equal(t, "up", result[0].ToStatus)
-	assert.ElementsMatch(t, []string{"web", "prod"}, result[0].Tags)
+	require.Len(t, transitions, 1)
+	assert.Equal(t, hostID, transitions[0].HostID)
+	assert.Equal(t, "down", transitions[0].FromStatus)
+	assert.Equal(t, "up", transitions[0].ToStatus)
+	assert.Equal(t, []string{"web", "prod"}, transitions[0].Tags)
+	require.Len(t, rules, 1)
+	assert.Equal(t, ruleID, rules[0].ID)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAlertRepository_ClaimStatusTransitions_NothingPending(t *testing.T) {
+	database, mock := newMockDB(t)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(claimTransitionsPattern).
+		WillReturnRows(sqlmock.NewRows([]string{"host_id", "from_status", "to_status", "changed_at", "tags"}))
+	mock.ExpectRollback()
+
+	transitions, rules, err := NewAlertRepository(database).ClaimStatusTransitions(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, transitions)
+	assert.Empty(t, rules)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A failed claim must leave the transitions for the next evaluation.
+func TestAlertRepository_ClaimStatusTransitions_Errors(t *testing.T) {
+	tests := map[string]func(mock sqlmock.Sqlmock){
+		"begin": func(mock sqlmock.Sqlmock) {
+			mock.ExpectBegin().WillReturnError(sql.ErrConnDone)
+		},
+		"claim": func(mock sqlmock.Sqlmock) {
+			mock.ExpectBegin()
+			mock.ExpectQuery(claimTransitionsPattern).WillReturnError(sql.ErrConnDone)
+			mock.ExpectRollback()
+		},
+		"rules": func(mock sqlmock.Sqlmock) {
+			mock.ExpectBegin()
+			mock.ExpectQuery(claimTransitionsPattern).WillReturnRows(pendingTransitionRows(uuid.New()))
+			mock.ExpectQuery("SELECT .* FROM alert_rules").WillReturnError(sql.ErrConnDone)
+			mock.ExpectRollback()
+		},
+		"commit": func(mock sqlmock.Sqlmock) {
+			mock.ExpectBegin()
+			mock.ExpectQuery(claimTransitionsPattern).WillReturnRows(pendingTransitionRows(uuid.New()))
+			mock.ExpectQuery("SELECT .* FROM alert_rules").WillReturnRows(sqlmock.NewRows(alertRuleCols))
+			mock.ExpectCommit().WillReturnError(sql.ErrConnDone)
+		},
+	}
+	for name, expect := range tests {
+		t.Run(name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			expect(mock)
+
+			transitions, _, err := NewAlertRepository(database).ClaimStatusTransitions(context.Background())
+			require.Error(t, err)
+			assert.Empty(t, transitions)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
