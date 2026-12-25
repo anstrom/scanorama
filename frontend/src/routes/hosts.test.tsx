@@ -2586,6 +2586,35 @@ describe("HostsPage", () => {
     expect(screen.queryByText("Failed to load host details.")).not.toBeInTheDocument();
   });
 
+  describe("certificate detail rows", () => {
+    const id = "10000000-0000-4000-8000-000000000000";
+
+    function showCert(extra: Record<string, unknown>) {
+      mockUseSearch.mockReturnValue({ hostId: id, certPort: 443 });
+      mockUseHost.mockReturnValue(makeUseHostResult({ data: {
+        ...mockFullHost, id,
+        ports: [{ port: 443, protocol: "tcp", state: "open", service: "https" }],
+        certificates: [{ id: "c", port: 443, subject_cn: "a.test", not_after: "2030-01-02T00:00:00Z", ...extra }],
+      } }));
+      render(<HostsPage />);
+    }
+
+    it("shows the validity start, lifetime and last observation", () => {
+      showCert({ not_before: "2030-01-01T00:00:00Z", scanned_at: "2026-02-01T00:00:00Z" });
+      expect(screen.getByText(/^Valid from:/)).toHaveTextContent("2030-01-01 00:00:00 UTC");
+      expect(screen.getByText("Lifetime: 1d 0h")).toBeInTheDocument();
+      expect(screen.getByText(/^Last observed:/)).toHaveTextContent("2026-02-01 00:00:00 UTC");
+    });
+
+    it("leaves out rows for values that were not recorded", () => {
+      showCert({});
+      expect(screen.queryByText(/^Valid from:/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Lifetime:/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Last observed:/)).not.toBeInTheDocument();
+      expect(screen.getAllByText("observation time unknown").length).toBeGreaterThan(0);
+    });
+  });
+
   describe("certificate urgency colors", () => {
     const id = "10000000-0000-4000-8000-000000000000";
     const DAY = 86_400_000;

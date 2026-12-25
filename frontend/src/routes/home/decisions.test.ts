@@ -16,6 +16,7 @@ const cert = (days: number, extra: Partial<ExpiringCertificate> = {}): ExpiringC
   subject_cn: `c${days}`,
   not_after: iso(NOW + days * DAY + HOUR),
   days_left: days,
+  scanned_at: iso(NOW - HOUR),
   ...extra,
 });
 
@@ -76,6 +77,11 @@ describe("expiryText", () => {
     [12, "expires in 12 days"],
   ])("%i days left", (days, want) => {
     expect(expiryText(cert(days), NOW)).toBe(want);
+  });
+
+  it("says a certificate has expired only when it was observed after expiry", () => {
+    expect(expiryText(cert(-2, { scanned_at: iso(NOW - HOUR) }), NOW)).toBe("has expired");
+    expect(expiryText(cert(-2, { scanned_at: iso(NOW - 3 * DAY) }), NOW)).toBe("is past its expiry date");
   });
 
   it("handles a missing date", () => {

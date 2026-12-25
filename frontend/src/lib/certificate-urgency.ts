@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
+import { formatRelativeTime } from "./utils";
 
 const MS_PER_DAY = 86_400_000;
 const CRITICAL_DAYS = 7;
 const HIGH_DAYS = 14;
 const WARNING_DAYS = 30;
 const CLOCK_TICK_MS = 60_000;
+/** A certificate observed longer ago than this may have been replaced since. */
+const STALE_AFTER_DAYS = 7;
 
 export type CertificateUrgencyLevel =
   | "expired"
@@ -50,6 +53,18 @@ export function certificateUrgency(
     return { daysLeft, level: "warning", className: "text-warning", urgent: true };
   }
   return { daysLeft, level: "ok", className: "text-text-secondary", urgent: false };
+}
+
+/** How long ago a certificate was observed, and whether that is stale. */
+export function certificateObservation(
+  scannedAt: string | null | undefined,
+  now: number,
+): { text: string; stale: boolean } {
+  const seen = scannedAt ? Date.parse(scannedAt) : NaN;
+  if (!Number.isFinite(seen)) return { text: "observation time unknown", stale: true };
+  const days = Math.floor((now - seen) / MS_PER_DAY);
+  if (days >= STALE_AFTER_DAYS) return { text: `observed ${days}d ago, stale`, stale: true };
+  return { text: `observed ${formatRelativeTime(new Date(seen))}`, stale: false };
 }
 
 /**

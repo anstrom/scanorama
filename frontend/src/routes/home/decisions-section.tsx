@@ -11,7 +11,7 @@ import {
 } from "../../api/hooks/use-smart-scan";
 import type { components } from "../../api/types";
 import { Button } from "../../components/button";
-import { CertificateExpiry } from "../../components/certificate-expiry";
+import { CertificateExpiry, CertificateObserved } from "../../components/certificate-expiry";
 import { useToast } from "../../components/toast-provider";
 import { certificateUrgency, useNow } from "../../lib/certificate-urgency";
 import { hostsFilter } from "../../lib/filter-expr";
@@ -46,7 +46,12 @@ function CertificateRow({ cert, now }: { cert: ExpiringCertificate; now: number 
           {certificateName(cert)} certificate {expiryText(cert, now)}
         </Link>
       }
-      detail={`${cert.host_ip}, port ${cert.port}`}
+      detail={
+        <>
+          <span>{`${cert.host_ip}, port ${cert.port}`}</span> ·{" "}
+          <CertificateObserved value={cert.scanned_at} now={now} />
+        </>
+      }
     />
   );
 }
@@ -104,8 +109,8 @@ function OtherCertificates({
                 <span className="shrink-0 text-text-secondary">
                   {c.host_ip}, port {c.port}
                 </span>
-                <span className="shrink-0 w-16 text-right">
-                  <CertificateExpiry value={c.not_after} />
+                <span className="shrink-0 text-right">
+                  <CertificateExpiry value={c.not_after} observed={c.scanned_at} />
                 </span>
               </li>
             ))}

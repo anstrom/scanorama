@@ -62,3 +62,44 @@ it("rounds the countdown down and normalizes dateTime to UTC ISO", () => {
   expect(screen.getByText("23h 59m")).toBeInTheDocument();
   expect(document.querySelector("time")).toHaveAttribute("datetime", "2026-01-01T23:59:59.500Z");
 });
+
+it("says how long ago the certificate was observed, and when that is stale", () => {
+  const later = "2026-02-01T00:00:00Z";
+  const { rerender } = render(<CertificateExpiry value={later} observed="2025-12-30T23:59:59Z" />);
+  expect(screen.getByText("observed 2d ago")).not.toHaveClass("text-warning");
+  rerender(<CertificateExpiry value={later} observed="2025-12-23T23:59:59Z" />);
+  expect(screen.getByText("observed 9d ago, stale")).toHaveClass("text-warning");
+});
+
+it("marks the observation stale while an expired certificate stays on screen", () => {
+  const sevenDaysLessAMinute = new Date(Date.parse(start) - 7 * 86_400_000 + 60_000).toISOString();
+  render(<CertificateExpiry value="2025-12-01T00:00:00Z" observed={sevenDaysLessAMinute} />);
+  expect(screen.getByText("observed 6d ago")).not.toHaveClass("text-warning");
+  act(() => { vi.advanceTimersByTime(120_000); });
+  expect(screen.getByText("observed 7d ago, stale")).toHaveClass("text-warning");
+});
+
+it("says when the observation time is unknown", () => {
+  render(<CertificateExpiry value="2026-02-01T00:00:00Z" />);
+  expect(screen.getByText("observation time unknown")).toBeInTheDocument();
+});
+
+it("shows UTC as text, not only on hover", () => {
+  render(<CertificateTime value={end} />);
+  expect(screen.getByText(/\(2026-01-02 00:00:01 UTC\)/)).toBeInTheDocument();
+});
+
+it("counts down an hour-long certificate to the second", () => {
+  const hourLater = "2026-01-02T00:59:59Z";
+  render(<><CertificateLifetime start={start} end={hourLater} /><CertificateExpiry value={hourLater} /></>);
+  expect(screen.getByText("Lifetime: 1h 0m")).toBeInTheDocument();
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(screen.getByText("59m 59s")).toBeInTheDocument();
+});
+
+it("follows a replacement that arrives before the old certificate expires", () => {
+  const { rerender } = render(<CertificateExpiry value="2026-01-02T00:59:59Z" observed={start} />);
+  expect(screen.getByText("1h 0m")).toBeInTheDocument();
+  rerender(<CertificateExpiry value="2026-01-04T23:59:59Z" observed={start} />);
+  expect(screen.getByText("3d 0h")).toBeInTheDocument();
+});
