@@ -31,13 +31,20 @@ var cacheColumns = []string{
 	"resolved_at", "ttl_seconds", "last_error",
 }
 
+// expectCacheWrite expects the transaction that stores one answer.
+func expectCacheWrite(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO dns_cache").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+}
+
 // expectCacheMissAndUpsert sets up sqlmock expectations for one Resolver
 // lookup that misses the cache and writes the result back.
 func expectCacheMissAndUpsert(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheColumns))
-	mock.ExpectExec("INSERT INTO dns_cache").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 }
 
 // ─── enumerateIPs ─────────────────────────────────────────────────────────────

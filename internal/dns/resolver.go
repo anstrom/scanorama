@@ -7,7 +7,8 @@
 //
 // TTL behavior
 // -------------
-// Each cache row carries its own ttl_seconds value.  Two TTLs are in play:
+// Each answer replaces all rows of its key.  Each cache row carries its own
+// ttl_seconds value.  Two TTLs are in play:
 //
 //   - TTL (default 1 h)          — used for successful positive results.
 //   - NegativeTTL (default 5 min) — used for NXDOMAIN / empty answers and
@@ -64,9 +65,9 @@ const DefaultTTL = time.Hour
 // entries.  It is intentionally short so transient failures resolve quickly.
 const DefaultNegativeTTL = 5 * time.Minute
 
-// ErrNoRecords is returned by a Lookup method when the resolver returned a
-// successful response that contained no usable records (NXDOMAIN / empty
-// answer section).
+// ErrNoRecords is returned by a Lookup method when DNS answered that there are
+// no records (NXDOMAIN / empty answer section).  A lookup that got no answer
+// (timeout, SERVFAIL, refused) returns another error, also from the cache.
 var ErrNoRecords = errors.New("dns: lookup returned no records")
 
 // entry is one row from the dns_cache table.
@@ -185,13 +186,8 @@ func (r *Resolver) LookupHost(ctx context.Context, host string) ([]string, error
 		r.logger.Warn("dns cache read failed", "direction", "forward", "key", host, "error", err)
 		// Non-fatal: fall through to live lookup.
 	}
-	if len(cached) > 0 && cached[0].fresh() {
-		vals := extractValues(cached)
-		if len(vals) == 0 {
-			// Fresh negative-cache entry.
-			return nil, ErrNoRecords
-		}
-		return vals, nil
+	if vals, ok, cachedErr := cachedAnswer(cached); ok {
+		return vals, cachedErr
 	}
 
 	// Slow path: deduplicate concurrent callers via singleflight.
@@ -215,11 +211,11 @@ func (r *Resolver) LookupAddr(ctx context.Context, ip string) (string, error) {
 	if err != nil {
 		r.logger.Warn("dns cache read failed", "direction", "reverse", "key", ip, "error", err)
 	}
-	if len(cached) > 0 && cached[0].fresh() {
-		if cached[0].ResolvedValue == "" {
-			return "", ErrNoRecords
+	if vals, ok, cachedErr := cachedAnswer(cached); ok {
+		if cachedErr != nil {
+			return "", cachedErr
 		}
-		return cached[0].ResolvedValue, nil
+		return vals[0], nil
 	}
 
 	// Slow path.
@@ -343,40 +339,8 @@ func (r *Resolver) resolveForward(ctx context.Context, host string) ([]string, e
 		lookupFn = r.net.LookupHost
 	}
 	addrs, lookupErr := lookupFn(ctx, host)
-
-	if lookupErr != nil {
-		errStr := lookupErr.Error()
-		_ = r.upsertEntry(ctx, &entry{
-			Direction:     DirectionForward,
-			LookupKey:     host,
-			ResolvedValue: "",
-			TTLSeconds:    int(r.negativeTTL.Seconds()),
-			LastError:     &errStr,
-		})
-		return nil, fmt.Errorf("dns: forward lookup for %q: %w", host, lookupErr)
-	}
-
-	if len(addrs) == 0 {
-		emptyMsg := "no records returned"
-		_ = r.upsertEntry(ctx, &entry{
-			Direction:     DirectionForward,
-			LookupKey:     host,
-			ResolvedValue: "",
-			TTLSeconds:    int(r.negativeTTL.Seconds()),
-			LastError:     &emptyMsg,
-		})
-		return nil, ErrNoRecords
-	}
-
-	ttlSec := int(r.ttl.Seconds())
-	for _, addr := range addrs {
-		_ = r.upsertEntry(ctx, &entry{
-			Direction:     DirectionForward,
-			LookupKey:     host,
-			ResolvedValue: addr,
-			TTLSeconds:    ttlSec,
-			LastError:     nil,
-		})
+	if err := r.store(ctx, DirectionForward, host, addrs, lookupErr); err != nil {
+		return nil, err
 	}
 
 	r.logger.Debug("dns: forward lookup complete", "host", host, "addrs", addrs)
@@ -391,48 +355,55 @@ func (r *Resolver) resolveReverse(ctx context.Context, ip string) ([]string, err
 	}
 	names, lookupErr := lookupFn(ctx, ip)
 
-	if lookupErr != nil {
+	var primary []string
+	if len(names) > 0 {
+		// Some resolvers leave a trailing dot on PTR records.
+		if name := strings.TrimSuffix(names[0], "."); name != "" {
+			primary = []string{name}
+		}
+	}
+	if err := r.store(ctx, DirectionReverse, ip, primary, lookupErr); err != nil {
+		return nil, err
+	}
+
+	r.logger.Debug("dns: reverse lookup complete", "ip", ip, "names", names)
+	return primary, nil
+}
+
+// store replaces the cached rows of a key with the result of a live lookup.
+// It returns nil when the lookup gave values, ErrNoRecords when DNS answered
+// that there are none, and the wrapped lookupErr when the lookup failed.
+// A cache write failure is only logged.
+func (r *Resolver) store(ctx context.Context, dir Direction, key string, values []string, lookupErr error) error {
+	answer := db.DNSCacheAnswer{
+		Direction:  string(dir),
+		LookupKey:  key,
+		TTLSeconds: int(r.negativeTTL.Seconds()),
+	}
+	var result error
+	switch {
+	case isNoRecords(lookupErr), lookupErr == nil && len(values) == 0:
+		result = ErrNoRecords
+	case lookupErr != nil:
 		errStr := lookupErr.Error()
-		_ = r.upsertEntry(ctx, &entry{
-			Direction:     DirectionReverse,
-			LookupKey:     ip,
-			ResolvedValue: "",
-			TTLSeconds:    int(r.negativeTTL.Seconds()),
-			LastError:     &errStr,
-		})
-		return nil, fmt.Errorf("dns: reverse lookup for %q: %w", ip, lookupErr)
+		answer.LastError = &errStr
+		result = fmt.Errorf("dns: %s lookup for %q: %w", dir, key, lookupErr)
+	default:
+		answer.Values = values
+		answer.TTLSeconds = int(r.ttl.Seconds())
 	}
 
-	// Strip trailing dots that some resolvers leave on PTR records.
-	cleaned := make([]string, 0, len(names))
-	for _, n := range names {
-		cleaned = append(cleaned, strings.TrimSuffix(n, "."))
+	if err := r.cache.Replace(ctx, &answer); err != nil {
+		r.logger.Warn("dns: failed to cache answer", "direction", dir, "key", key, "error", err)
 	}
+	return result
+}
 
-	primary := ""
-	if len(cleaned) > 0 {
-		primary = cleaned[0]
-	}
-
-	ttlSec := int(r.ttl.Seconds())
-	if primary == "" {
-		ttlSec = int(r.negativeTTL.Seconds())
-	}
-
-	_ = r.upsertEntry(ctx, &entry{
-		Direction:     DirectionReverse,
-		LookupKey:     ip,
-		ResolvedValue: primary,
-		TTLSeconds:    ttlSec,
-		LastError:     nil,
-	})
-
-	r.logger.Debug("dns: reverse lookup complete", "ip", ip, "names", cleaned)
-
-	if primary == "" {
-		return nil, ErrNoRecords
-	}
-	return []string{primary}, nil
+// isNoRecords reports whether a lookup error is DNS answering that the name
+// does not exist or has no records, which net reports as an error.
+func isNoRecords(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.Is(err, ErrNoRecords) || (errors.As(err, &dnsErr) && dnsErr.IsNotFound)
 }
 
 // getCachedEntries returns all dns_cache rows matching direction + key,
@@ -457,38 +428,25 @@ func (r *Resolver) getCachedEntries(ctx context.Context, dir Direction, key stri
 	return entries, nil
 }
 
-// upsertEntry inserts or updates a single dns_cache row.
-// On conflict (direction, lookup_key, resolved_value) it refreshes
-// resolved_at, ttl_seconds, and last_error in-place.
-func (r *Resolver) upsertEntry(ctx context.Context, e *entry) error {
-	row := db.DNSCacheEntry{
-		ID:            e.ID,
-		Direction:     string(e.Direction),
-		LookupKey:     e.LookupKey,
-		ResolvedValue: e.ResolvedValue,
-		TTLSeconds:    e.TTLSeconds,
-		LastError:     e.LastError,
+// cachedAnswer returns the answer held by a key's cache rows, freshest first,
+// and whether there is one that has not expired.  The error is ErrNoRecords
+// for a cached "no records" answer and another one for a cached failure.
+func cachedAnswer(entries []*entry) (values []string, ok bool, err error) {
+	if len(entries) == 0 || !entries[0].fresh() {
+		return nil, false, nil
 	}
-	err := r.cache.Upsert(ctx, &row)
-	e.ID = row.ID
-	if err != nil {
-		r.logger.Warn("dns: failed to upsert cache entry",
-			"direction", e.Direction,
-			"key", e.LookupKey,
-			"value", e.ResolvedValue,
-			"error", err)
+	if newest := entries[0]; newest.ResolvedValue == "" {
+		if newest.LastError != nil {
+			return nil, true, fmt.Errorf("dns: %s lookup for %q failed earlier: %s",
+				newest.Direction, newest.LookupKey, *newest.LastError)
+		}
+		return nil, true, ErrNoRecords
 	}
-	return err
-}
-
-// extractValues pulls the ResolvedValue field from a slice of entries,
-// filtering out empty strings (negative-cache sentinels).
-func extractValues(entries []*entry) []string {
-	out := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if e.ResolvedValue != "" {
-			out = append(out, e.ResolvedValue)
+	values = append(values, entries[0].ResolvedValue)
+	for _, e := range entries[1:] {
+		if e.ResolvedValue != "" && e.fresh() {
+			values = append(values, e.ResolvedValue)
 		}
 	}
-	return out
+	return values, true, nil
 }

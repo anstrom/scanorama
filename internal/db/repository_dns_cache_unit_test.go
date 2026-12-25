@@ -8,6 +8,7 @@ import (
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -113,34 +114,74 @@ func TestDNSCacheRepository_ListStale_IterationError(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestDNSCacheRepository_Upsert(t *testing.T) {
-	database, mock := newMockDB(t)
-	e := &DNSCacheEntry{Direction: "forward", LookupKey: "example.org", ResolvedValue: "192.0.2.1", TTLSeconds: 3600}
-	mock.ExpectExec("INSERT INTO dns_cache.*ON CONFLICT ON CONSTRAINT uq_dns_cache_entry DO UPDATE").
-		WithArgs(sqlmock.AnyArg(), "forward", "example.org", "192.0.2.1", 3600, nil).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+func TestDNSCacheRepository_Replace(t *testing.T) {
+	const statement = "DELETE FROM dns_cache .+ INSERT INTO dns_cache .+ " +
+		"ON CONFLICT ON CONSTRAINT uq_dns_cache_entry DO UPDATE"
+	const lockStatement = "SELECT pg_advisory_xact_lock"
+	lastErr := "server misbehaving"
+	expectLocked := func(mock sqlmock.Sqlmock, direction, key string) {
+		mock.ExpectBegin()
+		mock.ExpectExec(lockStatement).WithArgs(direction, key).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
 
-	require.NoError(t, NewDNSCacheRepository(database).Upsert(context.Background(), e))
+	t.Run("values", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		values := []string{"192.0.2.1", "192.0.2.2"}
+		expectLocked(mock, "forward", "example.org")
+		mock.ExpectExec(statement).
+			WithArgs("forward", "example.org", pq.Array(values), 3600, nil).
+			WillReturnResult(sqlmock.NewResult(0, 2))
+		mock.ExpectCommit()
 
-	assert.NotEqual(t, uuid.Nil, e.ID, "a missing ID is generated")
-	require.NoError(t, mock.ExpectationsWereMet())
-}
+		require.NoError(t, NewDNSCacheRepository(database).Replace(context.Background(), &DNSCacheAnswer{
+			Direction: "forward", LookupKey: "example.org", Values: values, TTLSeconds: 3600,
+		}))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 
-func TestDNSCacheRepository_Upsert_KeepsGivenIDAndWrapsError(t *testing.T) {
-	database, mock := newMockDB(t)
-	id := uuid.New()
-	dbErr := errors.New("constraint missing")
-	mock.ExpectExec("INSERT INTO dns_cache").
-		WithArgs(id, "reverse", "192.0.2.1", "", 60, "nxdomain").
-		WillReturnError(dbErr)
-	lastErr := "nxdomain"
+	t.Run("no values are stored as an empty one", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		expectLocked(mock, "reverse", "192.0.2.1")
+		mock.ExpectExec(statement).
+			WithArgs("reverse", "192.0.2.1", pq.Array([]string{""}), 60, lastErr).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
-	e := &DNSCacheEntry{ID: id, Direction: "reverse", LookupKey: "192.0.2.1", TTLSeconds: 60, LastError: &lastErr}
-	err := NewDNSCacheRepository(database).Upsert(context.Background(), e)
+		require.NoError(t, NewDNSCacheRepository(database).Replace(context.Background(), &DNSCacheAnswer{
+			Direction: "reverse", LookupKey: "192.0.2.1", TTLSeconds: 60, LastError: &lastErr,
+		}))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 
-	require.ErrorIs(t, err, dbErr)
-	assert.Equal(t, id, e.ID)
-	require.NoError(t, mock.ExpectationsWereMet())
+	dbErr := errors.New("connection reset")
+	for name, expect := range map[string]func(sqlmock.Sqlmock){
+		"begin error": func(mock sqlmock.Sqlmock) { mock.ExpectBegin().WillReturnError(dbErr) },
+		"lock error": func(mock sqlmock.Sqlmock) {
+			mock.ExpectBegin()
+			mock.ExpectExec(lockStatement).WillReturnError(dbErr)
+			mock.ExpectRollback()
+		},
+		"write error": func(mock sqlmock.Sqlmock) {
+			expectLocked(mock, "", "")
+			mock.ExpectExec(statement).WillReturnError(dbErr)
+			mock.ExpectRollback()
+		},
+		"commit error": func(mock sqlmock.Sqlmock) {
+			expectLocked(mock, "", "")
+			mock.ExpectExec(statement).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit().WillReturnError(dbErr)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			expect(mock)
+
+			err := NewDNSCacheRepository(database).Replace(context.Background(), &DNSCacheAnswer{})
+
+			require.ErrorIs(t, err, dbErr)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestDNSCacheRepository_Delete(t *testing.T) {
