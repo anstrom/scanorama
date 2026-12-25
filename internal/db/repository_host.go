@@ -108,15 +108,42 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	return nil
 }
 
+// ErrHostHeld means a scan must leave the host at its address alone: the host
+// has a pending MAC conflict, so another device may be answering there.
+var ErrHostHeld = stderrors.New("host has a pending MAC conflict")
+
+// noMACConflictSQL holds for a stored host that is not held by a MAC conflict.
+// A floating address changes MAC by design and is never held.
+const noMACConflictSQL = `hosts.is_vip
+		OR NOT EXISTS (SELECT 1 FROM host_mac_conflicts c WHERE c.host_id = hosts.id)`
+
+// HeldByMACConflict reports whether a pending MAC conflict holds the host, so
+// that what answers at its address is not known to be it.
+func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID) (bool, error) {
+	const query = `SELECT NOT (` + noMACConflictSQL + `) FROM hosts WHERE id = $1`
+
+	var held bool
+	if err := r.db.QueryRowContext(ctx, query, hostID).Scan(&held); err != nil {
+		return false, sanitizeDBError("check host mac conflict", err)
+	}
+	return held, nil
+}
+
 // UpsertForScan atomically inserts a new host by IP address, or — if a host
-// with that address already exists — updates only its status and last_seen
-// timestamp. It returns the complete host row so callers can link scan results
-// without a separate SELECT.
+// with that address already exists — updates its status, last_seen timestamp
+// and hostname. It returns the complete host row so callers can link scan
+// results without a separate SELECT.
+//
+// seenMAC is the MAC that answered the scan, empty when the scan saw none. A
+// host with a pending MAC conflict is updated only when seenMAC is its own or a
+// known one; otherwise nothing is written and ErrHostHeld is returned.
 //
 // This replaces the old get-then-create pattern which had a TOCTOU race: two
 // concurrent scan goroutines could both see "not found" and then both attempt
 // an INSERT, causing a constraint violation.
-func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, status, hostname string) (*Host, error) {
+func (r *HostRepository) UpsertForScan(
+	ctx context.Context, ipAddr IPAddr, status, hostname, seenMAC string,
+) (*Host, error) {
 	const query = `
 		INSERT INTO hosts (ip_address, status, hostname)
 		VALUES ($1, $2, NULLIF($3, ''))
@@ -125,6 +152,10 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 			status    = EXCLUDED.status,
 			last_seen  = NOW(),
 			hostname   = COALESCE(EXCLUDED.hostname, hosts.hostname)
+		WHERE ` + noMACConflictSQL + `
+			OR hosts.mac_address = NULLIF($4, '')::macaddr
+			OR EXISTS (SELECT 1 FROM host_known_macs m
+				WHERE m.host_id = hosts.id AND m.mac_address = NULLIF($4, '')::macaddr)
 		RETURNING
 			id, ip_address, hostname, mac_address, vendor,
 			os_family, os_name, os_version, os_confidence,
@@ -142,7 +173,7 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 	var osDetectedAt *time.Time
 	var osDetails JSONB
 
-	err := r.db.QueryRowContext(ctx, query, ipAddr.String(), status, hostname).Scan(
+	err := r.db.QueryRowContext(ctx, query, ipAddr.String(), status, hostname, seenMAC).Scan(
 		&host.ID,
 		&ipAddrStr,
 		&hostnameVal,
@@ -162,6 +193,11 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 		&host.LastSeen,
 		&host.Status,
 	)
+	// The insert either adds a row or updates one, so no row means the update
+	// was held back.
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return nil, ErrHostHeld
+	}
 	if err != nil {
 		return nil, sanitizeDBError("upsert host for scan", err)
 	}
@@ -188,9 +224,11 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 // found it down. It never inserts a row: an address that does not answer is
 // not a host. last_seen and every other column are left alone, since a down
 // host was not seen. A host that is already down is not updated again, so the
-// hosts update triggers do not fire for it.
+// hosts update triggers do not fire for it. A host with a pending MAC conflict
+// is left alone too: an address that does not answer shows no MAC.
 func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) error {
-	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND NOT ip_vacated AND status IS DISTINCT FROM $2`
+	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND NOT ip_vacated AND status IS DISTINCT FROM $2
+		AND (` + noMACConflictSQL + `)`
 
 	if _, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown); err != nil {
 		return sanitizeDBError("mark host down for scan", err)

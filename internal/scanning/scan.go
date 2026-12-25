@@ -75,6 +75,9 @@ const (
 	hostnameTypeUser = "user"
 	hostnameTypePTR  = "PTR"
 
+	// addrTypeMAC is the type of the MAC entry in nmap's <address> elements.
+	addrTypeMAC = "mac"
+
 	// Nmap timing template names.
 	timingParanoid = "paranoid"
 	timingSneaky   = "sneaky"
@@ -691,6 +694,12 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	// A reverse lookup answered over mDNS ends in .local, which is no domain.
 	host.Hostname = enrichment.StripMDNSSuffix(host.Hostname)
 
+	for _, a := range h.Addresses {
+		if a.AddrType == addrTypeMAC {
+			host.MACAddress = a.Addr
+		}
+	}
+
 	for j := range h.Ports {
 		p := &h.Ports[j]
 		port := Port{
@@ -1121,6 +1130,11 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 	}
 
 	dbHost, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, host)
+	if stderrors.Is(err, db.ErrHostHeld) {
+		// The results may describe another device, so they are dropped.
+		logging.Warn("Dropping scan results: the address has a pending MAC conflict", "address", host.Address)
+		return nil, nil, nil
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get or create host %s: %w", host.Address, err)
 	}
@@ -1269,7 +1283,7 @@ func applyOSData(dbHost *db.Host, host *Host) {
 // the TOCTOU race of the previous get-then-create pattern.
 func getOrCreateHostSafely(ctx context.Context, _ *db.DB, hostRepo *db.HostRepository,
 	ipAddr db.IPAddr, host *Host) (*db.Host, error) {
-	dbHost, err := hostRepo.UpsertForScan(ctx, ipAddr, host.Status, host.Hostname)
+	dbHost, err := hostRepo.UpsertForScan(ctx, ipAddr, host.Status, host.Hostname, host.MACAddress)
 	if err != nil {
 		return nil, fmt.Errorf("failed to upsert host %s: %w", ipAddr, err)
 	}
@@ -1528,12 +1542,32 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 	snmpRepo := db.NewSNMPRepository(database)
 	enricher := enrichment.NewSNMPEnricher(snmpRepo, slog.Default())
 	var configuredCommunity string
+	// The addresses whose host this scan stored results for.
+	stored := make(map[string]bool, len(hosts))
+	for i := range hosts {
+		stored[hosts[i].Address] = true
+	}
 
 	for _, probe := range probes {
 		dbHost, err := hostRepo.GetByIP(ctx, db.IPAddr{IP: net.ParseIP(probe.address)})
 		if err != nil {
 			slog.Default().Warn("snmp enrichment: host lookup failed", "ip", probe.address, "err", err)
 			continue
+		}
+		// An identity scan's target is probed even when nothing was stored for
+		// it. A held address may be another device's: its reply must not be
+		// stored on this host, nor the community sent to it.
+		if !stored[probe.address] {
+			held, err := hostRepo.HeldByMACConflict(ctx, dbHost.ID)
+			if err != nil {
+				slog.Default().Warn("snmp enrichment: conflict check failed", "ip", probe.address, "err", err)
+				continue
+			}
+			if held {
+				slog.Default().Warn("snmp enrichment: skipping an address with a pending MAC conflict",
+					"ip", probe.address)
+				continue
+			}
 		}
 		community := publicSNMPCommunity
 		if config.explicitIdentityRefresh || probe.confirmedOpen || hasStoredSNMPData(ctx, snmpRepo, dbHost.ID) {

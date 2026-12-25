@@ -262,6 +262,9 @@ type Host struct {
 	// Hostname is the DNS name used as the scan target, if any (type="user" from
 	// nmap's <hostnames> element). Empty for IP-targeted scans.
 	Hostname string
+	// MACAddress is the MAC that answered, when nmap saw one: only for a host
+	// on a local subnet, and only with raw sockets.
+	MACAddress string
 	// Status indicates whether the host is "up" or "down"
 	Status string
 	// Ports contains information about all scanned ports

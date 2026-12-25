@@ -137,7 +137,7 @@ func TestHostProductConfirmationSurvivesRescan(t *testing.T) {
 
 	var address IPAddr
 	require.NoError(t, address.Scan(ip))
-	_, err = repo.UpsertForScan(ctx, address, "up", "player.example")
+	_, err = repo.UpsertForScan(ctx, address, "up", "player.example", "")
 	require.NoError(t, err)
 	require.NoError(t, repo.CreateOrUpdate(ctx, &Host{ID: uuid.New(), IPAddress: address, Status: "up"}))
 

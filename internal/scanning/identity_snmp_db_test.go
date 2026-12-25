@@ -101,6 +101,74 @@ func TestSNMPCommunityOnWire(t *testing.T) {
 	}
 }
 
+// TestSNMPIdentityProbe_PendingMACConflict checks that an identity scan's
+// direct probe leaves a host held by a MAC conflict alone (#1753). The target is
+// probed even when the scan stored nothing for it.
+func TestSNMPIdentityProbe_PendingMACConflict(t *testing.T) {
+	database := setupIdentitySNMPTestDB(t)
+	ctx := context.Background()
+
+	const addr, ownMAC, otherMAC = "127.0.0.1", "bc:24:11:00:31:0a", "bc:24:11:00:31:0c"
+	host, err := db.NewHostRepository(database).CreateHost(ctx, db.CreateHostInput{IPAddress: addr})
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `UPDATE hosts SET mac_address = $2 WHERE id = $1`, host.ID, ownMAC)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx,
+		`INSERT INTO host_mac_conflicts (host_id, reported_mac) VALUES ($1, $2)`, host.ID, otherMAC)
+	require.NoError(t, err)
+	scans := db.NewScanRepository(database)
+	snmp := db.NewSNMPRepository(database)
+
+	cases := []struct {
+		name, status, mac string
+		vip, probed       bool
+	}{
+		{name: "down", status: db.HostStatusDown},
+		{name: "another MAC answered", status: db.HostStatusUp, mac: otherMAC},
+		{name: "the host's MAC answered", status: db.HostStatusUp, mac: ownMAC, probed: true},
+		{name: "floating address", status: db.HostStatusDown, vip: true, probed: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := database.ExecContext(ctx, "DELETE FROM host_snmp_data WHERE host_id = $1", host.ID)
+			require.NoError(t, err)
+			_, err = database.ExecContext(ctx, "UPDATE hosts SET is_vip = $2 WHERE id = $1", host.ID, tc.vip)
+			require.NoError(t, err)
+			source := db.ScanSourceAPI
+			created, err := scans.CreateScan(ctx, db.CreateScanInput{
+				Name: "SNMP test", Targets: []string{addr}, ScanType: "connect", Ports: "22", Source: &source,
+				RunOptions: &db.ScanRunOptions{ProbeIdentitySNMP: true, ExplicitIdentityRefresh: true},
+			})
+			require.NoError(t, err)
+			stored, err := scans.GetScan(ctx, created.ID)
+			require.NoError(t, err)
+			port, answered := serveTestSNMP(t, addr)
+			config := ConfigFromScan(stored, "")
+			config.snmpPort = port
+
+			_, observations, err := storeHostResults(ctx, database, created.ID,
+				[]Host{{Address: addr, Status: tc.status, MACAddress: tc.mac}})
+			require.NoError(t, err)
+			runSNMPEnrichment(database, observations, config)
+
+			data, err := snmp.GetSNMPData(ctx, host.ID)
+			if tc.probed {
+				require.NoError(t, err)
+				require.NotNil(t, data.SysName)
+				assert.Equal(t, "identity-switch", *data.SysName)
+				return
+			}
+			assert.Error(t, err, "nothing is stored for a held host")
+			// The community must not reach whatever holds the address.
+			select {
+			case capture := <-answered:
+				assert.Fail(t, "an SNMP request was sent", "community %q", capture.community)
+			case <-time.After(100 * time.Millisecond):
+			}
+		})
+	}
+}
+
 func setupIdentitySNMPTestDB(t *testing.T) *db.DB {
 	t.Helper()
 	if testing.Short() {

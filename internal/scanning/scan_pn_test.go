@@ -209,7 +209,7 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 	now := time.Now()
 	hostID := uuid.New()
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.1.251", db.HostStatusUp, "").
+		WithArgs("10.0.1.251", db.HostStatusUp, "", "").
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 			hostID, "10.0.1.251", nil, nil, nil,
 			nil, nil, nil, nil,
