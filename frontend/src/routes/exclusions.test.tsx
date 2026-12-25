@@ -298,3 +298,23 @@ describe("ExclusionsPage — role-aware write controls", () => {
     ).toHaveLength(mockExclusions.length);
   });
 });
+
+// ── Failed load ───────────────────────────────────────────────────────────────
+
+describe("ExclusionsPage — failed load", () => {
+  it("shows an error instead of the empty message", () => {
+    mockUseGlobalExclusions.mockReturnValue(
+      makeQueryResult({ data: undefined, isError: true }),
+    );
+    render(<ExclusionsPage />);
+    expect(screen.getByText("Failed to load exclusions.")).toBeInTheDocument();
+    expect(screen.queryByText("No global exclusions defined.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the loaded rows when a refetch fails", () => {
+    mockUseGlobalExclusions.mockReturnValue(makeQueryResult({ isError: true }));
+    render(<ExclusionsPage />);
+    expect(screen.getAllByText("10.0.0.0/8").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Failed to load exclusions.")).not.toBeInTheDocument();
+  });
+});

@@ -475,3 +475,23 @@ describe("GroupsPage — drawer Escape", () => {
     expect(screen.getByRole("dialog", { name: "Group details" })).toBeInTheDocument();
   });
 });
+
+// ── Failed load ───────────────────────────────────────────────────────────────
+
+describe("GroupsPage — failed load", () => {
+  it("shows an error instead of the empty message", () => {
+    mockUseGroups.mockReturnValue(
+      makeUseGroupsResult({ data: undefined, isError: true }),
+    );
+    render(<GroupsPage />);
+    expect(screen.getByText("Failed to load groups.")).toBeInTheDocument();
+    expect(screen.queryByText("No groups found.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the loaded rows when a refetch fails", () => {
+    mockUseGroups.mockReturnValue(makeUseGroupsResult({ isError: true }));
+    render(<GroupsPage />);
+    expect(screen.getAllByText("Production").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Failed to load groups.")).not.toBeInTheDocument();
+  });
+});

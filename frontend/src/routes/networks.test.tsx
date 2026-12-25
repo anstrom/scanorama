@@ -1614,3 +1614,23 @@ describe("NetworksPage — detail panel Escape", () => {
     expect(screen.queryByRole("dialog", panelName)).not.toBeInTheDocument();
   });
 });
+
+// ── Failed load ───────────────────────────────────────────────────────────────
+
+describe("NetworksPage — failed load", () => {
+  it("shows an error instead of the empty message", () => {
+    mockUseNetworks.mockReturnValue(
+      makeUseNetworksResult({ data: undefined, isError: true }),
+    );
+    render(<NetworksPage />);
+    expect(screen.getByText("Failed to load networks.")).toBeInTheDocument();
+    expect(screen.queryByText("No networks found.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the loaded rows when a refetch fails", () => {
+    mockUseNetworks.mockReturnValue(makeUseNetworksResult({ isError: true }));
+    render(<NetworksPage />);
+    expect(screen.getAllByText("Office LAN").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Failed to load networks.")).not.toBeInTheDocument();
+  });
+});
