@@ -17,7 +17,7 @@ This document is the authoritative reference for every configuration setting in 
   - [Discovery](#discovery)
   - [Logging](#logging)
 - [Validation Rules](#validation-rules)
-- [Hot-Reloadable Settings](#hot-reloadable-settings)
+- [Changing Settings Without a Restart](#changing-settings-without-a-restart)
 - [Example Configurations](#example-configurations)
   - [Minimal](#minimal-configuration)
   - [Production](#production-configuration)
@@ -58,8 +58,7 @@ Settings are resolved in the following order, from **lowest** to **highest** pri
 | 1 (lowest) | **Hardcoded defaults** | Values returned by `config.Default()` in `internal/config/config.go`. |
 | 2 | **Environment variables** | `SCANORAMA_*` variables read during `config.Default()` construction. These are baked into the default struct *before* the config file is parsed. |
 | 3 | **Config file** | YAML or JSON file specified via `--config` flag (default: `./config.yaml`). Values in the file overwrite the defaults+env layer. |
-| 4 | **CLI flags** | Command-line flags such as `--host`, `--port`, `--pid-file` override the corresponding config values. |
-| 5 (highest) | **Admin API endpoint** | A subset of settings can be changed at runtime via `PUT /api/v1/admin/config`. These changes apply immediately but are **not** persisted to disk. |
+| 4 (highest) | **CLI flags** | Command-line flags such as `--host`, `--port`, `--pid-file` override the corresponding config values. Flags of `daemon start` stay in effect after a [reload](#changing-settings-without-a-restart). |
 
 > **Note:** Environment variables are evaluated once at startup. Changing an environment variable after the process has started has no effect unless the daemon is restarted.
 
@@ -150,7 +149,7 @@ Controls process lifecycle settings: PID file, working directory, privilege drop
 | User | `user` | string | *(empty)* | Drop privileges to this OS user after startup. Env: `SCANORAMA_USER`. |
 | Group | `group` | string | *(empty)* | Drop privileges to this OS group after startup. Env: `SCANORAMA_GROUP`. |
 | Daemonize | `daemonize` | bool | `false` | Ignored. The daemon runs in the foreground; `true` prints a warning on `daemon start`. |
-| Shutdown Timeout | `shutdown_timeout` | duration | `30s` | Graceful shutdown window. After this duration, in-flight work is abandoned. |
+| Shutdown Timeout | `shutdown_timeout` | duration | `30s` | Currently has no effect. On shutdown, the API server has a fixed 30 seconds to finish open requests. |
 
 ```yaml
 daemon:
@@ -205,6 +204,8 @@ database:
 Top-level key: `scanning`
 
 Controls the scan execution engine: worker pool, timeouts, default scan parameters, retry logic, and rate limiting.
+
+> **Note:** Only `worker_pool_size`, `max_concurrent_targets`, `scan_mode` and `nmap_min_version` currently have an effect. The other settings in this section are read and validated, but not used.
 
 #### Core Settings
 
@@ -281,12 +282,14 @@ REST API server settings including bind address, timeouts, TLS, authentication, 
 | Write Timeout | `write_timeout` | duration | `10s` | Maximum duration before timing out writes of the response. |
 | Idle Timeout | `idle_timeout` | duration | `60s` | Maximum time to wait for the next request on a keep-alive connection. |
 | Max Header Bytes | `max_header_bytes` | int | `1048576` (1 MB) | Maximum size of request headers in bytes. |
-| Request Timeout | `request_timeout` | duration | `30s` | Per-request context timeout applied by middleware. |
-| Max Request Size | `max_request_size` | int | `1048576` (1 MB) | Maximum request body size in bytes. |
+| Request Timeout | `request_timeout` | duration | `30s` | Currently has no effect. |
+| Max Request Size | `max_request_size` | int | `1048576` (1 MB) | Currently has no effect. |
 
 #### TLS Settings
 
 Nested under `api.tls`.
+
+> **Note:** These settings currently have no effect on the API server, which serves plain HTTP. Terminate TLS at a [reverse proxy](DEPLOYMENT.md#tls) instead. The `scanorama` client commands use `https` when `enabled` is `true`.
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
@@ -492,6 +495,8 @@ Top-level key: `discovery`
 
 Network discovery engine configuration: which networks to scan, exclusion lists, default discovery parameters, and auto-seeding.
 
+> **Note:** The settings in this section are read and validated, but currently have no effect. Add networks, exclusions and schedules in the web UI or with the CLI.
+
 #### Top-Level Settings
 
 | Setting | YAML Key | Type | Default | Description |
@@ -572,12 +577,12 @@ Controls log level, format, output destination, rotation, and request logging.
 | Level | `level` | string | `info` | Minimum log level: `debug`, `info`, `warn`, `error`. |
 | Format | `format` | string | `text` | Log output format: `text` (human-readable) or `json` (structured). |
 | Output | `output` | string | `stdout` | Log destination: `stdout`, `stderr`, or an absolute file path. |
-| Structured | `structured` | bool | `false` | Enable structured key-value logging. |
-| Request Logging | `request_logging` | bool | `true` | Log every HTTP request (method, path, status, duration). |
+| Structured | `structured` | bool | `false` | Currently has no effect. Use `format: json` for structured output. |
+| Request Logging | `request_logging` | bool | `true` | Currently has no effect. |
 
 #### Rotation Settings
 
-Nested under `logging.rotation`. Only applicable when `output` is a file path.
+Nested under `logging.rotation`. These settings currently have no effect: Scanorama does not rotate its log file.
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
@@ -673,96 +678,39 @@ Skipped when `api.tls.enabled` is `false`.
 
 ---
 
-## Hot-Reloadable Settings
+## Changing Settings Without a Restart
 
-A subset of configuration can be updated at runtime via the admin API endpoint without restarting the daemon:
+### Reloading the config file (SIGHUP)
 
-```
-PUT /api/v1/admin/config
-Content-Type: application/json
+`scanorama daemon start` reads its config file again when it receives SIGHUP (`scanorama api` does not support this):
 
-{
-  "section": "<section>",
-  "config": { ... }
-}
+```sh
+sudo kill -HUP "$(systemctl show --property=MainPID --value scanorama)"
 ```
 
+An invalid file is rejected as a whole, and the daemon keeps its current settings. Otherwise the outcome depends on the setting:
+
+| Settings | Effect of a reload |
+|----------|--------------------|
+| `api.*`, except those listed below | Applied. The API server is rebuilt. |
+| `scanning.worker_pool_size`, `scanning.max_concurrent_targets`, `scanning.scan_mode`, `scanning.nmap_min_version` | Applied. The API server is rebuilt. |
+| `database.*`, `logging.level`, `logging.format`, `logging.output`, `daemon.pid_file`, `daemon.work_dir`, `daemon.user`, `daemon.group` | Not applied until the daemon is restarted. |
+| `api.tls.*`, `api.request_timeout`, `api.max_request_size`, `discovery.*`, `logging.rotation.*`, `logging.structured`, `logging.request_logging`, `daemon.daemonize`, `daemon.shutdown_timeout`, and the remaining `scanning.*` settings | None. The daemon does not use these settings, not even after a restart. |
+
+The daemon log names the changed settings in each group, without their values:
+
 ```
-GET /api/v1/admin/config[?section=<section>]
+Configuration reloaded, applied: api.api_keys, api.rate_limit_requests
+WARNING: not applied until the daemon is restarted: logging.level
 ```
 
-The following sections and fields are available for hot-reload:
+Rebuilding the API server stops running scans and discoveries and drops open connections, as a restart does. If the new server cannot start, for example because its port is in use, the daemon goes back to the previous settings and logs the error. If the previous server cannot start either, the API stays down until the next successful reload or a restart.
 
-### API Section (`"section": "api"`)
+A reload compares the settings in the config file only. It does not notice new contents of `api.oidc.client_secret_file`, and environment variables keep the values they had when the process started.
 
-| Field | Type | Constraints |
-|-------|------|-------------|
-| `enabled` | bool | — |
-| `host` | string | — |
-| `port` | int | 1–65535 |
-| `read_timeout` | string (duration) | — |
-| `write_timeout` | string (duration) | — |
-| `idle_timeout` | string (duration) | — |
-| `max_header_bytes` | int | 1024–1048576 |
-| `enable_cors` | bool | — |
-| `cors_origins` | []string | Individual origins max 255 chars |
-| `auth_enabled` | bool | — |
-| `rate_limit_enabled` | bool | — |
-| `rate_limit_requests` | int | — |
-| `rate_limit_window` | string (duration) | — |
+### Settings on the Admin page
 
-### Database Section (`"section": "database"`)
-
-| Field | Type | Constraints |
-|-------|------|-------------|
-| `host` | string | — |
-| `port` | int | 1–65535 |
-| `database` | string | 1–63 chars |
-| `username` | string | 1–63 chars |
-| `ssl_mode` | string | `disable`, `require`, `verify-ca`, `verify-full` |
-| `max_open_conns` | int | 1–100 |
-| `max_idle_conns` | int | 1–100 |
-| `conn_max_lifetime` | string (duration) | — |
-| `conn_max_idle_time` | string (duration) | — |
-
-> **Note:** Changing database connection settings at runtime will affect new connections only. Existing pooled connections are not immediately closed.
-
-### Scanning Section (`"section": "scanning"`)
-
-| Field | Type | Constraints |
-|-------|------|-------------|
-| `worker_pool_size` | int | 1–1000 |
-| `default_interval` | string (duration) | — |
-| `max_scan_timeout` | string (duration) | — |
-| `default_ports` | string | max 1000 chars |
-| `scan_mode` | string | `connect`, `syn`, `ack`, `udp`, `aggressive`, `comprehensive` |
-| `max_concurrent_targets` | int | 1–10000 |
-| `enable_service_detection` | bool | — |
-| `enable_os_detection` | bool | — |
-
-### Logging Section (`"section": "logging"`)
-
-| Field | Type | Constraints |
-|-------|------|-------------|
-| `level` | string | `debug`, `info`, `warn`, `error` |
-| `format` | string | `text`, `json` |
-| `output` | string | 1–255 chars |
-| `structured` | bool | — |
-| `request_logging` | bool | — |
-
-### Daemon Section (`"section": "daemon"`)
-
-| Field | Type | Constraints |
-|-------|------|-------------|
-| `pid_file` | string | 1–255 chars |
-| `work_dir` | string | 1–255 chars |
-| `user` | string | 1–32 chars |
-| `group` | string | 1–32 chars |
-| `shutdown_timeout` | string (duration) | — |
-
-> **Important:** Hot-reloaded changes are held in memory only. They are **not** written back to the config file. A daemon restart will revert to the values in the config file (plus env vars). To make changes permanent, update the config file.
-
-> **Security:** The admin config endpoint should be protected with authentication (`api.auth_enabled: true`) in production. Sensitive fields like `database.password` are not exposed in `GET` responses — they are redacted to `[REDACTED]`.
+The settings under **Admin → Settings** in the web UI (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
 
 ---
 

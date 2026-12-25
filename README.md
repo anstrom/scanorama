@@ -221,7 +221,7 @@ structure, commit conventions, and testing rules.
 | Document | Contents |
 |---|---|
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Packages, building from source, systemd, PostgreSQL setup, `nmap` privileges, TLS, monitoring, upgrades |
-| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every config setting, environment variables, OIDC / Microsoft Entra ID SSO, validation, hot-reload |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every config setting, environment variables, OIDC / Microsoft Entra ID SSO, validation, reloading |
 | [docs/CLI.md](docs/CLI.md) | CLI commands, REST API & WebSockets, and advanced filter syntax |
 | [docs/MCP.md](docs/MCP.md) | MCP server setup for Claude Desktop / Claude Code, flags, tools, and trust boundaries |
 | [Supported products](docs/PRODUCTS.md) | Built-in product and platform rules, supported signals, and device-type hints |
