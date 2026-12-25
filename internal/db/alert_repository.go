@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	stderrors "errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -41,10 +40,19 @@ func scanAlertRule(row interface{ Scan(...interface{}) error }) (*AlertRule, err
 
 // ListAlertRules returns all alert rules ordered by creation time.
 func (r *AlertRepository) ListAlertRules(ctx context.Context) ([]*AlertRule, error) {
+	return listAlertRules(ctx, r.db)
+}
+
+// rowsQueryer is satisfied by *sqlx.Tx and *DB.
+type rowsQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func listAlertRules(ctx context.Context, queryer rowsQueryer) ([]*AlertRule, error) {
 	q := `SELECT ` + alertRuleSelectCols + `
 	      FROM alert_rules ORDER BY created_at DESC`
 
-	rows, err := r.db.QueryContext(ctx, q)
+	rows, err := queryer.QueryContext(ctx, q)
 	if err != nil {
 		return nil, sanitizeDBError("list alert rules", err)
 	}
@@ -165,29 +173,60 @@ func (r *AlertRepository) DeleteAlertRule(ctx context.Context, id uuid.UUID) err
 	return nil
 }
 
-// AlertEvaluationTime returns the database clock used by status transitions.
-func (r *AlertRepository) AlertEvaluationTime(ctx context.Context) (time.Time, error) {
-	var now time.Time
-	if err := r.db.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-		return time.Time{}, sanitizeDBError("read alert evaluation time", err)
+// ClaimStatusTransitions returns the host status transitions not yet checked
+// against the alert rules, oldest first, with the rules to check them against.
+// It marks the transitions as evaluated in the same transaction, so each one is
+// returned once, and none is marked when the call fails.
+//
+// Rows another transaction has locked are left for the next call. The rules are
+// read after the transitions, so a rule that existed before a transition was
+// committed is always among them.
+func (r *AlertRepository) ClaimStatusTransitions(
+	ctx context.Context,
+) ([]StatusTransitionRow, []*AlertRule, error) {
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return nil, nil, sanitizeDBError("begin claim status transitions", err)
 	}
-	return now, nil
+	defer rollbackTx(tx)
+
+	transitions, err := claimStatusTransitions(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(transitions) == 0 {
+		return transitions, make([]*AlertRule, 0), nil
+	}
+	rules, err := listAlertRules(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, nil, sanitizeDBError("commit claim status transitions", err)
+	}
+	return transitions, rules, nil
 }
 
-// GetStatusTransitionsSince returns host status transitions since the given time,
-// enriched with the host's current tags for alert rule matching.
-func (r *AlertRepository) GetStatusTransitionsSince(
-	ctx context.Context, since time.Time,
-) ([]StatusTransitionRow, error) {
-	q := `SELECT se.host_id, se.from_status, se.to_status, se.changed_at, h.tags
-	      FROM host_status_events se
-	      JOIN hosts h ON h.id = se.host_id
-	      WHERE se.changed_at >= $1
-	      ORDER BY se.changed_at DESC`
+func claimStatusTransitions(ctx context.Context, queryer rowsQueryer) ([]StatusTransitionRow, error) {
+	q := `WITH pending AS (
+	          SELECT id FROM host_status_events
+	          WHERE alert_evaluated_at IS NULL
+	          FOR UPDATE SKIP LOCKED
+	      ), claimed AS (
+	          UPDATE host_status_events se
+	          SET alert_evaluated_at = NOW()
+	          FROM pending p
+	          WHERE se.id = p.id
+	          RETURNING se.host_id, se.from_status, se.to_status, se.changed_at
+	      )
+	      SELECT c.host_id, c.from_status, c.to_status, c.changed_at, h.tags
+	      FROM claimed c
+	      JOIN hosts h ON h.id = c.host_id
+	      ORDER BY c.changed_at`
 
-	rows, err := r.db.QueryContext(ctx, q, since)
+	rows, err := queryer.QueryContext(ctx, q)
 	if err != nil {
-		return nil, sanitizeDBError("get status transitions since", err)
+		return nil, sanitizeDBError("claim status transitions", err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -203,5 +242,8 @@ func (r *AlertRepository) GetStatusTransitionsSince(
 		row.Tags = []string(tags)
 		result = append(result, row)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("claim status transitions", err)
+	}
+	return result, nil
 }
