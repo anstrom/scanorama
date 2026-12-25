@@ -26,6 +26,13 @@ describe("MACConflictsSection", () => {
     );
   });
 
+  it("says that seeing the host again ends the conflict", () => {
+    show([{ reported_mac: "bc:24:11:00:00:01" }]);
+    expect(screen.getByRole("region", { name: "MAC conflicts" })).toHaveTextContent(
+      "until discovery sees a MAC address known for this host here again, which ends the conflict, or until you resolve it.",
+    );
+  });
+
   it("renders nothing without a conflict", () => {
     const { container } = show([]);
     expect(container).toBeEmptyDOMElement();
