@@ -74,8 +74,9 @@ export function MACConflictsSection({
           </>
         ) : null}
         . This host&apos;s metadata and last-seen time are held unchanged until
-        resolved. Choose whether this is the same machine or a new device that
-        took over this DHCP lease.
+        resolved. Port scans leave it unchanged too, unless a MAC address known
+        for this host answers them. Choose whether this is the same machine or a
+        new device that took over this DHCP lease.
       </p>
       <ul className="space-y-2">
         {conflicts.map((conflict) => {
