@@ -34,8 +34,7 @@ func TestReloadConfiguration_FailsWhenNoConfigFile(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestReloadConfiguration_SucceedsWithValidConfigFile exercises the lines
-// after the load / validate calls (oldConfig capture, hasAPIConfigChanged,
-// d.config update).
+// after the load / validate calls (diff, d.config update).
 func TestReloadConfiguration_SucceedsWithValidConfigFile(t *testing.T) {
 	tmp := t.TempDir()
 	origDir, err := os.Getwd()
@@ -53,45 +52,18 @@ database:
   username: "testuser"
 api:
   enabled: false
+scanning:
+  worker_pool_size: 7
 `
 	cfgPath := filepath.Join(tmp, "config.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(cfgContent), 0o600))
 
 	d := newSilentDaemon(t)
-	// Set initial config to the same API settings so hasAPIConfigChanged → false
-	// (avoiding the restartAPIServer path which needs a live DB).
 	d.config.API.Enabled = false
 	d.SetConfigPath(cfgPath)
 
 	require.NoError(t, d.reloadConfiguration())
-	assert.Equal(t, "testdb", d.config.Database.Database, "reload must apply the file's settings")
-}
-
-// ---------------------------------------------------------------------------
-// hasAPIConfigChanged – already 100 %, but extra table-driven pass to be sure
-// ---------------------------------------------------------------------------
-
-func TestHasAPIConfigChanged_AllFields(t *testing.T) {
-	d := newSilentDaemon(t)
-
-	base := &config.Config{API: config.APIConfig{Enabled: true, Host: "127.0.0.1", Port: 8080}}
-
-	cases := []struct {
-		desc string
-		next *config.Config
-		want bool
-	}{
-		{"identical", &config.Config{API: config.APIConfig{Enabled: true, Host: "127.0.0.1", Port: 8080}}, false},
-		{"port differs", &config.Config{API: config.APIConfig{Enabled: true, Host: "127.0.0.1", Port: 9090}}, true},
-		{"host differs", &config.Config{API: config.APIConfig{Enabled: true, Host: "0.0.0.0", Port: 8080}}, true},
-		{"enabled differs", &config.Config{API: config.APIConfig{Enabled: false, Host: "127.0.0.1", Port: 8080}}, true},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.desc, func(t *testing.T) {
-			assert.Equal(t, tc.want, d.hasAPIConfigChanged(base, tc.next))
-		})
-	}
+	assert.Equal(t, 7, d.config.Scanning.WorkerPoolSize, "reload must apply the file's settings")
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +272,7 @@ database:
 api:
   enabled: false
   port: 7000
+  rate_limit_requests: 42
 `
 	cfgFile := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, os.WriteFile(cfgFile, []byte(cfgContent), 0o600))
@@ -313,7 +286,7 @@ api:
 
 	require.NoError(t, d.reloadConfiguration())
 	assert.Equal(t, 9999, d.getConfig().API.Port, "the --port override must survive the reload")
-	assert.Equal(t, "testdb", d.getConfig().Database.Database, "the rest comes from the file")
+	assert.Equal(t, 42, d.getConfig().API.RateLimitRequests, "the rest comes from the file")
 }
 
 // TestReloadConfiguration_APIUnchanged covers the happy path where the config
@@ -355,8 +328,8 @@ api:
 	assert.NoError(t, err)
 }
 
-// TestReloadConfiguration_APIChanged covers the hasAPIConfigChanged == true
-// branch that calls restartAPIServer.
+// TestReloadConfiguration_APIChanged covers the branch that calls
+// restartAPIServer.
 func TestReloadConfiguration_APIChanged(t *testing.T) {
 	cfgContent := `
 database:
@@ -378,7 +351,7 @@ api:
 	require.NoError(t, os.Chdir(tmp))
 	t.Cleanup(func() { _ = os.Chdir(orig) })
 
-	// Start with a different port so hasAPIConfigChanged returns true.
+	// Start with a different port so the API server is restarted.
 	startCfg := config.Default()
 	startCfg.API.Enabled = false
 	startCfg.API.Host = "localhost"
