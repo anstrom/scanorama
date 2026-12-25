@@ -46,9 +46,9 @@ type CertNameVerifier struct {
 }
 
 // NewCertNameVerifier returns a verifier that asks the system resolver.
-// Lookups are live, not through the scanorama DNS cache: the cache can hold
-// addresses a name no longer has, and answers a recent timeout with "no
-// records", either of which would record a wrong result.
+// Lookups are live, not through the scanorama DNS cache: until its entry
+// expires, the cache can hold addresses a name no longer has, which would
+// record a wrong result.
 func NewCertNameVerifier(store CertNameStore) *CertNameVerifier {
 	return &CertNameVerifier{
 		store: store, hosts: net.DefaultResolver, cnames: net.DefaultResolver, logger: slog.Default(),

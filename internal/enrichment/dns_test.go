@@ -55,6 +55,14 @@ func makeHostWithHostname(ip, hostname string) *db.Host {
 	return h
 }
 
+// expectCacheWrite expects the transaction that stores one answer.
+func expectCacheWrite(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO dns_cache").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+}
+
 // noOpCacheExpect sets up the sqlmock expectations for a Resolver whose cache
 // always returns an empty result (cache miss), causing it to call the injected
 // lookup function. After the lookup it tries to upsert the result.
@@ -63,8 +71,7 @@ func noOpCacheExpect(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	// upsertEntry INSERT → success.
-	mock.ExpectExec("INSERT INTO dns_cache").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 }
 
 // ─── NewDNSEnricher ───────────────────────────────────────────────────────────
@@ -137,8 +144,7 @@ func TestEnrichHost_NoPTRRecord(t *testing.T) {
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	// upsert negative entry.
-	resolverMock.ExpectExec("INSERT INTO dns_cache").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(resolverMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
@@ -166,8 +172,7 @@ func TestEnrichHost_ResolverError(t *testing.T) {
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	// upsert negative entry for the error case.
-	resolverMock.ExpectExec("INSERT INTO dns_cache").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(resolverMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
@@ -200,8 +205,7 @@ func TestEnrichHost_PTRFound_HostnameAlreadySet(t *testing.T) {
 	// Resolver: cache miss → lookup succeeds → upsert cache.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
-	resolverMock.ExpectExec("INSERT INTO dns_cache").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(resolverMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
@@ -250,8 +254,7 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 	// Resolver: cache miss → lookup succeeds → upsert cache.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
-	resolverMock.ExpectExec("INSERT INTO dns_cache").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(resolverMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
@@ -437,8 +440,7 @@ func TestForwardRecords_NotCalledWithoutPTR(t *testing.T) {
 
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
-	resolverMock.ExpectExec("INSERT INTO dns_cache").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(resolverMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
@@ -571,8 +573,7 @@ func TestEnrichHosts_ProcessesOneHost(t *testing.T) {
 	// PTR lookup returns ErrNoRecords → EnrichHost stores nothing and returns nil.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
-	resolverMock.ExpectExec("INSERT INTO dns_cache").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(resolverMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {

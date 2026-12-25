@@ -3,6 +3,7 @@ package dns
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -88,11 +90,22 @@ func freshNegativeRow(dir Direction, key string) *sqlmock.Rows {
 // the greedy quantifier cannot swallow the next literal keyword.
 const (
 	selectPattern    = "SELECT .+ FROM dns_cache WHERE direction"
-	upsertPattern    = "INSERT INTO dns_cache"
 	stalePattern     = "FROM dns_cache WHERE resolved_at"
 	deletePattern    = "DELETE FROM dns_cache WHERE direction"
 	deleteAllPattern = "DELETE FROM dns_cache"
 )
+
+// expectCacheWrite expects the transaction that stores one answer, with the
+// given arguments of the write if there are any.
+func expectCacheWrite(mock sqlmock.Sqlmock, args ...driver.Value) {
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+	write := mock.ExpectExec("INSERT INTO dns_cache").WillReturnResult(sqlmock.NewResult(0, 1))
+	if len(args) > 0 {
+		write.WithArgs(args...)
+	}
+	mock.ExpectCommit()
+}
 
 // ─── Option constructor tests ─────────────────────────────────────────────────
 
@@ -194,9 +207,8 @@ func TestLookupHost_CacheMiss_LiveSuccess(t *testing.T) {
 		WithArgs(string(DirectionForward), "host.local").
 		WillReturnRows(emptyRows())
 
-	// One upsert per returned IP.
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	// One write replaces the key's rows with both addresses.
+	expectCacheWrite(mock, "forward", "host.local", pq.Array([]string{"10.0.0.1", "10.0.0.2"}), 3600, nil)
 
 	r := newTestResolver(database, func(_ context.Context, host string) ([]string, error) {
 		assert.Equal(t, "host.local", host)
@@ -218,7 +230,7 @@ func TestLookupHost_StaleEntry(t *testing.T) {
 		WithArgs(string(DirectionForward), "old.host").
 		WillReturnRows(staleRow(DirectionForward, "old.host", "1.2.3.4"))
 
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	var liveCalled bool
 	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
@@ -233,25 +245,95 @@ func TestLookupHost_StaleEntry(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestLookupHost_LiveError_NegativeCached verifies that a resolver error is
-// cached with the shorter negative TTL and the error is propagated.
-func TestLookupHost_LiveError_NegativeCached(t *testing.T) {
+// TestLookup_NoSuchName verifies that "no such name", which net reports as an
+// error, is a negative answer: ErrNoRecords, cached without an error.
+func TestLookup_NoSuchName(t *testing.T) {
+	notFound := func(_ context.Context, key string) ([]string, error) {
+		return nil, &net.DNSError{Err: "no such host", Name: key, IsNotFound: true}
+	}
+
+	t.Run("forward", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+		expectCacheWrite(mock, "forward", "gone.example", pq.Array([]string{""}), 300, nil)
+
+		_, err := newTestResolver(database, notFound, nil).LookupHost(context.Background(), "gone.example")
+
+		require.ErrorIs(t, err, ErrNoRecords)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("reverse", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+		expectCacheWrite(mock, "reverse", "192.0.2.9", pq.Array([]string{""}), 300, nil)
+
+		_, err := newTestResolver(database, nil, notFound).LookupAddr(context.Background(), "192.0.2.9")
+
+		require.ErrorIs(t, err, ErrNoRecords)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+// TestLookup_Failure verifies that a lookup without an answer is cached with
+// its error, and is not mistaken for "no records", live or from the cache.
+func TestLookup_Failure(t *testing.T) {
+	const message = "server misbehaving"
 	database, mock := newMockDB(t)
+	mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+	expectCacheWrite(mock, "forward", "bad.example", pq.Array([]string{""}), 300, sqlmock.AnyArg())
+	for range 2 {
+		mock.ExpectQuery(selectPattern).WillReturnRows(sqlmock.NewRows(cacheQueryCols).
+			AddRow(uuid.New().String(), "forward", "bad.example", "", time.Now(), 300, message))
+	}
+	calls := 0
+	failing := func(_ context.Context, key string) ([]string, error) {
+		calls++
+		return nil, &net.DNSError{Err: message, Name: key, IsTemporary: true}
+	}
+	r := newTestResolver(database, failing, failing)
 
-	mock.ExpectQuery(selectPattern).
-		WithArgs(string(DirectionForward), "bad.host").
-		WillReturnRows(emptyRows())
+	_, liveErr := r.LookupHost(context.Background(), "bad.example")
+	_, cachedErr := r.LookupHost(context.Background(), "bad.example")
+	_, cachedAddrErr := r.LookupAddr(context.Background(), "192.0.2.9")
 
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
-
-	r := newTestResolver(database, func(_ context.Context, host string) ([]string, error) {
-		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
-	}, nil)
-
-	_, err := r.LookupHost(context.Background(), "bad.host")
-	require.Error(t, err)
-	assert.NotErrorIs(t, err, ErrNoRecords)
+	for _, err := range []error{liveErr, cachedErr, cachedAddrErr} {
+		require.ErrorContains(t, err, message)
+		assert.NotErrorIs(t, err, ErrNoRecords)
+	}
+	assert.Equal(t, 1, calls, "a cached failure is not looked up again")
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestLookup_IgnoresSupersededRows verifies that rows of earlier answers are
+// not returned next to, or instead of, the newest one.
+func TestLookup_IgnoresSupersededRows(t *testing.T) {
+	now, old := time.Now(), time.Now().Add(-48*time.Hour)
+
+	t.Run("name stopped resolving", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(sqlmock.NewRows(cacheQueryCols).
+			AddRow(uuid.New().String(), "forward", "printer.example", "", now, 300, nil).
+			AddRow(uuid.New().String(), "forward", "printer.example", "192.0.2.10", old, 3600, nil))
+
+		addrs, err := New(database).LookupHost(context.Background(), "printer.example")
+
+		require.ErrorIs(t, err, ErrNoRecords)
+		assert.Empty(t, addrs)
+	})
+
+	t.Run("address changed", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(sqlmock.NewRows(cacheQueryCols).
+			AddRow(uuid.New().String(), "forward", "printer.example", "192.0.2.20", now, 3600, nil).
+			AddRow(uuid.New().String(), "forward", "printer.example", "192.0.2.21", now, 3600, nil).
+			AddRow(uuid.New().String(), "forward", "printer.example", "192.0.2.10", old, 3600, nil))
+
+		addrs, err := New(database).LookupHost(context.Background(), "printer.example")
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"192.0.2.20", "192.0.2.21"}, addrs)
+	})
 }
 
 // TestLookupHost_EmptyResponse returns ErrNoRecords and caches the empty result.
@@ -262,7 +344,7 @@ func TestLookupHost_EmptyResponse(t *testing.T) {
 		WithArgs(string(DirectionForward), "empty.host").
 		WillReturnRows(emptyRows())
 
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
 		return []string{}, nil // resolver succeeds but returns nothing
@@ -411,7 +493,7 @@ func TestLookupAddr_CacheMiss_LiveSuccess(t *testing.T) {
 		WithArgs(string(DirectionReverse), "10.10.0.5").
 		WillReturnRows(emptyRows())
 
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, nil, func(_ context.Context, ip string) ([]string, error) {
 		assert.Equal(t, "10.10.0.5", ip)
@@ -432,7 +514,7 @@ func TestLookupAddr_LiveError(t *testing.T) {
 		WithArgs(string(DirectionReverse), "10.0.0.99").
 		WillReturnRows(emptyRows())
 
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, nil, func(_ context.Context, _ string) ([]string, error) {
 		return nil, &net.DNSError{Err: "connection refused", IsNotFound: false}
@@ -453,7 +535,7 @@ func TestLookupAddr_LiveEmpty(t *testing.T) {
 		WithArgs(string(DirectionReverse), "10.0.0.88").
 		WillReturnRows(emptyRows())
 
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, nil, func(_ context.Context, _ string) ([]string, error) {
 		return []string{}, nil // resolver succeeds but has no PTR records
@@ -482,7 +564,7 @@ func TestLookupAddr_TrailingDotStripped(t *testing.T) {
 	mock.ExpectQuery(selectPattern).
 		WithArgs(string(DirectionReverse), "10.0.1.1").
 		WillReturnRows(emptyRows())
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, nil, func(_ context.Context, _ string) ([]string, error) {
 		return []string{"primary.host.", "alias.host."}, nil
@@ -580,7 +662,7 @@ func TestInvalidate_ThenLookup(t *testing.T) {
 	mock.ExpectQuery(selectPattern).
 		WithArgs(string(DirectionForward), "cycle.host").
 		WillReturnRows(emptyRows())
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
 		return []string{"9.9.9.9"}, nil
@@ -612,13 +694,13 @@ func TestRefreshStale(t *testing.T) {
 	mock.ExpectQuery(selectPattern).
 		WithArgs(string(DirectionForward), "refresh.host").
 		WillReturnRows(staleRow(DirectionForward, "refresh.host", "9.9.9.9"))
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	// Reverse refresh: stale cache entry then live upsert.
 	mock.ExpectQuery(selectPattern).
 		WithArgs(string(DirectionReverse), "9.9.9.9").
 		WillReturnRows(staleRow(DirectionReverse, "9.9.9.9", "refresh.host"))
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	var forwardCalled, reverseCalled bool
 	r := newTestResolver(database,
@@ -652,12 +734,11 @@ func TestRefreshStale_DeduplicatesKeys(t *testing.T) {
 
 	mock.ExpectQuery(stalePattern).WillReturnRows(staleRows)
 
-	// Only one LookupHost call; it returns two IPs → two upserts.
+	// Only one LookupHost call and one write.
 	mock.ExpectQuery(selectPattern).
 		WithArgs(string(DirectionForward), "multi.host").
 		WillReturnRows(staleRow(DirectionForward, "multi.host", "1.1.1.1"))
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	var liveCallCount atomic.Int32
 	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
@@ -684,7 +765,7 @@ func TestRefreshStale_ContextCanceled(t *testing.T) {
 
 	// First item's cache SELECT + upsert only.
 	mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -712,7 +793,7 @@ func TestLookupAddr_CacheReadDBError(t *testing.T) {
 		WillReturnError(errors.New("connection refused"))
 
 	// Upsert after live lookup.
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, nil, func(_ context.Context, _ string) ([]string, error) {
 		return []string{"ptr.host"}, nil
@@ -739,7 +820,7 @@ func TestRefreshStale_LookupErrorLogged(t *testing.T) {
 	mock.ExpectQuery(selectPattern).
 		WithArgs(string(DirectionForward), "broken.host").
 		WillReturnRows(emptyRows())
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
 		return nil, errors.New("resolver unavailable")
@@ -851,32 +932,18 @@ func TestGetCachedEntries_RowsErr(t *testing.T) {
 // the positive TTL) is used when the live lookup returns an error.
 func TestNegativeTTL_UsedForErrors(t *testing.T) {
 	database, mock := newMockDB(t)
+	mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+	expectCacheWrite(mock, "forward", "fail.host", pq.Array([]string{""}), 120, "timeout")
 
-	mock.ExpectQuery(selectPattern).
-		WithArgs(string(DirectionForward), "fail.host").
-		WillReturnRows(emptyRows())
-
-	var capturedTTL int
-	// Capture the TTL stored in the upsert by intercepting upsertEntry via a
-	// custom exec handler.  sqlmock captures the args so we can inspect them.
-	mock.ExpectExec(upsertPattern).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	customNeg := 2 * time.Minute
 	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
 		return nil, errors.New("timeout")
 	}, nil)
-	r.negativeTTL = customNeg
+	r.negativeTTL = 2 * time.Minute
 
-	_, _ = r.LookupHost(context.Background(), "fail.host")
+	_, err := r.LookupHost(context.Background(), "fail.host")
 
-	// Verify the upsert was called (TTL value is verified by the fact that
-	// the mock accepted the exec without complaint).
+	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
-
-	// Also verify the field is actually set on the resolver.
-	assert.Equal(t, customNeg, r.negativeTTL)
-	_ = capturedTTL // unused — kept for documentation clarity
 }
 
 // ─── misc ─────────────────────────────────────────────────────────────────────
@@ -890,7 +957,7 @@ func TestCacheDBError_DoesNotBlockLookup(t *testing.T) {
 		WithArgs(string(DirectionForward), "db.error.host").
 		WillReturnError(errors.New("connection refused"))
 
-	mock.ExpectExec(upsertPattern).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectCacheWrite(mock)
 
 	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
 		return []string{"7.7.7.7"}, nil
@@ -900,17 +967,6 @@ func TestCacheDBError_DoesNotBlockLookup(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"7.7.7.7"}, addrs)
 	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// TestExtractValues confirms that empty-string sentinel values are filtered out.
-func TestExtractValues(t *testing.T) {
-	entries := []*entry{
-		{ResolvedValue: "10.0.0.1"},
-		{ResolvedValue: ""},
-		{ResolvedValue: "10.0.0.2"},
-	}
-	got := extractValues(entries)
-	assert.Equal(t, []string{"10.0.0.1", "10.0.0.2"}, got)
 }
 
 // TestEntryFresh checks the fresh() helper on entry.

@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // DNSCacheEntry is one row of the dns_cache table: one resolved value for a
-// lookup key in one direction. An empty ResolvedValue is a cached failure.
+// lookup key in one direction. An empty ResolvedValue means the lookup gave no
+// value: it failed with LastError or, when that is nil, there are no records.
 type DNSCacheEntry struct {
 	ID            uuid.UUID
 	Direction     string
@@ -19,6 +21,16 @@ type DNSCacheEntry struct {
 	ResolvedAt    time.Time
 	TTLSeconds    int
 	LastError     *string
+}
+
+// DNSCacheAnswer is the complete result of one lookup. Without Values the key
+// has no records or, with a LastError, the lookup failed.
+type DNSCacheAnswer struct {
+	Direction  string
+	LookupKey  string
+	Values     []string
+	TTLSeconds int
+	LastError  *string
 }
 
 // DNSCacheRepository stores and retrieves cached DNS lookups.
@@ -87,27 +99,48 @@ func (r *DNSCacheRepository) query(
 	return entries, nil
 }
 
-// Upsert inserts an entry, or on a conflict of (direction, lookup_key,
-// resolved_value) refreshes its resolved_at, ttl_seconds and last_error.
-// A nil ID is replaced with a new one.
-func (r *DNSCacheRepository) Upsert(ctx context.Context, e *DNSCacheEntry) error {
+// Replace stores answer as the only one for its direction and key: values the
+// answer does not contain are deleted, the others are inserted or refreshed.
+// One statement does both, so readers never see a partial answer. Writers of the
+// same key take turns, so the rows of two answers never mix.
+func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer) error {
+	// The lock is a statement of its own: the next one then sees the rows that
+	// the previous holder committed.
+	const lock = `SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))`
 	const query = `
+		WITH superseded AS (
+		    DELETE FROM dns_cache
+		    WHERE direction = $1::text AND lookup_key = $2::text
+		      AND resolved_value <> ALL($3::text[])
+		)
 		INSERT INTO dns_cache
-		    (id, direction, lookup_key, resolved_value, resolved_at, ttl_seconds, last_error)
-		VALUES
-		    ($1, $2, $3, $4, NOW(), $5, $6)
+		    (direction, lookup_key, resolved_value, resolved_at, ttl_seconds, last_error)
+		SELECT DISTINCT $1::text, $2::text, v, NOW(), $4::int, $5::text
+		FROM unnest($3::text[]) AS v
 		ON CONFLICT ON CONSTRAINT uq_dns_cache_entry DO UPDATE SET
 		    resolved_at  = EXCLUDED.resolved_at,
 		    ttl_seconds  = EXCLUDED.ttl_seconds,
 		    last_error   = EXCLUDED.last_error`
 
-	if e.ID == uuid.Nil {
-		e.ID = uuid.New()
+	values := answer.Values
+	if len(values) == 0 {
+		values = []string{""}
 	}
-	if _, err := r.db.ExecContext(ctx, query,
-		e.ID, e.Direction, e.LookupKey, e.ResolvedValue, e.TTLSeconds, e.LastError,
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return fmt.Errorf("replace dns cache entries: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, lock, answer.Direction, answer.LookupKey); err != nil {
+		return fmt.Errorf("replace dns cache entries: lock key: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, query,
+		answer.Direction, answer.LookupKey, pq.Array(values), answer.TTLSeconds, answer.LastError,
 	); err != nil {
-		return fmt.Errorf("upsert dns cache entry: %w", err)
+		return fmt.Errorf("replace dns cache entries: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("replace dns cache entries: commit: %w", err)
 	}
 	return nil
 }
