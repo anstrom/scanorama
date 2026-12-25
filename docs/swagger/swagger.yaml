@@ -544,6 +544,8 @@ definitions:
         type: integer
       protocol:
         type: string
+      scanned_at:
+        type: string
       subject_cn:
         type: string
     type: object
@@ -5094,8 +5096,9 @@ paths:
   /certificates/expiring:
     get:
       description: |-
-        Returns certificates expiring within the specified lookahead window (default 30 days, max 90).
-        Each entry is enriched with the host IP address and hostname.
+        Returns certificates expiring within the specified lookahead window (default 30 days, max 90),
+        and expired ones unless the host is gone or the latest port scan found the port closed.
+        Each entry has the host IP address and hostname, and when the certificate was last observed.
       operationId: getExpiringCertificates
       parameters:
       - description: Lookahead window in days (1–90, default 30)

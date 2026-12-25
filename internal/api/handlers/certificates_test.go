@@ -41,7 +41,7 @@ func routeCertExpiring(h *CertificateHandler, url string) *httptest.ResponseReco
 }
 
 var expiringCertCols = []string{
-	"host_id", "ip_address", "hostname", "port", "subject_cn", "not_after",
+	"host_id", "ip_address", "hostname", "port", "subject_cn", "not_after", "scanned_at",
 }
 
 // ── GetExpiringCertificates ───────────────────────────────────────────────────
@@ -60,10 +60,13 @@ func TestCertHandler_GetExpiring_HappyPath(t *testing.T) {
 				443,
 				"server01.local",
 				notAfter,
+				time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 			))
 
 	w := routeCertExpiring(h, "/api/v1/certificates/expiring")
 	require.Equal(t, http.StatusOK, w.Code)
+
+	assert.Contains(t, w.Body.String(), `"scanned_at":"2026-01-02T03:04:05Z"`)
 
 	var resp db.ExpiringCertificatesResponse
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))

@@ -7,6 +7,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -371,6 +372,7 @@ type ExpiringCertificate struct {
 	SubjectCN string    `json:"subject_cn"`
 	NotAfter  time.Time `json:"not_after"`
 	DaysLeft  int       `json:"days_left"`
+	ScannedAt time.Time `json:"scanned_at"`
 }
 
 // ExpiringCertificatesResponse is the response body for the expiring certs endpoint.
@@ -383,10 +385,13 @@ type ExpiringCertificatesResponse struct {
 const hoursPerDay = 24
 
 // ListExpiringCertificatesWithHosts returns certificates expiring within the
-// given number of days, joined with the hosts table to include host IP and hostname.
+// given number of days, and expired ones, joined with the hosts table to include
+// host IP and hostname. An expired certificate is left out once its host is gone
+// or the latest port scan found its port closed, since nothing serves it then.
 func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 	ctx context.Context, days int,
 ) ([]ExpiringCertificate, error) {
+	// currentPortScans is a compile-time constant; days is a bound parameter.
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT
 			c.host_id::text,
@@ -394,11 +399,15 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 			COALESCE(h.hostname, '') AS hostname,
 			c.port,
 			COALESCE(c.subject_cn, '') AS subject_cn,
-			c.not_after
+			c.not_after,
+			c.scanned_at
 		FROM certificates c
 		JOIN hosts h ON h.id = c.host_id
-		WHERE c.not_after IS NOT NULL
-		  AND c.not_after BETWEEN NOW() AND NOW() + ($1 * INTERVAL '1 day')
+		WHERE c.not_after <= NOW() + ($1 * INTERVAL '1 day')
+		  AND (c.not_after >= NOW() OR (h.status IS DISTINCT FROM 'gone' AND COALESCE((
+				SELECT cps.state FROM `+currentPortScans+` cps
+				WHERE cps.host_id = c.host_id AND cps.port = c.port AND cps.protocol = 'tcp'
+				), '') <> 'closed'))
 		ORDER BY c.not_after ASC`,
 		days)
 	if err != nil {
@@ -416,12 +425,13 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 		var c ExpiringCertificate
 		if err := rows.Scan(
 			&c.HostID, &c.HostIP, &c.Hostname,
-			&c.Port, &c.SubjectCN, &c.NotAfter,
+			&c.Port, &c.SubjectCN, &c.NotAfter, &c.ScannedAt,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan expiring cert row: %w", err)
 		}
 		c.Protocol = DiscoveryMethodTCP
-		c.DaysLeft = int(c.NotAfter.Sub(now).Hours() / hoursPerDay)
+		// Rounded down, so an expired certificate never reads as 0 days left.
+		c.DaysLeft = int(math.Floor(c.NotAfter.Sub(now).Hours() / hoursPerDay))
 		result = append(result, c)
 	}
 	if err := rows.Err(); err != nil {
