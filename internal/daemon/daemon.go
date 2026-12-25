@@ -741,17 +741,17 @@ func (d *Daemon) doCleanup() {
 	d.logger.Println("Cleanup completed")
 }
 
-// reloadAndLog runs reloadConfiguration and logs the outcome (SIGHUP).
+// reloadAndLog runs reloadConfiguration, which logs what it applied, and
+// logs a failure (SIGHUP).
 func (d *Daemon) reloadAndLog() {
 	if err := d.reloadConfiguration(); err != nil {
 		d.logger.Printf("Configuration reload failed: %v", err)
-		return
 	}
-	d.logger.Println("Configuration reloaded successfully")
 }
 
-// reloadConfiguration reloads the daemon configuration from file. Reloads
-// are serialized, so overlapping SIGHUPs apply one after the other.
+// reloadConfiguration reloads the daemon configuration from file and applies
+// the changed settings that do not need a restart. Reloads are serialized, so
+// overlapping SIGHUPs apply one after the other.
 func (d *Daemon) reloadConfiguration() error {
 	d.reloadMu.Lock()
 	defer d.reloadMu.Unlock()
@@ -775,17 +775,24 @@ func (d *Daemon) reloadConfiguration() error {
 		return fmt.Errorf("new configuration is invalid: %w", err)
 	}
 
-	// Restart the API server if its settings changed. On failure it is back
-	// on the previous settings, so keep the previous configuration too.
-	if d.hasAPIConfigChanged(d.getConfig(), newConfig) {
-		if err := d.restartAPIServer(newConfig); err != nil {
+	running := d.getConfig()
+	changes := diffConfig(running, newConfig)
+	applied := applicableConfig(running, newConfig)
+
+	// Rebuild the API server if anything it was built from changed, or if an
+	// earlier failure left it down. On failure keep the previous
+	// configuration, which the server is back on if it could be restored.
+	if len(changes.server) > 0 || (applied.API.Enabled && d.apiServerDown()) {
+		if err := checkServerConfig(applied); err != nil {
+			return fmt.Errorf("new configuration cannot be applied, previous configuration kept: %w", err)
+		}
+		if err := d.restartAPIServer(applied); err != nil {
 			return fmt.Errorf("API server restart failed, previous configuration kept: %w", err)
 		}
 	}
 
-	// Update configuration
-	d.setConfig(newConfig)
-	d.logger.Println("Configuration reload completed successfully")
+	d.setConfig(applied)
+	d.logReloadResult(&changes)
 	return nil
 }
 
@@ -914,19 +921,12 @@ func (d *Daemon) reconnectDatabase() error {
 	return fmt.Errorf("all reconnection attempts failed")
 }
 
-// hasAPIConfigChanged checks if API configuration has changed.
-func (d *Daemon) hasAPIConfigChanged(oldConfig, newConfig *config.Config) bool {
-	return oldConfig.API.Enabled != newConfig.API.Enabled ||
-		oldConfig.API.Host != newConfig.API.Host ||
-		oldConfig.API.Port != newConfig.API.Port
-}
-
 // restartAPIServer replaces the running API server with one built from
 // newConfig. If the new server cannot be created or cannot bind its address,
 // a server on the current (previous) settings is brought back and the error
 // is returned, so the caller can keep the previous configuration.
 func (d *Daemon) restartAPIServer(newConfig *config.Config) error {
-	d.logger.Println("API configuration changed, restarting API server...")
+	d.logger.Println("Restarting API server...")
 	prevConfig := d.getConfig()
 
 	// Stop the existing API server and wait until it is fully gone, so its
@@ -957,7 +957,7 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config) error {
 		return err // there was no server to bring back
 	}
 	if rbErr := d.startAPIServerWith(prevConfig); rbErr != nil {
-		return fmt.Errorf("%w; restoring the previous API server also failed: %w", err, rbErr)
+		return fmt.Errorf("%w; restoring the previous API server also failed, the API is down: %w", err, rbErr)
 	}
 	d.logger.Printf("Restored API server on previous settings (%s)", prevConfig.GetAPIAddress())
 	return err

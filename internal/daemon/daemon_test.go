@@ -218,67 +218,6 @@ func TestSignalHandlerMethods(t *testing.T) {
 // Configuration Management Tests
 // =============================================================================
 
-func TestHasAPIConfigChanged(t *testing.T) {
-	d := New(&config.Config{})
-
-	tests := []struct {
-		name      string
-		oldConfig *config.Config
-		newConfig *config.Config
-		want      bool
-	}{
-		{
-			name: "no changes",
-			oldConfig: &config.Config{
-				API: config.APIConfig{Enabled: true, Host: "localhost", Port: 8080},
-			},
-			newConfig: &config.Config{
-				API: config.APIConfig{Enabled: true, Host: "localhost", Port: 8080},
-			},
-			want: false,
-		},
-		{
-			name: "port changed",
-			oldConfig: &config.Config{
-				API: config.APIConfig{Enabled: true, Host: "localhost", Port: 8080},
-			},
-			newConfig: &config.Config{
-				API: config.APIConfig{Enabled: true, Host: "localhost", Port: 9090},
-			},
-			want: true,
-		},
-		{
-			name: "enabled status changed",
-			oldConfig: &config.Config{
-				API: config.APIConfig{Enabled: false, Host: "localhost", Port: 8080},
-			},
-			newConfig: &config.Config{
-				API: config.APIConfig{Enabled: true, Host: "localhost", Port: 8080},
-			},
-			want: true,
-		},
-		{
-			name: "host changed",
-			oldConfig: &config.Config{
-				API: config.APIConfig{Enabled: true, Host: "localhost", Port: 8080},
-			},
-			newConfig: &config.Config{
-				API: config.APIConfig{Enabled: true, Host: "0.0.0.0", Port: 8080},
-			},
-			want: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := d.hasAPIConfigChanged(tt.oldConfig, tt.newConfig)
-			if got != tt.want {
-				t.Errorf("hasAPIConfigChanged() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestReloadConfiguration(t *testing.T) {
 	t.Run("returns error when no config file is set", func(t *testing.T) {
 		d := New(&config.Config{
@@ -456,22 +395,6 @@ func BenchmarkDebugModeEnabled(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = debugModeEnabled(d)
-	}
-}
-
-func BenchmarkConfigComparison(b *testing.B) {
-	d := New(&config.Config{})
-
-	oldConfig := &config.Config{
-		API: config.APIConfig{Host: "localhost", Port: 8080},
-	}
-	newConfig := &config.Config{
-		API: config.APIConfig{Host: "localhost", Port: 9090},
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = d.hasAPIConfigChanged(oldConfig, newConfig)
 	}
 }
 
