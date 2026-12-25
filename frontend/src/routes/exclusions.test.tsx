@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ExclusionsPage } from "./exclusions";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { ToastProvider } from "../components/toast-provider";
 
 vi.mock("../api/hooks/use-networks", () => ({
   useGlobalExclusions: vi.fn(),
@@ -253,6 +254,32 @@ describe("ExclusionsPage", () => {
     );
     await userEvent.click(screen.getByText("Confirm"));
     expect(mockMutate).toHaveBeenCalledWith("excl-2", expect.any(Object));
+  });
+
+  it("shows the error when deleting an exclusion fails", async () => {
+    const failingMutate = vi.fn(
+      (_id: string, options: { onError: (err: Error) => void; onSettled: () => void }) => {
+        options.onError(new Error("exclusion is locked"));
+        options.onSettled();
+      },
+    );
+    mockUseDeleteExclusion.mockReturnValue(
+      makeDeleteResult({ mutate: failingMutate }),
+    );
+
+    render(
+      <ToastProvider>
+        <ExclusionsPage />
+      </ToastProvider>,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /delete exclusion 10\.0\.0\.0\/8/i }),
+    );
+    await userEvent.click(screen.getByText("Confirm"));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("exclusion is locked");
+    expect(screen.queryByText("Confirm")).not.toBeInTheDocument();
+    expect(screen.getByText("10.0.0.0/8")).toBeInTheDocument();
   });
 
   it("only shows confirm prompt for the clicked row, not all rows", async () => {
