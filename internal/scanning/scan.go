@@ -202,7 +202,9 @@ func recordScanDuration(config *ScanConfig, start time.Time) {
 // RunScanWithContext performs a network scan based on the provided configuration and context.
 // It uses nmap to scan the specified targets and ports, returning detailed results
 // about discovered hosts and services. If database is provided, results are stored.
-func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB) (*ScanResult, error) {
+func RunScanWithContext(
+	ctx context.Context, config *ScanConfig, database *db.DB,
+) (_ *ScanResult, scanErr error) {
 	// Start timing for Prometheus metrics
 	scanStart := time.Now()
 	defer recordScanDuration(config, scanStart)
@@ -214,6 +216,28 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 		"ports", config.Ports,
 		"timeout_sec", config.TimeoutSec)
 
+	// Initialize scan result with start time
+	scanResult := NewScanResult()
+	nothingToScan := false
+	defer func() {
+		// A scan with every target excluded did not run, unlike one that failed.
+		if nothingToScan && scanErr == nil {
+			return
+		}
+		scanResult.Complete()
+		// Record scan completion metrics
+		status := "success"
+		if scanErr != nil {
+			status = "error"
+		}
+		metrics.GetGlobalMetrics().IncrementScansTotal(config.ScanType, status)
+		logging.Info("Scan operation completed",
+			"scan_type", config.ScanType,
+			"duration", scanResult.Duration,
+			"hosts_scanned", len(scanResult.Hosts),
+			"status", status)
+	}()
+
 	// Validate the configuration
 	if err := validateScanConfig(config); err != nil {
 		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "config_invalid")
@@ -221,6 +245,7 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 	}
 
 	if proceed, result, err := excludeTargets(ctx, database, config); !proceed {
+		nothingToScan = true
 		return result, err
 	}
 
@@ -231,23 +256,6 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 		nmapCtx, cancel = context.WithTimeout(ctx, time.Duration(config.TimeoutSec)*time.Second)
 		defer cancel()
 	}
-
-	// Initialize scan result with start time
-	scanResult := NewScanResult()
-	defer func() {
-		scanResult.Complete()
-		// Record scan completion metrics
-		status := "success"
-		if scanResult.Error != nil {
-			status = "error"
-		}
-		metrics.GetGlobalMetrics().IncrementScansTotal(config.ScanType, status)
-		logging.Info("Scan operation completed",
-			"scan_type", config.ScanType,
-			"duration", scanResult.Duration,
-			"hosts_scanned", len(scanResult.Hosts),
-			"status", status)
-	}()
 
 	// Create and run scanner
 	result, err := createAndRunScanner(nmapCtx, config)
