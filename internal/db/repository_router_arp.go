@@ -25,7 +25,18 @@ type RouterARPCandidate struct {
 	ID  uuid.UUID
 	IP  string
 	MAC string // empty when the host has none
+	// EndableConflict: a MAC conflict is pending that ends when the gateway
+	// reports MAC (see routerEndsConflictSQL).
+	EndableConflict bool
 }
+
+// routerEndsConflictSQL holds for a host_mac_conflicts row that ends when a
+// gateway reports one of the host's own MACs; $2 is MACSourceRouterARP. A
+// gateway is read right after a discovery sweep and can still list the host's
+// old entry when the sweep has just seen another device at the address. So a
+// conflict seen locally ends this way only once no sweep has confirmed it for
+// longer than ARP tables keep entries (hours).
+const routerEndsConflictSQL = `(mac_source = $2 OR last_seen < NOW() - INTERVAL '24 hours')`
 
 // ListGatewayNetworks returns the active networks with a gateway whose CIDR
 // overlaps cidr, or every such network when cidr is empty.
@@ -60,7 +71,8 @@ func (r *NetworkRepository) ListGatewayNetworks(ctx context.Context, cidr string
 // from a router. A MAC seen locally is never a candidate.
 func (r *HostRepository) ListRouterARPCandidates(ctx context.Context, cidr string) ([]RouterARPCandidate, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, host(ip_address), COALESCE(mac_address::text, '')
+		SELECT id, host(ip_address), COALESCE(mac_address::text, ''),
+		       EXISTS(SELECT 1 FROM host_mac_conflicts WHERE host_id = hosts.id AND `+routerEndsConflictSQL+`)
 		FROM hosts
 		WHERE ip_address <<= $1::cidr AND NOT ip_vacated
 		  AND (mac_address IS NULL OR mac_source = $2)`, cidr, MACSourceRouterARP)
@@ -72,7 +84,7 @@ func (r *HostRepository) ListRouterARPCandidates(ctx context.Context, cidr strin
 	out := make([]RouterARPCandidate, 0)
 	for rows.Next() {
 		var c RouterARPCandidate
-		if err := rows.Scan(&c.ID, &c.IP, &c.MAC); err != nil {
+		if err := rows.Scan(&c.ID, &c.IP, &c.MAC, &c.EndableConflict); err != nil {
 			return nil, fmt.Errorf("scan router arp candidate: %w", err)
 		}
 		out = append(out, c)
@@ -102,6 +114,9 @@ const (
 // A changed router MAC must already be known or it is recorded as a conflict.
 // A VIP can switch freely between backing nodes and never learns their MACs
 // as its own. Replacing a MAC also clears its vendor if the new one is unknown.
+//
+// Reporting one of the host's own MACs, current or known, ends its pending
+// conflicts, except those a recent sweep saw (see routerEndsConflictSQL).
 func (r *HostRepository) SetRouterARPMAC(
 	ctx context.Context, hostID uuid.UUID, ip, mac, vendor string,
 ) (RouterARPOutcome, error) {
@@ -128,16 +143,17 @@ func (r *HostRepository) SetRouterARPMAC(
 	}
 
 	outcome := routerARPOutcome(current, source, mac, known || isVIP)
-	switch outcome {
-	case RouterARPStored:
-		err = storeRouterARPMAC(ctx, tx, hostID, mac, vendor)
-		if err == nil && !isVIP {
-			err = upsertHostKnownMAC(ctx, tx, hostID, mac)
-		}
-	case RouterARPConflict:
+	hostIsBack := !isVIP && (outcome == RouterARPStored || known || strings.EqualFold(current, mac))
+	switch {
+	case outcome == RouterARPStored:
+		err = storeRouterARPMAC(ctx, tx, hostID, mac, vendor, isVIP)
+	case outcome == RouterARPConflict:
 		err = recordRouterARPConflict(ctx, tx, hostID, mac, vendor)
-	default:
+	case !hostIsBack:
 		return RouterARPUnchanged, nil
+	}
+	if err == nil && hostIsBack {
+		err = clearRouterARPConflicts(ctx, tx, hostID)
 	}
 	if err != nil {
 		return RouterARPUnchanged, err
@@ -163,7 +179,11 @@ func routerARPOutcome(current, source, mac string, knownOrVIP bool) RouterARPOut
 	}
 }
 
-func storeRouterARPMAC(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, mac, vendor string) error {
+// storeRouterARPMAC makes mac the host's MAC and, unless the host is a VIP,
+// records it as known.
+func storeRouterARPMAC(
+	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, mac, vendor string, isVIP bool,
+) error {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE hosts SET
 			vendor = CASE
@@ -175,6 +195,20 @@ func storeRouterARPMAC(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, mac, 
 			mac_source  = $4
 		WHERE id = $1`, hostID, mac, vendor, MACSourceRouterARP); err != nil {
 		return sanitizeDBError("set router arp mac", err)
+	}
+	if isVIP {
+		return nil
+	}
+	return upsertHostKnownMAC(ctx, tx, hostID, mac)
+}
+
+// clearRouterARPConflicts deletes the pending MAC conflicts of a host that end
+// when a gateway reports the host's own MAC.
+func clearRouterARPConflicts(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID) error {
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM host_mac_conflicts WHERE host_id = $1 AND `+routerEndsConflictSQL,
+		hostID, MACSourceRouterARP); err != nil {
+		return sanitizeDBError("clear router arp mac conflicts", err)
 	}
 	return nil
 }
