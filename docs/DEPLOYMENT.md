@@ -139,7 +139,7 @@ daemon:
   work_dir: /var/lib/scanorama
   user: scanorama       # drop privileges to this user after startup (optional)
   group: scanorama      # drop privileges to this group after startup (optional)
-  shutdown_timeout: 30s # graceful shutdown window
+  shutdown_timeout: 30s # currently has no effect
 
 # PostgreSQL connection
 database:
@@ -534,18 +534,9 @@ Clients must send the key in the `X-API-Key` request header.
 
 ### TLS
 
-For production deployments exposed to untrusted networks, enable TLS:
-
-```yaml
-api:
-  tls:
-    enabled: true
-    cert_file: /etc/scanorama/tls/server.crt
-    key_file: /etc/scanorama/tls/server.key
-```
-
-Alternatively, terminate TLS at a reverse proxy (nginx, Caddy, etc.) and keep Scanorama bound to `127.0.0.1`. Add the
-proxy to `api.trusted_proxies` (for example `["127.0.0.1", "::1"]`) so the rate limiter and the logs see each
+The API server serves plain HTTP: the `api.tls` settings currently have no effect on it. For production deployments
+exposed to untrusted networks, terminate TLS at a reverse proxy (nginx, Caddy, etc.) and keep Scanorama bound to
+`127.0.0.1`. Add the proxy to `api.trusted_proxies` (for example `["127.0.0.1", "::1"]`) so the rate limiter and the logs see each
 client's own address instead of the proxy's; see [Trusted Proxies](CONFIGURATION.md#trusted-proxies).
 
 ### Database Credentials
@@ -652,7 +643,7 @@ Set `logging.level: debug` to see detailed per-request and per-scan traces. For 
 
 ### Daemon does not stop gracefully
 
-The `daemon stop` command sends `SIGTERM` and waits up to 30 seconds. If the daemon does not exit in time, it sends `SIGKILL`. If you need a longer shutdown window, increase `daemon.shutdown_timeout` in config.
+The `daemon stop` command sends `SIGTERM` and waits up to 30 seconds. If the daemon does not exit in time, it sends `SIGKILL`. This wait is fixed: `daemon.shutdown_timeout` currently has no effect. Check the daemon log for the step it is waiting on.
 
 ---
 
