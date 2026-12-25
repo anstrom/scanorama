@@ -74,6 +74,15 @@ func noOpCacheExpect(mock sqlmock.Sqlmock) {
 	expectCacheWrite(mock)
 }
 
+// expectRecordsCleared expects a host's stored records to be deleted and none
+// to be written.
+func expectRecordsCleared(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectExec("DELETE FROM host_dns_records").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+}
+
 // ─── NewDNSEnricher ───────────────────────────────────────────────────────────
 
 func TestNewDNSEnricher(t *testing.T) {
@@ -134,7 +143,7 @@ func TestEnrichHosts_CancelledContext(t *testing.T) {
 // ─── EnrichHost — no PTR record ───────────────────────────────────────────────
 
 // TestEnrichHost_NoPTRRecord verifies that when the resolver finds no PTR
-// record (ErrNoRecords), EnrichHost stores nothing and returns nil.
+// record (ErrNoRecords), EnrichHost clears the host's stored records.
 func TestEnrichHost_NoPTRRecord(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
@@ -145,6 +154,8 @@ func TestEnrichHost_NoPTRRecord(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	// upsert negative entry.
 	expectCacheWrite(resolverMock)
+
+	expectRecordsCleared(dnsMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
@@ -162,7 +173,8 @@ func TestEnrichHost_NoPTRRecord(t *testing.T) {
 }
 
 // TestEnrichHost_ResolverError verifies that a transient resolver error is
-// logged but does not propagate to the caller (no records are stored).
+// logged but does not propagate to the caller, and that the host keeps its
+// stored records.
 func TestEnrichHost_ResolverError(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
@@ -183,7 +195,7 @@ func TestEnrichHost_ResolverError(t *testing.T) {
 	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB))
 	err := enricher.EnrichHost(context.Background(), makeHost("192.0.2.1"))
 
-	// EnrichHost should return nil (no records to store).
+	// EnrichHost should return nil without touching the stored records.
 	require.NoError(t, err)
 	require.NoError(t, resolverMock.ExpectationsWereMet())
 	require.NoError(t, dnsMock.ExpectationsWereMet())
@@ -442,6 +454,8 @@ func TestForwardRecords_NotCalledWithoutPTR(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	expectCacheWrite(resolverMock)
 
+	expectRecordsCleared(dnsMock)
+
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
 			return nil, internaldns.ErrNoRecords
@@ -452,7 +466,6 @@ func TestForwardRecords_NotCalledWithoutPTR(t *testing.T) {
 	err := enricher.EnrichHost(context.Background(), makeHost("192.0.2.1"))
 
 	require.NoError(t, err)
-	// No DNS repo calls expected because there are no records to store.
 	require.NoError(t, dnsMock.ExpectationsWereMet())
 	require.NoError(t, hostMock.ExpectationsWereMet())
 	require.NoError(t, resolverMock.ExpectationsWereMet())
@@ -570,10 +583,12 @@ func TestEnrichHosts_ProcessesOneHost(t *testing.T) {
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
 
-	// PTR lookup returns ErrNoRecords → EnrichHost stores nothing and returns nil.
+	// PTR lookup returns ErrNoRecords → EnrichHost clears the stored records.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	expectCacheWrite(resolverMock)
+
+	expectRecordsCleared(dnsMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
