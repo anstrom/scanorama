@@ -18,6 +18,7 @@ import type {
   DiscoveryCompareDiff,
 } from "../api/hooks/use-discovery";
 import { StatusBadge, Skeleton, PaginationBar } from "../components";
+import { TableMessage } from "../components/data-table";
 import { CreateDiscoveryModal } from "../components/create-discovery-modal";
 import { DiscoveryJobError } from "../components/discovery-job-error";
 import {
@@ -630,7 +631,7 @@ export function DiscoveryPage() {
   const [compareRunB, setCompareRunB] = useState("");
 
   const queryParams = { page, page_size: PAGE_SIZE };
-  const { data, isLoading } = useDiscoveryJobs(queryParams);
+  const { data, isLoading, isError } = useDiscoveryJobs(queryParams);
 
   const jobs = data?.data ?? [];
   const pagination = data?.pagination;
@@ -738,6 +739,10 @@ export function DiscoveryPage() {
               <tbody>
                 {isLoading ? (
                   <SkeletonRows count={5} />
+                ) : isError && jobs.length === 0 ? (
+                  <TableMessage colSpan={8} tone="danger">
+                    Failed to load discovery jobs.
+                  </TableMessage>
                 ) : jobs.length === 0 ? (
                   <tr>
                     <td

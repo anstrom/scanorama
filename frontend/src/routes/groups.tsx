@@ -4,6 +4,7 @@ import { X, Plus, Pencil, Trash2, Users, Search } from "lucide-react";
 import { Button } from "../components/button";
 import { DetailDrawer } from "../components/detail-drawer";
 import { StatusBadge, Skeleton, PaginationBar } from "../components";
+import { TableMessage } from "../components/data-table";
 import { formatRelativeTime, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { useCan } from "../lib/permissions";
@@ -437,7 +438,7 @@ export function GroupsPage() {
   const [showFormModal, setShowFormModal] = useState(false);
   const [search, setSearch] = useState("");
 
-  const { data: groups = [], isLoading } = useGroups();
+  const { data: groups = [], isLoading, isError } = useGroups();
   const canCreate = useCan("POST", "/groups");
   const canEdit = useCan("PUT", "/groups/x");
   // Looked up on each render, so the drawer follows edits to the group.
@@ -540,6 +541,12 @@ export function GroupsPage() {
                         <td className="py-3" />
                       </tr>
                     ))
+                  : isError && groups.length === 0
+                    ? (
+                      <TableMessage colSpan={5} tone="danger">
+                        Failed to load groups.
+                      </TableMessage>
+                    )
                   : filteredGroups.length === 0
                     ? (
                       <tr>

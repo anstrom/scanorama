@@ -912,3 +912,23 @@ describe("DiscoveryPage — role-aware write controls", () => {
     expect(screen.getByRole("button", { name: /stop/i })).toBeInTheDocument();
   });
 });
+
+// ── Failed load ───────────────────────────────────────────────────────────────
+
+describe("DiscoveryPage — failed load", () => {
+  it("shows an error instead of the empty message", () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({ data: undefined, isError: true }),
+    );
+    render(<DiscoveryPage />);
+    expect(screen.getByText("Failed to load discovery jobs.")).toBeInTheDocument();
+    expect(screen.queryByText("No discovery jobs found.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the loaded rows when a refetch fails", () => {
+    mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ isError: true }));
+    render(<DiscoveryPage />);
+    expect(screen.getAllByText("10.0.0.0/8").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Failed to load discovery jobs.")).not.toBeInTheDocument();
+  });
+});

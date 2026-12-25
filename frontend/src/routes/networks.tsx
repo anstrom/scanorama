@@ -6,6 +6,7 @@ import { Button } from "../components/button";
 import { useNetwork, useNetworks } from "../api/hooks/use-networks";
 import type { NetworkSortColumn } from "../api/hooks/use-networks";
 import { PaginationBar } from "../components";
+import { TableMessage } from "../components/data-table";
 import { AddNetworkModal } from "../components/add-network-modal";
 import { formatRelativeTime, cn } from "../lib/utils";
 import { useCan } from "../lib/permissions";
@@ -69,7 +70,7 @@ export function NetworksPage() {
     ...(debouncedName.trim() ? { name: debouncedName.trim() } : {}),
   };
 
-  const { data, isLoading, isFetching } = useNetworks(queryParams);
+  const { data, isLoading, isFetching, isError } = useNetworks(queryParams);
   usePageClamp(page, setPage, { data, isFetching });
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
@@ -179,6 +180,10 @@ export function NetworksPage() {
             <tbody>
               {isLoading ? (
                 <NetworkSkeletonRows />
+              ) : isError && sortedNetworks.length === 0 ? (
+                <TableMessage colSpan={7} tone="danger">
+                  Failed to load networks.
+                </TableMessage>
               ) : sortedNetworks.length === 0 ? (
                 <tr>
                   <td

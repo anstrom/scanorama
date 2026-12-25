@@ -748,3 +748,23 @@ describe("ProfilesPage — long port lists", () => {
     expect(cell).toHaveClass("truncate", "max-w-48");
   });
 });
+
+// ── Failed load ───────────────────────────────────────────────────────────────
+
+describe("ProfilesPage — failed load", () => {
+  it("shows an error instead of the empty message", () => {
+    mockUseProfiles.mockReturnValue(
+      makeUseProfilesResult({ data: undefined, isError: true }),
+    );
+    render(<ProfilesPage />);
+    expect(screen.getByText("Failed to load profiles.")).toBeInTheDocument();
+    expect(screen.queryByText("No profiles found.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the loaded rows when a refetch fails", () => {
+    mockUseProfiles.mockReturnValue(makeUseProfilesResult({ isError: true }));
+    render(<ProfilesPage />);
+    expect(screen.getAllByText("Quick scan").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Failed to load profiles.")).not.toBeInTheDocument();
+  });
+});

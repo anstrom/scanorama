@@ -8,6 +8,7 @@ import {
   useDeleteExclusion,
 } from "../api/hooks/use-networks";
 import { Skeleton } from "../components";
+import { TableMessage } from "../components/data-table";
 import { AddExclusionModal } from "../components/add-exclusion-modal";
 import { useCan } from "../lib/permissions";
 import { formatAbsoluteTime, formatRelativeTime, cn } from "../lib/utils";
@@ -52,7 +53,7 @@ export function ExclusionsPage() {
   const [sortBy, setSortBy] = useState("excluded_cidr");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
 
-  const { data: exclusions, isLoading } = useGlobalExclusions();
+  const { data: exclusions, isLoading, isError } = useGlobalExclusions();
   const { mutate: deleteExclusion, isPending: isDeleting } =
     useDeleteExclusion();
   const canAdd = useCan("POST", "/exclusions");
@@ -153,6 +154,10 @@ export function ExclusionsPage() {
           <tbody>
             {isLoading ? (
               <SkeletonRows />
+            ) : isError && sortedList.length === 0 ? (
+              <TableMessage colSpan={5} tone="danger">
+                Failed to load exclusions.
+              </TableMessage>
             ) : sortedList.length === 0 ? (
               <tr>
                 <td

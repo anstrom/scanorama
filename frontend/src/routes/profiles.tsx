@@ -7,6 +7,7 @@ import { DetailDrawer } from "../components/detail-drawer";
 import { useProfile, useProfiles, useDeleteProfile, useCloneProfile, useProfileStats } from "../api/hooks/use-profiles";
 import { useToast } from "../components/toast-provider";
 import { Skeleton, PaginationBar } from "../components";
+import { TableMessage } from "../components/data-table";
 import { ProfileFormModal } from "../components/profile-form-modal";
 import { useCan } from "../lib/permissions";
 import { usePageClamp } from "../hooks/use-page-clamp";
@@ -503,7 +504,7 @@ export function ProfilesPage() {
     [],
   );
 
-  const { data, isLoading, isFetching } = useProfiles({
+  const { data, isLoading, isFetching, isError } = useProfiles({
     page,
     page_size: PAGE_SIZE,
     sort_by: sortBy,
@@ -616,6 +617,10 @@ export function ProfilesPage() {
           <tbody>
             {isLoading ? (
               <SkeletonRows colVis={colVis} />
+            ) : isError && profiles.length === 0 ? (
+              <TableMessage colSpan={visibleColCount} tone="danger">
+                Failed to load profiles.
+              </TableMessage>
             ) : profiles.length === 0 ? (
               <tr>
                 <td
