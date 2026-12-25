@@ -183,3 +183,43 @@ func TestRecordDiscoveredHost_VIPFollowsIP(t *testing.T) {
 	assert.Empty(t, out)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+// Seeing the host itself again ends all its pending conflicts, in the same
+// transaction as the sighting.
+func TestRecordDiscoveredHost_OwnMACEndsConflicts(t *testing.T) {
+	const ip, mac = "192.0.2.78", "bc:24:11:00:00:01"
+	id := uuid.New()
+	expectSighting := func(mock sqlmock.Sqlmock) *sqlmock.ExpectedExec {
+		mock.ExpectBegin()
+		mock.ExpectQuery("SELECT id, mac_address::text, is_vip FROM hosts").WithArgs(ip).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(id, mac, false))
+		mock.ExpectExec("UPDATE hosts SET").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("INSERT INTO host_ip_history").WithArgs(id, ip, true).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("INSERT INTO host_known_macs").WithArgs(id, mac).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		return mock.ExpectExec(`DELETE FROM host_mac_conflicts WHERE host_id = \$1$`).WithArgs(id)
+	}
+	record := func(database *DB) error {
+		_, err := NewDiscoveryRepository(database).RecordDiscoveredHost(context.Background(), &DiscoveredHost{
+			IPAddress: ip, Status: HostStatusUp, Method: DiscoveryMethodARP, MACAddress: mac,
+		}, "192.0.2.0/24", nil, false)
+		return err
+	}
+
+	t.Run("deletes them", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		expectSighting(mock).WillReturnResult(sqlmock.NewResult(0, 2))
+		mock.ExpectCommit()
+		require.NoError(t, record(database))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("an error rolls the sighting back", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		expectSighting(mock).WillReturnError(errNetworkRepo)
+		mock.ExpectRollback()
+		require.ErrorIs(t, record(database), errNetworkRepo)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}

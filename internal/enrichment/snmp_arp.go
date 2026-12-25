@@ -422,7 +422,8 @@ func (e *RouterARPEnricher) applyEntry(
 		return db.RouterARPUnchanged
 	}
 	mac, ok := macByIP[ip.String()]
-	if !ok || strings.EqualFold(mac, c.MAC) {
+	// A host already on this MAC only needs the update to end a conflict.
+	if !ok || strings.EqualFold(mac, c.MAC) && !c.EndableConflict {
 		return db.RouterARPUnchanged
 	}
 	outcome, err := e.hosts.SetRouterARPMAC(ctx, c.ID, c.IP, mac, e.vendorFor(mac))

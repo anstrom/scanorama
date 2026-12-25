@@ -296,12 +296,17 @@ func updateOccupiedHostSighting(
 		if err := upsertHostKnownMAC(ctx, tx, incumbent.id, incomingMAC); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM host_mac_conflicts WHERE host_id = $1 AND reported_mac = $2::macaddr`,
-			incumbent.id, incomingMAC,
-		); err != nil {
-			return sanitizeDBError("clear matching mac conflict", err)
-		}
+		// The host itself answered, so another MAC reported here earlier no
+		// longer puts in doubt who holds the address.
+		return clearHostMACConflicts(ctx, tx, incumbent.id)
+	}
+	return nil
+}
+
+// clearHostMACConflicts deletes every pending MAC conflict of a host.
+func clearHostMACConflicts(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM host_mac_conflicts WHERE host_id = $1`, hostID); err != nil {
+		return sanitizeDBError("clear host mac conflicts", err)
 	}
 	return nil
 }
@@ -446,8 +451,5 @@ func moveHostToIP(
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM host_mac_conflicts WHERE host_id = $1`, hostID); err != nil {
-		return sanitizeDBError("clear stale mac conflicts on move", err)
-	}
-	return nil
+	return clearHostMACConflicts(ctx, tx, hostID)
 }

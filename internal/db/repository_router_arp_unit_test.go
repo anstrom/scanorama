@@ -16,7 +16,10 @@ const wantListGatewayNetworksSQL = `
 	WHERE is_active AND gateway_ip IS NOT NULL AND ($1 = '' OR cidr && NULLIF($1, '')::cidr) ORDER BY name`
 
 const wantListRouterARPCandidatesSQL = `
-	SELECT id, host(ip_address), COALESCE(mac_address::text, '') FROM hosts
+	SELECT id, host(ip_address), COALESCE(mac_address::text, ''),
+	EXISTS(SELECT 1 FROM host_mac_conflicts WHERE host_id = hosts.id
+		AND (mac_source = $2 OR last_seen < NOW() - INTERVAL '24 hours'))
+	FROM hosts
 	WHERE ip_address <<= $1::cidr AND NOT ip_vacated AND (mac_address IS NULL OR mac_source = $2)`
 
 const wantLockRouterARPHostSQL = `
@@ -35,6 +38,10 @@ const wantRouterARPConflictSQL = `
 	VALUES ($1, $2::macaddr, NULLIF($3, ''), $4, NOW(), NOW())
 	ON CONFLICT (host_id, reported_mac) DO UPDATE SET last_seen = NOW(),
 	vendor = COALESCE(NULLIF(EXCLUDED.vendor, ''), host_mac_conflicts.vendor)`
+
+const wantClearRouterARPConflictsSQL = `
+	DELETE FROM host_mac_conflicts WHERE host_id = $1
+	AND (mac_source = $2 OR last_seen < NOW() - INTERVAL '24 hours')`
 
 const wantUpsertKnownMACSQL = `
 	INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
@@ -64,16 +71,16 @@ func TestHostRepository_ListRouterARPCandidates(t *testing.T) {
 	withMAC, withoutMAC := uuid.New(), uuid.New()
 	mock.ExpectQuery(exactSQL(wantListRouterARPCandidatesSQL)).
 		WithArgs("192.168.0.0/24", MACSourceRouterARP).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac"}).
-			AddRow(withoutMAC, "192.168.0.10", "").
-			AddRow(withMAC, "192.168.0.11", "00:11:22:33:44:55"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac", "conflict"}).
+			AddRow(withoutMAC, "192.168.0.10", "", false).
+			AddRow(withMAC, "192.168.0.11", "00:11:22:33:44:55", true))
 
 	got, err := NewHostRepository(database).ListRouterARPCandidates(context.Background(), "192.168.0.0/24")
 
 	require.NoError(t, err)
 	assert.Equal(t, []RouterARPCandidate{
 		{ID: withoutMAC, IP: "192.168.0.10"},
-		{ID: withMAC, IP: "192.168.0.11", MAC: "00:11:22:33:44:55"},
+		{ID: withMAC, IP: "192.168.0.11", MAC: "00:11:22:33:44:55", EndableConflict: true},
 	}, got)
 	require.NoError(t, mock.ExpectationsWereMet())
 
@@ -120,6 +127,8 @@ func TestHostRepository_SetRouterARPMAC(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(exactSQL(wantUpsertKnownMACSQL)).WithArgs(id, mac).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(exactSQL(wantClearRouterARPConflictsSQL)).WithArgs(id, MACSourceRouterARP).
+			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectCommit()
 
 		got, err := NewHostRepository(database).SetRouterARPMAC(ctx, id, ip, mac, vendor)
@@ -160,6 +169,59 @@ func TestHostRepository_SetRouterARPMAC(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, RouterARPConflict, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// The host is back at its address: its pending conflicts are over.
+	for _, tc := range []struct {
+		name, current, source string
+		known                 bool
+	}{
+		{"its current mac", "BC:24:11:00:00:01", MACSourceRouterARP, false},
+		{"a known mac of a host seen locally", "00:11:22:33:44:55", MACSourceARP, true},
+	} {
+		t.Run("ends conflicts for "+tc.name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			mock.ExpectBegin()
+			mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).WithArgs(id, ip, mac).
+				WillReturnRows(sqlmock.NewRows(lockCols).AddRow(tc.current, tc.source, tc.known, false))
+			mock.ExpectExec(exactSQL(wantClearRouterARPConflictsSQL)).WithArgs(id, MACSourceRouterARP).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+
+			got, err := NewHostRepository(database).SetRouterARPMAC(ctx, id, ip, mac, vendor)
+
+			require.NoError(t, err)
+			assert.Equal(t, RouterARPUnchanged, got, "the MAC itself did not change")
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+
+	t.Run("clear error rolls back", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).
+			WillReturnRows(sqlmock.NewRows(lockCols).AddRow(mac, MACSourceRouterARP, true, false))
+		mock.ExpectExec(exactSQL(wantClearRouterARPConflictsSQL)).WillReturnError(errNetworkRepo)
+		mock.ExpectRollback()
+
+		_, err := NewHostRepository(database).SetRouterARPMAC(ctx, id, ip, mac, vendor)
+
+		require.ErrorIs(t, err, errNetworkRepo)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("leaves a VIP already on the mac", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).
+			WillReturnRows(sqlmock.NewRows(lockCols).AddRow(mac, MACSourceRouterARP, false, true))
+		mock.ExpectRollback()
+
+		got, err := NewHostRepository(database).SetRouterARPMAC(ctx, id, ip, mac, vendor)
+
+		require.NoError(t, err)
+		assert.Equal(t, RouterARPUnchanged, got)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 

@@ -267,13 +267,15 @@ func TestMACSource_Integration(t *testing.T) {
 		t.Run("a router conflict on a host seen locally resolved as "+tc.action+" records arp_router",
 			func(t *testing.T) {
 				ip, hostMAC, reported := caseAt(tc.n + 1)
-				id := routedHost(t, ip, hostMAC)
-				outcome, err := hosts.SetRouterARPMAC(ctx, id, ip, reported, "")
-				require.NoError(t, err)
-				require.Equal(t, RouterARPConflict, outcome)
-				// The host's own MAC is then seen locally.
 				sighting(t, ip, hostMAC)
+				id := hostAt(t, ip)
 				require.Equal(t, MACSourceARP, source(t, id))
+				// Seeing the host locally ends a router conflict, but resolving
+				// another conflict can leave one on a host seen locally.
+				_, err := database.ExecContext(ctx, `
+					INSERT INTO host_mac_conflicts (host_id, reported_mac, mac_source) VALUES ($1, $2, $3)`,
+					id, reported, MACSourceRouterARP)
+				require.NoError(t, err)
 
 				assert.Equal(t, MACSourceRouterARP, source(t, resolved(t, id, reported)))
 			})
@@ -294,5 +296,123 @@ func TestMACSource_Integration(t *testing.T) {
 		require.NoError(t, database.QueryRowContext(ctx,
 			"SELECT mac_source FROM host_mac_conflicts WHERE host_id = $1", id).Scan(&conflictSource))
 		assert.Equal(t, MACSourceARP, conflictSource)
+	})
+}
+
+// TestMACConflictEndsWhenHostIsSeenAgain checks on both paths that another MAC
+// reported once at a host's address holds the host against scans that see no
+// MAC only until one of the host's own MACs is seen there again.
+func TestMACConflictEndsWhenHostIsSeenAgain(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	hosts := NewHostRepository(database)
+	discovery := NewDiscoveryRepository(database)
+	const (
+		prefix = "100.64.253."
+		macA   = "02:00:00:00:02:0a"
+		macB   = "02:00:00:00:02:0b"
+		macC   = "02:00:00:00:02:0c"
+		macD   = "02:00:00:00:02:0d"
+	)
+	cleanup := func() {
+		_, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address <<= '100.64.253.0/24'::cidr")
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+
+	local := func(t *testing.T, _ uuid.UUID, ip, mac string) {
+		t.Helper()
+		_, err := discovery.RecordDiscoveredHost(ctx, &DiscoveredHost{
+			IPAddress: ip, Status: HostStatusUp, Method: DiscoveryMethodARP, MACAddress: mac,
+		}, prefix+"0/24", nil, false)
+		require.NoError(t, err)
+	}
+	router := func(t *testing.T, id uuid.UUID, ip, mac string) {
+		t.Helper()
+		_, err := hosts.SetRouterARPMAC(ctx, id, ip, mac, "")
+		require.NoError(t, err)
+	}
+	// scan stores a scan that saw no MAC at ip, as for any routed host.
+	scan := func(ip string) error {
+		_, err := hosts.UpsertForScan(ctx, IPAddr{IP: net.ParseIP(ip)}, HostStatusUp, "", "")
+		return err
+	}
+	newHost := func(t *testing.T, ip string) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		require.NoError(t, hosts.CreateOrUpdate(ctx, &Host{
+			ID: id, IPAddress: IPAddr{IP: net.ParseIP(ip)}, Status: HostStatusUp,
+		}))
+		return id
+	}
+	type reportFn = func(t *testing.T, id uuid.UUID, ip, mac string)
+
+	for i, tc := range []struct {
+		name   string
+		report reportFn
+	}{{"router", router}, {"local sighting", local}} {
+		t.Run(tc.name+": current MAC", func(t *testing.T) {
+			ip := fmt.Sprintf("%s%d", prefix, 10+i)
+			id := newHost(t, ip)
+			tc.report(t, id, ip, macA)
+			require.NoError(t, scan(ip))
+
+			tc.report(t, id, ip, macB)
+			tc.report(t, id, ip, macC)
+			require.ErrorIs(t, scan(ip), ErrHostHeld, "a live conflict holds the host")
+
+			tc.report(t, id, ip, macA)
+			conflicts, err := hosts.GetHostMACConflicts(ctx, id)
+			require.NoError(t, err)
+			assert.Empty(t, conflicts)
+			assert.NoError(t, scan(ip))
+
+			tc.report(t, id, ip, macB)
+			assert.ErrorIs(t, scan(ip), ErrHostHeld, "the other MAC seen again is a new conflict")
+		})
+
+		t.Run(tc.name+": known MAC", func(t *testing.T) {
+			ip := fmt.Sprintf("%s%d", prefix, 20+i)
+			id := newHost(t, ip)
+			tc.report(t, id, ip, macA)
+			require.NoError(t, upsertHostKnownMAC(ctx, database, id, macD))
+			tc.report(t, id, ip, macB)
+			require.ErrorIs(t, scan(ip), ErrHostHeld)
+
+			tc.report(t, id, ip, macD)
+			assert.NoError(t, scan(ip))
+		})
+	}
+
+	// A gateway's ARP table can still hold the host's old entry when a sweep
+	// has just seen another device at the address.
+	t.Run("the router ends a conflict seen locally only once it is old", func(t *testing.T) {
+		const ip = prefix + "30"
+		id := newHost(t, ip)
+		router(t, id, ip, macA)
+		local(t, id, ip, macB)
+
+		router(t, id, ip, macA)
+		require.ErrorIs(t, scan(ip), ErrHostHeld)
+		endable := func() bool {
+			t.Helper()
+			candidates, err := hosts.ListRouterARPCandidates(ctx, ip+"/32")
+			require.NoError(t, err)
+			require.Len(t, candidates, 1)
+			return candidates[0].EndableConflict
+		}
+		assert.False(t, endable())
+
+		_, err := database.ExecContext(ctx,
+			"UPDATE host_mac_conflicts SET last_seen = NOW() - INTERVAL '25 hours' WHERE host_id = $1", id)
+		require.NoError(t, err)
+		assert.True(t, endable())
+		router(t, id, ip, macA)
+		assert.NoError(t, scan(ip))
+
+		local(t, id, ip, macB)
+		require.ErrorIs(t, scan(ip), ErrHostHeld)
+		local(t, id, ip, macA)
+		assert.NoError(t, scan(ip), "a local sighting ends it at once")
 	})
 }

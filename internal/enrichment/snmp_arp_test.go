@@ -351,11 +351,12 @@ func dialStub(w SNMPWalker, target, community *string) SNMPDialer {
 }
 
 const (
-	candidatesQuery = `SELECT id, host\(ip_address\), COALESCE\(mac_address::text, ''\)\s+FROM hosts`
+	candidatesQuery = `SELECT id, host\(ip_address\), COALESCE\(mac_address::text, ''\),\s+EXISTS\(.+\)\s+FROM hosts`
 	lockHostQuery   = `FROM hosts h\s+WHERE h.id = \$1 AND h.ip_address = \$2::inet`
 	setMACQuery     = `UPDATE hosts SET`
 	knownMACQuery   = `INSERT INTO host_known_macs`
 	conflictQuery   = `INSERT INTO host_mac_conflicts`
+	clearQuery      = `DELETE FROM host_mac_conflicts WHERE host_id = \$1 AND \(mac_source = \$2 OR`
 )
 
 // TestRouterARPEnricher_FillsMatchingHosts walks a stubbed gateway and checks,
@@ -383,10 +384,10 @@ func TestRouterARPEnricher_FillsMatchingHosts(t *testing.T) {
 	matched, unknown, current := uuid.New(), uuid.New(), uuid.New()
 	mock.ExpectQuery(candidatesQuery).
 		WithArgs("192.168.0.0/24", db.MACSourceRouterARP).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac"}).
-			AddRow(matched, "192.168.0.10", "").
-			AddRow(unknown, "192.168.0.20", "").
-			AddRow(current, "192.168.0.11", "00:11:22:33:44:55"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac", "conflict"}).
+			AddRow(matched, "192.168.0.10", "", false).
+			AddRow(unknown, "192.168.0.20", "", false).
+			AddRow(current, "192.168.0.11", "00:11:22:33:44:55", false))
 	mock.ExpectBegin()
 	mock.ExpectQuery(lockHostQuery).WithArgs(matched, "192.168.0.10", "bc:24:11:00:00:01").
 		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known", "is_vip"}).AddRow("", "", false, false))
@@ -396,6 +397,8 @@ func TestRouterARPEnricher_FillsMatchingHosts(t *testing.T) {
 	mock.ExpectExec(knownMACQuery).
 		WithArgs(matched, "bc:24:11:00:00:01").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(clearQuery).WithArgs(matched, db.MACSourceRouterARP).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 
 	res, err := e.EnrichNetwork(context.Background(), network)
@@ -425,7 +428,7 @@ func TestRouterARPEnricher_SkipsHostThatGainedLocalMAC(t *testing.T) {
 
 	id := uuid.New()
 	mock.ExpectQuery(candidatesQuery).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac"}).AddRow(id, "192.168.0.10", ""))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac", "conflict"}).AddRow(id, "192.168.0.10", "", false))
 	mock.ExpectBegin()
 	mock.ExpectQuery(lockHostQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known", "is_vip"}).
@@ -437,6 +440,39 @@ func TestRouterARPEnricher_SkipsHostThatGainedLocalMAC(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 0, res.Updated)
+	assert.Empty(t, hosts.refreshed)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A host whose router MAC is right again is updated only when a conflict it can
+// end is pending. Its MAC did not change, so nothing is refreshed.
+func TestRouterARPEnricher_ClearsConflictWhenOwnMACIsBack(t *testing.T) {
+	database, mock := newRouterARPMockDB(t)
+	hosts := &recordingHosts{HostRepository: db.NewHostRepository(database)}
+	walker := &stubWalker{results: map[string][]gosnmp.SnmpPDU{
+		oidIPNetToPhysicalPhysAddress: {physPDU("3.1.4.192.168.0.10", macA)},
+	}}
+	var target, community string
+	e := newRouterARPEnricher(&stubGatewayNetworks{}, hosts, &stubCommunity{community: "public"},
+		dialStub(walker, &target, &community), nil)
+
+	id := uuid.New()
+	mock.ExpectQuery(candidatesQuery).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac", "conflict"}).
+			AddRow(id, "192.168.0.10", "bc:24:11:00:00:01", true))
+	mock.ExpectBegin()
+	mock.ExpectQuery(lockHostQuery).WithArgs(id, "192.168.0.10", "bc:24:11:00:00:01").
+		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known", "is_vip"}).
+			AddRow("bc:24:11:00:00:01", db.MACSourceRouterARP, true, false))
+	mock.ExpectExec(clearQuery).WithArgs(id, db.MACSourceRouterARP).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	res, err := e.EnrichNetwork(context.Background(),
+		db.GatewayNetwork{ID: uuid.New(), CIDR: "192.168.0.0/24", GatewayIP: "192.168.0.1"})
+
+	require.NoError(t, err)
+	assert.Equal(t, RouterARPResult{Entries: 1}, res)
 	assert.Empty(t, hosts.refreshed)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -455,7 +491,8 @@ func TestRouterARPEnricher_RecordsChangedRouterMACAsConflict(t *testing.T) {
 
 	id := uuid.New()
 	mock.ExpectQuery(candidatesQuery).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac"}).AddRow(id, "192.168.0.10", "00:11:22:33:44:55"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac", "conflict"}).
+			AddRow(id, "192.168.0.10", "00:11:22:33:44:55", false))
 	mock.ExpectBegin()
 	mock.ExpectQuery(lockHostQuery).WithArgs(id, "192.168.0.10", "bc:24:11:00:00:01").
 		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known", "is_vip"}).
