@@ -66,7 +66,9 @@ func (e *DNSEnricher) WithNetResolver(r netLookups) *DNSEnricher {
 }
 
 // EnrichHost performs DNS enrichment for a single host. ctx should carry a
-// suitable deadline (the caller is responsible for timeout management).
+// suitable deadline (the caller is responsible for timeout management). The
+// host's stored records are cleared when its address has no PTR record, and
+// left unchanged when the PTR lookup fails.
 func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 	ip := host.IPAddress.String()
 
@@ -81,9 +83,10 @@ func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 		})
 		// The PTR record keeps the name as resolved; the hostname drops .local.
 		e.maybeSetHostname(ctx, host, StripMDNSSuffix(hostname))
-	} else if ptrErr != nil && !errors.Is(ptrErr, internaldns.ErrNoRecords) {
+	} else if !errors.Is(ptrErr, internaldns.ErrNoRecords) {
 		e.logger.Debug("enrichment: PTR lookup failed",
 			"ip", ip, "error", ptrErr)
+		return nil
 	}
 
 	// Forward lookups only make sense if we have a resolved hostname.
@@ -91,9 +94,6 @@ func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 		records = append(records, e.forwardRecords(ctx, host.ID, hostname)...)
 	}
 
-	if len(records) == 0 {
-		return nil
-	}
 	return e.dnsRepo.UpsertDNSRecords(ctx, host.ID, records)
 }
 
