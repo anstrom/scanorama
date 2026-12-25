@@ -378,55 +378,6 @@ func TestBannerRepository_ListCertificates_QueryError(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── ListExpiringCertificates ────────────────────────────────────────────────
-
-func TestBannerRepository_ListExpiringCertificates_OK(t *testing.T) {
-	db, mock := newMockDB(t)
-	repo := NewBannerRepository(db)
-
-	now := time.Now().UTC()
-	notBefore := now.Add(-30 * 24 * time.Hour)
-	notAfter := now.Add(7 * 24 * time.Hour)
-	cn := "expiring.example.com"
-	issuer := "Test CA"
-	keyType := "ECDSA"
-	tlsVer := "TLS 1.3"
-	raw := "TLS TLS 1.3 CN=expiring.example.com"
-
-	rows := sqlmock.NewRows(certCols).
-		AddRow(
-			uuid.New(), uuid.New(), 443, &cn,
-			pq.Array([]string{"expiring.example.com"}),
-			&issuer, &notBefore, &notAfter,
-			&keyType, &tlsVer, nil, &raw, now,
-			pq.Array([]string{}), nil,
-		)
-
-	mock.ExpectQuery("SELECT .* FROM certificates").
-		WithArgs(30).
-		WillReturnRows(rows)
-
-	certs, err := repo.ListExpiringCertificates(context.Background(), 30)
-	require.NoError(t, err)
-	require.Len(t, certs, 1)
-	assert.Equal(t, "expiring.example.com", *certs[0].SubjectCN)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestBannerRepository_ListExpiringCertificates_Empty(t *testing.T) {
-	db, mock := newMockDB(t)
-	repo := NewBannerRepository(db)
-
-	mock.ExpectQuery("SELECT .* FROM certificates").
-		WithArgs(7).
-		WillReturnRows(sqlmock.NewRows(certCols))
-
-	certs, err := repo.ListExpiringCertificates(context.Background(), 7)
-	require.NoError(t, err)
-	assert.Empty(t, certs)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 // ── ListExpiringCertificatesWithHosts ────────────────────────────────────────
 
 var expiringWithHostsCols = []string{

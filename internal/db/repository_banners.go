@@ -340,28 +340,6 @@ func (r *BannerRepository) SetCertificateDNSNames(
 	return n > 0, nil
 }
 
-// ListExpiringCertificates returns certificates expiring within the given number of days.
-func (r *BannerRepository) ListExpiringCertificates(ctx context.Context, days int) ([]*Certificate, error) {
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, host_id, port, subject_cn, sans, issuer, not_before, not_after,
-		       key_type, tls_version, cipher_suite, raw_banner, scanned_at,
-		       dns_names, dns_checked_at
-		FROM certificates
-		WHERE not_after IS NOT NULL
-		  AND not_after BETWEEN NOW() AND NOW() + ($1 * INTERVAL '1 day')
-		ORDER BY not_after ASC`,
-		days)
-	if err != nil {
-		return nil, sanitizeDBError("list expiring certs", err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			slog.Warn("error closing cert rows", "error", err)
-		}
-	}()
-	return scanCertRows(rows)
-}
-
 // ExpiringCertificate is a certificate record enriched with host IP and hostname.
 type ExpiringCertificate struct {
 	HostID    string    `json:"host_id"`
