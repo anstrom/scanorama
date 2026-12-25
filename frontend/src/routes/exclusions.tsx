@@ -10,6 +10,7 @@ import {
 import { Skeleton } from "../components";
 import { AddExclusionModal } from "../components/add-exclusion-modal";
 import { useCan } from "../lib/permissions";
+import { useToast } from "../components/toast-provider";
 import { formatAbsoluteTime, formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 
@@ -57,6 +58,7 @@ export function ExclusionsPage() {
     useDeleteExclusion();
   const canAdd = useCan("POST", "/exclusions");
   const canDelete = useCan("DELETE", "/exclusions/x");
+  const { toast } = useToast();
 
   function handleSort(column: string) {
     if (sortBy === column) {
@@ -84,6 +86,7 @@ export function ExclusionsPage() {
       return;
     }
     deleteExclusion(id, {
+      onError: (err) => toast.error(err.message),
       onSettled: () => setConfirmDeleteId(null),
     });
   }
