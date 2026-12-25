@@ -333,7 +333,10 @@ func (h *WebSocketHandler) readPump(conn *websocket.Conn, requestID string) {
 	for {
 		_, _, err := conn.ReadMessage()
 		if err != nil {
-			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
+			// A client that leaves closes normally, goes away, sends no status
+			// (some browsers do) or just drops the connection.
+			if websocket.IsUnexpectedCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway,
+				websocket.CloseNoStatusReceived, websocket.CloseAbnormalClosure) {
 				h.logger.Error("WebSocket unexpected close", "request_id", requestID, "error", err)
 			}
 			break
