@@ -105,11 +105,11 @@ export function InterfacesSection({ host: h }: { host: HostWithDetails }) {
                   <tbody>
                     {h.snmp_data.interfaces.map((iface, idx) => (
                       <tr
-                        key={iface.name || String(idx)}
+                        key={idx}
                         className="border-b border-border/40 last:border-0 align-top"
                       >
                         <td className="py-2 pr-3 font-mono text-text-primary">
-                          {iface.name || `if${idx + 1}`}
+                          {iface.name || "unnamed"}
                         </td>
                         <td className="py-2 pr-3">
                           <span
