@@ -21,7 +21,7 @@ import (
 func scanReportsOS(t *testing.T, repo *HostRepository, ip IPAddr, family, name string) {
 	t.Helper()
 	ctx := context.Background()
-	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
+	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "")
 	require.NoError(t, err)
 	acc := 100
 	details, err := json.Marshal(map[string]any{
@@ -122,7 +122,7 @@ func TestHostRepository_ManualOS_LegacyHostRestores(t *testing.T) {
 		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
 	})
 
-	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
+	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "")
 	require.NoError(t, err)
 	// The shape older scans stored: detected columns, class-only details.
 	_, err = db.ExecContext(ctx, `
@@ -168,7 +168,7 @@ func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 	})
 
 	scan := func(accuracy int) {
-		h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
+		h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "")
 		require.NoError(t, err)
 		family, name := "BSD", "FreeBSD 14.1"
 		details, err := json.Marshal(map[string]any{"name": name, "os_family": family, "accuracy": accuracy})
@@ -211,7 +211,7 @@ func TestHostRepository_UpdateHost_ManualOSKeepsConfidenceInDetails(t *testing.T
 		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
 	})
 
-	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
+	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "")
 	require.NoError(t, err)
 	family, acc := "Linux", 77
 	h.OSFamily, h.OSConfidence = &family, &acc
@@ -245,7 +245,7 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 	_, err := repo.ConfirmOS(ctx, uuid.New(), linux)
 	assert.True(t, errors.IsNotFound(err), "unknown host: %v", err)
 
-	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
+	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "")
 	require.NoError(t, err)
 	_, err = repo.ConfirmOS(ctx, h.ID, linux)
 	assert.True(t, errors.IsConflict(err), "no detected OS yet: %v", err)

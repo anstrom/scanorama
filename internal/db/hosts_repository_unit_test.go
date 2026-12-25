@@ -47,7 +47,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 				),
 			)
 
-		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "")
+		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "")
 
 		require.NoError(t, err)
 		require.NotNil(t, host)
@@ -80,7 +80,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 				),
 			)
 
-		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "")
+		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "")
 
 		require.NoError(t, err)
 		require.NotNil(t, host.Hostname)
@@ -91,15 +91,57 @@ func TestUpsertForScan_Unit(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("no row back means a MAC conflict held the host", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`INSERT INTO hosts`).
+			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01").
+			WillReturnRows(sqlmock.NewRows(upsertForScanColumns))
+
+		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "bc:24:11:00:00:01")
+
+		require.ErrorIs(t, err, ErrHostHeld)
+		assert.Nil(t, host)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("db error is wrapped and propagated", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`INSERT INTO hosts`).
 			WillReturnError(fmt.Errorf("connection reset by peer"))
 
-		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "")
+		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "")
 
 		require.Error(t, err)
 		assert.Nil(t, host)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+// ── HeldByMACConflict ─────────────────────────────────────────────────────────
+
+func TestHeldByMACConflict_Unit(t *testing.T) {
+	id := uuid.New()
+
+	t.Run("reports a held host", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`SELECT NOT .*host_mac_conflicts`).
+			WithArgs(id).
+			WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(true))
+
+		held, err := NewHostRepository(db).HeldByMACConflict(context.Background(), id)
+
+		require.NoError(t, err)
+		assert.True(t, held)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("db error is propagated", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`host_mac_conflicts`).WillReturnError(fmt.Errorf("connection reset by peer"))
+
+		_, err := NewHostRepository(db).HeldByMACConflict(context.Background(), id)
+
+		require.Error(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
@@ -109,7 +151,8 @@ func TestUpsertForScan_Unit(t *testing.T) {
 func TestMarkDownForScan_Unit(t *testing.T) {
 	ip := IPAddr{IP: net.ParseIP("10.0.0.7")}
 	const query = `^UPDATE hosts SET status = \$2 ` +
-		`WHERE ip_address = \$1 AND NOT ip_vacated AND status IS DISTINCT FROM \$2$`
+		`WHERE ip_address = \$1 AND NOT ip_vacated AND status IS DISTINCT FROM \$2 ` +
+		`AND \(hosts\.is_vip OR NOT EXISTS \(SELECT 1 FROM host_mac_conflicts c WHERE c\.host_id = hosts\.id\)\)$`
 
 	t.Run("existing host — status updated, last_seen untouched", func(t *testing.T) {
 		db, mock := newMockDB(t)
