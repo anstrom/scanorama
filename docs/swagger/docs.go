@@ -1125,7 +1125,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns certificates expiring within the specified lookahead window (default 30 days, max 90).\nEach entry is enriched with the host IP address and hostname.",
+                "description": "Returns certificates expiring within the specified lookahead window (default 30 days, max 90),\nand expired ones unless the host is gone or the latest port scan found the port closed.\nEach entry has the host IP address and hostname, and when the certificate was last observed.",
                 "produces": [
                     "application/json"
                 ],
@@ -11797,6 +11797,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "protocol": {
+                    "type": "string"
+                },
+                "scanned_at": {
                     "type": "string"
                 },
                 "subject_cn": {

@@ -430,7 +430,7 @@ func TestBannerRepository_ListExpiringCertificates_Empty(t *testing.T) {
 // ── ListExpiringCertificatesWithHosts ────────────────────────────────────────
 
 var expiringWithHostsCols = []string{
-	"host_id", "ip_address", "hostname", "port", "subject_cn", "not_after",
+	"host_id", "ip_address", "hostname", "port", "subject_cn", "not_after", "scanned_at",
 }
 
 func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
@@ -441,7 +441,7 @@ func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
 	hostID := uuid.New().String()
 
 	rows := sqlmock.NewRows(expiringWithHostsCols).
-		AddRow(hostID, "192.168.1.100", "server01.local", 443, "server01.local", notAfter)
+		AddRow(hostID, "192.168.1.100", "server01.local", 443, "server01.local", notAfter, time.Now().UTC())
 
 	// host() strips the /32 or /128 netmask that ::text would include.
 	mock.ExpectQuery(`host\(h\.ip_address\)`).
@@ -457,7 +457,7 @@ func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
 	assert.Equal(t, 443, result[0].Port)
 	assert.Equal(t, "server01.local", result[0].SubjectCN)
 	assert.Equal(t, "tcp", result[0].Protocol)
-	// DaysLeft = int(hours / 24); allow ±1 for execution time
+	// DaysLeft is hours / 24 rounded down; allow ±1 for execution time
 	assert.InDelta(t, 14, result[0].DaysLeft, 1)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -336,8 +336,9 @@ export interface paths {
         };
         /**
          * List expiring TLS certificates
-         * @description Returns certificates expiring within the specified lookahead window (default 30 days, max 90).
-         *     Each entry is enriched with the host IP address and hostname.
+         * @description Returns certificates expiring within the specified lookahead window (default 30 days, max 90),
+         *     and expired ones unless the host is gone or the latest port scan found the port closed.
+         *     Each entry has the host IP address and hostname, and when the certificate was last observed.
          */
         get: operations["getExpiringCertificates"];
         put?: never;
@@ -3360,6 +3361,7 @@ export interface components {
             not_after?: string;
             port?: number;
             protocol?: string;
+            scanned_at?: string;
             subject_cn?: string;
         };
         "db.ExpiringCertificatesResponse": {
