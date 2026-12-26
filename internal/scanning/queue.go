@@ -46,8 +46,10 @@ type QueueStats struct {
 	MaxQueueSize int
 	// TotalSubmitted is the total number of scan requests submitted.
 	TotalSubmitted int64
-	// TotalCompleted is the total number of scans completed successfully.
+	// TotalCompleted is the total number of jobs of any type completed successfully.
 	TotalCompleted int64
+	// DiscoveriesCompleted is how many of TotalCompleted are discovery jobs.
+	DiscoveriesCompleted int64
 	// TotalRejected is the total number of scan requests rejected (queue full or closed).
 	TotalRejected int64
 	// TotalFailed is the total number of jobs that failed with an error.
@@ -82,6 +84,7 @@ type workerState struct {
 	workerStartedAt time.Time
 	lastJobAt       time.Time
 	jobsDone        int64
+	discoveriesDone int64
 	jobsFailed      int64
 	jobsStopped     int64
 }
@@ -106,6 +109,8 @@ type WorkerSnapshot struct {
 	LastJobAt time.Time
 	// JobsDone is the number of jobs this worker has completed successfully.
 	JobsDone int64
+	// DiscoveriesDone is how many of JobsDone are discovery jobs.
+	DiscoveriesDone int64
 	// JobsFailed is the number of jobs this worker has failed, not counting
 	// stopped scans.
 	JobsFailed int64
@@ -142,9 +147,11 @@ type ScanQueue struct {
 	activeScans    atomic.Int64
 	totalSubmitted atomic.Int64
 	totalCompleted atomic.Int64
-	totalRejected  atomic.Int64
-	totalFailed    atomic.Int64
-	totalStopped   atomic.Int64
+	// discoveriesCompleted counts the discovery jobs in totalCompleted.
+	discoveriesCompleted atomic.Int64
+	totalRejected        atomic.Int64
+	totalFailed          atomic.Int64
+	totalStopped         atomic.Int64
 	// totalJobNanos is the execution time of every finished job, in nanoseconds.
 	totalJobNanos atomic.Int64
 
@@ -353,17 +360,21 @@ func (q *ScanQueue) Stats() QueueStats {
 	// Read the job time before the job counters: executeJob counts a job
 	// before adding its time, so the time never covers an uncounted job.
 	totalJobDuration := time.Duration(q.totalJobNanos.Load())
+	// Read before TotalCompleted, which counts a discovery first, so the
+	// discoveries never outnumber the completed jobs.
+	discoveriesCompleted := q.discoveriesCompleted.Load()
 	return QueueStats{
-		QueueDepth:       len(q.queue),
-		ActiveScans:      int(q.activeScans.Load()),
-		MaxConcurrent:    q.maxConcurrent,
-		MaxQueueSize:     q.maxQueueSize,
-		TotalSubmitted:   q.totalSubmitted.Load(),
-		TotalCompleted:   q.totalCompleted.Load(),
-		TotalRejected:    q.totalRejected.Load(),
-		TotalFailed:      q.totalFailed.Load(),
-		TotalStopped:     q.totalStopped.Load(),
-		TotalJobDuration: totalJobDuration,
+		QueueDepth:           len(q.queue),
+		ActiveScans:          int(q.activeScans.Load()),
+		MaxConcurrent:        q.maxConcurrent,
+		MaxQueueSize:         q.maxQueueSize,
+		TotalSubmitted:       q.totalSubmitted.Load(),
+		TotalCompleted:       q.totalCompleted.Load(),
+		DiscoveriesCompleted: discoveriesCompleted,
+		TotalRejected:        q.totalRejected.Load(),
+		TotalFailed:          q.totalFailed.Load(),
+		TotalStopped:         q.totalStopped.Load(),
+		TotalJobDuration:     totalJobDuration,
 	}
 }
 
@@ -382,6 +393,7 @@ func (q *ScanQueue) Snapshot() []WorkerSnapshot {
 			WorkerStartedAt: ws.workerStartedAt,
 			LastJobAt:       ws.lastJobAt,
 			JobsDone:        ws.jobsDone,
+			DiscoveriesDone: ws.discoveriesDone,
 			JobsFailed:      ws.jobsFailed,
 			JobsStopped:     ws.jobsStopped,
 		}
@@ -478,6 +490,9 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 		ws.jobsFailed++
 	default:
 		ws.jobsDone++
+		if job.Type() == JobTypeDiscovery {
+			ws.discoveriesDone++
+		}
 	}
 	ws.mu.Unlock()
 
@@ -513,6 +528,9 @@ func (q *ScanQueue) recordOutcome(workerID int, job Job, duration time.Duration,
 			"error", err)
 	default:
 		q.totalCompleted.Add(1)
+		if job.Type() == JobTypeDiscovery {
+			q.discoveriesCompleted.Add(1)
+		}
 		q.totalJobNanos.Add(int64(duration))
 		logging.Info("Job completed",
 			"worker_id", workerID,

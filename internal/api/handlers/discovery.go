@@ -30,7 +30,6 @@ const (
 	maxDescriptionLength    = 255
 	maxPortsStringLength    = 50
 	maxValidationErrors     = 100
-	discoveryJobTypeStr     = "discovery"
 	discoveryStatusComplete = "completed"
 
 	// Reasons recorded on a discovery job that ends without running to the end.
@@ -129,7 +128,7 @@ type discoveryJob struct {
 func (j *discoveryJob) ID() string { return j.id }
 
 // Type implements scanning.Job.
-func (j *discoveryJob) Type() string { return discoveryJobTypeStr }
+func (j *discoveryJob) Type() string { return scanning.JobTypeDiscovery }
 
 // Target implements scanning.Job.
 func (j *discoveryJob) Target() string { return j.network }

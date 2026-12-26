@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -559,16 +560,41 @@ func TestGetLogs(t *testing.T) {
 	})
 }
 
-// errJob is a queue job that returns err.
+// errJob is a queue job that returns err. Its type is scan unless jobType is set.
 type errJob struct {
-	id  string
-	err error
+	id      string
+	jobType string
+	err     error
 }
 
 func (j *errJob) ID() string                    { return j.id }
-func (*errJob) Type() string                    { return "scan" }
+func (j *errJob) Type() string                  { return cmp.Or(j.jobType, scanning.JobTypeScan) }
 func (*errJob) Target() string                  { return "10.0.0.1" }
 func (j *errJob) Execute(context.Context) error { return j.err }
+
+// TestGetWorkerStatus_DiscoveriesAreNotScans checks that completed discovery
+// jobs are reported as discoveries, not as scans (#1830).
+func TestGetWorkerStatus_DiscoveriesAreNotScans(t *testing.T) {
+	q := newTestScanQueue(t, 1, 10)
+	handler := createTestAdminHandler(t).WithScanQueue(q)
+	require.NoError(t, q.Submit(&errJob{id: "discovery", jobType: scanning.JobTypeDiscovery}))
+	require.NoError(t, q.Submit(&errJob{id: "scan-1"}))
+	require.NoError(t, q.Submit(&errJob{id: "scan-2"}))
+	waitForWorkerStatus(t, handler, func(r WorkerStatusResponse) bool { return r.ProcessedJobs == 3 })
+
+	rr := executeRequest(t, handler.GetWorkerStatus, createTestRequest(t, "/api/v1/admin/workers"))
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
+	assert.InDelta(t, 3, raw["processed_jobs"], 0)
+	summary := raw["summary"].(map[string]any)
+	assert.InDelta(t, 2, summary["total_scans_completed"], 0)
+	assert.InDelta(t, 1, summary["total_discovery_completed"], 0)
+	worker := raw["workers"].([]any)[0].(map[string]any)
+	assert.InDelta(t, 3, worker["jobs_processed"], 0)
+	workerMetrics := worker["metrics"].(map[string]any)
+	assert.InDelta(t, 2, workerMetrics["scans_completed"], 0)
+	assert.InDelta(t, 1, workerMetrics["discovery_completed"], 0)
+}
 
 // TestGetWorkerStatus_StoppedScansAreNotErrors checks that a scan stopped
 // while it ran is reported as stopped and left out of the error counts.

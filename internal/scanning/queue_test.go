@@ -949,6 +949,37 @@ func TestScanQueue_CountsStoppedScansApart(t *testing.T) {
 	assert.Equal(t, int64(1), snap[0].JobsDone)
 }
 
+// TestScanQueue_CountsCompletedDiscoveries checks that completed discovery
+// jobs are counted apart, and failed ones not at all.
+func TestScanQueue_CountsCompletedDiscoveries(t *testing.T) {
+	q := NewScanQueue(1, 5)
+	q.Start(context.Background())
+	defer q.Stop()
+
+	succeed := func(context.Context) error { return nil }
+	jobs := []*mockJob{
+		{id: "discovery-1", jobType: JobTypeDiscovery, execute: succeed},
+		{id: "discovery-2", jobType: JobTypeDiscovery, execute: succeed},
+		{id: "discovery-failed", jobType: JobTypeDiscovery, execute: func(context.Context) error {
+			return errors.New("nmap exited with status 1")
+		}},
+		{id: "scan", jobType: JobTypeScan, execute: succeed},
+	}
+	for _, j := range jobs {
+		require.NoError(t, q.Submit(j))
+	}
+	require.True(t, waitForCondition(5*time.Second, 5*time.Millisecond, func() bool {
+		s := q.Stats()
+		return s.TotalCompleted == 3 && s.TotalFailed == 1
+	}))
+
+	assert.Equal(t, int64(2), q.Stats().DiscoveriesCompleted)
+	snap := q.Snapshot()
+	require.Len(t, snap, 1)
+	assert.Equal(t, int64(3), snap[0].JobsDone)
+	assert.Equal(t, int64(2), snap[0].DiscoveriesDone)
+}
+
 func TestQueueStats_AvgJobDuration(t *testing.T) {
 	assert.Zero(t, QueueStats{}.AvgJobDuration(), "no finished jobs")
 	stats := QueueStats{TotalCompleted: 3, TotalFailed: 1, TotalJobDuration: 8 * time.Second}
