@@ -57,7 +57,7 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 		)
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
-			hostname = EXCLUDED.hostname,
+			hostname = COALESCE(EXCLUDED.hostname, hosts.hostname),
 			mac_address = COALESCE(EXCLUDED.mac_address, hosts.mac_address),
 			-- Scans write back the MAC they read, so only a new MAC is a local sighting.
 			mac_source = CASE
@@ -144,21 +144,48 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 // host with a pending MAC conflict is updated only when seenMAC is its own or a
 // known one; otherwise nothing is written and ErrHostHeld is returned.
 //
+// The hostname is stored without a source; UpsertForScanWithPTR is for a name
+// from a PTR record. Both leave a hostname with another known source alone.
+//
 // This replaces the old get-then-create pattern which had a TOCTOU race: two
 // concurrent scan goroutines could both see "not found" and then both attempt
 // an INSERT, causing a constraint violation.
 func (r *HostRepository) UpsertForScan(
 	ctx context.Context, ipAddr IPAddr, status, hostname, seenMAC string,
 ) (*Host, error) {
+	return r.upsertForScan(ctx, ipAddr, status, hostname, "", seenMAC)
+}
+
+// UpsertForScanWithPTR is UpsertForScan for a hostname the scan read from the
+// PTR record of the address.
+func (r *HostRepository) UpsertForScanWithPTR(
+	ctx context.Context, ipAddr IPAddr, status, ptrName, seenMAC string,
+) (*Host, error) {
+	return r.upsertForScan(ctx, ipAddr, status, ptrName, HostnameSourcePTR, seenMAC)
+}
+
+// keepHostnameSQL holds when a scan leaves the stored hostname as it is: the
+// scan has no name, or the stored one has a known source other than ptr.
+const keepHostnameSQL = `EXCLUDED.hostname IS NULL
+				OR (COALESCE(hosts.hostname, '') <> '' AND COALESCE(hosts.hostname_source, 'ptr') <> 'ptr')`
+
+func (r *HostRepository) upsertForScan(
+	ctx context.Context, ipAddr IPAddr, status, hostname, hostnameSource, seenMAC string,
+) (*Host, error) {
 	const query = `
-		INSERT INTO hosts (ip_address, status, hostname)
-		VALUES ($1, $2, NULLIF($3, ''))
+		INSERT INTO hosts (ip_address, status, hostname, hostname_source)
+		VALUES ($1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END)
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
 			status    = EXCLUDED.status,
 			last_seen  = NOW(),
 			timeout_count = 0,
-			hostname   = COALESCE(EXCLUDED.hostname, hosts.hostname)
+			hostname   = CASE WHEN ` + keepHostnameSQL + ` THEN hosts.hostname ELSE EXCLUDED.hostname END,
+			-- The name a PTR record gave keeps that source when it is also the scan target.
+			hostname_source = CASE WHEN ` + keepHostnameSQL + ` THEN hosts.hostname_source
+				WHEN EXCLUDED.hostname = hosts.hostname
+				THEN COALESCE(EXCLUDED.hostname_source, hosts.hostname_source)
+				ELSE EXCLUDED.hostname_source END
 		WHERE ` + noMACConflictSQL + `
 			OR hosts.mac_address = NULLIF($4, '')::macaddr
 			OR EXISTS (SELECT 1 FROM host_known_macs m
@@ -168,19 +195,19 @@ func (r *HostRepository) UpsertForScan(
 			os_family, os_name, os_version, os_confidence,
 			os_detected_at, os_method, os_details,
 			discovery_method, response_time_ms, ignore_scanning,
-			first_seen, last_seen, status
+			first_seen, last_seen, status, hostname_source
 	`
 
 	host := &Host{}
 	var ipAddrStr string
-	var hostnameVal, macAddrStr, vendor, osFamily, osName, osVersion, osMethod *string
+	var hostnameVal, hostnameSourceVal, macAddrStr, vendor, osFamily, osName, osVersion, osMethod *string
 	var osConfidence, responseTimeMS *int
 	var discoveryMethod *string
 	var ignoreScanning *bool
 	var osDetectedAt *time.Time
 	var osDetails JSONB
 
-	err := r.db.QueryRowContext(ctx, query, ipAddr.String(), status, hostname, seenMAC).Scan(
+	err := r.db.QueryRowContext(ctx, query, ipAddr.String(), status, hostname, seenMAC, hostnameSource).Scan(
 		&host.ID,
 		&ipAddrStr,
 		&hostnameVal,
@@ -199,6 +226,7 @@ func (r *HostRepository) UpsertForScan(
 		&host.FirstSeen,
 		&host.LastSeen,
 		&host.Status,
+		&hostnameSourceVal,
 	)
 	// The insert either adds a row or updates one, so no row means the update
 	// was held back.
@@ -211,6 +239,7 @@ func (r *HostRepository) UpsertForScan(
 
 	host.IPAddress = IPAddr{IP: net.ParseIP(ipAddrStr)}
 	assignStringPtr(&host.Hostname, hostnameVal)
+	assignStringPtr(&host.HostnameSource, hostnameSourceVal)
 	assignMACAddress(&host.MACAddress, macAddrStr)
 	assignStringPtr(&host.Vendor, vendor)
 	assignStringPtr(&host.OSFamily, osFamily)
