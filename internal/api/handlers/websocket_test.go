@@ -902,20 +902,37 @@ func TestWebSocketHandler_PingPong(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	// Set up pong handler to verify ping/pong mechanism works
+	// Set up pong handler to verify the server replies to client pings
+	pongCh := make(chan struct{}, 1)
 	conn.SetPongHandler(func(string) error {
+		select {
+		case pongCh <- struct{}{}:
+		default:
+		}
 		return nil
 	})
 
 	// Wait for registration
 	waitForWSClients(t, handler, "scan", 1)
 
-	// Send a ping manually
+	// Send a ping manually and read so the client processes the pong control frame
 	err = conn.WriteMessage(websocket.PingMessage, nil)
 	require.NoError(t, err)
 
-	// Verify connection stays registered after ping
-	assert.Equal(t, 1, handler.GetConnectedClients()["scan"])
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		_, _, _ = conn.ReadMessage()
+	}()
+
+	select {
+	case <-pongCh:
+	case <-time.After(time.Second):
+		t.Fatal("expected pong reply from server")
+	}
+	_ = conn.Close()
+	<-readDone
 
 	// Note: The server sends pings, not pongs to client pings
 	// This test verifies the ping/pong mechanism doesn't cause errors
@@ -1564,7 +1581,9 @@ func TestWebSocketHandler_LogsWebSocket_CloseWithActiveConnection(t *testing.T) 
 	defer handler.Shutdown()
 	handler.WithRingBuffer(rb)
 
+	handlerDone := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(handlerDone)
 		handler.LogsWebSocket(w, r)
 	}))
 	defer server.Close()
@@ -1576,7 +1595,12 @@ func TestWebSocketHandler_LogsWebSocket_CloseWithActiveConnection(t *testing.T) 
 	// Close the client immediately; the server goroutine should detect the
 	// closure, clean up the subscription, and exit without panicking.
 	conn.Close()
-	// server.Close() in defer blocks until all active HTTP handlers finish.
+
+	select {
+	case <-handlerDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("LogsWebSocket handler did not exit after client closed")
+	}
 }
 
 // The hub is the only source of pings, so every registered connection must

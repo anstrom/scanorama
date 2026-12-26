@@ -400,15 +400,34 @@ func TestLookupHost_Singleflight(t *testing.T) {
 	results := make([]string, goroutines)
 	errs := make([]error, goroutines)
 
-	wg.Add(goroutines)
-	for i := 0; i < goroutines; i++ {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		vals, err := r.do("sf-test-key", func() ([]string, error) {
+			if callCount.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+			return []string{"5.5.5.5"}, nil
+		})
+		errs[0] = err
+		if len(vals) > 0 {
+			results[0] = vals[0]
+		}
+	}()
+
+	// Wait until the leader is in flight and r.calls["sf-test-key"] is populated.
+	<-started
+
+	var followersReady sync.WaitGroup
+	wg.Add(goroutines - 1)
+	followersReady.Add(goroutines - 1)
+	for i := 1; i < goroutines; i++ {
 		go func(idx int) {
 			defer wg.Done()
+			followersReady.Done()
 			vals, err := r.do("sf-test-key", func() ([]string, error) {
-				if callCount.Add(1) == 1 {
-					close(started)
-				}
-				<-release
+				callCount.Add(1)
 				return []string{"5.5.5.5"}, nil
 			})
 			errs[idx] = err
@@ -418,10 +437,9 @@ func TestLookupHost_Singleflight(t *testing.T) {
 		}(i)
 	}
 
-	<-started
-	// Give the other goroutines a brief chance to pile onto the in-flight key,
-	// then release the singleflight call.
-	time.Sleep(5 * time.Millisecond)
+	followersReady.Wait()
+	// Give follower goroutines time to enter r.do and wait on the in-flight call.
+	time.Sleep(25 * time.Millisecond)
 	close(release)
 	wg.Wait()
 
