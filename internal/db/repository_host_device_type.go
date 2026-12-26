@@ -481,6 +481,9 @@ func (r *HostRepository) listHostIDs(
 	if filters == nil {
 		filters = &HostFilters{}
 	}
+	if err := r.requireFilterGroups(ctx, filters.Expr); err != nil {
+		return nil, err
+	}
 	whereClause, args := buildHostFilters(filters)
 	if extra != "" {
 		whereClause = appendWhere(whereClause, extra)

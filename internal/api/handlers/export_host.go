@@ -56,12 +56,24 @@ const (
 //	@Router	/hosts/export [get]
 //	@ID	exportHosts
 func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
+	if err := validateHostFilterParams(r); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	filters := h.getHostFilters(r)
+	if filters.Expr != nil {
+		// A filter can name a group that is gone, which only the database
+		// knows. Find out before the download starts and the status is sent.
+		if _, err := h.service.ListHostIDs(r.Context(), filters, 1); err != nil {
+			handleDatabaseError(w, r, err, "export", entityTypeHosts, h.logger)
+			return
+		}
+	}
 	format, ok := beginExport(w, r, entityTypeHosts, validateHostFilterParams)
 	if !ok {
 		return
 	}
 
-	filters := h.getHostFilters(r)
 	if format == exportFormatCSV {
 		h.exportHostsCSV(w, r.Context(), filters)
 	} else {

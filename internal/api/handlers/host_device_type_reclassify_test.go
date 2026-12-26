@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -138,6 +139,8 @@ func TestHostHandler_ReclassifyAllDeviceTypes_Errors(t *testing.T) {
 	}{
 		{"already running", errors.ErrConflictWithReason("device type reclassification", "running"),
 			http.StatusConflict},
+		{"missing group in filter", fmt.Errorf("list hosts: %w",
+			errors.NewScanError(errors.CodeValidation, "invalid filter: group does not exist")), http.StatusBadRequest},
 		{"database error", assert.AnError, http.StatusInternalServerError},
 		{"shutting down", services.ErrReclassifierStopped, http.StatusServiceUnavailable},
 	}

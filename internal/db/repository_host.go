@@ -527,6 +527,10 @@ const listHostsGroupBy = `
 func (r *HostRepository) ListHosts(
 	ctx context.Context, filters *HostFilters, offset, limit int,
 ) ([]*Host, int64, error) {
+	if err := r.requireFilterGroups(ctx, filters.Expr); err != nil {
+		return nil, 0, err
+	}
+
 	// Build the base query with joins.
 	baseQuery := listHostsBaseQuery
 

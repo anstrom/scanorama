@@ -343,7 +343,8 @@ func translateTagsExpr(
 }
 
 // translateGroupMembershipExpr handles the group membership field via a correlated EXISTS subquery.
-// "is" checks that the host is a member of the given group; "is_not" inverts it.
+// "is" checks that the host is a member of the given group; "is_not" inverts it, but
+// matches nothing once the group is deleted, rather than every host.
 func translateGroupMembershipExpr(
 	expr *FilterExpr,
 	startIdx int,
@@ -354,7 +355,8 @@ func translateGroupMembershipExpr(
 		startIdx,
 	)
 	if expr.Cmp == filterCmpIsNot {
-		subquery = "NOT " + subquery
+		subquery = fmt.Sprintf(
+			"(EXISTS (SELECT 1 FROM host_groups hg_f WHERE hg_f.id = $%d::uuid) AND NOT %s)", startIdx, subquery)
 	}
 	return subquery, []interface{}{expr.Value}, nil
 }
