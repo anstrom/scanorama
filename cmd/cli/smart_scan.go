@@ -148,19 +148,15 @@ func init() {
 	smartScanCmd.AddCommand(smartScanTriggerCmd)
 	smartScanCmd.AddCommand(smartScanTriggerBatchCmd)
 
-	smartScanSuggestionsCmd.Flags().StringVarP(
-		&smartScanOutput, "output", "o", "table", "Output format (table, json)")
-	smartScanProfileRecsCmd.Flags().StringVarP(
-		&smartScanOutput, "output", "o", "table", "Output format (table, json)")
-	smartScanStageCmd.Flags().StringVarP(
-		&smartScanOutput, "output", "o", "table", "Output format (table, json)")
+	addOutputFlag(smartScanSuggestionsCmd, &smartScanOutput)
+	addOutputFlag(smartScanProfileRecsCmd, &smartScanOutput)
+	addOutputFlag(smartScanStageCmd, &smartScanOutput)
 
 	smartScanTriggerBatchCmd.Flags().StringVar(
 		&smartScanTriggerStage, "stage", "", "Restrict batch to this scan stage (optional)")
 	smartScanTriggerBatchCmd.Flags().IntVar(
 		&smartScanTriggerLimit, "limit", 0, "Maximum hosts to queue, 1-500 (0 = server default of 50)")
-	smartScanTriggerBatchCmd.Flags().StringVarP(
-		&smartScanOutput, "output", "o", "table", "Output format (table, json)")
+	addOutputFlag(smartScanTriggerBatchCmd, &smartScanOutput)
 }
 
 // --- run functions ---
