@@ -57,6 +57,7 @@ func discoverWithFakeNmap(t *testing.T, body string) (*recordingObserver, *db.Di
 	database, mock := newMockDB(t)
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectExec(discoverJobInsert).WillReturnResult(sqlmock.NewResult(1, 1)) // created
+	expectRunStart(mock)
 	mock.ExpectExec(discoverJobInsert).WillReturnResult(sqlmock.NewResult(1, 1)) // finalized
 
 	engine := NewEngine(database)

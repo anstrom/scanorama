@@ -52,6 +52,12 @@ func mustParseCIDR(cidr string) net.IPNet {
 // discoverJobInsertMatcher matches any INSERT … discovery_jobs query.
 const discoverJobInsert = `INSERT INTO discovery_jobs`
 
+// expectRunStart expects the stamp of the job's started_at that every sweep
+// begins with.
+func expectRunStart(mock sqlmock.Sqlmock) {
+	mock.ExpectExec(`UPDATE discovery_jobs SET started_at`).WillReturnResult(sqlmock.NewResult(0, 1))
+}
+
 // stubBackgroundRun keeps the discovery that Discover starts in the
 // background off the network: nmap is stubbed to fail, and the returned func
 // waits until the run has saved the failed job, so it cannot outlive the
@@ -61,6 +67,7 @@ func stubBackgroundRun(t *testing.T, mock sqlmock.Sqlmock) (wait func()) {
 	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
 		return nil, nil, errors.New("stubbed nmap failure")
 	})
+	expectRunStart(mock)
 	mock.ExpectExec(discoverJobInsert).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 			db.DiscoveryJobStatusFailed, sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, sqlmock.AnyArg(), sqlmock.AnyArg()).

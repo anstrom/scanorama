@@ -84,6 +84,14 @@ func TestListDiscoveryJobs_Unresolved(t *testing.T) {
 	}
 	run("completed", "", 2, "127.11.2.0/24")
 
+	// Created before the successful run but failed after it without ever
+	// running, so it has no start time: that success does not resolve it.
+	neverRan := run("failed", "job queue unavailable", 1, "127.11.5.0/24")
+	_, err := database.ExecContext(ctx,
+		`UPDATE discovery_jobs SET created_at = NOW() - INTERVAL '3 hours' WHERE id = $1`, neverRan)
+	require.NoError(t, err)
+	run("completed", "", 2, "127.11.5.0/24")
+
 	got, total, err := repo.ListDiscoveryJobs(ctx, DiscoveryFilters{Unresolved: true}, 0, 100)
 	require.NoError(t, err)
 	assert.EqualValues(t, len(got), total)
@@ -92,6 +100,7 @@ func TestListDiscoveryJobs_Unresolved(t *testing.T) {
 		ids = append(ids, j.ID)
 	}
 	assert.Contains(t, ids, open)
+	assert.Contains(t, ids, neverRan)
 	for _, id := range excluded {
 		assert.NotContains(t, ids, id)
 	}

@@ -168,6 +168,7 @@ func TestScanNetwork_IPv6NetworkFails(t *testing.T) {
 echo "2001:db8::1 looks like an IPv6 target specification -- you have to use the -6 option." >&2
 echo '<nmaprun><runstats><hosts up="0" down="0" total="0"/></runstats></nmaprun>'`)
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 
@@ -185,6 +186,7 @@ echo '<nmaprun><runstats><hosts up="0" down="0" total="0"/></runstats></nmaprun>
 func TestScanNetwork_ReportsUnprivilegedRun(t *testing.T) {
 	argRecordingNmap(t)
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false)}
 
 	summary, err := engine.ScanNetwork(context.Background(),
@@ -198,6 +200,7 @@ func TestScanNetwork_ReportsUnprivilegedRun(t *testing.T) {
 func TestRunDiscovery_RecordsUnprivilegedRun(t *testing.T) {
 	argRecordingNmap(t)
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false)}
 	job := &db.DiscoveryJob{
 		ID:      uuid.New(),
