@@ -207,7 +207,7 @@ func (h *OIDCHandler) loginError(w http.ResponseWriter, err error) {
 				"Scanorama.Admin, Scanorama.Operator or Scanorama.Reader.")
 	case errors.Is(err, auth.ErrOIDCNotReady):
 		writeOIDCPage(w, http.StatusServiceUnavailable,
-			"The sign-in provider is not reachable right now. Try again shortly.")
+			"The sign-in provider is not reachable right now. Try again shortly, or sign in with an API key.")
 	default:
 		h.logger.Warn("OIDC sign-in could not be verified", "error", err)
 		writeOIDCPage(w, http.StatusBadGateway, "The sign-in could not be verified. Try again.")

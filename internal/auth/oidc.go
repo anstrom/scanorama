@@ -40,6 +40,8 @@ const (
 	oidcClockSkew = 60 * time.Second
 	// oidcHTTPTimeout bounds every request to the provider.
 	oidcHTTPTimeout = 15 * time.Second
+	// DefaultOIDCSignInTimeout is the default for OIDCSettings.SignInTimeout.
+	DefaultOIDCSignInTimeout = oidcHTTPTimeout
 	// Discovery retries back off from oidcRetryMin to oidcRetryMax.
 	oidcRetryMin = 5 * time.Second
 	oidcRetryMax = 5 * time.Minute
@@ -89,6 +91,10 @@ type OIDCSettings struct {
 	Scopes       []string
 	RoleClaim    string
 	RoleMap      map[string]string
+	// SignInTimeout bounds all provider requests of one BeginLogin or
+	// FinishLogin call together, so that the caller can still answer the
+	// browser when the provider hangs. Zero uses DefaultOIDCSignInTimeout.
+	SignInTimeout time.Duration
 	// HTTPClient talks to the provider; nil uses a client with a timeout.
 	HTTPClient *http.Client
 	// Now is the clock for login state and token expiry; nil uses time.Now.
@@ -138,6 +144,9 @@ func NewOIDC(settings OIDCSettings, logger *slog.Logger) (*OIDC, error) {
 	}
 	if settings.HTTPClient == nil {
 		settings.HTTPClient = &http.Client{Timeout: oidcHTTPTimeout}
+	}
+	if settings.SignInTimeout <= 0 {
+		settings.SignInTimeout = DefaultOIDCSignInTimeout
 	}
 	if settings.Now == nil {
 		settings.Now = time.Now
@@ -249,6 +258,8 @@ type loginState struct {
 // BeginLogin starts a sign-in. It returns the provider URL to redirect the
 // browser to and the sealed login state for the OIDCLoginCookieName cookie.
 func (o *OIDC) BeginLogin(ctx context.Context, remember bool) (authURL, stateCookie string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, o.settings.SignInTimeout)
+	defer cancel()
 	_, cfg, err := o.client(ctx)
 	if err != nil {
 		return "", "", err
@@ -273,7 +284,8 @@ func (o *OIDC) BeginLogin(ctx context.Context, remember bool) (authURL, stateCoo
 }
 
 // FinishLogin completes a sign-in from the callback's state and code and the
-// login cookie's value.
+// login cookie's value. It returns ErrOIDCNotReady when the provider does not
+// answer within SignInTimeout.
 func (o *OIDC) FinishLogin(ctx context.Context, stateCookie, state, code string) (*OIDCLogin, error) {
 	st, err := o.open(stateCookie)
 	if err != nil {
@@ -285,21 +297,9 @@ func (o *OIDC) FinishLogin(ctx context.Context, stateCookie, state, code string)
 	if code == "" {
 		return nil, fmt.Errorf("%w: no authorization code", ErrOIDCInvalidToken)
 	}
-	verifier, cfg, err := o.client(ctx)
+	idToken, err := o.fetchIDToken(ctx, code, st.Verifier)
 	if err != nil {
 		return nil, err
-	}
-	tok, err := cfg.Exchange(o.clientContext(ctx), code, oauth2.VerifierOption(st.Verifier))
-	if err != nil {
-		return nil, fmt.Errorf("%w: code exchange: %w", ErrOIDCInvalidToken, sanitizeExchangeError(err))
-	}
-	rawIDToken, ok := tok.Extra("id_token").(string)
-	if !ok || rawIDToken == "" {
-		return nil, fmt.Errorf("%w: no id_token in the token response", ErrOIDCInvalidToken)
-	}
-	idToken, err := verifier.Verify(o.clientContext(ctx), rawIDToken)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrOIDCInvalidToken, err)
 	}
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(st.Nonce)) != 1 {
 		return nil, fmt.Errorf("%w: nonce mismatch", ErrOIDCInvalidToken)
@@ -309,6 +309,44 @@ func (o *OIDC) FinishLogin(ctx context.Context, stateCookie, state, code string)
 		return nil, err
 	}
 	return &OIDCLogin{Identity: identity, Remember: st.Remember}, nil
+}
+
+// fetchIDToken exchanges code for an ID token and verifies it, within
+// SignInTimeout for all provider requests together.
+func (o *OIDC) fetchIDToken(ctx context.Context, code, pkceVerifier string) (*oidc.IDToken, error) {
+	ctx, cancel := context.WithTimeout(ctx, o.settings.SignInTimeout)
+	defer cancel()
+	verifier, cfg, err := o.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tok, err := cfg.Exchange(o.clientContext(ctx), code, oauth2.VerifierOption(pkceVerifier))
+	if err != nil && ctx.Err() != nil {
+		return nil, o.noAnswer("code exchange", ctx.Err())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: code exchange: %w", ErrOIDCInvalidToken, sanitizeExchangeError(err))
+	}
+	rawIDToken, ok := tok.Extra("id_token").(string)
+	if !ok || rawIDToken == "" {
+		return nil, fmt.Errorf("%w: no id_token in the token response", ErrOIDCInvalidToken)
+	}
+	idToken, err := verifier.Verify(o.clientContext(ctx), rawIDToken)
+	if err != nil && ctx.Err() != nil {
+		return nil, o.noAnswer("signing keys", ctx.Err())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrOIDCInvalidToken, err)
+	}
+	return idToken, nil
+}
+
+// noAnswer reports a provider that did not answer request within the sign-in's
+// time.
+func (o *OIDC) noAnswer(request string, err error) error {
+	o.logger.Warn("OIDC provider did not answer in time",
+		"issuer", o.settings.Issuer, "request", request, "error", err)
+	return ErrOIDCNotReady
 }
 
 // sanitizeExchangeError keeps the provider's error code but drops the

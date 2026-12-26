@@ -2,14 +2,19 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/auth/oidctest"
 	"github.com/anstrom/scanorama/internal/config"
 )
 
@@ -59,4 +64,77 @@ func TestNew_OIDCSecretFileMissing(t *testing.T) {
 	cfg.API.OIDC.ClientSecretFile = filepath.Join(t.TempDir(), "missing")
 	_, err := New(cfg, nil)
 	assert.Error(t, err)
+}
+
+func TestOIDCSignInTimeout(t *testing.T) {
+	for writeTimeout, want := range map[time.Duration]time.Duration{
+		0:                auth.DefaultOIDCSignInTimeout,
+		time.Second:      800 * time.Millisecond,
+		10 * time.Second: 8 * time.Second, // the default
+		time.Minute:      auth.DefaultOIDCSignInTimeout,
+	} {
+		assert.Equal(t, want, oidcSignInTimeout(writeTimeout), writeTimeout)
+	}
+}
+
+// A provider that accepts connections and never answers must still end in the
+// error page: past the write timeout the browser would get an empty reply.
+func TestOIDC_HangingProviderGetsErrorPage(t *testing.T) {
+	start := func(t *testing.T, p *oidctest.Provider) (*httptest.Server, *http.Client) {
+		t.Helper()
+		cfg := oidcTestConfig()
+		cfg.API.WriteTimeout = time.Second
+		cfg.API.OIDC.Issuer = p.Issuer()
+		cfg.API.OIDC.ClientID = oidctest.ClientID
+		cfg.API.OIDC.ClientSecret = oidctest.ClientSecret
+		server, err := New(cfg, nil)
+		require.NoError(t, err)
+		ts := httptest.NewUnstartedServer(server.httpServer.Handler)
+		ts.Config.WriteTimeout = server.httpServer.WriteTimeout
+		ts.Start()
+		t.Cleanup(ts.Close)
+		client := ts.Client()
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		return ts, client
+	}
+	assertErrorPage := func(t *testing.T, resp *http.Response) {
+		t.Helper()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+		assert.Contains(t, resp.Header.Get("Content-Type"), "text/html")
+		assert.Contains(t, string(body), "sign in with an API key")
+	}
+
+	t.Run("login", func(t *testing.T) {
+		p := oidctest.New(t)
+		p.Hang = map[string]bool{oidctest.DiscoveryPath: true}
+		ts, client := start(t, p)
+		resp, err := client.Get(ts.URL + "/api/v1/auth/oidc/login")
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		assertErrorPage(t, resp)
+	})
+
+	t.Run("callback", func(t *testing.T) {
+		p := oidctest.New(t)
+		ts, client := start(t, p)
+		resp, err := client.Get(ts.URL + "/api/v1/auth/oidc/login")
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusFound, resp.StatusCode)
+		code, state := p.Authorize(t, resp.Header.Get("Location"), oidctest.TokenOptions{})
+
+		p.Hang = map[string]bool{oidctest.TokenPath: true}
+		req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/auth/oidc/callback?"+
+			url.Values{"code": {code}, "state": {state}}.Encode(), http.NoBody)
+		require.NoError(t, err)
+		for _, c := range resp.Cookies() {
+			req.AddCookie(c)
+		}
+		resp2, err := client.Do(req)
+		require.NoError(t, err)
+		defer resp2.Body.Close()
+		assertErrorPage(t, resp2)
+	})
 }

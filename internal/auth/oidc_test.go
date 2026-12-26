@@ -332,3 +332,42 @@ func TestOIDC_MalformedLoginCookie(t *testing.T) {
 		assert.ErrorIs(t, err, auth.ErrOIDCBadState, cookie)
 	}
 }
+
+func TestOIDC_HangingProviderEndsWithinSignInTimeout(t *testing.T) {
+	const timeout = 200 * time.Millisecond
+	short := func(s *auth.OIDCSettings) { s.SignInTimeout = timeout }
+
+	t.Run("login while discovery hangs", func(t *testing.T) {
+		p := oidctest.New(t)
+		p.Hang = map[string]bool{oidctest.DiscoveryPath: true}
+		o, err := auth.NewOIDC(auth.OIDCSettings{
+			Issuer: p.Issuer(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
+			RedirectURL: redirectURL, SignInTimeout: timeout,
+		}, nil)
+		require.NoError(t, err)
+		_, _, err = o.BeginLogin(context.Background(), false)
+		assert.ErrorIs(t, err, auth.ErrOIDCNotReady)
+	})
+	for _, path := range []string{oidctest.TokenPath, oidctest.KeysPath} {
+		t.Run("callback while "+path+" hangs", func(t *testing.T) {
+			p := oidctest.New(t)
+			o := newOIDC(t, p, short)
+			p.Hang = map[string]bool{path: true}
+			_, err := login(t, p, o, oidctest.TokenOptions{Claims: roles("Scanorama.Admin")})
+			assert.ErrorIs(t, err, auth.ErrOIDCNotReady)
+			assert.NotErrorIs(t, err, auth.ErrOIDCInvalidToken)
+		})
+	}
+	t.Run("discovery during a sign-in outlives it", func(t *testing.T) {
+		p := oidctest.New(t)
+		o, err := auth.NewOIDC(auth.OIDCSettings{
+			Issuer: p.Issuer(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
+			RedirectURL: redirectURL, SignInTimeout: 5 * time.Second,
+		}, nil)
+		require.NoError(t, err)
+		// Discovery runs inside BeginLogin, whose context ends with the call;
+		// the verifier it built must still fetch keys afterward.
+		_, err = login(t, p, o, oidctest.TokenOptions{Claims: roles("Scanorama.Admin")})
+		assert.NoError(t, err)
+	})
+}

@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,6 +26,11 @@ const (
 	ClientSecret = "scanorama-test-secret"
 	// Subject is the default sub claim.
 	Subject = "test-subject"
+
+	// DiscoveryPath, TokenPath and KeysPath are the endpoints Hang can name.
+	DiscoveryPath = "/.well-known/openid-configuration"
+	TokenPath     = "/token"
+	KeysPath      = "/keys"
 
 	keyID      = "test-key"
 	rsaBits    = 3072
@@ -66,6 +72,10 @@ type Provider struct {
 	// claims instead of the provider's URL.
 	DiscoveryIssuer string
 
+	// Hang lists endpoint paths, such as TokenPath, that accept a request and
+	// answer nothing until the client gives up. Set it before the request.
+	Hang map[string]bool
+
 	mu     sync.Mutex
 	grants map[string]grant
 	// TokenRequests counts requests to the token endpoint.
@@ -81,10 +91,17 @@ func New(t testing.TB) *Provider {
 	}
 	p := &Provider{key: key, grants: make(map[string]grant)}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/.well-known/openid-configuration", p.discovery)
-	mux.HandleFunc("/keys", p.jwks)
-	mux.HandleFunc("/token", p.token)
-	p.Server = httptest.NewServer(mux)
+	mux.HandleFunc(DiscoveryPath, p.discovery)
+	mux.HandleFunc(KeysPath, p.jwks)
+	mux.HandleFunc(TokenPath, p.token)
+	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p.Hang[r.URL.Path] {
+			_, _ = io.Copy(io.Discard, r.Body) // the server notices a client leaving only once the body is read
+			<-r.Context().Done()
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(p.Server.Close)
 	return p
 }
@@ -121,8 +138,8 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                issuer,
 		"authorization_endpoint":                p.Issuer() + "/authorize",
-		"token_endpoint":                        p.Issuer() + "/token",
-		"jwks_uri":                              p.Issuer() + "/keys",
+		"token_endpoint":                        p.Issuer() + TokenPath,
+		"jwks_uri":                              p.Issuer() + KeysPath,
 		"response_types_supported":              []string{"code"},
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},
