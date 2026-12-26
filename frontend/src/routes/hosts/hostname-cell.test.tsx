@@ -24,7 +24,7 @@ describe("HostnameCell", () => {
     mockUpdateHost.mockResolvedValue({});
   });
 
-  it.each(["cert", "dns_zone"] as const)("shows the DNS name over the hostname when it comes from %s", (source) => {
+  it.each(["cert", "dns_zone", "ptr"] as const)("shows the DNS name over the hostname when it comes from %s", (source) => {
     render(
       <HostnameCell
         host={host({
@@ -40,7 +40,7 @@ describe("HostnameCell", () => {
     expect(screen.queryByText("scanorama")).not.toBeInTheDocument();
   });
 
-  it.each(["mdns", "snmp", "ptr"] as const)("keeps the hostname when the display name comes from %s", (source) => {
+  it.each(["mdns", "snmp"] as const)("keeps the hostname when the display name comes from %s", (source) => {
     render(
       <HostnameCell
         host={host({ hostname: "nas", display_name: "nas-mdns", display_name_source: source })}
@@ -49,6 +49,23 @@ describe("HostnameCell", () => {
     );
     expect(screen.getByText("nas")).toBeInTheDocument();
     expect(screen.queryByText("nas-mdns")).not.toBeInTheDocument();
+  });
+
+  it.each(["manual", "hostname"] as const)("shows a hostname that is the display name itself (%s)", (source) => {
+    render(
+      <HostnameCell host={host({ hostname: "nas", display_name: "nas", display_name_source: source })} editable={false} />,
+    );
+    expect(screen.getByText("nas")).toHaveAttribute("title", "nas");
+  });
+
+  it("shows a hostname of unknown source as the host panel does", () => {
+    render(
+      <HostnameCell
+        host={host({ hostname: "printer.local", display_name: "printer", display_name_source: "hostname" })}
+        editable={false}
+      />,
+    );
+    expect(screen.getByText("printer")).toHaveAttribute("title", "printer\nHostname: printer.local");
   });
 
   it("shows the DNS name when there is no hostname, with a tooltip", () => {
