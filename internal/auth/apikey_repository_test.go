@@ -978,3 +978,52 @@ func TestAPIKeyRepository_ConcurrentRevocation(t *testing.T) {
 	assert.Equal(t, 1, revoked)
 	assert.Equal(t, 1, already)
 }
+
+func TestAPIKeyRepository_UpdateExpiryOfKeyThatEnds(t *testing.T) {
+	repo, cleanup := setupTestRepository(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	for name, end := range map[string]string{
+		"expires":    "created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 hour'",
+		"is revoked": "is_active = false",
+	} {
+		t.Run(name, func(t *testing.T) {
+			generated, err := GenerateAPIKey("Test ends " + name)
+			require.NoError(t, err)
+			stored, err := repo.CreateAPIKey(generated)
+			require.NoError(t, err)
+
+			// The key ends in a transaction that is still open when the update
+			// starts, so only the condition of the UPDATE itself can see it.
+			tx, err := repo.db.Begin()
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback() }()
+			_, err = tx.Exec("UPDATE api_keys SET "+end+" WHERE id = $1", stored.ID)
+			require.NoError(t, err)
+
+			updates := map[string]interface{}{"name": "Test changed", "expires_at": nil}
+			result := make(chan error, 1)
+			go func() {
+				_, err := repo.UpdateAPIKey(stored.ID, updates)
+				result <- err
+			}()
+			require.Eventually(t, func() bool {
+				var waiting int
+				err := repo.db.QueryRow(`
+					SELECT COUNT(*) FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock'
+					AND query LIKE '%UPDATE api_keys%SET%expires_at = %'`).Scan(&waiting)
+				return err == nil && waiting == 1
+			}, 10*time.Second, 10*time.Millisecond, "the update should wait for the lock")
+			require.NoError(t, tx.Commit())
+
+			require.ErrorIs(t, <-result, ErrAPIKeyEnded)
+			after, err := repo.FindAPIKeyByIdentifier(stored.ID)
+			require.NoError(t, err)
+			assert.Equal(t, stored.Name, after.Name)
+			_, err = repo.ValidateAPIKey(ctx, generated.Key)
+			require.ErrorIs(t, err, ErrInvalidCredentials)
+		})
+	}
+}
