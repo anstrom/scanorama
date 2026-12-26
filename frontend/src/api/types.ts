@@ -8809,6 +8809,10 @@ export interface operations {
                 vendor?: string;
                 /** @description With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
+                /** @description With all_matching: select slow hosts among the targets of a stored scan */
+                slow_scan_id?: string;
+                /** @description With all_matching: select slow hosts among these comma-separated IPs, CIDRs, or inventory names */
+                slow_targets?: string;
                 /** @description With all_matching: structured filter expression, JSON-encoded */
                 filter?: string;
             };
@@ -8880,6 +8884,10 @@ export interface operations {
                 vendor?: string;
                 /** @description With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
+                /** @description With all_matching: select slow hosts among the targets of a stored scan */
+                slow_scan_id?: string;
+                /** @description With all_matching: select slow hosts among these comma-separated IPs, CIDRs, or inventory names */
+                slow_targets?: string;
                 /** @description With all_matching: structured filter expression, JSON-encoded */
                 filter?: string;
             };

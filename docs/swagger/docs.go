@@ -3706,6 +3706,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "format": "uuid",
+                        "description": "With all_matching: select slow hosts among the targets of a stored scan",
+                        "name": "slow_scan_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: select slow hosts among these comma-separated IPs, CIDRs, or inventory names",
+                        "name": "slow_targets",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "With all_matching: structured filter expression, JSON-encoded",
                         "name": "filter",
                         "in": "query"
@@ -3852,6 +3865,19 @@ const docTemplate = `{
                         "type": "string",
                         "description": "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
                         "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "With all_matching: select slow hosts among the targets of a stored scan",
+                        "name": "slow_scan_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: select slow hosts among these comma-separated IPs, CIDRs, or inventory names",
+                        "name": "slow_targets",
                         "in": "query"
                     },
                     {

@@ -8068,6 +8068,17 @@ paths:
         in: query
         name: search
         type: string
+      - description: 'With all_matching: select slow hosts among the targets of a
+          stored scan'
+        format: uuid
+        in: query
+        name: slow_scan_id
+        type: string
+      - description: 'With all_matching: select slow hosts among these comma-separated
+          IPs, CIDRs, or inventory names'
+        in: query
+        name: slow_targets
+        type: string
       - description: 'With all_matching: structured filter expression, JSON-encoded'
         in: query
         name: filter
@@ -8178,6 +8189,17 @@ paths:
           DNS zone names (records and CNAME aliases)'
         in: query
         name: search
+        type: string
+      - description: 'With all_matching: select slow hosts among the targets of a
+          stored scan'
+        format: uuid
+        in: query
+        name: slow_scan_id
+        type: string
+      - description: 'With all_matching: select slow hosts among these comma-separated
+          IPs, CIDRs, or inventory names'
+        in: query
+        name: slow_targets
         type: string
       - description: 'With all_matching: structured filter expression, JSON-encoded'
         in: query
