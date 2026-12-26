@@ -19,6 +19,13 @@ other CLI commands.
 | `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network |
 
+`list_unidentified_hosts` covers two groups: hosts of unknown type, and hosts of another type that
+the classifier inferred with a confidence of at most `max_confidence` (default 50). A call returns
+`limit` hosts (default 10, at most 25), shared between the groups while both have hosts left. A page
+lists its unknown hosts first, then its low-confidence ones, each group newest discovered first.
+`total_unknown` and `total_low_confidence` count the groups; pass `page` up to `total_pages` for the
+rest. Identifying a host moves later ones to earlier pages, so read every page before changing hosts.
+
 Without `--server`, `scanorama mcp` uses `SCANORAMA_SERVER_URL`, or else the API address from the config file.
 If the server's certificate comes from a private CA, set `SCANORAMA_CA_FILE` to the CA's PEM file in the client's
 environment; see [TLS](DEPLOYMENT.md#tls).

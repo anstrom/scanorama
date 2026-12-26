@@ -14,6 +14,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
 // Paging and batch limits.
@@ -27,6 +28,8 @@ const (
 	maxSummaryPages       = 10
 	maxConfidencePercent  = 100
 	unknownOSFamilyBucket = "Unknown"
+	// knownTypeFilter is the GET /hosts filter that leaves out hosts of unknown type.
+	knownTypeFilter = `{"field":"device_type","cmp":"is_not","value":"unknown"}`
 )
 
 // hostPage is a page of GET /hosts.
@@ -58,9 +61,10 @@ type HostIDInput struct {
 
 // UnidentifiedInput tunes list_unidentified_hosts.
 type UnidentifiedInput struct {
-	MaxConfidence *int   `json:"max_confidence,omitempty" jsonschema:"also inferred types up to this (default 50)"`
+	MaxConfidence *int   `json:"max_confidence,omitempty" jsonschema:"inferred at or below this is low (default 50)"`
 	Network       string `json:"network,omitempty" jsonschema:"only hosts in this IP address or CIDR range"`
-	Limit         int    `json:"limit,omitempty" jsonschema:"hosts to return, at most 25 (default 10)"`
+	Limit         int    `json:"limit,omitempty" jsonschema:"hosts per page, at most 25 (default 10)"`
+	Page          int    `json:"page,omitempty" jsonschema:"page number, from 1"`
 }
 
 // SearchServicesInput mirrors the GET /services filters.
@@ -113,11 +117,15 @@ func (t *tools) addReadTools(s *mcp.Server) {
 		Name: "list_unidentified_hosts",
 		Description: "Hosts whose device type is unknown or inferred with low confidence, each with a compact " +
 			"evidence summary (vendor, OS guess, open ports, names, HTTP titles, banners, TLS and SNMP), for " +
-			"reviewing many hosts at once. Use get_host for the full evidence of one host.",
+			"reviewing many hosts at once. A page shares the limit between the two groups and lists its unknown " +
+			"hosts first, then its low-confidence ones, each group newest discovered first; pass page up to " +
+			"total_pages for the rest. Identifying a host moves later ones to earlier pages, so read every page " +
+			"before changing hosts. Use get_host for the full evidence of one host.",
 		Annotations: readOnly("List unidentified hosts"),
 		InputSchema: schemaFor[UnidentifiedInput](func(p map[string]*jsonschema.Schema) {
 			p["max_confidence"].Minimum, p["max_confidence"].Maximum = bounds(0, maxConfidencePercent)
 			p["limit"].Minimum, p["limit"].Maximum = bounds(1, maxUnidentified)
+			p["page"].Minimum = new(float64)
 		}),
 	}, t.listUnidentified)
 
@@ -262,13 +270,17 @@ func (t *tools) listUnidentified(ctx context.Context, _ *mcp.CallToolRequest, in
 	if in.MaxConfidence != nil {
 		maxConf = *in.MaxConfidence
 	}
+	page := max(in.Page, 1)
 
-	base := url.Values{keyPageSize: {strconv.Itoa(limit)}, "sort_by": {"last_seen"}}
+	// first_seen never changes, so discovery running between two calls does not reorder the pages.
+	base := url.Values{keyPageSize: {strconv.Itoa(maxPageSize)}, "sort_by": {"first_seen"}, "sort_order": {"desc"}}
 	setIf(base, "network", in.Network)
 	unknownQ, lowQ := cloneValues(base), cloneValues(base)
-	unknownQ.Set(keyDeviceType, "unknown")
+	unknownQ.Set(keyDeviceType, string(devicetype.Unknown))
+	// The classifier stores unknown as an inferred type too; leave those to the first group.
 	lowQ.Set("device_type_source", "inferred")
 	lowQ.Set("max_confidence", strconv.Itoa(maxConf))
+	lowQ.Set("filter", knownTypeFilter)
 
 	var unknown, low hostPage
 	if err := t.c.get(ctx, "/hosts", unknownQ, &unknown); err != nil {
@@ -277,31 +289,97 @@ func (t *tools) listUnidentified(ctx context.Context, _ *mcp.CallToolRequest, in
 	if err := t.c.get(ctx, "/hosts", lowQ, &low); err != nil {
 		return nil, nil, err
 	}
+	totalUnknown, totalLow := int(unknown.Pagination.TotalItems), int(low.Pagination.TotalItems)
+	unknownSpan, lowSpan, totalPages := pageSpans(page, limit, totalUnknown, totalLow)
+	unknownIDs, err := t.hostIDs(ctx, unknownQ, unknown, unknownSpan.from, unknownSpan.to)
+	if err != nil {
+		return nil, nil, err
+	}
+	lowIDs, err := t.hostIDs(ctx, lowQ, low, lowSpan.from, lowSpan.to)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	seen := map[string]bool{}
 	hosts := make([]unidentifiedHost, 0, limit)
-	for _, list := range [][]handlers.HostResponse{unknown.Data, low.Data} {
-		for i := range list {
-			id := list[i].ID
-			if seen[id] || len(hosts) >= limit {
-				continue
-			}
-			seen[id] = true
-			h, err := t.fetchHost(ctx, id)
-			if err != nil {
-				return nil, nil, fmt.Errorf("host %s: %w", id, err)
-			}
-			hosts = append(hosts, compact(h))
+	for _, id := range append(unknownIDs, lowIDs...) {
+		// A host identified between the two queries can be in both.
+		if seen[id] {
+			continue
 		}
+		seen[id] = true
+		h, err := t.fetchHost(ctx, id)
+		if err != nil {
+			return nil, nil, fmt.Errorf("host %s: %w", id, err)
+		}
+		hosts = append(hosts, compact(h))
+	}
+	hint := ""
+	if page < totalPages {
+		hint = fmt.Sprintf("For more hosts, call again with page=%d and the same other arguments.", page+1)
 	}
 	return result(struct {
-		Hosts []unidentifiedHost `json:"hosts"`
+		Hosts      []unidentifiedHost `json:"hosts"`
+		Page       int                `json:"page"`
+		TotalPages int                `json:"total_pages"`
 		// TotalUnknown counts every host of type unknown, TotalLowConfidence
-		// every inferred host at or below MaxConfidence; the two overlap.
-		TotalUnknown       int64 `json:"total_unknown"`
-		TotalLowConfidence int64 `json:"total_low_confidence"`
-		MaxConfidence      int   `json:"max_confidence"`
-	}{hosts, unknown.Pagination.TotalItems, low.Pagination.TotalItems, maxConf}, true)
+		// every host of another type inferred at or below MaxConfidence.
+		TotalUnknown       int    `json:"total_unknown"`
+		TotalLowConfidence int    `json:"total_low_confidence"`
+		MaxConfidence      int    `json:"max_confidence"`
+		Hint               string `json:"hint,omitempty"`
+	}{hosts, page, totalPages, totalUnknown, totalLow, maxConf, hint}, true)
+}
+
+// span is the positions [from, to) in one group of hosts.
+type span struct{ from, to int }
+
+// pageSpans returns which hosts of each group are on a page, and the number of
+// pages.
+func pageSpans(page, limit, unknown, low int) (unknownSpan, lowSpan span, totalPages int) {
+	total := unknown + low
+	totalPages = (total + limit - 1) / limit
+	// The first and last position of the page in the list of both groups. min
+	// keeps a huge page number from overflowing.
+	from := min(min(page-1, totalPages)*limit, total)
+	to := min(from+limit, total)
+	unknownSpan = span{firstShare(from, unknown, low), firstShare(to, unknown, low)}
+	lowSpan = span{from - unknownSpan.from, to - unknownSpan.to}
+	return unknownSpan, lowSpan, totalPages
+}
+
+// firstShare is how many of the first n hosts of all pages come from the first
+// group: every other one, or all that the second group cannot fill, but never
+// more than the first group has.
+func firstShare(n, first, second int) int {
+	return min(first, max((n+1)/2, n-second))
+}
+
+// hostIDs returns the IDs at positions [from, to) of the hosts matching q.
+// q asks for maxPageSize hosts a page and block is its first page.
+func (t *tools) hostIDs(ctx context.Context, q url.Values, block hostPage, from, to int) ([]string, error) {
+	if from >= to {
+		return nil, nil
+	}
+	ids := make([]string, 0, to-from)
+	number := 1
+	for pos := from; pos < to; pos++ {
+		if want := pos/maxPageSize + 1; want != number {
+			number = want
+			next := cloneValues(q)
+			next.Set("page", strconv.Itoa(number))
+			block = hostPage{}
+			if err := t.c.get(ctx, "/hosts", next, &block); err != nil {
+				return nil, err
+			}
+		}
+		i := pos % maxPageSize
+		if i >= len(block.Data) {
+			break
+		}
+		ids = append(ids, block.Data[i].ID)
+	}
+	return ids, nil
 }
 
 func cloneValues(v url.Values) url.Values {
