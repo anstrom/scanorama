@@ -88,7 +88,7 @@ type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
 
 const HOST_COLUMNS: ColumnDef[] = [
   { key: "ip", label: "IP Address", alwaysVisible: true },
-  { key: "hostname", label: "Hostname" },
+  { key: "hostname", label: "Name" },
   { key: "status", label: "Status", alwaysVisible: true },
   { key: "device_type", label: "Type" },
   { key: "confidence", label: "Confidence" },
@@ -703,8 +703,8 @@ export function HostsPage() {
                 />
                 {colVis.hostname && (
                   <SortTh
-                    label="Hostname"
-                    column="hostname"
+                    label="Name"
+                    column="display_name"
                     sortBy={sortBy}
                     sortOrder={sortOrder}
                     onSort={handleSort}

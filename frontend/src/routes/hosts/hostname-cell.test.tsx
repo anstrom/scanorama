@@ -24,7 +24,7 @@ describe("HostnameCell", () => {
     mockUpdateHost.mockResolvedValue({});
   });
 
-  it.each(["cert", "dns_zone", "ptr"] as const)("shows the DNS name over the hostname when it comes from %s", (source) => {
+  it.each(["cert", "dns_zone", "ptr"] as const)("shows the DNS name when it comes from %s", (source) => {
     render(
       <HostnameCell
         host={host({
@@ -40,15 +40,26 @@ describe("HostnameCell", () => {
     expect(screen.queryByText("scanorama")).not.toBeInTheDocument();
   });
 
-  it.each(["mdns", "snmp"] as const)("keeps the hostname when the display name comes from %s", (source) => {
+  it.each(["custom", "mdns", "snmp"] as const)("shows the display name when it comes from %s", (source) => {
     render(
       <HostnameCell
-        host={host({ hostname: "nas", display_name: "nas-mdns", display_name_source: source })}
+        host={host({ hostname: "nas", display_name: "Backup NAS", display_name_source: source })}
         editable={false}
       />,
     );
-    expect(screen.getByText("nas")).toBeInTheDocument();
-    expect(screen.queryByText("nas-mdns")).not.toBeInTheDocument();
+    expect(screen.getByText("Backup NAS")).toHaveAttribute("title", "Backup NAS\nHostname: nas");
+  });
+
+  it("shows the address when the hostname is not used as a name, with the hostname in the tooltip", () => {
+    render(
+      <HostnameCell
+        host={host({ hostname: "dhcp-60.example.test", display_name: "10.0.0.60", display_name_source: "ip" })}
+        editable={false}
+      />,
+    );
+    const name = screen.getByText("10.0.0.60");
+    expect(name).toHaveClass("italic");
+    expect(name).toHaveAttribute("title", "10.0.0.60\nHostname: dhcp-60.example.test");
   });
 
   it.each(["manual", "hostname"] as const)("shows a hostname that is the display name itself (%s)", (source) => {
@@ -83,6 +94,18 @@ describe("HostnameCell", () => {
     expect(screen.getByText("10.0.0.60")).toHaveClass("italic");
   });
 
+  it("shows the address in the editable cell of a host without a name", () => {
+    render(
+      <HostnameCell
+        host={host({ hostname: "dhcp-60.example.test", display_name: "10.0.0.60", display_name_source: "ip" })}
+        editable
+      />,
+    );
+    const shown = screen.getByRole("button", { name: "Edit" });
+    expect(shown).toHaveTextContent("10.0.0.60");
+    expect(shown).toHaveClass("italic");
+  });
+
   it("shows the DNS name when editable and edits the hostname field", async () => {
     render(
       <HostnameCell
@@ -99,7 +122,9 @@ describe("HostnameCell", () => {
     expect(shown).toHaveAttribute("title", "scanorama.s6.synkope.io\nHostname: scanorama");
 
     await userEvent.click(shown);
-    const input = screen.getByRole("textbox");
+    // The column shows another name than the one edited, so the editor says which it is.
+    const input = screen.getByRole("textbox", { name: "Hostname" });
+    expect(screen.getByText("Hostname")).toBeInTheDocument();
     expect(input).toHaveValue("scanorama");
     await userEvent.clear(input);
     await userEvent.type(input, "scanner{Enter}");
