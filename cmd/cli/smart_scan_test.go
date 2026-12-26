@@ -276,6 +276,14 @@ func TestDisplayTriggerBatchTable(t *testing.T) {
 	out := captureStdout(t, func() { displayTriggerBatchTable(result) })
 	assert.Contains(t, out, "12")
 	assert.Contains(t, out, "3")
+	assert.NotContains(t, out, "address", "no host lost its address")
+}
+
+func TestDisplayTriggerBatchTable_VacatedHosts(t *testing.T) {
+	result := map[string]interface{}{"queued": float64(2), "skipped": float64(3), "vacated": float64(1)}
+	out := captureStdout(t, func() { displayTriggerBatchTable(result) })
+	assert.Contains(t, out, "Skipped: 3\n")
+	assert.Contains(t, out, "Vacated: 1 (address taken over by another host)\n")
 }
 
 // TestDisplayProfileRecommendationsJSON verifies JSON output for recommendations.
