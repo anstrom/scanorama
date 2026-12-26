@@ -126,8 +126,8 @@ api:
   cors_origins: ["*"]
 
   # Reverse proxies whose X-Forwarded-For / X-Real-IP headers are honored
-  # (CIDR blocks or IPs). Empty: the client IP is always the TCP peer.
-  trusted_proxies: []
+  # (CIDR blocks or IPs). Default: none, the client IP is always the TCP peer.
+  # trusted_proxies: ["127.0.0.1"]
 
   # Request timeout
   request_timeout: "30s"
@@ -195,7 +195,8 @@ logging:
 # Environment Variables:
 # Settings can also be given as SCANORAMA_<SECTION>_<KEY>, for example
 # SCANORAMA_API_PORT for api.port. A value in this file wins over the variable,
-# so remove the key here first. An empty "" or [] counts as not set.
+# so remove the key here first. An empty "" or [] counts as not set, except for
+# api.trusted_proxies, where [] trusts nobody.
 #
 # Database:
 #   SCANORAMA_DB_HOST=db.example.com

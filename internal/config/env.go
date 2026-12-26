@@ -77,14 +77,23 @@ func applyEnv(cfg *Config) ([]envSetting, error) {
 	return settings, errors.Join(errs...)
 }
 
+// emptyListWins holds the lists whose explicit [] in the config file is a
+// choice of its own: no trusted proxies means that no client may name its own
+// address, which a variable must not undo.
+var emptyListWins = map[string]bool{"api.trusted_proxies": true}
+
 // resolveEnv runs after the config file has been decoded over the settings
 // applyEnv stored. The file wins, except that an empty string or list in it
 // counts as not set: an example's `password: ""` must not cancel
-// SCANORAMA_DB_PASSWORD. It returns the settings the file overrides.
+// SCANORAMA_DB_PASSWORD. The lists in emptyListWins are not excepted; a key
+// without a value (null) counts as not set for them too. It returns the
+// settings the file overrides.
 func resolveEnv(settings []envSetting) []envSetting {
 	var overridden []envSetting
 	for _, s := range settings {
-		if k := s.field.Kind(); (k == reflect.String || k == reflect.Slice) && s.field.Len() == 0 {
+		k := s.field.Kind()
+		explicitlyEmpty := k == reflect.Slice && !s.field.IsNil() && emptyListWins[s.key]
+		if (k == reflect.String || k == reflect.Slice) && s.field.Len() == 0 && !explicitlyEmpty {
 			s.field.Set(s.value)
 			continue
 		}

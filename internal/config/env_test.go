@@ -80,6 +80,32 @@ func TestLoad_EmptyFileValueKeepsVariable(t *testing.T) {
 	}
 }
 
+// An explicit empty list of trusted proxies trusts nobody, whatever the
+// variable says. Without the key, or without a value for it, the variable counts.
+func TestLoad_EmptyTrustedProxiesInFileTrustsNobody(t *testing.T) {
+	const db = "database: {host: localhost, database: d, username: u}\n"
+	const jsonDB = `{"database": {"host": "localhost", "database": "d", "username": "u"}, "api": `
+	t.Setenv("SCANORAMA_API_TRUSTED_PROXIES", "192.0.2.1,198.51.100.0/24")
+	fromEnv := []string{"192.0.2.1", "198.51.100.0/24"}
+	for _, tc := range []struct {
+		name, file, body string
+		want             []string
+	}{
+		{"yaml empty", "config.yaml", db + "api: {trusted_proxies: []}\n", []string{}},
+		{"yaml null", "config.yaml", db + "api: {trusted_proxies: }\n", fromEnv},
+		{"yaml absent", "config.yaml", db, fromEnv},
+		{"json empty", "config.json", jsonDB + `{"trusted_proxies": []}}`, []string{}},
+		{"json null", "config.json", jsonDB + `{"trusted_proxies": null}}`, fromEnv},
+		{"json absent", "config.json", jsonDB + `{}}`, fromEnv},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(writeEnvTestConfig(t, tc.file, tc.body))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.API.TrustedProxies)
+		})
+	}
+}
+
 // A value in the file wins, including false and 0, and the ignored variable is
 // reported once, without its value.
 func TestLoad_FileWinsOverVariableWithWarning(t *testing.T) {
