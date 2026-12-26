@@ -183,6 +183,7 @@ in `localStorage`.
 - **Fields:** `status`, `os_family`, `vendor`, `hostname`, `response_time_ms`, `first_seen`,
   `last_seen`, `open_port`, `scan_count`
 - **Operators:** `is`, `is_not`, `contains` (text), `gt`, `lt`, `between` (numeric/date)
+- **Dates:** a date without a time (`2026-12-20`) means the whole UTC day; an RFC 3339 timestamp is exact
 
 ```bash
 # Up Linux hosts with SSH open on port 22 or 2222
