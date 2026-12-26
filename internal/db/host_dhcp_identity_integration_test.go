@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"testing"
 
@@ -261,6 +262,96 @@ func TestMergeHosts_KeepsUserDecidedOSAndDeviceType(t *testing.T) {
 			gotOS, gotType := read(t, target)
 			assert.JSONEq(t, wantOS, gotOS)
 			assert.JSONEq(t, wantType, gotType)
+		})
+	}
+}
+
+// #1952: a merge keeps a hostname a user typed, whichever host has it, over one
+// from an automatic or unknown source. In every other case the target keeps its
+// own hostname if it has one. The hostname and its source move together. A blank
+// hostname counts as none, and a host left without one has no source either.
+func TestMergeHosts_KeepsHandTypedHostname(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewHostRepository(database)
+
+	// A hostname and its source; nil is NULL.
+	type name [2]any
+	var (
+		none    = name{nil, nil}
+		ptr     = name{"ptr.example", "ptr"}
+		mdns    = name{"mdns.example", "mdns"}
+		snmp    = name{"snmp.example", "snmp"}
+		cert    = name{"cert.example", "cert"}
+		manual  = name{"typed.example", "manual"}
+		manual2 = name{"typed-too.example", "manual"}
+		// NULL means the origin is not known: UpsertForScan and CreateOrUpdate store
+		// names without a source, and migration 083 reset the source of older ones.
+		unknown = name{"unknown.example", nil}
+		// A source says nothing without a name.
+		empty       = name{"", nil}
+		emptyManual = name{"", "manual"}
+		nullManual  = name{nil, "manual"}
+		// Before #1953 a hostname of only whitespace could be saved.
+		spaces     = name{"   ", "manual"}
+		whitespace = name{" \t\n\r\f\v", "manual"}
+	)
+	read := func(t *testing.T, id uuid.UUID) (got name) {
+		t.Helper()
+		var pair []byte
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT jsonb_build_array(hostname, hostname_source) FROM hosts WHERE id = $1`, id).Scan(&pair))
+		require.NoError(t, json.Unmarshal(pair, &got))
+		return got
+	}
+
+	for _, tc := range []struct {
+		name                 string
+		target, source, want name
+	}{
+		{"manual source over ptr target", ptr, manual, manual},
+		{"manual source over mdns target", mdns, manual, manual},
+		{"manual source over snmp target", snmp, manual, manual},
+		{"manual source over cert target", cert, manual, manual},
+		{"manual source over target of unknown origin", unknown, manual, manual},
+		{"manual target over manual source", manual, manual2, manual},
+		{"manual target over ptr source", manual, ptr, manual},
+		{"manual target over source of unknown origin", manual, unknown, manual},
+		{"ptr target over mdns source", ptr, mdns, ptr},
+		{"ptr target over source of unknown origin", ptr, unknown, ptr},
+		{"target of unknown origin over ptr source", unknown, ptr, unknown},
+		{"manual source over unnamed target", none, manual, manual},
+		{"ptr source over unnamed target", none, ptr, ptr},
+		{"source of unknown origin over unnamed target", none, unknown, unknown},
+		{"ptr source over target with an empty name", empty, ptr, ptr},
+		{"ptr source over target with an empty manual name", emptyManual, ptr, ptr},
+		{"manual target over unnamed source", manual, none, manual},
+		{"ptr target over unnamed source", ptr, none, ptr},
+		{"ptr target over source with an empty manual name", ptr, emptyManual, ptr},
+		{"ptr target over manual source of only spaces", ptr, spaces, ptr},
+		{"ptr target over manual source of other whitespace", ptr, whitespace, ptr},
+		{"target of unknown origin over manual source of only spaces", unknown, spaces, unknown},
+		{"ptr source over manual target of only spaces", spaces, ptr, ptr},
+		{"ptr source over manual target of other whitespace", whitespace, ptr, ptr},
+		{"both unnamed", none, none, none},
+		{"unnamed target and source with an empty manual name", none, emptyManual, none},
+		{"unnamed target and source with a source but no name", none, nullManual, none},
+		{"unnamed target and manual source of only spaces", none, spaces, none},
+		{"manual target of only spaces and unnamed source", spaces, none, none},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := addProductTestHost(t, database, "192.0.2.242")
+			source := addProductTestHost(t, database, "192.0.2.243")
+			for id, n := range map[uuid.UUID]name{target: tc.target, source: tc.source} {
+				_, err := database.ExecContext(ctx,
+					`UPDATE hosts SET hostname = $2, hostname_source = $3 WHERE id = $1`, id, n[0], n[1])
+				require.NoError(t, err)
+			}
+
+			_, err := repo.MergeHosts(ctx, target, source)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, read(t, target))
 		})
 	}
 }

@@ -713,6 +713,14 @@ const mergedResponseTimesSQL = `response_time_ms = CASE WHEN s.last_seen > t.las
 					/ (t.response_time_count + s.response_time_count))
 				ELSE COALESCE(t.response_time_avg_ms, s.response_time_avg_ms) END`
 
+// mergedHostnameSQL is the part of the merge that picks the hostname, together
+// with its source, of the target t or the source s. When neither host has a
+// hostname, both columns become NULL.
+const mergedHostnameSQL = `hostname = CASE WHEN s.hostname_wins THEN s.hostname
+				WHEN s.target_named THEN t.hostname END,
+			hostname_source = CASE WHEN s.hostname_wins THEN s.hostname_source
+				WHEN s.target_named THEN t.hostname_source END`
+
 func mergeHostScalarFields(
 	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow,
 ) error {
@@ -732,11 +740,7 @@ func mergeHostScalarFields(
 			status      = CASE WHEN $3 THEN s.status ELSE t.status END,
 			timeout_count   = CASE WHEN $3 THEN s.timeout_count ELSE t.timeout_count END,
 			last_timeout_at = CASE WHEN $3 THEN s.last_timeout_at ELSE t.last_timeout_at END,
-			hostname    = COALESCE(NULLIF(t.hostname, ''), s.hostname),
-			hostname_source = CASE
-				WHEN COALESCE(t.hostname, '') <> '' THEN t.hostname_source
-				ELSE s.hostname_source
-			END,
+			` + mergedHostnameSQL + `,
 			custom_name = COALESCE(NULLIF(t.custom_name, ''), s.custom_name),
 			mdns_name   = COALESCE(NULLIF(t.mdns_name, ''), s.mdns_name),
 			mdns_model = COALESCE(NULLIF(t.mdns_model, ''), s.mdns_model),
@@ -788,6 +792,9 @@ func mergeHostScalarFields(
 			-- the target keeps its own.
 			WITH known AS (
 				SELECT id,
+					-- A hostname of only ASCII whitespace counts as none.
+					COALESCE(btrim(hostname, E' \t\n\r\f\x0B'), '') <> '' AS named,
+					COALESCE(hostname_source = 'manual', FALSE) AS name_by_user,
 					COALESCE(os_source IN ('manual', 'confirmed'), FALSE) AS os_by_user,
 					COALESCE(device_type_source IN ('manual', 'confirmed'), FALSE) AS type_by_user,
 					-- nmap can match a name without a class, which gives no family.
@@ -804,6 +811,8 @@ func mergeHostScalarFields(
 				FROM hosts WHERE id IN ($1, $2)
 			)
 			SELECT src.*,
+				dk.named AS target_named,
+				sk.named AND (NOT dk.named OR (sk.name_by_user AND NOT dk.name_by_user)) AS hostname_wins,
 				NOT dk.os_by_user AND (sk.os_by_user OR sk.os_rank > dk.os_rank) AS os_wins,
 				NOT dk.type_by_user AND (sk.type_by_user OR sk.type_rank > dk.type_rank) AS type_wins
 			FROM hosts src JOIN known sk ON sk.id = src.id JOIN known dk ON dk.id = $1
