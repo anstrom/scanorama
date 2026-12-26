@@ -13759,7 +13759,7 @@
                     }
                 },
                 "os": {
-                    "description": "OS is the OS family. Known names are normalized as scan results are\n(\"FreeBSD\" → \"BSD\", \"Mac OS X\" → \"macOS\"); others are kept as given.\nAn OS given here is a manual override, which scans keep.",
+                    "description": "OS is the OS family. Known names are normalized as scan results are\n(\"FreeBSD\" → \"BSD\", \"Mac OS X\" → \"macOS\"); others are refused.\nAn OS given here is a manual override, which scans keep.",
                     "type": "string"
                 },
                 "os_version": {

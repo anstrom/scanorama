@@ -105,7 +105,7 @@ type HostRequest struct {
 	Hostname    string `json:"hostname,omitempty"`
 	Description string `json:"description,omitempty"`
 	// OS is the OS family. Known names are normalized as scan results are
-	// ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are kept as given.
+	// ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are refused.
 	// An OS given here is a manual override, which scans keep.
 	OS        string            `json:"os,omitempty"`
 	OSVersion string            `json:"os_version,omitempty"`
@@ -396,9 +396,7 @@ func (h *HostHandler) CreateHost(w http.ResponseWriter, r *http.Request) {
 				fmt.Errorf("host with IP %s already exists", req.IP))
 			return
 		}
-		h.logger.Error("Failed to create host", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to create host: %w", err))
+		handleDatabaseError(w, r, err, "create", "host", h.logger)
 		return
 	}
 
@@ -601,8 +599,7 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, err)
 			return
 		}
-		h.logger.Error("Failed to update custom_name", "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleDatabaseError(w, r, err, "update the custom name of", "host", h.logger.With("host_id", hostID))
 		return
 	}
 
@@ -863,8 +860,7 @@ func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, err)
 			return
 		}
-		h.logger.Error("Failed to set device type", "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleDatabaseError(w, r, err, "set the device type of", "host", h.logger.With("host_id", hostID))
 		return
 	}
 

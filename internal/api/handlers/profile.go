@@ -571,16 +571,7 @@ func (h *ProfileHandler) CloneProfile(w http.ResponseWriter, r *http.Request) {
 
 	profile, err := h.service.CloneProfile(r.Context(), profileID, body.Name)
 	if err != nil {
-		if errors.IsNotFound(err) {
-			writeError(w, r, http.StatusNotFound, fmt.Errorf("profile not found"))
-			return
-		}
-		if errors.IsConflict(err) {
-			writeError(w, r, http.StatusConflict, err)
-			return
-		}
-		h.logger.Error("Failed to clone profile", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to clone profile: %w", err))
+		handleDatabaseError(w, r, err, "clone", "profile", h.logger)
 		return
 	}
 
