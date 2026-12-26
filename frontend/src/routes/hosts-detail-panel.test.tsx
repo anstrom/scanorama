@@ -634,6 +634,7 @@ describe("HostsPage", () => {
         within(panel).getByRole("combobox", { name: /device type/i }),
         "printer",
       );
+      await userEvent.click(within(panel).getByRole("button", { name: "Save" }));
       expect(mutateAsync).toHaveBeenCalledWith({
         hostId: "host-1",
         deviceType: "printer",
@@ -660,6 +661,16 @@ describe("HostsPage", () => {
         hostId: "host-1",
         deviceType: null,
       });
+    });
+
+    it("offers no device type change when the host details fail to load", async () => {
+      mockUseHost.mockReturnValue(
+        makeUseHostResult({ data: undefined, isError: true }),
+      );
+      const panel = await openPanel();
+      expect(
+        within(panel).queryByRole("combobox", { name: /device type/i }),
+      ).not.toBeInTheDocument();
     });
 
     it("displays OS family and name from the full host response", async () => {

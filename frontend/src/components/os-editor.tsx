@@ -11,6 +11,7 @@ import { MAX_OS_NAME, MAX_OS_VERSION, OS_FAMILIES, isOSFamily } from "../lib/os-
 import { MetaRow } from "../routes/hosts/meta-row";
 import { Button } from "./button";
 import { ConfirmControl } from "./confirm-control";
+import { MAX_OVERRIDE_REASON, ManualReason, ReasonField } from "./override-reason";
 import { useToast } from "./toast-provider";
 
 /** nmap's last OS match, kept while the OS is manual or confirmed. */
@@ -28,6 +29,8 @@ interface OSEditorProps {
   confidence?: number | null;
   /** nmap's last match, reported next to a manual or confirmed OS. */
   detected?: DetectedOS | null;
+  /** Why a manual OS was set. */
+  reason?: string | null;
 }
 
 /** "Microsoft Xbox 360 Dashboard (Embedded, 100%)" */
@@ -51,6 +54,7 @@ export function OSEditor({
   source,
   confidence,
   detected,
+  reason,
 }: OSEditorProps) {
   const { toast } = useToast();
   const { mutateAsync, isPending } = useSetHostOS();
@@ -62,9 +66,15 @@ export function OSEditor({
   const [draftFamily, setDraftFamily] = useState(isOSFamily(family) ? family : OS_FAMILIES[0]);
   const [draftName, setDraftName] = useState(name ?? "");
   const [draftVersion, setDraftVersion] = useState(version ?? "");
+  const savedReason = manual ? (reason ?? "") : "";
+  const [draftReason, setDraftReason] = useState(savedReason);
   // The draft as it is saved: what the limits count and what counts as a change.
   const draft = { family: draftFamily, name: draftName.trim(), version: draftVersion.trim() };
-  const tooLong = overLimit(draft.name, MAX_OS_NAME) || overLimit(draft.version, MAX_OS_VERSION);
+  const trimmedReason = draftReason.trim();
+  const tooLong =
+    overLimit(draft.name, MAX_OS_NAME) ||
+    overLimit(draft.version, MAX_OS_VERSION) ||
+    overLimit(trimmedReason, MAX_OVERRIDE_REASON);
 
   const guessDiffers =
     decided &&
@@ -74,12 +84,14 @@ export function OSEditor({
   const draftChanged =
     draft.family !== (isOSFamily(family) ? family : OS_FAMILIES[0]) ||
     draft.name !== (name ?? "").trim() ||
-    draft.version !== (version ?? "").trim();
+    draft.version !== (version ?? "").trim() ||
+    trimmedReason !== savedReason.trim();
 
   function startEditing() {
     setDraftFamily(isOSFamily(family) ? family : OS_FAMILIES[0]);
     setDraftName(name ?? "");
     setDraftVersion(version ?? "");
+    setDraftReason(savedReason);
     setEditing(true);
   }
 
@@ -125,7 +137,7 @@ export function OSEditor({
         onSubmit={(e) => {
           e.preventDefault();
           if (tooLong) return;
-          void save(draft);
+          void save({ ...draft, ...(trimmedReason && { reason: trimmedReason }) });
         }}
       >
         <label className="flex items-center gap-2 text-xs">
@@ -167,6 +179,7 @@ export function OSEditor({
         </label>
         <LengthError label="Name" value={draftName} max={MAX_OS_NAME} />
         <LengthError label="Version" value={draftVersion} max={MAX_OS_VERSION} />
+        <ReasonField value={draftReason} onChange={setDraftReason} />
         <div className="flex items-center gap-2 justify-end">
           <Button type="button" variant="ghost" className="text-xs h-7 px-2" onClick={() => setEditing(false)}>
             Cancel
@@ -207,6 +220,7 @@ export function OSEditor({
       />
       <MetaRow label="Name" value={name} />
       <MetaRow label="Version" value={version} />
+      {savedReason && <ManualReason reason={savedReason} />}
       {!decided && confidence != null && (
         <MetaRow
           label="Confidence"
