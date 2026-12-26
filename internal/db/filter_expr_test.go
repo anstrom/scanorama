@@ -898,6 +898,17 @@ func TestFilterExprTranslate_TagsField(t *testing.T) {
 		assert.Equal(t, "dev", args[0])
 	})
 
+	t.Run("matches without regard to case", func(t *testing.T) {
+		_, args, err := TranslateFilterExpr(&FilterExpr{Field: "tags", Cmp: "contains", Value: " Prod "}, 1)
+		require.NoError(t, err)
+		assert.Equal(t, []any{"prod"}, args)
+
+		automatic, args, err := TranslateFilterExpr(&FilterExpr{Field: "tags", Cmp: "contains", Value: "Slow-Scan"}, 1)
+		require.NoError(t, err)
+		assert.Contains(t, automatic, "latest_host_scan_timing")
+		assert.Empty(t, args)
+	})
+
 	t.Run("and_with_status", func(t *testing.T) {
 		expr := &FilterExpr{
 			Op: "AND",

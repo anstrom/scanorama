@@ -687,15 +687,9 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	addStr(filterFieldStatus, input.Status)
 
 	// Always include tags (defaults to empty array if nil/empty).
-	// Always include tags. Guard against nil so pq.Array does not serialize
-	// to SQL NULL, which would violate the NOT NULL constraint on the column.
-	tagsToInsert := input.Tags
-	if tagsToInsert == nil {
-		tagsToInsert = []string{}
-	}
 	columns = append(columns, "tags")
 	placeholders = append(placeholders, fmt.Sprintf("$%d", argIndex))
-	args = append(args, pq.Array(tagsToInsert))
+	args = append(args, pq.Array(NormalizeHostTags(input.Tags)))
 	argIndex++
 
 	query := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
@@ -1095,7 +1089,7 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 		addArg("exclude_scheduled_scans", *input.ExcludeScheduledScans)
 	}
 	if input.Tags != nil {
-		addArg("tags", pq.Array(*input.Tags))
+		addArg("tags", pq.Array(NormalizeHostTags(*input.Tags)))
 	}
 	return setParts, args
 }
@@ -1586,7 +1580,7 @@ func (r *HostRepository) GetAllTags(ctx context.Context) ([]string, error) {
 func (r *HostRepository) UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error {
 	result, err := r.db.ExecContext(ctx,
 		`UPDATE hosts SET tags = $1 WHERE id = $2`,
-		pq.Array(tags), id,
+		pq.Array(NormalizeHostTags(tags)), id,
 	)
 	if err != nil {
 		return sanitizeDBError("update host tags", err)
@@ -1605,7 +1599,7 @@ func (r *HostRepository) AddHostTags(ctx context.Context, id uuid.UUID, tags []s
 		SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(tags || $1::text[]) t)
 		WHERE id = $2
 	`
-	result, err := r.db.ExecContext(ctx, query, pq.Array(tags), id)
+	result, err := r.db.ExecContext(ctx, query, pq.Array(NormalizeHostTags(tags)), id)
 	if err != nil {
 		return sanitizeDBError("add host tags", err)
 	}
@@ -1623,7 +1617,7 @@ func (r *HostRepository) RemoveHostTags(ctx context.Context, id uuid.UUID, tags 
 		SET tags = array(SELECT unnest(tags) EXCEPT ALL SELECT unnest($1::text[]))
 		WHERE id = $2
 	`
-	result, err := r.db.ExecContext(ctx, query, pq.Array(tags), id)
+	result, err := r.db.ExecContext(ctx, query, pq.Array(NormalizeHostTags(tags)), id)
 	if err != nil {
 		return sanitizeDBError("remove host tags", err)
 	}
@@ -1657,7 +1651,7 @@ func (r *HostRepository) BulkUpdateTags(
 	default:
 		return 0, fmt.Errorf("unknown bulk tag action %q: must be add, remove, or set", action)
 	}
-	result, err := r.db.ExecContext(ctx, query, pq.Array(tags), pq.Array(ids))
+	result, err := r.db.ExecContext(ctx, query, pq.Array(NormalizeHostTags(tags)), pq.Array(ids))
 	if err != nil {
 		return 0, sanitizeDBError("bulk update tags", err)
 	}
