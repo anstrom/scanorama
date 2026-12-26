@@ -272,6 +272,10 @@ func executeGroupsList() error {
 			return err
 		}
 
+		if err := requireFields(resp, "groups"); err != nil {
+			return err
+		}
+
 		groups, err := decodeGroupsList(resp.Data)
 		if err != nil {
 			return err
@@ -290,6 +294,10 @@ func executeGroupsShow(id string) error {
 	return WithAPIClient("show group", func(client *APIClient) error {
 		resp, err := client.Get(groupsEndpoint + "/" + id)
 		if err != nil {
+			return err
+		}
+
+		if err := requireFields(resp, "id"); err != nil {
 			return err
 		}
 
@@ -317,6 +325,10 @@ func executeGroupsCreate(name string) error {
 
 		resp, err := client.Post(groupsEndpoint, payload)
 		if err != nil {
+			return err
+		}
+
+		if err := requireFields(resp, "id"); err != nil {
 			return err
 		}
 
@@ -348,6 +360,10 @@ func executeGroupsUpdate(id string) error {
 
 		resp, err := client.Put(groupsEndpoint+"/"+id, payload)
 		if err != nil {
+			return err
+		}
+
+		if err := requireFields(resp, "id"); err != nil {
 			return err
 		}
 

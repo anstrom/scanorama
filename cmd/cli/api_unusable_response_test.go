@@ -187,3 +187,62 @@ func TestCommands_NoContentIsStillASuccess(t *testing.T) {
 	assert.Equal(t, 0, got.code, got.stderr)
 	assert.Equal(t, "Group g1 deleted successfully.\n", got.stdout)
 }
+
+// JSON that does not hold what the command asks for must not show as an empty
+// result.
+func TestCommands_SuccessBodyWithoutTheAnswerIsAnError(t *testing.T) {
+	for bodyName, body := range map[string]string{
+		"null":         "null",
+		"empty object": "{}",
+		"error object": `{"error":"session expired"}`,
+		"null fields": `{"id":null,"groups":null,"settings":null,"updated":null,` +
+			`"total_hosts":null,"stage":null,"queued":null,"skipped":null}`,
+	} {
+		for name, args := range responseCommands() {
+			t.Run(name+" "+bodyName, func(t *testing.T) {
+				got := runCLIAgainstBody(t, http.StatusOK, body, args...)
+
+				assert.Equal(t, 1, got.code)
+				assert.Contains(t, got.stderr, "failed to decode API response: the body (HTTP status 200) has no ")
+				assert.Empty(t, got.stdout)
+			})
+		}
+	}
+
+	t.Run("no content", func(t *testing.T) {
+		got := runCLIAgainstBody(t, http.StatusNoContent, "", "groups", "list")
+
+		assert.Equal(t, 1, got.code)
+		assert.Equal(t, "Error: list groups failed: failed to decode API response: "+
+			"the body (HTTP status 204) is empty\n", got.stderr)
+		assert.Empty(t, got.stdout)
+	})
+}
+
+// An empty list and a count of zero are answers like any other.
+func TestCommands_EmptyAnswerIsStillASuccess(t *testing.T) {
+	const zero = `{"count":0,"description":"","action":""}`
+	for name, tc := range map[string]struct {
+		body, want string
+		args       []string
+	}{
+		"groups list": {`{"groups":[],"total":0}`, "No groups found.", []string{"groups", "list"}},
+		"settings get": {`{"settings":[]}`, `"count": 0`,
+			[]string{"settings", "get", "--output", "json"}},
+		"settings update": {`{"key":"k","updated":true}`, `Setting "k" updated successfully.`,
+			[]string{"settings", "update", "--key", "k", "--value", "1"}},
+		"suggestions": {`{"no_os_info":` + zero + `,"total_hosts":0,"generated_at":"2026-01-01T00:00:00Z"}`,
+			"total hosts: 0", []string{"smart-scan", "suggestions"}},
+		"trigger not queued": {`{"host_id":"h","queued":false,"message":"no scan needed"}`, "no scan needed",
+			[]string{"smart-scan", "trigger", "h"}},
+		"trigger-batch": {`{"queued":0,"skipped":0,"details":[]}`, "Queued:  0",
+			[]string{"smart-scan", "trigger-batch"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := runCLIAgainstBody(t, http.StatusOK, tc.body, tc.args...)
+
+			assert.Equal(t, 0, got.code, got.stderr)
+			assert.Contains(t, got.stdout, tc.want)
+		})
+	}
+}

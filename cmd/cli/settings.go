@@ -113,6 +113,10 @@ func executeSettingsGet(client *APIClient) error {
 		return fmt.Errorf("failed to get settings: %w", err)
 	}
 
+	if err := requireFields(resp, "settings"); err != nil {
+		return err
+	}
+
 	settings, err := parseSettingsResponse(resp.Data)
 	if err != nil {
 		return fmt.Errorf("failed to parse settings response: %w", err)
@@ -136,6 +140,10 @@ func executeSettingsUpdate(client *APIClient) error {
 	resp, err := client.Put("/admin/settings", payload)
 	if err != nil {
 		return fmt.Errorf("failed to update setting: %w", err)
+	}
+
+	if err := requireFields(resp, "updated"); err != nil {
+		return err
 	}
 
 	result, err := parseUpdateResponse(resp.Data)
