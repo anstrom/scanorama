@@ -233,6 +233,7 @@ func (t *tools) getHost(ctx context.Context, _ *mcp.CallToolRequest, in HostIDIn
 type unidentifiedHost struct {
 	ID                   string                `json:"id"`
 	IPAddress            string                `json:"ip_address"`
+	IPVacated            bool                  `json:"ip_vacated"`
 	MACAddress           string                `json:"mac_address,omitempty"`
 	Vendor               string                `json:"vendor,omitempty"`
 	Status               string                `json:"status"`
@@ -392,7 +393,8 @@ func cloneValues(v url.Values) url.Values {
 
 func compact(h *handlers.HostResponse) unidentifiedHost {
 	u := unidentifiedHost{
-		ID: h.ID, IPAddress: h.IPAddress, MACAddress: h.MACAddress, Vendor: h.Vendor, Status: h.Status,
+		ID: h.ID, IPAddress: h.IPAddress, IPVacated: h.IPVacated, MACAddress: h.MACAddress,
+		Vendor: h.Vendor, Status: h.Status,
 		DeviceType: h.DeviceType, DeviceTypeSource: h.DeviceTypeSource,
 		DeviceTypeConfidence: h.DeviceTypeConfidence,
 		OSFamily:             h.OSFamily, OSAccuracy: h.OSConfidence, OSSource: h.OSSource,

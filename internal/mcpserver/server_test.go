@@ -1216,6 +1216,42 @@ func TestStartHostScan_RefusesAnIgnoredHost(t *testing.T) {
 	assert.Empty(t, api.writes())
 }
 
+// Without a profile the server decides, and its reason reaches the assistant.
+func TestStartHostScan_SmartScanRefusal(t *testing.T) {
+	const reason = "host address has been taken over by another host"
+	api := newFakeAPI(t)
+	api.status("POST /api/v1/smart-scan/hosts/"+testHostID+"/trigger", http.StatusConflict, reason)
+	cs := connect(t, api, Options{AllowScans: true})
+	res := call(t, cs, "start_host_scan", map[string]any{"host_id": testHostID})
+	assert.True(t, res.IsError)
+	assert.Contains(t, text(t, res), reason)
+	assert.Len(t, api.writes(), 1, "a refused scan is not retried another way")
+}
+
+func TestHostViews_ShowVacatedAddress(t *testing.T) {
+	for _, vacated := range []bool{true, false} {
+		api := newFakeAPI(t)
+		host := updatedHost(map[string]any{"ip_vacated": vacated})
+		api.json("GET /api/v1/hosts/"+testHostID, host)
+		api.json("GET /api/v1/hosts/"+testHostID+"/scans", func() any { return map[string]any{"data": []any{}} })
+		api.json("GET /api/v1/hosts", func() any {
+			return map[string]any{"data": []any{host()}, "pagination": map[string]any{"total_items": 1}}
+		})
+		cs := connect(t, api, Options{})
+
+		detail := withNotice(t, call(t, cs, "get_host", map[string]any{"host_id": testHostID}))
+		assert.Equal(t, vacated, detail["ip_vacated"])
+
+		for _, tool := range []string{"list_hosts", "list_unidentified_hosts"} {
+			list := withNotice(t, call(t, cs, tool, map[string]any{}))
+			rows, ok := list["hosts"].([]any)
+			require.True(t, ok, tool)
+			require.Len(t, rows, 1, tool)
+			assert.Equal(t, vacated, rows[0].(map[string]any)["ip_vacated"], tool)
+		}
+	}
+}
+
 func TestStartHostScan_RefusesAGoneHost(t *testing.T) {
 	for name, host := range map[string]map[string]any{
 		"gone":             {"status": "gone"},

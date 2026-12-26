@@ -24,6 +24,7 @@ type hostSummary struct {
 	MACAddress           string     `json:"mac_address,omitempty"`
 	Vendor               string     `json:"vendor,omitempty"`
 	Status               string     `json:"status"`
+	IPVacated            bool       `json:"ip_vacated"` // another host holds ip_address now; scans are refused
 	DeviceType           string     `json:"device_type"`
 	DeviceTypeSource     string     `json:"device_type_source,omitempty"`
 	DeviceTypeConfidence *int       `json:"device_type_confidence,omitempty"`
@@ -180,6 +181,7 @@ func summarize(h *handlers.HostResponse) hostSummary {
 		MACAddress:           h.MACAddress,
 		Vendor:               h.Vendor,
 		Status:               h.Status,
+		IPVacated:            h.IPVacated,
 		DeviceType:           h.DeviceType,
 		DeviceTypeSource:     h.DeviceTypeSource,
 		DeviceTypeConfidence: h.DeviceTypeConfidence,

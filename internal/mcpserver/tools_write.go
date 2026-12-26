@@ -186,8 +186,8 @@ func (t *tools) addScanTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "start_host_scan",
 		Description: "Queue a scan of one host: with a profile ID, that profile's scan; without, the Smart " +
-			"Scan's next step for what the host is missing. Hosts that are gone are refused. A scan sends " +
-			"traffic on the network. Ask the user first.",
+			"Scan's next step for what the host is missing. Hosts that are gone, or whose address another host " +
+			"has taken over (ip_vacated), are refused. A scan sends traffic on the network. Ask the user first.",
 		Annotations: &mcp.ToolAnnotations{Title: "Start host scan", DestructiveHint: additive},
 		InputSchema: schemaFor[StartHostScanInput](func(p map[string]*jsonschema.Schema) {
 			hostIDSchema(p)
