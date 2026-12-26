@@ -833,6 +833,24 @@ func TestStartHostScan_RefusesAnIgnoredHost(t *testing.T) {
 	assert.Empty(t, api.writes())
 }
 
+func TestStartHostScan_RefusesAGoneHost(t *testing.T) {
+	for name, host := range map[string]map[string]any{
+		"gone":             {"status": "gone"},
+		"vacated":          {"status": "up", "ip_vacated": true},
+		"gone and vacated": {"status": "gone", "ip_vacated": true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newFakeAPI(t)
+			api.json("GET /api/v1/hosts/"+testHostID, updatedHost(host))
+			cs := connect(t, api, Options{AllowScans: true})
+			res := call(t, cs, "start_host_scan", map[string]any{"host_id": testHostID, "profile_id": "p1"})
+			assert.True(t, res.IsError)
+			assert.Contains(t, text(t, res), "this host is gone")
+			assert.Empty(t, api.writes(), "the address may belong to another device")
+		})
+	}
+}
+
 func TestNewClient(t *testing.T) {
 	c, err := NewClient("http://scanorama.lan:8080/", "k", "v1", nil)
 	require.NoError(t, err)

@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // Limits on write tool input.
@@ -164,8 +165,8 @@ func (t *tools) addScanTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "start_host_scan",
 		Description: "Queue a scan of one host: with a profile ID, that profile's scan; without, the Smart " +
-			"Scan's next step for what the host is missing. A scan sends traffic on the network. Ask the " +
-			"user first.",
+			"Scan's next step for what the host is missing. Hosts that are gone are refused. A scan sends " +
+			"traffic on the network. Ask the user first.",
 		Annotations: &mcp.ToolAnnotations{Title: "Start host scan", DestructiveHint: additive},
 		InputSchema: schemaFor[StartHostScanInput](func(p map[string]*jsonschema.Schema) {
 			hostIDSchema(p)
@@ -354,6 +355,10 @@ func (t *tools) startHostScan(ctx context.Context, _ *mcp.CallToolRequest, in St
 	if h.IgnoreScanning {
 		return nil, nil, errors.New("this host is excluded from scanning (ignore_scanning); " +
 			"the user has to include it again first")
+	}
+	if h.IPVacated || h.Status == db.HostStatusGone {
+		return nil, nil, fmt.Errorf("this host is gone: %s is only its last known address and may belong to "+
+			"another device by now, so nothing was scanned", h.IPAddress)
 	}
 	profile := in.ProfileID
 	var scan handlers.ScanResponse
