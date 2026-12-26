@@ -39,7 +39,7 @@ func newMockRepo(t *testing.T) (*APIKeyRepository, sqlmock.Sqlmock, func()) {
 var apiKeyColumns = []string{
 	"id", "name", "key_prefix", "created_at", "updated_at",
 	"last_used_at", "expires_at", "is_active", "usage_count",
-	"permissions", "created_by", "notes",
+	"permissions", "created_by", "notes", "revoked_at",
 }
 
 // apiKeyColumnsWithHash lists the SELECT column order for ValidateAPIKey
@@ -124,9 +124,9 @@ func TestMockListAPIKeys_ShowAll(t *testing.T) {
 	rows := sqlmock.NewRows(apiKeyColumns).
 		AddRow(
 			"id-1", "Key One", "sk_aaaaaaaa...", now, now,
-			nil, nil, true, 5, []byte(`{"read":true}`), nil, "first key",
+			nil, nil, true, 5, []byte(`{"read":true}`), nil, "first key", nil,
 		).
-		AddRow("id-2", "Key Two", "sk_bbbbbbbb...", now, now, nil, nil, false, 0, []byte(`{}`), nil, "")
+		AddRow("id-2", "Key Two", "sk_bbbbbbbb...", now, now, nil, nil, false, 0, []byte(`{}`), nil, "", now)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
@@ -149,7 +149,7 @@ func TestMockListAPIKeys_ActiveOnly(t *testing.T) {
 
 	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow("id-1", "Active Key", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "")
+		AddRow("id-1", "Active Key", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "", nil)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
@@ -172,6 +172,7 @@ func TestMockListAPIKeys_Empty(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, keys)
+	assert.NotNil(t, keys)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -197,7 +198,7 @@ func TestMockListAPIKeys_ShowExpiredNotInactive(t *testing.T) {
 	past := time.Now().UTC().Add(-24 * time.Hour)
 	now := time.Now().UTC()
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow("id-exp", "Expired Key", "sk_cccccccc...", past, past, nil, &past, true, 0, []byte(`{}`), nil, "")
+		AddRow("id-exp", "Expired Key", "sk_cccccccc...", past, past, nil, &past, true, 0, []byte(`{}`), nil, "", nil)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
@@ -217,7 +218,7 @@ func TestMockListAPIKeys_NullPermissions(t *testing.T) {
 	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	// permissions column is nil/empty — should default to an empty map.
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow("id-1", "Null Perms Key", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(nil), nil, "")
+		AddRow("id-1", "Null Perms Key", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(nil), nil, "", nil)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
@@ -240,8 +241,8 @@ func TestMockListAPIKeys_NullNotes(t *testing.T) {
 
 	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow("id-1", "Null Notes", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, nil).
-		AddRow("id-2", "With Notes", "sk_bbbbbbbb...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "hello")
+		AddRow("id-1", "Null Notes", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, nil, nil).
+		AddRow("id-2", "With Notes", "sk_bbbbbbbb...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "hello", nil)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
@@ -261,7 +262,7 @@ func TestMockFindAPIKeyByIdentifier_NullNotes(t *testing.T) {
 	id := "12345678-1234-1234-1234-123456789abc"
 	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow(id, "Null Notes", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, nil)
+		AddRow(id, "Null Notes", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, nil, nil)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
@@ -280,7 +281,7 @@ func TestMockFindAPIKeyByIdentifier_ByUUID_Found(t *testing.T) {
 	id := "12345678-1234-1234-1234-123456789abc"
 	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow(id, "UUID Key", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "")
+		AddRow(id, "UUID Key", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "", nil)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
@@ -299,7 +300,7 @@ func TestMockFindAPIKeyByIdentifier_ByPrefix_Found(t *testing.T) {
 
 	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow("id-prefix", "Prefix Key", "sk_abcd1234...", now, now, nil, nil, true, 3, []byte(`{}`), nil, "note")
+		AddRow("id-prefix", "Prefix Key", "sk_abcd1234...", now, now, nil, nil, true, 3, []byte(`{}`), nil, "note", nil)
 
 	// "sk_abcd" is not a valid UUID so FindAPIKeyByIdentifier uses the prefix path.
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
@@ -375,7 +376,7 @@ func TestMockUpdateAPIKey_Success(t *testing.T) {
 
 	// Expect the follow-up SELECT from FindAPIKeyByIdentifier (UUID path).
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow(id, "Updated Name", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "")
+		AddRow(id, "Updated Name", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "", nil)
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
 	updates := map[string]interface{}{"name": "Updated Name"}
@@ -399,7 +400,7 @@ func TestMockUpdateAPIKey_MultipleFields(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow(id, "Multi Update", "sk_aaaaaaaa...", now, now, nil, &expiresAt, true, 0, []byte(`{}`), nil, "new note")
+		AddRow(id, "Multi Update", "sk_aaaaaaaa...", now, now, nil, &expiresAt, true, 0, nil, nil, "new note", nil)
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
 	updates := map[string]interface{}{
@@ -472,7 +473,7 @@ func TestMockUpdateAPIKey_EmptyUpdates_CallsFind(t *testing.T) {
 
 	// Empty updates → delegates directly to FindAPIKeyByIdentifier; no UPDATE.
 	rows := sqlmock.NewRows(apiKeyColumns).
-		AddRow(id, "Unchanged", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "")
+		AddRow(id, "Unchanged", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "", nil)
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 
 	key, err := repo.UpdateAPIKey(id, map[string]interface{}{})
@@ -517,14 +518,28 @@ func TestMockRevokeAPIKey_NotFound(t *testing.T) {
 	repo, mock, cleanup := newMockRepo(t)
 	defer cleanup()
 
-	// 0 rows affected → not found.
 	mock.ExpectExec("UPDATE").
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns))
 
 	err := repo.RevokeAPIKey("nonexistent-prefix")
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "API key not found")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMockRevokeAPIKey_AlreadyRevoked(t *testing.T) {
+	repo, mock, cleanup := newMockRepo(t)
+	defer cleanup()
+
+	id := "12345678-1234-1234-1234-123456789abc"
+	now := time.Now().UTC()
+	mock.ExpectExec(`AND revoked_at IS NULL$`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns).
+		AddRow(id, "Revoked", "sk_aaaaaaaa...", now, now, nil, nil, false, 0, nil, nil, "", now))
+
+	require.ErrorIs(t, repo.RevokeAPIKey(id), ErrAPIKeyAlreadyRevoked)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -816,4 +831,43 @@ func TestMockCleanupExpiredKeys_DBError(t *testing.T) {
 	assert.Equal(t, 0, n)
 	assert.Contains(t, err.Error(), "failed to cleanup expired API keys")
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMockListAPIKeys_FiltersByStatus(t *testing.T) {
+	now := time.Now().UTC()
+	created, past := now.Add(-2*time.Hour), now.Add(-time.Hour)
+
+	for _, tc := range []struct {
+		showExpired, showInactive bool
+		want                      []string
+	}{
+		{false, false, []string{"active"}},
+		{true, false, []string{"active", "expired", "cleaned up"}},
+		{false, true, []string{"active", "revoked", "revoked, then expired", "inactive"}},
+		{true, true, []string{"active", "expired", "cleaned up", "revoked", "revoked, then expired", "inactive"}},
+	} {
+		repo, mock, cleanup := newMockRepo(t)
+		rows := sqlmock.NewRows(apiKeyColumns)
+		addKey := func(id string, expiresAt any, active bool, revokedAt any) {
+			rows.AddRow(id, "Key", "sk_aaaaaaaa...", created, now, nil, expiresAt, active, 0, nil, nil, "", revokedAt)
+		}
+		addKey("active", nil, true, nil)
+		addKey("expired", past, true, nil)
+		addKey("cleaned up", past, false, nil)
+		addKey("revoked", nil, false, now)
+		addKey("revoked, then expired", past, false, now)
+		addKey("inactive", nil, false, nil)
+		mock.ExpectQuery("SELECT").WillReturnRows(rows)
+
+		keys, err := repo.ListAPIKeys(tc.showExpired, tc.showInactive)
+
+		require.NoError(t, err)
+		got := make([]string, 0, len(keys))
+		for i := range keys {
+			got = append(got, keys[i].ID)
+		}
+		assert.Equal(t, tc.want, got, "showExpired=%v showInactive=%v", tc.showExpired, tc.showInactive)
+		assert.NoError(t, mock.ExpectationsWereMet())
+		cleanup()
+	}
 }

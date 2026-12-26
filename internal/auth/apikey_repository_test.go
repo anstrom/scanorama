@@ -400,6 +400,14 @@ func TestAPIKeyRepository_RevokeAPIKey(t *testing.T) {
 	foundKey, err := repo.FindAPIKeyByIdentifier(storedKey.ID)
 	require.NoError(t, err)
 	assert.False(t, foundKey.IsActive)
+	require.NotNil(t, foundKey.RevokedAt)
+	assert.WithinDuration(t, time.Now(), *foundKey.RevokedAt, time.Minute)
+
+	// Revoking it again changes nothing
+	require.ErrorIs(t, repo.RevokeAPIKey(storedKey.ID), ErrAPIKeyAlreadyRevoked)
+	again, err := repo.FindAPIKeyByIdentifier(storedKey.ID)
+	require.NoError(t, err)
+	assert.Equal(t, foundKey, again)
 
 	// Try to revoke nonexistent key
 	err = repo.RevokeAPIKey("nonexistent-id")
@@ -829,4 +837,144 @@ func BenchmarkAPIKeyRepository_ValidateAPIKey(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_, _ = repo.ValidateAPIKey(context.Background(), generatedKey.Key)
 	}
+}
+
+// expireTestKey moves the expiry of a stored key into the past.
+func expireTestKey(t *testing.T, repo *APIKeyRepository, id string) {
+	t.Helper()
+	_, err := repo.db.Exec(`
+		UPDATE api_keys SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 hour'
+		WHERE id = $1`, id)
+	require.NoError(t, err)
+}
+
+func TestAPIKeyRepository_StatusSurvivesLaterWrites(t *testing.T) {
+	repo, cleanup := setupTestRepository(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	create := func(name string) (id, key string) {
+		generated, err := GenerateAPIKey("Test status " + name)
+		require.NoError(t, err)
+		stored, err := repo.CreateAPIKey(generated)
+		require.NoError(t, err)
+		return stored.ID, generated.Key
+	}
+	active, activeKey := create("active")
+	expired, expiredKey := create("expired")
+	expireTestKey(t, repo, expired)
+	revokedFirst, revokedFirstKey := create("revoked, then expired")
+	require.NoError(t, repo.RevokeAPIKey(revokedFirst))
+	expireTestKey(t, repo, revokedFirst)
+	revokedLater, revokedLaterKey := create("expired, then revoked")
+	expireTestKey(t, repo, revokedLater)
+	inactive, inactiveKey := create("inactive")
+	_, err := repo.db.Exec("UPDATE api_keys SET is_active = false WHERE id = $1", inactive)
+	require.NoError(t, err)
+
+	_, err = repo.CleanupExpiredKeys(ctx)
+	require.NoError(t, err)
+	require.NoError(t, repo.RevokeAPIKey(revokedLater), "an expired key can be revoked after its cleanup")
+
+	want := map[string]string{
+		active:       APIKeyStatusActive,
+		expired:      APIKeyStatusExpired,
+		revokedFirst: APIKeyStatusRevoked,
+		revokedLater: APIKeyStatusRevoked,
+		inactive:     APIKeyStatusInactive,
+	}
+	checkAll := func(when string) {
+		t.Helper()
+		for id, status := range want {
+			key, err := repo.FindAPIKeyByIdentifier(id)
+			require.NoError(t, err)
+			assert.Equal(t, status, key.Status(), "%s %s", key.Name, when)
+		}
+	}
+	checkAll("after the cleanup")
+
+	// Each of these moves updated_at.
+	for id := range want {
+		_, err := repo.UpdateAPIKey(id, map[string]interface{}{"notes": "written later"})
+		require.NoError(t, err)
+		repo.updateLastUsed(id)
+	}
+	checkAll("after later writes")
+
+	for id, key := range map[string]string{
+		active: activeKey, expired: expiredKey, revokedFirst: revokedFirstKey,
+		revokedLater: revokedLaterKey, inactive: inactiveKey,
+	} {
+		validated, err := repo.ValidateAPIKey(ctx, key)
+		if id == active {
+			require.NoError(t, err)
+			assert.Equal(t, active, validated.ID)
+			continue
+		}
+		require.ErrorIs(t, err, ErrInvalidCredentials, want[id])
+	}
+
+	for _, tc := range []struct {
+		showExpired, showInactive bool
+		want                      []string
+	}{
+		{false, false, []string{active}},
+		{true, false, []string{active, expired}},
+		{false, true, []string{active, revokedFirst, revokedLater, inactive}},
+		{true, true, []string{active, expired, revokedFirst, revokedLater, inactive}},
+	} {
+		keys, err := repo.ListAPIKeys(tc.showExpired, tc.showInactive)
+		require.NoError(t, err)
+		var got []string
+		for i := range keys {
+			if strings.HasPrefix(keys[i].Name, "Test status ") {
+				got = append(got, keys[i].ID)
+			}
+		}
+		assert.ElementsMatch(t, tc.want, got, "showExpired=%v showInactive=%v", tc.showExpired, tc.showInactive)
+	}
+}
+
+func TestAPIKeyRepository_ConcurrentRevocation(t *testing.T) {
+	repo, cleanup := setupTestRepository(t)
+	defer cleanup()
+
+	generated, err := GenerateAPIKey("Test Concurrent Revoke")
+	require.NoError(t, err)
+	stored, err := repo.CreateAPIKey(generated)
+	require.NoError(t, err)
+
+	// The lock makes both revocations wait in their UPDATE, past any earlier check.
+	tx, err := repo.db.Begin()
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec("SELECT 1 FROM api_keys WHERE id = $1 FOR UPDATE", stored.ID)
+	require.NoError(t, err)
+
+	const sessions = 2
+	results := make(chan error, sessions)
+	for range sessions {
+		go func() { results <- repo.RevokeAPIKey(stored.ID) }()
+	}
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := repo.db.QueryRow(`
+			SELECT COUNT(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'
+			AND query LIKE '%UPDATE api_keys%revoked_at%'`).Scan(&waiting)
+		return err == nil && waiting == sessions
+	}, 10*time.Second, 10*time.Millisecond, "both revocations should wait for the lock")
+	require.NoError(t, tx.Commit())
+
+	var revoked, already int
+	for range sessions {
+		if err := <-results; err != nil {
+			require.ErrorIs(t, err, ErrAPIKeyAlreadyRevoked)
+			already++
+		} else {
+			revoked++
+		}
+	}
+	assert.Equal(t, 1, revoked)
+	assert.Equal(t, 1, already)
 }

@@ -30,6 +30,9 @@ const (
 	statsKeyUsedKeys     = "used_keys"
 )
 
+// ErrAPIKeyAlreadyRevoked means that a key to revoke had been revoked before.
+var ErrAPIKeyAlreadyRevoked = errors.New("API key is already revoked")
+
 // generatedKeyPrefix matches the key_prefix CreateDisplayPrefix derives from a
 // key made by GenerateAPIKey (lowercase base32).
 var generatedKeyPrefix = regexp.MustCompile(`^` + APIKeyPrefix + `_[a-z2-7]{8}\.{3}$`)
@@ -108,39 +111,23 @@ func (r *APIKeyRepository) CreateAPIKey(generatedKey *GeneratedAPIKey) (*APIKeyI
 	return &keyInfo, nil
 }
 
-// ListAPIKeys retrieves API keys with optional filters
+// ListAPIKeys retrieves the active API keys, the expired ones if showExpired is
+// set, and the revoked or otherwise inactive ones if showInactive is set.
 func (r *APIKeyRepository) ListAPIKeys(showExpired, showInactive bool) ([]APIKeyInfo, error) {
 	query := `
 		SELECT id, name, key_prefix, created_at, updated_at, last_used_at,
 		       expires_at, is_active, usage_count, permissions,
-		       created_by, notes
+		       created_by, notes, revoked_at
 		FROM api_keys
-		WHERE 1=1`
+		ORDER BY created_at DESC`
 
-	var args []interface{}
-	argIndex := 1
-
-	// Apply filters
-	if !showInactive {
-		query += fmt.Sprintf(" AND is_active = $%d", argIndex)
-		args = append(args, true)
-		argIndex++
-	}
-
-	if !showExpired {
-		query += fmt.Sprintf(" AND (expires_at IS NULL OR expires_at > $%d)", argIndex)
-		args = append(args, time.Now().UTC())
-	}
-
-	query += " ORDER BY created_at DESC"
-
-	rows, err := r.db.Query(query, args...)
+	rows, err := r.db.Query(query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query API keys: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var keys []APIKeyInfo
+	keys := make([]APIKeyInfo, 0)
 	for rows.Next() {
 		var key APIKeyInfo
 		var permissionsJSON []byte
@@ -149,10 +136,22 @@ func (r *APIKeyRepository) ListAPIKeys(showExpired, showInactive bool) ([]APIKey
 		err := rows.Scan(
 			&key.ID, &key.Name, &key.KeyPrefix, &key.CreatedAt, &key.UpdatedAt,
 			&key.LastUsedAt, &key.ExpiresAt, &key.IsActive, &key.UsageCount,
-			&permissionsJSON, &key.CreatedBy, &notes,
+			&permissionsJSON, &key.CreatedBy, &notes, &key.RevokedAt,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan API key row: %w", err)
+		}
+
+		// Filtered here so that the flags and the displayed status cannot differ.
+		switch key.Status() {
+		case APIKeyStatusExpired:
+			if !showExpired {
+				continue
+			}
+		case APIKeyStatusRevoked, APIKeyStatusInactive:
+			if !showInactive {
+				continue
+			}
 		}
 		key.Notes = notes.String
 
@@ -187,7 +186,7 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 		query = `
 			SELECT id, name, key_prefix, created_at, updated_at, last_used_at,
 			       expires_at, is_active, usage_count, permissions,
-			       created_by, notes
+			       created_by, notes, revoked_at
 			FROM api_keys
 			WHERE id = $1
 			LIMIT 1`
@@ -197,7 +196,7 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 		query = `
 			SELECT id, name, key_prefix, created_at, updated_at, last_used_at,
 			       expires_at, is_active, usage_count, permissions,
-			       created_by, notes
+			       created_by, notes, revoked_at
 			FROM api_keys
 			WHERE key_prefix LIKE $1 || '%'
 			LIMIT 1`
@@ -211,7 +210,7 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 	err = r.db.QueryRow(query, args...).Scan(
 		&key.ID, &key.Name, &key.KeyPrefix, &key.CreatedAt, &key.UpdatedAt,
 		&key.LastUsedAt, &key.ExpiresAt, &key.IsActive, &key.UsageCount,
-		&permissionsJSON, &key.CreatedBy, &notes,
+		&permissionsJSON, &key.CreatedBy, &notes, &key.RevokedAt,
 	)
 
 	if err == sql.ErrNoRows {
@@ -298,12 +297,16 @@ func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interfa
 	return r.FindAPIKeyByIdentifier(keyID)
 }
 
-// RevokeAPIKey deactivates an API key
+// RevokeAPIKey deactivates an API key and records when. A key that is already
+// revoked stays as it is, and the error is ErrAPIKeyAlreadyRevoked.
 func (r *APIKeyRepository) RevokeAPIKey(keyID string) error {
+	// The condition is part of the statement so that only the first of two
+	// concurrent revocations writes.
 	query := `
 		UPDATE api_keys
-		SET is_active = false, updated_at = $1
-		WHERE id = $2 OR key_prefix LIKE $2 || '%'`
+		SET is_active = false, revoked_at = $1
+		WHERE (id = $2 OR key_prefix LIKE $2 || '%')
+		AND revoked_at IS NULL`
 
 	result, err := r.db.Exec(query, time.Now().UTC(), keyID)
 	if err != nil {
@@ -316,7 +319,10 @@ func (r *APIKeyRepository) RevokeAPIKey(keyID string) error {
 	}
 
 	if rowsAffected == 0 {
-		return fmt.Errorf("API key not found: %s", keyID)
+		if _, err := r.FindAPIKeyByIdentifier(keyID); err != nil {
+			return err
+		}
+		return ErrAPIKeyAlreadyRevoked
 	}
 
 	return nil

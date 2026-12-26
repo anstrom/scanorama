@@ -42,6 +42,7 @@ type APIKeyInfo struct {
 	UpdatedAt  time.Time  `json:"updated_at" db:"updated_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty" db:"last_used_at"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty" db:"expires_at"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty" db:"revoked_at"`
 	IsActive   bool       `json:"is_active" db:"is_active"`
 	UsageCount int        `json:"usage_count" db:"usage_count"`
 	Notes      string     `json:"notes,omitempty" db:"notes"`
@@ -200,6 +201,31 @@ func (k *APIKeyInfo) IsExpired() bool {
 		return false // No expiration set
 	}
 	return k.ExpiresAt.Before(time.Now().UTC())
+}
+
+// The values of APIKeyInfo.Status.
+const (
+	APIKeyStatusActive  = "Active"
+	APIKeyStatusExpired = "Expired"
+	APIKeyStatusRevoked = "Revoked"
+	// APIKeyStatusInactive is the status of a key that was deactivated without a
+	// recorded revocation and has not expired. Scanorama leaves no such key, but
+	// a manual change to the database or an earlier release can.
+	APIKeyStatusInactive = "Inactive"
+)
+
+// Status tells whether an API key is usable and, if not, why.
+func (k *APIKeyInfo) Status() string {
+	switch {
+	case k.RevokedAt != nil:
+		return APIKeyStatusRevoked
+	case k.IsExpired():
+		return APIKeyStatusExpired
+	case !k.IsActive:
+		return APIKeyStatusInactive
+	default:
+		return APIKeyStatusActive
+	}
 }
 
 // IsValid checks if an API key is active and not expired
