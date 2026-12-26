@@ -315,7 +315,7 @@ var upsertForScanColumns = []string{
 	"os_family", "os_name", "os_version", "os_confidence",
 	"os_detected_at", "os_method", "os_details",
 	"discovery_method", "response_time_ms", "ignore_scanning",
-	"first_seen", "last_seen", "status",
+	"first_seen", "last_seen", "status", "hostname_source",
 }
 
 const markDownQuery = `^UPDATE hosts SET status = \$2 ` +
@@ -398,13 +398,13 @@ func TestStoreHostResults_Mock_DownHostUpdateFails(t *testing.T) {
 	mock.ExpectExec(markDownQuery).
 		WillReturnError(errors.New("connection reset"))
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.12", "up", "", "").
+		WithArgs("10.0.0.12", "up", "", "", "").
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 			hostID, "10.0.0.12", nil, nil, nil,
 			nil, nil, nil, nil,
 			nil, nil, nil,
 			nil, nil, false,
-			now, now, "up",
+			now, now, "up", nil,
 		))
 
 	stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{
@@ -479,7 +479,7 @@ func TestStoreHostResults_Mock_HeldHost(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.14", "up", "", "").
+		WithArgs("10.0.0.14", "up", "", "", "").
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns))
 
 	stored, observations, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
@@ -503,13 +503,13 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 	now := time.Now()
 	hostID := uuid.New()
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.13", "up", "web", "").
+		WithArgs("10.0.0.13", "up", "web", "", "").
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 			hostID, "10.0.0.13", "web", nil, nil,
 			nil, nil, nil, nil,
 			nil, nil, nil,
 			nil, nil, false,
-			now, now, "up",
+			now, now, "up", nil,
 		))
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM hosts WHERE id = \$1\)`).
@@ -548,7 +548,7 @@ func TestStoreHostResults_SummarizedPortsKeepTiming(t *testing.T) {
 			mock.ExpectQuery(`INSERT INTO hosts`).
 				WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 					hostID, host.Address, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false,
-					end, end, db.HostStatusUp,
+					end, end, db.HostStatusUp, nil,
 				))
 			write := mock.ExpectExec(`INSERT INTO host_scan_timings`).WithArgs(jobID, hostID, 12000, 51)
 			if failTiming {

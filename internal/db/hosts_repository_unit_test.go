@@ -4,6 +4,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"net"
 	"testing"
@@ -24,7 +25,7 @@ var upsertForScanColumns = []string{
 	"os_family", "os_name", "os_version", "os_confidence",
 	"os_detected_at", "os_method", "os_details",
 	"discovery_method", "response_time_ms", "ignore_scanning",
-	"first_seen", "last_seen", "status",
+	"first_seen", "last_seen", "status", "hostname_source",
 }
 
 // ── UpsertForScan ─────────────────────────────────────────────────────────────
@@ -43,7 +44,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 					nil, nil, nil, nil,
 					nil, nil, nil,
 					nil, nil, false,
-					now, now, "up",
+					now, now, "up", nil,
 				),
 			)
 
@@ -76,7 +77,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 					&osFamily, &osName, &osVersion, &osConfidence,
 					&now, &osMethod, nil,
 					&discoveryMethod, &responseTimeMS, false,
-					now, now, "up",
+					now, now, "up", "ptr",
 				),
 			)
 
@@ -85,6 +86,8 @@ func TestUpsertForScan_Unit(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, host.Hostname)
 		assert.Equal(t, hostname, *host.Hostname)
+		require.NotNil(t, host.HostnameSource)
+		assert.Equal(t, "ptr", *host.HostnameSource)
 		assert.Equal(t, osFamily, *host.OSFamily)
 		assert.Equal(t, osConfidence, *host.OSConfidence)
 		assert.Equal(t, discoveryMethod, *host.DiscoveryMethod)
@@ -94,7 +97,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 	t.Run("no row back means a MAC conflict held the host", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`INSERT INTO hosts`).
-			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01").
+			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01", "").
 			WillReturnRows(sqlmock.NewRows(upsertForScanColumns))
 
 		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "bc:24:11:00:00:01")
@@ -115,6 +118,33 @@ func TestUpsertForScan_Unit(t *testing.T) {
 		assert.Nil(t, host)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+// ── SetPTRHostname ────────────────────────────────────────────────────────────
+
+func TestSetPTRHostname_Unit(t *testing.T) {
+	id := uuid.New()
+	host := &Host{ID: id, IPAddress: IPAddr{IP: net.ParseIP("192.0.2.1")}}
+	for name, result := range map[string]driver.Result{
+		"exec fails":          nil,
+		"rows affected fails": sqlmock.NewErrorResult(fmt.Errorf("db unavailable")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			exec := mock.ExpectExec(`UPDATE hosts SET hostname`).
+				WithArgs(id, "192.0.2.1", nil, nil, "ptr.example.com", "ptr")
+			if result == nil {
+				exec.WillReturnError(fmt.Errorf("db unavailable"))
+			} else {
+				exec.WillReturnResult(result)
+			}
+
+			current, err := NewHostRepository(db).SetPTRHostname(context.Background(), host, "ptr.example.com")
+			require.Error(t, err)
+			assert.False(t, current)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 // ── HeldByMACConflict ─────────────────────────────────────────────────────────
