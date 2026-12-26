@@ -199,7 +199,8 @@ func runAPIServer(_ *cobra.Command, _ []string) error {
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigChan)
 
-	return serveUntilSignal(apiServer, sigChan, logger, func() error {
+	stopTimeout := addDuration(cfg.GetShutdownTimeout(), serverStopGrace)
+	return serveUntilSignal(apiServer, sigChan, logger, stopTimeout, func() error {
 		return announceAPIServer(cfg, logger)
 	})
 }

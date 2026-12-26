@@ -34,7 +34,6 @@ import (
 
 // Server timeout constants.
 const (
-	serverShutdownTimeout    = 30 * time.Second
 	nmapHaltTimeout          = 10 * time.Second
 	prometheusUpdateInterval = 5 * time.Second
 	// webhookDrainTimeout bounds how long shutdown waits for queued webhook
@@ -373,16 +372,25 @@ func (s *Server) Start(ctx context.Context) error {
 	case err := <-errChan:
 		// The HTTP server is gone (listen failure, serve error, or a Stop
 		// already under way); do not leave the workers it started running.
-		s.stopWorkers()
+		stopCtx, cancel := s.shutdownContext()
+		defer cancel()
+		s.stopWorkers(stopCtx)
 		s.closeWebSockets()
 		return err
 	}
 }
 
+// shutdownContext returns a context that ends when daemon.shutdown_timeout is
+// over. The steps of one shutdown share it, so that their waits do not add up.
+func (s *Server) shutdownContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), s.config.GetShutdownTimeout())
+}
+
 // stopWorkers kills running nmap processes and stops the scheduler, the
 // scan queue and the metrics updater that Start launched. Only the first
-// call after a Start does anything.
-func (s *Server) stopWorkers() {
+// call after a Start does anything. Its waits end when ctx does, except for
+// jobs that are still returning after their cancellation.
+func (s *Server) stopWorkers(ctx context.Context) {
 	s.mu.Lock()
 	if !s.workersRunning {
 		s.mu.Unlock()
@@ -407,7 +415,7 @@ func (s *Server) stopWorkers() {
 	// gives up and exits, leaving nmap behind. nmap stays refused until a
 	// server is started again, so neither a job queued behind a killed one
 	// nor a discovery goroutine a cron job left running can start one.
-	s.haltNmap()
+	s.haltNmap(ctx)
 
 	// Stop the dispatcher and scheduler so no new jobs are fired while the
 	// queue drains. Scans still waiting stay pending in the database.
@@ -426,11 +434,11 @@ func (s *Server) stopWorkers() {
 		s.reclassifier.Stop()
 	}
 	// After the queue: the jobs it just stopped publish their final events.
-	s.closeWebhooks()
+	s.closeWebhooks(ctx)
 	if metricsCancel != nil {
 		metricsCancel()
 	}
-	s.stopMaintenance()
+	s.stopMaintenance(ctx)
 }
 
 // startLiveEvents starts webhook delivery and the host status listener; the
@@ -445,11 +453,11 @@ func (s *Server) startLiveEvents() context.CancelFunc {
 
 // closeWebhooks delivers the webhook events still queued, giving up on
 // them after webhookDrainTimeout, and stops the delivery workers.
-func (s *Server) closeWebhooks() {
+func (s *Server) closeWebhooks(ctx context.Context) {
 	if s.webhooks == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), webhookDrainTimeout)
+	ctx, cancel := context.WithTimeout(ctx, webhookDrainTimeout)
 	defer cancel()
 	s.webhooks.Close(ctx)
 }
@@ -473,8 +481,8 @@ func (s *Server) startHostStatusListener() context.CancelFunc {
 
 // haltNmap kills all running nmap processes, waits for them to exit and
 // stops new ones from starting until the next Start.
-func (s *Server) haltNmap() {
-	ctx, cancel := context.WithTimeout(context.Background(), nmapHaltTimeout)
+func (s *Server) haltNmap(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, nmapHaltTimeout)
 	defer cancel()
 	if err := nmapexec.Halt(ctx); err != nil {
 		s.logger.Warn("nmap processes did not exit in time", "error", err)
@@ -483,6 +491,9 @@ func (s *Server) haltNmap() {
 
 // Stop gracefully stops the API server.
 func (s *Server) Stop() error {
+	ctx, cancel := s.shutdownContext()
+	defer cancel()
+
 	s.mu.Lock()
 	if !s.running {
 		// Never started (or already stopped): release a listener bound by
@@ -495,7 +506,7 @@ func (s *Server) Stop() error {
 		}
 		// The HTTP server may have exited on its own (listen or serve
 		// failure) while the workers Start launched are still running.
-		s.stopWorkers()
+		s.stopWorkers(ctx)
 		s.closeWebSockets()
 		return nil // Already stopped
 	}
@@ -505,17 +516,29 @@ func (s *Server) Stop() error {
 	s.logger.Info("Stopping API server")
 
 	// Stop the workers before the HTTP server so no new jobs are fired while
-	// requests are still being served. In-flight scans are cancelled.
-	s.stopWorkers()
-
-	ctx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
-	defer cancel()
+	// requests are still being served. In-flight scans are cancelled. A job
+	// that is slow to return must not keep the server accepting requests, so
+	// the HTTP server stops at the end of the limit at the latest.
+	workersStopped := make(chan struct{})
+	shutdownDone := make(chan error, 1)
+	go func() {
+		select {
+		case <-workersStopped:
+		case <-ctx.Done():
+		}
+		shutdownDone <- s.httpServer.Shutdown(ctx)
+	}()
+	s.stopWorkers(ctx)
+	close(workersStopped)
+	shutdownErr := <-shutdownDone
 
 	// http.Server.Shutdown leaves hijacked connections alone, so WebSocket
 	// clients and the hub goroutine are stopped here.
-	shutdownErr := s.httpServer.Shutdown(ctx)
 	s.closeWebSockets()
 	if shutdownErr != nil {
+		// Requests that did not finish in time keep running. Each connection
+		// closes after its response, or when the process exits. A daemon
+		// reload stops a server too, and must not cut them off.
 		s.logger.Error("API server shutdown error", "error", shutdownErr)
 		return fmt.Errorf("server shutdown failed: %w", shutdownErr)
 	}

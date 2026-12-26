@@ -127,8 +127,10 @@ daemon:
 	viper.SetConfigFile(cfgFile)
 	t.Cleanup(func() { viper.SetConfigFile(orig) })
 
-	require.NoError(t, resolvePIDFileFromConfig(cmd))
+	cfg, err := resolvePIDFileFromConfig(cmd)
 
+	require.NoError(t, err)
+	assert.NotNil(t, cfg)
 	assert.Equal(t, "/run/scanorama/test-resolve.pid", daemonPidFile)
 }
 
@@ -140,10 +142,13 @@ func TestResolvePIDFileFromConfig_UnloadableConfig(t *testing.T) {
 	viper.SetConfigFile(filepath.Join(t.TempDir(), "missing.yaml"))
 	t.Cleanup(func() { viper.SetConfigFile(orig) })
 
-	require.ErrorContains(t, resolvePIDFileFromConfig(cmd), "--pid-file")
+	_, err := resolvePIDFileFromConfig(cmd)
+	require.ErrorContains(t, err, "--pid-file")
 
 	require.NoError(t, cmd.Flags().Set("pid-file", "/tmp/from-flag.pid"))
-	require.NoError(t, resolvePIDFileFromConfig(cmd))
+	cfg, err := resolvePIDFileFromConfig(cmd)
+	require.NoError(t, err)
+	assert.Nil(t, cfg)
 	assert.Equal(t, "/tmp/from-flag.pid", daemonPidFile)
 }
 
@@ -151,5 +156,7 @@ func TestResolvePIDFileFromConfig_EmptyPIDFile(t *testing.T) {
 	cmd := newDaemonFlagCmd(t)
 	require.NoError(t, cmd.Flags().Set("pid-file", ""))
 
-	require.ErrorContains(t, resolvePIDFileFromConfig(cmd), "daemon.pid_file is empty")
+	_, err := resolvePIDFileFromConfig(cmd)
+
+	require.ErrorContains(t, err, "daemon.pid_file is empty")
 }

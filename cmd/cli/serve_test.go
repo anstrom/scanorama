@@ -50,7 +50,7 @@ func (f *fakeServer) Start(ctx context.Context) error {
 func runServe(srv serverStarter, sigChan <-chan os.Signal) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		done <- serveUntilSignal(srv, sigChan, logging.Default(), func() error { return nil })
+		done <- serveUntilSignal(srv, sigChan, logging.Default(), serveTestTimeout, func() error { return nil })
 	}()
 	return done
 }
@@ -174,7 +174,7 @@ func TestServeUntilSignal_OnStartedErrorStopsServer(t *testing.T) {
 	srv := newFakeServer()
 	done := make(chan error, 1)
 	go func() {
-		done <- serveUntilSignal(srv, make(chan os.Signal), logging.Default(), func() error {
+		done <- serveUntilSignal(srv, make(chan os.Signal), logging.Default(), serveTestTimeout, func() error {
 			return errors.New("failed to drop privileges: no such user")
 		})
 	}()

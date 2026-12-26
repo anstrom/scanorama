@@ -4,19 +4,29 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/config"
 )
 
-const fakeDaemonEnv = "SCANORAMA_TEST_FAKE_DAEMON"
+const (
+	fakeDaemonEnv   = "SCANORAMA_TEST_FAKE_DAEMON"
+	fakeDaemonHangs = "ignore-sigterm"
+
+	testStopTimeout = 10 * time.Second
+)
 
 // canIdentify is false on systems where a running daemon cannot be told from
 // other programs. The commands must then refuse to act on it.
@@ -28,16 +38,20 @@ func TestFakeDaemonProcess(t *testing.T) {
 	if os.Getenv(fakeDaemonEnv) == "" {
 		return // run directly; CI rejects skipped tests
 	}
+	if os.Getenv(fakeDaemonEnv) == fakeDaemonHangs {
+		signal.Ignore(syscall.SIGTERM)
+	}
 	fmt.Println("ready")
 	_, _ = os.Stdin.Read(make([]byte, 1))
 }
 
 // startFakeDaemon starts a child process with the command line of a scanorama
-// daemon.
-func startFakeDaemon(t *testing.T) *exec.Cmd {
+// daemon. Its mode is fakeDaemonHangs or anything else for one that stops on
+// SIGTERM.
+func startFakeDaemon(t *testing.T, mode string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestFakeDaemonProcess$", "daemon", "start")
-	cmd.Env = append(os.Environ(), fakeDaemonEnv+"=1")
+	cmd.Env = append(os.Environ(), fakeDaemonEnv+"="+mode)
 	_, err := cmd.StdinPipe()
 	require.NoError(t, err)
 	stdout, err := cmd.StdoutPipe()
@@ -66,7 +80,7 @@ func writePIDFile(t *testing.T, content string) string {
 }
 
 func TestDaemonStatus_Running(t *testing.T) {
-	pid := strconv.Itoa(startFakeDaemon(t).Process.Pid)
+	pid := strconv.Itoa(startFakeDaemon(t, "stops").Process.Pid)
 	var out bytes.Buffer
 
 	err := printDaemonStatus(&out, writePIDFile(t, pid))
@@ -104,17 +118,17 @@ func TestDaemonStatusAndStop_UnusablePIDFile(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 			assert.ErrorContains(t, printDaemonStatus(&out, path), "daemon status unknown")
-			assert.Error(t, stopDaemon(&out, path))
+			assert.Error(t, stopDaemon(&out, path, testStopTimeout))
 			assert.Empty(t, out.String())
 		})
 	}
 }
 
 func TestStopDaemon_StopsDaemon(t *testing.T) {
-	cmd := startFakeDaemon(t)
+	cmd := startFakeDaemon(t, "stops")
 	var out bytes.Buffer
 
-	err := stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid)))
+	err := stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid)), testStopTimeout)
 
 	if !canIdentify {
 		require.ErrorContains(t, err, "cannot tell whether process")
@@ -129,9 +143,22 @@ func TestStopDaemon_StopsDaemon(t *testing.T) {
 	assert.Equal(t, syscall.SIGTERM, status.Signal())
 }
 
+func TestStopDaemon_KillsDaemonAfterTimeout(t *testing.T) {
+	cmd := startFakeDaemon(t, fakeDaemonHangs)
+	var out bytes.Buffer
+
+	require.NoError(t, stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid)), 300*time.Millisecond))
+
+	assert.Contains(t, out.String(), "Daemon force-stopped")
+	_ = cmd.Wait()
+	status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	require.True(t, ok)
+	assert.Equal(t, syscall.SIGKILL, status.Signal())
+}
+
 func TestStopDaemon_NotRunning(t *testing.T) {
 	var out bytes.Buffer
-	require.NoError(t, stopDaemon(&out, filepath.Join(t.TempDir(), "missing.pid")))
+	require.NoError(t, stopDaemon(&out, filepath.Join(t.TempDir(), "missing.pid"), testStopTimeout))
 	assert.Contains(t, out.String(), "Daemon is not running")
 }
 
@@ -139,7 +166,7 @@ func TestStopDaemon_LeavesUnrelatedProcessAlone(t *testing.T) {
 	cmd := startSleep(t)
 	var out bytes.Buffer
 
-	require.NoError(t, stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid))))
+	require.NoError(t, stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid)), testStopTimeout))
 
 	assert.Contains(t, out.String(), "Daemon is not running (stale PID file")
 	assertStillRunning(t, cmd)
@@ -152,4 +179,22 @@ func assertStillRunning(t *testing.T, cmd *exec.Cmd) {
 	reaped, err := syscall.Wait4(cmd.Process.Pid, &status, syscall.WNOHANG, nil)
 	require.NoError(t, err)
 	assert.Zero(t, reaped, "the process must keep running")
+}
+
+func TestDaemonStopTimeout(t *testing.T) {
+	tests := []struct {
+		name       string
+		configured time.Duration
+		want       time.Duration
+	}{
+		{"low value may be newer than the running daemon", 2 * time.Second, 35 * time.Second},
+		{"high value", time.Minute, 65 * time.Second},
+		{"overflow", math.MaxInt64 - time.Second, math.MaxInt64},
+	}
+	for _, tt := range tests {
+		cfg := config.Default()
+		cfg.Daemon.ShutdownTimeout = tt.configured
+		assert.Equal(t, tt.want, daemonStopTimeout(cfg), tt.name)
+	}
+	assert.Equal(t, 35*time.Second, daemonStopTimeout(nil), "no config")
 }

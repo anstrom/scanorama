@@ -27,9 +27,18 @@ import (
 
 const (
 	// Daemon operation constants.
-	daemonStopProgressStep = 5  // show progress every N seconds
-	daemonStopTimeout      = 30 // seconds to wait before force kill
-	statusLineLength       = 30 // characters for status separator line
+	daemonStopProgressStep = 5 * time.Second        // show progress this often
+	daemonStopPoll         = 200 * time.Millisecond // how often to look for the daemon's exit
+	daemonKillWait         = 5 * time.Second        // wait after SIGKILL
+	// daemonStopGrace is how much longer than daemon.shutdown_timeout to wait
+	// before SIGKILL: the daemon still cleans up once its own limit is over.
+	daemonStopGrace = 5 * time.Second
+	// daemonStopMinLimit is the least shutdown time to allow for: the running
+	// daemon may have been started with a higher daemon.shutdown_timeout than
+	// the config file holds now.
+	daemonStopMinLimit = 30 * time.Second
+
+	statusLineLength = 30 // characters for status separator line
 
 	daemonLogDirPerm  = 0o750
 	daemonLogFilePerm = 0o600
@@ -196,9 +205,9 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 }
 
 func runDaemonStop(cmd *cobra.Command, _ []string) {
-	err := resolvePIDFileFromConfig(cmd)
+	cfg, err := resolvePIDFileFromConfig(cmd)
 	if err == nil {
-		err = stopDaemon(os.Stdout, daemonPidFile)
+		err = stopDaemon(os.Stdout, daemonPidFile, daemonStopTimeout(cfg))
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -206,10 +215,15 @@ func runDaemonStop(cmd *cobra.Command, _ []string) {
 	}
 }
 
+// daemonStopTimeout returns how long daemon stop waits before SIGKILL.
+func daemonStopTimeout(cfg *config.Config) time.Duration {
+	return addDuration(max(cfg.GetShutdownTimeout(), daemonStopMinLimit), daemonStopGrace)
+}
+
 // stopDaemon stops the daemon that pidFile names: SIGTERM first, SIGKILL if
-// it is still running after daemonStopTimeout. It never signals a process
+// it is still running after timeout. It never signals a process
 // that is not a scanorama daemon.
-func stopDaemon(out io.Writer, pidFile string) error {
+func stopDaemon(out io.Writer, pidFile string, timeout time.Duration) error {
 	pid, err := daemon.ReadPIDFile(pidFile)
 	if errors.Is(err, os.ErrNotExist) {
 		_, _ = fmt.Fprintf(out, "Daemon is not running (no PID file found at %s)\n", pidFile)
@@ -240,45 +254,59 @@ func stopDaemon(out io.Writer, pidFile string) error {
 		return fmt.Errorf("send stop signal to daemon: %w", err)
 	}
 
-	return waitForDaemonExit(out, pid, process)
+	return waitForDaemonExit(out, pid, process, timeout)
 }
 
-// waitForDaemonExit waits up to daemonStopTimeout for the daemon to exit,
-// then kills it.
-func waitForDaemonExit(out io.Writer, pid int, process *os.Process) error {
-	for i := 0; i < daemonStopTimeout; i++ {
-		running, err := daemon.IsDaemonProcess(pid)
-		if err != nil {
-			return err
-		}
-		if !running {
-			_, _ = fmt.Fprintln(out, "Daemon stopped successfully")
-			return nil
-		}
-		time.Sleep(1 * time.Second)
-		if i%daemonStopProgressStep == (daemonStopProgressStep - 1) {
-			_, _ = fmt.Fprintf(out, "Waiting for daemon to stop... (%d seconds)\n", i+1)
-		}
+// waitForDaemonExit waits up to timeout for the daemon to exit, then kills it.
+func waitForDaemonExit(out io.Writer, pid int, process *os.Process, timeout time.Duration) error {
+	exited, err := daemonExits(out, pid, timeout)
+	if err != nil {
+		return err
+	}
+	if exited {
+		_, _ = fmt.Fprintln(out, "Daemon stopped successfully")
+		return nil
 	}
 
 	_, _ = fmt.Fprintln(out, "Daemon did not stop gracefully, sending SIGKILL...")
 	if err := process.Signal(syscall.SIGKILL); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return fmt.Errorf("force-kill daemon: %w", err)
 	}
-
-	// Wait a bit more
-	time.Sleep(2 * time.Second)
-	if running, err := daemon.IsDaemonProcess(pid); err != nil {
+	exited, err = daemonExits(out, pid, daemonKillWait)
+	if err != nil {
 		return err
-	} else if running {
+	}
+	if !exited {
 		return errors.New("failed to stop daemon")
 	}
 	_, _ = fmt.Fprintln(out, "Daemon force-stopped")
 	return nil
 }
 
+// daemonExits reports whether the daemon exits within timeout, and shows the
+// progress of a long wait.
+func daemonExits(out io.Writer, pid int, timeout time.Duration) (bool, error) {
+	start := time.Now()
+	nextProgress := daemonStopProgressStep
+	for {
+		running, err := daemon.IsDaemonProcess(pid)
+		if err != nil || !running {
+			return !running && err == nil, err
+		}
+		waited := time.Since(start)
+		if waited >= timeout {
+			return false, nil
+		}
+		if waited >= nextProgress {
+			_, _ = fmt.Fprintf(out, "Waiting for daemon to stop... (%d seconds)\n", int(waited.Seconds()))
+			nextProgress += daemonStopProgressStep
+		}
+		time.Sleep(daemonStopPoll)
+	}
+}
+
 func runDaemonStatus(cmd *cobra.Command, _ []string) {
-	err := resolvePIDFileFromConfig(cmd)
+	_, err := resolvePIDFileFromConfig(cmd)
 	if err == nil {
 		err = printDaemonStatus(os.Stdout, daemonPidFile)
 	}
@@ -423,17 +451,20 @@ func resolveDaemonPIDFile(cmd *cobra.Command, cfg *config.Config) {
 
 // resolvePIDFileFromConfig points stop/status at the daemon's PID file from
 // the config when --pid-file was not given. Without either it returns an
-// error: a guessed path would report a running daemon as stopped.
-func resolvePIDFileFromConfig(cmd *cobra.Command) error {
-	if f := cmd.Flag("pid-file"); f == nil || !f.Changed {
-		cfg, err := config.Load(getConfigFilePath())
-		if err != nil {
-			return fmt.Errorf("cannot locate the PID file, use --config or --pid-file: %w", err)
+// error: a guessed path would report a running daemon as stopped. The returned
+// config is nil when --pid-file was given and no config could be loaded.
+func resolvePIDFileFromConfig(cmd *cobra.Command) (*config.Config, error) {
+	cfg, err := config.Load(getConfigFilePath())
+	if err != nil {
+		if f := cmd.Flag("pid-file"); f == nil || !f.Changed {
+			return nil, fmt.Errorf("cannot locate the PID file, use --config or --pid-file: %w", err)
 		}
+		cfg = nil
+	} else {
 		resolveDaemonPIDFile(cmd, cfg)
 	}
 	if daemonPidFile == "" {
-		return errors.New("cannot locate the daemon: daemon.pid_file is empty, use --pid-file")
+		return nil, errors.New("cannot locate the daemon: daemon.pid_file is empty, use --pid-file")
 	}
-	return nil
+	return cfg, nil
 }

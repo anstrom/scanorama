@@ -139,7 +139,7 @@ daemon:
   work_dir: /var/lib/scanorama
   user: scanorama       # drop privileges to this user after startup (optional)
   group: scanorama      # drop privileges to this group after startup (optional)
-  shutdown_timeout: 30s # currently has no effect
+  shutdown_timeout: 30s # limit for finishing open requests on shutdown
 
 # PostgreSQL connection
 database:
@@ -351,7 +351,7 @@ systemd (see below) or another supervisor. For a running daemon:
 # Check status
 ./scanorama daemon status
 
-# Stop (sends SIGTERM; waits up to 30 s before SIGKILL)
+# Stop (sends SIGTERM; SIGKILL 5 s after daemon.shutdown_timeout, at least 35 s)
 ./scanorama daemon stop
 ```
 
@@ -728,7 +728,7 @@ Set `logging.level: debug` to see detailed per-request and per-scan traces. For 
 
 ### Daemon does not stop gracefully
 
-The `daemon stop` command sends `SIGTERM` and waits up to 30 seconds. If the daemon does not exit in time, it sends `SIGKILL`. This wait is fixed: `daemon.shutdown_timeout` currently has no effect. Check the daemon log for the step it is waiting on.
+On `SIGTERM`, the daemon waits up to `daemon.shutdown_timeout` (default 30 seconds) for open requests and running work, then cuts them off. Lower it if shutdowns take too long. The `daemon stop` command returns as soon as the daemon has exited. It sends `SIGKILL` if the daemon is still running 5 seconds after that limit, but not before 35 seconds, because the daemon may have been started with a higher limit than the config file has now. Check the daemon log for the step it is waiting on.
 
 ---
 

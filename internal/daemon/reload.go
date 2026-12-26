@@ -32,7 +32,7 @@ var reloadEffects = map[string]reloadEffect{
 	"daemon.user":             effectRestart,
 	"daemon.group":            effectRestart,
 	"daemon.daemonize":        effectNone,
-	"daemon.shutdown_timeout": effectNone,
+	"daemon.shutdown_timeout": effectRestart,
 
 	"database": effectRestart,
 

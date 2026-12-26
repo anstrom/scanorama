@@ -76,7 +76,7 @@ func (s *Server) startMaintenance(ctx context.Context) {
 }
 
 // stopMaintenance stops the housekeeping goroutines and waits for them.
-func (s *Server) stopMaintenance() {
+func (s *Server) stopMaintenance(ctx context.Context) {
 	s.mu.Lock()
 	cancel := s.maintenanceCancel
 	s.maintenanceCancel = nil
@@ -84,6 +84,8 @@ func (s *Server) stopMaintenance() {
 	if cancel != nil {
 		cancel()
 	}
+	ctx, cancelWait := context.WithTimeout(ctx, maintenanceStopTimeout)
+	defer cancelWait()
 	done := make(chan struct{})
 	go func() {
 		s.maintenanceWG.Wait()
@@ -91,8 +93,8 @@ func (s *Server) stopMaintenance() {
 	}()
 	select {
 	case <-done:
-	case <-time.After(maintenanceStopTimeout):
-		s.logger.Warn("Maintenance tasks did not stop in time", "timeout", maintenanceStopTimeout)
+	case <-ctx.Done():
+		s.logger.Warn("Maintenance tasks did not stop in time")
 	}
 }
 
