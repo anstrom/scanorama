@@ -84,7 +84,8 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 	if s.database != nil {
 		if err := s.database.Ping(ctx); err != nil {
 			status = "unhealthy"
-			checks["database"] = "failed: " + err.Error()
+			checks["database"] = "failed"
+			s.logger.Warn("Health check could not reach the database", "error", err)
 		} else {
 			checks["database"] = "ok"
 		}
@@ -250,7 +251,8 @@ type LivenessResponse struct {
 }
 
 // HealthResponse is the body of GET /health, with one entry in Checks per
-// dependency: "ok", "not configured" or "failed: <reason>".
+// dependency: "ok", "not configured" or "failed". The server log has the reason
+// for a failure.
 type HealthResponse struct {
 	Status    string            `json:"status" example:"healthy" enums:"healthy,unhealthy"`
 	Timestamp time.Time         `json:"timestamp"`
