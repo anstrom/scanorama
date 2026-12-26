@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // ── Host tag tests ─────────────────────────────────────────────────────────────
@@ -760,5 +762,11 @@ func TestAddHostsToGroup_CountsNewMembershipsOnly(t *testing.T) {
 
 	requireRows(t, 2)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{h1.ID, h2.ID, h1.ID}))
 	requireRows(t, 0)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{h1.ID}))
-	requireRows(t, 1)(groupRepo.RemoveHostsFromGroup(ctx, g.ID, []uuid.UUID{h1.ID, h1.ID, uuid.New()}))
+
+	// An unknown ID fails the whole removal, so h1 is still there afterwards.
+	unknown := uuid.New()
+	_, err = groupRepo.RemoveHostsFromGroup(ctx, g.ID, []uuid.UUID{h1.ID, unknown})
+	require.True(t, errors.IsNotFound(err), "expected not-found error, got: %v", err)
+	assert.Contains(t, err.Error(), "host with ID "+unknown.String()+" not found")
+	requireRows(t, 1)(groupRepo.RemoveHostsFromGroup(ctx, g.ID, []uuid.UUID{h1.ID, h1.ID}))
 }

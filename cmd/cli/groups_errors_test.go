@@ -9,18 +9,28 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The one line printed for a 404 says what the server did not find: for
-// add-member that is either the group or a host.
+// The one line printed for a 404 says what the server did not find: the group,
+// or the host IDs that belong to no host. Nothing was changed, so it has no
+// hint that the request may have been applied.
 func TestGroupsCommands_NotFoundKeepsTheServersReason(t *testing.T) {
+	const reason = "host with ID 00000000-0000-4000-8000-000000000001 not found"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeTestError(w, http.StatusNotFound, "one or more hosts not found")
+		writeTestError(w, http.StatusNotFound, reason)
 	}))
 	t.Cleanup(server.Close)
 
-	got := runCLI(t, t.TempDir(), server.URL, "groups", "add-member", "g1", "--hosts", "h1")
+	for command, operation := range map[string]string{
+		"add-member":    "add hosts to group",
+		"remove-member": "remove hosts from group",
+	} {
+		t.Run(command, func(t *testing.T) {
+			got := runCLI(t, t.TempDir(), server.URL, "groups", command, "g1", "--hosts", "h1")
 
-	assert.Equal(t, 1, got.code)
-	assert.Equal(t, "Error: Resource not found for add hosts to group: one or more hosts not found\n", got.stderr)
+			assert.Equal(t, 1, got.code)
+			assert.Equal(t, "Error: Resource not found for "+operation+": "+reason+"\n", got.stderr)
+			assert.Empty(t, got.stdout)
+		})
+	}
 }
 
 // The one block printed for an API error carries the server's message, the hint
