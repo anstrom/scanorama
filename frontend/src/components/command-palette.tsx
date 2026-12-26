@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { charCount, cn } from "../lib/utils";
 import { useSearch, type SearchResultItem } from "../api/hooks/use-search";
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import {
   useRecentPages,
   type RecentPage,
@@ -163,6 +164,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
 
   const [inputValue, setInputValue] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
+  const dismissProps = useDialogDismiss(onClose);
 
   const { recentPages, addRecentPage } = useRecentPages();
 
@@ -253,7 +255,13 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
     flatItems.length === 0;
 
   return (
-    <>
+    <div
+      {...dismissProps}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Search"
+      data-closes-on-search-key
+    >
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/50 z-50"
@@ -374,6 +382,6 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
           </span>
         </div>
       </div>
-    </>
+    </div>
   );
 }

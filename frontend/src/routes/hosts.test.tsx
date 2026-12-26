@@ -12,6 +12,7 @@ import { useGroups } from "../api/hooks/use-groups";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useHostAlertRules } from "../api/hooks/use-alerts";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
+import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
 import { expectHighlighted, refetchable, tabTo } from "../test/utils";
 
 vi.mock("../api/hooks/use-products", () => ({
@@ -248,6 +249,8 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
     ...actual,
     useSearch: vi.fn(),
     useNavigate: vi.fn(),
+    // Only the global shortcuts ask; these tests render the page without a router.
+    useRouterState: () => "/hosts",
     Link: ({
       to,
       params,
@@ -1254,6 +1257,30 @@ describe("HostsPage", () => {
     it("opens when a table row is clicked", async () => {
       const panel = await openPanel();
       expect(panel).toBeInTheDocument();
+    });
+
+    it("leaves the global shortcuts working, as it does the page", async () => {
+      function WithShortcuts() {
+        const { showHelp } = useKeyboardShortcuts();
+        return (
+          <>
+            {showHelp && <p>help overlay</p>}
+            <HostsPage />
+          </>
+        );
+      }
+      const search = vi.fn();
+      document.addEventListener("search-requested", search);
+      render(<WithShortcuts />);
+      await userEvent.click(screen.getAllByRole("row")[1]);
+      expect(screen.getByRole("dialog", { name: /host details/i })).toHaveFocus();
+
+      await userEvent.keyboard("{Control>}k{/Control}gs?");
+      document.removeEventListener("search-requested", search);
+
+      expect(search).toHaveBeenCalledTimes(1);
+      expect(urlState.navigate).toHaveBeenCalledWith({ to: "/scans" });
+      expect(screen.getByText("help overlay")).toBeInTheDocument();
     });
 
     it("keeps a tag the server refuses in the input and shows its reason", async () => {

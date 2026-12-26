@@ -62,12 +62,19 @@ export function OSEditor({
   const [draftFamily, setDraftFamily] = useState(isOSFamily(family) ? family : OS_FAMILIES[0]);
   const [draftName, setDraftName] = useState(name ?? "");
   const [draftVersion, setDraftVersion] = useState(version ?? "");
-  const tooLong = overLimit(draftName, MAX_OS_NAME) || overLimit(draftVersion, MAX_OS_VERSION);
+  // The draft as it is saved: what the limits count and what counts as a change.
+  const draft = { family: draftFamily, name: draftName.trim(), version: draftVersion.trim() };
+  const tooLong = overLimit(draft.name, MAX_OS_NAME) || overLimit(draft.version, MAX_OS_VERSION);
 
   const guessDiffers =
     decided &&
     detected != null &&
     (detected.name !== (name ?? undefined) || detected.family !== (family ?? undefined));
+
+  const draftChanged =
+    draft.family !== (isOSFamily(family) ? family : OS_FAMILIES[0]) ||
+    draft.name !== (name ?? "").trim() ||
+    draft.version !== (version ?? "").trim();
 
   function startEditing() {
     setDraftFamily(isOSFamily(family) ? family : OS_FAMILIES[0]);
@@ -108,6 +115,7 @@ export function OSEditor({
       <form
         className="space-y-2"
         aria-label="Edit OS"
+        data-unsaved-draft={draftChanged || undefined}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.stopPropagation(); // keep the host panel open
@@ -117,7 +125,7 @@ export function OSEditor({
         onSubmit={(e) => {
           e.preventDefault();
           if (tooLong) return;
-          void save({ family: draftFamily, name: draftName.trim(), version: draftVersion.trim() });
+          void save(draft);
         }}
       >
         <label className="flex items-center gap-2 text-xs">

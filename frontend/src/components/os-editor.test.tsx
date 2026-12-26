@@ -1,9 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ToastProvider } from "./toast-provider";
 import { OSEditor } from "./os-editor";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
+import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
+import { renderWithRouter } from "../test/utils";
 
 vi.mock("../api/hooks/use-hosts", () => ({
   useSetHostOS: vi.fn(),
@@ -88,6 +90,33 @@ describe("OSEditor", () => {
     expect(input.value).toBe("界".repeat(max + 1));
     expect(screen.getByRole("alert")).toHaveTextContent(`${max + 1} of ${max} characters`);
     expect(save).toBeDisabled();
+  });
+
+  it("marks the form as holding a draft only while it differs from the host", async () => {
+    setup();
+    renderEditor();
+    await userEvent.click(screen.getByRole("button", { name: /edit os/i }));
+    const form = screen.getByRole("form", { name: "Edit OS" });
+    const name = screen.getByRole("textbox", { name: "Name" });
+    expect(form).not.toHaveAttribute("data-unsaved-draft");
+
+    await userEvent.type(name, "x");
+    expect(form).toHaveAttribute("data-unsaved-draft");
+
+    await userEvent.type(name, "{Backspace}");
+    expect(form).not.toHaveAttribute("data-unsaved-draft");
+  });
+
+  // Saving trims the name and version, so whitespace at the ends changes nothing.
+  it("holds no draft when only whitespace was added around a value", async () => {
+    setup();
+    renderEditor();
+    await userEvent.click(screen.getByRole("button", { name: /edit os/i }));
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "  ");
+    await userEvent.type(screen.getByRole("textbox", { name: "Version" }), "  ");
+
+    expect(screen.getByRole("form", { name: "Edit OS" })).not.toHaveAttribute("data-unsaved-draft");
   });
 
   it("saves a manual OS from the form", async () => {
@@ -269,5 +298,49 @@ describe("OSEditor — confirm", () => {
     expect(await screen.findByText("host is gone")).toBeInTheDocument();
     expect(button()).toBeEnabled();
     expect(checkbox()).not.toBeInTheDocument();
+  });
+});
+
+describe("OSEditor with a draft over its limit and the global shortcuts", () => {
+  function Page() {
+    const { showHelp } = useKeyboardShortcuts();
+    return (
+      <>
+        {showHelp && <p>help overlay</p>}
+        <OSEditor hostId="h1" family="Linux" name="Linux 5.4" confidence={93} />
+      </>
+    );
+  }
+  const search = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+    document.addEventListener("search-requested", search);
+  });
+  afterEach(() => document.removeEventListener("search-requested", search));
+
+  // Saving is blocked, so the text is still unsaved and must not be lost.
+  it.each([
+    ["Name", 255],
+    ["Version", 100],
+  ])("keeps the draft and holds the shortcuts back (%s over %i)", async (label, max) => {
+    const mutateAsync = setup();
+    const user = userEvent.setup();
+    await renderWithRouter(<Page />);
+    await user.click(screen.getByRole("button", { name: /edit os/i }));
+    const input = screen.getByRole("textbox", { name: label });
+    await user.click(input);
+    fireEvent.change(input, { target: { value: "x".repeat(max + 1) } });
+
+    await user.keyboard("{Enter}{Control>}k{/Control}{Meta>}k{/Meta}");
+    act(() => screen.getByRole("button", { name: "Cancel" }).focus());
+    await user.keyboard("?{Control>}k{/Control}");
+
+    expect(screen.getByRole("form", { name: "Edit OS" })).toHaveAttribute("data-unsaved-draft");
+    expect(screen.queryByText("help overlay")).not.toBeInTheDocument();
+    expect(search).not.toHaveBeenCalled();
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(input).toHaveValue("x".repeat(max + 1));
   });
 });
