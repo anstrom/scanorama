@@ -338,7 +338,7 @@ coverage-diff: coverage ## Show per-file coverage for Go files changed vs main (
 
 .PHONY: fmt
 fmt: ## Format Go code
-	@gofmt -s -w .
+	@./scripts/gofmt.sh -s -w .
 	@echo "✓ Formatted"
 
 .PHONY: vet
@@ -348,9 +348,7 @@ vet: ## Run go vet
 
 .PHONY: lint
 lint: ## Run golangci-lint
-	@command -v golangci-lint >/dev/null 2>&1 \
-		|| (echo "Install: https://golangci-lint.run/welcome/install/" && exit 1)
-	@golangci-lint run ./...
+	@./scripts/golangci-lint.sh run ./...
 	@echo "✓ Lint passed"
 
 # Semgrep registry rule sets. Their license (semgrep.dev/legal/rules-license)
@@ -378,10 +376,8 @@ semgrep-rules: ## Download the semgrep rule sets into .semgrep-rules (gitignored
 
 .PHONY: lint-fix
 lint-fix: ## Auto-fix formatting, imports and simple lint issues (rewrites files)
-	@command -v golangci-lint >/dev/null 2>&1 \
-		|| (echo "Install: https://golangci-lint.run/welcome/install/" && exit 1)
-	@gofmt -s -w .
-	@golangci-lint run --fix ./...
+	@./scripts/gofmt.sh -s -w .
+	@./scripts/golangci-lint.sh run --fix ./...
 	@echo "✓ Lint fixes applied"
 
 .PHONY: check
@@ -445,7 +441,7 @@ ci: ## Read-only mirror of main.yml: fmt, vet, lint, tidy, unit tests, frontend,
 
 .PHONY: fmt-check
 fmt-check: ## Fail if any Go file needs gofmt -s (does not rewrite)
-	@UNFORMATTED=$$(gofmt -s -l .); \
+	@UNFORMATTED=$$(./scripts/gofmt.sh -s -l .) || exit 1; \
 	if [ -n "$$UNFORMATTED" ]; then \
 		echo "✗ Not gofmt -s formatted (run make fmt):"; echo "$$UNFORMATTED"; exit 1; \
 	fi
