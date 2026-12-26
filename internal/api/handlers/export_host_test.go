@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/anstrom/scanorama/internal/api/handlers/mocks"
 	"github.com/anstrom/scanorama/internal/db"
 )
 
@@ -231,6 +232,62 @@ func TestHostHandler_ExportHosts_ServiceError_JSON_EmitsEmptyArray(t *testing.T)
 	var rows []map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
 	assert.Empty(t, rows)
+}
+
+// Sorting by display name resolves the names of every host, so an export does
+// it once, not once per page.
+func TestHostHandler_ExportHosts_SortByDisplayName(t *testing.T) {
+	ids := make([]uuid.UUID, exportPageSize+1)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	for _, format := range []string{"csv", "json"} {
+		t.Run(format, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			store.EXPECT().ListHostIDsByName(gomock.Any(), gomock.Any()).Times(1).Return(ids, nil)
+			gomock.InOrder(
+				// A host deleted meanwhile makes a page short; the export goes on.
+				store.EXPECT().ListHostsByID(gomock.Any(), ids[:exportPageSize]).
+					Return([]*db.Host{sampleHost("192.0.2.1")}, nil),
+				store.EXPECT().ListHostsByID(gomock.Any(), ids[exportPageSize:]).
+					Return([]*db.Host{sampleHost("192.0.2.2")}, nil),
+			)
+			w := httptest.NewRecorder()
+			h.ExportHosts(w, httptest.NewRequest(http.MethodGet,
+				"/api/v1/hosts/export?sort_by=display_name&format="+format, nil))
+			require.Equal(t, http.StatusOK, w.Code)
+			body := w.Body.String()
+			first, second := strings.Index(body, "192.0.2.1"), strings.Index(body, "192.0.2.2")
+			assert.Positive(t, first)
+			assert.Greater(t, second, first)
+			if format == "json" {
+				assert.True(t, json.Valid(w.Body.Bytes()))
+			}
+		})
+	}
+}
+
+func TestHostHandler_ExportHosts_SortByDisplayName_Errors(t *testing.T) {
+	for name, expect := range map[string]func(store *mocks.MockHostServicer){
+		"names": func(store *mocks.MockHostServicer) {
+			store.EXPECT().ListHostIDsByName(gomock.Any(), gomock.Any()).Return(nil, fmt.Errorf("db error"))
+		},
+		"page": func(store *mocks.MockHostServicer) {
+			store.EXPECT().ListHostIDsByName(gomock.Any(), gomock.Any()).Return([]uuid.UUID{uuid.New()}, nil)
+			store.EXPECT().ListHostsByID(gomock.Any(), gomock.Any()).Return(nil, fmt.Errorf("db error"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			expect(store)
+			w := httptest.NewRecorder()
+			h.ExportHosts(w, httptest.NewRequest(http.MethodGet,
+				"/api/v1/hosts/export?sort_by=display_name&format=json", nil))
+			assert.Equal(t, "[]", w.Body.String())
+		})
+	}
 }
 
 func TestHostHandler_ExportHosts_MultiPage_CSV(t *testing.T) {

@@ -10,10 +10,14 @@ import (
 // attachNames loads the names other tables hold for the hosts, one query per
 // table, so that lists resolve the same display name as the host detail.
 func (r *HostRepository) attachNames(ctx context.Context, hosts []*Host) error {
-	for _, attach := range []func(context.Context, []*Host) error{
+	if len(hosts) == 0 {
+		return nil
+	}
+	index := indexHosts(hosts)
+	for _, attach := range []func(context.Context, hostIndex) error{
 		r.attachDNSZoneNames, r.attachSNMPNames, r.attachCertDNSNames, r.attachPTRNames,
 	} {
-		if err := attach(ctx, hosts); err != nil {
+		if err := attach(ctx, index); err != nil {
 			return err
 		}
 	}
@@ -22,17 +26,12 @@ func (r *HostRepository) attachNames(ctx context.Context, hosts []*Host) error {
 
 // attachPTRNames loads, in one query, the names in each host's stored PTR
 // records and sets them on the hosts, in the order of ListDNSRecords.
-func (r *HostRepository) attachPTRNames(ctx context.Context, hosts []*Host) error {
-	if len(hosts) == 0 {
-		return nil
-	}
-	byID, ids := indexHosts(hosts)
-
+func (r *HostRepository) attachPTRNames(ctx context.Context, hosts hostIndex) error {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT host_id, value
 		FROM host_dns_records
 		WHERE host_id = ANY($1::uuid[]) AND record_type = 'PTR' AND value <> ''
-		ORDER BY host_id, value`, ids)
+		ORDER BY host_id, value`, hosts.ids)
 	if err != nil {
 		return sanitizeDBError("host ptr names lookup", err)
 	}
@@ -44,7 +43,7 @@ func (r *HostRepository) attachPTRNames(ctx context.Context, hosts []*Host) erro
 		if err := rows.Scan(&hostID, &name); err != nil {
 			return sanitizeDBError("scan host ptr name", err)
 		}
-		if h, ok := byID[hostID]; ok {
+		if h, ok := hosts.byID[hostID]; ok {
 			h.PTRNames = append(h.PTRNames, name)
 		}
 	}

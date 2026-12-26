@@ -1,0 +1,126 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+)
+
+// SortHostsByDisplayName is the HostFilters.SortBy value that orders hosts by
+// the name they are shown by. The name is resolved in Go from several tables,
+// so HostService orders the hosts: ListHosts here has no such column.
+const SortHostsByDisplayName = "display_name"
+
+// hostIdentitySelect selects what names and describes a host; hosts must have
+// the alias h.
+const hostIdentitySelect = `
+	SELECT h.id, h.ip_address, h.hostname, h.hostname_source, h.custom_name, h.mdns_name,
+	       h.vendor, h.device_type, h.last_seen
+	FROM hosts h
+	`
+
+// queryHostIdentities runs hostIdentitySelect with the WHERE clause given, if any, and
+// adds the names other tables hold.
+func (r *HostRepository) queryHostIdentities(ctx context.Context, where string, args ...any) ([]*Host, error) {
+	rows, err := r.db.QueryContext(ctx, hostIdentitySelect+where, args...)
+	if err != nil {
+		return nil, sanitizeDBError("list host identities", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	hosts, err := scanHostIdentities(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.attachNames(ctx, hosts); err != nil {
+		return nil, err
+	}
+	return hosts, nil
+}
+
+func scanHostIdentities(rows *sql.Rows) ([]*Host, error) {
+	hosts := make([]*Host, 0)
+	for rows.Next() {
+		h := &Host{}
+		if err := rows.Scan(&h.ID, &h.IPAddress, &h.Hostname, &h.HostnameSource, &h.CustomName,
+			&h.MDNSName, &h.Vendor, &h.DeviceType, &h.LastSeen); err != nil {
+			return nil, sanitizeDBError("scan host identity", err)
+		}
+		hosts = append(hosts, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("list host identities", err)
+	}
+	return hosts, nil
+}
+
+// ListHostNames returns every host that ListHosts would list for filters, in
+// no particular order and with only what ListHostIdentities sets. It takes the
+// same number of queries for any number of hosts.
+func (r *HostRepository) ListHostNames(ctx context.Context, filters *HostFilters) ([]*Host, error) {
+	where, args, none, err := r.hostListWhere(ctx, filters)
+	if err != nil {
+		return nil, err
+	}
+	if none {
+		return make([]*Host, 0), nil
+	}
+	return r.queryHostIdentities(ctx, where, args...)
+}
+
+// ListHostsByID returns the hosts with the given IDs as ListHosts does, in the
+// order of ids. IDs without a host are left out.
+func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*Host, error) {
+	ordered := make([]*Host, 0, len(ids))
+	if len(ids) == 0 {
+		return ordered, nil
+	}
+	rows, err := r.db.QueryContext(ctx,
+		listHostsBaseQuery+" WHERE h.id = ANY($1::uuid[])"+listHostsGroupBy, pq.Array(ids))
+	if err != nil {
+		return nil, sanitizeDBError("list hosts by ID", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	hosts, err := r.scanHostRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.attachNames(ctx, hosts); err != nil {
+		return nil, err
+	}
+	byID := make(map[uuid.UUID]*Host, len(hosts))
+	for _, h := range hosts {
+		byID[h.ID] = h
+	}
+	for _, id := range ids {
+		if h := byID[id]; h != nil {
+			ordered = append(ordered, h)
+		}
+	}
+	return ordered, nil
+}
+
+// hostListWhere returns the WHERE clause that selects the hosts of a list.
+// none is true when no host can match, so there is nothing to query.
+func (r *HostRepository) hostListWhere(
+	ctx context.Context, filters *HostFilters,
+) (where string, args []any, none bool, err error) {
+	if err := r.requireFilterGroups(ctx, filters.Expr); err != nil {
+		return "", nil, false, err
+	}
+	where, args = buildHostFilters(filters)
+	if len(filters.SlowTargets) == 0 && filters.SlowScanID == nil {
+		return where, args, false, nil
+	}
+	ips, err := r.slowTargetsForFilter(ctx, filters)
+	if err != nil {
+		return "", nil, false, err
+	}
+	args = append(args, pq.Array(ips))
+	where = appendWhere(where, fmt.Sprintf("h.ip_address = ANY($%d::inet[])", len(args)))
+	return where, args, len(ips) == 0, nil
+}

@@ -586,26 +586,16 @@ const listHostsGroupBy = `
 func (r *HostRepository) ListHosts(
 	ctx context.Context, filters *HostFilters, offset, limit int,
 ) ([]*Host, int64, error) {
-	if err := r.requireFilterGroups(ctx, filters.Expr); err != nil {
+	whereClause, args, none, err := r.hostListWhere(ctx, filters)
+	if err != nil {
 		return nil, 0, err
+	}
+	if none {
+		return make([]*Host, 0), 0, nil
 	}
 
 	// Build the base query with joins.
 	baseQuery := listHostsBaseQuery
-
-	// Build WHERE clause and arguments.
-	whereClause, args := buildHostFilters(filters)
-	if len(filters.SlowTargets) > 0 || filters.SlowScanID != nil {
-		ips, err := r.slowTargetsForFilter(ctx, filters)
-		if err != nil {
-			return nil, 0, err
-		}
-		if len(ips) == 0 {
-			return make([]*Host, 0), 0, nil
-		}
-		args = append(args, pq.Array(ips))
-		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address = ANY($%d::inet[])", len(args)))
-	}
 
 	// Get total count.
 	total, err := r.getHostCount(ctx, whereClause, args)

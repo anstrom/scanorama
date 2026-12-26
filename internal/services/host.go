@@ -20,6 +20,8 @@ import (
 // hostRepository defines the data-access operations required by HostService.
 type hostRepository interface {
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
+	ListHostNames(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error)
+	ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
@@ -69,6 +71,9 @@ func NewHostService(repo hostRepository, logger *slog.Logger) *HostService {
 func (s *HostService) ListHosts(
 	ctx context.Context, filters *db.HostFilters, offset, limit int,
 ) ([]*db.Host, int64, error) {
+	if filters != nil && filters.SortBy == db.SortHostsByDisplayName {
+		return s.listHostsByName(ctx, filters, offset, limit)
+	}
 	return s.repo.ListHosts(ctx, filters, offset, limit)
 }
 

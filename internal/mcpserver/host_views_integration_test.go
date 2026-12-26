@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,4 +194,76 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		found := rows(object("/groups/"+group.String()+"/hosts?search=NEW.example"), "data", "ip_address")
 		assert.Equal(t, map[string]viewHost{"192.0.2.10": want["192.0.2.10"]}, found)
 	})
+}
+
+// The host list sorted by display name is in the order it shows, across pages
+// and in exports, not in the order of the stored hostnames (#1991).
+func TestHosts_SortByDisplayName(t *testing.T) {
+	database, handler := liveAPI(t)
+	ctx := context.Background()
+	for _, h := range []struct{ ip, hostname, ptr string }{
+		{"192.0.2.10", "zulu.example.test", "alpha.example.test"},
+		{"192.0.2.11", "beta.example.test", ""},
+		{"192.0.2.12", "", "Charlie.example.test"},
+		{"192.0.2.13", "", ""},
+		{"192.0.2.14", "aardvark.example.test", "delta.example.test"},
+	} {
+		id := uuid.New()
+		_, err := database.ExecContext(ctx,
+			`INSERT INTO hosts (id, ip_address, status, hostname) VALUES ($1, $2, 'up', NULLIF($3, ''))`,
+			id, h.ip, h.hostname)
+		require.NoError(t, err)
+		if h.ptr != "" {
+			_, err := database.ExecContext(ctx,
+				`INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, 'PTR', $2)`, id, h.ptr)
+			require.NoError(t, err)
+		}
+	}
+	get := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1"+path, http.NoBody)
+		req.Header.Set("X-API-Key", testKey)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		return w
+	}
+
+	names := []string{"alpha.example.test", "beta.example.test", "Charlie.example.test", "delta.example.test"}
+	reversed := slices.Clone(names)
+	slices.Reverse(reversed)
+	for order, want := range map[string][]string{
+		"asc":  append(slices.Clone(names), "192.0.2.13"),
+		"desc": append(reversed, "192.0.2.13"), // a host without a name is last either way
+	} {
+		var paged []string
+		for page := 1; page <= 3; page++ {
+			var body struct {
+				Data []struct {
+					DisplayName string `json:"display_name"`
+				} `json:"data"`
+				Pagination struct {
+					TotalItems int `json:"total_items"`
+				} `json:"pagination"`
+			}
+			path := fmt.Sprintf("/hosts?sort_by=display_name&sort_order=%s&page_size=2&page=%d", order, page)
+			require.NoError(t, json.NewDecoder(get(path).Body).Decode(&body))
+			assert.Equal(t, len(want), body.Pagination.TotalItems)
+			for _, h := range body.Data {
+				paged = append(paged, h.DisplayName)
+			}
+		}
+		assert.Equal(t, want, paged, "list, %s", order)
+
+		var exported []struct {
+			DisplayName string `json:"display_name"`
+		}
+		body := get("/hosts/export?format=json&sort_by=display_name&sort_order=" + order).Body
+		require.NoError(t, json.NewDecoder(body).Decode(&exported))
+		got := make([]string, 0, len(exported))
+		for _, h := range exported {
+			got = append(got, h.DisplayName)
+		}
+		assert.Equal(t, want, got, "export, %s", order)
+	}
 }
