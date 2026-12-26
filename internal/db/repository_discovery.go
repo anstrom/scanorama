@@ -327,10 +327,12 @@ func (r *DiscoveryRepository) DeleteDiscoveryJob(ctx context.Context, id uuid.UU
 	return nil
 }
 
-// StartDiscoveryJob moves a pending discovery job to running. When the job's
-// network already has a running job it returns a conflict wrapping
-// ErrDiscoveryAlreadyRunning and leaves the job pending: the database checks
-// this atomically, so of two concurrent starts on one network only one wins.
+// StartDiscoveryJob moves a pending discovery job to running. It returns not
+// found when there is no such job and a conflict naming the status when the
+// job is not pending. When the job's network already has a running job it
+// returns a conflict wrapping ErrDiscoveryAlreadyRunning and leaves the job
+// pending: the database checks this atomically, so of two concurrent starts on
+// one network only one wins.
 func (r *DiscoveryRepository) StartDiscoveryJob(ctx context.Context, id uuid.UUID) error {
 	const operation = "start discovery job"
 	query := `
@@ -352,10 +354,25 @@ func (r *DiscoveryRepository) StartDiscoveryJob(ctx context.Context, id uuid.UUI
 	}
 
 	if rowsAffected == 0 {
-		return errors.ErrNotFoundWithID("discovery job", id.String())
+		return r.startRefusal(ctx, id)
 	}
 
 	return nil
+}
+
+// startRefusal says why a start changed no row: the job does not exist, or it
+// is in a status that cannot be started.
+func (r *DiscoveryRepository) startRefusal(ctx context.Context, id uuid.UUID) error {
+	var status string
+	err := r.db.QueryRowContext(ctx, `SELECT status FROM discovery_jobs WHERE id = $1`, id).Scan(&status)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return errors.ErrNotFoundWithID("discovery job", id.String())
+	}
+	if err != nil {
+		return sanitizeDBError("check discovery job status", err)
+	}
+	return errors.NewScanError(errors.CodeConflict,
+		fmt.Sprintf("discovery job is in state %q, expected %q", status, DiscoveryJobStatusPending))
 }
 
 // CountRunningDiscoveryJobs returns how many discovery jobs are running.

@@ -111,6 +111,64 @@ func TestDiscoveryHandler_StartDiscovery(t *testing.T) {
 		assert.Equal(t, http.StatusConflict, w.Code)
 	})
 
+	t.Run("answers a refused start by its cause", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			err     error
+			status  int
+			message string
+		}{
+			{"stopped job",
+				errors.NewScanError(errors.CodeConflict, `discovery job is in state "failed", expected "pending"`),
+				http.StatusConflict, `discovery job is in state "failed", expected "pending"`},
+			{"job deleted meanwhile", errors.ErrNotFoundWithID("discovery job", "x"),
+				http.StatusNotFound, "discovery job not found"},
+			{"database failure", errors.NewDatabaseError(errors.CodeDatabaseQuery, "database operation failed"),
+				http.StatusInternalServerError, "failed to start discovery job: database operation failed"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				h, store, ctrl := newDiscoveryHandlerMock(t)
+				defer ctrl.Finish()
+
+				jobID := uuid.New()
+				// Pending when read; the refusal is what happened meanwhile.
+				job := buildDiscoveryJob(jobID, db.DiscoveryJobStatusPending, now)
+				store.EXPECT().GetDiscoveryJob(gomock.Any(), jobID).Return(job, nil)
+				store.EXPECT().StartDiscoveryJob(gomock.Any(), jobID).Return(tc.err)
+
+				req := httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/start", nil)
+				w := httptest.NewRecorder()
+				route(h).ServeHTTP(w, req)
+
+				require.Equal(t, tc.status, w.Code, w.Body.String())
+				var resp map[string]any
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+				assert.Contains(t, resp["message"], tc.message)
+			})
+		}
+	})
+
+	t.Run("names the status of a job that cannot start before judging its network", func(t *testing.T) {
+		h, store, ctrl := newDiscoveryHandlerMock(t)
+		defer ctrl.Finish()
+
+		jobID := uuid.New()
+		job := buildDiscoveryJob(jobID, "failed", now)
+		_, wide, err := net.ParseCIDR("198.18.0.0/15")
+		require.NoError(t, err)
+		job.Network = db.NetworkAddr{IPNet: *wide}
+		store.EXPECT().GetDiscoveryJob(gomock.Any(), jobID).Return(job, nil)
+
+		req := httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/start", nil)
+		w := httptest.NewRecorder()
+		route(h).ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, `discovery job is in state "failed", expected "pending"`, resp["message"])
+	})
+
 	t.Run("returns 400 when the job's network is larger than the discovery limit", func(t *testing.T) {
 		h, store, ctrl := newDiscoveryHandlerMock(t)
 		defer ctrl.Finish()
