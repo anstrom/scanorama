@@ -396,6 +396,7 @@ type Host struct {
 	StatusChangedAt   *time.Time `db:"status_changed_at" json:"status_changed_at,omitempty"`
 	PreviousStatus    *string    `db:"previous_status" json:"previous_status,omitempty"`
 	TimeoutCount      int        `db:"timeout_count" json:"timeout_count"`
+	LastTimeoutAt     *time.Time `db:"last_timeout_at" json:"-"`
 	ResponseTimeMinMS *int       `db:"response_time_min_ms" json:"response_time_min_ms,omitempty"`
 	ResponseTimeMaxMS *int       `db:"response_time_max_ms" json:"response_time_max_ms,omitempty"`
 	ResponseTimeAvgMS *int       `db:"response_time_avg_ms" json:"response_time_avg_ms,omitempty"`

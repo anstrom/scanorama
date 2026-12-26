@@ -663,6 +663,8 @@ func mergeHostScalarFields(
 			ip_address  = CASE WHEN $3 THEN s.ip_address ELSE t.ip_address END,
 			ip_vacated  = CASE WHEN $3 THEN FALSE ELSE t.ip_vacated END,
 			status      = CASE WHEN $3 THEN s.status ELSE t.status END,
+			timeout_count   = CASE WHEN $3 THEN s.timeout_count ELSE t.timeout_count END,
+			last_timeout_at = CASE WHEN $3 THEN s.last_timeout_at ELSE t.last_timeout_at END,
 			hostname    = COALESCE(NULLIF(t.hostname, ''), s.hostname),
 			hostname_source = CASE
 				WHEN COALESCE(t.hostname, '') <> '' THEN t.hostname_source

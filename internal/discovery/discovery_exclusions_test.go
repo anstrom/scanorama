@@ -61,7 +61,7 @@ func TestScanNetwork_SkipsExcludedTargets(t *testing.T) {
 	expectKnownHostSeen(mock, "10.0.1.1")
 	mock.ExpectExec(`WITH updated AS`).
 		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/28",
-			pq.Array([]string{"10.0.1.1"}), runID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).
+			pq.Array([]string{"10.0.1.1"}), runID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"}), 1).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	found, err := engine.ScanNetwork(context.Background(),
@@ -126,7 +126,7 @@ func TestRunDiscovery_KeepsExcludedHostsFromGoingGone(t *testing.T) {
 	expectKnownHostSeen(mock, "10.0.1.1")
 	mock.ExpectExec(`WITH updated AS`).
 		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/28",
-			pq.Array([]string{"10.0.1.1"}), job.ID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).
+			pq.Array([]string{"10.0.1.1"}), job.ID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"}), 1).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`INSERT INTO discovery_jobs`).WillReturnResult(sqlmock.NewResult(1, 1))
 

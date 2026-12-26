@@ -131,7 +131,7 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 
 // UpsertForScan atomically inserts a new host by IP address, or — if a host
 // with that address already exists — updates its status, last_seen timestamp
-// and hostname. It returns the complete host row so callers can link scan
+// and hostname and resets timeout_count. It returns the complete host row so callers can link scan
 // results without a separate SELECT.
 //
 // seenMAC is the MAC that answered the scan, empty when the scan saw none. A
@@ -151,6 +151,7 @@ func (r *HostRepository) UpsertForScan(
 		DO UPDATE SET
 			status    = EXCLUDED.status,
 			last_seen  = NOW(),
+			timeout_count = 0,
 			hostname   = COALESCE(EXCLUDED.hostname, hosts.hostname)
 		WHERE ` + noMACConflictSQL + `
 			OR hosts.mac_address = NULLIF($4, '')::macaddr
@@ -236,56 +237,69 @@ func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) err
 	return nil
 }
 
-// MarkGoneHosts marks previously-up hosts within networkCIDR as "gone" if
-// their IP address is not in discoveredIPs. It is called at the end of a
+// consecutiveMissesSQL is the number of discovery runs in a row, this one
+// included, that got no answer from the host. A host seen after its last miss,
+// by discovery or a scan, starts over.
+const consecutiveMissesSQL = `CASE
+	WHEN last_timeout_at IS NULL OR last_timeout_at < last_seen THEN 1
+	ELSE timeout_count + 1 END`
+
+// MarkGoneHosts records a miss for the "up" and "gone" hosts within networkCIDR
+// whose IP address is not in discoveredIPs, and marks the up ones "gone" once
+// they have missed minMisses runs in a row. It is called at the end of a
 // discovery run so that hosts that didn't respond are distinguished from hosts
 // that are merely down. Hosts inside excludedCIDRs were not probed, so they
 // are left alone.
 //
 // Hosts that are already "gone" are not transitioned again (the status CASE
 // keeps them as "gone"), but their timeout_count is still incremented so
-// consecutive misses are tracked. When a host responds again the discovery
-// engine resets timeout_count to 0 via the upsert path.
+// consecutive misses are tracked.
 //
 // The database trigger track_host_status_change fires only when status
 // actually changes (up → gone), so it records the transition in
 // host_status_events and updates previous_status / status_changed_at
 // automatically without any extra work here.
 //
-// A row is also inserted into host_timeout_events for every affected host so
-// the frontend can surface an accurate "last timed out" timestamp and a full
-// per-host miss history without reconstructing it from the status-change log.
+// A row is also inserted into host_timeout_events for every host that is gone
+// after the run. A discovery's diff and activity list the hosts of these rows
+// as gone, so a host that stays up for now gets none.
 //
-// Returns the number of rows updated (newly gone + already gone).
+// Returns the number of gone hosts (newly gone + already gone).
 func (r *HostRepository) MarkGoneHosts(
 	ctx context.Context,
 	networkCIDR string,
 	discoveredIPs []string,
 	excludedCIDRs []string,
 	discoveryRunID uuid.UUID,
+	minMisses int,
 ) (int, error) {
 	// A NULL array would make the NOT ... ANY test NULL and skip every host.
+	if discoveredIPs == nil {
+		discoveredIPs = []string{}
+	}
 	if excludedCIDRs == nil {
 		excludedCIDRs = []string{}
 	}
 
 	// A single CTE atomically updates the hosts and inserts one timeout event
-	// per affected row, keyed to the discovery run that triggered the miss.
+	// per gone host, keyed to the discovery run that triggered the miss.
 	query := `
 		WITH updated AS (
 			UPDATE hosts
-			   SET status        = CASE WHEN status = $1 THEN $2 ELSE status END,
-			       timeout_count = timeout_count + 1
+			   SET status          = CASE WHEN ` + consecutiveMissesSQL + ` >= $7::int THEN $2 ELSE status END,
+			       timeout_count   = ` + consecutiveMissesSQL + `,
+			       last_timeout_at = NOW()
 			 WHERE ip_address <<= $3::cidr
 			   AND NOT ip_vacated
 			   AND status        IN ($1, $2)
 			   AND NOT (ip_address = ANY($4::inet[]))
 			   AND NOT (ip_address <<= ANY($6::cidr[]))
-			RETURNING id
+			RETURNING id, status
 		)
 		INSERT INTO host_timeout_events (host_id, source, discovery_run_id)
 		SELECT id, 'discovery', $5
-		FROM updated`
+		FROM updated
+		WHERE status = $2`
 
 	result, err := r.db.ExecContext(ctx, query,
 		HostStatusUp,
@@ -294,6 +308,7 @@ func (r *HostRepository) MarkGoneHosts(
 		pq.Array(discoveredIPs),
 		discoveryRunID,
 		pq.Array(excludedCIDRs),
+		minMisses,
 	)
 	if err != nil {
 		return 0, sanitizeDBError("mark gone hosts", err)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"os"
 	"strconv"
 	"testing"
@@ -106,4 +107,74 @@ func TestScanNetwork_APIRunMarksMissingHostGone_Integration(t *testing.T) {
 	assert.Equal(t, missing, diff.GoneHosts[0].IPAddress)
 	assert.Empty(t, diff.NewHosts)
 	assert.Equal(t, 1, diff.UnchangedCount)
+}
+
+// When the only host of a network stops answering, it goes gone after
+// silentSweepsBeforeGone silent sweeps in a row. A scan that sees the host in
+// between starts the count over (#1768).
+func TestScanNetwork_SilentNetworkGoesGone_Integration(t *testing.T) {
+	database := connectIntegrationDB(t)
+	ctx := context.Background()
+	ip := fmt.Sprintf("198.18.%d.%d", rand.IntN(256), 1+rand.IntN(254)) //nolint:gosec // test data
+	cidr := ip + "/32"
+	_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1`, ip)
+	require.NoError(t, err)
+	repo := db.NewDiscoveryRepository(database)
+	require.NoError(t, repo.InsertDiscoveredHost(ctx,
+		&db.DiscoveredHost{IPAddress: ip, Status: db.HostStatusUp, Method: methodPing}))
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1`, ip)
+	})
+
+	silentNmap(t, 1, "")
+	engine := NewEngine(database)
+	engine.rawSockets = rawSockets(true)
+	// silentRun runs one silent sweep, and returns how many hosts its diff
+	// lists as gone.
+	silentRun := func() int {
+		t.Helper()
+		job, err := repo.CreateDiscoveryJob(ctx, db.CreateDiscoveryJobInput{Networks: []string{cidr}, Method: methodPing})
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, _ = database.ExecContext(context.Background(), `DELETE FROM discovery_jobs WHERE id = $1`, job.ID)
+		})
+		_, err = engine.ScanNetwork(ctx, &Config{Network: cidr, Method: methodPing}, job.ID)
+		require.NoError(t, err)
+		_, err = database.ExecContext(ctx,
+			`UPDATE discovery_jobs SET status = 'completed', completed_at = NOW() WHERE id = $1`, job.ID)
+		require.NoError(t, err)
+		diff, err := repo.GetDiscoveryDiff(ctx, job.ID)
+		require.NoError(t, err)
+		return len(diff.GoneHosts)
+	}
+	requireHost := func(wantStatus string, wantMisses int) {
+		t.Helper()
+		var status string
+		var misses int
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT status, timeout_count FROM hosts WHERE ip_address = $1`, ip).Scan(&status, &misses))
+		require.Equal(t, wantStatus, status)
+		require.Equal(t, wantMisses, misses)
+	}
+
+	for miss := 1; miss < silentSweepsBeforeGone; miss++ {
+		assert.Zero(t, silentRun(), "a host that is still up is not listed as gone")
+		requireHost(db.HostStatusUp, miss)
+	}
+
+	_, err = db.NewHostRepository(database).UpsertForScan(ctx, db.IPAddr{IP: net.ParseIP(ip)}, db.HostStatusUp, "", "")
+	require.NoError(t, err)
+	requireHost(db.HostStatusUp, 0)
+	for miss := 1; miss < silentSweepsBeforeGone; miss++ {
+		assert.Zero(t, silentRun())
+		requireHost(db.HostStatusUp, miss)
+	}
+	assert.Equal(t, 1, silentRun())
+	requireHost(db.HostStatusGone, silentSweepsBeforeGone)
+
+	// A host back up after a scan is not gone again after one silent sweep.
+	_, err = db.NewHostRepository(database).UpsertForScan(ctx, db.IPAddr{IP: net.ParseIP(ip)}, db.HostStatusUp, "", "")
+	require.NoError(t, err)
+	assert.Zero(t, silentRun())
+	requireHost(db.HostStatusUp, 1)
 }

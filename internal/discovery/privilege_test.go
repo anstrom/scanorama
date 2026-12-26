@@ -68,11 +68,11 @@ func TestNmapDiscoveryWithTargets_PrivilegedWhenNmapHasRawSockets(t *testing.T) 
 	argsFile := argRecordingNmap(t)
 	engine := &Engine{rawSockets: rawSockets(true)}
 
-	_, unprivileged, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	result, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.1"}, &Config{Method: methodARP}, time.Minute)
 
 	require.NoError(t, err)
-	assert.False(t, unprivileged)
+	assert.False(t, result.unprivileged)
 	args := readArgs(t, argsFile)
 	assert.Contains(t, args, "--privileged")
 	assert.Contains(t, args, "-PR")
@@ -82,11 +82,11 @@ func TestNmapDiscoveryWithTargets_UnprivilegedWithoutRawSockets(t *testing.T) {
 	argsFile := argRecordingNmap(t)
 	engine := &Engine{rawSockets: rawSockets(false)}
 
-	_, unprivileged, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	result, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.1"}, &Config{Method: methodPing}, time.Minute)
 
 	require.NoError(t, err)
-	assert.True(t, unprivileged, "the run reports it fell back to TCP connect probes")
+	assert.True(t, result.unprivileged, "the run reports it fell back to TCP connect probes")
 	args := readArgs(t, argsFile)
 	assert.Contains(t, args, "--unprivileged")
 	assert.NotContains(t, args, "--privileged")
@@ -107,12 +107,12 @@ esac
 printf '%s' '`+xml+`'`)
 	engine := &Engine{rawSockets: rawSockets(true)}
 
-	results, unprivileged, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	result, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.1"}, &Config{Method: methodPing}, time.Minute)
 
 	require.NoError(t, err)
-	assert.True(t, unprivileged)
-	require.Len(t, results, 1)
+	assert.True(t, result.unprivileged)
+	require.Len(t, result.hosts, 1)
 	raw, err := os.ReadFile(calls)
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
@@ -134,7 +134,7 @@ exec sleep 30`)
 	engine := &Engine{rawSockets: rawSockets(true)}
 
 	start := time.Now()
-	_, _, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	_, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.1"}, &Config{Method: methodPing}, 2*time.Second)
 
 	require.Error(t, err)
@@ -151,7 +151,7 @@ echo "Failed to resolve given hostname/IP" >&2
 exit 1`)
 	engine := &Engine{rawSockets: rawSockets(true)}
 
-	_, _, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	_, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.1"}, &Config{Method: methodPing}, time.Minute)
 
 	require.Error(t, err)
