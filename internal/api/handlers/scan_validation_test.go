@@ -42,6 +42,8 @@ func TestScanHandler_CreateScan_TargetSize(t *testing.T) {
 		{"IPv4 above /16", []string{"10.0.0.0/15"}, "too large"},
 		{"IPv6 above /112", []string{"fd00::/111"}, "too large"},
 		{"IPv6 /64", []string{"fd00::/64"}, "too large"},
+		{"octet range like a /8", []string{"10.0-255.0-255.0-255"}, "too large"},
+		{"octet range out of bounds", []string{"192.0.2.0-300"}, "not a valid IP address, octet range"},
 		{"two IPv4 /16s", []string{"10.0.0.0/16", "10.1.0.0/16"}, "in total"},
 		{"two IPv6 /112s", []string{"fd00::/112", "fd00:1::/112"}, "in total"},
 	}

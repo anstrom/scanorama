@@ -200,8 +200,8 @@ func (h *ScanHandler) ListScans(w http.ResponseWriter, r *http.Request) {
 //	@Description	Create a new network scan job. With profile_id, scan_type, ports and os_detection
 //	@Description	are optional overrides of the profile's values; without it, scan_type and ports are required.
 //	@Description	Returns 400 when enabled network exclusions cover every target.
-//	@Description	Returns 400 when a CIDR target covers more than 65,536 addresses (an IPv4 /16 or IPv6 /112),
-//	@Description	or when all targets together do.
+//	@Description	Returns 400 when a CIDR or octet range target covers more than 65,536 addresses
+//	@Description	(an IPv4 /16 or IPv6 /112), or when all targets together do.
 //	@Tags	Scans
 //	@Accept	json
 //	@Produce	json
@@ -713,7 +713,7 @@ func validateRequestTargets(targets []string) error {
 			return fmt.Errorf("target %d too long (max %d characters)", i+1, services.MaxTargetLength)
 		}
 		if !services.IsValidScanTarget(target) {
-			return fmt.Errorf("target %d: %q is not a valid IP address, CIDR range, or hostname", i+1, target)
+			return fmt.Errorf("target %d: %q is not a valid IP address, octet range, CIDR, or hostname", i+1, target)
 		}
 	}
 	return services.ValidateTargetAddressCount(targets)

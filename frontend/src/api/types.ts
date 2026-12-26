@@ -2284,8 +2284,8 @@ export interface paths {
          * @description Create a new network scan job. With profile_id, scan_type, ports and os_detection
          *     are optional overrides of the profile's values; without it, scan_type and ports are required.
          *     Returns 400 when enabled network exclusions cover every target.
-         *     Returns 400 when a CIDR target covers more than 65,536 addresses (an IPv4 /16 or IPv6 /112),
-         *     or when all targets together do.
+         *     Returns 400 when a CIDR or octet range target covers more than 65,536 addresses
+         *     (an IPv4 /16 or IPv6 /112), or when all targets together do.
          */
         post: operations["createScan"];
         delete?: never;
