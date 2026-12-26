@@ -4,13 +4,15 @@ import { WsManager } from "../lib/ws";
 import type { WsStatus } from "../lib/ws";
 import { useAuth } from "../lib/auth";
 import { useLogs } from "../api/hooks/use-system";
-import type { LogEntry, LogsParams } from "../api/hooks/use-system";
+import type { LogEntry, LogLevel } from "../api/hooks/use-system";
 import { cn, formatRelativeTime, formatAbsoluteTime } from "../lib/utils";
 import { Skeleton } from "./skeleton";
 
 // ── Constants ──────────────────────────────────────────────────────────────────────────────
 
 const MAX_WS_ENTRIES = 500;
+
+const LOG_LEVELS = ["debug", "info", "warn", "error"] as const satisfies readonly LogLevel[];
 
 // ── Helpers ────────────────────────────────────────────────────────────────────────────────
 
@@ -115,10 +117,9 @@ function LogEntryRow({ entry, rowKey, expanded, onToggle }: LogEntryRowProps) {
 // ── Main component ─────────────────────────────────────────────────────────────────────────────
 
 export function LogViewer() {
-  const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set());
+  const [selectedLevels, setSelectedLevels] = useState<Set<LogLevel>>(new Set());
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [page, setPage] = useState(1);
   const [wsEntries, setWsEntries] = useState<LogEntry[]>([]);
   const [autoScroll, setAutoScroll] = useState(true);
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
@@ -153,42 +154,50 @@ export function LogViewer() {
   // ── Debounce search ──────────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput);
-      setPage(1);
-    }, 300);
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
   // ── Level filter handlers ─────────────────────────────────────────────────────────────────────────────
 
-  const toggleLevel = useCallback((level: string) => {
+  const toggleLevel = useCallback((level: LogLevel) => {
     setSelectedLevels((prev) => {
       const next = new Set(prev);
       if (next.has(level)) next.delete(level);
       else next.add(level);
       return next;
     });
-    setPage(1);
   }, []);
 
   const clearLevels = useCallback(() => {
     setSelectedLevels(new Set());
-    setPage(1);
   }, []);
 
   // ── REST query ────────────────────────────────────────────────────────────────────────────────
 
-  const params = useMemo<LogsParams>(
-    () => ({
-      page,
-      page_size: 50,
-      ...(debouncedSearch !== "" && { search: debouncedSearch }),
-    }),
-    [page, debouncedSearch],
-  );
+  // The live connection's entries are filtered here; without them the server
+  // filters, as each response holds only one page of its entries.
+  const isLive = status === "connected";
+  const showLiveEntries = isLive && wsEntries.length > 0;
 
-  const { data: restData, isLoading } = useLogs(params);
+  const {
+    data: restData,
+    isLoading,
+    isError,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useLogs(
+    {
+      levels:
+        selectedLevels.size > 0
+          ? LOG_LEVELS.filter((level) => selectedLevels.has(level))
+          : undefined,
+      search: debouncedSearch || undefined,
+    },
+    { enabled: !showLiveEntries },
+  );
 
   // ── WS subscriptions ─────────────────────────────────────────────────────────────────────────────
   //
@@ -233,20 +242,15 @@ export function LogViewer() {
 
   // ── Displayed entries ──────────────────────────────────────────────────────────────────────────────
 
-  const isLive = status === "connected";
-
-  const levelMatches = useCallback(
-    (entry: LogEntry) =>
-      selectedLevels.size === 0 ||
-      selectedLevels.has(entry.level.toLowerCase()),
-    [selectedLevels],
-  );
-
   const displayEntries = useMemo<LogEntry[]>(() => {
-    if (isLive && wsEntries.length > 0) {
-      // Client-side filter when WS is providing data
+    if (showLiveEntries) {
       return wsEntries.filter((entry) => {
-        if (!levelMatches(entry)) return false;
+        if (
+          selectedLevels.size > 0 &&
+          !selectedLevels.has(entry.level.toLowerCase() as LogLevel)
+        ) {
+          return false;
+        }
         if (
           debouncedSearch !== "" &&
           !entry.message.toLowerCase().includes(debouncedSearch.toLowerCase())
@@ -256,13 +260,13 @@ export function LogViewer() {
         return true;
       });
     }
-    // Fall back to REST — apply client-side level filter
-    return (restData?.data ?? []).filter(levelMatches);
-  }, [isLive, wsEntries, restData, levelMatches, debouncedSearch]);
+    return restData?.pages.flatMap((page) => page.data) ?? [];
+  }, [showLiveEntries, wsEntries, restData, selectedLevels, debouncedSearch]);
 
-  const pagination = restData?.pagination;
-  const hasMore =
-    !isLive && pagination !== undefined && page < pagination.total_pages;
+  // Also when a refetch failed and an earlier response is still shown. A failure
+  // to load more is reported beside its button instead.
+  const loadFailed = !showLiveEntries && isError && !isFetchNextPageError;
+  const hasMore = !isLive && hasNextPage;
 
   // ── Expand/collapse attrs ─────────────────────────────────────────────────────────────────────────────
 
@@ -300,7 +304,7 @@ export function LogViewer() {
           </button>
 
           {/* Individual level pills */}
-          {(["debug", "info", "warn", "error"] as const).map((level) => (
+          {LOG_LEVELS.map((level) => (
             <button
               key={level}
               onClick={() => toggleLevel(level)}
@@ -358,6 +362,14 @@ export function LogViewer() {
         </label>
       </div>
 
+      {loadFailed && (
+        <p role="alert" className="text-xs text-danger">
+          {restData === undefined
+            ? "Failed to load log entries."
+            : "Failed to load log entries. What is shown may be out of date."}
+        </p>
+      )}
+
       {/* Log entries list */}
       <div
         ref={listRef}
@@ -377,7 +389,7 @@ export function LogViewer() {
         )}
 
         {/* Empty state */}
-        {!isLoading && displayEntries.length === 0 && (
+        {!isLoading && !loadFailed && displayEntries.length === 0 && (
           <div className="flex items-center justify-center py-12 text-text-muted text-xs font-sans">
             No log entries found
           </div>
@@ -401,9 +413,10 @@ export function LogViewer() {
 
       {/* Load more */}
       {hasMore && (
-        <div className="flex justify-center pt-1">
+        <div className="flex items-center justify-center gap-2 pt-1">
           <button
-            onClick={() => setPage((p) => p + 1)}
+            onClick={() => void fetchNextPage()}
+            disabled={isFetchingNextPage}
             className={cn(
               "px-3 py-1 text-xs rounded border border-border",
               "text-text-secondary hover:text-text-primary hover:bg-surface-raised",
@@ -411,12 +424,17 @@ export function LogViewer() {
             )}
           >
             Load more
-            {pagination !== undefined && (
+            {restData !== undefined && (
               <span className="ml-1.5 text-text-muted">
-                ({page} / {pagination.total_pages})
+                ({restData.pages.length} / {restData.pages.at(-1)?.pagination.total_pages})
               </span>
             )}
           </button>
+          {isFetchNextPageError && (
+            <span role="alert" className="text-xs text-danger">
+              Failed to load more entries.
+            </span>
+          )}
         </div>
       )}
     </div>

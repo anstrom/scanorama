@@ -1,7 +1,7 @@
 import { waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
-import { useHealth, useVersion, useStatus, useSNMPCredentialWarnings } from "./use-system";
+import { newestTime, useHealth, useVersion, useStatus, useSNMPCredentialWarnings } from "./use-system";
 
 vi.mock("../client", () => ({
   api: {
@@ -269,5 +269,24 @@ describe("useSNMPCredentialWarnings", () => {
     mockGet.mockResolvedValue(fail());
     const { result } = renderHookWithQuery(useSNMPCredentialWarnings);
     await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("newestTime", () => {
+  const entry = (time: string) => ({ time, level: "info", message: "m" });
+
+  it.each([
+    ["a later entry that is not the first", "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z"],
+    ["differences below a millisecond", "2026-01-01T00:00:01.8431513Z", "2026-01-01T00:00:01.84364668Z"],
+    ["a fraction whose trailing zeros were left out", "2026-01-01T00:00:01.12Z", "2026-01-01T00:00:01.1200001Z"],
+    ["a whole second", "2026-01-01T00:00:01Z", "2026-01-01T00:00:01.000000001Z"],
+    ["different offsets", "2026-01-01T02:00:00+02:00", "2026-01-01T00:00:01Z"],
+  ])("finds %s", (_case, older, newer) => {
+    expect(newestTime([entry(older), entry(newer)])).toBe(newer);
+    expect(newestTime([entry(newer), entry(older)])).toBe(newer);
+  });
+
+  it("is undefined without entries", () => {
+    expect(newestTime([])).toBeUndefined();
   });
 });
