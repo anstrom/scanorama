@@ -29,20 +29,20 @@ func discardLogger() *slog.Logger {
 // ── mock implementations ──────────────────────────────────────────────────────
 
 type mockSmartHostRepo struct {
-	countExcludedFn func(db.HostFilters) (int, error)
-	getHostFn       func(ctx context.Context, id uuid.UUID) (*db.Host, error)
-	listHostsFn     func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
+	batchSkipsFn func(db.HostFilters) ([]db.BatchSkip, error)
+	getHostFn    func(ctx context.Context, id uuid.UUID) (*db.Host, error)
+	listHostsFn  func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	// refreshedDeviceTypes records RefreshDeviceType calls.
 	refreshedDeviceTypes []uuid.UUID
 }
 
-func (m *mockSmartHostRepo) CountBatchExclusions(
+func (m *mockSmartHostRepo) BatchSkips(
 	_ context.Context, f db.HostFilters, _ int, _ *time.Time,
-) (int, error) {
-	if m.countExcludedFn != nil {
-		return m.countExcludedFn(f)
+) ([]db.BatchSkip, error) {
+	if m.batchSkipsFn != nil {
+		return m.batchSkipsFn(f)
 	}
-	return 0, nil
+	return nil, nil
 }
 
 func (m *mockSmartHostRepo) GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error) {

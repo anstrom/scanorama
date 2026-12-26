@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/osfamily"
@@ -74,25 +75,47 @@ func (r *HostRepository) slowTargetsForFilter(ctx context.Context, f *HostFilter
 	return kept, nil
 }
 
-// CountBatchExclusions counts up hosts removed before the Smart batch page
-// limit. A host matching both rules counts once. Match the same score OR
-// staleness criteria applied to the remaining hosts by the service.
-func (r *HostRepository) CountBatchExclusions(
+// BatchSkip is an up host that a Smart batch skips before its page limit.
+type BatchSkip struct {
+	HostID uuid.UUID
+	// Vacated is set when another host holds the host's address. Otherwise an
+	// exclusion f asks for covers the host.
+	Vacated bool
+}
+
+// BatchSkips returns the up hosts in scope f that a Smart batch skips: those
+// whose address another host holds, and those f excludes as slow or from
+// scheduled scans. A host matching several rules is returned once. Match the
+// same score OR staleness criteria applied to the remaining hosts by the service.
+func (r *HostRepository) BatchSkips(
 	ctx context.Context, f HostFilters, score int, staleBefore *time.Time,
-) (int, error) {
+) ([]BatchSkip, error) {
 	const query = `
-		SELECT COUNT(*) FROM hosts h
+		SELECT h.id, h.ip_vacated FROM hosts h
 		WHERE h.status = 'up'
 		  AND ($1 = '' OR h.ip_address <<= NULLIF($1, '')::cidr)
 		  AND ($2 = '' OR h.os_family = $2)
 		  AND (($3 = 0 AND $4::timestamptz IS NULL) OR h.knowledge_score < $3 OR h.last_seen < $4)
-		  AND (($5 AND h.exclude_scheduled_scans) OR ($6 AND EXISTS (
-		    SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)))`
-	var count int
-	err := r.db.QueryRowContext(ctx, query, f.Network, osfamily.Canonical(f.OSFamily),
-		score, staleBefore, f.ScheduledScan, f.ExcludeSlow).Scan(&count)
+		  AND (h.ip_vacated OR ($5 AND h.exclude_scheduled_scans) OR ($6 AND EXISTS (
+		    SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)))
+		ORDER BY h.id`
+	rows, err := r.db.QueryContext(ctx, query, f.Network, osfamily.Canonical(f.OSFamily),
+		score, staleBefore, f.ScheduledScan, f.ExcludeSlow)
 	if err != nil {
-		return 0, sanitizeDBError("count batch exclusions", err)
+		return nil, sanitizeDBError("list batch skips", err)
 	}
-	return count, nil
+	defer func() { _ = rows.Close() }()
+
+	skips := make([]BatchSkip, 0)
+	for rows.Next() {
+		var skip BatchSkip
+		if err := rows.Scan(&skip.HostID, &skip.Vacated); err != nil {
+			return nil, sanitizeDBError("list batch skips", err)
+		}
+		skips = append(skips, skip)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("list batch skips", err)
+	}
+	return skips, nil
 }

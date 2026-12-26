@@ -17,8 +17,12 @@ func TestSmartBatchScheduledExclusion(t *testing.T) {
 	svc := newTestService(false, false)
 	svc.hostRepo = &mockSmartHostRepo{
 		getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return host, nil },
+		batchSkipsFn: func(f db.HostFilters) ([]db.BatchSkip, error) {
+			assert.True(t, f.ScheduledScan)
+			return []db.BatchSkip{{HostID: host.ID}}, nil
+		},
 		listHostsFn: func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
-			assert.True(t, f.ScheduledScan, "apply the exclusion before limiting the batch")
+			assert.Equal(t, []uuid.UUID{host.ID}, f.ExcludeIDs, "apply the exclusion before limiting the batch")
 			return []*db.Host{}, 0, nil
 		},
 	}

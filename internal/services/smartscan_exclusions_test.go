@@ -205,34 +205,47 @@ func TestQueueBatchExcludeSlow(t *testing.T) {
 	assert.Equal(t, 1, created)
 }
 
-func TestBatchNetworkExclusionCounts(t *testing.T) {
+// A batch over a scope decides which hosts it skips in one read, and lists the
+// rest without them, so a flag that changes in between cannot count a host twice.
+func TestQueueBatch_ScopeSkipsAreDecidedOnce(t *testing.T) {
 	const network = "192.0.2.0/24"
 	for _, filter := range []BatchFilter{
 		{NetworkCIDR: network, ExcludeSlow: true},
 		{NetworkCIDR: network, Source: db.ScanSourceScheduled},
+		{NetworkCIDR: network},
 	} {
+		excluded, vacated, eligible := uuid.New(), uuid.New(), hostUp("192.0.2.12")
 		svc := newTestService(false, false)
+		svc.scanRepo = &mockSmartScanRepo{createScanFn: (&fakeScanJobs{}).createScan}
+		svc.dispatcher = stubEnqueuer{}
 		repo := &mockSmartHostRepo{
-			countExcludedFn: func(f db.HostFilters) (int, error) {
+			batchSkipsFn: func(f db.HostFilters) ([]db.BatchSkip, error) {
+				assert.Equal(t, "up", f.Status)
 				assert.Equal(t, network, f.Network)
 				assert.Equal(t, filter.ExcludeSlow, f.ExcludeSlow)
 				assert.Equal(t, filter.Source == db.ScanSourceScheduled, f.ScheduledScan)
-				return 2, nil
+				return []db.BatchSkip{{HostID: excluded}, {HostID: vacated, Vacated: true}}, nil
 			},
 			listHostsFn: func(_ context.Context, f *db.HostFilters, _, limit int) ([]*db.Host, int64, error) {
 				assert.Equal(t, maxBatchHostsQuery, limit)
-				assert.Equal(t, filter.ExcludeSlow, f.ExcludeSlow)
-				assert.Equal(t, filter.Source == db.ScanSourceScheduled, f.ScheduledScan)
-				return []*db.Host{}, 0, nil
+				assert.Equal(t, &db.HostFilters{
+					Status: "up", Network: network, ExcludeIDs: []uuid.UUID{excluded, vacated},
+				}, f)
+				return []*db.Host{eligible}, 1, nil
 			},
 		}
 		svc.hostRepo = repo
 		result, err := svc.QueueBatch(context.Background(), filter)
 		require.NoError(t, err)
-		assert.Equal(t, 2, result.Excluded)
+		assert.Equal(t, 1, result.Queued)
 		assert.Equal(t, 2, result.Skipped)
-		assert.Zero(t, result.Queued)
-		repo.countExcludedFn = func(db.HostFilters) (int, error) { return 0, context.Canceled }
+		assert.Equal(t, 1, result.Excluded)
+		assert.Equal(t, 1, result.Vacated)
+		assert.Contains(t, result.Details, BatchDetailEntry{
+			HostID: vacated.String(), Stage: stageSkip, Reason: reasonHostVacated,
+		})
+
+		repo.batchSkipsFn = func(db.HostFilters) ([]db.BatchSkip, error) { return nil, context.Canceled }
 		_, err = svc.QueueBatch(context.Background(), filter)
 		require.ErrorIs(t, err, context.Canceled)
 	}

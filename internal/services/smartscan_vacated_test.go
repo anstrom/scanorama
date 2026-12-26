@@ -91,6 +91,51 @@ func TestQueueBatch_SkipsVacatedHosts(t *testing.T) {
 	}
 }
 
+// Another host holds the address whatever else covers the host, so that is the
+// one reason it is counted under.
+func TestQueueBatch_VacatedHostCountsOnce(t *testing.T) {
+	host := hostVacated("192.0.2.10")
+	host.SlowScan, host.ExcludeScheduledScans = true, true
+	svc := newDedupeSvc(t, &fakeScanJobs{}, host)
+
+	result, err := svc.QueueBatch(context.Background(), BatchFilter{
+		HostIDs: []uuid.UUID{host.ID}, ExcludeSlow: true, Source: db.ScanSourceScheduled,
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, &BatchResult{Skipped: 1, Vacated: 1, Details: []BatchDetailEntry{
+		{HostID: host.ID.String(), Stage: stageSkip, Reason: reasonHostVacated},
+	}}, result)
+}
+
+// A batch of selected hosts stops at its limit. The hosts after it are not
+// looked at, whatever the reason they would be skipped for.
+func TestQueueBatch_LimitLeavesLaterHostsOut(t *testing.T) {
+	gone, slow, excluded := hostUp("192.0.2.20"), hostUp("192.0.2.21"), hostUp("192.0.2.22")
+	gone.Status = hostStatusGone
+	slow.SlowScan = true
+	for name, later := range map[string]*db.Host{
+		"vacated": hostVacated("192.0.2.10"), "gone": gone, "slow": slow, "excluded": excluded,
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := hostUp("192.0.2.12")
+			svc := withExclusions(newDedupeSvc(t, &fakeScanJobs{}, first, later), "192.0.2.22/32")
+
+			result, err := svc.QueueBatch(context.Background(), BatchFilter{
+				HostIDs: []uuid.UUID{first.ID, later.ID}, Limit: 1, ExcludeSlow: true,
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, 1, result.Queued)
+			assert.Zero(t, result.Skipped)
+			assert.Zero(t, result.Excluded)
+			assert.Zero(t, result.Vacated)
+			require.Len(t, result.Details, 1)
+			assert.Equal(t, first.ID.String(), result.Details[0].HostID)
+		})
+	}
+}
+
 func TestReEvaluateHosts_DoesNotAutoQueueVacatedHosts(t *testing.T) {
 	jobs := &fakeScanJobs{}
 	vacated, other := hostVacated("192.0.2.10"), hostUp("192.0.2.12")
