@@ -145,7 +145,8 @@ func (t *tools) addReadTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_network_summary",
 		Description: "How hosts are distributed by device type, OS family and status, for the whole " +
-			"inventory or for one network range. Without a network it also lists the configured networks.",
+			"inventory or for one network range. Without a network it also lists the configured networks, " +
+			"disabled ones included (is_active).",
 		Annotations: readOnly("Get network summary"),
 	}, t.networkSummary)
 }
@@ -583,18 +584,36 @@ func (t *tools) networkSummary(ctx context.Context, _ *mcp.CallToolRequest, in N
 		sortedCounts(byType), sortedCounts(byOS), sortedCounts(byStatus)}, false)
 }
 
+// allNetworks reads the networks, disabled ones included, up to
+// maxSummaryPages pages, and returns them with the number there are.
+func (t *tools) allNetworks(ctx context.Context) ([]db.Network, int64, error) {
+	var all []db.Network
+	for page := 1; ; page++ {
+		q := url.Values{
+			"show_inactive": {"true"}, "page": {strconv.Itoa(page)}, keyPageSize: {strconv.Itoa(maxPageSize)},
+		}
+		var block struct {
+			Data       []db.Network            `json:"data"`
+			Pagination handlers.PaginationInfo `json:"pagination"`
+		}
+		if err := t.c.get(ctx, "/networks", q, &block); err != nil {
+			return nil, 0, err
+		}
+		all = append(all, block.Data...)
+		if page >= block.Pagination.TotalPages || page == maxSummaryPages {
+			return all, block.Pagination.TotalItems, nil
+		}
+	}
+}
+
 // inventorySummary is get_network_summary without a network.
 func (t *tools) inventorySummary(ctx context.Context) (*mcp.CallToolResult, any, error) {
 	var stats handlers.StatsSummaryResponse
 	if err := t.c.get(ctx, "/stats/summary", nil, &stats); err != nil {
 		return nil, nil, err
 	}
-	var networks struct {
-		Data       []db.Network            `json:"data"`
-		Pagination handlers.PaginationInfo `json:"pagination"`
-	}
-	q := url.Values{keyPageSize: {strconv.Itoa(maxPageSize)}}
-	if err := t.c.get(ctx, "/networks", q, &networks); err != nil {
+	networks, totalNetworks, err := t.allNetworks(ctx)
+	if err != nil {
 		return nil, nil, err
 	}
 	type networkText struct {
@@ -606,9 +625,9 @@ func (t *tools) inventorySummary(ctx context.Context) (*mcp.CallToolResult, any,
 		IsActive     bool         `json:"is_active"`
 		UserSupplied *networkText `json:"user_supplied,omitempty"`
 	}
-	nets := make([]network, 0, len(networks.Data))
-	for i := range networks.Data {
-		n := &networks.Data[i]
+	nets := make([]network, 0, len(networks))
+	for i := range networks {
+		n := &networks[i]
 		row := network{ID: n.ID.String(), CIDR: n.CIDR.String(), IsActive: n.IsActive}
 		if name := clean(n.Name); name != "" {
 			row.UserSupplied = &networkText{Name: name}
@@ -624,6 +643,6 @@ func (t *tools) inventorySummary(ctx context.Context) (*mcp.CallToolResult, any,
 		NetworksTruncated bool                       `json:"networks_truncated"`
 		Hint              string                     `json:"hint"`
 	}{stats.HostsByStatus, stats.HostsByDeviceType, stats.HostsByOSFamily, nets,
-		networks.Pagination.TotalItems, int64(len(nets)) < networks.Pagination.TotalItems,
+		totalNetworks, int64(len(nets)) < totalNetworks,
 		"Pass a network's CIDR as network for its own distribution."}, true)
 }

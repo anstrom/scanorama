@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -757,6 +758,38 @@ func TestGetNetworkSummary(t *testing.T) {
 		assert.NotContains(t, nets[1], "user_supplied", "no name, no user_supplied object")
 	})
 
+	t.Run("lists disabled networks from every page", func(t *testing.T) {
+		api := newFakeAPI(t)
+		api.json("GET /api/v1/stats/summary", func() any { return map[string]any{} })
+		api.routes["GET /api/v1/networks"] = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+			q := r.URL.Query()
+			all := make([]any, 0, 101)
+			for range 100 {
+				all = append(all, map[string]any{"id": testHostID, "cidr": "192.0.2.0/24", "is_active": true})
+			}
+			// The API leaves disabled networks out unless asked for them.
+			if q.Get("show_inactive") == "true" {
+				all = append(all, map[string]any{"id": testHostID, "cidr": "198.51.100.0/24", "is_active": false})
+			}
+			page, err := strconv.Atoi(q.Get("page"))
+			if err != nil {
+				page = 1
+			}
+			from := min((page-1)*100, len(all))
+			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"data":       all[from:min(from+100, len(all))],
+				"pagination": map[string]any{"total_items": len(all), "total_pages": (len(all) + 99) / 100},
+			}))
+		}
+		cs := connect(t, api, Options{})
+		out := withNotice(t, call(t, cs, "get_network_summary", nil))
+		nets := out["networks"].([]any)
+		require.Len(t, nets, 101)
+		assert.EqualValues(t, 101, out["total_networks"])
+		assert.Equal(t, false, out["networks_truncated"])
+		assert.Equal(t, false, nets[100].(map[string]any)["is_active"])
+	})
+
 	t.Run("one network keeps its order when last_seen changes between pages", func(t *testing.T) {
 		api := newFakeAPI(t)
 		api.routes["GET /api/v1/hosts"] = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -790,6 +823,51 @@ func TestGetNetworkSummary(t *testing.T) {
 			map[string]any{"value": "Linux", "count": float64(100)},
 			map[string]any{"value": "Unknown", "count": float64(1)},
 		}, out["by_os_family"])
+	})
+
+	t.Run("fails rather than list only some networks", func(t *testing.T) {
+		for name, failing := range map[string]string{"first page": "1", "second page": "2"} {
+			t.Run(name, func(t *testing.T) {
+				api := newFakeAPI(t)
+				api.json("GET /api/v1/stats/summary", func() any { return map[string]any{} })
+				api.routes["GET /api/v1/networks"] = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+					if r.URL.Query().Get("page") == failing {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+						"data":       []any{map[string]any{"id": testHostID, "cidr": "192.0.2.0/24"}},
+						"pagination": map[string]any{"total_items": 2, "total_pages": 2},
+					}))
+				}
+				cs := connect(t, api, Options{})
+				res := call(t, cs, "get_network_summary", nil)
+				require.True(t, res.IsError)
+				assert.Contains(t, text(t, res), "500")
+			})
+		}
+	})
+
+	t.Run("lists at most ten pages of networks", func(t *testing.T) {
+		api := newFakeAPI(t)
+		api.json("GET /api/v1/stats/summary", func() any { return map[string]any{} })
+		page := make([]any, 100)
+		for i := range page {
+			page[i] = map[string]any{"id": testHostID, "cidr": "192.0.2.0/24"}
+		}
+		var pages atomic.Int32
+		api.json("GET /api/v1/networks", func() any {
+			pages.Add(1)
+			return map[string]any{
+				"data": page, "pagination": map[string]any{"total_items": 2000, "total_pages": 20},
+			}
+		})
+		cs := connect(t, api, Options{})
+		out := withNotice(t, call(t, cs, "get_network_summary", nil))
+		assert.EqualValues(t, 10, pages.Load())
+		assert.Len(t, out["networks"], 1000)
+		assert.EqualValues(t, 2000, out["total_networks"])
+		assert.Equal(t, true, out["networks_truncated"])
 	})
 }
 

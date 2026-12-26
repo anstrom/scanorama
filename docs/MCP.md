@@ -26,6 +26,10 @@ lists its unknown hosts first, then its low-confidence ones, each group newest d
 `total_unknown` and `total_low_confidence` count the groups; pass `page` up to `total_pages` for the
 rest. Identifying a host moves later ones to earlier pages, so read every page before changing hosts.
 
+`get_network_summary` without a network also lists the configured networks. Disabled ones are
+included, with `is_active: false`, and `total_networks` counts them all. It lists at most 1,000 and
+sets `networks_truncated` when there are more.
+
 Without `--server`, `scanorama mcp` uses `SCANORAMA_SERVER_URL`, or else the API address from the config file.
 If the server's certificate comes from a private CA, set `SCANORAMA_CA_FILE` to the CA's PEM file in the client's
 environment; see [TLS](DEPLOYMENT.md#tls).
