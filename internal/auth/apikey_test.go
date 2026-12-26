@@ -559,6 +559,51 @@ func TestValidateKeyName(t *testing.T) {
 			expectError: true,
 			errorMsg:    "key name contains invalid characters",
 		},
+		{
+			name:        "invalid_utf8_lone_byte",
+			keyName:     "\xff",
+			expectError: true,
+			errorMsg:    "key name is not valid UTF-8",
+		},
+		{
+			name:        "invalid_utf8_truncated_sequence",
+			keyName:     "Test\xe2\x82", // first two bytes of U+20AC
+			expectError: true,
+			errorMsg:    "key name is not valid UTF-8",
+		},
+		{
+			name:        "invalid_utf8_byte_inside_valid_name",
+			keyName:     "Test\xffKey",
+			expectError: true,
+			errorMsg:    "key name is not valid UTF-8",
+		},
+		{
+			name:        "invalid_utf8_over_the_length_limit",
+			keyName:     strings.Repeat("a", 255) + "\xff",
+			expectError: true,
+			errorMsg:    "key name is not valid UTF-8",
+		},
+		{
+			name:        "invalid_utf8_after_control_character",
+			keyName:     "Test\x01\xff",
+			expectError: true,
+			errorMsg:    "key name is not valid UTF-8",
+		},
+		{
+			name:        "unicode_replacement_character",
+			keyName:     "Test\ufffdKey", // U+FFFD typed as a character, not a decoding error
+			expectError: false,
+		},
+		{
+			name:        "max_length_two_byte_characters",
+			keyName:     strings.Repeat("ø", 255),
+			expectError: false,
+		},
+		{
+			name:        "max_length_four_byte_characters",
+			keyName:     strings.Repeat("🔑", 255),
+			expectError: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -566,7 +611,7 @@ func TestValidateKeyName(t *testing.T) {
 			err := validateKeyName(tt.keyName)
 
 			if tt.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
 				if tt.errorMsg != "" {
 					assert.Contains(t, err.Error(), tt.errorMsg)
 				}

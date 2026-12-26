@@ -243,6 +243,12 @@ func validateKeyName(name string) error {
 		return fmt.Errorf("key name cannot be empty")
 	}
 
+	// Checked before the length and the characters: both decode an invalid byte
+	// as U+FFFD, so they would accept the name or report the wrong problem.
+	if !utf8.ValidString(name) {
+		return fmt.Errorf("key name is not valid UTF-8")
+	}
+
 	if utf8.RuneCountInString(name) < MinAPIKeyNameLength {
 		return fmt.Errorf("key name must be at least %d characters", MinAPIKeyNameLength)
 	}
