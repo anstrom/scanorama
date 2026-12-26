@@ -450,6 +450,9 @@ type Host struct {
 	// CertDNSNames are the host's certificate names that DNS resolves to it,
 	// direct names first. Populated by ListHosts only, for display names.
 	CertDNSNames []string `db:"-" json:"-"`
+	// PTRNames are the names in the host's stored PTR records, in name order.
+	// Populated by ListHosts and ListHostIdentities only, for display names.
+	PTRNames []string `db:"-" json:"-"`
 	// CustomName is a user-defined display-name override. When non-null it wins
 	// over any auto-discovered candidate in display_name resolution. Enrichers
 	// never write this column; only the Identity tab's custom-name input does.

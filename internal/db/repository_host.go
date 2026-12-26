@@ -639,13 +639,7 @@ func (r *HostRepository) ListHosts(
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := r.attachDNSZoneNames(ctx, hosts); err != nil {
-		return nil, 0, err
-	}
-	if err := r.attachSNMPNames(ctx, hosts); err != nil {
-		return nil, 0, err
-	}
-	if err := r.attachCertDNSNames(ctx, hosts); err != nil {
+	if err := r.attachNames(ctx, hosts); err != nil {
 		return nil, 0, err
 	}
 
