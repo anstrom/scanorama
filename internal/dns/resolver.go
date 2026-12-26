@@ -30,7 +30,8 @@
 //   - InvalidateAll(ctx)              — truncates the entire dns_cache table.
 //
 // RefreshStale can be called from a background goroutine or scheduled job to
-// proactively re-resolve entries whose TTL has already expired.
+// re-resolve the expired names and addresses of current hosts and to delete
+// entries no host uses.
 //
 // Concurrency
 // -----------
@@ -79,6 +80,12 @@ const (
 	maxFailureTTL = 6 * time.Hour
 	// ttlJitter is how far the TTL of such entries varies, as a fraction.
 	ttlJitter = 0.1
+
+	// unusedEntryAge is how long an entry that no host uses is kept.
+	unusedEntryAge = 3 * 24 * time.Hour
+	// resolverDownAfter is how many lookups in a row must fail during a refresh
+	// to conclude that the resolver is down.
+	resolverDownAfter = 3
 )
 
 // ErrNoRecords is returned by a Lookup method when DNS answered that there are
@@ -212,7 +219,7 @@ func (r *Resolver) LookupHost(ctx context.Context, host string) ([]string, error
 	// Slow path: deduplicate concurrent callers via singleflight.
 	sfKey := "forward:" + host
 	return r.do(sfKey, func() ([]string, error) {
-		return r.resolve(ctx, DirectionForward, host)
+		return r.resolve(ctx, DirectionForward, host, resolvedBefore(cached))
 	})
 }
 
@@ -240,7 +247,7 @@ func (r *Resolver) LookupAddr(ctx context.Context, ip string) (string, error) {
 	// Slow path.
 	sfKey := "reverse:" + ip
 	results, err := r.do(sfKey, func() ([]string, error) {
-		return r.resolve(ctx, DirectionReverse, ip)
+		return r.resolve(ctx, DirectionReverse, ip, resolvedBefore(cached))
 	})
 	if err != nil {
 		return "", err
@@ -276,52 +283,93 @@ func (r *Resolver) InvalidateAll(ctx context.Context) error {
 	return nil
 }
 
-// RefreshStale finds all dns_cache rows whose TTL has expired and
-// re-resolves them.  It is intended to be called from a background goroutine
-// or scheduled job; it respects the supplied context for cancellation.
+// RefreshStale re-resolves the expired names and addresses of current hosts and
+// deletes old entries that no host uses.  It is intended to be called from a
+// background goroutine or scheduled job; it respects the supplied context for
+// cancellation.
+//
+// Keys that have no records or fail are left to the next lookup that asks for
+// them.  When several lookups in a row fail, the resolver is taken to be down:
+// the run ends without caching these failures.
 func (r *Resolver) RefreshStale(ctx context.Context) error {
-	stale, err := r.cache.ListStale(ctx)
+	removed, err := r.cache.DeleteUnused(ctx, unusedEntryAge)
+	if err != nil {
+		return fmt.Errorf("dns: %w", err)
+	}
+	keys, err := r.cache.ListRefreshable(ctx)
 	if err != nil {
 		return fmt.Errorf("dns: failed to query stale entries: %w", err)
 	}
+	// Vary the order, so that a few names that always fail do not make every
+	// run look like an outage.
+	rand.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
 
-	// Collect unique (direction, lookup_key) pairs — a single hostname can
-	// have multiple resolved_value rows (one per A record) and we only want
-	// to re-resolve each key once.
-	type workItem struct {
-		direction Direction
-		key       string
-	}
-	seen := make(map[string]struct{})
-	var work []workItem
-
-	for i := range stale {
-		direction, key := Direction(stale[i].Direction), stale[i].LookupKey
-		dedupeKey := stale[i].Direction + ":" + key
-		if _, exists := seen[dedupeKey]; exists {
-			continue
+	run := refreshRun{resolver: r}
+	for _, key := range keys {
+		if err := contextErr(ctx); err != nil {
+			return err
 		}
-		seen[dedupeKey] = struct{}{}
-		work = append(work, workItem{direction, key})
-	}
-
-	for _, item := range work {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		res := r.lookup(ctx, Direction(key.Direction), key.LookupKey)
+		if err := contextErr(ctx); err != nil {
+			return err
 		}
-		var lookupErr error
-		switch item.direction {
-		case DirectionForward:
-			_, lookupErr = r.LookupHost(ctx, item.key)
-		case DirectionReverse:
-			_, lookupErr = r.LookupAddr(ctx, item.key)
-		}
-		if lookupErr != nil && !errors.Is(lookupErr, ErrNoRecords) {
-			r.logger.Warn("dns: stale refresh failed",
-				"direction", item.direction, "key", item.key, "error", lookupErr)
+		run.add(ctx, res)
+		if run.resolverDown() {
+			r.logger.Warn("dns: cache refresh stopped, the resolver does not answer",
+				"refreshed", run.refreshed, "no_records", run.noRecords, "failed", run.failed, "removed", removed,
+				"left", len(keys)-run.refreshed-run.noRecords-run.failed, "error", res.err)
+			return nil
 		}
 	}
+	run.flush(ctx)
+
+	r.logger.Info("dns: cache refreshed",
+		"refreshed", run.refreshed, "no_records", run.noRecords, "failed", run.failed, "removed", removed)
 	return nil
+}
+
+// refreshRun counts the results of one RefreshStale run.  Failures are held
+// back in unconfirmed until another lookup is answered, because until then the
+// resolver may be down.
+type refreshRun struct {
+	resolver    *Resolver
+	unconfirmed []lookupResult
+
+	refreshed, noRecords, failed int
+}
+
+func (run *refreshRun) add(ctx context.Context, res lookupResult) {
+	if res.failed() {
+		run.unconfirmed = append(run.unconfirmed, res)
+		return
+	}
+	run.flush(ctx)
+	run.store(ctx, res)
+}
+
+func (run *refreshRun) resolverDown() bool {
+	return len(run.unconfirmed) >= resolverDownAfter
+}
+
+// flush stores the failures held back so far.
+func (run *refreshRun) flush(ctx context.Context) {
+	for _, res := range run.unconfirmed {
+		run.store(ctx, res)
+	}
+	run.unconfirmed = nil
+}
+
+func (run *refreshRun) store(ctx context.Context, res lookupResult) {
+	switch {
+	case res.err == nil:
+		run.refreshed++
+	case res.failed():
+		run.failed++
+	default:
+		run.noRecords++
+	}
+	// Only keys that resolved are refreshed.
+	run.resolver.store(ctx, res, true)
 }
 
 // ─── internal helpers ─────────────────────────────────────────────────────────
@@ -367,11 +415,11 @@ func (res *lookupResult) failed() bool {
 }
 
 // resolve performs a live lookup and caches the result.
-func (r *Resolver) resolve(ctx context.Context, dir Direction, key string) ([]string, error) {
+func (r *Resolver) resolve(ctx context.Context, dir Direction, key string, resolvedBefore bool) ([]string, error) {
 	res := r.lookup(ctx, dir, key)
 	// The caller giving up says nothing about the key.
 	if contextErr(ctx) == nil {
-		r.store(ctx, res)
+		r.store(ctx, res, resolvedBefore)
 	}
 	return res.values, res.err
 }
@@ -413,9 +461,10 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 	return res
 }
 
-// store replaces the cached rows of a key with the result of a live lookup.
-// A cache write failure is only logged.
-func (r *Resolver) store(ctx context.Context, res lookupResult) {
+// store replaces the cached rows of a key with the result of a live lookup and
+// warns when a key that resolved before no longer does.  A cache write failure
+// is only logged.
+func (r *Resolver) store(ctx context.Context, res lookupResult, resolvedBefore bool) {
 	answer := db.DNSCacheAnswer{
 		Direction: string(res.direction),
 		LookupKey: res.key,
@@ -433,6 +482,10 @@ func (r *Resolver) store(ctx context.Context, res lookupResult) {
 		answer.TTLSeconds, answer.MaxTTLSeconds = seconds(failureTTL), seconds(maxFailureTTL)
 	default:
 		answer.TTLSeconds, answer.MaxTTLSeconds = seconds(r.negativeTTL), seconds(maxNegativeTTL)
+	}
+	if res.err != nil && resolvedBefore {
+		r.logger.Warn("dns: name or address no longer resolves",
+			"direction", res.direction, "key", res.key, "error", res.err)
 	}
 
 	if err := r.cache.Replace(ctx, &answer); err != nil {
@@ -452,6 +505,11 @@ func contextErr(ctx context.Context) error {
 		return context.DeadlineExceeded
 	}
 	return ctx.Err()
+}
+
+// resolvedBefore reports whether the newest of a key's cache rows has a value.
+func resolvedBefore(entries []*entry) bool {
+	return len(entries) > 0 && entries[0].ResolvedValue != ""
 }
 
 // isNoRecords reports whether a lookup error is DNS answering that the name

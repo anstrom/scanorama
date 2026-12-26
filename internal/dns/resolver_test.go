@@ -2,12 +2,14 @@
 package dns
 
 import (
+	"bytes"
 	"context"
 	"database/sql/driver"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -90,7 +92,8 @@ func freshNegativeRow(dir Direction, key string) *sqlmock.Rows {
 // the greedy quantifier cannot swallow the next literal keyword.
 const (
 	selectPattern    = "SELECT .+ FROM dns_cache WHERE direction"
-	stalePattern     = "FROM dns_cache WHERE resolved_at"
+	refreshPattern   = "SELECT direction, lookup_key FROM dns_cache"
+	unusedPattern    = "DELETE FROM dns_cache WHERE resolved_at"
 	deletePattern    = "DELETE FROM dns_cache WHERE direction"
 	deleteAllPattern = "DELETE FROM dns_cache"
 )
@@ -738,191 +741,182 @@ func TestLookup_CallerGaveUp(t *testing.T) {
 	})
 }
 
+// TestLookup_WarnsOnceWhenAKeyStopsResolving verifies that only the change from
+// resolving to not resolving is logged as a warning.
+func TestLookup_WarnsOnceWhenAKeyStopsResolving(t *testing.T) {
+	database, mock := newMockDB(t)
+	mock.ExpectQuery(selectPattern).WillReturnRows(staleRow(DirectionForward, "gone.example", "192.0.2.1"))
+	expectCacheWrite(mock)
+	mock.ExpectQuery(selectPattern).WillReturnRows(staleRow(DirectionForward, "gone.example", ""))
+	expectCacheWrite(mock)
+	r := newTestResolver(database, func(context.Context, string) ([]string, error) {
+		return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+	}, nil)
+	logs := captureLogs(r)
+
+	for range 2 {
+		_, err := r.LookupHost(context.Background(), "gone.example")
+		require.ErrorIs(t, err, ErrNoRecords)
+	}
+
+	assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"), logs.String())
+	assert.Contains(t, logs.String(), "no longer resolves")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // ─── RefreshStale tests ───────────────────────────────────────────────────────
 
-// TestRefreshStale verifies that stale entries are re-resolved.
+// expectRefresh expects the start of a refresh run that removes unused entries
+// and finds the given keys due. The keys are resolved in random order.
+func expectRefresh(mock sqlmock.Sqlmock, removed int64, keys ...db.DNSCacheKey) {
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectExec(unusedPattern).
+		WithArgs(int64(3 * 24 * 3600)).
+		WillReturnResult(sqlmock.NewResult(0, removed))
+	rows := sqlmock.NewRows([]string{"direction", "lookup_key"})
+	for _, k := range keys {
+		rows.AddRow(k.Direction, k.LookupKey)
+	}
+	mock.ExpectQuery(refreshPattern).WillReturnRows(rows)
+}
+
+func forwardKeys(names ...string) []db.DNSCacheKey {
+	keys := make([]db.DNSCacheKey, 0, len(names))
+	for _, name := range names {
+		keys = append(keys, db.DNSCacheKey{Direction: string(DirectionForward), LookupKey: name})
+	}
+	return keys
+}
+
+// TestRefreshStale verifies that every due key is resolved and stored by its
+// result, and that the run logs one summary line and a warning per key that
+// stopped resolving.
 func TestRefreshStale(t *testing.T) {
 	database, mock := newMockDB(t)
+	expectRefresh(mock, 7, append(forwardKeys("ok.example", "gone.example", "broken.example"),
+		db.DNSCacheKey{Direction: string(DirectionReverse), LookupKey: "192.0.2.1"})...)
+	expectCacheWrite(mock, "forward", "ok.example", pq.Array([]string{"192.0.2.1"}), 3600, nil, 3600)
+	expectCacheWrite(mock, "reverse", "192.0.2.1", pq.Array([]string{"ok.example"}), 3600, nil, 3600)
+	expectCacheWrite(mock, "forward", "gone.example", pq.Array([]string{""}), 900, nil, 86400)
+	expectCacheWrite(mock, "forward", "broken.example", pq.Array([]string{""}), 300, sqlmock.AnyArg(), 21600)
 
-	staleRows := sqlmock.NewRows(cacheQueryCols).
-		AddRow(uuid.New().String(), string(DirectionForward), "refresh.host", "9.9.9.9",
-			time.Now().Add(-2*time.Hour), 3600, nil).
-		AddRow(uuid.New().String(), string(DirectionReverse), "9.9.9.9", "refresh.host",
-			time.Now().Add(-2*time.Hour), 3600, nil)
-
-	mock.ExpectQuery(stalePattern).WillReturnRows(staleRows)
-
-	// Forward refresh: stale cache entry then live upsert.
-	mock.ExpectQuery(selectPattern).
-		WithArgs(string(DirectionForward), "refresh.host").
-		WillReturnRows(staleRow(DirectionForward, "refresh.host", "9.9.9.9"))
-	expectCacheWrite(mock)
-
-	// Reverse refresh: stale cache entry then live upsert.
-	mock.ExpectQuery(selectPattern).
-		WithArgs(string(DirectionReverse), "9.9.9.9").
-		WillReturnRows(staleRow(DirectionReverse, "9.9.9.9", "refresh.host"))
-	expectCacheWrite(mock)
-
-	var forwardCalled, reverseCalled bool
 	r := newTestResolver(database,
-		func(_ context.Context, _ string) ([]string, error) {
-			forwardCalled = true
-			return []string{"9.9.9.9"}, nil
+		func(_ context.Context, host string) ([]string, error) {
+			switch host {
+			case "ok.example":
+				return []string{"192.0.2.1"}, nil
+			case "gone.example":
+				return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+			default:
+				return nil, &net.DNSError{Err: "server misbehaving", IsTemporary: true}
+			}
 		},
-		func(_ context.Context, _ string) ([]string, error) {
-			reverseCalled = true
-			return []string{"refresh.host"}, nil
-		},
+		func(context.Context, string) ([]string, error) { return []string{"ok.example."}, nil },
 	)
-
-	err := r.RefreshStale(context.Background())
-	require.NoError(t, err)
-	assert.True(t, forwardCalled, "forward refresh should have been called")
-	assert.True(t, reverseCalled, "reverse refresh should have been called")
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// TestRefreshStale_DeduplicatesKeys ensures that multiple stale rows for the
-// same (direction, lookup_key) only trigger one live lookup.
-func TestRefreshStale_DeduplicatesKeys(t *testing.T) {
-	database, mock := newMockDB(t)
-
-	staleRows := sqlmock.NewRows(cacheQueryCols).
-		AddRow(uuid.New().String(), string(DirectionForward), "multi.host", "1.1.1.1",
-			time.Now().Add(-2*time.Hour), 3600, nil).
-		AddRow(uuid.New().String(), string(DirectionForward), "multi.host", "2.2.2.2",
-			time.Now().Add(-2*time.Hour), 3600, nil)
-
-	mock.ExpectQuery(stalePattern).WillReturnRows(staleRows)
-
-	// Only one LookupHost call and one write.
-	mock.ExpectQuery(selectPattern).
-		WithArgs(string(DirectionForward), "multi.host").
-		WillReturnRows(staleRow(DirectionForward, "multi.host", "1.1.1.1"))
-	expectCacheWrite(mock)
-
-	var liveCallCount atomic.Int32
-	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
-		liveCallCount.Add(1)
-		return []string{"1.1.1.1", "2.2.2.2"}, nil
-	}, nil)
+	logs := captureLogs(r)
 
 	require.NoError(t, r.RefreshStale(context.Background()))
-	assert.EqualValues(t, 1, liveCallCount.Load())
+
+	require.NoError(t, mock.ExpectationsWereMet())
+	out := logs.String()
+	assert.Equal(t, 1, strings.Count(out, "level=INFO"), out)
+	assert.Contains(t, out, "refreshed=2 no_records=1 failed=1 removed=7")
+	assert.Equal(t, 2, strings.Count(out, "level=WARN"), out)
+}
+
+// TestRefreshStale_ResolverDown verifies that a run ends when several lookups
+// in a row fail, at its start or later, that these failures are not cached and
+// that they are logged with one warning.
+func TestRefreshStale_ResolverDown(t *testing.T) {
+	for name, answered := range map[string]int{"from the start": 0, "after some answers": 2} {
+		t.Run(name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			expectRefresh(mock, 0, forwardKeys("a.example", "b.example", "c.example", "d.example",
+				"e.example", "f.example", "g.example", "h.example")...)
+			for range answered {
+				expectCacheWrite(mock)
+			}
+			calls := 0
+			r := newTestResolver(database, func(context.Context, string) ([]string, error) {
+				calls++
+				if calls <= answered {
+					return []string{"192.0.2.1"}, nil
+				}
+				return nil, &net.DNSError{Err: "connection refused", IsTemporary: true}
+			}, nil)
+			logs := captureLogs(r)
+
+			require.NoError(t, r.RefreshStale(context.Background()))
+
+			assert.Equal(t, answered+resolverDownAfter, calls)
+			assert.Equal(t, 1, strings.Count(logs.String(), "\n"), logs.String())
+			assert.Contains(t, logs.String(), "level=WARN")
+			assert.Contains(t, logs.String(), fmt.Sprintf("refreshed=%d no_records=0 failed=0 removed=0 left=%d",
+				answered, 8-answered))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+// TestRefreshStale_ScatteredFailuresAreCached verifies that failures are cached
+// when an answer follows them, or when the run ends with too few in a row to
+// conclude that the resolver is down.
+func TestRefreshStale_ScatteredFailuresAreCached(t *testing.T) {
+	database, mock := newMockDB(t)
+	expectRefresh(mock, 0, forwardKeys("a.example", "b.example", "c.example", "d.example", "e.example")...)
+	for range 5 {
+		expectCacheWrite(mock)
+	}
+	calls := 0
+	r := newTestResolver(database, func(context.Context, string) ([]string, error) {
+		calls++
+		if calls == 3 {
+			return []string{"192.0.2.1"}, nil
+		}
+		return nil, &net.DNSError{Err: "i/o timeout", IsTimeout: true}
+	}, nil)
+	logs := captureLogs(r)
+
+	require.NoError(t, r.RefreshStale(context.Background()))
+
+	assert.Contains(t, logs.String(), "refreshed=1 no_records=0 failed=4")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestRefreshStale_ContextCanceled ensures RefreshStale stops early when the
-// context is canceled between iterations.
+// TestRefreshStale_ContextCanceled ensures RefreshStale stops, and caches
+// nothing more, when the context is canceled during a lookup.
 func TestRefreshStale_ContextCanceled(t *testing.T) {
 	database, mock := newMockDB(t)
-
-	staleRows := sqlmock.NewRows(cacheQueryCols).
-		AddRow(uuid.New().String(), string(DirectionForward), "a.host", "1.1.1.1",
-			time.Now().Add(-2*time.Hour), 3600, nil).
-		AddRow(uuid.New().String(), string(DirectionForward), "b.host", "2.2.2.2",
-			time.Now().Add(-2*time.Hour), 3600, nil)
-	mock.ExpectQuery(stalePattern).WillReturnRows(staleRows)
-
-	// First item's cache SELECT + upsert only.
-	mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-	expectCacheWrite(mock)
-
+	expectRefresh(mock, 0, forwardKeys("a.example", "b.example")...)
 	ctx, cancel := context.WithCancel(context.Background())
-
-	callCount := 0
-	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
-		callCount++
-		if callCount == 1 {
-			cancel() // cancel after first lookup
-		}
-		return []string{"1.1.1.1"}, nil
+	calls := 0
+	r := newTestResolver(database, func(context.Context, string) ([]string, error) {
+		calls++
+		cancel()
+		return nil, context.Canceled
 	}, nil)
 
-	err := r.RefreshStale(ctx)
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Equal(t, 1, callCount, "should stop after context is canceled")
-}
+	require.ErrorIs(t, r.RefreshStale(ctx), context.Canceled)
 
-// TestRefreshStale_LookupErrorLogged verifies that a non-ErrNoRecords error
-// returned during a stale refresh is logged but does not abort the sweep or
-// return an error to the caller.
-func TestRefreshStale_LookupErrorLogged(t *testing.T) {
-	database, mock := newMockDB(t)
-
-	staleRows := sqlmock.NewRows(cacheQueryCols).
-		AddRow(uuid.New().String(), string(DirectionForward), "broken.host", "1.1.1.1",
-			time.Now().Add(-2*time.Hour), 3600, nil)
-	mock.ExpectQuery(stalePattern).WillReturnRows(staleRows)
-
-	// The re-resolve attempt hits a cache miss then a live resolver error.
-	mock.ExpectQuery(selectPattern).
-		WithArgs(string(DirectionForward), "broken.host").
-		WillReturnRows(emptyRows())
-	expectCacheWrite(mock)
-
-	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
-		return nil, errors.New("resolver unavailable")
-	}, nil)
-
-	// RefreshStale should complete without error even though the individual
-	// lookup failed — the error is only logged.
-	err := r.RefreshStale(context.Background())
-	require.NoError(t, err)
+	assert.Equal(t, 1, calls)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestRefreshStale_QueryFailure verifies that a DB error on the initial stale
-// query is returned as an error.
-func TestRefreshStale_QueryFailure(t *testing.T) {
-	database, mock := newMockDB(t)
+func TestRefreshStale_DatabaseErrors(t *testing.T) {
+	dbErr := errors.New("connection reset")
 
-	mock.ExpectQuery(stalePattern).
-		WillReturnError(errors.New("connection reset"))
+	t.Run("delete", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectExec(unusedPattern).WillReturnError(dbErr)
+		require.ErrorIs(t, New(database).RefreshStale(context.Background()), dbErr)
+	})
 
-	r := New(database)
-	err := r.RefreshStale(context.Background())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to query stale entries")
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// TestRefreshStale_RowScanError verifies that a scan error on an individual
-// row is skipped rather than aborting the entire sweep.
-func TestRefreshStale_RowScanError(t *testing.T) {
-	database, mock := newMockDB(t)
-
-	// Return a row with the wrong column count to trigger a scan error,
-	// followed by a good row.
-	badRows := sqlmock.NewRows([]string{"id"}). // wrong columns → scan will fail
-							AddRow(uuid.New().String())
-	mock.ExpectQuery(stalePattern).WillReturnRows(badRows)
-
-	r := New(database)
-	// Should not return an error — bad rows are skipped.
-	err := r.RefreshStale(context.Background())
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// TestRefreshStale_RowsErr verifies that rows.Err() is checked after iteration.
-func TestRefreshStale_RowsErr(t *testing.T) {
-	database, mock := newMockDB(t)
-
-	rows := sqlmock.NewRows(cacheQueryCols).
-		AddRow(uuid.New().String(), string(DirectionForward), "ok.host", "1.1.1.1",
-			time.Now().Add(-2*time.Hour), 3600, nil).
-		RowError(0, errors.New("network partition"))
-
-	mock.ExpectQuery(stalePattern).WillReturnRows(rows)
-
-	r := New(database)
-	err := r.RefreshStale(context.Background())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to query stale entries")
-	assert.Contains(t, err.Error(), "network partition")
-	require.NoError(t, mock.ExpectationsWereMet())
+	t.Run("list", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectExec(unusedPattern).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(refreshPattern).WillReturnError(dbErr)
+		require.ErrorIs(t, New(database).RefreshStale(context.Background()), dbErr)
+	})
 }
 
 // ─── getCachedEntries edge cases ──────────────────────────────────────────────
@@ -1043,6 +1037,13 @@ func TestErrNoRecordsIdentity(t *testing.T) {
 }
 
 // ─── test-only resolver constructor ──────────────────────────────────────────
+
+// captureLogs makes r log to the returned buffer, from level INFO.
+func captureLogs(r *Resolver) *bytes.Buffer {
+	var buf bytes.Buffer
+	r.logger = slog.New(slog.NewTextHandler(&buf, nil))
+	return &buf
+}
 
 // newTestResolver builds a Resolver with injectable lookup functions so tests
 // never touch the network. Either fn may be nil (the real net.DefaultResolver

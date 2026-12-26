@@ -66,51 +66,71 @@ func TestDNSCacheRepository_List_Errors(t *testing.T) {
 	})
 }
 
-func TestDNSCacheRepository_ListStale(t *testing.T) {
-	database, mock := newMockDB(t)
-	at := time.Now().Add(-2 * time.Hour)
-	mock.ExpectQuery("WHERE resolved_at \\+ \\(ttl_seconds \\* interval '1 second'\\) < NOW\\(\\)\\s+" +
-		"ORDER BY resolved_at ASC\\s+LIMIT 500").
-		WillReturnRows(sqlmock.NewRows(dnsCacheCols).
-			AddRow(uuid.New().String(), "reverse", "192.0.2.1", "example.org", at, 3600, nil))
+func TestDNSCacheRepository_ListRefreshable(t *testing.T) {
+	keyCols := []string{"direction", "lookup_key"}
 
-	got, err := NewDNSCacheRepository(database).ListStale(context.Background())
+	t.Run("keys", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery("SELECT direction, lookup_key FROM dns_cache WHERE resolved_value <> '' .+ LIMIT 500").
+			WillReturnRows(sqlmock.NewRows(keyCols).
+				AddRow("reverse", "192.0.2.1").
+				AddRow("forward", "host.example"))
 
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Equal(t, "reverse", got[0].Direction)
-	assert.Equal(t, "192.0.2.1", got[0].LookupKey)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
+		got, err := NewDNSCacheRepository(database).ListRefreshable(context.Background())
 
-// One unreadable row must not stop the rest of the cache from being refreshed.
-func TestDNSCacheRepository_ListStale_SkipsUnreadableRows(t *testing.T) {
-	database, mock := newMockDB(t)
-	at := time.Now().Add(-2 * time.Hour)
-	mock.ExpectQuery("FROM dns_cache").
-		WillReturnRows(sqlmock.NewRows(dnsCacheCols).
-			AddRow("not-a-uuid", "forward", "bad.example", "192.0.2.9", at, 3600, nil).
-			AddRow(uuid.New().String(), "forward", "good.example", "192.0.2.1", at, 3600, nil))
+		require.NoError(t, err)
+		assert.Equal(t, []DNSCacheKey{{"reverse", "192.0.2.1"}, {"forward", "host.example"}}, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 
-	got, err := NewDNSCacheRepository(database).ListStale(context.Background())
-
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Equal(t, "good.example", got[0].LookupKey)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestDNSCacheRepository_ListStale_IterationError(t *testing.T) {
-	database, mock := newMockDB(t)
 	dbErr := errors.New("network partition")
-	mock.ExpectQuery("FROM dns_cache").
-		WillReturnRows(sqlmock.NewRows(dnsCacheCols).
-			AddRow(uuid.New().String(), "forward", "a", "192.0.2.1", time.Now(), 60, nil).
-			RowError(0, dbErr))
+	for name, expect := range map[string]func(*sqlmock.ExpectedQuery){
+		"query error": func(q *sqlmock.ExpectedQuery) { q.WillReturnError(dbErr) },
+		"iteration error": func(q *sqlmock.ExpectedQuery) {
+			q.WillReturnRows(sqlmock.NewRows(keyCols).AddRow("forward", "a").RowError(0, dbErr))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			expect(mock.ExpectQuery("FROM dns_cache"))
 
-	_, err := NewDNSCacheRepository(database).ListStale(context.Background())
+			_, err := NewDNSCacheRepository(database).ListRefreshable(context.Background())
 
+			require.ErrorIs(t, err, dbErr)
+		})
+	}
+
+	t.Run("unreadable row", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery("FROM dns_cache").
+			WillReturnRows(sqlmock.NewRows([]string{"direction"}).AddRow("forward"))
+
+		_, err := NewDNSCacheRepository(database).ListRefreshable(context.Background())
+
+		require.Error(t, err)
+	})
+}
+
+func TestDNSCacheRepository_DeleteUnused(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewDNSCacheRepository(database)
+	dbErr := errors.New("read-only transaction")
+
+	mock.ExpectExec("DELETE FROM dns_cache WHERE resolved_at < .+ AND NOT").
+		WithArgs(int64(3600)).
+		WillReturnResult(sqlmock.NewResult(0, 4))
+	n, err := repo.DeleteUnused(context.Background(), time.Hour)
+	require.NoError(t, err)
+	assert.EqualValues(t, 4, n)
+
+	mock.ExpectExec("DELETE FROM dns_cache").WillReturnError(dbErr)
+	_, err = repo.DeleteUnused(context.Background(), time.Hour)
 	require.ErrorIs(t, err, dbErr)
+
+	mock.ExpectExec("DELETE FROM dns_cache").WillReturnResult(sqlmock.NewErrorResult(dbErr))
+	_, err = repo.DeleteUnused(context.Background(), time.Hour)
+	require.ErrorIs(t, err, dbErr)
+
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

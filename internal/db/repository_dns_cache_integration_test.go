@@ -4,8 +4,10 @@ package db
 
 import (
 	"context"
+	"net"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -143,4 +145,86 @@ func TestDNSCacheBackOff_Integration(t *testing.T) {
 	assert.Equal(t, 3600, expired(3600, 3600, "192.0.2.10"), "an answer with values is not backed off")
 	assert.Equal(t, 900, expired(900, 3000), "starts over after the key resolved")
 	assert.Equal(t, 900, expired(900, 100), "never below the starting value")
+}
+
+// TestDNSCacheKeysInUse_Integration checks which entries are refreshed and which
+// are deleted, by whether a current host uses the key.
+func TestDNSCacheKeysInUse_Integration(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewDNSCacheRepository(database)
+	suffix := "." + uuid.NewString()[:8] + ".example"
+	hostname, ptrName, unusedName, missingName := "Host"+suffix, "Ptr"+suffix, "unused"+suffix, "missing"+suffix
+
+	hostID, vacatedID, namelessID := uuid.New(), uuid.New(), uuid.New()
+	for id, ip := range map[uuid.UUID]string{
+		hostID: "100.64.249.10", vacatedID: "100.64.249.11", namelessID: "100.64.249.12",
+	} {
+		_, err := database.ExecContext(ctx,
+			`INSERT INTO hosts (id, ip_address, status, ip_vacated) VALUES ($1, $2, 'up', $3)`,
+			id, net.ParseIP(ip).String(), id == vacatedID)
+		require.NoError(t, err)
+		t.Cleanup(func() { _, _ = database.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, id) })
+	}
+	_, err := database.ExecContext(ctx, `UPDATE hosts SET hostname = $2 WHERE id = $1`, hostID, hostname)
+	require.NoError(t, err)
+	require.NoError(t, NewDNSRepository(database).UpsertDNSRecords(ctx, hostID,
+		[]DNSRecord{{RecordType: "PTR", Value: ptrName}}))
+
+	type row struct {
+		direction, key, value string
+		age                   time.Duration
+	}
+	const day = 24 * time.Hour
+	lowerHostname, lowerPTR := "host"+suffix, "ptr"+suffix
+	rows := []row{
+		{"reverse", "100.64.249.10", ptrName, 10 * day},
+		{"forward", lowerHostname, "100.64.249.10", 9 * day},
+		{"forward", lowerPTR, "100.64.249.10", 8 * day},
+		{"forward", lowerPTR, "100.64.249.99", 8 * day},
+		{"reverse", "100.64.249.12", "", 8 * day},
+		{"reverse", "100.64.249.11", "vacated" + suffix, 8 * day},
+		{"reverse", "100.64.249.13", "", 8 * day},
+		{"forward", unusedName, "100.64.249.10", 8 * day},
+		{"forward", missingName, "", time.Hour},
+	}
+	for _, r := range rows {
+		_, err := database.ExecContext(ctx, `
+			INSERT INTO dns_cache (direction, lookup_key, resolved_value, resolved_at, ttl_seconds)
+			VALUES ($1, $2, $3, NOW() - $4::bigint * interval '1 second', 60)`,
+			r.direction, r.key, r.value, int64(r.age.Seconds()))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = repo.Delete(ctx, r.direction, r.key) })
+	}
+	mine := make(map[DNSCacheKey]bool)
+	for _, r := range rows {
+		mine[DNSCacheKey{r.direction, r.key}] = true
+	}
+
+	listed, err := repo.ListRefreshable(ctx)
+	require.NoError(t, err)
+	refreshable := make([]DNSCacheKey, 0, len(listed))
+	for _, k := range listed {
+		if mine[k] {
+			refreshable = append(refreshable, k)
+		}
+	}
+	assert.Equal(t, []DNSCacheKey{
+		{"reverse", "100.64.249.10"}, {"forward", lowerHostname}, {"forward", lowerPTR},
+	}, refreshable, "expired keys of current hosts that resolved, each once, oldest first")
+
+	_, err = repo.DeleteUnused(ctx, 3*day)
+	require.NoError(t, err)
+	kept := make([]DNSCacheKey, 0, len(mine))
+	for k := range mine {
+		entries, err := repo.List(ctx, k.Direction, k.LookupKey)
+		require.NoError(t, err)
+		if len(entries) > 0 {
+			kept = append(kept, k)
+		}
+	}
+	assert.ElementsMatch(t, []DNSCacheKey{
+		{"reverse", "100.64.249.10"}, {"forward", lowerHostname}, {"forward", lowerPTR},
+		{"reverse", "100.64.249.12"}, {"forward", missingName},
+	}, kept, "entries of current hosts and recent ones stay")
 }
