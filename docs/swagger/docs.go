@@ -3351,6 +3351,13 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Leave out hosts whose last known address another host holds",
+                        "name": "exclude_vacated",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "format": "uuid",
                         "description": "Show slow hosts among the targets of a stored scan",
@@ -4195,6 +4202,13 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by IP address or CIDR range",
                         "name": "network",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Leave out hosts whose last known address another host holds",
+                        "name": "exclude_vacated",
                         "in": "query"
                     },
                     {

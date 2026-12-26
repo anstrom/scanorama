@@ -6654,6 +6654,11 @@ paths:
         in: query
         name: network
         type: string
+      - default: false
+        description: Leave out hosts whose last known address another host holds
+        in: query
+        name: exclude_vacated
+        type: boolean
       - description: Show slow hosts among the targets of a stored scan
         format: uuid
         in: query
@@ -8199,6 +8204,11 @@ paths:
         in: query
         name: network
         type: string
+      - default: false
+        description: Leave out hosts whose last known address another host holds
+        in: query
+        name: exclude_vacated
+        type: boolean
       - description: Filter by vendor, case-insensitive substring
         in: query
         name: vendor

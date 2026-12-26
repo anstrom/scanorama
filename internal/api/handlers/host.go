@@ -27,8 +27,10 @@ import (
 const (
 	slowScanParam    = "slow_scan_id"
 	slowTargetsParam = "slow_targets"
-	entityTypeHost   = "host"
-	entityTypeHosts  = "hosts"
+	// excludeVacatedParam leaves out hosts whose address another host holds.
+	excludeVacatedParam = "exclude_vacated"
+	entityTypeHost      = "host"
+	entityTypeHosts     = "hosts"
 )
 
 // Validation constants for host fields.
@@ -318,6 +320,7 @@ type NameCandidateResponse struct {
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
 //	@Param	network query string false "Filter by IP address or CIDR range"
+//	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
 //	@Param	slow_scan_id query string false "Show slow hosts among the targets of a stored scan" format(uuid)
 //	@Param	slow_targets query string false "Show slow hosts among these comma-separated IPs, CIDRs or inventory names"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
@@ -764,6 +767,11 @@ func validateHostFilterParams(r *http.Request) error {
 	}
 	if err := validateDeviceTypeSourceParams(r); err != nil {
 		return err
+	}
+	if v := r.URL.Query().Get(excludeVacatedParam); v != "" {
+		if _, err := strconv.ParseBool(v); err != nil {
+			return fmt.Errorf("exclude_vacated %q must be true or false", v)
+		}
 	}
 	if network := strings.TrimSpace(r.URL.Query().Get("network")); network != "" && !isIPOrCIDR(network) {
 		return fmt.Errorf("network %q is not an IP address or CIDR range", network)
@@ -1238,6 +1246,7 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 	}
 
 	// Callers validate these first with validateHostFilterParams.
+	filters.ExcludeVacated, _ = strconv.ParseBool(r.URL.Query().Get(excludeVacatedParam))
 	filters.DeviceType = r.URL.Query().Get(deviceTypeKey)
 	filters.DeviceTypeSource = r.URL.Query().Get(deviceTypeSourceKey)
 	if v := r.URL.Query().Get(maxConfidenceKey); v != "" {

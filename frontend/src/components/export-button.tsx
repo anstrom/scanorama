@@ -6,7 +6,7 @@ export interface ExportButtonProps {
   /** API path for the export endpoint, e.g. "/api/v1/hosts/export". */
   basePath: string;
   /** Current filter/sort params to append to the download URL. */
-  params: Record<string, string | number | undefined>;
+  params: Record<string, string | number | boolean | undefined>;
   /** Button label (default: "Export"). */
   label?: string;
 }
@@ -16,7 +16,7 @@ type ExportFormat = "csv" | "json";
 /** Builds the full download URL from a base path and a param map. */
 function buildExportURL(
   basePath: string,
-  params: Record<string, string | number | undefined>,
+  params: Record<string, string | number | boolean | undefined>,
   format: ExportFormat,
 ): string {
   const qs = new URLSearchParams();

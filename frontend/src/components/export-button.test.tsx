@@ -131,6 +131,16 @@ describe("ExportButton", () => {
 
   // ── params filtering ───────────────────────────────────────────────────────
 
+  it("sends boolean params", async () => {
+    render(
+      <ExportButton basePath="/api/v1/hosts/export" params={{ exclude_vacated: true }} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(hrefSetter).toHaveBeenCalledWith(
+      "/api/v1/hosts/export?format=csv&exclude_vacated=true",
+    );
+  });
+
   it("omits undefined params from the URL", async () => {
     const user = userEvent.setup();
     render(
