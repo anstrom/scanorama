@@ -801,7 +801,8 @@ func TestUnauthorizedNamesUnusableKeyFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(empty, []byte("\n"), 0o600))
 
 	for _, tc := range []struct{ name, path, want string }{
-		{"relative", "relative/key", "must be an absolute path"},
+		{"relative", "example-placeholder",
+			"no API key: SCANORAMA_API_KEY_FILE must be an absolute path to the API key file"},
 		{"missing", filepath.Join(t.TempDir(), "absent"), "no such file or directory"},
 		{"empty", empty, "is empty"},
 	} {
@@ -816,6 +817,7 @@ func TestUnauthorizedNamesUnusableKeyFile(t *testing.T) {
 			_, err = client.Get("/networks")
 			require.ErrorContains(t, err, apiKeyFileEnv)
 			assert.ErrorContains(t, err, tc.want)
+			assert.NotContains(t, err.Error(), "example-placeholder")
 		})
 	}
 }

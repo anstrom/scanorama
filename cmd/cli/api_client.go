@@ -197,7 +197,7 @@ func missingAPIKeyReason() string {
 	}
 	clean := filepath.Clean(path)
 	if !filepath.IsAbs(clean) {
-		return fmt.Sprintf("no API key: %s must be an absolute path, not %q", apiKeyFileEnv, path)
+		return fmt.Sprintf("no API key: %s must be an absolute path to the API key file", apiKeyFileEnv)
 	}
 	if _, err := os.ReadFile(clean); err != nil {
 		return fmt.Sprintf("no API key: %s: %v", apiKeyFileEnv, err)
