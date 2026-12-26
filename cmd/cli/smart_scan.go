@@ -188,9 +188,10 @@ func runSmartScanProfileRecs(_ *cobra.Command, _ []string) {
 		if err != nil {
 			return err
 		}
-		recs, err := unmarshalAs[[]ProfileRecommendation](resp.Data)
-		if err != nil {
-			return fmt.Errorf("unexpected response format: %w", err)
+		// The server answers with a bare list, without an envelope.
+		var recs []ProfileRecommendation
+		if err := decodeBody(resp, &recs); err != nil {
+			return err
 		}
 		if smartScanOutput == outputFormatJSON {
 			displayProfileRecommendationsJSON(recs)
@@ -331,6 +332,9 @@ func displaySuggestionsTable(s SuggestionSummary) {
 }
 
 func displayProfileRecommendationsJSON(recs []ProfileRecommendation) {
+	if recs == nil {
+		recs = make([]ProfileRecommendation, 0)
+	}
 	data, err := json.MarshalIndent(recs, "", "  ")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error marshaling JSON: %v\n", err)
