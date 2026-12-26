@@ -421,7 +421,7 @@ func (t *tools) searchServices(ctx context.Context, _ *mcp.CallToolRequest, in S
 	for i := range page.Data {
 		g := &page.Data[i]
 		row := serviceGroup{
-			Service: g.Service, Category: g.Category, Ports: g.Ports, HostCount: g.HostCount,
+			Service: clean(g.Service), Category: g.Category, Ports: g.Ports, HostCount: g.HostCount,
 			PortCount: g.PortCount, FirstSeen: g.FirstSeen, LastSeen: g.LastSeen, Signals: g.Signals,
 		}
 		if pv := (productVersion{Product: clean(g.Product), Version: clean(g.Version)}); pv != (productVersion{}) {

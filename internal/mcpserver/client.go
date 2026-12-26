@@ -181,7 +181,8 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 }
 
 // errorMessage reads the reason from an API error body: the server puts
-// the status text in "error" and the reason in "message".
+// the status text in "error" and the reason in "message". The text is cleaned
+// for a tool result.
 func errorMessage(raw []byte) string {
 	var body struct {
 		Error   string `json:"error"`
@@ -189,13 +190,13 @@ func errorMessage(raw []byte) string {
 	}
 	if err := json.Unmarshal(raw, &body); err == nil {
 		if body.Message != "" {
-			return body.Message
+			return cleanN(body.Message, maxErrorRunes)
 		}
 		if body.Error != "" {
-			return body.Error
+			return cleanN(body.Error, maxErrorRunes)
 		}
 	}
-	return strings.TrimSpace(string(raw))
+	return cleanN(string(raw), maxErrorRunes)
 }
 
 // AuthEnabled asks the server whether it requires authentication. GET
