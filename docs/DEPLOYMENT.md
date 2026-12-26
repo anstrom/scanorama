@@ -245,7 +245,7 @@ chmod 640 config.yaml
 
 ## Environment Variables
 
-Settings can be given as environment variables named `SCANORAMA_<SECTION>_<KEY>`, for example `SCANORAMA_API_PORT` for `api.port`. They replace the built-in defaults, and a value in the config file wins over them: remove the key from the file to use the variable. An empty string or list in the file counts as not set. See [CONFIGURATION.md](CONFIGURATION.md#environment-variables) for the details. The database and some daemon variables have shorter names:
+Settings can be given as environment variables named `SCANORAMA_<SECTION>_<KEY>`, for example `SCANORAMA_API_PORT` for `api.port`. They replace the built-in defaults, and a value in the config file wins over them: remove the key from the file to use the variable. An empty string or list in the file counts as not set, except for `api.trusted_proxies`. See [CONFIGURATION.md](CONFIGURATION.md#environment-variables) for the details. The database and some daemon variables have shorter names:
 
 ### Database
 

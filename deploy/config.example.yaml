@@ -6,7 +6,8 @@
 # Settings can also be given as SCANORAMA_* environment variables (e.g. an
 # EnvironmentFile referenced from the systemd unit), such as SCANORAMA_API_PORT
 # for api.port. A value in this file wins over the variable, so remove the line
-# here first; an empty "" or [] counts as not set. See docs/DEPLOYMENT.md.
+# here first; an empty "" or [] counts as not set, except for trusted_proxies,
+# where [] trusts nobody. See docs/DEPLOYMENT.md.
 
 daemon:
   pid_file: /run/scanorama/scanorama.pid   # matches the unit's RuntimeDirectory
@@ -45,7 +46,7 @@ api:
   rate_limit_enabled: true
   rate_limit_requests: 300
   rate_limit_window: 1m
-  trusted_proxies: []           # add your reverse proxy (e.g. 127.0.0.1) so rate limits key on the real client
+  # trusted_proxies: ["127.0.0.1"]  # your reverse proxy, so rate limits key on the real client; default: none
   tls:
     enabled: false
     cert_file: ""
