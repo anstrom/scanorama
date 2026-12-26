@@ -608,7 +608,7 @@ func TestValidateKeyName(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateKeyName(tt.keyName)
+			err := ValidateKeyName(tt.keyName)
 
 			if tt.expectError {
 				require.Error(t, err)
