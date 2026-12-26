@@ -208,6 +208,9 @@ func hostJSON() map[string]any {
 			map[string]any{"name": "Phantom108dB", "source": "mdns", "usable": true},
 		},
 		"dns_records": []any{map[string]any{"record_type": "PTR", "value": "phantom.lan"}},
+		"is_vip":      true,
+		"vip_reason":  "cluster address\n" + injection,
+		"mdns_model":  "Phantom\u200b " + injection,
 	}
 }
 
@@ -337,12 +340,15 @@ func TestGetHost_WrapsDeviceSuppliedText(t *testing.T) {
 	assert.Equal(t, "copied from the banner: "+injection, us["notes"])
 	assert.Equal(t, []any{"audio", injection}, us["tags"])
 	assert.Equal(t, []any{"Living room"}, us["groups"])
+	assert.Equal(t, true, host["is_vip"])
+	assert.Equal(t, "cluster address "+injection, us["vip_reason"])
 
 	u, ok := host["untrusted"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "Phantom108dB "+injection, u["hostname"], "line breaks become spaces")
 	assert.Equal(t, "OpenWrt 21.02 "+injection, u["os_name"])
 	assert.Equal(t, "21.02", u["os_version"])
+	assert.Equal(t, "Phantom "+injection, u["mdns_model"])
 	assert.Equal(t, "Windows "+injection, u["os_detected"].(map[string]any)["name"])
 	assert.Equal(t, "mdns", u["display_name_source"])
 	banners := u["banners"].([]any)

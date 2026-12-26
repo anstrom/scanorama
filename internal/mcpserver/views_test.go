@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -122,4 +123,20 @@ func TestErrorMessage_IsCleanedAndCapped(t *testing.T) {
 func TestDetail_CleansTheDetectedOSFamily(t *testing.T) {
 	d := detail(&handlers.HostResponse{OSDetected: &handlers.DetectedOSResponse{Family: "Linux\u200b"}}, nil)
 	assert.Equal(t, "Linux", d.Untrusted.OSDetected.Family)
+}
+
+func TestDetail_LeavesOutEmptyVIPAndModel(t *testing.T) {
+	blank, reason := " \u200b", "kept from before"
+	for name, h := range map[string]*handlers.HostResponse{
+		"nothing set":                   {},
+		"blank values":                  {IsVIP: true, VIPReason: &blank, MDNSModel: &blank},
+		"a reason on a host not marked": {VIPReason: &reason},
+	} {
+		b, err := json.Marshal(detail(h, nil))
+		require.NoError(t, err)
+		assert.NotContains(t, string(b), "vip_reason", name)
+		assert.NotContains(t, string(b), "mdns_model", name)
+		assert.Equal(t, h.IsVIP, strings.Contains(string(b), `"is_vip":true`), name)
+		assert.Equal(t, h.IsVIP, strings.Contains(string(b), "is_vip"), name)
+	}
 }
