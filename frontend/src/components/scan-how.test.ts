@@ -128,6 +128,18 @@ describe("smartBatchMessage", () => {
     );
   });
 
+  it("names the hosts whose address another host holds", () => {
+    expect(
+      smartBatchMessage({ queued: 0, skipped: 1, excluded: 0, vacated: 1, details: [] }),
+    ).toBe("Skipped 1 host whose address was taken over by another host.");
+    expect(
+      smartBatchMessage({ queued: 1, skipped: 3, excluded: 1, vacated: 2, details: [] }),
+    ).toBe(
+      "Smart scan queued for 1 host. Skipped 1 excluded host. " +
+        "Skipped 2 hosts whose address was taken over by another host.",
+    );
+  });
+
   it("says which hosts already have a scan queued or running", () => {
     expect(
       smartBatchMessage({ queued: 0, skipped: 3, excluded: 0, in_flight: 3, details: [] }),
