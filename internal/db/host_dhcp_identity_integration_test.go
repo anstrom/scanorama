@@ -6,9 +6,9 @@ import (
 	"context"
 	"net"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -135,10 +135,12 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	_, err = repo.GetHost(ctx, hostB.ID)
 	assert.Error(t, err)
 
-	// Dismiss duplicate pair works and hides suggestions.
+	// Dismiss duplicate pair works and hides suggestions. Both hosts are up with
+	// different MACs, so the pair needs more than a shared name.
 	_, err = database.ExecContext(ctx,
-		`UPDATE hosts SET mdns_name = 'nas.local', last_seen = $2 WHERE id = $1`,
-		newHostID, time.Now().UTC())
+		`INSERT INTO port_banners (host_id, port, ssh_key_fingerprint)
+		 SELECT unnest($1::uuid[]), 22, 'MD5:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff'`,
+		pq.Array([]uuid.UUID{hostA.ID, newHostID}))
 	require.NoError(t, err)
 	dups, err = repo.GetHostDuplicates(ctx, hostA.ID)
 	require.NoError(t, err)
