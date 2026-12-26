@@ -650,8 +650,10 @@ export function FilterBuilder({ value, onApply, tagSuggestions = [], groupOption
   }
 
   function handleLoad(group: FilterGroup) {
-    setDraft(group);
-    onApply(group);
+    // Presets saved by older versions may hold unfinished conditions.
+    const filled = pruneEmptyConditions(group);
+    setDraft(filled ?? group);
+    onApply(filled);
   }
 
   // Count leaf conditions to decide whether we can delete
@@ -699,7 +701,7 @@ export function FilterBuilder({ value, onApply, tagSuggestions = [], groupOption
         <div className="sm:ml-auto flex items-center gap-2">
           <PresetsDropdown
             onLoad={handleLoad}
-            currentExpr={hasContent ? draft : null}
+            currentExpr={pruneEmptyConditions(draft)}
           />
         </div>
       </div>
