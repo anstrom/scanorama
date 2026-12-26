@@ -13,6 +13,7 @@ import {
   formatInZone,
   generateId,
   overLimit,
+  validatePortSpec,
 } from "./utils";
 
 afterEach(() => {
@@ -415,4 +416,17 @@ describe("overLimit", () => {
   it("counts the text as it is sent, without surrounding spaces", () => {
     expect(overLimit("  abcd  ", 4)).toBe(false);
   });
+});
+
+describe("validatePortSpec", () => {
+  it.each(["22,80", " 22 , 80 ", "22,80,", "22, ", "T:22,U:53,"])("accepts %j", (spec) => {
+    expect(validatePortSpec(spec)).toBeNull();
+  });
+
+  it.each(["22,,80", ",22", "22,,", "22, ,80", ",", "T:22,,U:53"])(
+    "refuses the empty entry in %j",
+    (spec) => {
+      expect(validatePortSpec(spec)).toBe("Empty port entry: remove the extra comma.");
+    },
+  );
 });

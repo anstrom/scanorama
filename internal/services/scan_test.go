@@ -963,12 +963,35 @@ func TestParsePortSpec(t *testing.T) {
 		assert.NoError(t, ParsePortSpec("65535"))
 	})
 
-	t.Run("trailing comma produces empty token that is skipped", func(t *testing.T) {
-		assert.NoError(t, ParsePortSpec("80,"))
+	// nmap refuses an empty entry, except the one a single trailing comma leaves.
+	t.Run("entries nmap accepts", func(t *testing.T) {
+		for _, spec := range []string{"", "80,", "80, ", " 22 , 80 ", "22, 80", "T:22, U:53", "T:22,U:53,"} {
+			assert.NoError(t, ParsePortSpec(spec), "spec %q", spec)
+		}
 	})
 
-	t.Run("double comma produces empty token that is skipped", func(t *testing.T) {
-		assert.NoError(t, ParsePortSpec("80,,443"))
+	t.Run("empty entries are refused", func(t *testing.T) {
+		tests := []struct{ spec, wantMsg string }{
+			{"80,,443", "port list entry 2 is empty"},
+			{"22, ,80", "port list entry 2 is empty"},
+			{",22", "port list entry 1 is empty"},
+			{",,22", "port list entry 1 is empty"},
+			{"22,,", "port list entry 2 is empty"},
+			{",", "port list entry 1 is empty"},
+			{",,", "port list entry 1 is empty"},
+			{"  ", "port list is blank"},
+			{"T:22,,U:53", "port list entry 2 is empty"},
+		}
+		for _, tt := range tests {
+			assert.ErrorContains(t, ParsePortSpec(tt.spec), tt.wantMsg, "spec %q", tt.spec)
+		}
+	})
+
+	// nmap refuses a "+", which strconv.Atoi would take, and reads "-22" as a range.
+	t.Run("signed numbers are refused", func(t *testing.T) {
+		for _, spec := range []string{"+22", "22-+80", "+22-80", "U:+53", "T:+22", "80,+443", "-22", "22--80"} {
+			assert.Error(t, ParsePortSpec(spec), "spec %q", spec)
+		}
 	})
 
 	// ── Invalid cases ─────────────────────────────────────────────────────────

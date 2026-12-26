@@ -1332,3 +1332,23 @@ func TestGetProfileRecommendations_NamesCustomProfileForItsFamily(t *testing.T) 
 	require.Len(t, recs, 1)
 	assert.Equal(t, "mine", recs[0].ProfileID)
 }
+
+// Profiles and smart scan settings may still hold empty port entries, so the
+// scan is stored with the list that will run.
+func TestCreateAndQueueScan_StoresPortsWithoutEmptyEntries(t *testing.T) {
+	d, _, _, _ := newTestDispatcher(1)
+	var got db.CreateScanInput
+	scanRepo := &mockSmartScanRepo{
+		createScanFn: func(_ context.Context, input db.CreateScanInput) (*db.Scan, error) {
+			got = input
+			return &db.Scan{ID: uuid.New()}, nil
+		},
+	}
+	svc := &SmartScanService{scanRepo: scanRepo, dispatcher: d, logger: discardLogger()}
+
+	// Only what the repository is asked to store matters; queueing then fails.
+	_, _ = svc.createAndQueueScan(context.Background(), hostUp("10.0.0.9"),
+		&ScanStage{Stage: "os_detection", ScanType: "connect", Ports: "22,,1-1024,"}, db.ScanSourceAPI)
+
+	assert.Equal(t, "22,1-1024", got.Ports)
+}
