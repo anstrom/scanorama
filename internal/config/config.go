@@ -874,6 +874,15 @@ func (c *Config) GetDatabaseConfig() db.Config {
 	return c.Database
 }
 
+// GetShutdownTimeout returns daemon.shutdown_timeout, or the default when it is
+// not set or there is no configuration.
+func (c *Config) GetShutdownTimeout() time.Duration {
+	if c == nil || c.Daemon.ShutdownTimeout <= 0 {
+		return defaultShutdownTimeoutSec * time.Second
+	}
+	return c.Daemon.ShutdownTimeout
+}
+
 // GetAPIAddress returns the full API address.
 func (c *Config) GetAPIAddress() string {
 	return fmt.Sprintf("%s:%d", c.API.Host, c.API.Port)

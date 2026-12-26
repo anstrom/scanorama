@@ -154,7 +154,7 @@ Controls process lifecycle settings: PID file, working directory, privilege drop
 | User | `user` | string | *(empty)* | Drop privileges to this OS user after startup. Env: `SCANORAMA_USER`. |
 | Group | `group` | string | *(empty)* | Drop privileges to this OS group after startup. Env: `SCANORAMA_GROUP`. |
 | Daemonize | `daemonize` | bool | `false` | Ignored. The daemon runs in the foreground; `true` prints a warning on `daemon start`. |
-| Shutdown Timeout | `shutdown_timeout` | duration | `30s` | Currently has no effect. On shutdown, the API server has a fixed 30 seconds to finish open requests. |
+| Shutdown Timeout | `shutdown_timeout` | duration | `30s` | How long a shutdown waits for open requests and running work before it cuts them off. A [reload](#changing-settings-without-a-restart) that rebuilds the API server waits as long, but cuts off no request. `daemon stop` sends `SIGKILL` if the daemon is still running 5 seconds after that, but not before 35 seconds. For a value above `30s`, also raise `TimeoutStopSec` in the systemd unit (`35s`). |
 
 ```yaml
 daemon:
@@ -705,8 +705,8 @@ An invalid file is rejected as a whole, and the daemon keeps its current setting
 |----------|--------------------|
 | `api.*`, except those listed below | Applied. The API server is rebuilt. |
 | `scanning.worker_pool_size`, `scanning.max_concurrent_targets`, `scanning.scan_mode`, `scanning.nmap_min_version` | Applied. The API server is rebuilt. |
-| `database.*`, `logging.level`, `logging.format`, `logging.output`, `daemon.pid_file`, `daemon.work_dir`, `daemon.user`, `daemon.group` | Not applied until the daemon is restarted. |
-| `api.tls.ca_file`, `api.request_timeout`, `api.max_request_size`, `discovery.*`, `logging.rotation.*`, `logging.structured`, `logging.request_logging`, `daemon.daemonize`, `daemon.shutdown_timeout`, and the remaining `scanning.*` settings | None. The daemon does not use these settings, not even after a restart. |
+| `database.*`, `logging.level`, `logging.format`, `logging.output`, `daemon.pid_file`, `daemon.work_dir`, `daemon.user`, `daemon.group`, `daemon.shutdown_timeout` | Not applied until the daemon is restarted. |
+| `api.tls.ca_file`, `api.request_timeout`, `api.max_request_size`, `discovery.*`, `logging.rotation.*`, `logging.structured`, `logging.request_logging`, `daemon.daemonize`, and the remaining `scanning.*` settings | None. The daemon does not use these settings, not even after a restart. |
 
 The daemon log names the changed settings in each group, without their values:
 
@@ -715,7 +715,7 @@ Configuration reloaded, applied: api.api_keys, api.rate_limit_requests
 WARNING: not applied until the daemon is restarted: logging.level
 ```
 
-Rebuilding the API server stops running scans and discoveries and drops open connections, as a restart does. If the new server cannot start, for example because its port is in use, the daemon goes back to the previous settings and TLS certificate and logs the error. If the previous server cannot start either, the API stays down until the next successful reload or a restart.
+Rebuilding the API server stops running scans and discoveries and drops WebSocket connections, as a restart does. The new server starts when all open requests are answered, or after `daemon.shutdown_timeout`. A request that takes longer is still answered. If the new server cannot start, for example because its port is in use, the daemon goes back to the previous settings and TLS certificate and logs the error. If the previous server cannot start either, the API stays down until the next successful reload or a restart.
 
 A reload also reads the files named by `api.tls.cert_file` and `api.tls.key_file` again, so it picks up a renewed certificate even when no setting changed. The new certificate is used for new connections; the API server is not rebuilt, and running scans continue. If the files cannot be loaded, or hold a certificate outside its validity period while the current one is valid, the daemon logs the error and keeps the certificate and settings it has.
 

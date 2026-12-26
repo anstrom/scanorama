@@ -476,3 +476,18 @@ scanning:
 		t.Error("Daemonize should be true")
 	}
 }
+
+func TestGetShutdownTimeout(t *testing.T) {
+	cfg := Default()
+	cfg.Daemon.ShutdownTimeout = 2 * time.Second
+	if got := cfg.GetShutdownTimeout(); got != 2*time.Second {
+		t.Errorf("configured: got %v", got)
+	}
+	cfg.Daemon.ShutdownTimeout = 0
+	if got := cfg.GetShutdownTimeout(); got != 30*time.Second {
+		t.Errorf("zero means the default: got %v", got)
+	}
+	if got := (*Config)(nil).GetShutdownTimeout(); got != 30*time.Second {
+		t.Errorf("no config means the default: got %v", got)
+	}
+}

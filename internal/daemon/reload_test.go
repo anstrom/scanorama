@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -170,7 +172,7 @@ func TestReload_UnusedSetting_IsReportedOnce(t *testing.T) {
 
 	writeConfigBody(t, path, `
 daemon:
-  shutdown_timeout: 7s
+  daemonize: true
 scanning:
   retry:
     max_retries: 9
@@ -181,12 +183,59 @@ logging:
 
 	assert.Same(t, first, d.getAPIServer())
 	assert.Contains(t, logged.String(), "have no effect on the daemon: "+
-		"daemon.shutdown_timeout, scanning.retry.max_retries, logging.structured\n")
+		"daemon.daemonize, scanning.retry.max_retries, logging.structured\n")
 	assert.NotContains(t, logged.String(), "Configuration reloaded")
 
 	logged.Reset()
 	require.NoError(t, d.reloadConfiguration())
 	assert.Contains(t, logged.String(), "no settings changed")
+}
+
+// The running API server keeps the limit it was built with.
+func TestReload_ShutdownTimeout_NeedsRestart(t *testing.T) {
+	d, logged, path := newReloadDaemon(t, "")
+	first, before := d.getAPIServer(), d.getConfig().Daemon.ShutdownTimeout
+
+	writeConfigBody(t, path, "daemon:\n  shutdown_timeout: 7s\n")
+	require.NoError(t, d.reloadConfiguration())
+
+	assert.Same(t, first, d.getAPIServer())
+	assert.Equal(t, before, d.getConfig().Daemon.ShutdownTimeout)
+	assert.Contains(t, logged.String(), "not applied until the daemon is restarted: daemon.shutdown_timeout\n")
+}
+
+// A request that is still open when a reload has waited for
+// daemon.shutdown_timeout is answered by the replaced server.
+func TestReload_LongRequest_IsAnsweredByReplacedServer(t *testing.T) {
+	const settings = "daemon:\n  shutdown_timeout: 200ms\napi:\n  auth_enabled: false\n"
+	d, _, path := newReloadDaemon(t, settings)
+	first := d.getAPIServer()
+	conn, err := net.Dial("tcp", first.BoundAddress())
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(startStopWait)))
+	// Answering "Expect" shows that the handler is reading the body.
+	_, err = io.WriteString(conn, "POST /api/v1/scans HTTP/1.1\r\nHost: localhost\r\n"+
+		"Content-Type: application/json\r\nContent-Length: 1\r\nExpect: 100-continue\r\n\r\n")
+	require.NoError(t, err)
+	reader := bufio.NewReader(conn)
+	line, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	require.Contains(t, line, "100 Continue")
+	_, err = reader.ReadString('\n') // the empty line after it
+	require.NoError(t, err)
+
+	writeConfigBody(t, path, settings+"scanning:\n  worker_pool_size: 3\n")
+	require.NoError(t, d.reloadConfiguration())
+	require.NotSame(t, first, d.getAPIServer())
+
+	_, err = io.WriteString(conn, "{")
+	require.NoError(t, err)
+	line, err = reader.ReadString('\n')
+	require.NoError(t, err)
+	assert.Contains(t, line, "400 Bad Request", "the body is not valid JSON")
+	_, err = io.Copy(io.Discard, reader)
+	assert.NoError(t, err, "the replaced server closes the connection after its answer")
 }
 
 // oidcConfig enables OIDC with the client secret in secretFile.

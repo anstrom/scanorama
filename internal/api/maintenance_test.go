@@ -56,7 +56,7 @@ func TestRunPeriodic_KeepsRunningAfterAnError(t *testing.T) {
 
 func TestStopMaintenance_WithoutStartIsNoop(t *testing.T) {
 	s := &Server{}
-	s.stopMaintenance()
+	s.stopMaintenance(context.Background())
 }
 
 func TestStartMaintenance_DeactivatesExpiredKeysAndStops(t *testing.T) {
@@ -71,7 +71,7 @@ func TestStartMaintenance_DeactivatesExpiredKeysAndStops(t *testing.T) {
 	}
 	s.startMaintenance(context.Background())
 	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)
-	s.stopMaintenance()
+	s.stopMaintenance(context.Background())
 }
 
 func TestStartMaintenance_SyncsDueDNSZones(t *testing.T) {
@@ -92,5 +92,5 @@ func TestStartMaintenance_SyncsDueDNSZones(t *testing.T) {
 	}
 	s.startMaintenance(context.Background())
 	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)
-	s.stopMaintenance()
+	s.stopMaintenance(context.Background())
 }

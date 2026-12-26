@@ -167,3 +167,85 @@ func TestStop_AfterHTTPServerExited_StopsWorkers(t *testing.T) {
 	assert.False(t, srv.workersRunning)
 	srv.mu.RUnlock()
 }
+
+// daemon.shutdown_timeout limits how long Stop waits for an open request. A
+// request that needs longer is still answered, because the process may live on:
+// a daemon reload replaces the server.
+func TestStop_WaitsUpToShutdownTimeoutAndLeavesRequestOpen(t *testing.T) {
+	srv := newListenTestServer(t, 0)
+	srv.config.Daemon.ShutdownTimeout = 200 * time.Millisecond
+	started, finish := make(chan struct{}), make(chan struct{})
+	srv.router.HandleFunc("/slow", func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-finish
+		w.WriteHeader(http.StatusTeapot)
+	})
+	require.NoError(t, srv.Listen())
+	go func() { _ = srv.Start(context.Background()) }()
+	require.Eventually(t, srv.IsRunning, time.Second, 10*time.Millisecond)
+	status := make(chan int, 1)
+	go func() {
+		resp, err := http.Get("http://" + srv.BoundAddress() + "/slow")
+		if err != nil {
+			status <- 0
+			return
+		}
+		_ = resp.Body.Close()
+		status <- resp.StatusCode
+	}()
+	<-started
+
+	begin := time.Now()
+	err := srv.Stop()
+	waited := time.Since(begin)
+	close(finish)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Less(t, waited, 5*time.Second)
+	assert.Equal(t, http.StatusTeapot, <-status)
+}
+
+// stuckJob ignores its cancellation until finish is closed.
+type stuckJob struct{ started, finish chan struct{} }
+
+func (stuckJob) ID() string     { return "stuck" }
+func (stuckJob) Type() string   { return scanning.JobTypeScan }
+func (stuckJob) Target() string { return "192.0.2.1" }
+func (j stuckJob) Execute(context.Context) error {
+	close(j.started)
+	<-j.finish
+	return nil
+}
+
+// A job that is slow to return holds Stop, but not the HTTP server: after
+// daemon.shutdown_timeout no new request is accepted.
+func TestStop_StuckJob_RefusesRequestsAfterShutdownTimeout(t *testing.T) {
+	srv := newListenTestServer(t, 0)
+	srv.config.Daemon.ShutdownTimeout = 100 * time.Millisecond
+	require.NoError(t, srv.Listen())
+	addr := srv.BoundAddress()
+	go func() { _ = srv.Start(context.Background()) }()
+	require.Eventually(t, srv.IsRunning, time.Second, 10*time.Millisecond)
+	job := stuckJob{started: make(chan struct{}), finish: make(chan struct{})}
+	require.NoError(t, srv.scanQueue.Submit(job))
+	<-job.started
+
+	stopped := make(chan error, 1)
+	go func() { stopped <- srv.Stop() }()
+
+	assert.Eventually(t, func() bool {
+		conn, err := net.DialTimeout("tcp", addr, time.Second)
+		if err == nil {
+			_ = conn.Close()
+		}
+		return err != nil
+	}, 5*time.Second, 20*time.Millisecond, "the listener must close at the limit")
+	assert.Empty(t, stopped, "Stop must still wait for the job")
+
+	close(job.finish)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not return after the job")
+	}
+}
