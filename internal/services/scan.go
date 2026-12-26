@@ -30,6 +30,10 @@ const MaxTargetLength = 200
 // MaxTargetCount is the maximum number of targets allowed per scan.
 const MaxTargetCount = 100
 
+// AllTargetsExcludedMessage rejects a scan whose targets are all covered by
+// network exclusions. The CLI matches it to skip such a batch of hosts.
+const AllTargetsExcludedMessage = "every target is covered by a network exclusion; there is nothing to scan"
+
 // MaxScanAddresses caps how many addresses one CIDR or octet range target, and
 // all targets of one scan together, may cover. It is 65,536: an IPv4 /16, the largest
 // network discovery accepts (maxNetworkSizeBits in internal/discovery), or
@@ -324,8 +328,7 @@ func (s *ScanService) rejectExcludedTargets(ctx context.Context, targets []strin
 			return nil
 		}
 	}
-	return errors.NewScanError(errors.CodeValidation,
-		"every target is covered by a network exclusion; there is nothing to scan")
+	return errors.NewScanError(errors.CodeValidation, AllTargetsExcludedMessage)
 }
 
 // GetScan retrieves a single scan by its ID.

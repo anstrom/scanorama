@@ -4,14 +4,18 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 const (
@@ -19,7 +23,7 @@ const (
 	defaultScanTimeout = 300 // default scan timeout in seconds
 
 	// maxScanTargets is the most targets the API accepts in one scan.
-	maxScanTargets = 100
+	maxScanTargets = services.MaxTargetCount
 
 	cliScanTypeList = "connect, syn, ack, udp, aggressive, comprehensive"
 )
@@ -52,7 +56,8 @@ available depending on your needs and privileges.
 
 The scan runs on the Scanorama server, with the server's nmap and
 privileges, and appears in the scan list like any other. This command
-waits for it and prints the result.`,
+waits for it and prints the result. --live-hosts with more than 100 live
+hosts starts one scan per 100 hosts.`,
 	Example: `  scanorama scan --live-hosts
   scanorama scan --targets 192.168.1.10-20
   scanorama scan --targets "192.168.1.1,192.168.1.10" --ports "22,80,443"
@@ -153,8 +158,9 @@ func buildScanOptions(portsSet, typeSet bool) (*scanOptions, error) {
 	return opts, nil
 }
 
-// scanRun creates a scan on the server, starts it, waits for it and prints
-// what it found.
+// scanRun scans the targets on the server, waits and prints what was found.
+// One scan takes at most maxScanTargets targets, so more live hosts than that
+// are split over several scans, each checked by the server like any other.
 func scanRun(client *APIClient, out io.Writer, opts *scanOptions, wait scanWait) error {
 	targets := opts.Targets
 	if opts.LiveHosts {
@@ -172,13 +178,66 @@ func scanRun(client *APIClient, out io.Writer, opts *scanOptions, wait scanWait)
 		}
 		return nil
 	}
-	if len(targets) > maxScanTargets {
+	if !opts.LiveHosts && len(targets) > maxScanTargets {
 		return fmt.Errorf("%d targets is more than one scan accepts (%d); narrow the selection or use a CIDR",
 			len(targets), maxScanTargets)
 	}
 
+	outf(out, "Starting scan of %d target(s)...\n", len(targets))
+	ids, err := startScans(client, out, opts, slices.Collect(slices.Chunk(targets, maxScanTargets)))
+	if err != nil {
+		return err
+	}
+	return reportScans(client, out, ids, wait)
+}
+
+// startScans creates and starts one scan per batch and returns their IDs. All
+// are started before any is waited for, so a wait that times out leaves none
+// of the targets unsubmitted. A batch that network exclusions cover entirely
+// is skipped, unless that leaves nothing to scan.
+func startScans(client *APIClient, out io.Writer, opts *scanOptions, batches [][]string) ([]string, error) {
+	ids := make([]string, 0, len(batches))
+	var excluded error
+	for i, targets := range batches {
+		name := fmt.Sprintf("CLI scan of %d target(s)", len(targets))
+		if len(batches) > 1 {
+			name = fmt.Sprintf("%s, part %d of %d", name, i+1, len(batches))
+		}
+		id, err := createAndStartScan(client, scanRequestBody(opts, name, targets))
+		switch {
+		case err == nil:
+			ids = append(ids, id)
+			outf(out, "Scan %s started; waiting for it to finish...\n", id)
+		case isAllExcluded(err) && len(batches) > 1:
+			excluded = err
+			outf(out, "Skipped %d host(s): all are covered by network exclusions\n", len(targets))
+		default:
+			// Said here, not in the error: how an error is reported depends
+			// on its kind.
+			if len(ids) > 0 {
+				outf(out, "Already started and still running on the server: %s\n", strings.Join(ids, ", "))
+			}
+			return nil, err
+		}
+	}
+	if len(ids) == 0 {
+		return nil, excluded
+	}
+	return ids, nil
+}
+
+// isAllExcluded reports whether the server refused a scan because network
+// exclusions cover all of its targets.
+func isAllExcluded(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == StatusBadRequest &&
+		strings.Contains(apiErr.Message, services.AllTargetsExcludedMessage)
+}
+
+// scanRequestBody builds the POST /scans body for one batch of targets.
+func scanRequestBody(opts *scanOptions, name string, targets []string) map[string]interface{} {
 	body := map[string]interface{}{
-		payloadKeyName: fmt.Sprintf("CLI scan of %d target(s)", len(targets)),
+		payloadKeyName: name,
 		"targets":      targets,
 	}
 	if opts.Ports != "" {
@@ -190,24 +249,44 @@ func scanRun(client *APIClient, out io.Writer, opts *scanOptions, wait scanWait)
 	if opts.Profile != "" {
 		body[payloadKeyProfileID] = opts.Profile
 	}
+	return body
+}
 
-	outf(out, "Starting scan of %d target(s)...\n", len(targets))
-	scanID, err := createAndStartScan(client, body)
-	if err != nil {
-		return err
-	}
-	outf(out, "Scan %s started; waiting for it to finish...\n", scanID)
-	if err := waitForScan(client, scanID, wait); err != nil {
-		return err
+// reportScans waits for the scans, at most wait.timeout for all of them, and
+// prints the results of those that completed. It fails if any did not.
+func reportScans(client *APIClient, out io.Writer, ids []string, wait scanWait) error {
+	deadline := time.Now().Add(wait.timeout)
+	var all apiScanResults
+	var failures []error
+	for _, id := range ids {
+		results, err := awaitScanResults(client, id, deadline, wait)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		all.TotalHosts += results.TotalHosts
+		all.OpenPorts += results.OpenPorts
+		all.Results = append(all.Results, results.Results...)
 	}
 
-	results, err := fetchScanResults(client, scanID)
-	if err != nil {
-		return err
+	switch completed := len(ids) - len(failures); {
+	case len(failures) == 0:
+		outln(out, "\nScan completed successfully!")
+	case completed == 0:
+		return errors.Join(failures...)
+	default:
+		outf(out, "\n%d of %d scans completed; results of those:\n", completed, len(ids))
 	}
-	outln(out, "\nScan completed successfully!")
-	displayScanResults(out, results)
-	return nil
+	displayScanResults(out, &all)
+	return errors.Join(failures...)
+}
+
+// awaitScanResults waits until the deadline for a scan and reads its results.
+func awaitScanResults(client *APIClient, id string, deadline time.Time, wait scanWait) (*apiScanResults, error) {
+	if err := waitForScanUntil(client, id, deadline, wait); err != nil {
+		return nil, err
+	}
+	return fetchScanResults(client, id)
 }
 
 // liveHostTargets returns the addresses of the hosts that are up and not
