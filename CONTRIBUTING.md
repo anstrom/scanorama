@@ -110,8 +110,9 @@ scanorama/
 - A `feat` subject names the capability: `feat(deploy): nfpm deb/rpm packaging`.
 - One concern per commit. A pull request has as many commits as it has distinct concerns.
 - Correct a mistake in an earlier commit on the branch with `git commit --fixup=<sha>` and
-  `git rebase --autosquash origin/main` before pushing. Do not push `fixup!` commits or
-  standalone "fix lint" commits.
+  `git -c sequence.editor=true rebase -i --autosquash origin/main` before pushing (without `-i`,
+  git before 2.44 leaves the fixups in place). Do not push `fixup!` commits or standalone
+  "fix lint" commits.
 
 Pull requests are merged with rebase, so every commit lands on `main` as written. Pull request
 titles use the same format.
