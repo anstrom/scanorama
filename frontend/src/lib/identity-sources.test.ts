@@ -22,7 +22,7 @@ describe("identitySourceLabel", () => {
     expect(identitySourceLabel(source)).toBe(label);
   });
 
-  it("shows a source it does not know as it is", () => {
-    expect(identitySourceLabel("other")).toBe("other");
+  it.each(["other", "constructor", "__proto__"])("shows a source it does not know as it is: %s", (source) => {
+    expect(identitySourceLabel(source)).toBe(source);
   });
 });
