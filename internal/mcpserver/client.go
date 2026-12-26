@@ -62,7 +62,7 @@ func NewClient(server, apiKey, version string, hc *http.Client) (*Client, error)
 	// host, so the key would leak there: follow redirects only on the same
 	// host, and never from https to http.
 	guarded := *hc
-	guarded.CheckRedirect = sameHostRedirects
+	guarded.CheckRedirect = checkRedirect
 	return &Client{
 		baseURL:   u.String(),
 		apiKey:    strings.TrimSpace(apiKey),
@@ -74,18 +74,40 @@ func NewClient(server, apiKey, version string, hc *http.Client) (*Client, error)
 // maxRedirects bounds how many same-host redirects a request follows.
 const maxRedirects = 5
 
-// sameHostRedirects refuses a redirect to another host or from https to
-// http, which would carry the API key there.
-func sameHostRedirects(req *http.Request, via []*http.Request) error {
+// checkRedirect refuses a redirect to another host or from https to http,
+// which would carry the API key there. It also refuses one that changes the
+// method: Go repeats a write as a GET without its body after a 301, 302 or
+// 303, and the GET's answer would pass for the write's.
+func checkRedirect(req *http.Request, via []*http.Request) error {
 	first := via[0].URL
 	if req.URL.Host != first.Host || (first.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS) {
 		return fmt.Errorf("refusing to follow a redirect from %s to %s: it would send the API key there; "+
 			"set --server to the final URL", first.Host, req.URL.Host)
 	}
+	if req.Method != via[0].Method {
+		advice := ""
+		if server := serverURL(req.URL); server != "" {
+			advice = "; set --server to " + server
+		}
+		return fmt.Errorf("the server redirects to %s, which drops the %s request%s",
+			req.URL.Redacted(), via[0].Method, advice)
+	}
 	if len(via) >= maxRedirects {
 		return errors.New("stopped after too many redirects")
 	}
 	return nil
+}
+
+// serverURL returns the --server value that reaches the API URL u directly,
+// or "" when u is not an API URL, such as a login page. The path under which
+// a proxy serves scanorama may contain apiPrefix too, so the last one counts.
+func serverURL(u *url.URL) string {
+	i := strings.LastIndex(u.Path, apiPrefix+"/")
+	if i < 0 {
+		return ""
+	}
+	server := url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path[:i]}
+	return server.String()
 }
 
 // APIError is a non-2xx answer from the scanorama API.
@@ -145,7 +167,8 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if err != nil {
 		return fmt.Errorf("%s %s: read response: %w", method, path, err)
 	}
-	if resp.StatusCode >= http.StatusBadRequest {
+	// A redirect that was not followed (no Location header) did nothing.
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return &APIError{Status: resp.StatusCode, Message: errorMessage(raw)}
 	}
 	if out == nil || len(raw) == 0 {
