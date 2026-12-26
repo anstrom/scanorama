@@ -153,9 +153,14 @@ func (s *Server) recordRequest(r *http.Request, rw *responseWriter, start time.T
 		metricsLabelStatus: status,
 	})
 
-	s.metrics.Histogram("http_request_duration_seconds", duration.Seconds(), map[string]string{
-		metricsLabelMethod: r.Method,
-	})
+	// The handler of a hijacked connection returns when the connection closes,
+	// so its duration is not a response time.
+	timed := !rw.hijacked
+	if timed {
+		s.metrics.Histogram("http_request_duration_seconds", duration.Seconds(), map[string]string{
+			metricsLabelMethod: r.Method,
+		})
+	}
 
 	// Prometheus HTTP metrics (use route template to avoid high cardinality)
 	if s.prom == nil {
@@ -168,7 +173,9 @@ func (s *Server) recordRequest(r *http.Request, rw *responseWriter, start time.T
 		}
 	}
 	s.prom.IncrementHTTPRequests(r.Method, pathLabel, status)
-	s.prom.RecordHTTPDuration(r.Method, pathLabel, duration)
+	if timed {
+		s.prom.RecordHTTPDuration(r.Method, pathLabel, duration)
+	}
 	switch {
 	case rw.aborted:
 		s.prom.IncrementHTTPErrors(r.Method, pathLabel, "aborted")
@@ -262,7 +269,12 @@ func (rw *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	conn, buf, err := hijacker.Hijack()
 	if err == nil {
 		rw.hijacked = true
-		rw.wroteHeader = true
+		// Only WebSocket upgrades hijack, and the upgrader writes its 101 on
+		// the connection, past WriteHeader.
+		if !rw.wroteHeader {
+			rw.statusCode = http.StatusSwitchingProtocols
+			rw.wroteHeader = true
+		}
 	}
 	return conn, buf, err
 }

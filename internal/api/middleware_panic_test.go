@@ -289,7 +289,7 @@ func TestRouter_PanicAfterHijackWritesNothing(t *testing.T) {
 		conn, _, err := http.NewResponseController(w).Hijack()
 		require.NoError(t, err)
 		defer func() { _ = conn.Close() }()
-		_, _ = conn.Write([]byte("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"))
+		_, _ = conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n"))
 		panic("boom")
 	})
 	before := readHTTPMetrics(t, rt.server, path)
@@ -297,9 +297,9 @@ func TestRouter_PanicAfterHijackWritesNothing(t *testing.T) {
 	status, _, err := rt.get(t, path)
 
 	require.NoError(t, err)
-	assert.Equal(t, http.StatusNoContent, status)
+	assert.Equal(t, http.StatusSwitchingProtocols, status)
 	after := readHTTPMetrics(t, rt.server, path)
-	assert.Len(t, added(before.requests, after.requests), 1)
+	assert.Equal(t, map[string]float64{"101": 1}, added(before.requests, after.requests))
 	assert.Len(t, rt.logged(t, "HTTP request"), 1)
 	assert.Len(t, rt.logged(t, "Panic in API handler"), 1)
 	// Recovery must not try to answer on the handler's connection.
