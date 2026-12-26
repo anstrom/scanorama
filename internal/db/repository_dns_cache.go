@@ -35,6 +35,25 @@ type DNSCacheAnswer struct {
 	LastError     *string
 }
 
+// DNSCacheKey identifies what was looked up: a name or an address.
+type DNSCacheKey struct {
+	Direction string
+	LookupKey string
+}
+
+// dnsCacheKeyInUse is true for a dns_cache row whose key is the address, the
+// hostname or the PTR name of a current host.
+const dnsCacheKeyInUse = `CASE direction
+		    WHEN 'reverse' THEN lookup_key IN (
+		        SELECT host(ip_address) FROM hosts WHERE NOT ip_vacated)
+		    ELSE lookup_key IN (
+		        SELECT lower(hostname) FROM hosts WHERE hostname IS NOT NULL AND NOT ip_vacated
+		        UNION ALL
+		        SELECT lower(r.value) FROM host_dns_records r
+		        JOIN hosts h ON h.id = r.host_id
+		        WHERE r.record_type = 'PTR' AND NOT h.ip_vacated)
+		    END`
+
 // DNSCacheRepository stores and retrieves cached DNS lookups.
 type DNSCacheRepository struct {
 	db *DB
@@ -54,30 +73,9 @@ func (r *DNSCacheRepository) List(ctx context.Context, direction, key string) ([
 		WHERE direction = $1 AND lookup_key = $2
 		ORDER BY resolved_at DESC`
 
-	return r.query(ctx, "list dns cache entries", false, query, direction, key)
-}
-
-// ListStale returns up to 500 entries whose TTL has expired, oldest first.
-// A row that cannot be read is left out, so one bad row does not stop the
-// rest of the cache from being refreshed.
-func (r *DNSCacheRepository) ListStale(ctx context.Context) ([]DNSCacheEntry, error) {
-	const query = `
-		SELECT id, direction, lookup_key, resolved_value, resolved_at,
-		       ttl_seconds, last_error
-		FROM dns_cache
-		WHERE resolved_at + (ttl_seconds * interval '1 second') < NOW()
-		ORDER BY resolved_at ASC
-		LIMIT 500`
-
-	return r.query(ctx, "list stale dns cache entries", true, query)
-}
-
-func (r *DNSCacheRepository) query(
-	ctx context.Context, op string, skipUnreadable bool, query string, args ...any,
-) ([]DNSCacheEntry, error) {
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.QueryContext(ctx, query, direction, key)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", op, err)
+		return nil, fmt.Errorf("list dns cache entries: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -88,17 +86,67 @@ func (r *DNSCacheRepository) query(
 			&e.ID, &e.Direction, &e.LookupKey, &e.ResolvedValue,
 			&e.ResolvedAt, &e.TTLSeconds, &e.LastError,
 		); err != nil {
-			if skipUnreadable {
-				continue
-			}
-			return nil, fmt.Errorf("%s: scan row: %w", op, err)
+			return nil, fmt.Errorf("list dns cache entries: scan row: %w", err)
 		}
 		entries = append(entries, e)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%s: %w", op, err)
+		return nil, fmt.Errorf("list dns cache entries: %w", err)
 	}
 	return entries, nil
+}
+
+// ListRefreshable returns up to 500 keys of current hosts that resolved and
+// whose TTL has expired, oldest first. Keys without records and failed ones
+// are left to the next lookup that asks for them.
+func (r *DNSCacheRepository) ListRefreshable(ctx context.Context) ([]DNSCacheKey, error) {
+	const query = `
+		SELECT direction, lookup_key
+		FROM dns_cache
+		WHERE resolved_value <> ''
+		  AND resolved_at + (ttl_seconds * interval '1 second') < NOW()
+		  AND ` + dnsCacheKeyInUse + `
+		GROUP BY direction, lookup_key
+		ORDER BY MIN(resolved_at) ASC
+		LIMIT 500`
+
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("list refreshable dns cache keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var keys []DNSCacheKey
+	for rows.Next() {
+		var k DNSCacheKey
+		if err := rows.Scan(&k.Direction, &k.LookupKey); err != nil {
+			return nil, fmt.Errorf("list refreshable dns cache keys: scan row: %w", err)
+		}
+		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list refreshable dns cache keys: %w", err)
+	}
+	return keys, nil
+}
+
+// DeleteUnused deletes the entries that were last looked up more than maxAge
+// ago and whose key no current host uses, and returns how many there were.
+func (r *DNSCacheRepository) DeleteUnused(ctx context.Context, maxAge time.Duration) (int64, error) {
+	const query = `
+		DELETE FROM dns_cache
+		WHERE resolved_at < NOW() - ($1::bigint * interval '1 second')
+		  AND NOT (` + dnsCacheKeyInUse + `)`
+
+	res, err := r.db.ExecContext(ctx, query, int64(maxAge.Seconds()))
+	if err != nil {
+		return 0, fmt.Errorf("delete unused dns cache entries: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete unused dns cache entries: %w", err)
+	}
+	return n, nil
 }
 
 // Replace stores answer as the only one for its direction and key: values the
