@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -63,6 +64,28 @@ func connectIntegrationDB(t *testing.T) *db.DB {
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	return database
+}
+
+// createScratchDB creates a migrated database for one test, dropped when the
+// test ends, and returns its name.
+func createScratchDB(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+	admin := connectIntegrationDB(t)
+	cfg := integrationDBConfig(t)
+	cfg.Database = fmt.Sprintf("scanorama_test_daemon_%d", time.Now().UnixNano())
+	name := pq.QuoteIdentifier(cfg.Database)
+	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Skipf("could not create a scratch database: %v", err)
+	}
+	t.Cleanup(func() {
+		_, err := admin.ExecContext(ctx, "DROP DATABASE "+name+" WITH (FORCE)")
+		assert.NoError(t, err)
+	})
+	scratch, err := db.ConnectAndMigrate(ctx, &cfg)
+	require.NoError(t, err)
+	require.NoError(t, scratch.Close())
+	return cfg.Database
 }
 
 // minimalDaemonCfg returns a *config.Config wired to the live test database.
@@ -286,9 +309,10 @@ func TestIntegration_DumpStatus_DBDisconnected(t *testing.T) {
 // real database: Validate → createPIDFile → setupSignalHandlers → initDatabase
 // → initAPIServer (disabled) → run loop → Stop.
 func TestIntegration_Daemon_StartStop(t *testing.T) {
-	_ = connectIntegrationDB(t) // skip if DB unavailable
-
 	cfg := minimalDaemonCfg(t)
+	// A started daemon classifies every host without a device type. In the
+	// shared database those can be hosts another package is testing with.
+	cfg.Database.Database = createScratchDB(t)
 	d := New(cfg)
 	d.logger = log.New(io.Discard, "", 0)
 
@@ -369,6 +393,9 @@ func TestIntegration_Daemon_StopWhileMigrating(t *testing.T) {
 	cfg.Daemon.ShutdownTimeout = time.Minute
 	d := New(cfg)
 	d.logger = log.New(io.Discard, "", 0)
+	// If the test fails early, cancel before the rollback above releases the
+	// lock, or the daemon would finish starting on the shared database.
+	t.Cleanup(d.cancel)
 
 	startErr := make(chan error, 1)
 	go func() { startErr <- d.Start() }()
