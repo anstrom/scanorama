@@ -47,7 +47,8 @@ export function ScanNetworkModal({
   });
   const [error, setError] = useState<string | null>(null);
 
-  // Pre-fetch active host count for the network
+  // Pre-fetch the network's active host count, without the hosts the server
+  // leaves out because another host holds their address.
   const {
     data: hostsData,
     isLoading: hostsLoading,
@@ -55,6 +56,7 @@ export function ScanNetworkModal({
   } = useHosts({
     network: network.cidr ?? "",
     status: "up",
+    exclude_vacated: true,
     page: 1,
     page_size: 1,
   });
