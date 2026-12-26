@@ -20,6 +20,9 @@ type Source string
 // produced a usable name.
 const (
 	SourceCustom Source = "custom"
+	// SourceManual is a hostname a user typed. Like SourceCustom it ranks by a
+	// fixed rule and is no entry of the rank order.
+	SourceManual Source = "manual"
 	SourceMDNS   Source = "mdns"
 	SourceSNMP   Source = "snmp"
 	// SourceDNSZone is a forward A/AAAA/CNAME record synced from a
@@ -27,8 +30,12 @@ const (
 	SourceDNSZone Source = "dns_zone"
 	SourcePTR     Source = "ptr"
 	SourceCert    Source = "cert"
-	SourceIP      Source = "ip"
-	SourceDNS     Source = "dns"
+	// SourceHostname is a stored hostname without a recorded source: a scan
+	// target's name, or a hostname from before the source was recorded. It
+	// ranks below the rank order, by a fixed rule.
+	SourceHostname Source = "hostname"
+	SourceIP       Source = "ip"
+	SourceDNS      Source = "dns"
 )
 
 // DefaultIdentityRankOrder matches the seeded identity.rank_order setting
@@ -50,13 +57,15 @@ const (
 	minPrintableASCII = 0x20
 	maxPrintableASCII = 0x7E
 
-	confidenceCustom  = 1.0
-	confidenceCert    = 0.95
-	confidenceMDNS    = 0.9
-	confidenceSNMP    = 0.8
-	confidenceDNSZone = 0.7
-	confidencePTR     = 0.6
-	confidenceIP      = 0.0
+	confidenceCustom   = 1.0
+	confidenceManual   = 0.98
+	confidenceCert     = 0.95
+	confidenceMDNS     = 0.9
+	confidenceSNMP     = 0.8
+	confidenceDNSZone  = 0.7
+	confidencePTR      = 0.6
+	confidenceHostname = 0.5
+	confidenceIP       = 0.0
 
 	maxDNSNameLen  = 253
 	maxDNSLabelLen = 63
@@ -121,6 +130,12 @@ type IdentityInputs struct {
 
 	CustomName *string
 
+	// Hostname is the stored hostname (hosts.hostname) and HostnameSource its
+	// recorded source, empty when that is not known.
+	Hostname       *string
+	HostnameSource Source
+	HostnameSeenAt time.Time
+
 	MDNSName   *string
 	MDNSSeenAt time.Time
 
@@ -134,16 +149,27 @@ type IdentityInputs struct {
 
 // ResolveDisplayName picks the winning display name by walking rankOrder
 // (for example ["mdns","snmp","dns_zone","ptr","cert"]) and returning the first usable
-// candidate from each source. A non-empty CustomName always wins, and the
-// host IP is the last-resort fallback. Unknown source names in rankOrder
-// are silently skipped so operator-edited config can't crash the resolver.
+// candidate from each source. A non-empty CustomName always wins, and a
+// hand-typed hostname comes next: scans and enrichment do not overwrite it, so
+// it also outranks the names they find. After rankOrder come a hostname without
+// a recorded source and, as the last resort, the host IP. Unknown source names
+// in rankOrder are silently skipped so operator-edited config can't crash the
+// resolver.
 func ResolveDisplayName(in IdentityInputs, rankOrder []string) IdentityResolution {
 	if name, ok := trimmedCustomName(in.CustomName); ok {
 		return IdentityResolution{Name: name, Source: SourceCustom, Confidence: confidenceCustom}
 	}
 
-	for _, sourceName := range rankOrder {
-		c := pickFirstUsable(candidatesFrom(in, Source(sourceName)))
+	sources := make([]Source, 0, len(rankOrder)+2)
+	sources = append(sources, SourceManual)
+	for _, name := range rankOrder {
+		// These two rank by the fixed rules above, not by the rank order.
+		if s := Source(name); s != SourceManual && s != SourceHostname {
+			sources = append(sources, s)
+		}
+	}
+	for _, source := range append(sources, SourceHostname) {
+		c := pickFirstUsable(candidatesFrom(in, source))
 		if c == nil {
 			continue
 		}
@@ -153,18 +179,19 @@ func ResolveDisplayName(in IdentityInputs, rankOrder []string) IdentityResolutio
 	return IdentityResolution{Name: in.IPAddress, Source: SourceIP, Confidence: confidenceIP}
 }
 
-// ListNameCandidates enumerates every automatic name candidate for a host,
-// usable or not, in a stable order (cert, mdns, snmp, dns_zone, ptr), with
-// unusable certificate names last: a certificate can carry many names that
+// ListNameCandidates enumerates every name candidate for a host, usable or
+// not, in a stable order (manual, cert, mdns, snmp, dns_zone, ptr, hostname),
+// with unusable certificate names last: a certificate can carry many names that
 // do not resolve to the host. CustomName is
 // intentionally excluded — the API surfaces it as its own field because the
 // UI renders it in a separate input, not in the candidate table.
 func ListNameCandidates(in IdentityInputs) []NameCandidate {
-	// Upper-bound: at most one row each from mdns and snmp, plus one per
-	// zone record, PTR record and cert subject.
-	upperBound := 2 + len(in.DNSZoneRecords) + len(in.PTRRecords) + len(in.CertSubjects)
+	// Upper-bound: at most one row each from mdns, snmp and the hostname, plus
+	// one per zone record, PTR record and cert subject.
+	upperBound := 3 + len(in.DNSZoneRecords) + len(in.PTRRecords) + len(in.CertSubjects)
 	out := make([]NameCandidate, 0, upperBound)
-	certs := certCandidates(in)
+	out = append(out, candidatesFrom(in, SourceManual)...)
+	certs := candidatesFrom(in, SourceCert)
 	var unusableCerts []NameCandidate
 	for _, c := range certs {
 		if c.Usable {
@@ -173,7 +200,7 @@ func ListNameCandidates(in IdentityInputs) []NameCandidate {
 			unusableCerts = append(unusableCerts, c)
 		}
 	}
-	for _, source := range []Source{SourceMDNS, SourceSNMP, SourceDNSZone, SourcePTR} {
+	for _, source := range []Source{SourceMDNS, SourceSNMP, SourceDNSZone, SourcePTR, SourceHostname} {
 		out = append(out, candidatesFrom(in, source)...)
 	}
 	return append(out, unusableCerts...)
@@ -183,6 +210,8 @@ func confidenceFor(s Source) float64 {
 	switch s {
 	case SourceCustom:
 		return confidenceCustom
+	case SourceManual:
+		return confidenceManual
 	case SourceMDNS:
 		return confidenceMDNS
 	case SourceSNMP:
@@ -193,6 +222,8 @@ func confidenceFor(s Source) float64 {
 		return confidencePTR
 	case SourceCert:
 		return confidenceCert
+	case SourceHostname:
+		return confidenceHostname
 	case SourceIP:
 		return confidenceIP
 	}
@@ -208,7 +239,13 @@ func pickFirstUsable(cs []NameCandidate) *NameCandidate {
 	return nil
 }
 
+// candidatesFrom returns the names source gives the host, with the stored
+// hostname among them when it came from source.
 func candidatesFrom(in IdentityInputs, source Source) []NameCandidate {
+	return withHostname(&in, source, observedFrom(in, source))
+}
+
+func observedFrom(in IdentityInputs, source Source) []NameCandidate {
 	switch source {
 	case SourceMDNS:
 		return mdnsCandidates(in)
@@ -220,8 +257,9 @@ func candidatesFrom(in IdentityInputs, source Source) []NameCandidate {
 		return ptrCandidates(in)
 	case SourceCert:
 		return certCandidates(in)
-	case SourceCustom, SourceIP:
-		// Not enumerable through the auto-candidate path.
+	case SourceCustom, SourceManual, SourceHostname, SourceIP:
+		// Not enumerable through the auto-candidate path; withHostname adds
+		// the hostname.
 		return nil
 	}
 	return nil
@@ -246,15 +284,19 @@ func mdnsCandidates(in IdentityInputs) []NameCandidate {
 	if name == "" {
 		return nil
 	}
+	return []NameCandidate{mdnsCandidate(name, in.MDNSSeenAt)}
+}
+
+func mdnsCandidate(name string, seenAt time.Time) NameCandidate {
 	usable := strings.HasSuffix(strings.ToLower(name), ".local")
-	c := NameCandidate{Name: name, Source: SourceMDNS, Usable: usable, ObservedAt: in.MDNSSeenAt}
+	c := NameCandidate{Name: name, Source: SourceMDNS, Usable: usable, ObservedAt: seenAt}
 	if usable {
 		// .local is the mDNS pseudo-domain, not part of the name.
 		c.Name = enrichment.StripMDNSSuffix(name)
 	} else {
 		c.NotUsableReason = "mDNS name does not end in .local"
 	}
-	return []NameCandidate{c}
+	return c
 }
 
 func snmpCandidates(in IdentityInputs) []NameCandidate {
@@ -265,12 +307,16 @@ func snmpCandidates(in IdentityInputs) []NameCandidate {
 	if name == "" {
 		return nil
 	}
+	return []NameCandidate{snmpCandidate(name, in.SNMPSeenAt)}
+}
+
+func snmpCandidate(name string, seenAt time.Time) NameCandidate {
 	usable, reason := validateSNMPSysName(name)
-	c := NameCandidate{Name: name, Source: SourceSNMP, Usable: usable, ObservedAt: in.SNMPSeenAt}
+	c := NameCandidate{Name: name, Source: SourceSNMP, Usable: usable, ObservedAt: seenAt}
 	if !usable {
 		c.NotUsableReason = reason
 	}
-	return []NameCandidate{c}
+	return c
 }
 
 func validateSNMPSysName(name string) (usable bool, reason string) {
@@ -396,15 +442,20 @@ func ptrCandidates(in IdentityInputs) []NameCandidate {
 	}
 	out := make([]NameCandidate, 0, len(in.PTRRecords))
 	for _, r := range in.PTRRecords {
-		usable := enrichment.DNSNameIsUsable(r.Name)
-		name := enrichment.StripMDNSSuffix(r.Name)
-		c := NameCandidate{Name: name, Source: SourcePTR, Usable: usable, ObservedAt: r.ObservedAt}
-		if !usable {
-			c.NotUsableReason = "filtered: unusable PTR pattern"
+		if name := strings.TrimSpace(r.Name); name != "" {
+			out = append(out, ptrCandidate(name, r.ObservedAt))
 		}
-		out = append(out, c)
 	}
 	return out
+}
+
+func ptrCandidate(name string, seenAt time.Time) NameCandidate {
+	usable := enrichment.DNSNameIsUsable(name)
+	c := NameCandidate{Name: enrichment.StripMDNSSuffix(name), Source: SourcePTR, Usable: usable, ObservedAt: seenAt}
+	if !usable {
+		c.NotUsableReason = "filtered: unusable PTR pattern"
+	}
+	return c
 }
 
 func certCandidates(in IdentityInputs) []NameCandidate {

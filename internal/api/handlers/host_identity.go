@@ -35,16 +35,13 @@ type identityRelations struct {
 // with the reason.
 func fullIdentityInputs(host *db.Host, rel identityRelations) services.IdentityInputs {
 	in := services.HostIdentityInputs(host)
-	dnsRecords, snmp := rel.dnsRecords, rel.snmp
 
-	if ptrs := ptrObservationsFromDNS(dnsRecords); len(ptrs) > 0 {
-		// Replace the single hostname-as-PTR fallback from HostIdentityInputs
-		// with the authoritative list from host_dns_records.
-		in.PTRRecords = ptrs
+	if rel.dnsRecords != nil {
+		in.PTRRecords = ptrObservationsFromDNS(rel.dnsRecords)
 	}
 
-	if snmp != nil {
-		in.SetSNMPName(snmp.SysName, snmp.CollectedAt)
+	if rel.snmp != nil {
+		in.SetSNMPName(rel.snmp.SysName, rel.snmp.CollectedAt)
 	}
 
 	if rel.dnsZoneRecords != nil {
