@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -767,6 +769,35 @@ func TestUpdateGroup_RejectsInvalidFields(t *testing.T) {
 			assert.Contains(t, raw["message"], tt.want)
 		})
 	}
+}
+
+// TestUpdateGroup_NoFields runs the real service and repository, whose answer
+// for an update that sets nothing decides the status.
+func TestUpdateGroup_NoFields(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
+	h := NewGroupHandler(services.NewGroupService(db.NewGroupRepository(database), createTestLogger()),
+		createTestLogger(), metrics.NewRegistry())
+
+	for _, body := range []string{`{}`, `{"name":null}`} {
+		mock.ExpectBegin()
+		mock.ExpectQuery("SELECT EXISTS").
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectRollback()
+
+		req := httptest.NewRequest(http.MethodPut, "/groups/"+uuid.New().String(), strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		newGroupRouter(h).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code, body)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Contains(t, raw["message"], "no fields to update", body)
+	}
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestUpdateGroup_PassesOnlyPresentFields(t *testing.T) {
