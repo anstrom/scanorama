@@ -413,13 +413,18 @@ func TestPrometheusMetrics_SourceGaugesFollowSources(t *testing.T) {
 	pm := NewPrometheusMetrics()
 	inUse, running := 3, 2
 	pm.SetDatabaseStatsSource(func() sql.DBStats { return sql.DBStats{InUse: inUse} })
-	pm.SetActiveDiscoverySource(func() int { return running })
+	known := true
+	pm.SetActiveDiscoverySource(func() (int, bool) { return running, known })
 
 	pm.UpdateSystemMetrics()
 	require.InDelta(t, 3, testutil.ToFloat64(pm.dbConnections), 0)
 	require.InDelta(t, 2, testutil.ToFloat64(pm.activeDiscovery), 0)
 
-	inUse, running = 0, 0
+	running, known = 0, false
+	pm.UpdateSystemMetrics()
+	require.InDelta(t, 2, testutil.ToFloat64(pm.activeDiscovery), 0, "kept while the source cannot tell")
+
+	inUse, known = 0, true
 	pm.UpdateSystemMetrics()
 	require.InDelta(t, 0, testutil.ToFloat64(pm.dbConnections), 0)
 	require.InDelta(t, 0, testutil.ToFloat64(pm.activeDiscovery), 0)

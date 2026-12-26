@@ -75,7 +75,7 @@ type PrometheusMetrics struct {
 	// and SetActiveDiscoverySource.
 	srcMu           sync.RWMutex
 	dbStatsSource   func() sql.DBStats
-	discoverySource func() int
+	discoverySource func() (int, bool)
 }
 
 // NewPrometheusMetrics creates a new Prometheus metrics instance with all collectors
@@ -555,8 +555,9 @@ func (pm *PrometheusMetrics) SetDatabaseStatsSource(stats func() sql.DBStats) {
 }
 
 // SetActiveDiscoverySource makes the periodic update set the active
-// discovery gauge from running().
-func (pm *PrometheusMetrics) SetActiveDiscoverySource(running func() int) {
+// discovery gauge from running(). The gauge keeps its value when running
+// reports false, because it could not tell.
+func (pm *PrometheusMetrics) SetActiveDiscoverySource(running func() (int, bool)) {
 	pm.srcMu.Lock()
 	defer pm.srcMu.Unlock()
 	pm.discoverySource = running
@@ -572,7 +573,9 @@ func (pm *PrometheusMetrics) updateSourceGauges() {
 		pm.SetActiveConnections(stats().InUse)
 	}
 	if running != nil {
-		pm.SetActiveDiscovery(running())
+		if n, ok := running(); ok {
+			pm.SetActiveDiscovery(n)
+		}
 	}
 }
 
