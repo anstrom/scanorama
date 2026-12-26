@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api } from "../client";
-import type { components } from "../types";
+import { ApiError } from "../errors";
+import type { components, operations } from "../types";
 import { usePollInterval } from "../poll";
 
 export type VersionInfo = components["schemas"]["api.VersionResponse"];
@@ -100,31 +101,58 @@ export interface LogsResponse {
   };
 }
 
-export interface LogsParams {
-  level?: string;
-  component?: string;
-  search?: string;
-  since?: string;
-  until?: string;
-  page?: number;
-  page_size?: number;
+type LogsQuery = NonNullable<operations["getAdminLogs"]["parameters"]["query"]>;
+
+export type LogLevel = NonNullable<LogsQuery["levels"]>[number];
+
+export type LogsFilter = Pick<LogsQuery, "levels" | "search">;
+
+const LOGS_PAGE_SIZE = 50;
+
+/**
+ * The newest of the entries' timestamps. The first entry is not always it:
+ * entries logged at the same moment can be stored slightly out of time order.
+ * Compared by the second and then the fraction, as the server's nanoseconds are
+ * finer than a Date and trailing zeros are left out.
+ */
+export function newestTime(entries: LogEntry[]): string | undefined {
+  const key = (time: string): [number, string] => [
+    Date.parse(time.replace(/\.\d+/, "")),
+    (/\.(\d+)/.exec(time)?.[1] ?? "").padEnd(9, "0"),
+  ];
+  const isNewer = (a: string, b: string) => {
+    const [aSecond, aFraction] = key(a);
+    const [bSecond, bFraction] = key(b);
+    return aSecond !== bSecond ? aSecond > bSecond : aFraction > bFraction;
+  };
+  return entries.reduce<string | undefined>(
+    (newest, { time }) => (newest === undefined || isNewer(time, newest) ? time : newest),
+    undefined,
+  );
 }
 
-export function useLogs(params: LogsParams = {}) {
-  return useQuery({
-    queryKey: ["admin", "logs", params],
-    queryFn: async () => {
-      // /admin/logs is not yet in the generated OpenAPI types; cast to bypass.
-      const queryParams = Object.fromEntries(
-        Object.entries(params).filter(([, v]) => v !== undefined && v !== ""),
-      );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error } = await (api as any).GET("/admin/logs", {
-        params: { query: queryParams },
+/** Buffered log entries that match the filter, newest first, a page at a time. */
+export function useLogs(filter: LogsFilter = {}, { enabled = true } = {}) {
+  return useInfiniteQuery({
+    queryKey: ["admin", "logs", filter],
+    queryFn: async ({ pageParam }) => {
+      const { data, error, response } = await api.GET("/admin/logs", {
+        params: { query: { ...filter, ...pageParam, page_size: LOGS_PAGE_SIZE } },
       });
-      if (error) throw error;
+      if (error) throw new ApiError(response.status, error);
       return data as LogsResponse;
     },
+    initialPageParam: { page: 1 } as { page: number; until?: string },
+    getNextPageParam: ({ pagination }, pages) =>
+      pagination.page < pagination.total_pages
+        ? {
+            page: pagination.page + 1,
+            // New entries come first and would shift the later pages; leave
+            // out those logged since the first page was read.
+            until: newestTime(pages[0].data),
+          }
+        : undefined,
+    enabled,
     staleTime: 5_000,
   });
 }

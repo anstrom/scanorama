@@ -128,8 +128,9 @@ beforeEach(() => {
   mockUseVersion.mockReturnValue({ data: null, isLoading: false } as any);
   mockUseLogs.mockReturnValue({
     data: {
-      data: [],
-      pagination: { page: 1, page_size: 50, total_items: 0, total_pages: 0 },
+      pages: [
+        { data: [], pagination: { page: 1, page_size: 50, total_items: 0, total_pages: 0 } },
+      ],
     },
     isLoading: false,
     isError: false,
