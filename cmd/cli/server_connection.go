@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -118,4 +119,9 @@ func explainVerifyError(err error) error {
 	}
 	// An unknown authority. macOS reports it without a type of its own.
 	return fmt.Errorf("%w; for a private CA, set %s to its PEM file", err, caFileEnv)
+}
+
+// refuseRedirect makes client commands talk only to the server the user named.
+func refuseRedirect(req *http.Request, _ []*http.Request) error {
+	return errors.New("the server redirects to " + req.URL.Host + "; set " + serverURLEnv + " to its final URL")
 }
