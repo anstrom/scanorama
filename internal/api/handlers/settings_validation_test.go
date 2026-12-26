@@ -38,6 +38,9 @@ func TestSettingsHandler_UpdateSettings_RejectsOutOfRange(t *testing.T) {
 		{"discovery.auto_enrich_new_hosts", `""`, "must be true or false"},
 		{"identity.rank_order", "[]", "must be a non-empty list of"},
 		{"identity.rank_order", `["guess"]`, "must be a non-empty list of"},
+		{"identity.rank_order", `["custom","ptr"]`, "must be a non-empty list of"},
+		{"identity.rank_order", `"ptr"`, "must be a non-empty list of"},
+		{"identity.rank_order", `["ptr","cert","ptr"]`, "must list ptr only once"},
 		{"smartscan.os_detection.ports", `""`, "must be a non-empty port list"},
 		{"smartscan.identity_enrichment.ports", `",,"`, "must be a non-empty port list"},
 		{"smartscan.refresh.ports", `"70000"`, "must be a non-empty port list"},
@@ -67,6 +70,7 @@ func TestSettingsHandler_UpdateSettings_AcceptsBounds(t *testing.T) {
 		{"smartscan.full_tcp_cooldown_days", "3650"},
 		{"retention.auto_purge_days", "0"},
 		{"identity.rank_order", `["cert","mdns","snmp","dns_zone","ptr"]`},
+		{"identity.rank_order", `["ptr","snmp"]`},
 		{"smartscan.refresh.ports", `"T:80,U:53,1024-9999"`},
 		{"smartscan.refresh.ports", `"22,80,"`},
 	}
