@@ -29,17 +29,18 @@ func macModels() map[string]Type {
 }
 
 // Model identifiers are stronger than generic OS guesses or AirPlay services.
+// Patterns match the whole identifier, so a longer string is no model.
 func mdnsModelRules() []PatternRule {
 	return []PatternRule{
-		{`^MacBook`, Weights{Laptop: 90}},
-		{`^(?:iMac|Macmini|MacPro)[0-9]+,`, Weights{Workstation: 90}},
+		{`^MacBook(?:Air|Pro)?(?:[0-9]+,[0-9]+)?$`, Weights{Laptop: 90}},
+		{`^(?:iMac|Macmini|MacPro)[0-9]+,[0-9]+$`, Weights{Workstation: 90}},
 		// An unlisted Mac gives both types a hint below Threshold. A MacBook
 		// hostname or other evidence can still decide the form factor.
 		{`^Mac[0-9]+,[0-9]+$`, Weights{Workstation: 25, Laptop: 20}},
-		{`^(?:AppleTV|AudioAccessory)[0-9]+,`, Weights{TVMedia: 90}},
-		{`^iPhone[0-9]+,`, Weights{Phone: 90}},
-		{`^iPad[0-9]+,`, Weights{Tablet: 90}},
-		{`^Watch[0-9]+,`, Weights{IoT: 90}},
+		{`^(?:AppleTV|AudioAccessory)[0-9]+,[0-9]+$`, Weights{TVMedia: 90}},
+		{`^iPhone[0-9]+,[0-9]+$`, Weights{Phone: 90}},
+		{`^iPad[0-9]+,[0-9]+$`, Weights{Tablet: 90}},
+		{`^Watch[0-9]+,[0-9]+$`, Weights{IoT: 90}},
 	}
 }
 
