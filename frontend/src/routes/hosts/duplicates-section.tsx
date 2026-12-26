@@ -91,8 +91,9 @@ export function DuplicatesSection({ hostId }: { hostId: string }) {
       </h3>
       <p className="text-text-muted">
         Other hosts sharing a MAC address, mDNS or reverse-DNS name, SSH host
-        key, or TLS certificate. Merging moves history, ports, and tags into
-        this host and removes the duplicate.
+        key, or TLS certificate. A host seen during the same period as this
+        one is listed only for a shared MAC address. Merging moves history,
+        ports, and tags into this host and removes the duplicate.
       </p>
       <ul className="space-y-2">
         {duplicates.map((match) => {

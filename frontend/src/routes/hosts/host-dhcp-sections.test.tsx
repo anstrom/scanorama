@@ -163,7 +163,7 @@ describe("MACConflictsSection", () => {
 });
 
 describe("DuplicatesSection", () => {
-  it("names the values that are compared", () => {
+  it("names the values that are compared and which hosts are left out", () => {
     mockUseHostDuplicates.mockReturnValue({
       data: [{ host_id: "h2", ip_address: "192.0.2.99", signals: [] }],
       isLoading: false,
@@ -173,7 +173,7 @@ describe("DuplicatesSection", () => {
     render(<DuplicatesSection hostId="h1" />);
     expect(
       screen.getByText(
-        /sharing a MAC address, mDNS or reverse-DNS name, SSH host key, or TLS certificate\./,
+        /sharing a MAC address, mDNS or reverse-DNS name, SSH host key, or TLS certificate\. A host seen during the same period as this one is listed only for a shared MAC address\./,
       ),
     ).toBeInTheDocument();
   });
