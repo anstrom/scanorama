@@ -54,8 +54,8 @@ func startHTTPServer(t *testing.T) string {
 }
 
 // startHTTPSServer starts a test TLS-HTTP server using a self-signed cert.
-// Returns address and the leaf certificate for assertion.
-func startHTTPSServer(t *testing.T) (string, *x509.Certificate) {
+// Returns its address.
+func startHTTPSServer(t *testing.T) string {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Server", "TestHTTPSD/1.0")
@@ -64,14 +64,7 @@ func startHTTPSServer(t *testing.T) (string, *x509.Certificate) {
 	}))
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	leaf := srv.TLS.Certificates[0].Leaf
-	if leaf == nil {
-		// httptest populates Leaf lazily on first use; parse it.
-		var err error
-		leaf, err = x509.ParseCertificate(srv.TLS.Certificates[0].Certificate[0])
-		require.NoError(t, err)
-	}
-	return srv.Listener.Addr().String(), leaf
+	return srv.Listener.Addr().String()
 }
 
 // startSSHServer starts a minimal SSH server that completes the key exchange but
@@ -408,6 +401,27 @@ func TestGrabZGrabHTTP_RedirectToSameIP(t *testing.T) {
 	assert.NotContains(t, logs.String(), "zgrab scan ended early")
 }
 
+// TestGrabZGrabHTTP_RedirectToHTTPSPort verifies that a plain port which
+// redirects to HTTPS on another port of the host is stored as http: the banner
+// belongs to the port, not to where it points.
+func TestGrabZGrabHTTP_RedirectToHTTPSPort(t *testing.T) {
+	tlsAddr := startHTTPSServer(t)
+	srv := httptest.NewServer(http.RedirectHandler("https://"+tlsAddr+"/", http.StatusFound))
+	t.Cleanup(srv.Close)
+	host, port := splitAddr(t, srv.Listener.Addr().String())
+
+	database, mock := newBannerMockDB(t)
+	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
+	anyArg := sqlmock.AnyArg()
+	mock.ExpectExec("INSERT INTO port_banners").
+		WithArgs(anyArg, anyArg, port, "tcp", "HTTP 200 http", "http", "TestHTTPSD/1.0",
+			http.StatusOK, "https://"+tlsAddr+"/", anyArg, anyArg, anyArg).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	require.NoError(t, g.grabZGrabHTTP(context.Background(), BannerTarget{HostID: uuid.New(), IP: host}, port))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
 	addr := startRedirectServer(t, false)
 	host, portStr, err := net.SplitHostPort(addr)
@@ -451,7 +465,7 @@ func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
 // ── grabZGrabHTTPS ────────────────────────────────────────────────────────────
 
 func TestGrabZGrabHTTPS_StoresCertAndBanner(t *testing.T) {
-	addr, _ := startHTTPSServer(t)
+	addr := startHTTPSServer(t)
 	host, portStr, err := net.SplitHostPort(addr)
 	require.NoError(t, err)
 	var port int

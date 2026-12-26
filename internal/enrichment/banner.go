@@ -690,6 +690,15 @@ func keepLastRedirectResponse(results *zgrabhttp.Results) {
 	results.Response = results.RedirectResponseChain[len(results.RedirectResponseChain)-1]
 }
 
+// firstResponse returns the response of the scanned port itself: the first one,
+// before any redirect was followed. It is nil when there was none.
+func firstResponse(results *zgrabhttp.Results) *zgrabhttp_lib.Response {
+	if len(results.RedirectResponseChain) > 0 {
+		return results.RedirectResponseChain[0]
+	}
+	return results.Response
+}
+
 // redirectTarget returns the URL a redirect chain ended at. That is the URL of
 // the final request, unless the response is itself a redirect that wasn't
 // followed (see keepLastRedirectResponse): then it is where its Location
@@ -810,9 +819,10 @@ func (g *BannerGrabber) storeZGrabHTTPBanner(
 	// Selected response headers as a JSONB map.
 	banner.HTTPResponseHeaders = extractHeaders(resp.Header)
 
-	// Service identification and raw banner summary.
+	// Service identification and raw banner summary. The service is the scanned
+	// port's own, not that of another port it redirected to.
 	svc := serviceHTTP
-	if resp.TLS != nil {
+	if firstResponse(results).TLS != nil {
 		svc = serviceHTTPS
 	}
 	banner.Service = &svc
