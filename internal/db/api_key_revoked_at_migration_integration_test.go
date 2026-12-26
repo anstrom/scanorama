@@ -24,7 +24,7 @@ func TestAPIKeyRevokedAtMigration(t *testing.T) {
 	if err != nil {
 		t.Skipf("cannot set up a clean migration database: %v", err)
 	}
-	defer cleanup() // not t.Cleanup: it needs ctx, which ends with this function
+	t.Cleanup(cleanup)
 	require.NoError(t, (&Migrator{db: database.DB}).Up(ctx))
 	// Dropping the column drops the constraint on it.
 	_, err = database.ExecContext(ctx, `ALTER TABLE api_keys DROP COLUMN revoked_at`)
