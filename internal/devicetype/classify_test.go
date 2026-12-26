@@ -1116,7 +1116,12 @@ func TestClassifyMDNSModel(t *testing.T) {
 		{"AppleTV11,1", TVMedia}, {"AudioAccessory5,1", TVMedia},
 		{"iPhone15,2", Phone}, {"iPad13,4", Tablet}, {"Watch6,1", IoT},
 		{"mACbookAir10,1", Laptop},
+		{"MacBook10,1", Laptop}, {"MacBookPro", Laptop},
 		{"Mac14", Unknown}, {"Macintosh", Unknown}, {"not-iPad", Unknown}, {"", Unknown},
+		// Only a complete identifier counts.
+		{"MacBookPro18,3 x", Unknown}, {"MacBookPro18,", Unknown}, {"MacBook Pro", Unknown},
+		{"iMac21,1 x", Unknown}, {"Mac14,2 x", Unknown}, {"AppleTV11,1 x", Unknown}, {"AudioAccessory5,", Unknown},
+		{"iPhone15,2\nx", Unknown}, {"iPad13,4x", Unknown}, {"Watch6,1,2", Unknown},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
 			got := Classify(Signals{MDNSModel: " " + tc.model + " "})
@@ -1130,6 +1135,22 @@ func TestClassifyMDNSModel(t *testing.T) {
 			require.Len(t, got.Evidence, 1)
 			assert.Equal(t, EvidenceMDNSModel, got.Evidence[0].Source)
 			assert.Equal(t, tc.model, got.Evidence[0].Detail)
+		})
+	}
+}
+
+func TestClassifyMDNSModel_DropsColorSuffix(t *testing.T) {
+	for _, tc := range []struct {
+		model, detail string
+		want          Type
+	}{
+		{"iMac21,1@ECOLOR=226,226,224", "iMac21,1", Workstation},
+		{"Mac14,2@ECOLOR=226,226,224", "Mac14,2", Laptop},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			got := Classify(Signals{MDNSModel: tc.model})
+			assert.Equal(t, tc.want, got.Type)
+			assert.Equal(t, []Evidence{{Source: EvidenceMDNSModel, Detail: tc.detail, Points: 90}}, got.Evidence)
 		})
 	}
 }

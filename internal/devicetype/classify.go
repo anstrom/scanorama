@@ -570,8 +570,10 @@ func scoreMDNS(t *tally, services []string) {
 	}
 }
 
+// scoreMDNSModel scores the hardware identifier alone: some Macs append their
+// color to it, as in "iMac21,1@ECOLOR=226,226,224", and that part is dropped.
 func scoreMDNSModel(t *tally, model string) {
-	model = strings.TrimSpace(model)
+	model, _, _ = strings.Cut(strings.TrimSpace(model), "@")
 	if kind, ok := rules.MacModels[strings.ToLower(model)]; ok {
 		t.add(EvidenceMDNSModel, model, weights{kind: 90}, percent)
 		return
