@@ -6,7 +6,6 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	httpSwagger "github.com/swaggo/http-swagger/v2"
 
 	_ "github.com/anstrom/scanorama/docs/swagger" // Import generated swagger docs
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
@@ -555,11 +554,7 @@ func (s *Server) scheduleService() *services.ScheduleService {
 
 // setupDocRoutes registers Swagger documentation and alias endpoints.
 func (s *Server) setupDocRoutes() {
-	s.router.PathPrefix("/swagger/").Handler(httpSwagger.Handler(
-		httpSwagger.URL("/swagger/doc.json"),
-		httpSwagger.DeepLinking(true),
-		httpSwagger.DocExpansion("none"),
-	))
+	s.router.PathPrefix("/swagger/").Handler(newSwaggerHandler())
 	s.router.HandleFunc("/docs", s.redirectToSwagger).Methods("GET")
 	s.router.HandleFunc("/docs/", s.redirectToSwagger).Methods("GET")
 	s.router.HandleFunc("/api-docs", s.redirectToSwagger).Methods("GET")
