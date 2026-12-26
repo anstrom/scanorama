@@ -522,8 +522,9 @@ export interface paths {
         put?: never;
         /**
          * Start discovery
-         * @description Start a discovery job. Returns 409 when the job is already running or completed, or when
-         *     its network already has a running discovery job, and 400 when its network is larger than /16.
+         * @description Start a pending discovery job. Returns 409 when the job is in another status (running,
+         *     completed, or failed, which includes stopped) or when its network already has a running
+         *     discovery job, and 400 when its network is larger than /16.
          */
         post: operations["startDiscovery"];
         delete?: never;

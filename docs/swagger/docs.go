@@ -1954,7 +1954,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Start a discovery job. Returns 409 when the job is already running or completed, or when\nits network already has a running discovery job, and 400 when its network is larger than /16.",
+                "description": "Start a pending discovery job. Returns 409 when the job is in another status (running,\ncompleted, or failed, which includes stopped) or when its network already has a running\ndiscovery job, and 400 when its network is larger than /16.",
                 "produces": [
                     "application/json"
                 ],

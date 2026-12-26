@@ -294,13 +294,39 @@ func TestStartDiscoveryJob(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("not found when zero rows", func(t *testing.T) {
+	t.Run("not found when the job does not exist", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectExec(`UPDATE discovery_jobs`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT status FROM discovery_jobs`).WillReturnError(sql.ErrNoRows)
 
 		err := NewDiscoveryRepository(db).StartDiscoveryJob(context.Background(), id)
 		require.Error(t, err)
 		assert.True(t, errors.IsCode(err, errors.CodeNotFound))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("conflict names the status of a job that is not pending", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(`UPDATE discovery_jobs`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT status FROM discovery_jobs`).
+			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("failed"))
+
+		err := NewDiscoveryRepository(db).StartDiscoveryJob(context.Background(), id)
+		require.Error(t, err)
+		assert.True(t, errors.IsConflict(err))
+		assert.Contains(t, err.Error(), `"failed"`)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("status check error is not reported as not found", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(`UPDATE discovery_jobs`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT status FROM discovery_jobs`).WillReturnError(fmt.Errorf("connection reset"))
+
+		err := NewDiscoveryRepository(db).StartDiscoveryJob(context.Background(), id)
+		require.Error(t, err)
+		assert.False(t, errors.IsNotFound(err))
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("db error propagates", func(t *testing.T) {

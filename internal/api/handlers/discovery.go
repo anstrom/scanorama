@@ -448,8 +448,9 @@ func (h *DiscoveryHandler) GetDiscoveryCompare(w http.ResponseWriter, r *http.Re
 // StartDiscovery handles POST /api/v1/discovery/{id}/start - start a discovery job.
 //
 //	@Summary	Start discovery
-//	@Description	Start a discovery job. Returns 409 when the job is already running or completed, or when
-//	@Description	its network already has a running discovery job, and 400 when its network is larger than /16.
+//	@Description	Start a pending discovery job. Returns 409 when the job is in another status (running,
+//	@Description	completed, or failed, which includes stopped) or when its network already has a running
+//	@Description	discovery job, and 400 when its network is larger than /16.
 //	@Tags	Discovery
 //	@Produce	json
 //	@Param	discoveryId path string true "Discovery Job ID" format(uuid)
@@ -485,6 +486,13 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 	}
 	if job.Status == db.DiscoveryJobStatusCompleted {
 		writeError(w, r, http.StatusConflict, fmt.Errorf("discovery job has already completed"))
+		return
+	}
+	// Say that a job cannot be started before judging what it would do.
+	// StartDiscoveryJob checks again, for a job that changes meanwhile.
+	if job.Status != db.DiscoveryJobStatusPending {
+		writeError(w, r, http.StatusConflict, fmt.Errorf(
+			"discovery job is in state %q, expected %q", job.Status, db.DiscoveryJobStatusPending))
 		return
 	}
 	// A job created before the size limit was checked at create time.
