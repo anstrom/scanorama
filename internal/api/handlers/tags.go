@@ -11,11 +11,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // tagModifyRequest is the body for PUT/POST/DELETE /api/v1/hosts/{id}/tags.
 type tagModifyRequest struct {
+	// Tags are case-insensitive: they are stored in lowercase, without
+	// surrounding whitespace.
 	Tags []string `json:"tags"`
 }
 
@@ -31,6 +34,7 @@ type bulkTagRequest struct {
 	// HostIDs lists the hosts to change, at most 500.
 	HostIDs []string `json:"host_ids" validate:"required,min=1" maxItems:"500"`
 	// Tags must not be empty for "add"; an empty list with "set" clears the tags.
+	// They are case-insensitive and stored in lowercase.
 	Tags   []string `json:"tags"`
 	Action string   `json:"action" validate:"required" enums:"add,remove,set"`
 }
@@ -39,7 +43,7 @@ type bulkTagRequest struct {
 // Returns a deduplicated, sorted list of all tags in use across all hosts.
 //
 //	@Summary	List tags
-//	@Description	Returns every distinct tag in use on hosts.
+//	@Description	Returns every distinct tag in use on hosts. Tags are stored in lowercase.
 //	@Tags	Tags
 //	@Produce	json
 //	@Success	200 {object} TagListResponse
@@ -84,6 +88,7 @@ func (h *HostHandler) applyTagsOp(
 
 	tags := normaliseTags(req.Tags)
 	if opName == tagActionAdd {
+		tags = db.NormalizeHostTags(tags)
 		if err := requireTags(tags); err != nil {
 			writeError(w, r, http.StatusBadRequest, err)
 			return
@@ -111,6 +116,8 @@ func (h *HostHandler) applyTagsOp(
 // Replaces the host's entire tag list.
 //
 //	@Summary	Replace a host's tags
+//	@Description	Tags are stored in lowercase. A list that names a tag twice, also in different
+//	@Description	case, is refused.
 //	@Tags	Tags
 //	@Accept	json
 //	@Produce	json
@@ -132,6 +139,8 @@ func (h *HostHandler) ReplaceHostTags(w http.ResponseWriter, r *http.Request) {
 // Appends tags to the host's tag list (deduplicating the result).
 //
 //	@Summary	Add tags to a host
+//	@Description	Tags are stored in lowercase. A tag the host already has, or that is named twice, is
+//	@Description	added once.
 //	@Tags	Tags
 //	@Accept	json
 //	@Produce	json
@@ -153,6 +162,7 @@ func (h *HostHandler) AddHostTags(w http.ResponseWriter, r *http.Request) {
 // Removes the specified tags from the host's tag list.
 //
 //	@Summary	Remove tags from a host
+//	@Description	Tags match without regard to case.
 //	@Tags	Tags
 //	@Accept	json
 //	@Produce	json
@@ -197,7 +207,8 @@ func (h *HostHandler) DeleteHostTags(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary	Change tags on several hosts
 //	@Description	Adds, removes or sets the given tags on every listed host, at most 500.
-//	@Description	"add" needs at least one tag.
+//	@Description	"add" needs at least one tag. Tags are stored in lowercase and match without regard
+//	@Description	to case; "set" refuses a list that names a tag twice.
 //	@Tags	Tags
 //	@Accept	json
 //	@Produce	json
@@ -227,6 +238,9 @@ func (h *HostHandler) BulkUpdateTags(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tags := normaliseTags(req.Tags)
+	if req.Action != tagActionSet {
+		tags = db.NormalizeHostTags(tags)
+	}
 	if req.Action == tagActionAdd {
 		if err := requireTags(tags); err != nil {
 			writeError(w, r, http.StatusBadRequest, err)
@@ -249,12 +263,13 @@ func (h *HostHandler) BulkUpdateTags(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, BulkTagResponse{Updated: int(updated), Action: req.Action})
 }
 
-// normaliseTags trims whitespace and filters empty strings.
+// normaliseTags puts tags in the form they are stored in and drops blank ones.
+// It keeps repeats, unlike db.NormalizeHostTags, so validateTagList can refuse
+// them when the tag list is replaced.
 func normaliseTags(tags []string) []string {
 	out := make([]string, 0, len(tags))
 	for _, t := range tags {
-		t = strings.TrimSpace(t)
-		if t != "" {
+		if t = db.NormalizeHostTag(t); t != "" {
 			out = append(out, t)
 		}
 	}

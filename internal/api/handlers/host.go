@@ -109,10 +109,11 @@ type HostRequest struct {
 	// OS is the OS family. Known names are normalized as scan results are
 	// ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are refused.
 	// An OS given here is a manual override, which scans keep.
-	OS        string            `json:"os,omitempty"`
-	OSVersion string            `json:"os_version,omitempty"`
-	Tags      []string          `json:"tags,omitempty"`
-	Metadata  map[string]string `json:"metadata,omitempty"`
+	OS        string `json:"os,omitempty"`
+	OSVersion string `json:"os_version,omitempty"`
+	// Tags are case-insensitive: they are stored in lowercase, each one once.
+	Tags     []string          `json:"tags,omitempty"`
+	Metadata map[string]string `json:"metadata,omitempty"`
 	// Active controls scanning (ignore_scanning = !active). Omitted or null
 	// means active: a created host is scanned unless the client opts out.
 	Active *bool `json:"active,omitempty"`
@@ -133,7 +134,8 @@ type HostUpdateRequest struct {
 	// to automatic.
 	OS        *string `json:"os,omitempty"`
 	OSVersion *string `json:"os_version,omitempty"`
-	// Tags replaces the tag list; an empty list clears it.
+	// Tags replaces the tag list; an empty list clears it. Tags are
+	// case-insensitive: they are stored in lowercase, each one once.
 	Tags *[]string `json:"tags,omitempty"`
 	// Active toggles scanning (ignore_scanning = !active).
 	Active *bool `json:"active,omitempty"`
@@ -182,7 +184,8 @@ type HostResponse struct {
 	OSDetected *DetectedOSResponse `json:"os_detected,omitempty"`
 	// OSReason is the reason given with a manual OS; omitted for a detected
 	// OS and a manual OS set without one.
-	OSReason   string                `json:"os_reason,omitempty"`
+	OSReason string `json:"os_reason,omitempty"`
+	// Tags are the user-defined tags, in lowercase.
 	Tags       []string              `json:"tags,omitempty"`
 	Groups     []db.HostGroupSummary `json:"groups,omitempty"`
 	Metadata   map[string]string     `json:"metadata,omitempty"`
@@ -1188,6 +1191,7 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 
 	// Validate tags
 	for i, tag := range req.Tags {
+		tag = db.NormalizeHostTag(tag)
 		if tag == "" {
 			return fmt.Errorf("tag %d is empty", i+1)
 		}

@@ -324,14 +324,16 @@ func translateLeafExpr(
 }
 
 // translateTagsExpr handles the tags array-containment field.
-// "contains" checks that the host has the given tag; "is_not" inverts it.
+// "contains" checks that the host has the given tag, in any case; "is_not"
+// inverts it.
 func translateTagsExpr(
 	expr *FilterExpr,
 	startIdx int,
 ) (sqlFrag string, args []interface{}, err error) {
 	subquery := fmt.Sprintf("h.tags @> ARRAY[$%d]::text[]", startIdx)
-	args = []interface{}{expr.Value}
-	if expr.Value == "slow-scan" {
+	tag := NormalizeHostTag(expr.Value)
+	args = []interface{}{tag}
+	if tag == "slow-scan" {
 		// Existing manual labels must not make a fast host match the automatic filter.
 		subquery = "EXISTS (SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)"
 		args = nil
