@@ -1,5 +1,6 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { TagInput } from "./tag-input";
@@ -34,7 +35,8 @@ describe("TagInput", () => {
     expect(screen.queryByRole("option", { name: "slow-scan" })).toBeNull();
     await user.keyboard("Slow-Scan{Enter}");
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByRole("status")).toHaveTextContent("automatically");
+    expect(screen.getByRole("alert")).toHaveTextContent("automatically");
+    expect(input).toHaveValue("Slow-Scan");
   });
 
   it("uses the first Escape for suggestions and the next for the dialog", async () => {
@@ -140,16 +142,42 @@ describe("TagInput", () => {
       expect(onChange).toHaveBeenCalledWith(["mytag"]);
     });
 
-    it("ignores empty/whitespace-only input on Enter", async () => {
+    it("says why whitespace-only input is refused on Enter", async () => {
       const { input, onChange } = setup([]);
       await userEvent.type(input!, "   {Enter}");
       expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent("A tag cannot be empty.");
     });
 
-    it("does not add duplicate tag", async () => {
+    it("does nothing on Enter in an untouched input", async () => {
+      const { input, onChange } = setup([]);
+      await userEvent.type(input!, "{Enter}");
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("keeps a duplicate tag in the input and says why it is refused", async () => {
       const { input, onChange } = setup(["prod"]);
       await userEvent.type(input!, "prod{Enter}");
       expect(onChange).not.toHaveBeenCalled();
+      expect(input).toHaveValue("prod");
+      expect(input).toHaveAccessibleDescription('"prod" is already added.');
+      expect(input).toBeInvalid();
+    });
+
+    it("clears the reason once the input is edited", async () => {
+      const { input } = setup(["prod"]);
+      await userEvent.type(input!, "prod{Enter}");
+      await userEvent.type(input!, "2");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(input).toBeValid();
+    });
+
+    it("clears the reason when Escape discards the draft", async () => {
+      const { input } = setup(["prod"]);
+      await userEvent.type(input!, "prod{Enter}{Escape}{Escape}");
+      expect(input).toHaveValue("");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
     it("appends to existing tags", async () => {
@@ -184,6 +212,109 @@ describe("TagInput", () => {
       const { input, onChange } = setup([]);
       await userEvent.type(input!, "{Backspace}");
       expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Failed changes ───────────────────────────────────────────────────────────
+
+  describe("failed changes", () => {
+    function setupRejecting(tags: string[]) {
+      let resolve!: () => void;
+      let reject!: (err: Error) => void;
+      const onChange = vi.fn(
+        () => new Promise<void>((res, rej) => { resolve = res; reject = rej; }),
+      );
+      function Parent() {
+        const [saving, setSaving] = useState(false);
+        return (
+          <TagInput
+            tags={tags}
+            saving={saving}
+            onChange={async () => {
+              setSaving(true);
+              try {
+                await onChange();
+              } finally {
+                setSaving(false);
+              }
+            }}
+          />
+        );
+      }
+      render(<Parent />);
+      return {
+        input: screen.getByRole("textbox"),
+        onChange,
+        succeed: () => act(async () => resolve()),
+        fail: (message: string) => act(async () => reject(new Error(message))),
+      };
+    }
+
+    it("puts a refused tag back in the input with the reason", async () => {
+      const { input, fail } = setupRejecting([]);
+      await userEvent.type(input, "toolong{Enter}");
+      expect(input).toHaveValue("");
+      await fail("tag 1 exceeds maximum length of 50 characters");
+      expect(input).toHaveValue("toolong");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        'Could not add "toolong": tag 1 exceeds maximum length of 50 characters',
+      );
+    });
+
+    it("keeps what was typed while the refused tag was being saved", async () => {
+      const { input, fail } = setupRejecting([]);
+      await userEvent.type(input, "toolong{Enter}next");
+      await fail("too long");
+      expect(input).toHaveValue("next");
+      expect(input).toBeValid();
+      // The message is the only trace of the refused tag, so typing on keeps it.
+      await userEvent.type(input, "one");
+      expect(input).toHaveValue("nextone");
+      expect(screen.getByRole("alert")).toHaveTextContent('Could not add "toolong": too long');
+    });
+
+    it("holds a second tag in the input until the first is saved", async () => {
+      const { input, onChange, succeed } = setupRejecting([]);
+      await userEvent.type(input, "first{Enter}second{Enter}");
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(input).toHaveValue("second");
+      expect(screen.getByRole("alert")).toHaveTextContent("Still saving");
+
+      await succeed();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      await userEvent.type(input, "{Enter}");
+      expect(onChange).toHaveBeenCalledTimes(2);
+      expect(input).toHaveValue("");
+    });
+
+    it("names the refused tag, not the one waiting behind it", async () => {
+      const { input, onChange, fail } = setupRejecting([]);
+      await userEvent.type(input, "toolong{Enter}good{Enter}");
+      await fail("too long");
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(input).toHaveValue("good");
+      expect(screen.getByRole("alert")).toHaveTextContent('Could not add "toolong": too long');
+    });
+
+    it("does not remove a tag while another change is being saved", async () => {
+      const { input, onChange, fail } = setupRejecting(["prod"]);
+      await userEvent.type(input, "toolong{Enter}");
+      await userEvent.click(screen.getByLabelText('Remove tag "prod"'));
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("alert")).toHaveTextContent("Still saving");
+      await fail("too long");
+      expect(input).toHaveValue("toolong");
+    });
+
+    it("says why a tag could not be removed", async () => {
+      const { input, fail } = setupRejecting(["prod"]);
+      await userEvent.click(screen.getByLabelText('Remove tag "prod"'));
+      await fail("Service Unavailable");
+      expect(input).toHaveValue("");
+      expect(input).toBeValid();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        'Could not remove "prod": Service Unavailable',
+      );
     });
   });
 

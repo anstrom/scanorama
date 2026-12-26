@@ -1,27 +1,62 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useId } from "react";
 import { X } from "lucide-react";
+import { getErrorMessage } from "../api/errors";
 import { cn } from "../lib/utils";
 
 const automaticTag = "slow-scan";
+const automaticTagHint = "Scanorama assigns slow-scan automatically from scan times.";
+
+const savingHint = "Still saving the last change. Try again in a moment.";
+
+interface TagError {
+  message: string;
+  /** The message is about the text in the input, so editing the text clears it. */
+  aboutInput: boolean;
+}
 
 interface TagInputProps {
   tags: string[];
   allTags?: string[];
-  onChange: (tags: string[]) => void;
+  /**
+   * Saves the new list. When the returned promise rejects, the reason is shown
+   * and a tag that was being added goes back in the input.
+   */
+  onChange: (tags: string[]) => void | Promise<void>;
+  /**
+   * Whether a change is being saved, also one started before this input was
+   * mounted. Until it is done no other change is made: it would be based on a
+   * list that may be refused.
+   */
+  saving?: boolean;
   disabled?: boolean;
   placeholder?: string;
+}
+
+/** Why the input refuses a normalized tag, or null when it may be added. */
+function refusalReason(tag: string, tags: string[]): string | null {
+  if (tag === "") return "A tag cannot be empty.";
+  if (tag === automaticTag) return automaticTagHint;
+  if (tags.includes(tag)) return `"${tag}" is already added.`;
+  return null;
 }
 
 export function TagInput({
   tags,
   allTags = [],
   onChange,
+  saving = false,
   disabled = false,
   placeholder = "Add tag…",
 }: TagInputProps) {
   const [input, setInput] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [error, setError] = useState<TagError | null>(null);
+  const errorId = useId();
+  // Covers the moment until the parent renders with `saving`.
+  const saveStarted = useRef(false);
+  // The hint has served its purpose once the change is saved.
+  const shownError = error?.message === savingHint && !saving ? null : error;
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -40,23 +75,46 @@ export function TagInput({
     ...suggestions,
   ];
 
+  const save = useCallback(
+    async (next: string[], failure: string, added?: string) => {
+      saveStarted.current = true;
+      try {
+        await onChange(next);
+      } catch (err) {
+        // Text typed since then is newer than the refused tag and stays.
+        const restore = added !== undefined && !inputRef.current?.value;
+        if (restore) setInput(added);
+        setError({ message: `${failure}: ${getErrorMessage(err)}`, aboutInput: restore });
+      } finally {
+        saveStarted.current = false;
+      }
+    },
+    [onChange],
+  );
+
   const addTag = useCallback(
     (tag: string) => {
       const trimmed = tag.trim().toLowerCase();
-      if (!trimmed || trimmed === automaticTag || tags.includes(trimmed)) return;
-      onChange([...tags, trimmed]);
+      const refusal =
+        refusalReason(trimmed, tags) ?? (saving || saveStarted.current ? savingHint : null);
+      setError(refusal ? { message: refusal, aboutInput: true } : null);
+      if (refusal) return;
       setInput("");
       setOpen(false);
       setActiveIndex(-1);
+      void save([...tags, trimmed], `Could not add "${trimmed}"`, trimmed);
     },
-    [tags, onChange],
+    [tags, save, saving],
   );
 
   const removeTag = useCallback(
     (tag: string) => {
-      onChange(tags.filter((t) => t !== tag));
+      const busy = saving || saveStarted.current;
+      setError(busy ? { message: savingHint, aboutInput: false } : null);
+      if (busy) return;
+      void save(tags.filter((t) => t !== tag), `Could not remove "${tag}"`);
     },
-    [tags, onChange],
+    [tags, save, saving],
   );
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -71,7 +129,7 @@ export function TagInput({
       e.preventDefault();
       if (activeIndex >= 0 && dropdownItems[activeIndex]) {
         addTag(dropdownItems[activeIndex]!);
-      } else if (input.trim()) {
+      } else if (input !== "") {
         addTag(input);
       }
     } else if (e.key === "Backspace" && input === "" && tags.length > 0) {
@@ -84,6 +142,7 @@ export function TagInput({
       } else if (input !== "") {
         e.preventDefault();
         setInput("");
+        setError(null);
       }
       setOpen(false);
       setActiveIndex(-1);
@@ -143,22 +202,29 @@ export function TagInput({
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
+              setError((current) => (current?.aboutInput ? null : current));
               setOpen(true);
               setActiveIndex(-1);
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={handleKeyDown}
             placeholder={tags.length === 0 ? placeholder : ""}
+            aria-invalid={shownError?.aboutInput ?? false}
+            aria-describedby={shownError?.aboutInput ? errorId : undefined}
             className="flex-1 min-w-16 bg-transparent text-xs text-text-primary placeholder:text-text-muted outline-none px-0.5"
           />
         )}
       </div>
 
-      {open && candidate === automaticTag && (
-        <p role="status" className="mt-1 text-xs text-text-muted">
-          Scanorama assigns slow-scan automatically from scan times.
+      {shownError ? (
+        <p id={errorId} role="alert" className="mt-1 text-xs text-danger break-words">
+          {shownError.message}
         </p>
-      )}
+      ) : open && candidate === automaticTag ? (
+        <p role="status" className="mt-1 text-xs text-text-muted">
+          {automaticTagHint}
+        </p>
+      ) : null}
       {open && dropdownItems.length > 0 && (
         <div
           role="listbox"

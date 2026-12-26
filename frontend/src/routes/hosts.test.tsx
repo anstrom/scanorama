@@ -11,6 +11,7 @@ import { serializeFilter, type FilterGroup } from "../lib/filter-expr";
 import { useGroups } from "../api/hooks/use-groups";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useHostAlertRules } from "../api/hooks/use-alerts";
+import { useUpdateHostTags } from "../api/hooks/use-tags";
 
 vi.mock("../api/hooks/use-products", () => ({
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -547,6 +548,10 @@ beforeEach(async () => {
   mockUseSetDeviceType.mockReturnValue(
     makeMutationResult() as unknown as ReturnType<typeof useSetDeviceType>,
   );
+  vi.mocked(useUpdateHostTags).mockReturnValue({
+    mutateAsync: vi.fn().mockResolvedValue(undefined),
+    isPending: false,
+  } as unknown as ReturnType<typeof useUpdateHostTags>);
   mockUseDeleteHost.mockReturnValue(makeDeleteMutationResult());
   mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult());
   mockUseDetachHost.mockReturnValue({
@@ -1257,6 +1262,36 @@ describe("HostsPage", () => {
     it("opens when a table row is clicked", async () => {
       const panel = await openPanel();
       expect(panel).toBeInTheDocument();
+    });
+
+    it("keeps a tag the server refuses in the input and shows its reason", async () => {
+      const mutateAsync = vi.fn().mockRejectedValue(
+        new ApiError(400, {
+          error: "Bad Request",
+          message: "tag 1 exceeds maximum length of 50 characters",
+        }),
+      );
+      vi.mocked(useUpdateHostTags).mockReturnValue({
+        mutateAsync,
+        isPending: false,
+      } as unknown as ReturnType<typeof useUpdateHostTags>);
+      mockUseHost.mockReturnValue(
+        makeUseHostResult({ data: { ...mockFullHost, tags: [] } }),
+      );
+      const panel = await openPanel();
+      const input = within(panel).getByPlaceholderText("Add tag…");
+      await userEvent.type(input, "refused{Enter}");
+
+      expect(mutateAsync).toHaveBeenCalledWith(["refused"]);
+      expect(await within(panel).findByRole("alert")).toHaveTextContent(
+        "tag 1 exceeds maximum length of 50 characters",
+      );
+      expect(input).toHaveValue("refused");
+      // The toast outlives the panel, so it carries the reason as well.
+      expect(mockToastError).toHaveBeenCalledWith(
+        "Failed to update tags: tag 1 exceeds maximum length of 50 characters",
+      );
+      expect(within(panel).queryByLabelText('Remove tag "refused"')).not.toBeInTheDocument();
     });
 
     it("shows an error instead of an empty scan history when it fails to load", async () => {
