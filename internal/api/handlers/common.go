@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -325,6 +326,24 @@ func parseJSON(r *http.Request, dest interface{}) error {
 	}
 
 	return nil
+}
+
+// parseOptionalJSON parses the request body like parseJSON, but leaves dest as it
+// is when the request has none. It reads the body to find out: the length of a
+// chunked one is not known.
+func parseOptionalJSON(r *http.Request, dest interface{}) error {
+	if r.Body == nil {
+		return nil
+	}
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); stderrors.Is(err, io.EOF) {
+		return nil
+	}
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{body, r.Body}
+	return parseJSON(r, dest)
 }
 
 // parseJSONWithFields parses the request body like parseJSON and also returns

@@ -32,7 +32,7 @@ type contributionReporter interface {
 // @Produce json
 // @Param request body ContributionInput true "Confirmed public identity and target"
 // @Success 200 {object} services.ContributionReport
-// @Failure 400,401,403,500 {object} ErrorResponse
+// @Failure 400,401,403,413,500 {object} ErrorResponse
 // @Security ApiKeyAuth
 // @Router /products/contributions/preview [post]
 func PreviewContribution(service contributionReporter, authEnabled bool) http.HandlerFunc {
@@ -43,7 +43,12 @@ func PreviewContribution(service contributionReporter, authEnabled bool) http.Ha
 			return
 		}
 		var input ContributionInput
-		if parseJSON(r, &input) != nil || !input.ConfirmedPublicIdentity ||
+		err := parseJSON(r, &input)
+		if errors.Is(err, errRequestBodyTooLarge) {
+			writeError(w, r, http.StatusRequestEntityTooLarge, err)
+			return
+		}
+		if err != nil || !input.ConfirmedPublicIdentity ||
 			strings.TrimSpace(input.Manufacturer) == "" || strings.TrimSpace(input.Product) == "" {
 			writeError(w, r, http.StatusBadRequest,
 				errors.New("provide only a host ID and firsthand confirmed public identity"))

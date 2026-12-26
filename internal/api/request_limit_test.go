@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,17 +23,22 @@ func TestServer_AppliesMaxRequestSize(t *testing.T) {
 
 	body := `{"name":"` + strings.Repeat("a", 100) + `"}`
 	for _, path := range []string{"/api/v1/groups", "/api/v1/smart-scan/trigger-batch"} {
-		t.Run(path, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			server.router.ServeHTTP(w, req)
+		for name, reader := range map[string]io.Reader{
+			"known length": strings.NewReader(body),
+			"chunked":      io.NopCloser(strings.NewReader(body)),
+		} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, path, reader)
+				req.Header.Set("Content-Type", "application/json")
+				w := httptest.NewRecorder()
+				server.router.ServeHTTP(w, req)
 
-			assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
-			var raw map[string]any
-			require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
-			assert.Contains(t, raw["message"], "request body too large (max 100 bytes)")
-		})
+				assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+				var raw map[string]any
+				require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+				assert.Contains(t, raw["message"], "request body too large (max 100 bytes)")
+			})
+		}
 	}
 }
 
