@@ -862,7 +862,8 @@ export interface paths {
         /**
          * Change tags on several hosts
          * @description Adds, removes or sets the given tags on every listed host, at most 500.
-         *     "add" needs at least one tag.
+         *     "add" needs at least one tag. Tags are stored in lowercase and match without regard
+         *     to case; "set" refuses a list that names a tag twice.
          */
         post: operations["bulkUpdateTags"];
         delete?: never;
@@ -1016,11 +1017,22 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace a host's tags */
+        /**
+         * Replace a host's tags
+         * @description Tags are stored in lowercase. A list that names a tag twice, also in different
+         *     case, is refused.
+         */
         put: operations["replaceHostTags"];
-        /** Add tags to a host */
+        /**
+         * Add tags to a host
+         * @description Tags are stored in lowercase. A tag the host already has, or that is named twice, is
+         *     added once.
+         */
         post: operations["addHostTags"];
-        /** Remove tags from a host */
+        /**
+         * Remove tags from a host
+         * @description Tags match without regard to case.
+         */
         delete: operations["deleteHostTags"];
         options?: never;
         head?: never;
@@ -2958,7 +2970,7 @@ export interface paths {
         };
         /**
          * List tags
-         * @description Returns every distinct tag in use on hosts.
+         * @description Returns every distinct tag in use on hosts. Tags are stored in lowercase.
          */
         get: operations["listTags"];
         put?: never;
@@ -4103,6 +4115,7 @@ export interface components {
              */
             os?: string;
             os_version?: string;
+            /** @description Tags are case-insensitive: they are stored in lowercase, each one once. */
             tags?: string[];
         };
         "handlers.HostResponse": {
@@ -4258,6 +4271,7 @@ export interface components {
             /** @enum {string} */
             status?: "up" | "down" | "unknown" | "gone";
             status_changed_at?: string;
+            /** @description Tags are the user-defined tags, in lowercase. */
             tags?: string[];
             timeout_count?: number;
             updated_at?: string;
@@ -4300,7 +4314,10 @@ export interface components {
              */
             os?: string;
             os_version?: string;
-            /** @description Tags replaces the tag list; an empty list clears it. */
+            /**
+             * @description Tags replaces the tag list; an empty list clears it. Tags are
+             *     case-insensitive: they are stored in lowercase, each one once.
+             */
             tags?: string[];
             /** @description VIPReason records why the address floats. An empty string clears it. */
             vip_reason?: string;
@@ -4901,13 +4918,17 @@ export interface components {
             action: "add" | "remove" | "set";
             /** @description HostIDs lists the hosts to change, at most 500. */
             host_ids: string[];
-            /** @description Tags must not be empty for "add"; an empty list with "set" clears the tags. */
+            /**
+             * @description Tags must not be empty for "add"; an empty list with "set" clears the tags.
+             *     They are case-insensitive and stored in lowercase.
+             */
             tags?: string[];
         };
         "handlers.createAlertRuleRequest": {
             channel_url?: string;
             group_id?: string;
             host_id?: string;
+            /** @description Tag matches a host tag without regard to case. */
             tag?: string;
             /** @enum {string} */
             trigger?: "online" | "offline" | "both";
@@ -5119,6 +5140,10 @@ export interface components {
             version?: "v2c" | "v3";
         };
         "handlers.tagModifyRequest": {
+            /**
+             * @description Tags are case-insensitive: they are stored in lowercase, without
+             *     surrounding whitespace.
+             */
             tags?: string[];
         };
         "handlers.triggerBatchRequest": {
