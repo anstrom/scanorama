@@ -204,6 +204,7 @@ func TestLoggerMethods(t *testing.T) {
 
 	// Redirect stdout to our buffer
 	oldStdout := os.Stdout
+	defer func() { os.Stdout = oldStdout }()
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
@@ -857,16 +858,18 @@ func TestEdgeCases(t *testing.T) {
 			t.Fatalf("Failed to create logger: %v", err)
 		}
 
-		// This should still work (slog handles odd number of fields)
-		logger.Info("test message", "key1", "value1", "key2", "value2")
+		// This should still work (slog handles odd number of fields via !BADKEY).
+		// Pass via a slice so go vet's static slog check does not reject the test.
+		oddArgs := []any{"key1", "value1", "dangling_key"}
+		logger.Info("test message", oddArgs...)
 
 		content, err := os.ReadFile(tmpFile)
 		if err != nil {
 			t.Fatalf("Failed to read log file: %v", err)
 		}
 
-		if len(content) == 0 {
-			t.Error("Should log even with odd number of fields")
+		if !strings.Contains(string(content), "dangling_key") {
+			t.Errorf("Should log even with odd number of fields, got: %s", content)
 		}
 	})
 }

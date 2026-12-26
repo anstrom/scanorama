@@ -1,3 +1,5 @@
+//go:build integration
+
 package test
 
 import (
@@ -703,7 +705,8 @@ func TestDatabaseQueriesOnly(t *testing.T) {
 // discovery_jobs with status='running', calls RecoverStaleJobs, and confirms
 // every affected row is transitioned to 'failed' with the expected fields set.
 func TestRecoverStaleJobs(t *testing.T) {
-	t.Parallel()
+	// Mutates all running scan_jobs/discovery_jobs in sharedDB, so do not run
+	// in parallel with other tests sharing the same database.
 	database := requireDB(t)
 	ctx := context.Background()
 

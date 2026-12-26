@@ -1,3 +1,5 @@
+//go:build integration
+
 // Package auth provides comprehensive integration tests for API key database operations.
 // This file tests CRUD operations, validation, statistics, and cleanup functionality
 // for API keys stored in PostgreSQL.
@@ -907,6 +909,12 @@ func TestAPIKeyRepository_LookupCountsActiveKeysOnly(t *testing.T) {
 	assert.Equal(t, want, countFor(otherKeyWithPrefixOf(activeKey)))
 	assert.Equal(t, want, countFor(revokedKey))
 	assert.Equal(t, want, countFor(expiredKey))
+}
+
+// otherKeyWithPrefixOf returns a different key with the same display prefix.
+func otherKeyWithPrefixOf(apiKey string) string {
+	const shared = len(APIKeyPrefix) + 1 + 8
+	return apiKey[:shared] + strings.Repeat("7", len(apiKey)-shared)
 }
 
 func containsKeyID(keys []APIKeyInfo, id string) bool {

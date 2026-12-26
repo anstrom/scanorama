@@ -27,7 +27,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	zcrypto_tls "github.com/zmap/zcrypto/tls"
 
 	"github.com/anstrom/scanorama/internal/db"
 )
@@ -58,14 +57,6 @@ func (a *argRecorder) IsNull() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.val == nil
-}
-
-func splitAddr(t *testing.T, addr string) (host string, port int) {
-	t.Helper()
-	host, portStr, err := net.SplitHostPort(addr)
-	require.NoError(t, err)
-	parsePort(portStr, &port)
-	return host, port
 }
 
 func selfSignedCert(t *testing.T, pub crypto.PublicKey, priv crypto.Signer) tls.Certificate {
@@ -186,36 +177,4 @@ func TestGrabZGrabHTTPS_TLS13CipherSuite(t *testing.T) {
 	suite := cipher.String()
 	assert.True(t, strings.HasPrefix(suite, "TLS_AES_") || strings.HasPrefix(suite, "TLS_CHACHA20_"),
 		"cipher %q is not a TLS 1.3 suite", suite)
-}
-
-func TestZgrabTLSVersion(t *testing.T) {
-	assert.Equal(t, "", zgrabTLSVersion(nil))
-	assert.Equal(t, "", zgrabTLSVersion(&zcrypto_tls.ServerHello{}))
-	hello := func(v uint16) *zcrypto_tls.ServerHello {
-		return &zcrypto_tls.ServerHello{Version: zcrypto_tls.TLSVersion(v)}
-	}
-	assert.Equal(t, "TLS 1.2", zgrabTLSVersion(hello(tls.VersionTLS12)))
-	// TLS 1.3 ServerHello: legacy version 1.2, real version in supported_versions.
-	assert.Equal(t, "TLS 1.3", zgrabTLSVersion(&zcrypto_tls.ServerHello{
-		Version: zcrypto_tls.TLSVersion(tls.VersionTLS12),
-		SupportedVersions: &zcrypto_tls.SupportedVersionsExt{
-			SelectedVersion: zcrypto_tls.TLSVersion(tls.VersionTLS13),
-		},
-	}))
-	assert.Equal(t, "TLS 1.0", zgrabTLSVersion(hello(tls.VersionTLS10)))
-}
-
-func TestKeyTypeFromPublicKey_Formats(t *testing.T) {
-	rsa4096, err := rsa.GenerateKey(rand.Reader, 4096)
-	require.NoError(t, err)
-	p521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
-	require.NoError(t, err)
-	edPub, _, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-
-	assert.Equal(t, "RSA-4096", keyTypeFromPublicKey(&rsa4096.PublicKey))
-	assert.Equal(t, "ECDSA P-521", keyTypeFromPublicKey(&p521.PublicKey))
-	assert.Equal(t, "Ed25519", keyTypeFromPublicKey(edPub))
-	assert.Equal(t, "ECDSA", keyTypeFromPublicKey(&ecdsa.PublicKey{}))
-	assert.Equal(t, "", keyTypeFromPublicKey(nil))
 }

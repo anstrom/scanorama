@@ -94,15 +94,22 @@ func New(t testing.TB) *Provider {
 	mux.HandleFunc(DiscoveryPath, p.discovery)
 	mux.HandleFunc(KeysPath, p.jwks)
 	mux.HandleFunc(TokenPath, p.token)
+	done := make(chan struct{})
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p.Hang[r.URL.Path] {
 			_, _ = io.Copy(io.Discard, r.Body) // the server notices a client leaving only once the body is read
-			<-r.Context().Done()
+			select {
+			case <-r.Context().Done():
+			case <-done:
+			}
 			return
 		}
 		mux.ServeHTTP(w, r)
 	}))
-	t.Cleanup(p.Server.Close)
+	t.Cleanup(func() {
+		close(done)
+		p.Server.Close()
+	})
 	return p
 }
 

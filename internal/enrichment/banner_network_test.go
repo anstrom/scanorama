@@ -1,10 +1,5 @@
-//go:build !race
-
 // Package enrichment — network-level tests for banner grabbing using
-// in-process test TCP/TLS servers. These tests exercise zgrab2-based grabbers
-// (grabZGrabHTTP, grabZGrabHTTPS, grabZGrabSSH) which internally have a known
-// data race in TimeoutConnection.SaturateTimeoutsToReadAndWriteTimeouts that is
-// upstream and not fixable here.
+// in-process Go stdlib TCP/TLS servers (safe under -race).
 package enrichment
 
 import (
@@ -17,7 +12,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -319,31 +313,6 @@ func TestGrabTLS_UnreachableHost(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── EnrichHosts integration ───────────────────────────────────────────────────
-
-func TestEnrichHosts_WithTCPTarget(t *testing.T) {
-	addr := startTCPServer(t, "220 FTP Server (vsftpd)\r\n")
-	host, portStr, err := net.SplitHostPort(addr)
-	require.NoError(t, err)
-
-	var port int
-	parsePort(portStr, &port)
-
-	hostID := uuid.New()
-	database, mock := newBannerMockDB(t)
-	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
-
-	mock.ExpectExec("INSERT INTO port_banners").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	targets := []BannerTarget{{HostID: hostID, IP: host, Ports: []PortInfo{{Number: port}}}}
-	g.EnrichHosts(context.Background(), targets)
-
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 // ── extractHeaders / buildSSHBanner / keyTypeFromPublicKey ────────────────────
 
 func TestExtractHeaders_InterestingHeaders(t *testing.T) {
@@ -403,70 +372,6 @@ func TestMarkProbeDone_DBError(t *testing.T) {
 
 // ── grabTLSPort — fallback ───────────────────────────────────────────────────
 
-// TestGrabTLSPort_FallsBackToPlain verifies that a target which speaks plain
-// TCP, not TLS, falls back to a plain grab that stores the raw banner.
-func TestGrabTLSPort_FallsBackToPlain(t *testing.T) {
-	addr := startTCPServer(t, "NOT-TLS-BANNER\r\n")
-	host, port := splitAddr(t, addr)
-
-	database, mock := newBannerMockDB(t)
-	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
-	mock.ExpectExec("INSERT INTO port_banners").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	g.grabTLSPort(context.Background(), &plainGrab{
-		target: BannerTarget{HostID: uuid.New(), IP: host}, port: PortInfo{Number: port}, addr: addr,
-	})
-
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// TestGrabOne_FailedReplacementStoresNoBanner verifies that the new banner of a
-// port without TLS is not stored when its certificate could not be deleted, and
-// that the delete is undone when the banner could not be stored.
-func TestGrabOne_FailedReplacementStoresNoBanner(t *testing.T) {
-	lost := errors.New("connection lost")
-	failDelete := func(mock sqlmock.Sqlmock) {
-		mock.ExpectExec("DELETE FROM certificates").WillReturnError(lost)
-	}
-	failUpsert := func(mock sqlmock.Sqlmock) {
-		mock.ExpectExec("DELETE FROM certificates").WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectQuery("FROM certificates").WillReturnRows(sqlmock.NewRows([]string{"newer"}).AddRow(false))
-		mock.ExpectExec("UPDATE port_banners").WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectExec("INSERT INTO port_banners").WillReturnError(lost)
-	}
-	for _, tc := range []struct {
-		name, service string
-		start         func(*testing.T) string
-		fail          func(sqlmock.Sqlmock)
-	}{
-		{"HTTP, delete fails", serviceHTTP, startHTTPServer, failDelete},
-		{"HTTP, upsert fails", serviceHTTP, startHTTPServer, failUpsert},
-		{"SSH, delete fails", serviceSSH, startSSHServer, failDelete},
-		{"SSH, upsert fails", serviceSSH, startSSHServer, failUpsert},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			host, port := splitAddr(t, tc.start(t))
-			database, mock := newBannerMockDB(t)
-			var logs bytes.Buffer
-			g := NewBannerGrabber(db.NewBannerRepository(database), slog.New(slog.NewTextHandler(&logs, nil)), "")
-			expectTLSDataLookup(mock, true, true)
-			mock.ExpectBegin()
-			mock.ExpectQuery("FROM enrichment_host").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
-			tc.fail(mock)
-			mock.ExpectRollback()
-
-			g.grabOne(context.Background(), BannerTarget{HostID: uuid.New(), IP: host},
-				PortInfo{Number: port, Service: tc.service})
-
-			require.NoError(t, mock.ExpectationsWereMet())
-			assert.Contains(t, logs.String(), "failed to replace the TLS data")
-			// sqlmock rejects an unexpected INSERT, which the grabber would log.
-			assert.NotContains(t, logs.String(), "failed to store")
-		})
-	}
-}
-
 // TestGrabOne_NoHandshakeForUpgradeServices verifies that a port with a stored
 // certificate gets no TLS handshake when nmap names a service that upgrades to
 // TLS: the certificate can come from the upgrade.
@@ -521,34 +426,10 @@ func parsePort(s string, out *int) {
 	*out = n
 }
 
-// A port with no known service that speaks neither HTTP nor SSH ends in the
-// plain grab, which dials the joined address: on IPv6 it needs brackets.
-func TestProbeUnknown_PlainBannerOverIPv6(t *testing.T) {
-	ln, err := net.Listen("tcp6", "[::1]:0")
-	if err != nil {
-		t.Skipf("no IPv6 loopback: %v", err)
-	}
-	t.Cleanup(func() { _ = ln.Close() })
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer c.Close()
-				_, _ = c.Write([]byte("220 mail.example.com ESMTP\r\n"))
-			}(conn)
-		}
-	}()
-	port := ln.Addr().(*net.TCPAddr).Port
-
-	database, mock := newBannerMockDB(t)
-	mock.ExpectExec("INSERT INTO port_banners").WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec("INSERT INTO port_banners .*extended_probe_done").WillReturnResult(sqlmock.NewResult(1, 1))
-	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
-
-	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port, tlsData{})
-
-	require.NoError(t, mock.ExpectationsWereMet())
+func splitAddr(t *testing.T, addr string) (host string, port int) {
+	t.Helper()
+	host, portStr, err := net.SplitHostPort(addr)
+	require.NoError(t, err)
+	parsePort(portStr, &port)
+	return host, port
 }

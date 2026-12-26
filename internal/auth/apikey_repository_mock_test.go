@@ -773,19 +773,22 @@ func TestMockValidateAPIKey_Match(t *testing.T) {
 	wrappedDB := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
 	repo := NewAPIKeyRepository(wrappedDB)
 
-	// Generate a real key so we can produce the correct bcrypt hash.
 	gen, err := GenerateAPIKey("Validated Key")
 	require.NoError(t, err)
-
-	hash, err := HashAPIKey(gen.Key)
-	require.NoError(t, err)
+	const fakeHash = "$2a$12$fakehashmatch"
+	repo.compare = func(apiKey, storedHash string) error {
+		if storedHash == fakeHash && apiKey == gen.Key {
+			return nil
+		}
+		return errors.New("mismatch")
+	}
 
 	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	keyID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
 	rows := sqlmock.NewRows(apiKeyColumnsWithHash).
 		AddRow(
-			keyID, "Validated Key", gen.KeyPrefix, hash,
+			keyID, "Validated Key", gen.KeyPrefix, fakeHash,
 			now, now, // created_at, updated_at
 			nil, nil, // last_used_at, expires_at
 			true, 0, // is_active, usage_count
@@ -795,9 +798,6 @@ func TestMockValidateAPIKey_Match(t *testing.T) {
 		)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
-
-	// Absorb the background updateLastUsed UPDATE (best-effort — may or may
-	// not arrive before the test exits).
 	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 1))
 
 	result, err := repo.ValidateAPIKey(context.Background(), gen.Key)
@@ -806,9 +806,7 @@ func TestMockValidateAPIKey_Match(t *testing.T) {
 	require.NotNil(t, result)
 	assert.Equal(t, keyID, result.ID)
 	assert.Equal(t, "Validated Key", result.Name)
-
-	// Give the goroutine a moment to fire before the mock DB is closed.
-	time.Sleep(50 * time.Millisecond)
+	waitForExpectations(t, mock)
 }
 
 // validationRow builds a ValidateAPIKey result row whose notes column is given
@@ -835,15 +833,20 @@ func TestMockValidateAPIKey_NullNotes(t *testing.T) {
 
 	gen, err := GenerateAPIKey("Null Notes Key")
 	require.NoError(t, err)
-	hash, err := HashAPIKey(gen.Key)
-	require.NoError(t, err)
+	const fakeHash = "$2a$12$fakehashnullnotes"
+	repo.compare = func(apiKey, storedHash string) error {
+		if storedHash == fakeHash && apiKey == gen.Key {
+			return nil
+		}
+		return errors.New("mismatch")
+	}
 
 	keyID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	// Another active key with NULL notes is listed first, then the matching
 	// key, which also has NULL notes.
 	rows := sqlmock.NewRows(apiKeyColumnsWithHash).
 		AddRow(validationRow("other-id", "Other Key", "sk_other123", "$2a$12$notamatch", nil)...).
-		AddRow(validationRow(keyID, "Null Notes Key", gen.KeyPrefix, hash, nil)...)
+		AddRow(validationRow(keyID, "Null Notes Key", gen.KeyPrefix, fakeHash, nil)...)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 1))
@@ -854,9 +857,7 @@ func TestMockValidateAPIKey_NullNotes(t *testing.T) {
 	require.NotNil(t, result)
 	assert.Equal(t, keyID, result.ID)
 	assert.Empty(t, result.Notes)
-
-	// Give the background updateLastUsed goroutine a moment before closing.
-	time.Sleep(50 * time.Millisecond)
+	waitForExpectations(t, mock)
 }
 
 func TestMockValidateAPIKey_SkipsUnscannableRow(t *testing.T) {
@@ -868,8 +869,13 @@ func TestMockValidateAPIKey_SkipsUnscannableRow(t *testing.T) {
 
 	gen, err := GenerateAPIKey("Good Key")
 	require.NoError(t, err)
-	hash, err := HashAPIKey(gen.Key)
-	require.NoError(t, err)
+	const fakeHash = "$2a$12$fakehashgoodkey"
+	repo.compare = func(apiKey, storedHash string) error {
+		if storedHash == fakeHash && apiKey == gen.Key {
+			return nil
+		}
+		return errors.New("mismatch")
+	}
 
 	// A usage_count that cannot convert to int makes the first row fail to scan.
 	bad := validationRow("bad-id", "Bad Key", "sk_bad12345", "$2a$12$notamatch", "")
@@ -877,7 +883,7 @@ func TestMockValidateAPIKey_SkipsUnscannableRow(t *testing.T) {
 	keyID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	rows := sqlmock.NewRows(apiKeyColumnsWithHash).
 		AddRow(bad...).
-		AddRow(validationRow(keyID, "Good Key", gen.KeyPrefix, hash, "")...)
+		AddRow(validationRow(keyID, "Good Key", gen.KeyPrefix, fakeHash, "")...)
 
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 1))
@@ -887,8 +893,7 @@ func TestMockValidateAPIKey_SkipsUnscannableRow(t *testing.T) {
 	require.NoError(t, err, "a bad row must not block validation of other keys")
 	require.NotNil(t, result)
 	assert.Equal(t, keyID, result.ID)
-
-	time.Sleep(50 * time.Millisecond)
+	waitForExpectations(t, mock)
 }
 
 func TestMockValidateAPIKey_NoMatchReportsScanError(t *testing.T) {

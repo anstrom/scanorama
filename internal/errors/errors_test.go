@@ -451,15 +451,9 @@ func TestErrForbidden_ErrorsPackage(t *testing.T) {
 	}
 }
 
-func TestBenchmarkErrorCreation(t *testing.T) {
-	b := testing.Benchmark(func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			err := NewScanError(CodeTimeout, "benchmark test")
-			err.WithContext("iteration", i)
-		}
-	})
-
-	if b.NsPerOp() > 1000 { // Should be very fast
-		t.Logf("Error creation took %d ns/op", b.NsPerOp())
+func BenchmarkErrorCreation(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		err := NewScanError(CodeTimeout, "benchmark test")
+		err.WithContext("iteration", i)
 	}
 }

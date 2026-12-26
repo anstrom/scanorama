@@ -110,7 +110,7 @@ func TestRateLimiter_WindowExpiry(t *testing.T) {
 }
 
 func TestRateLimiter_Cleanup(t *testing.T) {
-	limiter := NewRateLimiter(10, 100*time.Millisecond)
+	limiter := NewRateLimiter(10, 20*time.Millisecond)
 
 	// Add some requests
 	limiter.Allow("1.1.1.1")
@@ -123,17 +123,13 @@ func TestRateLimiter_Cleanup(t *testing.T) {
 	limiter.mutex.RUnlock()
 	assert.Equal(t, 3, initialCount)
 
-	// Wait for entries to become old
-	time.Sleep(250 * time.Millisecond)
-
-	// Run cleanup
-	limiter.Cleanup()
-
-	// Verify old entries are removed
-	limiter.mutex.RLock()
-	finalCount := len(limiter.requests)
-	limiter.mutex.RUnlock()
-	assert.Equal(t, 0, finalCount)
+	// Wait for entries to become old and be cleaned up
+	require.Eventually(t, func() bool {
+		limiter.Cleanup()
+		limiter.mutex.RLock()
+		defer limiter.mutex.RUnlock()
+		return len(limiter.requests) == 0
+	}, time.Second, 5*time.Millisecond, "old rate limiter entries should be cleaned up")
 }
 
 func TestAuthenticationMiddleware(t *testing.T) {

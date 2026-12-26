@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -303,10 +304,10 @@ func TestAlertService_EvaluateAlerts_SkipsIdenticalTransitions(t *testing.T) {
 			},
 		},
 	}
-	deliverCalled := false
+	var deliverCalled atomic.Bool
 	webhook := &mockWebhookDeliverer{
 		deliverToURLFn: func(_ context.Context, _ string, _ WebhookEvent) error {
-			deliverCalled = true
+			deliverCalled.Store(true)
 			return nil
 		},
 	}
@@ -314,9 +315,7 @@ func TestAlertService_EvaluateAlerts_SkipsIdenticalTransitions(t *testing.T) {
 
 	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
-	// Allow a brief moment for any goroutines that might have been spawned.
-	time.Sleep(50 * time.Millisecond)
-	assert.False(t, deliverCalled, "Deliver should not be called for identical from/to status")
+	assert.False(t, deliverCalled.Load(), "Deliver should not be called for identical from/to status")
 }
 
 func TestAlertService_EvaluateAlerts_FiresForMatchingHostRule(t *testing.T) {
@@ -429,10 +428,10 @@ func TestAlertService_EvaluateAlerts_SkipsDisabledRule(t *testing.T) {
 			},
 		},
 	}
-	deliverCalled := false
+	var deliverCalled atomic.Bool
 	webhook := &mockWebhookDeliverer{
 		deliverToURLFn: func(_ context.Context, _ string, _ WebhookEvent) error {
-			deliverCalled = true
+			deliverCalled.Store(true)
 			return nil
 		},
 	}
@@ -440,8 +439,7 @@ func TestAlertService_EvaluateAlerts_SkipsDisabledRule(t *testing.T) {
 
 	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
-	time.Sleep(50 * time.Millisecond)
-	assert.False(t, deliverCalled, "Deliver should not be called for a disabled rule")
+	assert.False(t, deliverCalled.Load(), "Deliver should not be called for a disabled rule")
 }
 
 func TestAlertService_EvaluateAlerts_SkipsChangesOlderThanTheRule(t *testing.T) {
@@ -575,10 +573,10 @@ func TestAlertService_EvaluateAlerts_TriggerMismatch(t *testing.T) {
 			},
 		},
 	}
-	deliverCalled := false
+	var deliverCalled atomic.Bool
 	webhook := &mockWebhookDeliverer{
 		deliverToURLFn: func(_ context.Context, _ string, _ WebhookEvent) error {
-			deliverCalled = true
+			deliverCalled.Store(true)
 			return nil
 		},
 	}
@@ -586,8 +584,7 @@ func TestAlertService_EvaluateAlerts_TriggerMismatch(t *testing.T) {
 
 	err := svc.EvaluateAlerts(context.Background())
 	require.NoError(t, err)
-	time.Sleep(50 * time.Millisecond)
-	assert.False(t, deliverCalled, "Deliver should not be called when trigger direction does not match")
+	assert.False(t, deliverCalled.Load(), "Deliver should not be called when trigger direction does not match")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

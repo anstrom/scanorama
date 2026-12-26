@@ -57,16 +57,15 @@ func TestSchemaAfterMigrations(t *testing.T) {
 	}
 	defer rows.Close()
 
-	if err := rows.Err(); err != nil {
-		t.Fatalf("Rows iteration error: %v", err)
-	}
-
 	for rows.Next() {
 		var tableName string
 		if err := rows.Scan(&tableName); err != nil {
 			t.Fatalf("Failed to scan table name: %v", err)
 		}
 		existingTables = append(existingTables, tableName)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("Rows iteration error: %v", err)
 	}
 
 	if len(existingTables) == 0 {

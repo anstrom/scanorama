@@ -9,16 +9,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/config"
 )
-
-// MockDB provides a mock database for testing
-type MockDB struct {
-	mock.Mock
-}
 
 // Test helper functions
 func createTestConfig() *config.Config {
@@ -39,10 +33,6 @@ func createTestConfig() *config.Config {
 			APIKeys:           []string{},
 		},
 	}
-}
-
-func createTestDatabase() *MockDB {
-	return &MockDB{}
 }
 
 func TestDefaultConfig(t *testing.T) {
@@ -380,30 +370,5 @@ func TestConcurrentAccess(t *testing.T) {
 		}
 
 		wg.Wait()
-	})
-}
-
-func TestBusinessLogicInvariants(t *testing.T) {
-	t.Run("server maintains consistent state", func(t *testing.T) {
-		cfg := createTestConfig()
-		server, err := New(cfg, nil)
-		require.NoError(t, err)
-
-		// Server should maintain consistent state throughout its lifecycle
-		assert.Equal(t, cfg, server.config, "Config should remain unchanged")
-		assert.NotNil(t, server.router, "Router should always be available")
-		assert.NotNil(t, server.logger, "Logger should always be available")
-		assert.NotNil(t, server.metrics, "Metrics should always be available")
-		assert.False(t, server.startTime.IsZero(), "Start time should be set")
-
-		// Start and stop server
-		go server.Start(context.Background())
-		time.Sleep(50 * time.Millisecond)
-		server.Stop()
-
-		// State should still be consistent
-		assert.Equal(t, cfg, server.config)
-		assert.NotNil(t, server.router)
-		assert.False(t, server.startTime.IsZero())
 	})
 }

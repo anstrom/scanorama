@@ -389,46 +389,26 @@ func TestLookupHost_NormalisesCase(t *testing.T) {
 // key share a single live lookup.
 func TestLookupHost_Singleflight(t *testing.T) {
 	database, _ := newMockDB(t)
-
-	// We deliberately do NOT set mock expectations here because the
-	// singleflight test is about concurrency, not about DB call counts:
-	// only the first goroutine's cache SELECT fires before the others join the
-	// in-flight call. sqlmock's strict ordering would make this test brittle.
-	// Instead we use a plain no-op DB wrapper and confirm live call count.
-
-	var liveCallCount atomic.Int32
-	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
-		liveCallCount.Add(1)
-		time.Sleep(20 * time.Millisecond) // simulate latency
-		return []string{"5.5.5.5"}, nil
-	}, nil)
-
-	// Override getCachedEntries to always return a cache miss so all goroutines
-	// reach the singleflight gate; also suppress the upsert.
-	r.lookupHostFn = func(_ context.Context, _ string) ([]string, error) {
-		liveCallCount.Add(1)
-		time.Sleep(20 * time.Millisecond)
-		return []string{"5.5.5.5"}, nil
-	}
+	r := newTestResolver(database, nil, nil)
 
 	const goroutines = 10
+	var callCount atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+
 	var wg sync.WaitGroup
 	results := make([]string, goroutines)
 	errs := make([]error, goroutines)
-
-	// Seed a single in-flight call by calling do directly so we fully control
-	// the singleflight behavior without DB noise.
-	liveCallCount.Store(0)
 
 	wg.Add(goroutines)
 	for i := 0; i < goroutines; i++ {
 		go func(idx int) {
 			defer wg.Done()
-			// Call do directly to test singleflight in isolation.
-			var callCount atomic.Int32
 			vals, err := r.do("sf-test-key", func() ([]string, error) {
-				callCount.Add(1)
-				time.Sleep(20 * time.Millisecond)
+				if callCount.Add(1) == 1 {
+					close(started)
+				}
+				<-release
 				return []string{"5.5.5.5"}, nil
 			})
 			errs[idx] = err
@@ -437,8 +417,15 @@ func TestLookupHost_Singleflight(t *testing.T) {
 			}
 		}(i)
 	}
+
+	<-started
+	// Give the other goroutines a brief chance to pile onto the in-flight key,
+	// then release the singleflight call.
+	time.Sleep(5 * time.Millisecond)
+	close(release)
 	wg.Wait()
 
+	assert.Equal(t, int32(1), callCount.Load(), "concurrent callers for the same key must share one live call")
 	for i, err := range errs {
 		require.NoError(t, err, "goroutine %d should not error", i)
 		assert.Equal(t, "5.5.5.5", results[i])
@@ -818,11 +805,10 @@ func TestLookup_CallerGaveUp(t *testing.T) {
 	t.Run("deadline", func(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 		defer cancel()
-		deadline, _ := ctx.Deadline()
-		r := newTestResolver(database, nil, func(context.Context, string) ([]string, error) {
-			time.Sleep(time.Until(deadline))
+		r := newTestResolver(database, nil, func(ctx context.Context, _ string) ([]string, error) {
+			<-ctx.Done()
 			return nil, timeout
 		})
 

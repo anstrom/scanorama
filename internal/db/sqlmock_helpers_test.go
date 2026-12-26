@@ -11,3 +11,5 @@ import (
 func exactSQL(query string) string {
 	return "^" + regexp.QuoteMeta(strings.Join(strings.Fields(query), " ")) + "$"
 }
+
+func strPtr(s string) *string { return &s }

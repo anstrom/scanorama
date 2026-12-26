@@ -295,6 +295,7 @@ func TestReconnectDatabase(t *testing.T) {
 				// Invalid configuration - empty host
 			},
 		})
+		d.reconnectBaseDelay = 5 * time.Millisecond
 
 		// Set a short timeout to ensure the test doesn't hang
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
