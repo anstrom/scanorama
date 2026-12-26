@@ -6,7 +6,7 @@
 // never adds an entry per keystroke. Defaults are omitted from the URL.
 
 import { useEffect, useState } from "react";
-import { z } from "zod";
+import { z } from "./zod";
 
 /** How long typed text rests before it is written to the URL. */
 export const URL_TEXT_DEBOUNCE_MS = 300;

@@ -1,6 +1,6 @@
 // The Hosts page's URL search params: validation, defaults and pruning.
 
-import { z } from "zod";
+import { z } from "../../lib/zod";
 import type { HostSortColumn } from "../../api/hooks/use-hosts";
 import { parseFilterParam } from "../../lib/filter-expr";
 import { isDeviceType } from "../../lib/device-types";

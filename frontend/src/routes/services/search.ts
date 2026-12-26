@@ -1,6 +1,6 @@
 // The Services page's URL search params: validation, defaults and pruning.
 
-import { z } from "zod";
+import { z } from "../../lib/zod";
 import type { ServiceSignal, ServiceSortColumn } from "../../api/hooks/use-services";
 import { compact, enumParam, positiveIntParam, textParam } from "../../lib/url-state";
 
