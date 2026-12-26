@@ -254,7 +254,8 @@ type ScanResult struct {
 	SkippedTargets nmapexec.Skipped
 	// adhocJobID is the scan job a scan without a ScanID is stored under,
 	// set when that job is first built.
-	adhocJobID uuid.UUID
+	adhocJobID        uuid.UUID
+	ownershipSnapshot string
 }
 
 // NewScanResult creates a new scan result with the current time as start time.
@@ -316,7 +317,9 @@ type Host struct {
 	observedAt time.Time
 	// answeredAt is the time stored as the observation of a host the scan
 	// found up, set by markAnswerTimes; zero stores none.
-	answeredAt time.Time
+	answeredAt        time.Time
+	ownershipSnapshot string
+	selectedHost      uuid.UUID
 	// ScanDurationMs is the wall-clock milliseconds nmap spent scanning this
 	// host, derived from the per-host start/end timestamps in the XML output.
 	// Nil when nmap did not report per-host timing (e.g. the host was down).

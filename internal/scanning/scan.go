@@ -287,6 +287,15 @@ func RunScanWithContext(
 		return nil, err
 	}
 
+	// Use the whole run as the ownership window, even when nmap omits a
+	// host time or reports only the second it finished probing that host.
+	if database != nil {
+		scanResult.ownershipSnapshot, err = db.NewHostRepository(database).ScanSnapshot(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("check scan ownership: %w", err)
+		}
+	}
+
 	// Limit nmap's run without imposing its deadline on result storage.
 	nmapCtx := ctx
 	if config.TimeoutSec > 0 {
@@ -957,6 +966,7 @@ func storeScanResults(
 	// Store host and port scan results.
 	logging.Debug("Storing host results", "host_count", len(result.Hosts))
 	markAnswerTimes(result.Hosts, result.StartTime, time.Now())
+	bindScanOwners(result, config.TargetHostIDs)
 	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
 	err = stderrors.Join(statsErr, err)
 	if scanID == nil && err == nil {
@@ -1252,6 +1262,7 @@ func normaliseToCIDR(ctx context.Context, target string) string {
 func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostRepository,
 	host *Host, jobID uuid.UUID) (*db.Host, []*db.PortScan, error) {
 	ipAddr := db.IPAddr{IP: net.ParseIP(host.Address)}
+	hostRepo = hostRepo.ForScan(host.ownershipSnapshot, host.selectedHost)
 
 	switch host.Status {
 	case db.HostStatusUp:
@@ -1269,7 +1280,7 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 	dbHost, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, host)
 	if stderrors.Is(err, db.ErrHostHeld) {
 		// The results may describe another device, so they are dropped.
-		logging.Warn("Dropping scan results: the address has a pending MAC conflict", "address", host.Address)
+		logging.Warn("Dropping scan results because address ownership is uncertain", "address", host.Address)
 		return nil, nil, nil
 	}
 	if err != nil {

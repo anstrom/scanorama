@@ -1,0 +1,224 @@
+package scanning
+
+import (
+	"context"
+	"errors"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Ullaakut/nmap/v3"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
+)
+
+func TestScanSnapshotFailureStopsBeforeProbe(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+	mock.ExpectQuery(applicableExclusionsQuery).WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}))
+	mock.ExpectQuery("SELECT pg_current_snapshot").WillReturnError(errors.New("connection reset"))
+	marker := guardNmap(t)
+	job := uuid.New()
+	_, err := RunScanWithContext(t.Context(), &ScanConfig{
+		Targets: []string{"10.48.206.1"}, Ports: "22", ScanType: scanTypeConnect, ScanID: &job,
+	}, database)
+	require.ErrorContains(t, err, "check scan ownership")
+	require.NoFileExists(t, marker)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestBindScanOwners(t *testing.T) {
+	id := uuid.New()
+	result := &ScanResult{ownershipSnapshot: "2:3:", Hosts: []Host{
+		{Address: "2001:db8::1"}, {Address: "2001:db8::2"},
+	}}
+	bindScanOwners(result, map[string]uuid.UUID{"2001:0db8:0:0:0:0:0:1": id})
+	require.Equal(t, id, result.Hosts[0].selectedHost)
+	require.Equal(t, uuid.Nil, result.Hosts[1].selectedHost)
+	for i := range result.Hosts {
+		require.Equal(t, result.ownershipSnapshot, result.Hosts[i].ownershipSnapshot)
+	}
+}
+
+// The fake runner changes ownership after the probe, before storage. Nmap
+// supplies no per-host time. Neither a selected ID nor a previously seen
+// host/address pair proves that the owner stayed throughout the scan.
+func TestScanAddressChange(t *testing.T) {
+	const ip = "10.48.206.1"
+	for _, tc := range []struct {
+		name, target            string
+		selected, returns, down bool
+	}{
+		{"address", ip, false, false, false},
+		{"selected", ip, true, false, false},
+		{"CIDR with returning owner", "10.48.206.0/28", false, true, false},
+		{"selected returning owner", ip, true, true, false},
+		{"down", ip, false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := setupTestDB(t)
+			ctx := t.Context()
+			cleanupHost(t, database, ip)
+			job := uuid.New()
+			deleteNowAndAfter(t, database, job, `DELETE FROM scan_jobs WHERE id=$1`)
+			createScanJobForTest(t, ctx, database, job, "10.48.206.0/28")
+			a, b := uuid.New(), uuid.New()
+			exec := func(query string, args ...any) {
+				t.Helper()
+				_, err := database.ExecContext(ctx, query, args...)
+				require.NoError(t, err)
+			}
+			const insert = `INSERT INTO hosts(id,ip_address,status,hostname,timeout_count,last_seen)
+				VALUES ($1,$2,'up','unchanged',3,'2020-01-01')`
+			exec(insert, a, ip)
+			cfg := &ScanConfig{Targets: []string{tc.target}, Ports: "22", ScanType: scanTypeConnect, ScanID: &job}
+			if tc.selected {
+				cfg.TargetHostIDs = map[string]uuid.UUID{ip: a}
+			}
+			nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+				host := storageTestHost(ip, nmap.Port{ID: 22, Protocol: "tcp", State: nmap.State{State: portStateOpen}})
+				if tc.down {
+					host.Status.State = db.HostStatusDown
+				}
+				exec("UPDATE hosts SET ip_vacated=true WHERE id=$1", a)
+				exec(insert, b, ip)
+				if tc.returns {
+					exec("UPDATE hosts SET ip_vacated=true WHERE id=$1", b)
+					exec("UPDATE hosts SET ip_vacated=false WHERE id=$1", a)
+				}
+				return &nmap.Run{Hosts: []nmap.Host{host}}, nil, nil
+			})
+			_, err := RunScanWithContext(ctx, cfg, database)
+			require.NoError(t, err)
+			var untouched int
+			require.NoError(t, database.GetContext(ctx, &untouched, `SELECT count(*) FROM hosts
+				WHERE ip_address=$1 AND hostname='unchanged' AND status='up' AND timeout_count=3
+				AND last_seen='2020-01-01' AND last_observed_at IS NULL
+				AND NOT EXISTS (SELECT 1 FROM port_scans WHERE job_id=$2)`, ip, job))
+			require.Equal(t, 2, untouched)
+		})
+	}
+}
+
+// Delayed storage keeps observations and NSE output paired with the hosts
+// that passed the ownership check, even when another host was dropped.
+func TestScanOwnershipBatch(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	const (
+		stable     = "10.48.206.2"
+		moved      = "10.48.206.3"
+		fresh      = "10.48.206.4"
+		mismatched = "10.48.206.5"
+		vacant     = "10.48.206.7"
+	)
+	for _, ip := range []string{stable, moved, fresh, mismatched, vacant} {
+		cleanupHost(t, database, ip)
+	}
+	job := uuid.New()
+	deleteNowAndAfter(t, database, job, `DELETE FROM scan_jobs WHERE id=$1`)
+	createScanJobForTest(t, ctx, database, job, "10.48.206.0/28")
+	id := uuid.New()
+	_, err := database.ExecContext(ctx, `INSERT INTO hosts(id,ip_address,status) VALUES
+		($1,$2,'down'),(uuid_generate_v4(),$3,'down'),(uuid_generate_v4(),$4,'down')`, id, stable, moved, mismatched)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `INSERT INTO hosts(ip_address,status) VALUES ($1,'down')`, vacant)
+	require.NoError(t, err)
+	snapshot, err := db.NewHostRepository(database).ScanSnapshot(ctx)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address=$1`, vacant)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `
+		UPDATE hosts SET ip_vacated = (ip_address=$1), vendor='updated' WHERE ip_address IN ($1,$2)`, moved, stable)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `INSERT INTO hosts(ip_address,status) VALUES ($1,'down')`, moved)
+	require.NoError(t, err)
+	answer := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
+	ms := 300
+	result := func(ip string, selected uuid.UUID) Host {
+		return Host{Address: ip, Status: "up", Hostname: "scan.test", OSName: "Linux", OSFamily: "Linux",
+			ownershipSnapshot: snapshot, selectedHost: selected, answeredAt: answer, observedAt: answer,
+			ScanDurationMs: &ms, PortCount: 1,
+			Ports: []Port{{Number: 80, Protocol: "tcp", State: "open", Service: "http", NSE: &NSEData{HTTPTitle: ip}}}}
+	}
+	stored, obs, err := storeHostResults(ctx, database, job, []Host{
+		result(moved, uuid.Nil), result(stable, id), result(mismatched, id), result(fresh, uuid.Nil),
+		result(vacant, uuid.Nil),
+	})
+	require.NoError(t, err)
+	require.Len(t, stored, 2)
+	require.Len(t, obs, 2)
+	require.Equal(t, id, stored[0].ID)
+	require.Equal(t, stable, obs[0].Address)
+	require.Equal(t, fresh, obs[1].Address)
+	runNSEDataStorage(database, stored, obs)
+	for i, h := range stored {
+		banners, err := db.NewBannerRepository(database).ListPortBanners(ctx, h.ID)
+		require.NoError(t, err)
+		require.Len(t, banners, 1)
+		require.Equal(t, &obs[i].Address, banners[0].HTTPTitle)
+		require.Equal(t, obs[i].Address, h.IPAddress.String())
+	}
+	var count int
+	require.NoError(t, database.GetContext(ctx, &count, `SELECT count(*) FROM hosts h
+		JOIN port_scans p ON p.host_id=h.id JOIN host_scan_timings t ON t.host_id=h.id AND t.job_id=p.job_id
+		WHERE p.job_id=$1 AND h.last_observed_at=$2 AND h.os_name='Linux' AND p.service_name='http'`, job, answer))
+	require.Equal(t, 2, count)
+	require.NoError(t, database.GetContext(ctx, &count, `SELECT count(*) FROM hosts h
+		WHERE ip_address IN ($1,$2) AND status='down' AND hostname IS NULL AND os_name IS NULL
+		AND last_observed_at IS NULL AND NOT EXISTS (SELECT 1 FROM port_scans WHERE host_id=h.id)
+		AND NOT EXISTS (SELECT 1 FROM host_scan_timings WHERE host_id=h.id)`, moved, mismatched))
+	require.Equal(t, 3, count)
+	require.NoError(t, database.GetContext(ctx, &count, `SELECT count(*) FROM hosts WHERE ip_address=$1`, vacant))
+	require.Zero(t, count)
+}
+
+// The first write starts while a takeover is uncommitted. Make sure it
+// actually waits on the other transaction before committing that change.
+func TestScanOwnershipConcurrentChange(t *testing.T) {
+	for name, occupied := range map[string]bool{"occupied": true, "first discovery": false} {
+		t.Run(name, func(t *testing.T) {
+			database := setupTestDB(t)
+			ctx := t.Context()
+			const ip = "10.48.206.6"
+			cleanupHost(t, database, ip)
+			const insert = `INSERT INTO hosts(ip_address,status) VALUES ($1,'down')`
+			if occupied {
+				_, err := database.ExecContext(ctx, insert, ip)
+				require.NoError(t, err)
+			}
+			tx, err := database.BeginTx(ctx)
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback() }()
+			_, err = tx.ExecContext(ctx, "UPDATE hosts SET ip_vacated=true WHERE ip_address=$1", ip)
+			require.NoError(t, err)
+			_, err = tx.ExecContext(ctx, insert, ip)
+			require.NoError(t, err)
+			repo := db.NewHostRepository(database)
+			snapshot, err := repo.ScanSnapshot(ctx)
+			require.NoError(t, err)
+			done := make(chan error, 1)
+			go func() {
+				_, err := repo.ForScan(snapshot, uuid.Nil).UpsertForScan(
+					ctx, db.IPAddr{IP: net.ParseIP(ip)}, "up", "stale", "", time.Time{})
+				done <- err
+			}()
+			require.Eventually(t, func() bool {
+				var waiting bool
+				err := tx.GetContext(ctx, &waiting, `SELECT EXISTS (
+					SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))`)
+				return err == nil && waiting
+			}, 5*time.Second, 5*time.Millisecond)
+			require.NoError(t, tx.Commit())
+			require.ErrorIs(t, <-done, db.ErrHostHeld)
+			var unchanged bool
+			require.NoError(t, database.GetContext(ctx, &unchanged, `SELECT status='down' AND hostname IS NULL
+				FROM hosts WHERE ip_address=$1 AND NOT ip_vacated`, ip))
+			require.True(t, unchanged)
+		})
+	}
+}

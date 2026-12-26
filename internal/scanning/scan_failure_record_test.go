@@ -297,6 +297,7 @@ func TestRunScanWithContext_FailureRecordReusesJobID(t *testing.T) {
 	database, mock, cleanup := newMockScanDB(t)
 	defer cleanup()
 	mock.ExpectQuery(applicableExclusionsQuery).WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}))
+	mock.ExpectQuery("SELECT pg_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
 	ids := &jobIDs{}
 	other := sqlmock.AnyArg()
 	args := func(status string) []driver.Value {
