@@ -759,6 +759,10 @@ const (
 	HostStatusGone    = "gone"
 )
 
+// HostStatuses lists the values of hosts.status, the ones hosts can be
+// filtered by.
+var HostStatuses = []string{HostStatusUp, HostStatusDown, HostStatusUnknown, HostStatusGone}
+
 // PortState constants.
 const (
 	PortStateOpen     = "open"

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -719,15 +720,6 @@ func validateDeviceTypeSourceParams(r *http.Request) error {
 	return nil
 }
 
-// validHostStatuses are the values of hosts.status, the only ones ?status=
-// can match.
-var validHostStatuses = map[string]bool{
-	db.HostStatusUp:      true,
-	db.HostStatusDown:    true,
-	db.HostStatusUnknown: true,
-	db.HostStatusGone:    true,
-}
-
 func validateSlowTargets(r *http.Request) error {
 	if value := r.URL.Query().Get(slowScanParam); value != "" {
 		if _, err := uuid.Parse(value); err != nil || r.URL.Query().Get(slowTargetsParam) != "" {
@@ -756,8 +748,8 @@ func validateHostFilterParams(r *http.Request) error {
 	if err := validateSlowTargets(r); err != nil {
 		return err
 	}
-	if status := r.URL.Query().Get(responseKeyStatus); status != "" && !validHostStatuses[status] {
-		return fmt.Errorf("unknown status %q: must be one of up, down, unknown, gone", status)
+	if status := r.URL.Query().Get(responseKeyStatus); status != "" && !slices.Contains(db.HostStatuses, status) {
+		return fmt.Errorf("unknown status %q: must be one of %s", status, strings.Join(db.HostStatuses, ", "))
 	}
 	if dt := r.URL.Query().Get(deviceTypeKey); dt != "" && !devicetype.Valid(dt) {
 		return fmt.Errorf("unknown device_type %q", dt)

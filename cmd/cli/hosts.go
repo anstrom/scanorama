@@ -9,12 +9,15 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 const (
@@ -24,10 +27,10 @@ const (
 	ipAddressParts       = 4   // expected parts in IP address
 	hoursPerDay          = 24  // hours in a day for duration calculation
 
-	hostStatusUp      = "up"
-	hostStatusDown    = "down"
-	hostStatusGone    = "gone"
-	hostStatusUnknown = "unknown"
+	hostStatusUp      = db.HostStatusUp
+	hostStatusDown    = db.HostStatusDown
+	hostStatusGone    = db.HostStatusGone
+	hostStatusUnknown = db.HostStatusUnknown
 	osFamilyWindows   = "windows"
 	osFamilyLinux     = "linux"
 	osFamilyMacOS     = "macos"
@@ -50,10 +53,11 @@ var hostsCmd = &cobra.Command{
 	Use:   "hosts",
 	Short: "Manage discovered hosts",
 	Long: `View and manage hosts that have been discovered during network scans.
-You can filter hosts by status (up/down), operating system family,
-last seen time, and whether to include ignored hosts.`,
+You can filter hosts by status, operating system family, last seen time,
+and whether to include ignored hosts.`,
 	Example: `  scanorama hosts
   scanorama hosts --status up
+  scanorama hosts --status gone
   scanorama hosts --os windows --last-seen 24h
   scanorama hosts --status down --show-ignored
   scanorama hosts ignore 192.168.1.1`,
@@ -91,14 +95,14 @@ func init() {
 	hostsCmd.AddCommand(hostsUnignoreCmd)
 
 	// Define flags for the main hosts command
-	hostsCmd.Flags().StringVar(&hostsStatus, "status", "", "Filter by host status: up, down")
+	hostsCmd.Flags().StringVar(&hostsStatus, "status", "", "Filter by host status")
 	hostsCmd.Flags().StringVar(&hostsOSFamily, "os", "", "Filter by OS family: windows, linux, macos, unknown")
 	hostsCmd.Flags().StringVar(&hostsLastSeen, "last-seen", "", "Filter by last seen time (e.g., 1h, 24h, 7d)")
 	hostsCmd.Flags().BoolVar(&hostsShowIgnored, "show-ignored", false, "Include ignored hosts in results")
 
 	// Add detailed flag descriptions
-	hostsCmd.Flags().Lookup("status").Usage = "Show only hosts with specific status " +
-		"(up = responsive, down = not responding)"
+	hostsCmd.Flags().Lookup("status").Usage = "Show only hosts with this status: " +
+		strings.Join(db.HostStatuses, ", ") + " (gone = was up and stopped answering discovery)"
 	hostsCmd.Flags().Lookup("os").Usage = "Filter by detected operating system family"
 	hostsCmd.Flags().Lookup("last-seen").Usage = "Show hosts seen within time period (1h, 6h, 24h, 7d, 30d)"
 	hostsCmd.Flags().Lookup("show-ignored").Usage = "Include hosts marked as ignored in the results"
@@ -161,8 +165,9 @@ type hostRecord struct {
 func buildHostsFilters() (HostFilters, error) {
 	filters := HostFilters{Status: hostsStatus, OSFamily: hostsOSFamily, ShowIgnored: hostsShowIgnored}
 
-	if hostsStatus != "" && hostsStatus != hostStatusUp && hostsStatus != hostStatusDown {
-		return filters, fmt.Errorf("invalid status '%s'. Valid statuses: up, down", hostsStatus)
+	if hostsStatus != "" && !slices.Contains(db.HostStatuses, hostsStatus) {
+		return filters, fmt.Errorf("invalid status '%s'. Valid statuses: %s",
+			hostsStatus, strings.Join(db.HostStatuses, ", "))
 	}
 	switch hostsOSFamily {
 	case "", osFamilyWindows, osFamilyLinux, osFamilyMacOS, osFamilyUnknown:
