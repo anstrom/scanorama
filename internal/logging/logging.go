@@ -17,8 +17,6 @@ const (
 	logDirPerm  = 0750
 	logFilePerm = 0600
 
-	outputStdout    = "stdout"
-	outputStderr    = "stderr"
 	componentDB     = "database"
 	componentDaemon = "daemon"
 	attrKeyError    = "error"
@@ -55,7 +53,7 @@ func DefaultConfig() Config {
 	return Config{
 		Level:     LevelInfo,
 		Format:    FormatText,
-		Output:    outputStdout,
+		Output:    OutputStdout,
 		AddSource: false,
 	}
 }
@@ -85,17 +83,18 @@ func New(cfg Config) (*Logger, error) {
 
 	// Determine output writer
 	var writer io.Writer
-	switch cfg.Output {
-	case outputStdout:
+	switch output := NormalizeOutput(cfg.Output); output {
+	case OutputStdout:
 		writer = os.Stdout
-	case outputStderr:
+	case OutputStderr:
 		writer = os.Stderr
 	default:
 		// Assume it's a file path
-		if err := os.MkdirAll(filepath.Dir(cfg.Output), logDirPerm); err != nil {
+		if err := os.MkdirAll(filepath.Dir(output), logDirPerm); err != nil {
 			return nil, err
 		}
-		file, err := os.OpenFile(cfg.Output, os.O_CREATE|os.O_WRONLY|os.O_APPEND, logFilePerm)
+		//nolint:gosec // path is the operator's logging.output
+		file, err := os.OpenFile(output, os.O_CREATE|os.O_WRONLY|os.O_APPEND, logFilePerm)
 		if err != nil {
 			return nil, err
 		}

@@ -69,7 +69,7 @@ func init() {
 func runMCP(cmd *cobra.Command, _ []string) error {
 	// stdout carries the protocol: logs go to stderr.
 	logger, err := logging.New(logging.Config{
-		Level: logging.LevelWarn, Format: logging.FormatText, Output: outputStderr,
+		Level: logging.LevelWarn, Format: logging.FormatText, Output: logging.OutputStderr,
 	})
 	if err != nil {
 		return fmt.Errorf("set up logging: %w", err)

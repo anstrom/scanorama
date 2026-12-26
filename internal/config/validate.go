@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
@@ -27,9 +28,6 @@ const (
 )
 
 const (
-	outputStdout = "stdout"
-	outputStderr = "stderr"
-
 	largeWorkerPoolThreshold = 1000
 
 	validScanConnect       = "connect"
@@ -265,13 +263,26 @@ func normalizeLoggingConfig(cfg *LoggingConfig) {
 	cfg.Format = strings.ToLower(
 		strings.TrimSpace(cfg.Format),
 	)
-	cfg.Output = strings.TrimSpace(cfg.Output)
-	// Clean output path if it's a file path (not stdout/stderr)
-	if cfg.Output != "" &&
-		cfg.Output != outputStdout &&
-		cfg.Output != outputStderr {
-		cfg.Output = filepath.Clean(cfg.Output)
+	cfg.Output = logging.NormalizeOutput(cfg.Output)
+	if !isStandardOutput(cfg.Output) {
+		cfg.Output = cleanLogPath(cfg.Output)
 	}
+}
+
+// isStandardOutput reports whether a normalized logging.output names a
+// standard stream and not a file.
+func isStandardOutput(output string) bool {
+	return output == logging.OutputStdout || output == logging.OutputStderr
+}
+
+// cleanLogPath cleans a log file path. A file called like a stream keeps its
+// "./", so that "./stderr" does not turn into the stream.
+func cleanLogPath(path string) string {
+	cleaned := filepath.Clean(path)
+	if isStandardOutput(logging.NormalizeOutput(cleaned)) {
+		return "./" + cleaned
+	}
+	return cleaned
 }
 
 // normalizeDiscoveryConfig cleans up discovery configuration
@@ -943,8 +954,7 @@ func ValidateLoggingConfig(
 			section, "output",
 			"log output is empty; defaulting to stdout",
 		)
-	} else if cfg.Output != outputStdout &&
-		cfg.Output != outputStderr {
+	} else if !isStandardOutput(logging.NormalizeOutput(cfg.Output)) {
 		// It's a file path - validate it
 		cleaned := filepath.Clean(cfg.Output)
 		if strings.Contains(cleaned, "..") {

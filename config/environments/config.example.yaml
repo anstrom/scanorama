@@ -109,7 +109,8 @@ logging:
   # Log format (text, json)
   format: "text"
 
-  # Log output (stdout, stderr, or file path)
+  # Log output (stdout, stderr, or file path); stdout and stderr in any case,
+  # empty means stdout
   output: "stdout"
 
 # Example configurations for different environments:

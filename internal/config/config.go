@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
@@ -444,7 +445,7 @@ func defaultLoggingConfig() LoggingConfig {
 	return LoggingConfig{
 		Level:  defaultLogLevel,
 		Format: defaultLogFormat,
-		Output: outputStdout,
+		Output: logging.OutputStdout,
 	}
 }
 

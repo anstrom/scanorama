@@ -24,6 +24,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/services"
 )
@@ -38,9 +39,6 @@ const (
 
 	// defaultReconnectBaseDelay is the first backoff step of reconnectDatabase.
 	defaultReconnectBaseDelay = 2 * time.Second
-
-	// outputStderr is the logging.output that names standard error.
-	outputStderr = "stderr"
 )
 
 // File permission constants.
@@ -121,7 +119,7 @@ func absPath(path string) string {
 // logging.output: stderr if it names that, otherwise stdout. A log file is not
 // a standard stream: give it to SetLogFile.
 func StandardStream(output string) *os.File {
-	if output == outputStderr {
+	if logging.NormalizeOutput(output) == logging.OutputStderr {
 		return os.Stderr
 	}
 	return os.Stdout
