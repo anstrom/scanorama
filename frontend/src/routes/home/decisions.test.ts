@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { ExpiringCertificate } from "../../api/hooks/use-expiring-certs";
 import { certificateName, expiryText, groupFailures, splitCertificates } from "./decisions";

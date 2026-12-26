@@ -132,4 +132,43 @@ describe("AddNetworkModal", () => {
     );
     expect(mockToastSuccess).not.toHaveBeenCalled();
   });
+
+  // #1282: networks take the same method names as discovery jobs.
+  it("offers every discovery method", () => {
+    mockCreate({ id: "net-1" });
+    render(<AddNetworkModal onClose={vi.fn()} />);
+
+    const select = screen.getByLabelText("Select discovery method");
+    expect(select).toHaveValue("ping");
+    const values = Array.from(
+      select.querySelectorAll("option"),
+      (o) => o.value,
+    );
+    expect(values).toEqual(["ping", "tcp", "arp", "icmp", "dns"]);
+  });
+
+  it("posts the picked discovery method", async () => {
+    const mutateAsync = mockCreate({ id: "net-1" });
+    const user = userEvent.setup();
+    render(<AddNetworkModal onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("Name"), "Lab");
+    await user.type(screen.getByLabelText("CIDR block"), "10.0.0.0/24");
+    await user.selectOptions(
+      screen.getByLabelText("Select discovery method"),
+      "dns",
+    );
+    await user.click(screen.getByRole("button", { name: "Add network" }));
+
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Lab",
+          cidr: "10.0.0.0/24",
+          discovery_method: "dns",
+        }),
+      ),
+    );
+    expect(mockToastSuccess).toHaveBeenCalled();
+  });
 });

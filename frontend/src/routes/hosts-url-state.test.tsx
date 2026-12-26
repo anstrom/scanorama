@@ -1,0 +1,1009 @@
+import { type ReactNode } from "react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { createUrlState } from "../test/url-state";
+import { HostsPage } from "./hosts";
+import { serializeFilter } from "../lib/filter-expr";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
+import { useHostAlertRules } from "../api/hooks/use-alerts";
+import { useUpdateHostTags } from "../api/hooks/use-tags";
+import { expectHighlighted, tabTo } from "../test/utils";
+
+vi.mock("../api/hooks/use-products", () => ({
+  useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
+  useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+vi.mock("../api/hooks/use-hosts", () => ({
+  useHosts: vi.fn(),
+  useHost: vi.fn(),
+  useHostScans: vi.fn(),
+  useUpdateHost: vi.fn(),
+  useDeleteHost: vi.fn(),
+  useBulkDeleteHosts: vi.fn(),
+  useUpdateCustomName: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
+  useRefreshIdentity: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
+  useSetDeviceType: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
+  useReclassifyDeviceType: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
+  useSetHostOS: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
+  useBulkSetDeviceType: vi.fn(),
+  useBulkSetHostOS: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
+  useReclassifyAllDeviceTypes: vi.fn(),
+}));
+
+vi.mock("../api/hooks/use-dashboard", () => ({
+  useStatsSummary: vi.fn(),
+}));
+
+vi.mock("./hosts/host-scan-panel", () => ({
+  HostScanPanel: ({
+    scanId,
+    onClose,
+    onScanAgain,
+  }: {
+    scanId: string;
+    onClose: () => void;
+    onScanAgain?: (targets: string[]) => void;
+  }) => (
+    <div data-testid="host-scan-panel">
+      {scanId}
+      <button onClick={onClose}>Close scan panel</button>
+      <button onClick={() => onScanAgain?.(["10.0.0.1", "10.0.0.2"])}>
+        Rescan targets
+      </button>
+      <button onClick={() => onScanAgain?.(["10.0.0.2", "192.168.1.1"])}>
+        Rescan mixed targets
+      </button>
+    </div>
+  ),
+}));
+
+vi.mock("../hooks/use-host-scan-refresh", () => ({
+  useHostScanRefresh: vi.fn(),
+}));
+
+vi.mock("../api/hooks/use-host-networks", () => ({
+  useHostNetworks: vi.fn(() => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    error: null,
+    isSuccess: true,
+    fetchStatus: "idle",
+  })),
+}));
+
+vi.mock("../api/hooks/use-host-dhcp-identity", () => ({
+  useHostIPHistory: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useHostMACConflicts: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useResolveHostMACConflict: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useHostDuplicates: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useMergeHosts: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useDismissHostDuplicate: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+}));
+
+vi.mock("../api/hooks/use-devices", () => ({
+  useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+}));
+
+vi.mock("../api/hooks/use-tags", () => ({
+  useTags: vi.fn(() => ({ data: [] })),
+  useUpdateHostTags: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+}));
+
+vi.mock("../api/hooks/use-groups", () => ({
+  useGroups: vi.fn(() => ({ data: [] })),
+  useAddHostsToGroup: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+}));
+
+vi.mock("../api/hooks/use-smart-scan", () => ({
+  useSmartScanStage: vi.fn(() => ({ data: undefined, isLoading: false })),
+  useTriggerSmartScan: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+}));
+
+const mockOnSmartScanConfirm = vi.fn();
+const mockOnSmartScanClose = vi.fn();
+vi.mock("../components/smart-scan-preview-modal", () => ({
+  HostSmartScanPreviewModal: ({
+    onConfirm,
+    onClose,
+  }: {
+    hostIp: string;
+    stage: unknown;
+    isPending: boolean;
+    onConfirm: () => void;
+    onClose: () => void;
+  }) => {
+    mockOnSmartScanConfirm.mockImplementation(onConfirm);
+    mockOnSmartScanClose.mockImplementation(onClose);
+    return (
+      <div data-testid="smart-scan-preview-modal">
+        <button onClick={onConfirm}>Run Smart Scan</button>
+        <button onClick={onClose}>Cancel</button>
+      </div>
+    );
+  },
+}));
+
+import {
+  useHosts,
+  useHost,
+  useHostScans,
+  useUpdateHost,
+  useSetDeviceType,
+  useDeleteHost,
+  useBulkDeleteHosts,
+} from "../api/hooks/use-hosts";
+
+import { useStatsSummary } from "../api/hooks/use-dashboard";
+const mockUseStatsSummary = vi.mocked(useStatsSummary);
+
+// The OS filter lists the families the stats summary reports.
+function mockOSFamilies(families: { family: string; count: number }[] | undefined) {
+  mockUseStatsSummary.mockReturnValue({
+    data: families ? { hosts_by_os_family: families } : undefined,
+  } as unknown as ReturnType<typeof useStatsSummary>);
+}
+
+import { useDetachHost } from "../api/hooks/use-devices";
+const mockUseDetachHost = vi.mocked(useDetachHost);
+
+const mockUseHosts = vi.mocked(useHosts);
+const mockUseSearch = vi.mocked(useSearch);
+const urlState = createUrlState();
+const mockUseHost = vi.mocked(useHost);
+const mockUseHostScans = vi.mocked(useHostScans);
+const mockUseUpdateHost = vi.mocked(useUpdateHost);
+const mockUseSetDeviceType = vi.mocked(useSetDeviceType);
+const mockUseDeleteHost = vi.mocked(useDeleteHost);
+const mockUseBulkDeleteHosts = vi.mocked(useBulkDeleteHosts);
+
+const mockToastSuccess = vi.fn();
+const mockToastError = vi.fn();
+vi.mock("../components/toast-provider", () => ({
+  useToast: () => ({
+    toast: { success: mockToastSuccess, error: mockToastError },
+  }),
+}));
+
+vi.mock("../api/hooks/use-alerts", () => ({
+  useHostAlertRules: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useCreateAlertRule: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useDeleteAlertRule: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+}));
+
+vi.mock("../components", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../components")>();
+  return {
+    ...actual,
+    RunScanModal: ({
+      onClose,
+      onSubmitted,
+      initialTargets,
+      initialTarget,
+      targetHostIDs,
+    }: {
+      targetHostIDs?: Record<string, string>;
+      initialTarget?: string;
+      onClose: () => void;
+      onSubmitted?: (scanId?: string, started?: boolean) => void;
+      initialTargets?: string[];
+    }) => (
+      <div data-testid="run-scan-modal">
+        <button
+          onClick={() => {
+            onSubmitted?.("scan-new", true);
+            onClose();
+          }}
+        >
+          Submit scan
+        </button>
+        <button onClick={() => onSubmitted?.("scan-unstarted", false)}>
+          Submit scan that fails to start
+        </button>
+        {initialTargets && initialTargets.length > 0 && (
+          <span data-testid="bulk-scan-targets">
+            {initialTargets.join(",")}
+          </span>
+        )}
+        <span data-testid="scan-owners">{JSON.stringify(targetHostIDs)}</span>
+        <span data-testid="run-scan-target">{initialTarget}</span>
+        <button onClick={onClose}>Close scan modal</button>
+      </div>
+    ),
+    ColumnToggle: () => null,
+  };
+});
+
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@tanstack/react-router")>();
+  return {
+    ...actual,
+    useSearch: vi.fn(),
+    useNavigate: vi.fn(),
+    // Only the global shortcuts ask; these tests render the page without a router.
+    useRouterState: () => "/hosts",
+    Link: ({
+      to,
+      params,
+      search,
+      children,
+      className,
+    }: {
+      to: string;
+      params?: Record<string, string>;
+      search?: Record<string, string | undefined>;
+      children: ReactNode;
+      className?: string;
+    }) => {
+      const resolved = params
+        ? to.replace(/\$(\w+)/g, (_, k) => params[k] ?? "")
+        : to;
+      const query = new URLSearchParams(
+        Object.entries(search ?? {}).filter(
+          (e): e is [string, string] => e[1] != null,
+        ),
+      ).toString();
+      return (
+        <a href={`#${resolved}${query ? `?${query}` : ""}`} className={className}>
+          {children}
+        </a>
+      );
+    },
+  };
+});
+
+vi.mock("../components/filter-builder", () => ({
+  FilterBuilder: ({
+    value,
+    onApply,
+  }: {
+    value: { op: string; conditions: unknown[] } | null;
+    onApply: (
+      filter: {
+        op: "AND";
+        conditions: [{ field: string; cmp: string; value: string }];
+      } | null,
+    ) => void;
+  }) => (
+    <div data-testid="filter-builder">
+      <button
+        onClick={() =>
+          onApply({
+            op: "AND",
+            conditions: [{ field: "status", cmp: "is", value: "up" }],
+          })
+        }
+      >
+        Apply filter
+      </button>
+      {value !== null && (
+        <button onClick={() => onApply(null)}>Clear filter in builder</button>
+      )}
+    </div>
+  ),
+}));
+
+import {
+  mockHosts,
+  mockFullHost,
+  makeUseHostsResult,
+  makeUseHostResult,
+  makeUseHostScansResult,
+  makeMutationResult,
+  makeDeleteMutationResult,
+  makeBulkDeleteMutationResult,
+} from "./hosts-test-fixtures";
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  resetAuthForTests();
+  markSessionKnown();
+  urlState.reset();
+  mockUseSearch.mockReset();
+  mockUseSearch.mockImplementation(urlState.useSearch as never);
+  vi.mocked(useNavigate).mockReturnValue(urlState.navigate as never);
+  mockUseHosts.mockReturnValue(makeUseHostsResult());
+  mockOSFamilies([
+    { family: "Linux", count: 2 },
+    { family: "Embedded", count: 1 },
+  ]);
+  mockUseHost.mockReturnValue(makeUseHostResult());
+  mockUseHostScans.mockReturnValue(makeUseHostScansResult());
+  mockUseUpdateHost.mockReturnValue(makeMutationResult());
+  mockUseSetDeviceType.mockReturnValue(
+    makeMutationResult() as unknown as ReturnType<typeof useSetDeviceType>,
+  );
+  vi.mocked(useUpdateHostTags).mockReturnValue({
+    mutateAsync: vi.fn().mockResolvedValue(undefined),
+    isPending: false,
+  } as unknown as ReturnType<typeof useUpdateHostTags>);
+  mockUseDeleteHost.mockReturnValue(makeDeleteMutationResult());
+  mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult());
+  mockUseDetachHost.mockReturnValue({
+    mutateAsync: vi.fn().mockResolvedValue(undefined),
+    isPending: false,
+  } as unknown as ReturnType<typeof useDetachHost>);
+
+  const { useHostNetworks } = await import("../api/hooks/use-host-networks");
+  vi.mocked(useHostNetworks).mockReturnValue({
+    data: [],
+    isLoading: false,
+    isError: false,
+    error: null,
+    isSuccess: true,
+    fetchStatus: "idle",
+  } as unknown as ReturnType<typeof useHostNetworks>);
+});
+
+describe("HostsPage URL state", () => {
+  const HOST_UUID = "10000000-0000-4000-8000-000000000001";
+  const statusSelect = () => screen.getByRole("combobox", { name: /filter by status/i });
+  const manyPages = () =>
+    mockUseHosts.mockReturnValue(
+      makeUseHostsResult({
+        data: {
+          data: mockHosts,
+          pagination: { page: 1, page_size: 25, total_items: 58, total_pages: 3 },
+        },
+      }),
+    );
+
+  it("reads the list view from the URL", () => {
+    urlState.reset({
+      q: "router",
+      status: "down",
+      os: "Linux",
+      type: "router",
+      vendor: "acme",
+      class: "low",
+      sort: "ip_address",
+      order: "asc",
+      page: 2,
+      size: 50,
+    });
+    manyPages();
+    render(<HostsPage />);
+    expect(screen.getByRole("textbox", { name: /search hosts/i })).toHaveValue("router");
+    expect(statusSelect()).toHaveValue("down");
+    expect(screen.getByRole("combobox", { name: /filter by os/i })).toHaveValue("Linux");
+    expect(screen.getByRole("combobox", { name: /filter by device type/i })).toHaveValue("router");
+    expect(screen.getByRole("combobox", { name: /filter by classification/i })).toHaveValue("low");
+    expect(screen.getByRole("textbox", { name: /filter by vendor/i })).toHaveValue("acme");
+    expect(screen.getByRole("combobox", { name: /rows per page/i })).toHaveValue("50");
+    expect(screen.getByText(/Page 2 of 3/)).toBeInTheDocument();
+    expect(mockUseHosts).toHaveBeenLastCalledWith({
+      page: 2,
+      page_size: 50,
+      sort_by: "ip_address",
+      sort_order: "asc",
+      status: "down",
+      search: "router",
+      os: "Linux",
+      device_type: "router",
+      vendor: "acme",
+      max_confidence: 59,
+      enabled: true,
+    });
+  });
+
+  it("shows the network from the URL and clears it", async () => {
+    urlState.reset({ net: "10.0.20.0/24", page: 2 });
+    manyPages();
+    render(<HostsPage />);
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ network: "10.0.20.0/24", page: 2 }),
+    );
+    expect(screen.getByText("10.0.20.0/24")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear network filter" }));
+    expect(urlState.search).toEqual({});
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ network: expect.anything() }),
+    );
+    expect(screen.queryByText("10.0.20.0/24")).not.toBeInTheDocument();
+  });
+
+  it("uses the defaults, and keeps the URL empty, when nothing is set", () => {
+    render(<HostsPage />);
+    expect(mockUseHosts).toHaveBeenLastCalledWith({
+      page: 1,
+      page_size: 25,
+      sort_by: "last_seen",
+      sort_order: "desc",
+      enabled: true,
+    });
+    expect(urlState.search).toEqual({});
+  });
+
+  it("pushes a history entry for a dropdown change and drops the default again", async () => {
+    render(<HostsPage />);
+    await userEvent.selectOptions(statusSelect(), "up");
+    expect(urlState.search).toEqual({ status: "up" });
+    expect(urlState.length).toBe(2);
+    await userEvent.selectOptions(statusSelect(), "all");
+    expect(urlState.search).toEqual({});
+  });
+
+  it("returns to page 1 when a filter changes", async () => {
+    urlState.reset({ page: 3 });
+    manyPages();
+    render(<HostsPage />);
+    await userEvent.selectOptions(statusSelect(), "up");
+    expect(urlState.search).toEqual({ status: "up" });
+  });
+
+  it("writes typed search text with replace once typing pauses", async () => {
+    render(<HostsPage />);
+    const input = screen.getByRole("textbox", { name: /search hosts/i });
+    await userEvent.type(input, "10.0");
+    expect(urlState.search).toEqual({});
+    await waitFor(() => expect(urlState.search).toEqual({ q: "10.0" }));
+    // One entry for the whole typing, not one per keystroke.
+    expect(urlState.length).toBe(1);
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ search: "10.0" }));
+  });
+
+  it("writes the vendor text with replace", async () => {
+    render(<HostsPage />);
+    await userEvent.type(screen.getByRole("textbox", { name: /filter by vendor/i }), "cisco");
+    await waitFor(() => expect(urlState.search).toEqual({ vendor: "cisco" }));
+    expect(urlState.length).toBe(1);
+  });
+
+  it("puts the sort in the URL and omits the default sort", async () => {
+    render(<HostsPage />);
+    await userEvent.click(screen.getByRole("columnheader", { name: /IP Address/ }));
+    expect(urlState.search).toEqual({ sort: "ip_address", order: "desc" });
+    await userEvent.click(screen.getByRole("columnheader", { name: /IP Address/ }));
+    expect(urlState.search).toEqual({ sort: "ip_address", order: "asc" });
+    await userEvent.click(screen.getByRole("columnheader", { name: /Last Seen/ }));
+    expect(urlState.search).toEqual({});
+  });
+
+  it("puts the page and the page size in the URL", async () => {
+    manyPages();
+    render(<HostsPage />);
+    await userEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(urlState.search).toEqual({ page: 2 });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /rows per page/i }), "100");
+    // A new page size starts again from page 1.
+    expect(urlState.search).toEqual({ size: 100 });
+  });
+
+  it("puts the advanced filter in the URL", async () => {
+    render(<HostsPage />);
+    await userEvent.click(screen.getByRole("button", { name: /advanced filter/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Apply filter" }));
+    expect(urlState.search).toEqual({
+      filter: serializeFilter({
+        op: "AND",
+        conditions: [{ field: "status", cmp: "is", value: "up" }],
+      }),
+    });
+  });
+
+  it("filters by a clicked tag with characters outside Latin-1", async () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: { data: [{ ...mockHosts[0], tags: ["サーバー"] }] },
+    }));
+    render(<HostsPage />);
+    await userEvent.click(screen.getByRole("button", { name: "サーバー" }));
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filter: JSON.stringify({
+          op: "AND",
+          conditions: [{ field: "tags", cmp: "contains", value: "サーバー" }],
+        }),
+      }),
+    );
+  });
+
+  it("restores the previous view on Back, including the typed text", async () => {
+    render(<HostsPage />);
+    await userEvent.type(screen.getByRole("textbox", { name: /search hosts/i }), "abc");
+    await waitFor(() => expect(urlState.search).toEqual({ q: "abc" }));
+    await userEvent.selectOptions(statusSelect(), "up");
+    expect(urlState.search).toEqual({ q: "abc", status: "up" });
+
+    act(() => urlState.back());
+    expect(statusSelect()).toHaveValue("all");
+    expect(screen.getByRole("textbox", { name: /search hosts/i })).toHaveValue("abc");
+    // The typed search replaced the first entry rather than adding one.
+    expect(urlState.search).toEqual({ q: "abc" });
+  });
+
+  it("clamps a page past the end with replace", async () => {
+    urlState.reset({ page: 9 });
+    manyPages();
+    render(<HostsPage />);
+    await waitFor(() => expect(urlState.search).toEqual({ page: 3 }));
+    expect(urlState.length).toBe(1);
+  });
+
+  // ── Open host ────────────────────────────────────────────────
+
+  it("opens a host by putting hostId in the URL, and Back closes the panel", async () => {
+    render(<HostsPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]!);
+    expect(urlState.search).toEqual({ hostId: "host-1" });
+    expect(urlState.length).toBe(2);
+
+    act(() => urlState.back());
+    expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
+    expect(urlState.search).toEqual({});
+  });
+
+  it("keeps the list view in the URL when a host is opened and closed", async () => {
+    urlState.reset({ status: "up", page: 2 });
+    manyPages();
+    render(<HostsPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]!);
+    expect(urlState.search).toEqual({ status: "up", page: 2, hostId: "host-1" });
+    await userEvent.click(
+      within(screen.getByRole("dialog", { name: /host details/i })).getByRole("button", {
+        name: "Close panel",
+      }),
+    );
+    expect(urlState.search).toEqual({ status: "up", page: 2 });
+  });
+
+  it("opens the host named in the URL together with the list view", () => {
+    urlState.reset({ hostId: HOST_UUID, status: "up", page: 2 });
+    manyPages();
+    render(<HostsPage />);
+    expect(screen.getByRole("dialog", { name: /host details/i })).toBeInTheDocument();
+    expect(statusSelect()).toHaveValue("up");
+    expect(screen.getByText(/Page 2 of 3/)).toBeInTheDocument();
+  });
+
+  // ── Total count ──────────────────────────────────────────────
+
+  it("shows the total number of hosts", () => {
+    mockUseHosts.mockReturnValue(
+      makeUseHostsResult({
+        data: {
+          data: mockHosts,
+          pagination: { page: 1, page_size: 25, total_items: 58, total_pages: 3 },
+        },
+      }),
+    );
+    render(<HostsPage />);
+    expect(screen.getByText("58 hosts")).toBeInTheDocument();
+  });
+
+  it("shows 'N of M hosts' while a filter narrows the list", () => {
+    urlState.reset({ status: "up" });
+    mockUseStatsSummary.mockReturnValue({
+      data: { hosts_by_os_family: [], hosts_by_status: { up: 3, down: 55 } },
+    } as unknown as ReturnType<typeof useStatsSummary>);
+    render(<HostsPage />);
+    expect(screen.getByText("3 of 58 hosts")).toBeInTheDocument();
+  });
+
+  // ── Selection (#1350) ────────────────────────────────────────
+
+  it("clears the selection when a filter changes", async () => {
+    render(<HostsPage />);
+    await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
+    expect(screen.getByText("3 selected")).toBeInTheDocument();
+    await userEvent.selectOptions(statusSelect(), "up");
+    expect(screen.queryByText("3 selected")).not.toBeInTheDocument();
+  });
+
+  it("clears the selection when Back changes the filters", async () => {
+    render(<HostsPage />);
+    await userEvent.selectOptions(statusSelect(), "up");
+    await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
+    expect(screen.getByText("3 selected")).toBeInTheDocument();
+    act(() => urlState.back());
+    expect(screen.queryByText("3 selected")).not.toBeInTheDocument();
+  });
+
+  it("clears the selection when only the page changes", async () => {
+    manyPages();
+    render(<HostsPage />);
+    await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
+    await userEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(screen.queryByText("3 selected")).not.toBeInTheDocument();
+  });
+
+  // ── Previous / next host ─────────────────────────────────────
+
+  describe("previous and next host", () => {
+    // Five hosts on two pages of three and two; the mock follows the page param.
+    const page1 = mockHosts.slice(0, 3);
+    const page2 = [
+      { ...mockHosts[0]!, id: "host-4", ip_address: "192.168.1.4" },
+      { ...mockHosts[0]!, id: "host-5", ip_address: "192.168.1.5" },
+    ];
+    function twoPages() {
+      mockUseHosts.mockImplementation(((params: { page?: number }) =>
+        makeUseHostsResult({
+          data: {
+            data: params.page === 2 ? page2 : page1,
+            pagination: {
+              page: params.page ?? 1,
+              page_size: 3,
+              total_items: 5,
+              total_pages: 2,
+            },
+          },
+        })) as never);
+    }
+    const prev = () => screen.getByRole("button", { name: "Previous host" });
+    const next = () => screen.getByRole("button", { name: "Next host" });
+
+    it("shows the position and disables Previous on the first host", () => {
+      urlState.reset({ hostId: "host-1", size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      expect(within(screen.getByRole("dialog", { name: /host details/i })).getByText("1 of 5")).toBeInTheDocument();
+      expect(prev()).toBeDisabled();
+      expect(next()).toBeEnabled();
+    });
+
+    it("moves to the next host, keeping the list view and replacing the entry", async () => {
+      urlState.reset({ status: "up", size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      await userEvent.click(screen.getAllByRole("row")[1]!);
+      const entries = urlState.length;
+      await userEvent.click(next());
+      expect(urlState.search).toEqual({ status: "up", size: 3, hostId: "host-2" });
+      expect(urlState.length).toBe(entries);
+      expect(screen.getByText("2 of 5")).toBeInTheDocument();
+      await userEvent.click(prev());
+      expect(urlState.search).toEqual({ status: "up", size: 3, hostId: "host-1" });
+    });
+
+    it("Back closes the panel after stepping through hosts", async () => {
+      twoPages();
+      render(<HostsPage />);
+      await userEvent.click(screen.getAllByRole("row")[1]!);
+      await userEvent.click(next());
+      await userEvent.click(next());
+      act(() => urlState.back());
+      expect(urlState.search).toEqual({});
+      expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
+    });
+
+    it("waits for both navigation and the new rows before stepping", async () => {
+      urlState.reset({ hostId: "host-3", size: 3 });
+      twoPages();
+      const view = render(<HostsPage />);
+      const oldPage = mockUseHosts.mock.results.at(-1)!.value;
+      urlState.navigate.mockResolvedValueOnce(undefined);
+      await userEvent.click(next());
+      expect(urlState.navigate).toHaveBeenCalledTimes(1);
+
+      mockUseHosts.mockReturnValue(oldPage);
+      act(() => urlState.reset({ hostId: "host-3", size: 3, page: 2 }));
+      expect(urlState.search.hostId).toBe("host-3");
+      twoPages();
+      view.rerender(<HostsPage />);
+      expect(urlState.search.hostId).toBe("host-4");
+    });
+
+    it("continues on the next page from the last host of a page", async () => {
+      urlState.reset({ hostId: "host-3", size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      expect(screen.getByText("3 of 5")).toBeInTheDocument();
+      await userEvent.click(next());
+      await waitFor(() =>
+        expect(urlState.search).toEqual({ size: 3, page: 2, hostId: "host-4" }),
+      );
+      expect(screen.getByText("4 of 5")).toBeInTheDocument();
+    });
+
+    it("continues on the previous page from the first host of a page", async () => {
+      urlState.reset({ hostId: "host-4", page: 2, size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      await userEvent.click(prev());
+      await waitFor(() => expect(urlState.search).toEqual({ size: 3, hostId: "host-3" }));
+    });
+
+    it("disables Next on the last host of the last page", () => {
+      urlState.reset({ hostId: "host-5", page: 2, size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      expect(screen.getByText("5 of 5")).toBeInTheDocument();
+      expect(next()).toBeDisabled();
+      expect(prev()).toBeEnabled();
+    });
+
+    it("offers no stepping for a host that is not in the list", () => {
+      urlState.reset({ hostId: "host-elsewhere" });
+      render(<HostsPage />);
+      expect(screen.getByRole("dialog", { name: /host details/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Next host" })).not.toBeInTheDocument();
+    });
+
+    it("drops the certificate port when switching to another host", async () => {
+      urlState.reset({ hostId: "host-1", certPort: 443, size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      await userEvent.click(next());
+      expect(urlState.search).toEqual({ size: 3, hostId: "host-2" });
+    });
+
+    it("drops the certificate port when opening a host from the list", async () => {
+      urlState.reset({ hostId: "host-1", certPort: 443 });
+      render(<HostsPage />);
+      await userEvent.click(
+        within(screen.getByRole("dialog", { name: /host details/i })).getByRole("button", { name: "Close panel" }),
+      );
+      await userEvent.click(screen.getAllByRole("row")[2]!);
+      expect(urlState.search).toEqual({ hostId: "host-2" });
+    });
+
+    it("does not open a host on the next page after the panel was closed", async () => {
+      urlState.reset({ hostId: "host-3", size: 3 });
+      mockUseHosts.mockImplementation(((params: { page?: number }) =>
+        makeUseHostsResult({
+          data: {
+            data: params.page === 2 ? page2 : page1,
+            // The next page loads late: it still reports page 1.
+            pagination: { page: 1, page_size: 3, total_items: 5, total_pages: 2 },
+          },
+        })) as never);
+      render(<HostsPage />);
+      await userEvent.click(next());
+      expect(urlState.search).toEqual({ size: 3, page: 2, hostId: "host-3" });
+      await userEvent.click(
+        within(screen.getByRole("dialog", { name: /host details/i })).getByRole("button", { name: "Close panel" }),
+      );
+      // The page now reports itself as loaded.
+      mockUseHosts.mockImplementation(((params: { page?: number }) =>
+        makeUseHostsResult({
+          data: {
+            data: params.page === 2 ? page2 : page1,
+            pagination: { page: params.page ?? 1, page_size: 3, total_items: 5, total_pages: 2 },
+          },
+        })) as never);
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: /filter by status/i }), "up");
+      expect(urlState.search.hostId).toBeUndefined();
+    });
+  });
+
+  describe("role-aware controls", () => {
+    function signIn(role: "admin" | "operator" | "readonly") {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+    }
+
+    async function openPanel() {
+      render(<HostsPage />);
+      await userEvent.click(screen.getAllByRole("row")[1]!);
+      return screen.getByRole("dialog", { name: /host details/i });
+    }
+
+    it.each(["readonly", "operator"] as const)(
+      "shows a %s no host write controls in the list",
+      (role) => {
+        signIn(role);
+        render(<HostsPage />);
+        expect(screen.queryByRole("button", { name: "Reclassify" })).not.toBeInTheDocument();
+        // Hostnames are plain text, not inline editors.
+        expect(screen.getByText("router.local")).toBeInTheDocument();
+        expect(screen.queryAllByRole("button", { name: "Edit" })).toHaveLength(0);
+      },
+    );
+
+    it("shows a reader no selection or scan controls but keeps export", () => {
+      signIn("readonly");
+      render(<HostsPage />);
+      expect(screen.queryByLabelText("Select 192.168.1.1")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Select all hosts on this page")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "New scan" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Scan 192.168.1.1" })).not.toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: /export/i }).length).toBeGreaterThan(0);
+    });
+
+    it("lets an operator select hosts to scan but not change them", async () => {
+      signIn("operator");
+      render(<HostsPage />);
+      expect(screen.getByRole("button", { name: "New scan" })).toBeInTheDocument();
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      expect(screen.getByRole("button", { name: /scan selected/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Set device type…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Set OS…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /add to group/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /delete selected/i })).not.toBeInTheDocument();
+    });
+
+    it("shows an admin every bulk action", async () => {
+      signIn("admin");
+      render(<HostsPage />);
+      expect(screen.getByRole("button", { name: "Reclassify" })).toBeInTheDocument();
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      expect(screen.getByRole("button", { name: "Set device type…" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Set OS…" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /delete selected/i })).toBeInTheDocument();
+    });
+
+    it.each(["readonly", "operator"] as const)(
+      "shows a %s no host write controls or alerts in the panel",
+      async (role) => {
+        signIn(role);
+        mockUseHost.mockReturnValue(
+          makeUseHostResult({
+            data: {
+              ...mockFullHost,
+              notes: "rack 4",
+              exclude_scheduled_scans: true,
+              tags: ["prod"],
+              device_id: "dev-1",
+              device_name: "Router",
+            },
+          }),
+        );
+        const panel = await openPanel();
+        expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: /delete host/i })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: /add to group/i })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("combobox", { name: "Device type" })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: /(edit|set) os/i })).not.toBeInTheDocument();
+        expect(within(panel).queryAllByRole("button", { name: "Edit" })).toHaveLength(0);
+        expect(within(panel).queryByRole("button", { name: 'Remove tag "prod"' })).not.toBeInTheDocument();
+        expect(within(panel).getByText("rack 4")).toBeInTheDocument();
+        expect(within(panel).getByText("Excluded from scheduled scans")).toBeInTheDocument();
+        expect(within(panel).queryByLabelText("Exclude from scheduled scans")).not.toBeInTheDocument();
+        expect(within(panel).getByText("prod")).toBeInTheDocument();
+        expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([true, false])("shows VIP information without write controls to readers (VIP %s)", async (isVIP) => {
+      signIn("readonly");
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, is_vip: isVIP, vip_hint: "Virtual MAC prefix (HSRP)" },
+      }));
+      const panel = within(await openPanel());
+      expect(panel.getByText(isVIP ? "VIP" : "Possible floating VIP")).toBeInTheDocument();
+      expect(panel.queryByLabelText("Floating VIP / cluster address")).not.toBeInTheDocument();
+      expect(panel.queryByRole("button", { name: "Mark as VIP" })).not.toBeInTheDocument();
+    });
+
+    it("keeps scanning in the panel for an operator but not a reader", async () => {
+      signIn("operator");
+      const panel = await openPanel();
+      expect(within(panel).getByRole("button", { name: "Scan" })).toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: /smart scan/i })).toBeInTheDocument();
+    });
+
+    it("hides scanning in the panel from a reader", async () => {
+      signIn("readonly");
+      const panel = await openPanel();
+      expect(within(panel).queryByRole("button", { name: "Scan" })).not.toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: /smart scan/i })).not.toBeInTheDocument();
+    });
+
+    it("shows an admin the host write controls and alerts", async () => {
+      signIn("admin");
+      const panel = await openPanel();
+      expect(within(panel).getByRole("button", { name: /delete host/i })).toBeInTheDocument();
+      expect(within(panel).getByRole("combobox", { name: "Device type" })).toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole("button", { name: "alerts" }));
+      expect(vi.mocked(useHostAlertRules)).toHaveBeenCalledWith("host-1");
+    });
+
+    it("closes only the alert rule form on Escape, keeping the draft", async () => {
+      signIn("admin");
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "alerts" }));
+      await userEvent.click(within(panel).getByRole("button", { name: "+ Add Rule" }));
+      const url = within(panel).getByPlaceholderText("https://hooks.example.com/...");
+      await userEvent.type(url, "https://example.com/hook");
+      await userEvent.keyboard("{Escape}");
+      expect(url).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: /host details/i })).toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole("button", { name: "+ Add Rule" }));
+      expect(within(panel).getByPlaceholderText("https://hooks.example.com/...")).toHaveValue(
+        "https://example.com/hook",
+      );
+    });
+
+    it("lets an operator refresh a host's identity but not rename it", async () => {
+      signIn("operator");
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(within(panel).queryByRole("textbox", { name: "Custom name" })).not.toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: /refresh identity now/i })).toBeInTheDocument();
+    });
+
+    it("shows a reader the identity without rename or refresh", async () => {
+      signIn("readonly");
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(within(panel).queryByRole("textbox", { name: "Custom name" })).not.toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: /refresh identity now/i })).not.toBeInTheDocument();
+    });
+
+    it("shows an admin the custom name editor", async () => {
+      signIn("admin");
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(within(panel).getByRole("textbox", { name: "Custom name" })).toBeInTheDocument();
+    });
+
+    it("does not fetch alert rules before the session check answers", async () => {
+      resetAuthForTests();
+      const panel = await openPanel();
+      expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
+      expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("vacated IP hosts", () => {
+    it("shows IP vacated badge, disables row Scan, and hides bulk Scan when only vacated hosts are selected", async () => {
+      vi.mocked(useHosts).mockReturnValue({
+        data: {
+          data: [
+            {
+              ...mockHosts[0]!,
+              id: "host-vacated",
+              ip_address: "192.168.1.42",
+              ip_vacated: true,
+              status: "gone",
+            },
+          ],
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+        },
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useHosts>);
+
+      render(<HostsPage />);
+      expect(screen.getByText("IP vacated")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Scan 192.168.1.42" }),
+      ).toBeDisabled();
+
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Select 192.168.1.42" }),
+      );
+      expect(
+        screen.queryByRole("button", { name: /^scan selected/i }),
+      ).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("HostsPage keyboard", () => {
+  it("marks the row the arrow keys highlight and names it on the table", async () => {
+    const user = userEvent.setup();
+    render(<HostsPage />);
+    const table = screen.getByRole("group", { name: "Hosts table" });
+    await tabTo(user, table);
+
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+
+    expectHighlighted(table, 1);
+  });
+});
