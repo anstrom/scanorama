@@ -12,7 +12,11 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
-const jobTypeScan = "scan"
+// Job types reported by Job.Type.
+const (
+	JobTypeScan      = "scan"
+	JobTypeDiscovery = "discovery"
+)
 
 // ErrScanStopped is returned, wrapped with the reason, by a scan job whose
 // scan was stopped while it ran. The queue counts and logs the job as
@@ -74,7 +78,7 @@ func NewScanJob(
 func (j *ScanJob) ID() string { return j.id }
 
 // Type implements Job.
-func (j *ScanJob) Type() string { return jobTypeScan }
+func (j *ScanJob) Type() string { return JobTypeScan }
 
 // Target implements Job.
 func (j *ScanJob) Target() string {
