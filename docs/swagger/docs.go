@@ -15588,7 +15588,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "queue_size": {
-                    "description": "Jobs waiting for a worker, including scans that wait in the database.",
+                    "description": "Jobs waiting for a worker, including scans that wait in the database.\nWhen those cannot be counted, only the jobs in the in-memory queue.",
                     "type": "integer"
                 },
                 "stopped_jobs": {

@@ -4808,7 +4808,10 @@ export interface components {
             failed_jobs?: number;
             idle_workers?: number;
             processed_jobs?: number;
-            /** @description Jobs waiting for a worker, including scans that wait in the database. */
+            /**
+             * @description Jobs waiting for a worker, including scans that wait in the database.
+             *     When those cannot be counted, only the jobs in the in-memory queue.
+             */
             queue_size?: number;
             /** @description Scans stopped while they ran (POST /scans/{id}/stop). */
             stopped_jobs?: number;
