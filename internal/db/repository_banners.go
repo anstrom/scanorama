@@ -111,27 +111,26 @@ func (r *BannerRepository) UpsertPortBanner(ctx context.Context, ip string, b *P
 // UpsertNSEPortData writes NSE-derived fields (http_title, ssh_key_fingerprint,
 // and optionally a raw banner) for a port. On conflict it never overwrites an
 // existing raw_banner (ZGrab2 data takes precedence), but updates NSE-specific
-// columns with any new non-null value.
-func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, b *PortBanner) error {
+// columns with any new non-null value. It writes only while the host holds ip,
+// the scanned address (see hostHoldsAddress), and returns whether it did.
+func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
 
-	_, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$9")+`
 		INSERT INTO port_banners
 			(id, host_id, port, protocol, raw_banner, http_title, ssh_key_fingerprint, scanned_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		SELECT $1, held.id, $3, $4, $5, $6, $7, $8 FROM held
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			raw_banner          = COALESCE(port_banners.raw_banner, EXCLUDED.raw_banner),
 			http_title          = COALESCE(EXCLUDED.http_title, port_banners.http_title),
 			ssh_key_fingerprint = COALESCE(EXCLUDED.ssh_key_fingerprint, port_banners.ssh_key_fingerprint),
 			scanned_at          = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.HTTPTitle, b.SSHKeyFingerprint, b.ScannedAt)
-	if err != nil {
-		return sanitizeDBError("upsert nse port data", err)
-	}
-	return nil
+		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.HTTPTitle, b.SSHKeyFingerprint,
+		b.ScannedAt, ip)
+	return anyRows(result, err, "upsert nse port data")
 }
 
 // UpsertHTTPPortData writes HTTP-specific banner fields (status code, redirect,

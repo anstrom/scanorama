@@ -640,9 +640,11 @@ func TestGrabOne_ChangesDuringTheGrab(t *testing.T) {
 	t.Run("nmap's title is stored", func(t *testing.T) {
 		title := "Title from nmap"
 		h, port := grabDuring(t, func(h *tlsHost, port int) {
-			assert.NoError(t, h.repo.UpsertNSEPortData(context.Background(), &db.PortBanner{
+			held, err := h.repo.UpsertNSEPortData(context.Background(), h.target.IP, &db.PortBanner{
 				HostID: h.target.HostID, Port: port, Protocol: db.ProtocolTCP, HTTPTitle: &title,
-			}))
+			})
+			assert.NoError(t, err)
+			assert.True(t, held)
 		})
 		h.requireReplaced(t, port, serviceHTTP)
 	})

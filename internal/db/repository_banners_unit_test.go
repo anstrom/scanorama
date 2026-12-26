@@ -150,10 +150,12 @@ func TestBannerRepository_UpsertNSEPortData_OK(t *testing.T) {
 
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(sqlmock.AnyArg(), hostID, 443, ProtocolTCP,
-			b.RawBanner, &title, &fingerprint, sqlmock.AnyArg()).
+			b.RawBanner, &title, &fingerprint, sqlmock.AnyArg(), probedIP).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	require.NoError(t, repo.UpsertNSEPortData(context.Background(), b))
+	held, err := repo.UpsertNSEPortData(context.Background(), probedIP, b)
+	require.NoError(t, err)
+	assert.True(t, held)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -164,7 +166,7 @@ func TestBannerRepository_UpsertNSEPortData_DBError(t *testing.T) {
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnError(fmt.Errorf("deadlock"))
 
-	err := repo.UpsertNSEPortData(context.Background(), &PortBanner{
+	_, err := repo.UpsertNSEPortData(context.Background(), probedIP, &PortBanner{
 		HostID:   uuid.New(),
 		Port:     80,
 		Protocol: ProtocolTCP,
