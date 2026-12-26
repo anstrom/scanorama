@@ -274,3 +274,21 @@ func TestBuildHostsFilters(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestDisplayHosts_SummaryCountsEachStatus(t *testing.T) {
+	now := time.Now()
+	hosts := []hostRecord{
+		hostSeen("10.0.0.1", "up", time.Hour),
+		hostSeen("10.0.0.2", "down", time.Hour),
+		hostSeen("10.0.0.3", "gone", time.Hour),
+		hostSeen("10.0.0.4", "unknown", time.Hour),
+		hostSeen("10.0.0.5", "unknown", time.Hour),
+	}
+	var out bytes.Buffer
+	displayHosts(&out, hosts, now)
+	assert.Contains(t, out.String(), "Summary: 1 up, 1 down, 1 gone, 2 unknown\n")
+
+	out.Reset()
+	displayHosts(&out, hosts[:1], now)
+	assert.Contains(t, out.String(), "Summary: 1 up, 0 down\n")
+}

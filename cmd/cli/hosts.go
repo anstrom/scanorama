@@ -24,12 +24,14 @@ const (
 	ipAddressParts       = 4   // expected parts in IP address
 	hoursPerDay          = 24  // hours in a day for duration calculation
 
-	hostStatusUp    = "up"
-	hostStatusDown  = "down"
-	osFamilyWindows = "windows"
-	osFamilyLinux   = "linux"
-	osFamilyMacOS   = "macos"
-	osFamilyUnknown = "unknown"
+	hostStatusUp      = "up"
+	hostStatusDown    = "down"
+	hostStatusGone    = "gone"
+	hostStatusUnknown = "unknown"
+	osFamilyWindows   = "windows"
+	osFamilyLinux     = "linux"
+	osFamilyMacOS     = "macos"
+	osFamilyUnknown   = "unknown"
 
 	hostsEndpoint = "/hosts"
 	// hostsPageSize is the largest page the API serves.
@@ -274,7 +276,8 @@ func displayHosts(out io.Writer, hosts []hostRecord, now time.Time) {
 		"IP Address", "Status", "OS Family", "OS Name", "Last Seen", "Method", "Ports", "Ignored")
 	outln(out, strings.Repeat("-", hostsSeparatorLength))
 
-	upCount, downCount, ignoredCount := 0, 0, 0
+	statusCounts := map[string]int{}
+	ignoredCount := 0
 	for i := range hosts {
 		host := &hosts[i]
 		lastSeen := neverText
@@ -290,18 +293,19 @@ func displayHosts(out io.Writer, hosts []hostRecord, now time.Time) {
 		if osName == "" {
 			osName = "Unknown"
 		}
-		if host.Status == hostStatusUp {
-			upCount++
-		} else {
-			downCount++
-		}
+		statusCounts[host.Status]++
 
 		outf(out, "%-15s %-8s %-12s %-20s %-12s %-8s %-8d %s\n",
 			host.IP, host.Status, host.OSFamily, truncateText(osName, maxOSNameLength),
 			lastSeen, host.DiscoveryMethod, host.OpenPorts, ignored)
 	}
 
-	outf(out, "\nSummary: %d up, %d down", upCount, downCount)
+	outf(out, "\nSummary: %d up, %d down", statusCounts[hostStatusUp], statusCounts[hostStatusDown])
+	for _, status := range []string{hostStatusGone, hostStatusUnknown} {
+		if statusCounts[status] > 0 {
+			outf(out, ", %d %s", statusCounts[status], status)
+		}
+	}
 	if ignoredCount > 0 {
 		outf(out, ", %d ignored", ignoredCount)
 	}
