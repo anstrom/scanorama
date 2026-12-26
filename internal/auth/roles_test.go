@@ -98,6 +98,12 @@ func TestValidateRoleName(t *testing.T) {
 			errorMsg:    "must start with a letter",
 		},
 		{
+			name:        "invalid_utf8",
+			roleName:    "admin\xff",
+			expectError: true,
+			errorMsg:    "must start with a letter",
+		},
+		{
 			name:        "single_character",
 			roleName:    "a",
 			expectError: false,
@@ -130,6 +136,7 @@ func TestValidateRoleDescription(t *testing.T) {
 		name        string
 		description string
 		expectError bool
+		errorMsg    string
 	}{
 		{
 			name:        "valid_description",
@@ -166,6 +173,35 @@ func TestValidateRoleDescription(t *testing.T) {
 			description: strings.Repeat("ø", 1001),
 			expectError: true,
 		},
+		{
+			name:        "invalid_utf8_lone_byte",
+			description: "\xff",
+			expectError: true,
+			errorMsg:    "role description is not valid UTF-8",
+		},
+		{
+			name:        "invalid_utf8_truncated_sequence",
+			description: "Read only \xe2\x82", // first two bytes of U+20AC
+			expectError: true,
+			errorMsg:    "role description is not valid UTF-8",
+		},
+		{
+			name:        "invalid_utf8_byte_inside_valid_description",
+			description: "Read \xff only",
+			expectError: true,
+			errorMsg:    "role description is not valid UTF-8",
+		},
+		{
+			name:        "invalid_utf8_over_the_length_limit",
+			description: strings.Repeat("a", 1000) + "\xff",
+			expectError: true,
+			errorMsg:    "role description is not valid UTF-8",
+		},
+		{
+			name:        "replacement_character",
+			description: "Read \ufffd only", // U+FFFD typed as a character, not a decoding error
+			expectError: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -173,7 +209,8 @@ func TestValidateRoleDescription(t *testing.T) {
 			err := ValidateRoleDescription(tt.description)
 
 			if tt.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.errorMsg)
 			} else {
 				assert.NoError(t, err)
 			}
