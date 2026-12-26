@@ -1,0 +1,105 @@
+package mcpserver
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/devicetype"
+)
+
+// declaredEvidenceSources reads the EvidenceSource constants from the
+// devicetype package, so a new one cannot be left out of the test below.
+func declaredEvidenceSources(t *testing.T) []devicetype.EvidenceSource {
+	t.Helper()
+	files, err := filepath.Glob("../devicetype/*.go")
+	require.NoError(t, err)
+	var out []devicetype.EvidenceSource
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
+		require.NoError(t, err)
+		ast.Inspect(file, func(n ast.Node) bool {
+			spec, ok := n.(*ast.ValueSpec)
+			if !ok {
+				return true
+			}
+			if typ, ok := spec.Type.(*ast.Ident); !ok || typ.Name != "EvidenceSource" {
+				for _, id := range spec.Names {
+					require.False(t, strings.HasPrefix(id.Name, "Evidence"), "declare %s as an EvidenceSource", id.Name)
+				}
+				return true
+			}
+			for _, v := range spec.Values {
+				lit, ok := v.(*ast.BasicLit)
+				require.True(t, ok, "an evidence source is a string literal")
+				s, err := strconv.Unquote(lit.Value)
+				require.NoError(t, err)
+				out = append(out, devicetype.EvidenceSource(s))
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// TestEvidenceView_EverySource decides for each evidence source whether its
+// detail is plain. A new source fails here until it is added: it may be plain
+// only if scanorama generates every part of its detail.
+func TestEvidenceView_EverySource(t *testing.T) {
+	plain := map[devicetype.EvidenceSource]bool{
+		devicetype.EvidenceVendor:       true,
+		devicetype.EvidencePort:         true,
+		devicetype.EvidencePortCategory: true,
+		devicetype.EvidenceClosedPort:   true,
+		devicetype.EvidenceOpenWrt:      true,
+
+		devicetype.EvidenceOSGuess:      false,
+		devicetype.EvidenceOSManual:     false,
+		devicetype.EvidenceHostname:     false,
+		devicetype.EvidenceMDNS:         false,
+		devicetype.EvidenceMDNSModel:    false,
+		devicetype.EvidenceBanner:       false,
+		devicetype.EvidenceSNMPDescr:    false,
+		devicetype.EvidenceSNMPOID:      false,
+		devicetype.EvidenceHTTPTitle:    false,
+		devicetype.EvidenceManualReason: false,
+	}
+	sources := declaredEvidenceSources(t)
+	require.Len(t, sources, len(plain))
+	for _, src := range sources {
+		t.Run(string(src), func(t *testing.T) {
+			wantPlain, ok := plain[src]
+			require.True(t, ok, "decide whether %s is plain or untrusted", src)
+			got := evidenceView(handlers.DeviceTypeEvidenceResponse{
+				Source: string(src), Detail: "a\nb\u200b", Points: 5,
+			})
+			want := evidence{Source: string(src), Points: 5}
+			if wantPlain {
+				want.Detail = "a b"
+			} else {
+				want.Untrusted = &untrustedEvidence{Detail: "a b"}
+			}
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestEvidenceView_UnknownSourceIsUntrusted(t *testing.T) {
+	got := evidenceView(handlers.DeviceTypeEvidenceResponse{
+		Source: "from_a_newer_server", Detail: strings.Repeat("a", maxUntrustedRunes+1), Points: 1,
+	})
+	assert.Empty(t, got.Detail)
+	require.NotNil(t, got.Untrusted)
+	assert.Equal(t, strings.Repeat("a", maxUntrustedRunes)+truncatedMark, got.Untrusted.Detail)
+}
