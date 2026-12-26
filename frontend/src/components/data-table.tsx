@@ -37,7 +37,7 @@ export function DataTable({
   ...props
 }: TableHTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="overflow-x-auto">
+    <div className={tableStyles.scroll}>
       <table className={cn(tableStyles.table, className)} {...props}>
         {children}
       </table>

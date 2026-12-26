@@ -250,6 +250,11 @@ describe("SchedulesPage — table structure", () => {
     expect(screen.getByRole("table")).toBeInTheDocument();
   });
 
+  it("keeps the hidden Actions label inside the table's scroll wrapper", () => {
+    render(<SchedulesPage />);
+    expect(screen.getByText("Actions").closest(".overflow-x-auto")).toHaveClass("relative");
+  });
+
   it("renders all column headers", () => {
     render(<SchedulesPage />);
     expect(

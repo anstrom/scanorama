@@ -27,6 +27,7 @@ import {
 import { ColumnToggle } from "../../components/column-toggle";
 import type { ColumnDef } from "../../components/column-toggle";
 import { useCan } from "../../lib/permissions";
+import { tableStyles } from "../../lib/table-styles";
 import { usePageClamp } from "../../hooks/use-page-clamp";
 import { SCHEDULE_TYPE_LABELS, type ScheduleResponse } from "./constants";
 import { LastErrorIndicator, RunsSummary } from "./schedule-run-stats";
@@ -682,7 +683,7 @@ export function SchedulesSection() {
 
       {/* Table */}
       <div className="bg-surface rounded-lg border border-border overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className={tableStyles.scroll}>
           <table className="w-full text-xs border-collapse min-w-160">
             <thead>
               <tr className="bg-surface-raised border-b border-border text-left">
