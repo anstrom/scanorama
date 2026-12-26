@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -195,4 +196,70 @@ func TestScanHandler_UpdateScan_NotFound(t *testing.T) {
 	w := putScan(t, svc, uuid.NewString(), map[string]any{"ports": "22"})
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+// TestScanHandler_UpdateScan_State checks how an update's outcome is answered
+// and what the handler tells the repository about the request.
+func TestScanHandler_UpdateScan_State(t *testing.T) {
+	id := uuid.New()
+	ports := "80"
+	tests := []struct {
+		name string
+		body map[string]any
+		err  error
+		// sent is what reaches the repository to compare with the stored scan.
+		sent   db.UpdateScanInput
+		status int
+	}{
+		{"name only", map[string]any{"name": "renamed"}, nil, db.UpdateScanInput{}, http.StatusOK},
+		{"empty values are not sent on", map[string]any{"ports": "", "scan_type": "", "profile_id": ""},
+			nil, db.UpdateScanInput{}, http.StatusOK},
+		{"targets", map[string]any{"targets": []string{"192.0.2.1"}}, nil,
+			db.UpdateScanInput{Targets: []string{"192.0.2.1"}}, http.StatusOK},
+		{"options", map[string]any{"options": map[string]string{"a": "b"}}, nil,
+			db.UpdateScanInput{Options: map[string]string{"a": "b"}}, http.StatusOK},
+		{"os detection", map[string]any{"os_detection": false}, nil,
+			db.UpdateScanInput{OSDetection: new(bool)}, http.StatusOK},
+		{"started scan", map[string]any{"ports": "80"},
+			apierrors.NewScanError(apierrors.CodeConflict, `scan is in state "completed"`),
+			db.UpdateScanInput{Ports: &ports}, http.StatusConflict},
+		{"repository failure", map[string]any{"ports": "80"},
+			fmt.Errorf("connection reset"),
+			db.UpdateScanInput{Ports: &ports}, http.StatusInternalServerError},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got db.UpdateScanInput
+			svc := &mockUpdateScanServicer{
+				updateScanFn: func(_ context.Context, _ uuid.UUID, input db.UpdateScanInput) (*db.Scan, error) {
+					got = input
+					if tt.err != nil {
+						return nil, tt.err
+					}
+					return &db.Scan{ID: id, Name: "renamed", ScanType: "connect", Status: "pending"}, nil
+				},
+			}
+
+			w := putScan(t, svc, id.String(), tt.body)
+
+			require.Equal(t, tt.status, w.Code, w.Body.String())
+			assert.Equal(t, tt.sent.Targets, got.Targets)
+			assert.Equal(t, tt.sent.Options, got.Options)
+			assert.Equal(t, tt.sent.OSDetection, got.OSDetection)
+			assert.Equal(t, tt.sent.Ports, got.Ports)
+			assert.Nil(t, got.ScanType)
+			assert.Nil(t, got.ProfileID)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			switch tt.status {
+			case http.StatusOK:
+				assert.Equal(t, "connect", raw["scan_type"])
+			case http.StatusConflict:
+				assert.Equal(t, `scan is in state "completed"`, raw["message"])
+			default:
+				assert.Contains(t, raw["message"], "failed to update scan")
+			}
+		})
+	}
 }

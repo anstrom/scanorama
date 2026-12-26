@@ -304,7 +304,11 @@ func (h *ScanHandler) GetScan(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary	Update scan
 //	@Description	Update an existing scan configuration. name, scan_type and ports are validated as on create
-//	@Description	when set; an invalid value returns 400.
+//	@Description	when set; an invalid value returns 400. name and description can be changed at any time.
+//	@Description	Once a scan has started (waiting for a worker, running or finished), a request that would
+//	@Description	change its targets, ports, scan_type, profile_id, options or os_detection returns 409 and
+//	@Description	changes nothing. Sending the value the scan already has, or an empty one, is not a change.
+//	@Description	targets are compared in order. targets, options and os_detection are not stored by an update.
 //	@Tags	Scans
 //	@Accept	json
 //	@Produce	json
@@ -314,6 +318,7 @@ func (h *ScanHandler) GetScan(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/scans/{scanId} [put]
@@ -785,7 +790,10 @@ func (h *ScanHandler) requestToCreateScan(req *ScanRequest) db.CreateScanInput {
 // accidentally overwrite existing data.
 func (h *ScanHandler) requestToUpdateScan(req *ScanRequest) db.UpdateScanInput {
 	input := db.UpdateScanInput{
-		ProfileID: req.ProfileID, // may be nil — leave profile unchanged if not provided
+		// Not stored by an update, but a change is refused once the scan has started.
+		Targets:     req.Targets,
+		Options:     req.Options,
+		OSDetection: req.OSDetection,
 	}
 	if req.Name != "" {
 		input.Name = &req.Name
@@ -798,6 +806,9 @@ func (h *ScanHandler) requestToUpdateScan(req *ScanRequest) db.UpdateScanInput {
 	}
 	if req.Ports != "" {
 		input.Ports = &req.Ports
+	}
+	if req.ProfileID != nil && *req.ProfileID != "" {
+		input.ProfileID = req.ProfileID
 	}
 	return input
 }

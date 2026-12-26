@@ -1482,8 +1482,8 @@ func TestUpdateScan_Unit(t *testing.T) {
 	t.Run("not found returns CodeNotFound", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+		mock.ExpectQuery(`SELECT status, queued_at IS NOT NULL .* FOR UPDATE`).
+			WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
 
 		name := "x"
@@ -1492,12 +1492,25 @@ func TestUpdateScan_Unit(t *testing.T) {
 		assert.True(t, errors.IsCode(err, errors.CodeNotFound))
 	})
 
+	t.Run("state check error is wrapped", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT status`).WillReturnError(fmt.Errorf("connection reset"))
+		mock.ExpectRollback()
+
+		name := "x"
+		_, err := NewScanRepository(db).UpdateScan(context.Background(), id, UpdateScanInput{Name: &name})
+		require.Error(t, err)
+		assert.False(t, errors.IsNotFound(err))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("success — name and scan_type updated, linked network untouched", func(t *testing.T) {
 		db, mock := newMockDB(t)
 
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT status, queued_at IS NOT NULL .* FOR UPDATE`).
+			WillReturnRows(sqlmock.NewRows([]string{"status", "queued"}).AddRow("pending", false))
 		// No UPDATE networks: renaming a scan must not rename (or change the
 		// settings of) the network it is linked to (#1271). sqlmock fails on
 		// any statement that isn't expected here.
@@ -1531,8 +1544,8 @@ func TestUpdateScan_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT status, queued_at IS NOT NULL .* FOR UPDATE`).
+			WillReturnRows(sqlmock.NewRows([]string{"status", "queued"}).AddRow("pending", false))
 		// updateScanJobDetails and updateScanJob are no-ops when every
 		// field is nil.
 		mock.ExpectCommit()
