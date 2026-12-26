@@ -139,8 +139,8 @@ func TestLoad_FileWinsOverVariableWithWarning(t *testing.T) {
 func TestResolveEnv_ListOverriddenByJSON(t *testing.T) {
 	t.Setenv("SCANORAMA_API_CORS_ORIGINS", "https://env.example.com")
 	cfg := Default()
-	settings, err := applyEnv(cfg)
-	require.NoError(t, err)
+	settings, invalid := applyEnv(cfg)
+	require.Empty(t, invalid)
 	require.NoError(t, safeJSONUnmarshal([]byte(`{"api": {"cors_origins": ["https://file.example.com"]}}`), cfg))
 
 	overridden := resolveEnv(settings)
@@ -167,6 +167,45 @@ func TestLoad_InvalidVariable(t *testing.T) {
 		`SCANORAMA_API_READ_TIMEOUT: invalid duration "10"`,
 	} {
 		assert.ErrorContains(t, err, want)
+	}
+}
+
+// A variable of the wrong type must not stop the start when the file sets the
+// key, and it must when the variable would count.
+func TestLoad_InvalidVariableAndFile(t *testing.T) {
+	const yamlDB = "database: {host: localhost, database: d, username: u}\n"
+	const jsonDB = `{"database": {"host": "localhost", "database": "d", "username": "u"}, `
+	for _, tc := range []struct {
+		name, variable, file, body string
+		wantErr                    bool
+	}{
+		{"int in file", "SCANORAMA_API_PORT", "c.yaml", yamlDB + "api: {port: 8443}\n", false},
+		{"int equal to 1", "SCANORAMA_API_PORT", "c.yaml", yamlDB + "api: {port: 1}\n", false},
+		{"int in JSON file", "SCANORAMA_API_PORT", "c.json", jsonDB + `"api": {"port": 8443}}`, false},
+		{"JSON key in another case", "SCANORAMA_API_PORT", "c.json", jsonDB + `"API": {"Port": 8443}}`, false},
+		{"false in file", "SCANORAMA_API_ENABLE_CORS", "c.yaml", yamlDB + "api: {enable_cors: false}\n", false},
+		{"duration in file", "SCANORAMA_API_READ_TIMEOUT", "c.yaml", yamlDB + "api: {read_timeout: 30s}\n", false},
+		{"not a number in file", "SCANORAMA_SCANNING_RETRY_BACKOFF_MULTIPLIER", "c.yaml",
+			yamlDB + "scanning: {retry: {backoff_multiplier: .nan}}\n", false},
+		{"through a YAML merge", "SCANORAMA_API_PORT", "c.yaml",
+			yamlDB + "x-api: &x {port: 8443}\napi: {<<: *x}\n", false},
+		{"absent", "SCANORAMA_API_PORT", "c.yaml", yamlDB, true},
+		{"absent in JSON", "SCANORAMA_API_PORT", "c.json", jsonDB + `"api": {}}`, true},
+		{"null in file", "SCANORAMA_API_PORT", "c.yaml", yamlDB + "api: {port: }\n", true},
+		{"same name in another section", "SCANORAMA_API_PORT", "c.yaml",
+			"database: {host: localhost, port: 5433, database: d, username: u}\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logged := captureEnvLog(t)
+			t.Setenv(tc.variable, "wrong")
+			_, err := Load(writeEnvTestConfig(t, tc.file, tc.body))
+			if tc.wantErr {
+				require.ErrorContains(t, err, "invalid environment variable: "+tc.variable)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, 1, strings.Count(logged.String(), "variable="+tc.variable+" "), logged.String())
+		})
 	}
 }
 
