@@ -70,21 +70,28 @@ function SignedInUser({ user }: { user: SessionUser }) {
 
 const SEARCH_SHORTCUT = /mac/i.test(navigator.platform) ? "⌘K" : "Ctrl K";
 
-/** Opens the command palette, the same as its keyboard shortcut. */
+const SEARCH_LABEL = "Search hosts, networks, scans";
+
+/**
+ * Opens the command palette, the same as its keyboard shortcut. An icon button
+ * below lg, where the wide one does not fit.
+ */
 function SearchButton() {
   return (
     <button
       type="button"
+      aria-label={SEARCH_LABEL}
+      title={SEARCH_LABEL}
       onClick={() => document.dispatchEvent(new CustomEvent("search-requested"))}
       className={cn(
-        "hidden lg:flex w-60 items-center gap-2 rounded border border-border px-2.5 py-1.5",
+        "flex shrink-0 items-center gap-2 rounded border border-border p-2 lg:w-60 lg:px-2.5 lg:py-1.5",
         "text-text-muted hover:text-text-secondary hover:border-border-strong transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
       )}
     >
       <Search className="h-3.5 w-3.5 shrink-0" />
-      <span className="flex-1 truncate text-left">Search hosts, networks, scans</span>
-      <kbd className="font-sans">{SEARCH_SHORTCUT}</kbd>
+      <span className="hidden flex-1 truncate text-left lg:block">{SEARCH_LABEL}</span>
+      <kbd className="hidden font-sans lg:block">{SEARCH_SHORTCUT}</kbd>
     </button>
   );
 }
