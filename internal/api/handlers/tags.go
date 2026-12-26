@@ -104,7 +104,7 @@ func (h *HostHandler) applyTagsOp(
 		handleDatabaseError(w, r, err, "get", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
 }
 
 // ReplaceHostTags handles PUT /api/v1/hosts/{id}/tags.
@@ -189,7 +189,7 @@ func (h *HostHandler) DeleteHostTags(w http.ResponseWriter, r *http.Request) {
 		handleDatabaseError(w, r, err, "get", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
 }
 
 // BulkUpdateTags handles POST /api/v1/hosts/bulk/tags.

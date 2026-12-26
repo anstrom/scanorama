@@ -64,7 +64,7 @@ func (h *HostHandler) ReclassifyDeviceType(w http.ResponseWriter, r *http.Reques
 		handleDatabaseError(w, r, err, "reclassify", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
 }
 
 // BulkDeviceTypeRequest is the body of POST /hosts/bulk/device-type.

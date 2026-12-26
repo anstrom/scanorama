@@ -115,7 +115,7 @@ func (h *HostHandler) SetHostOS(w http.ResponseWriter, r *http.Request) {
 		handleDatabaseError(w, r, err, "set OS of", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
 }
 
 // BulkHostOSRequest is the body of POST /hosts/bulk/os.
