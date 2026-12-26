@@ -1,0 +1,361 @@
+// Package enrichment — grabs of ports that serve TLS, or did when last seen.
+package enrichment
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	zgrabhttp_lib "github.com/zmap/zgrab2/lib/http"
+	zgrabhttp "github.com/zmap/zgrab2/modules/http"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+const (
+	schemeHTTPS      = "https"
+	defaultHTTPSPort = 443
+	sshIDPrefix      = "SSH-"
+
+	// A TLS record starts with a content type, a version of which the major part
+	// is 3 for SSL 3.0 and later, and a length.
+	tlsRecordHeaderLen  = 5
+	tlsRecordTypeFirst  = 20 // change_cipher_spec
+	tlsRecordTypeLast   = 23 // application_data
+	tlsRecordMajorValue = 3
+
+	maxPort = 65535
+)
+
+// sshIdentification matches the identification line of an SSH 2.0 server (RFC
+// 4253, sections 4.2 and 5.1). It has no control characters. Hyphens in the
+// software version are common, although the RFC does not allow them.
+var sshIdentification = regexp.MustCompile(`^SSH-(2\.0|1\.99)-[[:graph:]]+( [^[:cntrl:]]*)?$`)
+
+// upgradeServices are the nmap names, in lower case, of services that start in
+// plain text and can upgrade to TLS (STARTTLS). nmap's ssl-cert script gets
+// certificates that way, so a stored one does not call for a direct handshake
+// with the port.
+var upgradeServices = map[string]bool{
+	serviceSMTP: true, "smtp-proxy": true, "submission": true, "lmtp": true,
+	serviceIMAP: true, "imap3": true, "imap-proxy": true, servicePOP3: true, "pop3-proxy": true,
+	"sieve": true, "acap": true, "nntp": true, "nntp-proxy": true,
+	serviceFTP: true, "ftp-proxy": true, "telnet": true,
+	"ldap": true, "globalcatldap": true,
+	"mysql": true, "mysqlx": true, "postgresql": true, "ms-sql-s": true,
+	"xmpp": true, "xmpp-client": true, "xmpp-server": true, "jabber": true, "irc": true, "irc-proxy": true,
+	"vnc": true, "vnc-1": true, "vnc-2": true, "vnc-3": true, "nut": true,
+}
+
+// tlsOutcome is what a TLS handshake attempt showed about a port.
+type tlsOutcome int
+
+const (
+	// tlsNoConnection: there was no connection to try a handshake on.
+	tlsNoConnection tlsOutcome = iota
+	// tlsInconclusive: the handshake failed, within TLS or by a timeout, a reset
+	// or a close. The port may well serve TLS.
+	tlsInconclusive
+	// tlsNotSpoken: the peer answered the handshake with something that is not TLS.
+	tlsNotSpoken
+	// tlsSpoken: the handshake succeeded.
+	tlsSpoken
+)
+
+// tlsData says what is stored for a port from TLS.
+type tlsData struct {
+	certificate, httpsBanner bool
+}
+
+func (d tlsData) any() bool { return d.certificate || d.httpsBanner }
+
+// plainGrab is one grab of a port that may no longer serve TLS.
+type plainGrab struct {
+	target  BannerTarget
+	port    PortInfo
+	addr    string
+	started time.Time // before anything was read from the port or the database
+	stored  tlsData
+}
+
+// firstBytesConn keeps the first bytes received from the peer, as many as a TLS
+// record header has.
+type firstBytesConn struct {
+	net.Conn
+	first []byte
+}
+
+func (c *firstBytesConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if missing := tlsRecordHeaderLen - len(c.first); missing > 0 {
+		c.first = append(c.first, b[:min(n, missing)]...)
+	}
+	return n, err
+}
+
+// dialTLS connects to a port of the scanned host and performs a TLS handshake.
+// The connection is nil unless the handshake succeeded; the caller closes it.
+func (g *BannerGrabber) dialTLS(ctx context.Context, ip, addr string) (*tls.Conn, tlsOutcome) {
+	conn, err := g.dial(ctx, addr)
+	if err != nil {
+		return nil, tlsNoConnection
+	}
+	rawConn := &firstBytesConn{Conn: conn}
+
+	// Scanner intentionally accepts any TLS version and self-signed certs so
+	// it can inspect endpoints that a strict client would reject.
+	tlsConn := tls.Client(rawConn, &tls.Config{ // nosemgrep
+		MinVersion:         tls.VersionTLS10, // nosemgrep
+		InsecureSkipVerify: true,             //nolint:gosec // nosemgrep
+		ServerName:         ip,
+	})
+	err = tlsConn.SetDeadline(time.Now().Add(bannerDialTimeout))
+	if err == nil {
+		err = tlsConn.HandshakeContext(ctx)
+	}
+	if err != nil {
+		_ = rawConn.Close()
+		return nil, handshakeFailure(err, rawConn.first)
+	}
+	return tlsConn, tlsSpoken
+}
+
+// handshakeFailure classifies a failed TLS handshake by its error and the first
+// bytes received from the peer.
+func handshakeFailure(err error, first []byte) tlsOutcome {
+	// crypto/tls sets Conn when it gives up on a record header before a version
+	// is agreed on. That can be a later record, after a valid one, so the first
+	// bytes decide. Without Conn the peer can still be one that speaks SSL 2.0.
+	var record tls.RecordHeaderError
+	if errors.As(err, &record) && record.Conn != nil &&
+		len(first) >= tlsRecordHeaderLen && !isTLSRecordHeader(first) {
+		return tlsNotSpoken
+	}
+	return tlsInconclusive
+}
+
+// isTLSRecordHeader reports whether b, of at least two bytes, starts like a TLS
+// record.
+func isTLSRecordHeader(b []byte) bool {
+	return b[0] >= tlsRecordTypeFirst && b[0] <= tlsRecordTypeLast && b[1] == tlsRecordMajorValue
+}
+
+// storedTLSData looks up what is stored for a port from TLS. When that fails it
+// answers that there is TLS data, which is then kept or replaced with care.
+func (g *BannerGrabber) storedTLSData(ctx context.Context, t BannerTarget, port int) tlsData {
+	certificate, httpsBanner, err := g.repo.TLSDataStored(ctx, t.HostID, port)
+	if err != nil {
+		g.logger.Warn("failed to look up the stored TLS data",
+			"host_id", t.HostID, "port", port, "error", err)
+		return tlsData{certificate: true, httpsBanner: true}
+	}
+	return tlsData{certificate: certificate, httpsBanner: httpsBanner}
+}
+
+// grabTLSPort grabs a port that is expected to serve TLS: by its number, or
+// because TLS data is stored for it. A port that answers the handshake with
+// something else is grabbed as a plain one (see grabNotTLS).
+func (g *BannerGrabber) grabTLSPort(ctx context.Context, p *plainGrab) {
+	err := g.grabZGrabHTTPS(ctx, p.target, p.port.Number)
+	if err == nil {
+		return
+	}
+	g.logger.Debug("zgrab HTTPS failed, falling back to stdlib TLS",
+		"host", p.target.IP, "port", p.port.Number, "error", err)
+
+	switch g.grabTLS(ctx, p.target, p.port.Number, p.addr) {
+	case tlsNotSpoken:
+		g.grabNotTLS(ctx, p)
+	case tlsInconclusive:
+		// Whatever the port says in plain text now, it may still serve TLS.
+		switch {
+		case p.stored.httpsBanner:
+		case tlsPorts[p.port.Number]:
+			g.grabPlain(ctx, p.target, p.port.Number, p.addr, p.stored)
+		default:
+			g.grabService(ctx, p.target, p.port, p.addr, p.stored)
+		}
+	case tlsNoConnection, tlsSpoken:
+	}
+}
+
+// grabNotTLS grabs a port that answered a TLS handshake with something else. The
+// stored TLS data is replaced only when the port also identifies itself as plain
+// HTTP or SSH, which have no upgrade to TLS. Any other service may serve the
+// certificate through STARTTLS.
+func (g *BannerGrabber) grabNotTLS(ctx context.Context, p *plainGrab) {
+	isSSH := strings.EqualFold(p.port.Service, serviceSSH)
+	if !isSSH && g.grabHTTPNotTLS(ctx, p) {
+		return
+	}
+	raw, _ := g.readPlainBanner(ctx, p.addr)
+	if isSSH || claimsSSH(raw) {
+		banner, identification, err := g.scanSSH(ctx, p.target, p.port.Number, p.addr)
+		if err == nil && (!p.stored.any() || sshIdentification.MatchString(identification)) {
+			g.replaceTLSData(ctx, p, banner, g.repo.ReplaceTLSWithSSH, g.storeSSHBanner)
+			return
+		}
+	}
+	if raw != nil {
+		g.storeGreeting(ctx, p, raw)
+	}
+}
+
+// grabHTTPNotTLS tries plain HTTP on a port that answered a TLS handshake with
+// something else. It reports whether the port speaks HTTP.
+func (g *BannerGrabber) grabHTTPNotTLS(ctx context.Context, p *plainGrab) bool {
+	results, scanErr, err := g.scanHTTP(ctx, p.target, p.port.Number, false)
+	if err != nil {
+		return false
+	}
+	g.logPartialZGrabScan(p.target, p.port.Number, scanErr)
+	banner := zgrabHTTPBanner(p.target, p.port.Number, results)
+	switch {
+	case showsPlainHTTP(results, p.port.Number):
+		g.replaceTLSData(ctx, p, banner, g.repo.ReplaceTLSWithHTTP, g.storeHTTPBanner)
+	case p.stored.httpsBanner:
+		g.logger.Debug("kept the TLS data of a port that points to TLS in plain HTTP",
+			"host", p.target.IP, "port", p.port.Number)
+	default:
+		g.storeHTTPBanner(ctx, p.target, banner)
+	}
+	return true
+}
+
+// replaceTLSData stores the banner of a port that no longer serves TLS. TLS data
+// stored for the port goes in the same transaction (replace): if that fails, or
+// the grab is outdated, the banner is not stored either.
+func (g *BannerGrabber) replaceTLSData(
+	ctx context.Context, p *plainGrab, banner *db.PortBanner,
+	replace func(context.Context, string, time.Time, *db.PortBanner) (db.TLSReplacement, error),
+	store func(context.Context, BannerTarget, *db.PortBanner),
+) {
+	if !p.stored.any() {
+		store(ctx, p.target, banner)
+		return
+	}
+	log := g.logger.With("host", p.target.IP, "port", p.port.Number)
+	outcome, err := replace(ctx, p.target.IP, p.started, banner)
+	switch {
+	case err != nil:
+		log.Warn("failed to replace the TLS data of a port without TLS", "error", err)
+	case outcome == db.TLSDataNewer:
+		log.Info("kept a certificate stored while the port was grabbed")
+	case outcome == db.TLSHostMoved:
+		log.Info("dropped the banner of a host that left its address")
+	default:
+		log.Info("replaced the TLS data of a port that no longer uses TLS")
+	}
+}
+
+// claimsSSH reports whether text starts like an SSH identification line, in any
+// case, as the fingerprint rules match it.
+func claimsSSH(text *string) bool {
+	if text == nil {
+		return false
+	}
+	start := strings.TrimSpace(*text)
+	return len(start) >= len(sshIDPrefix) && strings.EqualFold(start[:len(sshIDPrefix)], sshIDPrefix)
+}
+
+// malformedSSH reports whether text, as it was read, starts like an SSH
+// identification line but does not have a complete one of SSH 2.0.
+func malformedSSH(text *string) bool {
+	if !claimsSSH(text) {
+		return false
+	}
+	line, _, complete := strings.Cut(strings.TrimLeftFunc(*text, unicode.IsSpace), "\n")
+	return !complete || !sshIdentification.MatchString(strings.TrimSuffix(line, "\r"))
+}
+
+// storeGreeting stores the plain greeting of a port that was expected to serve
+// TLS. Its certificate stays. The port does not run what usually listens there,
+// so neither a port-only fingerprint rule (LDAPS on 636) nor the port catalog
+// (https on 443) may name its service; only the greeting's text can. An https
+// banner stays when the text names nothing, or claims SSH: scanSSH did not
+// confirm that. If TLS data is stored, a malformed SSH identification names
+// nothing.
+func (g *BannerGrabber) storeGreeting(ctx context.Context, p *plainGrab, raw *string) {
+	port, text := p.port.Number, trimmedText(raw)
+	var svc, ver string
+	if !p.stored.any() || !malformedSSH(raw) {
+		svc, ver = g.fingerprint.Match(port, *text)
+		if portOnly, _ := g.fingerprint.Match(port, ""); svc == portOnly {
+			svc, ver = parseServiceFromBanner(*text)
+		}
+	}
+	if p.stored.httpsBanner && (svc == "" || claimsSSH(raw)) {
+		return
+	}
+	g.storePlainBanner(ctx, p.target, &db.PortBanner{
+		Port: port, RawBanner: text, Service: optionalText(svc), Version: optionalText(ver),
+	})
+}
+
+// showsPlainHTTP reports whether the answer to a plain HTTP request shows that
+// the port serves plain HTTP. No response in the redirect chain may ask for TLS
+// (see asksForTLS) or redirect to https on the same port.
+func showsPlainHTTP(results *zgrabhttp.Results, port int) bool {
+	responses := append([]*zgrabhttp_lib.Response{}, results.RedirectResponseChain...)
+	if results.Response != nil {
+		responses = append(responses, results.Response)
+	}
+	for _, r := range responses {
+		if asksForTLS(r) || mayRedirectToTLS(r, port) {
+			return false
+		}
+	}
+	return len(responses) > 0
+}
+
+// asksForTLS reports whether a plain HTTP response can come from a service that
+// uses TLS on the port. nginx, Apache and Go send a 400, in plain text, when a
+// TLS port gets a plain request. A 101, a 426 or an Upgrade header with TLS come
+// from a service that upgrades the connection (RFC 2817).
+func asksForTLS(r *zgrabhttp_lib.Response) bool {
+	switch r.StatusCode {
+	case http.StatusBadRequest, http.StatusSwitchingProtocols, http.StatusUpgradeRequired:
+		return true
+	}
+	for _, protocols := range r.Header.Values("Upgrade") {
+		for _, protocol := range strings.Split(protocols, ",") {
+			name, _, _ := strings.Cut(strings.TrimSpace(protocol), "/")
+			if strings.EqualFold(name, "TLS") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// mayRedirectToTLS reports whether a response points to https on the given port,
+// or to a place that cannot be read, such as a port outside 1 to 65535.
+func mayRedirectToTLS(r *zgrabhttp_lib.Response, port int) bool {
+	location := r.Header.Get("Location")
+	if location == "" {
+		return false
+	}
+	target, err := url.Parse(location)
+	if err != nil {
+		return true
+	}
+	if r.Request != nil && r.Request.URL != nil {
+		target = r.Request.URL.ResolveReference(target)
+	}
+	targetPort := defaultHTTPSPort
+	if target.Port() != "" {
+		targetPort, err = strconv.Atoi(target.Port())
+		if err != nil || targetPort < 1 || targetPort > maxPort {
+			return true
+		}
+	}
+	return strings.EqualFold(target.Scheme, schemeHTTPS) && targetPort == port
+}

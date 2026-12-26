@@ -59,7 +59,7 @@ func TestZGrabHTTPScanner_ConcurrentScansShareScanner(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 2 * bannerConcurrency {
 		wg.Go(func() {
-			scanner, dialGroup, err := zgrabHTTPScanner(pinned, i%2 == 0)
+			scanner, dialGroup, err := zgrabHTTPScanner(pinned, i%2 == 0, nil)
 			if !assert.NoError(t, err) {
 				return
 			}

@@ -439,6 +439,7 @@ func TestEnrichHosts_GrabsBannerOverIPv6(t *testing.T) {
 	sqlDB, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	expectTLSDataLookup(mock, false, false)
 	mock.ExpectExec("INSERT INTO port_banners").WillReturnResult(sqlmock.NewResult(1, 1))
 	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
 	g := NewBannerGrabber(db.NewBannerRepository(database), slog.New(slog.DiscardHandler), "")
