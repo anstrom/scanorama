@@ -134,7 +134,7 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "add_tags",
-		Description: "Add tags to a host; existing tags stay. Ask the user first.",
+		Description: "Add tags to a host; existing tags stay. Tags are stored in lowercase. Ask the user first.",
 		Annotations: &mcp.ToolAnnotations{
 			Title: "Add tags", DestructiveHint: additive, IdempotentHint: true, OpenWorldHint: closedWorld,
 		},
@@ -142,9 +142,10 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 	}, t.addTags)
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "remove_tags",
-		Description: "Remove tags from a host. A tag is matched by how get_host or list_hosts displays it, so " +
-			"stored tags that look alike, such as with one space and with two, are removed together. The result " +
-			"counts the stored tags removed for each and lists the tags not found. Ask the user first.",
+		Description: "Remove tags from a host. A tag is matched, in any case, by how get_host or list_hosts " +
+			"displays it, so stored tags that look alike, such as with one space and with two, are removed " +
+			"together. The result counts the stored tags removed for each and lists the tags not found. " +
+			"Ask the user first.",
 		Annotations: overwrite("Remove tags"),
 		InputSchema: tagSchema,
 	}, t.removeTags)
@@ -301,8 +302,9 @@ var errNoTags = errors.New("tags must name at least one tag")
 func (t *tools) addTags(ctx context.Context, _ *mcp.CallToolRequest, in TagsInput) (
 	*mcp.CallToolResult, any, error,
 ) {
-	// Stored as given. Cleaning is for what assistants are shown: it drops
-	// characters that words are written with, such as the zero-width non-joiner.
+	// Sent as given; the API stores tags in lowercase. Cleaning is for what
+	// assistants are shown: it drops characters that words are written with,
+	// such as the zero-width non-joiner.
 	tags := make([]string, 0, len(in.Tags))
 	for _, tag := range in.Tags {
 		if tag = strings.TrimSpace(tag); tag != "" {
@@ -330,7 +332,7 @@ type tagCount struct {
 func (t *tools) removeTags(ctx context.Context, _ *mcp.CallToolRequest, in TagsInput) (
 	*mcp.CallToolResult, any, error,
 ) {
-	asked := uniqueClean(in.Tags)
+	asked := uniqueClean(db.NormalizeHostTags(in.Tags))
 	if len(asked) == 0 {
 		return nil, nil, errNoTags
 	}
@@ -342,12 +344,11 @@ func (t *tools) removeTags(ctx context.Context, _ *mcp.CallToolRequest, in TagsI
 		return nil, nil, err
 	}
 	// The assistant only sees cleaned text, which need not be the stored one,
-	// and several stored tags can look the same. Send each stored spelling, as
-	// often as it occurs: the API removes one tag for each it is given.
+	// and several stored tags can look the same. Send each stored spelling.
 	var stored []string
 	found := map[string]int{}
 	for _, tag := range h.Tags {
-		if shown := clean(tag); slices.Contains(asked, shown) {
+		if shown := clean(db.NormalizeHostTag(tag)); slices.Contains(asked, shown) {
 			stored = append(stored, tag)
 			found[shown]++
 		}
@@ -360,7 +361,7 @@ func (t *tools) removeTags(ctx context.Context, _ *mcp.CallToolRequest, in TagsI
 		}
 		h = &after
 	}
-	left := cleanAll(h.Tags)
+	left := cleanAll(db.NormalizeHostTags(h.Tags))
 	done := tagRemoval{Removed: make([]tagCount, 0, len(asked)), NotFound: make([]string, 0, len(asked))}
 	for _, tag := range asked {
 		switch {

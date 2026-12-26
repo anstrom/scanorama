@@ -1068,7 +1068,7 @@ func TestSmallWriteTools(t *testing.T) {
 }
 
 // taggedHostAPI is a stubbed host whose stored tags DELETE removes the way
-// the API does: one occurrence for each tag listed.
+// the API does: every occurrence of each tag listed.
 func taggedHostAPI(t *testing.T, stored ...string) *fakeAPI {
 	api := newFakeAPI(t)
 	base := "/api/v1/hosts/" + testHostID
@@ -1078,12 +1078,9 @@ func taggedHostAPI(t *testing.T, stored ...string) *fakeAPI {
 			Tags []string `json:"tags"`
 		}
 		require.NoError(t, json.Unmarshal(body, &req))
-		left := slices.Clone(stored)
-		for _, tag := range req.Tags {
-			if i := slices.Index(left, tag); i >= 0 {
-				left = slices.Delete(left, i, i+1)
-			}
-		}
+		left := slices.DeleteFunc(slices.Clone(stored), func(tag string) bool {
+			return slices.Contains(req.Tags, tag)
+		})
 		require.NoError(t, json.NewEncoder(w).Encode(updatedHost(map[string]any{"tags": left})()))
 	}
 	return api
@@ -1134,6 +1131,14 @@ func TestRemoveTags(t *testing.T) {
 				assert.Equal(t, []any{}, notFound)
 			})
 		}
+	})
+
+	t.Run("matches without regard to case", func(t *testing.T) {
+		api := taggedHostAPI(t, "living room", "keep")
+		left, removed, notFound := removeTags(t, api, "Living Room", "LIVING ROOM", "Attic")
+		assert.Equal(t, []any{"keep"}, left)
+		assert.Equal(t, []any{removedTag("living room", 1)}, removed)
+		assert.Equal(t, []any{"attic"}, notFound)
 	})
 
 	t.Run("sends nothing when no tag is on the host", func(t *testing.T) {
