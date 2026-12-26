@@ -9,7 +9,7 @@ type NavigateOptions = {
 };
 
 // Pages that keep state in the URL. Navigating elsewhere leaves the state alone.
-const PAGES = ["/hosts", "/services", "/scans", "/networks", "/profiles"];
+const PAGES = ["/hosts", "/services", "/scans", "/networks", "/profiles", "/discovery"];
 
 /**
  * An in-memory stand-in for the router's search params and history, for page
