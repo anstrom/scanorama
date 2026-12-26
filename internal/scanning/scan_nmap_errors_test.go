@@ -3,8 +3,10 @@ package scanning
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,6 +68,49 @@ func TestRunScanWithContext_NmapFailure(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.IsCode(err, errors.CodeScanFailed), "got %v", err)
 	assert.Contains(t, err.Error(), "scanner execution failed")
+}
+
+// fakeReport is a script part that prints an nmap report which counts total
+// scanned hosts and lists the given ones as up.
+func fakeReport(total int, up ...string) string {
+	var hosts strings.Builder
+	for _, ip := range up {
+		hosts.WriteString(`<host><status state="up" reason="syn-ack"/><address addr="` + ip +
+			`" addrtype="ipv4"/></host>`)
+	}
+	return fmt.Sprintf("cat <<'EOF'\n<nmaprun version=\"7.95\">%s<runstats>"+
+		`<finished time="1" exit="success"/><hosts up="%d" down="%d" total="%d"/></runstats></nmaprun>`+
+		"\nEOF\n", hosts.String(), len(up), total-len(up), total)
+}
+
+// The error is what the scan record stores, so it must name the targets.
+func TestRunScanWithContext_EveryTargetRejected(t *testing.T) {
+	installFakeNmap(t, `cat >&2 <<'EOF'
+Failed to resolve "nosuch.example".
+2001:db8::1 looks like an IPv6 target specification -- you have to use the -6 option.
+WARNING: No targets were specified, so 0 hosts scanned.
+EOF
+`+fakeReport(0))
+	config := fakeScanConfig(scanTypeConnect, 0)
+	config.Targets = []string{"nosuch.example", "2001:db8::1"}
+
+	result, err := RunScanWithContext(context.Background(), config, nil)
+
+	assert.Nil(t, result)
+	require.Error(t, err)
+	assert.True(t, errors.IsCode(err, errors.CodeScanFailed), "got %v", err)
+	assert.Contains(t, err.Error(), "nosuch.example (host name does not resolve)")
+	assert.Contains(t, err.Error(), "2001:db8::1 (IPv6 targets are not supported)")
+}
+
+func TestRunScanWithContext_NoHostsUpCompletes(t *testing.T) {
+	installFakeNmap(t, fakeReport(1))
+
+	result, err := RunScanWithContext(context.Background(), fakeScanConfig(scanTypeConnect, 0), nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, result.Hosts)
+	assert.Zero(t, result.SkippedTargets.Total)
 }
 
 // TestRunScanWithContext_CancelledAfterNmapStoresNothing covers a scan

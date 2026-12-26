@@ -458,6 +458,27 @@ func TestScanDispatcher_RunnerErrorMarksScanFailed(t *testing.T) {
 	assert.Equal(t, "nmap exploded", repo.errMsg[id])
 }
 
+// The scan record of a scan whose targets nmap all rejected names them.
+func TestScanDispatcher_RejectedTargetsReachScanRecord(t *testing.T) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		return nil, nil, &nmapexec.NoTargetsError{Skipped: nmapexec.SkippedTargets(
+			[]string{`Failed to resolve "nosuch.example".`})}
+	})
+	d, repo, queue, _ := newTestDispatcher(1)
+	d.runner = scanning.RunScanWithContext
+	repo.targets = []string{"nosuch.example"}
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	require.Error(t, queue.runNext(t))
+
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Contains(t, repo.errMsg[id], "nosuch.example (host name does not resolve)")
+}
+
 // A scan stored before octet ranges counted toward the address limit must not
 // run, whether it is started now or was already waiting.
 func TestScanDispatcher_StoredScanOverAddressLimitFails(t *testing.T) {

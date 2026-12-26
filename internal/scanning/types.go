@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 const (
@@ -239,6 +241,8 @@ type ScanResult struct {
 	// NmapVersion is the version of the nmap that ran the scan, from its
 	// XML report ("7.94SVN"); empty when the report does not say.
 	NmapVersion string
+	// SkippedTargets are the targets nmap rejected while it scanned others.
+	SkippedTargets nmapexec.Skipped
 }
 
 // NewScanResult creates a new scan result with the current time as start time.

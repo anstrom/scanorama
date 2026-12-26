@@ -282,7 +282,7 @@ func RunScanWithContext(
 	}
 
 	// Create and run scanner
-	result, err := createAndRunScanner(nmapCtx, config)
+	result, skipped, err := createAndRunScanner(nmapCtx, config)
 	if err != nil {
 		return nil, scannerError(nmapCtx, config, err)
 	}
@@ -297,6 +297,7 @@ func RunScanWithContext(
 
 	// Convert results to our format
 	convertNmapResults(result, scanResult)
+	scanResult.SkippedTargets = skipped
 
 	// Store results in database if provided
 	if database != nil {
@@ -313,10 +314,18 @@ func RunScanWithContext(
 	return scanResult, nil
 }
 
-// scannerError classifies an nmap failure: a timeout, missing privileges,
-// or a generic execution failure. It records the matching error metric,
-// except for a cancelled run.
+// scannerError classifies an nmap failure: every target rejected, a timeout,
+// missing privileges, or a generic execution failure. It records the matching
+// error metric, except for a cancelled run.
 func scannerError(ctx context.Context, config *ScanConfig, err error) error {
+	// The message names the rejected targets: it is all the scan record keeps.
+	var noTargets *nmapexec.NoTargetsError
+	if stderrors.As(err, &noTargets) {
+		recordScanError(ctx, config, "targets_rejected")
+		logging.Error("Scanner rejected every target", "scan_type", config.ScanType, "error", err)
+		return errors.WrapScanError(errors.CodeScanFailed, noTargets.Error(), err)
+	}
+
 	// Check if this is a timeout error and preserve that information
 	if strings.Contains(err.Error(), "timed out") || ctx.Err() == context.DeadlineExceeded {
 		recordScanError(ctx, config, "timeout")
@@ -401,21 +410,22 @@ func applyExclusions(ctx context.Context, database *db.DB, config *ScanConfig) e
 	return nil
 }
 
-// createAndRunScanner creates an nmap scanner with the given config and runs it.
-func createAndRunScanner(ctx context.Context, config *ScanConfig) (*nmap.Run, error) {
+// createAndRunScanner creates an nmap scanner with the given config and runs
+// it. It also returns the targets nmap rejected while it scanned the others.
+func createAndRunScanner(ctx context.Context, config *ScanConfig) (*nmap.Run, nmapexec.Skipped, error) {
 	options := buildScanOptions(config)
 
 	// Run the scan; canceling ctx kills the nmap process
 	result, warnings, err := nmapexec.Run(ctx, options...)
 	if err != nil {
-		return nil, &ExecError{Op: "run scan", Err: err}
+		return nil, nmapexec.Skipped{}, &ExecError{Op: "run scan", Err: err}
 	}
 
 	if len(warnings) > 0 {
 		logging.Warn("Scan completed with warnings", "warnings", warnings)
 	}
 
-	return result, nil
+	return result, nmapexec.SkippedTargets(warnings), nil
 }
 
 // normalizePortSpec strips redundant or unsupported T:/U: protocol prefixes
@@ -981,6 +991,10 @@ type scanStats struct {
 	TotalHosts      int     `json:"total_hosts"`
 	DurationSeconds float64 `json:"duration_seconds"`
 	NmapVersion     string  `json:"nmap_version,omitempty"`
+	// SkippedTargets lists the targets nmap rejected, up to a limit;
+	// SkippedTargetCount counts all of them. ScanRepository reads both.
+	SkippedTargets     []db.SkippedTarget `json:"skipped_targets,omitempty"`
+	SkippedTargetCount int                `json:"skipped_target_count,omitempty"`
 }
 
 // scanStatsJSON encodes result's summary for scan_jobs.scan_stats. It
@@ -994,12 +1008,19 @@ func scanStatsJSON(result *ScanResult) (string, error) {
 		duration = time.Since(result.StartTime)
 	}
 
+	skipped := make([]db.SkippedTarget, 0, len(result.SkippedTargets.Targets))
+	for _, s := range result.SkippedTargets.Targets {
+		skipped = append(skipped, db.SkippedTarget(s))
+	}
+
 	b, err := json.Marshal(scanStats{
-		HostsUp:         result.Stats.Up,
-		HostsDown:       result.Stats.Down,
-		TotalHosts:      result.Stats.Total,
-		DurationSeconds: duration.Seconds(),
-		NmapVersion:     result.NmapVersion,
+		HostsUp:            result.Stats.Up,
+		HostsDown:          result.Stats.Down,
+		TotalHosts:         result.Stats.Total,
+		DurationSeconds:    duration.Seconds(),
+		NmapVersion:        result.NmapVersion,
+		SkippedTargets:     skipped,
+		SkippedTargetCount: result.SkippedTargets.Total,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encode scan stats: %w", err)
