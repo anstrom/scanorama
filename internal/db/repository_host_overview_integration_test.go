@@ -126,7 +126,7 @@ func TestHostRepository_AddressHostsAndIdentities(t *testing.T) {
 	assert.Empty(t, empty)
 }
 
-func TestNetworkRepository_ExclusionsAndRunningDiscoveries(t *testing.T) {
+func TestNetworkRepository_RunningDiscoveries(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
 	repo := NewNetworkRepository(database)
@@ -142,20 +142,6 @@ func TestNetworkRepository_ExclusionsAndRunningDiscoveries(t *testing.T) {
 		_, _ = database.ExecContext(context.Background(), `DELETE FROM discovery_jobs WHERE id = $1`, jobID)
 		_, _ = database.ExecContext(context.Background(), `DELETE FROM networks WHERE id = $1`, netID)
 	})
-	_, err = repo.InsertExclusion(ctx, &netID, "127.10.42.16/28", "lab")
-	require.NoError(t, err)
-
-	exclusions, err := repo.ListAllExclusions(ctx)
-	require.NoError(t, err)
-	var found bool
-	for _, e := range exclusions {
-		if e.NetworkID != nil && *e.NetworkID == netID {
-			found = true
-			assert.Equal(t, "127.10.42.16/28", e.ExcludedCIDR)
-		}
-	}
-	assert.True(t, found)
-
 	running, err := repo.RunningDiscoveries(ctx)
 	require.NoError(t, err)
 	assert.NotContains(t, running, netID)

@@ -45,7 +45,7 @@ type OverviewHostStore interface {
 // *db.NetworkRepository implements it.
 type OverviewNetworkStore interface {
 	ListNetworks(ctx context.Context, activeOnly bool) ([]*db.Network, error)
-	ListAllExclusions(ctx context.Context) ([]*db.NetworkExclusion, error)
+	ApplicableExclusions(ctx context.Context, targets []string) (db.ExclusionList, error)
 	RunningDiscoveries(ctx context.Context) (map[uuid.UUID]time.Time, error)
 }
 
@@ -131,10 +131,6 @@ func (s *OverviewService) AddressMap(ctx context.Context, newSince time.Time) (*
 	if err != nil {
 		return nil, err
 	}
-	exclusions, err := s.networks.ListAllExclusions(ctx)
-	if err != nil {
-		return nil, err
-	}
 	running, err := s.networks.RunningDiscoveries(ctx)
 	if err != nil {
 		return nil, err
@@ -146,13 +142,17 @@ func (s *OverviewService) AddressMap(ctx context.Context, newSince time.Time) (*
 
 	grids := make([]*networkGrid, 0, len(networks))
 	for _, n := range networks {
-		if g, ok := newNetworkGrid(n); ok {
-			g.exclude(exclusions)
-			if startedAt, ok := running[n.ID]; ok {
-				g.out.DiscoveryStartedAt = &startedAt
-			}
-			grids = append(grids, g)
+		g, ok := newNetworkGrid(n)
+		if !ok {
+			continue
 		}
+		if err := s.excludeCells(ctx, g); err != nil {
+			return nil, err
+		}
+		if startedAt, ok := running[n.ID]; ok {
+			g.out.DiscoveryStartedAt = &startedAt
+		}
+		grids = append(grids, g)
 	}
 	slices.SortFunc(grids, func(a, b *networkGrid) int {
 		return cmp.Or(a.prefix.Addr().Compare(b.prefix.Addr()), cmp.Compare(a.prefix.Bits(), b.prefix.Bits()))
@@ -167,6 +167,21 @@ func (s *OverviewService) AddressMap(ctx context.Context, newSince time.Time) (*
 		out.Networks = append(out.Networks, g.finish())
 	}
 	return out, nil
+}
+
+// excludeCells marks the cells that a scan or discovery of the whole network
+// skips. It asks for the exclusions the way those do, so the map also shows
+// the ones that belong to an overlapping network.
+func (s *OverviewService) excludeCells(ctx context.Context, g *networkGrid) error {
+	if !g.prefix.Addr().Is4() {
+		return nil
+	}
+	exclusions, err := s.networks.ApplicableExclusions(ctx, []string{g.prefix.String()})
+	if err != nil {
+		return err
+	}
+	g.exclude(exclusions)
+	return nil
 }
 
 // placeHosts counts every host and puts it on each network that contains it.
@@ -320,17 +335,11 @@ func ipv4Uint(addr netip.Addr) uint32 {
 	return binary.BigEndian.Uint32(b[:])
 }
 
-// exclude marks the cells that the exclusions applying to the network cover
-// completely.
-func (g *networkGrid) exclude(exclusions []*db.NetworkExclusion) {
-	if !g.prefix.Addr().Is4() {
-		return
-	}
+// exclude marks the cells of an IPv4 network that one of the exclusions
+// covers completely, in address order.
+func (g *networkGrid) exclude(exclusions db.ExclusionList) {
 	for _, e := range exclusions {
-		if e.NetworkID != nil && *e.NetworkID != g.out.ID {
-			continue
-		}
-		p, err := netip.ParsePrefix(e.ExcludedCIDR)
+		p, err := netip.ParsePrefix(e.String())
 		if err != nil || !p.Overlaps(g.prefix) || p.Bits() > g.out.CellPrefix {
 			continue
 		}
@@ -340,6 +349,9 @@ func (g *networkGrid) exclude(exclusions []*db.NetworkExclusion) {
 		}
 		g.out.Excluded = append(g.out.Excluded, run)
 	}
+	slices.SortFunc(g.out.Excluded, func(a, b ExcludedCells) int {
+		return cmp.Or(cmp.Compare(a.Offset, b.Offset), cmp.Compare(b.Count, a.Count))
+	})
 }
 
 // place adds a host at addr, which the network contains. A vacated address

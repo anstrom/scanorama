@@ -105,23 +105,6 @@ func (r *NetworkRepository) ListExclusions(
 	return exclusions, nil
 }
 
-// ListAllExclusions returns every enabled exclusion, global and per network,
-// ordered by CIDR.
-func (r *NetworkRepository) ListAllExclusions(ctx context.Context) ([]*NetworkExclusion, error) {
-	exclusions := make([]*NetworkExclusion, 0)
-	err := r.db.SelectContext(ctx, &exclusions, `
-		SELECT
-			id, network_id, excluded_cidr::text, reason, enabled,
-			created_at, updated_at, created_by
-		FROM network_exclusions
-		WHERE enabled = true
-		ORDER BY excluded_cidr`)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query exclusions: %w", err)
-	}
-	return exclusions, nil
-}
-
 // RunningDiscoveries returns the start time of the running discovery of each
 // network that has one, by network ID. Scheduled runs do not record when they
 // started; their job is created as they start.

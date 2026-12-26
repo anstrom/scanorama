@@ -19,7 +19,7 @@ var overviewNow = time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
 
 type fakeOverviewStore struct {
 	networks   []*db.Network
-	exclusions []*db.NetworkExclusion
+	exclusions map[string][]string // by network CIDR
 	running    map[uuid.UUID]time.Time
 	hosts      []db.AddressHost
 	identities []*db.Host
@@ -43,8 +43,12 @@ func (f *fakeOverviewStore) ListNetworks(_ context.Context, activeOnly bool) ([]
 	return f.networks, f.fail("networks")
 }
 
-func (f *fakeOverviewStore) ListAllExclusions(context.Context) ([]*db.NetworkExclusion, error) {
-	return f.exclusions, f.fail("exclusions")
+func (f *fakeOverviewStore) ApplicableExclusions(_ context.Context, targets []string) (db.ExclusionList, error) {
+	var found []string
+	for _, target := range targets {
+		found = append(found, f.exclusions[target]...)
+	}
+	return db.ParseExclusionList(found), f.fail("exclusions")
 }
 
 func (f *fakeOverviewStore) RunningDiscoveries(context.Context) (map[uuid.UUID]time.Time, error) {
@@ -189,13 +193,13 @@ func TestOverviewService_AddressMap_Exclusions(t *testing.T) {
 	campus := overviewNetwork(t, "Campus", "10.1.0.0/16")
 	store := &fakeOverviewStore{
 		networks: []*db.Network{office, campus},
-		exclusions: []*db.NetworkExclusion{
-			{ExcludedCIDR: "10.0.0.9/32"},
-			{NetworkID: &office.ID, ExcludedCIDR: "10.0.0.32/28"},
-			{NetworkID: &campus.ID, ExcludedCIDR: "10.0.0.64/28"}, // another network's rule
-			{ExcludedCIDR: "10.1.4.0/22"},
-			{ExcludedCIDR: "10.1.9.0/25"}, // covers only half a cell
-			{ExcludedCIDR: "172.16.0.0/12"},
+		exclusions: map[string][]string{
+			"10.0.0.0/24": {"10.0.0.32/28", "10.0.0.9/32", "172.16.0.0/12"}, // in no particular order
+			"10.1.0.0/16": {
+				"10.1.4.0/22",
+				"10.1.9.0/25", // covers only half a cell
+				"172.16.0.0/12",
+			},
 		},
 	}
 
@@ -204,7 +208,7 @@ func TestOverviewService_AddressMap_Exclusions(t *testing.T) {
 	assert.Equal(t, []ExcludedCells{{Offset: 9, Count: 1}, {Offset: 32, Count: 16}}, m.Networks[0].Excluded)
 	assert.Equal(t, []ExcludedCells{{Offset: 4, Count: 4}}, m.Networks[1].Excluded)
 
-	store.exclusions = []*db.NetworkExclusion{{ExcludedCIDR: "10.0.0.0/8"}}
+	store.exclusions = map[string][]string{"10.0.0.0/24": {"10.0.0.0/8"}}
 	assert.Equal(t, []ExcludedCells{{Offset: 0, Count: 256}}, addressMap(t, store).Networks[0].Excluded)
 }
 
@@ -290,7 +294,7 @@ func TestOverviewService_AddressMap_EmptyAndErrors(t *testing.T) {
 	assert.Equal(t, overviewNow, m.NewSince)
 
 	for _, op := range []string{"networks", "exclusions", "running", "hosts", "identities"} {
-		store := &fakeOverviewStore{failOn: op}
+		store := &fakeOverviewStore{networks: []*db.Network{overviewNetwork(t, "Office", "10.0.0.0/24")}, failOn: op}
 		_, err := NewOverviewService(store, store).AddressMap(context.Background(), overviewNow)
 		assert.ErrorContains(t, err, op+" failed")
 	}
