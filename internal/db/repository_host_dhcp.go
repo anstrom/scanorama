@@ -13,6 +13,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/macidentity"
 	"github.com/anstrom/scanorama/internal/oui"
 )
 
@@ -255,6 +256,18 @@ func applyNewHostResolution(
 	}, nil
 }
 
+// notVirtualRouterMACSQL holds for a column named mac that is not a first-hop
+// redundancy MAC, which floats between devices. It is built from the prefixes
+// macidentity.VirtualRouterProtocol recognizes, so the two cannot differ.
+var notVirtualRouterMACSQL = func() string {
+	prefixes := macidentity.VirtualRouterPrefixes()
+	conditions := make([]string, 0, len(prefixes))
+	for _, prefix := range prefixes {
+		conditions = append(conditions, "mac::text NOT LIKE '"+prefix+"%'")
+	}
+	return strings.Join(conditions, " AND ")
+}()
+
 // hostDuplicateQuery lists the hosts that may be other records of the host $1.
 // The case it exists for is a device that changed its address or its MAC: its
 // old record stopped being seen when the new one appeared.
@@ -297,7 +310,7 @@ func applyNewHostResolution(
 // at the time the scan gives, and first_seen is when the result was stored. It
 // is then in the same period as a host seen before that answer and after that
 // first_seen, and as no other.
-const hostDuplicateQuery = `
+var hostDuplicateQuery = `
 	WITH my_macs(mac) AS MATERIALIZED (
 		SELECT mac FROM (
 			SELECT mac_address AS mac FROM hosts WHERE id = $1 AND mac_address IS NOT NULL
@@ -306,9 +319,7 @@ const hostDuplicateQuery = `
 		) raw_macs
 		WHERE mac NOT IN ('00:00:00:00:00:00', 'ff:ff:ff:ff:ff:ff')
 		  AND substr(mac::text, 2, 1) IN ('0', '4', '8', 'c')
-		  AND mac::text NOT LIKE '00:00:5e:00:01:%'
-		  AND mac::text NOT LIKE '00:00:5e:00:02:%'
-		  AND mac::text NOT LIKE '00:00:0c:07:ac:%'
+		  AND ` + notVirtualRouterMACSQL + `
 	),
 	my_names(val) AS MATERIALIZED (
 		SELECT val FROM (

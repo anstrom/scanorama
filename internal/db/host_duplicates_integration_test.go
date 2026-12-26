@@ -13,6 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/macidentity"
 )
 
 const (
@@ -836,7 +838,7 @@ func TestHostDuplicates_ScanStoredTwice(t *testing.T) {
 	f.assertPair(oldHost, newHost, "name")
 }
 
-// #1968 review: a sweep that sees a host while a scan with results for it is
+// #1968: a sweep that sees a host while a scan with results for it is
 // running is a sighting of its own. The sweep writes the address history in the
 // transaction that moves last_seen; a scan does not write it. So the scan's
 // start does not end the period before a sighting the history records.
@@ -930,7 +932,7 @@ func TestHostDuplicates_RecordCreatedByScan(t *testing.T) {
 	}
 }
 
-// #1968 review: a MAC that is not a signal does not keep a pair seen at once,
+// #1968: a MAC that is not a signal does not keep a pair seen at once,
 // also when the pair shares a name that is one. Here four other hosts have the
 // MAC, as behind a router that answers ARP for them.
 func TestHostDuplicates_SameMACOverLimit(t *testing.T) {
@@ -1006,6 +1008,42 @@ func TestHostDuplicates_MergeWithScanCreatedRecord(t *testing.T) {
 
 			f.exec(`UPDATE hosts SET status = 'gone' WHERE id IN ($1, $2)`, kept, arrived)
 			f.assertPair(kept, arrived)
+		})
+	}
+}
+
+// #1968: a virtual-router MAC floats between devices, so it is never a
+// signal: not as the MAC both hosts have, which would keep a pair seen at once,
+// and not as a former one.
+func TestHostDuplicates_VirtualRouterMAC(t *testing.T) {
+	macs := map[string]string{
+		"VRRP":      "00:00:5e:00:01:0a",
+		"VRRP IPv6": "00:00:5e:00:02:0a",
+		"HSRP":      "00:00:0c:07:ac:0a",
+		"HSRP v2":   "00:00:0c:9f:f0:01",
+		"HSRP IPv6": "00:05:73:a0:00:01",
+		"GLBP 00":   "00:07:b4:00:01:01",
+		"GLBP 01":   "00:07:b4:01:01:01",
+		"GLBP 02":   "00:07:b4:02:01:01",
+		"GLBP 03":   "00:07:b4:03:01:01",
+	}
+	for name, mac := range macs {
+		t.Run(name, func(t *testing.T) {
+			hw, err := net.ParseMAC(mac)
+			require.NoError(t, err)
+			require.NotEmpty(t, macidentity.VirtualRouterProtocol(hw))
+
+			f := newDuplicateFixture(t)
+			a := f.host(dupHost{ip: dupIP1, mac: mac, firstDays: 30, unnamed: true})
+			b := f.host(dupHost{ip: dupIP2, mac: mac, firstDays: 5, unnamed: true})
+			f.assertPair(a, b)
+
+			// Not seen at once, and the MAC is a former one of the first.
+			f.exec(`UPDATE hosts SET mac_address = $2, last_seen = NOW() - INTERVAL '9 days',
+				last_observed_at = NOW() - INTERVAL '9 days' WHERE id = $1`,
+				a, dupMAC1)
+			f.exec(`INSERT INTO host_known_macs (host_id, mac_address) VALUES ($1, $2)`, a, mac)
+			f.assertPair(a, b)
 		})
 	}
 }
