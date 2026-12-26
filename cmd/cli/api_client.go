@@ -89,7 +89,8 @@ func NewAPIClient() (*APIClient, error) {
 
 	// Create HTTP client with reasonable timeouts
 	httpClient := &http.Client{
-		Timeout: apiRequestTimeout,
+		Timeout:       apiRequestTimeout,
+		CheckRedirect: refuseRedirect,
 		Transport: &http.Transport{
 			TLSClientConfig:     tlsConfig,
 			TLSHandshakeTimeout: tlsHandshakeTimeout,

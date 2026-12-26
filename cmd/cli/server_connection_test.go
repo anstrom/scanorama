@@ -242,6 +242,22 @@ func TestExplainVerifyError(t *testing.T) {
 	}
 }
 
+func TestAPIClient_DoesNotFollowRedirects(t *testing.T) {
+	var requests int
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
+	defer target.Close()
+	srv := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusTemporaryRedirect))
+	defer srv.Close()
+	useServerEnv(t, srv.URL, "")
+
+	client, err := NewAPIClient()
+	require.NoError(t, err)
+	_, err = client.Get("/health")
+
+	require.ErrorContains(t, err, serverURLEnv)
+	assert.Zero(t, requests)
+}
+
 func TestAnnounceAPIServer_PrintsServedScheme(t *testing.T) {
 	cfg := config.Default()
 	cfg.API.Host, cfg.API.Port = "127.0.0.1", 8080
