@@ -66,6 +66,12 @@ type SetNotesInput struct {
 	Notes  string `json:"notes" jsonschema:"the notes, replacing the current ones; empty clears them"`
 }
 
+// AppendNotesInput is append_notes' input.
+type AppendNotesInput struct {
+	HostID string `json:"host_id" jsonschema:"the host's UUID"`
+	Text   string `json:"text" jsonschema:"the text to add on a new line after the current notes"`
+}
+
 // ReclassifyInput is reclassify's input.
 type ReclassifyInput struct {
 	HostIDs []string `json:"host_ids" jsonschema:"the hosts' UUIDs"`
@@ -140,14 +146,28 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 	}, t.tags(http.MethodDelete))
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "set_notes",
-		Description: "Replace a host's free-form notes, or clear them with empty notes. Ask the user first.",
+		Name: "set_notes",
+		Description: "Replace a host's free-form notes, or clear them with empty notes. To add to notes use " +
+			"append_notes: get_host shows notes without their line breaks and cuts long ones, so writing them " +
+			"back loses text. Replacing notes too long for get_host is refused. Ask the user first.",
 		Annotations: overwrite("Set notes"),
 		InputSchema: schemaFor[SetNotesInput](func(p map[string]*jsonschema.Schema) {
 			hostIDSchema(p)
 			p["notes"].MaxLength = intPtr(maxNotesRunes)
 		}),
 	}, t.setNotes)
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "append_notes",
+		Description: "Add text on a new line after a host's free-form notes; the current notes stay as they " +
+			"are. Ask the user first.",
+		Annotations: &mcp.ToolAnnotations{
+			Title: "Append notes", DestructiveHint: additive, OpenWorldHint: closedWorld,
+		},
+		InputSchema: schemaFor[AppendNotesInput](func(p map[string]*jsonschema.Schema) {
+			hostIDSchema(p)
+			p["text"].MinLength, p["text"].MaxLength = intPtr(1), intPtr(maxNotesRunes)
+		}),
+	}, t.appendNotes)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "reclassify",
@@ -210,6 +230,11 @@ func (t *tools) put(ctx context.Context, method, hostID, path string, body any) 
 	if err := t.requireAuth(ctx); err != nil {
 		return nil, nil, err
 	}
+	return t.write(ctx, method, hostID, path, body)
+}
+
+// write is put after its checks.
+func (t *tools) write(ctx context.Context, method, hostID, path string, body any) (*mcp.CallToolResult, any, error) {
 	var h handlers.HostResponse
 	if err := t.c.send(ctx, method, "/hosts/"+hostID+path, body, &h); err != nil {
 		return nil, nil, err
@@ -283,8 +308,71 @@ func (t *tools) tags(method string) mcp.ToolHandlerFor[TagsInput, any] {
 func (t *tools) setNotes(ctx context.Context, _ *mcp.CallToolRequest, in SetNotesInput) (
 	*mcp.CallToolResult, any, error,
 ) {
-	notes := in.Notes
-	return t.put(ctx, http.MethodPut, in.HostID, "", handlers.HostUpdateRequest{Notes: &notes})
+	res, out, err := t.changeNotes(ctx, in.HostID, func(current string) (string, error) {
+		// Clearing is never a cut copy written back, so it is allowed.
+		if in.Notes == "" {
+			return "", nil
+		}
+		if notesCutOnRead(current) {
+			return "", fmt.Errorf("refusing to replace these notes: they are longer than the %d characters "+
+				"get_host shows, so the rest would be lost. Use append_notes to add to them, or let the user "+
+				"edit them in Scanorama", maxNotesOutputRunes)
+		}
+		// Someone shortened the notes since: a cut copy would undo that.
+		if t.cutNotes.has(in.HostID) {
+			return "", errors.New("refusing to replace these notes: get_host last returned them cut, and they " +
+				"have changed since. Read the host again with get_host first")
+		}
+		return in.Notes, nil
+	})
+	if err == nil && in.Notes == "" {
+		t.cutNotes.set(in.HostID, false)
+	}
+	return res, out, err
+}
+
+func (t *tools) appendNotes(ctx context.Context, _ *mcp.CallToolRequest, in AppendNotesInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	if strings.TrimSpace(in.Text) == "" {
+		return nil, nil, errors.New("text is required")
+	}
+	return t.changeNotes(ctx, in.HostID, func(current string) (string, error) {
+		notes := current
+		if notes != "" && !strings.HasSuffix(notes, "\n") {
+			notes += "\n"
+		}
+		notes += in.Text
+		if n := utf8.RuneCountInString(notes); n > maxNotesRunes {
+			return "", fmt.Errorf("the notes would be %d characters long (max %d); nothing was added", n, maxNotesRunes)
+		}
+		return notes, nil
+	})
+}
+
+// changeNotes replaces a host's notes with what change makes of the stored
+// ones. Clients may run tools at the same time, so note changes take turns:
+// otherwise two of them could read the same notes and one would be lost.
+func (t *tools) changeNotes(
+	ctx context.Context, hostID string, change func(current string) (string, error),
+) (*mcp.CallToolResult, any, error) {
+	if err := validHostID(hostID); err != nil {
+		return nil, nil, err
+	}
+	if err := t.requireAuth(ctx); err != nil {
+		return nil, nil, err
+	}
+	t.notesMu.Lock()
+	defer t.notesMu.Unlock()
+	h, err := t.fetchHost(ctx, hostID)
+	if err != nil {
+		return nil, nil, err
+	}
+	notes, err := change(h.Notes)
+	if err != nil {
+		return nil, nil, err
+	}
+	return t.write(ctx, http.MethodPut, hostID, "", handlers.HostUpdateRequest{Notes: &notes})
 }
 
 // reclassifyOutcome is one host's result in reclassify.

@@ -2,10 +2,13 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -57,6 +60,38 @@ func cleanN(s string, maxRunes int) string {
 		s = string([]rune(s)[:maxRunes]) + truncatedMark
 	}
 	return s
+}
+
+// notesCutOnRead reports whether get_host cuts these notes short.
+func notesCutOnRead(notes string) bool {
+	return utf8.RuneCountInString(cleanN(notes, math.MaxInt)) > maxNotesOutputRunes
+}
+
+// hostSet is a set of host IDs, safe for concurrent use.
+type hostSet struct {
+	mu  sync.Mutex
+	ids map[uuid.UUID]bool
+}
+
+// set adds the host to the set or removes it. id must be a valid UUID.
+func (s *hostSet) set(id string, in bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !in {
+		delete(s.ids, uuid.MustParse(id))
+		return
+	}
+	if s.ids == nil {
+		s.ids = map[uuid.UUID]bool{}
+	}
+	s.ids[uuid.MustParse(id)] = true
+}
+
+// has reports whether the host is in the set. id must be a valid UUID.
+func (s *hostSet) has(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ids[uuid.MustParse(id)]
 }
 
 // cleanPtr is clean for an optional value.
