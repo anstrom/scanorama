@@ -3,10 +3,13 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +17,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 const (
@@ -434,6 +439,9 @@ func TestListUnidentifiedHosts_MergesAndSummarizes(t *testing.T) {
 		} else {
 			assert.Equal(t, "inferred", r.URL.Query().Get("device_type_source"))
 			assert.Equal(t, "30", r.URL.Query().Get("max_confidence"))
+			expr, err := db.ParseFilterExpr([]byte(r.URL.Query().Get("filter")))
+			require.NoError(t, err, "the API must accept the filter")
+			assert.Equal(t, &db.FilterExpr{Field: "device_type", Cmp: "is_not", Value: "unknown"}, expr)
 			page["data"] = []any{map[string]any{"id": testHostID}, map[string]any{"id": otherID}}
 			page["pagination"] = map[string]any{"total_items": 45}
 		}
@@ -465,6 +473,225 @@ func TestListUnidentifiedHosts_MergesAndSummarizes(t *testing.T) {
 	assert.NotContains(t, second, "untrusted", "no device text, no untrusted object")
 	assert.EqualValues(t, 40, out["total_unknown"])
 	assert.EqualValues(t, 45, out["total_low_confidence"])
+}
+
+// unidentifiedAPI serves unknown hosts with IDs from 1 and low-confidence
+// hosts with IDs from 1001, paged as GET /hosts pages them.
+func unidentifiedAPI(t *testing.T, unknown, low int) *fakeAPI {
+	api := newFakeAPI(t)
+	id := func(n int) string { return fmt.Sprintf("00000000-0000-0000-0000-%012d", n) }
+	for _, group := range []struct{ first, size int }{{1, unknown}, {1001, low}} {
+		for n := group.first; n < group.first+group.size; n++ {
+			api.json("GET /api/v1/hosts/"+id(n), func() any { return map[string]any{"id": id(n)} })
+		}
+	}
+	api.routes["GET /api/v1/hosts"] = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		q := r.URL.Query()
+		assert.Equal(t, "first_seen", q.Get("sort_by"), "the order must not change between pages")
+		first, size := 1, unknown
+		if q.Get("device_type") != "unknown" {
+			first, size = 1001, low
+		}
+		perPage, err := strconv.Atoi(q.Get("page_size"))
+		require.NoError(t, err)
+		page, _ := strconv.Atoi(q.Get("page"))
+		data := make([]any, 0, perPage)
+		for i := (max(page, 1) - 1) * perPage; i < size && len(data) < perPage; i++ {
+			data = append(data, map[string]any{"id": id(first + i)})
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"data": data, "pagination": map[string]any{"total_items": size},
+		}))
+	}
+	return api
+}
+
+// unidentifiedPage calls list_unidentified_hosts and returns its result and
+// the numbers in the returned host IDs.
+func unidentifiedPage(t *testing.T, cs *mcp.ClientSession, args map[string]any) (
+	out map[string]any, numbers []int,
+) {
+	t.Helper()
+	out = withNotice(t, call(t, cs, "list_unidentified_hosts", args))
+	hosts, ok := out["hosts"].([]any)
+	require.True(t, ok, "hosts is a list, also when empty")
+	numbers = make([]int, 0, len(hosts))
+	for _, h := range hosts {
+		id := h.(map[string]any)["id"].(string)
+		n, err := strconv.Atoi(id[len(id)-12:])
+		require.NoError(t, err)
+		numbers = append(numbers, n)
+	}
+	return out, numbers
+}
+
+func TestListUnidentifiedHosts_BothGroupsFitInTheLimit(t *testing.T) {
+	cs := connect(t, unidentifiedAPI(t, 40, 5), Options{})
+
+	out, hosts := unidentifiedPage(t, cs, map[string]any{})
+	assert.Equal(t, []int{1, 2, 3, 4, 5, 1001, 1002, 1003, 1004, 1005}, hosts)
+	assert.EqualValues(t, 1, out["page"])
+	assert.EqualValues(t, 5, out["total_pages"])
+	assert.EqualValues(t, 40, out["total_unknown"])
+	assert.EqualValues(t, 5, out["total_low_confidence"])
+	assert.Contains(t, out["hint"], "page=2")
+
+	_, hosts = unidentifiedPage(t, cs, map[string]any{"page": 2})
+	assert.Equal(t, []int{6, 7, 8, 9, 10, 11, 12, 13, 14, 15}, hosts, "the larger group fills the page")
+}
+
+func TestListUnidentifiedHosts_FewerUnknownThanLowConfidence(t *testing.T) {
+	cs := connect(t, unidentifiedAPI(t, 6, 20), Options{})
+	for page, want := range [][]int{
+		{1, 2, 3, 4, 5, 1001, 1002, 1003, 1004, 1005},
+		{6, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014},
+		{1015, 1016, 1017, 1018, 1019, 1020},
+		{},
+	} {
+		_, hosts := unidentifiedPage(t, cs, map[string]any{"limit": 10, "page": page + 1})
+		assert.Equal(t, want, hosts, "page %d", page+1)
+	}
+
+	cs = connect(t, unidentifiedAPI(t, 3, 20), Options{})
+	_, hosts := unidentifiedPage(t, cs, map[string]any{})
+	assert.Equal(t, []int{1, 2, 3, 1001, 1002, 1003, 1004, 1005, 1006, 1007}, hosts)
+}
+
+// The pages of every mix of group sizes and limits list each host once, both
+// groups on the first page.
+func TestPageSpans(t *testing.T) {
+	const largestGroup = 30
+	for unknown := range largestGroup + 1 {
+		for low := range largestGroup + 1 {
+			for limit := 1; limit <= maxUnidentified; limit++ {
+				assertPages(t, unknown, low, limit)
+			}
+		}
+	}
+}
+
+func assertPages(t *testing.T, unknown, low, limit int) {
+	t.Helper()
+	total := unknown + low
+	pages := (total + limit - 1) / limit
+	listedUnknown, listedLow := 0, 0
+	// Past the last page there is nothing, however far.
+	for _, page := range append(sequence(pages+2), math.MaxInt) {
+		u, l, totalPages := pageSpans(page, limit, unknown, low)
+		at := []any{"unknown=%d low=%d limit=%d page=%d", unknown, low, limit, page}
+		require.Equal(t, pages, totalPages, at...)
+		require.Equal(t, listedUnknown, u.from, at...)
+		require.Equal(t, listedLow, l.from, at...)
+		require.GreaterOrEqual(t, u.to, u.from, at...)
+		require.GreaterOrEqual(t, l.to, l.from, at...)
+		require.Equal(t, min(limit, total-listedUnknown-listedLow), u.to-u.from+l.to-l.from, at...)
+		if page == 1 && limit >= 2 && unknown > 0 && low > 0 {
+			require.Positive(t, u.to, at...)
+			require.Positive(t, l.to, at...)
+		}
+		listedUnknown, listedLow = u.to, l.to
+	}
+	require.Equal(t, unknown, listedUnknown)
+	require.Equal(t, low, listedLow)
+}
+
+// sequence returns 1 to n.
+func sequence(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i + 1
+	}
+	return out
+}
+
+func TestHostIDs_EmptySpan(t *testing.T) {
+	for _, s := range []span{{0, 0}, {5, 5}, {5, 0}} {
+		ids, err := (&tools{}).hostIDs(context.Background(), nil, hostPage{}, s.from, s.to)
+		require.NoError(t, err)
+		assert.Empty(t, ids)
+	}
+}
+
+func TestListUnidentifiedHosts_PagesReachEveryHost(t *testing.T) {
+	cases := []struct {
+		name                string
+		unknown, low, limit int
+	}{
+		{"unknown fills the limit", 30, 7, 25},
+		{"odd limit", 9, 9, 5},
+		{"fewer unknown than low-confidence", 6, 20, 10},
+		{"limit of one", 3, 2, 1},
+		{"more low-confidence than unknown", 2, 30, 8},
+		{"only unknown", 12, 0, 10},
+		{"only low-confidence", 0, 12, 10},
+		{"beyond the first page of the API", 130, 120, 25},
+		{"one group beyond the first page of the API", 215, 3, 25},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := connect(t, unidentifiedAPI(t, tc.unknown, tc.low), Options{})
+			want := make([]int, 0, tc.unknown+tc.low)
+			for i := 1; i <= tc.unknown; i++ {
+				want = append(want, i)
+			}
+			for i := 1001; i <= 1000+tc.low; i++ {
+				want = append(want, i)
+			}
+			var got []int
+			pages := (len(want) + tc.limit - 1) / tc.limit
+			for page := 1; page <= pages; page++ {
+				out, hosts := unidentifiedPage(t, cs, map[string]any{"limit": tc.limit, "page": page})
+				assert.EqualValues(t, pages, out["total_pages"])
+				assert.Len(t, hosts, min(tc.limit, len(want)-len(got)), "page %d", page)
+				if page == pages {
+					assert.NotContains(t, out, "hint", "nothing more to ask for")
+				}
+				got = append(got, hosts...)
+			}
+			assert.ElementsMatch(t, want, got, "every host once")
+		})
+	}
+}
+
+func TestListUnidentifiedHosts_PageOutsideTheList(t *testing.T) {
+	cs := connect(t, unidentifiedAPI(t, 3, 2), Options{})
+	out, hosts := unidentifiedPage(t, cs, map[string]any{"page": 9_000_000_000_000_000})
+	assert.Empty(t, hosts)
+	assert.EqualValues(t, 1, out["total_pages"])
+	assert.NotContains(t, out, "hint")
+
+	res := call(t, cs, "list_unidentified_hosts", map[string]any{"page": -1})
+	assert.True(t, res.IsError, "the input schema sets a minimum")
+
+	cs = connect(t, unidentifiedAPI(t, 0, 0), Options{})
+	out, hosts = unidentifiedPage(t, cs, map[string]any{})
+	assert.Empty(t, hosts)
+	assert.EqualValues(t, 0, out["total_pages"])
+}
+
+func TestListUnidentifiedHosts_Errors(t *testing.T) {
+	t.Run("list fails", func(t *testing.T) {
+		api := newFakeAPI(t)
+		api.status("GET /api/v1/hosts", http.StatusInternalServerError, "database unavailable")
+		res := call(t, connect(t, api, Options{}), "list_unidentified_hosts", map[string]any{})
+		assert.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "database unavailable")
+	})
+	t.Run("a later page of the API fails", func(t *testing.T) {
+		api := unidentifiedAPI(t, 215, 0)
+		list := api.routes["GET /api/v1/hosts"]
+		api.routes["GET /api/v1/hosts"] = func(w http.ResponseWriter, r *http.Request, body []byte) {
+			if r.URL.Query().Get("page") == "2" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			list(w, r, body)
+		}
+		res := call(t, connect(t, api, Options{}), "list_unidentified_hosts",
+			map[string]any{"limit": 25, "page": 5})
+		assert.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "500")
+	})
 }
 
 func TestSearchServices(t *testing.T) {

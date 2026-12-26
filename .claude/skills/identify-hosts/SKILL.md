@@ -40,10 +40,11 @@ Audit identifications in a Scanorama inventory and report which ones are probabl
 ## Workflow
 
 1. **Survey.** `get_network_summary`, then `list_hosts` (page size 100), following `total_pages`
-   until you have every host. `list_unidentified_hosts` returns at most 25 hosts and has no paging,
-   so for the full low-confidence set use `list_hosts` with `max_confidence`. Note the unknown and
-   low-confidence counts and the hosts that share a MAC. Say so if you audit only part of the
-   inventory.
+   until you have every host. `list_unidentified_hosts` returns at most 25 hosts a call, a page's
+   unknown ones first and then its low-confidence ones; pass `page` up to `total_pages` for the rest,
+   and read every page before changing a host, because identifying one moves later ones to earlier pages. Note the
+   unknown and low-confidence counts and the hosts that share a MAC. Say so if you audit only part of
+   the inventory.
 2. **Pick suspects.** A classification is suspect when any of these hold:
    - the device type and the evidence disagree. Example: the type comes from an OS-fingerprint guess
      while the hostname or banner says something else.
