@@ -44,8 +44,22 @@ func TestSNMPRepository_UpsertSNMPData_OK(t *testing.T) {
 		SysName: &sysName,
 	}
 
-	err := NewSNMPRepository(mockDB).UpsertSNMPData(context.Background(), d)
+	saved, err := NewSNMPRepository(mockDB).UpsertSNMPData(context.Background(), "192.0.2.7", d)
 	require.NoError(t, err)
+	assert.True(t, saved)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSNMPRepository_UpsertSNMPData_HostLeftTheAddress(t *testing.T) {
+	mockDB, mock := newMockDB(t)
+	mock.ExpectExec(`WITH held AS \(SELECT id FROM hosts WHERE id = \$1 AND ip_address = \$12::inet ` +
+		`AND NOT ip_vacated FOR SHARE\) INSERT INTO host_snmp_data`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	saved, err := NewSNMPRepository(mockDB).UpsertSNMPData(
+		context.Background(), "192.0.2.7", &HostSNMPData{HostID: uuid.New()})
+	require.NoError(t, err)
+	assert.False(t, saved)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -54,8 +68,9 @@ func TestSNMPRepository_UpsertSNMPData_NilHostID(t *testing.T) {
 
 	d := &HostSNMPData{HostID: uuid.Nil}
 
-	err := NewSNMPRepository(mockDB).UpsertSNMPData(context.Background(), d)
+	saved, err := NewSNMPRepository(mockDB).UpsertSNMPData(context.Background(), "192.0.2.7", d)
 	require.Error(t, err)
+	assert.False(t, saved)
 	assert.Contains(t, err.Error(), "host ID is required")
 
 	// DB should never be touched.
@@ -71,8 +86,9 @@ func TestSNMPRepository_UpsertSNMPData_DBError(t *testing.T) {
 
 	d := &HostSNMPData{HostID: hostID}
 
-	err := NewSNMPRepository(mockDB).UpsertSNMPData(context.Background(), d)
+	saved, err := NewSNMPRepository(mockDB).UpsertSNMPData(context.Background(), "192.0.2.7", d)
 	require.Error(t, err)
+	assert.False(t, saved)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -82,7 +98,7 @@ func TestSNMPRepository_UpsertSNMPData_NilInterfaces(t *testing.T) {
 	hostID := uuid.New()
 
 	mock.ExpectExec(`interfaces\s+= COALESCE\(\$8::jsonb, host_snmp_data\.interfaces\)`).
-		WithArgs(hostID, nil, nil, nil, nil, nil, nil, nil, nil, sqlmock.AnyArg(), nil).
+		WithArgs(hostID, nil, nil, nil, nil, nil, nil, nil, nil, sqlmock.AnyArg(), nil, "192.0.2.7").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	d := &HostSNMPData{
@@ -90,8 +106,9 @@ func TestSNMPRepository_UpsertSNMPData_NilInterfaces(t *testing.T) {
 		Interfaces: nil,
 	}
 
-	err := NewSNMPRepository(mockDB).UpsertSNMPData(context.Background(), d)
+	saved, err := NewSNMPRepository(mockDB).UpsertSNMPData(context.Background(), "192.0.2.7", d)
 	require.NoError(t, err)
+	assert.True(t, saved)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

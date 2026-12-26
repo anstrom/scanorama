@@ -49,12 +49,22 @@ func runNSEDataStorage(database *db.DB, hosts []Host) {
 			continue
 		}
 
-		for j := range h.Ports {
-			p := &h.Ports[j]
-			if p.NSE == nil {
-				continue
-			}
-			storePortNSE(ctx, bannerRepo, dbHost.ID, p)
+		storeHostNSE(ctx, bannerRepo, dbHost.ID, h)
+	}
+}
+
+// storeHostNSE writes the NSE data of a scanned host's ports, until the host no
+// longer holds the scanned address.
+func storeHostNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, h *Host) {
+	for i := range h.Ports {
+		p := &h.Ports[i]
+		if p.NSE == nil {
+			continue
+		}
+		if !storePortNSE(ctx, bannerRepo, hostID, h.Address, p) {
+			slog.Default().Info("nse storage: script output dropped, the host no longer holds the scanned address",
+				"host_id", hostID, "ip", h.Address)
+			return
 		}
 	}
 }
@@ -70,7 +80,11 @@ func hasNSEData(h *Host) bool {
 }
 
 // storePortNSE writes the NSE data for a single port to the appropriate tables.
-func storePortNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, p *Port) {
+// It returns false when the host no longer holds ip, the scanned address; a
+// failed write is logged.
+func storePortNSE(
+	ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, ip string, p *Port,
+) bool {
 	nse := p.NSE
 
 	// Persist http_title, ssh_key_fingerprint, and raw banner into port_banners.
@@ -91,20 +105,30 @@ func storePortNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID u
 		if nse.SSHKeyFingerprint != "" {
 			b.SSHKeyFingerprint = &nse.SSHKeyFingerprint
 		}
-		if err := bannerRepo.UpsertNSEPortData(ctx, b); err != nil {
-			slog.Default().Warn("nse storage: failed to upsert port banner",
-				"host_id", hostID, "port", p.Number, "error", err)
+		held, err := bannerRepo.UpsertNSEPortData(ctx, ip, b)
+		if !nseHostHeld(held, err, "port banner", b.HostID, b.Port) {
+			return false
 		}
 	}
 
 	// Persist ssl-cert data into the certificates table.
 	if nse.SSLCert != nil {
 		cert := nseToDBCert(hostID, int(p.Number), nse.SSLCert)
-		if err := bannerRepo.UpsertCertificate(ctx, cert); err != nil {
-			slog.Default().Warn("nse storage: failed to upsert certificate",
-				"host_id", hostID, "port", p.Number, "error", err)
-		}
+		held, err := bannerRepo.UpsertCertificate(ctx, ip, cert)
+		return nseHostHeld(held, err, "certificate", cert.HostID, cert.Port)
 	}
+	return true
+}
+
+// nseHostHeld returns whether the host held the scanned address when what was
+// written. A failed write is logged and does not count as a lost address.
+func nseHostHeld(held bool, err error, what string, hostID uuid.UUID, port int) bool {
+	if err != nil {
+		slog.Default().Warn("nse storage: failed to upsert "+what,
+			"host_id", hostID, "port", port, "error", err)
+		return true
+	}
+	return held
 }
 
 // nseToDBCert converts NSECertData to a db.Certificate ready for upsert.

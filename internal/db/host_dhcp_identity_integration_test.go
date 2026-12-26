@@ -93,8 +93,11 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, upsertHostIPHistory(ctx, database, hostB.ID, ipB, true))
 	devices := NewDeviceRepository(database)
-	require.NoError(t, devices.UpdateMDNSInfo(ctx, hostB.ID, MDNSInfo{Model: "Macmini9,1", OSXVersion: "23"}))
-	require.NoError(t, devices.UpdateMDNSInfo(ctx, hostB.ID, MDNSInfo{Name: "nas.local"}))
+	for _, info := range []MDNSInfo{{Model: "Macmini9,1", OSXVersion: "23"}, {Name: "nas.local"}} {
+		saved, err := devices.UpdateMDNSInfo(ctx, hostB.ID, hostB.IPAddress, info)
+		require.NoError(t, err)
+		require.True(t, saved)
+	}
 
 	// Duplicate detection finds hostB from hostA.
 	dups, err := repo.GetHostDuplicates(ctx, hostA.ID)

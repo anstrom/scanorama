@@ -83,16 +83,20 @@ func bannerVersion(value *string) *string {
 }
 
 // UpsertPortBanner inserts or replaces a port banner record.
-func (r *BannerRepository) UpsertPortBanner(ctx context.Context, b *PortBanner) error {
+//
+// Like every write below that takes ip, the address that was probed, it returns
+// false, and writes nothing, when the host no longer holds ip: the answer then
+// belongs to another host or to none.
+func (r *BannerRepository) UpsertPortBanner(ctx context.Context, ip string, b *PortBanner) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
 
-	_, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$10")+`
 		INSERT INTO port_banners
 			(id, host_id, port, protocol, raw_banner, service, service_guessed, version, scanned_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		SELECT $1, held.id, $3, $4, $5, $6, $7, $8, $9 FROM held
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			raw_banner      = EXCLUDED.raw_banner,
 			service         = EXCLUDED.service,
@@ -100,37 +104,33 @@ func (r *BannerRepository) UpsertPortBanner(ctx context.Context, b *PortBanner) 
 			version         = EXCLUDED.version,
 			scanned_at      = EXCLUDED.scanned_at`,
 		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, b.ServiceGuessed,
-		bannerVersion(b.Version), b.ScannedAt)
-	if err != nil {
-		return sanitizeDBError("upsert port banner", err)
-	}
-	return nil
+		bannerVersion(b.Version), b.ScannedAt, ip)
+	return anyRows(result, err, "upsert port banner")
 }
 
 // UpsertNSEPortData writes NSE-derived fields (http_title, ssh_key_fingerprint,
 // and optionally a raw banner) for a port. On conflict it never overwrites an
 // existing raw_banner (ZGrab2 data takes precedence), but updates NSE-specific
-// columns with any new non-null value.
-func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, b *PortBanner) error {
+// columns with any new non-null value. It writes only while the host holds ip,
+// the scanned address (see hostHoldsAddress), and returns whether it did.
+func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
 
-	_, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$9")+`
 		INSERT INTO port_banners
 			(id, host_id, port, protocol, raw_banner, http_title, ssh_key_fingerprint, scanned_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		SELECT $1, held.id, $3, $4, $5, $6, $7, $8 FROM held
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			raw_banner          = COALESCE(port_banners.raw_banner, EXCLUDED.raw_banner),
 			http_title          = COALESCE(EXCLUDED.http_title, port_banners.http_title),
 			ssh_key_fingerprint = COALESCE(EXCLUDED.ssh_key_fingerprint, port_banners.ssh_key_fingerprint),
 			scanned_at          = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.HTTPTitle, b.SSHKeyFingerprint, b.ScannedAt)
-	if err != nil {
-		return sanitizeDBError("upsert nse port data", err)
-	}
-	return nil
+		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.HTTPTitle, b.SSHKeyFingerprint,
+		b.ScannedAt, ip)
+	return anyRows(result, err, "upsert nse port data")
 }
 
 // UpsertHTTPPortData writes HTTP-specific banner fields (status code, redirect,
@@ -139,21 +139,21 @@ func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, b *PortBanner)
 // conflict it overwrites all HTTP-related columns. http_title is replaced only
 // by a new non-null title, so a title from NSE storage survives a response
 // without one; ssh_key_fingerprint is left untouched.
-func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner) error {
-	return upsertHTTPPortData(ctx, r.db, b)
+func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
+	return upsertHTTPPortData(ctx, r.db, ip, b)
 }
 
-func upsertHTTPPortData(ctx context.Context, ex execer, b *PortBanner) error {
+func upsertHTTPPortData(ctx context.Context, ex execer, ip string, b *PortBanner) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
 
-	_, err := ex.ExecContext(ctx, `
+	result, err := ex.ExecContext(ctx, withHeldHost("$2", "$13")+`
 		INSERT INTO port_banners
 			(id, host_id, port, protocol, raw_banner, service, version,
 			 http_status_code, http_redirect, http_response_headers, http_title, scanned_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		SELECT $1, held.id, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM held
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			raw_banner            = EXCLUDED.raw_banner,
 			service               = EXCLUDED.service,
@@ -165,32 +165,29 @@ func upsertHTTPPortData(ctx context.Context, ex execer, b *PortBanner) error {
 			http_title            = COALESCE(EXCLUDED.http_title, port_banners.http_title),
 			scanned_at            = EXCLUDED.scanned_at`,
 		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerVersion(b.Version),
-		b.HTTPStatusCode, bannerText(b.HTTPRedirect), b.HTTPResponseHeaders, b.HTTPTitle, b.ScannedAt)
-	if err != nil {
-		return sanitizeDBError("upsert http port data", err)
-	}
-	return nil
+		b.HTTPStatusCode, bannerText(b.HTTPRedirect), b.HTTPResponseHeaders, b.HTTPTitle, b.ScannedAt, ip)
+	return anyRows(result, err, "upsert http port data")
 }
 
 // UpsertSSHPortData writes SSH-specific banner fields (server version and host
 // key fingerprint) for a port. The service is identified from the handshake, so
 // service_guessed is cleared. On conflict it overwrites these columns but
 // leaves http_* columns untouched.
-func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, b *PortBanner) error {
-	return upsertSSHPortData(ctx, r.db, b)
+func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
+	return upsertSSHPortData(ctx, r.db, ip, b)
 }
 
-func upsertSSHPortData(ctx context.Context, ex execer, b *PortBanner) error {
+func upsertSSHPortData(ctx context.Context, ex execer, ip string, b *PortBanner) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
 
-	_, err := ex.ExecContext(ctx, `
+	result, err := ex.ExecContext(ctx, withHeldHost("$2", "$10")+`
 		INSERT INTO port_banners
 			(id, host_id, port, protocol, raw_banner, service, version,
 			 ssh_key_fingerprint, scanned_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		SELECT $1, held.id, $3, $4, $5, $6, $7, $8, $9 FROM held
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			raw_banner          = EXCLUDED.raw_banner,
 			service             = EXCLUDED.service,
@@ -199,11 +196,8 @@ func upsertSSHPortData(ctx context.Context, ex execer, b *PortBanner) error {
 			ssh_key_fingerprint = EXCLUDED.ssh_key_fingerprint,
 			scanned_at          = EXCLUDED.scanned_at`,
 		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerVersion(b.Version),
-		b.SSHKeyFingerprint, b.ScannedAt)
-	if err != nil {
-		return sanitizeDBError("upsert ssh port data", err)
-	}
-	return nil
+		b.SSHKeyFingerprint, b.ScannedAt, ip)
+	return anyRows(result, err, "upsert ssh port data")
 }
 
 // ListPortBanners returns all port banner records for a host.
@@ -260,17 +254,17 @@ const certNamesChanged = `(` + certCNChanged + `
 // change loses its DNS lookup result. The text comes from the network, so it is
 // stored without NUL and other control characters, and with invalid UTF-8
 // replaced.
-func (r *BannerRepository) UpsertCertificate(ctx context.Context, c *Certificate) error {
+func (r *BannerRepository) UpsertCertificate(ctx context.Context, ip string, c *Certificate) (bool, error) {
 	if c.ID == uuid.Nil {
 		c.ID = uuid.New()
 	}
 	c.ScannedAt = time.Now().UTC()
 
-	_, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$14")+`
 		INSERT INTO certificates
 			(id, host_id, port, subject_cn, sans, issuer, not_before, not_after,
 			 key_type, tls_version, cipher_suite, raw_banner, scanned_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		SELECT $1,held.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13 FROM held
 		ON CONFLICT (host_id, port) DO UPDATE SET
 			subject_cn   = EXCLUDED.subject_cn,
 			sans         = CASE WHEN `+certCNChanged+` OR cardinality(EXCLUDED.sans) > 0
@@ -288,11 +282,8 @@ func (r *BannerRepository) UpsertCertificate(ctx context.Context, c *Certificate
 			dns_checked_at = CASE WHEN `+certNamesChanged+` THEN NULL ELSE certificates.dns_checked_at END`,
 		c.ID, c.HostID, c.Port, bannerText(c.SubjectCN), pq.Array(bannerTexts(c.SANs)), bannerText(c.Issuer),
 		c.NotBefore, c.NotAfter, bannerText(c.KeyType), bannerText(c.TLSVersion), bannerText(c.CipherSuite),
-		bannerText(c.RawBanner), c.ScannedAt)
-	if err != nil {
-		return sanitizeDBError("upsert certificate", err)
-	}
-	return nil
+		bannerText(c.RawBanner), c.ScannedAt, ip)
+	return anyRows(result, err, "upsert certificate")
 }
 
 // scanCertRows iterates cert query rows and returns the Certificate slice.
@@ -338,11 +329,11 @@ func (r *BannerRepository) ListCertificates(ctx context.Context, hostID uuid.UUI
 
 // SetCertificateDNSNames records the result of looking up the names of c,
 // as ListCertificates returned it: the ones that resolve to the host's
-// address, possibly none. The row is left alone when its CN or SANs have
-// changed since, since the result belongs to the old names; updated is false
-// then.
+// address ip, possibly none. The row is left alone when its CN or SANs have
+// changed since, since the result belongs to the old names, and when the host no
+// longer holds ip (see hostHoldsAddress); updated is false then.
 func (r *BannerRepository) SetCertificateDNSNames(
-	ctx context.Context, c *Certificate, names []string,
+	ctx context.Context, ip string, c *Certificate, names []string,
 ) (updated bool, err error) {
 	if names == nil {
 		names = []string{}
@@ -351,21 +342,15 @@ func (r *BannerRepository) SetCertificateDNSNames(
 	if sans == nil {
 		sans = []string{}
 	}
-	result, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, withHeldHost("$1", "$6")+`
 		UPDATE certificates
 		SET dns_names = $3, dns_checked_at = NOW()
-		WHERE host_id = $1 AND port = $2
+		FROM held
+		WHERE host_id = held.id AND port = $2
 		  AND subject_cn IS NOT DISTINCT FROM $4
 		  AND COALESCE(sans, '{}') @> $5::text[] AND COALESCE(sans, '{}') <@ $5::text[]`,
-		c.HostID, c.Port, pq.Array(names), c.SubjectCN, pq.Array(sans))
-	if err != nil {
-		return false, sanitizeDBError("set certificate dns names", err)
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return false, sanitizeDBError("set certificate dns names", err)
-	}
-	return n > 0, nil
+		c.HostID, c.Port, pq.Array(names), c.SubjectCN, pq.Array(sans), ip)
+	return anyRows(result, err, "set certificate dns names")
 }
 
 // TLSDataStored reports what is stored for a TCP port from TLS: a certificate,
@@ -426,7 +411,7 @@ func (r *BannerRepository) ReplaceTLSWithSSH(
 // stores nmap's script output, which happens during the banner grabs.
 func (r *BannerRepository) replaceTLSData(
 	ctx context.Context, ip string, grabStarted time.Time, b *PortBanner,
-	upsert func(context.Context, execer, *PortBanner) error,
+	upsert func(context.Context, execer, string, *PortBanner) (bool, error),
 ) (TLSReplacement, error) {
 	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
@@ -467,7 +452,8 @@ func (r *BannerRepository) replaceTLSData(
 	if err := clearHTTPSBanner(ctx, tx, b, grabStarted); err != nil {
 		return 0, err
 	}
-	if err := upsert(ctx, tx, b); err != nil {
+	// The lock above answers for the address here too.
+	if _, err := upsert(ctx, tx, ip, b); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -598,17 +584,16 @@ func (r *BannerRepository) IsExtendedProbeDone(ctx context.Context, hostID uuid.
 }
 
 // MarkExtendedProbeDone records that extended protocol probing has been
-// attempted for the given host/port pair. Inserts a minimal row if none
+// attempted for the given host/port pair at ip. Inserts a minimal row if none
 // exists; otherwise sets extended_probe_done = true on the existing row.
-func (r *BannerRepository) MarkExtendedProbeDone(ctx context.Context, hostID uuid.UUID, port int) error {
-	_, err := r.db.ExecContext(ctx, `
+func (r *BannerRepository) MarkExtendedProbeDone(
+	ctx context.Context, hostID uuid.UUID, ip string, port int,
+) (bool, error) {
+	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$6")+`
 		INSERT INTO port_banners (id, host_id, port, protocol, extended_probe_done, scanned_at)
-		VALUES ($1, $2, $3, $4, true, $5)
+		SELECT $1, held.id, $3, $4, true, $5 FROM held
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			extended_probe_done = true`,
-		uuid.New(), hostID, port, ProtocolTCP, time.Now().UTC())
-	if err != nil {
-		return sanitizeDBError("mark extended probe done", err)
-	}
-	return nil
+		uuid.New(), hostID, port, ProtocolTCP, time.Now().UTC(), ip)
+	return anyRows(result, err, "mark extended probe done")
 }

@@ -655,8 +655,8 @@ func TestHostRepository_SNMPNamesIntegration(t *testing.T) {
 	f := setupDNSZoneFixture(t, database)
 	sysName := "core-sw"
 	snmp := NewSNMPRepository(database)
-	require.NoError(t, snmp.UpsertSNMPData(ctx, &HostSNMPData{HostID: f.inNetHost, SysName: &sysName}))
-	require.NoError(t, snmp.UpsertSNMPData(ctx, &HostSNMPData{HostID: f.outNetHost}))
+	requireHeld(t)(snmp.UpsertSNMPData(ctx, "127.77.1.10", &HostSNMPData{HostID: f.inNetHost, SysName: &sysName}))
+	requireHeld(t)(snmp.UpsertSNMPData(ctx, "127.77.2.10", &HostSNMPData{HostID: f.outNetHost}))
 
 	listed, _, err := NewHostRepository(database).ListHosts(ctx, &HostFilters{Network: "127.77.0.0/16"}, 0, 10)
 	require.NoError(t, err)

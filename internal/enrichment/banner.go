@@ -118,6 +118,9 @@ type BannerGrabber struct {
 	// mapAddr changes the address each connection is made to. Tests set it to
 	// give a listener on loopback another address; otherwise it is nil.
 	mapAddr func(addr string) string
+
+	// movedHosts has the IDs of the hosts that logMoved has logged.
+	movedHosts sync.Map
 }
 
 // NewBannerGrabber creates a new BannerGrabber.
@@ -248,27 +251,45 @@ func (g *BannerGrabber) probeUnknown(ctx context.Context, t BannerTarget, port i
 	addr := net.JoinHostPort(t.IP, strconv.Itoa(port))
 
 	if err := g.grabZGrabHTTP(ctx, t, port); err == nil {
-		g.markProbeDone(ctx, t.HostID, port)
+		g.markProbeDone(ctx, t, port)
 		return
 	}
 	if err := g.grabZGrabHTTPS(ctx, t, port); err == nil {
-		g.markProbeDone(ctx, t.HostID, port)
+		g.markProbeDone(ctx, t, port)
 		return
 	}
 	if err := g.grabZGrabSSH(ctx, t, port, addr); err == nil {
-		g.markProbeDone(ctx, t.HostID, port)
+		g.markProbeDone(ctx, t, port)
 		return
 	}
 	g.grabPlain(ctx, t, port, addr, stored)
-	g.markProbeDone(ctx, t.HostID, port)
+	g.markProbeDone(ctx, t, port)
 }
 
 // markProbeDone calls MarkExtendedProbeDone and logs a warning on failure.
 // Probe results are already stored; this is best-effort bookkeeping.
-func (g *BannerGrabber) markProbeDone(ctx context.Context, hostID uuid.UUID, port int) {
-	if err := g.repo.MarkExtendedProbeDone(ctx, hostID, port); err != nil {
-		g.logger.Warn("failed to mark extended probe done",
-			"host_id", hostID, "port", port, "error", err)
+func (g *BannerGrabber) markProbeDone(ctx context.Context, t BannerTarget, port int) {
+	held, err := g.repo.MarkExtendedProbeDone(ctx, t.HostID, t.IP, port)
+	g.logStored(t, port, "failed to mark extended probe done", held, err)
+}
+
+// logStored logs what went wrong with a write: its error, with the message
+// failure, or that the host no longer holds the probed address (held is false).
+func (g *BannerGrabber) logStored(t BannerTarget, port int, failure string, held bool, err error) {
+	switch {
+	case err != nil:
+		g.logger.Warn(failure, "host_id", t.HostID, "host", t.IP, "port", port, "error", err)
+	case !held:
+		g.logMoved(t)
+	}
+}
+
+// logMoved logs that a host lost the probed address during the grab, so that its
+// answers are dropped: once for each host, not for each of its ports.
+func (g *BannerGrabber) logMoved(t BannerTarget) {
+	if _, logged := g.movedHosts.LoadOrStore(t.HostID, true); !logged {
+		g.logger.Info("banner grab: answers dropped, the host no longer holds the probed address",
+			"host_id", t.HostID, "ip", t.IP)
 	}
 }
 
@@ -345,10 +366,8 @@ func (g *BannerGrabber) storePlainBanner(ctx context.Context, t BannerTarget, ba
 	}
 	banner.HostID = t.HostID
 	banner.Protocol = db.ProtocolTCP
-	if err := g.repo.UpsertPortBanner(ctx, banner); err != nil {
-		g.logger.Warn("failed to store port banner",
-			"host", t.IP, "port", banner.Port, "error", err)
-	}
+	held, err := g.repo.UpsertPortBanner(ctx, t.IP, banner)
+	g.logStored(t, banner.Port, "failed to store port banner", held, err)
 }
 
 // identifyPlainService names the service behind a plain TCP banner. Fingerprint
@@ -428,10 +447,8 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 	summary := fmt.Sprintf("TLS %s CN=%s", tlsVer, leaf.Subject.CommonName)
 	cert.RawBanner = &summary
 
-	if err := g.repo.UpsertCertificate(ctx, cert); err != nil {
-		g.logger.Warn("failed to store certificate",
-			"host", t.IP, "port", port, "error", err)
-	}
+	held, err := g.repo.UpsertCertificate(ctx, t.IP, cert)
+	g.logStored(t, port, "failed to store certificate", held, err)
 
 	// Also store a banner entry for this port.
 	svc := serviceHTTPS
@@ -442,10 +459,8 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 		Service:   &svc,
 		RawBanner: &summary,
 	}
-	if err := g.repo.UpsertPortBanner(ctx, banner); err != nil {
-		g.logger.Warn("failed to store TLS banner",
-			"host", t.IP, "port", port, "error", err)
-	}
+	held, err = g.repo.UpsertPortBanner(ctx, t.IP, banner)
+	g.logStored(t, port, "failed to store TLS banner", held, err)
 	return outcome
 }
 
@@ -664,10 +679,8 @@ func (g *BannerGrabber) grabZGrabSSH(ctx context.Context, t BannerTarget, port i
 
 // storeSSHBanner stores a banner from scanSSH.
 func (g *BannerGrabber) storeSSHBanner(ctx context.Context, t BannerTarget, banner *db.PortBanner) {
-	if err := g.repo.UpsertSSHPortData(ctx, banner); err != nil {
-		g.logger.Warn("failed to store SSH banner",
-			"host", t.IP, "port", banner.Port, "error", err)
-	}
+	held, err := g.repo.UpsertSSHPortData(ctx, t.IP, banner)
+	g.logStored(t, banner.Port, "failed to store SSH banner", held, err)
 }
 
 // scanSSH probes an SSH port using zgrab2's SSH library and returns its banner.
@@ -846,10 +859,8 @@ func (g *BannerGrabber) storeZGrabCert(ctx context.Context, t BannerTarget, port
 	summary := buildTLSSummary(cert)
 	cert.RawBanner = &summary
 
-	if err := g.repo.UpsertCertificate(ctx, cert); err != nil {
-		g.logger.Warn("failed to store zgrab certificate",
-			"host", t.IP, "port", port, "error", err)
-	}
+	held, err := g.repo.UpsertCertificate(ctx, t.IP, cert)
+	g.logStored(t, port, "failed to store zgrab certificate", held, err)
 }
 
 // storeZGrabHTTPBanner stores the banner of a zgrab2 HTTP result, if it has a
@@ -865,10 +876,8 @@ func (g *BannerGrabber) storeZGrabHTTPBanner(
 
 // storeHTTPBanner stores a banner from zgrabHTTPBanner.
 func (g *BannerGrabber) storeHTTPBanner(ctx context.Context, t BannerTarget, banner *db.PortBanner) {
-	if err := g.repo.UpsertHTTPPortData(ctx, banner); err != nil {
-		g.logger.Warn("failed to store HTTP banner",
-			"host", t.IP, "port", banner.Port, "error", err)
-	}
+	held, err := g.repo.UpsertHTTPPortData(ctx, t.IP, banner)
+	g.logStored(t, banner.Port, "failed to store HTTP banner", held, err)
 }
 
 // zgrabHTTPBanner extracts HTTP response fields from a zgrab2 HTTP result, which

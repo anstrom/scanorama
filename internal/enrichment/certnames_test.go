@@ -25,7 +25,9 @@ func (f *fakeCertNameStore) ListCertificates(context.Context, uuid.UUID) ([]*db.
 	return f.certs, f.listErr
 }
 
-func (f *fakeCertNameStore) SetCertificateDNSNames(_ context.Context, c *db.Certificate, names []string) (bool, error) {
+func (f *fakeCertNameStore) SetCertificateDNSNames(
+	_ context.Context, _ string, c *db.Certificate, names []string,
+) (bool, error) {
 	if f.set == nil {
 		f.set = map[int][]string{}
 	}

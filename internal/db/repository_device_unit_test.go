@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -234,22 +235,6 @@ func TestDeviceRepository_ListDevices_ReturnsRows(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── UpdateMDNSName ────────────────────────────────────────────────────────
-
-func TestDeviceRepository_UpdateMDNSName_Success(t *testing.T) {
-	db, mock := newMockDB(t)
-	hostID := uuid.New()
-
-	mock.ExpectExec(`UPDATE hosts SET mdns_name`).
-		WithArgs(hostID, "myphone.local", "", "").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := NewDeviceRepository(db).UpdateMDNSName(context.Background(), hostID, "myphone.local")
-
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 // ── FindDeviceByMAC ───────────────────────────────────────────────────────
 
 func TestDeviceRepository_FindDeviceByMAC_Found(t *testing.T) {
@@ -337,15 +322,31 @@ func TestDeviceRepository_GetDeviceDetail_HostDeviceTypes(t *testing.T) {
 
 func TestDeviceRepository_UpdateMDNSInfo(t *testing.T) {
 	db, mock := newMockDB(t)
-	id := uuid.New()
-	repo := NewDeviceRepository(db)
+	id, ip := uuid.New(), IPAddr{IP: net.ParseIP("192.0.2.7")}
+	ctx, repo := context.Background(), NewDeviceRepository(db)
 	const update = `UPDATE hosts SET mdns_name = COALESCE.*` +
-		`mdns_model = COALESCE.*mdns_osxvers = COALESCE.*WHERE id = \$1`
-	mock.ExpectExec(update).WithArgs(id, "mac.local", "Mac14,2", "23").WillReturnResult(sqlmock.NewResult(0, 1))
-	require.NoError(t, repo.UpdateMDNSInfo(context.Background(), id, MDNSInfo{
-		Name: "mac.local", Model: "Mac14,2", OSXVersion: "23",
-	}))
-	mock.ExpectExec(update).WithArgs(id, "", "iPad13,4", "").WillReturnError(fmt.Errorf("write failed"))
-	require.Error(t, repo.UpdateMDNSInfo(context.Background(), id, MDNSInfo{Model: "iPad13,4"}))
+		`mdns_model = COALESCE.*mdns_osxvers = COALESCE.*` +
+		`WHERE id = \$1 AND ip_address = \$2::inet AND NOT ip_vacated`
+	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "mac.local", "Mac14,2", "23").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	saved, err := repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Name: "mac.local", Model: "Mac14,2", OSXVersion: "23"})
+	require.NoError(t, err)
+	assert.True(t, saved)
+
+	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "", "iPad13,4", "").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	saved, err = repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Model: "iPad13,4"})
+	require.NoError(t, err)
+	assert.False(t, saved, "the host no longer holds the address")
+
+	for _, failure := range []func(*sqlmock.ExpectedExec){
+		func(e *sqlmock.ExpectedExec) { e.WillReturnError(fmt.Errorf("write failed")) },
+		func(e *sqlmock.ExpectedExec) { e.WillReturnResult(sqlmock.NewErrorResult(fmt.Errorf("no count"))) },
+	} {
+		failure(mock.ExpectExec(update))
+		saved, err = repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Model: "iPad13,4"})
+		require.Error(t, err)
+		assert.False(t, saved)
+	}
 	require.NoError(t, mock.ExpectationsWereMet())
 }
