@@ -29,3 +29,17 @@ func TestVirtualRouterProtocol(t *testing.T) {
 	}
 	assert.Empty(t, VirtualRouterProtocol(nil))
 }
+
+// Every prefix handed out for matching elsewhere is one the classifier knows,
+// and holds nothing that would need escaping in a SQL pattern.
+func TestVirtualRouterPrefixes(t *testing.T) {
+	const fullMAC = "00:00:00:00:00:00"
+	prefixes := VirtualRouterPrefixes()
+	require.Len(t, prefixes, 9)
+	for _, prefix := range prefixes {
+		assert.Regexp(t, `^[0-9a-f:]+$`, prefix)
+		hw, err := net.ParseMAC(prefix + fullMAC[len(prefix):])
+		require.NoError(t, err, prefix)
+		assert.NotEmpty(t, VirtualRouterProtocol(hw), prefix)
+	}
+}
