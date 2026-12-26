@@ -490,6 +490,76 @@ func TestDiscoveryDHCP_MoveAndSwap(t *testing.T) {
 	assert.False(t, swapped2.IPVacated)
 }
 
+// A merge is not a sighting: the address history keeps the times at which
+// sweeps saw the two records. A row both records have for one address takes
+// the earlier first and the later last time, and a record without history gets
+// a row with the time of the merge.
+func TestMergeHosts_KeepsAddressHistoryTimes(t *testing.T) {
+	database := newHostScratchDB(t)
+	ctx := context.Background()
+	repo := NewHostRepository(database)
+	const targetIP, sourceIP, sharedIP, unseenIP = "198.18.177.80", "198.18.177.81", "198.18.177.82", "198.18.177.83"
+	targetID, sourceID, unseenID, vacatedID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	_, err := database.ExecContext(ctx, `
+		INSERT INTO hosts (id, ip_address, status, first_seen, last_seen)
+		VALUES ($1, $2, 'up', NOW() - INTERVAL '9 days', NOW() - INTERVAL '1 hour'),
+		       ($3, $4, 'up', NOW() - INTERVAL '20 days', NOW() - INTERVAL '10 days'),
+		       ($5, $6, 'up', NOW() - INTERVAL '30 days', NOW() - INTERVAL '25 days')`,
+		targetID, targetIP, sourceID, sourceIP, unseenID, unseenIP)
+	require.NoError(t, err)
+	// An older record at the target's address that no sweep ever saw.
+	_, err = database.ExecContext(ctx, `
+		INSERT INTO hosts (id, ip_address, ip_vacated, status, first_seen, last_seen)
+		VALUES ($1, $2, TRUE, 'gone', NOW() - INTERVAL '40 days', NOW() - INTERVAL '35 days')`,
+		vacatedID, targetIP)
+	require.NoError(t, err)
+	// Hours ago: first and last sighting of each address. The target and the
+	// source were both seen at sharedIP, the source both earlier and later.
+	_, err = database.ExecContext(ctx, `
+		INSERT INTO host_ip_history (host_id, ip_address, first_seen, last_seen, is_current)
+		SELECT v.host_id, v.ip::inet, NOW() - v.first_hours * INTERVAL '1 hour',
+		       NOW() - v.last_hours * INTERVAL '1 hour', v.is_current
+		FROM (VALUES ($1::uuid, $2, 200, 2, TRUE), ($1, $5, 400, 300, FALSE),
+		             ($3::uuid, $4, 480, 240, TRUE), ($3, $5, 600, 250, FALSE)
+		) AS v(host_id, ip, first_hours, last_hours, is_current)`,
+		targetID, targetIP, sourceID, sourceIP, sharedIP)
+	require.NoError(t, err)
+
+	type row struct {
+		IP         string `db:"ip"`
+		FirstHours int    `db:"first_hours"`
+		LastHours  int    `db:"last_hours"`
+		IsCurrent  bool   `db:"is_current"`
+	}
+	history := func() []row {
+		var rows []row
+		require.NoError(t, database.SelectContext(ctx, &rows, `
+			SELECT host(ip_address) AS ip, is_current,
+			       ROUND(EXTRACT(EPOCH FROM (NOW() - first_seen)) / 3600)::int AS first_hours,
+			       ROUND(EXTRACT(EPOCH FROM (NOW() - last_seen)) / 3600)::int AS last_hours
+			FROM host_ip_history WHERE host_id = $1 ORDER BY ip_address`, targetID))
+		return rows
+	}
+
+	_, err = repo.MergeHosts(ctx, targetID, sourceID)
+	require.NoError(t, err)
+	folded := []row{
+		{IP: targetIP, FirstHours: 200, LastHours: 2, IsCurrent: true},
+		{IP: sourceIP, FirstHours: 480, LastHours: 240},
+		{IP: sharedIP, FirstHours: 600, LastHours: 250},
+	}
+	assert.Equal(t, folded, history())
+
+	// The record without history shares the target's address, which has one.
+	_, err = repo.MergeHosts(ctx, targetID, vacatedID)
+	require.NoError(t, err)
+	assert.Equal(t, folded, history())
+
+	_, err = repo.MergeHosts(ctx, targetID, unseenID)
+	require.NoError(t, err)
+	assert.Equal(t, append(folded, row{IP: unseenIP}), history())
+}
+
 // A merged host that takes over the source's address takes its misses too, so
 // one silent sweep cannot mark it gone for misses at its old address (#1768).
 func TestMergeHosts_AdoptedAddressKeepsItsMisses(t *testing.T) {

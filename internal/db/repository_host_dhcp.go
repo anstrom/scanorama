@@ -591,14 +591,10 @@ func lockMergePair(
 func mergeHostHistoryAndMACs(
 	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow,
 ) error {
-	// Ensure both hosts' current IPs exist in IP history before folding.
-	if err := upsertHostIPHistory(ctx, tx, target.id, target.ip, !target.ipVacated); err != nil {
-		return err
-	}
-	if err := upsertHostIPHistory(ctx, tx, source.id, source.ip, false); err != nil {
-		return err
-	}
-
+	// Fold the source's history onto the target first. Only an address that
+	// neither host has a row for then gets one, with the time of the merge:
+	// that time must not replace what a sweep recorded for the other host at
+	// an address the two share.
 	const copyIPHistory = `
 		INSERT INTO host_ip_history (host_id, ip_address, first_seen, last_seen, is_current)
 		SELECT $1, ip_address, first_seen, last_seen, FALSE
@@ -609,6 +605,12 @@ func mergeHostHistoryAndMACs(
 			last_seen  = GREATEST(host_ip_history.last_seen, EXCLUDED.last_seen)`
 	if _, err := tx.ExecContext(ctx, copyIPHistory, target.id, source.id); err != nil {
 		return sanitizeDBError("merge host ip history", err)
+	}
+	if err := ensureHostIPHistory(ctx, tx, target.id, target.ip, !target.ipVacated); err != nil {
+		return err
+	}
+	if err := ensureHostIPHistory(ctx, tx, target.id, source.ip, false); err != nil {
+		return err
 	}
 
 	if source.mac.Valid && source.mac.String != "" {
@@ -874,6 +876,26 @@ func upsertHostIPHistory(
 			is_current = CASE WHEN EXCLUDED.is_current THEN TRUE ELSE host_ip_history.is_current END`
 	if _, err := q.ExecContext(ctx, query, hostID, ipStr, isCurrent); err != nil {
 		return sanitizeDBError("upsert host ip history", err)
+	}
+	return nil
+}
+
+// ensureHostIPHistory gives the host a merge keeps a history row for an
+// address of one of the two records, and marks the row current when asked.
+// Unlike upsertHostIPHistory it leaves the times of a row that exists alone:
+// they say when the host was seen at the address, and a merge is not a
+// sighting. It is called after the source's history is folded in, so only an
+// address neither record has a row for gets one with the time of the merge.
+func ensureHostIPHistory(
+	ctx context.Context, q sqlx.ExtContext, hostID uuid.UUID, ipStr string, isCurrent bool,
+) error {
+	const query = `
+		INSERT INTO host_ip_history (host_id, ip_address, first_seen, last_seen, is_current)
+		VALUES ($1, $2::inet, NOW(), NOW(), $3)
+		ON CONFLICT (host_id, ip_address) DO UPDATE SET
+			is_current = CASE WHEN EXCLUDED.is_current THEN TRUE ELSE host_ip_history.is_current END`
+	if _, err := q.ExecContext(ctx, query, hostID, ipStr, isCurrent); err != nil {
+		return sanitizeDBError("ensure host ip history", err)
 	}
 	return nil
 }
