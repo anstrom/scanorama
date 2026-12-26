@@ -225,7 +225,7 @@ api:
 
   # TLS/HTTPS configuration
   tls:
-    # Enable HTTPS
+    # Serve HTTPS instead of HTTP; the server does not start unless both files below load
     enabled: false
 
     # Path to TLS certificate file
@@ -233,9 +233,6 @@ api:
 
     # Path to TLS private key file
     key_file: "/etc/scanorama/tls/server.key"
-
-    # Path to CA certificate file (optional)
-    ca_file: "/etc/scanorama/tls/ca.crt"
 
   # API authentication. Authentication is OFF unless auth_enabled is true:
   # set it and list keys before exposing the API beyond localhost.

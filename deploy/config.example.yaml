@@ -47,7 +47,7 @@ api:
   rate_limit_requests: 300
   rate_limit_window: 1m
   # trusted_proxies: ["127.0.0.1"]  # your reverse proxy, so rate limits key on the real client; default: none
-  tls:
+  tls:                          # serve HTTPS from scanorama itself; see docs/DEPLOYMENT.md
     enabled: false
     cert_file: ""
     key_file: ""

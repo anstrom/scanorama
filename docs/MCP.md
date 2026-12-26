@@ -19,7 +19,9 @@ other CLI commands.
 | `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network |
 
-Without `--server`, `scanorama mcp` uses the API address from the config file.
+Without `--server`, `scanorama mcp` uses `SCANORAMA_SERVER_URL`, or else the API address from the config file.
+If the server's certificate comes from a private CA, set `SCANORAMA_CA_FILE` to the CA's PEM file in the client's
+environment; see [TLS](DEPLOYMENT.md#tls).
 
 ## Remember a product on this installation
 

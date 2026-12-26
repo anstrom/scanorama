@@ -293,14 +293,17 @@ REST API server settings including bind address, timeouts, TLS, authentication, 
 
 Nested under `api.tls`.
 
-> **Note:** These settings currently have no effect on the API server, which serves plain HTTP. Terminate TLS at a [reverse proxy](DEPLOYMENT.md#tls) instead. The `scanorama` client commands use `https` when `enabled` is `true`.
+With `enabled: true` the API server serves HTTPS (TLS 1.2 or later) on `port` and no plain HTTP. It refuses to
+start when the certificate or key is missing, unreadable, invalid, or they do not belong together. With a certificate
+outside its validity period it starts and logs a warning. See
+[TLS](DEPLOYMENT.md#tls) for file permissions, renewal, and how clients trust a private CA.
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
-| Enabled | `enabled` | bool | `false` | Enable TLS termination in the API server. |
-| Certificate File | `cert_file` | string | *(empty)* | Path to the PEM-encoded server certificate. **Required** when TLS is enabled. |
-| Key File | `key_file` | string | *(empty)* | Path to the PEM-encoded private key. **Required** when TLS is enabled. |
-| CA File | `ca_file` | string | *(empty)* | Path to a CA certificate for mutual TLS client authentication (optional). |
+| Enabled | `enabled` | bool | `false` | Serve HTTPS instead of HTTP. |
+| Certificate File | `cert_file` | string | *(empty)* | Path to the PEM-encoded server certificate, followed by any intermediate certificates. Use an absolute path. **Required** when TLS is enabled. |
+| Key File | `key_file` | string | *(empty)* | Path to the PEM-encoded, unencrypted private key. Use an absolute path. **Required** when TLS is enabled. |
+| CA File | `ca_file` | string | *(empty)* | Not supported: client certificate authentication does not exist, so the server refuses to start when this is set and TLS is enabled. Leave it empty. To make clients trust a private CA, set `SCANORAMA_CA_FILE` for them. |
 
 #### Authentication Settings
 
@@ -317,7 +320,7 @@ no credential is kept in browser storage; WebSocket connections authenticate wit
 last 12 hours, or 30 days with "Remember on this device", and end when their API key is revoked or removed
 from `api_keys`. The cookie is marked `Secure` when the UI is served over HTTPS (directly or behind a proxy
 that sets `X-Forwarded-Proto: https`); on plain HTTP the key and the session cookie cross the network
-unencrypted, so terminate TLS in front of scanorama when it is reachable beyond a trusted host. Web UI
+unencrypted, so enable `api.tls` or terminate TLS in front of scanorama when it is reachable beyond a trusted host. Web UI
 sessions need the database. A dedicated key for the UI (`scanorama apikeys create`) can be revoked without
 affecting scripts.
 
@@ -476,7 +479,6 @@ api:
     enabled: false
     cert_file: ""
     key_file: ""
-    ca_file: ""
 
   auth_enabled: false
   api_keys: []
@@ -673,6 +675,9 @@ Skipped when `api.tls.enabled` is `false`.
 |------|-------|
 | `cert_file` must not be empty | `TLS certificate file is required when TLS is enabled` |
 | `key_file` must not be empty | `TLS key file is required when TLS is enabled` |
+| `ca_file` must be empty | `client certificate authentication is not supported, remove this setting; clients that need a private CA use SCANORAMA_CA_FILE` |
+
+The certificate and key are read when the API server starts, not here, because client commands load the same file and may not be allowed to read the key.
 
 ### Logging Validation (`validateLogging`)
 
@@ -700,7 +705,7 @@ An invalid file is rejected as a whole, and the daemon keeps its current setting
 | `api.*`, except those listed below | Applied. The API server is rebuilt. |
 | `scanning.worker_pool_size`, `scanning.max_concurrent_targets`, `scanning.scan_mode`, `scanning.nmap_min_version` | Applied. The API server is rebuilt. |
 | `database.*`, `logging.level`, `logging.format`, `logging.output`, `daemon.pid_file`, `daemon.work_dir`, `daemon.user`, `daemon.group` | Not applied until the daemon is restarted. |
-| `api.tls.*`, `api.request_timeout`, `api.max_request_size`, `discovery.*`, `logging.rotation.*`, `logging.structured`, `logging.request_logging`, `daemon.daemonize`, `daemon.shutdown_timeout`, and the remaining `scanning.*` settings | None. The daemon does not use these settings, not even after a restart. |
+| `api.tls.ca_file`, `api.request_timeout`, `api.max_request_size`, `discovery.*`, `logging.rotation.*`, `logging.structured`, `logging.request_logging`, `daemon.daemonize`, `daemon.shutdown_timeout`, and the remaining `scanning.*` settings | None. The daemon does not use these settings, not even after a restart. |
 
 The daemon log names the changed settings in each group, without their values:
 
@@ -709,9 +714,11 @@ Configuration reloaded, applied: api.api_keys, api.rate_limit_requests
 WARNING: not applied until the daemon is restarted: logging.level
 ```
 
-Rebuilding the API server stops running scans and discoveries and drops open connections, as a restart does. If the new server cannot start, for example because its port is in use, the daemon goes back to the previous settings and logs the error. If the previous server cannot start either, the API stays down until the next successful reload or a restart.
+Rebuilding the API server stops running scans and discoveries and drops open connections, as a restart does. If the new server cannot start, for example because its port is in use, the daemon goes back to the previous settings and TLS certificate and logs the error. If the previous server cannot start either, the API stays down until the next successful reload or a restart.
 
-A reload compares the settings in the config file only. It does not notice new contents of `api.oidc.client_secret_file`, and environment variables keep the values they had when the process started.
+A reload also reads the files named by `api.tls.cert_file` and `api.tls.key_file` again, so it picks up a renewed certificate even when no setting changed. The new certificate is used for new connections; the API server is not rebuilt, and running scans continue. If the files cannot be loaded, or hold a certificate outside its validity period while the current one is valid, the daemon logs the error and keeps the certificate and settings it has.
+
+Otherwise a reload compares only the settings in the config file. It does not notice new contents of `api.oidc.client_secret_file`, and environment variables keep the values they had when the process started.
 
 ### Settings on the Admin page
 

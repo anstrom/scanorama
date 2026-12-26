@@ -9,7 +9,8 @@ interactive API documentation, open `/swagger/` on any running Scanorama instanc
 
 Most CLI commands (`networks`, `discover`, `scan`, `schedule`, `hosts`, `profiles`) talk to a
 running Scanorama server over its REST API and require `SCANORAMA_API_KEY` when authentication is
-enabled.
+enabled. They use the API address in the config file unless `SCANORAMA_SERVER_URL` is set. For an HTTPS
+server with a certificate from a private CA, set `SCANORAMA_CA_FILE`; see [TLS](DEPLOYMENT.md#tls).
 
 ### API Keys
 
