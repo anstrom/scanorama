@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -48,13 +50,16 @@ func TestHealthHandler_DatabaseUp(t *testing.T) {
 
 func TestHealthHandler_DatabaseDown(t *testing.T) {
 	s, mock := healthServer(t)
+	var logged bytes.Buffer
+	s.logger = slog.New(slog.NewTextHandler(&logged, nil))
 	mock.ExpectPing().WillReturnError(errors.New("connection refused"))
 
 	code, body := getHealth(t, s)
 
 	assert.Equal(t, http.StatusServiceUnavailable, code)
 	assert.Equal(t, "unhealthy", body["status"])
-	assert.Equal(t, "failed: connection refused", body["checks"].(map[string]any)["database"])
+	assert.Equal(t, map[string]any{"database": "failed"}, body["checks"])
+	assert.Contains(t, logged.String(), "connection refused")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
