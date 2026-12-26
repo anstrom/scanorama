@@ -1,0 +1,103 @@
+package scanning
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// A host can lose its address between the lookup by address and the write of its
+// script output, which is no longer its output then (#1940).
+func TestStoreHostNSE_AddressChangedAfterLookup(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := context.Background()
+	const ip = "2001:db8:1940::10"
+
+	for name, tc := range map[string]struct {
+		update string
+		kept   bool
+	}{
+		"kept its address": {`UPDATE hosts SET status = 'up' WHERE id = $1`, true},
+		"moved":            {`UPDATE hosts SET ip_address = ip_address + 1 WHERE id = $1`, false},
+		"marked vacated":   {`UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			id := uuid.New()
+			_, err := database.ExecContext(ctx,
+				`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, 'up')`, id, ip)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				_, err := database.ExecContext(context.Background(), `DELETE FROM hosts WHERE id = $1`, id)
+				assert.NoError(t, err)
+			})
+			_, err = database.ExecContext(ctx, tc.update, id)
+			require.NoError(t, err)
+
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+
+			repo := db.NewBannerRepository(database)
+			storeHostNSE(ctx, repo, id, &Host{Address: ip, Status: "up", Ports: []Port{
+				{Number: 80, Protocol: "tcp", State: "open", NSE: &NSEData{HTTPTitle: "Example"}},
+				{Number: 443, Protocol: "tcp", State: "open", NSE: &NSEData{
+					HTTPTitle: "Example", SSLCert: &NSECertData{SubjectCN: "web.example.com"},
+				}},
+				{Number: 8443, Protocol: "tcp", State: "open", NSE: &NSEData{
+					SSLCert: &NSECertData{SubjectCN: "admin.example.com"},
+				}},
+			}})
+
+			banners, err := repo.ListPortBanners(ctx, id)
+			require.NoError(t, err)
+			certs, err := repo.ListCertificates(ctx, id)
+			require.NoError(t, err)
+			const dropped = "no longer holds the scanned address"
+			if tc.kept {
+				assert.Len(t, banners, 2)
+				assert.Len(t, certs, 2)
+				assert.NotContains(t, logs.String(), dropped)
+			} else {
+				assert.Empty(t, banners)
+				assert.Empty(t, certs)
+				assert.Equal(t, 1, strings.Count(logs.String(), dropped), logs.String())
+				assert.Contains(t, logs.String(), "host_id="+id.String())
+			}
+			assert.NotContains(t, logs.String(), "level=WARN")
+		})
+	}
+}
+
+// A write that fails says nothing about the address: it is logged as a failure,
+// and the other writes are still tried.
+func TestStoreHostNSE_FailedWriteIsNotADrop(t *testing.T) {
+	database := setupTestDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	storeHostNSE(ctx, db.NewBannerRepository(database), uuid.New(), &Host{
+		Address: "2001:db8:1940::20", Status: "up", Ports: []Port{
+			{Number: 443, Protocol: "tcp", State: "open", NSE: &NSEData{
+				HTTPTitle: "Example", SSLCert: &NSECertData{SubjectCN: "web.example.com"},
+			}},
+			{Number: 80, Protocol: "tcp", State: "open", NSE: &NSEData{HTTPTitle: "Example"}},
+		}})
+
+	assert.Equal(t, 2, strings.Count(logs.String(), "failed to upsert port banner"), logs.String())
+	assert.Equal(t, 1, strings.Count(logs.String(), "failed to upsert certificate"), logs.String())
+	assert.NotContains(t, logs.String(), "no longer holds")
+}

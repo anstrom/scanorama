@@ -57,6 +57,15 @@ var probeWrites = map[string]probeWrite{
 		},
 		bannerStored,
 	},
+	"script output": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			title := "Example"
+			return NewBannerRepository(database).UpsertNSEPortData(ctx, ip, &PortBanner{
+				HostID: id, Port: 80, Protocol: ProtocolTCP, HTTPTitle: &title,
+			})
+		},
+		`SELECT EXISTS (SELECT 1 FROM port_banners WHERE host_id = $1 AND http_title IS NOT NULL)`,
+	},
 	"extended probe mark": {
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
 			return NewBannerRepository(database).MarkExtendedProbeDone(ctx, id, ip, 9000)

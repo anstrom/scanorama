@@ -135,7 +135,7 @@ func TestReplaceTLSData_KeepsNewerCertificate(t *testing.T) {
 	storeTLSData(t, repo, hostID, ip, 8443)
 	grabStarted = time.Now()
 	title := "Title from nmap"
-	require.NoError(t, repo.UpsertNSEPortData(ctx, &PortBanner{
+	requireHeld(t)(repo.UpsertNSEPortData(ctx, ip, &PortBanner{
 		HostID: hostID, Port: 8443, Protocol: ProtocolTCP, HTTPTitle: &title}))
 	outcome, err = repo.ReplaceTLSWithHTTP(ctx, ip, grabStarted, plainBanner(hostID, 8443, "http"))
 	require.NoError(t, err)
@@ -272,9 +272,9 @@ func TestReplaceTLSData_WithOtherEnrichment(t *testing.T) {
 			return held(repo.UpsertHTTPPortData(ctx, ip, plainBanner(hostID, port, https)))
 		},
 		"script output": func(ctx context.Context) error {
-			return repo.UpsertNSEPortData(ctx, &PortBanner{
+			return held(repo.UpsertNSEPortData(ctx, ip, &PortBanner{
 				HostID: hostID, Port: port, Protocol: ProtocolTCP, HTTPTitle: &title,
-			})
+			}))
 		},
 		"DNS records":       writeDNS,
 		"DNS records again": writeDNS,
