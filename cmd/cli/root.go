@@ -25,8 +25,7 @@ const (
 	suggestionDistance = 2
 	// appName is the binary name and the default database role/database name.
 	appName = "scanorama"
-	// Log outputs (logging.output) that name the standard streams.
-	outputStdout = "stdout"
+	// outputStderr is the logging.output that names standard error.
 	outputStderr = "stderr"
 )
 
@@ -190,6 +189,18 @@ func stdoutReserved(args []string) bool {
 	return err == nil && cmd == mcpCmd
 }
 
+// fallbackLogger is the logger used when the configured one cannot be set up.
+// It writes to stderr when stdout is reserved.
+func fallbackLogger(reserved bool) *logging.Logger {
+	cfg := logging.DefaultConfig()
+	if reserved {
+		cfg.Output = outputStderr
+	}
+	// Logging to a standard stream cannot fail.
+	logger, _ := logging.New(cfg)
+	return logger
+}
+
 // initLogging initializes structured logging based on configuration.
 func initLogging() {
 	reserved := stdoutReserved(os.Args[1:])
@@ -197,12 +208,7 @@ func initLogging() {
 	cfg, err := config.Load(viper.ConfigFileUsed())
 	if err != nil {
 		// If config loading fails, use default logging
-		logger := logging.NewDefault()
-		if reserved {
-			logger, _ = logging.New(logging.Config{Level: logging.LevelInfo, Format: logging.FormatText,
-				Output: outputStderr})
-		}
-		logging.SetDefault(logger)
+		logging.SetDefault(fallbackLogger(reserved))
 		return
 	}
 
@@ -216,7 +222,8 @@ func initLogging() {
 		Output:    cfg.Logging.Output,
 		AddSource: cfg.Logging.Level == "debug",
 	}
-	if reserved && logConfig.Output == outputStdout {
+	// Whatever is configured: a path can name stdout too (/dev/stdout).
+	if reserved {
 		logConfig.Output = outputStderr
 	}
 
@@ -224,7 +231,7 @@ func initLogging() {
 	logger, err := logging.New(logConfig)
 	if err != nil {
 		// Fall back to default if creation fails
-		logger = logging.NewDefault()
+		logger = fallbackLogger(reserved)
 		fmt.Fprintf(os.Stderr, "Warning: failed to initialize logging: %v\n", err)
 	}
 
