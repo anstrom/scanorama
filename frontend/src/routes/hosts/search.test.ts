@@ -52,6 +52,11 @@ describe("hostsSearchSchema", () => {
     ).toEqual({});
   });
 
+  it("reads links that sort by the former Hostname column as the Name column", () => {
+    expect(parse({ sort: "hostname", order: "asc" })).toEqual({ sort: "display_name", order: "asc" });
+    expect(parse({ sort: "display_name" })).toEqual({ sort: "display_name" });
+  });
+
   it("keeps numeric-looking text as text", () => {
     expect(parse({ q: 10, vendor: 1234 })).toEqual({ q: "10", vendor: "1234" });
   });

@@ -8,8 +8,8 @@ type HostListParams = NonNullable<
   operations["listHosts"]["parameters"]["query"]
 >;
 
-/** A column the host list can sort by. The API also takes `id`, for paging. */
-export type HostSortColumn = Exclude<NonNullable<HostListParams["sort_by"]>, "id">;
+/** A column the host list can sort by. The API also takes `id`, for paging, and `hostname`, which the table does not show. */
+export type HostSortColumn = Exclude<NonNullable<HostListParams["sort_by"]>, "id" | "hostname">;
 
 /** Lists hosts. `enabled: false` holds the request until its params are final. */
 export function useHosts(

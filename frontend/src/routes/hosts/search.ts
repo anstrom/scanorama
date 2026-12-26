@@ -17,7 +17,7 @@ export const HOST_CLASSIFICATIONS = ["low", "inferred", "confirmed", "manual", "
 export const HOST_PAGE_SIZES = [25, 50, 100] as const;
 export const HOST_SORT_COLUMNS = [
   "ip_address",
-  "hostname",
+  "display_name",
   "os_family",
   "status",
   "last_seen",
@@ -56,7 +56,8 @@ export const hostsSearchSchema = z.object({
   vendor: textParam,
   class: enumParam(HOST_CLASSIFICATIONS),
   net: z.string().max(64).regex(/^[0-9a-f.:]+(\/\d{1,3})?$/i).optional().catch(undefined),
-  sort: enumParam(HOST_SORT_COLUMNS),
+  // Links from when the Name column showed and sorted by the hostname.
+  sort: z.preprocess((v) => (v === "hostname" ? "display_name" : v), enumParam(HOST_SORT_COLUMNS)),
   order: enumParam(["asc", "desc"] as const),
   page: positiveIntParam,
   size: z

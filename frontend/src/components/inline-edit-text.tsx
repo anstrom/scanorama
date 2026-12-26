@@ -4,8 +4,10 @@ import { cn } from "../lib/utils";
 
 export interface InlineEditTextProps {
   value: string;
-  /** Shown instead of value while not editing; the editor still starts from value. */
+  /** Shown instead of value while not editing, "" for the placeholder; the editor still starts from value. */
   displayValue?: string;
+  /** Names the field edited, for when what is shown is not the value itself. */
+  editLabel?: string;
   /** Tooltip on the shown value. */
   title?: string;
   placeholder?: string;
@@ -26,6 +28,7 @@ export interface InlineEditTextProps {
 export function InlineEditText({
   value,
   displayValue,
+  editLabel,
   title,
   placeholder = "—",
   multiline = false,
@@ -139,7 +142,7 @@ export function InlineEditText({
               onKeyDown={handleKeyDown}
               readOnly={isSaving}
               autoFocus
-              aria-label="Edit value"
+              aria-label={editLabel ?? "Edit value"}
               className={sharedInputClass}
             />
           )}
@@ -166,6 +169,9 @@ export function InlineEditText({
         {saveError && (
           <p className="text-[11px] text-danger">{saveError}</p>
         )}
+        {editLabel && (
+          <p aria-hidden="true" className="text-[11px] text-text-muted">{editLabel}</p>
+        )}
         {multiline && (
           <p className="text-[11px] text-text-muted">
             Ctrl+Enter or leaving the field saves · Esc cancels
@@ -175,7 +181,7 @@ export function InlineEditText({
     );
   }
 
-  const shown = displayValue || value;
+  const shown = displayValue ?? value;
   const isEmpty = !shown;
   return (
     <div className={cn("flex items-center gap-1.5 group min-w-0", className)}>

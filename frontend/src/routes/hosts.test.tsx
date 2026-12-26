@@ -317,6 +317,8 @@ const mockHosts = [
     id: "host-1",
     ip_address: "192.168.1.1",
     hostname: "router.local",
+    display_name: "router.local",
+    display_name_source: "manual" as const,
     status: "up" as const,
     mac_address: "AA:BB:CC:DD:EE:FF",
     os_family: "Linux",
@@ -355,6 +357,8 @@ const mockHosts = [
     id: "host-2",
     ip_address: "192.168.1.2",
     hostname: "server.local",
+    display_name: "server.local",
+    display_name_source: "manual" as const,
     status: "down" as const,
     mac_address: "11:22:33:44:55:66",
     ports: [
@@ -571,7 +575,7 @@ describe("HostsPage", () => {
     const hostname = "long-hostname-".repeat(5) + ".example.com";
     const result = makeUseHostsResult();
     mockUseHosts.mockReturnValue(makeUseHostsResult({
-      data: { ...result.data!, data: [{ ...mockHosts[0]!, hostname }] },
+      data: { ...result.data!, data: [{ ...mockHosts[0]!, hostname, display_name: hostname }] },
     }));
     render(<HostsPage />);
     const name = screen.getByText(hostname);
@@ -658,7 +662,7 @@ describe("HostsPage", () => {
       screen.getByRole("columnheader", { name: "IP Address" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("columnheader", { name: "Hostname" }),
+      screen.getByRole("columnheader", { name: "Name" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("columnheader", { name: "Status" }),
@@ -1010,6 +1014,14 @@ describe("HostsPage", () => {
     await userEvent.click(ipHeader);
     expect(mockUseHosts).toHaveBeenCalledWith(
       expect.objectContaining({ sort_by: "ip_address", sort_order: "asc" }),
+    );
+  });
+
+  it("sorts by the display name when the Name header is clicked", async () => {
+    render(<HostsPage />);
+    await userEvent.click(screen.getByRole("columnheader", { name: "Name" }));
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: "display_name", sort_order: "desc" }),
     );
   });
 
