@@ -3,12 +3,16 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 const (
@@ -19,6 +23,7 @@ const (
 // CertificateHandler handles TLS certificate endpoints.
 type CertificateHandler struct {
 	repo    *db.BannerRepository
+	names   *services.HostNamer
 	logger  *slog.Logger
 	metrics *metrics.Registry
 }
@@ -32,13 +37,34 @@ func NewCertificateHandler(repo *db.BannerRepository, logger *slog.Logger, m *me
 	}
 }
 
+// WithHostNames sets what resolves the display names of the hosts shown.
+func (h *CertificateHandler) WithHostNames(names *services.HostNamer) *CertificateHandler {
+	h.names = names
+	return h
+}
+
+// nameHosts sets the display name of each certificate's host.
+func (h *CertificateHandler) nameHosts(ctx context.Context, certs []db.ExpiringCertificate) error {
+	named := make([]services.NamedHost, 0, len(certs))
+	for i := range certs {
+		cert := &certs[i]
+		id, err := uuid.Parse(cert.HostID)
+		if err != nil {
+			return fmt.Errorf("host ID of a certificate: %w", err)
+		}
+		named = append(named, services.NamedHost{ID: id, IPAddress: cert.HostIP, Name: &cert.HostName})
+	}
+	return h.names.SetNames(ctx, named)
+}
+
 // GetExpiringCertificates handles GET /api/v1/certificates/expiring
 //
 //	@Summary	List expiring TLS certificates
 //	@Description	Returns certificates expiring within the specified lookahead window (default 30 days, max 90),
 //	@Description	and expired ones. A certificate, expired or not, is left out once its host is gone or
 //	@Description	the latest port scan found its port closed.
-//	@Description	Each entry has the host IP address and hostname, and when the certificate was last observed.
+//	@Description	Each entry has the host's IP address, display name and stored hostname, and when the
+//	@Description	certificate was last observed.
 //	@Tags	certificates
 //	@Produce	json
 //	@Param	days  query  int  false  "Lookahead window in days (1–90, default 30)"
@@ -70,6 +96,12 @@ func (h *CertificateHandler) GetExpiringCertificates(w http.ResponseWriter, r *h
 		h.logger.Error("failed to list expiring certificates", "error", err)
 		writeError(w, r, http.StatusInternalServerError,
 			fmt.Errorf("failed to list expiring certificates: %w", err))
+		return
+	}
+	if err := h.nameHosts(r.Context(), certs); err != nil {
+		h.logger.Error("failed to name hosts of expiring certificates", "error", err)
+		writeError(w, r, http.StatusInternalServerError,
+			fmt.Errorf("failed to name hosts of expiring certificates: %w", err))
 		return
 	}
 

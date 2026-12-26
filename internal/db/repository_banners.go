@@ -497,8 +497,10 @@ func clearHTTPSBanner(ctx context.Context, ex execer, b *PortBanner, grabStarted
 
 // ExpiringCertificate is a certificate record enriched with host IP and hostname.
 type ExpiringCertificate struct {
-	HostID    string    `json:"host_id"`
-	HostIP    string    `json:"host_ip"`
+	HostID string `json:"host_id"`
+	HostIP string `json:"host_ip"`
+	HostName
+	// Hostname is the stored hostname, which may not be the display name.
 	Hostname  string    `json:"hostname"`
 	Port      int       `json:"port"`
 	Protocol  string    `json:"protocol"`

@@ -117,6 +117,9 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		{"discovery comparison", func() map[string]viewHost {
 			return rows(object("/discovery/compare?run_a="+runA.String()+"&run_b="+runB.String()), "new_hosts", "ip_address")
 		}},
+		{"expiring certificates", func() map[string]viewHost {
+			return rows(object("/certificates/expiring"), "certificates", "host_ip")
+		}},
 	} {
 		t.Run(view.name, func(t *testing.T) { assert.Equal(t, want, view.rows()) })
 	}

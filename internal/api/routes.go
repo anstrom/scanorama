@@ -104,7 +104,8 @@ func (s *Server) setupRoutes() {
 	deviceHandler := apihandlers.NewDeviceHandler(
 		services.NewDeviceService(db.NewDeviceRepository(s.database), s.logger), s.logger, s.metrics).
 		WithHostNames(d.hostNames)
-	certHandler := apihandlers.NewCertificateHandler(d.bannerRepo, s.logger, s.metrics)
+	certHandler := apihandlers.NewCertificateHandler(d.bannerRepo, s.logger, s.metrics).
+		WithHostNames(d.hostNames)
 	profileManager := profiles.NewManager(s.database)
 	smartScanSvc := s.newSmartScanService(profileManager)
 	s.wireRouterARPEnrichment()

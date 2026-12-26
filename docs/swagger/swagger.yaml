@@ -576,11 +576,33 @@ definitions:
     properties:
       days_left:
         type: integer
+      display_name:
+        description: |-
+          DisplayName is the winning name chosen by the identity resolver, as in
+          the host list. A host without a usable name has its IP address here.
+        type: string
+      display_name_source:
+        description: |-
+          DisplayNameSource says where DisplayName came from; ip when the address
+          stands in for a name.
+        enum:
+        - custom
+        - manual
+        - mdns
+        - snmp
+        - dns_zone
+        - ptr
+        - cert
+        - hostname
+        - ip
+        type: string
       host_id:
         type: string
       host_ip:
         type: string
       hostname:
+        description: Hostname is the stored hostname, which may not be the display
+          name.
         type: string
       not_after:
         type: string
@@ -5329,7 +5351,8 @@ paths:
         Returns certificates expiring within the specified lookahead window (default 30 days, max 90),
         and expired ones. A certificate, expired or not, is left out once its host is gone or
         the latest port scan found its port closed.
-        Each entry has the host IP address and hostname, and when the certificate was last observed.
+        Each entry has the host's IP address, display name and stored hostname, and when the
+        certificate was last observed.
       operationId: getExpiringCertificates
       parameters:
       - description: Lookahead window in days (1–90, default 30)
