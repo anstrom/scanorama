@@ -507,7 +507,7 @@ func displayScheduledJobs(jobs []ScheduledJob) {
 	}
 
 	fmt.Printf("Found %d scheduled job(s):\n\n", len(jobs))
-	fmt.Printf("%-20s %-12s %-15s %-8s %-18s %s\n",
+	fmt.Printf("%-20s %-12s %-15s %-8s %-22s %s\n",
 		"Name", "Type", "Schedule", "Active", "Next Run", "Last Run")
 	fmt.Println(strings.Repeat("-", scheduleSeparatorLength))
 
@@ -518,14 +518,14 @@ func displayScheduledJobs(jobs []ScheduledJob) {
 			activeStr = yesText
 		}
 
-		nextRunStr := job.NextRun.Format("2006-01-02 15:04")
+		nextRunStr := job.NextRun.Format(scheduleListTimeFormat)
 
 		lastRunStr := neverText
 		if job.LastRun != nil {
-			lastRunStr = job.LastRun.Format("2006-01-02 15:04")
+			lastRunStr = job.LastRun.Format(scheduleListTimeFormat)
 		}
 
-		fmt.Printf("%-20s %-12s %-15s %-8s %-18s %s\n",
+		fmt.Printf("%-20s %-12s %-15s %-8s %-22s %s\n",
 			truncateString(job.Name, maxJobNameLength),
 			job.JobType,
 			job.CronExpr,
@@ -542,13 +542,13 @@ func displayScheduledJobDetails(job *ScheduledJob) {
 	fmt.Printf("Job Type: %s\n", job.JobType)
 	fmt.Printf("Cron Expression: %s\n", job.CronExpr)
 	fmt.Printf("Enabled: %t\n", job.IsActive)
-	fmt.Printf("Created: %s\n", job.CreatedAt.Format("2006-01-02 15:04:05"))
+	fmt.Printf("Created: %s\n", job.CreatedAt.Format(timeFormatZone))
 	if job.LastRun != nil {
-		fmt.Printf("Last Run: %s\n", job.LastRun.Format("2006-01-02 15:04:05"))
+		fmt.Printf("Last Run: %s\n", job.LastRun.Format(timeFormatZone))
 	} else {
 		fmt.Println("Last Run: Never")
 	}
-	fmt.Printf("Next Run: %s\n", job.NextRun.Format("2006-01-02 15:04:05"))
+	fmt.Printf("Next Run: %s\n", job.NextRun.Format(timeFormatZone))
 	for _, key := range scheduleSettingOrder {
 		if value, ok := job.Config[key]; ok {
 			fmt.Printf("%s: %v\n", scheduleSettingLabels[key], value)
