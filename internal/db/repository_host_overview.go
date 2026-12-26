@@ -73,15 +73,15 @@ func (r *HostRepository) ListAddressHosts(ctx context.Context) ([]AddressHost, e
 }
 
 // ListHostIdentities returns the hosts with the given IDs in no particular
-// order, with only what names and describes them set: address, custom, mDNS,
-// SNMP and DNS names, vendor and device type.
+// order, with only what names and describes them set: address, hostname and its
+// source, custom, mDNS, SNMP, certificate and DNS names, vendor and device type.
 func (r *HostRepository) ListHostIdentities(ctx context.Context, ids []uuid.UUID) ([]*Host, error) {
 	hosts := make([]*Host, 0, len(ids))
 	if len(ids) == 0 {
 		return hosts, nil
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, ip_address, hostname, custom_name, mdns_name, vendor, device_type, last_seen
+		SELECT id, ip_address, hostname, hostname_source, custom_name, mdns_name, vendor, device_type, last_seen
 		FROM hosts
 		WHERE id = ANY($1::uuid[])`, pq.Array(ids))
 	if err != nil {
@@ -91,8 +91,8 @@ func (r *HostRepository) ListHostIdentities(ctx context.Context, ids []uuid.UUID
 
 	for rows.Next() {
 		h := &Host{}
-		if err := rows.Scan(&h.ID, &h.IPAddress, &h.Hostname, &h.CustomName, &h.MDNSName,
-			&h.Vendor, &h.DeviceType, &h.LastSeen); err != nil {
+		if err := rows.Scan(&h.ID, &h.IPAddress, &h.Hostname, &h.HostnameSource, &h.CustomName,
+			&h.MDNSName, &h.Vendor, &h.DeviceType, &h.LastSeen); err != nil {
 			return nil, sanitizeDBError("scan host identity", err)
 		}
 		hosts = append(hosts, h)
@@ -101,12 +101,8 @@ func (r *HostRepository) ListHostIdentities(ctx context.Context, ids []uuid.UUID
 		return nil, sanitizeDBError("list host identities", err)
 	}
 
-	for _, attach := range []func(context.Context, []*Host) error{
-		r.attachDNSZoneNames, r.attachSNMPNames, r.attachCertDNSNames,
-	} {
-		if err := attach(ctx, hosts); err != nil {
-			return nil, err
-		}
+	if err := r.attachNames(ctx, hosts); err != nil {
+		return nil, err
 	}
 	return hosts, nil
 }
