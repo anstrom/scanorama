@@ -58,6 +58,11 @@ var ErrHalted = fmt.Errorf("%w: nmap processes are being stopped", nmap.ErrScanI
 // nmap's stderr, the *exec.ExitError of a failed nmap, ErrParseOutput, and
 // ErrResolveName or another error nmap reported in its XML.
 //
+// One error is Run's own: a *NoTargetsError when nmap scanned nothing and
+// rejected at least one target, for example a name that does not resolve.
+// nmap itself exits with status 0 then. When nmap rejects only some targets,
+// Run succeeds; SkippedTargets finds the rejected ones in the warnings.
+//
 // Only the arguments the options produce are used: options that act on
 // Scanner itself (WithBinaryPath, WithFilterHost, WithFilterPort,
 // WithCustomSysProcAttr, streaming and progress) have no effect. Use
@@ -127,7 +132,8 @@ func execute(ctx context.Context, binary string, args []string) (stdout, stderr 
 
 // parseResult turns nmap's output and exit into a result, in the same order
 // of precedence as Ullaakut/nmap: stderr errors, then context, then exit
-// status, then the XML report.
+// status, then the XML report. A report without scanned hosts is an error when
+// stderr says that nmap rejected a target (see NoTargetsError).
 func parseResult(ctx context.Context, stdout, stderr []byte, runErr error) (*nmap.Run, []string, error) {
 	warnings := stderrWarnings(stderr)
 	if err := stderrError(warnings); err != nil {
@@ -158,6 +164,9 @@ func parseResult(ctx context.Context, stdout, stderr []byte, runErr error) (*nma
 			return nil, warnings, nmap.ErrResolveName
 		}
 		return nil, warnings, errors.New(msg)
+	}
+	if err := noTargetsError(result, warnings); err != nil {
+		return nil, warnings, err
 	}
 	return result, warnings, nil
 }

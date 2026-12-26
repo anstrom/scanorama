@@ -160,6 +160,26 @@ exit 1`)
 	assert.Len(t, strings.Split(strings.TrimSpace(string(raw)), "\n"), 1)
 }
 
+// Discovery does not pass -6, so nmap rejects every address of an IPv6 network
+// and exits 0. The run fails and says why, and is not retried.
+func TestScanNetwork_IPv6NetworkFails(t *testing.T) {
+	calls := filepath.Join(t.TempDir(), "calls")
+	writeFakeNmap(t, `echo "$*" >> '`+calls+`'
+echo "2001:db8::1 looks like an IPv6 target specification -- you have to use the -6 option." >&2
+echo '<nmaprun><runstats><hosts up="0" down="0" total="0"/></runstats></nmaprun>'`)
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+
+	_, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "2001:db8::/126", Method: methodPing}, uuid.New())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "2001:db8::1 (IPv6 targets are not supported)")
+	assert.Len(t, readArgs(t, calls), 1, "nmap runs once")
+	assertGonePassSkipped(t, mock)
+}
+
 // ScanNetwork and Discover's background run report an unprivileged sweep, so
 // the job can record it.
 func TestScanNetwork_ReportsUnprivilegedRun(t *testing.T) {
