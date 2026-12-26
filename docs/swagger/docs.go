@@ -5861,6 +5861,24 @@ const docTemplate = `{
                         "description": "Filter by network name",
                         "name": "name",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "default": "name",
+                        "description": "Sort column: name, cidr or host_count",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "default": "asc",
+                        "description": "Sort direction",
+                        "name": "sort_order",
+                        "in": "query"
                     }
                 ],
                 "responses": {

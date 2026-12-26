@@ -44,7 +44,7 @@ type OverviewHostStore interface {
 // OverviewNetworkStore reads the networks behind the overview;
 // *db.NetworkRepository implements it.
 type OverviewNetworkStore interface {
-	ListNetworks(ctx context.Context, activeOnly bool) ([]*db.Network, error)
+	ListNetworks(ctx context.Context, filters db.NetworkFilters) ([]*db.Network, error)
 	ApplicableExclusions(ctx context.Context, targets []string) (db.ExclusionList, error)
 	RunningDiscoveries(ctx context.Context) (map[uuid.UUID]time.Time, error)
 }
@@ -127,7 +127,7 @@ type ExcludedCells struct {
 // AddressMap returns the map of every active network, in address order. Hosts
 // first seen after newSince are new.
 func (s *OverviewService) AddressMap(ctx context.Context, newSince time.Time) (*AddressMap, error) {
-	networks, err := s.networks.ListNetworks(ctx, true)
+	networks, err := s.networks.ListNetworks(ctx, db.NetworkFilters{ActiveOnly: true})
 	if err != nil {
 		return nil, err
 	}

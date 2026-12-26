@@ -288,12 +288,12 @@ func TestNetworkService_ListNetworks_Integration(t *testing.T) {
 	defer service.DeleteNetwork(ctx, inactiveNetwork.ID)
 
 	// Test listing all networks
-	allNetworks, err := service.ListNetworks(ctx, false)
+	allNetworks, err := service.ListNetworks(ctx, db.NetworkFilters{})
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, len(allNetworks), 2)
 
 	// Test listing active networks only
-	activeNetworks, err := service.ListNetworks(ctx, true)
+	activeNetworks, err := service.ListNetworks(ctx, db.NetworkFilters{ActiveOnly: true})
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, len(activeNetworks), 1)
 

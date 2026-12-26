@@ -355,18 +355,18 @@ func (c *MockNetworkServicerGetNetworkStatsCall) DoAndReturn(f func(context.Cont
 }
 
 // ListNetworks mocks base method.
-func (m *MockNetworkServicer) ListNetworks(ctx context.Context, activeOnly bool) ([]*db.Network, error) {
+func (m *MockNetworkServicer) ListNetworks(ctx context.Context, filters db.NetworkFilters) ([]*db.Network, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListNetworks", ctx, activeOnly)
+	ret := m.ctrl.Call(m, "ListNetworks", ctx, filters)
 	ret0, _ := ret[0].([]*db.Network)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListNetworks indicates an expected call of ListNetworks.
-func (mr *MockNetworkServicerMockRecorder) ListNetworks(ctx, activeOnly any) *MockNetworkServicerListNetworksCall {
+func (mr *MockNetworkServicerMockRecorder) ListNetworks(ctx, filters any) *MockNetworkServicerListNetworksCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNetworks", reflect.TypeOf((*MockNetworkServicer)(nil).ListNetworks), ctx, activeOnly)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNetworks", reflect.TypeOf((*MockNetworkServicer)(nil).ListNetworks), ctx, filters)
 	return &MockNetworkServicerListNetworksCall{Call: call}
 }
 
@@ -382,13 +382,13 @@ func (c *MockNetworkServicerListNetworksCall) Return(arg0 []*db.Network, arg1 er
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockNetworkServicerListNetworksCall) Do(f func(context.Context, bool) ([]*db.Network, error)) *MockNetworkServicerListNetworksCall {
+func (c *MockNetworkServicerListNetworksCall) Do(f func(context.Context, db.NetworkFilters) ([]*db.Network, error)) *MockNetworkServicerListNetworksCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockNetworkServicerListNetworksCall) DoAndReturn(f func(context.Context, bool) ([]*db.Network, error)) *MockNetworkServicerListNetworksCall {
+func (c *MockNetworkServicerListNetworksCall) DoAndReturn(f func(context.Context, db.NetworkFilters) ([]*db.Network, error)) *MockNetworkServicerListNetworksCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

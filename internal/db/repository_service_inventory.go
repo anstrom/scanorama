@@ -311,7 +311,7 @@ var serviceSignalColumns = map[string]string{
 
 // ServiceSortColumns lists the valid sort_by values of the service list.
 var ServiceSortColumns = map[string]string{
-	"host_count": "host_count",
+	colHostCount: colHostCount,
 	"service":    "service",
 	"product":    "product",
 	"version":    "version",

@@ -442,27 +442,52 @@ func TestNetworkRepository_ListNetworks(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewNetworkRepository(database)
 
-	mock.ExpectQuery(exactSQL(wantListNetworksSQL + " ORDER BY name")).
+	mock.ExpectQuery(exactSQL(wantListNetworksSQL + " ORDER BY name ASC NULLS LAST, name")).
 		WillReturnRows(sqlmock.NewRows(networkCols).
 			AddRow(networkRepoRow(uuid.New(), "a", "10.0.0.0/24")...).
 			AddRow(networkRepoRow(uuid.New(), "b", "10.0.1.0/24")...))
-	all, err := repo.ListNetworks(context.Background(), false)
+	all, err := repo.ListNetworks(context.Background(), NetworkFilters{})
 	require.NoError(t, err)
 	require.Len(t, all, 2)
 	assert.Equal(t, "a", all[0].Name)
 	assert.Equal(t, net.IPv4(10, 0, 0, 0).String(), all[0].CIDR.IP.String())
 
-	mock.ExpectQuery(exactSQL(wantListNetworksSQL + " WHERE is_active = true ORDER BY name")).
+	mock.ExpectQuery(exactSQL(wantListNetworksSQL + " WHERE is_active = true ORDER BY name ASC NULLS LAST, name")).
 		WillReturnRows(sqlmock.NewRows(networkCols))
-	active, err := repo.ListNetworks(context.Background(), true)
+	active, err := repo.ListNetworks(context.Background(), NetworkFilters{ActiveOnly: true})
 	require.NoError(t, err)
 	assert.Empty(t, active)
 
-	mock.ExpectQuery(exactSQL(wantListNetworksSQL + " ORDER BY name")).WillReturnError(errNetworkRepo)
-	_, err = repo.ListNetworks(context.Background(), false)
+	mock.ExpectQuery(exactSQL(wantListNetworksSQL + " ORDER BY name ASC NULLS LAST, name")).
+		WillReturnError(errNetworkRepo)
+	_, err = repo.ListNetworks(context.Background(), NetworkFilters{})
 	require.ErrorIs(t, err, errNetworkRepo)
 
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestNetworkRepository_ListNetworks_Sort(t *testing.T) {
+	tests := []struct {
+		name, sortBy, sortOrder, wantOrder string
+	}{
+		{"cidr ascending by default", "cidr", "", "cidr ASC NULLS LAST, name"},
+		{"host count descending", "host_count", "desc", "host_count DESC NULLS LAST, name"},
+		{"name descending", "name", "DESC", "name DESC NULLS LAST, name"},
+		{"unknown column sorts by name", "cidr; DROP TABLE networks", "asc", "name ASC NULLS LAST, name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			mock.ExpectQuery(exactSQL(wantListNetworksSQL + " ORDER BY " + tt.wantOrder)).
+				WillReturnRows(sqlmock.NewRows(networkCols))
+
+			_, err := NewNetworkRepository(database).ListNetworks(context.Background(),
+				NetworkFilters{SortBy: tt.sortBy, SortOrder: tt.sortOrder})
+
+			require.NoError(t, err)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestNetworkRepository_SearchNetworks(t *testing.T) {

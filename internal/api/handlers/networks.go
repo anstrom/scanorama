@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -129,6 +130,20 @@ func (h *NetworkHandler) parseNetworkFilters(r *http.Request) (showInactive bool
 	showInactive = r.URL.Query().Get(queryShowInactive) == queryValTrue
 	nameFilter = r.URL.Query().Get("name")
 	return showInactive, nameFilter
+}
+
+// parseNetworkSort reads sort_by and sort_order. Both are empty when not given.
+func parseNetworkSort(r *http.Request) (sortBy, sortOrder string, err error) {
+	sortBy = r.URL.Query().Get("sort_by")
+	if sortBy != "" && !slices.Contains(db.NetworkSortColumns, sortBy) {
+		return "", "", fmt.Errorf("invalid sort_by %q: must be one of %s",
+			sortBy, strings.Join(db.NetworkSortColumns, ", "))
+	}
+	sortOrder = strings.ToLower(r.URL.Query().Get("sort_order"))
+	if sortOrder != "" && sortOrder != sortAsc && sortOrder != sortDesc {
+		return "", "", fmt.Errorf("invalid sort_order %q: must be asc or desc", sortOrder)
+	}
+	return sortBy, sortOrder, nil
 }
 
 func (h *NetworkHandler) applyNetworkFilters(
@@ -414,6 +429,8 @@ func canonicalCIDR(cidr string) string {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	show_inactive query boolean false "Include inactive networks"
 //	@Param	name query string false "Filter by network name"
+//	@Param	sort_by query string false "Sort column: name, cidr or host_count" default(name)
+//	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(asc)
 //	@Success	200 {object} PaginatedResponse{data=[]db.Network}
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -433,7 +450,13 @@ func (h *NetworkHandler) ListNetworks(w http.ResponseWriter, r *http.Request) {
 
 	showInactive, nameFilter := h.parseNetworkFilters(r)
 
-	networks, err := h.service.ListNetworks(r.Context(), false)
+	sortBy, sortOrder, err := parseNetworkSort(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+
+	networks, err := h.service.ListNetworks(r.Context(), db.NetworkFilters{SortBy: sortBy, SortOrder: sortOrder})
 	if err != nil {
 		handleDatabaseError(w, r, err, "list", "networks", h.logger)
 		return
