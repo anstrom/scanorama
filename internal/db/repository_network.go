@@ -176,7 +176,7 @@ func (r *NetworkRepository) ApplicableExclusions(ctx context.Context, targets []
 	cidrs, hasHostname := splitTargets(targets)
 	var excluded []string
 	if err := r.db.SelectContext(ctx, &excluded, query, pq.Array(cidrs), hasHostname); err != nil {
-		return nil, fmt.Errorf("failed to query applicable exclusions: %w", err)
+		return nil, sanitizeDBError("query applicable exclusions", err)
 	}
 	return ParseExclusionList(excluded), nil
 }
