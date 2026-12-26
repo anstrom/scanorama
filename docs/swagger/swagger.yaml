@@ -8326,6 +8326,19 @@ paths:
         in: query
         name: name
         type: string
+      - default: name
+        description: 'Sort column: name, cidr or host_count'
+        in: query
+        name: sort_by
+        type: string
+      - default: asc
+        description: Sort direction
+        enum:
+        - asc
+        - desc
+        in: query
+        name: sort_order
+        type: string
       produces:
       - application/json
       responses:

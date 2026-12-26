@@ -257,9 +257,9 @@ func (s *NetworkService) DeleteNetwork(ctx context.Context, id uuid.UUID) error 
 	return nil
 }
 
-// ListNetworks returns all networks with optional filtering.
-func (s *NetworkService) ListNetworks(ctx context.Context, activeOnly bool) ([]*db.Network, error) {
-	return s.repo.ListNetworks(ctx, activeOnly)
+// ListNetworks returns the networks that match filters, in the order they ask for.
+func (s *NetworkService) ListNetworks(ctx context.Context, filters db.NetworkFilters) ([]*db.Network, error) {
+	return s.repo.ListNetworks(ctx, filters)
 }
 
 // SearchNetworks returns networks whose name or CIDR matches the given query.

@@ -1935,7 +1935,7 @@ func TestNetworkHandler_ListNetworks_Mock(t *testing.T) {
 		network := makeNetwork(id, "Office Network", "10.0.0.0/24")
 
 		svc.EXPECT().
-			ListNetworks(gomock.Any(), false).
+			ListNetworks(gomock.Any(), db.NetworkFilters{}).
 			Return([]*db.Network{network}, nil)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/networks", nil)
@@ -1955,7 +1955,7 @@ func TestNetworkHandler_ListNetworks_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		svc.EXPECT().
-			ListNetworks(gomock.Any(), false).
+			ListNetworks(gomock.Any(), db.NetworkFilters{}).
 			Return([]*db.Network{}, nil)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/networks", nil)
@@ -1970,7 +1970,7 @@ func TestNetworkHandler_ListNetworks_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		svc.EXPECT().
-			ListNetworks(gomock.Any(), false).
+			ListNetworks(gomock.Any(), db.NetworkFilters{}).
 			Return(nil, fmt.Errorf("db error"))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/networks", nil)
@@ -1979,6 +1979,47 @@ func TestNetworkHandler_ListNetworks_Mock(t *testing.T) {
 
 		assert.Equal(t, http.StatusInternalServerError, w.Code)
 	})
+}
+
+func TestNetworkHandler_ListNetworks_Sort(t *testing.T) {
+	list := func(h *NetworkHandler, query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ListNetworks(w, httptest.NewRequest(http.MethodGet, "/api/v1/networks"+query, nil))
+		return w
+	}
+
+	t.Run("pages the networks in the order the service sorted them", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		svc.EXPECT().
+			ListNetworks(gomock.Any(), db.NetworkFilters{SortBy: "host_count", SortOrder: "desc"}).
+			Return([]*db.Network{
+				makeNetwork(uuid.New(), "large", "192.0.2.0/24"),
+				makeNetwork(uuid.New(), "medium", "198.51.100.0/24"),
+				makeNetwork(uuid.New(), "small", "203.0.113.0/24"),
+			}, nil)
+
+		w := list(h, "?sort_by=host_count&sort_order=DESC&page=1&page_size=2")
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		data, ok := resp["data"].([]any)
+		require.True(t, ok)
+		require.Len(t, data, 2)
+		assert.Equal(t, "large", data[0].(map[string]any)["name"])
+		assert.Equal(t, "medium", data[1].(map[string]any)["name"])
+	})
+
+	for _, query := range []string{"?sort_by=password", "?sort_by=name&sort_order=sideways"} {
+		t.Run("returns 400 for "+query, func(t *testing.T) {
+			h, _, ctrl := newNetworkHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			assert.Equal(t, http.StatusBadRequest, list(h, query).Code)
+		})
+	}
 }
 
 func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {

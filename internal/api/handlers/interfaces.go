@@ -144,7 +144,7 @@ type ProfileServicer interface {
 //
 //go:generate go run go.uber.org/mock/mockgen -typed -destination mocks/mock_network_servicer.go -package mocks github.com/anstrom/scanorama/internal/api/handlers NetworkServicer
 type NetworkServicer interface {
-	ListNetworks(ctx context.Context, activeOnly bool) ([]*db.Network, error)
+	ListNetworks(ctx context.Context, filters db.NetworkFilters) ([]*db.Network, error)
 	GetNetworkByID(ctx context.Context, id uuid.UUID) (*services.NetworkWithExclusions, error)
 	CreateNetwork(
 		ctx context.Context, name, cidr, description, method string, active, scanEnabled bool, gatewayIP string,

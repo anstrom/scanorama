@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -474,8 +476,22 @@ func (r *NetworkRepository) DeleteNetwork(ctx context.Context, id uuid.UUID) err
 	return nil
 }
 
-// ListNetworks returns all networks ordered by name, or only the active ones.
-func (r *NetworkRepository) ListNetworks(ctx context.Context, activeOnly bool) ([]*Network, error) {
+// colHostCount is the column with the number of hosts in a network.
+const colHostCount = "host_count"
+
+// NetworkSortColumns lists the valid sort_by values of the network list, which
+// are also the columns they sort by.
+var NetworkSortColumns = []string{colName, "cidr", colHostCount}
+
+// NetworkFilters selects and orders the networks ListNetworks returns.
+type NetworkFilters struct {
+	ActiveOnly bool
+	SortBy     string // one of NetworkSortColumns; anything else sorts by name
+	SortOrder  string // asc (default) or desc
+}
+
+// ListNetworks returns the networks that match filters, in the order they ask for.
+func (r *NetworkRepository) ListNetworks(ctx context.Context, filters NetworkFilters) ([]*Network, error) {
 	query := `
 		SELECT
 			id, name, cidr, description, discovery_method,
@@ -484,11 +500,20 @@ func (r *NetworkRepository) ListNetworks(ctx context.Context, activeOnly bool) (
 			host_count, active_host_count, created_at, updated_at, created_by
 		FROM networks`
 
-	if activeOnly {
+	if filters.ActiveOnly {
 		query += ` WHERE is_active = true`
 	}
 
-	query += ` ORDER BY name`
+	orderCol := colName
+	if slices.Contains(NetworkSortColumns, filters.SortBy) {
+		orderCol = filters.SortBy
+	}
+	orderDir := sortOrderASC
+	if strings.EqualFold(filters.SortOrder, sortOrderDESC) {
+		orderDir = sortOrderDESC
+	}
+	// The unique name breaks ties, so a page boundary never repeats or skips a network.
+	query += " ORDER BY " + orderCol + " " + orderDir + " NULLS LAST, name"
 
 	var networks []*Network
 	err := r.db.SelectContext(ctx, &networks, query)

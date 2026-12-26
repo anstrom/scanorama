@@ -36,8 +36,8 @@ func (f *fakeOverviewStore) fail(op string) error {
 	return nil
 }
 
-func (f *fakeOverviewStore) ListNetworks(_ context.Context, activeOnly bool) ([]*db.Network, error) {
-	if !activeOnly {
+func (f *fakeOverviewStore) ListNetworks(_ context.Context, filters db.NetworkFilters) ([]*db.Network, error) {
+	if !filters.ActiveOnly {
 		return nil, errors.New("the map shows active networks only")
 	}
 	return f.networks, f.fail("networks")

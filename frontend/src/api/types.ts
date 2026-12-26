@@ -10103,6 +10103,10 @@ export interface operations {
                 show_inactive?: boolean;
                 /** @description Filter by network name */
                 name?: string;
+                /** @description Sort column: name, cidr or host_count */
+                sort_by?: string;
+                /** @description Sort direction */
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;

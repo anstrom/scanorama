@@ -742,7 +742,7 @@ func TestNetworkService_ListNetworks_All(t *testing.T) {
 				"connect", nil, 0, 0, now, now, nil),
 		)
 
-	networks, err := svc.ListNetworks(context.Background(), false)
+	networks, err := svc.ListNetworks(context.Background(), db.NetworkFilters{})
 	require.NoError(t, err)
 	require.Len(t, networks, 2)
 	assert.Equal(t, "alpha", networks[0].Name)
@@ -763,7 +763,7 @@ func TestNetworkService_ListNetworks_ActiveOnly(t *testing.T) {
 				nil, 5, 3, now, now, nil),
 		)
 
-	networks, err := svc.ListNetworks(context.Background(), true)
+	networks, err := svc.ListNetworks(context.Background(), db.NetworkFilters{ActiveOnly: true})
 	require.NoError(t, err)
 	require.Len(t, networks, 1)
 	assert.True(t, networks[0].IsActive)
@@ -778,7 +778,7 @@ func TestNetworkService_ListNetworks_Empty(t *testing.T) {
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(networkColumns))
 
-	networks, err := svc.ListNetworks(context.Background(), false)
+	networks, err := svc.ListNetworks(context.Background(), db.NetworkFilters{})
 	require.NoError(t, err)
 	assert.Empty(t, networks)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -791,7 +791,7 @@ func TestNetworkService_ListNetworks_DBError(t *testing.T) {
 	mock.ExpectQuery(`SELECT`).
 		WillReturnError(sql.ErrConnDone)
 
-	_, err := svc.ListNetworks(context.Background(), false)
+	_, err := svc.ListNetworks(context.Background(), db.NetworkFilters{})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to list networks")
 	assert.NoError(t, mock.ExpectationsWereMet())
