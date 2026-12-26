@@ -569,8 +569,8 @@ describe("NetworksPage — row data", () => {
   it("shows em-dash for missing host_count", () => {
     render(<NetworksPage />);
     const rows = screen.getAllByRole("row");
-    // After CIDR sort: 10.x=row1, 172.x=row2 (Wireless, no host_count), 192.x=row3
-    const cells = within(rows[2]).getAllByRole("cell");
+    // Wireless (net-3) is the 3rd data row and has no host_count
+    const cells = within(rows[3]).getAllByRole("cell");
     // Hosts is index 2
     expect(cells[2]).toHaveTextContent("—");
   });
@@ -587,10 +587,52 @@ describe("NetworksPage — row data", () => {
   it("shows relative time for last_discovery when present", () => {
     render(<NetworksPage />);
     const rows = screen.getAllByRole("row");
-    // After CIDR sort: 10.x=row1, 172.x=row2, 192.x=row3 (Office LAN, has last_discovery)
-    const cells = within(rows[3]).getAllByRole("cell");
+    // Office LAN (net-1) is the 1st data row and has a last_discovery
+    const cells = within(rows[1]).getAllByRole("cell");
     // Should contain "ago" or "just now"
     expect(cells[6].textContent).toMatch(/ago|just now/i);
+  });
+});
+
+// ── Sorting ───────────────────────────────────────────────────────────────────
+
+describe("NetworksPage — sorting", () => {
+  it("asks the server for the clicked order, from the first page", async () => {
+    mockUseNetworks.mockImplementation((params) =>
+      makeUseNetworksResult({
+        data: {
+          data: mockNetworks,
+          pagination: { page: params?.page ?? 1, page_size: 25, total_items: 60, total_pages: 3 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    expect(mockUseNetworks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, sort_by: "cidr", sort_order: "asc" }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /next/i }));
+    expect(mockUseNetworks).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+
+    const table = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(table.getByRole("columnheader", { name: "Hosts" }));
+    expect(mockUseNetworks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, sort_by: "host_count", sort_order: "asc" }),
+    );
+    await userEvent.click(table.getByRole("columnheader", { name: "Hosts" }));
+    expect(mockUseNetworks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, sort_by: "host_count", sort_order: "desc" }),
+    );
+  });
+
+  it("keeps the order of the server's rows", () => {
+    render(<NetworksPage />);
+    const rows = within(screen.getAllByRole("table")[0]).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[0].textContent)).toEqual([
+      "Office LAN",
+      "DMZ",
+      "Wireless",
+    ]);
   });
 });
 
