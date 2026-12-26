@@ -9,6 +9,7 @@ import { formatRelativeTime, shownPageCount, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { useCan } from "../lib/permissions";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
+import { hostDisplayName } from "../lib/identity-sources";
 import { tableStyles } from "../lib/table-styles";
 import {
   useGroups,
@@ -351,9 +352,9 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
                       <span className="font-mono text-xs text-text-primary shrink-0">
                         {m.ip_address}
                       </span>
-                      {m.hostname && (
+                      {hostDisplayName(m) && (
                         <span className="text-xs text-text-muted truncate">
-                          {m.hostname}
+                          {hostDisplayName(m)}
                         </span>
                       )}
                     </div>

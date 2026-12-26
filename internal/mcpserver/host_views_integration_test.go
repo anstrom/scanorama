@@ -105,6 +105,9 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		{"services", func() map[string]viewHost {
 			return rows(object("/services/hosts?service=https"), "data", "ip_address")
 		}},
+		{"group members", func() map[string]viewHost {
+			return rows(object("/groups/"+group.String()+"/hosts"), "data", "ip_address")
+		}},
 	} {
 		t.Run(view.name, func(t *testing.T) { assert.Equal(t, want, view.rows()) })
 	}
@@ -117,5 +120,10 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		assert.ElementsMatch(t, []string{
 			"192.0.2.10 (new.example.test)", "192.0.2.11 (Front desk)", "192.0.2.12",
 		}, labels, strings.Join(labels, "\n"))
+	})
+
+	t.Run("group member search finds the name shown", func(t *testing.T) {
+		found := rows(object("/groups/"+group.String()+"/hosts?search=NEW.example"), "data", "ip_address")
+		assert.Equal(t, map[string]viewHost{"192.0.2.10": want["192.0.2.10"]}, found)
 	})
 }

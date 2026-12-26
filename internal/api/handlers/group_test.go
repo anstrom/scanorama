@@ -32,7 +32,8 @@ func newGroupHandlerWithMock(t *testing.T) (*GroupHandler, *mocks.MockGroupServi
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	svc := mocks.NewMockGroupServicer(ctrl)
-	h := NewGroupHandler(svc, createTestLogger(), metrics.NewRegistry())
+	h := NewGroupHandler(svc, createTestLogger(), metrics.NewRegistry()).
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
 	return h, svc, ctrl
 }
 
@@ -381,6 +382,32 @@ func TestListGroupMembers_ReturnsPaginatedHosts(t *testing.T) {
 	}
 	assert.Contains(t, ips, "10.0.0.10")
 	assert.Contains(t, ips, "10.0.0.11")
+}
+
+func TestListGroupMembers_DisplayName(t *testing.T) {
+	groupID, hostID := uuid.New(), uuid.New()
+	serve := func(names stubHostIdentities) *httptest.ResponseRecorder {
+		h, svc, ctrl := newGroupHandlerWithMock(t)
+		defer ctrl.Finish()
+		member := makeHost(hostID, "192.0.2.10")
+		member.Hostname = ptrNamedHost(hostID).Hostname
+		svc.EXPECT().GetGroupMembers(gomock.Any(), groupID, gomock.Any(), gomock.Any(), "").
+			Return([]*db.Host{member}, int64(1), nil)
+		w := httptest.NewRecorder()
+		newGroupRouter(h.WithHostNames(services.NewHostNamer(names))).
+			ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/groups/"+groupID.String()+"/hosts", nil))
+		return w
+	}
+
+	w := serve(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(hostID)}})
+	require.Equal(t, http.StatusOK, w.Code)
+	rows, ok := decodeRaw(t, w)["data"].([]any)
+	require.True(t, ok)
+	require.Len(t, rows, 1)
+	assertPTRNamed(t, rows[0])
+
+	w = serve(stubHostIdentities{err: fmt.Errorf("connection refused")})
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
 func TestListGroupMembers_PassesSearchAndOffset(t *testing.T) {

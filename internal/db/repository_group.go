@@ -306,7 +306,8 @@ func (r *GroupRepository) RemoveHostsFromGroup(
 	return rowsAffected(result, "remove hosts from group")
 }
 
-// GetGroupMembers filters hosts by IP or hostname before paginating a group.
+// GetGroupMembers filters hosts by IP or by the names the host search looks at
+// before paginating a group.
 func (r *GroupRepository) GetGroupMembers(
 	ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
 ) ([]*Host, int64, error) {
@@ -314,10 +315,11 @@ func (r *GroupRepository) GetGroupMembers(
 	if search != "" {
 		pattern = containsPattern(search)
 	}
-	const matchingMembers = `
+	matchingMembers := `
 		FROM hosts h
 		JOIN host_group_members hgm ON h.id = hgm.host_id
-		WHERE hgm.group_id = $1 AND ($2 = '' OR host(h.ip_address) ILIKE $2 OR h.hostname ILIKE $2)
+		WHERE hgm.group_id = $1 AND ($2 = '' OR host(h.ip_address) ILIKE $2 OR ` +
+		hostNameSearchCondition(2) + `)
 	`
 	var total int64
 	err := r.db.QueryRowContext(ctx,
@@ -333,7 +335,7 @@ func (r *GroupRepository) GetGroupMembers(
 		return make([]*Host, 0), 0, nil
 	}
 
-	const query = `
+	query := `
 		SELECT
 			h.id,
 			h.ip_address,

@@ -54,9 +54,13 @@ type hostGroup struct {
 type groupMember struct {
 	ID        string `json:"id"`
 	IPAddress string `json:"ip_address"`
-	Hostname  string `json:"hostname,omitempty"`
-	Status    string `json:"status"`
-	LastSeen  string `json:"last_seen"`
+	// Hostname is the stored hostname, DisplayName the name the host goes by:
+	// its address, with the source ip, when it has none.
+	Hostname          string `json:"hostname,omitempty"`
+	DisplayName       string `json:"display_name,omitempty"`
+	DisplayNameSource string `json:"display_name_source,omitempty"`
+	Status            string `json:"status"`
+	LastSeen          string `json:"last_seen"`
 }
 
 // groupsListResponse is the wire format for GET /groups.
@@ -645,14 +649,18 @@ func displayGroupMembersTable(members []groupMember) {
 	}
 
 	table := tablewriter.NewWriter(os.Stdout)
-	table.Header("ID", "IP ADDRESS", "HOSTNAME", "STATUS", "LAST SEEN")
+	table.Header("ID", "IP ADDRESS", "NAME", "STATUS", "LAST SEEN")
 
 	for i := range members {
 		m := &members[i]
+		name := m.DisplayName
+		if m.DisplayNameSource == "ip" {
+			name = "" // the address has its own column
+		}
 		_ = table.Append([]string{
 			m.ID,
 			m.IPAddress,
-			m.Hostname,
+			name,
 			m.Status,
 			m.LastSeen,
 		})

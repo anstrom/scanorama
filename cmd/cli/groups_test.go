@@ -256,6 +256,24 @@ func TestDisplayGroupsJSON_NilSlice(t *testing.T) {
 	assert.Equal(t, float64(0), count)
 }
 
+// ─── displayGroupMembersTable ─────────────────────────────────────────────────
+
+func TestDisplayGroupMembersTable_ShowsTheDisplayName(t *testing.T) {
+	out := captureStdout(t, func() {
+		displayGroupMembersTable([]groupMember{
+			{ID: "host-a", IPAddress: "192.0.2.10", Hostname: "old.example.test",
+				DisplayName: "new.example.test", DisplayNameSource: "ptr"},
+			{ID: "host-b", IPAddress: "192.0.2.12", DisplayName: "192.0.2.12", DisplayNameSource: "ip"},
+		})
+	})
+
+	assert.Contains(t, out, "NAME")
+	assert.NotContains(t, out, "HOSTNAME")
+	assert.Contains(t, out, "new.example.test")
+	assert.NotContains(t, out, "old.example.test")
+	assert.Equal(t, 1, strings.Count(out, "192.0.2.12"), "an address is not repeated as a name")
+}
+
 // ─── displayGroupMembersJSON ──────────────────────────────────────────────────
 
 func TestDisplayGroupMembersJSON(t *testing.T) {

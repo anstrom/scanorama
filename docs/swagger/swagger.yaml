@@ -3558,7 +3558,29 @@ definitions:
     type: object
   handlers.groupMemberResponse:
     properties:
+      display_name:
+        description: |-
+          DisplayName is the winning name chosen by the identity resolver, as in
+          the host list. A host without a usable name has its IP address here.
+        type: string
+      display_name_source:
+        description: |-
+          DisplayNameSource says where DisplayName came from; ip when the address
+          stands in for a name.
+        enum:
+        - custom
+        - manual
+        - mdns
+        - snmp
+        - dns_zone
+        - ptr
+        - cert
+        - hostname
+        - ip
+        type: string
       hostname:
+        description: Hostname is the stored hostname, which may not be the display
+          name.
         type: string
       id:
         type: string
@@ -6551,7 +6573,8 @@ paths:
         maximum: 100
         name: page_size
         type: integer
-      - description: Substring of a member hostname or IP address
+      - description: Substring of a member's IP address, hostname, PTR name or DNS
+          zone name
         in: query
         name: search
         type: string

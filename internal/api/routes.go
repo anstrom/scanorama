@@ -98,7 +98,8 @@ func (s *Server) setupRoutes() {
 		WithHostService(d.hostSvc).
 		WithScanService(d.scanSvc)
 	groupHandler := apihandlers.NewGroupHandler(
-		services.NewGroupService(db.NewGroupRepository(s.database), s.logger), s.logger, s.metrics)
+		services.NewGroupService(db.NewGroupRepository(s.database), s.logger), s.logger, s.metrics).
+		WithHostNames(d.hostNames)
 	deviceHandler := apihandlers.NewDeviceHandler(
 		services.NewDeviceService(db.NewDeviceRepository(s.database), s.logger), s.logger, s.metrics)
 	certHandler := apihandlers.NewCertificateHandler(d.bannerRepo, s.logger, s.metrics)

@@ -1432,11 +1432,17 @@ const unicodeSpace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u200
 // address the host holds now. PTR names are trimmed like the display name, so
 // a blank record matches nothing.
 func hostSearchCondition(n int) string {
-	return fmt.Sprintf(`(h.ip_address::text ILIKE $%[1]d OR h.hostname ILIKE $%[1]d
+	return fmt.Sprintf("(h.ip_address::text ILIKE $%d OR %s)", n, hostNameSearchCondition(n))
+}
+
+// hostNameSearchCondition is the part of hostSearchCondition about names: OR
+// terms, for the caller to put in parentheses.
+func hostNameSearchCondition(n int) string {
+	return fmt.Sprintf(`h.hostname ILIKE $%[1]d
 		OR EXISTS (SELECT 1 FROM host_dns_records p
 			WHERE p.host_id = h.id AND p.record_type = 'PTR' AND BTRIM(p.value, '%[2]s') ILIKE $%[1]d)
 		OR EXISTS (SELECT 1 FROM dns_zone_records r JOIN dns_zones z ON z.id = r.zone_id
-			WHERE r.fqdn ILIKE $%[1]d AND `+dnsZoneRecordOwner+`))`, n, unicodeSpace)
+			WHERE r.fqdn ILIKE $%[1]d AND `+dnsZoneRecordOwner+`)`, n, unicodeSpace)
 }
 
 // getHostCount gets total count of hosts matching filters.

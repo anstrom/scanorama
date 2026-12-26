@@ -14,11 +14,13 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // GroupHandler handles group-related API endpoints.
 type GroupHandler struct {
 	service GroupServicer
+	names   *services.HostNamer
 	logger  *slog.Logger
 	metrics *metrics.Registry
 }
@@ -30,6 +32,12 @@ func NewGroupHandler(service GroupServicer, logger *slog.Logger, m *metrics.Regi
 		logger:  logger.With("handler", "group"),
 		metrics: m,
 	}
+}
+
+// WithHostNames sets what resolves the display names of group members.
+func (h *GroupHandler) WithHostNames(names *services.HostNamer) *GroupHandler {
+	h.names = names
+	return h
 }
 
 // GroupRequest is the body for create/update group endpoints.
@@ -55,12 +63,14 @@ type GroupMembershipRequest struct {
 
 // groupMemberResponse is a lightweight host representation for group membership listings.
 type groupMemberResponse struct {
-	ID        string   `json:"id"`
-	IPAddress string   `json:"ip_address"`
-	Hostname  string   `json:"hostname,omitempty"`
-	Status    string   `json:"status"`
-	Tags      []string `json:"tags,omitempty"`
-	LastSeen  string   `json:"last_seen"`
+	ID        string `json:"id"`
+	IPAddress string `json:"ip_address"`
+	db.HostName
+	// Hostname is the stored hostname, which may not be the display name.
+	Hostname string   `json:"hostname,omitempty"`
+	Status   string   `json:"status"`
+	Tags     []string `json:"tags,omitempty"`
+	LastSeen string   `json:"last_seen"`
 }
 
 // ListGroups handles GET /api/v1/groups.
@@ -247,7 +257,7 @@ func (h *GroupHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 //	@Param	groupId path string true "Group ID" format(uuid)
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
-//	@Param	search query string false "Substring of a member hostname or IP address"
+//	@Param	search query string false "Substring of a member's IP address, hostname, PTR name or DNS zone name"
 //	@Success	200 {object} PaginatedResponse{data=[]groupMemberResponse}
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
@@ -289,6 +299,16 @@ func (h *GroupHandler) ListGroupMembers(w http.ResponseWriter, r *http.Request) 
 			m.Hostname = *host.Hostname
 		}
 		members = append(members, m)
+	}
+	named := make([]services.NamedHost, 0, len(hosts))
+	for i, host := range hosts {
+		named = append(named, services.NamedHost{
+			ID: host.ID, IPAddress: members[i].IPAddress, Name: &members[i].HostName,
+		})
+	}
+	if err := h.names.SetNames(r.Context(), named); err != nil {
+		handleDatabaseError(w, r, err, "name members of", "group", h.logger)
+		return
 	}
 
 	writePaginatedResponse(w, r, members, params, total)
