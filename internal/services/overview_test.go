@@ -267,17 +267,19 @@ func TestOverviewService_AddressMap_VacatedAddressCountsInItsBlock(t *testing.T)
 }
 
 func TestOverviewService_AddressMap_Names(t *testing.T) {
-	custom, plain := "Front desk", "nas"
+	custom, plain, generated := "Front desk", "nas", "dhcp-4.example.com"
 	named := overviewHost("10.0.0.1", db.HostStatusUp)
 	hostname := overviewHost("10.0.0.2", db.HostStatusUp)
 	unnamed := overviewHost("10.0.0.3", db.HostStatusUp)
+	unusable := overviewHost("10.0.0.4", db.HostStatusUp)
 	store := &fakeOverviewStore{
 		networks: []*db.Network{overviewNetwork(t, "Office", "10.0.0.0/24")},
-		hosts:    []db.AddressHost{named, hostname, unnamed},
+		hosts:    []db.AddressHost{named, hostname, unnamed, unusable},
 		identities: []*db.Host{
 			{ID: named.ID, CustomName: &custom, Hostname: &plain},
 			{ID: hostname.ID, Hostname: &plain},
 			{ID: unnamed.ID},
+			{ID: unusable.ID, Hostname: &generated},
 		},
 	}
 
@@ -286,6 +288,7 @@ func TestOverviewService_AddressMap_Names(t *testing.T) {
 	assert.Equal(t, "Front desk", cells[0].Name)
 	assert.Equal(t, "nas", cells[1].Name, "a bare hostname is shown, as in the hosts list")
 	assert.Empty(t, cells[2].Name)
+	assert.Empty(t, cells[3].Name, "a hostname the resolver rejects is no name")
 }
 
 func TestOverviewService_AddressMap_EmptyAndErrors(t *testing.T) {
