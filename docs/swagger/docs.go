@@ -3013,7 +3013,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Substring of a member hostname or IP address",
+                        "description": "Substring of a member's IP address, hostname, PTR name or DNS zone name",
                         "name": "search",
                         "in": "query"
                     }
@@ -15936,7 +15936,27 @@ const docTemplate = `{
         "handlers.groupMemberResponse": {
             "type": "object",
             "properties": {
+                "display_name": {
+                    "description": "DisplayName is the winning name chosen by the identity resolver, as in\nthe host list. A host without a usable name has its IP address here.",
+                    "type": "string"
+                },
+                "display_name_source": {
+                    "description": "DisplayNameSource says where DisplayName came from; ip when the address\nstands in for a name.",
+                    "type": "string",
+                    "enum": [
+                        "custom",
+                        "manual",
+                        "mdns",
+                        "snmp",
+                        "dns_zone",
+                        "ptr",
+                        "cert",
+                        "hostname",
+                        "ip"
+                    ]
+                },
                 "hostname": {
+                    "description": "Hostname is the stored hostname, which may not be the display name.",
                     "type": "string"
                 },
                 "id": {

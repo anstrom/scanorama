@@ -4963,6 +4963,18 @@ export interface components {
             zone_name: string;
         };
         "handlers.groupMemberResponse": {
+            /**
+             * @description DisplayName is the winning name chosen by the identity resolver, as in
+             *     the host list. A host without a usable name has its IP address here.
+             */
+            display_name?: string;
+            /**
+             * @description DisplayNameSource says where DisplayName came from; ip when the address
+             *     stands in for a name.
+             * @enum {string}
+             */
+            display_name_source?: "custom" | "manual" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "hostname" | "ip";
+            /** @description Hostname is the stored hostname, which may not be the display name. */
             hostname?: string;
             id?: string;
             ip_address?: string;
@@ -8269,7 +8281,7 @@ export interface operations {
                 page?: number;
                 /** @description Items per page */
                 page_size?: number;
-                /** @description Substring of a member hostname or IP address */
+                /** @description Substring of a member's IP address, hostname, PTR name or DNS zone name */
                 search?: string;
             };
             header?: never;

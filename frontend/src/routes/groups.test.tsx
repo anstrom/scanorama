@@ -77,7 +77,9 @@ const mockMembers = [
   {
     id: "h1",
     ip_address: "192.168.1.1",
-    hostname: "server-1",
+    hostname: "old.example.test",
+    display_name: "server-1",
+    display_name_source: "ptr",
     status: "up",
     tags: ["web"],
     last_seen: new Date(Date.now() - 60_000).toISOString(),
@@ -86,6 +88,8 @@ const mockMembers = [
     id: "h2",
     ip_address: "192.168.1.2",
     hostname: undefined,
+    display_name: "192.168.1.2",
+    display_name_source: "ip",
     status: "down",
     tags: [],
     last_seen: "2024-06-01T00:00:00Z",
@@ -235,6 +239,8 @@ describe("GroupsPage — detail panel", () => {
     const panel = screen.getByRole("dialog", { name: /group details/i });
     expect(within(panel).getByText("192.168.1.1")).toBeInTheDocument();
     expect(within(panel).getByText("192.168.1.2")).toBeInTheDocument();
+    expect(within(panel).getByText("server-1")).toBeInTheDocument();
+    expect(within(panel).queryByText("old.example.test")).not.toBeInTheDocument();
   });
 
   it("shows 'No members' message when group is empty", async () => {
@@ -280,7 +286,7 @@ describe("GroupsPage — detail panel", () => {
   });
 
   it("asks the API to search the full membership from page one", async () => {
-    const remote = { ...mockMembers[0], id: "later", ip_address: "192.0.2.90", hostname: "switch-later" };
+    const remote = { ...mockMembers[0], id: "later", ip_address: "192.0.2.90", display_name: "switch-later" };
     mockUseGroupMembers.mockImplementation((_id, params) => makeUseGroupMembersResult({
       data: {
         data: params?.search === "switch-later" ? [remote] : mockMembers,
