@@ -3050,6 +3050,22 @@ describe("HostsPage URL state", () => {
     });
   });
 
+  it("filters by a clicked tag with characters outside Latin-1", async () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: { data: [{ ...mockHosts[0], tags: ["サーバー"] }] },
+    }));
+    render(<HostsPage />);
+    await userEvent.click(screen.getByRole("button", { name: "サーバー" }));
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filter: JSON.stringify({
+          op: "AND",
+          conditions: [{ field: "tags", cmp: "contains", value: "サーバー" }],
+        }),
+      }),
+    );
+  });
+
   it("restores the previous view on Back, including the typed text", async () => {
     render(<HostsPage />);
     await userEvent.type(screen.getByRole("textbox", { name: /search hosts/i }), "abc");

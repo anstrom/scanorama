@@ -57,6 +57,27 @@ describe("pruneEmptyConditions", () => {
   });
 });
 
+describe("serializeFilter", () => {
+  const tagged = (value: string) =>
+    ({ op: "AND", conditions: [{ field: "tags", cmp: "contains", value }] }) as const;
+
+  it.each(["servers", "Büro", "サーバー", "rack 🖥️", "1–5", 'a "quoted" \\ value', "del\u007f"])(
+    "round-trips %j",
+    (value) => {
+      const group = { op: "AND", conditions: [{ field: "tags", cmp: "contains", value }] };
+      const encoded = serializeFilter(tagged(value) as never);
+      expect(encoded).toMatch(/^[\w-]+$/);
+      expect(parseFilterParam(encoded)).toEqual(group);
+    },
+  );
+
+  it("does not escape Latin-1 characters, which would lengthen the link", () => {
+    const plain = btoa(JSON.stringify(tagged("Büro"))).replace(/\//g, "_").replace(/=+$/, "");
+    expect(serializeFilter(tagged("Büro") as never)).toBe(plain);
+    expect(parseFilterParam(plain)).toEqual(tagged("Büro"));
+  });
+});
+
 describe("parseFilterParam", () => {
   const enc = (v: unknown) => serializeFilter(v as never);
   const cond = { field: "status", cmp: "is", value: "up" };

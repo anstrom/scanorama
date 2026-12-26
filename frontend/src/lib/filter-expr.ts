@@ -134,7 +134,12 @@ export function blankCondition(field: string): FilterCondition {
 export function serializeFilter(expr: FilterExpr | null): string | undefined {
   if (!expr) return undefined;
   try {
-    return btoa(JSON.stringify(expr)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    // btoa takes only Latin-1, so write other characters as JSON escapes.
+    const json = JSON.stringify(expr).replace(
+      /[\u0100-\uffff]/g,
+      (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+    return btoa(json).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   } catch { return undefined; }
 }
 
