@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 
 const can = vi.hoisted(() => vi.fn());
 vi.mock("../lib/permissions", () => ({ useCan: can }));
@@ -9,10 +10,13 @@ vi.mock("../api/hooks/use-hosts", () => ({
   useRefreshIdentity: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 vi.mock("./toast-provider", () => ({
+  ToastProvider: ({ children }: { children: ReactNode }) => children,
   useToast: () => ({ toast: { success: vi.fn(), error: vi.fn() } }),
 }));
 
 import { HostIdentityPanel } from "./host-identity-panel";
+import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
+import { renderWithRouter } from "../test/utils";
 
 function renderPanel(ipVacated: boolean) {
   const host = { id: "h1", ip_address: "192.0.2.10", ip_vacated: ipVacated };
@@ -72,5 +76,50 @@ describe("HostIdentityPanel custom name length", () => {
     expect(input().value).toBe(char.repeat(255));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(save()).toBeEnabled();
+  });
+});
+
+describe("HostIdentityPanel custom name draft and the global shortcuts", () => {
+  function Page() {
+    useKeyboardShortcuts();
+    const host = { id: "h1", ip_address: "192.0.2.10", custom_name: "router" };
+    return <HostIdentityPanel host={host} mode="full" />;
+  }
+  const input = () => screen.getByRole("textbox", { name: "Custom name" });
+  const search = vi.fn();
+
+  beforeEach(async () => {
+    search.mockClear();
+    can.mockReturnValue(true);
+    document.addEventListener("search-requested", search);
+    await renderWithRouter(<Page />);
+  });
+  afterEach(() => document.removeEventListener("search-requested", search));
+
+  it.each([
+    ["changed", "router-2"],
+    ["over its limit", "x".repeat(256)],
+  ])("holds the shortcuts back while the name is %s", async (_name, value) => {
+    const user = userEvent.setup();
+    await user.click(input());
+    fireEvent.change(input(), { target: { value } });
+
+    await user.keyboard("{Control>}k{/Control}{Meta>}k{/Meta}");
+    act(() => screen.getByRole("button", { name: "Clear" }).focus());
+    await user.keyboard("{Control>}k{/Control}");
+
+    expect(search).not.toHaveBeenCalled();
+    expect(input()).toHaveValue(value);
+  });
+
+  // Saving trims the name, so whitespace at the ends changes nothing.
+  it.each(["router", "  router  "])("opens search from a name that is unchanged (%j)", async (value) => {
+    const user = userEvent.setup();
+    await user.click(input());
+    fireEvent.change(input(), { target: { value } });
+
+    await user.keyboard("{Control>}k{/Control}");
+
+    expect(search).toHaveBeenCalledTimes(1);
   });
 });

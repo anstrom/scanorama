@@ -194,6 +194,17 @@ it("closes only the modal opened above a drawer", async () => {
   expect(closeDrawer).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["traps focus", true, "true"],
+  ["leaves the page usable", false, null],
+])("declares itself modal only when it %s", (_name, trapFocus, expected) => {
+  function Surface() {
+    return <div role="dialog" {...useDialogDismiss(() => {}, { trapFocus })} />;
+  }
+  render(<Surface />);
+  expect(screen.getByRole("dialog").getAttribute("aria-modal")).toBe(expected);
+});
+
 describe("when the opener cannot take the focus back", () => {
   const CHANGES = ["remove row", "disable opener", "remove table", "nothing"] as const;
   type Change = (typeof CHANGES)[number];

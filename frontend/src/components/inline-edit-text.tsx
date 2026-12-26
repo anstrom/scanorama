@@ -113,6 +113,7 @@ export function InlineEditText({
     return (
       <div
         className={cn("space-y-1", className)}
+        data-unsaved-draft={inputValue.trim() !== startValue.trim() || undefined}
         onBlur={handleBlur}
         onKeyDown={handleEscape}
       >

@@ -87,8 +87,10 @@ function handleKey(
  * around it that is still open, else to the page. A table that has itself gone
  * is not replaced by a guess at another.
  *
- * Detail drawers pass trapFocus: false, so Tab still reaches what is beside
- * them, such as a scan drawer docked next to the host drawer.
+ * The host and scan drawers pass trapFocus: false, so Tab still reaches what
+ * is beside them, such as a scan drawer docked next to the host drawer. A
+ * dialog that keeps focus declares itself modal, which turns the global
+ * shortcuts off.
  */
 export function useDialogDismiss(
   onClose: () => void,
@@ -153,5 +155,5 @@ export function useDialogDismiss(
     handleKey(event.currentTarget, event, onClose, trapFocus);
   }
 
-  return { ref, tabIndex: -1, onKeyDown };
+  return { ref, tabIndex: -1, onKeyDown, "aria-modal": trapFocus || undefined };
 }

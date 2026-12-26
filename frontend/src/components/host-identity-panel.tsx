@@ -153,6 +153,9 @@ function FullPanel({
     setInput(host.custom_name ?? "");
   }
 
+  // Saving trims the name, so only another name than the saved one is a draft.
+  const draftChanged = input.trim() !== (host.custom_name ?? "").trim();
+
   const hostId = host.id ?? "";
   const canRename = useCan("PATCH", `/hosts/${hostId}/custom-name`);
   const canRefresh =
@@ -206,7 +209,7 @@ function FullPanel({
 
   return (
     <div className="space-y-5">
-      <section>
+      <section data-unsaved-draft={draftChanged || undefined}>
         <h4 className="text-[10px] uppercase tracking-wide text-text-muted mb-2">
           Custom name (user override)
         </h4>

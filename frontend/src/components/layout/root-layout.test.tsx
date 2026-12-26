@@ -1,5 +1,6 @@
 import { createQueryWrapper } from "../../test/utils";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { router } from "../../router";
@@ -11,7 +12,14 @@ vi.mock("../../lib/use-ws", () => ({
   useWsStatus: () => "connected",
 }));
 vi.mock("../../api/hooks/use-system", () => ({ useHealth: () => ({}) }));
-vi.mock("../../api/hooks/use-groups", () => ({ useGroups: () => ({ data: [] }) }));
+vi.mock("../../api/hooks/use-groups", () => ({
+  useGroups: () => ({ data: [] }),
+  useCreateGroup: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateGroup: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+vi.mock("../../api/hooks/use-search", () => ({
+  useSearch: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
 vi.mock("../../api/hooks/use-networks", () => ({
   useAllNetworks: () => ({ data: [], isLoading: false }),
   useNetworks: () => ({ data: { data: [], pagination: { page: 1, page_size: 25, total_items: 0, total_pages: 1 } } }),
@@ -115,8 +123,11 @@ async function renderNavigation() {
   const menu = await screen.findByRole("button", { name: "Open navigation" });
   // jsdom lacks native dialog methods.
   const drawer = document.querySelector("dialog")!;
-  drawer.showModal = () => { drawer.open = true; };
-  drawer.close = () => { drawer.open = false; };
+  let modal = false;
+  drawer.showModal = () => { drawer.open = true; modal = true; };
+  drawer.close = () => { drawer.open = false; modal = false; };
+  drawer.matches = (selector: string) =>
+    selector === ":modal" ? modal : Element.prototype.matches.call(drawer, selector);
 
   return { menu, drawer };
 }
@@ -158,4 +169,83 @@ it("offers a keyboard-accessible close button", async () => {
   fireEvent.click(menu);
   fireEvent.click(within(drawer).getByRole("button", { name: "Close navigation" }));
   expect(drawer.open).toBe(false);
+});
+
+async function renderGroups() {
+  const testRouter = createRouter({
+    routeTree: router.routeTree,
+    history: createMemoryHistory({ initialEntries: ["/groups"] }),
+  });
+  render(<RouterProvider router={testRouter} />, { wrapper: createQueryWrapper().Wrapper });
+  await screen.findByRole("button", { name: "Create group" });
+  return { user: userEvent.setup(), location: () => testRouter.state.location.pathname };
+}
+
+it("keeps a form and its input when shortcut keys are pressed", async () => {
+  const { user, location } = await renderGroups();
+  await user.click(screen.getByRole("button", { name: "Create group" }));
+  const form = screen.getByRole("dialog");
+  const name = within(form).getByPlaceholderText("e.g. Production servers");
+  await user.type(name, "Printers");
+  act(() => within(form).getByRole("button", { name: "Cancel" }).focus());
+
+  await user.keyboard("gnn?{Control>}k{/Control}");
+
+  expect(location()).toBe("/groups");
+  expect(screen.getAllByRole("dialog")).toEqual([form]);
+  expect(name).toHaveValue("Printers");
+});
+
+it("opens and closes the help and search overlays from the keyboard", async () => {
+  const { user, location } = await renderGroups();
+
+  await user.keyboard("?");
+  expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+  await user.keyboard("gn");
+  expect(location()).toBe("/groups");
+  await user.keyboard("?");
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.keyboard("{Control>}k{/Control}");
+  expect(screen.getByRole("dialog", { name: "Search" })).toBeInTheDocument();
+  await user.keyboard("{Control>}k{/Control}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.keyboard("gn");
+  expect(await screen.findByText("Add network")).toBeVisible();
+  expect(location()).toBe("/networks");
+});
+
+it("keeps focus in the search dialog and returns it on close", async () => {
+  const { user } = await renderGroups();
+  const opener = screen.getByRole("button", { name: "Create group" });
+  act(() => opener.focus());
+  await user.keyboard("{Control>}k{/Control}");
+  const search = screen.getByRole("dialog", { name: "Search" });
+
+  for (let presses = 0; presses < 6; presses++) {
+    await user.tab();
+    expect(search).toContainElement(document.activeElement as HTMLElement);
+  }
+  // Escape works with focus off the search field too.
+  act(() => search.focus());
+  await user.keyboard("{Escape}");
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(opener).toHaveFocus();
+});
+
+// The same button at every width: an icon below lg, a wide field from lg.
+it("returns focus from the search dialog to the top bar's search button", async () => {
+  const { user } = await renderGroups();
+  const button = screen.getByRole("button", { name: "Search hosts, networks, scans" });
+  await user.click(button);
+  expect(screen.getByRole("dialog", { name: "Search" })).toContainElement(
+    document.activeElement as HTMLElement,
+  );
+
+  await user.keyboard("{Escape}");
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(button).toHaveFocus();
 });

@@ -1,7 +1,9 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { InlineEditText } from "./inline-edit-text";
+import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
+import { renderWithRouter } from "../test/utils";
 
 describe("InlineEditText", () => {
   // ── Display mode ─────────────────────────────────────────────
@@ -364,5 +366,65 @@ describe("InlineEditText", () => {
     const btn = screen.getByRole("button", { name: /^edit$/i });
     await userEvent.click(btn);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("InlineEditText with a draft and the global shortcuts", () => {
+  function Page({ multiline }: { multiline: boolean }) {
+    const { showHelp } = useKeyboardShortcuts();
+    return (
+      <>
+        {showHelp && <p>help overlay</p>}
+        <InlineEditText value="router" multiline={multiline} onSave={vi.fn()} />
+        <input aria-label="Filter" />
+      </>
+    );
+  }
+  // Search takes the focus when it opens, which is what loses a draft.
+  const search = vi.fn(() => screen.getByRole("textbox", { name: "Filter" }).focus());
+  beforeEach(() => {
+    search.mockClear();
+    document.addEventListener("search-requested", search);
+  });
+  afterEach(() => document.removeEventListener("search-requested", search));
+
+  it.each([
+    [false, "Edit value"],
+    [true, "Edit notes"],
+  ])("keeps a changed value when Cmd/Ctrl+K is pressed (multiline: %s)", async (multiline, name) => {
+    const user = userEvent.setup();
+    await renderWithRouter(<Page multiline={multiline} />);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name }), "-2");
+
+    await user.keyboard("{Control>}k{/Control}{Meta>}k{/Meta}");
+
+    expect(search).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name })).toHaveValue("router-2");
+  });
+
+  it("holds back the other shortcuts from the editor's buttons too", async () => {
+    const user = userEvent.setup();
+    await renderWithRouter(<Page multiline={false} />);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Edit value" }), "-2");
+    act(() => screen.getByRole("button", { name: "Cancel" }).focus());
+
+    await user.keyboard("?{Control>}k{/Control}");
+
+    expect(screen.queryByText("help overlay")).not.toBeInTheDocument();
+    expect(search).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Edit value" })).toHaveValue("router-2");
+  });
+
+  it("still opens search from an unchanged editor and from a filter box", async () => {
+    const user = userEvent.setup();
+    await renderWithRouter(<Page multiline={false} />);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    await user.keyboard("{Control>}k{/Control}");
+    expect(search).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Control>}k{/Control}");
+    expect(search).toHaveBeenCalledTimes(2);
   });
 });

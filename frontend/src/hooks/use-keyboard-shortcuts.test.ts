@@ -286,3 +286,163 @@ describe("useKeyboardShortcuts", () => {
     document.removeEventListener("search-requested", listener);
   });
 });
+
+// ── Dialogs and editable elements ──────────────────────────────────────────────
+
+describe("useKeyboardShortcuts with a dialog open or text being entered", () => {
+  const search = vi.fn();
+  const newScan = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPathname = "/scans";
+    document.addEventListener("search-requested", search);
+    document.addEventListener("new-scan-requested", newScan);
+  });
+
+  afterEach(() => {
+    document.removeEventListener("search-requested", search);
+    document.removeEventListener("new-scan-requested", newScan);
+    document.body.innerHTML = "";
+  });
+
+  /** Adds the markup to the page and focuses its `data-focus` element. */
+  function show(markup: string) {
+    document.body.innerHTML = markup;
+    document.querySelector<HTMLElement>("[data-focus]")?.focus();
+  }
+
+  function pressEveryShortcut() {
+    act(() => {
+      for (const key of ["g", "h", "g", "n", "n", "?"]) fireKey(key);
+      fireKey("k", { ctrlKey: true });
+      fireKey("k", { metaKey: true });
+    });
+  }
+
+  const MODAL = '<div role="dialog" aria-modal="true"></div>';
+
+  it.each([
+    ["a modal dialog", '<div role="dialog" aria-modal="true"><button data-focus>Save</button></div>'],
+    ["a focused modal container", '<div role="dialog" aria-modal="true" tabindex="-1" data-focus></div>'],
+    ["a modal dialog while focus is on the page", MODAL],
+    ["a modal alert dialog", '<div role="alertdialog" aria-modal="true"></div>'],
+    ["an open native dialog declared modal", '<dialog open aria-modal="true"></dialog>'],
+    ["an editable element", '<div contenteditable="true" tabindex="0" data-focus></div>'],
+    ["a bare contenteditable", '<div contenteditable tabindex="0" data-focus></div>'],
+    ["a textbox role", '<div role="textbox" tabindex="0" data-focus></div>'],
+    ["a searchbox role", '<div role="searchbox" tabindex="0" data-focus></div>'],
+    ["a combobox role", '<div role="combobox" tabindex="0" data-focus></div>'],
+    ["a spinbutton role", '<div role="spinbutton" tabindex="0" data-focus></div>'],
+  ])("does nothing with %s", (_name, markup) => {
+    const { result } = renderHook(() => useKeyboardShortcuts());
+    show(markup);
+
+    pressEveryShortcut();
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(newScan).not.toHaveBeenCalled();
+    expect(result.current.showHelp).toBe(false);
+    // Cmd+K from a text field still opens search; over a modal it does not.
+    if (markup.includes("dialog")) expect(search).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a non-modal drawer", '<div role="dialog"><button data-focus>Close</button></div>'],
+    ["a non-modal drawer while focus is on the page", '<div role="dialog"></div>'],
+    ["a native dialog shown without showModal", "<dialog open></dialog>"],
+    ["a closed native dialog", "<dialog></dialog>"],
+    ["a closed native dialog declared modal", '<dialog aria-modal="true"></dialog>'],
+    ["a hidden modal dialog", '<div role="dialog" aria-modal="true" hidden></div>'],
+    ["a modal dialog in a hidden parent", `<div hidden>${MODAL}</div>`],
+    ["a modal dialog in an inert parent", `<div inert>${MODAL}</div>`],
+  ])("works with %s on the page", (_name, markup) => {
+    const { result } = renderHook(() => useKeyboardShortcuts());
+    show(markup);
+
+    act(() => {
+      fireKey("g");
+      fireKey("h");
+      fireKey("n");
+      fireKey("k", { metaKey: true });
+      fireKey("?");
+    });
+
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/hosts" });
+    expect(newScan).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(result.current.showHelp).toBe(true);
+  });
+
+  it("works with a modal dialog the browser does not show", () => {
+    renderHook(() => useKeyboardShortcuts());
+    show(MODAL);
+    // jsdom lacks checkVisibility, which a browser answers from the styles.
+    document.querySelector<HTMLElement>('[role="dialog"]')!.checkVisibility = () => false;
+
+    act(() => { fireKey("g"); fireKey("h"); });
+
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/hosts" });
+  });
+
+  it("does nothing with a native dialog opened by showModal", () => {
+    renderHook(() => useKeyboardShortcuts());
+    show("<dialog open></dialog>");
+    // jsdom has neither showModal nor the :modal state it sets.
+    const dialog = document.querySelector("dialog")!;
+    dialog.matches = (selector: string) =>
+      selector === ":modal" || Element.prototype.matches.call(dialog, selector);
+
+    pressEveryShortcut();
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("drops a pending g when a dialog opens before the second key", () => {
+    renderHook(() => useKeyboardShortcuts());
+    act(() => { fireKey("g"); });
+    show(MODAL);
+    act(() => { fireKey("h"); });
+    document.body.innerHTML = "";
+
+    act(() => { fireKey("h"); });
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("lets Cmd+K close the search dialog it opened", () => {
+    renderHook(() => useKeyboardShortcuts());
+    show('<div role="dialog" aria-modal="true" data-closes-on-search-key></div>');
+
+    act(() => { fireKey("k", { metaKey: true }); });
+
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["?", "Escape"])("closes the help overlay on %s", (key) => {
+    const { result } = renderHook(() => useKeyboardShortcuts());
+    act(() => { fireKey("?"); });
+    // The overlay is a modal dialog, so it is on the page while its keys are pressed.
+    show(MODAL);
+
+    act(() => { fireKey(key); });
+
+    expect(result.current.showHelp).toBe(false);
+  });
+
+  it("does not navigate while the help overlay is open", () => {
+    const { result } = renderHook(() => useKeyboardShortcuts());
+    act(() => { fireKey("?"); });
+
+    act(() => {
+      fireKey("g");
+      fireKey("h");
+      fireKey("n");
+    });
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(newScan).not.toHaveBeenCalled();
+    expect(result.current.showHelp).toBe(true);
+  });
+});
