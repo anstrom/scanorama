@@ -153,6 +153,7 @@ type hostRecord struct {
 	OSName          string     `json:"os_name"`
 	LastSeen        *time.Time `json:"last_seen"`
 	IsIgnored       bool       `json:"ignore_scanning"`
+	IPVacated       bool       `json:"ip_vacated"` // another host holds the address now
 	OpenPorts       int        `json:"open_ports"`
 	DiscoveryMethod string     `json:"discovery_method"`
 }

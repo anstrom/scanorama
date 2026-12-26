@@ -289,8 +289,8 @@ func awaitScanResults(client *APIClient, id string, deadline time.Time, wait sca
 	return fetchScanResults(client, id)
 }
 
-// liveHostTargets returns the addresses of the hosts that are up and not
-// ignored, optionally of one OS family.
+// liveHostTargets returns the addresses of the hosts that are up, not ignored
+// and still hold their address, optionally of one OS family.
 func liveHostTargets(client *APIClient, osFamily string) ([]string, error) {
 	filters := HostFilters{Status: hostStatusUp, OSFamily: osFamily}
 	hosts, err := fetchHosts(client, filters)
@@ -298,9 +298,11 @@ func liveHostTargets(client *APIClient, osFamily string) ([]string, error) {
 		return nil, err
 	}
 	live := filterHosts(hosts, filters, time.Now())
-	targets := make([]string, len(live))
+	targets := make([]string, 0, len(live))
 	for i := range live {
-		targets[i] = live[i].IP
+		if !live[i].IPVacated {
+			targets = append(targets, live[i].IP)
+		}
 	}
 	return targets, nil
 }
