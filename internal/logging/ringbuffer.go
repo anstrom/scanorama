@@ -289,15 +289,16 @@ func (h *ringBufferHandler) WithGroup(name string) slog.Handler {
 // TeeHandler — fan-out to two slog.Handler values
 // ---------------------------------------------------------------------------
 
-// teeHandler writes every record to both primary and secondary.
+// teeHandler writes a record to each of primary and secondary that is enabled
+// for its level.
 type teeHandler struct {
 	primary   slog.Handler
 	secondary slog.Handler
 }
 
-// TeeHandler returns a slog.Handler that forwards every record to both
-// primary and secondary. Enabled returns true when either sub-handler is
-// enabled. WithAttrs and WithGroup are propagated to both sub-handlers.
+// TeeHandler returns a slog.Handler that forwards a record to each of primary
+// and secondary that is enabled for its level. Enabled returns true when either
+// sub-handler is enabled. WithAttrs and WithGroup are propagated to both sub-handlers.
 func TeeHandler(primary, secondary slog.Handler) slog.Handler {
 	return &teeHandler{primary: primary, secondary: secondary}
 }
@@ -307,13 +308,16 @@ func (h *teeHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *teeHandler) Handle(ctx context.Context, record slog.Record) error {
-	// Clone the record so each handler gets an independent copy.
-	r1 := record.Clone()
-	r2 := record.Clone()
-
-	firstErr := h.primary.Handle(ctx, r1)
-	if err := h.secondary.Handle(ctx, r2); err != nil && firstErr == nil {
-		firstErr = err
+	var firstErr error
+	for _, handler := range []slog.Handler{h.primary, h.secondary} {
+		// slog calls Handle when either is enabled, so each is asked again here.
+		if !handler.Enabled(ctx, record.Level) {
+			continue
+		}
+		// Clone the record so each handler gets an independent copy.
+		if err := handler.Handle(ctx, record.Clone()); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
 	return firstErr
 }

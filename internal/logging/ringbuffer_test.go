@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -675,6 +676,20 @@ func TestTeeHandler(t *testing.T) {
 		sh, ok := th.secondary.(*mockHandler)
 		require.True(t, ok, "secondary must remain a *mockHandler after WithGroup")
 		assert.Equal(t, "mygroup", sh.group)
+	})
+
+	t.Run("each sub-handler applies its own level", func(t *testing.T) {
+		var out bytes.Buffer
+		rb := NewRingBuffer(10)
+		logger := slog.New(TeeHandler(
+			slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelWarn}), rb.Handler()))
+
+		logger.Debug("for the buffer")
+		logger.Warn("for both")
+
+		assert.NotContains(t, out.String(), "for the buffer")
+		assert.Contains(t, out.String(), "for both")
+		assert.Len(t, rb.Recent(10), 2)
 	})
 
 	t.Run("primary error returned; secondary error does not overwrite it", func(t *testing.T) {
