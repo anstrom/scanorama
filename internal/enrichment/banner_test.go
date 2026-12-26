@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	zcrypto_x509 "github.com/zmap/zcrypto/x509"
@@ -413,4 +415,37 @@ func TestIdentifyPlainService_NoCatalog(t *testing.T) {
 	svc, _, guessed := g.identifyPlainService(context.Background(), 48123, &banner)
 	assert.Equal(t, "", svc)
 	assert.False(t, guessed)
+}
+
+// An IPv6 target needs brackets in the address the grabbers dial.
+func TestEnrichHosts_GrabsBannerOverIPv6(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Write([]byte("220 mail.example.com ESMTP\r\n"))
+			_ = conn.Close()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	mock.ExpectExec("INSERT INTO port_banners").WillReturnResult(sqlmock.NewResult(1, 1))
+	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
+	g := NewBannerGrabber(db.NewBannerRepository(database), slog.New(slog.DiscardHandler), "")
+
+	g.EnrichHosts(context.Background(), []BannerTarget{
+		{HostID: uuid.New(), IP: "::1", Ports: []PortInfo{{Number: port, Service: "smtp"}}},
+	})
+
+	require.NoError(t, mock.ExpectationsWereMet())
 }
