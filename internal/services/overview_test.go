@@ -85,7 +85,7 @@ func overviewHost(ip, status string) db.AddressHost {
 
 func addressMap(t *testing.T, store *fakeOverviewStore) *AddressMap {
 	t.Helper()
-	m, err := NewOverviewService(store, store).AddressMap(context.Background(), overviewNow)
+	m, err := NewOverviewService(store, store, nil).AddressMap(context.Background(), overviewNow)
 	require.NoError(t, err)
 	return m
 }
@@ -298,7 +298,7 @@ func TestOverviewService_AddressMap_EmptyAndErrors(t *testing.T) {
 
 	for _, op := range []string{"networks", "exclusions", "running", "hosts", "identities"} {
 		store := &fakeOverviewStore{networks: []*db.Network{overviewNetwork(t, "Office", "10.0.0.0/24")}, failOn: op}
-		_, err := NewOverviewService(store, store).AddressMap(context.Background(), overviewNow)
+		_, err := NewOverviewService(store, store, nil).AddressMap(context.Background(), overviewNow)
 		assert.ErrorContains(t, err, op+" failed")
 	}
 }
@@ -320,7 +320,7 @@ func TestOverviewService_HostChanges(t *testing.T) {
 			Hostname: &name, Vendor: &vendor, DeviceType: &deviceType,
 		}},
 	}
-	svc := NewOverviewService(store, store)
+	svc := NewOverviewService(store, store, nil)
 
 	got, err := svc.HostChanges(context.Background(), overviewNow, 10)
 	require.NoError(t, err)

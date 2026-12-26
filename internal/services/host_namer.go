@@ -17,12 +17,13 @@ type HostIdentityStore interface {
 // HostNamer gives the display name to rows that show a host but are not built
 // from a host row, such as the open ports of a service.
 type HostNamer struct {
-	hosts HostIdentityStore
+	hosts   HostIdentityStore
+	ranking *IdentityRanking
 }
 
-// NewHostNamer creates a HostNamer.
-func NewHostNamer(hosts HostIdentityStore) *HostNamer {
-	return &HostNamer{hosts: hosts}
+// NewHostNamer creates a HostNamer; a nil ranking names by the default order.
+func NewHostNamer(hosts HostIdentityStore, ranking *IdentityRanking) *HostNamer {
+	return &HostNamer{hosts: hosts, ranking: ranking}
 }
 
 // NamedHost is one row to name: the host it shows and where its name goes.
@@ -57,8 +58,9 @@ func (n *HostNamer) SetNames(ctx context.Context, rows []NamedHost) error {
 	if err != nil {
 		return err
 	}
+	rankOrder := n.ranking.Order(ctx)
 	for _, host := range hosts {
-		res := HostDisplayName(host)
+		res := HostDisplayName(host, rankOrder)
 		if res.Source == SourceIP {
 			continue
 		}
@@ -70,7 +72,8 @@ func (n *HostNamer) SetNames(ctx context.Context, rows []NamedHost) error {
 }
 
 // HostDisplayName resolves the display name of a host loaded with its names
-// from other tables, as ListHosts and ListHostIdentities load it.
-func HostDisplayName(host *db.Host) IdentityResolution {
-	return ResolveDisplayName(HostIdentityInputs(host), DefaultIdentityRankOrder)
+// from other tables, as ListHosts and ListHostIdentities load it. rankOrder
+// comes from IdentityRanking.Order.
+func HostDisplayName(host *db.Host, rankOrder []string) IdentityResolution {
+	return ResolveDisplayName(HostIdentityInputs(host), rankOrder)
 }

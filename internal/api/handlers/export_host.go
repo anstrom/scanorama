@@ -67,6 +67,7 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filters := h.getHostFilters(r)
+	filters.NameRankOrder = h.ranking.Order(r.Context())
 	if filters.Expr != nil {
 		// A filter can name a group that is gone, which only the database
 		// knows. Find out before the download starts and the status is sent.
@@ -179,7 +180,7 @@ func (h *HostHandler) exportHostsCSV(w http.ResponseWriter, ctx context.Context,
 
 	for hosts := range h.exportPages(ctx, filters) {
 		for _, host := range hosts {
-			if err := cw.Write(hostToCSVRow(host)); err != nil {
+			if err := cw.Write(hostToCSVRow(host, filters.NameRankOrder)); err != nil {
 				return
 			}
 		}
@@ -201,7 +202,7 @@ func (h *HostHandler) exportHostsJSON(w http.ResponseWriter, ctx context.Context
 				_, _ = fmt.Fprint(w, ",")
 			}
 			first = false
-			if encErr := enc.Encode(hostToExportJSON(host)); encErr != nil {
+			if encErr := enc.Encode(hostToExportJSON(host, filters.NameRankOrder)); encErr != nil {
 				return
 			}
 		}
@@ -226,8 +227,8 @@ type hostExportRow struct {
 	db.HostName
 }
 
-func hostToExportJSON(host *db.Host) hostExportRow {
-	name := services.HostDisplayName(host)
+func hostToExportJSON(host *db.Host, rankOrder []string) hostExportRow {
+	name := services.HostDisplayName(host, rankOrder)
 	row := hostExportRow{
 		HostName:      db.HostName{DisplayName: name.Name, DisplayNameSource: string(name.Source)},
 		IP:            host.IPAddress.String(),
@@ -253,7 +254,7 @@ func hostToExportJSON(host *db.Host) hostExportRow {
 	return row
 }
 
-func hostToCSVRow(host *db.Host) []string {
+func hostToCSVRow(host *db.Host, rankOrder []string) []string {
 	hostname := ""
 	if host.Hostname != nil {
 		hostname = *host.Hostname
@@ -270,7 +271,7 @@ func hostToCSVRow(host *db.Host) []string {
 	if host.OSFamily != nil {
 		osFamily = *host.OSFamily
 	}
-	name := services.HostDisplayName(host)
+	name := services.HostDisplayName(host, rankOrder)
 	return []string{
 		host.IPAddress.String(),
 		csvSafe(hostname),

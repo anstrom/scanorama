@@ -33,7 +33,7 @@ func newGroupHandlerWithMock(t *testing.T) (*GroupHandler, *mocks.MockGroupServi
 	ctrl := gomock.NewController(t)
 	svc := mocks.NewMockGroupServicer(ctrl)
 	h := NewGroupHandler(svc, createTestLogger(), metrics.NewRegistry()).
-		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}, nil))
 	return h, svc, ctrl
 }
 
@@ -394,7 +394,7 @@ func TestListGroupMembers_DisplayName(t *testing.T) {
 		svc.EXPECT().GetGroupMembers(gomock.Any(), groupID, gomock.Any(), gomock.Any(), "").
 			Return([]*db.Host{member}, int64(1), nil)
 		w := httptest.NewRecorder()
-		newGroupRouter(h.WithHostNames(services.NewHostNamer(names))).
+		newGroupRouter(h.WithHostNames(services.NewHostNamer(names, nil))).
 			ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/groups/"+groupID.String()+"/hosts", nil))
 		return w
 	}

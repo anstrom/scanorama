@@ -55,15 +55,18 @@ type SearchService struct {
 	scans    searchScanRepo
 	profiles searchProfileRepo
 	networks searchNetworkRepo
+	ranking  *IdentityRanking
 	logger   *slog.Logger
 }
 
-// NewSearchService constructs a SearchService wired to the given repositories.
+// NewSearchService constructs a SearchService wired to the given repositories;
+// a nil ranking names hosts by the default order.
 func NewSearchService(
 	hosts searchHostRepo,
 	scans searchScanRepo,
 	profiles searchProfileRepo,
 	networks searchNetworkRepo,
+	ranking *IdentityRanking,
 	logger *slog.Logger,
 ) *SearchService {
 	return &SearchService{
@@ -71,6 +74,7 @@ func NewSearchService(
 		scans:    scans,
 		profiles: profiles,
 		networks: networks,
+		ranking:  ranking,
 		logger:   logger.With("service", "search"),
 	}
 }
@@ -153,11 +157,12 @@ func (s *SearchService) searchHosts(ctx context.Context, q string, limit int) ([
 		return nil, fmt.Errorf("search hosts: %w", err)
 	}
 
+	rankOrder := s.ranking.Order(ctx)
 	results := make([]db.SearchResult, 0, len(hosts))
 	for _, h := range hosts {
 		results = append(results, db.SearchResult{
 			ID:    h.ID.String(),
-			Label: hostLabel(h),
+			Label: hostLabel(h, rankOrder),
 			URL:   uiLink("/hosts", "hostId", h.ID.String()),
 			Type:  searchTypeHost,
 		})
@@ -166,9 +171,9 @@ func (s *SearchService) searchHosts(ctx context.Context, q string, limit int) ([
 }
 
 // hostLabel returns "ip (display name)", or "ip" for a host without a name.
-func hostLabel(h *db.Host) string {
+func hostLabel(h *db.Host, rankOrder []string) string {
 	ip := h.IPAddress.String()
-	if name := hostName(h); name != "" {
+	if name := hostName(h, rankOrder); name != "" {
 		return ip + " (" + name + ")"
 	}
 	return ip

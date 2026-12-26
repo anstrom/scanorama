@@ -59,6 +59,8 @@ type HostHandler struct {
 	// dnsZoneRepo lists the DNS zone records matched to a host; optional,
 	// nil = zone records not included in GET /hosts/{id}.
 	dnsZoneRepo HostDNSZoneRecordLister
+	// ranking gives the saved order of name sources; nil = the default order.
+	ranking *services.IdentityRanking
 	// reclassifier runs POST /hosts/device-type/reclassify; optional.
 	reclassifier DeviceTypeReclassifyStarter
 }
@@ -96,6 +98,13 @@ func (h *HostHandler) WithSNMPRepository(repo *db.SNMPRepository) *HostHandler {
 // includes the host's zone records and resolves its display name from them.
 func (h *HostHandler) WithDNSZoneRepository(repo HostDNSZoneRecordLister) *HostHandler {
 	h.dnsZoneRepo = repo
+	return h
+}
+
+// WithIdentityRanking attaches the saved order of name sources that display
+// names are resolved with. Without it, the default order applies.
+func (h *HostHandler) WithIdentityRanking(ranking *services.IdentityRanking) *HostHandler {
+	h.ranking = ranking
 	return h
 }
 
@@ -348,15 +357,22 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
+	rankOrder := h.ranking.Order(r.Context())
 	listOp := &ListOperation[*db.Host, *db.HostFilters]{
 		EntityType: entityTypeHosts,
 		MetricName: "api_hosts_listed_total",
 		Logger:     h.logger,
 		Metrics:    h.metrics,
-		GetFilters: h.getHostFilters,
+		GetFilters: func(r *http.Request) *db.HostFilters {
+			filters := h.getHostFilters(r)
+			filters.NameRankOrder = rankOrder
+			return filters
+		},
 		ListFromDB: h.service.ListHosts,
 		ToResponse: func(host *db.Host) interface{} {
-			return h.hostToResponse(host)
+			resp := h.hostToResponse(host)
+			setDisplayName(&resp, services.HostIdentityInputs(host), rankOrder)
+			return resp
 		},
 	}
 	listOp.Execute(w, r)
@@ -465,10 +481,10 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 			if rel.certs != nil {
 				resp.Certificates = rel.certs
 			}
-			// Refine display_name using the full candidate set now that the
+			// Resolve display_name from the full candidate set now that the
 			// related-table data is loaded, and populate name_candidates for
 			// the Identity tab.
-			h.augmentWithFullIdentity(&resp, host, rel)
+			augmentWithFullIdentity(&resp, host, rel, h.ranking.Order(r.Context()))
 			return resp
 		},
 		"api_hosts_retrieved_total")
@@ -1349,7 +1365,9 @@ func (h *HostHandler) requestToUpdateHost(req *HostUpdateRequest) db.UpdateHostI
 	return input
 }
 
-// hostToResponse converts a database host to response format.
+// hostToResponse converts a database host to response format, without the
+// display name: the caller sets it with setDisplayName, which needs the names
+// from the related tables and the saved rank order.
 // populateOSFields fills OS-related fields on the response from the host model.
 // hosts.os_source for an OS a user set by hand, and for a detected one a user
 // confirmed.
@@ -1481,11 +1499,6 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	if host.DiscoveryMethod != nil {
 		response.DiscoveryMethod = *host.DiscoveryMethod
 	}
-
-	// The display name from the Host row and the names a list loads with it.
-	// Responses for a single host resolve it again with those names loaded
-	// from their tables; see singleHostResponse and augmentWithFullIdentity.
-	setDisplayName(&response, services.HostIdentityInputs(host))
 
 	// Handle optional fields
 	if host.Hostname != nil {

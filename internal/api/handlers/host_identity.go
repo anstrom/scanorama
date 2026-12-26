@@ -200,13 +200,13 @@ func (h *HostHandler) loadIdentityRelations(ctx context.Context, hostID uuid.UUI
 // the response to a change has the display name the other views show.
 func (h *HostHandler) singleHostResponse(ctx context.Context, host *db.Host) HostResponse {
 	resp := h.hostToResponse(host)
-	setDisplayName(&resp, fullIdentityInputs(host, h.loadIdentityRelations(ctx, host.ID)))
+	setDisplayName(&resp, fullIdentityInputs(host, h.loadIdentityRelations(ctx, host.ID)), h.ranking.Order(ctx))
 	return resp
 }
 
 // setDisplayName resolves the display name from inputs onto the response.
-func setDisplayName(resp *HostResponse, inputs services.IdentityInputs) {
-	resolution := services.ResolveDisplayName(inputs, services.DefaultIdentityRankOrder)
+func setDisplayName(resp *HostResponse, inputs services.IdentityInputs, rankOrder []string) {
+	resolution := services.ResolveDisplayName(inputs, rankOrder)
 	resp.DisplayName = resolution.Name
 	resp.DisplayNameSource = string(resolution.Source)
 }
@@ -214,8 +214,8 @@ func setDisplayName(resp *HostResponse, inputs services.IdentityInputs) {
 // augmentWithFullIdentity builds the display_name / candidate list pair for
 // a host given its related data, and writes them onto the response. Intended
 // for the GET /hosts/{id} path where all identity-related tables are joined.
-func (h *HostHandler) augmentWithFullIdentity(resp *HostResponse, host *db.Host, rel identityRelations) {
+func augmentWithFullIdentity(resp *HostResponse, host *db.Host, rel identityRelations, rankOrder []string) {
 	inputs := fullIdentityInputs(host, rel)
-	setDisplayName(resp, inputs)
-	resp.NameCandidates = toNameCandidateResponses(services.ListNameCandidates(inputs))
+	setDisplayName(resp, inputs, rankOrder)
+	resp.NameCandidates = toNameCandidateResponses(services.ListNameCandidates(inputs, rankOrder))
 }

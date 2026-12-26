@@ -295,7 +295,7 @@ func TestDiscoveryHandler_ChangedHostsDisplayName(t *testing.T) {
 	serve := func(path string, names stubHostIdentities) *httptest.ResponseRecorder {
 		h, store, ctrl := newDiscoveryHandlerMock(t)
 		defer ctrl.Finish()
-		h.WithHostNames(services.NewHostNamer(names))
+		h.WithHostNames(services.NewHostNamer(names, nil))
 		store.EXPECT().GetDiscoveryDiff(gomock.Any(), jobB).AnyTimes().Return(
 			&db.DiscoveryDiff{JobID: jobB, NewHosts: row(), GoneHosts: row(), ChangedHosts: row()}, nil)
 		store.EXPECT().CompareDiscoveryRuns(gomock.Any(), jobA, jobB).AnyTimes().Return(

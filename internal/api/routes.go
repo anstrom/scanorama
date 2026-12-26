@@ -128,7 +128,7 @@ func (s *Server) setupRoutes() {
 	}
 
 	searchHandler := apihandlers.NewSearchHandler(
-		services.NewSearchService(d.hostRepo, d.scanRepo, d.profileRepo, d.networkSvc, s.logger),
+		services.NewSearchService(d.hostRepo, d.scanRepo, d.profileRepo, d.networkSvc, d.ranking, s.logger),
 		s.logger,
 		s.metrics,
 	)
@@ -203,6 +203,7 @@ func (s *Server) routerARPSweepHook() func(cidr string) {
 func (s *Server) newHostHandler() *apihandlers.HostHandler {
 	h := apihandlers.NewHostHandler(s.deps.hostSvc, s.logger, s.metrics).
 		WithBannerRepository(s.deps.bannerRepo).
+		WithIdentityRanking(s.deps.ranking).
 		WithSNMPRepository(db.NewSNMPRepository(s.database)).
 		WithDNSRepository(db.NewDNSRepository(s.database)).
 		WithDNSZoneRepository(db.NewDNSZoneRepository(s.database))
@@ -299,7 +300,7 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 // setupOverviewRoutes registers the read models behind the landing page.
 func (s *Server) setupOverviewRoutes(api *mux.Router) {
 	h := apihandlers.NewOverviewHandler(
-		services.NewOverviewService(db.NewHostRepository(s.database), db.NewNetworkRepository(s.database)), s.logger)
+		services.NewOverviewService(s.deps.hostRepo, db.NewNetworkRepository(s.database), s.deps.ranking), s.logger)
 	api.HandleFunc("/networks/address-map", h.GetAddressMap).Methods("GET")
 	api.HandleFunc("/hosts/changes", h.ListHostChanges).Methods("GET")
 }

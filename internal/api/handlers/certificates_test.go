@@ -31,7 +31,7 @@ func newCertHandlerWithMock(t *testing.T) (*CertificateHandler, sqlmock.Sqlmock)
 	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
 	repo := db.NewBannerRepository(database)
 	h := NewCertificateHandler(repo, createTestLogger(), metrics.NewRegistry()).
-		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}, nil))
 	return h, mock
 }
 
@@ -56,7 +56,7 @@ func TestCertHandler_GetExpiring_DisplayName(t *testing.T) {
 		h, mock := newCertHandlerWithMock(t)
 		mock.ExpectQuery("SELECT").WithArgs(30).WillReturnRows(sqlmock.NewRows(expiringCertCols).
 			AddRow(hostID.String(), "192.0.2.10", "old.example.test", 443, "", time.Now(), time.Now()))
-		return routeCertExpiring(h.WithHostNames(services.NewHostNamer(names)), "/api/v1/certificates/expiring")
+		return routeCertExpiring(h.WithHostNames(services.NewHostNamer(names, nil)), "/api/v1/certificates/expiring")
 	}
 
 	w := serve(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(hostID)}})

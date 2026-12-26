@@ -21,6 +21,7 @@ type wiring struct {
 	scanSvc    *services.ScanService
 	networkSvc *services.NetworkService
 	hostNames  *services.HostNamer
+	ranking    *services.IdentityRanking
 }
 
 func newWiring(database *db.DB, logger *slog.Logger) *wiring {
@@ -34,6 +35,7 @@ func newWiring(database *db.DB, logger *slog.Logger) *wiring {
 	}
 	w.hostSvc = services.NewHostService(w.hostRepo, logger)
 	w.scanSvc = services.NewScanService(w.scanRepo, logger)
-	w.hostNames = services.NewHostNamer(w.hostRepo)
+	w.ranking = services.NewIdentityRanking(db.NewSettingsRepository(database), logger)
+	w.hostNames = services.NewHostNamer(w.hostRepo, w.ranking)
 	return w
 }

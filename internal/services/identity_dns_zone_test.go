@@ -199,7 +199,7 @@ func TestListNameCandidates_IncludesDNSZoneBetweenSNMPAndPTR(t *testing.T) {
 		CertSubjects: []CertSubject{{Name: "node1.example.net", Kind: "cn"}},
 	}
 
-	cs := ListNameCandidates(in)
+	cs := ListNameCandidates(in, DefaultIdentityRankOrder)
 
 	require.Len(t, cs, 7)
 	sources := make([]Source, 0, len(cs))
