@@ -676,13 +676,33 @@ func TestGetWorkerStatus_QueueSizeCountsBacklog(t *testing.T) {
 	assert.InDelta(t, 2, raw["total_workers"], 0)
 }
 
+// The workers do not depend on the database, so a failed count must not hide
+// them; queue_size is then the in-memory queue.
 func TestGetWorkerStatus_WaitingCountFails(t *testing.T) {
 	handler := createTestAdminHandler(t).
-		WithScanQueue(newTestScanQueue(t, 1, 10)).
+		WithScanQueue(newTestScanQueue(t, 2, 10)).
 		WithWaitingJobs(stubWaitingJobs{err: fmt.Errorf("database is down")})
 
 	rr := executeRequest(t, handler.GetWorkerStatus, createTestRequest(t, "/api/v1/admin/workers"))
 
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	assert.Contains(t, rr.Body.String(), "failed to count waiting scans")
+	require.Equal(t, http.StatusOK, rr.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
+	assert.InDelta(t, 2, raw["total_workers"], 0)
+	assert.Len(t, raw["workers"], 2)
+	assert.InDelta(t, 0, raw["queue_size"], 0)
+}
+
+func TestGetWorkerStatus_ClientGoneDuringCount(t *testing.T) {
+	handler := createTestAdminHandler(t).
+		WithScanQueue(newTestScanQueue(t, 1, 10)).
+		WithWaitingJobs(stubWaitingJobs{err: context.Canceled})
+	req := createTestRequest(t, "/api/v1/admin/workers")
+	ctx, cancel := context.WithCancel(req.Context())
+	cancel()
+
+	rr := executeRequest(t, handler.GetWorkerStatus, req.WithContext(ctx))
+
+	assert.Equal(t, statusClientClosedRequest, rr.Code)
+	assert.Empty(t, rr.Body.String())
 }

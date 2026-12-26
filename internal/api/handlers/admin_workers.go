@@ -48,11 +48,18 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 
 	if h.waiting != nil {
 		waiting, err := h.waiting.WaitingJobs(r.Context())
-		if err != nil {
+		switch {
+		case err == nil:
+			queueSize = waiting
+		case clientCanceled(r, err):
 			handleDatabaseError(w, r, err, "count", "waiting scans", h.logger)
 			return
+		default:
+			// The workers are in memory: report them with the jobs in the
+			// queue, without the backlog in the database.
+			h.logger.Error("Failed to count waiting scans",
+				"request_id", requestID, "error", err, "cause", errorCause(err))
 		}
-		queueSize = waiting
 	}
 
 	activeCount := 0
