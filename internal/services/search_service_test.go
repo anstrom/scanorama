@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"testing"
 
 	"github.com/google/uuid"
@@ -314,5 +315,25 @@ func TestSearchService_ResultURLs(t *testing.T) {
 		if assert.Len(t, results.Results[resultType], 1, resultType) {
 			assert.Equal(t, want, results.Results[resultType][0].URL)
 		}
+	}
+}
+
+func TestHostLabel(t *testing.T) {
+	old, generated, custom := "old.example.test", "dhcp-10.example.test", "Front desk"
+	ip := db.IPAddr{IP: net.ParseIP("192.0.2.10")}
+	for name, tc := range map[string]struct {
+		host db.Host
+		want string
+	}{
+		"PTR name over an unsourced hostname": {
+			db.Host{Hostname: &old, PTRNames: []string{"new.example.test"}}, "192.0.2.10 (new.example.test)"},
+		"custom name":             {db.Host{Hostname: &old, CustomName: &custom}, "192.0.2.10 (Front desk)"},
+		"generated hostname only": {db.Host{Hostname: &generated}, "192.0.2.10"},
+		"no name":                 {db.Host{}, "192.0.2.10"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.host.IPAddress = ip
+			assert.Equal(t, tc.want, hostLabel(&tc.host))
+		})
 	}
 }

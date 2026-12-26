@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -107,4 +108,14 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 	} {
 		t.Run(view.name, func(t *testing.T) { assert.Equal(t, want, view.rows()) })
 	}
+
+	t.Run("global search", func(t *testing.T) {
+		labels := make([]string, 0, len(hosts))
+		for _, hit := range object("/search?q=192.0.2")["results"].(map[string]any)["host"].([]any) {
+			labels = append(labels, hit.(map[string]any)["label"].(string))
+		}
+		assert.ElementsMatch(t, []string{
+			"192.0.2.10 (new.example.test)", "192.0.2.11 (Front desk)", "192.0.2.12",
+		}, labels, strings.Join(labels, "\n"))
+	})
 }
