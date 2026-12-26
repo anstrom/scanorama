@@ -34,6 +34,7 @@ import (
 
 // Server timeout constants.
 const (
+	discoveryConfigTimeout   = 30 * time.Second
 	nmapHaltTimeout          = 10 * time.Second
 	prometheusUpdateInterval = 5 * time.Second
 	// webhookDrainTimeout bounds how long shutdown waits for queued webhook
@@ -579,6 +580,22 @@ func (s *Server) Listen() error {
 	s.listener = ln
 	s.listened = true
 	s.boundAddr = ln.Addr().String()
+	return nil
+}
+
+// ApplyDiscoveryConfig stores the exclusions and networks of the config file's
+// discovery section in the database. Call it after Listen, so a server that
+// cannot run changes nothing, and before Start, so no discovery or scan probes
+// an address the file excludes. Do not start the server after an error.
+func (s *Server) ApplyDiscoveryConfig(ctx context.Context) error {
+	if s.database == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, discoveryConfigTimeout)
+	defer cancel()
+	if err := s.deps.networkSvc.ApplyDiscoveryConfig(ctx, &s.config.Discovery); err != nil {
+		return fmt.Errorf("apply discovery config: %w", err)
+	}
 	return nil
 }
 

@@ -459,43 +459,50 @@ api:
 
 Top-level key: `discovery`
 
-Network discovery engine configuration: which networks to scan, exclusion lists, default discovery parameters, and auto-seeding.
+Addresses that must never be probed, and networks to register at start-up.
 
-> **Note:** The settings in this section are read and validated, but currently have no effect. Add networks, exclusions and schedules in the web UI or with the CLI.
+The section is stored in the database when the server starts, and on a SIGHUP reload that adds a network or an exclusion to it or turns `auto_seed` on, not on any other reload. Missing networks and exclusions are added; entries already there are never changed or removed. After that the database decides what is excluded:
+
+- An entry deleted in the web UI is gone until the next start or the next such reload, and then comes back while it is still in the file.
+- An entry deleted from the file stays until you delete it in the web UI or with the CLI.
+
+If the section cannot be stored, none of it is: the server does not start, and a reload keeps the previous settings.
+
+> **Note:** `schedule` and `ports` (per network and under `defaults`) and `defaults.timeout` have no effect. Create discovery schedules in the web UI or with the CLI.
 
 #### Top-Level Settings
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
-| Networks | `networks` | []NetworkConfig | `[]` | List of predefined networks for scheduled discovery. See [Network Entry](#network-entry) below. |
-| Global Exclusions | `global_exclusions` | []string | `[]` | IP addresses excluded from **all** discovery runs (e.g., gateways, critical infrastructure). |
-| Auto Seed | `auto_seed` | bool | `true` | Seed the `networks` database table from this config on startup. |
+| Networks | `networks` | []NetworkConfig | `[]` | Networks to register with `auto_seed`. See [Network Entry](#network-entry) below. |
+| Global Exclusions | `global_exclusions` | []string | `[]` | IP addresses and CIDR ranges excluded from **all** discoveries and scans (e.g., gateways, critical infrastructure). Applied whatever `auto_seed` says. |
+| Auto Seed | `auto_seed` | bool | `true` | Register the listed networks, with their exclusions. When `false`, exclusions listed under a network are not applied, and the log says so. |
 
 #### Default Discovery Settings
 
-Nested under `discovery.defaults`. Applied to any network that does not specify its own value.
+Nested under `discovery.defaults`.
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
-| Method | `method` | string | `ping` | Discovery method: `ping`, `tcp`, `arp`. |
-| Timeout | `timeout` | string | `30s` | Timeout per discovery operation (as a string parsed by the discovery engine). |
-| Schedule | `schedule` | string | `0 */12 * * *` | Cron expression for automatic discovery (default: twice daily). |
-| Ports | `ports` | string | `22,80,443,8080,8443,3389,5432,6379` | Ports used for TCP-based discovery. |
+| Method | `method` | string | `ping` | Discovery method for listed networks without their own: `ping`, `tcp`, `arp`. |
+| Timeout | `timeout` | string | `30s` | No effect. |
+| Schedule | `schedule` | string | `0 */12 * * *` | No effect. |
+| Ports | `ports` | string | `22,80,443,8080,8443,3389,5432,6379` | No effect. |
 
 #### Network Entry
 
-Each entry under `discovery.networks` defines a network to discover.
+Each entry under `discovery.networks` is a network to register. One that is already registered, under the same CIDR or else the same name, is kept as it is: `cidr`, `method`, `description` and `enabled` are only used when the network is first registered. Change them in the web UI afterwards.
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
-| Name | `name` | string | — | Unique name for this network. **Required.** |
+| Name | `name` | string | — | Unique name for this network, at most 255 characters. **Required.** |
 | CIDR | `cidr` | string | — | Network in CIDR notation (e.g., `192.168.1.0/24`). **Required.** |
 | Method | `method` | string | *(inherits default)* | Discovery method override for this network. |
-| Schedule | `schedule` | string | *(inherits default)* | Cron schedule override. |
+| Schedule | `schedule` | string | *(empty)* | No effect. |
 | Description | `description` | string | *(empty)* | Human-readable description. |
-| Exclusions | `exclusions` | []string | `[]` | Network-specific IP exclusions (merged with global exclusions). |
-| Enabled | `enabled` | bool | — | Enable or disable this network for discovery. |
-| Ports | `ports` | string | *(inherits default)* | Ports override for TCP-based discovery. |
+| Exclusions | `exclusions` | []string | `[]` | IP addresses and CIDR ranges inside this network that are never probed, besides the global ones. Also added to a network that is already registered. Those outside its registered CIDR are stored as global exclusions, and the log names them. |
+| Enabled | `enabled` | bool | `true` | Enable or disable this network for discovery. |
+| Ports | `ports` | string | *(empty)* | No effect. |
 
 ```yaml
 discovery:
@@ -505,15 +512,11 @@ discovery:
 
   defaults:
     method: ping
-    timeout: "30s"
-    schedule: "0 */12 * * *"
-    ports: "22,80,443,8080,8443,3389,5432,6379"
 
   networks:
     - name: office-lan
       cidr: 192.168.1.0/24
       method: ping
-      schedule: "0 */6 * * *"
       description: "Office LAN"
       enabled: true
       exclusions:
@@ -522,10 +525,8 @@ discovery:
     - name: server-vlan
       cidr: 10.10.0.0/24
       method: tcp
-      schedule: "0 */4 * * *"
       description: "Server VLAN"
       enabled: true
-      ports: "22,80,443,3306,5432,6379,8080"
 ```
 
 ---
@@ -639,8 +640,12 @@ An invalid file is rejected as a whole, and the daemon keeps its current setting
 |----------|--------------------|
 | `api.*`, except those listed below | Applied. The API server is rebuilt. |
 | `scanning.worker_pool_size`, `scanning.max_concurrent_targets`, `scanning.scan_mode`, `scanning.nmap_min_version` | Applied. The API server is rebuilt. |
+| `discovery.global_exclusions`, `discovery.networks`, `discovery.auto_seed` | Added networks and exclusions are applied, and the API server is rebuilt. Removed ones stay in the database. While `auto_seed` is off, changes to `networks` have no effect. |
+| `discovery.defaults.method`, `discovery.networks[].cidr`, `discovery.networks[].method`, `discovery.networks[].description`, `discovery.networks[].enabled` | Only used when a network is first registered. A registered network is not changed. |
 | `database.*`, `logging.level`, `logging.format`, `logging.output`, `daemon.pid_file`, `daemon.work_dir`, `daemon.user`, `daemon.group`, `daemon.shutdown_timeout` | Not applied until the daemon is restarted. |
-| `api.tls.ca_file`, `discovery.*`, `daemon.daemonize` | None. The daemon does not use these settings, not even after a restart. |
+| `api.tls.ca_file`, `discovery.networks[].schedule`, `discovery.networks[].ports`, `discovery.defaults.schedule`, `discovery.defaults.ports`, `discovery.defaults.timeout`, `daemon.daemonize` | None. The daemon does not use these settings, not even after a restart. |
+
+While the API is disabled, a change listed as applied takes effect when the API is enabled.
 
 The daemon log names the changed settings in each group, without their values:
 
@@ -649,7 +654,7 @@ Configuration reloaded, applied: api.api_keys, api.rate_limit_requests
 WARNING: not applied until the daemon is restarted: logging.level
 ```
 
-Rebuilding the API server stops running scans and discoveries and drops WebSocket connections, as a restart does. The new server starts when all open requests are answered, or after `daemon.shutdown_timeout`. A request that takes longer is still answered. If the new server cannot start, for example because its port is in use, the daemon goes back to the previous settings and TLS certificate and logs the error. If the previous server cannot start either, the API stays down until the next successful reload or a restart.
+Rebuilding the API server stops running scans and discoveries and drops WebSocket connections, as a restart does. The new server starts when all open requests are answered, or after `daemon.shutdown_timeout`. A request that takes longer is still answered. If the new server cannot start, for example because its port is in use or a changed `discovery` section cannot be stored, the daemon goes back to the previous settings and TLS certificate and logs the error. If the previous server cannot start either, the API stays down until the next successful reload or a restart.
 
 A reload also reads the files named by `api.tls.cert_file` and `api.tls.key_file` again, so it picks up a renewed certificate even when no setting changed. The new certificate is used for new connections; the API server is not rebuilt, and running scans continue. If the files cannot be loaded, or hold a certificate outside its validity period while the current one is valid, the daemon logs the error and keeps the certificate and settings it has.
 
@@ -745,15 +750,11 @@ discovery:
 
   defaults:
     method: ping
-    timeout: "30s"
-    schedule: "0 */12 * * *"
-    ports: "22,80,443,8080,8443,3389,5432,6379"
 
   networks:
     - name: office-lan
       cidr: 192.168.1.0/24
       method: ping
-      schedule: "0 */6 * * *"
       description: "Office LAN"
       enabled: true
       exclusions:
@@ -762,10 +763,8 @@ discovery:
     - name: server-vlan
       cidr: 10.10.0.0/24
       method: tcp
-      schedule: "0 */4 * * *"
       description: "Server VLAN"
       enabled: true
-      ports: "22,80,443,3306,5432,6379,8080,8443"
 
 logging:
   level: info
@@ -828,15 +827,11 @@ discovery:
 
   defaults:
     method: ping
-    timeout: "10s"
-    schedule: "0 */1 * * *"  # Every hour for faster feedback
-    ports: "22,80,443,8080"
 
   networks:
     - name: local-net
       cidr: 192.168.1.0/24
       method: ping
-      schedule: "*/30 * * * *"  # Every 30 minutes
       description: "Local development network"
       enabled: true
 

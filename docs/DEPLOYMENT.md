@@ -185,19 +185,15 @@ api:
 
 # Network discovery
 discovery:
-  auto_seed: true            # seed networks table from config on startup
+  auto_seed: true            # register the networks below on startup
   global_exclusions:
-    - "10.0.0.1"             # IPs excluded from all discovery runs
+    - "10.0.0.1"             # IPs and CIDRs no discovery or scan probes
   defaults:
     method: ping             # ping | tcp | arp
-    timeout: 30s
-    schedule: "0 */12 * * *" # cron expression (twice daily)
-    ports: "22,80,443,8080,8443,3389,5432,6379"
   networks:
     - name: office-lan
       cidr: 192.168.1.0/24
       method: ping
-      schedule: "0 */6 * * *"
       description: "Office LAN"
       enabled: true
       exclusions:

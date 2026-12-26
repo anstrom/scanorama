@@ -194,6 +194,10 @@ func runAPIServer(_ *cobra.Command, _ []string) error {
 		_ = apiServer.Stop()
 		return fmt.Errorf("failed to start API server: %w", err)
 	}
+	if err := apiServer.ApplyDiscoveryConfig(context.Background()); err != nil {
+		_ = apiServer.Stop()
+		return fmt.Errorf("failed to start API server: %w", err)
+	}
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)

@@ -42,6 +42,10 @@ const wantInsertExclusionSQL = `
 	true ) RETURNING id, network_id, excluded_cidr::text, reason, enabled, created_at, updated_at,
 	created_by`
 
+const wantEnsureExclusionSQL = `
+	INSERT INTO network_exclusions (network_id, excluded_cidr, reason, enabled) VALUES ($1, $2, $3, true)
+	ON CONFLICT DO NOTHING`
+
 const wantDeleteExclusionSQL = `
 	DELETE FROM network_exclusions WHERE id = $1`
 
@@ -237,6 +241,58 @@ func TestNetworkRepository_InsertExclusion(t *testing.T) {
 		WillReturnError(&pq.Error{Code: "22P02", Message: `invalid cidr value: "10.0.0.9/24"`})
 	_, err = repo.InsertExclusion(context.Background(), nil, "10.0.0.9/24", "")
 	assert.True(t, apierrors.IsCode(err, apierrors.CodeValidation), "got %v", err)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestNetworkRepository_InTx(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewNetworkRepository(database)
+	ctx := context.Background()
+	exclude := func(tx *NetworkTx) error {
+		_, err := tx.EnsureExclusion(ctx, nil, "192.0.2.9/32", "config")
+		return err
+	}
+
+	mock.ExpectBegin()
+	mock.ExpectExec(exactSQL(wantEnsureExclusionSQL)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	require.NoError(t, repo.InTx(ctx, exclude))
+
+	mock.ExpectBegin()
+	mock.ExpectRollback()
+	require.ErrorIs(t, repo.InTx(ctx, func(*NetworkTx) error { return errNetworkRepo }), errNetworkRepo)
+
+	mock.ExpectBegin()
+	mock.ExpectExec(exactSQL(wantEnsureExclusionSQL)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit().WillReturnError(errNetworkRepo)
+	require.ErrorIs(t, repo.InTx(ctx, exclude), errNetworkRepo)
+
+	mock.ExpectBegin().WillReturnError(errNetworkRepo)
+	require.ErrorIs(t, repo.InTx(ctx, exclude), errNetworkRepo)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestNetworkTx_EnsureExclusion(t *testing.T) {
+	database, mock := newMockDB(t)
+	tx := &NetworkTx{tx: database}
+	networkID := uuid.New()
+
+	mock.ExpectExec(exactSQL(wantEnsureExclusionSQL)).WithArgs(&networkID, "192.0.2.9/32", "config").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	added, err := tx.EnsureExclusion(context.Background(), &networkID, "192.0.2.9/32", "config")
+	require.NoError(t, err)
+	assert.True(t, added)
+
+	mock.ExpectExec(exactSQL(wantEnsureExclusionSQL)).WillReturnResult(sqlmock.NewResult(0, 0))
+	added, err = tx.EnsureExclusion(context.Background(), nil, "192.0.2.9/32", "config")
+	require.NoError(t, err)
+	assert.False(t, added, "a range that is already excluded is left alone")
+
+	mock.ExpectExec(exactSQL(wantEnsureExclusionSQL)).WillReturnError(errNetworkRepo)
+	_, err = tx.EnsureExclusion(context.Background(), nil, "192.0.2.9/32", "config")
+	require.ErrorIs(t, err, errNetworkRepo)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }

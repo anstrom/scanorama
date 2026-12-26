@@ -132,16 +132,6 @@ discovery:
     # Discovery method: ping, tcp, arp
     method: "tcp"
 
-    # Discovery timeout per operation
-    timeout: "30s"
-
-    # Cron schedule for automatic discovery (empty disables scheduling)
-    # Format: "minute hour day month weekday"
-    schedule: "0 */6 * * *"  # Every 6 hours
-
-    # Default ports for TCP discovery
-    ports: "22,80,443,8080,8443,3389,5432,6379"
-
   # Automatically seed networks table from config on startup
   # Set to false if you want to manage networks only via API
   auto_seed: true

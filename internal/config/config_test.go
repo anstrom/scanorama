@@ -468,3 +468,25 @@ func TestGetShutdownTimeout(t *testing.T) {
 		t.Errorf("no config means the default: got %v", got)
 	}
 }
+
+// A network listed without `enabled` is enabled; only an explicit false
+// turns it off.
+func TestNetworkConfig_IsEnabled(t *testing.T) {
+	const doc = `
+discovery:
+  networks:
+    - {name: unset, cidr: 192.0.2.0/24}
+    - {name: "on", cidr: 198.51.100.0/24, enabled: true}
+    - {name: "off", cidr: 203.0.113.0/24, enabled: false}
+`
+	cfg := Default()
+	if err := safeYAMLUnmarshal([]byte(doc), cfg); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	for i, want := range []bool{true, true, false} {
+		network := &cfg.Discovery.Networks[i]
+		if got := network.IsEnabled(); got != want {
+			t.Errorf("network %q: IsEnabled() = %t, want %t", network.Name, got, want)
+		}
+	}
+}

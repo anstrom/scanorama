@@ -360,5 +360,5 @@ func TestLookupReloadEffect_UnlistedNeedsRestart(t *testing.T) {
 func TestDiffConfig_NilAndEmptyListAreEqual(t *testing.T) {
 	a, b := config.Default(), config.Default()
 	a.API.APIKeys, b.API.APIKeys = nil, []string{}
-	assert.Equal(t, configChanges{}, diffConfig(a, b))
+	assert.Empty(t, diffConfig(a, b))
 }

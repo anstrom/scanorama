@@ -38,6 +38,30 @@ func NewNetworkRepository(db *DB) *NetworkRepository {
 	return &NetworkRepository{db: db}
 }
 
+// NetworkTx adds networks and exclusions that are stored together or not at
+// all.
+type NetworkTx struct {
+	tx queryExecer
+}
+
+// InTx runs fn in a transaction. It commits when fn returns nil, and otherwise
+// stores nothing and returns fn's error.
+func (r *NetworkRepository) InTx(ctx context.Context, fn func(*NetworkTx) error) error {
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return sanitizeDBError("begin network transaction", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := fn(&NetworkTx{tx: tx}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return sanitizeDBError("commit network transaction", err)
+	}
+	return nil
+}
+
 // GetNetwork returns the network with the given ID, or a not-found error.
 func (r *NetworkRepository) GetNetwork(ctx context.Context, id uuid.UUID) (*Network, error) {
 	query := `
@@ -199,6 +223,30 @@ func (r *NetworkRepository) InsertExclusion(
 	return exclusion, nil
 }
 
+// EnsureExclusion stores an enabled exclusion unless the network, or the global
+// list when networkID is nil, already has one for cidr. It reports whether it
+// stored one. cidr must already be normalized.
+func (t *NetworkTx) EnsureExclusion(
+	ctx context.Context,
+	networkID *uuid.UUID,
+	cidr, reason string,
+) (bool, error) {
+	query := `
+		INSERT INTO network_exclusions (network_id, excluded_cidr, reason, enabled)
+		VALUES ($1, $2, $3, true)
+		ON CONFLICT DO NOTHING`
+
+	result, err := t.tx.ExecContext(ctx, query, networkID, cidr, reason)
+	if err != nil {
+		return false, sanitizeDBError("ensure exclusion", err)
+	}
+	added, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to get rows affected: %w", err)
+	}
+	return added > 0, nil
+}
+
 // DeleteExclusion removes an exclusion. It returns a not-found error when no
 // exclusion has that ID.
 func (r *NetworkRepository) DeleteExclusion(ctx context.Context, exclusionID uuid.UUID) error {
@@ -295,6 +343,26 @@ func (r *NetworkRepository) InsertNetwork(
 	isActive, scanEnabled bool,
 	gatewayIP string,
 ) (*Network, error) {
+	return insertNetwork(ctx, r.db, name, cidr, description, method, isActive, scanEnabled, gatewayIP)
+}
+
+// InsertNetwork is NetworkRepository.InsertNetwork as part of the transaction.
+func (t *NetworkTx) InsertNetwork(
+	ctx context.Context,
+	name, cidr, description, method string,
+	isActive, scanEnabled bool,
+	gatewayIP string,
+) (*Network, error) {
+	return insertNetwork(ctx, t.tx, name, cidr, description, method, isActive, scanEnabled, gatewayIP)
+}
+
+func insertNetwork(
+	ctx context.Context,
+	q queryExecer,
+	name, cidr, description, method string,
+	isActive, scanEnabled bool,
+	gatewayIP string,
+) (*Network, error) {
 	query := `
 		INSERT INTO networks (
 			name,
@@ -314,7 +382,7 @@ func (r *NetworkRepository) InsertNetwork(
 			host_count, active_host_count, created_at, updated_at, created_by`
 
 	network := &Network{}
-	err := r.db.QueryRowContext(ctx, query,
+	err := q.QueryRowContext(ctx, query,
 		name, cidr, description, method, isActive, scanEnabled, gatewayIP,
 	).Scan(
 		&network.ID,
@@ -361,7 +429,7 @@ func (r *NetworkRepository) InsertNetwork(
 			updated_at = NOW()
 		WHERE id = $2
 		RETURNING host_count, active_host_count, updated_at`
-	if err := r.db.QueryRowContext(
+	if err := q.QueryRowContext(
 		ctx, backfillQuery, cidr, network.ID,
 	).Scan(&network.HostCount, &network.ActiveHostCount, &network.UpdatedAt); err != nil {
 		return nil, fmt.Errorf("failed to backfill host counts: %w", err)
