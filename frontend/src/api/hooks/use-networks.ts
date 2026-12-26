@@ -9,11 +9,17 @@ type UpdateNetworkRequest = components["schemas"]["handlers.UpdateNetworkRequest
 type CreateExclusionRequest =
   components["schemas"]["handlers.CreateExclusionRequest"];
 
+// Not in the generated types: vacuum, the OpenAPI linter, takes an enum value
+// "name" for a duplicate of the name parameter.
+export type NetworkSortColumn = "name" | "cidr" | "host_count";
+
 interface NetworkListParams {
   page?: number;
   page_size?: number;
   show_inactive?: boolean;
   name?: string;
+  sort_by?: NetworkSortColumn;
+  sort_order?: "asc" | "desc";
 }
 
 // ── Queries ─────────────────────────────────────────────────────────────────────────────────────

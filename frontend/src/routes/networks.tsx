@@ -1,9 +1,10 @@
-import { useState, useCallback, useRef, useMemo } from "react";
+import { useState, useCallback, useRef } from "react";
 import { Plus } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
 import { Button } from "../components/button";
 import { useNetwork, useNetworks } from "../api/hooks/use-networks";
+import type { NetworkSortColumn } from "../api/hooks/use-networks";
 import { PaginationBar } from "../components";
 import { AddNetworkModal } from "../components/add-network-modal";
 import { formatRelativeTime, cn } from "../lib/utils";
@@ -28,7 +29,7 @@ export function NetworksPage() {
   const [showInactive, setShowInactive] = useState(false);
   const [nameSearch, setNameSearch] = useState("");
   const [debouncedName, setDebouncedName] = useState("");
-  const [sortBy, setSortBy] = useState("cidr");
+  const [sortBy, setSortBy] = useState<NetworkSortColumn>("cidr");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
   const { openId, openItem, closeItem } = useOpenItem("/networks");
   const [showAddNetwork, setShowAddNetwork] = useState(false);
@@ -38,13 +39,14 @@ export function NetworksPage() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleSort = useCallback(
-    (column: string) => {
+    (column: NetworkSortColumn) => {
       if (sortBy === column) {
         setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
       } else {
         setSortBy(column);
         setSortOrder("asc");
       }
+      setPage(1);
     },
     [sortBy],
   );
@@ -61,6 +63,8 @@ export function NetworksPage() {
   const queryParams = {
     page,
     page_size: PAGE_SIZE,
+    sort_by: sortBy,
+    sort_order: sortOrder,
     ...(showInactive ? { show_inactive: true } : {}),
     ...(debouncedName.trim() ? { name: debouncedName.trim() } : {}),
   };
@@ -70,18 +74,8 @@ export function NetworksPage() {
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
 
-  const sortedNetworks = useMemo(() => {
-    const raw = data?.data ?? [];
-    if (!sortBy) return raw;
-    return [...raw].sort((a, b) => {
-      const aVal = a[sortBy as keyof typeof a] ?? "";
-      const bVal = b[sortBy as keyof typeof b] ?? "";
-      const cmp = String(aVal).localeCompare(String(bVal), undefined, {
-        numeric: true,
-      });
-      return sortOrder === "asc" ? cmp : -cmp;
-    });
-  }, [data, sortBy, sortOrder]);
+  // The server sorts, so the order spans all pages.
+  const sortedNetworks = data?.data ?? [];
 
   // The detail query covers networks the table leaves out: inactive ones, and
   // those on another page.
