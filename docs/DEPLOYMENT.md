@@ -329,6 +329,25 @@ delete the record and start the new version:
 DELETE FROM schema_migrations WHERE name = '084_normalize_host_tags';
 ```
 
+#### Scan history cleanup
+
+Before migration `089_scan_retention`, the settings **Auto-purge scan data** and **Max scan history per host**
+(`retention.auto_purge_days` and `retention.max_scan_history`) were stored but had no effect. A value above 0 that was
+saved then **takes effect the first time the new version starts**, without another confirmation. The first cleanup
+deletes everything past the limits, which can be most of the scan history. Check the values before you upgrade:
+
+```sql
+SELECT key, value FROM settings WHERE key LIKE 'retention.%';
+```
+
+To keep all history, set both to `0` before the upgrade. Otherwise back up the database first: deleted history cannot be
+restored any other way. A large first cleanup runs in small transactions, stops after 10 minutes and continues an hour
+later. PostgreSQL reuses the freed space but does not return it to the file system.
+
+The migration itself deletes nothing. The current ports and scan timing of each host are kept apart from the history.
+Older versions of Scanorama do not read them there, so after a downgrade a host whose scans were deleted shows no ports
+until it is scanned again. See [Data retention](CONFIGURATION.md#data-retention) for what is deleted and what stays.
+
 ---
 
 ## Running Scanorama
