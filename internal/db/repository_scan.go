@@ -242,7 +242,9 @@ func processScanRow(rows interface{ Scan(...any) error }, extra ...any) (*Scan, 
 	scan.Name = name.String
 	scan.ScanType = scanType.String
 	scan.Ports = ports.String
-	scan.Targets = scanTargetsFromExecDetails(execDetailsStr.String, networkCIDR.String)
+	if err := scan.loadTargets(execDetailsStr.String, networkCIDR.String); err != nil {
+		return nil, err
+	}
 	scan.RunOptions = runOptionsFromExecDetails(execDetailsStr.String)
 
 	if profileID != nil {
@@ -407,6 +409,9 @@ func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *
 	// target the network's CIDR (StartNetworkScan targets its up hosts), and
 	// host scan history matches hosts against these targets.
 	details["scan_targets"] = input.Targets
+	if len(input.TargetHostIDs) > 0 {
+		details["target_host_ids"] = input.TargetHostIDs
+	}
 
 	if input.RunOptions != nil && !input.RunOptions.IsZero() {
 		details[detailsRunOptions] = input.RunOptions
@@ -493,31 +498,32 @@ func (r *ScanRepository) CreateScan(ctx context.Context, input CreateScanInput) 
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
-	return buildScanResponse(firstJobID, input.Name, input.Description, input.Targets,
-		input.ScanType, input.Ports, input.ProfileID, now), nil
+	scan := buildScanResponse(firstJobID, input.Name, input.Description, input.Targets,
+		input.ScanType, input.Ports, input.ProfileID, now)
+	scan.TargetHostIDs = input.TargetHostIDs
+	return scan, nil
 }
 
-// scanTargetsFromExecDetails returns the stored scan_targets list from the
-// execution_details JSON when present, falling back to the single network CIDR
-// otherwise. This allows CreateScan to persist a multi-target list without a
-// schema change.
-func scanTargetsFromExecDetails(execDetailsJSON, networkCIDR string) []string {
-	if execDetailsJSON == "" {
-		return []string{networkCIDR}
+// loadTargets restores the addresses and selected owners together. Only
+// legacy scans without a selection can fall back to the network CIDR.
+func (s *Scan) loadTargets(details, networkCIDR string) error {
+	var stored struct {
+		Targets json.RawMessage      `json:"scan_targets"`
+		HostIDs map[string]uuid.UUID `json:"target_host_ids"`
 	}
-	var execDetails map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(execDetailsJSON), &execDetails); err != nil {
-		return []string{networkCIDR}
+	if details != "" {
+		if err := json.Unmarshal([]byte(details), &stored); err != nil {
+			return fmt.Errorf("read scan target host IDs: %w", err)
+		}
 	}
-	rawTargets, ok := execDetails["scan_targets"]
-	if !ok {
-		return []string{networkCIDR}
+	if err := json.Unmarshal(stored.Targets, &s.Targets); err != nil || len(s.Targets) == 0 {
+		if len(stored.HostIDs) > 0 {
+			return fmt.Errorf("missing targets for selected hosts")
+		}
+		s.Targets = []string{networkCIDR}
 	}
-	var storedTargets []string
-	if err := json.Unmarshal(rawTargets, &storedTargets); err != nil || len(storedTargets) == 0 {
-		return []string{networkCIDR}
-	}
-	return storedTargets
+	s.TargetHostIDs = stored.HostIDs
+	return nil
 }
 
 // runOptionsFromExecDetails returns the run options stored in the

@@ -1396,7 +1396,7 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	}
 	cidr := network.CIDR.String()
 
-	targets, status, err := h.networkScanTargets(r.Context(), cidr, req.ExcludeSlow)
+	targets, hostIDs, status, err := h.networkScanTargets(r.Context(), cidr, req.ExcludeSlow)
 	if err != nil {
 		if status == http.StatusInternalServerError {
 			h.logger.Error("Failed to collect network scan targets",
@@ -1407,7 +1407,9 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	}
 
 	scanName := networkScanName(network.Name, cidr, len(targets))
-	scan, err := h.scanService.CreateScan(r.Context(), req.toCreateScanInput(scanName, targets, &networkID))
+	input := req.toCreateScanInput(scanName, targets, &networkID)
+	input.TargetHostIDs = hostIDs
+	scan, err := h.scanService.CreateScan(r.Context(), input)
 	if err != nil {
 		if errors.IsCode(err, errors.CodeValidation) {
 			writeError(w, r, http.StatusBadRequest, err)
@@ -1475,7 +1477,7 @@ const maxNetworkScanTargets = 500
 // still hold their address and that no exclusion covers. On failure it also returns the HTTP status to answer.
 func (h *NetworkHandler) networkScanTargets(
 	ctx context.Context, cidr string, excludeSlow bool,
-) (targets []string, status int, err error) {
+) (targets []string, hostIDs map[string]uuid.UUID, status int, err error) {
 	hosts, _, err := h.hostService.ListHosts(ctx, &db.HostFilters{
 		Status:         "up",
 		Network:        cidr,
@@ -1483,22 +1485,21 @@ func (h *NetworkHandler) networkScanTargets(
 		ExcludeVacated: true,
 	}, 0, maxNetworkScanTargets)
 	if err != nil {
-		return nil, http.StatusInternalServerError, fmt.Errorf("failed to list hosts: %w", err)
+		return nil, nil, http.StatusInternalServerError, fmt.Errorf("failed to list hosts: %w", err)
 	}
 	if len(hosts) == 0 {
 		status, err = h.noTargetsReason(ctx, cidr, excludeSlow)
-		return nil, status, err
+		return nil, nil, status, err
 	}
-
-	targets, err = h.unexcludedTargets(ctx, hosts)
+	targets, hostIDs, err = h.unexcludedTargets(ctx, hosts)
 	if err != nil {
-		return nil, http.StatusInternalServerError, fmt.Errorf("failed to load exclusions: %w", err)
+		return nil, nil, http.StatusInternalServerError, fmt.Errorf("failed to load exclusions: %w", err)
 	}
 	if len(targets) == 0 {
-		return nil, http.StatusBadRequest,
+		return nil, nil, http.StatusBadRequest,
 			fmt.Errorf("every active host in network %s is excluded from scanning", cidr)
 	}
-	return targets, http.StatusOK, nil
+	return targets, hostIDs, http.StatusOK, nil
 }
 
 // noTargetsReason returns the HTTP status and error for a network scan that
@@ -1530,22 +1531,26 @@ func (h *NetworkHandler) noTargetsReason(ctx context.Context, cidr string, exclu
 
 // unexcludedTargets returns the addresses of hosts that no enabled global
 // or network exclusion covers.
-func (h *NetworkHandler) unexcludedTargets(ctx context.Context, hosts []*db.Host) ([]string, error) {
+func (h *NetworkHandler) unexcludedTargets(
+	ctx context.Context, hosts []*db.Host,
+) (targets []string, hostIDs map[string]uuid.UUID, err error) {
 	addresses := make([]string, len(hosts))
 	for i, host := range hosts {
 		addresses[i] = host.IPAddress.String()
 	}
 	excluded, err := h.service.ApplicableExclusions(ctx, addresses)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	targets := make([]string, 0, len(addresses))
-	for _, address := range addresses {
+	hostIDs = make(map[string]uuid.UUID)
+	targets = make([]string, 0, len(addresses))
+	for i, address := range addresses {
 		if !excluded.CoversTarget(address) {
 			targets = append(targets, address)
+			hostIDs[address] = hosts[i].ID
 		}
 	}
-	return targets, nil
+	return targets, hostIDs, nil
 }
 
 // DeleteExclusion serves DELETE /exclusions/{exclusionId}.

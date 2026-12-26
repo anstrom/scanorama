@@ -26,11 +26,12 @@ func ConfigFromScan(scan *db.Scan, fallbackScanType string) *ScanConfig {
 	scanID := scan.ID
 
 	cfg := &ScanConfig{
-		Targets:     scan.Targets,
-		Ports:       scan.Ports,
-		ScanType:    scanType,
-		OSDetection: osDetection,
-		ScanID:      &scanID,
+		Targets:       scan.Targets,
+		TargetHostIDs: scan.TargetHostIDs,
+		Ports:         scan.Ports,
+		ScanType:      scanType,
+		OSDetection:   osDetection,
+		ScanID:        &scanID,
 	}
 	applyRunOptions(cfg, scan.RunOptions)
 

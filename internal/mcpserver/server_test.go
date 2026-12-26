@@ -1310,6 +1310,7 @@ func TestStartHostScan(t *testing.T) {
 		var body map[string]any
 		require.NoError(t, json.Unmarshal([]byte(req.Body), &body))
 		assert.Equal(t, []any{"192.168.0.222"}, body["targets"])
+		assert.Equal(t, map[string]any{"192.168.0.222": testHostID}, body["target_host_ids"])
 		assert.Equal(t, "p1", body["profile_id"])
 	})
 }

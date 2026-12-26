@@ -44,6 +44,8 @@ func (e *ExecError) Unwrap() error {
 type ScanConfig struct {
 	// Targets is a list of targets to scan (IPs, hostnames, CIDR ranges)
 	Targets []string
+	// TargetHostIDs binds selected IPs to their owners. Other targets are address scans.
+	TargetHostIDs map[string]uuid.UUID
 	// Exclusions are addresses and CIDR ranges nmap must skip (--exclude).
 	// RunScanWithContext fills it from the stored network exclusions when it
 	// has a database.
@@ -248,7 +250,7 @@ type ScanResult struct {
 	// NmapVersion is the version of the nmap that ran the scan, from its
 	// XML report ("7.94SVN"); empty when the report does not say.
 	NmapVersion string
-	// SkippedTargets are the targets nmap rejected while it scanned others.
+	// SkippedTargets are targets skipped before or during the scan.
 	SkippedTargets nmapexec.Skipped
 	// adhocJobID is the scan job a scan without a ScanID is stored under,
 	// set when that job is first built.

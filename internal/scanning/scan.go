@@ -282,6 +282,11 @@ func RunScanWithContext(
 		return result, err
 	}
 
+	stale, err := checkTargetHosts(ctx, database, config)
+	if err != nil {
+		return nil, err
+	}
+
 	// Limit nmap's run without imposing its deadline on result storage.
 	nmapCtx := ctx
 	if config.TimeoutSec > 0 {
@@ -293,7 +298,7 @@ func RunScanWithContext(
 	// Create and run scanner
 	result, skipped, err := createAndRunScanner(nmapCtx, config)
 	if err != nil {
-		return nil, scannerError(nmapCtx, config, err)
+		return nil, scannerError(nmapCtx, config, err, stale)
 	}
 
 	// A scan stopped (or shut down) just as nmap finished stores nothing, so
@@ -307,6 +312,7 @@ func RunScanWithContext(
 	// Convert results to our format
 	convertNmapResults(result, scanResult)
 	scanResult.SkippedTargets = skipped
+	scanResult.SkippedTargets.Merge(stale)
 
 	// Store results in database if provided
 	if database != nil {
@@ -326,10 +332,11 @@ func RunScanWithContext(
 // scannerError classifies an nmap failure: every target rejected, a timeout,
 // missing privileges, or a generic execution failure. It records the matching
 // error metric, except for a cancelled run.
-func scannerError(ctx context.Context, config *ScanConfig, err error) error {
+func scannerError(ctx context.Context, config *ScanConfig, err error, stale nmapexec.Skipped) error {
 	// The message names the rejected targets: it is all the scan record keeps.
 	var noTargets *nmapexec.NoTargetsError
 	if stderrors.As(err, &noTargets) {
+		noTargets.Skipped.Merge(stale)
 		recordScanError(ctx, config, "targets_rejected")
 		logging.Error("Scanner rejected every target", "scan_type", config.ScanType, "error", err)
 		return errors.WrapScanError(errors.CodeScanFailed, noTargets.Error(), err)
@@ -1053,7 +1060,7 @@ type scanStats struct {
 	TotalHosts      int     `json:"total_hosts"`
 	DurationSeconds float64 `json:"duration_seconds"`
 	NmapVersion     string  `json:"nmap_version,omitempty"`
-	// SkippedTargets lists the targets nmap rejected, up to a limit;
+	// SkippedTargets lists targets skipped before or during the scan.
 	// SkippedTargetCount counts all of them. ScanRepository reads both.
 	SkippedTargets     []db.SkippedTarget `json:"skipped_targets,omitempty"`
 	SkippedTargetCount int                `json:"skipped_target_count,omitempty"`

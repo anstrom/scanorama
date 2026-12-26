@@ -1820,3 +1820,22 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 	}
 	return nil
 }
+
+// CurrentHostAddresses returns the addresses still held by selected hosts.
+// Missing, gone and vacated hosts have no current address.
+func (r *HostRepository) CurrentHostAddresses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]net.IP, error) {
+	var rows []struct {
+		ID uuid.UUID `db:"id"`
+		IP IPAddr    `db:"ip_address"`
+	}
+	err := r.db.SelectContext(ctx, &rows, `SELECT id, ip_address FROM hosts
+		WHERE id = ANY($1::uuid[]) AND NOT ip_vacated AND status <> $2`, pq.Array(ids), HostStatusGone)
+	if err != nil {
+		return nil, fmt.Errorf("read current host addresses: %w", err)
+	}
+	addresses := make(map[uuid.UUID]net.IP, len(rows))
+	for _, row := range rows {
+		addresses[row.ID] = row.IP.IP
+	}
+	return addresses, nil
+}

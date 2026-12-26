@@ -1619,3 +1619,17 @@ func TestCreateScanExcludeSlow(t *testing.T) {
 	assert.Empty(t, created[1].RunOptions.ExcludedIPs)
 	assert.Equal(t, []string{"192.168.1.12"}, created[1].Targets)
 }
+
+func TestCreateScanRejectsInvalidTargetHostIDs(t *testing.T) {
+	for _, owners := range []map[string]uuid.UUID{
+		{"192.168.1.0/24": uuid.New()},
+		{"192.168.1.2": uuid.New()},
+		{"192.168.1.1": uuid.Nil},
+	} {
+		input := validCreateInput()
+		input.Targets = append(input.Targets, "192.168.1.1")
+		input.TargetHostIDs = owners
+		_, err := newTestScanService(&mockScanRepo{}).CreateScan(context.Background(), input)
+		require.ErrorContains(t, err, "target_host_ids")
+	}
+}
