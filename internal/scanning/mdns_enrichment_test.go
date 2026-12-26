@@ -26,7 +26,9 @@ func (s *stubMDNSEnricher) EnrichHosts(
 
 type stubMDNSWriter struct{}
 
-func (stubMDNSWriter) UpdateMDNSInfo(_ context.Context, _ uuid.UUID, _ db.MDNSInfo) error { return nil }
+func (stubMDNSWriter) UpdateMDNSInfo(context.Context, uuid.UUID, db.IPAddr, db.MDNSInfo) (bool, error) {
+	return true, nil
+}
 
 type stubRefresher struct {
 	refreshed []uuid.UUID
