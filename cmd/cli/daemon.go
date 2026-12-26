@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -66,7 +67,7 @@ var daemonStartCmd = &cobra.Command{
 jobs and serves the API until it receives SIGINT or SIGTERM.`,
 	Example: `  scanorama daemon start
   scanorama daemon start --port 8080 --log-file /var/log/scanorama.log`,
-	PreRunE: validateSecretKey,
+	PreRunE: prepareServerCommand,
 	Run:     runDaemonStart,
 }
 
@@ -352,10 +353,16 @@ func applyDaemonStartFlags(cmd *cobra.Command, cfg *config.Config) {
 	if cmd.Flags().Changed("port") {
 		cfg.API.Port = daemonPort
 	}
-	if f := cmd.Flag("log-file"); f != nil && f.Changed {
-		cfg.Logging.Output = daemonLogFile
-	}
+	applyLogFileFlag(cmd, cfg)
 	resolveDaemonPIDFile(cmd, cfg)
+}
+
+// applyLogFileFlag lets an explicit --log-file override logging.output. An
+// empty value means stdout.
+func applyLogFileFlag(cmd *cobra.Command, cfg *config.Config) {
+	if f := cmd.Flag("log-file"); f != nil && f.Changed {
+		cfg.Logging.Output = cmp.Or(strings.TrimSpace(daemonLogFile), logOutputStdout)
+	}
 }
 
 // daemonLogPath returns the file the daemon logs to: logging.output (which
@@ -399,7 +406,7 @@ func setupDaemonLogging(cfg *config.Config, path string) (*os.File, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("configure logging: %w", err)
 	}
-	logging.SetDefault(logger)
+	logging.SetServerDefault(logger)
 	return f, nil
 }
 

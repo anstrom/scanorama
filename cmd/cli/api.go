@@ -44,11 +44,18 @@ The API server provides:
 	Example: `  scanorama api
   scanorama api --host 0.0.0.0 --port 8080
   scanorama api --config /etc/scanorama/config.yaml`,
-	PreRunE: validateSecretKey,
+	PreRunE: prepareServerCommand,
 	RunE:    runAPIServer,
 }
 
-// Both server commands validate the key before connecting to the database.
+// prepareServerCommand runs before both server commands. It applies the logging
+// settings to every structured message, and validates the key before the
+// command connects to the database.
+func prepareServerCommand(cmd *cobra.Command, args []string) error {
+	logging.SetServerDefault(logging.Default())
+	return validateSecretKey(cmd, args)
+}
+
 func validateSecretKey(_ *cobra.Command, _ []string) error {
 	return appcrypto.ValidateKey()
 }
