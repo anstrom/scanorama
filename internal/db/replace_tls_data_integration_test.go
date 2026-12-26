@@ -32,12 +32,12 @@ func tlsDataHost(t *testing.T, database *DB) (id uuid.UUID, ip string) {
 }
 
 // storeTLSData stores a certificate and an https banner for a port.
-func storeTLSData(t *testing.T, repo *BannerRepository, hostID uuid.UUID, port int) {
+func storeTLSData(t *testing.T, repo *BannerRepository, hostID uuid.UUID, ip string, port int) {
 	t.Helper()
 	ctx := context.Background()
 	cn, https, title, redirect, status := "web.example.com", "https", "TLS page", "https://192.0.2.1/", int16(200)
-	require.NoError(t, repo.UpsertCertificate(ctx, &Certificate{HostID: hostID, Port: port, SubjectCN: &cn}))
-	require.NoError(t, repo.UpsertHTTPPortData(ctx, &PortBanner{
+	requireHeld(t)(repo.UpsertCertificate(ctx, ip, &Certificate{HostID: hostID, Port: port, SubjectCN: &cn}))
+	requireHeld(t)(repo.UpsertHTTPPortData(ctx, ip, &PortBanner{
 		HostID: hostID, Port: port, Protocol: ProtocolTCP, Service: &https, HTTPTitle: &title,
 		HTTPRedirect: &redirect, HTTPStatusCode: &status, HTTPResponseHeaders: JSONB(`{"Server":"old"}`),
 	}))
@@ -76,11 +76,11 @@ func TestReplaceTLSData_OnlyGivenHostAndPort(t *testing.T) {
 	repo := NewBannerRepository(database)
 
 	hostID, ip := tlsDataHost(t, database)
-	otherID, _ := tlsDataHost(t, database)
-	storeTLSData(t, repo, hostID, 443)
-	storeTLSData(t, repo, hostID, 2222)
-	storeTLSData(t, repo, hostID, 8443)
-	storeTLSData(t, repo, otherID, 443)
+	otherID, otherIP := tlsDataHost(t, database)
+	storeTLSData(t, repo, hostID, ip, 443)
+	storeTLSData(t, repo, hostID, ip, 2222)
+	storeTLSData(t, repo, hostID, ip, 8443)
+	storeTLSData(t, repo, otherID, otherIP, 443)
 	before, _ := portRows(t, repo, hostID)
 
 	for range 2 {
@@ -124,7 +124,7 @@ func TestReplaceTLSData_KeepsNewerCertificate(t *testing.T) {
 	hostID, ip := tlsDataHost(t, database)
 
 	grabStarted := time.Now()
-	storeTLSData(t, repo, hostID, 443)
+	storeTLSData(t, repo, hostID, ip, 443)
 	outcome, err := repo.ReplaceTLSWithHTTP(ctx, ip, grabStarted, plainBanner(hostID, 443, "http"))
 	require.NoError(t, err)
 	assert.Equal(t, TLSDataNewer, outcome)
@@ -132,7 +132,7 @@ func TestReplaceTLSData_KeepsNewerCertificate(t *testing.T) {
 	assert.Contains(t, certs, 443)
 	assert.Equal(t, "https", *banners[443].Service)
 
-	storeTLSData(t, repo, hostID, 8443)
+	storeTLSData(t, repo, hostID, ip, 8443)
 	grabStarted = time.Now()
 	title := "Title from nmap"
 	require.NoError(t, repo.UpsertNSEPortData(ctx, &PortBanner{
@@ -161,7 +161,7 @@ func TestReplaceTLSData_HostLeftAddress(t *testing.T) {
 		"deleted": `DELETE FROM hosts WHERE id = $1`,
 	} {
 		hostID, ip := tlsDataHost(t, database)
-		storeTLSData(t, repo, hostID, 443)
+		storeTLSData(t, repo, hostID, ip, 443)
 		_, err := database.ExecContext(ctx, leave, hostID)
 		require.NoError(t, err)
 
@@ -184,7 +184,7 @@ func TestReplaceTLSData_FailedBannerKeepsCertificate(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	repo := NewBannerRepository(database)
 	hostID, ip := tlsDataHost(t, database)
-	storeTLSData(t, repo, hostID, 443)
+	storeTLSData(t, repo, hostID, ip, 443)
 	tooLong := strings.Repeat("x", 101) // port_banners.service is varchar(100)
 
 	_, err := repo.ReplaceTLSWithHTTP(context.Background(), ip, time.Now(), plainBanner(hostID, 443, tooLong))
@@ -203,18 +203,18 @@ func TestTLSDataStored(t *testing.T) {
 	ctx := context.Background()
 	repo := NewBannerRepository(database)
 
-	hostID, _ := tlsDataHost(t, database)
-	storeTLSData(t, repo, hostID, 443)
+	hostID, ip := tlsDataHost(t, database)
+	storeTLSData(t, repo, hostID, ip, 443)
 	cn, https := "web.example.com", "https"
-	require.NoError(t, repo.UpsertCertificate(ctx, &Certificate{HostID: hostID, Port: 25, SubjectCN: &cn}))
-	require.NoError(t, repo.UpsertPortBanner(ctx, plainBanner(hostID, 8443, https)))
+	requireHeld(t)(repo.UpsertCertificate(ctx, ip, &Certificate{HostID: hostID, Port: 25, SubjectCN: &cn}))
+	requireHeld(t)(repo.UpsertPortBanner(ctx, ip, plainBanner(hostID, 8443, https)))
 	guessed := plainBanner(hostID, 9443, https)
 	guessed.ServiceGuessed = true
-	require.NoError(t, repo.UpsertPortBanner(ctx, guessed))
+	requireHeld(t)(repo.UpsertPortBanner(ctx, ip, guessed))
 	udp := plainBanner(hostID, 10443, https)
 	udp.Protocol = "udp"
-	require.NoError(t, repo.UpsertPortBanner(ctx, udp))
-	require.NoError(t, repo.UpsertPortBanner(ctx, plainBanner(hostID, 8080, "http")))
+	requireHeld(t)(repo.UpsertPortBanner(ctx, ip, udp))
+	requireHeld(t)(repo.UpsertPortBanner(ctx, ip, plainBanner(hostID, 8080, "http")))
 
 	for port, want := range map[int][2]bool{
 		443: {true, true}, 25: {true, false}, 8443: {false, true},
@@ -244,6 +244,10 @@ func TestReplaceTLSData_WithOtherEnrichment(t *testing.T) {
 	addr := IPAddr{IP: net.ParseIP(ip)}
 	cn, https, title, notes := "web.example.com", "https", "Page", "edited"
 
+	held := func(held bool, err error) error {
+		assert.True(t, held || err != nil, "the host holds its address all the time")
+		return err
+	}
 	replace := func(ctx context.Context) error {
 		outcome, err := repo.ReplaceTLSWithHTTP(ctx, ip, time.Now(), plainBanner(hostID, port, "http"))
 		assert.NotEqual(t, TLSHostMoved, outcome)
@@ -262,10 +266,10 @@ func TestReplaceTLSData_WithOtherEnrichment(t *testing.T) {
 			return err
 		},
 		"certificate": func(ctx context.Context) error {
-			return repo.UpsertCertificate(ctx, &Certificate{HostID: hostID, Port: port, SubjectCN: &cn})
+			return held(repo.UpsertCertificate(ctx, ip, &Certificate{HostID: hostID, Port: port, SubjectCN: &cn}))
 		},
 		"https banner": func(ctx context.Context) error {
-			return repo.UpsertHTTPPortData(ctx, plainBanner(hostID, port, https))
+			return held(repo.UpsertHTTPPortData(ctx, ip, plainBanner(hostID, port, https)))
 		},
 		"script output": func(ctx context.Context) error {
 			return repo.UpsertNSEPortData(ctx, &PortBanner{
@@ -287,8 +291,7 @@ func TestReplaceTLSData_WithOtherEnrichment(t *testing.T) {
 			return err
 		},
 		"mDNS name": func(ctx context.Context) error {
-			_, err := deviceRepo.UpdateMDNSInfo(ctx, hostID, addr, MDNSInfo{Name: "web"})
-			return err
+			return held(deviceRepo.UpdateMDNSInfo(ctx, hostID, addr, MDNSInfo{Name: "web"}))
 		},
 		"host edit": func(ctx context.Context) error {
 			_, err := hostRepo.UpdateHost(ctx, hostID, UpdateHostInput{Notes: &notes})

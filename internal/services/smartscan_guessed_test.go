@@ -38,17 +38,21 @@ func TestQueryHasServices_IgnoresGuessedServices(t *testing.T) {
 	banners := db.NewBannerRepository(database)
 	name := "home-assistant"
 
-	require.NoError(t, banners.UpsertPortBanner(ctx, &db.PortBanner{
+	held, err := banners.UpsertPortBanner(ctx, ip, &db.PortBanner{
 		HostID: hostID, Port: 8123, Protocol: db.ProtocolTCP, Service: &name, ServiceGuessed: true,
-	}))
+	})
+	require.NoError(t, err)
+	require.True(t, held)
 	has, err := svc.queryHasServices(ctx, hostID)
 	require.NoError(t, err)
 	assert.False(t, has, "a catalog guess is not an identified service")
 
 	httpName := "http"
-	require.NoError(t, banners.UpsertHTTPPortData(ctx, &db.PortBanner{
+	held, err = banners.UpsertHTTPPortData(ctx, ip, &db.PortBanner{
 		HostID: hostID, Port: 8123, Protocol: db.ProtocolTCP, Service: &httpName,
-	}))
+	})
+	require.NoError(t, err)
+	require.True(t, held)
 	has, err = svc.queryHasServices(ctx, hostID)
 	require.NoError(t, err)
 	assert.True(t, has, "an HTTP-identified service counts")

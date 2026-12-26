@@ -40,7 +40,7 @@ func TestListExpiringCertificatesWithHosts_UnmaskedIP(t *testing.T) {
 		_, err := database.ExecContext(ctx,
 			`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, 'up')`, id, c.ip)
 		require.NoError(t, err)
-		require.NoError(t, repo.UpsertCertificate(ctx, &Certificate{
+		requireHeld(t)(repo.UpsertCertificate(ctx, c.ip, &Certificate{
 			HostID: id, Port: 443, NotAfter: &notAfter,
 		}))
 	}
@@ -128,7 +128,7 @@ func TestListExpiringCertificatesWithHosts_Expired(t *testing.T) {
 			_, _ = database.ExecContext(context.Background(), `DELETE FROM hosts WHERE id = $1`, id)
 		})
 		notAfter := time.Now().UTC().Add(c.expiresIn)
-		require.NoError(t, repo.UpsertCertificate(ctx, &Certificate{HostID: id, Port: 443, NotAfter: &notAfter}))
+		requireHeld(t)(repo.UpsertCertificate(ctx, c.ip, &Certificate{HostID: id, Port: 443, NotAfter: &notAfter}))
 		for i, s := range c.scans {
 			protocol := "tcp"
 			if s.noProtocol {

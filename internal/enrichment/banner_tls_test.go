@@ -235,7 +235,7 @@ func TestStoreGreeting_NamesServiceByTextOnly(t *testing.T) {
 			g, mock := newTLSMockGrabber(t)
 			hostID, anyArg := uuid.New(), sqlmock.AnyArg()
 			mock.ExpectExec("INSERT INTO port_banners").
-				WithArgs(anyArg, hostID, tc.port, "tcp", tc.raw, tc.want, false, nil, anyArg).
+				WithArgs(anyArg, hostID, tc.port, "tcp", tc.raw, tc.want, false, nil, anyArg, anyArg).
 				WillReturnResult(sqlmock.NewResult(1, 1))
 
 			g.storeGreeting(context.Background(), &plainGrab{

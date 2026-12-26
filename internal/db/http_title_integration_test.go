@@ -39,7 +39,7 @@ func TestUpsertHTTPPortData_KeepsTitleWhenResponseHasNone(t *testing.T) {
 	}
 	upsert := func(raw string, title *string) {
 		svc := "http"
-		require.NoError(t, banners.UpsertHTTPPortData(ctx, &PortBanner{
+		requireHeld(t)(banners.UpsertHTTPPortData(ctx, ip, &PortBanner{
 			HostID: hostID, Port: 80, Protocol: ProtocolTCP,
 			Service: &svc, RawBanner: &raw, HTTPTitle: title,
 		}))

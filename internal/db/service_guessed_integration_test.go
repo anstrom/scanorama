@@ -36,7 +36,7 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 	score := func(t *testing.T, guessed bool) int {
 		svc := "home-assistant"
 		raw := "\x01unrecognized"
-		require.NoError(t, banners.UpsertPortBanner(ctx, &PortBanner{
+		requireHeld(t)(banners.UpsertPortBanner(ctx, ip, &PortBanner{
 			HostID: hostID, Port: 8123, Protocol: ProtocolTCP,
 			RawBanner: &raw, Service: &svc, ServiceGuessed: guessed,
 		}))
@@ -64,15 +64,15 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 	// A guess later confirmed by the HTTP or SSH grabbers must count as identified.
 	for _, write := range []struct {
 		name   string
-		upsert func(*PortBanner) error
+		upsert func(*PortBanner) (bool, error)
 	}{
-		{"http", func(b *PortBanner) error { return banners.UpsertHTTPPortData(ctx, b) }},
-		{"ssh", func(b *PortBanner) error { return banners.UpsertSSHPortData(ctx, b) }},
+		{"http", func(b *PortBanner) (bool, error) { return banners.UpsertHTTPPortData(ctx, ip, b) }},
+		{"ssh", func(b *PortBanner) (bool, error) { return banners.UpsertSSHPortData(ctx, ip, b) }},
 	} {
 		t.Run("guess then "+write.name, func(t *testing.T) {
 			require.Equal(t, guessedScore, score(t, true))
 			svc := write.name
-			require.NoError(t, write.upsert(&PortBanner{
+			requireHeld(t)(write.upsert(&PortBanner{
 				HostID: hostID, Port: 8123, Protocol: ProtocolTCP, Service: &svc,
 			}))
 			assert.Equal(t, identifiedScore, current(t))

@@ -141,7 +141,7 @@ func grabCertRow(t *testing.T, addr string) (version, keyType, cipher *argRecord
 	mock.ExpectExec("INSERT INTO certificates").
 		WithArgs(
 			anyArg, anyArg, anyArg, anyArg, anyArg, anyArg, anyArg, anyArg,
-			keyType, version, cipher, anyArg, anyArg,
+			keyType, version, cipher, anyArg, anyArg, anyArg,
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec("INSERT INTO port_banners").WillReturnResult(sqlmock.NewResult(1, 1))
