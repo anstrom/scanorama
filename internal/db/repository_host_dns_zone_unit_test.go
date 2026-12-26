@@ -91,7 +91,7 @@ func TestAttachDNSZoneNames(t *testing.T) {
 				AddRow(h1.ID, "k8s-node-1.lab.local", "A", "lab.local", seen).
 				AddRow(uuid.New(), "stray.lab.local", "A", "lab.local", seen))
 
-		err := NewHostRepository(db).attachDNSZoneNames(context.Background(), []*Host{h1, h2})
+		err := NewHostRepository(db).attachDNSZoneNames(context.Background(), indexHosts([]*Host{h1, h2}))
 
 		require.NoError(t, err)
 		assert.Equal(t, []HostDNSZoneName{
@@ -102,17 +102,11 @@ func TestAttachDNSZoneNames(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("no hosts runs no query", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		require.NoError(t, NewHostRepository(db).attachDNSZoneNames(context.Background(), nil))
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-
 	t.Run("query error is returned", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery("FROM dns_zone_records").WillReturnError(fmt.Errorf("boom"))
 
-		err := NewHostRepository(db).attachDNSZoneNames(context.Background(), []*Host{h1})
+		err := NewHostRepository(db).attachDNSZoneNames(context.Background(), indexHosts([]*Host{h1}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "host dns zone names lookup")

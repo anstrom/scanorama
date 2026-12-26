@@ -3386,6 +3386,7 @@ const docTemplate = `{
                         "enum": [
                             "id",
                             "ip_address",
+                            "display_name",
                             "hostname",
                             "os_family",
                             "status",
@@ -3403,7 +3404,7 @@ const docTemplate = `{
                         ],
                         "type": "string",
                         "default": "last_seen",
-                        "description": "Sort column; an unknown column sorts by last_seen",
+                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen",
                         "name": "sort_by",
                         "in": "query"
                     },
@@ -4227,6 +4228,7 @@ const docTemplate = `{
                         "enum": [
                             "id",
                             "ip_address",
+                            "display_name",
                             "hostname",
                             "os_family",
                             "status",
@@ -4244,7 +4246,7 @@ const docTemplate = `{
                         ],
                         "type": "string",
                         "default": "last_seen",
-                        "description": "Sort column; an unknown column sorts by last_seen",
+                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen",
                         "name": "sort_by",
                         "in": "query"
                     },

@@ -22,6 +22,8 @@ import (
 
 type mockHostRepo struct {
 	listHostsFn         func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
+	listHostNamesFn     func(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error)
+	listHostsByIDFn     func(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
 	createHostFn        func(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	getHostFn           func(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	updateHostFn        func(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
@@ -99,6 +101,14 @@ func (m *mockHostRepo) ListHosts(
 	ctx context.Context, filters *db.HostFilters, offset, limit int,
 ) ([]*db.Host, int64, error) {
 	return m.listHostsFn(ctx, filters, offset, limit)
+}
+
+func (m *mockHostRepo) ListHostNames(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error) {
+	return m.listHostNamesFn(ctx, filters)
+}
+
+func (m *mockHostRepo) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error) {
+	return m.listHostsByIDFn(ctx, ids)
 }
 
 func (m *mockHostRepo) CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error) {

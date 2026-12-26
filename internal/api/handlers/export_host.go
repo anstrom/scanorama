@@ -7,7 +7,9 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +49,7 @@ const (
 //	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
 //	@Param	vendor      query  string  false  "Filter by vendor, case-insensitive substring"
 //	@Param	search      query  string  false  "Search IP address and hostname"
-//	@Param	sort_by     query  string  false  "Sort column; an unknown column sorts by last_seen" Enums(id,ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
+//	@Param	sort_by     query  string  false  "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen" Enums(id,ip_address,display_name,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
 //	@Param	sort_order  query  string  false  "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
@@ -118,6 +120,48 @@ func beginExport(
 	return format, true
 }
 
+// exportPages yields the hosts matching filters, exportPageSize at a time. The
+// download has started by then, so an error is logged and ends it.
+func (h *HostHandler) exportPages(ctx context.Context, filters *db.HostFilters) iter.Seq[[]*db.Host] {
+	if filters.SortBy == db.SortHostsByDisplayName {
+		return h.exportPagesByName(ctx, filters)
+	}
+	return func(yield func([]*db.Host) bool) {
+		for offset := 0; ; offset += exportPageSize {
+			hosts, _, err := h.service.ListHosts(ctx, filters, offset, exportPageSize)
+			if err != nil {
+				h.logger.Error("export hosts read error", "offset", offset, "error", err)
+				return
+			}
+			if len(hosts) == 0 || !yield(hosts) || len(hosts) < exportPageSize {
+				return
+			}
+		}
+	}
+}
+
+// exportPagesByName orders the hosts once: ListHosts would resolve the names of
+// all of them again for each page.
+func (h *HostHandler) exportPagesByName(ctx context.Context, filters *db.HostFilters) iter.Seq[[]*db.Host] {
+	return func(yield func([]*db.Host) bool) {
+		ids, err := h.service.ListHostIDsByName(ctx, filters)
+		if err != nil {
+			h.logger.Error("export hosts read error", "error", err)
+			return
+		}
+		for page := range slices.Chunk(ids, exportPageSize) {
+			hosts, err := h.service.ListHostsByID(ctx, page)
+			if err != nil {
+				h.logger.Error("export hosts read error", "error", err)
+				return
+			}
+			if !yield(hosts) {
+				return
+			}
+		}
+	}
+}
+
 // exportHostsCSV streams hosts in CSV format, paging through the DB in chunks.
 func (h *HostHandler) exportHostsCSV(w http.ResponseWriter, ctx context.Context, filters *db.HostFilters) {
 	cw := csv.NewWriter(w)
@@ -133,28 +177,13 @@ func (h *HostHandler) exportHostsCSV(w http.ResponseWriter, ctx context.Context,
 		return
 	}
 
-	offset := 0
-	for {
-		hosts, _, err := h.service.ListHosts(ctx, filters, offset, exportPageSize)
-		if err != nil {
-			h.logger.Error("export hosts read error", "offset", offset, "error", err)
-			break
-		}
-		if len(hosts) == 0 {
-			break
-		}
-
+	for hosts := range h.exportPages(ctx, filters) {
 		for _, host := range hosts {
 			if err := cw.Write(hostToCSVRow(host)); err != nil {
 				return
 			}
 		}
 		cw.Flush()
-
-		if len(hosts) < exportPageSize {
-			break
-		}
-		offset += exportPageSize
 	}
 
 	cw.Flush()
@@ -165,18 +194,8 @@ func (h *HostHandler) exportHostsJSON(w http.ResponseWriter, ctx context.Context
 	enc := json.NewEncoder(w)
 	_, _ = fmt.Fprint(w, "[")
 
-	offset := 0
 	first := true
-	for {
-		hosts, _, err := h.service.ListHosts(ctx, filters, offset, exportPageSize)
-		if err != nil {
-			h.logger.Error("export hosts read error", "offset", offset, "error", err)
-			break
-		}
-		if len(hosts) == 0 {
-			break
-		}
-
+	for hosts := range h.exportPages(ctx, filters) {
 		for _, host := range hosts {
 			if !first {
 				_, _ = fmt.Fprint(w, ",")
@@ -186,11 +205,6 @@ func (h *HostHandler) exportHostsJSON(w http.ResponseWriter, ctx context.Context
 				return
 			}
 		}
-
-		if len(hosts) < exportPageSize {
-			break
-		}
-		offset += exportPageSize
 	}
 
 	_, _ = fmt.Fprint(w, "]")

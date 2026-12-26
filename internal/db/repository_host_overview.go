@@ -76,35 +76,10 @@ func (r *HostRepository) ListAddressHosts(ctx context.Context) ([]AddressHost, e
 // order, with only what names and describes them set: address, hostname and its
 // source, custom, mDNS, SNMP, certificate and DNS names, vendor and device type.
 func (r *HostRepository) ListHostIdentities(ctx context.Context, ids []uuid.UUID) ([]*Host, error) {
-	hosts := make([]*Host, 0, len(ids))
 	if len(ids) == 0 {
-		return hosts, nil
+		return make([]*Host, 0), nil
 	}
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, ip_address, hostname, hostname_source, custom_name, mdns_name, vendor, device_type, last_seen
-		FROM hosts
-		WHERE id = ANY($1::uuid[])`, pq.Array(ids))
-	if err != nil {
-		return nil, sanitizeDBError("list host identities", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	for rows.Next() {
-		h := &Host{}
-		if err := rows.Scan(&h.ID, &h.IPAddress, &h.Hostname, &h.HostnameSource, &h.CustomName,
-			&h.MDNSName, &h.Vendor, &h.DeviceType, &h.LastSeen); err != nil {
-			return nil, sanitizeDBError("scan host identity", err)
-		}
-		hosts = append(hosts, h)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, sanitizeDBError("list host identities", err)
-	}
-
-	if err := r.attachNames(ctx, hosts); err != nil {
-		return nil, err
-	}
-	return hosts, nil
+	return r.queryHostIdentities(ctx, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
 }
 
 // listHostChangesQuery finds each host's change after $1. A host counts once,

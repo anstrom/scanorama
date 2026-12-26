@@ -12,31 +12,26 @@ import (
 // resolves to each host (Certificate.DNSNames) and sets them on the hosts,
 // so the host list ranks them like the host detail does without a query per
 // host. A name served on several ports is listed once.
-func (r *HostRepository) attachCertDNSNames(ctx context.Context, hosts []*Host) error {
-	if len(hosts) == 0 {
-		return nil
-	}
-	byID, ids := indexHosts(hosts)
-
+func (r *HostRepository) attachCertDNSNames(ctx context.Context, hosts hostIndex) error {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT c.host_id, n.name
 		FROM certificates c
 		CROSS JOIN LATERAL unnest(c.dns_names) WITH ORDINALITY AS n(name, ord)
 		WHERE c.host_id = ANY($1::uuid[])
-		ORDER BY c.host_id, c.port, n.ord`, ids)
+		ORDER BY c.host_id, c.port, n.ord`, hosts.ids)
 	if err != nil {
 		return sanitizeDBError("host certificate dns names lookup", err)
 	}
 	defer rows.Close() //nolint:errcheck
 
-	seen := make(map[uuid.UUID]map[string]bool, len(hosts))
+	seen := make(map[uuid.UUID]map[string]bool, len(hosts.byID))
 	for rows.Next() {
 		var hostID uuid.UUID
 		var name string
 		if err := rows.Scan(&hostID, &name); err != nil {
 			return sanitizeDBError("scan host certificate dns name", err)
 		}
-		h, ok := byID[hostID]
+		h, ok := hosts.byID[hostID]
 		if !ok {
 			continue
 		}

@@ -743,6 +743,45 @@ func (c *MockHostServicerListHostIDsCall) DoAndReturn(f func(context.Context, *d
 	return c
 }
 
+// ListHostIDsByName mocks base method.
+func (m *MockHostServicer) ListHostIDsByName(ctx context.Context, filters *db.HostFilters) ([]uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListHostIDsByName", ctx, filters)
+	ret0, _ := ret[0].([]uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListHostIDsByName indicates an expected call of ListHostIDsByName.
+func (mr *MockHostServicerMockRecorder) ListHostIDsByName(ctx, filters any) *MockHostServicerListHostIDsByNameCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListHostIDsByName", reflect.TypeOf((*MockHostServicer)(nil).ListHostIDsByName), ctx, filters)
+	return &MockHostServicerListHostIDsByNameCall{Call: call}
+}
+
+// MockHostServicerListHostIDsByNameCall wrap *gomock.Call
+type MockHostServicerListHostIDsByNameCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerListHostIDsByNameCall) Return(arg0 []uuid.UUID, arg1 error) *MockHostServicerListHostIDsByNameCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerListHostIDsByNameCall) Do(f func(context.Context, *db.HostFilters) ([]uuid.UUID, error)) *MockHostServicerListHostIDsByNameCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerListHostIDsByNameCall) DoAndReturn(f func(context.Context, *db.HostFilters) ([]uuid.UUID, error)) *MockHostServicerListHostIDsByNameCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // ListHosts mocks base method.
 func (m *MockHostServicer) ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error) {
 	m.ctrl.T.Helper()
@@ -779,6 +818,45 @@ func (c *MockHostServicerListHostsCall) Do(f func(context.Context, *db.HostFilte
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockHostServicerListHostsCall) DoAndReturn(f func(context.Context, *db.HostFilters, int, int) ([]*db.Host, int64, error)) *MockHostServicerListHostsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// ListHostsByID mocks base method.
+func (m *MockHostServicer) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListHostsByID", ctx, ids)
+	ret0, _ := ret[0].([]*db.Host)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListHostsByID indicates an expected call of ListHostsByID.
+func (mr *MockHostServicerMockRecorder) ListHostsByID(ctx, ids any) *MockHostServicerListHostsByIDCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListHostsByID", reflect.TypeOf((*MockHostServicer)(nil).ListHostsByID), ctx, ids)
+	return &MockHostServicerListHostsByIDCall{Call: call}
+}
+
+// MockHostServicerListHostsByIDCall wrap *gomock.Call
+type MockHostServicerListHostsByIDCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerListHostsByIDCall) Return(arg0 []*db.Host, arg1 error) *MockHostServicerListHostsByIDCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerListHostsByIDCall) Do(f func(context.Context, []uuid.UUID) ([]*db.Host, error)) *MockHostServicerListHostsByIDCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerListHostsByIDCall) DoAndReturn(f func(context.Context, []uuid.UUID) ([]*db.Host, error)) *MockHostServicerListHostsByIDCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
