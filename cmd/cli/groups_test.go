@@ -668,3 +668,191 @@ func TestGroupsMembersFailsWithoutAList(t *testing.T) {
 		})
 	}
 }
+
+// ─── add-member / remove-member ───────────────────────────────────────────────
+
+const (
+	memberHostA = "6f1c2b1e-0000-4000-8000-00000000000a"
+	memberHostB = "6f1c2b1e-0000-4000-8000-00000000000b"
+)
+
+// memberChangeServer answers a membership change of hosts with status and body.
+func memberChangeServer(t *testing.T, add bool, hosts []string, status int, body string) *httptest.Server {
+	t.Helper()
+	method := http.MethodDelete
+	if add {
+		method = http.MethodPost
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, method, r.Method)
+		assert.Equal(t, "/api/v1/groups/g1/hosts", r.URL.Path)
+		var sent map[string]any
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		ids := make([]any, 0, len(hosts))
+		for _, host := range hosts {
+			ids = append(ids, host)
+		}
+		assert.Equal(t, map[string]any{"host_ids": ids}, sent)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// setGroupsHosts sets the --hosts value for one test.
+func setGroupsHosts(t *testing.T, hosts ...string) {
+	t.Helper()
+	previous := groupsHosts
+	groupsHosts = strings.Join(hosts, ",")
+	t.Cleanup(func() { groupsHosts = previous })
+}
+
+func TestGroupsMemberChange_ReportsTheServersCount(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		add   bool
+		hosts []string
+		body  string
+		want  string
+	}{
+		{
+			"all added", true, []string{memberHostA, memberHostB}, `{"added":2}`,
+			"2 host(s) added to group g1.\n",
+		},
+		{
+			"none added", true, []string{memberHostA, memberHostB}, `{"added":0}`,
+			"0 host(s) added to group g1; 2 already in the group.\n",
+		},
+		{
+			"some added", true, []string{memberHostA, memberHostB}, `{"added":1}`,
+			"1 host(s) added to group g1; 1 already in the group.\n",
+		},
+		{
+			"added ID listed twice", true, []string{memberHostA, memberHostA}, `{"added":1}`,
+			"1 host(s) added to group g1.\n",
+		},
+		{
+			"member listed twice", true, []string{memberHostA, memberHostA}, `{"added":0}`,
+			"0 host(s) added to group g1; 1 already in the group.\n",
+		},
+		{
+			"added ID spelled two ways", true,
+			[]string{memberHostA, strings.ToUpper(memberHostA)}, `{"added":1}`,
+			"1 host(s) added to group g1.\n",
+		},
+		{
+			"all removed", false, []string{memberHostA, memberHostB}, `{"removed":2}`,
+			"2 host(s) removed from group g1.\n",
+		},
+		{
+			"none removed", false, []string{memberHostA, memberHostB}, `{"removed":0}`,
+			"0 host(s) removed from group g1; 2 not in the group.\n",
+		},
+		{
+			"some removed", false, []string{memberHostA, memberHostB}, `{"removed":1}`,
+			"1 host(s) removed from group g1; 1 not in the group.\n",
+		},
+		{
+			"removed ID listed twice", false, []string{memberHostA, memberHostA}, `{"removed":1}`,
+			"1 host(s) removed from group g1.\n",
+		},
+		{
+			"non-member listed twice", false, []string{memberHostA, memberHostA}, `{"removed":0}`,
+			"0 host(s) removed from group g1; 1 not in the group.\n",
+		},
+		{
+			"removed ID spelled two ways", false,
+			[]string{memberHostA, strings.ToUpper(memberHostA)}, `{"removed":1}`,
+			"1 host(s) removed from group g1.\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useServerEnv(t, memberChangeServer(t, tc.add, tc.hosts, http.StatusOK, tc.body).URL, "")
+			setGroupsHosts(t, tc.hosts...)
+
+			out := captureStdout(t, func() { require.NoError(t, executeGroupsMemberChange("g1", tc.add)) })
+
+			assert.Equal(t, tc.want, out)
+		})
+	}
+}
+
+// The count reaches stdout of the command itself, with a zero exit status.
+func TestGroupsMemberCommands_PrintTheCount(t *testing.T) {
+	hosts := []string{memberHostA, memberHostB}
+	for _, tc := range []struct {
+		command string
+		add     bool
+		body    string
+		want    string
+	}{
+		{"add-member", true, `{"added":1}`, "1 host(s) added to group g1; 1 already in the group.\n"},
+		{"remove-member", false, `{"removed":0}`, "0 host(s) removed from group g1; 2 not in the group.\n"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			srv := memberChangeServer(t, tc.add, hosts, http.StatusOK, tc.body)
+
+			got := runCLI(t, t.TempDir(), srv.URL,
+				"groups", tc.command, "g1", "--hosts", strings.Join(hosts, ","))
+
+			assert.Equal(t, 0, got.code)
+			assert.Equal(t, tc.want, got.stdout)
+			assert.Empty(t, got.stderr)
+		})
+	}
+}
+
+func TestGroupsMemberChange_FailsWithoutACount(t *testing.T) {
+	const undecoded, unusable = "failed to decode API response", "the API response has no usable"
+	for _, tc := range []struct {
+		name  string
+		add   bool
+		body  string
+		cause string
+	}{
+		{"empty body", true, "", undecoded},
+		{"not JSON", true, "<html>proxy</html>", undecoded},
+		{"truncated JSON", true, `{"added":`, undecoded},
+		{"JSON of another shape", true, `[1]`, undecoded},
+		{"no count", true, `{}`, unusable},
+		{"null count", true, `{"added":null}`, unusable},
+		{"count is not a number", true, `{"added":"1"}`, undecoded},
+		{"count of the other operation", true, `{"removed":1}`, unusable},
+		{"more than were sent", true, `{"added":2}`, unusable},
+		{"negative count", true, `{"added":-1}`, unusable},
+		{"not JSON on remove", false, "<html>proxy</html>", undecoded},
+		{"no count on remove", false, `{}`, unusable},
+		{"count of the other operation on remove", false, `{"added":1}`, unusable},
+		{"negative count on remove", false, `{"removed":-1}`, unusable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := "remove-member"
+			if tc.add {
+				command = "add-member"
+			}
+			srv := memberChangeServer(t, tc.add, []string{memberHostA}, http.StatusOK, tc.body)
+
+			got := runCLI(t, t.TempDir(), srv.URL, "groups", command, "g1", "--hosts", memberHostA)
+
+			assert.Equal(t, 1, got.code)
+			assert.Empty(t, got.stdout, "no success message without a count")
+			assert.Contains(t, got.stderr, "the request may have been applied, but how many hosts changed is unknown")
+			assert.Contains(t, got.stderr, "scanorama groups members g1")
+			assert.Contains(t, got.stderr, tc.cause)
+		})
+	}
+}
+
+// An error status gets no hint that the change may have been made.
+func TestGroupsMemberChange_ErrorStatusHasNoHint(t *testing.T) {
+	srv := memberChangeServer(t, true, []string{memberHostA}, http.StatusBadGateway, "<html>proxy</html>")
+
+	got := runCLI(t, t.TempDir(), srv.URL, "groups", "add-member", "g1", "--hosts", memberHostA)
+
+	assert.Equal(t, 1, got.code)
+	assert.Equal(t, "Error: add hosts to group failed: <html>proxy</html>\n", got.stderr)
+	assert.NotContains(t, got.stderr, "may have been applied")
+	assert.NotContains(t, got.stderr, "scanorama groups members")
+}
