@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -178,7 +179,7 @@ func (g *BannerGrabber) EnrichHosts(ctx context.Context, targets []BannerTarget)
 // SSH service → zgrab2 SSH (fallback to plain); HTTP service → zgrab2 HTTP
 // (fallback to plain); everything else → plain TCP.
 func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo) {
-	addr := fmt.Sprintf("%s:%d", t.IP, pi.Number)
+	addr := net.JoinHostPort(t.IP, strconv.Itoa(pi.Number))
 	svc := strings.ToLower(pi.Service)
 
 	switch {
@@ -224,7 +225,7 @@ func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo
 // (returns no error). Always calls MarkExtendedProbeDone when finished so the
 // sequence never repeats for this (host, port) pair.
 func (g *BannerGrabber) probeUnknown(ctx context.Context, t BannerTarget, port int) {
-	addr := fmt.Sprintf("%s:%d", t.IP, port)
+	addr := net.JoinHostPort(t.IP, strconv.Itoa(port))
 
 	if err := g.grabZGrabHTTP(ctx, t, port); err == nil {
 		g.markProbeDone(ctx, t.HostID, port)

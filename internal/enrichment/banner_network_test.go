@@ -436,3 +436,35 @@ func parsePort(s string, out *int) {
 	}
 	*out = n
 }
+
+// A port with no known service that speaks neither HTTP nor SSH ends in the
+// plain grab, which dials the joined address: on IPv6 it needs brackets.
+func TestProbeUnknown_PlainBannerOverIPv6(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = c.Write([]byte("220 mail.example.com ESMTP\r\n"))
+			}(conn)
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	database, mock := newBannerMockDB(t)
+	mock.ExpectExec("INSERT INTO port_banners").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec("INSERT INTO port_banners .*extended_probe_done").WillReturnResult(sqlmock.NewResult(1, 1))
+	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
+
+	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
