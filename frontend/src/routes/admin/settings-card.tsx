@@ -14,8 +14,6 @@ const SETTING_SECTIONS: Record<string, { label: string; keys: string[] }> = {
   scanning: {
     label: "Scanning",
     keys: [
-      "scan.default_timing",
-      "scan.max_concurrent",
       "smartscan.auto_full_tcp",
       "smartscan.full_tcp_max_ms_per_port",
       "smartscan.full_tcp_min_sample_ports",
@@ -25,8 +23,6 @@ const SETTING_SECTIONS: Record<string, { label: string; keys: string[] }> = {
   discovery: {
     label: "Discovery",
     keys: [
-      "discovery.ping_timeout_ms",
-      "discovery.methods",
       "discovery.auto_enrich_new_hosts",
       "discovery.auto_scan_new_hosts",
       "discovery.auto_scan_max_hosts",
@@ -35,14 +31,6 @@ const SETTING_SECTIONS: Record<string, { label: string; keys: string[] }> = {
   retention: {
     label: "Data Retention",
     keys: ["retention.auto_purge_days", "retention.max_scan_history"],
-  },
-  notifications: {
-    label: "Notifications",
-    keys: [
-      "notifications.scan_complete",
-      "notifications.host_down",
-      "notifications.new_host",
-    ],
   },
 };
 

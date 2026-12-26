@@ -24,14 +24,60 @@ func TestSettings_ListSettings_ReturnsSeedRows(t *testing.T) {
 	settings, err := repo.ListSettings(context.Background())
 
 	require.NoError(t, err)
-	// Migration 009 seeds at least these keys.
 	keys := make(map[string]string, len(settings))
 	for _, s := range settings {
 		keys[s.Key] = s.Value
 	}
-	assert.Contains(t, keys, "scan.default_timing")
-	assert.Contains(t, keys, "scan.max_concurrent")
-	assert.Contains(t, keys, "notifications.scan_complete")
+	assert.Contains(t, keys, "retention.auto_purge_days")
+	assert.Contains(t, keys, "retention.max_scan_history")
+	assert.Contains(t, keys, "identity.rank_order")
+	for _, key := range removedSettings {
+		assert.NotContains(t, keys, key)
+	}
+}
+
+var removedSettings = []string{
+	"scan.default_timing", "scan.max_concurrent", "discovery.ping_timeout_ms", "discovery.methods",
+	"notifications.scan_complete", "notifications.host_down", "notifications.new_host",
+}
+
+func TestSettings_Upgrade088(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx := t.Context()
+	database, cleanup, err := setupCleanMigrationDatabase(ctx, testDBConfig(), t)
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+	migrator := applyMigrationsBefore(ctx, t, database, "088")
+	repo := NewSettingsRepository(database)
+	for key, value := range map[string]string{
+		"scan.max_concurrent":        "42",
+		"retention.auto_purge_days":  "31",
+		"retention.max_scan_history": "19",
+		"identity.rank_order":        `["ptr","cert"]`,
+	} {
+		require.NoError(t, repo.SetSetting(ctx, key, value))
+	}
+	_, err = database.ExecContext(ctx, `
+		INSERT INTO settings (key, value, description) VALUES ('notifications.custom', 'true', 'Custom')`)
+	require.NoError(t, err)
+	snapshot := func() map[string]Setting {
+		rows, err := repo.ListSettings(ctx)
+		require.NoError(t, err)
+		settings := make(map[string]Setting, len(rows))
+		for _, row := range rows {
+			settings[row.Key] = row
+		}
+		return settings
+	}
+	want := snapshot()
+	for _, key := range removedSettings {
+		require.Contains(t, want, key)
+		delete(want, key)
+	}
+	require.NoError(t, migrator.executeMigration(ctx, database.DB, "088_remove_inert_settings.sql"))
+	assert.Equal(t, want, snapshot())
 }
 
 func TestSettings_ListSettings_OrderedByKey(t *testing.T) {
@@ -54,11 +100,11 @@ func TestSettings_GetSetting_Exists(t *testing.T) {
 	db := connectTestDB(t)
 
 	repo := NewSettingsRepository(db)
-	s, err := repo.GetSetting(context.Background(), "scan.default_timing")
+	s, err := repo.GetSetting(context.Background(), "retention.auto_purge_days")
 
 	require.NoError(t, err)
 	require.NotNil(t, s)
-	assert.Equal(t, "scan.default_timing", s.Key)
+	assert.Equal(t, "retention.auto_purge_days", s.Key)
 	assert.Equal(t, "int", s.Type)
 	assert.NotEmpty(t, s.Description)
 }
@@ -82,15 +128,15 @@ func TestSettings_SetSetting_WriteThenReadBack(t *testing.T) {
 	repo := NewSettingsRepository(db)
 
 	// Restore original value at end of test.
-	orig, err := repo.GetSetting(ctx, "scan.max_concurrent")
+	orig, err := repo.GetSetting(ctx, "discovery.auto_scan_max_hosts")
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_ = repo.SetSetting(ctx, "scan.max_concurrent", orig.Value)
+		_ = repo.SetSetting(ctx, "discovery.auto_scan_max_hosts", orig.Value)
 	})
 
-	require.NoError(t, repo.SetSetting(ctx, "scan.max_concurrent", "99"))
+	require.NoError(t, repo.SetSetting(ctx, "discovery.auto_scan_max_hosts", "99"))
 
-	got, err := repo.GetSetting(ctx, "scan.max_concurrent")
+	got, err := repo.GetSetting(ctx, "discovery.auto_scan_max_hosts")
 	require.NoError(t, err)
 	assert.Equal(t, "99", got.Value)
 }
@@ -101,10 +147,10 @@ func TestSettings_SetSetting_BoolRoundTrip(t *testing.T) {
 
 	repo := NewSettingsRepository(db)
 
-	orig, err := repo.GetSetting(ctx, "notifications.scan_complete")
+	orig, err := repo.GetSetting(ctx, "discovery.auto_scan_new_hosts")
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_ = repo.SetSetting(ctx, "notifications.scan_complete", orig.Value)
+		_ = repo.SetSetting(ctx, "discovery.auto_scan_new_hosts", orig.Value)
 	})
 
 	// Toggle the bool value and read back.
@@ -112,9 +158,9 @@ func TestSettings_SetSetting_BoolRoundTrip(t *testing.T) {
 	if orig.Value == "false" {
 		newVal = "true"
 	}
-	require.NoError(t, repo.SetSetting(ctx, "notifications.scan_complete", newVal))
+	require.NoError(t, repo.SetSetting(ctx, "discovery.auto_scan_new_hosts", newVal))
 
-	got, err := repo.GetSetting(ctx, "notifications.scan_complete")
+	got, err := repo.GetSetting(ctx, "discovery.auto_scan_new_hosts")
 	require.NoError(t, err)
 	assert.Equal(t, newVal, got.Value)
 }
@@ -125,15 +171,15 @@ func TestSettings_SetSetting_UpdatedAtAdvances(t *testing.T) {
 
 	repo := NewSettingsRepository(db)
 
-	before, err := repo.GetSetting(ctx, "scan.default_timing")
+	before, err := repo.GetSetting(ctx, "retention.auto_purge_days")
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_ = repo.SetSetting(ctx, "scan.default_timing", before.Value)
+		_ = repo.SetSetting(ctx, "retention.auto_purge_days", before.Value)
 	})
 
-	require.NoError(t, repo.SetSetting(ctx, "scan.default_timing", "2"))
+	require.NoError(t, repo.SetSetting(ctx, "retention.auto_purge_days", "2"))
 
-	after, err := repo.GetSetting(ctx, "scan.default_timing")
+	after, err := repo.GetSetting(ctx, "retention.auto_purge_days")
 	require.NoError(t, err)
 	assert.True(t, !after.UpdatedAt.Before(before.UpdatedAt),
 		"updated_at should advance; before=%v after=%v", before.UpdatedAt, after.UpdatedAt)

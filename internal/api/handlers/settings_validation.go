@@ -7,14 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/services"
-)
-
-// Bounds of nmap's -T timing templates.
-const (
-	minNmapTiming = 0
-	maxNmapTiming = 5
 )
 
 // settingRule returns an error describing what a setting's JSON value must be,
@@ -24,26 +17,19 @@ type settingRule func(value []byte) error
 // settingRules holds the constraint of each setting. A key without one accepts
 // any JSON value.
 var settingRules = map[string]settingRule{
-	"scan.default_timing":                 intBetween(minNmapTiming, maxNmapTiming),
-	"scan.max_concurrent":                 intAtLeast(1),
-	"discovery.ping_timeout_ms":           intAtLeast(1),
-	"discovery.methods":                   listOf(isDiscoveryMethod, db.DiscoveryMethods),
 	services.SettingAutoEnrichNewHosts:    boolean,
 	services.SettingAutoScanNewHosts:      boolean,
-	services.SettingAutoScanMaxHosts:      intAtLeast(0),
-	"retention.auto_purge_days":           intAtLeast(0),
-	"retention.max_scan_history":          intAtLeast(0),
-	"notifications.scan_complete":         boolean,
-	"notifications.host_down":             boolean,
-	"notifications.new_host":              boolean,
+	services.SettingAutoScanMaxHosts:      nonNegativeInt,
+	"retention.auto_purge_days":           nonNegativeInt,
+	"retention.max_scan_history":          nonNegativeInt,
 	"identity.rank_order":                 listOf(isIdentitySource, services.DefaultIdentityRankOrder),
 	"smartscan.os_detection.ports":        portList,
 	"smartscan.identity_enrichment.ports": portList,
 	"smartscan.refresh.ports":             portList,
-	"smartscan.top_ports_limit":           intAtLeast(0),
+	"smartscan.top_ports_limit":           nonNegativeInt,
 	services.SettingAutoFullTCP:           boolean,
-	services.SettingFullTCPMaxMsPerPort:   intAtLeast(0),
-	services.SettingFullTCPMinSamplePorts: intAtLeast(0),
+	services.SettingFullTCPMaxMsPerPort:   nonNegativeInt,
+	services.SettingFullTCPMinSamplePorts: nonNegativeInt,
 	services.SettingFullTCPCooldownDays:   intBetween(0, services.MaxFullTCPCooldownDays),
 }
 
@@ -78,13 +64,11 @@ func intBetween(lowest, highest int) settingRule {
 	}
 }
 
-func intAtLeast(lowest int) settingRule {
-	return func(value []byte) error {
-		if n, ok := decodeAs[int](value); !ok || n < lowest {
-			return fmt.Errorf("must be a whole number of at least %d", lowest)
-		}
-		return nil
+func nonNegativeInt(value []byte) error {
+	if n, ok := decodeAs[int](value); !ok || n < 0 {
+		return errors.New("must be a whole number of at least 0")
 	}
+	return nil
 }
 
 func boolean(value []byte) error {
@@ -103,11 +87,6 @@ func listOf(valid func(string) bool, allowed []string) settingRule {
 		}
 		return nil
 	}
-}
-
-func isDiscoveryMethod(method string) bool {
-	_, ok := db.NormalizeDiscoveryMethod(method)
-	return ok
 }
 
 func isIdentitySource(source string) bool {

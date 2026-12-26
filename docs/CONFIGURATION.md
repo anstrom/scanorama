@@ -662,7 +662,7 @@ Otherwise a reload compares only the settings in the config file. It does not no
 
 ### Settings on the Admin page
 
-The settings under **Admin → Settings** in the web UI (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
+The **Configuration** card on the **Admin** page groups settings under **Scanning**, **Discovery** and **Data Retention**. The settings (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
 
 ---
 
