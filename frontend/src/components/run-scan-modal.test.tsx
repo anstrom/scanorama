@@ -705,6 +705,7 @@ describe("RunScanModal", () => {
       <RunScanModal
         onClose={vi.fn()}
         initialTargets={["10.0.0.1", "10.0.0.2"]}
+        targetHostIDs={{ "10.0.0.1": "host-a", "10.0.0.2": "host-b" }}
       />,
     );
     await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
@@ -713,6 +714,7 @@ describe("RunScanModal", () => {
     expect(createScan).toHaveBeenCalledWith(
       expect.objectContaining({
         targets: ["10.0.0.1", "10.0.0.2"],
+        target_host_ids: { "10.0.0.1": "host-a", "10.0.0.2": "host-b" },
       }),
     );
   });
@@ -869,6 +871,20 @@ describe("RunScanModal profile overrides", () => {
 // ── Smart ────────────────────────────────────────────────────────────────────
 
 describe("RunScanModal Smart", () => {
+  it("queues the selected host by ID even if its address changes while the modal is open", async () => {
+    const user = userEvent.setup();
+    const triggerBatch = vi.fn().mockResolvedValue({ queued: 1 });
+    mockUseTriggerBatch.mockReturnValue({
+      mutateAsync: triggerBatch,
+      isPending: false,
+    } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
+
+    render(<RunScanModal onClose={vi.fn()} initialTarget="10.0.0.1" targetHostIDs={{ "10.0.0.1": "host-a" }} />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    await user.click(screen.getByRole("button", { name: "Run Smart scan" }));
+    expect(triggerBatch).toHaveBeenCalledWith({ host_ids: ["host-a"] });
+  });
+
   it("previews what Smart scan would queue for one CIDR and runs trigger-batch", async () => {
     const user = userEvent.setup();
     const triggerBatch = vi.fn().mockResolvedValue({ queued: 3 });

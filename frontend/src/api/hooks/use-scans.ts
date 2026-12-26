@@ -146,6 +146,7 @@ export function useCreateScan() {
     mutationFn: async (body: {
       name: string;
       targets: string[];
+      target_host_ids?: Record<string, string>;
       profile_id?: string;
       scan_type?: ScanType;
       ports?: string;

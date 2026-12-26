@@ -76,6 +76,9 @@ vi.mock("./hosts/host-scan-panel", () => ({
       <button onClick={() => onScanAgain?.(["10.0.0.1", "10.0.0.2"])}>
         Rescan targets
       </button>
+      <button onClick={() => onScanAgain?.(["10.0.0.2", "192.168.1.1"])}>
+        Rescan mixed targets
+      </button>
     </div>
   ),
 }));
@@ -211,7 +214,9 @@ vi.mock("../components", async (importOriginal) => {
       onSubmitted,
       initialTargets,
       initialTarget,
+      targetHostIDs,
     }: {
+      targetHostIDs?: Record<string, string>;
       initialTarget?: string;
       onClose: () => void;
       onSubmitted?: (scanId?: string, started?: boolean) => void;
@@ -234,6 +239,7 @@ vi.mock("../components", async (importOriginal) => {
             {initialTargets.join(",")}
           </span>
         )}
+        <span data-testid="scan-owners">{JSON.stringify(targetHostIDs)}</span>
         <span data-testid="run-scan-target">{initialTarget}</span>
         <button onClick={onClose}>Close scan modal</button>
       </div>
@@ -2177,6 +2183,19 @@ describe("HostsPage", () => {
       );
 
       expect(screen.queryByTestId("host-scan-panel")).not.toBeInTheDocument();
+    });
+
+    it("keeps the selected host on mixed rescans and drops it when its address is replaced", async () => {
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: /^scan$/i }));
+      const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+      await click("Submit scan");
+      await click("Rescan mixed targets");
+      expect(screen.getByTestId("run-scan-target")).toHaveTextContent("10.0.0.2, 192.168.1.1");
+      expect(screen.getByTestId("scan-owners")).toHaveTextContent('{"192.168.1.1":"host-1"}');
+      await click("Submit scan");
+      await click("Rescan targets");
+      expect(screen.getByTestId("scan-owners")).toBeEmptyDOMElement();
     });
 
     it("drops the docked scan when the host panel closes, so reopening shows none", async () => {

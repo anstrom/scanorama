@@ -1,3 +1,4 @@
+import { hostOwner, selectedOwners } from "../components/scan-how";
 import { formatPortTime } from "../lib/scan-time";
 import { formatDuration } from "../lib/utils";
 import { HostSpeed } from "./hosts/host-speed";
@@ -145,15 +146,12 @@ export function HostsPage() {
     [updateSearch],
   );
   const [vendorInput, setVendorInput] = useUrlText(vendorFilter, commitVendor);
-  const [scanIP, setScanIP] = useState<string | null>(null);
+  const [scanTarget, setScanTarget] = useState<{ text: string; owners?: Record<string, string> } | null>(null);
   // A scan started from the host details panel, shown beside it until the
   // user closes it or opens another host.
-  const [hostScan, setHostScan] = useState<{
-    hostId: string;
-    scanId: string;
-  } | null>(null);
+  const [hostScan, setHostScan] = useState<{ hostId: string; scanId: string; owners?: Record<string, string> } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkScanIPs, setBulkScanIPs] = useState<string[] | null>(null);
+  const [bulkScanHosts, setBulkScanHosts] = useState<Record<string, string> | null>(null);
   const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "reclassify" | "delete" | null>(null);
   // The list filters (as a JSON key) for which the user chose "all matching
   // hosts" instead of the selected page; any filter change drops it.
@@ -415,12 +413,9 @@ export function HostsPage() {
     }
   }, [pageSelected, hosts, clearSelection]);
 
-  const scannableSelectedIPs = useMemo(
-    () => hosts.filter((h) => selectedIds.has(h.id ?? "") && !h.ip_vacated).map((h) => h.ip_address ?? "").filter(Boolean),
-    [hosts, selectedIds],
-  );
+  const scannableHosts = hosts.filter((h) => h.id && h.ip_address && selectedIds.has(h.id) && !h.ip_vacated);
   function handleScanSelected() {
-    if (scannableSelectedIPs.length > 0) setBulkScanIPs(scannableSelectedIPs);
+    setBulkScanHosts(Object.fromEntries(scannableHosts.map((h) => [h.ip_address!, h.id!])));
   }
 
   async function handleBulkDelete() {
@@ -572,7 +567,7 @@ export function HostsPage() {
 
             {canScan && (
               <Button
-                onClick={() => setScanIP("")}
+                onClick={() => setScanTarget({ text: "" })}
                 icon={<ScanLine className="h-3.5 w-3.5" />}
               >
                 New scan
@@ -646,7 +641,7 @@ export function HostsPage() {
             onToggleAllMatching={() => setAllMatchingKey(allMatching ? null : filterKey)}
             onDeviceType={canBulkClassify ? () => setBulkDialog("device_type") : undefined}
             onOS={canBulkOS ? () => setBulkDialog("os") : undefined}
-            onScan={canScan && scannableSelectedIPs.length > 0 ? handleScanSelected : undefined}
+            onScan={canScan && scannableHosts.length > 0 ? handleScanSelected : undefined}
             onAddToGroup={canAddToGroup ? (groupId) => void handleBulkAddToGroup(groupId) : undefined}
             onDelete={canBulkDelete ? () => setBulkDialog("delete") : undefined}
             onClear={clearSelection}
@@ -955,7 +950,7 @@ export function HostsPage() {
                             title={host.ip_vacated ? "IP vacated — another host now holds this address" : undefined}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setScanIP(host.ip_address ?? "");
+                              setScanTarget({ text: host.ip_address ?? "", owners: hostOwner(host.ip_address, host.id) });
                             }}
                             aria-label={`Scan ${host.ip_address ?? "host"}`}
                             className={cn(
@@ -1017,12 +1012,13 @@ export function HostsPage() {
         />
       )}
 
-      {bulkScanIPs !== null && (
+      {bulkScanHosts !== null && (
         <RunScanModal
-          initialTargets={bulkScanIPs}
-          onClose={() => setBulkScanIPs(null)}
+          initialTargets={Object.keys(bulkScanHosts)}
+          targetHostIDs={bulkScanHosts}
+          onClose={() => setBulkScanHosts(null)}
           onSubmitted={() => {
-            setBulkScanIPs(null);
+            setBulkScanHosts(null);
             clearSelection();
             void navigate({ to: "/scans" });
           }}
@@ -1035,9 +1031,9 @@ export function HostsPage() {
           host={selectedHost}
           certPort={search.hostId ? search.certPort : undefined}
           onClose={closeHost}
-          onScan={(ip) => setScanIP(ip)}
+          onScan={(ip) => setScanTarget({ text: ip, owners: hostOwner(ip, selectedHost.id) })}
           onScanStarted={(scanId) =>
-            setHostScan({ hostId: selectedHost.id ?? "", scanId })
+            setHostScan({ hostId: selectedHost.id ?? "", scanId, owners: hostOwner(selectedHost.ip_address, selectedHost.id) })
           }
           allTags={allTags}
           onTagFilter={(tag) => {
@@ -1057,20 +1053,23 @@ export function HostsPage() {
           key={hostScan.scanId}
           scanId={hostScan.scanId}
           onClose={() => setHostScan(null)}
-          onScanAgain={(targets) => setScanIP(targets.join(", "))}
+          onScanAgain={(targets) => setScanTarget({
+            text: targets.join(", "), owners: selectedOwners(targets, hostScan.owners),
+          })}
         />
       )}
 
       {/* After the panels, so the dialog stacks above the host panel. */}
-      {scanIP !== null && (
+      {scanTarget !== null && (
         <RunScanModal
-          initialTarget={scanIP}
-          onClose={() => setScanIP(null)}
+          initialTarget={scanTarget.text}
+          targetHostIDs={scanTarget.owners}
+          onClose={() => setScanTarget(null)}
           onSubmitted={(scanId, started) => {
             // Started with a host panel open: follow the scan beside it.
             // A scan that could not be started stays pending; don't dock it.
             if (scanId && started && selectedHost?.id) {
-              setHostScan({ hostId: selectedHost.id, scanId });
+              setHostScan({ hostId: selectedHost.id, scanId, owners: scanTarget.owners });
             }
           }}
         />

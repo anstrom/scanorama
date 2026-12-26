@@ -366,3 +366,13 @@ export function useScanHow(
 }
 
 export type ScanHowState = ReturnType<typeof useScanHow>;
+
+// Keep only the original host selections still present in the editable targets.
+export function selectedOwners(targets: string[], owners?: Record<string, string>) {
+  const entries = Object.entries(owners ?? {}).filter(([ip]) => targets.includes(ip));
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+export function hostOwner(ip?: string, id?: string) {
+  return ip && id ? { [ip]: id } : undefined;
+}
