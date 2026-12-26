@@ -4348,7 +4348,6 @@ definitions:
       well_known:
         $ref: '#/definitions/services.SuggestionGroup'
     type: object
-host: localhost:8080
 info:
   contact:
     name: Scanorama Support

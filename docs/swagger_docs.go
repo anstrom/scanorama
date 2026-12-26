@@ -28,7 +28,6 @@ package docs
 // @license.name MIT
 // @license.url https://github.com/anstrom/scanorama/blob/main/LICENSE
 //
-// @host localhost:8080
 // @BasePath /api/v1
 //
 // @securityDefinitions.apikey ApiKeyAuth
