@@ -1276,3 +1276,78 @@ func TestClassify_VMGuests(t *testing.T) {
 		}, got.Evidence)
 	})
 }
+
+// TestClassify_KubernetesNodes pins #1754. Ports carry the category the port
+// catalog gives them, as the classifier sees stored hosts: the Kubernetes API
+// server, kubelet and etcd are "container" ports.
+func TestClassify_KubernetesNodes(t *testing.T) {
+	// guess is an OS match below 100% accuracy, as nmap's usually are.
+	guess := func(family, name string, open ...Port) Signals {
+		return Signals{
+			OSFamily: family, OSName: name, OSAccuracy: 96,
+			OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: open,
+		}
+	}
+	linux := func(open ...Port) Signals { return guess("Linux", "Linux 5.15", open...) }
+	windows := func(open ...Port) Signals { return guess("Windows", "Microsoft Windows 11", open...) }
+	with := func(s Signals, vendor string, hostnames ...string) Signals {
+		s.Vendor, s.Hostnames = vendor, hostnames
+		return s
+	}
+	const proxmox = "Proxmox Server Solutions GmbH"
+	ssh, smb, netbios, msrpc := cat(22, "remote"), cat(445, "windows"), cat(139, "windows"), cat(135, "windows")
+	apiServer, kubelet, etcd := cat(6443, "container"), cat(10250, "container"), cat(2379, "container")
+	nodeExporter := cat(9100, "monitoring")
+
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"control plane node", linux(ssh, apiServer, kubelet, etcd), Server},
+		{"worker node with node_exporter", linux(ssh, kubelet, nodeExporter), Server},
+		{"worker node without ssh", linux(kubelet), Server},
+		{"plain Linux server on a VM", with(linux(ssh, nodeExporter), proxmox), Server},
+
+		{"physical Linux with ssh and node_exporter", linux(ssh, nodeExporter), Unknown},
+		{"Kubernetes ports without an OS guess", Signals{OpenPorts: ports(ssh, kubelet)}, Unknown},
+		{"container port alone", Signals{OpenPorts: ports(etcd)}, Unknown},
+		{"API server address on a VM's virtual NIC", with(linux(apiServer), proxmox), Unknown},
+		// An accepted cost of the rule: "pc" alone (workstation 35) is below the
+		// threshold, so this desktop goes from unknown to server.
+		{"desktop with a weak name running k3s", with(linux(ssh, apiServer, kubelet), "", "anna-pc"), Server},
+
+		// Other hosts that run Kubernetes or containers keep their type.
+		// "thinkpad" scores exactly the threshold, which is enough.
+		{"laptop at the threshold running k3s", with(linux(ssh, apiServer, kubelet), "", "thinkpad"), Laptop},
+		{"laptop running k3s", with(linux(ssh, apiServer, kubelet), "", "anna-laptop"), Laptop},
+		{"desktop running k3s", with(linux(ssh, apiServer, kubelet), "", "anna-desktop"), Workstation},
+		{"NAS with Docker", with(linux(ssh, netbios, smb, cat(2376, "container")), "QNAP Systems, Inc."), NAS},
+		{"Home Assistant with a kubelet", linux(ssh, cat(8123, "smart-home"), kubelet), SmartHome},
+		{"printer with a kubelet", with(linux(kubelet, nodeExporter), "HP Inc."), Printer},
+		{
+			"Mac running Kubernetes",
+			with(guess("macOS", "Apple macOS 14", ssh, smb, apiServer), "Apple, Inc."),
+			Workstation,
+		},
+		{
+			"Windows desktop running Kubernetes",
+			windows(msrpc, netbios, smb, cat(5985, "windows"), apiServer),
+			Workstation,
+		},
+		// Neither a server nor a confident workstation.
+		{"Windows host with SMB and Docker", windows(smb, cat(2375, "container")), Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
+
+	t.Run("evidence names one Kubernetes port", func(t *testing.T) {
+		got := Classify(linux(ssh, apiServer, kubelet, etcd))
+		assert.Equal(t, 54, got.Confidence)
+		assert.Contains(t, got.Evidence, Evidence{Source: EvidencePort, Detail: "10250/tcp", Points: 20})
+	})
+}
