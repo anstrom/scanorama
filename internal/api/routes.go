@@ -89,7 +89,8 @@ func (s *Server) setupRoutes() {
 	scanHandler.SetScanDispatcher(s.scanEnqueuer())
 	hostHandler := s.newHostHandler()
 	discoveryHandler := apihandlers.NewDiscoveryHandler(d.discoveryRepo, s.logger, s.metrics).
-		WithEngine(s.discoveryEngine)
+		WithEngine(s.discoveryEngine).
+		WithHostNames(d.hostNames)
 	profileHandler := apihandlers.NewProfileHandler(
 		services.NewProfileService(d.profileRepo, s.logger), s.logger, s.metrics)
 	networkHandler := apihandlers.NewNetworkHandler(d.networkSvc, s.logger, s.metrics).

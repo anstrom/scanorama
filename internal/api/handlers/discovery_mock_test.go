@@ -20,6 +20,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -28,7 +29,8 @@ func newDiscoveryHandlerMock(t *testing.T) (*DiscoveryHandler, *mocks.MockDiscov
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	store := mocks.NewMockDiscoveryStore(ctrl)
-	h := NewDiscoveryHandler(store, createTestLogger(), metrics.NewRegistry())
+	h := NewDiscoveryHandler(store, createTestLogger(), metrics.NewRegistry()).
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
 	return h, store, ctrl
 }
 
