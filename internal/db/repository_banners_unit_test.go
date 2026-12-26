@@ -783,3 +783,70 @@ func TestBannerRepository_UpsertCertificate_NewNamesResetDNSCheck(t *testing.T) 
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+// ── TLSDataStored, ReplaceTLSWithHTTP, ReplaceTLSWithSSH ───────────────────
+
+func TestBannerRepository_TLSDataStored(t *testing.T) {
+	db, mock := newMockDB(t)
+	hostID := uuid.New()
+	mock.ExpectQuery("SELECT EXISTS").WithArgs(hostID, 443, ProtocolTCP, "https").
+		WillReturnRows(sqlmock.NewRows([]string{"certificate", "https_banner"}).AddRow(true, false))
+	mock.ExpectQuery("SELECT EXISTS").WillReturnError(fmt.Errorf("connection lost"))
+	repo := NewBannerRepository(db)
+
+	certificate, httpsBanner, err := repo.TLSDataStored(context.Background(), hostID, 443)
+	require.NoError(t, err)
+	assert.True(t, certificate)
+	assert.False(t, httpsBanner)
+
+	_, _, err = repo.TLSDataStored(context.Background(), hostID, 443)
+	require.Error(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A replacement that fails at any step is rolled back.
+func TestBannerRepository_ReplaceTLSData_DBErrors(t *testing.T) {
+	lost := fmt.Errorf("connection lost")
+	one := func(value any) *sqlmock.Rows { return sqlmock.NewRows([]string{"value"}).AddRow(value) }
+	done := sqlmock.NewResult(0, 1)
+	steps := []struct {
+		name string
+		ok   func(sqlmock.Sqlmock)
+		fail func(sqlmock.Sqlmock)
+	}{
+		{"begin", func(m sqlmock.Sqlmock) { m.ExpectBegin() },
+			func(m sqlmock.Sqlmock) { m.ExpectBegin().WillReturnError(lost) }},
+		{"host lock", func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM hosts").WillReturnRows(one(1)) },
+			func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM hosts").WillReturnError(lost) }},
+		{"certificate delete",
+			func(m sqlmock.Sqlmock) { m.ExpectExec("DELETE FROM certificates").WillReturnResult(done) },
+			func(m sqlmock.Sqlmock) { m.ExpectExec("DELETE FROM certificates").WillReturnError(lost) }},
+		{"newer certificate", func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM certificates").WillReturnRows(one(false)) },
+			func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM certificates").WillReturnError(lost) }},
+		{"https banner", func(m sqlmock.Sqlmock) { m.ExpectExec("UPDATE port_banners").WillReturnResult(done) },
+			func(m sqlmock.Sqlmock) { m.ExpectExec("UPDATE port_banners").WillReturnError(lost) }},
+		{"new banner", func(m sqlmock.Sqlmock) { m.ExpectExec("INSERT INTO port_banners").WillReturnResult(done) },
+			func(m sqlmock.Sqlmock) { m.ExpectExec("INSERT INTO port_banners").WillReturnError(lost) }},
+		{"commit", nil,
+			func(m sqlmock.Sqlmock) { m.ExpectCommit().WillReturnError(lost) }},
+	}
+	for i, step := range steps {
+		t.Run(step.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			for _, before := range steps[:i] {
+				before.ok(mock)
+			}
+			step.fail(mock)
+			if step.name != "begin" && step.name != "commit" {
+				mock.ExpectRollback()
+			}
+			http := "http"
+
+			_, err := NewBannerRepository(db).ReplaceTLSWithHTTP(context.Background(), "192.0.2.1", time.Now(),
+				&PortBanner{HostID: uuid.New(), Port: 443, Protocol: ProtocolTCP, Service: &http})
+
+			require.Error(t, err)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
