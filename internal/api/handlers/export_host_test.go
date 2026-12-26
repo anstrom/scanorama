@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -84,6 +85,7 @@ func TestHostHandler_ExportHosts_CSVFormat(t *testing.T) {
 	assert.Equal(t, "open_port_count", header[8])
 	assert.Equal(t, "device_type", header[9])
 	assert.Equal(t, "notes", header[10])
+	assert.Equal(t, []string{"display_name", "display_name_source"}, header[11:], "new columns come last")
 
 	data := rows[1]
 	assert.Equal(t, "192.168.1.1", data[0])
@@ -124,6 +126,37 @@ func TestHostHandler_ExportHosts_JSONFormat(t *testing.T) {
 	assert.Equal(t, float64(3), rows[0]["open_port_count"])
 	assert.Equal(t, "unknown", rows[0]["device_type"])
 	assert.Equal(t, "", rows[0]["notes"], "a host without notes exports an empty string")
+}
+
+// An export carries the display name and, unchanged, the stored hostname.
+func TestHostHandler_ExportHosts_DisplayName(t *testing.T) {
+	named, unnamed := ptrNamedHost(uuid.New()), &db.Host{ID: uuid.New()}
+	named.IPAddress = db.IPAddr{IP: net.ParseIP("192.0.2.10")}
+	unnamed.IPAddress = db.IPAddr{IP: net.ParseIP("192.0.2.12")}
+	export := func(format string) string {
+		h, store, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+		store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
+			Return([]*db.Host{named, unnamed}, int64(2), nil)
+		w := httptest.NewRecorder()
+		h.ExportHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format="+format, nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		return w.Body.String()
+	}
+
+	lines, err := csv.NewReader(strings.NewReader(export("csv"))).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, lines, 3)
+	assert.Equal(t, "old.example.test", lines[1][1])
+	assert.Equal(t, []string{"new.example.test", "ptr"}, lines[1][11:])
+	assert.Equal(t, []string{"192.0.2.12", "ip"}, lines[2][11:])
+
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(export("json")), &rows))
+	require.Len(t, rows, 2)
+	assertPTRNamed(t, rows[0])
+	assert.Equal(t, "192.0.2.12", rows[1]["display_name"])
+	assert.Equal(t, "ip", rows[1]["display_name_source"])
 }
 
 func TestHostHandler_ExportHosts_JSONIncludesNotes(t *testing.T) {
@@ -273,6 +306,8 @@ func TestHostHandler_ExportHosts_CSVNeutralizesFormulas(t *testing.T) {
 	host.Hostname = &evil
 	notes := "@notes"
 	host.Notes = &notes
+	custom := "+cmd"
+	host.CustomName = &custom
 	store.EXPECT().
 		ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
 		Return([]*db.Host{host}, int64(1), nil)
@@ -285,4 +320,5 @@ func TestHostHandler_ExportHosts_CSVNeutralizesFormulas(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Equal(t, "'"+evil, rows[1][1])
 	assert.Equal(t, "'@notes", rows[1][10])
+	assert.Equal(t, "'+cmd", rows[1][11])
 }

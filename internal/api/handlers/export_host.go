@@ -14,6 +14,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 const (
@@ -33,7 +34,9 @@ const (
 //	@Summary	Export hosts as CSV or JSON
 //	@Description	Streams all hosts matching the active filters as a file download.
 //	@Description	Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
-//	@Description	open_port_count, device_type, notes.
+//	@Description	open_port_count, device_type, notes, display_name, display_name_source.
+//	@Description	hostname is the stored hostname; display_name is the host's name as in the host list,
+//	@Description	or its IP address, with the source ip, when it has none.
 //	@Description	Uses chunked DB reads so large exports do not buffer in memory.
 //	@Tags	Hosts
 //	@Produce	text/csv,application/json
@@ -123,6 +126,8 @@ func (h *HostHandler) exportHostsCSV(w http.ResponseWriter, ctx context.Context,
 	header := []string{
 		"ip", exportColHostname, "mac", "vendor", "os",
 		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey, "notes",
+		// Scripts read columns by position: only ever add at the end.
+		"display_name", "display_name_source",
 	}
 	if err := cw.Write(header); err != nil {
 		return
@@ -204,10 +209,13 @@ type hostExportRow struct {
 	OpenPortCount int    `json:"open_port_count"`
 	DeviceType    string `json:"device_type"`
 	Notes         string `json:"notes"`
+	db.HostName
 }
 
 func hostToExportJSON(host *db.Host) hostExportRow {
+	name := services.HostDisplayName(host)
 	row := hostExportRow{
+		HostName:      db.HostName{DisplayName: name.Name, DisplayNameSource: string(name.Source)},
 		IP:            host.IPAddress.String(),
 		Status:        host.Status,
 		FirstSeen:     host.FirstSeen.UTC().Format(time.RFC3339),
@@ -248,6 +256,7 @@ func hostToCSVRow(host *db.Host) []string {
 	if host.OSFamily != nil {
 		osFamily = *host.OSFamily
 	}
+	name := services.HostDisplayName(host)
 	return []string{
 		host.IPAddress.String(),
 		csvSafe(hostname),
@@ -260,6 +269,8 @@ func hostToCSVRow(host *db.Host) []string {
 		strconv.Itoa(host.OpenPorts),
 		exportDeviceType(host),
 		csvSafe(stringValue(host.Notes)),
+		csvSafe(name.Name),
+		string(name.Source),
 	}
 }
 
