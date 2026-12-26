@@ -767,6 +767,43 @@ func TestReclassify(t *testing.T) {
 		assert.True(t, res.IsError)
 		assert.Len(t, api.writes(), 1)
 	})
+
+	t.Run("a server error before any change fails the call", func(t *testing.T) {
+		api := newFakeAPI(t)
+		api.status("POST /api/v1/hosts/"+manualID+"/device-type/reclassify", http.StatusConflict, "set manually")
+		api.status("POST /api/v1/hosts/"+testHostID+"/device-type/reclassify", http.StatusTooManyRequests, "slow down")
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "reclassify", map[string]any{"host_ids": []any{manualID, testHostID}})
+		assert.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "429")
+		assert.Len(t, api.writes(), 2)
+	})
+
+	t.Run("a later server error keeps the earlier results", func(t *testing.T) {
+		const (
+			limitedID = "22222222-3333-4444-5555-666666666666"
+			lastID    = "33333333-4444-5555-6666-777777777777"
+		)
+		api := newFakeAPI(t)
+		api.json("POST /api/v1/hosts/"+testHostID+"/device-type/reclassify",
+			updatedHost(map[string]any{"device_type": "router"}))
+		api.status("POST /api/v1/hosts/"+manualID+"/device-type/reclassify", http.StatusConflict, "set manually")
+		api.status("POST /api/v1/hosts/"+limitedID+"/device-type/reclassify", http.StatusTooManyRequests, "slow down")
+		cs := connect(t, api, Options{AllowWrites: true})
+
+		out := withNotice(t, call(t, cs, "reclassify",
+			map[string]any{"host_ids": []any{testHostID, manualID, limitedID, lastID}}))
+		results := out["results"].([]any)
+		require.Len(t, results, 4, "every host is accounted for")
+		row := func(i int) map[string]any { return results[i].(map[string]any) }
+		assert.Equal(t, "router", row(0)["host"].(map[string]any)["device_type"])
+		assert.Contains(t, row(1)["error"], "set manually")
+		assert.Equal(t, limitedID, row(2)["host_id"])
+		assert.Contains(t, row(2)["error"], "429")
+		assert.Equal(t, lastID, row(3)["host_id"])
+		assert.Contains(t, row(3)["error"], "not attempted")
+		assert.Len(t, api.writes(), 3, "the batch stops at the failure")
+	})
 }
 
 func TestStartHostScan(t *testing.T) {
