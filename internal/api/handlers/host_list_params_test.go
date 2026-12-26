@@ -8,11 +8,13 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // hostListPaths are the two endpoints that read the host list filters.
@@ -59,6 +61,52 @@ func TestHostHandler_ListAndExport_RejectInvalidFilter(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A saved filter can hold the ID of a group deleted since. The export has to
+// find out before it sends the 200 of the download.
+func TestHostHandler_ListAndExport_RejectMissingGroup(t *testing.T) {
+	const filter = `{"field":"group","cmp":"is_not","value":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}`
+	missing := errors.NewScanError(errors.CodeValidation, "invalid filter: group does not exist")
+	for _, path := range hostListPaths {
+		t.Run(path, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			if path == "/api/v1/hosts/export" {
+				store.EXPECT().ListHostIDs(gomock.Any(), gomock.Any(), 1).Return(nil, missing)
+			} else {
+				store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(nil, int64(0), missing)
+			}
+
+			req := httptest.NewRequest(http.MethodGet, path+"?filter="+url.QueryEscape(filter), nil)
+			w := httptest.NewRecorder()
+			serveHostList(h, path, w, req)
+
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Empty(t, w.Header().Get("Content-Disposition"))
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			assert.Contains(t, raw["message"], "group does not exist")
+		})
+	}
+}
+
+func TestHostHandler_ExportHosts_PassesValidFilter(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	store.EXPECT().ListHostIDs(gomock.Any(), gomock.Any(), 1).Return([]uuid.UUID{}, nil)
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			require.NotNil(t, f.Expr)
+			assert.Equal(t, "hostname", f.Expr.Field)
+			return []*db.Host{}, 0, nil
+		})
+
+	filter := url.QueryEscape(`{"field":"hostname","cmp":"contains","value":"web"}`)
+	w := httptest.NewRecorder()
+	h.ExportHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?filter="+filter, nil))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
 func TestHostHandler_ListHosts_PassesValidFilter(t *testing.T) {

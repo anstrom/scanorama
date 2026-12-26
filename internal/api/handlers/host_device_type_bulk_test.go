@@ -17,6 +17,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 func bulkDeviceTypeRequest(body string) *http.Request {
@@ -166,4 +167,17 @@ func TestHostHandler_BulkSetDeviceType_AllMatchingLookupError(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(`{"all_matching":true,"device_type":"nas"}`))
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+// BulkSetDeviceType has no expected call, so a write would fail the test.
+func TestHostHandler_BulkSetDeviceType_AllMatchingMissingGroup(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	store.EXPECT().ListHostIDs(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(nil, errors.NewScanError(errors.CodeValidation, "invalid filter: group does not exist"))
+
+	w := httptest.NewRecorder()
+	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(`{"all_matching":true,"device_type":"nas"}`))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "group does not exist")
 }

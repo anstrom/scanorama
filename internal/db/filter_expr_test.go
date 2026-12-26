@@ -937,10 +937,9 @@ func TestFilterExprTranslate_GroupField(t *testing.T) {
 		expr := &FilterExpr{Field: "group", Cmp: "is_not", Value: groupID}
 		sql, args, err := TranslateFilterExpr(expr, 1)
 		require.NoError(t, err)
-		assert.True(t, strings.HasPrefix(sql, "NOT EXISTS"),
-			"expected NOT EXISTS subquery, got: %s", sql)
-		assert.True(t, strings.Contains(sql, "host_group_members"),
-			"expected host_group_members in: %s", sql)
+		assert.Contains(t, sql, "NOT EXISTS (SELECT 1 FROM host_group_members")
+		assert.Contains(t, sql, "(EXISTS (SELECT 1 FROM host_groups hg_f WHERE hg_f.id = $1::uuid) AND ",
+			"a deleted group must match no host")
 		require.Len(t, args, 1)
 		assert.Equal(t, groupID, args[0])
 	})
