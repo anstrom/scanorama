@@ -57,8 +57,9 @@ func TestListExpiringCertificatesWithHosts_UnmaskedIP(t *testing.T) {
 	}
 }
 
-// TestListExpiringCertificatesWithHosts_Expired checks that an expired
-// certificate stays listed until a later observation shows it is gone (#1752).
+// TestListExpiringCertificatesWithHosts_Expired checks that a certificate,
+// expired (#1752) or expiring (#1905), stays listed until a later observation
+// shows that nothing serves it: its port is closed or its host is gone.
 func TestListExpiringCertificatesWithHosts_Expired(t *testing.T) {
 	database := connectTestDB(t)
 	t.Cleanup(func() { _ = database.Close() })
@@ -103,7 +104,10 @@ func TestListExpiringCertificatesWithHosts_Expired(t *testing.T) {
 		{"expired, port filtered", "192.0.2.13", "down", expired, []portScan{{state: "filtered"}}, true},
 		{"expired, port since closed", "192.0.2.14", "up", expired, []portScan{open, closed}, false},
 		{"expired, host gone", "192.0.2.15", "gone", expired, []portScan{open}, false},
-		{"expiring, port since closed", "192.0.2.16", "up", expiring, []portScan{closed}, true},
+		{"expiring, port since closed", "192.0.2.16", "up", expiring, []portScan{open, closed}, false},
+		{"expiring, port open", "192.0.2.22", "up", expiring, []portScan{open}, true},
+		{"expiring, host gone", "192.0.2.23", "gone", expiring, []portScan{open}, false},
+		{"expiring, never port scanned", "192.0.2.24", "up", expiring, nil, true},
 		{"beyond the window", "192.0.2.17", "up", tooFar, []portScan{open}, false},
 		{"expired, port reopened", "192.0.2.18", "up", expired, []portScan{closed, open}, true},
 		{"expired, closed without a protocol", "192.0.2.19", "up", expired,

@@ -337,7 +337,8 @@ export interface paths {
         /**
          * List expiring TLS certificates
          * @description Returns certificates expiring within the specified lookahead window (default 30 days, max 90),
-         *     and expired ones unless the host is gone or the latest port scan found the port closed.
+         *     and expired ones. A certificate, expired or not, is left out once its host is gone or
+         *     the latest port scan found its port closed.
          *     Each entry has the host IP address and hostname, and when the certificate was last observed.
          */
         get: operations["getExpiringCertificates"];
