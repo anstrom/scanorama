@@ -636,7 +636,7 @@ func (s *Scheduler) runScanJob(ctx context.Context, name string, config *ScanJob
 	hosts, err = s.dropExcludedHosts(ctx, name, hosts)
 	if err != nil {
 		log.Printf("Scan job '%s' skipped: %v", name, err)
-		return runFailed(err)
+		return runFailed(fmt.Errorf("load network exclusions: %w", err))
 	}
 	if len(hosts) == 0 {
 		log.Printf("Scan job '%s' skipped: every host it selected is covered by a network exclusion", name)
