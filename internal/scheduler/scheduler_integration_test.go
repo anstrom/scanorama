@@ -14,6 +14,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/robfig/cron/v3"
@@ -29,7 +31,9 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/profiles"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -600,8 +604,25 @@ func TestIntegration_ExecuteDiscoveryJob_Success_LogsCompletion(t *testing.T) {
 // and "completed in" log line
 // ─────────────────────────────────────────────────────────────────────────────
 
-func TestIntegration_ExecuteScanJob_WithHosts_CallsProcessHosts(t *testing.T) {
+// TestIntegration_ExecuteScanJob_RecordsFailedHostScan runs a scheduled scan
+// whose nmap fails, directly and through the scan queue: the host's scan is
+// stored as one failed scan job with the reason (#1899).
+func TestIntegration_ExecuteScanJob_RecordsFailedHostScan(t *testing.T) {
+	t.Run("direct", func(t *testing.T) { testFailedHostScanRecorded(t, nil) })
+	t.Run("queue", func(t *testing.T) {
+		queue := scanning.NewScanQueue(1, 1)
+		queue.Start(context.Background())
+		t.Cleanup(queue.Stop)
+		testFailedHostScanRecorded(t, queue)
+	})
+}
+
+func testFailedHostScanRecorded(t *testing.T, queue *scanning.ScanQueue) {
+	t.Helper()
 	database := connectIntegrationDB(t)
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		return nil, nil, errors.New("nmap exited with status 2")
+	})
 
 	// Insert a profile the job can use.
 	profile := insertProfile(t, database)
@@ -610,6 +631,7 @@ func TestIntegration_ExecuteScanJob_WithHosts_CallsProcessHosts(t *testing.T) {
 	insertHost(t, database, "127.10.0.3")
 
 	s := newIntegrationScheduler(t, database)
+	s.scanQueue = queue
 
 	// Scope the job to the seeded host: the hosts table is shared with tests
 	// running concurrently in other packages, and an unscoped job would try
@@ -622,6 +644,11 @@ func TestIntegration_ExecuteScanJob_WithHosts_CallsProcessHosts(t *testing.T) {
 	}
 
 	dbJob := insertScheduledJob(t, database, db.ScheduledJobTypeScan, *jobCfg)
+	scanName := hostScanName(dbJob.Name, "127.10.0.3")
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(context.Background(),
+			`DELETE FROM scan_jobs WHERE execution_details->>'name' = $1`, scanName)
+	})
 
 	nextRun := time.Now().Add(time.Hour)
 	cfgJSON, _ := json.Marshal(jobCfg)
@@ -639,10 +666,6 @@ func TestIntegration_ExecuteScanJob_WithHosts_CallsProcessHosts(t *testing.T) {
 		Running: false,
 	}
 
-	// executeScanJob will find the seeded host, call processHostsForScanning,
-	// which will launch goroutines that call RunScanWithContext. Those will
-	// fail (no nmap in unit mode) or succeed; either way the function must
-	// return without panicking and mark the job as not-running.
 	done := make(chan struct{})
 	go func() {
 		s.executeScanJob(dbJob.ID, jobCfg)
@@ -660,6 +683,16 @@ func TestIntegration_ExecuteScanJob_WithHosts_CallsProcessHosts(t *testing.T) {
 	running := s.jobs[dbJob.ID].Running
 	s.mu.RUnlock()
 	assert.False(t, running, "job must be marked not-running after execution")
+
+	var scans []db.ScanJob
+	require.NoError(t, database.SelectContext(context.Background(), &scans,
+		`SELECT * FROM scan_jobs WHERE execution_details->>'name' = $1`, scanName))
+	require.Len(t, scans, 1)
+	assert.Equal(t, db.ScanJobStatusFailed, scans[0].Status)
+	require.NotNil(t, scans[0].ErrorMessage)
+	assert.Contains(t, *scans[0].ErrorMessage, "nmap exited with status 2")
+	require.NotNil(t, scans[0].Source)
+	assert.Equal(t, db.ScanSourceScheduled, *scans[0].Source)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

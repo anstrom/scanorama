@@ -577,6 +577,62 @@ func TestScanJobRepository_CreateAtStartTime(t *testing.T) {
 	assert.WithinDuration(t, before, pending.CreatedAt, time.Minute)
 }
 
+// TestScanJobRepository_RecordFailed: the record of a failed scan is written in
+// one statement, whether or not the job's row exists already, and never
+// replaces a final status.
+func TestScanJobRepository_RecordFailed(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	jobRepo := NewScanJobRepository(db)
+	started := time.Now().Add(-time.Minute).UTC().Truncate(time.Microsecond)
+	completed := started.Add(30 * time.Second)
+	message := "nmap failed"
+
+	cases := map[string]struct {
+		existing string // status of the row stored before, if any
+		want     string
+	}{
+		"no row":        {"", ScanJobStatusFailed},
+		"running row":   {ScanJobStatusRunning, ScanJobStatusFailed},
+		"completed row": {ScanJobStatusCompleted, ScanJobStatusCompleted},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			job := &ScanJob{ID: uuid.New(), StartedAt: &started}
+			t.Cleanup(func() {
+				_, _ = db.ExecContext(context.Background(), "DELETE FROM scan_jobs WHERE id = $1", job.ID)
+			})
+			if tc.existing != "" {
+				job.Status = tc.existing
+				job.ScanStats = JSONB(`{"hosts_up": 1}`)
+				require.NoError(t, jobRepo.Create(ctx, job))
+			}
+			job.ScanStats = nil
+			job.CompletedAt = &completed
+			job.ErrorMessage = &message
+
+			require.NoError(t, jobRepo.RecordFailed(ctx, job))
+
+			got, err := jobRepo.GetByID(ctx, job.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.Status)
+			assert.True(t, got.StartedAt.Equal(started))
+			assert.True(t, got.CreatedAt.Equal(started), "created when it started, as by Create")
+			if tc.existing != "" {
+				assert.JSONEq(t, `{"hosts_up": 1}`, got.ScanStats.String(), "the row keeps its stats")
+			}
+			if tc.want != ScanJobStatusFailed {
+				assert.Nil(t, got.ErrorMessage)
+				return
+			}
+			require.NotNil(t, got.CompletedAt)
+			assert.True(t, got.CompletedAt.Equal(completed))
+			require.NotNil(t, got.ErrorMessage)
+			assert.Equal(t, message, *got.ErrorMessage)
+		})
+	}
+}
+
 func TestScanJobRepository_UpdateStatus(t *testing.T) {
 	db := connectTestDB(t)
 

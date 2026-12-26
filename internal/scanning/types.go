@@ -243,6 +243,9 @@ type ScanResult struct {
 	NmapVersion string
 	// SkippedTargets are the targets nmap rejected while it scanned others.
 	SkippedTargets nmapexec.Skipped
+	// adhocJobID is the scan job a scan without a ScanID is stored under,
+	// set when that job is first built.
+	adhocJobID uuid.UUID
 }
 
 // NewScanResult creates a new scan result with the current time as start time.

@@ -229,6 +229,8 @@ func recordScanError(ctx context.Context, config *ScanConfig, errorType string) 
 // RunScanWithContext performs a network scan based on the provided configuration and context.
 // It uses nmap to scan the specified targets and ports, returning detailed results
 // about discovered hosts and services. If database is provided, results are stored.
+// A scan without a ScanID that fails is stored too, as a failed scan job; with a
+// ScanID the caller marks its scan job failed.
 func RunScanWithContext(
 	ctx context.Context, config *ScanConfig, database *db.DB,
 ) (_ *ScanResult, scanErr error) {
@@ -260,6 +262,9 @@ func RunScanWithContext(
 			"duration", scanResult.Duration,
 			"hosts_scanned", len(scanResult.Hosts),
 			"status", status)
+		if scanErr != nil {
+			recordAdhocFailure(ctx, database, config, scanResult, scanErr)
+		}
 	}()
 
 	// Validate the configuration
@@ -900,7 +905,8 @@ func privilegeErrorMessage(config *ScanConfig) string {
 // storeScanResults persists the results of a scan run.
 // When scanID is non-nil it is reused as the scan_jobs row ID so that
 // GetScanResults (which queries port_scans by job_id) can find the data.
-// When scanID is nil a fresh UUID is generated (legacy / CLI path).
+// When scanID is nil a fresh UUID is generated (legacy / CLI path); when that
+// scan's results cannot be stored, RunScanWithContext marks its job failed.
 func storeScanResults(
 	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult, scanID *uuid.UUID,
 ) error {
@@ -936,8 +942,10 @@ func storeScanResults(
 	logging.Debug("Storing host results", "host_count", len(result.Hosts))
 	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
 	err = stderrors.Join(statsErr, err)
-	if scanID == nil {
-		err = finishAdhocScanJob(ctx, db.NewScanRepository(database), jobID, err)
+	if scanID == nil && err == nil {
+		if err = db.NewScanRepository(database).CompleteScan(ctx, jobID); err != nil {
+			err = fmt.Errorf("failed to mark ad-hoc scan completed: %w", err)
+		}
 	}
 	if err == nil {
 		logging.Debug("Successfully stored all scan results")
@@ -970,18 +978,63 @@ func storeScanResults(
 	return err
 }
 
-func finishAdhocScanJob(ctx context.Context, repo *db.ScanRepository, jobID uuid.UUID, storeErr error) error {
-	if storeErr == nil {
-		if storeErr = repo.CompleteScan(ctx, jobID); storeErr == nil {
-			return nil
-		}
-		storeErr = fmt.Errorf("failed to mark ad-hoc scan completed: %w", storeErr)
+// adhocRecordTimeout bounds the write of a failed scan's record: the queue
+// worker, and with it a shutdown, waits for it.
+const adhocRecordTimeout = 5 * time.Second
+
+// recordAdhocFailure stores a scan without a ScanID that ended with scanErr as
+// a failed scan job, so the failure shows up among the scans. When its results
+// were being stored, that ends the job created for them. It does nothing for a
+// scan with a ScanID, whose caller marks the existing scan job failed. A
+// record that cannot be written is logged; the scan still ends with scanErr.
+func recordAdhocFailure(
+	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult, scanErr error,
+) {
+	if database == nil || config.ScanID != nil {
+		return
 	}
-	// Record the failure even if cancellation interrupted the writes.
-	if err := repo.StopScan(context.WithoutCancel(ctx), jobID, storeErr.Error()); err != nil {
-		return stderrors.Join(storeErr, fmt.Errorf("failed to mark ad-hoc scan failed: %w", err))
+	scanErr = withCause(scanErr)
+	message := adhocFailureMessage(ctx, scanErr)
+	// The run's own context may be what ended the scan.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), adhocRecordTimeout)
+	defer cancel()
+
+	// A failed lookup is logged; the record is worth more than its network.
+	networkID, _ := adhocScanNetwork(ctx, database, config)
+	job, err := newAdhocScanJob(config, result, networkID)
+	if err == nil {
+		job.CompletedAt = &result.EndTime
+		job.ErrorMessage = &message
+		err = db.NewScanJobRepository(database).RecordFailed(ctx, job)
 	}
-	return storeErr
+	if err != nil {
+		logging.Error("Failed to record failed scan",
+			"targets", config.Targets, "scan_error", scanErr, "error", err)
+	}
+}
+
+// withCause adds the cause of a ScanError to its text, which leaves it out:
+// "scanner execution failed" alone does not say why. A cause that only repeats
+// the message is left out. Only the direct cause is added, so a sanitized
+// database error stays sanitized.
+func withCause(err error) error {
+	var scanErr *errors.ScanError
+	if !stderrors.As(err, &scanErr) || scanErr.Cause == nil ||
+		strings.Contains(scanErr.Cause.Error(), scanErr.Message) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", err, scanErr.Cause)
+}
+
+// adhocFailureMessage is the error_message stored for a scan without a ScanID
+// that ended with err under ctx. As for an API scan, one a shutdown cut off
+// gets db.ScanShutdownMessage. Only a shutdown cancels such a scan: it has no
+// scan job to stop while it runs.
+func adhocFailureMessage(ctx context.Context, err error) string {
+	if runCancelled(ctx) || stderrors.Is(err, nmapexec.ErrHalted) {
+		return db.ScanShutdownMessage
+	}
+	return err.Error()
 }
 
 // scanStats is the scan_stats JSON stored on a scan job.
@@ -1047,10 +1100,7 @@ func enrichThenReEvaluate(database *db.DB, hostIDs []uuid.UUID, tasks ...func())
 
 // createAdhocScanJob handles the nil-scanID path in storeScanResults (the
 // scheduler's per-host scans): it creates a running scan_job row and returns
-// its UUID for storing results before setting the final status. The row is
-// linked to config.NetworkID, or else to the most specific registered
-// network containing the first target, and it stores its own name, targets,
-// ports and scan type in execution_details, as API scans do.
+// its UUID for storing results before setting the final status.
 func createAdhocScanJob(
 	ctx context.Context,
 	database *db.DB,
@@ -1066,28 +1116,49 @@ func createAdhocScanJob(
 	if err != nil {
 		return uuid.Nil, err
 	}
+	scanJob, err := newAdhocScanJob(config, result, networkID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	scanJob.Status = db.ScanJobStatusRunning
+	scanJob.ScanStats = db.JSONB(statsJSON)
 
+	logging.Debug("Creating scan job", "job_id", scanJob.ID, "network_id", scanJob.NetworkID)
+	if err := jobRepo.Create(ctx, scanJob); err != nil {
+		logging.Error("Failed to create scan job", "error", err)
+		return uuid.Nil, fmt.Errorf("failed to create scan job: %w", err)
+	}
+	logging.Debug("Successfully created scan job", "job_id", scanJob.ID)
+	return scanJob.ID, nil
+}
+
+// newAdhocScanJob describes the scan_job row of a scan without a ScanID,
+// without a status. It is linked to networkID unless that is uuid.Nil, and
+// stores its own name, targets, ports and scan type in execution_details, as
+// API scans do. Every job built for one result has the same ID: an insert that
+// failed may still have been committed, and must not lead to a second row.
+func newAdhocScanJob(config *ScanConfig, result *ScanResult, networkID uuid.UUID) (*db.ScanJob, error) {
 	name := config.Name
 	if name == "" {
 		name = strings.Join(config.Targets, ", ")
 	}
 	details, err := db.RunDetails{
 		Name:        name,
-		Targets:     config.Targets,
+		Targets:     append([]string{}, config.Targets...), // stored as [] when nil
 		Ports:       config.Ports,
 		ScanType:    config.ScanType,
 		OSDetection: config.OSDetection,
 	}.JSON()
 	if err != nil {
-		return uuid.Nil, err
+		return nil, err
 	}
 
-	jobID := uuid.New()
+	if result.adhocJobID == uuid.Nil {
+		result.adhocJobID = uuid.New()
+	}
 	scanJob := &db.ScanJob{
-		ID:               jobID,
-		Status:           db.ScanJobStatusRunning,
+		ID:               result.adhocJobID,
 		StartedAt:        &result.StartTime,
-		ScanStats:        db.JSONB(statsJSON),
 		ExecutionDetails: details,
 	}
 	if networkID != uuid.Nil {
@@ -1096,25 +1167,21 @@ func createAdhocScanJob(
 	if config.Source != "" {
 		scanJob.Source = &config.Source
 	}
-
-	logging.Debug("Creating scan job", "job_id", scanJob.ID, "network_id", scanJob.NetworkID)
-	if err := jobRepo.Create(ctx, scanJob); err != nil {
-		logging.Error("Failed to create scan job", "error", err)
-		return uuid.Nil, fmt.Errorf("failed to create scan job: %w", err)
-	}
-	logging.Debug("Successfully created scan job", "job_id", scanJob.ID)
-	return jobID, nil
+	return scanJob, nil
 }
 
 // adhocScanNetwork returns the network an ad-hoc scan job is linked to:
 // config.NetworkID when set, else the most specific registered network
-// containing the first target, or uuid.Nil when there is none.
+// containing the first target, or uuid.Nil when there is none or no target.
 func adhocScanNetwork(ctx context.Context, database *db.DB, config *ScanConfig) (uuid.UUID, error) {
 	if config.NetworkID != nil {
 		return *config.NetworkID, nil
 	}
+	if len(config.Targets) == 0 {
+		return uuid.Nil, nil
+	}
 	target := config.Targets[0]
-	networkID, err := findContainingNetwork(ctx, database, normaliseToCIDR(target))
+	networkID, err := findContainingNetwork(ctx, database, normaliseToCIDR(ctx, target))
 	if err != nil {
 		logging.Error("Failed to look up containing network", "error", err)
 		return uuid.Nil, fmt.Errorf("failed to look up containing network: %w", err)
@@ -1130,7 +1197,7 @@ func adhocScanNetwork(ctx context.Context, database *db.DB, config *ScanConfig) 
 // address is an IP, it is used.  Plain CIDR strings are returned unchanged.
 // If no normalisation is possible, the original string is returned and the
 // caller will receive a DB-level error.
-func normaliseToCIDR(target string) string {
+func normaliseToCIDR(ctx context.Context, target string) string {
 	if ip := net.ParseIP(target); ip != nil {
 		if ip.To4() != nil {
 			return ip.String() + "/32"
@@ -1144,7 +1211,7 @@ func normaliseToCIDR(target string) string {
 	}
 
 	// Hostname — resolve and use the first address.
-	addrs, err := net.LookupHost(target)
+	addrs, err := net.DefaultResolver.LookupHost(ctx, target)
 	if err != nil || len(addrs) == 0 {
 		return target // fallback: DB will reject invalid inet values
 	}
