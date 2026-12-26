@@ -44,6 +44,21 @@ func bannerText(value *string) *string {
 	return &clean
 }
 
+// bannerTexts is bannerText for a list. It leaves out values with no text
+// left, and keeps a nil list nil.
+func bannerTexts(values []string) []string {
+	if values == nil {
+		return nil
+	}
+	clean := make([]string, 0, len(values))
+	for i := range values {
+		if text := bannerText(&values[i]); text != nil {
+			clean = append(clean, *text)
+		}
+	}
+	return clean
+}
+
 const portBannerVersionLimit = 100 // varchar(100) in port_banners
 
 // bannerVersion keeps a version within the column's character limit without
@@ -231,7 +246,9 @@ const certNamesChanged = `(` + certCNChanged + `
 
 // UpsertCertificate inserts or replaces a TLS certificate record. Empty SANs
 // keep the stored ones unless the CN changed. A certificate whose names
-// change loses its DNS lookup result.
+// change loses its DNS lookup result. The text comes from the network, so it is
+// stored without NUL and other control characters, and with invalid UTF-8
+// replaced.
 func (r *BannerRepository) UpsertCertificate(ctx context.Context, c *Certificate) error {
 	if c.ID == uuid.Nil {
 		c.ID = uuid.New()
@@ -258,9 +275,9 @@ func (r *BannerRepository) UpsertCertificate(ctx context.Context, c *Certificate
 			-- New names have not been looked up yet.
 			dns_names = CASE WHEN `+certNamesChanged+` THEN '{}' ELSE certificates.dns_names END,
 			dns_checked_at = CASE WHEN `+certNamesChanged+` THEN NULL ELSE certificates.dns_checked_at END`,
-		c.ID, c.HostID, c.Port, c.SubjectCN, pq.Array(c.SANs), c.Issuer,
-		c.NotBefore, c.NotAfter, c.KeyType, c.TLSVersion, c.CipherSuite,
-		c.RawBanner, c.ScannedAt)
+		c.ID, c.HostID, c.Port, bannerText(c.SubjectCN), pq.Array(bannerTexts(c.SANs)), bannerText(c.Issuer),
+		c.NotBefore, c.NotAfter, bannerText(c.KeyType), bannerText(c.TLSVersion), bannerText(c.CipherSuite),
+		bannerText(c.RawBanner), c.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert certificate", err)
 	}
