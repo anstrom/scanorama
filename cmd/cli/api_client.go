@@ -62,6 +62,15 @@ type APIResponse struct {
 	Raw json.RawMessage `json:"-"`
 }
 
+// responseError is a success response the CLI cannot use. The request was
+// answered as done, so a change may have been made although the CLI cannot
+// tell, and a command may say how to check.
+type responseError struct{ err error }
+
+func (e *responseError) Error() string { return e.err.Error() }
+
+func (e *responseError) Unwrap() error { return e.err }
+
 // APIError represents an API error response
 type APIError struct {
 	StatusCode int
@@ -266,15 +275,9 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 		return nil, redirectStatusError(resp)
 	}
 
-	// Read response body. An error body is only shown to the user, so no more
-	// of it is read than could be of use: a proxy's error page can be large.
-	var body io.Reader = resp.Body
-	if resp.StatusCode >= StatusBadRequest {
-		body = io.LimitReader(body, maxErrorBodyBytes)
-	}
-	bodyBytes, err := io.ReadAll(body)
+	bodyBytes, err := readBody(method, resp)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
+		return nil, err
 	}
 
 	// Parse JSON response
@@ -289,6 +292,25 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	}
 
 	return &apiResp, nil
+}
+
+// readBody reads the body of resp. An error body is only shown to the user, so
+// no more of it is read than could be of use: a proxy's error page can be large.
+func readBody(method string, resp *http.Response) ([]byte, error) {
+	var body io.Reader = resp.Body
+	if resp.StatusCode >= StatusBadRequest {
+		body = io.LimitReader(body, maxErrorBodyBytes)
+	}
+	data, err := io.ReadAll(body)
+	switch {
+	case err == nil:
+		return data, nil
+	case resp.StatusCode >= StatusBadRequest:
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	default:
+		return nil, &responseError{fmt.Errorf("failed to read response body (HTTP status %d)%s: %w",
+			resp.StatusCode, unknownEffect(method), err)}
+	}
 }
 
 // apiError describes a response with an error status.
@@ -353,17 +375,18 @@ func parseAPIResponse(bodyBytes []byte) APIResponse {
 
 // checkSuccessBody makes sure that a successful response with a body
 // parseAPIResponse could not decode does not look like an empty one. A body
-// that is not JSON is an error that wraps the *json.SyntaxError: it may be a
-// proxy's page or the server's answer damaged on the way. JSON of another shape, such as a bare list,
-// becomes Data, as an object without an envelope does.
+// that is not JSON is a *responseError that wraps the *json.SyntaxError: it may
+// be a proxy's page or the server's answer damaged on the way. JSON of another
+// shape, such as a bare list, becomes Data, as an object without an envelope
+// does.
 func checkSuccessBody(method string, status int, resp *APIResponse) error {
 	if len(resp.Raw) == 0 {
 		return nil // for example 204 No Content
 	}
 	var body json.RawMessage
 	if err := json.Unmarshal(resp.Raw, &body); err != nil {
-		return fmt.Errorf("failed to decode API response: the body (HTTP status %d) is not JSON%s: %w",
-			status, unknownEffect(method), err)
+		return &responseError{fmt.Errorf("failed to decode API response: the body (HTTP status %d) is not JSON%s: %w",
+			status, unknownEffect(method), err)}
 	}
 	// parseAPIResponse puts a body it could not decode in Error.
 	if resp.Data == nil && resp.Error == string(resp.Raw) {

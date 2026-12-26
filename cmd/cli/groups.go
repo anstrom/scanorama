@@ -469,10 +469,10 @@ func executeGroupsMemberChange(groupID string, add bool) error {
 			resp, err = client.DeleteWithBody(endpoint, payload)
 		}
 		if err != nil {
-			// The client may itself refuse a success response that is not
-			// JSON. An error status or a failed connection is no syntax error.
-			var syntaxErr *json.SyntaxError
-			if errors.As(err, &syntaxErr) {
+			// The client may itself refuse a success response it cannot read.
+			// An error status or a failed connection is reported as it is.
+			var unusable *responseError
+			if errors.As(err, &unusable) {
 				return unknownMemberCountError(groupID, err)
 			}
 			return err
