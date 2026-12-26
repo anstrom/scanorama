@@ -126,3 +126,64 @@ func TestCommands_CutOffReplyIsAnError(t *testing.T) {
 		"so whether the request took effect is unknown: unexpected EOF\n", write.stderr)
 	assert.Empty(t, write.stdout)
 }
+
+// responseCommands are the commands that show what the server answered.
+func responseCommands() map[string][]string {
+	const hostID = "0b8f3c56-5a5e-4a39-9a3e-2f4b1f0f7a11"
+	return map[string][]string{
+		"smart-scan suggestions":   {"smart-scan", "suggestions"},
+		"smart-scan stage":         {"smart-scan", "stage", hostID},
+		"smart-scan trigger":       {"smart-scan", "trigger", hostID},
+		"smart-scan trigger-batch": {"smart-scan", "trigger-batch"},
+		"settings get":             {"settings", "get"},
+		"settings update":          {"settings", "update", "--key", "k", "--value", "1"},
+		"groups list":              {"groups", "list"},
+		"groups show":              {"groups", "show", "g1"},
+		"groups create":            {"groups", "create", "lab"},
+		"groups update":            {"groups", "update", "g1", "--name", "lab"},
+	}
+}
+
+// runCLIAgainstBody runs the CLI against a server that answers every request
+// with status and body.
+func runCLIAgainstBody(t *testing.T, status int, body string, args ...string) cliResult {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestBody(w, status, body)
+	}))
+	t.Cleanup(server.Close)
+	return runCLI(t, t.TempDir(), server.URL, args...)
+}
+
+// Every success without a body that the server sends on purpose is a 204. An
+// empty body with another status is an answer that got lost.
+func TestCommands_EmptySuccessBodyIsAnError(t *testing.T) {
+	commands := responseCommands()
+	commands["groups delete"] = []string{"groups", "delete", "g1"}
+
+	for name, args := range commands {
+		t.Run(name, func(t *testing.T) {
+			got := runCLIAgainstBody(t, http.StatusOK, "", args...)
+
+			assert.Equal(t, 1, got.code)
+			assert.Contains(t, got.stderr, "failed to decode API response: the body (HTTP status 200) is empty")
+			assert.Empty(t, got.stdout)
+		})
+	}
+
+	t.Run("groups add-member", func(t *testing.T) {
+		got := runCLIAgainstBody(t, http.StatusOK, "", "groups", "add-member", "g1", "--hosts", "h1")
+
+		assert.Equal(t, 1, got.code)
+		assert.Contains(t, got.stderr, "check with 'scanorama groups members g1'")
+		assert.Contains(t, got.stderr, "is empty, so whether the request took effect is unknown")
+		assert.Empty(t, got.stdout)
+	})
+}
+
+func TestCommands_NoContentIsStillASuccess(t *testing.T) {
+	got := runCLIAgainstBody(t, http.StatusNoContent, "", "groups", "delete", "g1")
+
+	assert.Equal(t, 0, got.code, got.stderr)
+	assert.Equal(t, "Group g1 deleted successfully.\n", got.stdout)
+}
