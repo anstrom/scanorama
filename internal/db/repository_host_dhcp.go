@@ -230,9 +230,11 @@ func applyNewHostResolution(
 	}
 
 	var newHostID uuid.UUID
+	// The conflict is a sighting by discovery unless a router reported the MAC.
 	const createNew = `
 		INSERT INTO hosts (ip_address, mac_address, mac_source, vendor, status, first_seen, last_seen, discovery_count)
-		VALUES ($1::inet, $2::macaddr, $5, NULLIF($3, ''), $4, NOW(), NOW(), 1)
+		VALUES ($1::inet, $2::macaddr, $5::text, NULLIF($3, ''), $4, NOW(), NOW(),
+		        CASE WHEN $5::text = 'arp' THEN 1 ELSE 0 END)
 		RETURNING id`
 	err = tx.QueryRowContext(ctx, createNew, ipStr, mac, reported.vendor, HostStatusUp, reported.source).
 		Scan(&newHostID)
