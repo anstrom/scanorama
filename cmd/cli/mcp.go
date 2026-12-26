@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -12,7 +13,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
-	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/mcpserver"
 )
@@ -34,8 +34,10 @@ assistant reads the evidence (names, ports, banners, OS guesses) and helps
 identify hosts; scanorama calls no model itself.
 
 It talks to a scanorama server through the REST API like the other CLI
-commands: --server (default: the API address in the config file) and the API
-key in SCANORAMA_API_KEY, SCANORAMA_CLI_API_KEY or SCANORAMA_API_KEY_FILE.
+commands: --server (default: SCANORAMA_SERVER_URL, or the API address in the
+config file) and the API key in SCANORAMA_API_KEY, SCANORAMA_CLI_API_KEY or
+SCANORAMA_API_KEY_FILE. SCANORAMA_CA_FILE names a PEM file of CA certificates
+to trust for an https server, in addition to the system's.
 
 Only read tools are offered by default. --allow-writes adds tools that set a
 host's device type, OS, custom name, tags and notes and that reclassify hosts;
@@ -54,7 +56,8 @@ api.allow_catalog_writes: true on the server and pass --allow-catalog-writes her
 func init() {
 	rootCmd.AddCommand(mcpCmd)
 	mcpCmd.Flags().StringVar(&mcpServerURL, "server", "",
-		"scanorama server URL, e.g. http://localhost:8080 (default: the API address in the config file)")
+		"scanorama server URL, e.g. http://localhost:8080 "+
+			"(default: SCANORAMA_SERVER_URL, or the API address in the config file)")
 	mcpCmd.Flags().BoolVar(&mcpAllowWrites, "allow-writes", false,
 		"offer tools that change hosts (device type, OS, name, tags, notes, reclassify)")
 	mcpCmd.Flags().BoolVar(&mcpAllowCatalogWrites, "allow-catalog-writes", false,
@@ -82,7 +85,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	client, err := mcpserver.NewClient(server, key, version, nil)
+	client, err := newMCPClient(server, key)
 	if err != nil {
 		return err
 	}
@@ -102,20 +105,34 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// mcpServerAddress is --server, or the API address in the config file.
+// newMCPClient returns a client for server. It connects like Go's default
+// HTTP client, and also trusts the CA certificates in SCANORAMA_CA_FILE.
+func newMCPClient(server, key string) (*mcpserver.Client, error) {
+	serverURL, err := parseServerURL(server)
+	if err != nil {
+		return nil, err
+	}
+	tlsConfig, err := clientTLSConfig(serverURL)
+	if err != nil {
+		return nil, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = tlsConfig
+	hc := &http.Client{Timeout: apiRequestTimeout, Transport: transport}
+	return mcpserver.NewClient(serverURL.String(), key, version, hc)
+}
+
+// mcpServerAddress is --server, SCANORAMA_SERVER_URL or the API address in the
+// config file.
 func mcpServerAddress() (string, error) {
 	if mcpServerURL != "" {
 		return mcpServerURL, nil
 	}
-	cfg, err := config.Load(getConfigFilePath())
+	server, err := apiServerURL()
 	if err != nil {
-		return "", fmt.Errorf("no --server given and the config file could not be loaded: %w", err)
+		return "", fmt.Errorf("no --server or %s given: %w", serverURLEnv, err)
 	}
-	scheme := "http"
-	if cfg.API.TLS.Enabled {
-		scheme = "https"
-	}
-	return fmt.Sprintf("%s://%s", scheme, cfg.GetAPIAddress()), nil
+	return server, nil
 }
 
 // warnIfAuthDisabled tells the operator at start that write tools will

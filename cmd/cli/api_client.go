@@ -15,8 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/anstrom/scanorama/internal/config"
 )
 
 // HTTP status code constants
@@ -69,10 +67,9 @@ func (e *APIError) Error() string {
 
 // NewAPIClient creates a new API client with authentication
 func NewAPIClient() (*APIClient, error) {
-	// Load configuration
-	cfg, err := config.Load(getConfigFilePath())
+	server, err := apiServerURL()
 	if err != nil {
-		return nil, fmt.Errorf("failed to load configuration: %w", err)
+		return nil, err
 	}
 
 	// Get API key from environment variables
@@ -81,25 +78,31 @@ func NewAPIClient() (*APIClient, error) {
 		return nil, fmt.Errorf("no API key configured. Set SCANORAMA_API_KEY environment variable")
 	}
 
-	// Build base URL
-	baseURL := fmt.Sprintf("http://%s/api/v1", cfg.GetAPIAddress())
-	if cfg.API.TLS.Enabled {
-		baseURL = fmt.Sprintf("https://%s/api/v1", cfg.GetAPIAddress())
+	serverURL, err := parseServerURL(server)
+	if err != nil {
+		return nil, err
+	}
+	tlsConfig, err := clientTLSConfig(serverURL)
+	if err != nil {
+		return nil, err
 	}
 
 	// Create HTTP client with reasonable timeouts
 	httpClient := &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout: apiRequestTimeout,
 		Transport: &http.Transport{
-			MaxIdleConns:       10,
-			IdleConnTimeout:    30 * time.Second,
-			DisableCompression: false,
-			DisableKeepAlives:  false,
+			TLSClientConfig:     tlsConfig,
+			TLSHandshakeTimeout: tlsHandshakeTimeout,
+			ForceAttemptHTTP2:   true, // off by default with a TLSClientConfig
+			MaxIdleConns:        10,
+			IdleConnTimeout:     30 * time.Second,
+			DisableCompression:  false,
+			DisableKeepAlives:   false,
 		},
 	}
 
 	return &APIClient{
-		baseURL:    baseURL,
+		baseURL:    apiBaseURL(serverURL),
 		apiKey:     apiKey,
 		httpClient: httpClient,
 		userAgent:  "scanorama-cli/1.0",
@@ -199,7 +202,7 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	// Perform request
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("HTTP request failed: %w", err)
+		return nil, fmt.Errorf("HTTP request failed: %w", explainVerifyError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
