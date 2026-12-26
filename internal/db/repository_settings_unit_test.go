@@ -47,8 +47,8 @@ func TestSettingsRepository_ListSettings_Empty(t *testing.T) {
 func TestSettingsRepository_ListSettings_Multiple(t *testing.T) {
 	db, mock := newMockDB(t)
 	rows := sqlmock.NewRows(settingCols).
-		AddRow("scan.max_concurrent", "5", "Max concurrent scans", "int", time.Now().UTC()).
-		AddRow("scan.default_timing", "3", "Default timing", "int", time.Now().UTC())
+		AddRow("discovery.auto_scan_max_hosts", "5", "Automatic scan host limit", "int", time.Now().UTC()).
+		AddRow("retention.auto_purge_days", "3", "Auto-purge days", "int", time.Now().UTC())
 	mock.ExpectQuery("SELECT key").WillReturnRows(rows)
 
 	repo := NewSettingsRepository(db)
@@ -56,9 +56,9 @@ func TestSettingsRepository_ListSettings_Multiple(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, settings, 2)
-	assert.Equal(t, "scan.max_concurrent", settings[0].Key)
+	assert.Equal(t, "discovery.auto_scan_max_hosts", settings[0].Key)
 	assert.Equal(t, "5", settings[0].Value)
-	assert.Equal(t, "scan.default_timing", settings[1].Key)
+	assert.Equal(t, "retention.auto_purge_days", settings[1].Key)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -91,15 +91,15 @@ func TestSettingsRepository_ListSettings_ScanError(t *testing.T) {
 func TestSettingsRepository_GetSetting_Found(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("scan.max_concurrent").
-		WillReturnRows(makeSettingRow("scan.max_concurrent", "5", "Max concurrent scans", "int"))
+		WithArgs("discovery.auto_scan_max_hosts").
+		WillReturnRows(makeSettingRow("discovery.auto_scan_max_hosts", "5", "Automatic scan host limit", "int"))
 
 	repo := NewSettingsRepository(db)
-	s, err := repo.GetSetting(context.Background(), "scan.max_concurrent")
+	s, err := repo.GetSetting(context.Background(), "discovery.auto_scan_max_hosts")
 
 	require.NoError(t, err)
 	require.NotNil(t, s)
-	assert.Equal(t, "scan.max_concurrent", s.Key)
+	assert.Equal(t, "discovery.auto_scan_max_hosts", s.Key)
 	assert.Equal(t, "5", s.Value)
 	assert.Equal(t, "int", s.Type)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -122,11 +122,11 @@ func TestSettingsRepository_GetSetting_NotFound(t *testing.T) {
 func TestSettingsRepository_GetSetting_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("scan.max_concurrent").
+		WithArgs("discovery.auto_scan_max_hosts").
 		WillReturnError(fmt.Errorf("connection refused"))
 
 	repo := NewSettingsRepository(db)
-	_, err := repo.GetSetting(context.Background(), "scan.max_concurrent")
+	_, err := repo.GetSetting(context.Background(), "discovery.auto_scan_max_hosts")
 
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -194,11 +194,11 @@ func TestSettingsRepository_GetStringSetting_PropagatesDBError(t *testing.T) {
 func TestSettingsRepository_GetIntSetting_ReturnsInteger(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("scan.max_concurrent").
-		WillReturnRows(makeSettingRow("scan.max_concurrent", `5`, "", "int"))
+		WithArgs("discovery.auto_scan_max_hosts").
+		WillReturnRows(makeSettingRow("discovery.auto_scan_max_hosts", `5`, "", "int"))
 
 	repo := NewSettingsRepository(db)
-	val, err := repo.GetIntSetting(context.Background(), "scan.max_concurrent")
+	val, err := repo.GetIntSetting(context.Background(), "discovery.auto_scan_max_hosts")
 
 	require.NoError(t, err)
 	assert.Equal(t, 5, val)
@@ -222,11 +222,11 @@ func TestSettingsRepository_GetIntSetting_ReturnsErrNotFound(t *testing.T) {
 func TestSettingsRepository_GetIntSetting_ReturnsErrorOnWrongType(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("scan.max_concurrent").
-		WillReturnRows(makeSettingRow("scan.max_concurrent", `"not-a-number"`, "", "string"))
+		WithArgs("discovery.auto_scan_max_hosts").
+		WillReturnRows(makeSettingRow("discovery.auto_scan_max_hosts", `"not-a-number"`, "", "string"))
 
 	repo := NewSettingsRepository(db)
-	_, err := repo.GetIntSetting(context.Background(), "scan.max_concurrent")
+	_, err := repo.GetIntSetting(context.Background(), "discovery.auto_scan_max_hosts")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a JSON integer")
@@ -236,11 +236,11 @@ func TestSettingsRepository_GetIntSetting_ReturnsErrorOnWrongType(t *testing.T) 
 func TestSettingsRepository_GetIntSetting_PropagatesDBError(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("scan.max_concurrent").
+		WithArgs("discovery.auto_scan_max_hosts").
 		WillReturnError(fmt.Errorf("conn error"))
 
 	repo := NewSettingsRepository(db)
-	_, err := repo.GetIntSetting(context.Background(), "scan.max_concurrent")
+	_, err := repo.GetIntSetting(context.Background(), "discovery.auto_scan_max_hosts")
 
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -251,11 +251,11 @@ func TestSettingsRepository_GetIntSetting_PropagatesDBError(t *testing.T) {
 func TestSettingsRepository_GetBoolSetting_ReturnsBoolean(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("notifications.scan_complete").
-		WillReturnRows(makeSettingRow("notifications.scan_complete", `true`, "", "bool"))
+		WithArgs("discovery.auto_scan_new_hosts").
+		WillReturnRows(makeSettingRow("discovery.auto_scan_new_hosts", `true`, "", "bool"))
 
 	repo := NewSettingsRepository(db)
-	val, err := repo.GetBoolSetting(context.Background(), "notifications.scan_complete")
+	val, err := repo.GetBoolSetting(context.Background(), "discovery.auto_scan_new_hosts")
 
 	require.NoError(t, err)
 	assert.True(t, val)
@@ -279,11 +279,11 @@ func TestSettingsRepository_GetBoolSetting_ReturnsErrNotFound(t *testing.T) {
 func TestSettingsRepository_GetBoolSetting_ReturnsErrorOnWrongType(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("notifications.scan_complete").
-		WillReturnRows(makeSettingRow("notifications.scan_complete", `"yes"`, "", "string"))
+		WithArgs("discovery.auto_scan_new_hosts").
+		WillReturnRows(makeSettingRow("discovery.auto_scan_new_hosts", `"yes"`, "", "string"))
 
 	repo := NewSettingsRepository(db)
-	_, err := repo.GetBoolSetting(context.Background(), "notifications.scan_complete")
+	_, err := repo.GetBoolSetting(context.Background(), "discovery.auto_scan_new_hosts")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a JSON boolean")
@@ -293,11 +293,11 @@ func TestSettingsRepository_GetBoolSetting_ReturnsErrorOnWrongType(t *testing.T)
 func TestSettingsRepository_GetBoolSetting_PropagatesDBError(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("notifications.scan_complete").
+		WithArgs("discovery.auto_scan_new_hosts").
 		WillReturnError(fmt.Errorf("conn error"))
 
 	repo := NewSettingsRepository(db)
-	_, err := repo.GetBoolSetting(context.Background(), "notifications.scan_complete")
+	_, err := repo.GetBoolSetting(context.Background(), "discovery.auto_scan_new_hosts")
 
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -308,14 +308,14 @@ func TestSettingsRepository_GetBoolSetting_PropagatesDBError(t *testing.T) {
 func TestSettingsRepository_GetStringSliceSetting_ReturnsSlice(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("discovery.methods").
-		WillReturnRows(makeSettingRow("discovery.methods", `["icmp","arp"]`, "", "string[]"))
+		WithArgs("identity.rank_order").
+		WillReturnRows(makeSettingRow("identity.rank_order", `["cert","mdns"]`, "", "string[]"))
 
 	repo := NewSettingsRepository(db)
-	val, err := repo.GetStringSliceSetting(context.Background(), "discovery.methods")
+	val, err := repo.GetStringSliceSetting(context.Background(), "identity.rank_order")
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"icmp", "arp"}, val)
+	assert.Equal(t, []string{"cert", "mdns"}, val)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -336,11 +336,11 @@ func TestSettingsRepository_GetStringSliceSetting_ReturnsErrNotFound(t *testing.
 func TestSettingsRepository_GetStringSliceSetting_ReturnsErrorOnWrongType(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("discovery.methods").
-		WillReturnRows(makeSettingRow("discovery.methods", `"single"`, "", "string"))
+		WithArgs("identity.rank_order").
+		WillReturnRows(makeSettingRow("identity.rank_order", `"single"`, "", "string"))
 
 	repo := NewSettingsRepository(db)
-	_, err := repo.GetStringSliceSetting(context.Background(), "discovery.methods")
+	_, err := repo.GetStringSliceSetting(context.Background(), "identity.rank_order")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a JSON string array")
@@ -350,11 +350,11 @@ func TestSettingsRepository_GetStringSliceSetting_ReturnsErrorOnWrongType(t *tes
 func TestSettingsRepository_GetStringSliceSetting_PropagatesDBError(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT key").
-		WithArgs("discovery.methods").
+		WithArgs("identity.rank_order").
 		WillReturnError(fmt.Errorf("conn error"))
 
 	repo := NewSettingsRepository(db)
-	_, err := repo.GetStringSliceSetting(context.Background(), "discovery.methods")
+	_, err := repo.GetStringSliceSetting(context.Background(), "identity.rank_order")
 
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -365,11 +365,11 @@ func TestSettingsRepository_GetStringSliceSetting_PropagatesDBError(t *testing.T
 func TestSettingsRepository_SetSetting_Success(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectExec("UPDATE settings").
-		WithArgs("scan.max_concurrent", "10").
+		WithArgs("discovery.auto_scan_max_hosts", "10").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	repo := NewSettingsRepository(db)
-	err := repo.SetSetting(context.Background(), "scan.max_concurrent", "10")
+	err := repo.SetSetting(context.Background(), "discovery.auto_scan_max_hosts", "10")
 
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -395,7 +395,7 @@ func TestSettingsRepository_SetSetting_DBError(t *testing.T) {
 		WillReturnError(fmt.Errorf("connection reset"))
 
 	repo := NewSettingsRepository(db)
-	err := repo.SetSetting(context.Background(), "scan.max_concurrent", "5")
+	err := repo.SetSetting(context.Background(), "discovery.auto_scan_max_hosts", "5")
 
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())

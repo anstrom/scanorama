@@ -56,8 +56,8 @@ func TestSettingsHandler_GetSettings_Empty(t *testing.T) {
 func TestSettingsHandler_GetSettings_ReturnsSettings(t *testing.T) {
 	h, mock := newSettingsHandlerWithMock(t)
 	rows := sqlmock.NewRows(settingHandlerCols).
-		AddRow("scan.max_concurrent", "5", "Max concurrent scans", "int", time.Now().UTC()).
-		AddRow("notifications.scan_complete", "true", "Notify on scan completion", "bool", time.Now().UTC())
+		AddRow("discovery.auto_scan_max_hosts", "5", "Automatic scan host limit", "int", time.Now().UTC()).
+		AddRow("discovery.auto_scan_new_hosts", "true", "Automatically scan new hosts", "bool", time.Now().UTC())
 	mock.ExpectQuery("SELECT key").WillReturnRows(rows)
 
 	req := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
@@ -73,7 +73,7 @@ func TestSettingsHandler_GetSettings_ReturnsSettings(t *testing.T) {
 	}
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
 	require.Len(t, resp.Settings, 2)
-	assert.Equal(t, "scan.max_concurrent", resp.Settings[0].Key)
+	assert.Equal(t, "discovery.auto_scan_max_hosts", resp.Settings[0].Key)
 	assert.Equal(t, "5", resp.Settings[0].Value)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -96,10 +96,10 @@ func TestSettingsHandler_GetSettings_DBError(t *testing.T) {
 func TestSettingsHandler_UpdateSettings_Success(t *testing.T) {
 	h, mock := newSettingsHandlerWithMock(t)
 	mock.ExpectExec("UPDATE settings").
-		WithArgs("scan.max_concurrent", "10").
+		WithArgs("discovery.auto_scan_max_hosts", "10").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	body, _ := json.Marshal(map[string]string{"key": "scan.max_concurrent", "value": "10"})
+	body, _ := json.Marshal(map[string]string{"key": "discovery.auto_scan_max_hosts", "value": "10"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
@@ -109,7 +109,7 @@ func TestSettingsHandler_UpdateSettings_Success(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rr.Code)
 	var resp map[string]interface{}
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
-	assert.Equal(t, "scan.max_concurrent", resp["key"])
+	assert.Equal(t, "discovery.auto_scan_max_hosts", resp["key"])
 	assert.Equal(t, true, resp["updated"])
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -117,10 +117,10 @@ func TestSettingsHandler_UpdateSettings_Success(t *testing.T) {
 func TestSettingsHandler_UpdateSettings_BoolValue(t *testing.T) {
 	h, mock := newSettingsHandlerWithMock(t)
 	mock.ExpectExec("UPDATE settings").
-		WithArgs("notifications.scan_complete", "false").
+		WithArgs("discovery.auto_scan_new_hosts", "false").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	body, _ := json.Marshal(map[string]string{"key": "notifications.scan_complete", "value": "false"})
+	body, _ := json.Marshal(map[string]string{"key": "discovery.auto_scan_new_hosts", "value": "false"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
@@ -147,7 +147,7 @@ func TestSettingsHandler_UpdateSettings_MissingKey(t *testing.T) {
 func TestSettingsHandler_UpdateSettings_InvalidJSON(t *testing.T) {
 	h, _ := newSettingsHandlerWithMock(t)
 
-	body, _ := json.Marshal(map[string]string{"key": "scan.max_concurrent", "value": "not-json-bool"})
+	body, _ := json.Marshal(map[string]string{"key": "discovery.auto_scan_max_hosts", "value": "not-json-bool"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
@@ -180,7 +180,7 @@ func TestSettingsHandler_UpdateSettings_DBError(t *testing.T) {
 	mock.ExpectExec("UPDATE settings").
 		WillReturnError(fmt.Errorf("connection reset"))
 
-	body, _ := json.Marshal(map[string]string{"key": "scan.max_concurrent", "value": "5"})
+	body, _ := json.Marshal(map[string]string{"key": "discovery.auto_scan_max_hosts", "value": "5"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))

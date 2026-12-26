@@ -77,31 +77,6 @@ describe("SettingsCard", () => {
   );
 
   it.each([
-    ["scan.default_timing", "3", "int", "99", "from 0 to 5"],
-    ["scan.default_timing", "3", "int", "-1", "from 0 to 5"],
-    ["scan.max_concurrent", "5", "int", "0", "of at least 1"],
-    ["discovery.ping_timeout_ms", "1000", "int", "0", "of at least 1"],
-  ])("bounds %s", async (key, value, type, text, bound) => {
-    mockUseSettings.mockReturnValue({
-      data: [{ key, value, type, description: "" }],
-      isLoading: false,
-    });
-    render(<SettingsCard />);
-    if (key.startsWith("discovery.")) {
-      await userEvent.click(screen.getByRole("button", { name: "Discovery" }));
-    }
-    const input = screen.getByRole("spinbutton");
-
-    await userEvent.clear(input);
-    await userEvent.type(input, text);
-
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      `Enter a whole number ${bound}.`,
-    );
-    expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
-  });
-
-  it.each([
     ["3650", true],
     ["3651", false],
   ])("caps the Full TCP cooldown: %s", async (text, valid) => {
@@ -134,34 +109,26 @@ describe("SettingsCard", () => {
     }
   });
 
-  it.each(["", "[]", '["pigeon"]', "icmp"])(
-    "rejects discovery methods %j",
-    async (text) => {
-      mockUseSettings.mockReturnValue({
-        data: [
-          {
-            key: "discovery.methods",
-            value: '["icmp", "arp"]',
-            type: "string[]",
-            description: "",
-          },
-        ],
-        isLoading: false,
-      });
-      render(<SettingsCard />);
-      await userEvent.click(screen.getByRole("button", { name: "Discovery" }));
-      const input = screen.getByLabelText("methods");
-
-      await userEvent.clear(input);
-      // "[" opens a key descriptor in userEvent.type; doubling types it.
-      if (text) await userEvent.type(input, text.replaceAll("[", "[["));
-
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "Enter a non-empty list of: ping, tcp, arp, icmp, dns",
-      );
-      expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
-    },
-  );
+  it("hides retired settings even if an older server returns them", async () => {
+    const retired = [
+      "scan.default_timing",
+      "scan.max_concurrent",
+      "discovery.ping_timeout_ms",
+      "discovery.methods",
+      "notifications.scan_complete",
+      "notifications.host_down",
+      "notifications.new_host",
+    ];
+    mockUseSettings.mockReturnValue({
+      data: retired.map((key) => ({ key, value: "1", type: "int", description: "" })),
+      isLoading: false,
+    });
+    render(<SettingsCard />);
+    expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Discovery" }));
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+  });
 
   it("labels every input, selects included", () => {
     render(<SettingsCard />);

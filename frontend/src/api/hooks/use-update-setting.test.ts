@@ -10,7 +10,7 @@ describe("useUpdateSetting", () => {
       "fetch",
       vi.fn().mockResolvedValue(
         new Response(
-          JSON.stringify({ message: "scan.max_concurrent must be a whole number of at least 1" }),
+          JSON.stringify({ message: "discovery.auto_scan_max_hosts must be a whole number of at least 0" }),
           { status: 400 },
         ),
       ),
@@ -19,8 +19,8 @@ describe("useUpdateSetting", () => {
 
     await actHook(async () => {
       await expect(
-        result.current.mutateAsync({ key: "scan.max_concurrent", value: "0" }),
-      ).rejects.toThrow("must be a whole number of at least 1");
+        result.current.mutateAsync({ key: "discovery.auto_scan_max_hosts", value: "-1" }),
+      ).rejects.toThrow("must be a whole number of at least 0");
     });
   });
 });

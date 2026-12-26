@@ -491,10 +491,10 @@ describe("AdminPage per role", () => {
     mockUseSettings.mockReturnValue({
       data: [
         {
-          key: "scan.max_concurrent",
+          key: "smartscan.full_tcp_min_sample_ports",
           value: "4",
           type: "int",
-          description: "Concurrent scans",
+          description: "Minimum sample ports",
         },
       ],
       isLoading: false,
