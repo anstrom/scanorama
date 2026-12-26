@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createUrlState } from "../test/url-state";
 import { ScansPage } from "./scans";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
-import { expectHighlighted, tabTo } from "../test/utils";
+import { expectHighlighted, refetchable, tabTo } from "../test/utils";
 
 const url = createUrlState();
 const mockNavigate = url.navigate;
@@ -1466,4 +1466,29 @@ describe("ScansPage keyboard", () => {
 
     expectHighlighted(table, 1);
   });
+});
+
+it("leaves focus on the table after a delete from the drawer", async () => {
+  const user = userEvent.setup();
+  const list = refetchable(
+    makeUseScansResult(),
+    makeUseScansResult({
+      data: { data: mockScans.slice(1), pagination: { page: 1, page_size: 25, total_items: 2, total_pages: 1 } },
+    }),
+  );
+  vi.mocked(useScans).mockImplementation(list.useList);
+  vi.mocked(useDeleteScan).mockReturnValue({
+    mutateAsync: vi.fn().mockResolvedValue(undefined),
+    isPending: false,
+  } as unknown as ReturnType<typeof useDeleteScan>);
+  render(<ScansPage />);
+  await user.click(screen.getAllByRole("row")[1]!);
+  const drawer = screen.getByRole("dialog", { name: /scan details/i });
+  await user.click(within(drawer).getByRole("button", { name: /delete/i }));
+
+  await user.click(within(drawer).getByRole("button", { name: /confirm|yes/i }));
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  list.arrive();
+  expect(screen.getByRole("group", { name: "Scans table" })).toHaveFocus();
 });

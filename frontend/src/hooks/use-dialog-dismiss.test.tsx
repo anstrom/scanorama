@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -192,4 +192,192 @@ it("closes only the modal opened above a drawer", async () => {
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "Modal" })).toBeNull();
   expect(closeDrawer).not.toHaveBeenCalled();
+});
+
+describe("when the opener cannot take the focus back", () => {
+  const CHANGES = ["remove row", "disable opener", "remove table", "nothing"] as const;
+  type Change = (typeof CHANGES)[number];
+
+  function Dialog({ returnFocusTo, onChoose }: { returnFocusTo?: string; onChoose: (next: Change) => void }) {
+    const dismiss = useDialogDismiss(() => onChoose("nothing"), { returnFocusTo });
+    return (
+      <div role="dialog" {...dismiss}>
+        {CHANGES.map((next) => (
+          <button key={next} onClick={() => onChoose(next)}>{next}</button>
+        ))}
+      </div>
+    );
+  }
+
+  /** A table whose row opens a dialog, which can take the row or table away. */
+  function Surface({ openAtStart = false, returnFocusTo }: { openAtStart?: boolean; returnFocusTo?: string }) {
+    const [open, setOpen] = useState(openAtStart);
+    const [change, setChange] = useState<Change>("nothing");
+    return (
+      <main>
+        {change !== "remove table" && (
+          <div data-table-nav tabIndex={0} aria-label="Things">
+            {change !== "remove row" && (
+              <button disabled={change === "disable opener"} onClick={() => setOpen(true)}>Open</button>
+            )}
+          </div>
+        )}
+        {open && (
+          <Dialog returnFocusTo={returnFocusTo} onChoose={(next) => { setChange(next); setOpen(false); }} />
+        )}
+      </main>
+    );
+  }
+
+  async function openAndChoose(change: Change) {
+    const user = userEvent.setup();
+    render(<Surface />);
+    await user.click(screen.getByText("Open"));
+    await user.click(screen.getByText(change));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+
+  it.each<Change>(["remove row", "disable opener"])("goes to the opener's table (%s)", async (change) => {
+    await openAndChoose(change);
+    expect(screen.getByLabelText("Things")).toHaveFocus();
+  });
+
+  it("goes to the page when the table is gone too", async () => {
+    await openAndChoose("remove table");
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+
+  // Opened by a link from another page, so there was no opener to remember.
+  it.each([
+    ["[data-table-nav]", "Things"],
+    [undefined, undefined],
+  ])("goes to the table it names, else the page (%s)", async (returnFocusTo, label) => {
+    const user = userEvent.setup();
+    render(<Surface openAtStart returnFocusTo={returnFocusTo} />);
+
+    await user.keyboard("{Escape}");
+
+    expect(label ? screen.getByLabelText(label) : screen.getByRole("main")).toHaveFocus();
+  });
+});
+
+function DeletingDialog({ close }: { close: () => void }) {
+  const itemDeleted = useRef(false);
+  const dismiss = useDialogDismiss(close, { itemDeleted });
+  return (
+    <div role="dialog" {...dismiss}>
+      <button
+        onClick={() => {
+          itemDeleted.current = true;
+          close();
+        }}
+      >
+        Delete
+      </button>
+    </div>
+  );
+}
+
+function DeletingPage() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <div data-table-nav tabIndex={0} aria-label="Things">
+        <button onClick={() => setOpen(true)}>Open</button>
+      </div>
+      {open && <DeletingDialog close={() => setOpen(false)} />}
+    </>
+  );
+}
+
+// The row, and the opener in it, stay until the list has refetched.
+it("goes to the table, not the opener, once the dialog's item is deleted", async () => {
+  const user = userEvent.setup();
+  render(<DeletingPage />);
+  await user.click(screen.getByText("Open"));
+
+  await user.click(screen.getByText("Delete"));
+
+  expect(screen.getByLabelText("Things")).toHaveFocus();
+});
+
+describe("when the opener was inside a dialog that stays open", () => {
+  function InnerDialog({ close, removeOpener }: { close: () => void; removeOpener: () => void }) {
+    const itemDeleted = useRef(false);
+    const dismiss = useDialogDismiss(close, { itemDeleted });
+    return (
+      <div role="dialog" aria-label="Inner" {...dismiss}>
+        <button
+          onClick={() => {
+            itemDeleted.current = true;
+            close();
+          }}
+        >
+          Delete
+        </button>
+        <button
+          onClick={() => {
+            removeOpener();
+            close();
+          }}
+        >
+          Filter out
+        </button>
+      </div>
+    );
+  }
+
+  /** A card list, not a table, whose cards open a second dialog. */
+  function Cards() {
+    const [open, setOpen] = useState(false);
+    const [listed, setListed] = useState(true);
+    return (
+      <>
+        <button>First</button>
+        {listed && <button onClick={() => setOpen(true)}>Card</button>}
+        {open && <InnerDialog close={() => setOpen(false)} removeOpener={() => setListed(false)} />}
+      </>
+    );
+  }
+
+  function OuterDialog({ close }: { close: () => void }) {
+    return (
+      <div role="dialog" aria-label="Outer" {...useDialogDismiss(close)}>
+        <Cards />
+      </div>
+    );
+  }
+
+  function Nested() {
+    const [open, setOpen] = useState(true);
+    return <main>{open && <OuterDialog close={() => setOpen(false)} />}</main>;
+  }
+
+  it.each(["Delete", "Filter out"])("keeps focus in it, so Escape closes it (%s)", async (action) => {
+    const user = userEvent.setup();
+    render(<Nested />);
+    await user.click(screen.getByText("Card"));
+
+    await user.click(screen.getByText(action));
+
+    expect(screen.getByRole("dialog", { name: "Outer" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("goes to its first control when the dialog itself takes no focus", async () => {
+    const user = userEvent.setup();
+    render(
+      <main>
+        <div role="dialog" aria-label="Plain">
+          <Cards />
+        </div>
+      </main>,
+    );
+    await user.click(screen.getByText("Card"));
+
+    await user.click(screen.getByText("Delete"));
+
+    expect(screen.getByText("First")).toHaveFocus();
+  });
 });

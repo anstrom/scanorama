@@ -230,7 +230,8 @@ export function DNSZoneDetailPanel({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const dismissProps = useDialogDismiss(onClose);
+  const itemDeleted = useRef(false);
+  const dismissProps = useDialogDismiss(onClose, { itemDeleted });
   const { toast } = useToast();
   const { mutateAsync: deleteZone, isPending: isDeleting } = useDeleteDNSZone();
 
@@ -256,6 +257,7 @@ export function DNSZoneDetailPanel({
     try {
       await deleteZone(zoneId);
       toast.success(`Zone "${z.name ?? z.zone_name ?? ""}" deleted`);
+      itemDeleted.current = true;
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Delete failed.";

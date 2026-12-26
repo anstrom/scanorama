@@ -4,6 +4,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useToast } from "../components/toast-provider";
 import { DISCOVERY_METHOD_LABELS } from "../lib/discovery-methods";
 import { Button } from "../components/button";
+import { DetailDrawer } from "../components/detail-drawer";
 import {
   useDiscoveryJobs,
   useDiscoveryJob,
@@ -249,26 +250,8 @@ function DiscoveryDetailPanel({
   } = useDiscoveryDiff(job.id ?? "", isCompleted);
 
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/40 z-40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Panel */}
-      <div
-        role="dialog"
-        aria-label="Discovery job details"
-        className={cn(
-          "fixed top-0 right-0 bottom-0 z-50",
-          "w-full max-w-110",
-          "bg-surface border-l border-border",
-          "flex flex-col overflow-hidden",
-          "shadow-xl",
-        )}
-      >
+    // The page has one table; a job can be opened from Networks, with no row here.
+    <DetailDrawer label="Discovery job details" onClose={onClose} returnFocusTo="[data-table-nav]">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border shrink-0">
           <div className="flex flex-col gap-1.5 min-w-0">
@@ -412,8 +395,7 @@ function DiscoveryDetailPanel({
             />
           )}
         </div>
-      </div>
-    </>
+    </DetailDrawer>
   );
 }
 

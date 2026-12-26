@@ -296,6 +296,78 @@ describe("useTableKeyNav", () => {
     expect(result.current.focusedIndex).toBe(-1);
   });
 
+  /** Focus arriving on the container itself, as when a closed drawer returns it. */
+  function focusEvent(): ReactFocusEvent {
+    const container = document.createElement("div");
+    return { target: container, currentTarget: container } as unknown as ReactFocusEvent;
+  }
+
+  function leaveSecondRowThenReturn(before: { id: string }[], after = before) {
+    const { result, rerender } = renderHook(
+      ({ items }) => useTableKeyNav({ items, onActivate }),
+      { initialProps: { items: before } },
+    );
+    act(() => { result.current.setFocusedIndex(1); });
+    act(() => { result.current.containerProps.onBlur(blurEvent(true)); });
+    rerender({ items: after });
+    act(() => { result.current.containerProps.onFocus(focusEvent()); });
+    return result;
+  }
+
+  it("highlights the same row again when focus returns", () => {
+    const result = leaveSecondRowThenReturn([{ id: "a" }, { id: "b" }]);
+    expect(result.current.focusedIndex).toBe(1);
+  });
+
+  it("follows the row when the list changed while focus was away", () => {
+    const result = leaveSecondRowThenReturn(
+      [{ id: "a" }, { id: "b" }],
+      [{ id: "new" }, { id: "a" }, { id: "b" }],
+    );
+    expect(result.current.focusedIndex).toBe(2);
+  });
+
+  it("highlights nothing when the row is gone on return", () => {
+    const result = leaveSecondRowThenReturn([{ id: "a" }, { id: "b" }], [{ id: "a" }]);
+    expect(result.current.focusedIndex).toBe(-1);
+  });
+
+  it("keeps the current row when a control in the table hands focus back", () => {
+    const result = leaveSecondRowThenReturn([{ id: "a" }, { id: "b" }]);
+    act(() => { result.current.setFocusedIndex(0); });
+    const container = document.createElement("div");
+    const control = container.appendChild(document.createElement("button"));
+    act(() => {
+      result.current.containerProps.onFocus({
+        target: container,
+        currentTarget: container,
+        relatedTarget: control,
+      } as unknown as ReactFocusEvent);
+    });
+    expect(result.current.focusedIndex).toBe(0);
+  });
+
+  it("restores a row only once", () => {
+    const result = leaveSecondRowThenReturn([{ id: "a" }, { id: "b" }]);
+    act(() => {
+      result.current.containerProps.onKeyDown(keyEvent("ArrowUp"));
+    });
+    // Focus can leave without a blur, when the focused control is removed.
+    act(() => { result.current.containerProps.onFocus(focusEvent()); });
+    expect(result.current.focusedIndex).toBe(0);
+  });
+
+  it("forgets the row when the page resets the highlight", () => {
+    const { result } = renderHook(() =>
+      useTableKeyNav({ items: ITEMS, onActivate }),
+    );
+    act(() => { result.current.setFocusedIndex(1); });
+    act(() => { result.current.containerProps.onBlur(blurEvent(true)); });
+    act(() => { result.current.setFocusedIndex(-1); });
+    act(() => { result.current.containerProps.onFocus(focusEvent()); });
+    expect(result.current.focusedIndex).toBe(-1);
+  });
+
   it("onBlur keeps focusedIndex when focus moves to a child inside the container", () => {
     const { result } = setup();
     act(() => { result.current.containerProps.onKeyDown(keyEvent("ArrowDown")); }); // 0
@@ -330,18 +402,6 @@ describe("useTableKeyNav", () => {
     expect(result.current.rowProps(1)["aria-current"]).toBeUndefined();
   });
 
-  it("names no row once the highlighted one is gone", () => {
-    const { result, rerender } = renderHook(
-      ({ items }) => useTableKeyNav({ items, onActivate }),
-      { initialProps: { items: ITEMS } },
-    );
-    act(() => { result.current.setFocusedIndex(2); });
-
-    rerender({ items: ITEMS.slice(0, 2) });
-
-    expect(result.current.containerProps["aria-activedescendant"]).toBeUndefined();
-  });
-
   it("scrolls the newly highlighted row into view", () => {
     const { result } = setup();
     // The rows the page would render.
@@ -360,5 +420,128 @@ describe("useTableKeyNav", () => {
     expect(scrolls[1]).toHaveBeenCalledWith({ block: "nearest" });
     expect(scrolls[0]).toHaveBeenCalledTimes(1);
     document.body.innerHTML = "";
+  });
+});
+
+describe("useTableKeyNav on a list that changes under the highlight", () => {
+  const rows = (...ids: string[]) => ids.map((id) => ({ id }));
+  let onActivate = vi.fn();
+
+  /** A table of a, b and c with the highlight on b. */
+  function onSecondRow() {
+    onActivate = vi.fn();
+    const hook = renderHook(({ items }) => useTableKeyNav({ items, onActivate }), {
+      initialProps: { items: rows("a", "b", "c") },
+    });
+    act(() => { hook.result.current.setFocusedIndex(1); });
+    return hook;
+  }
+
+  function enter(result: ReturnType<typeof onSecondRow>["result"]) {
+    act(() => { result.current.containerProps.onKeyDown(keyEvent("Enter")); });
+  }
+
+  it("stays on its item when a row is inserted above, and Enter opens it", () => {
+    const { result, rerender } = onSecondRow();
+    const id = result.current.containerProps["aria-activedescendant"];
+
+    rerender({ items: rows("new", "a", "b", "c") });
+
+    expect(result.current.focusedIndex).toBe(2);
+    expect(result.current.isFocused(2)).toBe(true);
+    expect(result.current.containerProps["aria-activedescendant"]).toBe(id);
+    expect(result.current.rowProps(2).id).toBe(id);
+    enter(result);
+    expect(onActivate).toHaveBeenCalledWith({ id: "b" }, 2);
+  });
+
+  it("scrolls the item back into view where it moved to", () => {
+    const { result, rerender } = onSecondRow();
+    const row = document.body.appendChild(document.createElement("div"));
+    row.id = result.current.rowProps(1).id;
+    row.scrollIntoView = vi.fn();
+
+    rerender({ items: rows("new", "a", "b", "c") });
+
+    expect(row.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    document.body.innerHTML = "";
+  });
+
+  it("moves to the row now in its place when the item is gone, and follows that one", () => {
+    const { result, rerender } = onSecondRow();
+
+    rerender({ items: rows("a", "c") });
+    expect(result.current.focusedIndex).toBe(1);
+    expect(result.current.containerProps["aria-activedescendant"]).toBe(result.current.rowProps(1).id);
+
+    rerender({ items: rows("new", "a", "c") });
+    enter(result);
+    expect(onActivate).toHaveBeenCalledWith({ id: "c" }, 2);
+  });
+
+  it("takes the last row when the list got shorter than that", () => {
+    const { result, rerender } = onSecondRow();
+    rerender({ items: rows("a") });
+    expect(result.current.focusedIndex).toBe(0);
+  });
+
+  it("highlights nothing in an empty list, and finds the item again", () => {
+    const { result, rerender } = onSecondRow();
+
+    rerender({ items: [] });
+    expect(result.current.focusedIndex).toBe(-1);
+    expect(result.current.containerProps["aria-activedescendant"]).toBeUndefined();
+
+    rerender({ items: rows("new", "a", "b") });
+    expect(result.current.focusedIndex).toBe(2);
+  });
+
+  it("keeps the position for items without an id, rebuilt on each render", () => {
+    const { result } = renderHook(() =>
+      useTableKeyNav({ items: [{ name: "x" }, { name: "y" }], onActivate }),
+    );
+    act(() => { result.current.setFocusedIndex(1); });
+    expect(result.current.focusedIndex).toBe(1);
+  });
+});
+
+describe("useTableKeyNav with ids that collide or cannot be compared", () => {
+  function setup(items: { id?: unknown }[]) {
+    return renderHook(() => useTableKeyNav({ items, onActivate: vi.fn() }));
+  }
+
+  function down(result: ReturnType<typeof setup>["result"]) {
+    act(() => { result.current.containerProps.onKeyDown(keyEvent("ArrowDown")); });
+  }
+
+  it("gives every row its own DOM id", () => {
+    // 1 and "1", a row without an id at index 2, ids that differ only in a space.
+    const items = [{ id: 1 }, { id: "1" }, {}, { id: "2" }, { id: "a b" }, { id: "a-b" }, { id: "a_32_b" }];
+    const { result } = setup(items);
+
+    const ids = items.map((_item, index) => result.current.rowProps(index).id);
+
+    expect(new Set(ids).size).toBe(items.length);
+    expect(ids.filter((id) => /\s/.test(id))).toEqual([]);
+  });
+
+  it("still moves past two rows with the same id, and names one row at a time", () => {
+    const { result } = setup([{ id: "x" }, { id: "x" }, { id: "y" }]);
+
+    down(result);
+    down(result);
+    expect(result.current.focusedIndex).toBe(1);
+    expect(result.current.rowProps(1).id).not.toBe(result.current.rowProps(0).id);
+
+    down(result);
+    expect(result.current.focusedIndex).toBe(2);
+  });
+
+  it("highlights a row whose id is NaN", () => {
+    const { result } = setup([{ id: Number.NaN }, { id: "b" }]);
+
+    down(result);
+
+    expect(result.current.focusedIndex).toBe(0);
   });
 });

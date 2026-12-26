@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SchedulesSection as SchedulesPage } from "./networks/schedules-section";
 import { formatAbsoluteTime } from "../lib/utils";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { refetchable } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -919,5 +920,53 @@ describe("SchedulesPage per role", () => {
     for (const name of [/run now/i, /^disable$/i, /^edit$/i, /^delete$/i]) {
       expect(within(panel).getByRole("button", { name })).toBeInTheDocument();
     }
+  });
+});
+
+describe("SchedulesPage — focus after the drawer's row is gone", () => {
+  it("goes to the table after a delete, before and after the list refetches", async () => {
+    const user = userEvent.setup();
+    const list = refetchable(
+      makeUseSchedulesResult(),
+      makeUseSchedulesResult({ data: { data: mockSchedules.slice(1), pagination: mockPagination } }),
+    );
+    mockUseSchedules.mockImplementation(list.useList);
+    render(<SchedulesPage />);
+    await user.click(screen.getByRole("button", { name: "Daily Scan" }));
+    const drawer = screen.getByRole("dialog", { name: /schedule details/i });
+    await user.click(within(drawer).getByRole("button", { name: /^delete$/i }));
+
+    await user.click(within(drawer).getByRole("button", { name: "Yes, delete" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const table = screen.getByRole("group", { name: "Schedules table" });
+    expect(table).toHaveFocus();
+    list.arrive();
+    expect(screen.queryByRole("button", { name: "Daily Scan" })).not.toBeInTheDocument();
+    expect(table).toHaveFocus();
+  });
+
+  it("goes to the table when disabling filters the schedule out", async () => {
+    const user = userEvent.setup();
+    let rerender = () => {};
+    mockUseDisableSchedule.mockReturnValue({
+      ...idleMutation,
+      // The refetch of a list filtered to Enabled no longer has the schedule.
+      mutateAsync: vi.fn(async () => {
+        mockUseSchedules.mockReturnValue(
+          makeUseSchedulesResult({ data: { data: mockSchedules.slice(1), pagination: mockPagination } }),
+        );
+        rerender();
+      }),
+    } as unknown as ReturnType<typeof useDisableSchedule>);
+    const view = render(<SchedulesPage />);
+    rerender = () => view.rerender(<SchedulesPage />);
+    await user.click(screen.getByRole("button", { name: "Daily Scan" }));
+    const drawer = screen.getByRole("dialog", { name: /schedule details/i });
+
+    await user.click(within(drawer).getByRole("button", { name: /^disable$/i }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Schedules table" })).toHaveFocus();
   });
 });
