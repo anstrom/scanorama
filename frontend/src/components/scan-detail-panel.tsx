@@ -97,6 +97,38 @@ function TargetList({ targets }: { targets: string[] }) {
   );
 }
 
+// SkippedTargets lists the targets nmap did not scan and why, collapsed when
+// there are more than a few. total also counts targets left out of the list.
+function SkippedTargets({
+  targets,
+  total,
+}: {
+  targets: NonNullable<ScanResponse["skipped_targets"]>;
+  total: number;
+}) {
+  const list = (
+    <ul className="space-y-0.5">
+      {targets.map((t) => (
+        <li key={t.target}>
+          <span className="font-mono">{t.target}</span>: {t.reason}
+        </li>
+      ))}
+    </ul>
+  );
+  if (total <= TARGETS_SHOWN) return list;
+  return (
+    <details>
+      <summary className="cursor-pointer">{total} targets</summary>
+      <div className="mt-1">{list}</div>
+      {total > targets.length && (
+        <p className="mt-1">
+          Showing the first {targets.length} of {total}.
+        </p>
+      )}
+    </details>
+  );
+}
+
 function TimeoutTargets({ scanId }: { scanId: string }) {
   const { data, isLoading, isError } = useSlowTargets([], false, scanId);
   return (
@@ -230,6 +262,12 @@ export function ScanDetailPanel({
   }
 
   const rescanTargets = (scan.targets ?? []).filter(Boolean);
+  const skippedTargets = scan.skipped_targets ?? [];
+  // A message that names rejected targets may contain "timeout" in a name.
+  const timedOut =
+    scan.status === "failed" &&
+    /timed? out|timeout|deadline exceeded/i.test(scan.error_message ?? "") &&
+    !scan.error_message?.includes("nmap scanned no targets");
 
   async function handleDelete() {
     try {
@@ -444,6 +482,17 @@ export function ScanDetailPanel({
                   value={<TargetList targets={scan.targets ?? []} />}
                 />
               )}
+              {skippedTargets.length > 0 && (
+                <MetaRow
+                  label="Skipped targets"
+                  value={
+                    <SkippedTargets
+                      targets={skippedTargets}
+                      total={scan.skipped_target_count ?? skippedTargets.length}
+                    />
+                  }
+                />
+              )}
               {scan.profile_id && (
                 <MetaRow
                   label="Profile"
@@ -530,7 +579,7 @@ export function ScanDetailPanel({
             </div>
           </section>
 
-          {scan.id && scan.status === "failed" && /timed? out|timeout|deadline exceeded/i.test(scan.error_message ?? "") && (
+          {scan.id && timedOut && (
             <TimeoutTargets scanId={scan.id} />
           )}
 

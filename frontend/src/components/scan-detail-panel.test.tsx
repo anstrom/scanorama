@@ -159,6 +159,14 @@ describe("Timeout review", () => {
     expect(screen.getByText(/Exclude slow targets/)).toBeInTheDocument();
   });
 
+  it("is hidden when only the name of a rejected target mentions a timeout", () => {
+    const error =
+      "[SCAN_FAILED] nmap scanned no targets: timeout.example (host name does not resolve)";
+    render(<ScanDetailPanel scan={makeScan({ status: "failed", error_message: error })} onClose={vi.fn()} />);
+    expect(screen.getByText(error)).toBeInTheDocument();
+    expect(screen.queryByText("Timeout review")).not.toBeInTheDocument();
+  });
+
   it("distinguishes missing evidence from a lookup error", () => {
     const mock = vi.mocked(useSlowTargets);
     mock.mockReturnValue({data: undefined, isLoading: true, isError: false});
@@ -190,6 +198,53 @@ describe("ScanDetailPanel nmap version", () => {
   it("leaves the row out for a scan that did not record it", () => {
     render(<ScanDetailPanel scan={makeScan()} onClose={vi.fn()} />);
     expect(screen.queryByText("nmap")).not.toBeInTheDocument();
+  });
+});
+
+describe("ScanDetailPanel skipped targets", () => {
+  it("shows each skipped target with its reason", () => {
+    render(
+      <ScanDetailPanel
+        scan={makeScan({
+          skipped_targets: [
+            { target: "nosuch.example", reason: "host name does not resolve" },
+            { target: "2001:db8::1", reason: "IPv6 targets are not supported" },
+          ],
+          skipped_target_count: 2,
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Skipped targets")).toBeInTheDocument();
+    const items = screen.getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual([
+      "nosuch.example: host name does not resolve",
+      "2001:db8::1: IPv6 targets are not supported",
+    ]);
+  });
+
+  it("collapses a long list and says how many it leaves out", () => {
+    const skipped = Array.from({ length: 100 }, (_, i) => ({
+      target: `h${i}.example`,
+      reason: "host name does not resolve",
+    }));
+    render(
+      <ScanDetailPanel
+        scan={makeScan({ skipped_targets: skipped, skipped_target_count: 120 })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("120 targets").closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("h99.example")).toBeInTheDocument();
+    expect(screen.getByText("Showing the first 100 of 120.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["an empty list", { skipped_targets: [], skipped_target_count: 0 }],
+    ["no list", {}],
+  ])("leaves the row out for a scan with %s", (_label, overrides) => {
+    render(<ScanDetailPanel scan={makeScan(overrides)} onClose={vi.fn()} />);
+    expect(screen.queryByText("Skipped targets")).not.toBeInTheDocument();
   });
 });
 
