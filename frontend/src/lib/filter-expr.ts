@@ -111,6 +111,8 @@ export const FILTER_FIELDS: FilterFieldMeta[] = [
   { field: "status", label: "Status", type: "enum", values: ["up", "down", "unknown", "gone"] },
   { field: "os_family", label: "OS Family", type: "text" },
   { field: "device_type", label: "Device Type", type: "enum", values: DEVICE_TYPES },
+  { field: "missing", label: "Missing Data", type: "enum", values: ["name", "os", "device_type", "mac"] },
+  { field: "knowledge_score", label: "Knowledge Score", type: "number" },
   { field: "vendor", label: "Vendor", type: "text" },
   { field: "hostname", label: "Hostname", type: "text" },
   { field: "response_time_ms", label: "Response Time (ms)", type: "number" },

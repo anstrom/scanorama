@@ -37,6 +37,11 @@ function isGroup(expr: FilterExpr): expr is FilterGroup {
   return "op" in expr && "conditions" in expr;
 }
 
+/** Whether the expression holds a condition with a value, at any depth. */
+function hasValue(expr: FilterExpr): boolean {
+  return isGroup(expr) ? expr.conditions.some(hasValue) : expr.value !== "";
+}
+
 // ── Value input ───────────────────────────────────────────────────────────────
 
 interface GroupOption {
@@ -359,7 +364,7 @@ function OpToggle({ op, onChange }: OpToggleProps) {
   );
 }
 
-// ── Sub-group (one level of nesting) ─────────────────────────────────────────
+// ── Sub-group ────────────────────────────────────────────────────────────────
 
 interface SubGroupProps {
   group: FilterGroup;
@@ -370,7 +375,7 @@ interface SubGroupProps {
 }
 
 function SubGroup({ group, onChange, onRemove, tagSuggestions, groupOptions }: SubGroupProps) {
-  function updateCondition(idx: number, cond: FilterCondition) {
+  function updateCondition(idx: number, cond: FilterExpr) {
     const conditions = group.conditions.map((c, i) => (i === idx ? cond : c));
     onChange({ ...group, conditions });
   }
@@ -407,7 +412,21 @@ function SubGroup({ group, onChange, onRemove, tagSuggestions, groupOptions }: S
       </div>
 
       {group.conditions.map((cond, idx) => {
-        if (isGroup(cond)) return null; // no further nesting
+        // The builder adds one level of groups, but a link, a preset or the
+        // coverage panel can hold more, and a hidden one still filters.
+        if (isGroup(cond)) {
+          return (
+            <SubGroup
+              key={idx}
+              group={cond}
+              onChange={(g) => updateCondition(idx, g)}
+              // A group cannot be empty, so the last one takes its parent too.
+              onRemove={() => (group.conditions.length === 1 ? onRemove() : removeCondition(idx))}
+              tagSuggestions={tagSuggestions}
+              groupOptions={groupOptions}
+            />
+          );
+        }
         return (
           <ConditionRow
             key={idx}
@@ -667,16 +686,7 @@ export function FilterBuilder({ value, onApply, tagSuggestions = [], groupOption
   // Count leaf conditions to decide whether we can delete
   const topLeafCount = draft.conditions.filter((c) => !isGroup(c)).length;
 
-  const hasContent =
-    draft.conditions.length > 0 &&
-    draft.conditions.some((c) => {
-      if (isGroup(c)) {
-        return c.conditions.some(
-          (cc) => !isGroup(cc) && (cc as FilterCondition).value !== "",
-        );
-      }
-      return (c as FilterCondition).value !== "";
-    });
+  const hasContent = hasValue(draft);
 
   // Check if filter is non-trivially different from active
   const serialized = serializeFilter(draft);
