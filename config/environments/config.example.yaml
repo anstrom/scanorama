@@ -112,7 +112,6 @@ api:
     enabled: false
     cert_file: "/etc/scanorama/tls/cert.pem"
     key_file: "/etc/scanorama/tls/key.pem"
-    ca_file: "/etc/scanorama/tls/ca.pem"
 
   # API key authentication
   # These keys can be used by any client (apps, CLI tools, dashboards) to authenticate

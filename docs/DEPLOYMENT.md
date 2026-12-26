@@ -196,7 +196,6 @@ api:
     enabled: false
     cert_file: ""
     key_file: ""
-    ca_file: ""
 
 # Network discovery
 discovery:
@@ -270,6 +269,10 @@ Settings can be given as environment variables named `SCANORAMA_<SECTION>_<KEY>`
 | `SCANORAMA_WORK_DIR` | `/var/lib/scanorama` | Working directory |
 | `SCANORAMA_USER` | _(none)_ | User to drop privileges to |
 | `SCANORAMA_GROUP` | _(none)_ | Group to drop privileges to |
+
+### Client Commands
+
+Set `SCANORAMA_SERVER_URL` to choose the server for client commands and `SCANORAMA_CA_FILE` to specify a trusted CA. See [TLS](#tls).
 
 ---
 
@@ -530,9 +533,69 @@ Clients must send the key in the `X-API-Key` request header.
 
 ### TLS
 
-The API server serves plain HTTP: the `api.tls` settings currently have no effect on it. For production deployments
-exposed to untrusted networks, terminate TLS at a reverse proxy (nginx, Caddy, etc.) and keep Scanorama bound to
-`127.0.0.1`. Add the proxy to `api.trusted_proxies` (for example `["127.0.0.1", "::1"]`) so the rate limiter and the logs see each
+Serve HTTPS from Scanorama itself, or terminate TLS at a reverse proxy.
+
+#### HTTPS from Scanorama
+
+```yaml
+api:
+  host: 0.0.0.0
+  port: 8443
+  auth_enabled: true
+  tls:
+    enabled: true
+    cert_file: /etc/scanorama/tls/server.crt   # server certificate, then any intermediates
+    key_file: /etc/scanorama/tls/server.key    # unencrypted private key
+```
+
+The server then accepts only HTTPS on that port, with TLS 1.2 or later. It does not redirect HTTP to HTTPS: a plain
+HTTP request gets a 400 response. If the certificate or key cannot be loaded, Scanorama does not start; the error names the
+files and the reason. A certificate that has expired or is not valid yet does not stop it: Scanorama starts and logs a
+warning, and clients refuse the connection. It also warns when users other than the owner and group can read or write
+the key file.
+
+The user Scanorama runs as must be able to read both files:
+
+```sh
+sudo install -d -o root -g scanorama -m 0750 /etc/scanorama/tls
+sudo install -o root -g scanorama -m 0644 server.crt /etc/scanorama/tls/server.crt
+sudo install -o root -g scanorama -m 0640 server.key /etc/scanorama/tls/server.key
+```
+
+**Renewal:** replace both files with the same owner and mode, then reload the daemon:
+
+```sh
+sudo install -o root -g scanorama -m 0644 renewed.crt /etc/scanorama/tls/server.crt
+sudo install -o root -g scanorama -m 0640 renewed.key /etc/scanorama/tls/server.key
+sudo kill -HUP "$(systemctl show --property=MainPID --value scanorama)"
+```
+
+It uses the new certificate for new connections without stopping scans. If the new files cannot be loaded, or the new
+certificate is outside its validity period while the current one is valid, it logs the error and keeps the current
+certificate. `scanorama api` has no reload and needs a restart.
+
+**Clients:** `scanorama` client commands and `scanorama mcp` verify the server's certificate against the system's CA
+certificates. Two environment variables adjust the connection:
+
+| Variable | Description |
+|----------|-------------|
+| `SCANORAMA_CA_FILE` | PEM file of CA certificates to trust in addition to the system's. Use it for a certificate from a private CA, or point it at a self-signed certificate. Setting it for an `http://` server is an error. |
+| `SCANORAMA_SERVER_URL` | `http` or `https` URL of the server, without user name, query or fragment, instead of `api.host` and `api.port` from the config file. Set it when the certificate is not valid for `api.host`, for example with `host: 0.0.0.0`. For `scanorama mcp`, `--server` takes precedence. |
+
+```sh
+export SCANORAMA_SERVER_URL=https://scanorama.example.com:8443
+export SCANORAMA_CA_FILE=/etc/ssl/private-ca.pem
+scanorama hosts
+```
+
+Certificate verification cannot be turned off. Client commands do not follow redirects, so use the server's final URL.
+Other clients need the same change: `https` in health check URLs, `scheme: https` with `tls_config.ca_file` in a
+Prometheus scrape job, and an `https://` upstream in a reverse proxy.
+
+#### Reverse proxy
+
+Alternatively, terminate TLS at a reverse proxy (nginx, Caddy, etc.) and keep Scanorama bound to
+`127.0.0.1` with `api.tls` disabled. Add the proxy to `api.trusted_proxies` (for example `["127.0.0.1", "::1"]`) so the rate limiter and the logs see each
 client's own address instead of the proxy's; see [Trusted Proxies](CONFIGURATION.md#trusted-proxies).
 
 ### Database Credentials
