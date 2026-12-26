@@ -6,11 +6,13 @@ type HostDNSRecord = components["schemas"]["db.HostDNSRecord"];
 // resolver tags it (services.Source in internal/services/identity.go).
 const IDENTITY_SOURCE_LABELS: Record<string, string> = {
   custom: "Custom",
+  manual: "Manual",
   mdns: "mDNS",
   snmp: "SNMP",
   dns_zone: "DNS Zone",
   ptr: "PTR",
   cert: "Cert",
+  hostname: "Hostname",
   ip: "IP",
 };
 

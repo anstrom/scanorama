@@ -4,13 +4,14 @@ import { useToast } from "../../components/toast-provider";
 import { cn } from "../../lib/utils";
 import type { HostResponse } from "./types";
 
-/** Display-name sources that are real DNS names: a zone record, or a
- * certificate name DNS resolves to the host. */
-const DNS_NAME_SOURCES = new Set(["cert", "dns_zone"]);
+/** Display-name sources that are real DNS names: a zone record, a certificate
+ * name DNS resolves to the host, or a PTR record of its address. For the source
+ * hostname, the display name is the hostname field without an mDNS .local. */
+const DNS_NAME_SOURCES = new Set(["cert", "dns_zone", "ptr", "hostname"]);
 
 /**
  * A host's name in the hosts table. A real DNS name takes precedence over the
- * hostname field, which holds what nmap's reverse lookup or the user set;
+ * hostname field, unless a user typed that: then it is the display name;
  * editing still edits the hostname field. Editable inline when allowed.
  */
 export function HostnameCell({
