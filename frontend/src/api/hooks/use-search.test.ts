@@ -25,10 +25,10 @@ const fail = (msg = "error") =>
 
 const mockResults = {
   results: {
-    hosts: [{ id: "h1", label: "192.168.1.1 (myhost)", url: "/hosts/h1", type: "host" }],
-    networks: [],
-    scans: [],
-    profiles: [],
+    host: [{ id: "h1", label: "192.0.2.1 (myhost)", url: "/hosts?hostId=h1", type: "host" }],
+    network: [],
+    scan: [],
+    profile: [],
   },
   total: 1,
 };
@@ -75,9 +75,9 @@ describe("useSearch", () => {
     });
 
     expect(result.current.data?.total).toBe(1);
-    expect(result.current.data?.results.hosts).toHaveLength(1);
-    expect(result.current.data?.results.hosts?.[0].label).toBe(
-      "192.168.1.1 (myhost)",
+    expect(result.current.data?.results.host).toHaveLength(1);
+    expect(result.current.data?.results.host?.[0].label).toBe(
+      "192.0.2.1 (myhost)",
     );
   });
 

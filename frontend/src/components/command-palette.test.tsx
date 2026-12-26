@@ -113,12 +113,12 @@ describe("CommandPalette", () => {
     // Return results for any query (debounce is bypassed since hook is mocked).
     mockUseSearch.mockReturnValue(searchReturning({
       results: {
-        hosts: [
-          { id: "h1", label: "192.168.1.1 (myhost)", url: "/hosts/h1", type: "host" },
+        host: [
+          { id: "h1", label: "192.0.2.1 (myhost)", url: "/hosts?hostId=h1", type: "host" },
         ],
-        networks: [],
-        scans: [],
-        profiles: [],
+        network: [],
+        scan: [],
+        profile: [],
       },
       total: 1,
     }));
@@ -131,13 +131,13 @@ describe("CommandPalette", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Hosts")).toBeInTheDocument();
-      expect(screen.getByText("192.168.1.1 (myhost)")).toBeInTheDocument();
+      expect(screen.getByText("192.0.2.1 (myhost)")).toBeInTheDocument();
     });
   });
 
   it("shows 'no results' message when search returns empty", async () => {
     mockUseSearch.mockReturnValue(
-      searchReturning({ results: { hosts: [], networks: [], scans: [], profiles: [] }, total: 0 }),
+      searchReturning({ results: { host: [], network: [], scan: [], profile: [] }, total: 0 }),
     );
 
     await renderWithRouter(<CommandPalette onClose={onClose} />);
@@ -153,10 +153,10 @@ describe("CommandPalette", () => {
   it("navigates and calls addRecentPage when a result is clicked", async () => {
     mockUseSearch.mockReturnValue(searchReturning({
       results: {
-        hosts: [{ id: "h1", label: "192.168.1.1", url: "/hosts/h1", type: "host" }],
-        networks: [],
-        scans: [],
-        profiles: [],
+        host: [{ id: "h1", label: "192.0.2.1", url: "/hosts?hostId=h1", type: "host" }],
+        network: [],
+        scan: [],
+        profile: [],
       },
       total: 1,
     }));
@@ -167,28 +167,28 @@ describe("CommandPalette", () => {
     fireEvent.change(input, { target: { value: "ip" } });
 
     await waitFor(() => {
-      expect(screen.getByText("192.168.1.1")).toBeInTheDocument();
+      expect(screen.getByText("192.0.2.1")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText("192.168.1.1"));
+    fireEvent.click(screen.getByText("192.0.2.1"));
 
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/hosts/h1" });
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/hosts", search: { hostId: "h1" } });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mockAddRecentPage).toHaveBeenCalledWith(
-      expect.objectContaining({ url: "/hosts/h1", type: "recent" }),
+      expect.objectContaining({ url: "/hosts?hostId=h1", type: "recent" }),
     );
   });
 
   it("navigates with arrow keys and Enter", async () => {
     mockUseSearch.mockReturnValue(searchReturning({
       results: {
-        hosts: [
-          { id: "h1", label: "192.168.1.1", url: "/hosts/h1", type: "host" },
-          { id: "h2", label: "192.168.1.2", url: "/hosts/h2", type: "host" },
+        host: [
+          { id: "h1", label: "192.0.2.1", url: "/hosts?hostId=h1", type: "host" },
+          { id: "h2", label: "192.0.2.2", url: "/hosts?hostId=h2", type: "host" },
         ],
-        networks: [],
-        scans: [],
-        profiles: [],
+        network: [],
+        scan: [],
+        profile: [],
       },
       total: 2,
     }));
@@ -199,7 +199,7 @@ describe("CommandPalette", () => {
     fireEvent.change(input, { target: { value: "ip" } });
 
     await waitFor(() => {
-      expect(screen.getByText("192.168.1.1")).toBeInTheDocument();
+      expect(screen.getByText("192.0.2.1")).toBeInTheDocument();
     });
 
     // Arrow down to first item, then Enter.
@@ -210,6 +210,6 @@ describe("CommandPalette", () => {
       fireEvent.keyDown(input, { key: "Enter" });
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/hosts/h1" });
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/hosts", search: { hostId: "h1" } });
   });
 });

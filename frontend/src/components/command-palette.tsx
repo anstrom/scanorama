@@ -59,15 +59,25 @@ function ResultIcon({ type }: { type: string }) {
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-const GROUP_TITLES: Record<string, string> = {
-  hosts: "Hosts",
-  networks: "Networks",
-  scans: "Scans",
-  profiles: "Profiles",
-  recent: "Recent",
-};
+// Section titles in display order, by the type the API groups results under.
+const GROUPS: [SearchResultItem["type"], string][] = [
+  ["host", "Hosts"],
+  ["network", "Networks"],
+  ["scan", "Scans"],
+  ["profile", "Profiles"],
+];
 
-const GROUP_ORDER = ["hosts", "networks", "scans", "profiles"] as const;
+/**
+ * Splits a link such as "/hosts?hostId=…" into the route and search params
+ * navigate takes. Passed whole, the query would count as part of the path.
+ */
+function linkTarget(url: string) {
+  const [path, query = ""] = url.split("?", 2);
+  return {
+    to: path as "/",
+    search: Object.fromEntries(new URLSearchParams(query)),
+  };
+}
 
 function buildSections(
   query: string,
@@ -81,10 +91,10 @@ function buildSections(
   }
 
   const sections: GroupedSection[] = [];
-  for (const key of GROUP_ORDER) {
-    const items = searchResults?.[key];
+  for (const [type, title] of GROUPS) {
+    const items = searchResults?.[type];
     if (items && items.length > 0) {
-      sections.push({ title: GROUP_TITLES[key] ?? key, items });
+      sections.push({ title, items });
     }
   }
   return sections;
@@ -183,7 +193,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
   const selectItem = useCallback(
     (item: FlatResult) => {
       addRecentPage({ label: item.label, url: item.url, type: "recent" });
-      void navigate({ to: item.url as "/" });
+      void navigate(linkTarget(item.url));
       onClose();
     },
     [addRecentPage, navigate, onClose],
