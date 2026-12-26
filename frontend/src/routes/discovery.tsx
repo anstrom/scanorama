@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X, Plus, ArrowRight, GitCompare } from "lucide-react";
-import { useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useToast } from "../components/toast-provider";
 import { DISCOVERY_METHOD_LABELS } from "../lib/discovery-methods";
 import { Button } from "../components/button";
@@ -617,12 +617,15 @@ function ComparePanel({
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export function DiscoveryPage() {
+  // The open job lives in the URL, so a link to a job, such as the "Discovery
+  // completed" toast, also opens it while this page is already showing.
   const search = useSearch({ from: "/discovery" });
+  const navigate = useNavigate({ from: "/discovery" });
+  const selectedJobId = search.job ?? null;
+  const openJob = (job?: string) =>
+    void navigate({ to: "/discovery", search: { job }, resetScroll: false });
 
   const [page, setPage] = useState(1);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(
-    search.job ?? null,
-  );
   const [showCreate, setShowCreate] = useState(false);
 
   // Compare state
@@ -756,7 +759,7 @@ export function DiscoveryPage() {
                   jobs.map((job) => (
                     <tr
                       key={job.id}
-                      onClick={() => setSelectedJobId(job.id ?? null)}
+                      onClick={() => openJob(job.id)}
                       className={cn(
                         "border-b border-border/50 last:border-0",
                         "hover:bg-surface-raised/50 transition-colors cursor-pointer",
@@ -860,9 +863,10 @@ export function DiscoveryPage() {
       {/* Detail panel */}
       {selectedJob && (
         <DiscoveryDetailPanel
+          key={selectedJob.id}
           job={selectedJob}
-          onClose={() => setSelectedJobId(null)}
-          initialTab={selectedJobId === search.job ? search.tab : undefined}
+          onClose={() => openJob(undefined)}
+          initialTab={search.tab}
         />
       )}
 

@@ -1,7 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiscoveryPage } from "./discovery";
+import { createUrlState } from "../test/url-state";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 vi.mock("../api/hooks/use-discovery", () => ({
@@ -14,7 +15,8 @@ vi.mock("../api/hooks/use-discovery", () => ({
 }));
 
 vi.mock("@tanstack/react-router", () => ({
-  useSearch: vi.fn().mockReturnValue({}),
+  useSearch: vi.fn(),
+  useNavigate: vi.fn(),
 }));
 
 const mockToastSuccess = vi.fn();
@@ -35,7 +37,7 @@ vi.mock("../components/create-discovery-modal", () => ({
   ),
 }));
 
-import { useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   useDiscoveryJobs,
   useDiscoveryJob,
@@ -48,6 +50,7 @@ import {
 const mockUseDiscoveryJobs = vi.mocked(useDiscoveryJobs);
 const mockUseDiscoveryJob = vi.mocked(useDiscoveryJob);
 const mockUseSearch = vi.mocked(useSearch);
+const urlState = createUrlState();
 const mockUseStartDiscovery = vi.mocked(useStartDiscovery);
 const mockUseStopDiscovery = vi.mocked(useStopDiscovery);
 const mockUseDiscoveryDiff = vi.mocked(useDiscoveryDiff);
@@ -125,7 +128,10 @@ beforeEach(() => {
   startMutateMock.mockReset();
   stopMutateMock.mockReset();
   mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult());
-  mockUseSearch.mockReturnValue({});
+  urlState.reset();
+  mockUseSearch.mockReset();
+  mockUseSearch.mockImplementation(urlState.useSearch as never);
+  vi.mocked(useNavigate).mockReturnValue(urlState.navigate as never);
   mockUseDiscoveryJob.mockReturnValue({
     data: undefined,
     isLoading: false,
@@ -875,6 +881,48 @@ describe("DiscoveryPage — ?job= deep link", () => {
     const panel = screen.getByRole("dialog", { name: "Discovery job details" });
     expect(within(panel).queryByText(/hosts unchanged/)).not.toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Changes" })).toBeDisabled();
+  });
+
+  // What clicking the "Discovery completed" toast does on this page.
+  function followLink(job: string) {
+    act(() => void urlState.navigate({ to: "/discovery", search: { job } }));
+  }
+
+  it("opens a job linked while the page is already showing", () => {
+    render(<DiscoveryPage />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    followLink("job-1");
+    const panel = screen.getByRole("dialog", { name: "Discovery job details" });
+    expect(within(panel).getByText("Office LAN Discovery")).toBeInTheDocument();
+  });
+
+  it("opens the same linked job again after it was closed", async () => {
+    render(<DiscoveryPage />);
+    followLink("job-1");
+    await userEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(urlState.search.job).toBeUndefined();
+    followLink("job-1");
+    expect(screen.getByRole("dialog", { name: "Discovery job details" })).toBeInTheDocument();
+  });
+
+  it("replaces the open job, on its Overview tab, when another is linked", async () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: {
+          data: [mockJobs[0], { ...mockJobs[0], id: "job-4", name: "Lab Discovery" }],
+          pagination: { page: 1, page_size: 20, total_items: 2, total_pages: 1 },
+        },
+      }),
+    );
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    expect(urlState.search.job).toBe("job-1");
+    await userEvent.click(screen.getByRole("button", { name: "Changes" }));
+    followLink("job-4");
+    const panel = screen.getByRole("dialog", { name: "Discovery job details" });
+    expect(within(panel).getByText("Lab Discovery")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Overview" })).toHaveClass("border-accent");
   });
 
   it("shows no details while the linked job has not loaded", () => {
