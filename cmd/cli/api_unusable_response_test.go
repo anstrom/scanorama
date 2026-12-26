@@ -37,3 +37,24 @@ func TestCommands_RedirectStatusIsAnError(t *testing.T) {
 		})
 	}
 }
+
+// A read changes nothing, so its message does not wonder whether the request
+// took effect. The one for a write still does.
+func TestCommands_UnreadableBodyOfAReadHasNoEffectToTake(t *testing.T) {
+	const notJSON = "failed to decode API response: the body (HTTP status 200) is not JSON"
+	const unknown = ", so whether the request took effect is unknown"
+	const cause = ": invalid character '<' looking for beginning of value\n"
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestBody(w, http.StatusOK, "<html>please sign in</html>")
+	}))
+	t.Cleanup(server.Close)
+
+	read := runCLI(t, t.TempDir(), server.URL, "groups", "list")
+	assert.Equal(t, 1, read.code)
+	assert.Equal(t, "Error: list groups failed: "+notJSON+cause, read.stderr)
+
+	write := runCLI(t, t.TempDir(), server.URL, "groups", "create", "lab")
+	assert.Equal(t, 1, write.code)
+	assert.Equal(t, "Error: create group failed: "+notJSON+unknown+cause, write.stderr)
+}

@@ -284,7 +284,7 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	if resp.StatusCode >= StatusBadRequest {
 		return nil, c.apiError(resp, &apiResp)
 	}
-	if err := checkSuccessBody(resp.StatusCode, &apiResp); err != nil {
+	if err := checkSuccessBody(method, resp.StatusCode, &apiResp); err != nil {
 		return nil, err
 	}
 
@@ -354,23 +354,31 @@ func parseAPIResponse(bodyBytes []byte) APIResponse {
 // checkSuccessBody makes sure that a successful response with a body
 // parseAPIResponse could not decode does not look like an empty one. A body
 // that is not JSON is an error that wraps the *json.SyntaxError: it may be a
-// proxy's page or the server's answer damaged on the way, so the request may or
-// may not have taken effect. JSON of another shape, such as a bare list,
+// proxy's page or the server's answer damaged on the way. JSON of another shape, such as a bare list,
 // becomes Data, as an object without an envelope does.
-func checkSuccessBody(status int, resp *APIResponse) error {
+func checkSuccessBody(method string, status int, resp *APIResponse) error {
 	if len(resp.Raw) == 0 {
 		return nil // for example 204 No Content
 	}
 	var body json.RawMessage
 	if err := json.Unmarshal(resp.Raw, &body); err != nil {
-		return fmt.Errorf("failed to decode API response: the body (HTTP status %d) is not JSON, "+
-			"so whether the request took effect is unknown: %w", status, err)
+		return fmt.Errorf("failed to decode API response: the body (HTTP status %d) is not JSON%s: %w",
+			status, unknownEffect(method), err)
 	}
 	// parseAPIResponse puts a body it could not decode in Error.
 	if resp.Data == nil && resp.Error == string(resp.Raw) {
 		resp.Data, resp.Error = body, ""
 	}
 	return nil
+}
+
+// unknownEffect is what a message about an unusable success response adds for a
+// write: the request may or may not have taken effect. A read has none to take.
+func unknownEffect(method string) string {
+	if method == http.MethodGet || method == http.MethodHead {
+		return ""
+	}
+	return ", so whether the request took effect is unknown"
 }
 
 // decodeBody unmarshals the whole response body into v.
