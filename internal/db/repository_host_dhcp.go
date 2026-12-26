@@ -255,27 +255,39 @@ func applyNewHostResolution(
 	}, nil
 }
 
-// hostDuplicateQuery matches hosts sharing strong identity signals (globally
-// administered unicast non-FHRP MAC, normalized mDNS/PTR name, SSH host key
-// fingerprint, or TLS certificate) while excluding pairs recorded in
-// host_dismissed_duplicates and dropping high-fanout MACs/certificates shared
-// by more than 2 other hosts (legacy proxy-ARP or shared wildcard/fleet certs).
-// A name counts only when exactly one other host has it: factory default names
-// are shared by unrelated devices.
-// Exclude VIP pairs for every signal because VIPs also serve their backing nodes' TLS certificates and SSH keys.
+// hostDuplicateQuery lists the hosts that may be other records of the host $1.
+// The case it exists for is a device that changed its address or its MAC: its
+// old record stopped being seen when the new one appeared.
 //
-// A shared name alone does not list two hosts known to be different devices:
-// their MACs differ and the periods in which they were seen overlap. A period
-// runs from first_seen to the last time the host is known to have answered,
-// which can be earlier than last_seen:
+// Two hosts are a pair when they share a signal: a globally administered
+// unicast non-FHRP MAC (current or former), a normalized mDNS/PTR name, an SSH
+// host key fingerprint or a TLS certificate. A value that many hosts have is
+// not a signal: a name counts when exactly one other host has it (factory
+// default names), a MAC, key or certificate when at most two others have it
+// (proxy-ARP, wildcard certificates, keys and certificates of an image or a
+// product). Two others leave room for a device that changed twice. VIP pairs
+// are excluded for every signal because VIPs also serve their backing nodes'
+// TLS certificates and SSH keys, and so are pairs in host_dismissed_duplicates.
+//
+// A pair seen during the same period is two things that answered at once, so it
+// is not listed, however many names, keys and certificates it shares: those can
+// be copied. Only a shared MAC still lists it. A missing MAC changes nothing.
+//
+// A period runs from first_seen to the last time the host is known to have
+// answered. Periods that only touch are not the same period. The end is
+// last_seen, with two corrections:
 //
 //   - A scan stores its results, and moves last_seen, only when it ends, up to
-//     a day after a host answered. When a scan wrote last_seen, only the start
-//     of that scan is certain: the device may have come back as the other host
-//     meanwhile. The port_scans trigger sets last_seen to the scanned_at of the
-//     rows it stores. A host without port rows has only the scan's timing row,
-//     so there last_seen has to fall within the scan. A scan whose end was
-//     never stored counts as 25 hours long: nmap runs for at most 24
+//     a day after a host answered: the device may have come back as the other
+//     host meanwhile. So when last_seen falls within a scan that has results for
+//     the host, the host is only known to have answered since the start of the
+//     latest scan with results for it. Results are port rows or the timing row.
+//     Which scan stored last_seen is not asked: the time of a port row stops
+//     matching last_seen when hosts are merged or a batch is stored again, but
+//     a merged host still has results for every scan either record had. A scan
+//     may store until its end, and until the time of its own port rows, which
+//     covers one stopped before it stored. A scan whose end was never stored
+//     counts as 25 hours long: nmap runs for at most 24
 //     (maxPacedTimeoutSeconds in scanning), plus an hour to store the results.
 //   - A host marked gone was not seen after that, as every sighting sets the
 //     status back to up. Resolving a MAC conflict marks the old host gone in
@@ -379,11 +391,7 @@ const hostDuplicateQuery = `
 			FROM raw_matches
 			WHERE NOT EXISTS (SELECT 1 FROM hosts WHERE id IN ($1, raw_matches.host_id) AND is_vip)
 		) counted
-		WHERE CASE kind
-			WHEN 'name' THEN match_count = 1
-			WHEN 'ssh_key' THEN TRUE
-			ELSE match_count <= 2
-		END
+		WHERE match_count <= CASE kind WHEN 'name' THEN 1 ELSE 2 END
 	),
 	shared AS (
 		SELECT host_id, kind, array_agg(DISTINCT value ORDER BY value) AS vals
@@ -391,27 +399,33 @@ const hostDuplicateQuery = `
 		GROUP BY host_id, kind
 	),
 	periods AS (
-		SELECT h.id, h.mac_address, h.first_seen AS starts,
+		SELECT h.id, h.first_seen AS starts,
 		       LEAST(
 			h.last_seen,
 			CASE WHEN h.status = 'gone' THEN h.status_changed_at END,
-			(SELECT MIN(j.started_at)
-			 FROM port_scans p JOIN scan_jobs j ON j.id = p.job_id
-			 WHERE p.host_id = h.id AND p.scanned_at = h.last_seen),
-			(SELECT MIN(j.started_at)
-			 FROM host_scan_timings t JOIN scan_jobs j ON j.id = t.job_id
-			 WHERE t.host_id = h.id AND h.last_seen BETWEEN j.started_at
-				AND COALESCE(j.completed_at, j.started_at + INTERVAL '25 hours'))
+			(SELECT CASE WHEN bool_or(h.last_seen BETWEEN s.started_at AND s.stored_until)
+				THEN MAX(s.started_at) END
+			 FROM (
+				SELECT j.started_at,
+				       GREATEST(COALESCE(j.completed_at, j.started_at + INTERVAL '25 hours'),
+						MAX(r.scanned_at)) AS stored_until
+				FROM (
+					SELECT job_id, scanned_at FROM port_scans WHERE host_id = h.id
+					UNION ALL
+					SELECT job_id, NULL::timestamptz FROM host_scan_timings WHERE host_id = h.id
+				) r
+				JOIN scan_jobs j ON j.id = r.job_id
+				GROUP BY j.id
+			 ) s)
 		       ) AS ends
 		FROM hosts h
-		WHERE h.id IN (SELECT $1 UNION SELECT host_id FROM shared WHERE kind = 'name')
+		WHERE h.id IN (SELECT $1 UNION SELECT host_id FROM shared)
 	),
-	different_devices AS (
+	same_period AS (
 		SELECT other.id AS host_id
 		FROM periods me
-		JOIN periods other ON other.mac_address <> me.mac_address
-		  AND me.starts < other.ends AND other.starts < me.ends
-		WHERE me.id = $1
+		JOIN periods other ON me.starts < other.ends AND other.starts < me.ends
+		WHERE me.id = $1 AND other.id <> $1
 	),
 	grouped AS (
 		SELECT s.host_id,
@@ -423,7 +437,7 @@ const hostDuplicateQuery = `
 			WHERE d.host_low = LEAST($1, s.host_id) AND d.host_high = GREATEST($1, s.host_id)
 		)
 		GROUP BY s.host_id
-		HAVING bool_or(s.kind <> 'name') OR s.host_id NOT IN (SELECT host_id FROM different_devices)
+		HAVING bool_or(s.kind = 'mac') OR s.host_id NOT IN (SELECT host_id FROM same_period)
 	)
 	SELECT h.id, host(h.ip_address), h.ip_vacated, h.hostname, h.custom_name,
 	       h.mac_address::text, h.vendor, h.status, h.first_seen, h.last_seen, g.signals
