@@ -221,7 +221,10 @@ func Classify(s Signals) Result {
 	if openWrt {
 		scoreOpenWrt(t, s.OpenPorts)
 	}
-	scoreVMGuest(t, s) // reads the other scores, so it runs last
+	// These two read the other scores, so they run last, in this order: the
+	// VM guest rule caps a virtual address's Server score.
+	scoreKubernetesNode(t, s)
+	scoreVMGuest(t, s)
 	return pick(t)
 }
 
@@ -667,6 +670,36 @@ func scoreMacWithoutLockdown(t *tally, s Signals) {
 	for _, p := range s.ClosedPorts {
 		if portKey(p) == appleLockdownPort {
 			t.addPoints(EvidenceClosedPort, appleLockdownPort, Workstation, macWithoutLockdownPoints)
+			return
+		}
+	}
+}
+
+// kubernetesNodePoints is what a Kubernetes port adds to Server on a Linux
+// host. With the ports' catalog category and SSH or a Linux guess, it clears
+// Threshold.
+const kubernetesNodePoints = 20
+
+// kubernetesNodePorts are the kubelet, API server and etcd ports, in the
+// order one of them is named as evidence.
+var kubernetesNodePorts = []string{"10250/tcp", "6443/tcp", "2379/tcp"}
+
+// scoreKubernetesNode raises Server for a Linux host with a Kubernetes port,
+// once per host. A host that already has another type keeps it: laptops, NAS
+// and printers run Kubernetes or containers too. An unknown OS family gets
+// nothing, as nothing says the host runs Linux.
+func scoreKubernetesNode(t *tally, s Signals) {
+	if !strings.EqualFold(strings.TrimSpace(s.OSFamily), "linux") {
+		return
+	}
+	for typ, pts := range t.scores {
+		if typ != Server && pts >= Threshold {
+			return
+		}
+	}
+	for _, key := range kubernetesNodePorts {
+		if hasPort(s.OpenPorts, key) {
+			t.addPoints(EvidencePort, key, Server, kubernetesNodePoints)
 			return
 		}
 	}
