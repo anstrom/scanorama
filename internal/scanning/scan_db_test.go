@@ -129,29 +129,11 @@ func TestStoreScanResults_SuccessfulStorage(t *testing.T) {
 	err := storeScanResults(ctx, database, config, result, nil)
 	require.NoError(t, err, "storing scan results should succeed")
 
-	// Verify scan job was created by querying directly
-	var jobCount int
-	query := `
-		SELECT COUNT(*)
-		FROM scan_jobs
-		WHERE started_at >= $1
-	`
-	err = database.QueryRowContext(ctx, query, startTime.Add(-1*time.Minute)).Scan(&jobCount)
-	require.NoError(t, err)
-	assert.Greater(t, jobCount, 0, "should have at least one scan job")
-
-	// Verify the job has correct status
-	var jobStatus string
-	statusQuery := `
-		SELECT status
-		FROM scan_jobs
-		WHERE started_at >= $1
-		ORDER BY created_at DESC
-		LIMIT 1
-	`
-	err = database.QueryRowContext(ctx, statusQuery, startTime.Add(-1*time.Minute)).Scan(&jobStatus)
-	require.NoError(t, err)
-	assert.Equal(t, db.ScanJobStatusCompleted, jobStatus)
+	// Verify the job created for these results. It is read by its ID: the
+	// database is shared, so the newest job can be another test's.
+	job, err := db.NewScanJobRepository(database).GetByID(ctx, result.adhocJobID)
+	require.NoError(t, err, "should have created a scan job")
+	assert.Equal(t, db.ScanJobStatusCompleted, job.Status)
 
 	// Verify host was created
 	hostRepo := db.NewHostRepository(database)
@@ -606,7 +588,7 @@ func createScanJobForTest(t *testing.T, ctx context.Context, database *db.DB, sc
 	t.Helper()
 
 	// The CIDR is unique, so a network an interrupted run left behind would
-	// block the insert. Deleting the network also deletes its scan jobs.
+	// block the insert. Its scan jobs stay, unlinked.
 	cleanupNetworksByCIDR(t, database, network)
 
 	networkID := uuid.New()
@@ -864,7 +846,9 @@ func TestStoreScanResults_NilScanID_GeneratesFreshUUID(t *testing.T) {
 	}
 
 	result := &ScanResult{
-		StartTime: time.Now(),
+		// Backdated: a cleanup in another package's tests deletes the jobs
+		// created while its own test runs.
+		StartTime: time.Now().Add(-5 * time.Minute),
 		Duration:  2 * time.Second,
 		Stats:     HostStats{Up: 1, Down: 0, Total: 1},
 		Hosts: []Host{
@@ -879,14 +863,14 @@ func TestStoreScanResults_NilScanID_GeneratesFreshUUID(t *testing.T) {
 	err := storeScanResults(ctx, database, config, result, nil)
 	require.NoError(t, err, "storeScanResults with nil ScanID should succeed")
 
-	// A scan_jobs row must have been created.
+	// A scan_jobs row must have been created under the generated UUID.
+	require.NotEqual(t, uuid.Nil, result.adhocJobID, "a UUID should be generated")
 	var jobCount int
 	err = database.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM scan_jobs WHERE started_at >= $1`,
-		result.StartTime.Add(-time.Minute),
+		`SELECT COUNT(*) FROM scan_jobs WHERE id = $1`, result.adhocJobID,
 	).Scan(&jobCount)
 	require.NoError(t, err)
-	assert.Greater(t, jobCount, 0, "a scan_jobs row should exist")
+	assert.Equal(t, 1, jobCount, "a scan_jobs row should exist")
 }
 
 // TestStoreScanResults_OSFieldsPersisted verifies that OS detection data
