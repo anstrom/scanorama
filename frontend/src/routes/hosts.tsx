@@ -352,7 +352,7 @@ export function HostsPage() {
     [updateSearch],
   );
 
-  const { containerProps, isFocused, setFocusedIndex } = useTableKeyNav({
+  const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
     items: hosts,
     onActivate: openHost,
     onSelect: (host) => {
@@ -672,7 +672,6 @@ export function HostsPage() {
           {/* Keyboard-navigable container */}
           <div
             {...containerProps}
-            role="region"
             className={tableStyles.region}
             aria-label="Hosts table"
           >
@@ -816,6 +815,7 @@ export function HostsPage() {
                     hosts.map((host, idx) => (
                       <tr
                         key={host.id}
+                        {...rowProps(idx)}
                         onClick={() => {
                           openHost(host);
                           setFocusedIndex(idx);

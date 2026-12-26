@@ -6,15 +6,17 @@ import { useTableKeyNav } from "./use-table-key-nav";
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /**
- * Creates a minimal mock React keyboard event.
- * tagName should be an uppercase HTML tag name (e.g. "DIV", "INPUT") to match
- * what browsers set on HTMLElement.tagName.
+ * Creates a minimal mock React keyboard event, pressed on an element of the
+ * given tag inside the container.
  */
 function keyEvent(key: string, tagName = "DIV"): ReactKeyboardEvent {
+  const currentTarget = document.createElement("div");
+  const target = currentTarget.appendChild(document.createElement(tagName));
   return {
     key,
     preventDefault: vi.fn(),
-    target: { tagName },
+    target,
+    currentTarget,
   } as unknown as ReactKeyboardEvent;
 }
 
@@ -231,6 +233,27 @@ describe("useTableKeyNav", () => {
     expect(result.current.focusedIndex).toBe(0);
   });
 
+  it.each([
+    ["a link", '<a href="/hosts">Hosts</a>'],
+    ["a disclosure", "<details><summary>More</summary></details>"],
+    ["a dialog rendered in a row", '<div role="dialog" tabindex="-1">Confirm</div>'],
+  ])("leaves Enter to %s", (_name, markup) => {
+    const { result } = setup();
+    act(() => { result.current.containerProps.onKeyDown(keyEvent("ArrowDown")); }); // 0
+    const container = document.createElement("div");
+    container.innerHTML = markup;
+    const target = container.querySelector("a, summary, [role=dialog]")!;
+    act(() => {
+      result.current.containerProps.onKeyDown({
+        key: "Enter",
+        preventDefault: vi.fn(),
+        target,
+        currentTarget: container,
+      } as unknown as ReactKeyboardEvent);
+    });
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
   // ── isFocused ─────────────────────────────────────────────────────────────
 
   it("isFocused returns true for the currently focused index", () => {
@@ -280,5 +303,62 @@ describe("useTableKeyNav", () => {
 
     act(() => { result.current.containerProps.onBlur(blurEvent(false)); });
     expect(result.current.focusedIndex).toBe(0);
+  });
+
+  // ── Seeing and announcing the highlighted row ─────────────────────────────
+
+  function press(result: ReturnType<typeof setup>["result"], key: string) {
+    act(() => { result.current.containerProps.onKeyDown(keyEvent(key)); });
+  }
+
+  it("names the highlighted row on the container and marks the row", () => {
+    const { result } = setup();
+    expect(result.current.containerProps.role).toBe("group");
+    expect(result.current.containerProps["aria-activedescendant"]).toBeUndefined();
+
+    press(result, "ArrowDown");
+    press(result, "ArrowDown");
+
+    const { id } = result.current.rowProps(1);
+    expect(id).not.toBe(result.current.rowProps(0).id);
+    expect(result.current.containerProps["aria-activedescendant"]).toBe(id);
+    expect(result.current.rowProps(1)["aria-current"]).toBe(true);
+    expect(result.current.rowProps(0)["aria-current"]).toBeUndefined();
+
+    press(result, "Escape");
+    expect(result.current.containerProps["aria-activedescendant"]).toBeUndefined();
+    expect(result.current.rowProps(1)["aria-current"]).toBeUndefined();
+  });
+
+  it("names no row once the highlighted one is gone", () => {
+    const { result, rerender } = renderHook(
+      ({ items }) => useTableKeyNav({ items, onActivate }),
+      { initialProps: { items: ITEMS } },
+    );
+    act(() => { result.current.setFocusedIndex(2); });
+
+    rerender({ items: ITEMS.slice(0, 2) });
+
+    expect(result.current.containerProps["aria-activedescendant"]).toBeUndefined();
+  });
+
+  it("scrolls the newly highlighted row into view", () => {
+    const { result } = setup();
+    // The rows the page would render.
+    const scrolls = ITEMS.map((_item, index) => {
+      const row = document.body.appendChild(document.createElement("div"));
+      row.id = result.current.rowProps(index).id;
+      row.scrollIntoView = vi.fn();
+      return row.scrollIntoView;
+    });
+
+    press(result, "ArrowDown");
+    expect(scrolls[0]).toHaveBeenCalledWith({ block: "nearest" });
+    expect(scrolls[1]).not.toHaveBeenCalled();
+
+    press(result, "ArrowDown");
+    expect(scrolls[1]).toHaveBeenCalledWith({ block: "nearest" });
+    expect(scrolls[0]).toHaveBeenCalledTimes(1);
+    document.body.innerHTML = "";
   });
 });

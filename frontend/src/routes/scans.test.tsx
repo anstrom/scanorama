@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createUrlState } from "../test/url-state";
 import { ScansPage } from "./scans";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { expectHighlighted, tabTo } from "../test/utils";
 
 const url = createUrlState();
 const mockNavigate = url.navigate;
@@ -53,15 +54,6 @@ vi.mock("../components", async (importOriginal) => {
     ),
   };
 });
-
-vi.mock("../hooks/use-table-key-nav", () => ({
-  useTableKeyNav: () => ({
-    focusedIndex: -1,
-    setFocusedIndex: vi.fn(),
-    containerProps: { tabIndex: 0, onKeyDown: vi.fn(), onBlur: vi.fn() },
-    isFocused: () => false,
-  }),
-}));
 
 import {
   useScan,
@@ -159,7 +151,7 @@ const mockScans = [
 // The per-row comparison checkboxes, without the filter bar's.
 function scanCheckboxes() {
   return within(
-    screen.getByRole("region", { name: "Scans table" }),
+    screen.getByRole("group", { name: "Scans table" }),
   ).getAllByRole("checkbox");
 }
 
@@ -1460,5 +1452,18 @@ describe("ScansPage — long port lists", () => {
     );
     render(<ScansPage />);
     expect(screen.getByTitle(ports)).toHaveClass("truncate", "max-w-28");
+  });
+});
+
+describe("ScansPage keyboard", () => {
+  it("marks the row the arrow keys highlight and names it on the table", async () => {
+    const user = userEvent.setup();
+    render(<ScansPage />);
+    const table = screen.getByRole("group", { name: "Scans table" });
+    await tabTo(user, table);
+
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+
+    expectHighlighted(table, 1);
   });
 });

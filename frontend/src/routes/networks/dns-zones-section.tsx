@@ -9,6 +9,7 @@ import {
   type DNSZone,
 } from "../../api/hooks/use-dns-zones";
 import { useCan } from "../../lib/permissions";
+import { useTableKeyNav } from "../../hooks/use-table-key-nav";
 import { tableStyles } from "../../lib/table-styles";
 import { cn, formatAbsoluteTime, formatRelativeTime } from "../../lib/utils";
 import { DNSZoneDetailPanel } from "./dns-zone-detail-panel";
@@ -159,6 +160,11 @@ export function DNSZonesSection() {
 
   const selected = selectedId ? (zones.find((z) => z.id === selectedId) ?? null) : null;
 
+  const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
+    items: zones,
+    onActivate: (zone) => setSelectedId(zone.id ?? null),
+  });
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -183,7 +189,11 @@ export function DNSZonesSection() {
       </div>
 
       <div className="bg-surface rounded-lg border border-border overflow-hidden">
-        <div className={tableStyles.scroll}>
+        <div
+          {...containerProps}
+          aria-label="DNS zones table"
+          className={cn(tableStyles.scroll, tableStyles.region)}
+        >
           <table className="w-full text-xs border-collapse min-w-160">
             <thead>
               <tr className="bg-surface-raised border-b border-border text-left">
@@ -217,14 +227,19 @@ export function DNSZonesSection() {
                   </td>
                 </tr>
               ) : (
-                zones.map((zone) => (
+                zones.map((zone, idx) => (
                   <tr
                     key={zone.id}
-                    onClick={() => setSelectedId(zone.id ?? null)}
+                    {...rowProps(idx)}
+                    onClick={() => {
+                      setSelectedId(zone.id ?? null);
+                      setFocusedIndex(idx);
+                    }}
                     className={cn(
                       "border-b border-border/50 last:border-0 cursor-pointer transition-colors",
                       "hover:bg-surface-raised/50",
                       selectedId === zone.id && "bg-accent/8",
+                      isFocused(idx) && tableStyles.rowFocused,
                     )}
                   >
                     <td className="px-4 py-2.5 text-text-primary font-medium max-w-45">

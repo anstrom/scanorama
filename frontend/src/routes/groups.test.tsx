@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GroupsPage } from "./groups";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
+import { expectHighlighted, tabTo } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -529,5 +530,33 @@ describe("GroupsPage — failed load", () => {
     render(<GroupsPage />);
     expect(screen.getAllByText("Production").length).toBeGreaterThan(0);
     expect(screen.queryByText("Failed to load groups.")).not.toBeInTheDocument();
+  });
+});
+
+// ── Keyboard ──────────────────────────────────────────────────────────────────
+
+describe("GroupsPage — keyboard", () => {
+  const details = { name: "Group details" };
+
+  it("opens the focused row's details on Enter", async () => {
+    const user = userEvent.setup();
+    render(<GroupsPage />);
+    const table = screen.getByRole("group", { name: "Groups table" });
+    await tabTo(user, table);
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expectHighlighted(table, 1);
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("Development");
+  });
+
+  it("leaves Enter on a row's button to the button", async () => {
+    const user = userEvent.setup();
+    render(<GroupsPage />);
+    await tabTo(user, screen.getByRole("group", { name: "Groups table" }));
+    await user.keyboard("{ArrowDown}");
+    await tabTo(user, screen.getByRole("button", { name: "Edit Production" }));
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(/edit group/i);
+    expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
   });
 });

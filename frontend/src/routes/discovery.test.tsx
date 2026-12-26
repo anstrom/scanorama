@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiscoveryPage } from "./discovery";
 import { createUrlState } from "../test/url-state";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { expectHighlighted, tabTo } from "../test/utils";
 
 vi.mock("../api/hooks/use-discovery", () => ({
   useDiscoveryJobs: vi.fn(),
@@ -1019,5 +1020,35 @@ describe("DiscoveryPage — failed load", () => {
     render(<DiscoveryPage />);
     expect(screen.getAllByText("10.0.0.0/8").length).toBeGreaterThan(0);
     expect(screen.queryByText("Failed to load discovery jobs.")).not.toBeInTheDocument();
+  });
+});
+
+// ── Keyboard ──────────────────────────────────────────────────────────────────
+
+describe("DiscoveryPage — keyboard", () => {
+  const details = { name: /discovery job details/i };
+  const table = { name: "Discovery jobs table" };
+
+  it("opens the focused row's details on Enter", async () => {
+    const user = userEvent.setup();
+    render(<DiscoveryPage />);
+    const rows = screen.getByRole("group", table);
+    await tabTo(user, rows);
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expectHighlighted(rows, 1);
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("DMZ Discovery");
+  });
+
+  it("leaves Enter on a row's button to the button", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    const user = userEvent.setup();
+    render(<DiscoveryPage />);
+    await tabTo(user, screen.getByRole("group", table));
+    await user.keyboard("{ArrowDown}");
+    await tabTo(user, screen.getByRole("button", { name: /start/i }));
+    await user.keyboard("{Enter}");
+    expect(startMutateMock).toHaveBeenCalledWith("job-2", expect.anything());
+    expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
   });
 });

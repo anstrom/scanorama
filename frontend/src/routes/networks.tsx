@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Plus } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
@@ -12,6 +12,8 @@ import { formatRelativeTime, shownPageCount, cn } from "../lib/utils";
 import { useCan } from "../lib/permissions";
 import { usePageClamp } from "../hooks/use-page-clamp";
 import { useOpenItem } from "../hooks/use-open-item";
+import { useTableKeyNav } from "../hooks/use-table-key-nav";
+import { tableStyles } from "../lib/table-styles";
 import {
   DISCOVERY_METHOD_LABELS,
   type NetworkResponse,
@@ -79,6 +81,16 @@ export function NetworksPage() {
   // The server sorts, so the order spans all pages.
   const sortedNetworks = data?.data ?? [];
 
+  const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
+    items: sortedNetworks,
+    onActivate: (network) => openItem(network.id),
+  });
+
+  // Sorted from a header inside the table, the highlight would sit on another row.
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [sortBy, sortOrder, setFocusedIndex]);
+
   // The detail query covers networks the table leaves out: inactive ones, and
   // those on another page.
   const selectedNetwork: NetworkResponse | undefined = openId
@@ -136,7 +148,11 @@ export function NetworksPage() {
         </div>
 
         {/* Table */}
-        <div className="overflow-auto rounded border border-border">
+        <div
+          {...containerProps}
+          aria-label="Networks table"
+          className={cn("overflow-auto rounded border border-border", tableStyles.region)}
+        >
           <table className="w-full text-xs border-collapse min-w-160">
             <thead>
               <tr className="bg-surface-raised border-b border-border text-left">
@@ -195,16 +211,19 @@ export function NetworksPage() {
                   </td>
                 </tr>
               ) : (
-                sortedNetworks.map((network) => (
+                sortedNetworks.map((network, idx) => (
                   <tr
                     key={network.id}
-                    onClick={() =>
-                      openItem(openId === network.id ? undefined : network.id)
-                    }
+                    {...rowProps(idx)}
+                    onClick={() => {
+                      openItem(openId === network.id ? undefined : network.id);
+                      setFocusedIndex(idx);
+                    }}
                     className={cn(
                       "border-b border-border cursor-pointer transition-colors",
                       "hover:bg-surface-raised",
                       openId === network.id && "bg-accent/8",
+                      isFocused(idx) && tableStyles.rowFocused,
                     )}
                   >
                     <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">
