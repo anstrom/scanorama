@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -100,7 +99,8 @@ func init() {
 	daemonCmd.AddCommand(daemonStatusCmd)
 
 	// Persistent flags for all daemon commands
-	daemonCmd.PersistentFlags().StringVar(&daemonPidFile, "pid-file", "/tmp/scanorama.pid", "Path to PID file")
+	daemonCmd.PersistentFlags().StringVar(&daemonPidFile, "pid-file", "",
+		"File to store daemon process ID (default: daemon.pid_file from the config)")
 
 	// Flags for start command
 	daemonStartCmd.Flags().StringVar(&daemonLogFile, "log-file", "", "Path to log file (default: stdout)")
@@ -112,7 +112,6 @@ func init() {
 	daemonStartCmd.Flags().IntVar(&daemonPort, "port", 8080, "Port for API server")
 
 	// Add detailed descriptions
-	daemonCmd.PersistentFlags().Lookup("pid-file").Usage = "File to store daemon process ID"
 	daemonStartCmd.Flags().Lookup("log-file").Usage = "File to write daemon logs (empty = stdout)"
 	daemonStartCmd.Flags().Lookup("port").Usage = "Port number for daemon API server"
 }
@@ -131,10 +130,12 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 	}
 
 	// Check if daemon is already running
-	if isDaemonRunning() {
-		fmt.Fprintf(os.Stderr, "Daemon is already running (PID file: %s)\n", daemonPidFile)
-		fmt.Fprintf(os.Stderr, "Use 'scanorama daemon stop' to stop it first\n")
-		os.Exit(1)
+	if daemonPidFile != "" {
+		if err := daemon.CheckNotRunning(daemonPidFile); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Use 'scanorama daemon stop' to stop a running daemon\n")
+			os.Exit(1)
+		}
 	}
 
 	// Test database connection
@@ -194,117 +195,142 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 }
 
 func runDaemonStop(cmd *cobra.Command, _ []string) {
-	resolvePIDFileFromConfig(cmd)
-	if !isDaemonRunning() {
-		fmt.Printf("Daemon is not running (no PID file found at %s)\n", daemonPidFile)
-		return
+	err := resolvePIDFileFromConfig(cmd)
+	if err == nil {
+		err = stopDaemon(os.Stdout, daemonPidFile)
 	}
-
-	pid, err := readPIDFile()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error reading PID file: %v\n", err)
-		os.Exit(1)
-	}
-
-	if verbose {
-		fmt.Printf("Stopping daemon with PID %d...\n", pid)
-	}
-
-	// Send SIGTERM to daemon
-	process, err := os.FindProcess(pid)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error finding daemon process: %v\n", err)
-		os.Exit(1)
-	}
-
-	err = process.Signal(syscall.SIGTERM)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error sending stop signal to daemon: %v\n", err)
-		os.Exit(1)
-	}
-
-	// Wait for daemon to stop (up to configured timeout)
-	fmt.Printf("Stopping daemon (PID %d)...\n", pid)
-	for i := 0; i < daemonStopTimeout; i++ {
-		if !isDaemonRunning() {
-			fmt.Println("Daemon stopped successfully")
-			return
-		}
-		time.Sleep(1 * time.Second)
-		if i%daemonStopProgressStep == (daemonStopProgressStep - 1) {
-			fmt.Printf("Waiting for daemon to stop... (%d seconds)\n", i+1)
-		}
-	}
-
-	// If still running after 30 seconds, force kill
-	fmt.Printf("Daemon did not stop gracefully, sending SIGKILL...\n")
-	err = process.Signal(syscall.SIGKILL)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error force-killing daemon: %v\n", err)
-		os.Exit(1)
-	}
-
-	// Wait a bit more
-	time.Sleep(2 * time.Second)
-	if !isDaemonRunning() {
-		fmt.Println("Daemon force-stopped")
-	} else {
-		fmt.Fprintf(os.Stderr, "Failed to stop daemon\n")
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func runDaemonStatus(cmd *cobra.Command, _ []string) {
-	resolvePIDFileFromConfig(cmd)
-	fmt.Printf("Scanorama Daemon Status\n")
-	fmt.Println(strings.Repeat("=", statusLineLength))
-
-	if !isDaemonRunning() {
-		fmt.Printf("Status: Not running\n")
-		fmt.Printf("PID file: %s (not found)\n", daemonPidFile)
-		return
+// stopDaemon stops the daemon that pidFile names: SIGTERM first, SIGKILL if
+// it is still running after daemonStopTimeout. It never signals a process
+// that is not a scanorama daemon.
+func stopDaemon(out io.Writer, pidFile string) error {
+	pid, err := daemon.ReadPIDFile(pidFile)
+	if errors.Is(err, os.ErrNotExist) {
+		_, _ = fmt.Fprintf(out, "Daemon is not running (no PID file found at %s)\n", pidFile)
+		return nil
 	}
-
-	pid, err := readPIDFile()
 	if err != nil {
-		fmt.Printf("Status: Unknown (error reading PID file: %v)\n", err)
-		return
+		return err
 	}
 
-	// Check if process is actually running
+	// Get a handle on the process before identifying it: signals sent through
+	// the handle cannot reach another process that reuses the PID.
 	process, err := os.FindProcess(pid)
 	if err != nil {
-		fmt.Printf("Status: Not running (process not found)\n")
-		fmt.Printf("PID file: %s (stale)\n", daemonPidFile)
-		return
+		return fmt.Errorf("find daemon process: %w", err)
 	}
-
-	// Send signal 0 to check if process exists
-	err = process.Signal(syscall.Signal(0))
+	running, err := daemon.IsDaemonProcess(pid)
 	if err != nil {
-		fmt.Printf("Status: Not running (process not responding)\n")
-		fmt.Printf("PID file: %s (stale)\n", daemonPidFile)
-		return
+		return err
+	}
+	if !running {
+		_, _ = fmt.Fprintf(out, "Daemon is not running (stale PID file %s: PID %d is not a scanorama daemon)\n",
+			pidFile, pid)
+		return nil
 	}
 
-	fmt.Printf("Status: Running\n")
-	fmt.Printf("PID: %d\n", pid)
-	fmt.Printf("PID file: %s\n", daemonPidFile)
+	_, _ = fmt.Fprintf(out, "Stopping daemon (PID %d)...\n", pid)
+	if err := process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return fmt.Errorf("send stop signal to daemon: %w", err)
+	}
+
+	return waitForDaemonExit(out, pid, process)
+}
+
+// waitForDaemonExit waits up to daemonStopTimeout for the daemon to exit,
+// then kills it.
+func waitForDaemonExit(out io.Writer, pid int, process *os.Process) error {
+	for i := 0; i < daemonStopTimeout; i++ {
+		running, err := daemon.IsDaemonProcess(pid)
+		if err != nil {
+			return err
+		}
+		if !running {
+			_, _ = fmt.Fprintln(out, "Daemon stopped successfully")
+			return nil
+		}
+		time.Sleep(1 * time.Second)
+		if i%daemonStopProgressStep == (daemonStopProgressStep - 1) {
+			_, _ = fmt.Fprintf(out, "Waiting for daemon to stop... (%d seconds)\n", i+1)
+		}
+	}
+
+	_, _ = fmt.Fprintln(out, "Daemon did not stop gracefully, sending SIGKILL...")
+	if err := process.Signal(syscall.SIGKILL); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return fmt.Errorf("force-kill daemon: %w", err)
+	}
+
+	// Wait a bit more
+	time.Sleep(2 * time.Second)
+	if running, err := daemon.IsDaemonProcess(pid); err != nil {
+		return err
+	} else if running {
+		return errors.New("failed to stop daemon")
+	}
+	_, _ = fmt.Fprintln(out, "Daemon force-stopped")
+	return nil
+}
+
+func runDaemonStatus(cmd *cobra.Command, _ []string) {
+	err := resolvePIDFileFromConfig(cmd)
+	if err == nil {
+		err = printDaemonStatus(os.Stdout, daemonPidFile)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// printDaemonStatus reports whether the daemon that pidFile names is running.
+// It returns an error when that cannot be determined.
+func printDaemonStatus(out io.Writer, pidFile string) error {
+	pid, err := daemon.ReadPIDFile(pidFile)
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
+		return fmt.Errorf("daemon status unknown: %w", err)
+	}
+	running := false
+	if !missing {
+		if running, err = daemon.IsDaemonProcess(pid); err != nil {
+			return fmt.Errorf("daemon status unknown: %w", err)
+		}
+	}
+
+	_, _ = fmt.Fprintln(out, "Scanorama Daemon Status")
+	_, _ = fmt.Fprintln(out, strings.Repeat("=", statusLineLength))
+	if missing {
+		_, _ = fmt.Fprintf(out, "Status: Not running\nPID file: %s (not found)\n", pidFile)
+		return nil
+	}
+	if !running {
+		_, _ = fmt.Fprintf(out, "Status: Not running\nPID file: %s (stale: PID %d is not a scanorama daemon)\n",
+			pidFile, pid)
+		return nil
+	}
+
+	_, _ = fmt.Fprintf(out, "Status: Running\nPID: %d\nPID file: %s\n", pid, pidFile)
 
 	// Get additional info if available
-	if info, err := os.Stat(daemonPidFile); err == nil {
-		fmt.Printf("Started: %s\n", info.ModTime().Format("2006-01-02 15:04:05"))
-		fmt.Printf("Uptime: %s\n", formatDuration(time.Since(info.ModTime())))
+	if info, err := os.Stat(pidFile); err == nil {
+		_, _ = fmt.Fprintf(out, "Started: %s\n", info.ModTime().Format(timeFormatSeconds))
+		_, _ = fmt.Fprintf(out, "Uptime: %s\n", formatDuration(time.Since(info.ModTime())))
 	}
 
 	// Try to get daemon info via API (if available)
 	// This would require the daemon to expose a status endpoint
 	if cfg, err := config.Load(getConfigFilePath()); err == nil {
 		if logPath := daemonLogPath(cfg); logPath != "" {
-			fmt.Printf("\nTo view daemon logs: tail -f %s\n", logPath)
+			_, _ = fmt.Fprintf(out, "\nTo view daemon logs: tail -f %s\n", logPath)
 		}
 	}
-	fmt.Printf("To stop daemon: scanorama daemon stop\n")
+	_, _ = fmt.Fprintln(out, "To stop daemon: scanorama daemon stop")
+	return nil
 }
 
 // checkForegroundOnly rejects --background and warns about daemonize: true in
@@ -385,54 +411,22 @@ func resolveDaemonPIDFile(cmd *cobra.Command, cfg *config.Config) {
 		cfg.Daemon.PIDFile = daemonPidFile
 		return
 	}
-	if cfg.Daemon.PIDFile != "" {
-		daemonPidFile = cfg.Daemon.PIDFile
-	}
+	daemonPidFile = cfg.Daemon.PIDFile
 }
 
 // resolvePIDFileFromConfig points stop/status at the daemon's PID file from
-// the config when --pid-file was not given. Without a loadable config the
-// --pid-file default stays.
-func resolvePIDFileFromConfig(cmd *cobra.Command) {
-	cfg, err := config.Load(getConfigFilePath())
-	if err != nil {
-		return
+// the config when --pid-file was not given. Without either it returns an
+// error: a guessed path would report a running daemon as stopped.
+func resolvePIDFileFromConfig(cmd *cobra.Command) error {
+	if f := cmd.Flag("pid-file"); f == nil || !f.Changed {
+		cfg, err := config.Load(getConfigFilePath())
+		if err != nil {
+			return fmt.Errorf("cannot locate the PID file, use --config or --pid-file: %w", err)
+		}
+		resolveDaemonPIDFile(cmd, cfg)
 	}
-	resolveDaemonPIDFile(cmd, cfg)
-}
-
-func isDaemonRunning() bool {
-	if _, err := os.Stat(daemonPidFile); os.IsNotExist(err) {
-		return false
+	if daemonPidFile == "" {
+		return errors.New("cannot locate the daemon: daemon.pid_file is empty, use --pid-file")
 	}
-
-	pid, err := readPIDFile()
-	if err != nil {
-		return false
-	}
-
-	// Check if process exists
-	process, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-
-	// Send signal 0 to check if process is alive
-	err = process.Signal(syscall.Signal(0))
-	return err == nil
-}
-
-func readPIDFile() (int, error) {
-	// #nosec G304 - daemonPidFile is a controlled path from command line flags
-	data, err := os.ReadFile(daemonPidFile)
-	if err != nil {
-		return 0, err
-	}
-
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
-		return 0, fmt.Errorf("invalid PID in file: %v", err)
-	}
-
-	return pid, nil
+	return nil
 }

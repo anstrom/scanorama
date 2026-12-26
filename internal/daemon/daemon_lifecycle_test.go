@@ -91,50 +91,25 @@ func TestDaemon_CheckExistingPID_InvalidPIDFileRemoved(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "invalid PID file should have been removed")
 }
 
-func TestDaemon_CheckExistingPID_LivePIDReturnsError(t *testing.T) {
+func TestDaemon_CheckExistingPID_RunningDaemonReturnsError(t *testing.T) {
 	d := newTestDaemon(t)
-
-	// Write the current process PID — it is definitely still running.
-	currentPID := os.Getpid()
-	require.NoError(t, os.WriteFile(d.pidFile, []byte(fmt.Sprintf("%d", currentPID)), 0o600))
+	pid := startFakeDaemon(t)
+	require.NoError(t, os.WriteFile(d.pidFile, []byte(itoa(pid)), 0o600))
 
 	err := d.checkExistingPID()
-	assert.Error(t, err, "checkExistingPID should return an error when the PID is still alive")
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already running")
+	assert.FileExists(t, d.pidFile, "the running daemon's PID file must stay")
 }
 
-// =============================================================================
-// isProcessRunning
-// =============================================================================
-
-func TestDaemon_IsProcessRunning_CurrentProcess(t *testing.T) {
+// A reused PID must not keep the daemon from starting.
+func TestDaemon_CheckExistingPID_UnrelatedProcessIsStale(t *testing.T) {
 	d := newTestDaemon(t)
-	assert.True(t, d.isProcessRunning(os.Getpid()), "current process should be detected as running")
-}
+	pid := startSleep(t)
+	require.NoError(t, os.WriteFile(d.pidFile, []byte(itoa(pid)), 0o600))
 
-func TestDaemon_IsProcessRunning_InvalidPID(t *testing.T) {
-	d := newTestDaemon(t)
-	// Use a very high PID that is almost certainly not in use.
-	assert.False(t, d.isProcessRunning(4194303), "non-existent PID should not be running")
-}
-
-func TestDaemon_IsProcessRunning_ZombieSafety(t *testing.T) {
-	d := newTestDaemon(t)
-	// Spawn a child that exits immediately, then reap it.
-	cmd := os.Args[0]
-	proc, err := os.StartProcess(cmd, []string{cmd, "-test.run=_NoSuchTest_"}, &os.ProcAttr{
-		Files: []*os.File{nil, nil, nil},
-	})
-	if err != nil {
-		t.Skip("cannot start child process")
-	}
-	state, waitErr := proc.Wait()
-	if waitErr != nil || state == nil {
-		t.Skip("could not wait on child process")
-	}
-	// After Wait() the child is reaped; its PID should no longer be live.
-	assert.False(t, d.isProcessRunning(proc.Pid),
-		"reaped child process should not be detected as running")
+	require.NoError(t, d.checkExistingPID())
+	assert.NoFileExists(t, d.pidFile)
 }
 
 // =============================================================================

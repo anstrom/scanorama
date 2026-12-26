@@ -181,64 +181,6 @@ func TestDaemonCommandIntegration(t *testing.T) {
 		}
 	}()
 
-	t.Run("daemon_status_no_pid_file", func(t *testing.T) {
-		// Create temporary directory for PID file testing
-		tempDir, err := os.MkdirTemp("", "scanorama-daemon-test")
-		require.NoError(t, err)
-		defer os.RemoveAll(tempDir)
-
-		// Set a non-existent PID file path
-		originalPidFile := daemonPidFile
-		daemonPidFile = filepath.Join(tempDir, "non-existent.pid")
-		defer func() { daemonPidFile = originalPidFile }()
-
-		// Test that daemon is not running when PID file doesn't exist
-		isRunning := isDaemonRunning()
-		assert.False(t, isRunning)
-	})
-
-	t.Run("daemon_status_with_invalid_pid_file", func(t *testing.T) {
-		// Create temporary directory for PID file testing
-		tempDir, err := os.MkdirTemp("", "scanorama-daemon-invalid-test")
-		require.NoError(t, err)
-		defer os.RemoveAll(tempDir)
-
-		// Create invalid PID file
-		invalidPidPath := filepath.Join(tempDir, "invalid.pid")
-		err = os.WriteFile(invalidPidPath, []byte("not-a-number"), 0644)
-		require.NoError(t, err)
-
-		// Set the PID file path
-		originalPidFile := daemonPidFile
-		daemonPidFile = invalidPidPath
-		defer func() { daemonPidFile = originalPidFile }()
-
-		// Test that daemon is not running with invalid PID
-		isRunning := isDaemonRunning()
-		assert.False(t, isRunning)
-	})
-
-	t.Run("daemon_status_with_stale_pid_file", func(t *testing.T) {
-		// Create temporary directory for PID file testing
-		tempDir, err := os.MkdirTemp("", "scanorama-daemon-stale-test")
-		require.NoError(t, err)
-		defer os.RemoveAll(tempDir)
-
-		// Create PID file with non-existent process ID
-		stalePidPath := filepath.Join(tempDir, "stale.pid")
-		err = os.WriteFile(stalePidPath, []byte("99999"), 0644)
-		require.NoError(t, err)
-
-		// Set the PID file path
-		originalPidFile := daemonPidFile
-		daemonPidFile = stalePidPath
-		defer func() { daemonPidFile = originalPidFile }()
-
-		// Test that daemon is not running with stale PID
-		isRunning := isDaemonRunning()
-		assert.False(t, isRunning)
-	})
-
 	t.Run("daemon_config_loading", func(t *testing.T) {
 		// Test that daemon commands use correct config path
 		viper.Reset()
