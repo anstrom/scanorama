@@ -94,7 +94,15 @@ func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 		records = append(records, e.forwardRecords(ctx, host.ID, hostname)...)
 	}
 
-	return e.dnsRepo.UpsertDNSRecords(ctx, host.ID, records)
+	written, err := e.dnsRepo.UpsertDNSRecords(ctx, host.ID, host.IPAddress, records)
+	if err != nil {
+		return err
+	}
+	if !written {
+		e.logger.Debug("enrichment: host moved during the DNS lookups, records dropped",
+			"host_id", host.ID, "ip", ip)
+	}
+	return nil
 }
 
 // EnrichHosts runs EnrichHost for each host in the slice. Errors from

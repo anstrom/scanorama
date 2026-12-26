@@ -3,6 +3,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,19 +21,36 @@ func NewDNSRepository(db *DB) *DNSRepository {
 	return &DNSRepository{db: db}
 }
 
-// UpsertDNSRecords replaces all DNS records for the given host.
-// Existing records for the host are deleted and the new set is inserted.
-func (r *DNSRepository) UpsertDNSRecords(ctx context.Context, hostID uuid.UUID, records []DNSRecord) error {
+// UpsertDNSRecords replaces all DNS records for the given host with those found
+// for ip. Existing records for the host are deleted and the new set is inserted.
+//
+// It returns false, and writes nothing, when the host no longer holds ip: the
+// records then belong to another host or to none.
+func (r *DNSRepository) UpsertDNSRecords(
+	ctx context.Context, hostID uuid.UUID, ip IPAddr, records []DNSRecord,
+) (bool, error) {
 	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
-		return fmt.Errorf("dns records: begin tx: %w", err)
+		return false, fmt.Errorf("dns records: begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// The lock keeps the address until the records are written.
+	var held int
+	err = tx.QueryRowContext(ctx,
+		`SELECT 1 FROM hosts WHERE id = $1 AND ip_address = $2::inet AND NOT ip_vacated FOR SHARE`,
+		hostID, ip.String()).Scan(&held)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("dns records: check address: %w", err)
+	}
 
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM host_dns_records WHERE host_id = $1`, hostID,
 	); err != nil {
-		return fmt.Errorf("dns records: delete existing: %w", err)
+		return false, fmt.Errorf("dns records: delete existing: %w", err)
 	}
 
 	if len(records) > 0 {
@@ -56,14 +75,14 @@ func (r *DNSRepository) UpsertDNSRecords(ctx context.Context, hostID uuid.UUID, 
 		query := `INSERT INTO host_dns_records (id, host_id, record_type, value, ttl, resolved_at) VALUES ` +
 			strings.Join(placeholders, ",")
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return fmt.Errorf("dns records: batch insert: %w", err)
+			return false, fmt.Errorf("dns records: batch insert: %w", err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("dns records: commit: %w", err)
+		return false, fmt.Errorf("dns records: commit: %w", err)
 	}
-	return nil
+	return true, nil
 }
 
 // ListDNSRecords returns all DNS records for the given host, ordered by type then value.

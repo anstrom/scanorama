@@ -169,8 +169,10 @@ func TestDNSCacheKeysInUse_Integration(t *testing.T) {
 	}
 	_, err := database.ExecContext(ctx, `UPDATE hosts SET hostname = $2 WHERE id = $1`, hostID, hostname)
 	require.NoError(t, err)
-	require.NoError(t, NewDNSRepository(database).UpsertDNSRecords(ctx, hostID,
-		[]DNSRecord{{RecordType: "PTR", Value: ptrName}}))
+	written, err := NewDNSRepository(database).UpsertDNSRecords(ctx, hostID,
+		IPAddr{IP: net.ParseIP("100.64.249.10")}, []DNSRecord{{RecordType: "PTR", Value: ptrName}})
+	require.NoError(t, err)
+	require.True(t, written)
 
 	type row struct {
 		direction, key, value string
