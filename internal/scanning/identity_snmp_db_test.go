@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/test/helpers"
 )
 
 const testSNMPCommunity = "test-identity"
@@ -185,14 +186,10 @@ func setupIdentitySNMPTestDB(t *testing.T) *db.DB {
 	// The end-to-end scan tests share the 127.0.0.1 host and clean up rows
 	// by timestamp. Keep this fixture in a database they cannot touch.
 	cfg.Database = fmt.Sprintf("scanorama_test_identity_%d", time.Now().UnixNano())
-	name := pq.QuoteIdentifier(cfg.Database)
-	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
+	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(cfg.Database)); err != nil {
 		t.Skipf("Could not create a scratch database: %v", err)
 	}
-	t.Cleanup(func() {
-		_, err := admin.ExecContext(ctx, "DROP DATABASE "+name)
-		assert.NoError(t, err)
-	})
+	t.Cleanup(func() { helpers.DropScratchDatabase(admin, cfg.Database, t.Logf) })
 	database, err := db.ConnectAndMigrate(ctx, &cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })

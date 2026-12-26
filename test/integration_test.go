@@ -211,10 +211,9 @@ func dropScratchDatabase(ctx context.Context, admin, scratch *helpers.DatabaseCo
 		return
 	}
 	defer conn.Close()
-	stmt := "DROP DATABASE IF EXISTS " + pq.QuoteIdentifier(scratch.Database) + " WITH (FORCE)"
-	if _, err := conn.ExecContext(ctx, stmt); err != nil {
-		fmt.Fprintf(os.Stderr, "cannot drop scratch database %s: %v\n", scratch.Database, err)
-	}
+	helpers.DropScratchDatabase(conn, scratch.Database, func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, format+"\n", args...)
+	})
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

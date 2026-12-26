@@ -19,6 +19,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/test/helpers"
 )
 
 // -----------------------------------------------------------------------------
@@ -74,14 +75,10 @@ func createScratchDB(t *testing.T) string {
 	admin := connectIntegrationDB(t)
 	cfg := integrationDBConfig(t)
 	cfg.Database = fmt.Sprintf("scanorama_test_daemon_%d", time.Now().UnixNano())
-	name := pq.QuoteIdentifier(cfg.Database)
-	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
+	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(cfg.Database)); err != nil {
 		t.Skipf("could not create a scratch database: %v", err)
 	}
-	t.Cleanup(func() {
-		_, err := admin.ExecContext(ctx, "DROP DATABASE "+name+" WITH (FORCE)")
-		assert.NoError(t, err)
-	})
+	t.Cleanup(func() { helpers.DropScratchDatabase(admin, cfg.Database, t.Logf) })
 	scratch, err := db.ConnectAndMigrate(ctx, &cfg)
 	require.NoError(t, err)
 	require.NoError(t, scratch.Close())
