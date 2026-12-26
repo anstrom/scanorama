@@ -151,6 +151,21 @@ func TestValidateRoleDescription(t *testing.T) {
 			description: strings.Repeat("a", 1001),
 			expectError: true,
 		},
+		{
+			name:        "max_length_two_byte_characters",
+			description: strings.Repeat("ø", 1000),
+			expectError: false,
+		},
+		{
+			name:        "max_length_four_byte_characters",
+			description: strings.Repeat("🔑", 1000),
+			expectError: false,
+		},
+		{
+			name:        "too_long_two_byte_characters",
+			description: strings.Repeat("ø", 1001),
+			expectError: true,
+		},
 	}
 
 	for _, tt := range tests {

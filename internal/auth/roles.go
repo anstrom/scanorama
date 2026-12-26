@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Permission actions
@@ -99,7 +100,7 @@ func ValidateRoleName(name string) error {
 
 // ValidateRoleDescription validates a role description
 func ValidateRoleDescription(description string) error {
-	if len(description) > MaxRoleDescLength {
+	if utf8.RuneCountInString(description) > MaxRoleDescLength {
 		return fmt.Errorf("role description must be at most %d characters", MaxRoleDescLength)
 	}
 	return nil

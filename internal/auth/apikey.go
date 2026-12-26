@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -242,11 +243,11 @@ func validateKeyName(name string) error {
 		return fmt.Errorf("key name cannot be empty")
 	}
 
-	if len(name) < MinAPIKeyNameLength {
+	if utf8.RuneCountInString(name) < MinAPIKeyNameLength {
 		return fmt.Errorf("key name must be at least %d characters", MinAPIKeyNameLength)
 	}
 
-	if len(name) > MaxAPIKeyNameLength {
+	if utf8.RuneCountInString(name) > MaxAPIKeyNameLength {
 		return fmt.Errorf("key name must be at most %d characters", MaxAPIKeyNameLength)
 	}
 

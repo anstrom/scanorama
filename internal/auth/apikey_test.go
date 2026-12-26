@@ -454,6 +454,22 @@ func TestValidateKeyName(t *testing.T) {
 			errorMsg:    "key name must be at most 255 characters",
 		},
 		{
+			name:        "max_length_two_byte_characters",
+			keyName:     strings.Repeat("ø", 255),
+			expectError: false,
+		},
+		{
+			name:        "max_length_four_byte_characters",
+			keyName:     strings.Repeat("🔑", 255),
+			expectError: false,
+		},
+		{
+			name:        "too_long_two_byte_characters",
+			keyName:     strings.Repeat("ø", 256),
+			expectError: true,
+			errorMsg:    "key name must be at most 255 characters",
+		},
+		{
 			name:        "control_character",
 			keyName:     "Test\x01Key",
 			expectError: true,

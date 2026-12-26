@@ -85,6 +85,12 @@ func TestAPIKeyRepository_CreateAPIKey(t *testing.T) {
 			expectError: false,
 		},
 		{
+			name:        "create_key_with_max_length_multibyte_name",
+			keyName:     "Test " + strings.Repeat("🔑", MaxAPIKeyNameLength-len("Test ")),
+			notes:       "",
+			expectError: false,
+		},
+		{
 			name:        "create_key_with_long_notes",
 			keyName:     "Test Long Notes Key",
 			notes:       "This is a very long note. " + strings.Repeat("Lorem ipsum dolor sit amet. ", 20),
@@ -116,6 +122,11 @@ func TestAPIKeyRepository_CreateAPIKey(t *testing.T) {
 				assert.Equal(t, 0, keyInfo.UsageCount)
 				assert.NotZero(t, keyInfo.CreatedAt)
 				assert.NotZero(t, keyInfo.UpdatedAt)
+
+				// CreateAPIKey returns the name it was given, so read the stored one.
+				stored, err := repo.FindAPIKeyByIdentifier(keyInfo.ID)
+				require.NoError(t, err)
+				assert.Equal(t, tt.keyName, stored.Name)
 			}
 		})
 	}
