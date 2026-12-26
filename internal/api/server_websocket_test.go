@@ -78,3 +78,69 @@ func TestServer_Stop_NeverStarted_StopsWebSocketHub(t *testing.T) {
 		t.Fatal("a stopped server's hub still accepted a WebSocket client")
 	}
 }
+
+// Behind a proxy that rewrites Host, live updates must work wherever signing
+// in works, and a foreign page must get neither.
+func TestWebSocket_BehindHostRewritingProxy(t *testing.T) {
+	const key = "ws-proxy-test-key"
+	cfg := createTestConfig()
+	cfg.API.AuthEnabled = true
+	cfg.API.APIKeys = []string{key}
+	server, err := New(cfg, nil)
+	require.NoError(t, err)
+	ts := httptest.NewServer(server.httpServer.Handler)
+	t.Cleanup(func() {
+		server.closeWebSockets()
+		ts.Close()
+	})
+
+	const uiOrigin = "https://scanorama.example.com"
+	tests := []struct {
+		name    string
+		headers map[string]string
+		allowed bool
+	}{
+		{"fetch metadata and forwarded host", map[string]string{
+			"Origin": uiOrigin, "X-Forwarded-Host": "scanorama.example.com", "Sec-Fetch-Site": "same-origin"}, true},
+		{"forwarded host only", map[string]string{
+			"Origin": uiOrigin, "X-Forwarded-Host": "scanorama.example.com"}, true},
+		{"fetch metadata only", map[string]string{
+			"Origin": uiOrigin, "Sec-Fetch-Site": "same-origin"}, true},
+		{"no trace of the original host", map[string]string{"Origin": uiOrigin}, false},
+		{"foreign page through the proxy", map[string]string{
+			"Origin": "https://evil.example", "X-Forwarded-Host": "scanorama.example.com"}, false},
+		{"foreign page per fetch metadata", map[string]string{
+			"Origin": uiOrigin, "X-Forwarded-Host": "scanorama.example.com", "Sec-Fetch-Site": "cross-site"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Sign-in: past the origin check it answers 503, as there is no database.
+			req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/session",
+				strings.NewReader(`{"api_key":"`+key+`"}`))
+			require.NoError(t, err)
+			header := http.Header{"X-Api-Key": {key}}
+			for k, v := range tt.headers {
+				req.Header.Set(k, v)
+				header.Set(k, v)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			assert.Equal(t, tt.allowed, resp.StatusCode != http.StatusForbidden, "sign-in answered %d", resp.StatusCode)
+
+			for _, path := range []string{"/api/v1/ws", "/api/v1/ws/logs"} {
+				conn, wsResp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+path, header)
+				require.NotNil(t, wsResp, path)
+				_ = wsResp.Body.Close() // not the connection: Dial buffers the body
+				if !tt.allowed {
+					require.Error(t, err, path)
+					assert.Equal(t, http.StatusForbidden, wsResp.StatusCode, path)
+					continue
+				}
+				require.NoError(t, err, path)
+				assert.NoError(t, conn.Close())
+			}
+		})
+	}
+}

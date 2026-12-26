@@ -39,6 +39,7 @@ const (
 	oidcCallbackPathV1 = "/api/v1/auth/oidc/callback"
 	apiPrefixV1        = "/api/v1"
 	unknownValue       = "unknown"
+	headerFetchSite    = "Sec-Fetch-Site"
 
 	// statusClientClosedRequest is the 499 the handlers package also answers
 	// with when the client went away before the response.
@@ -278,19 +279,33 @@ func authenticateSession(
 	next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), SessionInfoKey, info)))
 }
 
-// crossOriginUnsafe reports a state-changing request sent from another
-// origin. Browsers label every request with Sec-Fetch-Site, which reflects the
-// page the user is on and so survives reverse proxies that rewrite Host; it is
-// authoritative when present. Older browsers fall back to comparing Origin
-// with the requested host (or X-Forwarded-Host), treating loopback names as
-// equivalent like the WebSocket origin check, so the Vite dev proxy works.
+// crossOriginUnsafe reports a state-changing request sent from another origin.
 func crossOriginUnsafe(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
 	}
-	switch r.Header.Get("Sec-Fetch-Site") {
-	case "same-origin", "none":
+	// "none" is a request the user started, not a page.
+	return r.Header.Get(headerFetchSite) != "none" && CrossOrigin(r)
+}
+
+// CrossOrigin reports whether a page of another origin sent the request,
+// whatever its method. HTTP writes and WebSocket upgrades share it.
+//
+// Browsers label requests with Sec-Fetch-Site, which reflects the page the
+// user is on and so survives reverse proxies that rewrite Host; it is
+// authoritative when present. Browsers that leave it out (Chromium does on
+// WebSocket handshakes) fall back to comparing Origin with the requested host
+// or X-Forwarded-Host, treating loopback names as equivalent so the Vite dev
+// proxy works.
+//
+// Neither header needs a trusted proxy: a page cannot set them on a WebSocket
+// handshake, nor on a cross-origin fetch, where Sec-Fetch-Site is reserved to
+// the browser and X-Forwarded-Host fails the CORS preflight. A client that is
+// not a browser can set them, but could as well leave out Origin.
+func CrossOrigin(r *http.Request) bool {
+	switch r.Header.Get(headerFetchSite) {
+	case "same-origin":
 		return false
 	case "same-site", "cross-site":
 		return true

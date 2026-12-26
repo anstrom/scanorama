@@ -598,6 +598,25 @@ Alternatively, terminate TLS at a reverse proxy (nginx, Caddy, etc.) and keep Sc
 `127.0.0.1` with `api.tls` disabled. Add the proxy to `api.trusted_proxies` (for example `["127.0.0.1", "::1"]`) so the rate limiter and the logs see each
 client's own address instead of the proxy's; see [Trusted Proxies](CONFIGURATION.md#trusted-proxies).
 
+The proxy must pass the host name and port the browser asked for, in `Host` or `X-Forwarded-Host`. The web UI's live
+updates and log stream are WebSockets, which Scanorama accepts only from its own pages, and it compares the page's
+origin with these headers. nginx replaces `Host` by default, so set it, along with the WebSocket upgrade headers:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;    # $host would drop a non-default port
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+}
+```
+
+Caddy does all of this by default. If the page loads but live updates stay offline, look for `WebSocket from another
+origin refused` in the server log.
+
 ### Database Credentials
 
 Never store database passwords in world-readable files. Use:
