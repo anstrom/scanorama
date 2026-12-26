@@ -28,7 +28,9 @@ const (
 	StatusInternalServerError = 500
 )
 
-// APIClient provides authenticated HTTP client functionality for CLI commands
+const missingAPIKeyMessage = "no API key configured. Set SCANORAMA_API_KEY or SCANORAMA_API_KEY_FILE"
+
+// APIClient provides HTTP client functionality for CLI commands.
 type APIClient struct {
 	baseURL    string
 	apiKey     string
@@ -55,6 +57,10 @@ type APIError struct {
 	Message    string
 	RequestID  string
 	Response   *APIResponse
+
+	// noAPIKey marks a 401 for a request sent without a key: Message then
+	// says how to configure one, instead of repeating the server's reason.
+	noAPIKey bool
 }
 
 // Error implements the error interface
@@ -65,17 +71,11 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("API error (status %d): %s", e.StatusCode, e.Message)
 }
 
-// NewAPIClient creates a new API client with authentication
+// NewAPIClient creates an API client and uses an API key when configured.
 func NewAPIClient() (*APIClient, error) {
 	server, err := apiServerURL()
 	if err != nil {
 		return nil, err
-	}
-
-	// Get API key from environment variables
-	apiKey := getAPIKeyFromSources()
-	if apiKey == "" {
-		return nil, fmt.Errorf("no API key configured. Set SCANORAMA_API_KEY environment variable")
 	}
 
 	serverURL, err := parseServerURL(server)
@@ -104,7 +104,7 @@ func NewAPIClient() (*APIClient, error) {
 
 	return &APIClient{
 		baseURL:    apiBaseURL(serverURL),
-		apiKey:     apiKey,
+		apiKey:     getAPIKeyFromSources(),
 		httpClient: httpClient,
 		userAgent:  "scanorama-cli/1.0",
 	}, nil
@@ -123,7 +123,7 @@ func getAPIKeyFromSources() string {
 	}
 
 	// 3. Check for API key file (for security)
-	if keyFile := os.Getenv("SCANORAMA_API_KEY_FILE"); keyFile != "" {
+	if keyFile := os.Getenv(apiKeyFileEnv); keyFile != "" {
 		// Only accept absolute, cleaned paths to prevent path traversal (G703)
 		cleanPath := filepath.Clean(keyFile)
 		if filepath.IsAbs(cleanPath) {
@@ -134,6 +134,23 @@ func getAPIKeyFromSources() string {
 	}
 
 	return ""
+}
+
+// missingAPIKeyReason says why a request went out without a key. A key file
+// that is set but cannot be used is named with its problem.
+func missingAPIKeyReason() string {
+	path := os.Getenv(apiKeyFileEnv)
+	if path == "" {
+		return missingAPIKeyMessage
+	}
+	clean := filepath.Clean(path)
+	if !filepath.IsAbs(clean) {
+		return fmt.Sprintf("no API key: %s must be an absolute path, not %q", apiKeyFileEnv, path)
+	}
+	if _, err := os.ReadFile(clean); err != nil {
+		return fmt.Sprintf("no API key: %s: %v", apiKeyFileEnv, err)
+	}
+	return fmt.Sprintf("no API key: %s: %s is empty", apiKeyFileEnv, clean)
 }
 
 // Get performs a GET request to the specified endpoint
@@ -192,10 +209,10 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.userAgent)
-	req.Header.Set("X-API-Key", c.apiKey) // Primary auth method
-
-	// Also set Authorization header as backup
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", c.apiKey))
+	if c.apiKey != "" {
+		req.Header.Set("X-API-Key", c.apiKey)
+		req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", c.apiKey))
+	}
 
 	// Add request ID for tracking
 	req.Header.Set("X-Request-Source", "cli")
@@ -228,12 +245,17 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 		if errorMsg == "" {
 			errorMsg = fmt.Sprintf("HTTP %d error", resp.StatusCode)
 		}
+		noAPIKey := resp.StatusCode == StatusUnauthorized && c.apiKey == ""
+		if noAPIKey {
+			errorMsg = missingAPIKeyReason()
+		}
 
 		return nil, &APIError{
 			StatusCode: resp.StatusCode,
 			Message:    errorMsg,
 			RequestID:  apiResp.RequestID,
 			Response:   &apiResp,
+			noAPIKey:   noAPIKey,
 		}
 	}
 
@@ -280,10 +302,6 @@ func mustCreateAPIClient() *APIClient {
 	client, err := NewAPIClient()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		fmt.Fprintf(os.Stderr, "\nTo configure API authentication:\n")
-		fmt.Fprintf(os.Stderr, "  1. Create an API key: scanorama apikeys create --name \"CLI Access\"\n")
-		fmt.Fprintf(os.Stderr, "  2. Set environment variable: export SCANORAMA_API_KEY=your_key_here\n")
-		fmt.Fprintf(os.Stderr, "  3. Or use key file: export SCANORAMA_API_KEY_FILE=/path/to/keyfile\n")
 		os.Exit(1)
 	}
 	return client
@@ -291,32 +309,37 @@ func mustCreateAPIClient() *APIClient {
 
 // handleAPIError provides user-friendly error handling for API errors
 func handleAPIError(err error, operation string) {
-	if apiErr, ok := err.(*APIError); ok {
-		switch apiErr.StatusCode {
-		case StatusUnauthorized:
-			fmt.Fprintf(os.Stderr, "Error: Authentication failed for %s\n", operation)
-			fmt.Fprintf(os.Stderr, "Please check your API key configuration.\n")
-			if apiErr.RequestID != "" {
-				fmt.Fprintf(os.Stderr, "Request ID: %s\n", apiErr.RequestID)
-			}
-		case StatusForbidden:
-			fmt.Fprintf(os.Stderr, "Error: Insufficient permissions for %s\n", operation)
-			fmt.Fprintf(os.Stderr, "Your API key does not have the required permissions.\n")
-		case StatusNotFound:
-			fmt.Fprintf(os.Stderr, "Error: Resource not found for %s\n", operation)
-		case StatusTooManyRequests:
-			fmt.Fprintf(os.Stderr, "Error: Rate limit exceeded for %s\n", operation)
-			fmt.Fprintf(os.Stderr, "Please wait a moment and try again.\n")
-		case StatusInternalServerError:
-			fmt.Fprintf(os.Stderr, "Error: Server error during %s\n", operation)
-			if apiErr.RequestID != "" {
-				fmt.Fprintf(os.Stderr, "Please report this issue with request ID: %s\n", apiErr.RequestID)
-			}
-		default:
-			fmt.Fprintf(os.Stderr, "Error: %s failed: %s\n", operation, apiErr.Message)
-		}
-	} else {
+	apiErr, ok := err.(*APIError)
+	if !ok {
 		fmt.Fprintf(os.Stderr, "Error: %s failed: %v\n", operation, err)
+		return
+	}
+	switch apiErr.StatusCode {
+	case StatusUnauthorized:
+		fmt.Fprintf(os.Stderr, "Error: Authentication failed for %s\n", operation)
+		if apiErr.noAPIKey {
+			fmt.Fprintln(os.Stderr, apiErr.Message)
+		} else {
+			fmt.Fprintln(os.Stderr, "Please check your API key configuration.")
+		}
+		if apiErr.RequestID != "" {
+			fmt.Fprintf(os.Stderr, "Request ID: %s\n", apiErr.RequestID)
+		}
+	case StatusForbidden:
+		fmt.Fprintf(os.Stderr, "Error: Insufficient permissions for %s\n", operation)
+		fmt.Fprintf(os.Stderr, "Your API key does not have the required permissions.\n")
+	case StatusNotFound:
+		fmt.Fprintf(os.Stderr, "Error: Resource not found for %s\n", operation)
+	case StatusTooManyRequests:
+		fmt.Fprintf(os.Stderr, "Error: Rate limit exceeded for %s\n", operation)
+		fmt.Fprintf(os.Stderr, "Please wait a moment and try again.\n")
+	case StatusInternalServerError:
+		fmt.Fprintf(os.Stderr, "Error: Server error during %s\n", operation)
+		if apiErr.RequestID != "" {
+			fmt.Fprintf(os.Stderr, "Please report this issue with request ID: %s\n", apiErr.RequestID)
+		}
+	default:
+		fmt.Fprintf(os.Stderr, "Error: %s failed: %s\n", operation, apiErr.Message)
 	}
 }
 

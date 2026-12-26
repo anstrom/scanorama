@@ -46,7 +46,8 @@ that can be automatically discovered and scanned. You can configure discovery
 methods, enable/disable networks, and view network statistics.
 
 These commands talk to the running scanorama server over its API: the server
-must be up and SCANORAMA_API_KEY must be set.`,
+must be up. When it has authentication enabled, set SCANORAMA_API_KEY or
+SCANORAMA_API_KEY_FILE.`,
 	Example: `  scanorama networks list
   scanorama networks add --name "corp-lan" --cidr 192.168.1.0/24
   scanorama networks remove corp-lan
