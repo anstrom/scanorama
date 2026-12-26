@@ -24,13 +24,20 @@ redirect its stderr.
 ```bash
 # Create an API key (prints the secret once)
 scanorama apikeys create --name "my-key"
-# -> sk_live_abc123...
 
-export SCANORAMA_API_KEY=sk_live_abc123...
+# Keep the key in a file only you can read
+mkdir -p ~/.config/scanorama
+touch ~/.config/scanorama/api-key
+chmod 600 ~/.config/scanorama/api-key
+"${EDITOR:-nano}" ~/.config/scanorama/api-key   # paste the key, save
+export SCANORAMA_API_KEY_FILE="$HOME/.config/scanorama/api-key"
 
 scanorama apikeys list
 scanorama apikeys revoke <id>   # <id>: full ID, short ID as listed, or unique key prefix
 ```
+
+`SCANORAMA_API_KEY` and `SCANORAMA_CLI_API_KEY` take precedence over `SCANORAMA_API_KEY_FILE`
+when they are set.
 
 ### Networks & Exclusions
 
@@ -167,6 +174,9 @@ from different networks returns `422`.
 ### Example: Submit a Scan and Fetch Results
 
 ```bash
+# With a key file (see API Keys); skip this line if SCANORAMA_API_KEY is already set
+SCANORAMA_API_KEY=$(cat "$SCANORAMA_API_KEY_FILE")
+
 # Create a scan
 SCAN_ID=$(curl -s -X POST http://localhost:8080/api/v1/scans \
   -H "X-API-Key: $SCANORAMA_API_KEY" \

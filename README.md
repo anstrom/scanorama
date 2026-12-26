@@ -165,7 +165,7 @@ unknown hosts. It starts read-only. Inventory edits (`--allow-writes`), scans (`
 and private catalog changes (`--allow-catalog-writes`) each have a separate switch.
 
 ```bash
-claude mcp add scanorama --env SCANORAMA_API_KEY=sk_live_... \
+claude mcp add scanorama --env SCANORAMA_API_KEY_FILE="$HOME/.config/scanorama/api-key" \
   -- scanorama mcp --server https://scanorama.lan
 ```
 

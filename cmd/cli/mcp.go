@@ -45,7 +45,7 @@ they refuse to run against a server with authentication disabled.
 Private catalog tools require api.auth_enabled: true. To save a preview, set
 api.allow_catalog_writes: true on the server and pass --allow-catalog-writes here.
 --allow-scans adds start_host_scan, which sends traffic on the network.`,
-	Example: `  SCANORAMA_API_KEY=sk_... scanorama mcp --server https://scanorama.lan
+	Example: `  SCANORAMA_API_KEY_FILE=/path/to/api-key scanorama mcp --server https://scanorama.lan
   scanorama mcp --server https://scanorama.example.com --allow-writes`,
 	Args: cobra.NoArgs,
 	RunE: runMCP,
