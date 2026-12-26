@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { FilterBuilder } from "./filter-builder";
+import { loadFilterPresets, saveFilterPreset } from "../lib/filter-expr";
 import type { FilterGroup } from "../lib/filter-expr";
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -17,6 +18,8 @@ function makeGroup(overrides: Partial<FilterGroup> = {}): FilterGroup {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("FilterBuilder", () => {
+  beforeEach(() => localStorage.clear());
+
   // ── render ─────────────────────────────────────────────────────────────────
 
   it("renders the filter builder panel", () => {
@@ -391,6 +394,65 @@ describe("FilterBuilder", () => {
     await user.click(screen.getByRole("button", { name: "Filter presets" }));
     // The save button/link should appear since there is an active filter
     expect(screen.getByText(/save current filter/i)).toBeInTheDocument();
+  });
+
+  const unfinished: FilterGroup = {
+    op: "AND",
+    conditions: [
+      { field: "status", cmp: "is", value: "up" },
+      { field: "hostname", cmp: "contains", value: "" },
+    ],
+  };
+
+  it("saves a preset without its unfinished conditions", async () => {
+    const user = userEvent.setup();
+    render(<FilterBuilder value={unfinished} onApply={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "Filter presets" }));
+    await user.click(screen.getByText(/save current filter/i));
+    await user.type(screen.getByPlaceholderText("Preset name…"), "Up hosts{Enter}");
+
+    expect(loadFilterPresets().map((p) => [p.name, p.expr])).toEqual([["Up hosts", makeGroup()]]);
+  });
+
+  it("does not offer to save a filter with only unfinished conditions", async () => {
+    const user = userEvent.setup();
+    const group = makeGroup({
+      conditions: [{ field: "scan_count", cmp: "between", value: "1" }],
+    });
+    render(<FilterBuilder value={group} onApply={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "Filter presets" }));
+    expect(screen.queryByText(/save current filter/i)).not.toBeInTheDocument();
+  });
+
+  it("drops the unfinished conditions of a stored preset when loading it", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    saveFilterPreset("Up hosts", unfinished);
+    render(<FilterBuilder value={null} onApply={onApply} />);
+
+    await user.click(screen.getByRole("button", { name: "Filter presets" }));
+    await user.click(screen.getByText("Up hosts"));
+
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(makeGroup());
+    expect(screen.getAllByRole("combobox", { name: "Filter field" })).toHaveLength(1);
+  });
+
+  it("applies no filter when a stored preset has only unfinished conditions", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    saveFilterPreset(
+      "Empty",
+      makeGroup({ conditions: [{ field: "hostname", cmp: "contains", value: "" }] }),
+    );
+    render(<FilterBuilder value={null} onApply={onApply} />);
+
+    await user.click(screen.getByRole("button", { name: "Filter presets" }));
+    await user.click(screen.getByText("Empty"));
+
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(null);
+    expect(screen.getByRole("combobox", { name: "Filter field" })).toHaveValue("hostname");
   });
 
   // ── External value sync ───────────────────────────────────────────────────
