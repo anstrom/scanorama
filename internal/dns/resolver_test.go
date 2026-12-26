@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
@@ -388,66 +389,45 @@ func TestLookupHost_NormalisesCase(t *testing.T) {
 // TestLookupHost_Singleflight verifies that concurrent callers for the same
 // key share a single live lookup.
 func TestLookupHost_Singleflight(t *testing.T) {
-	database, _ := newMockDB(t)
-	r := newTestResolver(database, nil, nil)
+	synctest.Test(t, func(t *testing.T) {
+		r := newTestResolver(nil, nil, nil)
 
-	const goroutines = 10
-	var callCount atomic.Int32
-	started := make(chan struct{})
-	release := make(chan struct{})
+		const goroutines = 10
+		var callCount atomic.Int32
+		release := make(chan struct{})
 
-	var wg sync.WaitGroup
-	results := make([]string, goroutines)
-	errs := make([]error, goroutines)
+		var wg sync.WaitGroup
+		results := make([]string, goroutines)
+		errs := make([]error, goroutines)
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		vals, err := r.do("sf-test-key", func() ([]string, error) {
-			if callCount.Add(1) == 1 {
-				close(started)
-			}
-			<-release
-			return []string{"5.5.5.5"}, nil
-		})
-		errs[0] = err
-		if len(vals) > 0 {
-			results[0] = vals[0]
+		wg.Add(goroutines)
+		for i := 0; i < goroutines; i++ {
+			go func(idx int) {
+				defer wg.Done()
+				vals, err := r.do("sf-test-key", func() ([]string, error) {
+					callCount.Add(1)
+					<-release
+					return []string{"5.5.5.5"}, nil
+				})
+				errs[idx] = err
+				if len(vals) > 0 {
+					results[idx] = vals[0]
+				}
+			}(i)
 		}
-	}()
 
-	// Wait until the leader is in flight and r.calls["sf-test-key"] is populated.
-	<-started
+		// Wait until the leader is blocked on <-release and every follower is
+		// durably blocked inside r.do's singleflight WaitGroup.
+		synctest.Wait()
+		close(release)
+		wg.Wait()
 
-	var followersReady sync.WaitGroup
-	wg.Add(goroutines - 1)
-	followersReady.Add(goroutines - 1)
-	for i := 1; i < goroutines; i++ {
-		go func(idx int) {
-			defer wg.Done()
-			followersReady.Done()
-			vals, err := r.do("sf-test-key", func() ([]string, error) {
-				callCount.Add(1)
-				return []string{"5.5.5.5"}, nil
-			})
-			errs[idx] = err
-			if len(vals) > 0 {
-				results[idx] = vals[0]
-			}
-		}(i)
-	}
-
-	followersReady.Wait()
-	// Give follower goroutines time to enter r.do and wait on the in-flight call.
-	time.Sleep(25 * time.Millisecond)
-	close(release)
-	wg.Wait()
-
-	assert.Equal(t, int32(1), callCount.Load(), "concurrent callers for the same key must share one live call")
-	for i, err := range errs {
-		require.NoError(t, err, "goroutine %d should not error", i)
-		assert.Equal(t, "5.5.5.5", results[i])
-	}
+		assert.Equal(t, int32(1), callCount.Load(), "concurrent callers for the same key must share one live call")
+		for i, err := range errs {
+			require.NoError(t, err, "goroutine %d should not error", i)
+			assert.Equal(t, "5.5.5.5", results[i])
+		}
+	})
 }
 
 // ─── LookupAddr tests ─────────────────────────────────────────────────────────
