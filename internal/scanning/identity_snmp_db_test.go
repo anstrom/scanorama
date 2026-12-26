@@ -62,7 +62,9 @@ func TestSNMPCommunityOnWire(t *testing.T) {
 			_, err := database.ExecContext(ctx, "DELETE FROM host_snmp_data WHERE host_id = $1", host.ID)
 			require.NoError(t, err)
 			if tc.known {
-				require.NoError(t, snmp.UpsertSNMPData(ctx, &db.HostSNMPData{HostID: host.ID, CollectedAt: time.Now()}))
+				saved, err := snmp.UpsertSNMPData(ctx, addr, &db.HostSNMPData{HostID: host.ID, CollectedAt: time.Now()})
+				require.NoError(t, err)
+				require.True(t, saved)
 			}
 			scanType, ports, source := "udp", "161", db.ScanSourceScheduled
 			if tc.identity {

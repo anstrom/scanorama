@@ -27,6 +27,16 @@ var probeWrites = map[string]probeWrite{
 		},
 		`SELECT mdns_name IS NOT NULL OR mdns_model IS NOT NULL FROM hosts WHERE id = $1`,
 	},
+	"SNMP": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			sysName, uptime, ifCount := "switch", int64(1), 1
+			return NewSNMPRepository(database).UpsertSNMPData(ctx, ip, &HostSNMPData{
+				HostID: id, SysName: &sysName, SysUptime: &uptime, IfCount: &ifCount,
+				Interfaces: JSONB(`[{"name": "eth0"}]`),
+			})
+		},
+		`SELECT EXISTS (SELECT 1 FROM host_snmp_data WHERE host_id = $1)`,
+	},
 }
 
 func (w probeWrite) isStored(t *testing.T, database *DB, id uuid.UUID) bool {
@@ -114,5 +124,16 @@ func TestProbeWrites_WaitForATakeoverInProgress(t *testing.T) {
 				assert.Equal(t, !commit, w.isStored(t, database, id))
 			})
 		}
+	}
+}
+
+// requireHeld fails the test unless a conditional write of a probed answer found
+// the host at its address: requireHeld(t)(repo.UpsertSNMPData(...)).
+func requireHeld(t *testing.T) func(held bool, err error) {
+	t.Helper()
+	return func(held bool, err error) {
+		t.Helper()
+		require.NoError(t, err)
+		require.True(t, held, "the host must hold the address")
 	}
 }
