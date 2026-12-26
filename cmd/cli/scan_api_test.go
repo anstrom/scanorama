@@ -84,6 +84,7 @@ func TestScanRun_LiveHosts(t *testing.T) {
 	opts := &scanOptions{LiveHosts: true, OSFamily: "linux", ScanType: "connect"}
 	require.NoError(t, scanRun(client, &out, opts, fastScanWait))
 	assert.Equal(t, []any{"10.0.0.1"}, api.bodies["POST /scans"]["targets"])
+	assert.Equal(t, map[string]any{linux.IP: linux.ID}, api.bodies["POST /scans"]["target_host_ids"])
 }
 
 func TestScanRun_NoLiveHosts(t *testing.T) {
