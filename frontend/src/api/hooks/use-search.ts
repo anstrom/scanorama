@@ -1,23 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import type { components } from "../types";
 
-export interface SearchResultItem {
-  id: string;
-  label: string;
-  url: string;
-  type: string;
-}
-
-export interface SearchResults {
-  results: {
-    hosts?: SearchResultItem[];
-    networks?: SearchResultItem[];
-    scans?: SearchResultItem[];
-    profiles?: SearchResultItem[];
-  };
-  total: number;
-}
+export type SearchResultItem = components["schemas"]["db.SearchResult"];
+export type SearchResults = components["schemas"]["db.SearchResults"];
 
 const SEARCH_LIMIT = 10;
 
@@ -36,7 +23,7 @@ export function useSearch(query: string) {
         params: { query: { q: query, limit: SEARCH_LIMIT } },
       });
       if (error) throw new ApiError(response.status, error);
-      return data as SearchResults;
+      return data;
     },
     enabled,
     staleTime: 0,
