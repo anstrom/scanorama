@@ -112,6 +112,11 @@ type ScanResponse struct {
 	// OS fingerprint databases its results come from. Omitted for a scan that
 	// did not record it.
 	NmapVersion *string `json:"nmap_version,omitempty" example:"7.94SVN"`
+	// SkippedTargets are the targets nmap rejected, and why, in a scan that
+	// scanned others: a name that does not resolve, or an address nmap cannot
+	// use. The list is limited to 100; SkippedTargetCount counts every one.
+	SkippedTargets     []db.SkippedTarget `json:"skipped_targets"`
+	SkippedTargetCount int                `json:"skipped_target_count"`
 }
 
 // ScanResultsResponse represents one page of a scan's results.
@@ -854,6 +859,11 @@ func scanToScanResponse(scan *db.Scan) ScanResponse {
 	resp.ErrorMessage = scan.ErrorMessage
 	resp.PortsScanned = scan.PortsScanned
 	resp.NmapVersion = scan.NmapVersion
+	resp.SkippedTargets = scan.SkippedTargets
+	if resp.SkippedTargets == nil {
+		resp.SkippedTargets = []db.SkippedTarget{}
+	}
+	resp.SkippedTargetCount = scan.SkippedTargetCount
 	resp.Source = scan.Source
 	resp.NetworkID = scan.NetworkID
 	resp.HostsUp = scan.HostsUp

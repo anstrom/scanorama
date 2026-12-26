@@ -319,6 +319,41 @@ func TestScanHandler_GetScan_Mock(t *testing.T) {
 		assert.NotContains(t, resp, "nmap_version")
 	})
 
+	for name, tc := range map[string]struct {
+		stored []db.SkippedTarget
+		count  int
+		want   []any
+	}{
+		"reports the skipped targets": {
+			[]db.SkippedTarget{{Target: "nosuch.example", Reason: "host name does not resolve"}}, 1,
+			[]any{map[string]any{"target": "nosuch.example", "reason": "host name does not resolve"}},
+		},
+		"encodes no skipped targets as an empty list": {nil, 0, []any{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, store, ctrl := newScanHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			id := uuid.New()
+			scan := makeScan(id, "My Scan", "completed", "connect")
+			scan.SkippedTargets, scan.SkippedTargetCount = tc.stored, tc.count
+			store.EXPECT().
+				GetScan(gomock.Any(), id).
+				Return(scan, nil)
+
+			router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}", h.GetScan)
+			req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/scans/%s", id), nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusOK, w.Code)
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, tc.want, resp["skipped_targets"])
+			assert.Equal(t, float64(tc.count), resp["skipped_target_count"])
+		})
+	}
+
 	t.Run("encodes schedule_id as a UUID string", func(t *testing.T) {
 		h, store, ctrl := newScanHandlerWithMock(t)
 		defer ctrl.Finish()

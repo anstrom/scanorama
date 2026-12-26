@@ -12798,6 +12798,19 @@ const docTemplate = `{
                 }
             }
         },
+        "db.SkippedTarget": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "example": "host name does not resolve"
+                },
+                "target": {
+                    "type": "string",
+                    "example": "nosuch.example"
+                }
+            }
+        },
         "db.UpdateDeviceInput": {
             "type": "object",
             "properties": {
@@ -14773,6 +14786,16 @@ const docTemplate = `{
                 },
                 "schedule_id": {
                     "type": "string"
+                },
+                "skipped_target_count": {
+                    "type": "integer"
+                },
+                "skipped_targets": {
+                    "description": "SkippedTargets are the targets nmap rejected, and why, in a scan that\nscanned others: a name that does not resolve, or an address nmap cannot\nuse. The list is limited to 100; SkippedTargetCount counts every one.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.SkippedTarget"
+                    }
                 },
                 "source": {
                     "description": "Source is what started the scan; NetworkID is set for a scan started for\na network. HostsUp and OpenPorts summarize the result.",
