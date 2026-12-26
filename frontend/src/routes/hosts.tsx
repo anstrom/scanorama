@@ -544,7 +544,10 @@ export function HostsPage() {
             aria-label="Filter by vendor"
           />
 
-          <div className="flex items-center gap-2 sm:ml-auto">
+          {/* Wraps, or the buttons widen the whole bar past the page on phones.
+              Aligned to the end: the Export and Columns menus open to the left
+              and would be cut off at the start of a row. */}
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
             {/* Advanced filter toggle */}
             <button
               type="button"
