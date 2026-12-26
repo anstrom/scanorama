@@ -128,6 +128,54 @@ func TestRunScanWithContext_PortWriteFailureKeepsOtherHosts(t *testing.T) {
 	assert.Equal(t, []string{goodIP}, addresses, "NSE data is stored only for the host whose port batch committed")
 }
 
+// A scan that skipped a target completes and its record says which one, both
+// for a scan with a record already (started through the API) and for a
+// scheduled per-host scan, whose record RunScanWithContext creates.
+func TestRunScanWithContext_StoresSkippedTargets(t *testing.T) {
+	database := setupTestDB(t)
+
+	for name, tc := range map[string]struct {
+		ip        string
+		hasRecord bool
+	}{
+		"api":       {"10.48.51.4", true},
+		"scheduled": {"10.48.51.5", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			cleanupHost(t, database, tc.ip)
+			jobName := "skipped-targets-test-" + name
+			deleteNowAndAfter(t, database, jobName, `DELETE FROM scan_jobs WHERE execution_details->>'name' = $1`)
+			installFakeNmap(t, `echo 'Failed to resolve "nosuch.example".' >&2`+"\n"+fakeReport(1, tc.ip))
+
+			targets := []string{tc.ip, "nosuch.example"}
+			config := &ScanConfig{Name: jobName, Targets: targets, Ports: "22", ScanType: scanTypeConnect}
+			if tc.hasRecord {
+				details, err := db.RunDetails{Name: jobName, Targets: targets}.JSON()
+				require.NoError(t, err)
+				job := &db.ScanJob{ID: uuid.New(), Status: db.ScanJobStatusPending, ExecutionDetails: details}
+				require.NoError(t, db.NewScanJobRepository(database).Create(ctx, job))
+				config.ScanID = &job.ID
+			}
+
+			_, err := RunScanWithContext(ctx, config, database)
+			require.NoError(t, err)
+
+			var id uuid.UUID
+			require.NoError(t, database.GetContext(ctx, &id,
+				`SELECT id FROM scan_jobs WHERE execution_details->>'name' = $1`, jobName))
+			scan, err := db.NewScanRepository(database).GetScan(ctx, id)
+			require.NoError(t, err)
+			assert.Equal(t, []db.SkippedTarget{
+				{Target: "nosuch.example", Reason: "host name does not resolve"},
+			}, scan.SkippedTargets)
+			assert.Equal(t, 1, scan.SkippedTargetCount)
+			require.NotNil(t, scan.HostsUp)
+			assert.Equal(t, 1, *scan.HostsUp)
+		})
+	}
+}
+
 func storageTestHost(ip string, ports ...nmap.Port) nmap.Host {
 	return nmap.Host{
 		Status:    nmap.Status{State: db.HostStatusUp},

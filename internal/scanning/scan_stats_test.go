@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 func TestConvertNmapResults_NmapVersion(t *testing.T) {
@@ -44,6 +46,21 @@ func TestScanStatsJSON(t *testing.T) {
 			"duration_seconds": float64(90),
 			"nmap_version":     "7.94SVN",
 		}, raw)
+	})
+
+	t.Run("with skipped targets", func(t *testing.T) {
+		out, err := scanStatsJSON(&ScanResult{SkippedTargets: nmapexec.Skipped{
+			Targets: []nmapexec.SkippedTarget{{Target: "nosuch.example", Reason: "host name does not resolve"}},
+			Total:   3,
+		}})
+		require.NoError(t, err)
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal([]byte(out), &raw))
+		assert.Equal(t, []any{
+			map[string]any{"target": "nosuch.example", "reason": "host name does not resolve"},
+		}, raw["skipped_targets"])
+		assert.Equal(t, float64(3), raw["skipped_target_count"])
 	})
 
 	t.Run("preserves sub-second duration", func(t *testing.T) {
