@@ -239,6 +239,39 @@ func TestApplyOSData_SMBReplacesAnOlderNmapMatch(t *testing.T) {
 	assert.Equal(t, "smb", *dbHost.OSMethod)
 }
 
+// #1773: fields a new detection leaves empty must not keep the values of the
+// previous one. Each is an empty string, since CreateOrUpdate keeps the stored
+// value on nil.
+func TestApplyOSData_DetectionReplacesFamilyNameAndVersion(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		match      nmap.OSMatch
+		wantFamily string
+	}{
+		{"class without a version", nmap.OSMatch{Name: "lwIP 1.4.0 - 2.1", Accuracy: 95, Classes: []nmap.OSClass{
+			{Vendor: "lwIP", Family: "lwIP", Type: "specialized"},
+		}}, osfamily.Embedded},
+		{"no class", nmap.OSMatch{Name: "Unknown device", Accuracy: 90}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			family, name, version := osfamily.Windows, "Microsoft Windows 10 1709", "10"
+			dbHost := &db.Host{OSFamily: &family, OSName: &name, OSVersion: &version}
+			h := makeNmapHost("192.0.2.115", nil, []nmap.OSMatch{tt.match})
+			host := convertNmapHost(&h)
+			require.NotNil(t, host)
+
+			applyOSData(dbHost, host)
+
+			require.NotNil(t, dbHost.OSFamily)
+			assert.Equal(t, tt.wantFamily, *dbHost.OSFamily)
+			require.NotNil(t, dbHost.OSName)
+			assert.Equal(t, tt.match.Name, *dbHost.OSName)
+			require.NotNil(t, dbHost.OSVersion)
+			assert.Empty(t, *dbHost.OSVersion)
+		})
+	}
+}
+
 func TestApplyOSData_NoDetectionLeavesDetailsAlone(t *testing.T) {
 	existing := db.JSONB(`{"family":"Linux"}`)
 	family, version := "Linux", "5.X"
