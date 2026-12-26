@@ -117,6 +117,7 @@ func printStartupInfo(cfg *config.Config) {
 	if verbose {
 		fmt.Printf("API server configuration:\n")
 		fmt.Printf("  Address: %s\n", cfg.GetAPIAddress())
+		fmt.Printf("  TLS enabled: %t\n", cfg.API.TLS.Enabled)
 		fmt.Printf("  Auth enabled: %t\n", cfg.API.AuthEnabled)
 		fmt.Printf("  CORS enabled: %t\n", cfg.API.EnableCORS)
 		fmt.Printf("  Rate limiting: %t\n", cfg.API.RateLimitEnabled)
@@ -203,8 +204,8 @@ func runAPIServer(_ *cobra.Command, _ []string) error {
 // SYN/OS-detection scans should leave both fields empty.
 func announceAPIServer(cfg *config.Config, logger *logging.Logger) error {
 	fmt.Printf("API server started successfully on %s\n", cfg.GetAPIAddress())
-	fmt.Printf("Health check: http://%s/api/v1/health\n", cfg.GetAPIAddress())
-	fmt.Printf("API documentation: http://%s/\n", cfg.GetAPIAddress())
+	fmt.Printf("Health check: %s/api/v1/health\n", cfg.GetAPIURL())
+	fmt.Printf("API documentation: %s/\n", cfg.GetAPIURL())
 
 	printAPIEndpoints()
 

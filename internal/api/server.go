@@ -4,12 +4,14 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -42,7 +44,9 @@ const (
 
 // Server represents the API server.
 type Server struct {
-	httpServer      *http.Server
+	httpServer *http.Server
+	// certificate is presented to HTTPS clients; nil when TLS is disabled.
+	certificate     atomic.Pointer[tls.Certificate]
 	router          *mux.Router
 	config          *config.Config
 	database        *db.DB
@@ -80,7 +84,7 @@ type Server struct {
 	workersRunning bool
 	// listener is bound by Listen ahead of Start, which takes it over;
 	// listened records that Listen was used, so Start never silently rebinds
-	// after Stop released the listener; boundAddr is what Listen bound.
+	// after Stop released the listener; boundAddr is what Listen or Start bound.
 	listener  net.Listener
 	listened  bool
 	boundAddr string
@@ -157,7 +161,7 @@ func DefaultConfig() Config {
 }
 
 // New creates a new API server instance.
-func New(cfg *config.Config, database *db.DB) (*Server, error) {
+func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 	oui.Init("") // load the vendor table now so the log names its sources up front, not mid-Start
 	rb := logging.NewRingBuffer(0)
 	wrappedLogger := slog.New(logging.TeeHandler(logging.Default().Handler(), rb.Handler()))
@@ -177,6 +181,10 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 	trustedProxies, err := middleware.ParseTrustedProxies(apiConfig.TrustedProxies)
 	if err != nil {
 		return nil, fmt.Errorf("api.trusted_proxies: %w", err)
+	}
+	certificate, err := serverCertificate(&cfg.API.TLS, opts, logger)
+	if err != nil {
+		return nil, err
 	}
 
 	// Create the discovery engine so API-triggered jobs actually run nmap.
@@ -235,6 +243,10 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 		WriteTimeout:   apiConfig.WriteTimeout,
 		IdleTimeout:    apiConfig.IdleTimeout,
 		MaxHeaderBytes: apiConfig.MaxHeaderBytes,
+		ErrorLog:       newHTTPErrorLog(logger),
+	}
+	if certificate != nil {
+		server.useCertificate(certificate)
 	}
 
 	// Recover any jobs left in 'running' by a previous crash or restart.
@@ -327,18 +339,14 @@ func (s *Server) Start(ctx context.Context) error {
 
 	s.logger.Info("Starting API server",
 		"address", s.httpServer.Addr,
+		"tls", s.httpServer.TLSConfig != nil,
 		"read_timeout", s.httpServer.ReadTimeout,
 		"write_timeout", s.httpServer.WriteTimeout)
 
 	// Start server in goroutine
 	errChan := make(chan error, 1)
 	go func() {
-		var err error
-		if ln != nil {
-			err = s.httpServer.Serve(ln)
-		} else {
-			err = s.httpServer.ListenAndServe()
-		}
+		err := s.serve(ln)
 		// Mark as not running when server stops for any reason
 		s.mu.Lock()
 		s.running = false
@@ -547,8 +555,8 @@ func (s *Server) Listen() error {
 	return nil
 }
 
-// BoundAddress returns the address Listen bound (with the real port when the
-// configured one was 0), or "" when Listen has not succeeded.
+// BoundAddress returns the address Listen or Start bound (with the real port
+// when the configured one was 0), or "" when neither has succeeded.
 func (s *Server) BoundAddress() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

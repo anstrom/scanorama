@@ -954,14 +954,12 @@ func validateTLSConfig(cfg *TLSConfig) *ValidationResult {
 	}
 
 	if cfg.CAFile != "" {
-		cleaned := filepath.Clean(cfg.CAFile)
-		if strings.Contains(cleaned, "..") {
-			result.addError(
-				section, "tls.ca_file",
-				"CA file path contains"+
-					" directory traversal",
-			)
-		}
+		result.addError(
+			section, "tls.ca_file",
+			"client certificate authentication is not supported,"+
+				" remove this setting; clients that need a private"+
+				" CA use SCANORAMA_CA_FILE",
+		)
 	}
 
 	return result
