@@ -638,6 +638,11 @@ func TestRuleMatchesTransition_Tag(t *testing.T) {
 	assert.True(t, ruleMatchesTransition(rule, withTag))
 	assert.False(t, ruleMatchesTransition(rule, withoutTag))
 	assert.False(t, ruleMatchesTransition(rule, noTags))
+
+	// Host tags are stored in lowercase; a rule keeps the tag as it was typed.
+	mixed := " Web "
+	assert.True(t, ruleMatchesTransition(&db.AlertRule{Tag: &mixed}, withTag))
+	assert.False(t, ruleMatchesTransition(&db.AlertRule{Tag: &mixed}, withoutTag))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
