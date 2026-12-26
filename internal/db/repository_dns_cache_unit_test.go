@@ -129,12 +129,12 @@ func TestDNSCacheRepository_Replace(t *testing.T) {
 		values := []string{"192.0.2.1", "192.0.2.2"}
 		expectLocked(mock, "forward", "example.org")
 		mock.ExpectExec(statement).
-			WithArgs("forward", "example.org", pq.Array(values), 3600, nil).
+			WithArgs("forward", "example.org", pq.Array(values), 3600, nil, 3600).
 			WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectCommit()
 
 		require.NoError(t, NewDNSCacheRepository(database).Replace(context.Background(), &DNSCacheAnswer{
-			Direction: "forward", LookupKey: "example.org", Values: values, TTLSeconds: 3600,
+			Direction: "forward", LookupKey: "example.org", Values: values, TTLSeconds: 3600, MaxTTLSeconds: 3600,
 		}))
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -143,12 +143,12 @@ func TestDNSCacheRepository_Replace(t *testing.T) {
 		database, mock := newMockDB(t)
 		expectLocked(mock, "reverse", "192.0.2.1")
 		mock.ExpectExec(statement).
-			WithArgs("reverse", "192.0.2.1", pq.Array([]string{""}), 60, lastErr).
+			WithArgs("reverse", "192.0.2.1", pq.Array([]string{""}), 60, lastErr, 600).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 
 		require.NoError(t, NewDNSCacheRepository(database).Replace(context.Background(), &DNSCacheAnswer{
-			Direction: "reverse", LookupKey: "192.0.2.1", TTLSeconds: 60, LastError: &lastErr,
+			Direction: "reverse", LookupKey: "192.0.2.1", TTLSeconds: 60, MaxTTLSeconds: 600, LastError: &lastErr,
 		}))
 		require.NoError(t, mock.ExpectationsWereMet())
 	})

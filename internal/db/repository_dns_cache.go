@@ -24,13 +24,15 @@ type DNSCacheEntry struct {
 }
 
 // DNSCacheAnswer is the complete result of one lookup. Without Values the key
-// has no records or, with a LastError, the lookup failed.
+// has no records or, with a LastError, the lookup failed. The TTL of such an
+// answer doubles each time it follows an expired one, up to MaxTTLSeconds.
 type DNSCacheAnswer struct {
-	Direction  string
-	LookupKey  string
-	Values     []string
-	TTLSeconds int
-	LastError  *string
+	Direction     string
+	LookupKey     string
+	Values        []string
+	TTLSeconds    int
+	MaxTTLSeconds int
+	LastError     *string
 }
 
 // DNSCacheRepository stores and retrieves cached DNS lookups.
@@ -103,6 +105,10 @@ func (r *DNSCacheRepository) query(
 // answer does not contain are deleted, the others are inserted or refreshed.
 // One statement does both, so readers never see a partial answer. Writers of the
 // same key take turns, so the rows of two answers never mix.
+//
+// An answer without values doubles the TTL of an expired one before it, and
+// keeps the TTL of one that has not expired, which a concurrent lookup stored.
+// An answer with values deletes that row, so the next one starts over.
 func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer) error {
 	// The lock is a statement of its own: the next one then sees the rows that
 	// the previous holder committed.
@@ -119,7 +125,12 @@ func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer
 		FROM unnest($3::text[]) AS v
 		ON CONFLICT ON CONSTRAINT uq_dns_cache_entry DO UPDATE SET
 		    resolved_at  = EXCLUDED.resolved_at,
-		    ttl_seconds  = EXCLUDED.ttl_seconds,
+		    ttl_seconds  = CASE
+		        WHEN EXCLUDED.resolved_value <> '' THEN EXCLUDED.ttl_seconds
+		        WHEN dns_cache.resolved_at + (dns_cache.ttl_seconds * interval '1 second') > NOW()
+		            THEN GREATEST(EXCLUDED.ttl_seconds, LEAST(dns_cache.ttl_seconds, $6::int))
+		        ELSE GREATEST(EXCLUDED.ttl_seconds, LEAST(dns_cache.ttl_seconds * 2, $6::int))
+		        END,
 		    last_error   = EXCLUDED.last_error`
 
 	values := answer.Values
@@ -136,6 +147,7 @@ func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer
 	}
 	if _, err := tx.ExecContext(ctx, query,
 		answer.Direction, answer.LookupKey, pq.Array(values), answer.TTLSeconds, answer.LastError,
+		answer.MaxTTLSeconds,
 	); err != nil {
 		return fmt.Errorf("replace dns cache entries: %w", err)
 	}
