@@ -10,6 +10,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Ullaakut/nmap/v3"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -56,8 +57,7 @@ func TestConvertNmapHost_AmbiguousFamilies(t *testing.T) {
 			assert.Empty(t, host.OSVersion)
 			assert.Empty(t, host.OSDeviceClass)
 
-			// A rescan must replace the old phone guess. A nil pointer would
-			// leave the column untouched in CreateOrUpdate.
+			// A rescan must replace the old phone guess.
 			family, version := phone.Family, phone.OSGeneration
 			row := &db.Host{OSFamily: &family, OSVersion: &version, OSDetails: db.JSONB(`{"device_class":"phone"}`)}
 			applyOSData(row, host)
@@ -134,24 +134,20 @@ func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
 	host := convertNmapHost(&h)
 	require.NotNil(t, host)
 	family, version := "Windows", "10"
-	row := &db.Host{OSFamily: &family, OSVersion: &version}
+	row := &db.Host{ID: uuid.New(), OSFamily: &family, OSVersion: &version}
 
-	// Empty strings clear the old guess on conflict. NULL would retain it.
+	// Empty strings clear the old guess.
 	anyArg := sqlmock.AnyArg()
-	mock.ExpectQuery(`ON CONFLICT .*ELSE NULLIF\(COALESCE\(\?, hosts.os_family\), ''\) END`+
-		`.*ELSE NULLIF\(COALESCE\(\?, hosts.os_version\), ''\) END`).
-		WithArgs(anyArg, anyArg, anyArg, anyArg, anyArg,
-			"", name, "", nil, anyArg, "nmap", anyArg,
-			anyArg, anyArg, anyArg, anyArg,
-			"", name, "").
-		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
+	mock.ExpectExec(`UPDATE hosts SET .*ELSE NULLIF\(\$2, ''\) END.*ELSE NULLIF\(\$4, ''\) END`).
+		WithArgs(row.ID, "", name, "", nil, "nmap", anyArg, anyArg).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 // The OS write leaves the MAC and vendor out: the host as UpsertForScan read
-// it may be stale, and nil keeps the stored MAC, vendor and mac_source.
+// it may be stale.
 func TestPersistOSData_LeavesMACAndVendorOut(t *testing.T) {
 	database, mock, cleanup := newMockScanDB(t)
 	defer cleanup()
@@ -159,16 +155,13 @@ func TestPersistOSData_LeavesMACAndVendorOut(t *testing.T) {
 	mac, err := net.ParseMAC("bc:24:11:00:00:01")
 	require.NoError(t, err)
 	vendor := "Proxmox Server Solutions GmbH"
-	row := &db.Host{MACAddress: &db.MACAddr{HardwareAddr: mac}, Vendor: &vendor}
+	row := &db.Host{ID: uuid.New(), MACAddress: &db.MACAddr{HardwareAddr: mac}, Vendor: &vendor}
 	host := &Host{Address: "192.168.0.115", OSName: "Linux 6.1", OSFamily: "linux"}
 
 	anyArg := sqlmock.AnyArg()
-	mock.ExpectQuery(`ON CONFLICT`).
-		WithArgs(anyArg, anyArg, anyArg, nil, nil,
-			"linux", "Linux 6.1", anyArg, anyArg, anyArg, anyArg, anyArg,
-			anyArg, anyArg, anyArg, anyArg,
-			"linux", "Linux 6.1", anyArg).
-		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
+	mock.ExpectExec(`UPDATE hosts SET os_family`).
+		WithArgs(row.ID, "linux", "Linux 6.1", "", nil, nil, anyArg, anyArg).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -243,8 +236,7 @@ func TestApplyOSData_SMBReplacesAnOlderNmapMatch(t *testing.T) {
 }
 
 // #1773: fields a new detection leaves empty must not keep the values of the
-// previous one. Each is an empty string, since CreateOrUpdate keeps the stored
-// value on nil.
+// previous one. Each is an empty string, which UpdateDetectedOS stores as NULL.
 func TestApplyOSData_DetectionReplacesFamilyNameAndVersion(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
@@ -272,6 +264,25 @@ func TestApplyOSData_DetectionReplacesFamilyNameAndVersion(t *testing.T) {
 			require.NotNil(t, dbHost.OSVersion)
 			assert.Empty(t, *dbHost.OSVersion)
 		})
+	}
+}
+
+// #1941: an OS was detected when nmap was done with the host, which for one of
+// many targets can be long before its result is stored.
+func TestApplyOSData_DetectionTime(t *testing.T) {
+	end := time.Now().Add(-time.Hour).Truncate(time.Second)
+	h := makeNmapHost("192.0.2.115", nil, []nmap.OSMatch{{Name: "Linux 6.1", Accuracy: 95}})
+	h.EndTime = nmap.Timestamp(end)
+	dbHost := &db.Host{}
+	applyOSData(dbHost, convertNmapHost(&h))
+	assert.Equal(t, &end, dbHost.OSDetectedAt)
+
+	for name, unreported := range map[string]time.Time{"no endtime": {}, "endtime 0": time.Unix(0, 0)} {
+		h.EndTime = nmap.Timestamp(unreported)
+		before := time.Now()
+		applyOSData(dbHost, convertNmapHost(&h))
+		require.NotNil(t, dbHost.OSDetectedAt, name)
+		assert.WithinRange(t, *dbHost.OSDetectedAt, before, time.Now(), name)
 	}
 }
 

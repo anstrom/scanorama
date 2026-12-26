@@ -785,6 +785,9 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	// attribute was absent in the XML (host was down or timing not reported).
 	start := time.Time(h.StartTime)
 	end := time.Time(h.EndTime)
+	if end.Unix() > 0 { // An endtime of 0 is no time either.
+		host.observedAt = end
+	}
 	if !start.IsZero() && !end.IsZero() && end.After(start) {
 		ms := int(end.Sub(start).Milliseconds())
 		host.ScanDurationMs = &ms
@@ -1355,37 +1358,41 @@ func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UU
 	return portScans, nil
 }
 
-// persistOSData writes OS detection fields from a scan Host onto the db.Host record.
+// persistOSData stores the OS a scan detected on the host it read as dbHost.
 //
-// dbHost's MAC and vendor are as UpsertForScan read them, and a router ARP
-// update or a resolved MAC conflict may have changed them since. The write
-// leaves them out, so CreateOrUpdate keeps the stored MAC, vendor and
-// mac_source rather than restoring the old MAC as a local sighting. It leaves
-// the hostname out too, which a user or DNS enrichment may have changed.
+// dbHost only says which host that is. Its values are as UpsertForScan read
+// them and may have changed since, so none of them is written back. An OS that
+// a scan detected later stays.
 func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.Host, host *Host) {
-	applyOSData(dbHost, host)
-	write := *dbHost
-	write.MACAddress, write.Vendor, write.Hostname = nil, nil, nil
-	if updateErr := hostRepo.CreateOrUpdate(ctx, &write); updateErr != nil {
+	detected := &db.Host{ID: dbHost.ID}
+	applyOSData(detected, host)
+	stored, err := hostRepo.UpdateDetectedOS(ctx, detected)
+	if err != nil {
 		logging.Warn("Failed to update OS detection data for host",
-			"address", host.Address, "error", updateErr)
+			"address", host.Address, "error", err)
 		return
 	}
-	dbHost.FirstSeen, dbHost.LastSeen = write.FirstSeen, write.LastSeen
+	if !stored {
+		logging.Debug("Not storing detected OS: a later detection is stored or the host is gone",
+			"address", host.Address, "id", dbHost.ID.String())
+	}
 }
 
 // applyOSData copies the OS detection fields of a scan Host onto dbHost.
 // A detection replaces the family, name and version together, so an empty one
-// clears what the previous detection left: CreateOrUpdate stores NULL for an
-// empty string, keeps the stored value on nil, and protects manual overrides
-// separately. Without a detection the stored values are left alone.
+// clears what the previous detection left: UpdateDetectedOS stores NULL for an
+// empty string and protects manual overrides separately. Without a detection
+// dbHost's values are left alone.
 func applyOSData(dbHost *db.Host, host *Host) {
 	if host.OSFamily != "" || host.OSName != "" || len(host.ambiguousClasses) > 0 {
 		dbHost.OSFamily = &host.OSFamily
 		dbHost.OSName = &host.OSName
 		dbHost.OSVersion = &host.OSVersion
-		now := time.Now()
-		dbHost.OSDetectedAt = &now
+		detectedAt := host.observedAt
+		if detectedAt.IsZero() {
+			detectedAt = time.Now()
+		}
+		dbHost.OSDetectedAt = &detectedAt
 	}
 	if host.OSAccuracy > 0 {
 		dbHost.OSConfidence = &host.OSAccuracy

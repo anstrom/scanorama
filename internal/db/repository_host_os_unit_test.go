@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
@@ -101,6 +102,36 @@ func TestCreateOrUpdate_KeepsAUsersOS(t *testing.T) {
 
 	require.NoError(t, NewHostRepository(db).CreateOrUpdate(context.Background(), &Host{}))
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestUpdateDetectedOS_Errors(t *testing.T) {
+	for name, result := range map[string]func(*sqlmock.ExpectedExec){
+		"update fails": func(e *sqlmock.ExpectedExec) { e.WillReturnError(sql.ErrConnDone) },
+		"no count of changes": func(e *sqlmock.ExpectedExec) {
+			e.WillReturnResult(sqlmock.NewErrorResult(sql.ErrConnDone))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			result(mock.ExpectExec(`UPDATE hosts SET os_family`))
+
+			now := time.Now()
+			stored, err := NewHostRepository(db).UpdateDetectedOS(context.Background(),
+				&Host{ID: uuid.New(), OSDetectedAt: &now})
+			require.Error(t, err)
+			assert.False(t, stored)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestUpdateDetectedOS_NeedsDetectionTime(t *testing.T) {
+	db, mock := newMockDB(t)
+
+	stored, err := NewHostRepository(db).UpdateDetectedOS(context.Background(), &Host{ID: uuid.New()})
+	require.ErrorContains(t, err, "no detection time")
+	assert.False(t, stored)
+	assert.NoError(t, mock.ExpectationsWereMet(), "nothing is written")
 }
 
 func TestConfirmOS_DBError(t *testing.T) {

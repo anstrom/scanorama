@@ -88,20 +88,21 @@ func TestStoreHostResults_OSDetectedAt(t *testing.T) {
 		require.NoError(t, err)
 		return get()
 	}
-	// requireDetected scans with a detection and checks that it is timed.
-	requireDetected := func(host Host, msg string) time.Time {
-		t.Helper()
-		before := time.Now()
-		got := scan(host)
-		require.NotNil(t, got.OSDetectedAt, msg)
-		// PostgreSQL stores microseconds.
-		assert.WithinRange(t, *got.OSDetectedAt, before.Truncate(time.Microsecond), time.Now(), msg)
-		return *got.OSDetectedAt
-	}
 	requireTime := func(want time.Time, host *db.Host, msg string) {
 		t.Helper()
 		require.NotNil(t, host.OSDetectedAt, msg)
 		assert.True(t, want.Equal(*host.OSDetectedAt), "%s: want %s, got %s", msg, want, host.OSDetectedAt)
+	}
+	// requireDetected scans with a detection, a minute after the previous one,
+	// and checks that its time is stored. The times are well in the past, so
+	// that the database's clock may differ from this one's.
+	observedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	requireDetected := func(host Host, msg string) time.Time {
+		t.Helper()
+		observedAt = observedAt.Add(time.Minute)
+		host.observedAt = observedAt
+		requireTime(observedAt, scan(host), msg)
+		return observedAt
 	}
 	ports := Host{Ports: []Port{{Number: 22, Protocol: "tcp", State: "open"}}}
 	linux := Host{OSName: "Linux 6.1", OSFamily: "Linux", OSAccuracy: 95, OSMethod: osMethodNmap}
@@ -111,7 +112,6 @@ func TestStoreHostResults_OSDetectedAt(t *testing.T) {
 	first := requireDetected(linux, "first detection")
 	requireTime(first, scan(ports), "a scan that detects no OS")
 	second := requireDetected(windows, "a later detection")
-	assert.True(t, second.After(first))
 
 	id := get().ID
 	_, err := hostRepo.ConfirmOS(ctx, id, db.SeenOS{Family: "Windows", Name: "Windows 10"})
