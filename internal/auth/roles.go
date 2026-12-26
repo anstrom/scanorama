@@ -100,6 +100,9 @@ func ValidateRoleName(name string) error {
 
 // ValidateRoleDescription validates a role description
 func ValidateRoleDescription(description string) error {
+	if !utf8.ValidString(description) {
+		return fmt.Errorf("role description is not valid UTF-8")
+	}
 	if utf8.RuneCountInString(description) > MaxRoleDescLength {
 		return fmt.Errorf("role description must be at most %d characters", MaxRoleDescLength)
 	}
