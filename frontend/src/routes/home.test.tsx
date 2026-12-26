@@ -889,6 +889,30 @@ describe("HomePage breakdowns", () => {
     );
   });
 
+  it("lists every OS family, with unknown last", async () => {
+    const families = ["Linux", "Windows", "macOS", "iOS", "Android", "BSD", "Embedded", "Other"];
+    mockQuery(
+      useStatsSummary,
+      summary({
+        hosts_by_os_family: [
+          { family: "Unknown", count: 50 },
+          ...families.map((family, i) => ({ family, count: 20 - i })),
+        ],
+      }),
+    );
+    await renderWithRouter(<HomePage />);
+    const names = section("Operating systems")
+      .getAllByRole("link")
+      .map((l) => l.getAttribute("aria-label"));
+    expect(names).toEqual([
+      ...families.map((family, i) => `${20 - i} hosts with OS family ${family}`),
+      "50 hosts with unknown OS family",
+    ]);
+    expect(linkTarget("50 hosts with unknown OS family").filter).toEqual(
+      and(is("os_family", "Unknown")),
+    );
+  });
+
   it("shows the scans of each day", async () => {
     await renderWithRouter(<HomePage />);
     const perDay = section("Scans per day");

@@ -21,7 +21,7 @@ import (
 // field returns the zero value, so a test sets only what it cares about.
 type mockStatsStore struct {
 	hostsByStatusFn     func(ctx context.Context) (map[string]int, error)
-	topOSFamiliesFn     func(ctx context.Context) ([]db.OSFamilyCount, error)
+	hostsByOSFamilyFn   func(ctx context.Context) ([]db.OSFamilyCount, error)
 	topOpenPortsFn      func(ctx context.Context) ([]db.PortCount, error)
 	staleHostCountFn    func(ctx context.Context) (int, error)
 	avgScanDurationFn   func(ctx context.Context) (float64, error)
@@ -36,11 +36,11 @@ func (m *mockStatsStore) HostsByStatus(ctx context.Context) (map[string]int, err
 	return m.hostsByStatusFn(ctx)
 }
 
-func (m *mockStatsStore) TopOSFamilies(ctx context.Context) ([]db.OSFamilyCount, error) {
-	if m.topOSFamiliesFn == nil {
+func (m *mockStatsStore) HostsByOSFamily(ctx context.Context) ([]db.OSFamilyCount, error) {
+	if m.hostsByOSFamilyFn == nil {
 		return nil, nil
 	}
-	return m.topOSFamiliesFn(ctx)
+	return m.hostsByOSFamilyFn(ctx)
 }
 
 func (m *mockStatsStore) TopOpenPorts(ctx context.Context) ([]db.PortCount, error) {
@@ -84,7 +84,7 @@ func fullStatsStore() *mockStatsStore {
 		hostsByStatusFn: func(context.Context) (map[string]int, error) {
 			return map[string]int{"up": 10, "down": 3}, nil
 		},
-		topOSFamiliesFn: func(context.Context) ([]db.OSFamilyCount, error) {
+		hostsByOSFamilyFn: func(context.Context) ([]db.OSFamilyCount, error) {
 			return []db.OSFamilyCount{{Family: "Linux", Count: 8}, {Family: "Windows", Count: 5}}, nil
 		},
 		topOpenPortsFn: func(context.Context) ([]db.PortCount, error) {
@@ -167,7 +167,7 @@ func TestStatsHandler_GetStatsSummary_StoreErrors(t *testing.T) {
 			m.hostsByStatusFn = func(context.Context) (map[string]int, error) { return nil, errStore }
 		},
 		"os families": func(m *mockStatsStore) {
-			m.topOSFamiliesFn = func(context.Context) ([]db.OSFamilyCount, error) { return nil, errStore }
+			m.hostsByOSFamilyFn = func(context.Context) ([]db.OSFamilyCount, error) { return nil, errStore }
 		},
 		"top ports": func(m *mockStatsStore) {
 			m.topOpenPortsFn = func(context.Context) ([]db.PortCount, error) { return nil, errStore }

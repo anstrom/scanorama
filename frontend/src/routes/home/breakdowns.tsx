@@ -5,12 +5,12 @@ import { useScanActivity } from "../../api/hooks/use-scans";
 import { Skeleton } from "../../components/skeleton";
 import { deviceTypeLabel, toDeviceType } from "../../lib/device-types";
 import { hostsFilter, openPortHostsFilter } from "../../lib/filter-expr";
+import { OS_UNKNOWN } from "../hosts/list-filters";
 import { EmptyText, LoadError } from "./parts";
 import { ScanActivityChart } from "./scan-activity-chart";
 import { plural } from "./text";
 
 const TOP_TYPES = 6;
-const TOP_FAMILIES = 6;
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -132,13 +132,23 @@ function deviceTypeRows(counts: DeviceTypeCount[]): CountRow[] {
   return rows;
 }
 
+/**
+ * Every OS family, then the hosts without one. There are only a few families,
+ * so none is left out and the counts add up to the hosts.
+ */
 function osRows(summary: StatsSummary | undefined): CountRow[] {
-  return (summary?.hosts_by_os_family ?? []).slice(0, TOP_FAMILIES).map(({ family, count }) => ({
+  const counts = summary?.hosts_by_os_family ?? [];
+  const known = counts.filter((c) => c.family !== OS_UNKNOWN);
+  const unknown = counts.filter((c) => c.family === OS_UNKNOWN);
+  return [...known, ...unknown].map(({ family, count }) => ({
     key: family,
     label: family,
     count,
     filter: hostsFilter({ field: "os_family", cmp: "is", value: family }),
-    name: `${plural(count, "host")} with OS family ${family}`,
+    name:
+      family === OS_UNKNOWN
+        ? `${plural(count, "host")} with unknown OS family`
+        : `${plural(count, "host")} with OS family ${family}`,
   }));
 }
 

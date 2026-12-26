@@ -10603,7 +10603,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns aggregated statistics including host counts by status, OS family and\ndevice type, top open ports, stale host count, average scan duration, average\nknowledge score, and the distribution of knowledge scores across four bands.",
+                "description": "Returns aggregated statistics including host counts by status, OS family and\ndevice type, top open ports, stale host count, average scan duration, average\nknowledge score, and the distribution of knowledge scores across four bands.\nEvery host is counted by OS family; hosts without one count as \"Unknown\".",
                 "produces": [
                     "application/json"
                 ],
@@ -15380,6 +15380,7 @@ const docTemplate = `{
                     }
                 },
                 "hosts_by_os_family": {
+                    "description": "HostsByOSFamily counts hosts per OS family, largest first. Every host is\ncounted: those without a family count as \"Unknown\".",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.OSFamilyCount"

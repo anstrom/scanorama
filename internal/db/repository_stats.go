@@ -76,16 +76,18 @@ func (r *StatsRepository) HostsByStatus(ctx context.Context) (map[string]int, er
 	return out, nil
 }
 
-// TopOSFamilies returns the ten most common OS families, largest first. Hosts
-// with no OS family are left out.
-func (r *StatsRepository) TopOSFamilies(ctx context.Context) ([]OSFamilyCount, error) {
+// HostsByOSFamily returns the number of hosts in each OS family, largest
+// first. Hosts without one count as OSFamilyUnknown, as the os filter of the
+// host list matches them.
+func (r *StatsRepository) HostsByOSFamily(ctx context.Context) ([]OSFamilyCount, error) {
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 
+	// filterColOSFamilyOrUnknown is a compile-time constant; the query takes no input.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT os_family, COUNT(*) as cnt FROM hosts
-		WHERE os_family IS NOT NULL AND os_family != ''
-		GROUP BY os_family ORDER BY cnt DESC LIMIT 10`)
+		`SELECT `+filterColOSFamilyOrUnknown+` AS family, COUNT(*) AS cnt FROM hosts h
+		GROUP BY 1 ORDER BY cnt DESC, family`)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by OS family: %w", err)
 	}

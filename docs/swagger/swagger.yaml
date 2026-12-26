@@ -3126,6 +3126,9 @@ definitions:
           $ref: '#/definitions/handlers.DeviceTypeCount'
         type: array
       hosts_by_os_family:
+        description: |-
+          HostsByOSFamily counts hosts per OS family, largest first. Every host is
+          counted: those without a family count as "Unknown".
         items:
           $ref: '#/definitions/handlers.OSFamilyCount'
         type: array
@@ -11558,6 +11561,7 @@ paths:
         Returns aggregated statistics including host counts by status, OS family and
         device type, top open ports, stale host count, average scan duration, average
         knowledge score, and the distribution of knowledge scores across four bands.
+        Every host is counted by OS family; hosts without one count as "Unknown".
       operationId: getStatsSummary
       produces:
       - application/json
