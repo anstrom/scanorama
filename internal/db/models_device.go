@@ -37,18 +37,21 @@ type DeviceKnownName struct {
 }
 
 // AttachedHostSummary is the lightweight host view embedded in DeviceDetail.
-// It contains only the columns populated by listAttachedHosts — using the full
+// It contains only the columns populated by listAttachedHosts, and the display
+// name — using the full
 // Host type would serialize misleading zero values for unscanned fields.
 type AttachedHostSummary struct {
-	ID         uuid.UUID `json:"id"`
-	IPAddress  IPAddr    `json:"ip_address"`
-	MACAddress *MACAddr  `json:"mac_address,omitempty"`
-	Hostname   *string   `json:"hostname,omitempty"`
-	Status     string    `json:"status"`
-	OSFamily   *string   `json:"os_family,omitempty"`
-	Vendor     *string   `json:"vendor,omitempty"`
-	FirstSeen  time.Time `json:"first_seen"`
-	LastSeen   time.Time `json:"last_seen"`
+	ID        uuid.UUID `json:"id"`
+	IPAddress IPAddr    `json:"ip_address"`
+	HostName
+	MACAddress *MACAddr `json:"mac_address,omitempty"`
+	// Hostname is the stored hostname, which may not be the display name.
+	Hostname  *string   `json:"hostname,omitempty"`
+	Status    string    `json:"status"`
+	OSFamily  *string   `json:"os_family,omitempty"`
+	Vendor    *string   `json:"vendor,omitempty"`
+	FirstSeen time.Time `json:"first_seen"`
+	LastSeen  time.Time `json:"last_seen"`
 	// DeviceType is the host's device type; "unknown" when unclassified.
 	//nolint:lll // the enum list is one struct tag
 	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"`

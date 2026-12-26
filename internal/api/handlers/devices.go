@@ -11,11 +11,13 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // DeviceHandler handles HTTP requests for device identity management.
 type DeviceHandler struct {
 	svc     DeviceServicer
+	names   *services.HostNamer
 	logger  *slog.Logger
 	metrics *metrics.Registry
 }
@@ -27,6 +29,12 @@ func NewDeviceHandler(svc DeviceServicer, logger *slog.Logger, m *metrics.Regist
 		logger:  logger.With("handler", "device"),
 		metrics: m,
 	}
+}
+
+// WithHostNames sets what resolves the display names of attached hosts.
+func (h *DeviceHandler) WithHostNames(names *services.HostNamer) *DeviceHandler {
+	h.names = names
+	return h
 }
 
 // ListDevices handles GET /api/v1/devices.
@@ -110,6 +118,15 @@ func (h *DeviceHandler) GetDevice(w http.ResponseWriter, r *http.Request) {
 	detail, err := h.svc.GetDeviceDetail(r.Context(), id)
 	if err != nil {
 		handleDatabaseError(w, r, err, "get", "device", h.logger)
+		return
+	}
+	named := make([]services.NamedHost, 0, len(detail.Hosts))
+	for i := range detail.Hosts {
+		row := &detail.Hosts[i]
+		named = append(named, services.NamedHost{ID: row.ID, IPAddress: row.IPAddress.String(), Name: &row.HostName})
+	}
+	if err := h.names.SetNames(r.Context(), named); err != nil {
+		handleDatabaseError(w, r, err, "name the hosts of", "device", h.logger)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, detail)

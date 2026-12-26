@@ -20,6 +20,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -28,7 +29,8 @@ func newDeviceHandlerWithMock(t *testing.T) (*DeviceHandler, *mocks.MockDeviceSe
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	svc := mocks.NewMockDeviceServicer(ctrl)
-	h := NewDeviceHandler(svc, createTestLogger(), metrics.NewRegistry())
+	h := NewDeviceHandler(svc, createTestLogger(), metrics.NewRegistry()).
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
 	return h, svc, ctrl
 }
 
@@ -646,6 +648,33 @@ func TestGetDevice_AttachedHostAddressesAreText(t *testing.T) {
 	host := hosts[0].(map[string]any)
 	assert.Equal(t, "192.168.1.1", host["ip_address"])
 	assert.Equal(t, "aa:bb:cc:dd:ee:ff", host["mac_address"])
+}
+
+func TestGetDevice_AttachedHostDisplayName(t *testing.T) {
+	id, hostID := uuid.New(), uuid.New()
+	serve := func(names stubHostIdentities) *httptest.ResponseRecorder {
+		h, svc, ctrl := newDeviceHandlerWithMock(t)
+		defer ctrl.Finish()
+		detail := makeDeviceDetail(id, "Router")
+		detail.Hosts = []db.AttachedHostSummary{{
+			ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.0.2.10")}, Hostname: ptrNamedHost(hostID).Hostname,
+		}}
+		svc.EXPECT().GetDeviceDetail(gomock.Any(), id).Return(detail, nil)
+		w := httptest.NewRecorder()
+		newDeviceRouter(h.WithHostNames(services.NewHostNamer(names))).
+			ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/devices/"+id.String(), nil))
+		return w
+	}
+
+	w := serve(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(hostID)}})
+	require.Equal(t, http.StatusOK, w.Code)
+	rows, ok := decodeRaw(t, w)["hosts"].([]any)
+	require.True(t, ok)
+	require.Len(t, rows, 1)
+	assertPTRNamed(t, rows[0])
+
+	w = serve(stubHostIdentities{err: fmt.Errorf("connection refused")})
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
 func TestListDevices_NilIsEmptyArray(t *testing.T) {
