@@ -411,7 +411,7 @@ func executeListAPIKeys() error {
 		return fmt.Errorf("failed to query API keys: %w", err)
 	}
 
-	if apiKeyOutput == "json" {
+	if apiKeyOutput == outputFormatJSON {
 		displayAPIKeysJSON(keys)
 	} else {
 		if len(keys) == 0 {
@@ -655,7 +655,7 @@ func init() {
 	apiKeysListCmd.Flags().BoolVar(&apiKeyShowExpired, "show-expired", false, "Also list expired keys")
 	apiKeysListCmd.Flags().BoolVar(&apiKeyShowInactive, "show-inactive", false,
 		"Also list revoked and otherwise inactive keys")
-	apiKeysListCmd.Flags().StringVarP(&apiKeyOutput, "output", "o", "table", "Output format (table, json)")
+	addOutputFlag(apiKeysListCmd, &apiKeyOutput)
 
 	// Create command flags
 	apiKeysCreateCmd.Flags().StringVarP(&apiKeyName, "name", "n", "", "Name for the API key (required)")

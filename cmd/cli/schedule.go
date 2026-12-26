@@ -27,7 +27,6 @@ const (
 	maxJobNameLength        = 20 // max job name length before truncation
 	// Display text constants
 	yesText           = "Yes"
-	outputFormatJSON  = "json"
 	schedulesEndpoint = "/schedules"
 	// API endpoint for server-computed next-run.
 	nextRunEndpoint = "/schedules/%s/next-run"
@@ -158,8 +157,8 @@ func init() {
 		discoveryMethodUsage+" (default: the network's own method)")
 
 	// Output format flags
-	scheduleListCmd.Flags().StringVarP(&scheduleListOutput, "output", "o", "table", "Output format (table, json)")
-	scheduleShowCmd.Flags().StringVarP(&scheduleShowOutput, "output", "o", "table", "Output format (table, json)")
+	addOutputFlag(scheduleListCmd, &scheduleListOutput)
+	addOutputFlag(scheduleShowCmd, &scheduleShowOutput)
 }
 
 func runScheduleList(cmd *cobra.Command, _ []string) {

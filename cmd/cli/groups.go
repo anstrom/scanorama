@@ -17,11 +17,10 @@ import (
 
 // Groups command flag variables.
 const (
-	groupsEndpoint        = "/groups"
-	groupsMembersPath     = "/hosts"
-	groupsNoGroupsFound   = "No groups found."
-	groupsNoMembersFound  = "No members found."
-	groupsOutputFlagUsage = "Output format (table, json)"
+	groupsEndpoint       = "/groups"
+	groupsMembersPath    = "/hosts"
+	groupsNoGroupsFound  = "No groups found."
+	groupsNoMembersFound = "No members found."
 
 	// groupMembersPageSize is the largest page the API serves.
 	groupMembersPageSize = 100
@@ -628,15 +627,15 @@ func init() {
 	groupsCmd.AddCommand(groupsRemoveMemberCmd)
 
 	// list flags
-	groupsListCmd.Flags().StringVarP(&groupsOutput, "output", "o", "table", groupsOutputFlagUsage)
+	addOutputFlag(groupsListCmd, &groupsOutput)
 
 	// show flags
-	groupsShowCmd.Flags().StringVarP(&groupsOutput, "output", "o", "table", groupsOutputFlagUsage)
+	addOutputFlag(groupsShowCmd, &groupsOutput)
 
 	// create flags
 	groupsCreateCmd.Flags().StringVar(&groupsDescription, "description", "", "Group description")
 	groupsCreateCmd.Flags().StringVar(&groupsColor, "color", "", "Group color as a hex value (e.g. #FF0000)")
-	groupsCreateCmd.Flags().StringVarP(&groupsOutput, "output", "o", "table", groupsOutputFlagUsage)
+	addOutputFlag(groupsCreateCmd, &groupsOutput)
 
 	// update flags
 	groupsUpdateCmd.Flags().StringVar(&groupsName, "name", "", "New group name")
@@ -644,7 +643,7 @@ func init() {
 	groupsUpdateCmd.Flags().StringVar(&groupsColor, "color", "", "New group color as a hex value")
 
 	// members flags
-	groupsMembersCmd.Flags().StringVarP(&groupsOutput, "output", "o", "table", groupsOutputFlagUsage)
+	addOutputFlag(groupsMembersCmd, &groupsOutput)
 
 	// add-member / remove-member flags
 	groupsAddMemberCmd.Flags().StringVar(&groupsHosts, "hosts", "", "Comma-separated list of host IDs (required)")

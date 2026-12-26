@@ -244,8 +244,7 @@ func init() {
 	settingsCmd.AddCommand(settingsUpdateCmd)
 
 	// get flags
-	settingsGetCmd.Flags().StringVarP(&settingsOutput, "output", "o", "table",
-		"Output format (table, json)")
+	addOutputFlag(settingsGetCmd, &settingsOutput)
 
 	// update flags
 	settingsUpdateCmd.Flags().StringVar(&settingsKey, fieldKey, "",
