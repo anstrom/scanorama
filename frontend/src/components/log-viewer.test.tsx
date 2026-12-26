@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { onlineManager } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryWrapper } from "../test/utils";
 import type { LogEntry } from "../api/hooks/use-system";
 
@@ -87,6 +88,7 @@ function renderViewer() {
 
 const shownMessages = () => screen.queryAllByText(/^(error|info) \d+$/).map((e) => e.textContent);
 const loadMore = () => screen.queryByRole("button", { name: /load more/i });
+const retry = () => screen.queryByRole("button", { name: "Retry" });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -97,6 +99,8 @@ beforeEach(() => {
   log("error", "error 2");
   for (let i = 1; i <= 60; i++) log("info", `info ${i}`);
 });
+
+afterEach(() => onlineManager.setOnline(true));
 
 describe("LogViewer without a live connection", () => {
   it("finds entries of a level beyond the first page", async () => {
@@ -150,7 +154,13 @@ describe("LogViewer without a live connection", () => {
 
     expect(await screen.findByText("Failed to load more entries.")).toBeInTheDocument();
     expect(screen.getByText("info 60")).toBeInTheDocument();
-    expect(loadMore()).toBeInTheDocument();
+    expect(retry()).toBeNull();
+
+    respondWith(serveLogs);
+    await userEvent.click(loadMore()!);
+
+    await screen.findByText("error 1");
+    expect(screen.queryByText("Failed to load more entries.")).toBeNull();
   });
 
   it("does not report an empty log when loading fails", async () => {
@@ -170,6 +180,51 @@ describe("LogViewer without a live connection", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load .* out of date/i);
     expect(screen.getByText("info 60")).toBeInTheDocument();
+    // Loading another page would clear the warning without refreshing this one.
+    expect(loadMore()).toBeNull();
+    expect(retry()).toBeInTheDocument();
+  });
+
+  it("refreshes the entries and offers more again after a successful retry", async () => {
+    const queryClient = renderViewer();
+    await screen.findByText("info 60");
+    respondWith(() => Promise.resolve(failure));
+    await act(() => queryClient.refetchQueries());
+
+    log("info", "info 61");
+    respondWith(serveLogs);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
+    await screen.findByText("info 61");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(retry()).toBeNull();
+    expect(loadMore()).toBeInTheDocument();
+  });
+
+  it("does not load more while a refetch is running, which it would cancel", async () => {
+    const queryClient = renderViewer();
+    await screen.findByText("info 60");
+
+    respondWith(() => new Promise(() => {}));
+    act(() => void queryClient.refetchQueries());
+
+    await waitFor(() => expect(loadMore()).toBeDisabled());
+  });
+
+  it("does not load more while a refetch waits for the network", async () => {
+    const queryClient = renderViewer();
+    await screen.findByText("info 60");
+    log("info", "info 61");
+
+    act(() => {
+      onlineManager.setOnline(false);
+      void queryClient.refetchQueries();
+    });
+    await waitFor(() => expect(loadMore()).toBeDisabled());
+
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("info 61")).toBeInTheDocument();
+    await waitFor(() => expect(loadMore()).toBeEnabled());
   });
 
   it("does not call the log empty when refetching an empty result fails", async () => {
