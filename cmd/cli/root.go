@@ -25,7 +25,8 @@ const (
 	suggestionDistance = 2
 	// appName is the binary name and the default database role/database name.
 	appName = "scanorama"
-	// outputStderr is the logging.output that names standard error.
+	// Log outputs (logging.output) that name the standard streams.
+	outputStdout = "stdout"
 	outputStderr = "stderr"
 )
 
@@ -66,6 +67,9 @@ func Execute() {
 
 func init() {
 	cobra.OnInitialize(initConfig)
+	// Where a command logs depends on which command it is. No command may set
+	// a PersistentPreRun of its own: it would run instead of this one.
+	rootCmd.PersistentPreRun = func(cmd *cobra.Command, _ []string) { initLogging(cmd) }
 
 	// Global flags
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ./config.yaml)")
@@ -144,9 +148,6 @@ func initConfig() {
 			fmt.Fprintln(os.Stderr, "Using config file:", viper.ConfigFileUsed())
 		}
 	}
-
-	// Initialize structured logging after config is loaded
-	initLogging()
 }
 
 // setConfigDefaults sets default values for configuration.
@@ -182,33 +183,61 @@ func SetVersion(v, c, bt string) {
 	rootCmd.Version = getVersion()
 }
 
-// stdoutReserved reports whether the command args select speaks a protocol
-// on stdout (scanorama mcp), so that logs must go to stderr instead.
-func stdoutReserved(args []string) bool {
-	cmd, _, err := rootCmd.Find(args)
-	return err == nil && cmd == mcpCmd
+// commandRole says what a command's stdout is for, and with it where the
+// command logs.
+type commandRole int
+
+const (
+	// roleClient prints its result on stdout.
+	roleClient commandRole = iota
+	// roleServer runs the service in the foreground.
+	roleServer
+	// roleProtocol speaks a protocol on stdout.
+	roleProtocol
+)
+
+// roleOf classifies cmd. A command not named here is a client.
+func roleOf(cmd *cobra.Command) commandRole {
+	switch cmd {
+	case apiCmd, daemonStartCmd:
+		return roleServer
+	case mcpCmd:
+		return roleProtocol
+	default:
+		return roleClient
+	}
+}
+
+// logOutput is where a command of this role logs, given logging.output.
+// Stdout holds nothing but a client's result or a protocol's messages.
+func (r commandRole) logOutput(configured string) string {
+	switch {
+	case r == roleServer:
+		return configured
+	// Whatever is configured: a path can name stdout too (/dev/stdout).
+	case r == roleProtocol, configured == outputStdout:
+		return outputStderr
+	}
+	return configured
 }
 
 // fallbackLogger is the logger used when the configured one cannot be set up.
-// It writes to stderr when stdout is reserved.
-func fallbackLogger(reserved bool) *logging.Logger {
+func fallbackLogger(role commandRole) *logging.Logger {
 	cfg := logging.DefaultConfig()
-	if reserved {
-		cfg.Output = outputStderr
-	}
+	cfg.Output = role.logOutput(cfg.Output)
 	// Logging to a standard stream cannot fail.
 	logger, _ := logging.New(cfg)
 	return logger
 }
 
-// initLogging initializes structured logging based on configuration.
-func initLogging() {
-	reserved := stdoutReserved(os.Args[1:])
+// initLogging initializes structured logging for cmd based on configuration.
+func initLogging(cmd *cobra.Command) {
+	role := roleOf(cmd)
 	// Try to load full config for logging settings
 	cfg, err := config.Load(viper.ConfigFileUsed())
 	if err != nil {
 		// If config loading fails, use default logging
-		logging.SetDefault(fallbackLogger(reserved))
+		logging.SetDefault(fallbackLogger(role))
 		return
 	}
 
@@ -219,19 +248,15 @@ func initLogging() {
 	logConfig := logging.Config{
 		Level:     logging.LogLevel(cfg.Logging.Level),
 		Format:    logging.LogFormat(cfg.Logging.Format),
-		Output:    cfg.Logging.Output,
+		Output:    role.logOutput(cfg.Logging.Output),
 		AddSource: cfg.Logging.Level == "debug",
-	}
-	// Whatever is configured: a path can name stdout too (/dev/stdout).
-	if reserved {
-		logConfig.Output = outputStderr
 	}
 
 	// Create logger
 	logger, err := logging.New(logConfig)
 	if err != nil {
 		// Fall back to default if creation fails
-		logger = fallbackLogger(reserved)
+		logger = fallbackLogger(role)
 		fmt.Fprintf(os.Stderr, "Warning: failed to initialize logging: %v\n", err)
 	}
 
