@@ -519,8 +519,9 @@ const hoursPerDay = 24
 
 // ListExpiringCertificatesWithHosts returns certificates expiring within the
 // given number of days, and expired ones, joined with the hosts table to include
-// host IP and hostname. An expired certificate is left out once its host is gone
-// or the latest port scan found its port closed, since nothing serves it then.
+// host IP and hostname. A certificate, expired or not, is left out once its host
+// is gone or the latest port scan found its port closed, since nothing serves it
+// then.
 func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 	ctx context.Context, days int,
 ) ([]ExpiringCertificate, error) {
@@ -537,10 +538,11 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 		FROM certificates c
 		JOIN hosts h ON h.id = c.host_id
 		WHERE c.not_after <= NOW() + ($1 * INTERVAL '1 day')
-		  AND (c.not_after >= NOW() OR (h.status IS DISTINCT FROM 'gone' AND COALESCE((
+		  AND h.status IS DISTINCT FROM 'gone'
+		  AND COALESCE((
 				SELECT cps.state FROM `+currentPortScans+` cps
 				WHERE cps.host_id = c.host_id AND cps.port = c.port AND cps.protocol = 'tcp'
-				), '') <> 'closed'))
+				), '') <> 'closed'
 		ORDER BY c.not_after ASC`,
 		days)
 	if err != nil {
