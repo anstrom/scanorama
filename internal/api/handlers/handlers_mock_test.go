@@ -142,11 +142,11 @@ func makeHost(id uuid.UUID, ip string) *db.Host {
 	addr := db.IPAddr{}
 	_ = addr.Scan(ip)
 	now := time.Now()
-	hostname := "host.example.com"
+	hostname, source := "host.example.com", db.HostnameSourcePTR
 	return &db.Host{
 		ID:        id,
 		IPAddress: addr,
-		Hostname:  &hostname,
+		Hostname:  &hostname, HostnameSource: &source,
 		Status:    "up",
 		FirstSeen: now,
 		LastSeen:  now,

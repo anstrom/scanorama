@@ -4155,10 +4155,11 @@ export interface components {
             display_name?: string;
             /**
              * @description DisplayNameSource tags where DisplayName came from:
-             *     custom|mdns|snmp|dns_zone|ptr|cert|ip.
+             *     custom|manual|mdns|snmp|dns_zone|ptr|cert|hostname|ip. manual is a
+             *     hostname a user typed; hostname is one whose source is not recorded.
              * @enum {string}
              */
-            display_name_source?: "custom" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "ip";
+            display_name_source?: "custom" | "manual" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "hostname" | "ip";
             dns_records?: components["schemas"]["db.DNSRecord"][];
             /**
              * @description DNSZoneRecords are the records synced DNS zones hold for this host: A/AAAA
@@ -4339,7 +4340,7 @@ export interface components {
             not_usable_reason?: string;
             observed_at?: string;
             /** @enum {string} */
-            source?: "custom" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert";
+            source?: "custom" | "manual" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "hostname";
             usable?: boolean;
         };
         "handlers.NewProfileRequest": {

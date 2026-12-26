@@ -13883,15 +13883,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "display_name_source": {
-                    "description": "DisplayNameSource tags where DisplayName came from:\ncustom|mdns|snmp|dns_zone|ptr|cert|ip.",
+                    "description": "DisplayNameSource tags where DisplayName came from:\ncustom|manual|mdns|snmp|dns_zone|ptr|cert|hostname|ip. manual is a\nhostname a user typed; hostname is one whose source is not recorded.",
                     "type": "string",
                     "enum": [
                         "custom",
+                        "manual",
                         "mdns",
                         "snmp",
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "hostname",
                         "ip"
                     ]
                 },
@@ -14275,11 +14277,13 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "custom",
+                        "manual",
                         "mdns",
                         "snmp",
                         "dns_zone",
                         "ptr",
-                        "cert"
+                        "cert",
+                        "hostname"
                     ]
                 },
                 "usable": {

@@ -2019,14 +2019,17 @@ definitions:
       display_name_source:
         description: |-
           DisplayNameSource tags where DisplayName came from:
-          custom|mdns|snmp|dns_zone|ptr|cert|ip.
+          custom|manual|mdns|snmp|dns_zone|ptr|cert|hostname|ip. manual is a
+          hostname a user typed; hostname is one whose source is not recorded.
         enum:
         - custom
+        - manual
         - mdns
         - snmp
         - dns_zone
         - ptr
         - cert
+        - hostname
         - ip
         type: string
       dns_records:
@@ -2331,11 +2334,13 @@ definitions:
       source:
         enum:
         - custom
+        - manual
         - mdns
         - snmp
         - dns_zone
         - ptr
         - cert
+        - hostname
         type: string
       usable:
         type: boolean

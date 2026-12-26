@@ -246,8 +246,9 @@ type HostResponse struct {
 	// Always set — falls back to IPAddress when no source produced a usable name.
 	DisplayName string `json:"display_name"`
 	// DisplayNameSource tags where DisplayName came from:
-	// custom|mdns|snmp|dns_zone|ptr|cert|ip.
-	DisplayNameSource string `json:"display_name_source" enums:"custom,mdns,snmp,dns_zone,ptr,cert,ip"`
+	// custom|manual|mdns|snmp|dns_zone|ptr|cert|hostname|ip. manual is a
+	// hostname a user typed; hostname is one whose source is not recorded.
+	DisplayNameSource string `json:"display_name_source" enums:"custom,manual,mdns,snmp,dns_zone,ptr,cert,hostname,ip"` //nolint:lll // swagger enum list
 	// CustomName is the user-defined override (nil when unset).
 	CustomName *string `json:"custom_name,omitempty"`
 	// HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.
@@ -304,7 +305,7 @@ type DeviceTypeEvidenceResponse struct {
 // was deemed usable and why not (when applicable).
 type NameCandidateResponse struct {
 	Name            string     `json:"name"`
-	Source          string     `json:"source" enums:"custom,mdns,snmp,dns_zone,ptr,cert"`
+	Source          string     `json:"source" enums:"custom,manual,mdns,snmp,dns_zone,ptr,cert,hostname"`
 	Usable          bool       `json:"usable"`
 	NotUsableReason string     `json:"not_usable_reason,omitempty"`
 	ObservedAt      *time.Time `json:"observed_at,omitempty"`
