@@ -3,7 +3,11 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -494,49 +498,173 @@ func TestSplitHosts(t *testing.T) {
 	}
 }
 
-// ─── decodeMembersList ────────────────────────────────────────────────────────
+// ─── fetchGroupMembers ────────────────────────────────────────────────────────
 
-func TestDecodeMembersList(t *testing.T) {
-	t.Run("non-empty array returns members", func(t *testing.T) {
-		// Simulate apiResp.Data holding the decoded value of the "data" key from
-		// a paginated envelope: a []interface{} containing the member objects.
-		data := []interface{}{
-			map[string]interface{}{
-				"id":         "host-1",
-				"ip_address": "192.168.1.1",
-				"hostname":   "web01",
-				"status":     "up",
-				"last_seen":  "2024-01-15T10:00:00Z",
-			},
-			map[string]interface{}{
-				"id":         "host-2",
-				"ip_address": "192.168.1.2",
-				"hostname":   "",
-				"status":     "down",
-				"last_seen":  "2024-01-14T09:00:00Z",
-			},
+// membersServer serves pages[n-1] as page n of a group's members, with the
+// total_pages that page reports. A page past the end is empty.
+func membersServer(t *testing.T, totalPages []int, pages ...[]int) *httptest.Server {
+	t.Helper()
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		assert.Equal(t, "/api/v1/groups/g1/hosts", r.URL.Path)
+		assert.Equal(t, strconv.Itoa(requests), r.URL.Query().Get("page"))
+		assert.Equal(t, "100", r.URL.Query().Get("page_size"))
+
+		data := make([]groupMember, 0)
+		total := totalPages[len(totalPages)-1]
+		if requests <= len(pages) {
+			total = totalPages[requests-1]
+			for _, n := range pages[requests-1] {
+				data = append(data, groupMember{ID: fmt.Sprintf("host-%d", n)})
+			}
 		}
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"data":       data,
+			"pagination": map[string]any{"page": requests, "total_pages": total},
+		}))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
 
-		members, err := decodeMembersList(data)
-		require.NoError(t, err)
-		require.Len(t, members, 2)
-		assert.Equal(t, "host-1", members[0].ID)
-		assert.Equal(t, "192.168.1.1", members[0].IPAddress)
-		assert.Equal(t, "web01", members[0].Hostname)
-		assert.Equal(t, "host-2", members[1].ID)
-	})
+// numbers returns from..to inclusive.
+func numbers(from, to int) []int {
+	out := make([]int, 0, to-from+1)
+	for n := from; n <= to; n++ {
+		out = append(out, n)
+	}
+	return out
+}
 
-	t.Run("empty array returns empty non-nil slice", func(t *testing.T) {
-		members, err := decodeMembersList([]interface{}{})
-		require.NoError(t, err)
-		assert.NotNil(t, members)
-		assert.Empty(t, members)
-	})
+func TestGroupsMembersListsEveryPage(t *testing.T) {
+	srv := membersServer(t, []int{2, 2}, numbers(1, 100), numbers(101, 120))
+	useServerEnv(t, srv.URL, "")
+	previous := groupsOutput
+	groupsOutput = outputFormatJSON
+	t.Cleanup(func() { groupsOutput = previous })
 
-	t.Run("nil data returns empty non-nil slice", func(t *testing.T) {
-		members, err := decodeMembersList(nil)
-		require.NoError(t, err)
-		assert.NotNil(t, members)
-		assert.Empty(t, members)
-	})
+	out := captureStdout(t, func() { require.NoError(t, executeGroupsMembers("g1")) })
+
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal([]byte(out), &raw))
+	assert.EqualValues(t, 120, raw["count"])
+	assert.Len(t, raw["members"], 120)
+}
+
+func TestFetchGroupMembers(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		totalPages []int
+		pages      [][]int
+		want       []string
+	}{
+		{"no members", []int{0}, [][]int{{}}, []string{}},
+		{
+			"member added during the read is not repeated",
+			[]int{2, 2}, [][]int{{1, 2}, {2, 3}}, []string{"host-1", "host-2", "host-3"},
+		},
+		{
+			"page of repeats does not end the read",
+			[]int{2, 3, 3}, [][]int{{1, 2}, {1, 2}, {3}}, []string{"host-1", "host-2", "host-3"},
+		},
+		{
+			"group that shrank ends at the empty page",
+			[]int{3, 3}, [][]int{{1, 2}, {}}, []string{"host-1", "host-2"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := membersServer(t, tc.totalPages, tc.pages...)
+
+			members, err := fetchGroupMembers(newTestAPIClient(srv.URL, ""), "g1")
+			require.NoError(t, err)
+
+			ids := make([]string, 0, len(members))
+			for i := range members {
+				ids = append(ids, members[i].ID)
+			}
+			assert.NotNil(t, members)
+			assert.Equal(t, tc.want, ids)
+		})
+	}
+}
+
+func TestFetchGroupMembers_Ends(t *testing.T) {
+	// repeats answers every request with the same member and claims pages
+	// pages; otherwise each page brings a new one and the count keeps growing.
+	for _, tc := range []struct {
+		name     string
+		repeats  bool
+		pages    func(page int) int
+		requests int
+	}{
+		{
+			"same member under a page count that is too large",
+			true, func(int) int { return 1_000_000 }, groupMembersSparePages + 2,
+		},
+		{
+			"page count that stays ahead of the pages",
+			false, func(page int) int { return page + 2 }, 3 + groupMembersSparePages,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests++
+				id := "host-1"
+				if !tc.repeats {
+					id = fmt.Sprintf("host-%d", requests)
+				}
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+					"data":       []groupMember{{ID: id}},
+					"pagination": map[string]any{"total_pages": tc.pages(requests)},
+				}))
+			}))
+			t.Cleanup(srv.Close)
+
+			members, err := fetchGroupMembers(newTestAPIClient(srv.URL, ""), "g1")
+			require.ErrorContains(t, err, "the member list did not end")
+			assert.Nil(t, members, "an incomplete list is not returned")
+			assert.Equal(t, tc.requests, requests)
+		})
+	}
+}
+
+func TestGroupsMembersFailsWithoutAList(t *testing.T) {
+	type answer struct {
+		status int
+		body   string
+	}
+	for _, tc := range []struct {
+		name  string
+		pages []answer // the answer to each request in turn
+		want  string
+	}{
+		{"unknown group", []answer{{http.StatusNotFound, `{"message":"group not found"}`}}, "group not found"},
+		{"second page fails", []answer{
+			{http.StatusOK, `{"data":[{"id":"host-1"}],"pagination":{"total_pages":2}}`},
+			{http.StatusInternalServerError, `{"message":"database is gone"}`},
+		}, "database is gone"},
+		{"not JSON", []answer{{http.StatusOK, "<html>proxy</html>"}}, "failed to decode API response"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				page := tc.pages[min(requests, len(tc.pages)-1)]
+				requests++
+				w.WriteHeader(page.status)
+				_, _ = w.Write([]byte(page.body))
+			}))
+			t.Cleanup(srv.Close)
+			useServerEnv(t, srv.URL, "")
+
+			var err error
+			out := captureStdout(t, func() { err = executeGroupsMembers("g1") })
+
+			require.ErrorContains(t, err, tc.want)
+			assert.Empty(t, out, "no partial list")
+			assert.Equal(t, len(tc.pages), requests)
+		})
+	}
 }

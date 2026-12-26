@@ -5,7 +5,9 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/olekukonko/tablewriter"
@@ -19,6 +21,13 @@ const (
 	groupsNoGroupsFound   = "No groups found."
 	groupsNoMembersFound  = "No members found."
 	groupsOutputFlagUsage = "Output format (table, json)"
+
+	// groupMembersPageSize is the largest page the API serves.
+	groupMembersPageSize = 100
+	// groupMembersSparePages is how far a member list may run past what was
+	// expected, because members are added while it is read, before the read
+	// gives up.
+	groupMembersSparePages = 10
 )
 
 var (
@@ -361,12 +370,7 @@ func executeGroupsDelete(id string) error {
 
 func executeGroupsMembers(id string) error {
 	return WithAPIClient("list group members", func(client *APIClient) error {
-		resp, err := client.Get(groupsEndpoint + "/" + id + groupsMembersPath)
-		if err != nil {
-			return err
-		}
-
-		members, err := decodeMembersList(resp.Data)
+		members, err := fetchGroupMembers(client, id)
 		if err != nil {
 			return err
 		}
@@ -378,6 +382,57 @@ func executeGroupsMembers(id string) error {
 		}
 		return nil
 	})
+}
+
+// fetchGroupMembers returns every member of a group, following the API's
+// pagination. A membership that changes between two pages shifts the later
+// ones, so a member already listed is not listed again. A server whose page
+// count never matches its pages gets an error, not an endless read: the read
+// stops after too many pages of repeats, or too far past the first count.
+func fetchGroupMembers(client *APIClient, groupID string) ([]groupMember, error) {
+	members := make([]groupMember, 0)
+	seen := make(map[string]bool)
+	firstTotalPages, repeatPages := 0, 0
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("page", strconv.Itoa(page))
+		query.Set("page_size", strconv.Itoa(groupMembersPageSize))
+
+		resp, err := client.Get(groupsEndpoint + "/" + url.PathEscape(groupID) + groupsMembersPath +
+			"?" + query.Encode())
+		if err != nil {
+			return nil, err
+		}
+		var body struct {
+			Data       []groupMember `json:"data"`
+			Pagination struct {
+				TotalPages int `json:"total_pages"`
+			} `json:"pagination"`
+		}
+		if err := decodeBody(resp, &body); err != nil {
+			return nil, err
+		}
+		listed := len(members)
+		for i := range body.Data {
+			if !seen[body.Data[i].ID] {
+				seen[body.Data[i].ID] = true
+				members = append(members, body.Data[i])
+			}
+		}
+		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+			return members, nil
+		}
+		if page == 1 {
+			firstTotalPages = body.Pagination.TotalPages
+		}
+		if len(members) == listed {
+			repeatPages++
+		}
+		if repeatPages > groupMembersSparePages || page >= firstTotalPages+groupMembersSparePages {
+			return nil, fmt.Errorf("the member list did not end after %d pages: "+
+				"the group is changing quickly or the server reports a wrong page count", page)
+		}
+	}
 }
 
 func executeGroupsMemberChange(groupID string, add bool) error {
@@ -457,25 +512,6 @@ func decodeGroup(data interface{}) (hostGroup, error) {
 		return hostGroup{}, fmt.Errorf("failed to decode group: %w", err)
 	}
 	return g, nil
-}
-
-func decodeMembersList(data interface{}) ([]groupMember, error) {
-	raw, err := json.Marshal(data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode response: %w", err)
-	}
-
-	// apiResp.Data holds the value of the "data" key from the paginated envelope
-	// — an array, not the envelope struct. Unmarshal directly into []groupMember.
-	var members []groupMember
-	if err := json.Unmarshal(raw, &members); err != nil {
-		return nil, fmt.Errorf("failed to decode members list: %w", err)
-	}
-
-	if members == nil {
-		return make([]groupMember, 0), nil
-	}
-	return members, nil
 }
 
 // ─── Display helpers ──────────────────────────────────────────────────────────
