@@ -3,8 +3,10 @@
 # Installed to /etc/scanorama/config.yaml as root:scanorama 0640. scanorama
 # rejects world access and group write (anything broader than 0640).
 #
-# Every value can also be set via SCANORAMA_* environment variables (e.g. an
-# EnvironmentFile referenced from the systemd unit). See docs/DEPLOYMENT.md.
+# Settings can also be given as SCANORAMA_* environment variables (e.g. an
+# EnvironmentFile referenced from the systemd unit), such as SCANORAMA_API_PORT
+# for api.port. A value in this file wins over the variable, so remove the line
+# here first; an empty "" or [] counts as not set. See docs/DEPLOYMENT.md.
 
 daemon:
   pid_file: /run/scanorama/scanorama.pid   # matches the unit's RuntimeDirectory
@@ -24,7 +26,7 @@ database:
   port: 5432
   database: scanorama
   username: scanorama
-  password: ""                   # empty: peer auth over the local socket
+  password: ""                   # empty: SCANORAMA_DB_PASSWORD if set, else peer auth over the local socket
   ssl_mode: disable              # not used over the Unix socket; require for remote
   max_open_conns: 25
   max_idle_conns: 5

@@ -1,0 +1,184 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const envPrefix = "SCANORAMA_"
+
+// envNames holds the variables that do not follow the
+// SCANORAMA_<SECTION>_<KEY> pattern, by dotted config key.
+var envNames = map[string]string{
+	"daemon.pid_file": "SCANORAMA_PID_FILE",
+	"daemon.work_dir": "SCANORAMA_WORK_DIR",
+	"daemon.user":     "SCANORAMA_USER",
+	"daemon.group":    "SCANORAMA_GROUP",
+
+	"database.host":               "SCANORAMA_DB_HOST",
+	"database.port":               "SCANORAMA_DB_PORT",
+	"database.database":           "SCANORAMA_DB_NAME",
+	"database.username":           "SCANORAMA_DB_USER",
+	"database.password":           "SCANORAMA_DB_PASSWORD",
+	"database.ssl_mode":           "SCANORAMA_DB_SSLMODE",
+	"database.max_open_conns":     "SCANORAMA_DB_MAX_OPEN_CONNS",
+	"database.max_idle_conns":     "SCANORAMA_DB_MAX_IDLE_CONNS",
+	"database.conn_max_lifetime":  "SCANORAMA_DB_CONN_MAX_LIFETIME",
+	"database.conn_max_idle_time": "SCANORAMA_DB_CONN_MAX_IDLE_TIME",
+}
+
+// envName returns the environment variable for a dotted config key.
+func envName(key string) string {
+	if name, ok := envNames[key]; ok {
+		return name
+	}
+	return envPrefix + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
+}
+
+// envSetting is a config setting whose environment variable is set.
+type envSetting struct {
+	key   string
+	name  string
+	field reflect.Value // the setting inside the Config being loaded
+	value reflect.Value // the variable's value, converted to the field's type
+}
+
+// applyEnv stores the value of every set SCANORAMA_* variable that belongs to
+// a setting in cfg. An empty variable counts as not set. It returns what it
+// stored, for resolveEnv to compare once the config file has been read.
+func applyEnv(cfg *Config) ([]envSetting, error) {
+	var settings []envSetting
+	var errs []error
+	walkEnvFields(reflect.ValueOf(cfg).Elem(), "", func(key string, field reflect.Value) {
+		name := envName(key)
+		raw := os.Getenv(name)
+		if raw == "" {
+			return
+		}
+		value, err := parseEnvValue(raw, field.Type())
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			return
+		}
+		field.Set(value)
+		if field.Kind() == reflect.Slice {
+			// The JSON decoder writes into the backing array it finds.
+			field.Set(reflect.AppendSlice(reflect.MakeSlice(field.Type(), 0, value.Len()), value))
+		}
+		settings = append(settings, envSetting{key: key, name: name, field: field, value: value})
+	})
+	return settings, errors.Join(errs...)
+}
+
+// resolveEnv runs after the config file has been decoded over the settings
+// applyEnv stored. The file wins, except that an empty string or list in it
+// counts as not set: an example's `password: ""` must not cancel
+// SCANORAMA_DB_PASSWORD. It returns the settings the file overrides.
+func resolveEnv(settings []envSetting) []envSetting {
+	var overridden []envSetting
+	for _, s := range settings {
+		if k := s.field.Kind(); (k == reflect.String || k == reflect.Slice) && s.field.Len() == 0 {
+			s.field.Set(s.value)
+			continue
+		}
+		if !reflect.DeepEqual(s.field.Interface(), s.value.Interface()) {
+			overridden = append(overridden, s)
+		}
+	}
+	return overridden
+}
+
+// warnedEnvOverrides records the variables already reported per config file:
+// the CLI loads the same file more than once per command.
+var warnedEnvOverrides sync.Map
+
+// warnEnvOverridden logs each variable that has no effect because the file at
+// path sets the same setting. It names the variable only: a value can be a
+// secret.
+func warnEnvOverridden(path string, overridden []envSetting) {
+	for _, s := range overridden {
+		if _, seen := warnedEnvOverrides.LoadOrStore(path+":"+s.name, struct{}{}); seen {
+			continue
+		}
+		slog.Warn("Environment variable has no effect: the config file sets another value; "+
+			"remove the key from the file to use the variable",
+			"variable", s.name, "key", s.key, "file", path)
+	}
+}
+
+// walkEnvFields calls visit with the dotted YAML key of every setting in v
+// that fits in an environment variable. Lists of structs and maps do not.
+func walkEnvFields(v reflect.Value, prefix string, visit func(key string, field reflect.Value)) {
+	t := v.Type()
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
+		key, field := prefix+name, v.Field(i)
+		switch field.Kind() {
+		case reflect.Struct:
+			walkEnvFields(field, key+".", visit)
+		case reflect.Map:
+		case reflect.Slice:
+			if field.Type().Elem().Kind() == reflect.String {
+				visit(key, field)
+			}
+		default:
+			visit(key, field)
+		}
+	}
+}
+
+var durationType = reflect.TypeFor[time.Duration]()
+
+// parseEnvValue converts raw to a setting of type t. A list is separated by
+// commas.
+func parseEnvValue(raw string, t reflect.Type) (reflect.Value, error) {
+	value := reflect.New(t).Elem()
+	if t == durationType {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return value, fmt.Errorf("invalid duration %q, want a value such as 30s or 5m", raw)
+		}
+		value.SetInt(int64(d))
+		return value, nil
+	}
+	switch t.Kind() {
+	case reflect.String:
+		value.SetString(raw)
+	case reflect.Bool:
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return value, fmt.Errorf("invalid value %q, want true or false", raw)
+		}
+		value.SetBool(b)
+	case reflect.Int, reflect.Int64:
+		n, err := strconv.ParseInt(raw, 10, t.Bits())
+		if err != nil {
+			return value, fmt.Errorf("invalid integer %q", raw)
+		}
+		value.SetInt(n)
+	case reflect.Float64:
+		f, err := strconv.ParseFloat(raw, t.Bits())
+		if err != nil {
+			return value, fmt.Errorf("invalid number %q", raw)
+		}
+		value.SetFloat(f)
+	case reflect.Slice:
+		items := make([]string, 0)
+		for item := range strings.SplitSeq(raw, ",") {
+			if item = strings.TrimSpace(item); item != "" {
+				items = append(items, item)
+			}
+		}
+		value.Set(reflect.ValueOf(items))
+	default:
+		return value, fmt.Errorf("cannot be set through the environment (%s)", t)
+	}
+	return value, nil
+}

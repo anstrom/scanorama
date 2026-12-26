@@ -291,6 +291,9 @@ func (c *OIDCConfig) UnmarshalJSON(data []byte) error {
 		plain
 		ClientSecret string `json:"client_secret"`
 	}
+	// Keep what is already set, by a default or an environment variable, for
+	// the keys the file leaves out.
+	in.plain, in.ClientSecret = plain(*c), c.ClientSecret
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	decoder.UseNumber()
@@ -603,8 +606,12 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("invalid config path: %w", err)
 	}
 
-	// Start with defaults (includes environment variables)
+	// Start with defaults and environment variables
 	config := Default()
+	fromEnv, err := applyEnv(config)
+	if err != nil {
+		return nil, fmt.Errorf("invalid environment variable: %w", err)
+	}
 
 	// Check if file exists and get file info for security validation
 	fileInfo, err := os.Stat(path)
@@ -654,6 +661,8 @@ func Load(path string) (*Config, error) {
 			return nil, fmt.Errorf("failed to parse config (assumed YAML): %w", err)
 		}
 	}
+
+	warnEnvOverridden(path, resolveEnv(fromEnv))
 
 	// Validate and normalize configuration (lowercasing, path cleaning, etc.).
 	// Warnings are non-fatal; only hard errors abort loading.

@@ -245,7 +245,7 @@ chmod 640 config.yaml
 
 ## Environment Variables
 
-All configuration values can be set or overridden using environment variables prefixed with `SCANORAMA_`. The environment variables are applied on top of built-in defaults before the config file is parsed.
+Settings can be given as environment variables named `SCANORAMA_<SECTION>_<KEY>`, for example `SCANORAMA_API_PORT` for `api.port`. They replace the built-in defaults, and a value in the config file wins over them: remove the key from the file to use the variable. An empty string or list in the file counts as not set. See [CONFIGURATION.md](CONFIGURATION.md#environment-variables) for the details. The database and some daemon variables have shorter names:
 
 ### Database
 
@@ -270,10 +270,6 @@ All configuration values can be set or overridden using environment variables pr
 | `SCANORAMA_WORK_DIR` | `/var/lib/scanorama` | Working directory |
 | `SCANORAMA_USER` | _(none)_ | User to drop privileges to |
 | `SCANORAMA_GROUP` | _(none)_ | Group to drop privileges to |
-
-> Environment variables take the form `SCANORAMA_<SECTION>_<KEY>` in general, but the database
-> variables listed above use their own flat namespace. Refer to `internal/config/config.go` for
-> the full mapping.
 
 ---
 
