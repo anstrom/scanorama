@@ -157,21 +157,8 @@ database:
 # Scan execution
 scanning:
   worker_pool_size: 10
-  default_interval: 1h
-  max_scan_timeout: 10m
-  default_ports: "22,80,443,8080,8443"
   scan_mode: connect  # connect | syn | ack | udp | aggressive | comprehensive
   max_concurrent_targets: 100
-  enable_service_detection: false
-  enable_os_detection: false
-  retry:
-    max_retries: 3
-    retry_delay: 30s
-    backoff_multiplier: 2.0
-  rate_limit:
-    enabled: false
-    requests_per_second: 100
-    burst_size: 200
 
 # REST API server
 api:
@@ -190,7 +177,6 @@ api:
   rate_limit_enabled: true
   rate_limit_requests: 300
   rate_limit_window: 1m
-  request_timeout: 30s
   max_request_size: 10485760  # 10 MB
   tls:
     enabled: false
@@ -222,14 +208,6 @@ logging:
   level: info                # debug | info | warn | error
   format: text               # text | json
   output: stdout             # stdout | stderr | /path/to/file.log
-  structured: false
-  request_logging: true
-  rotation:
-    enabled: false
-    max_size_mb: 100
-    max_backups: 5
-    max_age_days: 30
-    compress: true
 ```
 
 ### File Permissions

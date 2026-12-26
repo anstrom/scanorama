@@ -54,9 +54,7 @@ api:
 
 scanning:
   worker_pool_size: 10
-  default_ports: "22,80,443,8080,8443"
   scan_mode: connect            # connect needs no privilege; syn/stealth/aggressive need nmap raw sockets
-  max_scan_timeout: 10m
   max_concurrent_targets: 100
 
 logging:

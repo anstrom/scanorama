@@ -155,17 +155,6 @@ scanning:
   # Higher values = faster scans but more resource usage
   worker_pool_size: 20
 
-  # Default scan interval for scheduled scans
-  # Format: duration string (e.g., "1h", "30m", "24h")
-  default_interval: "6h"
-
-  # Maximum time allowed for a single scan operation
-  max_scan_timeout: "15m"
-
-  # Default ports to scan when not specified
-  # Common services: web, ssh, database, remote desktop
-  default_ports: "22,80,443,8080,8443,9000,3000,5000,3389,5432,3306,6379,27017"
-
   # Default scan type for manual and CLI scans that don't name a profile
   # Options: connect, syn, ack, udp, aggressive, comprehensive
   # connect: TCP connect scan (no raw-socket privilege needed)
@@ -178,36 +167,6 @@ scanning:
 
   # Maximum concurrent targets to scan simultaneously
   max_concurrent_targets: 100
-
-  # Enable service detection by default
-  # Attempts to identify running services and versions
-  enable_service_detection: true
-
-  # Enable OS detection (requires root privileges)
-  # Attempts to fingerprint target operating systems
-  enable_os_detection: false
-
-  # Retry configuration for failed scans
-  retry:
-    # Maximum number of retry attempts
-    max_retries: 3
-
-    # Initial delay before retrying
-    retry_delay: "30s"
-
-    # Multiplier for exponential backoff
-    backoff_multiplier: 2.0
-
-  # Rate limiting to prevent network overload
-  rate_limit:
-    # Enable rate limiting
-    enabled: true
-
-    # Maximum requests per second per target
-    requests_per_second: 10
-
-    # Burst allowance for rate limiting
-    burst_size: 25
 
 # ===========================================
 # API SERVER CONFIGURATION
@@ -272,9 +231,6 @@ api:
   # the client IP is then always the TCP peer, whatever headers it sends.
   trusted_proxies: ["127.0.0.1", "::1"]
 
-  # Request timeout for API operations
-  request_timeout: "60s"
-
   # Maximum size of a request body in bytes; a larger one is refused with 413
   max_request_size: 10485760  # 10 MB
 
@@ -301,26 +257,3 @@ logging:
   # Options: stdout, stderr, or absolute file path
   # Examples: "stdout", "/var/log/scanorama/app.log"
   output: "/var/log/scanorama/scanorama.log"
-
-  # Log rotation settings (only applies when output is a file)
-  rotation:
-    # Enable log rotation
-    enabled: true
-
-    # Maximum size before rotation (MB)
-    max_size_mb: 100
-
-    # Maximum number of rotated files to keep
-    max_backups: 10
-
-    # Maximum age of rotated files
-    max_age_days: 30
-
-    # Compress rotated files
-    compress: true
-
-  # Enable structured logging (automatically enables JSON format)
-  structured: true
-
-  # Enable HTTP request logging for API endpoints
-  request_logging: true

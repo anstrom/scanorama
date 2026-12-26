@@ -208,64 +208,24 @@ database:
 
 Top-level key: `scanning`
 
-Controls the scan execution engine: worker pool, timeouts, default scan parameters, retry logic, and rate limiting.
+Controls the scan execution engine: worker pool, default scan type, and targets per scan. Ports, detection, timing, and rate limits come from the scan's profile.
 
-> **Note:** Only `worker_pool_size`, `max_concurrent_targets`, `scan_mode` and `nmap_min_version` currently have an effect. The other settings in this section are read and validated, but not used.
+> **Note:** `default_interval`, `max_scan_timeout`, `default_ports`, `enable_service_detection`, `enable_os_detection`, `retry`, `rate_limit` and `snmp_community` never had an effect and were removed, as were `api.request_timeout`, `logging.rotation`, `logging.structured` and `logging.request_logging`. A file that still sets one loads, with a warning in the log that says what to use instead. So does an environment variable for one, such as `SCANORAMA_API_REQUEST_TIMEOUT`.
 
 #### Core Settings
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
 | Worker Pool Size | `worker_pool_size` | int | `10` | Number of concurrent scanning worker goroutines. |
-| Default Interval | `default_interval` | duration | `1h` | Default re-scan interval for targets without an explicit schedule. |
-| Max Scan Timeout | `max_scan_timeout` | duration | `10m` | Maximum allowed timeout for a single scan operation. |
-| Default Ports | `default_ports` | string | `22,80,443,8080,8443` | Comma-separated list of ports to scan when no ports are specified. |
 | Scan Mode | `scan_mode` | string | `syn` | Default nmap scan type when no profile sets one. Valid values: `connect`, `syn`, `ack`, `udp`, `aggressive`, `comprehensive`. `connect` is the only mode that needs no raw-socket privilege on the nmap binary, unless the scan also enables OS detection or includes UDP ports. |
 | Max Concurrent Targets | `max_concurrent_targets` | int | `100` | Maximum number of targets scanned concurrently within a single job. |
-| Enable Service Detection | `enable_service_detection` | bool | `true` | Run nmap service/version detection probes on open ports. |
-| Enable OS Detection | `enable_os_detection` | bool | `false` | Run nmap OS fingerprinting (requires elevated privileges). |
 | nmap Minimum Version | `nmap_min_version` | string | `7.95` | Oldest nmap that runs without an "outdated" warning in the startup log and on the admin status page. An older nmap still scans. See [Getting a current nmap](DEPLOYMENT.md#getting-a-current-nmap). |
-
-#### Retry Settings
-
-Nested under `scanning.retry`. Controls automatic retry of failed scan operations with exponential backoff.
-
-| Setting | YAML Key | Type | Default | Description |
-|---------|----------|------|---------|-------------|
-| Max Retries | `max_retries` | int | `3` | Maximum number of retry attempts for a failed scan. |
-| Retry Delay | `retry_delay` | duration | `30s` | Base delay between retries. |
-| Backoff Multiplier | `backoff_multiplier` | float | `2.0` | Multiplier applied to the delay after each successive retry. |
-
-#### Rate Limit Settings
-
-Nested under `scanning.rate_limit`. Controls the rate at which scan requests are dispatched to nmap.
-
-| Setting | YAML Key | Type | Default | Description |
-|---------|----------|------|---------|-------------|
-| Enabled | `enabled` | bool | `true` | Enable scan rate limiting. |
-| Requests Per Second | `requests_per_second` | int | `100` | Maximum scan operations initiated per second. |
-| Burst Size | `burst_size` | int | `200` | Maximum burst above the steady-state rate. |
 
 ```yaml
 scanning:
   worker_pool_size: 10
-  default_interval: 1h
-  max_scan_timeout: 10m
-  default_ports: "22,80,443,8080,8443"
   scan_mode: connect
   max_concurrent_targets: 100
-  enable_service_detection: true
-  enable_os_detection: false
-
-  retry:
-    max_retries: 3
-    retry_delay: 30s
-    backoff_multiplier: 2.0
-
-  rate_limit:
-    enabled: true
-    requests_per_second: 100
-    burst_size: 200
 ```
 
 ---
@@ -287,7 +247,6 @@ REST API server settings including bind address, timeouts, TLS, authentication, 
 | Write Timeout | `write_timeout` | duration | `10s` | Maximum duration before timing out writes of the response. |
 | Idle Timeout | `idle_timeout` | duration | `60s` | Maximum time to wait for the next request on a keep-alive connection. |
 | Max Header Bytes | `max_header_bytes` | int | `1048576` (1 MB) | Maximum size of request headers in bytes. |
-| Request Timeout | `request_timeout` | duration | `30s` | Currently has no effect. |
 | Max Request Size | `max_request_size` | int | `10485760` (10 MB) | Maximum size of a request body in bytes. A larger one is refused with `413`. `0` means the default. |
 
 #### TLS Settings
@@ -473,7 +432,6 @@ api:
   write_timeout: 10s
   idle_timeout: 60s
   max_header_bytes: 1048576
-  request_timeout: 30s
   max_request_size: 10485760  # 10 MB
 
   tls:
@@ -576,7 +534,7 @@ discovery:
 
 Top-level key: `logging`
 
-Controls log level, format, output destination, rotation, and request logging.
+Controls log level, format, and output destination. Scanorama does not rotate its log file: use logrotate with `copytruncate`, or log to `stdout` under systemd.
 
 #### Core Settings
 
@@ -585,35 +543,12 @@ Controls log level, format, output destination, rotation, and request logging.
 | Level | `level` | string | `info` | Minimum log level: `debug`, `info`, `warn`, `error`. Messages without a `level` field, such as those of the daemon process and the scheduler, are always written. The log page in the web UI shows API server messages of every level. |
 | Format | `format` | string | `text` | Log output format: `text` (human-readable) or `json` (structured). |
 | Output | `output` | string | `stdout` | Log destination: `stdout`, `stderr`, or an absolute file path. |
-| Structured | `structured` | bool | `false` | Currently has no effect. Use `format: json` for structured output. |
-| Request Logging | `request_logging` | bool | `true` | Currently has no effect. |
-
-#### Rotation Settings
-
-Nested under `logging.rotation`. These settings currently have no effect: Scanorama does not rotate its log file.
-
-| Setting | YAML Key | Type | Default | Description |
-|---------|----------|------|---------|-------------|
-| Enabled | `enabled` | bool | `false` | Enable automatic log file rotation. |
-| Max Size MB | `max_size_mb` | int | `100` | Maximum log file size in megabytes before rotation. |
-| Max Backups | `max_backups` | int | `5` | Number of rotated log files to retain. |
-| Max Age Days | `max_age_days` | int | `30` | Maximum age (in days) of rotated log files before deletion. |
-| Compress | `compress` | bool | `true` | Compress rotated log files with gzip. |
 
 ```yaml
 logging:
   level: info
   format: text
   output: stdout
-  structured: false
-  request_logging: true
-
-  rotation:
-    enabled: false
-    max_size_mb: 100
-    max_backups: 5
-    max_age_days: 30
-    compress: true
 ```
 
 ---
@@ -636,7 +571,6 @@ Configuration is validated by `Config.Validate()` after loading. If any rule fai
 |------|-------|
 | `worker_pool_size` must be > 0 | `worker pool size must be positive` |
 | `max_concurrent_targets` must be > 0 | `max concurrent targets must be positive` |
-| `default_interval` must be > 0 | `default scan interval must be positive` |
 | `scan_mode` must be one of `connect`, `syn`, `ack`, `udp`, `aggressive`, `comprehensive` | `invalid scan_mode: "<value>" (valid: connect, syn, ack, udp, aggressive, comprehensive)` |
 
 ### API Validation (`validateAPI`)
@@ -706,7 +640,7 @@ An invalid file is rejected as a whole, and the daemon keeps its current setting
 | `api.*`, except those listed below | Applied. The API server is rebuilt. |
 | `scanning.worker_pool_size`, `scanning.max_concurrent_targets`, `scanning.scan_mode`, `scanning.nmap_min_version` | Applied. The API server is rebuilt. |
 | `database.*`, `logging.level`, `logging.format`, `logging.output`, `daemon.pid_file`, `daemon.work_dir`, `daemon.user`, `daemon.group`, `daemon.shutdown_timeout` | Not applied until the daemon is restarted. |
-| `api.tls.ca_file`, `api.request_timeout`, `discovery.*`, `logging.rotation.*`, `logging.structured`, `logging.request_logging`, `daemon.daemonize`, and the remaining `scanning.*` settings | None. The daemon does not use these settings, not even after a restart. |
+| `api.tls.ca_file`, `discovery.*`, `daemon.daemonize` | None. The daemon does not use these settings, not even after a restart. |
 
 The daemon log names the changed settings in each group, without their values:
 
@@ -771,23 +705,8 @@ database:
 
 scanning:
   worker_pool_size: 10
-  default_interval: 1h
-  max_scan_timeout: 10m
-  default_ports: "22,80,443,8080,8443"
   scan_mode: connect
   max_concurrent_targets: 50
-  enable_service_detection: true
-  enable_os_detection: false
-
-  retry:
-    max_retries: 3
-    retry_delay: 30s
-    backoff_multiplier: 2.0
-
-  rate_limit:
-    enabled: true
-    requests_per_second: 50
-    burst_size: 100
 
 api:
   enabled: true
@@ -797,7 +716,6 @@ api:
   write_timeout: 10s
   idle_timeout: 60s
   max_header_bytes: 1048576
-  request_timeout: 30s
   max_request_size: 10485760  # 10 MB
 
   tls:
@@ -853,15 +771,6 @@ logging:
   level: info
   format: json               # Structured JSON for log aggregation
   output: /var/log/scanorama/scanorama.log
-  structured: true
-  request_logging: true
-
-  rotation:
-    enabled: true
-    max_size_mb: 100
-    max_backups: 5
-    max_age_days: 30
-    compress: true
 ```
 
 ### Development Configuration
@@ -888,21 +797,8 @@ database:
 
 scanning:
   worker_pool_size: 3
-  default_interval: 5m
-  max_scan_timeout: 2m
-  default_ports: "22,80,443,8080"
   scan_mode: connect
   max_concurrent_targets: 10
-  enable_service_detection: true
-  enable_os_detection: false
-
-  retry:
-    max_retries: 1
-    retry_delay: 5s
-    backoff_multiplier: 1.5
-
-  rate_limit:
-    enabled: false
 
 api:
   enabled: true
@@ -912,7 +808,6 @@ api:
   write_timeout: 30s
   idle_timeout: 120s
   max_header_bytes: 1048576
-  request_timeout: 60s
   max_request_size: 10485760  # 10 MB
 
   tls:
@@ -949,11 +844,6 @@ logging:
   level: debug
   format: text
   output: stdout
-  structured: false
-  request_logging: true
-
-  rotation:
-    enabled: false
 ```
 
 ---
