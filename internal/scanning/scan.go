@@ -731,11 +731,11 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	// Prefer "user" so the name the operator typed is preserved over reverse DNS.
 	for _, hn := range h.Hostnames {
 		if hn.Type == hostnameTypeUser {
-			host.Hostname = hn.Name
+			host.Hostname, host.hostnameFromPTR = hn.Name, false
 			break
 		}
 		if hn.Type == hostnameTypePTR && host.Hostname == "" {
-			host.Hostname = hn.Name
+			host.Hostname, host.hostnameFromPTR = hn.Name, true
 		}
 	}
 	// A reverse lookup answered over mDNS ends in .local, which is no domain.
@@ -1360,11 +1360,12 @@ func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UU
 // dbHost's MAC and vendor are as UpsertForScan read them, and a router ARP
 // update or a resolved MAC conflict may have changed them since. The write
 // leaves them out, so CreateOrUpdate keeps the stored MAC, vendor and
-// mac_source rather than restoring the old MAC as a local sighting.
+// mac_source rather than restoring the old MAC as a local sighting. It leaves
+// the hostname out too, which a user or DNS enrichment may have changed.
 func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.Host, host *Host) {
 	applyOSData(dbHost, host)
 	write := *dbHost
-	write.MACAddress, write.Vendor = nil, nil
+	write.MACAddress, write.Vendor, write.Hostname = nil, nil, nil
 	if updateErr := hostRepo.CreateOrUpdate(ctx, &write); updateErr != nil {
 		logging.Warn("Failed to update OS detection data for host",
 			"address", host.Address, "error", updateErr)
@@ -1401,7 +1402,11 @@ func applyOSData(dbHost *db.Host, host *Host) {
 // the TOCTOU race of the previous get-then-create pattern.
 func getOrCreateHostSafely(ctx context.Context, _ *db.DB, hostRepo *db.HostRepository,
 	ipAddr db.IPAddr, host *Host) (*db.Host, error) {
-	dbHost, err := hostRepo.UpsertForScan(ctx, ipAddr, host.Status, host.Hostname, host.MACAddress)
+	upsert := hostRepo.UpsertForScan
+	if host.hostnameFromPTR {
+		upsert = hostRepo.UpsertForScanWithPTR
+	}
+	dbHost, err := upsert(ctx, ipAddr, host.Status, host.Hostname, host.MACAddress)
 	if err != nil {
 		return nil, fmt.Errorf("failed to upsert host %s: %w", ipAddr, err)
 	}

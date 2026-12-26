@@ -267,8 +267,10 @@ type Host struct {
 	// Address is the IP address or hostname of the scanned host
 	Address string
 	// Hostname is the DNS name used as the scan target, if any (type="user" from
-	// nmap's <hostnames> element). Empty for IP-targeted scans.
+	// nmap's <hostnames> element), else the name in the address's PTR record.
 	Hostname string
+	// hostnameFromPTR is whether Hostname is the PTR name.
+	hostnameFromPTR bool
 	// MACAddress is the MAC that answered, when nmap saw one: only for a host
 	// on a local subnet, and only with raw sockets.
 	MACAddress string
