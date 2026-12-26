@@ -171,16 +171,23 @@ func DefaultConfig() Config {
 func (config *Config) dsn() string {
 	return fmt.Sprintf(
 		"host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
-		config.Host, config.Port, config.Database,
-		config.Username, config.Password, config.SSLMode,
+		quoteDSNValue(config.Host), config.Port, quoteDSNValue(config.Database),
+		quoteDSNValue(config.Username), quoteDSNValue(config.Password), quoteDSNValue(config.SSLMode),
 	)
+}
+
+// dsnEscaper escapes the two characters that are special inside a quoted value.
+var dsnEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+
+// quoteDSNValue quotes a connection string value. Unquoted, a space ends the
+// value, a backslash is dropped and an empty value takes the next pair.
+func quoteDSNValue(value string) string {
+	return "'" + dsnEscaper.Replace(value) + "'"
 }
 
 // Connect establishes a connection to PostgreSQL.
 // Returns sanitized errors that don't leak credentials or DSN details.
 func Connect(ctx context.Context, config *Config) (*DB, error) {
-	// Build DSN - PostgreSQL lib/pq handles special characters in values correctly
-	// when using key=value format (values with spaces/special chars are auto-escaped).
 	db, err := sqlx.ConnectContext(ctx, "postgres", config.dsn())
 	if err != nil {
 		// Return sanitized error without DSN to prevent credential leakage in logs.
