@@ -109,6 +109,84 @@ scanorama scan --targets 192.168.1.1 --type aggressive    # OS + version + scrip
 scanorama scan --targets 192.168.1.1 --type comprehensive # Full 65535-port range
 ```
 
+#### Scanning from another machine (remote scans)
+
+The server can only scan what it can reach. `scan --local` runs nmap on the machine you are at,
+for example a laptop plugged into another network segment, and sends nmap's report to the server. The
+server stores what the report says: the hosts that answered, their ports, services and OS, and the
+output of nmap's scripts. The scan is listed with the origin **Remote**.
+
+That machine needs only the `scanorama` executable, `nmap`, the server's URL and an API key that may
+create scans. With `SCANORAMA_SERVER_URL` set no config file is needed:
+
+```bash
+export SCANORAMA_SERVER_URL=https://scanorama.lan:8080
+export SCANORAMA_API_KEY=sk_live_abc123...
+
+# TCP connect scan of the segment this machine is on (no root needed)
+scanorama scan --local --targets 10.0.5.0/24
+
+# SYN scan: needs raw sockets. -E keeps the two variables above for the root process.
+sudo -E scanorama scan --local --targets 10.0.5.0/24 --type syn --ports 1-1024
+
+# Rescan, from here, the hosts the server already knows are up
+scanorama scan --local --live-hosts
+```
+
+- The server's exclusions still apply. They are read before anything is scanned and nmap skips them;
+  if they cannot be read, nothing is scanned. The server also drops excluded hosts from a report.
+- Before nmap runs, the command asks the server to mark its inventory, and it sends that mark back with
+  the report. Results for an address that changed hands after the mark (another device took it, or the
+  host moved away and back) are left out, as for a scan the server runs: the report describes a device
+  that may no longer be at that address. If the server gives no mark, nothing is scanned.
+- `--profile` is not available with `--local`: give `--type` and `--ports`.
+- `--timeout` limits how long nmap may run. Without it the limit is estimated from the number of
+  ports and addresses, up to one hour.
+- A request may be at most the server's `api.max_request_size` (10 MB unless configured), a little
+  less for the report itself. Scan a network whose report is larger in parts.
+- If the server does not take the report (it is down, or the connection drops) or takes it and fails
+  to store it, the report is saved in a file and the command to send it later is printed.
+  `--local --report FILE` sends that saved report of the given targets without running nmap:
+
+  ```bash
+  scanorama scan --local --report /tmp/scanorama-scan-123.xml --targets 10.0.5.0/24 --type syn --ports 1-1024
+  ```
+
+  The saved file is nmap's XML followed by the server's mark from before the scan, so a report sent
+  days later is still judged by what changed since the scan. An nmap report made any other way has no
+  mark and is refused; run the scan with `scan --local` instead.
+
+- A host's status and last-seen time count from when the scan ran, not from when the report arrives. A
+  host the report found up is last seen at the time nmap had its answer, and one the server has seen
+  since keeps the later time. What the server learned after the scan stays: a host that got another
+  status since, that discovery missed again since, or whose ports a later scan stored, is left out, and
+  a host found down is left as it is when it was seen since. The scan itself is listed as completed when
+  nmap ended. The port, banner and certificate rows of a report carry the time they were stored.
+- The times in a report are those of the scanning machine's clock. If that clock is behind, a fresh
+  report looks old and hosts the server learned something about in that span are left out; if it is
+  ahead, a late report can replace what the server learned in that span. Keep the clock set right.
+- Send a saved report to the server that gave its mark. Another server, or the same one after its
+  database was rebuilt, cannot tell which addresses changed hands since the scan.
+
+- The report must be the report of the scan: when every target is an address or a CIDR, the server
+  refuses a report with hosts outside them.
+- A scan may cover at most 65536 addresses, as on the server; a larger one is refused before nmap runs.
+- Like a scan the server runs, a remote scan does not record MAC addresses; those come from discovery,
+  which still runs on the server.
+- After the import the server does not probe the hosts itself: no banner grabbing, SNMP, DNS or mDNS
+  lookups, and no smart-scan stage. It may not reach that segment at all, and where the same address
+  range is also in use near the server, its probes would reach other devices and be stored on the
+  scanned hosts. Knowledge scores, device types and alerts are still updated from what was stored. A
+  scan you start on the server later, or a schedule, treats these hosts like any other: discovery of a
+  network the server cannot reach marks them gone after a few runs.
+- The inventory has one host per address. When the scanner sees a MAC address (it is on the hosts'
+  own segment and runs as root) and the server has another one stored for that address, the results for
+  that host are left out: the scanner reached another device. Without a MAC on either side the server
+  cannot tell, so do not send scans of a segment whose addresses the server also sees as other devices.
+
+The same import is available to other tools: `GET /api/v1/scans/import/snapshot` before nmap runs, then
+`POST /api/v1/scans/import` with the output of `nmap -oX` and that snapshot.
+
 ### Scheduling
 
 Scheduled jobs run against a registered network, given by name or CIDR.

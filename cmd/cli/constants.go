@@ -20,6 +20,7 @@ const payloadKeyName = "name"
 const (
 	payloadKeyNetworkID = "network_id"
 	payloadKeyProfileID = "profile_id"
+	payloadKeyTargets   = "targets"
 	payloadKeyMethod    = "method"
 )
 
