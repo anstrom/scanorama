@@ -4432,6 +4432,18 @@ paths:
         in: query
         name: level
         type: string
+      - collectionFormat: multi
+        description: Only entries at one of these levels
+        in: query
+        items:
+          enum:
+          - debug
+          - info
+          - warn
+          - error
+          type: string
+        name: levels
+        type: array
       - description: Only entries from this component
         in: query
         name: component

@@ -128,6 +128,22 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "debug",
+                                "info",
+                                "warn",
+                                "error"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Only entries at one of these levels",
+                        "name": "levels",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Only entries from this component",
                         "name": "component",

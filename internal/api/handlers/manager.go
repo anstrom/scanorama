@@ -52,6 +52,7 @@ func (hm *HandlerManager) GetWorkerStatus(w http.ResponseWriter, r *http.Request
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	level query string false "Only entries at this level or above" Enums(debug,info,warn,error)
+//	@Param	levels query []string false "Only entries at one of these levels" Enums(debug,info,warn,error) collectionFormat(multi)
 //	@Param	component query string false "Only entries from this component"
 //	@Param	search query string false "Only entries whose message contains this text"
 //	@Param	since query string false "Only entries at or after this time; ignored when malformed" format(date-time)
