@@ -1898,6 +1898,9 @@ definitions:
       description:
         type: string
       hostname:
+        description: |-
+          Hostname sets the hostname, with surrounding whitespace removed; an empty
+          or whitespace-only string is ignored.
         type: string
       ip_address:
         type: string
@@ -2219,7 +2222,9 @@ definitions:
           scans only.
         type: boolean
       hostname:
-        description: Hostname sets the hostname; an empty string clears it.
+        description: |-
+          Hostname sets the hostname, with surrounding whitespace removed; an empty
+          or whitespace-only string clears it.
         type: string
       ip_address:
         description: |-

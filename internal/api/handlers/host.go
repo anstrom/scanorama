@@ -101,7 +101,9 @@ func (h *HostHandler) WithDNSZoneRepository(repo HostDNSZoneRecordLister) *HostH
 
 // HostRequest represents a host creation/update request.
 type HostRequest struct {
-	IP          string `json:"ip_address" validate:"required,ip"`
+	IP string `json:"ip_address" validate:"required,ip"`
+	// Hostname sets the hostname, with surrounding whitespace removed; an empty
+	// or whitespace-only string is ignored.
 	Hostname    string `json:"hostname,omitempty"`
 	Description string `json:"description,omitempty"`
 	// OS is the OS family. Known names are normalized as scan results are
@@ -120,7 +122,8 @@ type HostRequest struct {
 // an omitted or null field leaves the stored value unchanged, so clients can
 // send partial updates such as {"hostname": "web-01"}.
 type HostUpdateRequest struct {
-	// Hostname sets the hostname; an empty string clears it.
+	// Hostname sets the hostname, with surrounding whitespace removed; an empty
+	// or whitespace-only string clears it.
 	Hostname *string `json:"hostname,omitempty"`
 	// OS is the OS family, normalized like HostRequest.OS; empty leaves it
 	// unchanged. Setting os or os_version makes the OS a manual override,
@@ -1150,8 +1153,8 @@ func (h *HostHandler) GetHostNetworks(w http.ResponseWriter, r *http.Request) {
 
 // Helper methods
 
-// validateHostRequest validates a host request and rewrites req.IP to its
-// canonical form.
+// validateHostRequest validates a host request, rewriting req.IP to its
+// canonical form and trimming req.Hostname.
 func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 	if req.IP == "" {
 		return fmt.Errorf("host IP is required")
@@ -1166,6 +1169,7 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 	// IPv4 host instead of creating a second inet row of family 6.
 	req.IP = ip.String()
 
+	req.Hostname = strings.TrimSpace(req.Hostname)
 	if utf8.RuneCountInString(req.Hostname) > maxHostnameLength {
 		return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
 	}
@@ -1308,10 +1312,15 @@ func hostUpdateIsEmpty(input *db.UpdateHostInput) bool {
 }
 
 // validateHostUpdateRequest enforces the same length limits as host creation
-// on the fields that are present.
+// on the fields that are present, and trims a hostname before checking it.
 func validateHostUpdateRequest(req *HostUpdateRequest) error {
-	if req.Hostname != nil && utf8.RuneCountInString(*req.Hostname) > maxHostnameLength {
-		return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
+	if req.Hostname != nil {
+		// Only spaces becomes "", which clears the hostname.
+		hostname := strings.TrimSpace(*req.Hostname)
+		req.Hostname = &hostname
+		if utf8.RuneCountInString(hostname) > maxHostnameLength {
+			return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
+		}
 	}
 	if req.OS != nil && utf8.RuneCountInString(*req.OS) > maxOSInfoLength {
 		return fmt.Errorf("OS info too long (max %d characters)", maxOSInfoLength)
