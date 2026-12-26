@@ -22,7 +22,15 @@ func TestHostSearchCondition_MatchesDNSZoneNames(t *testing.T) {
 	// through the host the last sync stored.
 	assert.Regexp(t, `EXISTS \(SELECT 1 FROM dns_zone_records r .*\s+WHERE r\.fqdn ILIKE \$2 AND `+
 		`h\.ip_address = r\.resolved_ip\s+AND NOT h\.ip_vacated\s+AND \(z\.network_id IS NULL`, where)
-	assert.NotContains(t, where, "host_id")
+	assert.NotContains(t, where, "r.host_id")
+}
+
+// Of the host's own DNS records only PTR ones name it.
+func TestHostSearchCondition_MatchesPTRNames(t *testing.T) {
+	where, _ := buildHostFilters(&HostFilters{Search: "nas"})
+
+	assert.Regexp(t, `EXISTS \(SELECT 1 FROM host_dns_records p\s+`+
+		`WHERE p\.host_id = h\.id AND p\.record_type = 'PTR' AND p\.value ILIKE \$1\)`, where)
 }
 
 func TestHostSearchCondition_AloneStartsWhere(t *testing.T) {

@@ -639,13 +639,7 @@ func (r *HostRepository) ListHosts(
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := r.attachDNSZoneNames(ctx, hosts); err != nil {
-		return nil, 0, err
-	}
-	if err := r.attachSNMPNames(ctx, hosts); err != nil {
-		return nil, 0, err
-	}
-	if err := r.attachCertDNSNames(ctx, hosts); err != nil {
+	if err := r.attachNames(ctx, hosts); err != nil {
 		return nil, 0, err
 	}
 
@@ -1399,9 +1393,9 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.id <> ALL($%d::uuid[])", len(args)))
 	}
 
-	// Search is an ILIKE across ip_address (cast to text), hostname and the
-	// forward names (records and CNAME aliases) synced DNS zones give the
-	// host. It cannot be represented as a simple equality filterCondition, so
+	// Search is an ILIKE across ip_address (cast to text), hostname, the names
+	// in the host's PTR records and the forward names (records and CNAME
+	// aliases) synced DNS zones give the host. It cannot be represented as a simple equality filterCondition, so
 	// we append it manually after the standard conditions have been built.
 	if filters.Search != "" {
 		args = append(args, containsPattern(filters.Search))
@@ -1434,11 +1428,13 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	return whereClause, args
 }
 
-// hostSearchCondition matches a host whose address, hostname or DNS zone
-// name contains the pattern in placeholder $n. Zone names are those for the
+// hostSearchCondition matches a host whose address, hostname, PTR name or DNS
+// zone name contains the pattern in placeholder $n. Zone names are those for the
 // address the host holds now.
 func hostSearchCondition(n int) string {
 	return fmt.Sprintf(`(h.ip_address::text ILIKE $%[1]d OR h.hostname ILIKE $%[1]d
+		OR EXISTS (SELECT 1 FROM host_dns_records p
+			WHERE p.host_id = h.id AND p.record_type = 'PTR' AND p.value ILIKE $%[1]d)
 		OR EXISTS (SELECT 1 FROM dns_zone_records r JOIN dns_zones z ON z.id = r.zone_id
 			WHERE r.fqdn ILIKE $%[1]d AND `+dnsZoneRecordOwner+`))`, n)
 }

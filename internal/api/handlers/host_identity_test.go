@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -286,6 +287,86 @@ func TestHostHandler_ListAndGetHostAgreeOnDisplayName(t *testing.T) {
 				assert.Equal(t, tc.wantName, raw["display_name"], view)
 				assert.Equal(t, tc.wantSource, raw["display_name_source"], view)
 			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+// The stored hostname and the PTR records name a host the same way in the
+// list, the detail view and the response to a change, and the candidate table
+// shows the hostname with its real source.
+func TestHostHandler_HostnameSourceAgreesAcrossViews(t *testing.T) {
+	const ptrA, ptrB = "a.example.com", "b.example.com"
+	str := func(s string) *string { return &s }
+	tests := map[string]struct {
+		hostname, source     *string
+		ptrs                 []string
+		wantName, wantSource string
+		wantTyped            []string // the manual candidates
+	}{
+		"manual hostname and PTR record": {
+			hostname: str("nas"), source: str("manual"), ptrs: []string{ptrA},
+			wantName: "nas", wantSource: "manual", wantTyped: []string{"nas"},
+		},
+		"NULL source and another PTR record": {
+			hostname: str("old"), ptrs: []string{ptrA}, wantName: ptrA, wantSource: "ptr",
+		},
+		"NULL source without PTR records": {hostname: str("old"), wantName: "old", wantSource: "hostname"},
+		"ptr source and two PTR records": {
+			hostname: str(ptrB), source: str("ptr"), ptrs: []string{ptrA, ptrB}, wantName: ptrB, wantSource: "ptr",
+		},
+		"no hostname and two PTR records": {ptrs: []string{ptrA, ptrB}, wantName: ptrA, wantSource: "ptr"},
+		"no hostname and no PTR record":   {wantName: "192.0.2.5", wantSource: "ip"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			hostID := uuid.New()
+			host := makeHost(hostID, "192.0.2.5")
+			host.Hostname, host.HostnameSource = tc.hostname, tc.source
+			listed := *host
+			listed.PTRNames = tc.ptrs
+
+			mockDB, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer mockDB.Close()
+			for range 2 { // the detail view and the change
+				rows := sqlmock.NewRows([]string{"id", "host_id", "record_type", "value", "ttl", "resolved_at"}).
+					AddRow(uuid.New(), hostID, "A", "192.0.2.5", nil, time.Now())
+				for _, value := range tc.ptrs {
+					rows.AddRow(uuid.New(), hostID, "PTR", value, nil, time.Now())
+				}
+				mock.ExpectQuery("FROM host_dns_records").WithArgs(hostID).WillReturnRows(rows)
+			}
+			h.WithDNSRepository(db.NewDNSRepository(&db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}))
+			store.EXPECT().GetHost(gomock.Any(), hostID).Return(host, nil)
+			store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, gomock.Any()).
+				Return([]*db.Host{&listed}, int64(1), nil)
+			store.EXPECT().UpdateHost(gomock.Any(), hostID, gomock.Any()).Return(host, nil)
+
+			detail := getHostJSON(t, h, hostID)
+			w := httptest.NewRecorder()
+			h.ListHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var page map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&page))
+			router, _ := routerWithID(http.MethodPut, "/api/v1/hosts/{id}", h.UpdateHost)
+			w = httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/v1/hosts/"+hostID.String(),
+				strings.NewReader(`{"notes":"checked"}`)))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var changed map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&changed))
+
+			for view, raw := range map[string]map[string]any{
+				"list": page["data"].([]any)[0].(map[string]any), "detail": detail, "change": changed,
+			} {
+				assert.Equal(t, tc.wantName, raw["display_name"], view)
+				assert.Equal(t, tc.wantSource, raw["display_name_source"], view)
+			}
+			assert.ElementsMatch(t, tc.wantTyped, candidateNamesBySource(detail, "manual"))
+			assert.ElementsMatch(t, tc.ptrs, candidateNamesBySource(detail, "ptr"))
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}

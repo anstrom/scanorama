@@ -246,8 +246,9 @@ type HostResponse struct {
 	// Always set — falls back to IPAddress when no source produced a usable name.
 	DisplayName string `json:"display_name"`
 	// DisplayNameSource tags where DisplayName came from:
-	// custom|mdns|snmp|dns_zone|ptr|cert|ip.
-	DisplayNameSource string `json:"display_name_source" enums:"custom,mdns,snmp,dns_zone,ptr,cert,ip"`
+	// custom|manual|mdns|snmp|dns_zone|ptr|cert|hostname|ip. manual is a
+	// hostname a user typed; hostname is one whose source is not recorded.
+	DisplayNameSource string `json:"display_name_source" enums:"custom,manual,mdns,snmp,dns_zone,ptr,cert,hostname,ip"` //nolint:lll // swagger enum list
 	// CustomName is the user-defined override (nil when unset).
 	CustomName *string `json:"custom_name,omitempty"`
 	// HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.
@@ -304,7 +305,7 @@ type DeviceTypeEvidenceResponse struct {
 // was deemed usable and why not (when applicable).
 type NameCandidateResponse struct {
 	Name            string     `json:"name"`
-	Source          string     `json:"source" enums:"custom,mdns,snmp,dns_zone,ptr,cert"`
+	Source          string     `json:"source" enums:"custom,manual,mdns,snmp,dns_zone,ptr,cert,hostname"`
 	Usable          bool       `json:"usable"`
 	NotUsableReason string     `json:"not_usable_reason,omitempty"`
 	ObservedAt      *time.Time `json:"observed_at,omitempty"`
@@ -328,7 +329,7 @@ type NameCandidateResponse struct {
 //	@Param	slow_scan_id query string false "Show slow hosts among the targets of a stored scan" format(uuid)
 //	@Param	slow_targets query string false "Show slow hosts among these comma-separated IPs, CIDRs or inventory names"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
-//	@Param	search query string false "Search IP address, hostname and DNS zone names (records and CNAME aliases)"
+//	@Param	search query string false "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)"
 //	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(id,ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
@@ -403,7 +404,7 @@ func (h *HostHandler) CreateHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := h.hostToResponse(host)
+	response := h.singleHostResponse(r.Context(), host)
 
 	h.logger.Info("Host created successfully",
 		"request_id", requestID,
@@ -449,44 +450,22 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 		h.service.GetHost,
 		func(host *db.Host) interface{} {
 			resp := h.hostToResponse(host)
-			if h.dnsRepo != nil {
-				if dnsRecords, dnsErr := h.dnsRepo.ListDNSRecords(r.Context(), hostID); dnsErr == nil {
-					resp.DNSRecords = dnsRecords
-				} else {
-					h.logger.Warn("failed to fetch DNS records", "host_id", hostID, "error", dnsErr)
-				}
-			}
-			resp.Banners = []*db.PortBanner{}
-			resp.Certificates = []*db.Certificate{}
 			if h.bannerRepo != nil {
 				if banners, bErr := h.bannerRepo.ListPortBanners(r.Context(), hostID); bErr == nil && banners != nil {
 					resp.Banners = banners
 				}
-				if certs, cErr := h.bannerRepo.ListCertificates(r.Context(), hostID); cErr == nil && certs != nil {
-					resp.Certificates = certs
-				}
 			}
-			if h.snmpRepo != nil {
-				if snmpData, sErr := h.snmpRepo.GetSNMPData(r.Context(), hostID); sErr == nil {
-					resp.SNMPData = snmpData
-				}
-			}
-			if h.dnsZoneRepo != nil {
-				if zoneRecords, zErr := h.dnsZoneRepo.ListHostDNSRecords(r.Context(), hostID); zErr == nil {
-					resp.DNSZoneRecords = zoneRecords
-				} else {
-					h.logger.Warn("failed to fetch DNS zone records", "host_id", hostID, "error", zErr)
-				}
+			rel := h.loadIdentityRelations(r.Context(), hostID)
+			resp.DNSRecords = rel.dnsRecords
+			resp.DNSZoneRecords = rel.dnsZoneRecords
+			resp.SNMPData = rel.snmp
+			if rel.certs != nil {
+				resp.Certificates = rel.certs
 			}
 			// Refine display_name using the full candidate set now that the
 			// related-table data is loaded, and populate name_candidates for
 			// the Identity tab.
-			h.augmentWithFullIdentity(&resp, host, identityRelations{
-				dnsRecords:     resp.DNSRecords,
-				dnsZoneRecords: resp.DNSZoneRecords,
-				certs:          resp.Certificates,
-				snmp:           resp.SNMPData,
-			})
+			h.augmentWithFullIdentity(&resp, host, rel)
 			return resp
 		},
 		"api_hosts_retrieved_total")
@@ -535,7 +514,7 @@ func (h *HostHandler) UpdateHost(w http.ResponseWriter, r *http.Request) {
 		},
 		h.service.UpdateHost,
 		func(host *db.Host) interface{} {
-			return h.hostToResponse(host)
+			return h.singleHostResponse(r.Context(), host)
 		},
 		"api_hosts_updated_total")
 }
@@ -606,7 +585,7 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
 }
 
 // DeviceTypeRequest is the body of PUT /hosts/{id}/device-type.
@@ -797,7 +776,7 @@ func (h *HostHandler) confirmDeviceType(
 		handleDatabaseError(w, r, err, "confirm device type of", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
 }
 
 // SetDeviceType handles PUT /api/v1/hosts/{id}/device-type.
@@ -867,7 +846,7 @@ func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
 }
 
 // populateDeviceTypeFields copies the device type columns into the response,
@@ -1499,16 +1478,10 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		response.DiscoveryMethod = *host.DiscoveryMethod
 	}
 
-	// Best-effort display name using the fields on the Host row and, on list
-	// rows, the host's DNS zone names and SNMP sysName. GetHost overrides this
-	// later with the full-fat resolution that includes DNS records, cert
-	// subjects and SNMP data.
-	resolution := services.ResolveDisplayName(
-		services.HostIdentityInputs(host),
-		services.DefaultIdentityRankOrder,
-	)
-	response.DisplayName = resolution.Name
-	response.DisplayNameSource = string(resolution.Source)
+	// The display name from the Host row and the names a list loads with it.
+	// Responses for a single host resolve it again with those names loaded
+	// from their tables; see singleHostResponse and augmentWithFullIdentity.
+	setDisplayName(&response, services.HostIdentityInputs(host))
 
 	// Handle optional fields
 	if host.Hostname != nil {

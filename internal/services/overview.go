@@ -248,18 +248,14 @@ func (s *OverviewService) identities(ctx context.Context, ids []uuid.UUID) (map[
 	return byID, nil
 }
 
-// hostName returns the name the hosts list would show, or "" when the host
-// has none. The hostname field is used even where the resolver finds it
-// unusable as an identity, as the list does.
+// hostName returns the host's display name, or "" when it has none and the
+// address stands in for it.
 func hostName(h *db.Host) string {
 	res := ResolveDisplayName(HostIdentityInputs(h), DefaultIdentityRankOrder)
-	if res.Source != SourceIP {
-		return res.Name
+	if res.Source == SourceIP {
+		return ""
 	}
-	if h.Hostname != nil {
-		return *h.Hostname
-	}
-	return ""
+	return res.Name
 }
 
 func addressState(h *db.AddressHost, newSince time.Time) string {

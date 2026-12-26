@@ -6,17 +6,19 @@ type HostDNSRecord = components["schemas"]["db.HostDNSRecord"];
 // resolver tags it (services.Source in internal/services/identity.go).
 const IDENTITY_SOURCE_LABELS: Record<string, string> = {
   custom: "Custom",
+  manual: "Manual",
   mdns: "mDNS",
   snmp: "SNMP",
   dns_zone: "DNS Zone",
   ptr: "PTR",
   cert: "Cert",
+  hostname: "Hostname",
   ip: "IP",
 };
 
 /** A readable label for an identity source, e.g. "DNS Zone" for dns_zone. */
 export function identitySourceLabel(source: string): string {
-  return IDENTITY_SOURCE_LABELS[source] ?? source;
+  return Object.hasOwn(IDENTITY_SOURCE_LABELS, source) ? IDENTITY_SOURCE_LABELS[source] : source;
 }
 
 const RECORD_TYPE_ORDER: Record<string, number> = { A: 0, AAAA: 0, CNAME: 1 };

@@ -7,27 +7,27 @@ import (
 )
 
 // HostIdentityInputs builds an IdentityInputs snapshot using only fields that
-// live on the Host row itself, plus the DNS zone names, SNMP sysName and
-// DNS-verified certificate names the host repository batch-loads for lists: no
-// joins against host_dns_records or certificates. hosts.hostname is passed as
-// a PTR observation because that's the historical source (the DNS enricher was
-// the sole writer before migration 027 added hostname_source). The quality
-// filter (DNSNameIsUsable) still gates it, so garbage ISP PTR values are
-// rejected correctly even if hostname_source is NULL.
+// live on the Host row itself, plus the PTR names, DNS zone names, SNMP sysName
+// and DNS-verified certificate names the host repository batch-loads for lists.
 //
-// A caller that has fetched DNS records, cert subjects and SNMP data, such as
-// the GetHost handler, adds them to the result.
+// Those are not set on a single host. A caller that has fetched its DNS
+// records, certificates and SNMP data, such as the GetHost handler, adds them
+// to the result.
 func HostIdentityInputs(host *db.Host) IdentityInputs {
 	in := IdentityInputs{
 		IPAddress:  host.IPAddress.String(),
 		CustomName: host.CustomName,
 		MDNSName:   host.MDNSName,
 		MDNSSeenAt: host.LastSeen,
+
+		Hostname:       host.Hostname,
+		HostnameSeenAt: host.LastSeen,
 	}
-	if host.Hostname != nil && *host.Hostname != "" {
-		in.PTRRecords = []PTRObservation{
-			{Name: *host.Hostname, ObservedAt: host.LastSeen},
-		}
+	if host.HostnameSource != nil {
+		in.HostnameSource = Source(*host.HostnameSource)
+	}
+	for _, name := range host.PTRNames {
+		in.PTRRecords = append(in.PTRRecords, PTRObservation{Name: name, ObservedAt: host.LastSeen})
 	}
 	if host.SNMPName != nil {
 		in.SetSNMPName(&host.SNMPName.SysName, host.SNMPName.CollectedAt)

@@ -16,8 +16,8 @@ type HostDNSZoneRecordLister interface {
 	ListHostDNSRecords(ctx context.Context, hostID uuid.UUID) ([]*db.HostDNSRecord, error)
 }
 
-// identityRelations is the related-table data GetHost loads for a host's
-// identity: its DNS lookups, DNS zone records, certificates and SNMP data.
+// identityRelations is the related-table data that names a single host: its
+// DNS lookups, DNS zone records, certificates and SNMP data.
 type identityRelations struct {
 	dnsRecords     []db.DNSRecord
 	dnsZoneRecords []*db.HostDNSRecord
@@ -35,16 +35,13 @@ type identityRelations struct {
 // with the reason.
 func fullIdentityInputs(host *db.Host, rel identityRelations) services.IdentityInputs {
 	in := services.HostIdentityInputs(host)
-	dnsRecords, snmp := rel.dnsRecords, rel.snmp
 
-	if ptrs := ptrObservationsFromDNS(dnsRecords); len(ptrs) > 0 {
-		// Replace the single hostname-as-PTR fallback from HostIdentityInputs
-		// with the authoritative list from host_dns_records.
-		in.PTRRecords = ptrs
+	if rel.dnsRecords != nil {
+		in.PTRRecords = ptrObservationsFromDNS(rel.dnsRecords)
 	}
 
-	if snmp != nil {
-		in.SetSNMPName(snmp.SysName, snmp.CollectedAt)
+	if rel.snmp != nil {
+		in.SetSNMPName(rel.snmp.SysName, rel.snmp.CollectedAt)
 	}
 
 	if rel.dnsZoneRecords != nil {
@@ -165,13 +162,60 @@ func toNameCandidateResponses(cs []services.NameCandidate) []NameCandidateRespon
 	return out
 }
 
-// resolveAndListCandidates builds the display_name / candidate list pair for
+// loadIdentityRelations loads what names the host from the related tables.
+// What cannot be loaded is left out, so the host is still shown.
+func (h *HostHandler) loadIdentityRelations(ctx context.Context, hostID uuid.UUID) identityRelations {
+	var rel identityRelations
+	if h.dnsRepo != nil {
+		records, err := h.dnsRepo.ListDNSRecords(ctx, hostID)
+		if err != nil {
+			h.logger.Warn("failed to fetch DNS records", "host_id", hostID, "error", err)
+		} else {
+			rel.dnsRecords = records
+		}
+	}
+	if h.bannerRepo != nil {
+		if certs, err := h.bannerRepo.ListCertificates(ctx, hostID); err == nil {
+			rel.certs = certs
+		}
+	}
+	if h.snmpRepo != nil {
+		if snmp, err := h.snmpRepo.GetSNMPData(ctx, hostID); err == nil {
+			rel.snmp = snmp
+		}
+	}
+	if h.dnsZoneRepo != nil {
+		records, err := h.dnsZoneRepo.ListHostDNSRecords(ctx, hostID)
+		if err != nil {
+			h.logger.Warn("failed to fetch DNS zone records", "host_id", hostID, "error", err)
+		} else {
+			rel.dnsZoneRecords = records
+		}
+	}
+	return rel
+}
+
+// singleHostResponse is hostToResponse for a host that was not loaded by a
+// list, which has none of the names in the related tables: it loads them, so
+// the response to a change has the display name the other views show.
+func (h *HostHandler) singleHostResponse(ctx context.Context, host *db.Host) HostResponse {
+	resp := h.hostToResponse(host)
+	setDisplayName(&resp, fullIdentityInputs(host, h.loadIdentityRelations(ctx, host.ID)))
+	return resp
+}
+
+// setDisplayName resolves the display name from inputs onto the response.
+func setDisplayName(resp *HostResponse, inputs services.IdentityInputs) {
+	resolution := services.ResolveDisplayName(inputs, services.DefaultIdentityRankOrder)
+	resp.DisplayName = resolution.Name
+	resp.DisplayNameSource = string(resolution.Source)
+}
+
+// augmentWithFullIdentity builds the display_name / candidate list pair for
 // a host given its related data, and writes them onto the response. Intended
 // for the GET /hosts/{id} path where all identity-related tables are joined.
 func (h *HostHandler) augmentWithFullIdentity(resp *HostResponse, host *db.Host, rel identityRelations) {
 	inputs := fullIdentityInputs(host, rel)
-	resolution := services.ResolveDisplayName(inputs, services.DefaultIdentityRankOrder)
-	resp.DisplayName = resolution.Name
-	resp.DisplayNameSource = string(resolution.Source)
+	setDisplayName(resp, inputs)
 	resp.NameCandidates = toNameCandidateResponses(services.ListNameCandidates(inputs))
 }
