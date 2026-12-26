@@ -174,7 +174,7 @@ function SettingField({
 }
 
 export function SettingsCard() {
-  const { data: settings = [], isLoading } = useSettings();
+  const { data: settings = [], isLoading, isError } = useSettings();
   const [activeTab, setActiveTab] = useState("scanning");
   const canEdit = useCan("PUT", "/admin/settings");
   const tabs = Object.entries(SETTING_SECTIONS);
@@ -222,6 +222,8 @@ export function SettingsCard() {
               </div>
             ))}
           </div>
+        ) : isError && settings.length === 0 ? (
+          <p className="text-xs text-danger py-4 text-center">Failed to load settings.</p>
         ) : sectionSettings.length === 0 ? (
           <p className="text-xs text-text-muted py-4 text-center">
             No settings available. Settings are loaded from the database.

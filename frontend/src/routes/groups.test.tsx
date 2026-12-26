@@ -242,6 +242,17 @@ describe("GroupsPage — detail panel", () => {
     expect(within(panel).getByText("No members in this group.")).toBeInTheDocument();
   });
 
+  it("shows an error instead of an empty group when members fail to load", async () => {
+    mockUseGroupMembers.mockReturnValue(
+      makeUseGroupMembersResult({ data: undefined, isError: true }),
+    );
+    render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /group details/i });
+    expect(within(panel).getByText("Failed to load members.")).toBeInTheDocument();
+    expect(within(panel).queryByText("No members in this group.")).not.toBeInTheDocument();
+  });
+
   it("asks the API to search the full membership from page one", async () => {
     const remote = { ...mockMembers[0], id: "later", ip_address: "192.0.2.90", hostname: "switch-later" };
     mockUseGroupMembers.mockImplementation((_id, params) => makeUseGroupMembersResult({

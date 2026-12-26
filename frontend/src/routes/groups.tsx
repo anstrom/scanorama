@@ -200,7 +200,7 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
   const [memberSearch, setMemberSearch] = useState("");
   const search = memberSearch.trim();
 
-  const { data: membersData, isLoading, isFetching } = useGroupMembers(group.id, {
+  const { data: membersData, isLoading, isFetching, isError } = useGroupMembers(group.id, {
     page: memberPage,
     page_size: MEMBERS_PER_PAGE,
     ...(search && { search }),
@@ -331,6 +331,8 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
                   </div>
                 ))}
               </div>
+            ) : isError && members.length === 0 ? (
+              <p className="text-xs text-danger">Failed to load members.</p>
             ) : members.length === 0 ? (
               <p className="text-xs text-text-muted">
                 {search ? "No results." : "No members in this group."}

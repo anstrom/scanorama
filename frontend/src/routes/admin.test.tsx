@@ -341,6 +341,17 @@ describe("AdminPage", () => {
     expect(screen.queryByText(/avg job/)).not.toBeInTheDocument();
   });
 
+  it("shows an error instead of 'no workers' when they fail to load", () => {
+    mockUseWorkers.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as any);
+    render(<AdminPage />);
+    expect(screen.getByText("Failed to load workers.")).toBeInTheDocument();
+    expect(screen.queryByText("No workers running")).not.toBeInTheDocument();
+  });
+
   it("shows empty state when no workers are running", () => {
     mockUseWorkers.mockReturnValue({
       data: { workers: [] },

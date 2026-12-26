@@ -77,7 +77,11 @@ export function RunScanModal({
   const { toast } = useToast();
 
   const [networkPage, setNetworkPage] = useState(1);
-  const { data: networksData, isLoading: networksLoading } = useNetworks({
+  const {
+    data: networksData,
+    isLoading: networksLoading,
+    isError: networksError,
+  } = useNetworks({
     page: networkPage,
     page_size: 100,
   });
@@ -392,6 +396,8 @@ export function RunScanModal({
                       <Loader2 className="h-3 w-3 animate-spin" />
                       Loading networks…
                     </div>
+                  ) : networksError && networks.length === 0 ? (
+                    <p className="text-xs text-danger py-1">Failed to load networks.</p>
                   ) : networks.length === 0 ? (
                     <p className="text-xs text-text-muted py-1">
                       No networks found. Add one on the Networks page first.

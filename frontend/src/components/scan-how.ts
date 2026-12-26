@@ -251,7 +251,11 @@ export function useScanHow(
   const [customPorts, setCustomPorts] = useState(options.defaultCustomPorts ?? "");
   const [customOS, setCustomOS] = useState(false);
 
-  const { data: profilesData, isLoading: profilesLoading } = useProfiles({
+  const {
+    data: profilesData,
+    isLoading: profilesLoading,
+    isError: profilesError,
+  } = useProfiles({
     page: 1,
     page_size: 100,
   });
@@ -331,6 +335,7 @@ export function useScanHow(
     setExcludeSlow,
     profiles,
     profilesLoading,
+    profilesError,
     profileId,
     setProfileId,
     selectedProfile,

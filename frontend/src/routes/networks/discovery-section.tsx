@@ -8,6 +8,7 @@ import {
   useRerunDiscovery,
 } from "../../api/hooks/use-discovery";
 import { PaginationBar, StatusBadge } from "../../components";
+import { TableMessage } from "../../components/data-table";
 import { CreateDiscoveryModal } from "../../components/create-discovery-modal";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
 import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
@@ -34,7 +35,7 @@ export function DiscoverySection() {
   const canWriteDiscovery = useCan("POST", "/discovery");
 
   const queryParams = { page, page_size: DISCOVERY_PAGE_SIZE };
-  const { data, isLoading } = useDiscoveryJobs(queryParams);
+  const { data, isLoading, isError } = useDiscoveryJobs(queryParams);
 
   const jobs = data?.data ?? [];
   const totalPages = data?.pagination?.total_pages ?? 1;
@@ -118,6 +119,10 @@ export function DiscoverySection() {
               <tbody>
                 {isLoading ? (
                   <DiscoverySkeletonRows count={5} />
+                ) : isError && jobs.length === 0 ? (
+                  <TableMessage colSpan={8} tone="danger">
+                    Failed to load discovery jobs.
+                  </TableMessage>
                 ) : jobs.length === 0 ? (
                   <tr>
                     <td

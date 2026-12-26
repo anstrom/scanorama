@@ -24,7 +24,7 @@ export function ExclusionsSection({ networkId }: ExclusionsSectionProps) {
   const canAdd = useCan("POST", `/networks/${networkId}/exclusions`);
   const canDelete = useCan("DELETE", "/exclusions/x");
 
-  const { data: exclusions, isLoading } = useNetworkExclusions(networkId);
+  const { data: exclusions, isLoading, isError } = useNetworkExclusions(networkId);
   const { mutateAsync: deleteExclusion, isPending: isDeleting } =
     useDeleteExclusion();
 
@@ -65,6 +65,8 @@ export function ExclusionsSection({ networkId }: ExclusionsSectionProps) {
             <Skeleton key={i} className="h-8 w-full rounded" />
           ))}
         </div>
+      ) : isError && list.length === 0 ? (
+        <p className="text-xs text-danger">Failed to load exclusions.</p>
       ) : list.length === 0 ? (
         <p className="text-xs text-text-muted">No exclusions configured.</p>
       ) : (

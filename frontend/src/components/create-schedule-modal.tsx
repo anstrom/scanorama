@@ -202,8 +202,14 @@ export function ScheduleFormModal({
   const canSubmit = !!(preview?.next || preview?.unavailable);
   const isPending = isCreating || isUpdating || isCreatingSmart || isUpdatingSmart;
 
-  const { data: networksData } = useNetworks({ page: 1, page_size: 100 });
-  const networks = networksData?.data ?? [];
+  const networksQuery = useNetworks({ page: 1, page_size: 100 });
+  const networks = networksQuery.data?.data ?? [];
+  // Why the network pickers may be short, apart from there being no networks.
+  const networksStatus = networksQuery.isLoading ? (
+    <p className={hintClass}>Loading networks…</p>
+  ) : networksQuery.isError && networks.length === 0 ? (
+    <p className="text-xs text-danger">Failed to load networks.</p>
+  ) : null;
   const originalNetworkId = type !== "smart_scan" ? initial?.network_id : undefined;
   const missingNetworkId = networks.some((n) => n.id === originalNetworkId) ? undefined : originalNetworkId;
   const { data: originalNetwork } = useNetwork(missingNetworkId ?? "");
@@ -212,11 +218,12 @@ export function ScheduleFormModal({
 
   const profilesQuery = useProfiles({ page: 1, page_size: 100 });
   const profiles = profilesQuery.data?.data ?? [];
+  const profileNotListed = profileId !== AUTO_PROFILE && !profiles.some((p) => p.id === profileId);
+  // A failed refetch stays quiet while the cached list still has the choice.
+  const profilesFailed = profilesQuery.isError && (profiles.length === 0 || profileNotListed);
+  // Only a list that loaded without error can say that the profile is gone.
   const profileUnavailable =
-    type === "scan" &&
-    profileId !== AUTO_PROFILE &&
-    !profilesQuery.isLoading &&
-    !profiles.some((p) => p.id === profileId);
+    type === "scan" && profileNotListed && !!profilesQuery.data && !profilesQuery.isError;
 
   // The families hosts actually report, plus any the schedule already stores.
   const { data: stats } = useStatsSummary();
@@ -474,9 +481,10 @@ export function ScheduleFormModal({
                   </option>
                 ))}
               </select>
-              {networkOptions.length === 0 && !missingNetworkId && (
-                <p className={hintClass}>No networks configured yet. Add a network first.</p>
-              )}
+              {networksStatus ??
+                (networkOptions.length === 0 && !missingNetworkId && (
+                  <p className={hintClass}>No networks configured yet. Add a network first.</p>
+                ))}
             </div>
           )}
 
@@ -531,15 +539,21 @@ export function ScheduleFormModal({
                       {p.name}
                     </option>
                   ))}
-                  {profileUnavailable && <option value={profileId}>{profileId} (unavailable)</option>}
+                  {profileNotListed && (
+                    <option value={profileId}>
+                      {profileUnavailable ? `${profileId} (unavailable)` : profileId}
+                    </option>
+                  )}
                 </select>
                 <p
                   id={`${id}-profile-hint`}
-                  className={cn("text-xs", profileUnavailable ? "text-danger" : "text-text-muted")}
+                  className={cn("text-xs", profilesFailed || profileUnavailable ? "text-danger" : "text-text-muted")}
                 >
-                  {profileUnavailable
-                    ? "This profile no longer exists. Choose another, or Auto."
-                    : "Ports, scan type and timing come from the profile."}
+                  {profilesFailed
+                    ? "Failed to load profiles."
+                    : profileUnavailable
+                      ? "This profile no longer exists. Choose another, or Auto."
+                      : "Ports, scan type and timing come from the profile."}
                 </p>
               </div>
               <Checkbox
@@ -606,6 +620,10 @@ export function ScheduleFormModal({
                     <option value={networkCIDR}>{networkCIDR}</option>
                   )}
                 </select>
+                {networksStatus ??
+                  (networks.length === 0 && (
+                    <p className={hintClass}>No networks configured yet. A smart scan does not need one.</p>
+                  ))}
               </div>
               <NumberField
                 id={`${id}-score`}

@@ -46,6 +46,13 @@ describe("SettingsCard", () => {
     mockUseSettings.mockReturnValue({ data: sampleSettings, isLoading: false });
   });
 
+  it("shows an error instead of 'no settings' when they fail to load", () => {
+    mockUseSettings.mockReturnValue({ data: undefined, isLoading: false, isError: true });
+    render(<SettingsCard />);
+    expect(screen.getByText("Failed to load settings.")).toBeInTheDocument();
+    expect(screen.queryByText(/No settings available/)).not.toBeInTheDocument();
+  });
+
   it("renders Smart Scan full TCP settings in the Scanning tab", () => {
     render(<SettingsCard />);
     expect(screen.getByText("auto full tcp")).toBeInTheDocument();
