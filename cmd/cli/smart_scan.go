@@ -397,6 +397,9 @@ func displayTriggerBatchJSON(result map[string]interface{}) {
 func displayTriggerBatchTable(result map[string]interface{}) {
 	fmt.Printf("Queued:  %v\n", result["queued"])
 	fmt.Printf("Skipped: %v\n", result["skipped"])
+	if n, ok := result["vacated"].(float64); ok && n > 0 {
+		fmt.Printf("Vacated: %v (address taken over by another host)\n", n)
+	}
 }
 
 // --- helpers ---
