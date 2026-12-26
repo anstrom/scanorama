@@ -3698,7 +3698,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: search IP address and hostname",
+                        "description": "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
                         "name": "search",
                         "in": "query"
                     },
@@ -3848,7 +3848,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: search IP address and hostname",
+                        "description": "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
                         "name": "search",
                         "in": "query"
                     },
@@ -4102,7 +4102,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address and hostname",
+                        "description": "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
                         "name": "search",
                         "in": "query"
                     },
@@ -4220,7 +4220,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address and hostname",
+                        "description": "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
                         "name": "search",
                         "in": "query"
                     },
@@ -9761,7 +9761,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Search across hosts (by IP/hostname), networks (by name/CIDR),\nscans (by target), and profiles (by name) in a single request.\nq must be 2–100 characters. Results are grouped by entity type.",
+                "description": "Search across hosts (by IP address, hostname, PTR name or DNS zone name), networks (by name/CIDR),\nscans (by target), and profiles (by name) in a single request.\nq must be 2–100 characters. Results are grouped by entity type.",
                 "produces": [
                     "application/json"
                 ],

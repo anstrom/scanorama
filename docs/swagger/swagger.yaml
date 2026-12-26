@@ -8038,7 +8038,8 @@ paths:
         in: query
         name: vendor
         type: string
-      - description: 'With all_matching: search IP address and hostname'
+      - description: 'With all_matching: search IP address, hostname, PTR names and
+          DNS zone names (records and CNAME aliases)'
         in: query
         name: search
         type: string
@@ -8148,7 +8149,8 @@ paths:
         in: query
         name: vendor
         type: string
-      - description: 'With all_matching: search IP address and hostname'
+      - description: 'With all_matching: search IP address, hostname, PTR names and
+          DNS zone names (records and CNAME aliases)'
         in: query
         name: search
         type: string
@@ -8333,7 +8335,8 @@ paths:
         in: query
         name: vendor
         type: string
-      - description: Search IP address and hostname
+      - description: Search IP address, hostname, PTR names and DNS zone names (records
+          and CNAME aliases)
         in: query
         name: search
         type: string
@@ -8418,7 +8421,8 @@ paths:
         in: query
         name: vendor
         type: string
-      - description: Search IP address and hostname
+      - description: Search IP address, hostname, PTR names and DNS zone names (records
+          and CNAME aliases)
         in: query
         name: search
         type: string
@@ -11172,7 +11176,7 @@ paths:
   /search:
     get:
       description: |-
-        Search across hosts (by IP/hostname), networks (by name/CIDR),
+        Search across hosts (by IP address, hostname, PTR name or DNS zone name), networks (by name/CIDR),
         scans (by target), and profiles (by name) in a single request.
         q must be 2–100 characters. Results are grouped by entity type.
       operationId: globalSearch

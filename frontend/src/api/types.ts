@@ -2671,7 +2671,7 @@ export interface paths {
         };
         /**
          * Unified cross-entity search
-         * @description Search across hosts (by IP/hostname), networks (by name/CIDR),
+         * @description Search across hosts (by IP address, hostname, PTR name or DNS zone name), networks (by name/CIDR),
          *     scans (by target), and profiles (by name) in a single request.
          *     q must be 2–100 characters. Results are grouped by entity type.
          */
@@ -8768,7 +8768,7 @@ export interface operations {
                 network?: string;
                 /** @description With all_matching: filter by vendor */
                 vendor?: string;
-                /** @description With all_matching: search IP address and hostname */
+                /** @description With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
                 /** @description With all_matching: structured filter expression, JSON-encoded */
                 filter?: string;
@@ -8839,7 +8839,7 @@ export interface operations {
                 network?: string;
                 /** @description With all_matching: filter by vendor */
                 vendor?: string;
-                /** @description With all_matching: search IP address and hostname */
+                /** @description With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
                 /** @description With all_matching: structured filter expression, JSON-encoded */
                 filter?: string;
@@ -9014,7 +9014,7 @@ export interface operations {
                 network?: string;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Search IP address and hostname */
+                /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
                 /** @description Structured filter expression, JSON-encoded */
                 filter?: string;
@@ -9096,7 +9096,7 @@ export interface operations {
                 exclude_vacated?: boolean;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Search IP address and hostname */
+                /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
                 /** @description Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen */
                 sort_by?: "id" | "ip_address" | "display_name" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
