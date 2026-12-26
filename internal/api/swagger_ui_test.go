@@ -3,8 +3,10 @@ package api
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -84,4 +86,25 @@ func TestSwaggerPolicy_OnlyOnTheIndexPage(t *testing.T) {
 	} {
 		assert.Equal(t, strictPolicy, getPage(t, server, path).Header().Get("Content-Security-Policy"), path)
 	}
+}
+
+// Without a host in the spec, "Try it out" calls the server the page came from.
+func TestSwaggerSpec_NamesNoHost(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+	var spec map[string]any
+	w := getPage(t, server, "/swagger/doc.json")
+	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&spec))
+	assert.NotContains(t, spec, "host", "an empty host is not valid Swagger 2.0")
+
+	// Nothing else differs from the generated file.
+	file, err := os.ReadFile("../../docs/swagger/swagger.json")
+	require.NoError(t, err)
+	var generated map[string]any
+	require.NoError(t, json.Unmarshal(file, &generated))
+	assert.Equal(t, "/api/v1", spec["basePath"])
+	assert.Empty(t, spec["schemes"])
+	delete(spec, "schemes") // always written by the template; may be empty
+	assert.Equal(t, generated, spec)
 }

@@ -4,15 +4,20 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 
 	httpSwagger "github.com/swaggo/http-swagger/v2"
+
+	"github.com/anstrom/scanorama/docs/swagger"
 )
 
 const (
 	swaggerIndexPath = "/swagger/index.html"
+	swaggerSpecPath  = "/swagger/doc.json"
 	// swaggerLogoStyle is the style element the Swagger UI adds at runtime,
 	// for its logo. If an update changes it, the logo loses its colors.
 	swaggerLogoStyle = ".logo_small_svg__cls-2{fill:#fff}.logo_small_svg__cls-3{fill:#85ea2d}"
@@ -30,18 +35,42 @@ var (
 // keeps the strict one.
 func newSwaggerHandler() http.Handler {
 	ui := httpSwagger.Handler(
-		httpSwagger.URL("/swagger/doc.json"),
+		httpSwagger.URL(swaggerSpecPath),
 		httpSwagger.DeepLinking(true),
 		httpSwagger.DocExpansion("none"),
 	)
 	policy := swaggerIndexPolicy(renderSwaggerIndex(ui))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == swaggerSpecPath && r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = w.Write(swaggerSpec())
+			return
+		}
 		if r.URL.Path == swaggerIndexPath {
 			w.Header().Set("Content-Security-Policy", policy)
 		}
 		ui.ServeHTTP(w, r)
 	})
 }
+
+// swaggerSpec returns the API spec without the empty host that swag's template
+// always writes: Swagger 2.0 allows no host, but not an empty one. It renders
+// the spec once, because ReadDoc writes to the shared SwaggerInfo.
+var swaggerSpec = sync.OnceValue(func() []byte {
+	doc := []byte(swagger.SwaggerInfo.ReadDoc())
+	var spec map[string]json.RawMessage
+	if err := json.Unmarshal(doc, &spec); err != nil {
+		return doc
+	}
+	if string(spec["host"]) == `""` {
+		delete(spec, "host")
+	}
+	without, err := json.Marshal(spec)
+	if err != nil {
+		return doc
+	}
+	return without
+})
 
 // swaggerIndexPolicy returns the content security policy for the index page:
 // the default one plus exactly the inline code that page contains, by hash,
