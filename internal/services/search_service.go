@@ -165,11 +165,11 @@ func (s *SearchService) searchHosts(ctx context.Context, q string, limit int) ([
 	return results, nil
 }
 
-// hostLabel returns "ip (hostname)" when a hostname is known, otherwise "ip".
+// hostLabel returns "ip (display name)", or "ip" for a host without a name.
 func hostLabel(h *db.Host) string {
 	ip := h.IPAddress.String()
-	if h.Hostname != nil && *h.Hostname != "" {
-		return ip + " (" + *h.Hostname + ")"
+	if name := hostName(h); name != "" {
+		return ip + " (" + name + ")"
 	}
 	return ip
 }
