@@ -48,7 +48,11 @@ export function ScanNetworkModal({
   const [error, setError] = useState<string | null>(null);
 
   // Pre-fetch active host count for the network
-  const { data: hostsData, isLoading: hostsLoading } = useHosts({
+  const {
+    data: hostsData,
+    isLoading: hostsLoading,
+    isError: hostsError,
+  } = useHosts({
     network: network.cidr ?? "",
     status: "up",
     page: 1,
@@ -192,6 +196,8 @@ export function ScanNetworkModal({
                 <Loader2 className="h-3 w-3 animate-spin" />
                 Checking active hosts…
               </div>
+            ) : hostsError && !hostsData ? (
+              <p className="text-xs text-danger">Failed to load hosts.</p>
             ) : (
               <p className="text-xs text-text-secondary">
                 <span

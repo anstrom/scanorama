@@ -275,6 +275,29 @@ describe("RunScanModal", () => {
     expect(screen.getByText(/No profiles found/)).toBeInTheDocument();
   });
 
+  it("shows an error instead of 'no profiles' when they fail to load", () => {
+    mockUseProfiles.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useProfiles>);
+    render(<RunScanModal onClose={vi.fn()} />);
+    expect(screen.getByText("Failed to load profiles.")).toBeInTheDocument();
+    expect(screen.queryByText(/No profiles found/)).not.toBeInTheDocument();
+  });
+
+  it("shows an error instead of 'no networks' when they fail to load", async () => {
+    mockUseNetworks.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<RunScanModal onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Network" }));
+    expect(screen.getByText("Failed to load networks.")).toBeInTheDocument();
+    expect(screen.queryByText(/No networks found/)).not.toBeInTheDocument();
+  });
+
   // ── OS detection ──────────────────────────────────────────────────────────
 
   it("renders the OS detection checkbox", () => {

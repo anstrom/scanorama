@@ -168,7 +168,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
 
   // Debounce the query so the API is called at most once per 300ms.
   const debouncedQuery = useDebounce(inputValue, DEBOUNCE_MS);
-  const { data: searchData, isLoading } = useSearch(debouncedQuery);
+  const { data: searchData, isLoading, isError } = useSearch(debouncedQuery);
 
   // Build the flat list used for keyboard navigation.
   const sections = useMemo(
@@ -313,7 +313,9 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
 
         {/* Results */}
         <div className="overflow-y-auto max-h-96">
-          {showEmpty ? (
+          {showEmpty && isError ? (
+            <p className="px-4 py-8 text-sm text-center text-danger">Search failed.</p>
+          ) : showEmpty ? (
             <p className="px-4 py-8 text-sm text-center text-text-muted">
               No results for &ldquo;{inputValue}&rdquo;
             </p>

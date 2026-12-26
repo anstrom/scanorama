@@ -147,6 +147,17 @@ describe("ScanNetworkModal", () => {
     expect(screen.getByText("192.168.1.0/24")).toBeInTheDocument();
   });
 
+  it("shows an error instead of a zero count when the hosts fail to load", () => {
+    mockUseHosts.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useHosts>);
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    expect(screen.getByText("Failed to load hosts.")).toBeInTheDocument();
+    expect(screen.queryByText(/active hosts?/)).not.toBeInTheDocument();
+  });
+
   it("shows active host count after loading", () => {
     render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
     // "3" is in a child <span>; match the direct text node instead

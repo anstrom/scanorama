@@ -135,6 +135,22 @@ describe("CommandPalette", () => {
     });
   });
 
+  it("shows an error instead of 'no results' when the search fails", async () => {
+    mockUseSearch.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useSearch>);
+
+    await renderWithRouter(<CommandPalette onClose={onClose} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "web" } });
+
+    await waitFor(() => {
+      expect(screen.getByText("Search failed.")).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/No results for/)).not.toBeInTheDocument();
+  });
+
   it("shows 'no results' message when search returns empty", async () => {
     mockUseSearch.mockReturnValue(
       searchReturning({ results: { host: [], network: [], scan: [], profile: [] }, total: 0 }),

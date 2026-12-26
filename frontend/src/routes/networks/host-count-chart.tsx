@@ -17,7 +17,7 @@ interface HostCountChartProps {
 }
 
 export function HostCountChart({ networkId }: HostCountChartProps) {
-  const { data, isLoading } = useNetworkDiscoveryJobs(networkId, {
+  const { data, isLoading, isError } = useNetworkDiscoveryJobs(networkId, {
     page_size: 20,
   });
   const jobs = (data?.data ?? [])
@@ -27,6 +27,10 @@ export function HostCountChart({ networkId }: HostCountChartProps) {
 
   if (isLoading) {
     return <Skeleton className="h-20 w-full rounded" />;
+  }
+
+  if (isError && !data) {
+    return <p className="text-xs text-danger">Failed to load discovery history.</p>;
   }
 
   if (jobs.length < 2) {

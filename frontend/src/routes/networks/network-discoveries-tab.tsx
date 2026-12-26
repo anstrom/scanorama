@@ -32,7 +32,7 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
   const [page, setPage] = useState(1);
   const { toast } = useToast();
 
-  const { data, isLoading } = useNetworkDiscoveryJobs(network.id ?? "", {
+  const { data, isLoading, isError } = useNetworkDiscoveryJobs(network.id ?? "", {
     page,
     page_size: 10,
   });
@@ -111,6 +111,8 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
               <Skeleton key={i} className="h-10 w-full rounded" />
             ))}
           </div>
+        ) : isError && jobs.length === 0 ? (
+          <p className="text-xs text-danger">Failed to load discovery jobs.</p>
         ) : jobs.length === 0 ? (
           <p className="text-xs text-text-muted">
             No discovery jobs found for this network.

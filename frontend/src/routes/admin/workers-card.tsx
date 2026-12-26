@@ -25,7 +25,7 @@ function workerTaskDescription(worker: WorkerInfo): string {
 }
 
 export function WorkersCard() {
-  const { data: workersRaw, isLoading } = useWorkers();
+  const { data: workersRaw, isLoading, isError } = useWorkers();
 
   // The endpoint isn't in the generated types yet; handle shape at runtime.
   const payload = workersRaw as Record<string, unknown> | undefined;
@@ -123,9 +123,9 @@ export function WorkersCard() {
               <tr>
                 <td
                   colSpan={4}
-                  className="px-4 py-8 text-center text-text-muted"
+                  className={`px-4 py-8 text-center ${isError ? "text-danger" : "text-text-muted"}`}
                 >
-                  No workers running
+                  {isError ? "Failed to load workers." : "No workers running"}
                 </td>
               </tr>
             )}

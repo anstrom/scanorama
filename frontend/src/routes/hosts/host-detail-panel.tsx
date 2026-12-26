@@ -193,10 +193,14 @@ export function HostDetailPanel({
     useUpdateHost();
   const { mutateAsync: deleteHost, isPending: isDeletingHost } =
     useDeleteHost();
-  const { data: hostScansData, isLoading: hostScansLoading } = useHostScans(
-    host.id ?? "",
-    { page: scanHistoryPage, page_size: SCAN_HISTORY_PAGE_SIZE },
-  );
+  const {
+    data: hostScansData,
+    isLoading: hostScansLoading,
+    isError: hostScansError,
+  } = useHostScans(host.id ?? "", {
+    page: scanHistoryPage,
+    page_size: SCAN_HISTORY_PAGE_SIZE,
+  });
   const { data: memberships } = useHostNetworks(host.id ?? "");
 
   // Smart Scan
@@ -828,6 +832,8 @@ export function HostDetailPanel({
                   </div>
                 ))}
               </div>
+            ) : hostScansError && (hostScansData?.data ?? []).length === 0 ? (
+              <p className="text-xs text-danger">Failed to load scan history.</p>
             ) : (hostScansData?.data ?? []).length === 0 ? (
               <p className="text-xs text-text-muted">
                 No scan history for this host.

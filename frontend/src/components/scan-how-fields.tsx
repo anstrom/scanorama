@@ -172,6 +172,9 @@ function ProfileFields({ id, state: s }: { id: string; state: ScanHowState }) {
       </div>
     );
   }
+  if (s.profilesError && s.profiles.length === 0) {
+    return <p className="text-xs text-danger py-1">Failed to load profiles.</p>;
+  }
   if (s.profiles.length === 0) {
     return (
       <p className="text-xs text-text-muted py-1">

@@ -1259,6 +1259,15 @@ describe("HostsPage", () => {
       expect(panel).toBeInTheDocument();
     });
 
+    it("shows an error instead of an empty scan history when it fails to load", async () => {
+      mockUseHostScans.mockReturnValue(
+        makeUseHostScansResult({ data: undefined, isError: true }),
+      );
+      const panel = await openPanel();
+      expect(within(panel).getByText("Failed to load scan history.")).toBeInTheDocument();
+      expect(within(panel).queryByText("No scan history for this host.")).not.toBeInTheDocument();
+    });
+
     it("shows the advertised mDNS model in Identity", async () => {
       mockUseHost.mockReturnValue(
         makeUseHostResult({ data: { ...mockFullHost, mdns_model: "MacBookPro18,3" } }),

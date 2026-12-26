@@ -114,6 +114,58 @@ beforeEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("ScheduleFormModal — create mode", () => {
+  it("shows an error instead of 'no networks' when they fail to load", () => {
+    mockUseNetworks.mockReturnValue({
+      data: undefined,
+      isError: true,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+    expect(screen.getByText("Failed to load networks.")).toBeInTheDocument();
+    expect(screen.queryByText(/No networks configured yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows an error beside a prefilled network when the list fails to load", () => {
+    mockUseNetworks.mockReturnValue({
+      data: undefined,
+      isError: true,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<ScheduleFormModal mode="create" initial={{ network_id: "net-1" }} onClose={vi.fn()} />);
+    expect(screen.getByText("Failed to load networks.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Network")).toHaveValue("net-1");
+  });
+
+  it("shows that networks are loading instead of 'no networks'", () => {
+    mockUseNetworks.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+    expect(screen.getByText("Loading networks…")).toBeInTheDocument();
+    expect(screen.queryByText(/No networks configured yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows the network list error for a smart scan too", async () => {
+    mockUseNetworks.mockReturnValue({
+      data: undefined,
+      isError: true,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+    await userEvent.selectOptions(screen.getByLabelText("Type"), "smart_scan");
+    expect(screen.getByText("Failed to load networks.")).toBeInTheDocument();
+  });
+
+  it("says a smart scan needs no network when none are configured", async () => {
+    mockUseNetworks.mockReturnValue({
+      data: { data: [] },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+    await userEvent.selectOptions(screen.getByLabelText("Type"), "smart_scan");
+    expect(
+      screen.getByText("No networks configured yet. A smart scan does not need one."),
+    ).toBeInTheDocument();
+  });
+
   it("shows the disabled network prefilled from its Schedules tab", () => {
     mockUseNetwork.mockReturnValue({
       data: { id: "disabled-net", name: "Lab", cidr: "192.0.2.0/24", is_active: false },
@@ -161,6 +213,75 @@ describe("ScheduleFormModal — edit mode", () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({
       body: expect.objectContaining({ network_id: "disabled-net" }),
     }));
+  });
+
+  it("keeps the saved network and profile when both lists fail to load", async () => {
+    mockUseNetworks.mockReturnValue({
+      data: undefined,
+      isError: true,
+    } as unknown as ReturnType<typeof useNetworks>);
+    mockUseProfiles.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useProfiles>);
+    const update = vi.fn().mockResolvedValue({});
+    mockUseUpdateSchedule.mockReturnValue(mutation(update));
+    render(
+      <ScheduleFormModal
+        mode="edit"
+        initial={{ ...editInitial, settings: { profile_id: "linux-server" } }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Failed to load networks.")).toBeInTheDocument();
+    const profile = screen.getByLabelText("Profile");
+    expect(profile).toHaveAccessibleDescription("Failed to load profiles.");
+    expect(profile).toHaveDisplayValue("linux-server");
+    expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      body: expect.objectContaining({ network_id: "net-1", profile_id: "linux-server" }),
+    }));
+  });
+
+  it.each([
+    ["gone", "Failed to load profiles."],
+    ["linux-server", "Ports, scan type and timing come from the profile."],
+  ])("describes saved profile %s after a failed refetch", (profileID, hint) => {
+    mockUseProfiles.mockReturnValue({
+      data: { data: [{ id: "linux-server", name: "Linux server" }] },
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useProfiles>);
+    render(
+      <ScheduleFormModal
+        mode="edit"
+        initial={{ ...editInitial, settings: { profile_id: profileID } }}
+        onClose={vi.fn()}
+      />,
+    );
+    const profile = screen.getByLabelText("Profile");
+    expect(profile).toHaveValue(profileID);
+    expect(profile).toHaveAccessibleDescription(hint);
+    expect(screen.getByRole("option", { name: "Linux server" })).toBeInTheDocument();
+  });
+
+  it("does not call a saved profile missing while the list is loading", () => {
+    mockUseProfiles.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+    } as unknown as ReturnType<typeof useProfiles>);
+    render(
+      <ScheduleFormModal
+        mode="edit"
+        initial={{ ...editInitial, settings: { profile_id: "linux-server" } }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Profile")).toHaveValue("linux-server");
+    expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
   });
 
   it("shows 'Edit Schedule' title, 'Save changes' button, and pre-populated name", () => {
