@@ -270,6 +270,34 @@ describe("when the opener cannot take the focus back", () => {
 
     expect(label ? screen.getByLabelText(label) : screen.getByRole("main")).toHaveFocus();
   });
+
+  /** A page whose row leads to another page, which opens the dialog at once from cached data. */
+  function Pages({ returnFocusTo }: { returnFocusTo?: string }) {
+    const [left, setLeft] = useState(false);
+    if (left) return <Surface openAtStart returnFocusTo={returnFocusTo} />;
+    return (
+      <div data-table-nav tabIndex={0} aria-label="Left behind">
+        <button onClick={() => setLeft(true)}>Leave</button>
+      </div>
+    );
+  }
+
+  // The dialog first renders while the page being left, and the focus in its
+  // table, is still in the document.
+  it.each([
+    ["[data-table-nav]", "Things"],
+    [undefined, undefined],
+  ])("goes to the table it names, else the page, once the opener's page is gone (%s)", async (returnFocusTo, label) => {
+    const user = userEvent.setup();
+    render(<Pages returnFocusTo={returnFocusTo} />);
+    await user.click(screen.getByText("Leave"));
+    expect(screen.queryByLabelText("Left behind")).toBeNull();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(label ? screen.getByLabelText(label) : screen.getByRole("main")).toHaveFocus();
+  });
 });
 
 function DeletingDialog({ close }: { close: () => void }) {

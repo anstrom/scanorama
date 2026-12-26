@@ -83,9 +83,10 @@ function handleKey(
  *
  * Where the opener is gone or takes no focus, such as a row the dialog filtered
  * out, focus goes to the table it was in, else to the one returnFocusTo selects
- * (for a dialog a link from another page opened), else to the nearest dialog
- * around it that is still open, else to the page. A table that has itself gone
- * is not replaced by a guess at another.
+ * (for a dialog opened from another page: no table was recorded, or the one
+ * recorded went with that page), else to the nearest dialog around it that is
+ * still open, else to the page. Without returnFocusTo, a table that has itself
+ * gone is not replaced by a guess at another.
  *
  * The host and scan drawers pass trapFocus: false, so Tab still reaches what
  * is beside them, such as a scan drawer docked next to the host drawer. A
@@ -129,7 +130,7 @@ export function useDialogDismiss(
         const opener = itemDeleted?.current ? null : trigger;
         // Each dialog, or its first control if it takes no focus itself.
         const around = outerDialogs.flatMap((outer) => [outer, focusableIn(outer)[0] ?? null]);
-        focusFirst([opener, table ?? named, ...around, pageLandmark()]);
+        focusFirst([opener, table?.isConnected ? table : named, ...around, pageLandmark()]);
       });
     };
   }, [trigger, table, outerDialogs, returnFocusTo, itemDeleted]);
