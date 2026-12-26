@@ -48,14 +48,14 @@ type envSetting struct {
 	name  string
 	field reflect.Value // the setting inside the Config being loaded
 	value reflect.Value // the variable's value, converted to the field's type
+	err   error         // why the variable's value does not fit the setting
 }
 
 // applyEnv stores the value of every set SCANORAMA_* variable that belongs to
 // a setting in cfg. An empty variable counts as not set. It returns what it
-// stored, for resolveEnv to compare once the config file has been read.
-func applyEnv(cfg *Config) ([]envSetting, error) {
-	var settings []envSetting
-	var errs []error
+// stored, for resolveEnv to compare once the config file has been read, and
+// the variables it could not convert, for resolveInvalidEnv.
+func applyEnv(cfg *Config) (settings, invalid []envSetting) {
 	walkEnvFields(reflect.ValueOf(cfg).Elem(), "", func(key string, field reflect.Value) {
 		name := envName(key)
 		raw := os.Getenv(name)
@@ -64,7 +64,7 @@ func applyEnv(cfg *Config) ([]envSetting, error) {
 		}
 		value, err := parseEnvValue(raw, field.Type())
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			invalid = append(invalid, envSetting{key: key, name: name, field: field, err: err})
 			return
 		}
 		switch {
@@ -78,7 +78,61 @@ func applyEnv(cfg *Config) ([]envSetting, error) {
 		}
 		settings = append(settings, envSetting{key: key, name: name, field: field, value: value})
 	})
-	return settings, errors.Join(errs...)
+	return settings, invalid
+}
+
+// resolveInvalidEnv returns the variables of the wrong type whose setting is
+// in the config file: the file wins, so they do no harm. For the others it
+// returns an error. decode decodes the config file.
+//
+// To find out what is in the file it decodes it once more, over a config that
+// differs from the loaded one in these settings: a setting that keeps its
+// value is not in the file. Only numbers, durations and booleans can be of the
+// wrong type.
+func resolveInvalidEnv(invalid []envSetting, decode func(*Config) error) (overridden []envSetting, err error) {
+	if len(invalid) == 0 {
+		return nil, nil
+	}
+	loaded := make(map[string]reflect.Value)
+	for _, s := range invalid {
+		loaded[s.key] = s.field
+	}
+	var probe Config
+	probed, seeds := make(map[string]reflect.Value), make(map[string]any)
+	walkEnvFields(reflect.ValueOf(&probe).Elem(), "", func(key string, field reflect.Value) {
+		value, ok := loaded[key]
+		if !ok {
+			return
+		}
+		if value.IsZero() {
+			setToOne(field)
+		}
+		probed[key], seeds[key] = field, field.Interface()
+	})
+	if err := decode(&probe); err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, s := range invalid {
+		if probed[s.key].Interface() != seeds[s.key] {
+			overridden = append(overridden, s)
+		} else {
+			errs = append(errs, fmt.Errorf("%s: %w", s.name, s.err))
+		}
+	}
+	return overridden, errors.Join(errs...)
+}
+
+// setToOne stores 1 or true in a number, duration or boolean.
+func setToOne(field reflect.Value) {
+	switch {
+	case field.CanInt():
+		field.SetInt(1)
+	case field.CanFloat():
+		field.SetFloat(1)
+	case field.Kind() == reflect.Bool:
+		field.SetBool(true)
+	}
 }
 
 // emptyListWins holds the lists whose explicit [] in the config file is a

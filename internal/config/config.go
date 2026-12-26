@@ -610,10 +610,7 @@ func Load(path string) (*Config, error) {
 
 	// Start with defaults and environment variables
 	config := Default()
-	fromEnv, err := applyEnv(config)
-	if err != nil {
-		return nil, fmt.Errorf("invalid environment variable: %w", err)
-	}
+	fromEnv, invalidEnv := applyEnv(config)
 
 	// Check if file exists and get file info for security validation
 	fileInfo, err := os.Stat(path)
@@ -647,14 +644,15 @@ func Load(path string) (*Config, error) {
 	}
 
 	// Parse based on file extension with strict options
-	ext := filepath.Ext(path)
-	switch ext {
+	unmarshal := safeYAMLUnmarshal
+	switch filepath.Ext(path) {
 	case ".yaml", ".yml":
 		if err := decodeYAMLConfig(path, data, config); err != nil {
 			return nil, fmt.Errorf("failed to parse YAML config: %w", err)
 		}
 	case ".json":
-		if err := safeJSONUnmarshal(data, config); err != nil {
+		unmarshal = safeJSONUnmarshal
+		if err := unmarshal(data, config); err != nil {
 			return nil, fmt.Errorf("failed to parse JSON config: %w", err)
 		}
 	default:
@@ -664,8 +662,13 @@ func Load(path string) (*Config, error) {
 		}
 	}
 
+	overridden, err := resolveInvalidEnv(invalidEnv, func(c *Config) error { return unmarshal(data, c) })
+	if err != nil {
+		return nil, fmt.Errorf("invalid environment variable: %w", err)
+	}
 	fromEnv, secretOverridden := resolveOIDCSecret(&config.API.OIDC, fromEnv)
-	warnEnvOverridden(path, append(secretOverridden, resolveEnv(fromEnv)...))
+	overridden = append(overridden, secretOverridden...)
+	warnEnvOverridden(path, append(overridden, resolveEnv(fromEnv)...))
 
 	// Validate and normalize configuration (lowercasing, path cleaning, etc.).
 	// Warnings are non-fatal; only hard errors abort loading.

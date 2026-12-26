@@ -71,7 +71,7 @@ Every setting that is a single value or a list of strings can be given as `SCANO
 - **The config file wins.** To use a variable, remove the key from the file. Scanorama logs a warning for each variable that the file overrides. An empty string or list in the file (`password: ""`, `api_keys: []`) counts as not set. The exception is `api.trusted_proxies: []`, which trusts nobody even when `SCANORAMA_API_TRUSTED_PROXIES` is set.
 - The same holds between `api.oidc.client_secret` and `api.oidc.client_secret_file`, of which only one may be set: the one in the file wins over the variable for the other.
 - Separate list items with commas: `SCANORAMA_API_CORS_ORIGINS=https://a.example.com,https://b.example.com`.
-- An empty variable counts as not set. A value of the wrong type, such as `SCANORAMA_API_PORT=http`, is an error.
+- An empty variable counts as not set. A value of the wrong type, such as `SCANORAMA_API_PORT=http`, is an error, unless the file gives the key a value: then it has no effect, like any other value.
 
 ### Credential encryption
 
