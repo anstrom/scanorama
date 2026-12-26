@@ -69,6 +69,13 @@ type groupsMemberRequest struct {
 	HostIDs []string `json:"host_ids"`
 }
 
+// groupsMemberResponse is the body of add/remove member operations. Only the
+// count for the operation performed is present.
+type groupsMemberResponse struct {
+	Added   *int `json:"added"`
+	Removed *int `json:"removed"`
+}
+
 // groupsCreateRequest is the request body for POST /groups.
 type groupsCreateRequest struct {
 	Name        string `json:"name"`
@@ -448,23 +455,50 @@ func executeGroupsMemberChange(groupID string, add bool) error {
 		endpoint := groupsEndpoint + "/" + groupID + groupsMembersPath
 		payload := groupsMemberRequest{HostIDs: hostIDs}
 
+		var resp *APIResponse
 		var err error
 		if add {
-			_, err = client.Post(endpoint, payload)
+			resp, err = client.Post(endpoint, payload)
 		} else {
-			_, err = client.DeleteWithBody(endpoint, payload)
+			resp, err = client.DeleteWithBody(endpoint, payload)
 		}
 		if err != nil {
 			return err
 		}
 
-		verb := "removed from"
-		if add {
-			verb = "added to"
+		// A 204 has no body, and so no count.
+		var body groupsMemberResponse
+		if len(resp.Raw) > 0 {
+			if err := decodeBody(resp, &body); err != nil {
+				return err
+			}
 		}
-		fmt.Printf("%d host(s) %s group %s.\n", len(hostIDs), verb, groupID)
+		changed := body.Removed
+		if add {
+			changed = body.Added
+		}
+		fmt.Println(memberChangeMessage(groupID, add, len(hostIDs), changed))
 		return nil
 	})
+}
+
+// memberChangeMessage reports a member change from the server's count of the
+// memberships it changed, which is nil when the response had none.
+func memberChangeMessage(groupID string, add bool, sent int, changed *int) string {
+	request, done, unchanged := "remove hosts from", "removed from", "not members"
+	if add {
+		request, done, unchanged = "add hosts to", "added to", "already members"
+	}
+	if changed == nil {
+		return fmt.Sprintf("Request to %s group %s succeeded; the server did not report how many hosts changed.",
+			request, groupID)
+	}
+	message := fmt.Sprintf("%d host(s) %s group %s.", *changed, done, groupID)
+	if *changed < sent {
+		message += fmt.Sprintf(" %d of the %d ID(s) sent changed nothing (%s or repeated).",
+			sent-*changed, sent, unchanged)
+	}
+	return message
 }
 
 // splitHosts parses a comma-separated list of host IDs.
