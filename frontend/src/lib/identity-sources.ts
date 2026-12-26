@@ -18,7 +18,7 @@ const IDENTITY_SOURCE_LABELS: Record<string, string> = {
 
 /** A readable label for an identity source, e.g. "DNS Zone" for dns_zone. */
 export function identitySourceLabel(source: string): string {
-  return IDENTITY_SOURCE_LABELS[source] ?? source;
+  return Object.hasOwn(IDENTITY_SOURCE_LABELS, source) ? IDENTITY_SOURCE_LABELS[source] : source;
 }
 
 const RECORD_TYPE_ORDER: Record<string, number> = { A: 0, AAAA: 0, CNAME: 1 };
