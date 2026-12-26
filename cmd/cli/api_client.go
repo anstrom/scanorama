@@ -60,6 +60,11 @@ type APIResponse struct {
 	// Raw is the response body as received, for callers that decode it into
 	// their own types (for example a paginated list with its page counts).
 	Raw json.RawMessage `json:"-"`
+
+	// The request's method and the response's status, for what is said about
+	// a success body that cannot be used.
+	method string
+	status int
 }
 
 // responseError is a success response the CLI cannot use. The request was
@@ -283,11 +288,12 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	// Parse JSON response
 	apiResp := parseAPIResponse(bodyBytes)
 	apiResp.Raw = bodyBytes
+	apiResp.method, apiResp.status = method, resp.StatusCode
 
 	if resp.StatusCode >= StatusBadRequest {
 		return nil, c.apiError(resp, &apiResp)
 	}
-	if err := checkSuccessBody(method, resp.StatusCode, &apiResp); err != nil {
+	if err := checkSuccessBody(&apiResp); err != nil {
 		return nil, err
 	}
 
@@ -373,26 +379,41 @@ func parseAPIResponse(bodyBytes []byte) APIResponse {
 	return apiResp
 }
 
-// checkSuccessBody makes sure that a successful response with a body
-// parseAPIResponse could not decode does not look like an empty one. A body
-// that is not JSON is a *responseError that wraps the *json.SyntaxError: it may
-// be a proxy's page or the server's answer damaged on the way. JSON of another
-// shape, such as a bare list, becomes Data, as an object without an envelope
-// does.
-func checkSuccessBody(method string, status int, resp *APIResponse) error {
+// checkSuccessBody makes sure that a successful response whose body carries no
+// answer, or one parseAPIResponse could not decode, does not look like an empty
+// result. Both are a *responseError. Only a 204 may come without a body: the
+// server writes the status before the body, so an empty body with another
+// status is a reply that got lost. A body that is not JSON wraps the
+// *json.SyntaxError: it may be a proxy's page or the server's answer damaged on
+// the way. JSON of another shape, such as a bare list, becomes Data, as an
+// object without an envelope does.
+func checkSuccessBody(resp *APIResponse) error {
 	if len(resp.Raw) == 0 {
-		return nil // for example 204 No Content
+		if resp.status == http.StatusNoContent {
+			return nil
+		}
+		return resp.unusable("is empty", nil)
 	}
 	var body json.RawMessage
 	if err := json.Unmarshal(resp.Raw, &body); err != nil {
-		return &responseError{fmt.Errorf("failed to decode API response: the body (HTTP status %d) is not JSON%s: %w",
-			status, unknownEffect(method), err)}
+		return resp.unusable("is not JSON", err)
 	}
 	// parseAPIResponse puts a body it could not decode in Error.
 	if resp.Data == nil && resp.Error == string(resp.Raw) {
 		resp.Data, resp.Error = body, ""
 	}
 	return nil
+}
+
+// unusable is the error for a success body the CLI cannot use. problem says
+// what is wrong with it; cause may be nil.
+func (r *APIResponse) unusable(problem string, cause error) error {
+	err := fmt.Errorf("failed to decode API response: the body (HTTP status %d) %s%s",
+		r.status, problem, unknownEffect(r.method))
+	if cause != nil {
+		err = fmt.Errorf("%w: %w", err, cause)
+	}
+	return &responseError{err}
 }
 
 // unknownEffect is what a message about an unusable success response adds for a
