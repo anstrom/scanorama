@@ -24,6 +24,9 @@ type FilterExpr struct {
 	Cmp        string       `json:"cmp,omitempty"`        // "is","is_not","contains","gt","lt","between"
 	Value      string       `json:"value,omitempty"`      // primary comparison value
 	Value2     string       `json:"value2,omitempty"`     // secondary value used by "between"
+
+	// nameless is the hosts a missing-name leaf stands for; nil until WithNameless.
+	nameless []uuid.UUID
 }
 
 // filterFieldSQL maps FilterExpr field names to their SQL column expressions.
@@ -36,6 +39,7 @@ var filterFieldSQL = map[string]string{
 	filterFieldFirstSeen:      filterColFirstSeen,
 	filterFieldLastSeen:       filterColLastSeen,
 	filterFieldDeviceType:     filterColDeviceType,
+	filterFieldKnowledgeScore: filterColKnowledgeScore,
 }
 
 // filterTextFields are simple-column fields that support the "contains" (ILIKE) operator.
@@ -49,6 +53,7 @@ var filterTextFields = map[string]bool{
 // filterNumericFields are simple-column fields whose values must be parsed as integers.
 var filterNumericFields = map[string]bool{
 	filterFieldResponseTimeMS: true,
+	filterFieldKnowledgeScore: true,
 }
 
 // filterDateFields are simple-column fields whose values must be parsed as date/time.
@@ -79,6 +84,7 @@ const (
 	filterFieldFirstSeen      = "first_seen"
 	filterFieldLastSeen       = "last_seen"
 	filterFieldDeviceType     = "device_type"
+	filterFieldKnowledgeScore = "knowledge_score"
 )
 
 const (
@@ -89,6 +95,8 @@ const (
 	filterColResponseTimeMS = "h.response_time_ms"
 	filterColFirstSeen      = "h.first_seen"
 	filterColLastSeen       = "h.last_seen"
+	// The column is a smallint; the cast lets it be compared with any integer.
+	filterColKnowledgeScore = "h.knowledge_score::int"
 	// filterColDeviceType maps unclassified (NULL) hosts to "unknown" so that
 	// filtering on unknown also finds hosts the classifier has not seen yet.
 	filterColDeviceType = "COALESCE(h.device_type, 'unknown')"
@@ -103,8 +111,9 @@ const (
 const OSFamilyUnknown = "Unknown"
 
 const (
-	filterFieldTags  = "tags"
-	filterFieldGroup = "group"
+	filterFieldTags    = "tags"
+	filterFieldGroup   = "group"
+	filterFieldMissing = "missing"
 )
 
 // scanCountSubquery is the correlated subquery used for the "scan_count" aggregate field.
@@ -180,13 +189,17 @@ func validateLeafExpr(expr *FilterExpr) error {
 	isAggregate := expr.Field == filterFieldOpenPort ||
 		expr.Field == filterFieldScanCount ||
 		expr.Field == filterFieldTags ||
-		expr.Field == filterFieldGroup
+		expr.Field == filterFieldGroup ||
+		expr.Field == filterFieldMissing
 	if !isSimple && !isAggregate {
 		return fmt.Errorf("unknown filter field %q", expr.Field)
 	}
 
 	if expr.Value == "" {
 		return fmt.Errorf("filter leaf for field %q must have a non-empty value", expr.Field)
+	}
+	if expr.Field == filterFieldMissing {
+		return validateMissingExpr(expr)
 	}
 	if expr.Field == filterFieldDeviceType && !devicetype.Valid(expr.Value) {
 		return fmt.Errorf("unknown device type %q", expr.Value)
@@ -318,6 +331,8 @@ func translateLeafExpr(
 		return translateTagsExpr(expr, startIdx)
 	case filterFieldGroup:
 		return translateGroupMembershipExpr(expr, startIdx)
+	case filterFieldMissing:
+		return translateMissingExpr(expr, startIdx)
 	default:
 		return translateSimpleExpr(expr, startIdx)
 	}

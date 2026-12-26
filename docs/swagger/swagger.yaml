@@ -1911,6 +1911,41 @@ definitions:
         maxLength: 100
         type: string
     type: object
+  handlers.HostCoverageResponse:
+    properties:
+      avg_knowledge_score:
+        description: AvgKnowledgeScore is 0 when no host matches.
+        type: number
+      knowledge_score:
+        allOf:
+        - $ref: '#/definitions/handlers.KnowledgeScoreDistribution'
+        description: |-
+          KnowledgeScore counts the matching hosts in each score band; the upper
+          bound belongs to the next band, except 100.
+      missing:
+        allOf:
+        - $ref: '#/definitions/handlers.HostMissingCounts'
+        description: |-
+          Missing counts the matching hosts that lack each kind of data. The filter
+          {"field":"missing","cmp":"is","value":"<key>"} lists the hosts of a count.
+      total:
+        description: Total is the number of matching hosts.
+        type: integer
+    type: object
+  handlers.HostMissingCounts:
+    properties:
+      device_type:
+        description: DeviceType counts hosts that are unclassified or of type unknown.
+        type: integer
+      mac:
+        type: integer
+      name:
+        description: Name counts hosts shown by their address because no usable name
+          is known.
+        type: integer
+      os:
+        type: integer
+    type: object
   handlers.HostOSRequest:
     properties:
       automatic:
@@ -8314,6 +8349,127 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List recent host changes
+      tags:
+      - Hosts
+  /hosts/coverage:
+    get:
+      description: |-
+        Counts all hosts matching the filters, how many of them lack a name, OS, device type or
+        MAC address, and how many fall in each knowledge score band. Takes the filters of GET /hosts.
+      operationId: getHostCoverage
+      parameters:
+      - description: Filter by status
+        enum:
+        - up
+        - down
+        - unknown
+        - gone
+        in: query
+        name: status
+        type: string
+      - description: Filter by device type; unknown includes unclassified hosts
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - appliance
+        - climate
+        - energy
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        in: query
+        name: device_type
+        type: string
+      - description: Filter by where the device type came from; unclassified selects
+          hosts never classified
+        enum:
+        - inferred
+        - confirmed
+        - manual
+        - unclassified
+        in: query
+        name: device_type_source
+        type: string
+      - description: Only inferred hosts whose device type confidence is at most this
+          value
+        in: query
+        maximum: 100
+        minimum: 0
+        name: max_confidence
+        type: integer
+      - description: Filter by OS family; known names are normalized (FreeBSD matches
+          BSD); Unknown selects hosts with no OS family
+        in: query
+        name: os
+        type: string
+      - description: Filter by IP address or CIDR range
+        in: query
+        name: network
+        type: string
+      - default: false
+        description: Leave out hosts whose last known address another host holds
+        in: query
+        name: exclude_vacated
+        type: boolean
+      - description: Count slow hosts among the targets of a stored scan
+        format: uuid
+        in: query
+        name: slow_scan_id
+        type: string
+      - description: Count slow hosts among these comma-separated IPs, CIDRs or inventory
+          names
+        in: query
+        name: slow_targets
+        type: string
+      - description: Filter by vendor, case-insensitive substring
+        in: query
+        name: vendor
+        type: string
+      - description: Search IP address, hostname, PTR names and DNS zone names (records
+          and CNAME aliases)
+        in: query
+        name: search
+        type: string
+      - description: Structured filter expression, JSON-encoded
+        in: query
+        name: filter
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostCoverageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get host coverage
       tags:
       - Hosts
   /hosts/device-type/reclassify:

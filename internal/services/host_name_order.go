@@ -20,6 +20,10 @@ import (
 // The names decide the order and are resolved in Go, so this reads the names
 // of every matching host, not only of the page wanted.
 func (s *HostService) ListHostIDsByName(ctx context.Context, filters *db.HostFilters) ([]uuid.UUID, error) {
+	filters, err := resolveNameFilter(ctx, s.repo, filters)
+	if err != nil {
+		return nil, err
+	}
 	hosts, err := s.repo.ListHostNames(ctx, filters)
 	if err != nil {
 		return nil, err

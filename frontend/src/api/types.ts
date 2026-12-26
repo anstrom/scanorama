@@ -903,6 +903,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get host coverage
+         * @description Counts all hosts matching the filters, how many of them lack a name, OS, device type or
+         *     MAC address, and how many fall in each knowledge score band. Takes the filters of GET /hosts.
+         */
+        get: operations["getHostCoverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/device-type/reclassify": {
         parameters: {
             query?: never;
@@ -4110,6 +4131,30 @@ export interface components {
             color?: string;
             description?: string;
             name?: string;
+        };
+        "handlers.HostCoverageResponse": {
+            /** @description AvgKnowledgeScore is 0 when no host matches. */
+            avg_knowledge_score?: number;
+            /**
+             * @description KnowledgeScore counts the matching hosts in each score band; the upper
+             *     bound belongs to the next band, except 100.
+             */
+            knowledge_score?: components["schemas"]["handlers.KnowledgeScoreDistribution"];
+            /**
+             * @description Missing counts the matching hosts that lack each kind of data. The filter
+             *     {"field":"missing","cmp":"is","value":"<key>"} lists the hosts of a count.
+             */
+            missing?: components["schemas"]["handlers.HostMissingCounts"];
+            /** @description Total is the number of matching hosts. */
+            total?: number;
+        };
+        "handlers.HostMissingCounts": {
+            /** @description DeviceType counts hosts that are unclassified or of type unknown. */
+            device_type?: number;
+            mac?: number;
+            /** @description Name counts hosts shown by their address because no usable name is known. */
+            name?: number;
+            os?: number;
         };
         "handlers.HostOSRequest": {
             /**
@@ -9020,6 +9065,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["services.HostChanges"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHostCoverage: {
+        parameters: {
+            query?: {
+                /** @description Filter by status */
+                status?: "up" | "down" | "unknown" | "gone";
+                /** @description Filter by device type; unknown includes unclassified hosts */
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Filter by where the device type came from; unclassified selects hosts never classified */
+                device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
+                /** @description Only inferred hosts whose device type confidence is at most this value */
+                max_confidence?: number;
+                /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
+                os?: string;
+                /** @description Filter by IP address or CIDR range */
+                network?: string;
+                /** @description Leave out hosts whose last known address another host holds */
+                exclude_vacated?: boolean;
+                /** @description Count slow hosts among the targets of a stored scan */
+                slow_scan_id?: string;
+                /** @description Count slow hosts among these comma-separated IPs, CIDRs or inventory names */
+                slow_targets?: string;
+                /** @description Filter by vendor, case-insensitive substring */
+                vendor?: string;
+                /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                search?: string;
+                /** @description Structured filter expression, JSON-encoded */
+                filter?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostCoverageResponse"];
                 };
             };
             /** @description Bad Request */

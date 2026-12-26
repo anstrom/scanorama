@@ -15,6 +15,7 @@ import (
 // deviceTypeReclassifyRepository is the part of db.HostRepository used to
 // reclassify many hosts.
 type deviceTypeReclassifyRepository interface {
+	hostNameLister
 	ListReclassifiableHostIDs(ctx context.Context, filters *db.HostFilters) ([]uuid.UUID, error)
 	RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error
 }
@@ -58,6 +59,10 @@ func (r *DeviceTypeReclassifier) Start(ctx context.Context, filters *db.HostFilt
 	}
 	if r.running {
 		return 0, errors.ErrConflictWithReason("device type reclassification", "a run is already in progress")
+	}
+	filters, err := resolveNameFilter(ctx, r.repo, filters)
+	if err != nil {
+		return 0, fmt.Errorf("list hosts to reclassify: %w", err)
 	}
 	ids, err := r.repo.ListReclassifiableHostIDs(ctx, filters)
 	if err != nil {

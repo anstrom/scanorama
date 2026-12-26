@@ -209,7 +209,7 @@ serialize as base64url in `?filter=` for shareable links, and up to 20 named pre
 in `localStorage`.
 
 - **Fields:** `status`, `os_family`, `vendor`, `hostname`, `response_time_ms`, `first_seen`,
-  `last_seen`, `open_port`, `scan_count`
+  `last_seen`, `open_port`, `scan_count`, `knowledge_score`, and `missing` (`name`, `os`, `device_type` or `mac`)
 - **Operators:** `is`, `is_not`, `contains` (text), `gt`, `lt`, `between` (numeric/date)
 - **Dates:** a date without a time (`2026-12-20`) means the whole UTC day; an RFC 3339 timestamp is exact
 

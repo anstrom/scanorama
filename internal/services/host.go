@@ -21,6 +21,7 @@ import (
 type hostRepository interface {
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	ListHostNames(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error)
+	HostCoverage(ctx context.Context, filters *db.HostFilters) (*db.HostCoverage, error)
 	ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
@@ -73,6 +74,10 @@ func (s *HostService) ListHosts(
 ) ([]*db.Host, int64, error) {
 	if filters != nil && filters.SortBy == db.SortHostsByDisplayName {
 		return s.listHostsByName(ctx, filters, offset, limit)
+	}
+	filters, err := resolveNameFilter(ctx, s.repo, filters)
+	if err != nil {
+		return nil, 0, err
 	}
 	return s.repo.ListHosts(ctx, filters, offset, limit)
 }
@@ -211,6 +216,10 @@ func (s *HostService) BulkSetDeviceType(
 // ListHostIDs returns up to limit hosts matching filters, for bulk actions
 // on every host a list filter selects.
 func (s *HostService) ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error) {
+	filters, err := resolveNameFilter(ctx, s.repo, filters)
+	if err != nil {
+		return nil, err
+	}
 	return s.repo.ListHostIDs(ctx, filters, limit)
 }
 
