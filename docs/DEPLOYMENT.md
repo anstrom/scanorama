@@ -554,7 +554,7 @@ certificates. Two environment variables adjust the connection:
 | Variable | Description |
 |----------|-------------|
 | `SCANORAMA_CA_FILE` | PEM file of CA certificates to trust in addition to the system's. Use it for a certificate from a private CA, or point it at a self-signed certificate. Setting it for an `http://` server is an error. |
-| `SCANORAMA_SERVER_URL` | `http` or `https` URL of the server, without user name, query or fragment, instead of `api.host` and `api.port` from the config file. Set it when the certificate is not valid for `api.host`, for example with `host: 0.0.0.0`. For `scanorama mcp`, `--server` takes precedence. |
+| `SCANORAMA_SERVER_URL` | `http` or `https` URL of the server, without user name, query or fragment, instead of `api.host` and `api.port` from the config file. Set it when the certificate is not valid for the address the commands connect to: `api.host`, or `127.0.0.1` for `host: 0.0.0.0` and `::1` for `host: "::"`. For `scanorama mcp`, `--server` takes precedence. |
 
 ```sh
 export SCANORAMA_SERVER_URL=https://scanorama.example.com:8443

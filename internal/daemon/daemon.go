@@ -809,7 +809,7 @@ func (d *Daemon) dumpStatus() {
 
 	// API server status
 	if d.getAPIServer() != nil && cfg.API.Enabled {
-		d.logger.Printf("API Server: RUNNING on %s:%d", cfg.API.Host, cfg.API.Port)
+		d.logger.Printf("API Server: RUNNING on %s", cfg.GetAPIAddress())
 	} else {
 		d.logger.Println("API Server: DISABLED")
 	}

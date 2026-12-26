@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -241,7 +240,7 @@ func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 
 	// Create HTTP server
 	server.httpServer = &http.Server{
-		Addr:           net.JoinHostPort(apiConfig.Host, strconv.Itoa(apiConfig.Port)),
+		Addr:           config.HostPort(apiConfig.Host, apiConfig.Port),
 		Handler:        server.router,
 		ReadTimeout:    apiConfig.ReadTimeout,
 		WriteTimeout:   apiConfig.WriteTimeout,

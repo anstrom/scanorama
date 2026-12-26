@@ -166,6 +166,8 @@ func TestNewServer(t *testing.T) {
 			{"custom port", 3000, "localhost", "localhost:3000"},
 			{"different host", 8080, "0.0.0.0", "0.0.0.0:8080"},
 			{"high port", 65535, "127.0.0.1", "127.0.0.1:65535"},
+			{"IPv6", 8080, "::1", "[::1]:8080"},
+			{"bracketed IPv6", 8080, "[::1]", "[::1]:8080"},
 		}
 
 		for _, tc := range testCases {

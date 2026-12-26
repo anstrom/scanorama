@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -787,17 +789,43 @@ func (c *Config) GetShutdownTimeout() time.Duration {
 
 // GetAPIAddress returns the full API address.
 func (c *Config) GetAPIAddress() string {
-	return fmt.Sprintf("%s:%d", c.API.Host, c.API.Port)
+	return HostPort(c.API.Host, c.API.Port)
 }
 
-// GetAPIURL returns the URL of the API server, https when TLS is enabled.
+// GetAPIURL returns the URL a client on this machine reaches the API server
+// at, https when TLS is enabled. An unspecified api.host (0.0.0.0 or ::) is an
+// address to listen on, so the URL has the loopback address instead.
 func (c *Config) GetAPIURL() string {
-	scheme := "http"
+	u := url.URL{Scheme: "http", Host: HostPort(c.API.Host, c.API.Port)}
 	if c.API.TLS.Enabled {
-		scheme = "https"
+		u.Scheme = "https"
 	}
-	host := strings.Trim(c.API.Host, "[]") // JoinHostPort adds them to an IPv6 address
-	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(c.API.Port))
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && ip.IsUnspecified() {
+		loopback := netip.IPv6Loopback()
+		if ip.Is4() {
+			loopback = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+		}
+		u.Host = HostPort(loopback.String(), c.API.Port)
+	}
+	return u.String()
+}
+
+// HostPort joins a configured host and a port into an address. An IPv6 address
+// gets brackets, whether or not the host already has them.
+func HostPort(host string, port int) string {
+	if ip, ok := unbracketIPv6(host); ok {
+		host = ip
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+// unbracketIPv6 returns what is inside the brackets of host, and whether host
+// is an IPv6 address, with or without a zone, in brackets.
+func unbracketIPv6(host string) (string, bool) {
+	inner, opened := strings.CutPrefix(host, "[")
+	inner, closed := strings.CutSuffix(inner, "]")
+	ip, err := netip.ParseAddr(inner)
+	return inner, opened && closed && err == nil && ip.Is6()
 }
 
 // IsAPIEnabled returns true if API server is enabled.
