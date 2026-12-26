@@ -45,7 +45,7 @@ func NewSearchHandler(service SearchServicer, logger *slog.Logger, m *metrics.Re
 // Search handles GET /api/v1/search.
 //
 //	@Summary	Unified cross-entity search
-//	@Description	Search across hosts (by IP/hostname), networks (by name/CIDR),
+//	@Description	Search across hosts (by IP address, hostname, PTR name or DNS zone name), networks (by name/CIDR),
 //	@Description	scans (by target), and profiles (by name) in a single request.
 //	@Description	q must be 2–100 characters. Results are grouped by entity type.
 //	@Tags	Search

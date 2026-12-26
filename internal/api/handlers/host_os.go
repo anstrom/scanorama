@@ -158,7 +158,7 @@ type BulkHostOSResponse struct {
 //	@Param	os query string false "With all_matching: filter by OS family"
 //	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
 //	@Param	vendor query string false "With all_matching: filter by vendor"
-//	@Param	search query string false "With all_matching: search IP address and hostname"
+//	@Param	search query string false "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)"
 //	@Param	filter query string false "With all_matching: structured filter expression, JSON-encoded"
 //	@Success	200 {object} BulkHostOSResponse
 //	@Failure	400 {object} ErrorResponse
