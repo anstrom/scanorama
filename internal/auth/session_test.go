@@ -21,7 +21,10 @@ import (
 
 type fakeKeys struct{ valid map[string]*APIKeyInfo }
 
-func (f *fakeKeys) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
+func (f *fakeKeys) ValidateAPIKey(ctx context.Context, apiKey string) (*APIKeyInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if info, ok := f.valid[apiKey]; ok {
 		return info, nil
 	}
@@ -125,23 +128,44 @@ func newTestAuthenticator(configKeys []string, sessions SessionStore) *Authentic
 func TestAuthenticator_ValidateKey(t *testing.T) {
 	a := newTestAuthenticator([]string{"cfg-key"}, nil)
 
-	cred, ok := a.ValidateKey("sk_db")
-	require.True(t, ok)
+	ctx := context.Background()
+
+	cred, err := a.ValidateKey(ctx, "sk_db")
+	require.NoError(t, err)
 	require.NotNil(t, cred.APIKey)
 	assert.Equal(t, "key-1", cred.APIKey.ID)
 
-	cred, ok = a.ValidateKey("cfg-key")
-	require.True(t, ok)
+	cred, err = a.ValidateKey(ctx, "cfg-key")
+	require.NoError(t, err)
 	wantID, err := configKeyID("cfg-key")
 	require.NoError(t, err)
 	assert.Equal(t, wantID, cred.ConfigKeyHash)
 	assert.Len(t, cred.ConfigKeyHash, 64)
 	assert.NotContains(t, cred.ConfigKeyHash, HashToken("cfg-key"), "config keys must not be stored as a fast hash")
 
-	_, ok = a.ValidateKey("nope")
-	assert.False(t, ok)
-	_, ok = a.ValidateKey("")
-	assert.False(t, ok)
+	_, err = a.ValidateKey(ctx, "nope")
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	_, err = a.ValidateKey(ctx, "")
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+}
+
+func TestAuthenticator_CanceledContext(t *testing.T) {
+	a := newTestAuthenticator([]string{"cfg-key"}, newFakeSessions())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := a.ValidateKey(ctx, "sk_db")
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotErrorIs(t, err, ErrInvalidCredentials)
+
+	_, _, err = a.Login(ctx, "sk_db", SessionTTL)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotErrorIs(t, err, ErrInvalidCredentials)
+
+	// Config keys need no database, so they are still recognized.
+	cred, err := a.ValidateKey(ctx, "cfg-key")
+	require.NoError(t, err)
+	assert.NotEmpty(t, cred.ConfigKeyHash)
 }
 
 func TestAuthenticator_LoginAndValidateSession(t *testing.T) {

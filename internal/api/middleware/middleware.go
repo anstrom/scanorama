@@ -6,6 +6,7 @@ package middleware
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -38,6 +39,10 @@ const (
 	oidcCallbackPathV1 = "/api/v1/auth/oidc/callback"
 	apiPrefixV1        = "/api/v1"
 	unknownValue       = "unknown"
+
+	// statusClientClosedRequest is the 499 the handlers package also answers
+	// with when the client went away before the response.
+	statusClientClosedRequest = 499
 )
 
 // ContextKey represents a context key type.
@@ -197,8 +202,16 @@ func authenticateKey(
 	a *auth.Authenticator, logger *slog.Logger, next http.Handler,
 	w http.ResponseWriter, r *http.Request, apiKey string,
 ) {
-	cred, ok := a.ValidateKey(apiKey)
-	if !ok {
+	cred, err := a.ValidateKey(r.Context(), apiKey)
+	if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
+		logger.Debug("API request ended before its key was checked",
+			"request_id", GetRequestID(r),
+			"path", r.URL.Path,
+			"error", err)
+		w.WriteHeader(statusClientClosedRequest)
+		return
+	}
+	if err != nil {
 		logger.Warn("API request with invalid key",
 			"request_id", GetRequestID(r),
 			"path", r.URL.Path,

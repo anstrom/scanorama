@@ -490,7 +490,7 @@ func TestAPIKeyRepository_ValidateAPIKey(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			validatedKey, err := repo.ValidateAPIKey(tt.apiKey)
+			validatedKey, err := repo.ValidateAPIKey(context.Background(), tt.apiKey)
 
 			if tt.expectError {
 				assert.Error(t, err, tt.description)
@@ -523,7 +523,7 @@ func TestAPIKeyRepository_ValidateAPIKey_UpdatesLastUsed(t *testing.T) {
 	assert.Nil(t, storedKey.LastUsedAt)
 
 	// Validate the key
-	validatedKey, err := repo.ValidateAPIKey(generatedKey.Key)
+	validatedKey, err := repo.ValidateAPIKey(context.Background(), generatedKey.Key)
 	require.NoError(t, err)
 	assert.NotNil(t, validatedKey)
 
@@ -624,7 +624,7 @@ func TestAPIKeyRepository_Integration(t *testing.T) {
 	assert.Equal(t, "Updated notes", updatedKey.Notes)
 
 	// 4. Validate
-	validatedKey, err := repo.ValidateAPIKey(generatedKey.Key)
+	validatedKey, err := repo.ValidateAPIKey(context.Background(), generatedKey.Key)
 	require.NoError(t, err)
 	assert.Equal(t, storedKey.ID, validatedKey.ID)
 	assert.True(t, validatedKey.IsValid())
@@ -634,7 +634,7 @@ func TestAPIKeyRepository_Integration(t *testing.T) {
 	require.NoError(t, err)
 
 	// 6. Verify revoked key can't be validated
-	_, err = repo.ValidateAPIKey(generatedKey.Key)
+	_, err = repo.ValidateAPIKey(context.Background(), generatedKey.Key)
 	assert.Error(t, err, "Revoked key should not validate")
 
 	// 7. Verify key is inactive
@@ -664,7 +664,7 @@ func TestAPIKeyRepository_ConcurrentValidation(t *testing.T) {
 
 	for i := 0; i < numGoroutines; i++ {
 		go func() {
-			_, err := repo.ValidateAPIKey(generatedKey.Key)
+			_, err := repo.ValidateAPIKey(context.Background(), generatedKey.Key)
 			errors <- err
 		}()
 	}
@@ -692,7 +692,7 @@ func TestAPIKeyRepository_NullNotes(t *testing.T) {
 	_, err = repo.db.Exec("UPDATE api_keys SET notes = NULL WHERE id = $1", stored.ID)
 	require.NoError(t, err)
 
-	validated, err := repo.ValidateAPIKey(generatedKey.Key)
+	validated, err := repo.ValidateAPIKey(context.Background(), generatedKey.Key)
 	require.NoError(t, err)
 	assert.Equal(t, stored.ID, validated.ID)
 	assert.Empty(t, validated.Notes)
@@ -704,6 +704,82 @@ func TestAPIKeyRepository_NullNotes(t *testing.T) {
 	keys, err := repo.ListAPIKeys(true, true)
 	require.NoError(t, err)
 	assert.True(t, containsKeyID(keys, stored.ID), "NULL-notes key should be listed")
+}
+
+func TestAPIKeyRepository_ValidateAPIKey_OtherPrefixForms(t *testing.T) {
+	repo, cleanup := setupTestRepository(t)
+	if repo == nil {
+		return
+	}
+	defer cleanup()
+
+	// CreateAPIKey never writes these prefixes, but a row added another way can
+	// have one. The key_prefix column accepts 8 to 20 characters of any kind.
+	for _, prefix := range []string{"sk_initial...", "Test-Key-1", `sk_%%%%%%%%...`, `sk_\\\\\\\\...`} {
+		t.Run(prefix, func(t *testing.T) {
+			generatedKey, err := GenerateAPIKey("Test Other Prefix " + prefix)
+			require.NoError(t, err)
+			generatedKey.KeyPrefix = prefix
+			stored, err := repo.CreateAPIKey(generatedKey)
+			require.NoError(t, err)
+
+			validated, err := repo.ValidateAPIKey(context.Background(), generatedKey.Key)
+			require.NoError(t, err)
+			assert.Equal(t, stored.ID, validated.ID)
+		})
+	}
+}
+
+func TestAPIKeyRepository_LookupCountsActiveKeysOnly(t *testing.T) {
+	repo, cleanup := setupTestRepository(t)
+	if repo == nil {
+		return
+	}
+	defer cleanup()
+	ctx := context.Background()
+
+	create := func(name string) (string, *APIKeyInfo) {
+		generatedKey, err := GenerateAPIKey(name)
+		require.NoError(t, err)
+		stored, err := repo.CreateAPIKey(generatedKey)
+		require.NoError(t, err)
+		return generatedKey.Key, stored
+	}
+	activeKey, active := create("Test Lookup Active")
+	revokedKey, revoked := create("Test Lookup Revoked")
+	require.NoError(t, repo.RevokeAPIKey(revoked.ID))
+	expiredKey, expired := create("Test Lookup Expired")
+	_, err := repo.db.Exec(
+		"UPDATE api_keys SET created_at = $1, expires_at = $2 WHERE id = $3",
+		time.Now().UTC().Add(-48*time.Hour), time.Now().UTC().Add(-24*time.Hour), expired.ID)
+	require.NoError(t, err)
+	unknown, err := GenerateAPIKey("unknown")
+	require.NoError(t, err)
+
+	keys, scanErr, err := repo.loadActiveKeys(ctx)
+	require.NoError(t, err)
+	require.NoError(t, scanErr)
+	ids := make([]string, 0, len(keys))
+	for i := range keys {
+		ids = append(ids, keys[i].info.ID)
+	}
+	assert.Contains(t, ids, active.ID)
+	assert.NotContains(t, ids, revoked.ID)
+	assert.NotContains(t, ids, expired.ID)
+
+	countFor := func(apiKey string) int {
+		rec := &compareRecorder{}
+		repo.compare = rec.compare
+		key, err := repo.matchKey(ctx, apiKey, keys)
+		require.NoError(t, err)
+		require.Nil(t, key)
+		return len(rec.costs)
+	}
+	want := countFor(unknown.Key)
+	assert.Positive(t, want)
+	assert.Equal(t, want, countFor(otherKeyWithPrefixOf(activeKey)))
+	assert.Equal(t, want, countFor(revokedKey))
+	assert.Equal(t, want, countFor(expiredKey))
 }
 
 func containsKeyID(keys []APIKeyInfo, id string) bool {
@@ -751,6 +827,6 @@ func BenchmarkAPIKeyRepository_ValidateAPIKey(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = repo.ValidateAPIKey(generatedKey.Key)
+		_, _ = repo.ValidateAPIKey(context.Background(), generatedKey.Key)
 	}
 }

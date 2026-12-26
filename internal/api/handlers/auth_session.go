@@ -140,6 +140,10 @@ func (h *AuthSessionHandler) CreateSession(w http.ResponseWriter, r *http.Reques
 	}
 	token, expiresAt, err := h.auth.Login(r.Context(), key, ttl)
 	switch {
+	case clientCanceled(r, err):
+		h.logger.Debug("Client canceled web UI sign-in", "request_id", getRequestIDFromContext(r.Context()))
+		w.WriteHeader(statusClientClosedRequest)
+		return
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		h.logger.Warn("Web UI sign-in with invalid key", "request_id", getRequestIDFromContext(r.Context()))
 		writeError(w, r, http.StatusUnauthorized, fmt.Errorf("invalid API key"))

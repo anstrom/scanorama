@@ -125,6 +125,18 @@ func TestAuthenticationWith_HeaderKeyWinsOverCookie(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
+func TestAuthenticationWith_CanceledRequest(t *testing.T) {
+	h, _ := newSessionTestHandler(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody).WithContext(ctx)
+	req.Header.Set("X-API-Key", "unchecked")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	assert.Equal(t, statusClientClosedRequest, w.Code)
+}
+
 func TestCrossOriginUnsafe(t *testing.T) {
 	tests := []struct {
 		name    string

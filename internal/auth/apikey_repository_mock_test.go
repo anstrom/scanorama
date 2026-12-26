@@ -553,7 +553,7 @@ func TestMockValidateAPIKey_InvalidFormat(t *testing.T) {
 	defer cleanup()
 
 	// No DB calls expected.
-	result, err := repo.ValidateAPIKey("not-a-valid-key")
+	result, err := repo.ValidateAPIKey(context.Background(), "not-a-valid-key")
 
 	assert.Error(t, err)
 	assert.Nil(t, result)
@@ -566,7 +566,7 @@ func TestMockValidateAPIKey_EmptyKey(t *testing.T) {
 	repo, mock, cleanup := newMockRepo(t)
 	defer cleanup()
 
-	result, err := repo.ValidateAPIKey("")
+	result, err := repo.ValidateAPIKey(context.Background(), "")
 
 	assert.Error(t, err)
 	assert.Nil(t, result)
@@ -586,7 +586,7 @@ func TestMockValidateAPIKey_NoRows(t *testing.T) {
 	gen, err := GenerateAPIKey("throwaway")
 	require.NoError(t, err)
 
-	result, err := repo.ValidateAPIKey(gen.Key)
+	result, err := repo.ValidateAPIKey(context.Background(), gen.Key)
 
 	assert.Error(t, err)
 	assert.Nil(t, result)
@@ -606,7 +606,7 @@ func TestMockValidateAPIKey_DBError(t *testing.T) {
 	gen, err := GenerateAPIKey("error key")
 	require.NoError(t, err)
 
-	result, err := repo.ValidateAPIKey(gen.Key)
+	result, err := repo.ValidateAPIKey(context.Background(), gen.Key)
 
 	assert.Error(t, err)
 	assert.Nil(t, result)
@@ -657,7 +657,7 @@ func TestMockValidateAPIKey_Match(t *testing.T) {
 	// not arrive before the test exits).
 	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 1))
 
-	result, err := repo.ValidateAPIKey(gen.Key)
+	result, err := repo.ValidateAPIKey(context.Background(), gen.Key)
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -705,7 +705,7 @@ func TestMockValidateAPIKey_NullNotes(t *testing.T) {
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 1))
 
-	result, err := repo.ValidateAPIKey(gen.Key)
+	result, err := repo.ValidateAPIKey(context.Background(), gen.Key)
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -739,7 +739,7 @@ func TestMockValidateAPIKey_SkipsUnscannableRow(t *testing.T) {
 	mock.ExpectQuery("SELECT").WillReturnRows(rows)
 	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 1))
 
-	result, err := repo.ValidateAPIKey(gen.Key)
+	result, err := repo.ValidateAPIKey(context.Background(), gen.Key)
 
 	require.NoError(t, err, "a bad row must not block validation of other keys")
 	require.NotNil(t, result)
@@ -759,7 +759,7 @@ func TestMockValidateAPIKey_NoMatchReportsScanError(t *testing.T) {
 	bad[9] = "not-a-number"
 	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumnsWithHash).AddRow(bad...))
 
-	result, err := repo.ValidateAPIKey(gen.Key)
+	result, err := repo.ValidateAPIKey(context.Background(), gen.Key)
 
 	require.Error(t, err)
 	assert.Nil(t, result)
