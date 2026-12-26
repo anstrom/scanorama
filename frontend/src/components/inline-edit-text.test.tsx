@@ -153,8 +153,7 @@ describe("InlineEditText", () => {
     render(<InlineEditText value="original" onSave={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: /^edit$/i }));
     expect(screen.getByRole("textbox")).toBeInTheDocument();
-    // Fire a synthetic blur event — should cancel editing
-    fireEvent.blur(screen.getByRole("textbox"));
+    await userEvent.click(document.body);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
@@ -165,8 +164,196 @@ describe("InlineEditText", () => {
     await userEvent.keyboard("{Enter}");
     // Error is shown — blur should NOT cancel editing
     expect(screen.getByText("Network error")).toBeInTheDocument();
-    fireEvent.blur(screen.getByRole("textbox"));
+    await userEvent.click(document.body);
     expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  async function editNotes(onSave: (value: string) => Promise<void>, typed = "") {
+    const view = render(<InlineEditText value="rack 4" onSave={onSave} multiline />);
+    await userEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+    if (typed) await userEvent.type(screen.getByRole("textbox"), typed);
+    return view;
+  }
+
+  it("saves changed multiline text when a click leaves the field", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    await editNotes(onSave, ", shelf 2");
+
+    await userEvent.click(document.body);
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4, shelf 2");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("discards changed multiline text on Escape", async () => {
+    const onSave = vi.fn();
+    await editNotes(onSave, " typo");
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText("rack 4")).toBeInTheDocument();
+  });
+
+  it("does not save when only surrounding spaces were added", async () => {
+    const onSave = vi.fn();
+    const { rerender } = await editNotes(onSave, "  ");
+    rerender(<InlineEditText value="rack 5" onSave={onSave} multiline />);
+
+    await userEvent.click(document.body);
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText("rack 5")).toBeInTheDocument();
+  });
+
+  it("saves a cleared note on leaving the editor", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    await editNotes(onSave);
+    await userEvent.clear(screen.getByRole("textbox"));
+
+    await userEvent.click(document.body);
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("");
+  });
+
+  /** Renders an edited note with a control after the editor. */
+  async function editBeforeButton(onSave: (value: string) => Promise<void>) {
+    render(
+      <>
+        <InlineEditText value="rack 4" onSave={onSave} multiline />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+    await userEvent.type(screen.getByRole("textbox"), "!");
+  }
+
+  it("lets the keyboard reach Cancel without saving", async () => {
+    const onSave = vi.fn();
+    await editBeforeButton(onSave);
+
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText("rack 4")).toBeInTheDocument();
+  });
+
+  it("saves once when Tab leaves the last button", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    await editBeforeButton(onSave);
+
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(onSave).not.toHaveBeenCalled();
+    await userEvent.tab();
+
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4!");
+  });
+
+  it("saves on a click outside while a button of the editor has the focus", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    await editBeforeButton(onSave);
+    await userEvent.tab();
+
+    await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4!");
+  });
+
+  it("cancels on Escape from a button, without passing it on", async () => {
+    const onSave = vi.fn();
+    const onKeyDown = vi.fn((e: React.KeyboardEvent) => e.defaultPrevented);
+    render(
+      <div onKeyDown={onKeyDown}>
+        <InlineEditText value="rack 4" onSave={onSave} multiline />
+      </div>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+    await userEvent.type(screen.getByRole("textbox"), "!");
+    await userEvent.tab();
+    onKeyDown.mockClear();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(onKeyDown).toHaveLastReturnedWith(true);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText("rack 4")).toBeInTheDocument();
+  });
+
+  it("sends one save however often it is asked for while saving", async () => {
+    const onSave = vi.fn(() => new Promise<void>(() => {}));
+    await editNotes(onSave, "!");
+
+    await userEvent.keyboard("{Control>}{Enter}{Enter}{/Control}");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save unchanged multiline text, even when the value changed meanwhile", async () => {
+    const onSave = vi.fn();
+    const { rerender } = await editNotes(onSave);
+    rerender(<InlineEditText value="rack 5" onSave={onSave} multiline />);
+
+    await userEvent.click(document.body);
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText("rack 5")).toBeInTheDocument();
+  });
+
+  it("keeps the text when saving on blur fails, and tries again on the next blur", async () => {
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValue(undefined);
+    await editNotes(onSave, "!");
+
+    await userEvent.click(document.body);
+    expect(screen.getByText("Network error")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("rack 4!");
+
+    await userEvent.click(screen.getByRole("textbox"));
+    await userEvent.click(document.body);
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("does not accept text while saving, which would be lost", async () => {
+    await editNotes(() => new Promise(() => {}), "!");
+    await userEvent.click(document.body);
+
+    await userEvent.type(screen.getByRole("textbox"), " more");
+
+    expect(screen.getByRole("textbox")).toHaveValue("rack 4!");
+  });
+
+  it("keeps editing when the window loses focus while a button has the focus", async () => {
+    const onSave = vi.fn();
+    await editBeforeButton(onSave);
+    await userEvent.tab();
+
+    fireEvent.blur(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.getByRole("textbox")).toHaveValue("rack 4!");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("keeps editing when the window loses focus (multiline: %s)", async (multiline) => {
+    const onSave = vi.fn();
+    render(<InlineEditText value="old" onSave={onSave} multiline={multiline} />);
+    await userEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+    await userEvent.type(screen.getByRole("textbox"), " draft");
+
+    // The field gets a blur event but stays the document's active element.
+    fireEvent.blur(screen.getByRole("textbox"));
+
+    expect(screen.getByRole("textbox")).toHaveValue("old draft");
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   // ── Disabled state ──────────────────────────────────────────
