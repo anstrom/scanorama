@@ -21,7 +21,7 @@ const certNameLookupTimeout = 5 * time.Second
 // names resolve to it; *db.BannerRepository implements it.
 type CertNameStore interface {
 	ListCertificates(ctx context.Context, hostID uuid.UUID) ([]*db.Certificate, error)
-	SetCertificateDNSNames(ctx context.Context, c *db.Certificate, names []string) (bool, error)
+	SetCertificateDNSNames(ctx context.Context, ip string, c *db.Certificate, names []string) (bool, error)
 }
 
 // HostLookup resolves a name to its addresses; *net.Resolver implements it.
@@ -63,7 +63,8 @@ func (v *CertNameVerifier) WithLookups(hosts HostLookup, cnames CNAMELookup) *Ce
 
 // VerifyHost checks every certificate stored for the host at ip. A
 // certificate whose lookups could not all be answered keeps its earlier
-// result; a lookup that finds no records counts as an answer.
+// result; a lookup that finds no records counts as an answer. A result is dropped
+// when the host no longer holds ip by the time it is written.
 func (v *CertNameVerifier) VerifyHost(ctx context.Context, hostID uuid.UUID, ip string) error {
 	hostIP := net.ParseIP(ip)
 	if hostIP == nil {
@@ -73,6 +74,7 @@ func (v *CertNameVerifier) VerifyHost(ctx context.Context, hostID uuid.UUID, ip 
 	if err != nil {
 		return err
 	}
+	dropped := false
 	for _, c := range certs {
 		if c == nil {
 			continue
@@ -84,10 +86,16 @@ func (v *CertNameVerifier) VerifyHost(ctx context.Context, hostID uuid.UUID, ip 
 		if !ok {
 			continue
 		}
-		// A certificate rewritten in the meantime is checked on the next scan.
-		if _, err := v.store.SetCertificateDNSNames(ctx, c, names); err != nil {
+		updated, err := v.store.SetCertificateDNSNames(ctx, ip, c, names)
+		if err != nil {
 			return err
 		}
+		dropped = dropped || !updated
+	}
+	if dropped {
+		// The next scan checks what is stored then.
+		v.logger.Info("cert names: result dropped, the host no longer holds the probed address "+
+			"or its certificate changed", "host_id", hostID, "ip", ip)
 	}
 	return nil
 }

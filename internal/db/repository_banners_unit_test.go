@@ -728,8 +728,8 @@ func TestBannerRepository_MarkExtendedProbeDone_DBError(t *testing.T) {
 }
 
 func TestBannerRepository_SetCertificateDNSNames(t *testing.T) {
-	const update = `UPDATE certificates\s+SET dns_names = \$3, dns_checked_at = NOW\(\)\s+` +
-		`WHERE host_id = \$1 AND port = \$2\s+AND subject_cn IS NOT DISTINCT FROM \$4\s+` +
+	const update = `UPDATE certificates\s+SET dns_names = \$3, dns_checked_at = NOW\(\)\s+FROM held\s+` +
+		`WHERE host_id = held\.id AND port = \$2\s+AND subject_cn IS NOT DISTINCT FROM \$4\s+` +
 		`AND COALESCE\(sans, '\{\}'\) @> \$5::text\[\] AND COALESCE\(sans, '\{\}'\) <@ \$5::text\[\]`
 	cn := "web.example.com"
 	tests := map[string]struct {
@@ -751,10 +751,10 @@ func TestBannerRepository_SetCertificateDNSNames(t *testing.T) {
 			db, mock := newMockDB(t)
 			hostID := uuid.New()
 			mock.ExpectExec(update).
-				WithArgs(hostID, 443, tc.want, &cn, tc.wantSANs).
+				WithArgs(hostID, 443, tc.want, &cn, tc.wantSANs, probedIP).
 				WillReturnResult(sqlmock.NewResult(0, tc.affected))
 
-			updated, err := NewBannerRepository(db).SetCertificateDNSNames(context.Background(),
+			updated, err := NewBannerRepository(db).SetCertificateDNSNames(context.Background(), probedIP,
 				&Certificate{HostID: hostID, Port: 443, SubjectCN: &cn, SANs: tc.sans}, tc.names)
 
 			require.NoError(t, err)
@@ -768,7 +768,7 @@ func TestBannerRepository_SetCertificateDNSNames_Error(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectExec("UPDATE certificates").WillReturnError(fmt.Errorf("connection reset"))
 
-	_, err := NewBannerRepository(db).SetCertificateDNSNames(context.Background(),
+	_, err := NewBannerRepository(db).SetCertificateDNSNames(context.Background(), probedIP,
 		&Certificate{HostID: uuid.New(), Port: 443}, nil)
 
 	require.Error(t, err)

@@ -72,6 +72,21 @@ var probeWrites = map[string]probeWrite{
 		},
 		`SELECT EXISTS (SELECT 1 FROM certificates WHERE host_id = $1)`,
 	},
+	"certificate names": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			// The certificate is from an earlier scan.
+			cn := "web.example.com"
+			_, err := database.ExecContext(ctx, `
+				INSERT INTO certificates (id, host_id, port, subject_cn)
+				SELECT gen_random_uuid(), id, 443, $2 FROM hosts WHERE id = $1`, id, cn)
+			if err != nil {
+				return false, err
+			}
+			return NewBannerRepository(database).SetCertificateDNSNames(
+				ctx, ip, &Certificate{HostID: id, Port: 443, SubjectCN: &cn}, []string{cn})
+		},
+		`SELECT EXISTS (SELECT 1 FROM certificates WHERE host_id = $1 AND dns_checked_at IS NOT NULL)`,
+	},
 }
 
 const bannerStored = `SELECT EXISTS (SELECT 1 FROM port_banners WHERE host_id = $1 AND service IS NOT NULL)`

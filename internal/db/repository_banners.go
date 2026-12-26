@@ -330,11 +330,11 @@ func (r *BannerRepository) ListCertificates(ctx context.Context, hostID uuid.UUI
 
 // SetCertificateDNSNames records the result of looking up the names of c,
 // as ListCertificates returned it: the ones that resolve to the host's
-// address, possibly none. The row is left alone when its CN or SANs have
-// changed since, since the result belongs to the old names; updated is false
-// then.
+// address ip, possibly none. The row is left alone when its CN or SANs have
+// changed since, since the result belongs to the old names, and when the host no
+// longer holds ip (see hostHoldsAddress); updated is false then.
 func (r *BannerRepository) SetCertificateDNSNames(
-	ctx context.Context, c *Certificate, names []string,
+	ctx context.Context, ip string, c *Certificate, names []string,
 ) (updated bool, err error) {
 	if names == nil {
 		names = []string{}
@@ -343,21 +343,15 @@ func (r *BannerRepository) SetCertificateDNSNames(
 	if sans == nil {
 		sans = []string{}
 	}
-	result, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, withHeldHost("$1", "$6")+`
 		UPDATE certificates
 		SET dns_names = $3, dns_checked_at = NOW()
-		WHERE host_id = $1 AND port = $2
+		FROM held
+		WHERE host_id = held.id AND port = $2
 		  AND subject_cn IS NOT DISTINCT FROM $4
 		  AND COALESCE(sans, '{}') @> $5::text[] AND COALESCE(sans, '{}') <@ $5::text[]`,
-		c.HostID, c.Port, pq.Array(names), c.SubjectCN, pq.Array(sans))
-	if err != nil {
-		return false, sanitizeDBError("set certificate dns names", err)
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return false, sanitizeDBError("set certificate dns names", err)
-	}
-	return n > 0, nil
+		c.HostID, c.Port, pq.Array(names), c.SubjectCN, pq.Array(sans), ip)
+	return anyRows(result, err, "set certificate dns names")
 }
 
 // TLSDataStored reports what is stored for a TCP port from TLS: a certificate,
