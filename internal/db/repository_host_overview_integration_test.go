@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"math"
 	"net"
 	"testing"
 	"time"
@@ -38,9 +39,6 @@ func TestHostRepository_ListHostChanges(t *testing.T) {
 		_, err := database.ExecContext(ctx, q, args...)
 		require.NoError(t, err)
 	}
-	before, err := repo.ListHostChanges(ctx, since, 1)
-	require.NoError(t, err)
-
 	found := insertOverviewHost(ctx, t, database, "127.10.41.1", HostStatusUp, 1)
 	lost := insertOverviewHost(ctx, t, database, "127.10.41.2", HostStatusGone, 30)
 	foundThenLost := insertOverviewHost(ctx, t, database, "127.10.41.3", HostStatusGone, 2)
@@ -52,15 +50,22 @@ func TestHostRepository_ListHostChanges(t *testing.T) {
 	exec(`UPDATE host_status_events SET changed_at = NOW() - interval '12 days' WHERE host_id = $1`, back)
 	exec(`UPDATE hosts SET status = 'up' WHERE id = $1`, back)
 
-	got, err := repo.ListHostChanges(ctx, since, 200)
+	got, err := repo.ListHostChanges(ctx, since, math.MaxInt32)
 	require.NoError(t, err)
 
 	byID := make(map[uuid.UUID]HostChange)
+	kinds := make(map[string]int)
 	for _, c := range got.Changes {
 		_, dup := byID[c.HostID]
 		assert.False(t, dup, "a host is listed once")
 		byID[c.HostID] = c
+		kinds[c.Kind]++
 	}
+	// Tests of other packages change hosts at the same time, so counts are only
+	// comparable within one query.
+	assert.Equal(t, kinds[HostChangeNew], got.NewCount)
+	assert.Equal(t, kinds[HostChangeGone], got.GoneCount)
+	assert.Equal(t, kinds[HostChangeReturned], got.ReturnedCount)
 	assert.Equal(t, HostChangeNew, byID[found].Kind)
 	assert.Equal(t, HostChangeGone, byID[lost].Kind)
 	assert.Equal(t, HostChangeGone, byID[foundThenLost].Kind, "the state it is in now wins")
@@ -78,9 +83,9 @@ func TestHostRepository_ListHostChanges(t *testing.T) {
 	page, err := repo.ListHostChanges(ctx, since, 1)
 	require.NoError(t, err)
 	assert.Len(t, page.Changes, 1)
-	assert.Equal(t, before.NewCount+1, page.NewCount)
-	assert.Equal(t, before.GoneCount+2, page.GoneCount)
-	assert.Equal(t, before.ReturnedCount+1, page.ReturnedCount)
+	assert.GreaterOrEqual(t, page.NewCount, 1)
+	assert.GreaterOrEqual(t, page.GoneCount, 2)
+	assert.GreaterOrEqual(t, page.ReturnedCount, 1)
 
 	none, err := repo.ListHostChanges(ctx, time.Now().Add(24*time.Hour), 10)
 	require.NoError(t, err)
