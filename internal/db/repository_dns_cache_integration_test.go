@@ -101,3 +101,46 @@ func TestDNSCacheReplaceConcurrent_Integration(t *testing.T) {
 		require.Len(t, entries, 3, "rows of both answers were kept")
 	}
 }
+
+// TestDNSCacheBackOff_Integration checks the TTL that Replace stores: it doubles
+// for each answer without values that follows an expired one, up to the maximum,
+// and starts over after one with values.
+func TestDNSCacheBackOff_Integration(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewDNSCacheRepository(database)
+	key := "dns-backoff-it-" + uuid.NewString()[:8] + ".example"
+	t.Cleanup(func() { _ = repo.Delete(ctx, "forward", key) })
+
+	ttlAfter := func(ttl, maxTTL int, values ...string) int {
+		t.Helper()
+		require.NoError(t, repo.Replace(ctx, &DNSCacheAnswer{
+			Direction: "forward", LookupKey: key, Values: values, TTLSeconds: ttl, MaxTTLSeconds: maxTTL,
+		}))
+		entries, err := repo.List(ctx, "forward", key)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		return entries[0].TTLSeconds
+	}
+
+	expired := func(ttl, maxTTL int, values ...string) int {
+		t.Helper()
+		_, err := database.ExecContext(ctx, `
+			UPDATE dns_cache SET resolved_at = NOW() - (ttl_seconds + 1) * interval '1 second'
+			WHERE direction = 'forward' AND lookup_key = $1`, key)
+		require.NoError(t, err)
+		return ttlAfter(ttl, maxTTL, values...)
+	}
+
+	assert.Equal(t, 900, ttlAfter(900, 3000))
+	assert.Equal(t, 900, ttlAfter(900, 3000), "a concurrent lookup does not double it")
+	assert.Equal(t, 1800, expired(900, 3000))
+	assert.Equal(t, 1800, ttlAfter(900, 3000), "a concurrent lookup does not reset it")
+	assert.Equal(t, 3000, expired(900, 3000), "limited to the maximum")
+	assert.Equal(t, 3000, expired(900, 3000))
+	assert.Equal(t, 1000, expired(300, 1000), "another kind of result has its own maximum")
+	assert.Equal(t, 3600, ttlAfter(3600, 3600, "192.0.2.10"))
+	assert.Equal(t, 3600, expired(3600, 3600, "192.0.2.10"), "an answer with values is not backed off")
+	assert.Equal(t, 900, expired(900, 3000), "starts over after the key resolved")
+	assert.Equal(t, 900, expired(900, 100), "never below the starting value")
+}

@@ -208,7 +208,7 @@ func TestLookupHost_CacheMiss_LiveSuccess(t *testing.T) {
 		WillReturnRows(emptyRows())
 
 	// One write replaces the key's rows with both addresses.
-	expectCacheWrite(mock, "forward", "host.local", pq.Array([]string{"10.0.0.1", "10.0.0.2"}), 3600, nil)
+	expectCacheWrite(mock, "forward", "host.local", pq.Array([]string{"10.0.0.1", "10.0.0.2"}), 3600, nil, 3600)
 
 	r := newTestResolver(database, func(_ context.Context, host string) ([]string, error) {
 		assert.Equal(t, "host.local", host)
@@ -255,7 +255,7 @@ func TestLookup_NoSuchName(t *testing.T) {
 	t.Run("forward", func(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-		expectCacheWrite(mock, "forward", "gone.example", pq.Array([]string{""}), 300, nil)
+		expectCacheWrite(mock, "forward", "gone.example", pq.Array([]string{""}), 900, nil, 86400)
 
 		_, err := newTestResolver(database, notFound, nil).LookupHost(context.Background(), "gone.example")
 
@@ -266,7 +266,7 @@ func TestLookup_NoSuchName(t *testing.T) {
 	t.Run("reverse", func(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-		expectCacheWrite(mock, "reverse", "192.0.2.9", pq.Array([]string{""}), 300, nil)
+		expectCacheWrite(mock, "reverse", "192.0.2.9", pq.Array([]string{""}), 900, nil, 86400)
 
 		_, err := newTestResolver(database, nil, notFound).LookupAddr(context.Background(), "192.0.2.9")
 
@@ -281,7 +281,7 @@ func TestLookup_Failure(t *testing.T) {
 	const message = "server misbehaving"
 	database, mock := newMockDB(t)
 	mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-	expectCacheWrite(mock, "forward", "bad.example", pq.Array([]string{""}), 300, sqlmock.AnyArg())
+	expectCacheWrite(mock, "forward", "bad.example", pq.Array([]string{""}), 300, sqlmock.AnyArg(), 21600)
 	for range 2 {
 		mock.ExpectQuery(selectPattern).WillReturnRows(sqlmock.NewRows(cacheQueryCols).
 			AddRow(uuid.New().String(), "forward", "bad.example", "", time.Now(), 300, message))
@@ -676,6 +676,68 @@ func TestInvalidate_ThenLookup(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// TestLookupAddr_CacheReadDBError verifies that a DB error on the reverse cache
+// read is treated as a cache miss and the live resolver is still consulted.
+func TestLookupAddr_CacheReadDBError(t *testing.T) {
+	database, mock := newMockDB(t)
+
+	mock.ExpectQuery(selectPattern).
+		WithArgs(string(DirectionReverse), "10.0.0.77").
+		WillReturnError(errors.New("connection refused"))
+
+	// Upsert after live lookup.
+	expectCacheWrite(mock)
+
+	r := newTestResolver(database, nil, func(_ context.Context, _ string) ([]string, error) {
+		return []string{"ptr.host"}, nil
+	})
+
+	name, err := r.LookupAddr(context.Background(), "10.0.0.77")
+	require.NoError(t, err)
+	assert.Equal(t, "ptr.host", name)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// ─── caller context ───────────────────────────────────────────────────────────
+
+// TestLookup_CallerGaveUp verifies that a lookup cut short by the caller's
+// context is not cached.
+func TestLookup_CallerGaveUp(t *testing.T) {
+	timeout := &net.DNSError{Err: "i/o timeout", IsTimeout: true}
+
+	t.Run("canceled", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+		ctx, cancel := context.WithCancel(context.Background())
+		r := newTestResolver(database, func(context.Context, string) ([]string, error) {
+			cancel()
+			return nil, timeout
+		}, nil)
+
+		_, err := r.LookupHost(ctx, "slow.example")
+
+		require.ErrorIs(t, err, timeout)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("deadline", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		deadline, _ := ctx.Deadline()
+		r := newTestResolver(database, nil, func(context.Context, string) ([]string, error) {
+			time.Sleep(time.Until(deadline))
+			return nil, timeout
+		})
+
+		_, err := r.LookupAddr(ctx, "192.0.2.9")
+
+		require.ErrorIs(t, err, timeout)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
 // ─── RefreshStale tests ───────────────────────────────────────────────────────
 
 // TestRefreshStale verifies that stale entries are re-resolved.
@@ -781,28 +843,6 @@ func TestRefreshStale_ContextCanceled(t *testing.T) {
 	err := r.RefreshStale(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, 1, callCount, "should stop after context is canceled")
-}
-
-// TestLookupAddr_CacheReadDBError verifies that a DB error on the reverse cache
-// read is treated as a cache miss and the live resolver is still consulted.
-func TestLookupAddr_CacheReadDBError(t *testing.T) {
-	database, mock := newMockDB(t)
-
-	mock.ExpectQuery(selectPattern).
-		WithArgs(string(DirectionReverse), "10.0.0.77").
-		WillReturnError(errors.New("connection refused"))
-
-	// Upsert after live lookup.
-	expectCacheWrite(mock)
-
-	r := newTestResolver(database, nil, func(_ context.Context, _ string) ([]string, error) {
-		return []string{"ptr.host"}, nil
-	})
-
-	name, err := r.LookupAddr(context.Background(), "10.0.0.77")
-	require.NoError(t, err)
-	assert.Equal(t, "ptr.host", name)
-	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 // TestRefreshStale_LookupErrorLogged verifies that a non-ErrNoRecords error
@@ -928,22 +968,32 @@ func TestGetCachedEntries_RowsErr(t *testing.T) {
 
 // ─── NegativeTTL configuration test ──────────────────────────────────────────
 
-// TestNegativeTTL_UsedForErrors verifies that the configured negativeTTL (not
-// the positive TTL) is used when the live lookup returns an error.
-func TestNegativeTTL_UsedForErrors(t *testing.T) {
+// TestWithNegativeTTL_SetsTheStartingTTL verifies the TTL of a "no records"
+// answer, with the jitter applied to it and to its maximum.
+func TestWithNegativeTTL_SetsTheStartingTTL(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-	expectCacheWrite(mock, "forward", "fail.host", pq.Array([]string{""}), 120, "timeout")
+	expectCacheWrite(mock, "forward", "gone.example", pq.Array([]string{""}), 60, nil, 43200)
+	r := New(database, WithNegativeTTL(2*time.Minute),
+		WithLookupHostFn(func(context.Context, string) ([]string, error) { return nil, nil }))
+	r.jitter = func() float64 { return 0.5 }
 
-	r := newTestResolver(database, func(_ context.Context, _ string) ([]string, error) {
-		return nil, errors.New("timeout")
-	}, nil)
-	r.negativeTTL = 2 * time.Minute
+	_, err := r.LookupHost(context.Background(), "gone.example")
 
-	_, err := r.LookupHost(context.Background(), "fail.host")
-
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrNoRecords)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestJitter_StaysWithinTenPercent(t *testing.T) {
+	database, _ := newMockDB(t)
+	r := New(database)
+	seen := make(map[float64]bool)
+	for range 1000 {
+		j := r.jitter()
+		require.InDelta(t, 1, j, ttlJitter+1e-9)
+		seen[j] = true
+	}
+	assert.Greater(t, len(seen), 1)
 }
 
 // ─── misc ─────────────────────────────────────────────────────────────────────
@@ -1003,6 +1053,7 @@ func newTestResolver(
 	lookupAddrFn func(ctx context.Context, ip string) ([]string, error),
 ) *Resolver {
 	r := New(database, WithTTL(time.Hour))
+	r.jitter = func() float64 { return 1 }
 	if lookupHostFn != nil {
 		r.lookupHostFn = lookupHostFn
 	}

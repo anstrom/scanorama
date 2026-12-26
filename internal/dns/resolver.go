@@ -8,13 +8,17 @@
 // TTL behavior
 // -------------
 // Each answer replaces all rows of its key.  Each cache row carries its own
-// ttl_seconds value.  Two TTLs are in play:
+// ttl_seconds value, which depends on the result:
 //
-//   - TTL (default 1 h)          — used for successful positive results.
-//   - NegativeTTL (default 5 min) — used for NXDOMAIN / empty answers and
-//     resolver errors, so transient failures do not get pinned for an hour.
+//   - Records                      — TTL (default 1 h).
+//   - No records (NXDOMAIN, empty) — 15 min, doubling to 24 h.
+//   - Failure (timeout, SERVFAIL)  — 5 min, doubling to 6 h.
 //
-// Both can be overridden at construction time via WithTTL / WithNegativeTTL.
+// The TTL doubles each time an expired key gives no records or fails again,
+// and starts over once it resolves.  It varies by 10 % so that keys do not all
+// expire together.  A lookup cut short by the caller's context is not cached.
+//
+// WithTTL and WithNegativeTTL override the first two starting values.
 //
 // Cache invalidation
 // ------------------
@@ -39,6 +43,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	// Only spreads out cache lookups; nothing here needs to be unpredictable.
+	"math/rand/v2" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"net"
 	"strings"
 	"sync"
@@ -61,9 +67,19 @@ const (
 // does not supply an explicit TTL via WithTTL.
 const DefaultTTL = time.Hour
 
-// DefaultNegativeTTL is used for NXDOMAIN / empty-answer / resolver-error
-// entries.  It is intentionally short so transient failures resolve quickly.
-const DefaultNegativeTTL = 5 * time.Minute
+// DefaultNegativeTTL is how long the first "no records" answer is cached.
+const DefaultNegativeTTL = 15 * time.Minute
+
+const (
+	// maxNegativeTTL limits the doubling of the TTL of "no records" answers.
+	maxNegativeTTL = 24 * time.Hour
+	// failureTTL is how long the first failed lookup is cached, and
+	// maxFailureTTL limits its doubling.
+	failureTTL    = 5 * time.Minute
+	maxFailureTTL = 6 * time.Hour
+	// ttlJitter is how far the TTL of such entries varies, as a fraction.
+	ttlJitter = 0.1
+)
 
 // ErrNoRecords is returned by a Lookup method when DNS answered that there are
 // no records (NXDOMAIN / empty answer section).  A lookup that got no answer
@@ -99,6 +115,9 @@ type Resolver struct {
 	lookupHostFn func(ctx context.Context, host string) ([]string, error)
 	lookupAddrFn func(ctx context.Context, ip string) ([]string, error)
 
+	// jitter returns a random TTL factor around 1; replaceable in tests.
+	jitter func() float64
+
 	// singleflight: sfKey → *call
 	mu    sync.Mutex
 	calls map[string]*call
@@ -119,8 +138,7 @@ func WithTTL(d time.Duration) Option {
 	return func(r *Resolver) { r.ttl = d }
 }
 
-// WithNegativeTTL overrides the default TTL used for NXDOMAIN / empty-answer
-// / resolver-error cache entries.
+// WithNegativeTTL overrides the TTL of the first "no records" answer.
 func WithNegativeTTL(d time.Duration) Option {
 	return func(r *Resolver) { r.negativeTTL = d }
 }
@@ -158,6 +176,7 @@ func New(database *db.DB, opts ...Option) *Resolver {
 		logger:      slog.Default(),
 		ttl:         DefaultTTL,
 		negativeTTL: DefaultNegativeTTL,
+		jitter:      randomJitter,
 		calls:       make(map[string]*call),
 	}
 	for _, o := range opts {
@@ -193,7 +212,7 @@ func (r *Resolver) LookupHost(ctx context.Context, host string) ([]string, error
 	// Slow path: deduplicate concurrent callers via singleflight.
 	sfKey := "forward:" + host
 	return r.do(sfKey, func() ([]string, error) {
-		return r.resolveForward(ctx, host)
+		return r.resolve(ctx, DirectionForward, host)
 	})
 }
 
@@ -221,12 +240,12 @@ func (r *Resolver) LookupAddr(ctx context.Context, ip string) (string, error) {
 	// Slow path.
 	sfKey := "reverse:" + ip
 	results, err := r.do(sfKey, func() ([]string, error) {
-		return r.resolveReverse(ctx, ip)
+		return r.resolve(ctx, DirectionReverse, ip)
 	})
 	if err != nil {
 		return "", err
 	}
-	// resolveReverse always returns either (nil, err) or ([]string{primary}, nil),
+	// resolve returns either (nil, err) or ([]string{primary}, nil) here,
 	// so results is guaranteed non-empty here.
 	return results[0], nil
 }
@@ -332,71 +351,107 @@ func (r *Resolver) do(sfKey string, fn func() ([]string, error)) ([]string, erro
 	return c.val, c.err
 }
 
-// resolveForward performs a live A/AAAA lookup and caches every returned IP.
-func (r *Resolver) resolveForward(ctx context.Context, host string) ([]string, error) {
-	lookupFn := r.lookupHostFn
-	if lookupFn == nil {
-		lookupFn = r.net.LookupHost
-	}
-	addrs, lookupErr := lookupFn(ctx, host)
-	if err := r.store(ctx, DirectionForward, host, addrs, lookupErr); err != nil {
-		return nil, err
-	}
-
-	r.logger.Debug("dns: forward lookup complete", "host", host, "addrs", addrs)
-	return addrs, nil
+// lookupResult is the outcome of one live lookup.  err is nil when it gave
+// values, ErrNoRecords when DNS answered that there are none, and another
+// error when the lookup failed.
+type lookupResult struct {
+	direction Direction
+	key       string
+	values    []string
+	err       error
 }
 
-// resolveReverse performs a live PTR lookup and caches the primary result.
-func (r *Resolver) resolveReverse(ctx context.Context, ip string) ([]string, error) {
-	lookupFn := r.lookupAddrFn
-	if lookupFn == nil {
-		lookupFn = r.net.LookupAddr
-	}
-	names, lookupErr := lookupFn(ctx, ip)
+// failed reports whether the lookup got no answer.
+func (res *lookupResult) failed() bool {
+	return res.err != nil && !errors.Is(res.err, ErrNoRecords)
+}
 
-	var primary []string
-	if len(names) > 0 {
-		// Some resolvers leave a trailing dot on PTR records.
-		if name := strings.TrimSuffix(names[0], "."); name != "" {
-			primary = []string{name}
+// resolve performs a live lookup and caches the result.
+func (r *Resolver) resolve(ctx context.Context, dir Direction, key string) ([]string, error) {
+	res := r.lookup(ctx, dir, key)
+	// The caller giving up says nothing about the key.
+	if contextErr(ctx) == nil {
+		r.store(ctx, res)
+	}
+	return res.values, res.err
+}
+
+// lookup performs a live lookup: every address of a name, or the first name of
+// an address.
+func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookupResult {
+	lookupFn := r.lookupHostFn
+	if dir == DirectionReverse {
+		lookupFn = r.lookupAddrFn
+	}
+	if lookupFn == nil {
+		lookupFn = r.net.LookupHost
+		if dir == DirectionReverse {
+			lookupFn = r.net.LookupAddr
 		}
 	}
-	if err := r.store(ctx, DirectionReverse, ip, primary, lookupErr); err != nil {
-		return nil, err
+	values, err := lookupFn(ctx, key)
+
+	if dir == DirectionReverse && len(values) > 0 {
+		// Some resolvers leave a trailing dot on PTR records.
+		name := strings.TrimSuffix(values[0], ".")
+		values = nil
+		if name != "" {
+			values = []string{name}
+		}
 	}
 
-	r.logger.Debug("dns: reverse lookup complete", "ip", ip, "names", names)
-	return primary, nil
+	res := lookupResult{direction: dir, key: key}
+	switch {
+	case isNoRecords(err), err == nil && len(values) == 0:
+		res.err = ErrNoRecords
+	case err != nil:
+		res.err = fmt.Errorf("dns: %s lookup for %q: %w", dir, key, err)
+	default:
+		res.values = values
+	}
+	r.logger.Debug("dns: lookup complete", "direction", dir, "key", key, "values", res.values, "error", res.err)
+	return res
 }
 
 // store replaces the cached rows of a key with the result of a live lookup.
-// It returns nil when the lookup gave values, ErrNoRecords when DNS answered
-// that there are none, and the wrapped lookupErr when the lookup failed.
 // A cache write failure is only logged.
-func (r *Resolver) store(ctx context.Context, dir Direction, key string, values []string, lookupErr error) error {
+func (r *Resolver) store(ctx context.Context, res lookupResult) {
 	answer := db.DNSCacheAnswer{
-		Direction:  string(dir),
-		LookupKey:  key,
-		TTLSeconds: int(r.negativeTTL.Seconds()),
+		Direction: string(res.direction),
+		LookupKey: res.key,
+		Values:    res.values,
 	}
-	var result error
+	jitter := r.jitter()
+	seconds := func(d time.Duration) int { return max(1, int(d.Seconds()*jitter)) }
 	switch {
-	case isNoRecords(lookupErr), lookupErr == nil && len(values) == 0:
-		result = ErrNoRecords
-	case lookupErr != nil:
-		errStr := lookupErr.Error()
-		answer.LastError = &errStr
-		result = fmt.Errorf("dns: %s lookup for %q: %w", dir, key, lookupErr)
-	default:
-		answer.Values = values
+	case res.err == nil:
 		answer.TTLSeconds = int(r.ttl.Seconds())
+		answer.MaxTTLSeconds = answer.TTLSeconds
+	case res.failed():
+		errStr := res.err.Error()
+		answer.LastError = &errStr
+		answer.TTLSeconds, answer.MaxTTLSeconds = seconds(failureTTL), seconds(maxFailureTTL)
+	default:
+		answer.TTLSeconds, answer.MaxTTLSeconds = seconds(r.negativeTTL), seconds(maxNegativeTTL)
 	}
 
 	if err := r.cache.Replace(ctx, &answer); err != nil {
-		r.logger.Warn("dns: failed to cache answer", "direction", dir, "key", key, "error", err)
+		r.logger.Warn("dns: failed to cache answer", "direction", res.direction, "key", res.key, "error", err)
 	}
-	return result
+}
+
+// randomJitter returns a factor between 1-ttlJitter and 1+ttlJitter.
+func randomJitter() float64 {
+	return 1 - ttlJitter + 2*ttlJitter*rand.Float64() //nolint:gosec // not security-sensitive
+}
+
+// contextErr returns why ctx is done, or nil when it is not.  A lookup can time
+// out at the deadline just before ctx itself reports it.
+func contextErr(ctx context.Context) error {
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return ctx.Err()
 }
 
 // isNoRecords reports whether a lookup error is DNS answering that the name
@@ -437,8 +492,7 @@ func cachedAnswer(entries []*entry) (values []string, ok bool, err error) {
 	}
 	if newest := entries[0]; newest.ResolvedValue == "" {
 		if newest.LastError != nil {
-			return nil, true, fmt.Errorf("dns: %s lookup for %q failed earlier: %s",
-				newest.Direction, newest.LookupKey, *newest.LastError)
+			return nil, true, fmt.Errorf("dns: cached failure: %s", *newest.LastError)
 		}
 		return nil, true, ErrNoRecords
 	}
