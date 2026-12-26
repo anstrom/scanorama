@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -67,6 +68,14 @@ type groupsListResponse struct {
 // groupsMemberRequest is the request body for add/remove member operations.
 type groupsMemberRequest struct {
 	HostIDs []string `json:"host_ids"`
+}
+
+// groupsMemberResponse is the answer to an add or remove member operation. The
+// server sends only the field of the operation it performed: how many hosts it
+// added to or removed from the group.
+type groupsMemberResponse struct {
+	Added   *int `json:"added"`
+	Removed *int `json:"removed"`
 }
 
 // groupsCreateRequest is the request body for POST /groups.
@@ -448,23 +457,86 @@ func executeGroupsMemberChange(groupID string, add bool) error {
 		endpoint := groupsEndpoint + "/" + groupID + groupsMembersPath
 		payload := groupsMemberRequest{HostIDs: hostIDs}
 
+		var resp *APIResponse
 		var err error
 		if add {
-			_, err = client.Post(endpoint, payload)
+			resp, err = client.Post(endpoint, payload)
 		} else {
-			_, err = client.DeleteWithBody(endpoint, payload)
+			resp, err = client.DeleteWithBody(endpoint, payload)
 		}
 		if err != nil {
+			// The client may itself refuse a success response that is not
+			// JSON. An error status or a failed connection is no syntax error.
+			var syntaxErr *json.SyntaxError
+			if errors.As(err, &syntaxErr) {
+				return unknownMemberCountError(groupID, err)
+			}
 			return err
 		}
 
-		verb := "removed from"
-		if add {
-			verb = "added to"
+		requested := distinctHostCount(hostIDs)
+		changed, err := decodeMemberCount(resp, add, requested)
+		if err != nil {
+			return unknownMemberCountError(groupID, err)
 		}
-		fmt.Printf("%d host(s) %s group %s.\n", len(hostIDs), verb, groupID)
+		fmt.Println(memberChangeMessage(groupID, add, changed, requested))
 		return nil
 	})
+}
+
+// unknownMemberCountError reports a member change whose success response does
+// not say how many hosts it changed. Such a response may come from something
+// other than the server, a proxy for one, so the change may or may not be made.
+func unknownMemberCountError(groupID string, err error) error {
+	return fmt.Errorf("the request may have been applied, but how many hosts changed is unknown, "+
+		"check with 'scanorama groups members %s': %w", groupID, err)
+}
+
+// decodeMemberCount reads how many hosts an add or remove member operation
+// changed, out of the requested ones. A response without a possible count is an
+// error, not a count of zero.
+func decodeMemberCount(resp *APIResponse, add bool, requested int) (int, error) {
+	var body groupsMemberResponse
+	if err := decodeBody(resp, &body); err != nil {
+		return 0, err
+	}
+
+	count, field := body.Removed, "removed"
+	if add {
+		count, field = body.Added, "added"
+	}
+	if count == nil || *count < 0 || *count > requested {
+		return 0, fmt.Errorf("the API response has no usable %q count", field)
+	}
+	return *count, nil
+}
+
+// memberChangeMessage says how many hosts an add or remove member operation
+// changed, and how many of the requested ones it left as they were.
+func memberChangeMessage(groupID string, add bool, changed, requested int) string {
+	done, unchanged := "removed from", "not in the group"
+	if add {
+		done, unchanged = "added to", "already in the group"
+	}
+
+	message := fmt.Sprintf("%d host(s) %s group %s", changed, done, groupID)
+	if rest := requested - changed; rest > 0 {
+		message += fmt.Sprintf("; %d %s", rest, unchanged)
+	}
+	return message + "."
+}
+
+// distinctHostCount returns how many different hosts ids names. The server
+// reads them as UUIDs, so two spellings of one UUID are the same host.
+func distinctHostCount(ids []string) int {
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if parsed, err := uuid.Parse(id); err == nil {
+			id = parsed.String()
+		}
+		seen[id] = true
+	}
+	return len(seen)
 }
 
 // splitHosts parses a comma-separated list of host IDs.
