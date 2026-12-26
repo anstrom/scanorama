@@ -312,7 +312,7 @@ func runDiscovery(cmd *cobra.Command, args []string) {
 	}
 
 	client := mustCreateAPIClient()
-	if err := discoverRun(client, cmd.OutOrStdout(), opts, discoveryPollInterval); err != nil {
+	if err := discoverRun(client, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts, discoveryPollInterval); err != nil {
 		reportCommandError(cmd.ErrOrStderr(), "run discovery", err)
 		os.Exit(1)
 	}
@@ -350,9 +350,10 @@ type apiDiscoveryJob struct {
 }
 
 // discoverRun starts a discovery job on the server for each target network,
-// waits for it and prints what it found. One failing network does not stop
-// the others; the error reports how many failed.
-func discoverRun(client *APIClient, out io.Writer, opts *discoverOptions, poll time.Duration) error {
+// waits for it and prints what it found to out. One failing network does not
+// stop the others: its error goes to errOut, and the returned error reports
+// how many failed.
+func discoverRun(client *APIClient, out, errOut io.Writer, opts *discoverOptions, poll time.Duration) error {
 	targets, err := discoveryTargets(client, out, opts)
 	if err != nil {
 		return err
@@ -365,7 +366,7 @@ func discoverRun(client *APIClient, out io.Writer, opts *discoverOptions, poll t
 		}
 		if err := discoverOne(client, out, &target, opts, poll); err != nil {
 			failed++
-			outf(out, "Error: discovery of %s failed: %v\n", target.CIDR, err)
+			outf(errOut, "Error: discovery of %s failed: %v\n", target.CIDR, err)
 		}
 	}
 	if failed > 0 {

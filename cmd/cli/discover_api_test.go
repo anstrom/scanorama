@@ -103,8 +103,8 @@ func TestDiscoverRun_CIDR(t *testing.T) {
 	api, client := newFakeDiscoveryAPI(t)
 
 	var out bytes.Buffer
-	require.NoError(t, discoverRun(client, &out, discoverOpts(discoverOptions{CIDR: "10.5.0.0/24", Method: "tcp"}),
-		time.Millisecond))
+	require.NoError(t, discoverRun(client, &out, &out,
+		discoverOpts(discoverOptions{CIDR: "10.5.0.0/24", Method: "tcp"}), time.Millisecond))
 
 	assert.Equal(t, map[string]any{"networks": []any{"10.5.0.0/24"}, "method": "tcp"},
 		api.bodies["POST /discovery"], "the CLI and the API use the same method names")
@@ -121,7 +121,7 @@ func TestDiscoverRun_ConfiguredNetworkUsesItsOwnEndpoint(t *testing.T) {
 
 	var out bytes.Buffer
 	opts := discoverOpts(discoverOptions{NetworkName: "office", Method: "arp", MethodSet: true})
-	require.NoError(t, discoverRun(client, &out, opts, time.Millisecond))
+	require.NoError(t, discoverRun(client, &out, &out, opts, time.Millisecond))
 
 	assert.Contains(t, api.calls, "POST /networks/net-1/discover")
 	assert.NotContains(t, api.calls, "POST /discovery", "a configured network is not discovered as a bare CIDR")
@@ -136,7 +136,8 @@ func TestDiscoverRun_AllConfiguredNetworks(t *testing.T) {
 	api.jobStatuses = []apiDiscoveryJob{{Status: "completed", HostsFound: 3}}
 
 	var out bytes.Buffer
-	require.NoError(t, discoverRun(client, &out, discoverOpts(discoverOptions{Configured: true}), time.Millisecond))
+	require.NoError(t, discoverRun(client, &out, &out,
+		discoverOpts(discoverOptions{Configured: true}), time.Millisecond))
 
 	assert.Contains(t, api.calls, "POST /networks/net-1/discover")
 	assert.Contains(t, api.calls, "POST /networks/net-3/discover")
@@ -149,7 +150,7 @@ func TestDiscoverRun_AddRegistersTheNetworkFirst(t *testing.T) {
 
 	var out bytes.Buffer
 	opts := discoverOpts(discoverOptions{CIDR: "10.5.0.9/24", Add: true, AddName: "new", Method: "arp"})
-	require.NoError(t, discoverRun(client, &out, opts, time.Millisecond))
+	require.NoError(t, discoverRun(client, &out, &out, opts, time.Millisecond))
 
 	assert.Equal(t, map[string]any{
 		"name": "new", "cidr": "10.5.0.0/24", "discovery_method": "arp", "is_active": true,
@@ -164,7 +165,7 @@ func TestDiscoverRun_AddReusesAnExistingNetwork(t *testing.T) {
 
 	var out bytes.Buffer
 	opts := discoverOpts(discoverOptions{CIDR: "192.168.1.0/24", Add: true})
-	require.NoError(t, discoverRun(client, &out, opts, time.Millisecond))
+	require.NoError(t, discoverRun(client, &out, &out, opts, time.Millisecond))
 
 	assert.Contains(t, out.String(), "Network 'office' (192.168.1.0/24) is already configured")
 	assert.Contains(t, api.calls, "POST /networks/net-1/discover")
@@ -177,7 +178,7 @@ func TestDiscoverRun_AddRefusesANameTakenByAnotherNetwork(t *testing.T) {
 
 	var out bytes.Buffer
 	opts := discoverOpts(discoverOptions{CIDR: "10.0.0.0/24", Add: true, AddName: "office"})
-	err := discoverRun(client, &out, opts, time.Millisecond)
+	err := discoverRun(client, &out, &out, opts, time.Millisecond)
 	require.Error(t, err)
 	assert.Equal(t, "the name 'office' is taken by network 192.168.1.0/24; choose another with --name", err.Error())
 	assert.NotContains(t, api.calls, "POST /networks/net-1/discover")
@@ -209,7 +210,7 @@ func TestDiscoverRun_SendsTheNetworkAddress(t *testing.T) {
 	api, client := newFakeDiscoveryAPI(t)
 
 	var out bytes.Buffer
-	require.NoError(t, discoverRun(client, &out, discoverOpts(discoverOptions{CIDR: "10.5.0.37/24"}),
+	require.NoError(t, discoverRun(client, &out, &out, discoverOpts(discoverOptions{CIDR: "10.5.0.37/24"}),
 		time.Millisecond))
 	assert.Equal(t, []any{"10.5.0.0/24"}, api.bodies["POST /discovery"]["networks"])
 }
@@ -218,17 +219,17 @@ func TestDiscoverRun_StartFailureNamesTheJob(t *testing.T) {
 	api, client := newFakeDiscoveryAPI(t)
 	api.fail["POST /discovery/job-1/start"] = http.StatusServiceUnavailable
 
-	var out bytes.Buffer
-	err := discoverRun(client, &out, discoverOpts(discoverOptions{CIDR: "10.5.0.0/24"}), time.Millisecond)
+	var out, errOut bytes.Buffer
+	err := discoverRun(client, &out, &errOut, discoverOpts(discoverOptions{CIDR: "10.5.0.0/24"}), time.Millisecond)
 	require.Error(t, err)
-	assert.Contains(t, out.String(), "discovery job job-1 was created but could not be started")
+	assert.Contains(t, errOut.String(), "discovery job job-1 was created but could not be started")
 }
 
 func TestDiscoverRun_Errors(t *testing.T) {
 	t.Run("no network given", func(t *testing.T) {
 		_, client := newFakeDiscoveryAPI(t)
 		var out bytes.Buffer
-		err := discoverRun(client, &out, discoverOpts(discoverOptions{}), time.Millisecond)
+		err := discoverRun(client, &out, &out, discoverOpts(discoverOptions{}), time.Millisecond)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "a network is required")
 	})
@@ -236,7 +237,7 @@ func TestDiscoverRun_Errors(t *testing.T) {
 	t.Run("no configured networks", func(t *testing.T) {
 		_, client := newFakeDiscoveryAPI(t)
 		var out bytes.Buffer
-		err := discoverRun(client, &out, discoverOpts(discoverOptions{Configured: true}), time.Millisecond)
+		err := discoverRun(client, &out, &out, discoverOpts(discoverOptions{Configured: true}), time.Millisecond)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no active configured networks")
 	})
@@ -245,21 +246,21 @@ func TestDiscoverRun_Errors(t *testing.T) {
 		api, client := newFakeDiscoveryAPI(t)
 		// The real API reports a failed job without a reason.
 		api.jobStatuses = []apiDiscoveryJob{{Status: "failed"}}
-		var out bytes.Buffer
-		err := discoverRun(client, &out, discoverOpts(discoverOptions{CIDR: "10.5.0.0/24"}), time.Millisecond)
+		var out, errOut bytes.Buffer
+		err := discoverRun(client, &out, &errOut, discoverOpts(discoverOptions{CIDR: "10.5.0.0/24"}), time.Millisecond)
 		require.Error(t, err)
 		assert.Equal(t, "discovery failed for 1 of 1 network(s)", err.Error())
-		assert.Contains(t, out.String(), "job job-1 failed; the server log has the reason")
+		assert.Contains(t, errOut.String(), "job job-1 failed; the server log has the reason")
 		assert.NotContains(t, out.String(), "Discovery complete!")
 	})
 
 	t.Run("server rejects the job", func(t *testing.T) {
 		api, client := newFakeDiscoveryAPI(t)
 		api.fail["POST /discovery"] = http.StatusBadRequest
-		var out bytes.Buffer
-		err := discoverRun(client, &out, discoverOpts(discoverOptions{CIDR: "10.5.0.0/24"}), time.Millisecond)
+		var out, errOut bytes.Buffer
+		err := discoverRun(client, &out, &errOut, discoverOpts(discoverOptions{CIDR: "10.5.0.0/24"}), time.Millisecond)
 		require.Error(t, err)
-		assert.Contains(t, out.String(), "discovery of 10.5.0.0/24 failed")
+		assert.Contains(t, errOut.String(), "discovery of 10.5.0.0/24 failed")
 	})
 
 	t.Run("one network failing does not stop the next", func(t *testing.T) {
@@ -268,7 +269,7 @@ func TestDiscoverRun_Errors(t *testing.T) {
 		api.fail["POST /networks/net-1/discover"] = http.StatusConflict
 		api.jobStatuses = []apiDiscoveryJob{{Status: "completed", HostsFound: 2}}
 		var out bytes.Buffer
-		err := discoverRun(client, &out, discoverOpts(discoverOptions{Configured: true}), time.Millisecond)
+		err := discoverRun(client, &out, &out, discoverOpts(discoverOptions{Configured: true}), time.Millisecond)
 		require.Error(t, err)
 		assert.Equal(t, "discovery failed for 1 of 2 network(s)", err.Error())
 		assert.Contains(t, out.String(), "Discovery of 172.16.0.0/24 completed: 2 host(s) found")
