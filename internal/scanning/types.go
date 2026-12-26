@@ -302,6 +302,9 @@ type Host struct {
 	OSVersion string
 	// OSAccuracy is the confidence percentage (0-100) of the OS detection
 	OSAccuracy int
+	// observedAt is when nmap was done with this host, in whole seconds; zero
+	// when nmap did not report it.
+	observedAt time.Time
 	// ScanDurationMs is the wall-clock milliseconds nmap spent scanning this
 	// host, derived from the per-host start/end timestamps in the XML output.
 	// Nil when nmap did not report per-host timing (e.g. the host was down).

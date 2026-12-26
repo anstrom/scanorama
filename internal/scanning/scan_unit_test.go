@@ -851,7 +851,7 @@ func TestConvertNmapHost_NoHostnames_EmptyHostname(t *testing.T) {
 // persistOSData — field-setting logic (struct mutation, no DB required)
 //
 // persistOSData sets pointer fields on a *db.Host then calls
-// hostRepo.CreateOrUpdate.  We want to verify the conditional field-setting
+// hostRepo.UpdateDetectedOS.  We want to verify the conditional field-setting
 // logic without a live database.  We do this by inspecting the db.Host struct
 // immediately after the conditions would have fired — using a thin wrapper that
 // calls only the field-setting portion through convertNmapHost (which exercises

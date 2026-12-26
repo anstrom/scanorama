@@ -40,8 +40,12 @@ const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason'
 		THEN jsonb_build_object('accuracy', os_confidence) ELSE '{}'::jsonb END`
 
 // CreateOrUpdate creates a new host or updates existing one. An update leaves
-// discovery_count alone: scans store their results through it, and only a
-// sighting by discovery counts (see DiscoveryRepository).
+// discovery_count alone: only a sighting by discovery counts (see
+// DiscoveryRepository).
+//
+// It writes the whole host, so a host that was read earlier puts back what
+// others have changed since. A scan stores what it found through UpsertForScan
+// and UpdateDetectedOS instead.
 func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	query := `
 		INSERT INTO hosts (
@@ -59,7 +63,7 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 		DO UPDATE SET
 			hostname = COALESCE(EXCLUDED.hostname, hosts.hostname),
 			mac_address = COALESCE(EXCLUDED.mac_address, hosts.mac_address),
-			-- Scans write back the MAC they read, so only a new MAC is a local sighting.
+			-- The MAC may be the one the caller read, so only a new MAC is a local sighting.
 			mac_source = CASE
 				WHEN EXCLUDED.mac_address IS NOT NULL AND EXCLUDED.mac_address IS DISTINCT FROM hosts.mac_address
 				THEN 'arp' ELSE hosts.mac_source END,
@@ -254,6 +258,53 @@ func (r *HostRepository) upsertForScan(
 	assignBoolFromPtr(&host.IgnoreScanning, ignoreScanning)
 
 	return host, nil
+}
+
+// UpdateDetectedOS stores the OS a scan detected on the host with host.ID, from
+// the OS fields of host, and reports whether it did. It writes no other column
+// and creates no host.
+//
+// The latest detection wins: nothing is written when the stored one is later
+// than host.OSDetectedAt, which must be set. Nor is anything when the host no
+// longer exists. A clock that was ahead does not block later detections: a
+// stored time in the future gives way to any detection, and one is never
+// stored. That is judged by clock_timestamp(), since NOW() is when the
+// statement started, and a detection committed while it waited for the row
+// would look like one from the future.
+//
+// The family, name and version replace the stored ones together, and an empty
+// or nil one is stored as NULL. A nil confidence, method or details keeps the
+// stored value.
+//
+// An OS a user set or confirmed stays, with its reason and without a confidence.
+// os_details, os_method and os_detected_at still describe the detection.
+func (r *HostRepository) UpdateDetectedOS(ctx context.Context, host *Host) (bool, error) {
+	if host.OSDetectedAt == nil {
+		return false, stderrors.New("update detected os: no detection time")
+	}
+	const query = `
+		UPDATE hosts SET
+			os_family = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_family ELSE NULLIF($2, '') END,
+			os_name = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_name ELSE NULLIF($3, '') END,
+			os_version = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_version ELSE NULLIF($4, '') END,
+			os_confidence = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_confidence
+				ELSE COALESCE($5, os_confidence) END,
+			os_method = COALESCE($6, os_method),
+			os_details = COALESCE($7::jsonb || jsonb_strip_nulls(jsonb_build_object(
+				'manual_reason', os_details->'manual_reason')), os_details),
+			os_detected_at = LEAST($8, clock_timestamp())
+		WHERE id = $1 AND (os_detected_at IS NULL OR os_detected_at <= $8 OR os_detected_at > clock_timestamp())`
+
+	result, err := r.db.ExecContext(ctx, query, host.ID, host.OSFamily, host.OSName, host.OSVersion,
+		host.OSConfidence, host.OSMethod, host.OSDetails, host.OSDetectedAt)
+	if err != nil {
+		return false, sanitizeDBError("update detected os", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("update detected os: rows affected: %w", err)
+	}
+	return n > 0, nil
 }
 
 // MarkDownForScan sets the status of an existing host to "down" after a scan
