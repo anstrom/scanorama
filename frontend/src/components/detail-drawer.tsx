@@ -15,7 +15,10 @@ export function DetailDrawer({
 }: {
   label: string;
   onClose: () => void;
-  /** Selects the drawer's table, for when no row on this page opened it. */
+  /**
+   * Selects the drawer's table, for when no row on this page opened it. The
+   * table must be in the document for as long as the drawer is.
+   */
   returnFocusTo?: string;
   /** See useDialogDismiss. */
   itemDeleted?: RefObject<boolean>;
