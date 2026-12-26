@@ -64,7 +64,8 @@ func NewDNSCacheRepository(db *DB) *DNSCacheRepository {
 	return &DNSCacheRepository{db: db}
 }
 
-// List returns every cached entry for direction and key, freshest first.
+// List returns every cached entry for direction and key, freshest first and
+// the values of one answer in its order.
 func (r *DNSCacheRepository) List(ctx context.Context, direction, key string) ([]DNSCacheEntry, error) {
 	const query = `
 		SELECT id, direction, lookup_key, resolved_value, resolved_at,
@@ -152,7 +153,8 @@ func (r *DNSCacheRepository) DeleteUnused(ctx context.Context, maxAge time.Durat
 // Replace stores answer as the only one for its direction and key: values the
 // answer does not contain are deleted, the others are inserted or refreshed.
 // One statement does both, so readers never see a partial answer. Writers of the
-// same key take turns, so the rows of two answers never mix.
+// same key take turns, so the rows of two answers never mix. resolved_at keeps
+// the order of the values.
 //
 // An answer without values doubles the TTL of an expired one before it, and
 // keeps the TTL of one that has not expired, which a concurrent lookup stored.
@@ -169,8 +171,9 @@ func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer
 		)
 		INSERT INTO dns_cache
 		    (direction, lookup_key, resolved_value, resolved_at, ttl_seconds, last_error)
-		SELECT DISTINCT $1::text, $2::text, v, NOW(), $4::int, $5::text
-		FROM unnest($3::text[]) AS v
+		SELECT $1::text, $2::text, v, NOW() - (MIN(n) - 1) * interval '1 microsecond', $4::int, $5::text
+		FROM unnest($3::text[]) WITH ORDINALITY AS answer(v, n)
+		GROUP BY v
 		ON CONFLICT ON CONSTRAINT uq_dns_cache_entry DO UPDATE SET
 		    resolved_at  = EXCLUDED.resolved_at,
 		    ttl_seconds  = CASE

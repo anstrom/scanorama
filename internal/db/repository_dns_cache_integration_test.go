@@ -45,11 +45,12 @@ func TestDNSCacheReplace_Integration(t *testing.T) {
 	}
 
 	replace(other, nil, "192.0.2.99")
-	replace(key, nil, "192.0.2.10", "192.0.2.11", "192.0.2.10")
-	assert.ElementsMatch(t, []string{"192.0.2.10", "192.0.2.11"}, cached(key), "a repeated value is stored once")
+	replace(key, nil, "192.0.2.12", "192.0.2.10", "192.0.2.11", "192.0.2.12")
+	assert.Equal(t, []string{"192.0.2.12", "192.0.2.10", "192.0.2.11"}, cached(key),
+		"in the order of the answer, a repeated value once")
 
 	replace(key, nil, "192.0.2.11", "192.0.2.20")
-	assert.ElementsMatch(t, []string{"192.0.2.11", "192.0.2.20"}, cached(key))
+	assert.Equal(t, []string{"192.0.2.11", "192.0.2.20"}, cached(key))
 
 	failure := "server misbehaving"
 	replace(key, &failure)

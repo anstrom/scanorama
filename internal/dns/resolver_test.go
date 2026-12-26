@@ -579,6 +579,98 @@ func TestLookupAddr_TrailingDotStripped(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// TestLookupAddrNames verifies that every name of an address is returned and
+// cached in the order of the answer, and that a cached answer is reported.
+func TestLookupAddrNames(t *testing.T) {
+	const ip = "192.0.2.9"
+	names := []string{"b.example.com", "a.example.com"}
+
+	t.Run("live", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+		expectCacheWrite(mock, string(DirectionReverse), ip, pq.Array(names), sqlmock.AnyArg(), nil, sqlmock.AnyArg())
+		r := newTestResolver(database, nil, func(context.Context, string) ([]string, error) {
+			return []string{".", "b.example.com.", "a.example.com."}, nil
+		})
+
+		got, fromCache, err := r.LookupAddrNames(context.Background(), ip)
+		require.NoError(t, err)
+		assert.Equal(t, names, got)
+		assert.False(t, fromCache)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+	t.Run("cached", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(freshRow(DirectionReverse, ip, names[0]).
+			AddRow(uuid.New().String(), "reverse", ip, names[1], time.Now().Add(-time.Minute), 3600, nil))
+
+		got, fromCache, err := newTestResolver(database, nil, nil).LookupAddrNames(context.Background(), ip)
+		require.NoError(t, err)
+		assert.Equal(t, names, got)
+		assert.True(t, fromCache)
+	})
+	t.Run("no records cached", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(freshNegativeRow(DirectionReverse, ip))
+
+		_, fromCache, err := newTestResolver(database, nil, nil).LookupAddrNames(context.Background(), ip)
+		require.ErrorIs(t, err, ErrNoRecords)
+		assert.True(t, fromCache)
+	})
+	t.Run("live failure", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(selectPattern).WillReturnRows(staleRow(DirectionReverse, ip, names[0]))
+		expectCacheWrite(mock)
+		r := newTestResolver(database, nil, func(context.Context, string) ([]string, error) {
+			return nil, errors.New("i/o timeout")
+		})
+
+		_, fromCache, err := r.LookupAddrNames(context.Background(), ip)
+		require.Error(t, err)
+		assert.False(t, fromCache)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+// TestLookupAddrLive verifies that the cache is written but not read.
+func TestLookupAddrLive(t *testing.T) {
+	const ip = "192.0.2.9"
+	failure := errors.New("i/o timeout")
+
+	for name, tc := range map[string]struct {
+		answer  []string
+		err     error
+		want    []string
+		wantErr error
+	}{
+		"several names": {
+			answer: []string{"a.example.com.", "b.example.com"}, want: []string{"a.example.com", "b.example.com"},
+		},
+		"no names": {answer: []string{"."}, wantErr: ErrNoRecords},
+		"failure":  {err: failure, wantErr: failure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			expectCacheWrite(mock)
+			r := newTestResolver(database, nil, func(context.Context, string) ([]string, error) {
+				return tc.answer, tc.err
+			})
+
+			names, err := r.LookupAddrLive(context.Background(), ip)
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.want, names)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+
+	t.Run("invalid address", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		_, err := newTestResolver(database, nil, nil).LookupAddrLive(context.Background(), "not-an-ip")
+		require.Error(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
 // ─── Invalidate tests ─────────────────────────────────────────────────────────
 
 // TestInvalidate_Forward verifies that Invalidate issues a DELETE for the
