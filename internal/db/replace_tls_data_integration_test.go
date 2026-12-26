@@ -287,7 +287,8 @@ func TestReplaceTLSData_WithOtherEnrichment(t *testing.T) {
 			return err
 		},
 		"mDNS name": func(ctx context.Context) error {
-			return deviceRepo.UpdateMDNSName(ctx, hostID, "web")
+			_, err := deviceRepo.UpdateMDNSInfo(ctx, hostID, addr, MDNSInfo{Name: "web"})
+			return err
 		},
 		"host edit": func(ctx context.Context) error {
 			_, err := hostRepo.UpdateHost(ctx, hostID, UpdateHostInput{Notes: &notes})

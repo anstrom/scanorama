@@ -345,12 +345,15 @@ func TestMDNSEnricher_Enrich_ContextDeadlineRespected(t *testing.T) {
 type fakeMDNSWriter struct {
 	mu      sync.Mutex
 	written map[uuid.UUID]db.MDNSInfo
+	moved   bool // the host no longer holds the address
 	err     error
 }
 
-func (w *fakeMDNSWriter) UpdateMDNSInfo(_ context.Context, hostID uuid.UUID, info db.MDNSInfo) error {
-	if w.err != nil {
-		return w.err
+func (w *fakeMDNSWriter) UpdateMDNSInfo(
+	_ context.Context, hostID uuid.UUID, _ db.IPAddr, info db.MDNSInfo,
+) (bool, error) {
+	if w.moved || w.err != nil {
+		return false, w.err
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -358,7 +361,7 @@ func (w *fakeMDNSWriter) UpdateMDNSInfo(_ context.Context, hostID uuid.UUID, inf
 		w.written = make(map[uuid.UUID]db.MDNSInfo)
 	}
 	w.written[hostID] = info
-	return nil
+	return true, nil
 }
 
 func TestMDNSEnricher_EnrichHosts_PersistsResolvedName(t *testing.T) {
@@ -405,6 +408,15 @@ func TestMDNSEnricher_EnrichHosts_WriterErrorSkipped(t *testing.T) {
 
 	updated := e.EnrichHosts(context.Background(), hosts, writer)
 	assert.Empty(t, updated)
+}
+
+// The caller refreshes the hosts it gets back, so a dropped answer is not one.
+func TestMDNSEnricher_EnrichHosts_DroppedAnswerIsNotAnUpdate(t *testing.T) {
+	port := startFakeMDNSServer(t, "laptop.local")
+	e := enrichment.NewMDNSEnricher(enrichment.WithMDNSPort(port))
+	hosts := []*db.Host{{ID: uuid.New(), IPAddress: db.IPAddr{IP: net.ParseIP("127.0.0.1")}}}
+
+	assert.Empty(t, e.EnrichHosts(context.Background(), hosts, &fakeMDNSWriter{moved: true}))
 }
 
 func TestMDNSEnricher_EnrichHosts_EmptyOrNilWriter(t *testing.T) {

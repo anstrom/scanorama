@@ -30,7 +30,9 @@ const (
 // MDNSWriter persists mDNS names and DNS-SD metadata for hosts.
 // *db.DeviceRepository satisfies this interface.
 type MDNSWriter interface {
-	UpdateMDNSInfo(ctx context.Context, hostID uuid.UUID, info db.MDNSInfo) error
+	// UpdateMDNSInfo saves what ip answered for the host. It returns false, and
+	// writes nothing, when the host no longer holds ip.
+	UpdateMDNSInfo(ctx context.Context, hostID uuid.UUID, ip db.IPAddr, info db.MDNSInfo) (bool, error)
 }
 
 // MDNSEnricher queries a host directly (unicast) on its mDNS port using a
@@ -44,6 +46,10 @@ type MDNSEnricher struct {
 	serviceTimeout time.Duration
 	port           int
 	logger         *slog.Logger
+
+	// lookup queries one address for EnrichHosts. It is Enrich unless a test
+	// replaces it.
+	lookup func(ctx context.Context, ip string) (db.MDNSInfo, error)
 }
 
 // MDNSOption configures an MDNSEnricher.
@@ -74,6 +80,7 @@ func NewMDNSEnricher(opts ...MDNSOption) *MDNSEnricher {
 		port:           mdnsDefaultPort,
 		logger:         slog.Default(),
 	}
+	e.lookup = e.Enrich
 	for _, o := range opts {
 		o(e)
 	}
@@ -295,6 +302,7 @@ func txtValue(fields []string, want string) string {
 
 // EnrichHosts returns the IDs whose names or DNS-SD metadata were saved
 // so the caller can immediately refresh device types. Errors are best-effort.
+// An answer is dropped when its host lost the address since it was read.
 func (e *MDNSEnricher) EnrichHosts(
 	ctx context.Context, hosts []*db.Host, writer MDNSWriter,
 ) []uuid.UUID {
@@ -328,7 +336,7 @@ func (e *MDNSEnricher) EnrichHosts(
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			info, err := e.Enrich(ctx, host.IPAddress.String())
+			info, err := e.lookup(ctx, host.IPAddress.String())
 			if err != nil {
 				e.logger.Debug("mdns: enrichment failed",
 					"host_id", host.ID, "ip", host.IPAddress.String(), "error", err)
@@ -337,9 +345,15 @@ func (e *MDNSEnricher) EnrichHosts(
 			if info == (db.MDNSInfo{}) {
 				return
 			}
-			if err := writer.UpdateMDNSInfo(ctx, host.ID, info); err != nil {
+			saved, err := writer.UpdateMDNSInfo(ctx, host.ID, host.IPAddress, info)
+			if err != nil {
 				e.logger.Warn("mdns: failed to persist host info",
 					"host_id", host.ID, "name", info.Name, "error", err)
+				return
+			}
+			if !saved {
+				e.logger.Info("mdns: answer dropped, the host no longer holds the probed address",
+					"host_id", host.ID, "ip", host.IPAddress.String())
 				return
 			}
 			mu.Lock()
