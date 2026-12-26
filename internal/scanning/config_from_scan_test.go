@@ -1,6 +1,7 @@
 package scanning
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -161,4 +162,37 @@ func TestConfigFromScan_PacedBudgetUsesProfileRetryLimit(t *testing.T) {
 	assert.Equal(t, 8000, ConfigFromScan(scan, "").TimeoutSec, "T4 has six retries by default")
 	scan.RunOptions.MaxRetries = &zero
 	assert.Equal(t, 2000, ConfigFromScan(scan, "").TimeoutSec, "explicit zero budgets only the initial probe")
+}
+
+// A port list stored with an empty entry, from before the API refused one,
+// must still run: nmap rejects "-p 22,,80".
+func TestBuildScanOptions_StoredEmptyPortEntries(t *testing.T) {
+	tests := []struct{ name, scanType, stored, want string }{
+		{"doubled comma", scanTypeConnect, "22,,80", "22,80"},
+		{"leading comma", scanTypeConnect, ",22", "22"},
+		{"two trailing commas", scanTypeConnect, "22,,", "22"},
+		{"blank entry", scanTypeConnect, "22, ,80", "22,80"},
+		{"space after the trailing comma", scanTypeConnect, "22, ", "22"},
+		{"UDP list", scanTypeSYN, "T:22,,U:53", "T:22,U:53"},
+		{"space before a protocol prefix", scanTypeSYN, "T:22, U:53", "T:22,U:53"},
+		// nmap must refuse these: without -p it would scan its default ports.
+		{"no entry at all", scanTypeConnect, ",,", ",,"},
+		{"only a TCP prefix", scanTypeConnect, "T:,,", "T:"},
+		{"only a UDP prefix on a connect scan", scanTypeConnect, "U:", "U:"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := ConfigFromScan(&db.Scan{
+				Targets: []string{"10.0.0.1"}, Ports: tt.stored, ScanType: tt.scanType,
+			}, "")
+			require.NoError(t, cfg.Validate())
+
+			args := scanArgs(t, buildScanOptions(cfg))
+
+			i := slices.Index(args, "-p")
+			require.GreaterOrEqual(t, i, 0, "args=%v", args)
+			assert.Equal(t, tt.want, args[i+1])
+			assert.Equal(t, tt.want, cfg.Ports, "the stored job records the list that ran")
+		})
+	}
 }

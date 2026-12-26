@@ -36,7 +36,8 @@ func applyProfileDefaults(input db.CreateScanInput, profile *db.ScanProfile) db.
 		input.ScanType = scanTypeConnect
 	}
 	if input.Ports == "" {
-		input.Ports = profile.Ports
+		// A profile saved before empty entries were rejected may hold one.
+		input.Ports = scanning.CompactPortList(profile.Ports)
 	}
 	if !input.OSDetectionSet {
 		input.OSDetection = profileOSDetection(profile, opts)

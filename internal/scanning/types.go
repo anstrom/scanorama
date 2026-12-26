@@ -164,6 +164,9 @@ func (c *ScanConfig) validatePorts() error {
 // validatePortPart validates a single port or port range, stripping any
 // leading protocol prefix (T: or U:) before parsing.
 func (c *ScanConfig) validatePortPart(part string) error {
+	// Spaces around an entry are allowed, also before its prefix: "T:22, U:53".
+	// Empty entries pass here; buildScanOptions drops them.
+	part = strings.TrimSpace(part)
 	// Strip nmap protocol prefixes T: and U:
 	for _, prefix := range []string{"T:", "U:", "t:", "u:"} {
 		if strings.HasPrefix(part, prefix) {

@@ -145,3 +145,13 @@ func TestScanService_CreateScan_ProfileUDPScan(t *testing.T) {
 	require.NotNil(t, got.RunOptions)
 	assert.True(t, got.RunOptions.UDPScan)
 }
+
+// A profile saved before the API refused empty port entries must still give a
+// scan that runs: the entries are dropped from the ports the scan takes over.
+func TestScanService_CreateScan_ProfileWithStoredEmptyPortEntry(t *testing.T) {
+	profile := &db.ScanProfile{ID: "old", ScanType: "connect", Ports: "22,,80,"}
+	got := createWithProfile(t, profile, db.CreateScanInput{Name: "S", Targets: []string{"10.0.0.1"}})
+
+	assert.Equal(t, "22,80", got.Ports)
+	assert.Equal(t, "22,80", ProfileScanConfig(profile, "10.0.0.1").Ports, "scheduled scans too")
+}
