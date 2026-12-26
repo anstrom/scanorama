@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -93,4 +94,29 @@ func TestStartMaintenance_SyncsDueDNSZones(t *testing.T) {
 	s.startMaintenance(context.Background())
 	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)
 	s.stopMaintenance(context.Background())
+}
+
+// TestStartMaintenance_ReadsRetentionLimits checks that the scan history
+// cleanup runs at the start and deletes nothing with the default limits.
+func TestStartMaintenance_ReadsRetentionLimits(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = mockDB.Close() })
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectExec(`UPDATE api_keys`).WillReturnResult(sqlmock.NewResult(0, 0))
+	for _, key := range []string{services.SettingAutoPurgeDays, services.SettingMaxScanHistory} {
+		mock.ExpectQuery(`FROM settings WHERE key = \$1`).WithArgs(key).WillReturnRows(
+			sqlmock.NewRows([]string{"key", "value", "description", "type", "updated_at"}).
+				AddRow(key, "0", "", "int", time.Now()))
+	}
+
+	var log bytes.Buffer
+	s := &Server{
+		database: &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")},
+		logger:   slog.New(slog.NewTextHandler(&log, nil)),
+	}
+	s.startMaintenance(context.Background())
+	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)
+	s.stopMaintenance(context.Background())
+	assert.Empty(t, log.String(), "no other query was made")
 }

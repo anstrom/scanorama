@@ -7,11 +7,15 @@ import (
 
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 const (
 	// apiKeyCleanupInterval is how often expired API keys are deactivated.
 	apiKeyCleanupInterval = time.Hour
+	// retentionInterval is how often expired scan history is deleted.
+	retentionInterval = time.Hour
 	// dnsRefreshInterval is how often stale DNS cache entries are re-resolved.
 	dnsRefreshInterval = 15 * time.Minute
 	// dnsZoneSyncCheckInterval is how often DNS zones are checked for a due
@@ -22,8 +26,9 @@ const (
 )
 
 // startMaintenance runs the periodic housekeeping: deactivating expired API
-// keys, refreshing stale DNS cache entries, syncing DNS zones that are due and
-// pruning the OIDC sign-in rate limits. It runs until stopMaintenance.
+// keys, deleting expired scan history, refreshing stale DNS cache entries,
+// syncing DNS zones that are due and pruning the OIDC sign-in rate limits. It
+// runs until stopMaintenance.
 func (s *Server) startMaintenance(ctx context.Context) {
 	if s.database == nil {
 		return
@@ -44,6 +49,14 @@ func (s *Server) startMaintenance(ctx context.Context) {
 			}
 			return err
 		})
+	}()
+
+	retention := services.NewRetentionService(
+		db.NewRetentionRepository(s.database), db.NewSettingsRepository(s.database), s.logger)
+	s.maintenanceWG.Add(1)
+	go func() {
+		defer s.maintenanceWG.Done()
+		runPeriodic(mctx, s.logger, "scan history cleanup", retentionInterval, retention.Purge)
 	}()
 
 	if s.dnsResolver != nil {
