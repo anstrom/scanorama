@@ -39,7 +39,9 @@ const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason'
 		 AND NOT (COALESCE(os_details, '{}'::jsonb) ? 'accuracy')
 		THEN jsonb_build_object('accuracy', os_confidence) ELSE '{}'::jsonb END`
 
-// CreateOrUpdate creates a new host or updates existing one.
+// CreateOrUpdate creates a new host or updates existing one. An update leaves
+// discovery_count alone: scans store their results through it, and only a
+// sighting by discovery counts (see DiscoveryRepository).
 func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	query := `
 		INSERT INTO hosts (
@@ -83,7 +85,6 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			status = EXCLUDED.status,
 			discovery_method = EXCLUDED.discovery_method,
 			response_time_ms = EXCLUDED.response_time_ms,
-			discovery_count = hosts.discovery_count + 1,
 			last_seen = NOW()
 		RETURNING
 			first_seen, last_seen`

@@ -71,6 +71,9 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	assert.Equal(t, ipA, createdNew.IPAddress.String())
 	require.NotNil(t, createdNew.MACAddress)
 	assert.Equal(t, macB, createdNew.MACAddress.String())
+	current, err := repo.GetByIP(ctx, IPAddr{IP: net.ParseIP(ipA)})
+	require.NoError(t, err)
+	assert.Equal(t, 1, current.DiscoveryCount, "discovery saw the new host's MAC")
 
 	// Create duplicate hostB at ipB sharing mDNS name "nas.local".
 	hostB := &Host{

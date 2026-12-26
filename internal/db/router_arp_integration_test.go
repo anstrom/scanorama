@@ -230,6 +230,10 @@ func TestMACSource_Integration(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, res.NewHostID)
 		assert.Equal(t, MACSourceRouterARP, source(t, *res.NewHostID))
+		created, err := hosts.GetByIP(ctx, IPAddr{IP: net.ParseIP(prefix + "138")})
+		require.NoError(t, err)
+		require.Equal(t, *res.NewHostID, created.ID)
+		assert.Zero(t, created.DiscoveryCount, "discovery has not seen the new host")
 	})
 
 	// The resolved host takes the source of whoever reported the MAC, not
