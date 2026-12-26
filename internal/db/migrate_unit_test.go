@@ -1,10 +1,13 @@
 package db
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -150,6 +153,29 @@ func TestMigrationFileNamingConvention(t *testing.T) {
 
 	t.Run("files are sequentially numbered starting from 001", func(t *testing.T) {
 		assertMigrationSequence(t, files)
+	})
+
+	t.Run("steps and the files that need them match", func(t *testing.T) {
+		var needed []string
+		for _, f := range files {
+			content, err := migrationFiles.ReadFile(f)
+			require.NoError(t, err)
+			if strings.Contains(string(content), needsGoStep) {
+				needed = append(needed, strings.TrimSuffix(f, ".sql"))
+			}
+		}
+		assert.Contains(t, needed, "084_normalize_host_tags")
+		assert.ElementsMatch(t, needed, slices.Collect(maps.Keys(migrationSteps)))
+	})
+
+	t.Run("a missing step is an error", func(t *testing.T) {
+		const name = "084_normalize_host_tags"
+		step := migrationSteps[name]
+		delete(migrationSteps, name)
+		t.Cleanup(func() { migrationSteps[name] = step })
+		// Without a connection: it must fail before it starts a transaction.
+		err := m.executeMigration(context.Background(), nil, name+".sql")
+		assert.ErrorContains(t, err, "no Go step registered")
 	})
 
 	t.Run("no duplicate numeric prefixes", func(t *testing.T) {

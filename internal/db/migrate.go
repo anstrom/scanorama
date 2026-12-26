@@ -126,7 +126,23 @@ func (m *Migrator) calculateChecksum(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// executeMigration executes a single migration file.
+// needsGoStep marks a migration file that does only part of the work: it must
+// not be applied without its entry in migrationSteps.
+const needsGoStep = "-- needs-go-step:"
+
+// migrationStep changes stored data in the transaction of its migration, after
+// the SQL file. The migrator calls report, which logs what changed, once the
+// transaction is committed.
+type migrationStep func(ctx context.Context, tx *sqlx.Tx) (report func(), err error)
+
+// migrationSteps are the steps by the name of their migration.
+var migrationSteps = map[string]migrationStep{
+	"084_normalize_host_tags": normalizeStoredHostTags,
+}
+
+// executeMigration executes a single migration file and its step, if it has
+// one, and records them. All of it is one transaction: a migration that fails
+// or is interrupted changes nothing and runs again on the next start.
 func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, filename string) error {
 	content, err := migrationFiles.ReadFile(filename)
 	if err != nil {
@@ -136,8 +152,16 @@ func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, fil
 	contentStr := string(content)
 	checksum := m.calculateChecksum(contentStr)
 
-	// Start transaction
-	tx, err := conn.BeginTxx(ctx, nil)
+	migrationName := strings.TrimSuffix(filepath.Base(filename), ".sql")
+	step := migrationSteps[migrationName]
+	if step == nil && strings.Contains(contentStr, needsGoStep) {
+		return fmt.Errorf("migration %s has no Go step registered", filename)
+	}
+
+	// Start transaction. A database can default to a stricter isolation level,
+	// where every statement sees the data as of the first one: a migration that
+	// waits for a lock would then not see what was committed meanwhile.
+	tx, err := conn.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
@@ -149,8 +173,14 @@ func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, fil
 		return fmt.Errorf("failed to execute migration %s: %w", filename, err)
 	}
 
+	report := func() {}
+	if step != nil {
+		if report, err = step(ctx, tx); err != nil {
+			return fmt.Errorf("failed to execute the step of migration %s: %w", filename, err)
+		}
+	}
+
 	// Record the migration
-	migrationName := strings.TrimSuffix(filepath.Base(filename), ".sql")
 	insertQuery := `
 		INSERT INTO schema_migrations (name, checksum)
 		VALUES ($1, $2)`
@@ -164,6 +194,7 @@ func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, fil
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit migration %s: %w", filename, err)
 	}
+	report()
 
 	return nil
 }

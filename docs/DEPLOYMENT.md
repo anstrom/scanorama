@@ -301,6 +301,30 @@ Migrations are embedded in the binary and tracked in the `schema_migrations` tab
 
 If a migration has already been applied (identified by name and SHA-256 checksum), it is skipped. **Do not modify migration files after they have been applied** — the checksum check will detect the change and the startup will fail.
 
+**Host tags (`084_normalize_host_tags`).** This migration rewrites every stored host tag in lowercase. The original
+spelling is not kept. When it is done, the log has a line `Normalized stored host tags` with the number of hosts changed.
+
+Stop the old version before you start the new one. The migration waits for open transactions that write or lock hosts,
+without a time limit, and holds back new ones until it is done. If the start stops at
+`Applying migration 084_normalize_host_tags...`, this query shows the sessions it waits for:
+
+```sql
+SELECT pid, application_name, client_addr, xact_start, query FROM pg_stat_activity
+WHERE pid IN (SELECT unnest(pg_blocking_pids(l.pid)) FROM pg_locks l
+              WHERE l.relation = 'hosts'::regclass AND l.mode = 'ExclusiveLock' AND NOT l.granted);
+```
+
+Let the session finish or end it with `pg_terminate_backend(pid)`; the start then goes on.
+
+The migration runs once, and nothing in the database refuses a tag in mixed case afterwards. Such a tag can come from an
+old process that is still running, from a time on an older version after a downgrade, or from data restored from an older
+backup into the current database. The new version then does not find it. To normalize the tags once more, stop Scanorama,
+delete the record and start the new version:
+
+```sql
+DELETE FROM schema_migrations WHERE name = '084_normalize_host_tags';
+```
+
 ---
 
 ## Running Scanorama
