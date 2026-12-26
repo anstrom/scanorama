@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { hostDisplayName, identitySourceLabel } from "./identity-sources";
+import { hostDisplayName, identitySourceLabel, parseRankOrder } from "./identity-sources";
 import type { components } from "../api/types";
 
 type Source = NonNullable<components["schemas"]["handlers.HostResponse"]["display_name_source"]>;
@@ -39,5 +39,18 @@ describe("hostDisplayName", () => {
   it("is undefined without a display name", () => {
     expect(hostDisplayName({})).toBeUndefined();
     expect(hostDisplayName({ display_name: "" })).toBeUndefined();
+  });
+});
+
+describe("parseRankOrder", () => {
+  it.each([
+    ['["ptr", "dns_zone", "snmp", "mdns", "cert"]', ["ptr", "dns_zone", "snmp", "mdns", "cert"]],
+    ['["snmp","ptr"]', ["snmp", "ptr", "cert", "mdns", "dns_zone"]],
+    ['["guess","ptr","manual","ptr"]', ["ptr", "cert", "mdns", "snmp", "dns_zone"]],
+    ["[]", ["cert", "mdns", "snmp", "dns_zone", "ptr"]],
+    ["null", ["cert", "mdns", "snmp", "dns_zone", "ptr"]],
+    ["not json", ["cert", "mdns", "snmp", "dns_zone", "ptr"]],
+  ])("reads %s as the server does", (value, want) => {
+    expect(parseRankOrder(value)).toEqual(want);
   });
 });

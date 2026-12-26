@@ -16,6 +16,27 @@ const IDENTITY_SOURCE_LABELS: Record<string, string> = {
   ip: "IP",
 };
 
+/** The setting that holds the order name sources are tried in. */
+export const IDENTITY_RANK_KEY = "identity.rank_order";
+
+/** The order without a saved one (services.DefaultIdentityRankOrder). */
+export const DEFAULT_RANK_ORDER: readonly string[] = ["cert", "mdns", "snmp", "dns_zone", "ptr"];
+
+/**
+ * The order the server uses for a saved identity.rank_order value: the known
+ * sources it lists, each once, then the ones it leaves out in default order.
+ */
+export function parseRankOrder(value: string): string[] {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(value);
+  } catch {
+    saved = [];
+  }
+  const listed = Array.isArray(saved) ? saved.filter((s) => DEFAULT_RANK_ORDER.includes(s)) : [];
+  return [...new Set<string>([...listed, ...DEFAULT_RANK_ORDER])];
+}
+
 /** A readable label for an identity source, e.g. "DNS Zone" for dns_zone. */
 export function identitySourceLabel(source: string): string {
   return Object.hasOwn(IDENTITY_SOURCE_LABELS, source) ? IDENTITY_SOURCE_LABELS[source] : source;
