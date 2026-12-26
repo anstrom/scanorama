@@ -36,15 +36,17 @@ func TestStatsRepository_HostsByStatus_Empty(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestStatsRepository_TopOSFamilies(t *testing.T) {
+func TestStatsRepository_HostsByOSFamily(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery("SELECT os_family, COUNT.*os_family != ''.*ORDER BY cnt DESC LIMIT 10").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}).AddRow("Linux", 8).AddRow("Windows", 5))
+	// Every host is counted: no WHERE and no LIMIT.
+	mock.ExpectQuery(exactSQL(`SELECT COALESCE(NULLIF(h.os_family, ''), 'Unknown') AS family, COUNT(*) AS cnt
+		FROM hosts h GROUP BY 1 ORDER BY cnt DESC, family`)).
+		WillReturnRows(sqlmock.NewRows([]string{"family", "cnt"}).AddRow("Linux", 8).AddRow("Unknown", 5))
 
-	got, err := NewStatsRepository(database).TopOSFamilies(context.Background())
+	got, err := NewStatsRepository(database).HostsByOSFamily(context.Background())
 
 	require.NoError(t, err)
-	assert.Equal(t, []OSFamilyCount{{Family: "Linux", Count: 8}, {Family: "Windows", Count: 5}}, got)
+	assert.Equal(t, []OSFamilyCount{{Family: "Linux", Count: 8}, {Family: OSFamilyUnknown, Count: 5}}, got)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -80,8 +82,8 @@ func TestStatsRepository_EmptyListsAreNotNil(t *testing.T) {
 	repo := NewStatsRepository(database)
 	ctx := context.Background()
 
-	mock.ExpectQuery("SELECT os_family").WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}))
-	families, err := repo.TopOSFamilies(ctx)
+	mock.ExpectQuery("SELECT COALESCE.*os_family").WillReturnRows(sqlmock.NewRows([]string{"family", "cnt"}))
+	families, err := repo.HostsByOSFamily(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, []OSFamilyCount{}, families)
 
@@ -157,7 +159,7 @@ func TestStatsRepository_QueryErrorsAreWrapped(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func(*StatsRepository) error{
 		"HostsByStatus":     func(r *StatsRepository) error { _, err := r.HostsByStatus(ctx); return err },
-		"TopOSFamilies":     func(r *StatsRepository) error { _, err := r.TopOSFamilies(ctx); return err },
+		"HostsByOSFamily":   func(r *StatsRepository) error { _, err := r.HostsByOSFamily(ctx); return err },
 		"TopOpenPorts":      func(r *StatsRepository) error { _, err := r.TopOpenPorts(ctx); return err },
 		"HostsByDeviceType": func(r *StatsRepository) error { _, err := r.HostsByDeviceType(ctx); return err },
 		"StaleHostCount":    func(r *StatsRepository) error { _, err := r.StaleHostCount(ctx); return err },

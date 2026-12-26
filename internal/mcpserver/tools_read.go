@@ -19,15 +19,14 @@ import (
 
 // Paging and batch limits.
 const (
-	maxPageSize           = 100
-	defaultUnidentified   = 10
-	maxUnidentified       = 25
-	defaultLowConfidence  = 50
-	recentScanCount       = 5
-	summaryPageSize       = 100
-	maxSummaryPages       = 10
-	maxConfidencePercent  = 100
-	unknownOSFamilyBucket = "Unknown"
+	maxPageSize          = 100
+	defaultUnidentified  = 10
+	maxUnidentified      = 25
+	defaultLowConfidence = 50
+	recentScanCount      = 5
+	summaryPageSize      = 100
+	maxSummaryPages      = 10
+	maxConfidencePercent = 100
 	// knownTypeFilter is the GET /hosts filter that leaves out hosts of unknown type.
 	knownTypeFilter = `{"field":"device_type","cmp":"is_not","value":"unknown"}`
 )
@@ -146,7 +145,7 @@ func (t *tools) addReadTools(s *mcp.Server) {
 		Name: "get_network_summary",
 		Description: "How hosts are distributed by device type, OS family and status, for the whole " +
 			"inventory or for one network range. Without a network it also lists the configured networks, " +
-			"disabled ones included (is_active).",
+			"disabled ones included (is_active). Hosts without an OS family are counted as Unknown.",
 		Annotations: readOnly("Get network summary"),
 	}, t.networkSummary)
 }
@@ -562,7 +561,7 @@ func (t *tools) networkSummary(ctx context.Context, _ *mcp.CallToolRequest, in N
 			byType[h.DeviceType]++
 			family := h.OSFamily
 			if family == "" {
-				family = unknownOSFamilyBucket
+				family = db.OSFamilyUnknown
 			}
 			byOS[family]++
 			byStatus[h.Status]++

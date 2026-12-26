@@ -14,7 +14,7 @@ import (
 // *db.StatsRepository implements it.
 type StatsStore interface {
 	HostsByStatus(ctx context.Context) (map[string]int, error)
-	TopOSFamilies(ctx context.Context) ([]db.OSFamilyCount, error)
+	HostsByOSFamily(ctx context.Context) ([]db.OSFamilyCount, error)
 	TopOpenPorts(ctx context.Context) ([]db.PortCount, error)
 	StaleHostCount(ctx context.Context) (int, error)
 	AvgScanDurationSeconds(ctx context.Context) (float64, error)
@@ -46,7 +46,9 @@ type KnowledgeScoreDistribution struct {
 
 // StatsSummaryResponse holds the aggregated statistics summary.
 type StatsSummaryResponse struct {
-	HostsByStatus              map[string]int             `json:"hosts_by_status"`
+	HostsByStatus map[string]int `json:"hosts_by_status"`
+	// HostsByOSFamily counts hosts per OS family, largest first. Every host is
+	// counted: those without a family count as "Unknown".
 	HostsByOSFamily            []OSFamilyCount            `json:"hosts_by_os_family"`
 	TopPorts                   []PortCount                `json:"top_ports"`
 	StaleHostCount             int                        `json:"stale_host_count"`
@@ -82,6 +84,7 @@ type PortCount struct {
 //	@Description	Returns aggregated statistics including host counts by status, OS family and
 //	@Description	device type, top open ports, stale host count, average scan duration, average
 //	@Description	knowledge score, and the distribution of knowledge scores across four bands.
+//	@Description	Every host is counted by OS family; hosts without one count as "Unknown".
 //	@Tags			Stats
 //	@Produce		json
 //	@Success		200	{object}	StatsSummaryResponse
@@ -105,7 +108,7 @@ func (h *StatsHandler) summary(ctx context.Context) (*StatsSummaryResponse, erro
 	if err != nil {
 		return nil, err
 	}
-	osFamilies, err := h.store.TopOSFamilies(ctx)
+	osFamilies, err := h.store.HostsByOSFamily(ctx)
 	if err != nil {
 		return nil, err
 	}

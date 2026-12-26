@@ -123,3 +123,39 @@ func TestNetworkSummary_DisabledNetworks(t *testing.T) {
 	assert.Equal(t, map[string]any{"192.0.2.0/24": true, "198.51.100.0/24": false}, active)
 	assert.EqualValues(t, 2, out["total_networks"])
 }
+
+// distribution maps each bucket of a summary's distribution to its count.
+func distribution(rows any, key string) map[string]float64 {
+	out := map[string]float64{}
+	for _, r := range rows.([]any) {
+		row := r.(map[string]any)
+		out[row[key].(string)] += row["count"].(float64)
+	}
+	return out
+}
+
+func TestNetworkSummary_OSCountsAgree(t *testing.T) {
+	database, handler := liveAPI(t)
+	// Eleven families, the i-th with i hosts, and three hosts without one.
+	families := []any{nil, nil, ""}
+	want := map[string]float64{db.OSFamilyUnknown: 3}
+	for i := 1; i <= 11; i++ {
+		family := fmt.Sprintf("family-%02d", i)
+		want[family] = float64(i)
+		for range i {
+			families = append(families, family)
+		}
+	}
+	for i, family := range families {
+		_, err := database.ExecContext(context.Background(),
+			`INSERT INTO hosts (ip_address, os_family) VALUES ($1, $2)`, fmt.Sprintf("192.0.2.%d", i+1), family)
+		require.NoError(t, err)
+	}
+
+	cs := connect(t, handler, Options{})
+	whole := withNotice(t, call(t, cs, "get_network_summary", nil))
+	one := decode(t, call(t, cs, "get_network_summary", map[string]any{"network": "192.0.2.0/24"}))
+	assert.EqualValues(t, len(families), one["total_hosts"])
+	assert.Equal(t, want, distribution(whole["hosts_by_os_family"], "family"))
+	assert.Equal(t, want, distribution(one["by_os_family"], "value"))
+}

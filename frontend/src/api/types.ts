@@ -2912,6 +2912,7 @@ export interface paths {
          * @description Returns aggregated statistics including host counts by status, OS family and
          *     device type, top open ports, stale host count, average scan duration, average
          *     knowledge score, and the distribution of knowledge scores across four bands.
+         *     Every host is counted by OS family; hosts without one count as "Unknown".
          */
         get: operations["getStatsSummary"];
         put?: never;
@@ -4731,6 +4732,10 @@ export interface components {
              *     Unclassified hosts count as "unknown".
              */
             hosts_by_device_type?: components["schemas"]["handlers.DeviceTypeCount"][];
+            /**
+             * @description HostsByOSFamily counts hosts per OS family, largest first. Every host is
+             *     counted: those without a family count as "Unknown".
+             */
             hosts_by_os_family?: components["schemas"]["handlers.OSFamilyCount"][];
             hosts_by_status?: {
                 [key: string]: number;

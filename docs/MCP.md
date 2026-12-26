@@ -30,6 +30,10 @@ rest. Identifying a host moves later ones to earlier pages, so read every page b
 included, with `is_active: false`, and `total_networks` counts them all. It lists at most 1,000 and
 sets `networks_truncated` when there are more.
 
+With or without a network it counts hosts by OS family the same way: every family is listed, and hosts
+without one count as `Unknown`. A summary of one network counts at most 1,000 hosts; beyond that
+`truncated` is set, and `counted_hosts` says how many of `total_hosts` the lists cover.
+
 Without `--server`, `scanorama mcp` uses `SCANORAMA_SERVER_URL`, or else the API address from the config file.
 If the server's certificate comes from a private CA, set `SCANORAMA_CA_FILE` to the CA's PEM file in the client's
 environment; see [TLS](DEPLOYMENT.md#tls).
