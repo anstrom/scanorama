@@ -16,6 +16,10 @@ async function apiFetch<T>(path: string): Promise<T> {
 export interface ExpiringCertificate {
   host_id: string;
   host_ip: string;
+  /** The name the host goes by; its address, with source "ip", when it has none. */
+  display_name?: string;
+  display_name_source?: string;
+  /** The stored hostname, which may not be the display name. */
   hostname: string;
   port: number;
   protocol: string;

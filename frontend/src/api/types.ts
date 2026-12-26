@@ -339,7 +339,8 @@ export interface paths {
          * @description Returns certificates expiring within the specified lookahead window (default 30 days, max 90),
          *     and expired ones. A certificate, expired or not, is left out once its host is gone or
          *     the latest port scan found its port closed.
-         *     Each entry has the host IP address and hostname, and when the certificate was last observed.
+         *     Each entry has the host's IP address, display name and stored hostname, and when the
+         *     certificate was last observed.
          */
         get: operations["getExpiringCertificates"];
         put?: never;
@@ -3412,8 +3413,20 @@ export interface components {
         };
         "db.ExpiringCertificate": {
             days_left?: number;
+            /**
+             * @description DisplayName is the winning name chosen by the identity resolver, as in
+             *     the host list. A host without a usable name has its IP address here.
+             */
+            display_name?: string;
+            /**
+             * @description DisplayNameSource says where DisplayName came from; ip when the address
+             *     stands in for a name.
+             * @enum {string}
+             */
+            display_name_source?: "custom" | "manual" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "hostname" | "ip";
             host_id?: string;
             host_ip?: string;
+            /** @description Hostname is the stored hostname, which may not be the display name. */
             hostname?: string;
             not_after?: string;
             port?: number;

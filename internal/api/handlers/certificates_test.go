@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -28,7 +30,9 @@ func newCertHandlerWithMock(t *testing.T) (*CertificateHandler, sqlmock.Sqlmock)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
 	repo := db.NewBannerRepository(database)
-	return NewCertificateHandler(repo, createTestLogger(), metrics.NewRegistry()), mock
+	h := NewCertificateHandler(repo, createTestLogger(), metrics.NewRegistry()).
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
+	return h, mock
 }
 
 func routeCertExpiring(h *CertificateHandler, url string) *httptest.ResponseRecorder {
@@ -45,6 +49,26 @@ var expiringCertCols = []string{
 }
 
 // ── GetExpiringCertificates ───────────────────────────────────────────────────
+
+func TestCertHandler_GetExpiring_DisplayName(t *testing.T) {
+	hostID := uuid.New()
+	serve := func(names stubHostIdentities) *httptest.ResponseRecorder {
+		h, mock := newCertHandlerWithMock(t)
+		mock.ExpectQuery("SELECT").WithArgs(30).WillReturnRows(sqlmock.NewRows(expiringCertCols).
+			AddRow(hostID.String(), "192.0.2.10", "old.example.test", 443, "", time.Now(), time.Now()))
+		return routeCertExpiring(h.WithHostNames(services.NewHostNamer(names)), "/api/v1/certificates/expiring")
+	}
+
+	w := serve(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(hostID)}})
+	require.Equal(t, http.StatusOK, w.Code)
+	rows, ok := decodeRaw(t, w)["certificates"].([]any)
+	require.True(t, ok)
+	require.Len(t, rows, 1)
+	assertPTRNamed(t, rows[0])
+
+	w = serve(stubHostIdentities{err: fmt.Errorf("connection refused")})
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
 
 func TestCertHandler_GetExpiring_HappyPath(t *testing.T) {
 	h, mock := newCertHandlerWithMock(t)

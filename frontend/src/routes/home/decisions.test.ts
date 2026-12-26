@@ -89,8 +89,9 @@ describe("expiryText", () => {
   });
 });
 
-it("names a certificate by subject, then hostname, then address", () => {
-  expect(certificateName(cert(1, { hostname: "web" }))).toBe("c1");
-  expect(certificateName(cert(1, { subject_cn: "", hostname: "web" }))).toBe("web");
+it("names a certificate by subject, then the host's display name, then address", () => {
+  const ptr = { hostname: "old.example.test", display_name: "new.example.test", display_name_source: "ptr" };
+  expect(certificateName(cert(1, ptr))).toBe("c1");
+  expect(certificateName(cert(1, { subject_cn: "", ...ptr }))).toBe("new.example.test");
   expect(certificateName(cert(1, { subject_cn: "" }))).toBe("192.0.2.1");
 });
