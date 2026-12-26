@@ -73,6 +73,8 @@ func TestDisplayName_SameInEveryView(t *testing.T) {
 			want: shown{"zone.example.com", "dns_zone"}},
 		{name: "cert hostname DNS did not confirm", ip: "192.0.2.22",
 			hostname: old, source: "cert", ptrs: []string{ptrA}, want: shown{ptrA, "ptr"}},
+		{name: "hostname that looks generated alone", ip: "192.0.2.25",
+			hostname: "dhcp-25.example.com", source: "ptr", want: shown{"192.0.2.25", "ip"}},
 		{name: "no hostname, two PTR records", ip: "192.0.2.23",
 			ptrs: []string{ptrB, ptrA}, want: shown{ptrA, "ptr"}},
 		{name: "no hostname, no records", ip: "192.0.2.24", want: shown{"192.0.2.24", "ip"}},
