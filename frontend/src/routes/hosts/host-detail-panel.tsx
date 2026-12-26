@@ -58,6 +58,7 @@ import { IPHistorySection } from "./ip-history-section";
 import { MACConflictsSection } from "./mac-conflicts-section";
 import { VIPSection } from "./vip-section";
 import { ScheduledExclusionSection } from "./scheduled-exclusion-section";
+import { HostNotesSection } from "./host-notes-section";
 import { MetaRow } from "./meta-row";
 import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
@@ -633,33 +634,7 @@ export function HostDetailPanel({
             />
           )}
 
-          {/* Notes */}
-          <section data-testid="notes-section">
-            <h3 className="text-xs font-medium text-text-primary mb-3">
-              Notes
-            </h3>
-            {isLoading ? (
-              <Skeleton className="h-10 w-full rounded" />
-            ) : !canEditHost ? (
-              <p className={cn("text-xs whitespace-pre-wrap break-words", h.notes ? "text-text-secondary" : "text-text-muted italic")}>
-                {h.notes || "No notes."}
-              </p>
-            ) : (
-              <InlineEditText
-                value={h.notes ?? ""}
-                placeholder="No notes."
-                multiline
-                onSave={async (val) => {
-                  // An empty string clears the stored notes.
-                  await updateHost({
-                    hostId: h.id ?? "",
-                    body: { notes: val },
-                  });
-                  toast.success("Notes updated.");
-                }}
-              />
-            )}
-          </section>
+          <HostNotesSection host={h} canEdit={canEditHost} isLoading={isLoading} />
 
           {/* Groups */}
           <section>

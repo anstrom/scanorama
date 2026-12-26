@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useHostScanRefresh } from "../hooks/use-host-scan-refresh";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -2394,6 +2394,50 @@ describe("HostsPage", () => {
       ).toBeInTheDocument();
       expect(within(notesSection).getByRole("textbox")).toBeInTheDocument();
       expect(mockToastSuccess).not.toHaveBeenCalledWith("Notes updated.");
+    });
+
+    it("saves notes and still acts on the click that left the field", async () => {
+      const mutateAsync = vi.fn(() => new Promise<never>(() => {}));
+      // Each caller gets its own pending state, as with the real hook.
+      mockUseUpdateHost.mockImplementation(() => {
+        const [isPending, setPending] = useState(false);
+        return makeMutationResult({
+          isPending,
+          mutateAsync: (...args: Parameters<typeof mutateAsync>) => {
+            setPending(true);
+            return mutateAsync(...args);
+          },
+        });
+      });
+
+      const panel = await openPanel();
+      const notesSection = within(panel).getByTestId("notes-section");
+      await userEvent.click(within(notesSection).getAllByRole("button", { name: /edit/i })[0]);
+      await userEvent.type(within(notesSection).getByRole("textbox"), "rack 4");
+      await userEvent.click(within(panel).getByLabelText("Exclude from scheduled scans"));
+
+      expect(mutateAsync.mock.calls).toEqual([
+        [{ hostId: mockFullHost.id, body: { notes: "rack 4" } }],
+        [{ hostId: mockFullHost.id, body: { exclude_scheduled_scans: true } }],
+      ]);
+    });
+
+    it("saves notes on the click that closes the panel, and reports a failure", async () => {
+      const mutateAsync = vi.fn().mockRejectedValue(new Error("Network error"));
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+
+      const panel = await openPanel();
+      const notesSection = within(panel).getByTestId("notes-section");
+      await userEvent.click(within(notesSection).getAllByRole("button", { name: /edit/i })[0]);
+      await userEvent.type(within(notesSection).getByRole("textbox"), "rack 4");
+      await userEvent.click(within(panel).getByRole("button", { name: /close/i }));
+
+      expect(panel).not.toBeInTheDocument();
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({
+        hostId: mockFullHost.id,
+        body: { notes: "rack 4" },
+      });
+      expect(mockToastError).toHaveBeenCalledWith("Notes were not saved.");
     });
   });
 

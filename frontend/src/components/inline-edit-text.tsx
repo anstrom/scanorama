@@ -18,8 +18,10 @@ export interface InlineEditTextProps {
 /**
  * InlineEditText renders a display value that can be clicked to enter an
  * inline edit mode. Pressing Enter (or Ctrl+Enter in multiline mode) saves;
- * Escape cancels. On save error the component stays in edit mode and reports
- * the error via a small message below the input.
+ * Escape cancels. Leaving the editor (the field and its buttons) saves changed
+ * multiline text and cancels a single-line edit; switching to another window
+ * does neither. On save error the component stays in edit mode and reports the
+ * error via a small message below the input.
  */
 export function InlineEditText({
   value,
@@ -33,6 +35,8 @@ export function InlineEditText({
 }: InlineEditTextProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [inputValue, setInputValue] = useState(value);
+  // What editing started from: value itself can change meanwhile.
+  const [startValue, setStartValue] = useState(value);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -41,6 +45,7 @@ export function InlineEditText({
   function startEditing() {
     if (disabled) return;
     setInputValue(value);
+    setStartValue(value);
     setSaveError(null);
     setIsEditing(true);
   }
@@ -52,6 +57,7 @@ export function InlineEditText({
   }
 
   async function commitSave() {
+    if (isSaving) return;
     const trimmed = inputValue.trim();
     setSaveError(null);
     setIsSaving(true);
@@ -65,12 +71,30 @@ export function InlineEditText({
     }
   }
 
-  function handleKeyDown(e: React.KeyboardEvent) {
+  function handleBlur(e: React.FocusEvent) {
+    const editor = e.currentTarget;
+    // Focus moves between the field and its buttons; and it stays where it was
+    // when only the window lost focus.
+    if (editor.contains(e.relatedTarget) || editor.contains(document.activeElement)) return;
+    if (isSaving) return;
+    // Saving trims the text, so compare it that way.
+    if (multiline && inputValue.trim() !== startValue.trim()) {
+      void commitSave();
+    } else if (!saveError) {
+      setIsEditing(false);
+    }
+  }
+
+  // On the whole editor, so that Escape also cancels from the buttons instead
+  // of reaching a surrounding dialog, which would close.
+  function handleEscape(e: React.KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
       cancelEditing();
-      return;
     }
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent) {
     if (!multiline && e.key === "Enter") {
       e.preventDefault();
       void commitSave();
@@ -87,7 +111,11 @@ export function InlineEditText({
 
   if (isEditing) {
     return (
-      <div className={cn("space-y-1", className)}>
+      <div
+        className={cn("space-y-1", className)}
+        onBlur={handleBlur}
+        onKeyDown={handleEscape}
+      >
         <div className="flex items-start gap-1.5">
           {multiline ? (
             <textarea
@@ -95,9 +123,7 @@ export function InlineEditText({
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
-              onBlur={() => {
-                if (!isSaving && !saveError) setIsEditing(false);
-              }}
+              readOnly={isSaving}
               autoFocus
               aria-label="Edit notes"
               rows={3}
@@ -110,9 +136,7 @@ export function InlineEditText({
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
-              onBlur={() => {
-                if (!isSaving && !saveError) setIsEditing(false);
-              }}
+              readOnly={isSaving}
               autoFocus
               aria-label="Edit value"
               className={sharedInputClass}
@@ -122,7 +146,7 @@ export function InlineEditText({
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => void commitSave()}
-            disabled={isSaving}
+            aria-disabled={isSaving}
             aria-label="Save"
             className="p-0.5 rounded text-success hover:bg-surface-raised shrink-0"
           >
@@ -143,7 +167,7 @@ export function InlineEditText({
         )}
         {multiline && (
           <p className="text-[11px] text-text-muted">
-            Ctrl+Enter to save · Esc to cancel
+            Ctrl+Enter or leaving the field saves · Esc cancels
           </p>
         )}
       </div>
