@@ -82,8 +82,10 @@ func scanDiscoveryJob(row interface{ Scan(dest ...any) error }) (*DiscoveryJob, 
 const DiscoveryStoppedByUser = "stopped by user"
 
 // unresolvedDiscoveryCondition selects the jobs DiscoveryFilters.Unresolved
-// describes. Scheduled runs have no started_at; their job is created as they
-// start.
+// describes. A failure without a started_at is dated by completed_at, when it
+// failed: a job that never ran may have been created long before. A completed
+// run without one is a scheduled run recorded before they set it, dated by
+// created_at.
 const unresolvedDiscoveryCondition = `
 		  AND d.status = 'failed'
 		  AND COALESCE(d.completed_at, d.started_at, d.created_at) > NOW() - INTERVAL '24 hours'
@@ -93,7 +95,8 @@ const unresolvedDiscoveryCondition = `
 			FROM discovery_jobs later
 			WHERE later.status = 'completed'
 			  AND later.network = d.network
-			  AND COALESCE(later.started_at, later.created_at) > COALESCE(d.started_at, d.created_at))`
+			  AND COALESCE(later.started_at, later.created_at)
+				> COALESCE(d.started_at, d.completed_at, d.created_at))`
 
 // ListDiscoveryJobs retrieves discovery jobs with filtering and pagination.
 func (r *DiscoveryRepository) ListDiscoveryJobs(
@@ -327,17 +330,19 @@ func (r *DiscoveryRepository) DeleteDiscoveryJob(ctx context.Context, id uuid.UU
 	return nil
 }
 
-// StartDiscoveryJob moves a pending discovery job to running. It returns not
-// found when there is no such job and a conflict naming the status when the
-// job is not pending. When the job's network already has a running job it
-// returns a conflict wrapping ErrDiscoveryAlreadyRunning and leaves the job
-// pending: the database checks this atomically, so of two concurrent starts on
-// one network only one wins.
+// StartDiscoveryJob moves a pending discovery job to running. It claims the
+// job; started_at is set when the run begins (MarkDiscoveryJobStarted), which
+// is later when the job waits for a worker. It returns not found when there is
+// no such job and a conflict naming the status when the job is not pending.
+// When the job's network already has a running job it returns a conflict
+// wrapping ErrDiscoveryAlreadyRunning and leaves the job pending: the database
+// checks this atomically, so of two concurrent starts on one network only one
+// wins.
 func (r *DiscoveryRepository) StartDiscoveryJob(ctx context.Context, id uuid.UUID) error {
 	const operation = "start discovery job"
 	query := `
 		UPDATE discovery_jobs
-		SET status = 'running', started_at = NOW()
+		SET status = 'running'
 		WHERE id = $1 AND status = 'pending'`
 
 	result, err := r.db.ExecContext(ctx, query, id)

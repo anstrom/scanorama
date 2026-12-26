@@ -137,7 +137,7 @@ func TestDiscoveryEvaluatesOfflineAlertsAfterPersistingGoneHost(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM hosts WHERE ip_address <<= $1::cidr)`, cidr).Scan(&occupied))
 	require.False(t, occupied, "test range already contains fixture data")
-	_, err = database.ExecContext(ctx, `INSERT INTO discovery_jobs (id, network, method) VALUES ($1, $2, 'tcp')`, runID, cidr)
+	_, err = database.ExecContext(ctx, `INSERT INTO discovery_jobs (id, network, method, status) VALUES ($1, $2, 'tcp', 'running')`, runID, cidr)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		bg := context.Background()

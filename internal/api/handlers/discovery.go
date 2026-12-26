@@ -163,6 +163,11 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 		j.logger.Info("Discovery job stopped by user", "job_id", j.jobID)
 		return nil
 	}
+	// Stopped or deleted before the run began, with nothing yet to cancel.
+	if stderrors.Is(err, discovery.ErrJobNotRunning) {
+		j.logger.Info("Discovery job ended before its run began", "job_id", j.jobID)
+		return nil
+	}
 
 	dbCtx := context.Background()
 	if err != nil {
@@ -502,7 +507,7 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Flip the DB row to "running" and record started_at.
+	// Flip the DB row to "running". The engine records started_at when the run begins.
 	if err := h.database.StartDiscoveryJob(r.Context(), jobID); err != nil {
 		if stderrors.Is(err, db.ErrDiscoveryAlreadyRunning) {
 			writeError(w, r, http.StatusConflict, fmt.Errorf(

@@ -87,6 +87,34 @@ func TestDiscoveryRepository_SaveDiscoveryJob(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestDiscoveryRepository_MarkDiscoveryJobStarted(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewDiscoveryRepository(database)
+	id, at := uuid.New(), time.Now()
+	query := exactSQL(`UPDATE discovery_jobs SET started_at = $2 WHERE id = $1 AND status = 'running'`)
+
+	mock.ExpectExec(query).WithArgs(id, at).WillReturnResult(sqlmock.NewResult(0, 1))
+	started, err := repo.MarkDiscoveryJobStarted(context.Background(), id, at)
+	require.NoError(t, err)
+	assert.True(t, started)
+
+	mock.ExpectExec(query).WillReturnResult(sqlmock.NewResult(0, 0))
+	started, err = repo.MarkDiscoveryJobStarted(context.Background(), id, at)
+	require.NoError(t, err)
+	assert.False(t, started, "a job that is not running is left alone")
+
+	dbErr := errors.New("connection reset")
+	mock.ExpectExec(query).WillReturnError(dbErr)
+	_, err = repo.MarkDiscoveryJobStarted(context.Background(), id, at)
+	require.ErrorIs(t, err, dbErr)
+
+	mock.ExpectExec(query).WillReturnResult(sqlmock.NewErrorResult(dbErr))
+	_, err = repo.MarkDiscoveryJobStarted(context.Background(), id, at)
+	require.ErrorIs(t, err, dbErr)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestDiscoveryRepository_DiscoveryJobStatus(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewDiscoveryRepository(database)
