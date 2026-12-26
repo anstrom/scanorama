@@ -768,8 +768,8 @@ func TestValidateDiscoveryConfig_DuplicateNetworkNames(t *testing.T) {
 	cfg := &DiscoveryConfig{
 		Defaults: DiscoveryDefaults{Method: "ping", Timeout: "30s"},
 		Networks: []NetworkConfig{
-			{Name: "net1", CIDR: "192.168.1.0/24", Enabled: true},
-			{Name: "net1", CIDR: "10.0.0.0/8", Enabled: true},
+			{Name: "net1", CIDR: "192.168.1.0/24"},
+			{Name: "net1", CIDR: "10.0.0.0/8"},
 		},
 	}
 	result := ValidateDiscoveryConfig(cfg)
@@ -1222,4 +1222,31 @@ func assertHasWarning(t *testing.T, result *ValidationResult, fieldSubstring str
 		"expected validation warning with field containing %q, but found none in warnings: %v",
 		fieldSubstring, result.Warnings,
 	)
+}
+
+func TestValidateDiscoveryConfig_NetworkExclusionsAndNames(t *testing.T) {
+	tests := []struct {
+		name    string
+		network NetworkConfig
+		field   string // "" means valid
+	}{
+		{"inside", NetworkConfig{Name: "lan", CIDR: "192.0.2.0/24", Exclusions: []string{"192.0.2.1", "192.0.2.8/29"}},
+			""},
+		{"outside", NetworkConfig{Name: "lan", CIDR: "192.0.2.0/24", Exclusions: []string{"192.0.2.1", "198.51.100.1"}},
+			"networks[0].exclusions[1]"},
+		{"wider", NetworkConfig{Name: "lan", CIDR: "192.0.2.0/24", Exclusions: []string{"192.0.0.0/16"}},
+			"networks[0].exclusions[0]"},
+		{"longest name", NetworkConfig{Name: strings.Repeat("ø", 255), CIDR: "192.0.2.0/24"}, ""},
+		{"name too long", NetworkConfig{Name: strings.Repeat("a", 256), CIDR: "192.0.2.0/24"}, "networks[0].name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := ValidateDiscoveryConfig(&DiscoveryConfig{Networks: []NetworkConfig{tt.network}})
+			if tt.field != "" {
+				assertHasError(t, result, tt.field)
+			} else if result.HasErrors() {
+				t.Errorf("unexpected error: %v", result.AsError())
+			}
+		})
+	}
 }

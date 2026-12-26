@@ -82,6 +82,9 @@ type Daemon struct {
 	// reloadMu serializes SIGHUP reloads with each other and with run's
 	// initial API server launch, so at most one server is ever live.
 	reloadMu sync.Mutex
+	// appliedDiscovery is the discovery section last stored in the database.
+	// Start writes it, and reloads once ready is set.
+	appliedDiscovery *config.DiscoveryConfig
 	// ready is set once Start has initialized the database and API server;
 	// SIGHUPs before that are ignored rather than racing initialization.
 	ready atomic.Bool
@@ -584,6 +587,10 @@ func (d *Daemon) initAPIServer() error {
 		_ = apiServer.Stop()
 		return fmt.Errorf("API server failed to bind: %w", err)
 	}
+	if err := d.applyDiscoveryConfig(apiServer, cfg); err != nil {
+		_ = apiServer.Stop()
+		return err
+	}
 
 	if err := d.setAPIServer(apiServer); err != nil {
 		_ = apiServer.Stop() // releases the bound listener
@@ -752,7 +759,7 @@ func (d *Daemon) reloadConfiguration() error {
 	// Rebuild the API server if anything it was built from changed, or if an
 	// earlier failure left it down. On failure keep the previous
 	// configuration, which the server is back on if it could be restored.
-	if len(changes.server) > 0 || (applied.API.Enabled && d.apiServerDown()) {
+	if len(changes[effectServer]) > 0 || (applied.API.Enabled && d.apiServerDown()) {
 		cert, err := d.checkServerConfig(applied)
 		if err != nil {
 			return fmt.Errorf("new configuration cannot be applied, previous configuration kept: %w", err)
@@ -766,7 +773,8 @@ func (d *Daemon) reloadConfiguration() error {
 	}
 
 	d.setConfig(applied)
-	d.logReloadResult(&changes)
+	d.updateAppliedDiscovery(applied)
+	d.logReloadResult(changes)
 	return nil
 }
 
@@ -948,6 +956,10 @@ func (d *Daemon) startAPIServerWith(cfg *config.Config, opts ...api.Option) erro
 		return fmt.Errorf("create API server: %w", err)
 	}
 	if err := srv.Listen(); err != nil {
+		_ = srv.Stop()
+		return err
+	}
+	if err := d.applyDiscoveryConfig(srv, cfg); err != nil {
 		_ = srv.Stop()
 		return err
 	}

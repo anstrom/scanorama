@@ -179,6 +179,27 @@ func (s *NetworkService) CreateNetwork(
 	isActive, scanEnabled bool,
 	gatewayIP string,
 ) (*db.Network, error) {
+	return createNetwork(ctx, s.repo, name, cidr, description, method, isActive, scanEnabled, gatewayIP)
+}
+
+// networkInserter is satisfied by *db.NetworkRepository and *db.NetworkTx.
+type networkInserter interface {
+	InsertNetwork(
+		ctx context.Context,
+		name, cidr, description, method string,
+		isActive, scanEnabled bool,
+		gatewayIP string,
+	) (*db.Network, error)
+}
+
+// createNetwork validates a new network and stores it with repo.
+func createNetwork(
+	ctx context.Context,
+	repo networkInserter,
+	name, cidr, description, method string,
+	isActive, scanEnabled bool,
+	gatewayIP string,
+) (*db.Network, error) {
 	// Validate CIDR
 	_, ipNet, err := net.ParseCIDR(cidr)
 	if err != nil {
@@ -199,7 +220,7 @@ func (s *NetworkService) CreateNetwork(
 	}
 
 	// Store the network address: the cidr column rejects host bits (10.0.1.7/24).
-	return s.repo.InsertNetwork(ctx, name, ipNet.String(), description, canonical, isActive, scanEnabled, gatewayIP)
+	return repo.InsertNetwork(ctx, name, ipNet.String(), description, canonical, isActive, scanEnabled, gatewayIP)
 }
 
 // UpdateNetwork updates an existing network. gatewayIP replaces its gateway

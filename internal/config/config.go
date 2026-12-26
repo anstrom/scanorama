@@ -302,7 +302,8 @@ type DiscoveryConfig struct {
 	// Predefined networks to discover
 	Networks []NetworkConfig `yaml:"networks" json:"networks"`
 
-	// Global exclusions applied to all networks
+	// Addresses and ranges no discovery or scan may probe, stored as global
+	// exclusions at start-up whatever AutoSeed says
 	GlobalExclusions []string `yaml:"global_exclusions" json:"global_exclusions"`
 
 	// Default discovery settings
@@ -332,11 +333,17 @@ type NetworkConfig struct {
 	// Network-specific exclusions
 	Exclusions []string `yaml:"exclusions" json:"exclusions"`
 
-	// Enable/disable this network
-	Enabled bool `yaml:"enabled" json:"enabled"`
+	// Enable/disable this network; nil (not set) means enabled, see IsEnabled
+	Enabled *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 
 	// Custom ports for TCP discovery
 	Ports string `yaml:"ports" json:"ports"`
+}
+
+// IsEnabled reports whether the network is enabled for discovery. A network
+// listed without the key is.
+func (n *NetworkConfig) IsEnabled() bool {
+	return n.Enabled == nil || *n.Enabled
 }
 
 // DiscoveryDefaults contains default discovery settings.

@@ -3,6 +3,7 @@ package daemon
 import (
 	"crypto/tls"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/anstrom/scanorama/internal/api"
@@ -21,7 +22,33 @@ const (
 	effectServer
 	// effectNone: no daemon code reads it.
 	effectNone
+	// effectApplied: in effect at once, with nothing to rebuild.
+	effectApplied
+	// effectRegistration: only used when a listed network is first registered.
+	effectRegistration
+	// effectUnseeded: listed networks are not registered.
+	effectUnseeded
+	// effectKept: the file no longer lists an entry that stays stored.
+	effectKept
+	// effectAPIOff: like effectServer or effectApplied, once there is a server.
+	effectAPIOff
 )
+
+// reloadMessages says what a reload did with the changed keys, in log order.
+// logReloadResult reports effectApplied together with effectServer.
+var reloadMessages = []struct {
+	effect reloadEffect
+	text   string
+}{
+	{effectServer, "Configuration reloaded, applied"},
+	{effectAPIOff, "Configuration reloaded, takes effect when the API is enabled"},
+	{effectRestart, "WARNING: not applied until the daemon is restarted"},
+	{effectNone, "WARNING: changed settings that have no effect on the daemon"},
+	{effectUnseeded, "WARNING: no effect while discovery.auto_seed is off"},
+	{effectRegistration, "WARNING: only used when a network is first registered, change it in the web UI instead"},
+	{effectKept, "WARNING: entries removed from the file stay in the database, " +
+		"delete them in the web UI or with the CLI"},
+}
 
 // reloadEffects maps a config key, or a prefix of keys, to its effect. The
 // longest match wins. TestReloadEffects_CoverEverySetting fails when a
@@ -44,7 +71,13 @@ var reloadEffects = map[string]reloadEffect{
 	"api":             effectServer,
 	"api.tls.ca_file": effectNone, // rejected while TLS is enabled
 
-	"discovery": effectNone,
+	globalExclusionsKey:           effectServer, // these three: see discoveryChanges
+	networksKey:                   effectServer,
+	autoSeedKey:                   effectServer,
+	"discovery.defaults.method":   effectRegistration,
+	"discovery.defaults.timeout":  effectNone,
+	"discovery.defaults.schedule": effectNone,
+	"discovery.defaults.ports":    effectNone,
 
 	"logging.level":  effectRestart,
 	"logging.format": effectRestart,
@@ -68,30 +101,46 @@ func lookupReloadEffect(key string) (effect reloadEffect, listed bool) {
 
 // configChanges groups the changed config keys by what a reload does with
 // them. It holds keys only: values can be secrets.
-type configChanges struct {
-	server  []string
-	restart []string
-	unused  []string
+type configChanges map[reloadEffect][]string
+
+// add notes key under effect when changed is true, once.
+func (c configChanges) add(effect reloadEffect, key string, changed bool) {
+	if changed && !slices.Contains(c[effect], key) {
+		c[effect] = append(c[effect], key)
+	}
 }
 
 // diffConfig returns the settings that differ between running and next.
 func diffConfig(running, next *config.Config) configChanges {
-	var c configChanges
+	c := discoveryChanges(&running.Discovery, &next.Discovery)
 	walkSettings(reflect.ValueOf(*running), reflect.ValueOf(*next), "", func(key string, a, b reflect.Value) {
-		if sameSetting(a, b) {
-			return
+		switch key {
+		case globalExclusionsKey, networksKey, autoSeedKey:
+			return // in c already
 		}
-		switch effect, _ := lookupReloadEffect(key); effect {
-		case effectServer:
-			c.server = append(c.server, key)
-		case effectNone:
-			c.unused = append(c.unused, key)
-		default:
-			c.restart = append(c.restart, key)
-		}
+		effect, _ := lookupReloadEffect(key)
+		c.add(effect, key, !sameSetting(a, b))
 	})
+	if next.API.Enabled {
+		return c
+	}
+
+	// Without the API there is no server to rebuild: only turning it off has
+	// an effect now.
+	waiting := slices.Concat(c[effectServer], c[effectApplied])
+	delete(c, effectServer)
+	delete(c, effectApplied)
+	for _, key := range waiting {
+		if key == apiEnabledKey {
+			c.add(effectServer, key, true)
+		} else {
+			c.add(effectAPIOff, key, true)
+		}
+	}
 	return c
 }
+
+const apiEnabledKey = "api.enabled"
 
 // walkSettings calls visit for every setting in the config structs a and b,
 // with its dotted YAML key.
@@ -134,18 +183,19 @@ func applicableConfig(running, next *config.Config) *config.Config {
 
 // logReloadResult reports what a successful reload did with each changed
 // setting.
-func (d *Daemon) logReloadResult(c *configChanges) {
-	if len(c.server) > 0 {
-		d.logger.Printf("Configuration reloaded, applied: %s", strings.Join(c.server, ", "))
-	}
-	if len(c.restart) > 0 {
-		d.logger.Printf("WARNING: not applied until the daemon is restarted: %s", strings.Join(c.restart, ", "))
-	}
-	if len(c.unused) > 0 {
-		d.logger.Printf("WARNING: changed settings that have no effect on the daemon: %s", strings.Join(c.unused, ", "))
-	}
-	if len(c.server)+len(c.restart)+len(c.unused) == 0 {
+func (d *Daemon) logReloadResult(c configChanges) {
+	if len(c) == 0 {
 		d.logger.Println("Configuration reloaded, no settings changed")
+		return
+	}
+	for _, m := range reloadMessages {
+		keys := c[m.effect]
+		if m.effect == effectServer {
+			keys = slices.Concat(keys, c[effectApplied])
+		}
+		if len(keys) > 0 {
+			d.logger.Printf("%s: %s", m.text, strings.Join(keys, ", "))
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/nmapexec"
@@ -48,6 +49,9 @@ const (
 	validDiscoveryPing = db.DiscoveryMethodPing
 
 	sslModeDisable = "disable"
+
+	// maxNetworkNameLength is the length of the networks.name column.
+	maxNetworkNameLength = 255
 )
 
 // ValidationIssue represents a single validation error or warning.
@@ -1055,6 +1059,12 @@ func validateDiscoveryNetworks(
 					network.Name,
 				),
 			)
+		} else if length := utf8.RuneCountInString(network.Name); length > maxNetworkNameLength {
+			result.addError(
+				section, prefix+".name",
+				fmt.Sprintf("network name is %d characters long (maximum %d): %q",
+					length, maxNetworkNameLength, network.Name),
+			)
 		} else {
 			networkNames[network.Name] = true
 		}
@@ -1086,24 +1096,23 @@ func validateDiscoveryNetworks(
 			)
 		}
 
-		// Validate per-network exclusions
-		for j, excl := range network.Exclusions {
-			exclField := fmt.Sprintf(
-				"%s.exclusions[%d]", prefix, j,
-			)
-			if _, _, err := net.ParseCIDR(excl); err != nil {
-				// Try as single IP
-				if ip := net.ParseIP(excl); ip == nil {
-					result.addError(
-						section, exclField,
-						fmt.Sprintf(
-							"invalid exclusion: %q"+
-								" (must be CIDR or IP)",
-							excl,
-						),
-					)
-				}
-			}
+		validateNetworkExclusions(network, section, prefix, result)
+	}
+}
+
+// validateNetworkExclusions checks that each exclusion of network is an address
+// or range inside it. Any other would be stored but never take effect.
+func validateNetworkExclusions(network *NetworkConfig, section, prefix string, result *ValidationResult) {
+	networkRange := db.ParseExclusionList([]string{network.CIDR})
+	for i, excl := range network.Exclusions {
+		field := fmt.Sprintf("%s.exclusions[%d]", prefix, i)
+		switch {
+		case len(db.ParseExclusionList([]string{excl})) == 0:
+			result.addError(section, field, fmt.Sprintf("invalid exclusion: %q (must be CIDR or IP)", excl))
+		case len(networkRange) > 0 && !networkRange.CoversTarget(excl):
+			result.addError(section, field, fmt.Sprintf(
+				"exclusion %s is not inside network %q (%s); use global_exclusions for other ranges",
+				excl, network.Name, network.CIDR))
 		}
 	}
 }
