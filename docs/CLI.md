@@ -146,8 +146,11 @@ authentication via `X-API-Key: <key>` (or a web UI session cookie) when `api.aut
 | **Exclusions** | `GET/POST /api/v1/exclusions`, `DELETE /api/v1/exclusions/{id}` |
 | **Profiles** | `GET/POST /api/v1/profiles`, `GET/PUT/DELETE /api/v1/profiles/{id}`, `POST /api/v1/profiles/{id}/clone` |
 | **Schedules** | `GET/POST /api/v1/schedules`, `GET/PUT/DELETE /api/v1/schedules/{id}`, `/enable`, `/disable`, `/next-run` |
-| **Auth & Keys** | `GET/POST/DELETE /api/v1/auth/session`, `/auth/oidc/login`, `/auth/oidc/callback`, `/auth/sessions`, `GET/POST/DELETE /api/v1/apikeys` |
+| **Auth** | `GET/POST/DELETE /api/v1/auth/session`, `/auth/oidc/login`, `/auth/oidc/callback`, `/auth/sessions` |
 | **WebSockets** | `GET /api/v1/ws` (general events), `GET /api/v1/ws/scans` (scan progress), `GET /api/v1/ws/logs` (live logs) |
+
+API keys have no REST endpoint. Manage them on the server host with
+[`scanorama apikeys`](#api-keys), which uses the database directly.
 
 `/api/v1/discovery/compare` returns `new_hosts`, `gone_hosts`, `changed_hosts`, and
 `unchanged_count`. Comparing a run with itself short-circuits to all-unchanged; comparing runs
