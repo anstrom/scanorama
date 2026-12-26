@@ -372,6 +372,9 @@ type HostFilters struct {
 	SortBy        string // column to sort by: see validHostSortColumns
 	SortOrder     string // asc or desc
 	Vendor        string // filter by vendor name (partial match)
+	// ExcludeVacated leaves out hosts whose last known address another host
+	// has taken over, so the list can serve as scan targets.
+	ExcludeVacated bool
 	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
 	DeviceType string
 	// DeviceTypeSource filters by where the device type came from:
@@ -1338,6 +1341,9 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	if filters.ExcludeSlow {
 		const slow = "EXISTS (SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)"
 		conditions = append(conditions, filterCondition{slow, false})
+	}
+	if filters.ExcludeVacated {
+		conditions = append(conditions, filterCondition{"h.ip_vacated", false})
 	}
 	whereClause, args = buildWhereClause(conditions)
 
