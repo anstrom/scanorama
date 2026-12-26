@@ -19,7 +19,38 @@ type probeWrite struct {
 	stored string // a query for whether the host $1 has it
 }
 
+const recordProbeConflict = `INSERT INTO host_mac_conflicts (host_id, reported_mac)
+	VALUES ($1, '02:00:00:00:00:01')`
+
 var probeWrites = map[string]probeWrite{
+	"DNS records": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			return NewDNSRepository(database).UpsertDNSRecords(ctx, id, IPAddr{IP: net.ParseIP(ip)},
+				[]DNSRecord{{RecordType: "PTR", Value: "switch.example.com"}})
+		},
+		`SELECT EXISTS (SELECT 1 FROM host_dns_records WHERE host_id = $1)`,
+	},
+	"PTR hostname": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			host := &Host{ID: id, IPAddress: IPAddr{IP: net.ParseIP(ip)}}
+			return NewHostRepository(database).SetPTRHostname(ctx, host, "switch.example.com")
+		},
+		`SELECT hostname IS NOT NULL FROM hosts WHERE id = $1`,
+	},
+	"replace TLS with HTTP": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			outcome, err := NewBannerRepository(database).ReplaceTLSWithHTTP(ctx, ip, time.Now(), plainBanner(id, 443, "http"))
+			return outcome == TLSReplaced, err
+		},
+		bannerStored,
+	},
+	"replace TLS with SSH": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			outcome, err := NewBannerRepository(database).ReplaceTLSWithSSH(ctx, ip, time.Now(), plainBanner(id, 443, "ssh"))
+			return outcome == TLSReplaced, err
+		},
+		bannerStored,
+	},
 	"mDNS": {
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
 			return NewDeviceRepository(database).UpdateMDNSInfo(
@@ -85,12 +116,6 @@ var probeWrites = map[string]probeWrite{
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
 			// The certificate is from an earlier scan.
 			cn := "web.example.com"
-			_, err := database.ExecContext(ctx, `
-				INSERT INTO certificates (id, host_id, port, subject_cn)
-				SELECT gen_random_uuid(), id, 443, $2 FROM hosts WHERE id = $1`, id, cn)
-			if err != nil {
-				return false, err
-			}
 			return NewBannerRepository(database).SetCertificateDNSNames(
 				ctx, ip, &Certificate{HostID: id, Port: 443, SubjectCN: &cn}, []string{cn})
 		},
@@ -107,6 +132,20 @@ func (w probeWrite) isStored(t *testing.T, database *DB, id uuid.UUID) bool {
 	return stored
 }
 
+// Seed the certificate before taking the discovery lock. Otherwise its
+// foreign key check could wait on the host instead of the write under test.
+func probeHost(t *testing.T, database *DB, name string) (uuid.UUID, string) {
+	t.Helper()
+	id, ip := tlsDataHost(t, database)
+	if name == "certificate names" {
+		_, err := database.ExecContext(context.Background(), `
+			INSERT INTO certificates (id, host_id, port, subject_cn)
+			VALUES (gen_random_uuid(), $1, 443, 'web.example.com')`, id)
+		require.NoError(t, err)
+	}
+	return id, ip
+}
+
 // The answer of an address is stored for the host that holds it, and for no
 // host that has left it (#1940).
 func TestProbeWrites_NeedTheProbedAddress(t *testing.T) {
@@ -117,13 +156,16 @@ func TestProbeWrites_NeedTheProbedAddress(t *testing.T) {
 			update string
 			held   bool
 		}{
+			"pending conflict": {recordProbeConflict, false},
+			"floating address": {`WITH vip AS (UPDATE hosts SET is_vip = TRUE WHERE id = $1 RETURNING id)
+				INSERT INTO host_mac_conflicts (host_id, reported_mac) SELECT id, '02:00:00:00:00:01' FROM vip`, true},
 			"same address": {`UPDATE hosts SET notes = 'edited' WHERE id = $1`, true},
 			"moved":        {`UPDATE hosts SET ip_address = ip_address + 1 WHERE id = $1`, false},
 			"vacated":      {`UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, false},
 			"deleted":      {`DELETE FROM hosts WHERE id = $1`, false},
 		} {
 			t.Run(name+"/"+change, func(t *testing.T) {
-				id, ip := tlsDataHost(t, database)
+				id, ip := probeHost(t, database, name)
 				_, err := database.ExecContext(ctx, tc.update, id)
 				require.NoError(t, err)
 
@@ -141,6 +183,17 @@ func TestProbeWrites_NeedTheProbedAddress(t *testing.T) {
 // There is no gap between the check and the write: a write that meets a takeover
 // in progress waits for it and then goes by its outcome.
 func TestProbeWrites_WaitForATakeoverInProgress(t *testing.T) {
+	testProbeWriteWait(t, `UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`)
+}
+
+// Discovery locks the incumbent but does not change its row when it records
+// a conflict. The write must see a conflict committed while it waited.
+func TestProbeWrites_WaitForMACConflict(t *testing.T) {
+	testProbeWriteWait(t, recordProbeConflict)
+}
+
+func testProbeWriteWait(t *testing.T, change string) {
+	t.Helper()
 	database := connectTestDB(t)
 	database.SetMaxOpenConns(3) // the takeover, the write and the check for the lock
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -148,13 +201,15 @@ func TestProbeWrites_WaitForATakeoverInProgress(t *testing.T) {
 	for name, w := range probeWrites {
 		for outcome, commit := range map[string]bool{"committed": true, "rolled back": false} {
 			t.Run(name+"/"+outcome, func(t *testing.T) {
-				id, ip := tlsDataHost(t, database)
+				id, ip := probeHost(t, database, name)
 				takeover, err := database.BeginTx(ctx)
 				require.NoError(t, err)
 				defer func() { _ = takeover.Rollback() }()
 				var pid int
 				require.NoError(t, takeover.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid))
-				_, err = takeover.ExecContext(ctx, `UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, id)
+				_, err = takeover.ExecContext(ctx, `SELECT id FROM hosts WHERE id = $1 FOR UPDATE`, id)
+				require.NoError(t, err)
+				_, err = takeover.ExecContext(ctx, change, id)
 				require.NoError(t, err)
 
 				type result struct {
@@ -197,4 +252,33 @@ func requireHeld(t *testing.T) func(held bool, err error) {
 		require.NoError(t, err)
 		require.True(t, held, "the host must hold the address")
 	}
+}
+
+// A refusal must also leave earlier answers intact, even for an empty DNS
+// result and a grab that would normally delete the old certificate.
+func TestProbeWrites_ConflictPreservesDNSAndTLS(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	id, ip := tlsDataHost(t, database)
+	dns, banners := NewDNSRepository(database), NewBannerRepository(database)
+	addr := IPAddr{IP: net.ParseIP(ip)}
+	requireHeld(t)(dns.UpsertDNSRecords(ctx, id, addr, []DNSRecord{{RecordType: "PTR", Value: "old.example.com"}}))
+	storeTLSData(t, banners, id, ip, 443)
+	_, err := database.ExecContext(ctx, recordProbeConflict, id)
+	require.NoError(t, err)
+
+	written, err := dns.UpsertDNSRecords(ctx, id, addr, nil)
+	require.NoError(t, err)
+	assert.False(t, written)
+	records, err := dns.ListDNSRecords(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.Equal(t, "old.example.com", records[0].Value)
+
+	outcome, err := banners.ReplaceTLSWithSSH(ctx, ip, time.Now().Add(time.Second), plainBanner(id, 443, "ssh"))
+	require.NoError(t, err)
+	assert.Equal(t, TLSHostMoved, outcome)
+	certificate, https, err := banners.TLSDataStored(ctx, id, 443)
+	require.NoError(t, err)
+	assert.True(t, certificate && https)
 }

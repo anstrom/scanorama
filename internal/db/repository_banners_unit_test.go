@@ -832,8 +832,8 @@ func TestBannerRepository_ReplaceTLSData_DBErrors(t *testing.T) {
 	}{
 		{"begin", func(m sqlmock.Sqlmock) { m.ExpectBegin() },
 			func(m sqlmock.Sqlmock) { m.ExpectBegin().WillReturnError(lost) }},
-		{"host lock", func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM hosts").WillReturnRows(one(1)) },
-			func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM hosts").WillReturnError(lost) }},
+		{"host lock", func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM enrichment_host").WillReturnRows(one(1)) },
+			func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM enrichment_host").WillReturnError(lost) }},
 		{"certificate delete",
 			func(m sqlmock.Sqlmock) { m.ExpectExec("DELETE FROM certificates").WillReturnResult(done) },
 			func(m sqlmock.Sqlmock) { m.ExpectExec("DELETE FROM certificates").WillReturnError(lost) }},

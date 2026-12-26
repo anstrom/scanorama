@@ -64,7 +64,7 @@ func (v *CertNameVerifier) WithLookups(hosts HostLookup, cnames CNAMELookup) *Ce
 // VerifyHost checks every certificate stored for the host at ip. A
 // certificate whose lookups could not all be answered keeps its earlier
 // result; a lookup that finds no records counts as an answer. A result is dropped
-// when the host no longer holds ip by the time it is written.
+// when the host has left ip or a MAC conflict holds it by the time it is written.
 func (v *CertNameVerifier) VerifyHost(ctx context.Context, hostID uuid.UUID, ip string) error {
 	hostIP := net.ParseIP(ip)
 	if hostIP == nil {
@@ -94,7 +94,7 @@ func (v *CertNameVerifier) VerifyHost(ctx context.Context, hostID uuid.UUID, ip 
 	}
 	if dropped {
 		// The next scan checks what is stored then.
-		v.logger.Info("cert names: result dropped, the host no longer holds the probed address "+
+		v.logger.Info("cert names: result dropped, the host moved or has a pending MAC conflict "+
 			"or its certificate changed", "host_id", hostID, "ip", ip)
 	}
 	return nil

@@ -75,7 +75,7 @@ func noOpCacheExpect(mock sqlmock.Sqlmock) {
 
 // expectAddressHeld expects a host that still has the address of the lookups.
 func expectAddressHeld(mock sqlmock.Sqlmock) {
-	mock.ExpectQuery("SELECT 1 FROM hosts").
+	mock.ExpectQuery("SELECT 1 FROM enrichment_host").
 		WithArgs(sqlmock.AnyArg(), "192.0.2.1").
 		WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
 }

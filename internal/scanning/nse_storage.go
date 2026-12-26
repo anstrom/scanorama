@@ -43,8 +43,8 @@ func runNSEDataStorage(database *db.DB, stored []*db.Host, observations []Host) 
 	}
 }
 
-// storeHostNSE writes the NSE data of a scanned host's ports, until the host no
-// longer holds the scanned address.
+// storeHostNSE writes the NSE data of a scanned host's ports, until the address
+// changes hands or a pending MAC conflict makes ownership uncertain.
 func storeHostNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, h *Host) {
 	for i := range h.Ports {
 		p := &h.Ports[i]
@@ -52,7 +52,7 @@ func storeHostNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID u
 			continue
 		}
 		if !storePortNSE(ctx, bannerRepo, hostID, h.Address, p) {
-			slog.Default().Info("nse storage: script output dropped, the host no longer holds the scanned address",
+			slog.Default().Info("nse storage: script output dropped, the host moved or has a pending MAC conflict",
 				"host_id", hostID, "ip", h.Address)
 			return
 		}
@@ -70,8 +70,8 @@ func hasNSEData(h *Host) bool {
 }
 
 // storePortNSE writes the NSE data for a single port to the appropriate tables.
-// It returns false when the host no longer holds ip, the scanned address; a
-// failed write is logged.
+// It returns false if the host lost the address or has a pending MAC conflict.
+// Write failures are logged separately.
 func storePortNSE(
 	ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, ip string, p *Port,
 ) bool {

@@ -19,9 +19,8 @@ const (
 // without a hostname gets the name. Any other hostname stays, also one without
 // a recorded source, which a user may have typed.
 //
-// It returns false, and writes nothing, when the address, the hostname or its
-// source is no longer the one in host: the lookup then says nothing about the
-// host as it is now.
+// It returns false, and writes nothing, when a MAC conflict holds the host or
+// its address, hostname or hostname source has changed since the lookup began.
 func (r *HostRepository) SetPTRHostname(ctx context.Context, host *Host, name string) (bool, error) {
 	hostname, source := host.Hostname, host.HostnameSource
 	unnamed := hostname == nil || *hostname == ""
@@ -36,8 +35,7 @@ func (r *HostRepository) SetPTRHostname(ctx context.Context, host *Host, name st
 	// A host read by UpsertForScan has NULL for an empty hostname.
 	const query = `
 		UPDATE hosts SET hostname = $5, hostname_source = $6
-		WHERE id = $1
-		  AND ip_address = $2::inet AND NOT ip_vacated
+		WHERE id = (SELECT enrichment_host($1, $2))
 		  AND NULLIF(hostname, '') IS NOT DISTINCT FROM NULLIF($3::text, '')
 		  AND hostname_source IS NOT DISTINCT FROM $4::text`
 	result, err := r.db.ExecContext(ctx, query,

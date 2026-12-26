@@ -452,7 +452,7 @@ func TestGrabOne_FailedReplacementStoresNoBanner(t *testing.T) {
 			g := NewBannerGrabber(db.NewBannerRepository(database), slog.New(slog.NewTextHandler(&logs, nil)), "")
 			expectTLSDataLookup(mock, true, true)
 			mock.ExpectBegin()
-			mock.ExpectQuery("FROM hosts").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
+			mock.ExpectQuery("FROM enrichment_host").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
 			tc.fail(mock)
 			mock.ExpectRollback()
 

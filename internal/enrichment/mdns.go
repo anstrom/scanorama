@@ -31,7 +31,7 @@ const (
 // *db.DeviceRepository satisfies this interface.
 type MDNSWriter interface {
 	// UpdateMDNSInfo saves what ip answered for the host. It returns false, and
-	// writes nothing, when the host no longer holds ip.
+	// writes nothing, when the host has left ip or a MAC conflict holds it.
 	UpdateMDNSInfo(ctx context.Context, hostID uuid.UUID, ip db.IPAddr, info db.MDNSInfo) (bool, error)
 }
 
@@ -352,7 +352,7 @@ func (e *MDNSEnricher) EnrichHosts(
 				return
 			}
 			if !saved {
-				e.logger.Info("mdns: answer dropped, the host no longer holds the probed address",
+				e.logger.Info("mdns: answer dropped, the host moved or has a pending MAC conflict",
 					"host_id", host.ID, "ip", host.IPAddress.String())
 				return
 			}

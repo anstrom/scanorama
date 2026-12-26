@@ -27,8 +27,8 @@ func NewSNMPRepository(db *DB) *SNMPRepository {
 // UpsertSNMPData inserts or replaces the SNMP data read from ip for a host. Nil
 // Interfaces mean they could not be read: the stored ones are kept.
 //
-// It returns false, and writes nothing, when the host no longer holds ip: the
-// data then belongs to another host or to none.
+// It returns false, and writes nothing, when the host has left ip or a pending
+// MAC conflict makes the answer unreliable.
 func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, ip string, d *HostSNMPData) (bool, error) {
 	if d.HostID == uuid.Nil {
 		return false, fmt.Errorf("host ID is required")

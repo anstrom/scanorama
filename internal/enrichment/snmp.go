@@ -201,7 +201,7 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 		return fmt.Errorf("snmp enrichment: upsert failed for %s: %w", target.IP, err)
 	}
 	if !saved {
-		e.logger.Info("snmp: answer dropped, the host no longer holds the probed address",
+		e.logger.Info("snmp: answer dropped, the host moved or has a pending MAC conflict",
 			"host_id", target.HostID, "ip", target.IP)
 		return nil
 	}

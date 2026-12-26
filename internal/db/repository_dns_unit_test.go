@@ -33,7 +33,7 @@ var dnsTestIP = IPAddr{IP: net.ParseIP("192.0.2.1")}
 // expectAddressHeld expects the host to still have dnsTestIP. The row lock keeps
 // it that way until the records are written.
 func expectAddressHeld(mock sqlmock.Sqlmock, hostID uuid.UUID) {
-	mock.ExpectQuery("SELECT 1 FROM hosts .+ NOT ip_vacated FOR SHARE").
+	mock.ExpectQuery("SELECT 1 FROM enrichment_host").
 		WithArgs(hostID, "192.0.2.1").
 		WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
 }
@@ -42,7 +42,7 @@ func TestDNSRepository_UpsertDNSRecords_CheckError(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT 1 FROM hosts").WillReturnError(fmt.Errorf("connection lost"))
+	mock.ExpectQuery("SELECT 1 FROM enrichment_host").WillReturnError(fmt.Errorf("connection lost"))
 	mock.ExpectRollback()
 
 	written, err := NewDNSRepository(db).UpsertDNSRecords(context.Background(), uuid.New(), dnsTestIP, nil)

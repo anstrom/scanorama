@@ -25,6 +25,9 @@ func TestStoreHostNSE_AddressChangedAfterLookup(t *testing.T) {
 		update string
 		kept   bool
 	}{
+		"pending conflict": {
+			`INSERT INTO host_mac_conflicts (host_id, reported_mac) VALUES ($1, '02:00:00:00:00:01')`, false,
+		},
 		"kept its address": {`UPDATE hosts SET status = 'up' WHERE id = $1`, true},
 		"moved":            {`UPDATE hosts SET ip_address = ip_address + 1 WHERE id = $1`, false},
 		"marked vacated":   {`UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, false},
@@ -61,7 +64,7 @@ func TestStoreHostNSE_AddressChangedAfterLookup(t *testing.T) {
 			require.NoError(t, err)
 			certs, err := repo.ListCertificates(ctx, id)
 			require.NoError(t, err)
-			const dropped = "no longer holds the scanned address"
+			const dropped = "the host moved or has a pending MAC conflict"
 			if tc.kept {
 				assert.Len(t, banners, 2)
 				assert.Len(t, certs, 2)
@@ -99,7 +102,7 @@ func TestStoreHostNSE_FailedWriteIsNotADrop(t *testing.T) {
 
 	assert.Equal(t, 2, strings.Count(logs.String(), "failed to upsert port banner"), logs.String())
 	assert.Equal(t, 1, strings.Count(logs.String(), "failed to upsert certificate"), logs.String())
-	assert.NotContains(t, logs.String(), "no longer holds")
+	assert.NotContains(t, logs.String(), "script output dropped")
 }
 
 // The address changes hands after the port batch commits but before NSE storage runs.

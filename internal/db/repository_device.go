@@ -293,8 +293,8 @@ type MDNSInfo struct {
 // UpdateMDNSInfo saves the answer of an mDNS lookup of ip. A partial one keeps
 // the fields observed before.
 //
-// It returns false, and writes nothing, when the host no longer holds ip: the
-// answer then belongs to another host or to none.
+// It returns false, and writes nothing, when the host has left ip or a pending
+// MAC conflict makes the answer unreliable.
 func (r *DeviceRepository) UpdateMDNSInfo(
 	ctx context.Context, hostID uuid.UUID, ip IPAddr, info MDNSInfo,
 ) (bool, error) {
@@ -302,6 +302,6 @@ func (r *DeviceRepository) UpdateMDNSInfo(
 		mdns_name = COALESCE(NULLIF($3, ''), mdns_name),
 		mdns_model = COALESCE(NULLIF($4, ''), mdns_model),
 		mdns_osxvers = COALESCE(NULLIF($5, ''), mdns_osxvers)
-		WHERE `+hostHoldsAddress("$1", "$2"), hostID, ip.String(), info.Name, info.Model, info.OSXVersion)
-	return anyRows(result, err, "update mdns info")
+		WHERE `+probeHostCondition, hostID, ip.String(), info.Name, info.Model, info.OSXVersion)
+	return anyRows(result, err, "set mDNS info")
 }

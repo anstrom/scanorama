@@ -52,8 +52,7 @@ func TestSNMPRepository_UpsertSNMPData_OK(t *testing.T) {
 
 func TestSNMPRepository_UpsertSNMPData_HostLeftTheAddress(t *testing.T) {
 	mockDB, mock := newMockDB(t)
-	mock.ExpectExec(`WITH held AS \(SELECT id FROM hosts WHERE id = \$1 AND ip_address = \$12::inet ` +
-		`AND NOT ip_vacated FOR SHARE\) INSERT INTO host_snmp_data`).
+	mock.ExpectExec(`WITH held AS \(SELECT enrichment_host\(\$1, \$12\) AS id\) INSERT INTO host_snmp_data`).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	saved, err := NewSNMPRepository(mockDB).UpsertSNMPData(
