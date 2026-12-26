@@ -597,14 +597,11 @@ func displayGroupsTable(groups []hostGroup) {
 
 	for i := range groups {
 		g := &groups[i]
-		desc := g.Description
-		if len(desc) > maxDescriptionLength {
-			desc = desc[:maxDescriptionLength] + "..."
-		}
 		_ = table.Append([]string{
 			g.ID,
 			g.Name,
-			desc,
+			// The "..." of a cut comes on top of the limit in this table.
+			cutText(g.Description, maxDescriptionLength, maxDescriptionLength),
 			g.Color,
 			fmt.Sprintf("%d", g.MemberCount),
 			g.CreatedAt,

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -855,4 +856,40 @@ func TestGroupsMemberChange_ErrorStatusHasNoHint(t *testing.T) {
 	assert.Equal(t, "Error: add hosts to group failed: <html>proxy</html>\n", got.stderr)
 	assert.NotContains(t, got.stderr, "may have been applied")
 	assert.NotContains(t, got.stderr, "scanorama groups members")
+}
+
+// TestGroupsListShortensDescriptionByCharacters checks that `groups list` keeps
+// maxDescriptionLength characters of a long description, whole (#1981).
+func TestGroupsListShortensDescriptionByCharacters(t *testing.T) {
+	for name, tc := range map[string]struct{ description, want string }{
+		"two-byte at the limit": {
+			strings.Repeat("ø", maxDescriptionLength),
+			strings.Repeat("ø", maxDescriptionLength),
+		},
+		"byte cut would split a character": {
+			"a" + strings.Repeat("ø", maxDescriptionLength),
+			"a" + strings.Repeat("ø", maxDescriptionLength-1) + "...",
+		},
+		"ASCII over the limit": {
+			strings.Repeat("a", maxDescriptionLength+1),
+			strings.Repeat("a", maxDescriptionLength) + "...",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				assert.NoError(t, json.NewEncoder(w).Encode(groupsListResponse{
+					Groups: []hostGroup{{ID: "g1", Name: "lab", Description: tc.description}},
+					Total:  1,
+				}))
+			}))
+			t.Cleanup(srv.Close)
+			useServerEnv(t, srv.URL, "")
+
+			out := captureStdout(t, func() { require.NoError(t, executeGroupsList()) })
+
+			assert.True(t, utf8.ValidString(out), "output must be valid UTF-8")
+			assert.Contains(t, out, " "+tc.want+" ")
+		})
+	}
 }

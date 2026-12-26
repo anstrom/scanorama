@@ -525,7 +525,7 @@ func displayScheduledJobs(jobs []ScheduledJob) {
 		}
 
 		fmt.Printf("%-20s %-12s %-15s %-8s %-22s %s\n",
-			truncateString(job.Name, maxJobNameLength),
+			truncateText(job.Name, maxJobNameLength),
 			job.JobType,
 			job.CronExpr,
 			activeStr,
@@ -571,13 +571,6 @@ func getNextRunTime(cronExpr string) time.Time {
 		return time.Time{}
 	}
 	return schedule.Next(time.Now())
-}
-
-func truncateString(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen-3] + "..."
 }
 
 // fetchServerNextRun asks the server when the schedule fires next. It returns
