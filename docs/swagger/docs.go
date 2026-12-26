@@ -3378,7 +3378,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address, hostname and DNS zone names (records and CNAME aliases)",
+                        "description": "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
                         "name": "search",
                         "in": "query"
                     },

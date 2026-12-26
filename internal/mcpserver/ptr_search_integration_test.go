@@ -1,0 +1,78 @@
+//go:build integration
+
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// A PTR record is searched as it is shown: trimmed, and not at all when blank.
+// The bulk changes select hosts by the same search, so it must not match a
+// host by whitespace nobody sees.
+func TestPTRSearch_WhitespaceSelectsNoHosts(t *testing.T) {
+	database, handler := liveAPI(t)
+	ctx := context.Background()
+	for ip, ptr := range map[string]string{
+		"192.0.2.10": "   ",
+		"192.0.2.11": "\t\u00a0",
+		"192.0.2.12": "  pad.example.com  ",
+	} {
+		id := uuid.New()
+		_, err := database.ExecContext(ctx,
+			`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2::inet, 'up')`, id, ip)
+		require.NoError(t, err)
+		_, err = database.ExecContext(ctx,
+			`INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, 'PTR', $2)`, id, ptr)
+		require.NoError(t, err)
+	}
+	request := func(method, path, search, body string) map[string]any {
+		t.Helper()
+		var reader io.Reader = http.NoBody
+		if body != "" {
+			reader = strings.NewReader(body)
+		}
+		req := httptest.NewRequest(method, "/api/v1"+path+"?"+url.Values{"search": {search}}.Encode(), reader)
+		req.Header.Set("X-API-Key", testKey)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		return raw
+	}
+
+	for _, tc := range []struct {
+		search string
+		want   int
+	}{
+		{" ", 0}, {"\t", 0}, {"\u00a0", 0}, {" pad", 0}, {"example.com ", 0}, {"pad.example.com", 1},
+	} {
+		listed, ok := request(http.MethodGet, "/hosts", tc.search, "")["data"].([]any)
+		require.True(t, ok)
+		assert.Len(t, listed, tc.want, "list %q", tc.search)
+		for path, change := range map[string]string{
+			"/hosts/bulk/device-type": `"device_type":"nas"`,
+			"/hosts/bulk/os":          `"family":"Embedded"`,
+		} {
+			done := request(http.MethodPost, path, tc.search, `{"all_matching":true,`+change+`}`)
+			assert.EqualValues(t, tc.want, done["updated"], "%s %q", path, tc.search)
+		}
+	}
+
+	var changed []string
+	require.NoError(t, database.SelectContext(ctx, &changed,
+		`SELECT host(ip_address) FROM hosts WHERE device_type_source = 'manual' OR os_family = 'Embedded'`))
+	assert.Equal(t, []string{"192.0.2.12"}, changed)
+}
