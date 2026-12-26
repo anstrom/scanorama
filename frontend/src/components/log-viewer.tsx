@@ -186,8 +186,9 @@ export function LogViewer() {
     isError,
     hasNextPage,
     fetchNextPage,
-    isFetchingNextPage,
     isFetchNextPageError,
+    fetchStatus,
+    refetch,
   } = useLogs(
     {
       levels:
@@ -263,10 +264,14 @@ export function LogViewer() {
     return restData?.pages.flatMap((page) => page.data) ?? [];
   }, [showLiveEntries, wsEntries, restData, selectedLevels, debouncedSearch]);
 
+  // Offline, a request waits as "paused", which the isFetching flags leave out.
+  const isRequesting = fetchStatus !== "idle";
   // Also when a refetch failed and an earlier response is still shown. A failure
   // to load more is reported beside its button instead.
   const loadFailed = !showLiveEntries && isError && !isFetchNextPageError;
-  const hasMore = !isLive && hasNextPage;
+  // Not after a failed refetch: loading another page would succeed or fail on its
+  // own and take the warning with it, leaving old entries to look current.
+  const hasMore = !isLive && hasNextPage && !loadFailed;
 
   // ── Expand/collapse attrs ─────────────────────────────────────────────────────────────────────────────
 
@@ -363,11 +368,25 @@ export function LogViewer() {
       </div>
 
       {loadFailed && (
-        <p role="alert" className="text-xs text-danger">
-          {restData === undefined
-            ? "Failed to load log entries."
-            : "Failed to load log entries. What is shown may be out of date."}
-        </p>
+        <div className="flex items-center gap-2 text-xs">
+          <p role="alert" className="text-danger">
+            {restData === undefined
+              ? "Failed to load log entries."
+              : "Failed to load log entries. What is shown may be out of date."}
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            disabled={isRequesting}
+            className={cn(
+              "px-2 py-0.5 rounded border border-border shrink-0",
+              "text-text-secondary hover:text-text-primary hover:bg-surface-raised",
+              "transition-colors disabled:opacity-50",
+            )}
+          >
+            Retry
+          </button>
+        </div>
       )}
 
       {/* Log entries list */}
@@ -415,8 +434,10 @@ export function LogViewer() {
       {hasMore && (
         <div className="flex items-center justify-center gap-2 pt-1">
           <button
-            onClick={() => void fetchNextPage()}
-            disabled={isFetchingNextPage}
+            // Loading more would cancel an unfinished refetch, and with it the
+            // warning that refetch may end in.
+            onClick={() => void fetchNextPage({ cancelRefetch: false })}
+            disabled={isRequesting}
             className={cn(
               "px-3 py-1 text-xs rounded border border-border",
               "text-text-secondary hover:text-text-primary hover:bg-surface-raised",
