@@ -584,8 +584,7 @@ func (r *APIKeyRepository) updateLastUsed(keyID string) {
 	_, err := r.db.Exec(query, time.Now().UTC(), keyID)
 	if err != nil {
 		// Log error but don't fail the authentication
-		// In production, you might want to use a proper logger here
-		fmt.Printf("Warning: Failed to update last_used_at for API key %s: %v\n", keyID, err)
+		logging.Warn("failed to update last_used_at for API key", "key_id", keyID, "error", err)
 	}
 }
 
