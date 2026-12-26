@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"net"
 	"testing"
 
 	"github.com/google/uuid"
@@ -49,5 +50,24 @@ func TestVacatedHostsAreNotScanTargets_Integration(t *testing.T) {
 			ScheduledScanFilter{Networks: []string{network}})
 		require.NoError(t, err)
 		assert.Equal(t, []uuid.UUID{holder}, ids(hosts))
+	})
+
+	t.Run("HostHoldsAddress", func(t *testing.T) {
+		repo := NewSchedulerRepository(database)
+		for _, tc := range []struct {
+			name string
+			id   uuid.UUID
+			ip   string
+			want bool
+		}{
+			{"holder", holder, ip, true},
+			{"vacated", vacated, ip, false},
+			{"moved to another address", holder, "198.51.100.201", false},
+			{"deleted", uuid.New(), ip, false},
+		} {
+			got, err := repo.HostHoldsAddress(ctx, tc.id, IPAddr{IP: net.ParseIP(tc.ip)})
+			require.NoError(t, err, tc.name)
+			assert.Equal(t, tc.want, got, tc.name)
+		}
 	})
 }
