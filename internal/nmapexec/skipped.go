@@ -53,13 +53,28 @@ type SkippedTarget struct {
 	Reason string
 }
 
-// Skipped is what nmap rejected in one run.
+// Skipped counts targets left out before or during an nmap run.
 type Skipped struct {
 	// Targets lists the rejected targets, at most maxSkippedTargets. Never nil.
 	Targets []SkippedTarget
 	// Total counts every rejected target, including those not listed. Targets
 	// that differ only in their netmask count once.
 	Total int
+}
+
+// Add counts a skipped target and keeps the list bounded.
+func (s *Skipped) Add(target SkippedTarget) {
+	s.Total++
+	if len(s.Targets) < maxSkippedTargets {
+		s.Targets = append(s.Targets, target)
+	}
+}
+
+// Merge includes the other count even if its list was already truncated.
+func (s *Skipped) Merge(other Skipped) {
+	s.Total += other.Total
+	room := maxSkippedTargets - len(s.Targets)
+	s.Targets = append(s.Targets, other.Targets[:min(room, len(other.Targets))]...)
 }
 
 // SkippedTargets finds the targets nmap rejected in the warnings Run
@@ -77,10 +92,7 @@ func SkippedTargets(warnings []string) Skipped {
 			continue
 		}
 		seen[target] = true
-		skipped.Total++
-		if len(skipped.Targets) < maxSkippedTargets {
-			skipped.Targets = append(skipped.Targets, SkippedTarget{Target: cleanTarget(target), Reason: reason})
-		}
+		skipped.Add(SkippedTarget{Target: cleanTarget(target), Reason: reason})
 	}
 	return skipped
 }

@@ -1354,9 +1354,10 @@ func (s *SmartScanService) createAndQueueScan(
 	src := source
 
 	input := db.CreateScanInput{
-		Name:     scanName,
-		Targets:  []string{ip},
-		ScanType: stage.ScanType,
+		Name:          scanName,
+		Targets:       []string{ip},
+		TargetHostIDs: map[string]uuid.UUID{ip: host.ID},
+		ScanType:      stage.ScanType,
 		// Stored profiles and settings may hold empty entries; record what runs.
 		Ports:       scanning.CompactPortList(stage.Ports),
 		OSDetection: stage.OSDetection,

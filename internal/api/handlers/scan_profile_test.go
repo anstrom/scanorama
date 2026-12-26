@@ -32,12 +32,14 @@ func TestScanHandler_CreateScan_ProfileOnly(t *testing.T) {
 	defer ctrl.Finish()
 
 	id := uuid.New()
+	hostID := uuid.New()
 	store.EXPECT().
 		CreateScan(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
 			require.NotNil(t, in.ProfileID)
 			assert.Equal(t, "linux-server", *in.ProfileID)
 			assert.True(t, in.ExcludeSlow)
+			assert.Equal(t, map[string]uuid.UUID{"10.0.0.1": hostID}, in.TargetHostIDs)
 			assert.Empty(t, in.ScanType, "scan_type is left for the profile to fill")
 			assert.Empty(t, in.Ports, "ports are left for the profile to fill")
 			assert.False(t, in.OSDetectionSet, "os_detection was not sent")
@@ -47,7 +49,8 @@ func TestScanHandler_CreateScan_ProfileOnly(t *testing.T) {
 			return scan, nil
 		})
 
-	w := postScan(t, h, `{"name":"S","targets":["10.0.0.1"],"profile_id":"linux-server","exclude_slow":true}`)
+	w := postScan(t, h, `{"name":"S","targets":["10.0.0.1"],"profile_id":"linux-server","exclude_slow":true,
+ "target_host_ids":{"10.0.0.1":"`+hostID.String()+`"}}`)
 
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var raw map[string]any

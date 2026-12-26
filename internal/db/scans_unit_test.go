@@ -1963,3 +1963,13 @@ func TestRecordHostTiming(t *testing.T) {
 	require.ErrorContains(t, repo.RecordHostTiming(context.Background(), job, host, 10000, 0), "record host timing")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestLoadScanTargets(t *testing.T) {
+	var scan Scan
+	const cidr = "192.0.2.0/24"
+	require.NoError(t, scan.loadTargets("{}", cidr))
+	require.Equal(t, []string{cidr}, scan.Targets)
+	require.Nil(t, scan.TargetHostIDs)
+	require.Error(t, scan.loadTargets(`{"scan_targets":["192.0.2.1"],"target_host_ids":{"192.0.2.1":"invalid"}}`, cidr))
+	require.Error(t, scan.loadTargets(fmt.Sprintf(`{"target_host_ids":{"192.0.2.1":%q}}`, uuid.New()), cidr))
+}

@@ -538,12 +538,17 @@ func (t *tools) startHostScan(ctx context.Context, _ *mcp.CallToolRequest, in St
 		return nil, nil, fmt.Errorf("this host is gone: %s is only its last known address and may belong to "+
 			"another device by now, so nothing was scanned", h.IPAddress)
 	}
+	hostID, err := uuid.Parse(in.HostID)
+	if err != nil {
+		return nil, nil, err
+	}
 	profile := in.ProfileID
 	var scan handlers.ScanResponse
 	err = t.c.send(ctx, http.MethodPost, "/scans", handlers.ScanRequest{
-		Name:      "Assistant scan: " + h.IPAddress,
-		Targets:   []string{h.IPAddress},
-		ProfileID: &profile,
+		Name:          "Assistant scan: " + h.IPAddress,
+		Targets:       []string{h.IPAddress},
+		TargetHostIDs: map[string]uuid.UUID{h.IPAddress: hostID},
+		ProfileID:     &profile,
 	}, &scan)
 	if err != nil {
 		return nil, nil, err

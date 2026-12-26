@@ -62,6 +62,9 @@ func (h *ScanHandler) SetScanDispatcher(d ScanEnqueuer) {
 // With ProfileID set, ScanType, Ports and OSDetection are optional overrides;
 // omitted ones take the profile's values (see services.ScanService.CreateScan).
 type ScanRequest struct {
+	// TargetHostIDs maps selected target IPs to host IDs on creation. The worker
+	// skips an IP if that host no longer holds it when the scan starts.
+	TargetHostIDs map[string]uuid.UUID `json:"target_host_ids,omitempty"`
 	// ExcludeSlow omits known slow targets for this scan only, on creation.
 	ExcludeSlow bool `json:"exclude_slow,omitempty"`
 	// Name and Targets are required on create; an update may omit them.
@@ -112,9 +115,9 @@ type ScanResponse struct {
 	// OS fingerprint databases its results come from. Omitted for a scan that
 	// did not record it.
 	NmapVersion *string `json:"nmap_version,omitempty" example:"7.94SVN"`
-	// SkippedTargets are the targets nmap rejected, and why, in a scan that
-	// scanned others: a name that does not resolve, or an address nmap cannot
-	// use. The list is limited to 100; SkippedTargetCount counts every one.
+	// SkippedTargets lists selected hosts that no longer held their addresses
+	// and targets nmap rejected during a scan of the remaining targets.
+	// The list is limited to 100. SkippedTargetCount counts every one.
 	SkippedTargets     []db.SkippedTarget `json:"skipped_targets"`
 	SkippedTargetCount int                `json:"skipped_target_count"`
 }
@@ -769,14 +772,15 @@ func (h *ScanHandler) getScanFilters(r *http.Request) db.ScanFilters {
 func (h *ScanHandler) requestToCreateScan(req *ScanRequest) db.CreateScanInput {
 	src := db.ScanSourceAPI
 	input := db.CreateScanInput{
-		Name:        req.Name,
-		Description: req.Description,
-		Targets:     req.Targets,
-		ExcludeSlow: req.ExcludeSlow,
-		ScanType:    req.ScanType,
-		Ports:       req.Ports,
-		ProfileID:   req.ProfileID,
-		Source:      &src,
+		Name:          req.Name,
+		Description:   req.Description,
+		Targets:       req.Targets,
+		TargetHostIDs: req.TargetHostIDs,
+		ExcludeSlow:   req.ExcludeSlow,
+		ScanType:      req.ScanType,
+		Ports:         req.Ports,
+		ProfileID:     req.ProfileID,
+		Source:        &src,
 	}
 	if req.OSDetection != nil {
 		input.OSDetection = *req.OSDetection

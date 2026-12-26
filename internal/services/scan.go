@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -268,6 +269,12 @@ func (s *ScanService) CreateScan(ctx context.Context, input db.CreateScanInput) 
 		return nil, err
 	}
 	input.Targets = CanonicalTargets(input.Targets)
+	for ip, id := range input.TargetHostIDs {
+		if net.ParseIP(ip) == nil || id == uuid.Nil || !slices.Contains(input.Targets, ip) {
+			return nil, errors.NewScanError(errors.CodeValidation,
+				"target_host_ids must map target IP addresses to host IDs")
+		}
+	}
 	if input.ExcludeSlow {
 		if err := s.excludeSlowTargets(ctx, &input); err != nil {
 			return nil, err

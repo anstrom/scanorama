@@ -4595,6 +4595,13 @@ export interface components {
             scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
             schedule_id?: string;
             tags?: string[];
+            /**
+             * @description TargetHostIDs maps selected target IPs to host IDs on creation. The worker
+             *     skips an IP if that host no longer holds it when the scan starts.
+             */
+            target_host_ids?: {
+                [key: string]: string;
+            };
             targets?: string[];
         };
         "handlers.ScanResponse": {
@@ -4631,9 +4638,9 @@ export interface components {
             schedule_id?: string;
             skipped_target_count?: number;
             /**
-             * @description SkippedTargets are the targets nmap rejected, and why, in a scan that
-             *     scanned others: a name that does not resolve, or an address nmap cannot
-             *     use. The list is limited to 100; SkippedTargetCount counts every one.
+             * @description SkippedTargets lists selected hosts that no longer held their addresses
+             *     and targets nmap rejected during a scan of the remaining targets.
+             *     The list is limited to 100. SkippedTargetCount counts every one.
              */
             skipped_targets?: components["schemas"]["db.SkippedTarget"][];
             /**

@@ -14928,6 +14928,13 @@
                         "type": "string"
                     }
                 },
+                "target_host_ids": {
+                    "description": "TargetHostIDs maps selected target IPs to host IDs on creation. The worker\nskips an IP if that host no longer holds it when the scan starts.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "targets": {
                     "type": "array",
                     "minItems": 1,
@@ -15021,7 +15028,7 @@
                     "type": "integer"
                 },
                 "skipped_targets": {
-                    "description": "SkippedTargets are the targets nmap rejected, and why, in a scan that\nscanned others: a name that does not resolve, or an address nmap cannot\nuse. The list is limited to 100; SkippedTargetCount counts every one.",
+                    "description": "SkippedTargets lists selected hosts that no longer held their addresses\nand targets nmap rejected during a scan of the remaining targets.\nThe list is limited to 100. SkippedTargetCount counts every one.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/db.SkippedTarget"

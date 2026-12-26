@@ -58,6 +58,7 @@ func TestQueueBatch_SkipsVacatedHosts(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var targets []string
+			owners := map[string]uuid.UUID{holder.IPAddress.String(): holder.ID, other.IPAddress.String(): other.ID}
 			svc := newDedupeSvc(t, &fakeScanJobs{}, hosts...)
 			for _, h := range hosts {
 				h.DeviceType = strPtr("unknown")
@@ -72,6 +73,7 @@ func TestQueueBatch_SkipsVacatedHosts(t *testing.T) {
 			svc.scanRepo = &mockSmartScanRepo{
 				createScanFn: func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
 					targets = append(targets, in.Targets...)
+					assert.Equal(t, owners[in.Targets[0]], in.TargetHostIDs[in.Targets[0]])
 					return &db.Scan{ID: uuid.New()}, nil
 				},
 			}

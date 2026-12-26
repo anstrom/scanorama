@@ -2909,13 +2909,14 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).Return([]*db.Host{host}, int64(1), nil)
 		netSvc.EXPECT().ApplicableExclusions(gomock.Any(), []string{host.IPAddress.String()}).Return(nil, nil)
 		scanSvc.EXPECT().CreateScan(gomock.Any(), db.CreateScanInput{
-			Name:        "Network scan: Office (10.0.0.0/24, 1 active host)",
-			Targets:     []string{"10.0.0.5"},
-			ScanType:    "connect",
-			Ports:       "1-1024",
-			OSDetection: false,
-			NetworkID:   &netID,
-			Source:      &apiSource,
+			Name:          "Network scan: Office (10.0.0.0/24, 1 active host)",
+			Targets:       []string{"10.0.0.5"},
+			TargetHostIDs: map[string]uuid.UUID{"10.0.0.5": host.ID},
+			ScanType:      "connect",
+			Ports:         "1-1024",
+			OSDetection:   false,
+			NetworkID:     &netID,
+			Source:        &apiSource,
 		}).Return(scan, nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
@@ -3031,12 +3032,13 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 		netSvc.EXPECT().ApplicableExclusions(gomock.Any(), []string{"10.0.1.5", "10.0.1.130", "10.0.1.250"}).
 			Return(db.ParseExclusionList([]string{"10.0.1.128/28", "10.0.1.250/32"}), nil)
 		scanSvc.EXPECT().CreateScan(gomock.Any(), db.CreateScanInput{
-			Name:      "Network scan: Office (10.0.1.0/24, 1 active host)",
-			Targets:   []string{"10.0.1.5"},
-			ScanType:  "connect",
-			Ports:     "1-1024",
-			NetworkID: &netID,
-			Source:    &apiSource,
+			Name:          "Network scan: Office (10.0.1.0/24, 1 active host)",
+			Targets:       []string{"10.0.1.5"},
+			TargetHostIDs: map[string]uuid.UUID{"10.0.1.5": hosts[0].ID},
+			ScanType:      "connect",
+			Ports:         "1-1024",
+			NetworkID:     &netID,
+			Source:        &apiSource,
 		}).Return(&db.Scan{ID: uuid.New(), Name: "Network scan: Office (10.0.1.0/24, 1 active host)",
 			Targets: []string{"10.0.1.5"}, Status: "pending"}, nil)
 
@@ -3156,13 +3158,14 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 		// The critical assertion: NetworkID must equal the UUID extracted from
 		// the URL path — it must NOT be nil (the bug this change fixes).
 		scanSvc.EXPECT().CreateScan(gomock.Any(), db.CreateScanInput{
-			Name:        "Network scan: Production (172.16.0.0/24, 1 active host)",
-			Targets:     []string{"172.16.0.10"},
-			ScanType:    "connect",
-			Ports:       "1-1024",
-			OSDetection: false,
-			NetworkID:   &netID,
-			Source:      &apiSource,
+			Name:          "Network scan: Production (172.16.0.0/24, 1 active host)",
+			Targets:       []string{"172.16.0.10"},
+			TargetHostIDs: map[string]uuid.UUID{"172.16.0.10": host.ID},
+			ScanType:      "connect",
+			Ports:         "1-1024",
+			OSDetection:   false,
+			NetworkID:     &netID,
+			Source:        &apiSource,
 		}).Return(scan, nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
