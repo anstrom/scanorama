@@ -197,7 +197,8 @@ func (r *GroupRepository) UpdateGroup(ctx context.Context, id uuid.UUID, input U
 	}
 
 	if len(setParts) == 0 {
-		return nil, fmt.Errorf("no fields to update")
+		return nil, errors.NewScanError(errors.CodeValidation,
+			"no fields to update: send name, description or color")
 	}
 
 	setParts = append(setParts, "updated_at = NOW()")

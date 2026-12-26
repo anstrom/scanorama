@@ -269,6 +269,7 @@ func TestGroupRepository_UpdateGroup_NoFields(t *testing.T) {
 		UpdateGroupInput{})
 
 	require.Error(t, err)
+	assert.True(t, errors.IsCode(err, errors.CodeValidation), "expected validation error, got: %v", err)
 	assert.Contains(t, err.Error(), "no fields")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
