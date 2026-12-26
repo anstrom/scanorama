@@ -205,3 +205,36 @@ func TestUpsertForScan_NewHostHostnameSource(t *testing.T) {
 	assert.Equal(t, nameAndSource{"target.example.com", ""}, storedName(t, database, named))
 	assert.Equal(t, nameAndSource{}, storedName(t, database, unnamed))
 }
+
+// A hostname entered through the API is recorded as manual, also over a PTR
+// name, and clearing it clears the source.
+func TestUserHostnameSource(t *testing.T) {
+	database := connectTestDB(t)
+	repo := NewHostRepository(database)
+	ctx := context.Background()
+
+	ip := hostnameTestIP(t, database)
+	created, err := repo.CreateHost(ctx, CreateHostInput{IPAddress: ip.String(), Hostname: "typed.example.com"})
+	require.NoError(t, err)
+	assert.Equal(t, nameAndSource{"typed.example.com", "manual"}, nameOf(created))
+
+	ip = hostnameTestIP(t, database)
+	created, err = repo.CreateHost(ctx, CreateHostInput{IPAddress: ip.String()})
+	require.NoError(t, err)
+	assert.Equal(t, nameAndSource{}, nameOf(created))
+
+	id, _ := addNamedHost(t, database, nameAndSource{"ptr.example.com", "ptr"})
+	notes := "rack 4"
+	updated, err := repo.UpdateHost(ctx, id, UpdateHostInput{Notes: &notes})
+	require.NoError(t, err)
+	assert.Equal(t, nameAndSource{"ptr.example.com", "ptr"}, nameOf(updated), "an edit of another field")
+
+	typed, empty := "typed.example.com", ""
+	updated, err = repo.UpdateHost(ctx, id, UpdateHostInput{Hostname: &typed})
+	require.NoError(t, err)
+	assert.Equal(t, nameAndSource{typed, "manual"}, nameOf(updated))
+
+	updated, err = repo.UpdateHost(ctx, id, UpdateHostInput{Hostname: &empty})
+	require.NoError(t, err)
+	assert.Equal(t, nameAndSource{}, nameOf(updated))
+}

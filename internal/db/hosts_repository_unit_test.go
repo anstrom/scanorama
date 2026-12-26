@@ -462,7 +462,7 @@ func TestUpdateHost_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
 			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
-		mock.ExpectExec(`UPDATE hosts SET hostname = NULL WHERE id = \$1`).
+		mock.ExpectExec(`UPDATE hosts SET hostname = NULL, hostname_source = NULL WHERE id = \$1`).
 			WithArgs(id).
 			WillReturnError(fmt.Errorf("stop after update"))
 		mock.ExpectRollback()
@@ -478,8 +478,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
 			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
-		mock.ExpectExec(`UPDATE hosts SET hostname = \$1 WHERE id = \$2`).
-			WithArgs(hostname, id).
+		mock.ExpectExec(`UPDATE hosts SET hostname = \$1, hostname_source = \$2 WHERE id = \$3`).
+			WithArgs(hostname, "manual", id).
 			WillReturnError(fmt.Errorf("stop after update"))
 		mock.ExpectRollback()
 
@@ -528,8 +528,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
 			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 		mock.ExpectExec(
-			`UPDATE hosts SET hostname = \$1, notes = \$2 WHERE id = \$3`).
-			WithArgs(hostname, notes, id).
+			`UPDATE hosts SET hostname = \$1, hostname_source = \$2, notes = \$3 WHERE id = \$4`).
+			WithArgs(hostname, "manual", notes, id).
 			WillReturnError(fmt.Errorf("stop after update"))
 		mock.ExpectRollback()
 

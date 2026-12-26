@@ -678,6 +678,10 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	}
 
 	addStr(filterFieldHostname, input.Hostname)
+	// A hostname a user enters stays when DNS enrichment and scans find another.
+	if input.Hostname != "" {
+		addStr("hostname_source", HostnameSourceManual)
+	}
 	addStr(filterFieldVendor, input.Vendor)
 	addStr(filterFieldOSFamily, input.OSFamily)
 	addStr("os_name", input.OSName)
@@ -1065,6 +1069,14 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 	}
 
 	addClearableStr(filterFieldHostname, input.Hostname)
+	// A hostname a user saves stays when DNS enrichment and scans find another.
+	if input.Hostname != nil {
+		source := HostnameSourceManual
+		if *input.Hostname == "" {
+			source = ""
+		}
+		addClearableStr("hostname_source", &source)
+	}
 	addClearableStr("notes", input.Notes)
 	addClearableStr("vip_reason", input.VIPReason)
 	if input.IsVIP != nil {

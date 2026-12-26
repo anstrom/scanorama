@@ -4427,7 +4427,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Partially update a host. Only fields present in the body are changed; send an empty hostname or\nnotes to clear it.",
+                "description": "Partially update a host. Only fields present in the body are changed; send an empty hostname or\nnotes to clear it. Scans and DNS enrichment keep a hostname set here until it is cleared.",
                 "consumes": [
                     "application/json"
                 ],
