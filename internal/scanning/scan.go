@@ -972,7 +972,7 @@ func storeScanResults(
 	enrichers := []func(){
 		func() { runBannerEnrichment(database, observations) },
 		func() { runSNMPEnrichment(database, observations, config) },
-		func() { runNSEDataStorage(database, observations) },
+		func() { runNSEDataStorage(database, storedHosts, observations) },
 		func() { runDNSEnrichment(database, storedHosts) },
 		func() { runMDNSEnrichment(database, storedHosts) },
 	}

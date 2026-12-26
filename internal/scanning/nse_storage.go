@@ -17,7 +17,8 @@ const nseStorageTimeout = 2 * time.Minute
 // runNSEDataStorage writes NSE script data from the scan result into the
 // port_banners and certificates tables. Runs as a best-effort background
 // goroutine after every scan — errors are logged but never propagated.
-func runNSEDataStorage(database *db.DB, hosts []Host) {
+// stored and observations are the matching slices returned by storeHostResults.
+func runNSEDataStorage(database *db.DB, stored []*db.Host, observations []Host) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Error("panic in NSE storage goroutine", "error", r)
@@ -27,29 +28,18 @@ func runNSEDataStorage(database *db.DB, hosts []Host) {
 	ctx, cancel := context.WithTimeout(context.Background(), nseStorageTimeout)
 	defer cancel()
 
-	hostRepo := db.NewHostRepository(database)
 	bannerRepo := db.NewBannerRepository(database)
 
-	for i := range hosts {
-		h := &hosts[i]
+	for i := range observations {
+		h := &observations[i]
 		if h.Status != "up" {
 			continue
 		}
-		if !hasNSEData(h) {
+		if !hasNSEData(h) || net.ParseIP(h.Address) == nil {
 			continue
 		}
 
-		ip := net.ParseIP(h.Address)
-		if ip == nil {
-			continue
-		}
-		dbHost, err := hostRepo.GetByIP(ctx, db.IPAddr{IP: ip})
-		if err != nil {
-			logging.Warn("nse storage: host not found by IP", "ip", h.Address, "error", err)
-			continue
-		}
-
-		storeHostNSE(ctx, bannerRepo, dbHost.ID, h)
+		storeHostNSE(ctx, bannerRepo, stored[i].ID, h)
 	}
 }
 
