@@ -2,6 +2,8 @@
 
 # Tests the git hooks in a scratch repository, with make, npm and npx replaced
 # by stubs that record their calls.
+# The single-quoted stub bodies expand when the stub runs, not here.
+# shellcheck disable=SC2016
 
 set -euo pipefail
 
@@ -124,5 +126,79 @@ printf '#!/bin/sh\necho worktree >>"$CALLS"\n' >"$wt/.githooks/commit-msg"
 check "worktree runs its own commit-msg" "worktree" "$(cat "$CALLS")"
 printf '#!/bin/sh\ncat >>"$CALLS"\n' >"$wt/.githooks/pre-push"
 check "worktree runs its own pre-push, with stdin" "refs/heads/x $first refs/heads/x $zero" "$(pre_push "$first")"
+
+# pre-commit takes gofmt from the toolchain go.mod pins and also finds
+# golangci-lint in Go's bin directory. go, gofmt and golangci-lint are stubs.
+tools=$tmp/tools
+gobin=$tmp/gopath/bin
+mkdir -p "$tools" "$tmp/goroot/bin" "$gobin" "$tmp/sys"
+for t in basename bash cat dirname env git grep sed; do
+    ln -s "$(command -v "$t")" "$tmp/sys/$t"
+done
+# stub FILE BODY: an executable shell script.
+stub() {
+    printf '#!/bin/sh\n%s\n' "$2" >"$1"
+    chmod +x "$1"
+}
+stub "$tools/go" 'case "$*" in
+"env GOROOT") [ "$GOTOOLCHAIN" = go1.2.3 ] && echo "'"$tmp"'/goroot" ;;
+"env GOBIN") echo "$STUB_GOBIN" ;;
+"env GOPATH") echo "'"$tmp"'/gopath:/elsewhere" ;;
+*) exit 1 ;;
+esac'
+stub "$tools/gofmt" 'echo path-gofmt >>"$CALLS"; echo bad.go'
+stub "$tmp/goroot/bin/gofmt" 'echo "pinned-gofmt $*" >>"$CALLS"; printf "%s" "$UNFORMATTED"'
+# The make stub runs the real lint script, as the lint target does.
+stub "$tools/make" 'if [ "$*" = lint ]; then exec ./scripts/golangci-lint.sh run ./...; fi'
+
+git -C "$main" checkout -q main
+cp "$repo"/.githooks/* "$main/.githooks/"
+cp "$repo/scripts/gofmt.sh" "$repo/scripts/golangci-lint.sh" "$main/scripts/"
+mkdir -p "$main/.github/workflows"
+cp "$repo/.github/workflows/main.yml" "$main/.github/workflows/"
+printf 'module x\n\ngo 1.2.0\n\ntoolchain go1.2.3\n' >"$main/go.mod"
+
+# pre_commit: runs the hook with only the stubs and basic tools on PATH. Prints
+# the output, then the calls made and, when the hook fails, "refused".
+pre_commit() {
+    local refused=
+    : >"$CALLS"
+    (cd "$main" && PATH=$tools:$tmp/sys ./.githooks/pre-commit) >"$tmp/out" 2>&1 || refused=refused
+    { cat "$CALLS"; echo "$refused"; } | sed '/^$/d' | paste -sd, -
+}
+export UNFORMATTED='' STUB_GOBIN=''
+stub_lint() { stub "$1/golangci-lint" "echo $2 >>\"\$CALLS\""; }
+
+stub_lint "$gobin" gopath-lint
+check "pinned gofmt, not the one on PATH; lint found in GOPATH/bin" \
+    "pinned-gofmt -s -l .,gopath-lint" "$(pre_commit)"
+UNFORMATTED=$'a.go\n'
+check "pinned gofmt's finding refuses the commit" "pinned-gofmt -s -l .,refused" "$(pre_commit)"
+UNFORMATTED=''
+mkdir "$tmp/gobin"
+stub_lint "$tmp/gobin" gobin-lint
+STUB_GOBIN=$tmp/gobin
+check "lint found in GOBIN" "pinned-gofmt -s -l .,gobin-lint" "$(pre_commit)"
+stub_lint "$tools" path-lint
+check "lint on PATH comes first" "pinned-gofmt -s -l .,path-lint" "$(pre_commit)"
+printf 'module x\n\ngo 1.2.3\n' >"$main/go.mod"
+check "no toolchain line pins the go line" "pinned-gofmt -s -l .,path-lint" "$(pre_commit)"
+printf 'module x\n' >"$main/go.mod"
+check "neither line refuses without running any gofmt" "refused" "$(pre_commit)"
+check "and says why" "no toolchain or go line read from go.mod: cannot tell which gofmt to run" \
+    "$(grep 'cannot tell which gofmt' "$tmp/out")"
+printf 'module x\n\ngo 1.2.0\n\ntoolchain go1.2.3\n' >"$main/go.mod"
+rm "$tools/golangci-lint" "$tmp/gobin/golangci-lint" "$gobin/golangci-lint"
+STUB_GOBIN=''
+check "no golangci-lint refuses the commit" "pinned-gofmt -s -l .,refused" "$(pre_commit)"
+version=$(sed -n '/golangci-lint-action/,/version:/s/^ *version: *\(v[0-9.]*\).*/\1/p' "$repo/.github/workflows/main.yml")
+check "and says what to install" \
+    "golangci-lint not found on PATH or in $gobin: run 'make dev-setup' to install $version" \
+    "$(grep 'golangci-lint not found' "$tmp/out")"
+printf 'module x\n\ngo 1.2.0\n\ntoolchain go9.9.9\n' >"$main/go.mod"
+check "unavailable toolchain refuses without running any gofmt" "refused" "$(pre_commit)"
+check "and says the commit is refused" \
+    "❌ gofmt from the Go toolchain in go.mod could not be run or failed; commit refused." \
+    "$(grep 'commit refused' "$tmp/out")"
 
 [ "$failures" -eq 0 ] || exit 1
