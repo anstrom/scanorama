@@ -5,9 +5,10 @@ import "time"
 
 // WorkerStatusResponse represents worker pool status information.
 type WorkerStatusResponse struct {
-	TotalWorkers  int   `json:"total_workers"`
-	ActiveWorkers int   `json:"active_workers"`
-	IdleWorkers   int   `json:"idle_workers"`
+	TotalWorkers  int `json:"total_workers"`
+	ActiveWorkers int `json:"active_workers"`
+	IdleWorkers   int `json:"idle_workers"`
+	// Jobs waiting for a worker, including scans that wait in the database.
 	QueueSize     int   `json:"queue_size"`
 	ProcessedJobs int64 `json:"processed_jobs"`
 	// Jobs that failed with an error; stopped scans count in stopped_jobs instead.
