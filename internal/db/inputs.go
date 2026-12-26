@@ -27,7 +27,7 @@ type CreateScanInput struct {
 	// ProfileID is set, the profile's os_detection option applies.
 	OSDetectionSet bool
 	NetworkID      *uuid.UUID // optional: caller-supplied FK to an existing networks row
-	Source         *string    // optional: ScanSourceAPI / ScanSourceAuto / ScanSourceScheduled
+	Source         *string    // optional: one of the ScanSource* constants
 	// TargetHostIDs binds selected IPs to their host IDs for this run.
 	TargetHostIDs map[string]uuid.UUID
 	// RunOptions holds the nmap tuning taken from the scan's profile. It is
