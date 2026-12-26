@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -203,58 +204,53 @@ Examples:
 
 // ─── Run handlers ─────────────────────────────────────────────────────────────
 
+// The execute helpers print the error they return, mostly through
+// WithAPIClient, so the run handlers only set the exit status.
+
 func runGroupsList(cmd *cobra.Command, args []string) {
 	if err := executeGroupsList(); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func runGroupsShow(cmd *cobra.Command, args []string) {
 	if err := executeGroupsShow(args[0]); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func runGroupsCreate(cmd *cobra.Command, args []string) {
 	if err := executeGroupsCreate(args[0]); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func runGroupsUpdate(cmd *cobra.Command, args []string) {
 	if err := executeGroupsUpdate(args[0]); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func runGroupsDelete(cmd *cobra.Command, args []string) {
 	if err := executeGroupsDelete(args[0]); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func runGroupsMembers(cmd *cobra.Command, args []string) {
 	if err := executeGroupsMembers(args[0]); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func runGroupsAddMember(cmd *cobra.Command, args []string) {
 	if err := executeGroupsMemberChange(args[0], true); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func runGroupsRemoveMember(cmd *cobra.Command, args []string) {
 	if err := executeGroupsMemberChange(args[0], false); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -436,16 +432,18 @@ func fetchGroupMembers(client *APIClient, groupID string) ([]groupMember, error)
 }
 
 func executeGroupsMemberChange(groupID string, add bool) error {
-	if groupsHosts == "" {
-		return fmt.Errorf("--hosts flag is required")
-	}
-
-	hostIDs := splitHosts(groupsHosts)
-
 	operation := "remove hosts from group"
 	if add {
 		operation = "add hosts to group"
 	}
+
+	// Checked before there is a client: it needs no server.
+	if groupsHosts == "" {
+		err := errors.New("--hosts flag is required")
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		return err
+	}
+	hostIDs := splitHosts(groupsHosts)
 
 	return WithAPIClient(operation, func(client *APIClient) error {
 		endpoint := groupsEndpoint + "/" + groupID + groupsMembersPath

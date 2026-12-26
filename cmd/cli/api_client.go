@@ -15,6 +15,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/anstrom/scanorama/internal/api/requestid"
 )
 
 // HTTP status code constants
@@ -26,6 +29,14 @@ const (
 	StatusConflict            = 409
 	StatusTooManyRequests     = 429
 	StatusInternalServerError = 500
+)
+
+// How much of an error response is read, and how much of the server's text is
+// printed.
+const (
+	maxErrorBodyBytes = 8 << 10
+	maxPrintedLines   = 5
+	maxPrintedRunes   = 500
 )
 
 const missingAPIKeyMessage = "no API key configured. Set SCANORAMA_API_KEY or SCANORAMA_API_KEY_FILE"
@@ -66,9 +77,36 @@ type APIError struct {
 // Error implements the error interface
 func (e *APIError) Error() string {
 	if e.RequestID != "" {
-		return fmt.Sprintf("API error (status %d, request %s): %s", e.StatusCode, e.RequestID, e.Message)
+		return fmt.Sprintf("API error (status %d, request %s): %s",
+			e.StatusCode, printableErrorText(e.RequestID), printableErrorText(e.Message))
 	}
-	return fmt.Sprintf("API error (status %d): %s", e.StatusCode, e.Message)
+	return fmt.Sprintf("API error (status %d): %s", e.StatusCode, printableErrorText(e.Message))
+}
+
+// printableErrorText makes error text that may come from the server safe and
+// short enough for the terminal. Control characters other than newline and tab
+// are replaced, so that no escape sequence reaches it, as are those that
+// reorder text. Only the start of a long text is kept.
+func printableErrorText(text string) string {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	text = strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, text)
+
+	cut := false
+	if lines := strings.Split(text, "\n"); len(lines) > maxPrintedLines {
+		text, cut = strings.Join(lines[:maxPrintedLines], "\n"), true
+	}
+	if runes := []rune(text); len(runes) > maxPrintedRunes {
+		text, cut = string(runes[:maxPrintedRunes]), true
+	}
+	if cut {
+		text += " [cut]"
+	}
+	return text
 }
 
 // NewAPIClient creates an API client and uses an API key when configured.
@@ -224,8 +262,13 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// Read response body
-	bodyBytes, err := io.ReadAll(resp.Body)
+	// Read response body. An error body is only shown to the user, so no more
+	// of it is read than could be of use: a proxy's error page can be large.
+	var body io.Reader = resp.Body
+	if resp.StatusCode >= StatusBadRequest {
+		body = io.LimitReader(body, maxErrorBodyBytes)
+	}
+	bodyBytes, err := io.ReadAll(body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
@@ -234,32 +277,41 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	apiResp := parseAPIResponse(bodyBytes)
 	apiResp.Raw = bodyBytes
 
-	// Handle HTTP error status codes
 	if resp.StatusCode >= StatusBadRequest {
-		// The server puts the HTTP status text in "error" and the reason in
-		// "message"; the reason is what the user needs.
-		errorMsg := apiResp.Message
-		if errorMsg == "" {
-			errorMsg = apiResp.Error
-		}
-		if errorMsg == "" {
-			errorMsg = fmt.Sprintf("HTTP %d error", resp.StatusCode)
-		}
-		noAPIKey := resp.StatusCode == StatusUnauthorized && c.apiKey == ""
-		if noAPIKey {
-			errorMsg = missingAPIKeyReason()
-		}
-
-		return nil, &APIError{
-			StatusCode: resp.StatusCode,
-			Message:    errorMsg,
-			RequestID:  apiResp.RequestID,
-			Response:   &apiResp,
-			noAPIKey:   noAPIKey,
-		}
+		return nil, c.apiError(resp, &apiResp)
 	}
 
 	return &apiResp, nil
+}
+
+// apiError describes a response with an error status.
+func (c *APIClient) apiError(resp *http.Response, body *APIResponse) *APIError {
+	// The server puts the HTTP status text in "error" and the reason in
+	// "message"; the reason is what the user needs.
+	errorMsg := body.Message
+	if errorMsg == "" {
+		errorMsg = body.Error
+	}
+	if errorMsg == "" {
+		errorMsg = fmt.Sprintf("HTTP %d error", resp.StatusCode)
+	}
+	noAPIKey := resp.StatusCode == StatusUnauthorized && c.apiKey == ""
+	if noAPIKey {
+		errorMsg = missingAPIKeyReason()
+	}
+	// A body that is not the server's JSON has no request ID; the header may.
+	requestID := body.RequestID
+	if requestID == "" {
+		requestID = resp.Header.Get(requestid.Header)
+	}
+
+	return &APIError{
+		StatusCode: resp.StatusCode,
+		Message:    errorMsg,
+		RequestID:  requestID,
+		Response:   body,
+		noAPIKey:   noAPIKey,
+	}
 }
 
 // parseAPIResponse decodes raw response bytes into an APIResponse.
@@ -307,39 +359,61 @@ func mustCreateAPIClient() *APIClient {
 	return client
 }
 
-// handleAPIError provides user-friendly error handling for API errors
+// handleAPIError prints an error for the user, once. For an API error that is
+// the server's reason, a hint for the status and the request ID.
 func handleAPIError(err error, operation string) {
-	apiErr, ok := err.(*APIError)
-	if !ok {
-		fmt.Fprintf(os.Stderr, "Error: %s failed: %v\n", operation, err)
+	// Each failure of a joined error is printed with its own hint.
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, failure := range joined.Unwrap() {
+			handleAPIError(failure, operation)
+		}
 		return
 	}
+
+	var apiErr *APIError
+	prefix, found := "", errors.As(err, &apiErr)
+	if found {
+		// What a command put before the API error, such as the ID of a scan
+		// it could not start.
+		prefix, found = strings.CutSuffix(err.Error(), apiErr.Error())
+	}
+	if !found {
+		fmt.Fprintf(os.Stderr, "Error: %s failed: %s\n", operation, printableErrorText(err.Error()))
+		return
+	}
+
+	summary, hint, requestIDLabel := operation+" failed", "", "Request ID"
 	switch apiErr.StatusCode {
 	case StatusUnauthorized:
-		fmt.Fprintf(os.Stderr, "Error: Authentication failed for %s\n", operation)
-		if apiErr.noAPIKey {
-			fmt.Fprintln(os.Stderr, apiErr.Message)
-		} else {
-			fmt.Fprintln(os.Stderr, "Please check your API key configuration.")
-		}
-		if apiErr.RequestID != "" {
-			fmt.Fprintf(os.Stderr, "Request ID: %s\n", apiErr.RequestID)
-		}
+		summary = "Authentication failed for " + operation
+		hint = "Please check your API key configuration."
 	case StatusForbidden:
-		fmt.Fprintf(os.Stderr, "Error: Insufficient permissions for %s\n", operation)
-		fmt.Fprintf(os.Stderr, "Your API key does not have the required permissions.\n")
+		summary = "Insufficient permissions for " + operation
+		hint = "Your API key does not have the required permissions."
 	case StatusNotFound:
-		fmt.Fprintf(os.Stderr, "Error: Resource not found for %s\n", operation)
+		summary = "Resource not found for " + operation
 	case StatusTooManyRequests:
-		fmt.Fprintf(os.Stderr, "Error: Rate limit exceeded for %s\n", operation)
-		fmt.Fprintf(os.Stderr, "Please wait a moment and try again.\n")
+		summary = "Rate limit exceeded for " + operation
+		hint = "Please wait a moment and try again."
 	case StatusInternalServerError:
-		fmt.Fprintf(os.Stderr, "Error: Server error during %s\n", operation)
-		if apiErr.RequestID != "" {
-			fmt.Fprintf(os.Stderr, "Please report this issue with request ID: %s\n", apiErr.RequestID)
-		}
-	default:
-		fmt.Fprintf(os.Stderr, "Error: %s failed: %s\n", operation, apiErr.Message)
+		summary = "Server error during " + operation
+		requestIDLabel = "Please report this issue with request ID"
+	}
+	detail := prefix + apiErr.Message
+	// Without a key the message says how to configure one, so it is the hint.
+	if apiErr.noAPIKey {
+		hint, detail = apiErr.Message, strings.TrimSuffix(prefix, ": ")
+	}
+	if detail != "" {
+		summary += ": " + printableErrorText(detail)
+	}
+
+	fmt.Fprintf(os.Stderr, "Error: %s\n", summary)
+	if hint != "" {
+		fmt.Fprintln(os.Stderr, hint)
+	}
+	if apiErr.RequestID != "" {
+		fmt.Fprintf(os.Stderr, "%s: %s\n", requestIDLabel, printableErrorText(apiErr.RequestID))
 	}
 }
 
