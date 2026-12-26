@@ -220,9 +220,9 @@ const MAX_ENCODED_FILTER = 8192;
 
 function isWellFormedExpr(expr: unknown, depth: number): boolean {
   if (typeof expr !== "object" || expr === null || Array.isArray(expr)) return false;
+  if (depth > MAX_FILTER_DEPTH) return false; // conditions count too, as in the API
   const e = expr as Record<string, unknown>;
   if ("conditions" in e || "op" in e) {
-    if (depth > MAX_FILTER_DEPTH) return false;
     return (
       (e.op === "AND" || e.op === "OR") &&
       Array.isArray(e.conditions) &&

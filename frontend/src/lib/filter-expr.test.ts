@@ -117,6 +117,13 @@ describe("parseFilterParam", () => {
         conditions: [{ op: "AND", conditions: [{ op: "AND", conditions: [{ op: "AND", conditions: [{ op: "AND", conditions: [cond] }] }] }] }],
       }),
     ],
+    [
+      "a condition one level too deep",
+      enc({
+        op: "AND",
+        conditions: [{ op: "AND", conditions: [{ op: "AND", conditions: [{ op: "AND", conditions: [cond] }] }] }],
+      }),
+    ],
     ["an oversized value", "A".repeat(9000)],
   ])("rejects %s", (_name, encoded) => {
     expect(parseFilterParam(encoded)).toBeNull();
