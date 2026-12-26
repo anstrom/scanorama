@@ -682,6 +682,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/exclusions/applicable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the exclusions that apply to scan targets
+         * @description Get the enabled exclusions a scan of the given targets must skip: every global exclusion, and
+         *     the exclusions of each registered network that overlaps a target. With a hostname among the
+         *     targets every enabled exclusion is returned, since the name may resolve into any network.
+         *     A scanner on another machine (scanorama scan --local) asks this before it runs nmap.
+         */
+        get: operations["listApplicableExclusions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/exclusions/{exclusionId}": {
         parameters: {
             query?: never;
@@ -2466,6 +2489,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scans/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a remote scan
+         * @description Record a scan that another machine ran with its own nmap, from nmap's XML report
+         *     (scanorama scan --local sends it). The scan gets the source "remote" and is returned
+         *     running: its results are stored in the background and it then becomes completed or failed,
+         *     so poll GET /scans/{scanId} as for a scan started here. Hosts that an enabled exclusion covers
+         *     are left out, and so are the results for an address that changed hands after the snapshot
+         *     (GET /scans/import/snapshot, asked before nmap ran). The server does not probe the hosts of
+         *     an imported scan itself: it stores what the report says. The request body, report included,
+         *     may be at most the server's api.max_request_size (10 MB unless configured).
+         *     Returns 400 when the snapshot is missing or not one this server gave, the report is not
+         *     nmap XML, nmap ended it with an error, or it has hosts outside the targets (checked when
+         *     every target is an address or a CIDR).
+         */
+        post: operations["importScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scans/import/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mark the inventory before a remote scan
+         * @description Get a mark of the server's inventory at this moment. A scanner on another machine
+         *     (scanorama scan --local) asks for it before it runs nmap and sends it back with the report
+         *     (POST /scans/import). The server then leaves out the results for any address that changed
+         *     hands after the mark, however late the report arrives.
+         */
+        get: operations["getScanImportSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scans/{scanId}": {
         parameters: {
             query?: never;
@@ -3980,6 +4056,15 @@ export interface components {
             /** @description Append is added on a new line after the current notes, as given. */
             append: string;
         };
+        "handlers.ApplicableExclusionsResponse": {
+            /**
+             * @description Exclusions are the excluded ranges in CIDR notation.
+             * @example [
+             *       "10.0.5.7/32"
+             *     ]
+             */
+            exclusions?: string[];
+        };
         "handlers.AuthSessionResponse": {
             /** @description AuthEnabled is false when the server does not require authentication. */
             auth_enabled?: boolean;
@@ -4767,6 +4852,45 @@ export interface components {
         "handlers.SNMPCredentialListResponse": {
             credentials?: components["schemas"]["db.SNMPCredentialSafe"][];
         };
+        "handlers.ScanImportRequest": {
+            /**
+             * @description Name is the scan's name; when empty the scan is named after its targets.
+             * @example Remote scan from laptop
+             */
+            name?: string;
+            /** @description NmapXML is nmap's XML report (the output of -oX). */
+            nmap_xml?: string;
+            os_detection?: boolean;
+            /**
+             * @description Ports is the port specification nmap was given; empty for nmap's default ports.
+             * @example 22,80,443
+             */
+            ports?: string;
+            /**
+             * @description ScanType is the scan type nmap ran.
+             * @enum {string}
+             */
+            scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
+            /**
+             * @description Snapshot is what GET /scans/import/snapshot returned before nmap ran.
+             * @example 731:740:735
+             */
+            snapshot?: string;
+            /**
+             * @description Targets are the targets nmap was given.
+             * @example [
+             *       "10.0.5.0/24"
+             *     ]
+             */
+            targets?: string[];
+        };
+        "handlers.ScanImportSnapshotResponse": {
+            /**
+             * @description Snapshot is sent back, unchanged, with the report of the scan that follows.
+             * @example 731:740:735
+             */
+            snapshot?: string;
+        };
         "handlers.ScanRequest": {
             description?: string;
             /** @description ExcludeSlow omits known slow targets for this scan only, on creation. */
@@ -4836,7 +4960,7 @@ export interface components {
              *     a network. HostsUp and OpenPorts summarize the result.
              * @enum {string}
              */
-            source?: "api" | "auto" | "scheduled";
+            source?: "api" | "auto" | "scheduled" | "remote";
             started_at?: string;
             /** @enum {string} */
             status?: "pending" | "running" | "completed" | "failed";
@@ -8218,6 +8342,56 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listApplicableExclusions: {
+        parameters: {
+            query: {
+                /** @description Comma-separated scan targets: IP addresses, CIDR ranges or hostnames (at most 100) */
+                targets: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ApplicableExclusionsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12730,8 +12904,8 @@ export interface operations {
                 scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
                 /** @description Filter by profile ID */
                 profile_id?: string;
-                /** @description Only scans started by this source */
-                source?: "api" | "auto" | "scheduled";
+                /** @description Only scans started by this source; remote is a scan another machine ran and sent here */
+                source?: "api" | "auto" | "scheduled" | "remote";
                 /** @description Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists */
                 hide_automatic?: boolean;
                 /** @description Only scans that failed in the last 24 hours, without those a user stopped and those that a later completed scan of the same targets made up for */
@@ -12975,7 +13149,7 @@ export interface operations {
                 /** @description Filter by profile ID */
                 profile_id?: string;
                 /** @description Only scans started by this source */
-                source?: "api" | "auto" | "scheduled";
+                source?: "api" | "auto" | "scheduled" | "remote";
                 /** @description Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists */
                 hide_automatic?: boolean;
                 /** @description Match a scan's name or targets, case-insensitively */
@@ -13015,6 +13189,123 @@ export interface operations {
                 };
                 content: {
                     "text/csv": components["schemas"]["handlers.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    importScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What was scanned, and nmap's report */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.ScanImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ScanResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description The request body is over the server's limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Scans cannot be imported on this server */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getScanImportSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ScanImportSnapshotResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Scans cannot be imported on this server */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };

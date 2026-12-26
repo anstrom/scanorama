@@ -2634,6 +2634,59 @@ const docTemplate = `{
                 }
             }
         },
+        "/exclusions/applicable": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get the enabled exclusions a scan of the given targets must skip: every global exclusion, and\nthe exclusions of each registered network that overlaps a target. With a hostname among the\ntargets every enabled exclusion is returned, since the name may resolve into any network.\nA scanner on another machine (scanorama scan --local) asks this before it runs nmap.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Exclusions"
+                ],
+                "summary": "List the exclusions that apply to scan targets",
+                "operationId": "listApplicableExclusions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Comma-separated scan targets: IP addresses, CIDR ranges or hostnames (at most 100)",
+                        "name": "targets",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ApplicableExclusionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/exclusions/{exclusionId}": {
             "delete": {
                 "security": [
@@ -8452,10 +8505,11 @@ const docTemplate = `{
                         "enum": [
                             "api",
                             "auto",
-                            "scheduled"
+                            "scheduled",
+                            "remote"
                         ],
                         "type": "string",
-                        "description": "Only scans started by this source",
+                        "description": "Only scans started by this source; remote is a scan another machine ran and sent here",
                         "name": "source",
                         "in": "query"
                     },
@@ -8807,7 +8861,8 @@ const docTemplate = `{
                         "enum": [
                             "api",
                             "auto",
-                            "scheduled"
+                            "scheduled",
+                            "remote"
                         ],
                         "type": "string",
                         "description": "Only scans started by this source",
@@ -8865,6 +8920,120 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/scans/import": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Record a scan that another machine ran with its own nmap, from nmap's XML report\n(scanorama scan --local sends it). The scan gets the source \"remote\" and is returned\nrunning: its results are stored in the background and it then becomes completed or failed,\nso poll GET /scans/{scanId} as for a scan started here. Hosts that an enabled exclusion covers\nare left out, and so are the results for an address that changed hands after the snapshot\n(GET /scans/import/snapshot, asked before nmap ran). The server does not probe the hosts of\nan imported scan itself: it stores what the report says. The request body, report included,\nmay be at most the server's api.max_request_size (10 MB unless configured).\nReturns 400 when the snapshot is missing or not one this server gave, the report is not\nnmap XML, nmap ended it with an error, or it has hosts outside the targets (checked when\nevery target is an address or a CIDR).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Scans"
+                ],
+                "summary": "Import a remote scan",
+                "operationId": "importScan",
+                "parameters": [
+                    {
+                        "description": "What was scanned, and nmap's report",
+                        "name": "scan",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ScanImportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ScanResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "The request body is over the server's limit",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Scans cannot be imported on this server",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/scans/import/snapshot": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get a mark of the server's inventory at this moment. A scanner on another machine\n(scanorama scan --local) asks for it before it runs nmap and sends it back with the report\n(POST /scans/import). The server then leaves out the results for any address that changed\nhands after the mark, however late the report arrives.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Scans"
+                ],
+                "summary": "Mark the inventory before a remote scan",
+                "operationId": "getScanImportSnapshot",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ScanImportSnapshotResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Scans cannot be imported on this server",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -13659,6 +13828,21 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ApplicableExclusionsResponse": {
+            "type": "object",
+            "properties": {
+                "exclusions": {
+                    "description": "Exclusions are the excluded ranges in CIDR notation.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "10.0.5.7/32"
+                    ]
+                }
+            }
+        },
         "handlers.AuthSessionResponse": {
             "type": "object",
             "properties": {
@@ -15491,6 +15675,65 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ScanImportRequest": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Name is the scan's name; when empty the scan is named after its targets.",
+                    "type": "string",
+                    "example": "Remote scan from laptop"
+                },
+                "nmap_xml": {
+                    "description": "NmapXML is nmap's XML report (the output of -oX).",
+                    "type": "string"
+                },
+                "os_detection": {
+                    "type": "boolean"
+                },
+                "ports": {
+                    "description": "Ports is the port specification nmap was given; empty for nmap's default ports.",
+                    "type": "string",
+                    "example": "22,80,443"
+                },
+                "scan_type": {
+                    "description": "ScanType is the scan type nmap ran.",
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "udp",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                },
+                "snapshot": {
+                    "description": "Snapshot is what GET /scans/import/snapshot returned before nmap ran.",
+                    "type": "string",
+                    "example": "731:740:735"
+                },
+                "targets": {
+                    "description": "Targets are the targets nmap was given.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "10.0.5.0/24"
+                    ]
+                }
+            }
+        },
+        "handlers.ScanImportSnapshotResponse": {
+            "type": "object",
+            "properties": {
+                "snapshot": {
+                    "description": "Snapshot is sent back, unchanged, with the report of the scan that follows.",
+                    "type": "string",
+                    "example": "731:740:735"
+                }
+            }
+        },
         "handlers.ScanRequest": {
             "type": "object",
             "properties": {
@@ -15654,7 +15897,8 @@ const docTemplate = `{
                     "enum": [
                         "api",
                         "auto",
-                        "scheduled"
+                        "scheduled",
+                        "remote"
                     ]
                 },
                 "started_at": {
