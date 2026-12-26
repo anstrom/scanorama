@@ -2713,6 +2713,15 @@ describe("HostsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("lets the filter bar's buttons wrap", () => {
+    render(<HostsPage />);
+    // The row's width sets the width of the whole bar below sm. jsdom has no
+    // layout, so this pins the classes and not the result.
+    expect(
+      screen.getByRole("button", { name: "Advanced filter" }).parentElement,
+    ).toHaveClass("flex-wrap", "justify-end");
+  });
+
   it("shows FilterBuilder when the Advanced filter button is clicked", async () => {
     const user = userEvent.setup();
     render(<HostsPage />);
