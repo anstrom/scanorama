@@ -70,13 +70,15 @@ func TestScanRun_LiveHosts(t *testing.T) {
 	linux.OSFamily = "Linux"
 	ignored := hostSeen("10.0.0.2", "up", time.Hour)
 	ignored.IsIgnored = true
-	api, client := newFakeScanAPI(t, linux, ignored, hostSeen("10.0.0.3", "down", time.Hour),
+	vacated := hostSeen("10.0.0.5", "up", time.Hour)
+	vacated.IPVacated = true
+	api, client := newFakeScanAPI(t, linux, ignored, vacated, hostSeen("10.0.0.3", "down", time.Hour),
 		hostSeen("10.0.0.4", "up", time.Hour))
 
 	var out bytes.Buffer
 	require.NoError(t, scanRun(client, &out, &scanOptions{LiveHosts: true, ScanType: "connect"}, fastScanWait))
 	assert.ElementsMatch(t, []any{"10.0.0.1", "10.0.0.4"}, api.bodies["POST /scans"]["targets"],
-		"hosts that are down or ignored are not scanned")
+		"hosts that are down, ignored or no longer hold their address are not scanned")
 
 	out.Reset()
 	opts := &scanOptions{LiveHosts: true, OSFamily: "linux", ScanType: "connect"}
