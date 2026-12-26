@@ -227,9 +227,20 @@ func (r *Resolver) LookupHost(ctx context.Context, host string) ([]string, error
 // returns the first hostname (trailing dot stripped).
 // Results are cached; ErrNoRecords is returned for empty / NXDOMAIN responses.
 func (r *Resolver) LookupAddr(ctx context.Context, ip string) (string, error) {
+	names, _, err := r.LookupAddrNames(ctx, ip)
+	if err != nil {
+		return "", err
+	}
+	return names[0], nil
+}
+
+// LookupAddrNames is LookupAddr for every name of the address, at least one
+// when err is nil.  It also reports whether the answer, which may be an error,
+// came from the cache.
+func (r *Resolver) LookupAddrNames(ctx context.Context, ip string) (names []string, fromCache bool, err error) {
 	ip = strings.TrimSpace(ip)
 	if net.ParseIP(ip) == nil {
-		return "", fmt.Errorf("dns: %q is not a valid IP address", ip)
+		return nil, false, fmt.Errorf("dns: %q is not a valid IP address", ip)
 	}
 
 	// Fast path: check cache.
@@ -238,23 +249,31 @@ func (r *Resolver) LookupAddr(ctx context.Context, ip string) (string, error) {
 		r.logger.Warn("dns cache read failed", "direction", "reverse", "key", ip, "error", err)
 	}
 	if vals, ok, cachedErr := cachedAnswer(cached); ok {
-		if cachedErr != nil {
-			return "", cachedErr
-		}
-		return vals[0], nil
+		return vals, true, cachedErr
 	}
 
 	// Slow path.
-	sfKey := "reverse:" + ip
-	results, err := r.do(sfKey, func() ([]string, error) {
-		return r.resolve(ctx, DirectionReverse, ip, resolvedBefore(cached))
-	})
-	if err != nil {
-		return "", err
+	names, err = r.resolveAddr(ctx, ip, resolvedBefore(cached))
+	return names, false, err
+}
+
+// LookupAddrLive is LookupAddrNames without reading the cache, for a caller
+// that knows of a name the cached answer does not have.  The answer is cached,
+// so asking again needs a new reason: a caller that repeats it for the same
+// name defeats the back-off of negative answers.
+func (r *Resolver) LookupAddrLive(ctx context.Context, ip string) ([]string, error) {
+	ip = strings.TrimSpace(ip)
+	if net.ParseIP(ip) == nil {
+		return nil, fmt.Errorf("dns: %q is not a valid IP address", ip)
 	}
-	// resolve returns either (nil, err) or ([]string{primary}, nil) here,
-	// so results is guaranteed non-empty here.
-	return results[0], nil
+	return r.resolveAddr(ctx, ip, true)
+}
+
+// resolveAddr performs a live reverse lookup shared by concurrent callers.
+func (r *Resolver) resolveAddr(ctx context.Context, ip string, resolvedBefore bool) ([]string, error) {
+	return r.do("reverse:"+ip, func() ([]string, error) {
+		return r.resolve(ctx, DirectionReverse, ip, resolvedBefore)
+	})
 }
 
 // Invalidate removes all dns_cache entries for the given direction and key,
@@ -424,8 +443,8 @@ func (r *Resolver) resolve(ctx context.Context, dir Direction, key string, resol
 	return res.values, res.err
 }
 
-// lookup performs a live lookup: every address of a name, or the first name of
-// an address.
+// lookup performs a live lookup: every address of a name, or every name of an
+// address.
 func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookupResult {
 	lookupFn := r.lookupHostFn
 	if dir == DirectionReverse {
@@ -439,13 +458,15 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 	}
 	values, err := lookupFn(ctx, key)
 
-	if dir == DirectionReverse && len(values) > 0 {
+	if dir == DirectionReverse {
 		// Some resolvers leave a trailing dot on PTR records.
-		name := strings.TrimSuffix(values[0], ".")
-		values = nil
-		if name != "" {
-			values = []string{name}
+		names := make([]string, 0, len(values))
+		for _, value := range values {
+			if name := strings.TrimSuffix(value, "."); name != "" {
+				names = append(names, name)
+			}
 		}
+		values = names
 	}
 
 	res := lookupResult{direction: dir, key: key}
