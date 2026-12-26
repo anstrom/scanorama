@@ -114,12 +114,13 @@ func runScan(cmd *cobra.Command, _ []string) {
 // scanOptions is what the scan flags ask for. An empty ScanType or Ports means
 // "let the profile decide".
 type scanOptions struct {
-	Targets   []string
-	LiveHosts bool
-	OSFamily  string
-	Ports     string
-	ScanType  string
-	Profile   string
+	targetHostIDs map[string]string
+	Targets       []string
+	LiveHosts     bool
+	OSFamily      string
+	Ports         string
+	ScanType      string
+	Profile       string
 }
 
 // buildScanOptions validates the scan flags. With a profile, ports and scan
@@ -166,7 +167,7 @@ func scanRun(client *APIClient, out io.Writer, opts *scanOptions, wait scanWait)
 	targets := opts.Targets
 	if opts.LiveHosts {
 		var err error
-		targets, err = liveHostTargets(client, opts.OSFamily)
+		targets, opts.targetHostIDs, err = liveHostTargets(client, opts.OSFamily)
 		if err != nil {
 			return err
 		}
@@ -241,6 +242,13 @@ func scanRequestBody(opts *scanOptions, name string, targets []string) map[strin
 		payloadKeyName: name,
 		"targets":      targets,
 	}
+	if opts.LiveHosts {
+		ids := make(map[string]string, len(targets))
+		for _, ip := range targets {
+			ids[ip] = opts.targetHostIDs[ip]
+		}
+		body["target_host_ids"] = ids
+	}
 	if opts.Ports != "" {
 		body["ports"] = opts.Ports
 	}
@@ -292,20 +300,22 @@ func awaitScanResults(client *APIClient, id string, deadline time.Time, wait sca
 
 // liveHostTargets returns the addresses of the hosts that are up, not ignored
 // and still hold their address, optionally of one OS family.
-func liveHostTargets(client *APIClient, osFamily string) ([]string, error) {
+func liveHostTargets(client *APIClient, osFamily string) (targets []string, ids map[string]string, err error) {
 	filters := HostFilters{Status: hostStatusUp, OSFamily: osFamily}
 	hosts, err := fetchHosts(client, filters)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	ids = make(map[string]string)
 	live := filterHosts(hosts, filters, time.Now())
-	targets := make([]string, 0, len(live))
+	targets = make([]string, 0, len(live))
 	for i := range live {
 		if !live[i].IPVacated {
 			targets = append(targets, live[i].IP)
+			ids[live[i].IP] = live[i].ID
 		}
 	}
-	return targets, nil
+	return targets, ids, nil
 }
 
 func validatePorts(ports string) error {
