@@ -33,6 +33,8 @@ type ptrHost struct {
 	names []string // the live PTR answer
 	err   error
 	live  int // live PTR lookups made
+
+	onForward func() // runs during the forward lookup of the PTR name
 }
 
 // newPTRHost stores a host with the custom name "custom" and the given
@@ -66,8 +68,10 @@ func newPTRHostIn(t *testing.T, database *db.DB, hostname, source string) *ptrHo
 			`DELETE FROM dns_cache WHERE lookup_key IN ($1, $2, $3)`, ip, oldPTRName, newPTRName)
 		assert.NoError(t, err)
 	})
-	require.NoError(t, db.NewDNSRepository(database).UpsertDNSRecords(ctx, id,
-		[]db.DNSRecord{{RecordType: "PTR", Value: oldPTRName}}))
+	written, err := db.NewDNSRepository(database).UpsertDNSRecords(ctx, id,
+		db.IPAddr{IP: net.ParseIP(ip)}, []db.DNSRecord{{RecordType: "PTR", Value: oldPTRName}})
+	require.NoError(t, err)
+	require.True(t, written)
 	return &ptrHost{t: t, database: database, id: id, ip: ip}
 }
 
@@ -109,6 +113,9 @@ func (h *ptrHost) enrich(host *db.Host) {
 			return h.names, h.err
 		}),
 		internaldns.WithLookupHostFn(func(context.Context, string) ([]string, error) {
+			if h.onForward != nil {
+				h.onForward()
+			}
 			return []string{h.ip}, nil
 		}),
 	)
@@ -330,6 +337,7 @@ func TestEnrichHost_NameScannedDuringEnrichment(t *testing.T) {
 
 			h.enrich(loaded)
 			h.assertName(newPTRName, "ptr")
+			h.assertPTRRecords(oldPTRName)
 		})
 	}
 }
@@ -354,6 +362,30 @@ func TestEnrichHost_AddressChangedDuringEnrichment(t *testing.T) {
 			}
 			h.enrich(loaded)
 			h.assertName(oldPTRName, "ptr")
+			h.assertPTRRecords(oldPTRName)
+		})
+	}
+}
+
+// The host can also move after its hostname was written, while the forward
+// records are collected. They belong to the old address too.
+func TestEnrichHost_AddressChangedDuringForwardLookups(t *testing.T) {
+	for name, move := range map[string]string{
+		"moved":               `UPDATE hosts SET ip_address = ip_address + 1 WHERE id = $1`,
+		"gave the address up": `UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newPTRHost(t, oldPTRName, "ptr")
+			h.names = []string{newPTRName}
+			moves := 0
+			h.onForward = func() {
+				moves++
+				h.assertName(newPTRName, "ptr")
+				_, err := h.database.ExecContext(context.Background(), move, h.id)
+				require.NoError(t, err)
+			}
+			h.enrich(h.load())
+			assert.Equal(t, 1, moves)
 			h.assertPTRRecords(oldPTRName)
 		})
 	}

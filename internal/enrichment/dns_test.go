@@ -73,10 +73,18 @@ func noOpCacheExpect(mock sqlmock.Sqlmock) {
 	expectCacheWrite(mock)
 }
 
+// expectAddressHeld expects a host that still has the address of the lookups.
+func expectAddressHeld(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("SELECT 1 FROM hosts").
+		WithArgs(sqlmock.AnyArg(), "192.0.2.1").
+		WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
+}
+
 // expectRecordsCleared expects a host's stored records to be deleted and none
 // to be written.
 func expectRecordsCleared(mock sqlmock.Sqlmock) {
 	mock.ExpectBegin()
+	expectAddressHeld(mock)
 	mock.ExpectExec("DELETE FROM host_dns_records").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -241,6 +249,7 @@ func TestEnrichHost_PTRFound_HostnameAlreadySet(t *testing.T) {
 
 	// DNS repo: BEGIN, DELETE, INSERT PTR, COMMIT.
 	dnsMock.ExpectBegin()
+	expectAddressHeld(dnsMock)
 	dnsMock.ExpectExec("DELETE FROM host_dns_records").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// PTR record.
@@ -290,6 +299,7 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 
 	// DNS repo: BEGIN, DELETE, INSERT PTR, COMMIT.
 	dnsMock.ExpectBegin()
+	expectAddressHeld(dnsMock)
 	dnsMock.ExpectExec("DELETE FROM host_dns_records").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	dnsMock.ExpectExec("INSERT INTO host_dns_records").
@@ -333,6 +343,7 @@ func TestEnrichHost_MDNSPTR_HostnameDropsLocal(t *testing.T) {
 	expectHostname(hostMock, "printer", "ptr")
 
 	dnsMock.ExpectBegin()
+	expectAddressHeld(dnsMock)
 	dnsMock.ExpectExec("DELETE FROM host_dns_records").WillReturnResult(sqlmock.NewResult(0, 0))
 	dnsMock.ExpectExec("INSERT INTO host_dns_records").WillReturnResult(sqlmock.NewResult(1, 1))
 	dnsMock.ExpectCommit()
