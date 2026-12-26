@@ -375,6 +375,8 @@ type HostFilters struct {
 	// ExcludeVacated leaves out hosts whose last known address another host
 	// has taken over, so the list can serve as scan targets.
 	ExcludeVacated bool
+	// ExcludeIDs leaves out these hosts.
+	ExcludeIDs []uuid.UUID
 	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
 	DeviceType string
 	// DeviceTypeSource filters by where the device type came from:
@@ -1351,6 +1353,10 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		args = append(args, filters.Network)
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address <<= $%d", len(args)))
 	}
+	if len(filters.ExcludeIDs) > 0 {
+		args = append(args, pq.Array(filters.ExcludeIDs))
+		whereClause = appendWhere(whereClause, fmt.Sprintf("h.id <> ALL($%d::uuid[])", len(args)))
+	}
 
 	// Search is an ILIKE across ip_address (cast to text), hostname and the
 	// forward names (records and CNAME aliases) synced DNS zones give the
@@ -1364,12 +1370,7 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	if filters.Vendor != "" {
 		paramIdx := len(args) + 1
 		pattern := containsPattern(filters.Vendor)
-		vendorFragment := fmt.Sprintf("h.vendor ILIKE $%d", paramIdx)
-		if whereClause == "" {
-			whereClause = fmt.Sprintf("WHERE %s", vendorFragment)
-		} else {
-			whereClause += fmt.Sprintf(" AND %s", vendorFragment)
-		}
+		whereClause = appendWhere(whereClause, fmt.Sprintf("h.vendor ILIKE $%d", paramIdx))
 		args = append(args, pattern)
 	}
 

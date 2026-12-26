@@ -129,7 +129,7 @@ const (
 
 // smartHostRepository is the subset of db.HostRepository used by SmartScanService.
 type smartHostRepository interface {
-	CountBatchExclusions(context.Context, db.HostFilters, int, *time.Time) (int, error)
+	BatchSkips(context.Context, db.HostFilters, int, *time.Time) ([]db.BatchSkip, error)
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error
@@ -940,16 +940,36 @@ func (r *BatchResult) addSkip(host *db.Host, stage *ScanStage) {
 	})
 }
 
+// addScopeSkips counts the hosts a batch over a scope skips. Only the vacated
+// ones are named in the details.
+func (r *BatchResult) addScopeSkips(skips []db.BatchSkip) {
+	r.Skipped += len(skips)
+	for _, skip := range skips {
+		if !skip.Vacated {
+			r.Excluded++
+			continue
+		}
+		r.Vacated++
+		r.Details = append(r.Details, BatchDetailEntry{
+			HostID: skip.HostID.String(), Stage: stageSkip, Reason: reasonHostVacated,
+		})
+	}
+}
+
 func isBatchExclusion(reason string) bool {
 	return reason == reasonHostExcluded || reason == reasonScheduledSkip || reason == reasonSlowSkip
 }
 
 // evaluateBatchHost evaluates host for a batch. A batch limited to the
 // device_identification stage asks for that stage directly, so hosts with
-// earlier gaps are reached too.
+// earlier gaps are reached too. A vacated host is skipped as such even when an
+// exclusion covers it too, as in BatchSkips.
 func (s *SmartScanService) evaluateBatchHost(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList, filter BatchFilter,
 ) (*ScanStage, error) {
+	if host.IPVacated {
+		return &ScanStage{Stage: stageSkip, Reason: reasonHostVacated}, nil
+	}
 	if filter.Source == db.ScanSourceScheduled && host.ExcludeScheduledScans {
 		return &ScanStage{Stage: stageSkip, Reason: reasonScheduledSkip}, nil
 	}
@@ -1231,21 +1251,25 @@ func (s *SmartScanService) resolveHosts(
 		return applyKnowledgeFilter(hosts, filter), nil
 	}
 
-	// Fetch only up hosts to avoid wasting the query budget on gone/ignored entries.
-	scope := db.HostFilters{
-		Status:        "up",
+	// Decide which hosts are skipped in one read and leave exactly those out of
+	// the list, rather than testing the same flags again: a flag that changes in
+	// between would count its host twice or not at all.
+	skips, err := s.hostRepo.BatchSkips(ctx, db.HostFilters{
+		Status:        db.HostStatusUp,
 		Network:       filter.NetworkCIDR,
+		OSFamily:      filter.OSFamily,
 		ScheduledScan: filter.Source == db.ScanSourceScheduled,
 		ExcludeSlow:   filter.ExcludeSlow,
+	}, filter.ScoreThreshold, batchCutoff(filter))
+	if err != nil {
+		return nil, err
 	}
-	if scope.ScheduledScan || scope.ExcludeSlow {
-		countScope := scope
-		countScope.OSFamily = filter.OSFamily
-		n, err := s.hostRepo.CountBatchExclusions(ctx, countScope, filter.ScoreThreshold, batchCutoff(filter))
-		if err != nil {
-			return nil, err
-		}
-		result.Excluded, result.Skipped = n, n
+	result.addScopeSkips(skips)
+
+	// Fetch only up hosts to avoid wasting the query budget on gone/ignored entries.
+	scope := db.HostFilters{Status: db.HostStatusUp, Network: filter.NetworkCIDR}
+	for _, skip := range skips {
+		scope.ExcludeIDs = append(scope.ExcludeIDs, skip.HostID)
 	}
 	hosts, _, err := s.hostRepo.ListHosts(ctx, &scope, 0, maxBatchHostsQuery)
 	if err != nil {

@@ -45,6 +45,20 @@ func TestVacatedHostsAreNotScanTargets_Integration(t *testing.T) {
 		assert.Equal(t, int64(1), total)
 	})
 
+	t.Run("batch skips", func(t *testing.T) {
+		repo := NewHostRepository(database)
+		scope := HostFilters{Status: HostStatusUp, Network: network}
+		skips, err := repo.BatchSkips(ctx, scope, 0, nil)
+		require.NoError(t, err)
+		assert.Equal(t, []BatchSkip{{HostID: vacated, Vacated: true}}, skips)
+
+		scope.ExcludeIDs = []uuid.UUID{vacated}
+		rest, total, err := repo.ListHosts(ctx, &scope, 0, 10)
+		require.NoError(t, err)
+		assert.Equal(t, []uuid.UUID{holder}, ids(rest))
+		assert.Equal(t, int64(1), total)
+	})
+
 	t.Run("scheduled scan selection", func(t *testing.T) {
 		hosts, err := NewSchedulerRepository(database).HostsForScheduledScan(ctx,
 			ScheduledScanFilter{Networks: []string{network}})
@@ -69,11 +83,11 @@ func TestVacatedHostsAreNotScanTargets_Integration(t *testing.T) {
 			require.NoError(t, err, tc.name)
 			assert.Equal(t, tc.want, got, tc.name)
 		}
-	})
-}
 
 		_, err := database.ExecContext(ctx, `UPDATE hosts SET status = 'gone' WHERE id = $1`, holder)
 		require.NoError(t, err)
 		got, err := repo.HostHoldsAddress(ctx, holder, IPAddr{IP: net.ParseIP(ip)})
 		require.NoError(t, err)
 		assert.False(t, got, "gone")
+	})
+}
