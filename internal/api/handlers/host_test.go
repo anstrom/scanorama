@@ -1317,6 +1317,15 @@ func TestHostHandler_ValidateHostRequest_NewBranches(t *testing.T) {
 			errorMsg:    "tag 2 is empty",
 		},
 		{
+			name: "blank tag in Tags slice",
+			request: &HostRequest{
+				IP:   "192.168.1.1",
+				Tags: []string{"valid-tag", " "},
+			},
+			expectError: true,
+			errorMsg:    "tag 2 is empty",
+		},
+		{
 			name: "tag too long",
 			request: &HostRequest{
 				IP:   "192.168.1.1",
