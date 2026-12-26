@@ -342,6 +342,22 @@ func TestRingBuffer_Query(t *testing.T) {
 		assert.Equal(t, "error", entries[0].Level)
 	})
 
+	t.Run("levels: only entries at exactly those levels, counted and paged as such", func(t *testing.T) {
+		rb := NewRingBuffer(20)
+		for range 3 {
+			rb.Append(makeEntry("debug", "dbg", ""))
+			rb.Append(makeEntry("info", "inf", ""))
+			rb.Append(makeEntry("warn", "wrn", ""))
+			rb.Append(makeEntry("error", "err", ""))
+		}
+
+		entries, total := rb.Query(LogFilter{Levels: []string{"debug", "error"}, Page: 2, PageSize: 4})
+		assert.Equal(t, 6, total)
+		require.Len(t, entries, 2)
+		assert.Equal(t, "error", entries[0].Level)
+		assert.Equal(t, "debug", entries[1].Level)
+	})
+
 	t.Run("empty Level string matches all levels (same as no filter)", func(t *testing.T) {
 		rb := NewRingBuffer(10)
 		rb.Append(makeEntry("debug", "dbg", ""))

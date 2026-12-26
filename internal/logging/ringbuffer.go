@@ -4,6 +4,7 @@ package logging
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +38,8 @@ type LogEntry struct {
 // LogFilter holds the parameters for querying the ring buffer.
 // Zero values mean "no filter" for each field.
 type LogFilter struct {
-	Level     string
+	Level     string   // minimum level
+	Levels    []string // exact levels, lowercase
 	Component string
 	Search    string
 	Since     time.Time
@@ -140,7 +142,8 @@ func (rb *RingBuffer) Recent(n int) []LogEntry {
 //
 // Level filtering is minimum-level: "debug" shows everything, "info" hides
 // debug, "warn" hides debug+info, "error" shows only errors.
-// An empty Level string matches all levels.
+// An empty Level string matches all levels. Levels, when set, keeps only
+// entries at exactly those levels.
 //
 // total is the number of entries that matched the filter (before pagination).
 func (rb *RingBuffer) Query(f LogFilter) (entries []LogEntry, total int) {
@@ -353,6 +356,9 @@ func parseLevel(level string) int {
 // matchesFilter reports whether entry e passes all criteria in f with the given minimum level.
 func matchesFilter(e LogEntry, f LogFilter, minLevel int) bool {
 	if f.Level != "" && parseLevel(e.Level) < minLevel {
+		return false
+	}
+	if len(f.Levels) > 0 && !slices.Contains(f.Levels, e.Level) {
 		return false
 	}
 	if f.Component != "" && e.Component != f.Component {

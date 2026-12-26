@@ -4,7 +4,10 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/logging"
@@ -29,6 +32,7 @@ type PaginationMeta struct {
 // Supported query parameters:
 //
 //	level      – minimum log level: debug | info | warn | error
+//	levels     – exact log level; repeat it for several: levels=info&levels=error
 //	component  – exact component name filter
 //	search     – case-insensitive substring match on the log message
 //	since      – RFC 3339 timestamp; omit entries before this time
@@ -41,6 +45,12 @@ func (h *AdminHandler) GetLogs(w http.ResponseWriter, r *http.Request) {
 
 	// Validate pagination params first so we can return 400 on bad input.
 	pagination, err := getPaginationParams(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	q := r.URL.Query()
+	levels, err := parseLogLevels(q["levels"])
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
@@ -60,8 +70,6 @@ func (h *AdminHandler) GetLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	q := r.URL.Query()
-
 	// Parse optional time filters; silently ignore malformed values.
 	var since, until time.Time
 	if s := q.Get("since"); s != "" {
@@ -77,6 +85,7 @@ func (h *AdminHandler) GetLogs(w http.ResponseWriter, r *http.Request) {
 
 	filter := logging.LogFilter{
 		Level:     q.Get("level"),
+		Levels:    levels,
 		Component: q.Get("component"),
 		Search:    q.Get("search"),
 		Since:     since,
@@ -106,4 +115,22 @@ func (h *AdminHandler) GetLogs(w http.ResponseWriter, r *http.Request) {
 			TotalPages: totalPages,
 		},
 	})
+}
+
+// parseLogLevels validates the values of the levels parameter and returns them
+// in lowercase, as log entries hold them.
+func parseLogLevels(values []string) ([]string, error) {
+	known := []string{
+		string(logging.LevelDebug), string(logging.LevelInfo),
+		string(logging.LevelWarn), string(logging.LevelError),
+	}
+	levels := make([]string, 0, len(values))
+	for _, value := range values {
+		level := strings.ToLower(value)
+		if !slices.Contains(known, level) {
+			return nil, fmt.Errorf("invalid levels parameter: must be one of %s", strings.Join(known, ", "))
+		}
+		levels = append(levels, level)
+	}
+	return levels, nil
 }

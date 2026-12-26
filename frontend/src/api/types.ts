@@ -5434,6 +5434,8 @@ export interface operations {
                 page_size?: number;
                 /** @description Only entries at this level or above */
                 level?: "debug" | "info" | "warn" | "error";
+                /** @description Only entries at one of these levels */
+                levels?: ("debug" | "info" | "warn" | "error")[];
                 /** @description Only entries from this component */
                 component?: string;
                 /** @description Only entries whose message contains this text */

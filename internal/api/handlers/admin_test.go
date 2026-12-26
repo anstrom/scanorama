@@ -537,6 +537,35 @@ func TestGetLogs(t *testing.T) {
 		assert.Equal(t, "error msg", resp.Data[0].Message)
 	})
 
+	t.Run("levels keeps entries at exactly those levels", func(t *testing.T) {
+		rb := logging.NewRingBuffer(10)
+		for _, level := range []string{"debug", "info", "warn", "error"} {
+			rb.Append(logging.LogEntry{Time: time.Now(), Level: level, Message: level + " msg"})
+		}
+		handler := createTestAdminHandler(t).WithRingBuffer(rb)
+
+		req := createTestRequest(t, "/api/v1/admin/logs?levels=info&levels=ERROR")
+		rr := executeRequest(t, handler.GetLogs, req)
+
+		require.Equal(t, http.StatusOK, rr.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &raw))
+		data := raw["data"].([]any)
+		require.Len(t, data, 2)
+		assert.Equal(t, "error msg", data[0].(map[string]any)["message"])
+		assert.Equal(t, "info msg", data[1].(map[string]any)["message"])
+		assert.EqualValues(t, 2, raw["pagination"].(map[string]any)["total_items"])
+	})
+
+	t.Run("returns 400 on an unknown level in levels", func(t *testing.T) {
+		req := createTestRequest(t, "/api/v1/admin/logs?levels=info&levels=loud")
+
+		rr := executeRequest(t, createTestAdminHandler(t).GetLogs, req)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Contains(t, rr.Body.String(), "invalid levels parameter")
+	})
+
 	t.Run("pagination metadata is correct", func(t *testing.T) {
 		handler := createTestAdminHandler(t)
 		rb := logging.NewRingBuffer(10)
