@@ -227,3 +227,11 @@ func TestSlowTargetsFilter(t *testing.T) {
 		assert.Equal(t, want, w.Code)
 	}
 }
+
+// The stored scan has no leading zeros, so the preview must not see them.
+func TestSlowTargetsFilter_PaddedOctets(t *testing.T) {
+	h := &HostHandler{}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?slow_targets=192.0.2.001,192.0.2.01-10", nil)
+
+	assert.Equal(t, []string{"192.0.2.1", "192.0.2.1-10"}, h.getHostFilters(req).SlowTargets)
+}

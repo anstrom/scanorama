@@ -1206,7 +1206,7 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 		filters.SlowScanID = &id
 	}
 	if value := r.URL.Query().Get(slowTargetsParam); value != "" {
-		filters.SlowTargets = strings.Split(value, ",")
+		filters.SlowTargets = services.CanonicalTargets(strings.Split(value, ","))
 	}
 
 	if os := r.URL.Query().Get("os"); os != "" {

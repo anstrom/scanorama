@@ -111,14 +111,31 @@ func octetRangeSize(s string) (size int, ok bool) {
 	return size, true
 }
 
-// parseOctet parses a decimal IPv4 octet. Like net.ParseIP it rejects leading
-// zeros, which some tools read as octal.
+// parseOctet parses an IPv4 octet. Leading zeros are allowed: nmap reads
+// octets as decimal, so 192.0.2.010 is 192.0.2.10.
 func parseOctet(s string) (value int, ok bool) {
 	n, err := strconv.ParseUint(s, 10, 8)
-	if err != nil || strconv.FormatUint(n, 10) != s {
+	if err != nil {
 		return 0, false
 	}
 	return int(n), true
+}
+
+// leadingZeros matches the zeros in front of a number.
+var leadingZeros = regexp.MustCompile(`\b0+(\d)`)
+
+// CanonicalTargets returns targets with the leading zeros removed from IPv4
+// addresses and octet ranges, so that everything that reads the stored
+// targets recognizes them.
+func CanonicalTargets(targets []string) []string {
+	out := make([]string, len(targets))
+	for i, target := range targets {
+		if _, ok := octetRangeSize(target); ok {
+			target = leadingZeros.ReplaceAllString(target, "$1")
+		}
+		out[i] = target
+	}
+	return out
 }
 
 // validScanTypes lists the scan-type values accepted by the service layer.
@@ -244,6 +261,7 @@ func (s *ScanService) CreateScan(ctx context.Context, input db.CreateScanInput) 
 	if err := validateScanInput(input); err != nil {
 		return nil, err
 	}
+	input.Targets = CanonicalTargets(input.Targets)
 	if input.ExcludeSlow {
 		if err := s.excludeSlowTargets(ctx, &input); err != nil {
 			return nil, err
