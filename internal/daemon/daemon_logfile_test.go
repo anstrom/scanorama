@@ -49,3 +49,8 @@ func TestNew_LoggerFollowsLoggingOutput(t *testing.T) {
 		assert.Same(t, want, New(cfg).logger.Writer(), "output %q", output)
 	}
 }
+
+func TestStandardStream_AnyCase(t *testing.T) {
+	assert.Same(t, os.Stderr, StandardStream("STDERR"))
+	assert.Same(t, os.Stdout, StandardStream("Stdout"))
+}
