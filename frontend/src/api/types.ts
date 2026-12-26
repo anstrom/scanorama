@@ -4094,7 +4094,7 @@ export interface components {
             };
             /**
              * @description OS is the OS family. Known names are normalized as scan results are
-             *     ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are kept as given.
+             *     ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are refused.
              *     An OS given here is a manual override, which scans keep.
              */
             os?: string;

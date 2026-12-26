@@ -3696,6 +3696,25 @@ func TestProfileHandler_CloneProfile_Mock(t *testing.T) {
 
 		assert.Equal(t, http.StatusInternalServerError, w.Code)
 	})
+
+	t.Run("returns 400 with the message when the database rejects the name", func(t *testing.T) {
+		h, store, ctrl := newProfileHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		store.EXPECT().
+			CloneProfile(gomock.Any(), "ssh-scan", "Copy").
+			Return(nil, errors.NewScanError(errors.CodeValidation, "Value too long"))
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles/ssh-scan/clone",
+			bytes.NewBufferString(`{"name":"Copy"}`))
+		w := httptest.NewRecorder()
+		cloneRouter(h).ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Contains(t, resp["message"], "Value too long")
+	})
 }
 
 // TestProfileHandler_DeleteProfile_InvalidID_Mock adds the 400 code path that
