@@ -2,12 +2,14 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/jmoiron/sqlx"
@@ -46,6 +48,65 @@ func TestHealthHandler_DatabaseUp(t *testing.T) {
 	assert.Equal(t, "ok", body["checks"].(map[string]any)["database"])
 	assert.NotEmpty(t, body["timestamp"])
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHealthHandler_LogsAFailureOnce(t *testing.T) {
+	s, mock := healthServer(t)
+	var logged bytes.Buffer
+	s.logger = slog.New(slog.NewTextHandler(&logged, nil))
+	mock.ExpectPing().WillReturnError(errors.New("first outage"))
+	mock.ExpectPing().WillReturnError(errors.New("still down"))
+	mock.ExpectPing()
+	mock.ExpectPing().WillReturnError(errors.New("second outage"))
+
+	for _, want := range []int{
+		http.StatusServiceUnavailable, http.StatusServiceUnavailable, http.StatusOK, http.StatusServiceUnavailable,
+	} {
+		code, _ := getHealth(t, s)
+		assert.Equal(t, want, code)
+	}
+
+	assert.Contains(t, logged.String(), "first outage")
+	assert.NotContains(t, logged.String(), "still down")
+	assert.Contains(t, logged.String(), "second outage")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHealthHandler_ResultDoesNotDependOnTheClientStaying(t *testing.T) {
+	for name, pingErr := range map[string]error{"database up": nil, "database down": errors.New("no answer")} {
+		t.Run(name, func(t *testing.T) {
+			s, mock := healthServer(t)
+			var logged bytes.Buffer
+			s.logger = slog.New(slog.NewTextHandler(&logged, nil))
+			mock.ExpectPing().WillReturnError(pingErr)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			w := httptest.NewRecorder()
+
+			s.healthHandler(w, httptest.NewRequest(http.MethodGet, "/api/v1/health", http.NoBody).WithContext(ctx))
+
+			if pingErr == nil {
+				assert.Equal(t, http.StatusOK, w.Code)
+				assert.Empty(t, logged.String())
+			} else {
+				assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+				assert.Contains(t, logged.String(), "no answer")
+			}
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestCheckDatabase_TimeoutIsAFailure(t *testing.T) {
+	s, mock := healthServer(t)
+	var logged bytes.Buffer
+	s.logger = slog.New(slog.NewTextHandler(&logged, nil))
+	mock.ExpectPing().WillDelayFor(time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+
+	assert.Equal(t, databaseCheckFailed, s.checkDatabase(ctx))
+	assert.Contains(t, logged.String(), "Health check could not reach the database")
 }
 
 func TestHealthHandler_DatabaseDown(t *testing.T) {

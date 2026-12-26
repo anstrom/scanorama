@@ -77,6 +77,9 @@ type Server struct {
 	// State management
 	mu      sync.RWMutex
 	running bool
+	// databaseDown is the result of the last database check, so that a failure is
+	// logged once and not for every request.
+	databaseDown atomic.Bool
 	// workersRunning tracks the scan queue, scheduler and metrics updater
 	// that Start launches. It is separate from running, which the serve
 	// goroutine clears when the HTTP server exits: workers must still be

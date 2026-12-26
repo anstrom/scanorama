@@ -74,29 +74,21 @@ func (s *Server) livenessHandler(w http.ResponseWriter, r *http.Request) {
 //	@Router	/health [get]
 //	@ID	getHealth
 func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), healthCheckTimeout)
+	// A client that leaves early must not decide the result, so the check runs
+	// to its own timeout.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), healthCheckTimeout)
 	defer cancel()
 
+	database := s.checkDatabase(ctx)
 	status := "healthy"
-	checks := make(map[string]string)
-
-	// Check database
-	if s.database != nil {
-		if err := s.database.Ping(ctx); err != nil {
-			status = "unhealthy"
-			checks["database"] = "failed"
-			s.logger.Warn("Health check could not reach the database", "error", err)
-		} else {
-			checks["database"] = "ok"
-		}
-	} else {
-		checks["database"] = "not configured"
+	if database == databaseCheckFailed {
+		status = "unhealthy"
 	}
 
 	response := HealthResponse{
 		Status:    status,
 		Timestamp: time.Now().UTC(),
-		Checks:    checks,
+		Checks:    map[string]string{"database": database},
 	}
 
 	statusCode := http.StatusOK
@@ -107,6 +99,27 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	_ = json.NewEncoder(w).Encode(response)
+}
+
+// databaseCheckFailed is what the health check reports for a database it cannot
+// reach. The reason is only logged.
+const databaseCheckFailed = "failed"
+
+// checkDatabase pings the database for the health check. A failure is logged
+// when it starts, not for every request.
+func (s *Server) checkDatabase(ctx context.Context) string {
+	if s.database == nil {
+		return "not configured"
+	}
+	err := s.database.Ping(ctx)
+	if err == nil {
+		s.databaseDown.Store(false)
+		return "ok"
+	}
+	if !s.databaseDown.Swap(true) {
+		s.logger.Warn("Health check could not reach the database", "error", err)
+	}
+	return databaseCheckFailed
 }
 
 // statusHandler provides detailed status information.
