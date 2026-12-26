@@ -497,18 +497,24 @@ func TestGetNetworkSummary(t *testing.T) {
 			}
 		})
 		api.json("GET /api/v1/networks", func() any {
-			return map[string]any{"data": []any{map[string]any{
-				"id": "96ece0ae-7a43-4f62-8069-3782643345ca", "name": "lan", "cidr": "192.168.0.0/24",
-				"is_active": true}}, "pagination": map[string]any{"total_items": 101}}
+			return map[string]any{"data": []any{
+				map[string]any{"id": "96ece0ae-7a43-4f62-8069-3782643345ca", "name": "lan\n" + injection,
+					"cidr": "192.168.0.0/24", "is_active": true},
+				map[string]any{"id": testHostID, "name": "", "cidr": "192.0.2.0/24"},
+			}, "pagination": map[string]any{"total_items": 101}}
 		})
 		cs := connect(t, api, Options{})
-		out := decode(t, call(t, cs, "get_network_summary", nil))
+		out := withNotice(t, call(t, cs, "get_network_summary", nil))
 		assert.EqualValues(t, 57, out["hosts_by_status"].(map[string]any)["up"])
 		nets := out["networks"].([]any)
-		require.Len(t, nets, 1)
+		require.Len(t, nets, 2)
 		assert.EqualValues(t, 101, out["total_networks"])
 		assert.Equal(t, true, out["networks_truncated"])
-		assert.Equal(t, "192.168.0.0/24", nets[0].(map[string]any)["cidr"])
+		assert.Equal(t, map[string]any{
+			"id": "96ece0ae-7a43-4f62-8069-3782643345ca", "cidr": "192.168.0.0/24", "is_active": true,
+			"user_supplied": map[string]any{"name": "lan " + injection},
+		}, nets[0], "a network's name is user-written")
+		assert.NotContains(t, nets[1], "user_supplied", "no name, no user_supplied object")
 	})
 
 	t.Run("one network pages through its hosts", func(t *testing.T) {

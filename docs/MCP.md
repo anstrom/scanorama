@@ -128,7 +128,8 @@ for backups and conflicts with administrator rules.
   DNS, mDNS, and SNMP strings are controlled by devices on the network and could contain prompt
   injection payloads. Tool results isolate these values in `untrusted` fields with a device-supplied
   notice, strip control and invisible formatting characters, and instruct the client never to act on
-  them. Custom names, notes, tags, groups, and override reasons come in `user_supplied` fields.
+  them. Custom names, network names, notes, tags, groups, and override reasons come in
+  `user_supplied` fields.
 - **No cross-host redirects:** The client does not follow HTTP redirects to another host so the API
   key stays with the server you specified. Use an `https://` URL whenever the server is not local.
 - **Privacy:** If your MCP client uses a hosted model, queried inventory data leaves your network

@@ -513,18 +513,23 @@ func (t *tools) inventorySummary(ctx context.Context) (*mcp.CallToolResult, any,
 	if err := t.c.get(ctx, "/networks", q, &networks); err != nil {
 		return nil, nil, err
 	}
+	type networkText struct {
+		Name string `json:"name"`
+	}
 	type network struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		CIDR     string `json:"cidr"`
-		IsActive bool   `json:"is_active"`
+		ID           string       `json:"id"`
+		CIDR         string       `json:"cidr"`
+		IsActive     bool         `json:"is_active"`
+		UserSupplied *networkText `json:"user_supplied,omitempty"`
 	}
 	nets := make([]network, 0, len(networks.Data))
 	for i := range networks.Data {
 		n := &networks.Data[i]
-		nets = append(nets, network{
-			ID: n.ID.String(), Name: clean(n.Name), CIDR: n.CIDR.String(), IsActive: n.IsActive,
-		})
+		row := network{ID: n.ID.String(), CIDR: n.CIDR.String(), IsActive: n.IsActive}
+		if name := clean(n.Name); name != "" {
+			row.UserSupplied = &networkText{Name: name}
+		}
+		nets = append(nets, row)
 	}
 	return result(struct {
 		HostsByStatus     map[string]int             `json:"hosts_by_status"`
@@ -536,5 +541,5 @@ func (t *tools) inventorySummary(ctx context.Context) (*mcp.CallToolResult, any,
 		Hint              string                     `json:"hint"`
 	}{stats.HostsByStatus, stats.HostsByDeviceType, stats.HostsByOSFamily, nets,
 		networks.Pagination.TotalItems, int64(len(nets)) < networks.Pagination.TotalItems,
-		"Pass a network's CIDR as network for its own distribution."}, false)
+		"Pass a network's CIDR as network for its own distribution."}, true)
 }
