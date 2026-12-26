@@ -101,3 +101,44 @@ func TestStoreHostNSE_FailedWriteIsNotADrop(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(logs.String(), "failed to upsert certificate"), logs.String())
 	assert.NotContains(t, logs.String(), "no longer holds")
 }
+
+// The address changes hands after the port batch commits but before NSE storage runs.
+func TestRunNSEDataStorage_AddressTakenOver(t *testing.T) {
+	database := setupScratchScanDB(t)
+	ctx := t.Context()
+	const ip = "192.0.2.207"
+	jobID := uuid.New()
+	createScanJobForTest(t, ctx, database, jobID, ip+"/32")
+
+	stored, observations, err := storeHostResults(ctx, database, jobID, []Host{{
+		Address: ip, Status: "up", Ports: []Port{{
+			Number: 443, Protocol: "tcp", State: "open",
+			NSE: &NSEData{HTTPTitle: "Original", SSLCert: &NSECertData{SubjectCN: "original.example"}},
+		}},
+	}})
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	require.Len(t, observations, 1)
+	var original uuid.UUID
+	require.NoError(t, database.GetContext(ctx, &original, "SELECT host_id FROM port_scans WHERE job_id = $1", jobID))
+	require.Equal(t, original, stored[0].ID)
+
+	_, err = database.ExecContext(ctx, "UPDATE hosts SET ip_address = ip_address + 1 WHERE id = $1", original)
+	require.NoError(t, err)
+	replacement := uuid.New()
+	_, err = database.ExecContext(ctx,
+		"INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, 'up')", replacement, ip)
+	require.NoError(t, err)
+
+	runNSEDataStorage(database, stored, observations)
+
+	repo := db.NewBannerRepository(database)
+	for _, id := range []uuid.UUID{original, replacement} {
+		banners, err := repo.ListPortBanners(ctx, id)
+		require.NoError(t, err)
+		assert.Empty(t, banners)
+		certs, err := repo.ListCertificates(ctx, id)
+		require.NoError(t, err)
+		assert.Empty(t, certs)
+	}
+}

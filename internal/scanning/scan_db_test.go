@@ -14,10 +14,37 @@ import (
 	"github.com/Ullaakut/nmap/v3"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/profiles"
+	"github.com/anstrom/scanorama/test/helpers"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// setupScratchScanDB isolates tests that reuse addresses across packages.
+func setupScratchScanDB(t *testing.T) *db.DB {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("Skipping database integration test in short mode")
+	}
+	ctx := context.Background()
+	cfg := getTestDatabaseConfig()
+	admin, err := db.Connect(ctx, &cfg)
+	if err != nil {
+		t.Skipf("Could not connect to the test database: %v", err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+
+	cfg.Database = fmt.Sprintf("scanorama_test_scan_%d", time.Now().UnixNano())
+	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(cfg.Database)); err != nil {
+		t.Skipf("Could not create a scratch database: %v", err)
+	}
+	t.Cleanup(func() { helpers.DropScratchDatabase(admin, cfg.Database, t.Logf) })
+	database, err := db.ConnectAndMigrate(ctx, &cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+	return database
+}
 
 // setupTestDB creates a test database connection for integration tests.
 func setupTestDB(t *testing.T) *db.DB {

@@ -83,11 +83,13 @@ func TestRunScanWithContext_PortWriteFailureKeepsOtherHosts(t *testing.T) {
 		State:    nmap.State{State: portStateClosed},
 		Scripts:  []nmap.Script{{ID: nseScriptBanner, Output: "test scan banner"}},
 	}
+	failedBatchPort := goodPort
+	failedBatchPort.Scripts = []nmap.Script{{ID: nseScriptBanner, Output: "rolled back banner"}}
 	// PostgreSQL rejects port zero after inserting the first port for badIP.
 	badPort := nmap.Port{Protocol: goodPort.Protocol, State: goodPort.State}
 	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
 		return &nmap.Run{Hosts: []nmap.Host{
-			storageTestHost(badIP, goodPort, badPort),
+			storageTestHost(badIP, failedBatchPort, badPort),
 			storageTestHost(goodIP, goodPort),
 		}}, nil, nil
 	})
@@ -121,11 +123,14 @@ func TestRunScanWithContext_PortWriteFailureKeepsOtherHosts(t *testing.T) {
 		t.Fatal("post-scan hook did not run for the host whose results were stored")
 	}
 
-	require.NoError(t, database.SelectContext(ctx, &addresses, `
-		SELECT host(h.ip_address) FROM port_banners b JOIN hosts h ON h.id = b.host_id
-		WHERE h.ip_address IN ($1::inet, $2::inet) AND b.raw_banner = $3
-	`, badIP, goodIP, goodPort.Scripts[0].Output))
-	assert.Equal(t, []string{goodIP}, addresses, "NSE data is stored only for the host whose port batch committed")
+	var banners []db.PortBanner
+	require.NoError(t, database.SelectContext(ctx, &banners, `
+		SELECT b.host_id, b.raw_banner FROM port_banners b JOIN hosts h ON h.id = b.host_id
+		WHERE h.ip_address IN ($1::inet, $2::inet)
+	`, badIP, goodIP))
+	require.Len(t, banners, 1)
+	assert.Equal(t, goodID, banners[0].HostID)
+	assert.Equal(t, &goodPort.Scripts[0].Output, banners[0].RawBanner)
 }
 
 // A scan that skipped a target completes and its record says which one, both
