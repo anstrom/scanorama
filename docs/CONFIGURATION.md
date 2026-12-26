@@ -56,8 +56,8 @@ Settings are resolved in the following order, from **lowest** to **highest** pri
 | Priority | Source | Description |
 |----------|--------|-------------|
 | 1 (lowest) | **Hardcoded defaults** | Values returned by `config.Default()` in `internal/config/config.go`. |
-| 2 | **Environment variables** | `SCANORAMA_*` variables read during `config.Default()` construction. These are baked into the default struct *before* the config file is parsed. |
-| 3 | **Config file** | YAML or JSON file specified via `--config` flag (default: `./config.yaml`). Values in the file overwrite the defaults+env layer. |
+| 2 | **Environment variables** | `SCANORAMA_*` variables, see [Environment Variables](#environment-variables). They replace the defaults *before* the config file is parsed. |
+| 3 | **Config file** | YAML or JSON file specified via `--config` flag (default: `./config.yaml`). Values in the file overwrite the defaults+env layer, except that an empty string or list does not cancel an environment variable. |
 | 4 (highest) | **CLI flags** | Command-line flags such as `--host`, `--port`, `--pid-file` override the corresponding config values. Flags of `daemon start` stay in effect after a [reload](#changing-settings-without-a-restart). |
 
 > **Note:** Environment variables are evaluated once at startup. Changing an environment variable after the process has started has no effect unless the daemon is restarted.
@@ -66,7 +66,11 @@ Settings are resolved in the following order, from **lowest** to **highest** pri
 
 ## Environment Variables
 
-All environment variables use the `SCANORAMA_` prefix. Most supply defaults before the config file is applied.
+Every setting that is a single value or a list of strings can be given as `SCANORAMA_<SECTION>_<KEY>`, with nested keys joined by underscores: `api.port` is `SCANORAMA_API_PORT` and `api.tls.cert_file` is `SCANORAMA_API_TLS_CERT_FILE`. The [database](#database) and [daemon](#daemon) variables listed below have shorter names, which replace the general form. `discovery.networks` and `api.oidc.role_map` can only be set in the file.
+
+- **The config file wins.** To use a variable, remove the key from the file. Scanorama logs a warning for each variable that the file overrides. An empty string or list in the file (`password: ""`, `api_keys: []`) counts as not set.
+- Separate list items with commas: `SCANORAMA_API_CORS_ORIGINS=https://a.example.com,https://b.example.com`.
+- An empty variable counts as not set. A value of the wrong type, such as `SCANORAMA_API_PORT=http`, is an error.
 
 ### Credential encryption
 

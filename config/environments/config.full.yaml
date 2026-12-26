@@ -36,29 +36,29 @@ daemon:
 # discovery jobs, and network configurations
 database:
   # Database server hostname or IP address
-  # Can be overridden with SCANORAMA_DB_HOST environment variable
+  # Remove this key to use the SCANORAMA_DB_HOST environment variable instead
   host: "localhost"
 
   # Database server port
-  # Can be overridden with SCANORAMA_DB_PORT environment variable
+  # Remove this key to use the SCANORAMA_DB_PORT environment variable instead
   port: 5432
 
   # Database name
-  # REQUIRED - Can be overridden with SCANORAMA_DB_NAME environment variable
+  # REQUIRED - Remove this key to use the SCANORAMA_DB_NAME environment variable instead
   database: "scanorama"
 
   # Database username
-  # REQUIRED - Can be overridden with SCANORAMA_DB_USER environment variable
+  # REQUIRED - Remove this key to use the SCANORAMA_DB_USER environment variable instead
   username: "scanorama"
 
   # Database password
-  # REQUIRED - Can be overridden with SCANORAMA_DB_PASSWORD environment variable
+  # REQUIRED - Remove this key to use the SCANORAMA_DB_PASSWORD environment variable instead
   # SECURITY: Use environment variables in production instead of storing here
   password: "your_secure_password_here"
 
   # SSL connection mode
   # Options: disable, require, verify-ca, verify-full, prefer
-  # Can be overridden with SCANORAMA_DB_SSLMODE environment variable
+  # Remove this key to use the SCANORAMA_DB_SSLMODE environment variable instead
   ssl_mode: "require"
 
   # Connection pool settings

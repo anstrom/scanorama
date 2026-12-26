@@ -193,7 +193,9 @@ logging:
 # 4. Use CLI: scanorama scan list
 
 # Environment Variables:
-# You can override any configuration value using environment variables:
+# Settings can also be given as SCANORAMA_<SECTION>_<KEY>, for example
+# SCANORAMA_API_PORT for api.port. A value in this file wins over the variable,
+# so remove the key here first. An empty "" or [] counts as not set.
 #
 # Database:
 #   SCANORAMA_DB_HOST=db.example.com
