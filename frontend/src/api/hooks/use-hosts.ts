@@ -11,8 +11,12 @@ type HostListParams = NonNullable<
 /** A column GET /hosts can sort by. */
 export type HostSortColumn = NonNullable<HostListParams["sort_by"]>;
 
-export function useHosts(params: HostListParams = {}) {
+/** Lists hosts. `enabled: false` holds the request until its params are final. */
+export function useHosts(
+  { enabled = true, ...params }: HostListParams & { enabled?: boolean } = {},
+) {
   return useQuery({
+    enabled,
     queryKey: ["hosts", params],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/hosts", {

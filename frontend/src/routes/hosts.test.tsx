@@ -8,6 +8,7 @@ import { createUrlState } from "../test/url-state";
 import { HostsPage } from "./hosts";
 import { ApiError } from "../api/errors";
 import { serializeFilter, type FilterGroup } from "../lib/filter-expr";
+import { useGroups } from "../api/hooks/use-groups";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useHostAlertRules } from "../api/hooks/use-alerts";
 
@@ -2612,6 +2613,46 @@ describe("HostsPage", () => {
     expect(screen.getByText("Active filter:")).toBeInTheDocument();
   });
 
+  describe("link that filters by a group's name", () => {
+    const groupId = "50000000-0000-4000-8000-000000000001";
+    const byGroup = (value: string): FilterGroup => ({
+      op: "AND",
+      conditions: [{ field: "group", cmp: "is", value }],
+    });
+    const showGroups = (result: { data?: { id: string; name: string }[]; isLoading?: boolean }) =>
+      vi.mocked(useGroups).mockReturnValue(result as unknown as ReturnType<typeof useGroups>);
+    const failed = { data: undefined, isError: true };
+
+    beforeEach(() => urlState.reset({ filter: serializeFilter(byGroup("Servers")) }));
+    afterEach(() => showGroups({ data: [] }));
+
+    it("asks the API for the group's ID", () => {
+      showGroups({ data: [{ id: groupId, name: "Servers" }] });
+      render(<HostsPage />);
+      expect(mockUseHosts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ filter: JSON.stringify(byGroup(groupId)), enabled: true }),
+      );
+    });
+
+    it("holds the request and shows the list as loading until the groups are known", () => {
+      showGroups({ data: undefined, isLoading: true });
+      mockUseHosts.mockReturnValue(makeUseHostsResult({ data: undefined }));
+      const { container } = render(<HostsPage />);
+      expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+      expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
+    });
+
+    it("fails for a name no group has, instead of listing all hosts", () => {
+      showGroups({ data: [] });
+      mockUseHosts.mockReturnValue(makeUseHostsResult(failed));
+      render(<HostsPage />);
+      expect(mockUseHosts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ filter: JSON.stringify(byGroup("Servers")), enabled: true }),
+      );
+      expect(screen.getByText("Failed to load hosts.")).toBeInTheDocument();
+    });
+  });
+
   it("keeps host actions unavailable when a linked host cannot be loaded", () => {
     mockUseSearch.mockReturnValue({ hostId: "10000000-0000-4000-8000-000000000000", certPort: 443 });
     mockUseHost.mockReturnValue(makeUseHostResult({ data: undefined, isError: true, error: new Error("unavailable") }));
@@ -2996,6 +3037,7 @@ describe("HostsPage URL state", () => {
       device_type: "router",
       vendor: "acme",
       max_confidence: 59,
+      enabled: true,
     });
   });
 
@@ -3023,6 +3065,7 @@ describe("HostsPage URL state", () => {
       page_size: 25,
       sort_by: "last_seen",
       sort_order: "desc",
+      enabled: true,
     });
     expect(urlState.search).toEqual({});
   });

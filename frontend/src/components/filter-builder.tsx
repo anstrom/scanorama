@@ -19,6 +19,7 @@ import {
   blankCondition,
   serializeFilter,
   pruneEmptyConditions,
+  resolveGroupNames,
   loadFilterPresets,
   saveFilterPreset,
   deleteFilterPreset,
@@ -160,10 +161,16 @@ function ValueInput({ condition, onChange, tagSuggestions = [], groupOptions = [
       >
         <option value="">Select group…</option>
         {groupOptions.map((g) => (
-          <option key={g.id} value={g.name}>
+          <option key={g.id} value={g.id}>
             {g.name}
           </option>
         ))}
+        {condition.value !== "" && !groupOptions.some((g) => g.id === condition.value) && (
+          // Without any groups, they may still be loading.
+          <option value={condition.value}>
+            {groupOptions.length > 0 ? `Unknown group (${condition.value})` : condition.value}
+          </option>
+        )}
       </select>
     );
   }
@@ -650,8 +657,9 @@ export function FilterBuilder({ value, onApply, tagSuggestions = [], groupOption
   }
 
   function handleLoad(group: FilterGroup) {
-    // Presets saved by older versions may hold unfinished conditions.
-    const filled = pruneEmptyConditions(group);
+    // Presets saved by older versions may hold unfinished conditions and
+    // group names.
+    const filled = pruneEmptyConditions(resolveGroupNames(group, groupOptions));
     setDraft(filled ?? group);
     onApply(filled);
   }

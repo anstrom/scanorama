@@ -1,6 +1,7 @@
 // Filter expression types for the advanced filter builder.
 // These mirror the FilterExpr types accepted by the backend's ?filter= query param.
 
+import { z } from "zod";
 import { generateId } from "./utils";
 import { DEVICE_TYPES } from "./device-types";
 
@@ -52,6 +53,35 @@ export function pruneEmptyConditions(group: FilterGroup): FilterGroup | null {
     }
   }
   return conditions.length > 0 ? { ...group, conditions } : null;
+}
+
+/** Whether a group condition holds a group's name; the API takes only its ID. */
+function isGroupName(c: FilterCondition): boolean {
+  return c.field === "group" && c.value !== "" && !z.string().uuid().safeParse(c.value).success;
+}
+
+/**
+ * Replaces group names with group IDs. Filters saved before the builder sent
+ * IDs (in a bookmark or a preset) hold names. A name no group has now is kept,
+ * so the filter fails rather than match hosts it was not meant to. Returns the
+ * same filter when there is nothing to replace.
+ */
+export function resolveGroupNames(
+  filter: FilterGroup,
+  groups: { id: string; name: string }[],
+): FilterGroup {
+  const conditions = filter.conditions.map((c) => {
+    if (isFilterGroup(c)) return resolveGroupNames(c, groups);
+    const id = isGroupName(c) && groups.find((g) => g.name === c.value)?.id;
+    return id ? { ...c, value: id } : c;
+  });
+  const changed = conditions.some((c, i) => c !== filter.conditions[i]);
+  return changed ? { ...filter, conditions } : filter;
+}
+
+/** Whether a filter holds a group name, which resolveGroupNames may replace. */
+export function hasGroupName(filter: FilterGroup): boolean {
+  return filter.conditions.some((c) => (isFilterGroup(c) ? hasGroupName(c) : isGroupName(c)));
 }
 
 export function isFilterCondition(expr: FilterExpr): expr is FilterCondition {
