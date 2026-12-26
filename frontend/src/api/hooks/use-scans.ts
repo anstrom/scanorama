@@ -117,7 +117,9 @@ export function useDeleteScan() {
       });
       if (error) throw new ApiError(response.status, error);
     },
-    onSuccess: () => {
+    onSuccess: (_data, scanId) => {
+      // Back can return to the deleted scan's link; it must not open from cache.
+      queryClient.removeQueries({ queryKey: ["scans", "detail", scanId] });
       queryClient.invalidateQueries({ queryKey: ["scans"] });
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["services"] });

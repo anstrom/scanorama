@@ -744,6 +744,15 @@ describe("useDeleteScan", () => {
     }
   });
 
+  it("drops the deleted scan's cached details", async () => {
+    mockDelete.mockResolvedValue(okDelete());
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useDeleteScan());
+    queryClient.setQueryDefaults(["scans"], { gcTime: Infinity });
+    queryClient.setQueryData(["scans", "detail", "scan-1"], { id: "scan-1" });
+    await actHook(async () => { await result.current.mutateAsync("scan-1"); });
+    expect(queryClient.getQueryData(["scans", "detail", "scan-1"])).toBeUndefined();
+  });
+
   it("calls DELETE /scans/{scanId} with the correct scanId", async () => {
     mockDelete.mockResolvedValue(okDelete());
 

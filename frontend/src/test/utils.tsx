@@ -54,23 +54,25 @@ export function renderHookWithQuery<T>(hook: () => T) {
  * component that calls useRouter / Link / etc. does not throw
  * "useRouter must be used inside a RouterProvider".
  *
+ * The UI is the page at `path`, for a component that navigates to its own route.
+ *
  * Returns a promise so callers can await the fully-rendered output after
  * the router's async initialisation (Transitioner) has completed.
  */
 export async function renderWithRouter(
   ui: ReactNode,
-  options?: Omit<RenderOptions, "wrapper">,
+  { path = "/", ...options }: Omit<RenderOptions, "wrapper"> & { path?: string } = {},
 ) {
   const rootRoute = createRootRoute({ component: Outlet });
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/",
+    path,
     component: () => <>{ui}</>,
   });
 
   const router = createRouter({
     routeTree: rootRoute.addChildren([indexRoute]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [path] }),
   });
 
   let result!: ReturnType<typeof render>;

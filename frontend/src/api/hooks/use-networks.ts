@@ -142,7 +142,10 @@ export function useDeleteNetwork() {
         );
       }
     },
-    onSuccess: () => {
+    onSuccess: (_data, networkId) => {
+      // Back can return to the deleted network's link; it must not open from
+      // cache.
+      queryClient.removeQueries({ queryKey: ["networks", networkId] });
       queryClient.invalidateQueries({ queryKey: ["networks"] });
       queryClient.invalidateQueries({ queryKey: ["schedules"] });
     },

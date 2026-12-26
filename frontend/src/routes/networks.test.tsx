@@ -1,21 +1,23 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NetworksPage } from "./networks";
+import { createUrlState } from "../test/url-state";
 import { ToastProvider } from "../components/toast-provider";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
-const mockNavigate = vi.fn();
+const url = createUrlState();
+const mockNavigate = url.navigate;
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
-  return { ...actual, useNavigate: () => mockNavigate };
+  return { ...actual, useNavigate: () => url.useNavigate(), useSearch: () => url.useSearch() };
 });
 
 vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
-  useNetwork: () => ({ data: undefined }),
+  useNetwork: vi.fn(() => ({ data: undefined })),
   // The DNS zones section names zone scopes from it.
   useAllNetworks: () => ({ data: [], isLoading: false }),
   useNetworkExclusions: vi.fn(),
@@ -110,6 +112,7 @@ vi.mock("../components/add-exclusion-modal", () => ({
 }));
 
 import {
+  useNetwork,
   useNetworks,
   useNetworkExclusions,
   useEnableNetwork,
@@ -315,6 +318,7 @@ function makeUseSchedulesResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  url.reset();
   resetAuthForTests();
   mockUseNetworks.mockReturnValue(makeUseNetworksResult());
   mockUseNetworkExclusions.mockReturnValue(makeUseNetworkExclusionsResult());
@@ -977,6 +981,41 @@ const completedJob = {
 };
 const onePage = { page: 1, page_size: 10, total_items: 1, total_pages: 1 };
 
+describe("NetworksPage — linked network", () => {
+  const details = () => screen.queryByRole("dialog", { name: /network details/i });
+
+  it("opens the network in ?network= that the table does not list", () => {
+    const id = "40000000-0000-4000-8000-000000000001";
+    vi.mocked(useNetwork).mockImplementation(((wanted: string) => ({
+      data: wanted === id ? { id, name: "Retired lab", cidr: "192.0.2.0/24" } : undefined,
+    })) as unknown as typeof useNetwork);
+    render(<NetworksPage />);
+    expect(details()).toBeNull();
+    act(() => void url.navigate({ to: "/networks", search: { network: id } }));
+    expect(details()).toHaveTextContent("Retired lab");
+  });
+
+  it("does not carry a delete confirmation over to the next network", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    await userEvent.click(within(details()!).getByRole("button", { name: /delete/i }));
+    expect(details()).toHaveTextContent(/delete this network\?/i);
+    const other = mockNetworks.find((n) => n.name !== "Office LAN")!;
+    act(() => void url.navigate({ to: "/networks", search: { network: other.id } }));
+    expect(details()).toHaveTextContent(other.name);
+    expect(details()).not.toHaveTextContent(/delete this network\?/i);
+  });
+
+  it("writes a clicked network to the URL, and Back closes it", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    expect(url.search).toHaveProperty("network");
+    expect(details()).toBeInTheDocument();
+    act(() => url.back());
+    expect(details()).toBeNull();
+  });
+});
+
 describe("NetworksPage — discovery job links", () => {
   const toJob7 = { to: "/discovery", search: { job: "job-7" } };
 
@@ -1000,6 +1039,8 @@ describe("NetworksPage — discovery job links", () => {
     await userEvent.click(
       within(panel).getByRole("button", { name: /^discoveries$/i }),
     );
+    // Opening the panel is a navigation too.
+    mockNavigate.mockClear();
     return panel;
   }
 
