@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 	"testing"
@@ -16,6 +17,10 @@ import (
 )
 
 const fakeDaemonEnv = "SCANORAMA_TEST_FAKE_DAEMON"
+
+// canIdentify is false on systems where a running daemon cannot be told from
+// other programs. The commands must then refuse to act on it.
+const canIdentify = runtime.GOOS == "linux" || runtime.GOOS == "darwin"
 
 // TestFakeDaemonProcess is not a test: startFakeDaemon runs it in a child
 // process, which waits until its stdin closes.
@@ -64,8 +69,13 @@ func TestDaemonStatus_Running(t *testing.T) {
 	pid := strconv.Itoa(startFakeDaemon(t).Process.Pid)
 	var out bytes.Buffer
 
-	require.NoError(t, printDaemonStatus(&out, writePIDFile(t, pid)))
+	err := printDaemonStatus(&out, writePIDFile(t, pid))
 
+	if !canIdentify {
+		require.ErrorContains(t, err, "daemon status unknown")
+		return
+	}
+	require.NoError(t, err)
 	assert.Contains(t, out.String(), "Status: Running")
 	assert.Contains(t, out.String(), "PID: "+pid)
 }
@@ -104,8 +114,14 @@ func TestStopDaemon_StopsDaemon(t *testing.T) {
 	cmd := startFakeDaemon(t)
 	var out bytes.Buffer
 
-	require.NoError(t, stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid))))
+	err := stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid)))
 
+	if !canIdentify {
+		require.ErrorContains(t, err, "cannot tell whether process")
+		assertStillRunning(t, cmd)
+		return
+	}
+	require.NoError(t, err)
 	assert.Contains(t, out.String(), "Daemon stopped successfully")
 	_ = cmd.Wait()
 	status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
@@ -126,8 +142,14 @@ func TestStopDaemon_LeavesUnrelatedProcessAlone(t *testing.T) {
 	require.NoError(t, stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid))))
 
 	assert.Contains(t, out.String(), "Daemon is not running (stale PID file")
+	assertStillRunning(t, cmd)
+}
+
+// assertStillRunning asserts that nothing has stopped the child process cmd.
+func assertStillRunning(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
 	var status syscall.WaitStatus
 	reaped, err := syscall.Wait4(cmd.Process.Pid, &status, syscall.WNOHANG, nil)
 	require.NoError(t, err)
-	assert.Zero(t, reaped, "the unrelated process must keep running")
+	assert.Zero(t, reaped, "the process must keep running")
 }

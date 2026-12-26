@@ -98,7 +98,11 @@ func TestDaemon_CheckExistingPID_RunningDaemonReturnsError(t *testing.T) {
 
 	err := d.checkExistingPID()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "already running")
+	if canIdentify {
+		assert.Contains(t, err.Error(), "already running")
+	} else {
+		assert.Contains(t, err.Error(), "cannot tell whether process")
+	}
 	assert.FileExists(t, d.pidFile, "the running daemon's PID file must stay")
 }
 

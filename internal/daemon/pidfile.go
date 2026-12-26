@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,11 +45,7 @@ func IsDaemonProcess(pid int) (bool, error) {
 	if !processAlive(pid) {
 		return false, nil
 	}
-	args, err := processArgs(pid)
-	isDaemon := false
-	if err == nil {
-		isDaemon, err = isDaemonCommand(pid, args)
-	}
+	isDaemon, err := hostProcesses.isDaemon(pid)
 	if err != nil {
 		if processExited(pid) {
 			return false, nil // since the first check
@@ -93,22 +87,18 @@ func processAlive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// processArgs returns the command line of pid. It is empty for a process that
-// has exited but was not reaped yet.
-func processArgs(pid int) ([]string, error) {
-	if runtime.GOOS == "linux" {
-		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-		if err != nil {
-			return nil, err
-		}
-		return strings.FieldsFunc(string(data), func(r rune) bool { return r == 0 }), nil
-	}
-	//nolint:gosec // the only variable argument is a number
-	out, err := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return nil, fmt.Errorf("run ps: %w", err)
-	}
-	return strings.Fields(string(out)), nil
+// processSource reads what the operating system knows about a process.
+// hostProcesses, defined per platform, is the one for this system.
+type processSource struct {
+	// args returns the command line of pid. It is empty for a process that
+	// has exited but was not reaped yet.
+	args func(pid int) ([]string, error)
+	// executable returns a path to the file that pid runs, as the kernel
+	// reports it: the process chooses its own arguments.
+	executable func(pid int) (string, error)
+	// trustName accepts a process named scanorama when its executable
+	// cannot be read.
+	trustName bool
 }
 
 // processExited reports whether pid is gone, or has exited and only waits to
@@ -117,33 +107,43 @@ func processExited(pid int) bool {
 	if !processAlive(pid) {
 		return true
 	}
-	args, err := processArgs(pid)
+	args, err := hostProcesses.args(pid)
 	return err == nil && len(args) == 0
 }
 
-// isDaemonCommand reports whether args, the command line of pid, is
-// "scanorama daemon start" with flags anywhere. The executable is identified
-// by the module it was built from, because any program can call itself
-// scanorama. The name only decides when the executable cannot be read.
-func isDaemonCommand(pid int, args []string) (bool, error) {
-	i := slices.Index(args, "daemon")
-	if i < 1 || !slices.Contains(args[i+1:], "start") {
+// isDaemon reports whether pid runs "scanorama daemon start" with flags
+// anywhere. The executable is identified by the module it was built from,
+// because any program can call itself scanorama.
+func (s processSource) isDaemon(pid int) (bool, error) {
+	args, argsErr := s.args(pid)
+	if argsErr == nil && !isDaemonStart(args) {
 		return false, nil
 	}
-	isScanorama, err := isScanoramaBinary(pid)
-	if err != nil && filepath.Base(args[0]) == binaryName {
+	isScanorama, exeErr := s.runsScanorama(pid)
+	switch {
+	case exeErr == nil && !isScanorama:
+		return false, nil
+	case argsErr != nil:
+		return false, argsErr
+	case exeErr != nil && s.trustName && filepath.Base(args[0]) == binaryName:
 		return true, nil
 	}
-	return isScanorama, err
+	return isScanorama, exeErr
 }
 
-// isScanoramaBinary reports whether pid runs a build of scanorama. Only root
-// and the owner of the process can read that.
-func isScanoramaBinary(pid int) (bool, error) {
-	if runtime.GOOS != "linux" {
-		return false, errors.New("its executable cannot be identified on this system")
+// isDaemonStart reports whether args hold the subcommand "daemon start".
+func isDaemonStart(args []string) bool {
+	i := slices.Index(args, "daemon")
+	return i >= 1 && slices.Contains(args[i+1:], "start")
+}
+
+// runsScanorama reports whether the executable of pid is a build of scanorama.
+func (s processSource) runsScanorama(pid int) (bool, error) {
+	path, err := s.executable(pid)
+	if err != nil {
+		return false, err
 	}
-	exe, err := os.Open(fmt.Sprintf("/proc/%d/exe", pid))
+	exe, err := os.Open(path) //nolint:gosec // the path comes from the kernel
 	if err != nil {
 		return false, err
 	}
