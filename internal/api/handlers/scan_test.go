@@ -1313,3 +1313,55 @@ func TestScanHandler_GetScanResults_Integration(t *testing.T) {
 	// Results might be empty for a newly created scan
 	assert.NotNil(t, response.Results)
 }
+
+// TestScanHandler_UpdateScan_FinishedScan runs PUT through the handler, service
+// and repository: a finished scan is renamed by a client that resends what the
+// scan holds, and refuses a value that differs (#1903).
+func TestScanHandler_UpdateScan_FinishedScan(t *testing.T) {
+	handler, database, cleanup := setupScanHandlerTest(t)
+	if handler == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := db.NewScanRepository(database)
+	scan, err := repo.CreateScan(ctx, db.CreateScanInput{
+		Name:     "ScanTest update " + uuid.NewString(),
+		Targets:  []string{"192.0.2.70"},
+		ScanType: "connect",
+		Ports:    "22",
+	})
+	require.NoError(t, err)
+	require.NoError(t, repo.StartScan(ctx, scan.ID))
+	require.NoError(t, repo.CompleteScan(ctx, scan.ID))
+
+	for _, step := range []struct {
+		name     string
+		body     map[string]any
+		status   int
+		wantName string
+	}{
+		{"unchanged ports resent", map[string]any{"name": "ScanTest resent", "ports": "22"},
+			http.StatusOK, "ScanTest resent"},
+		{"different ports", map[string]any{"name": "ScanTest refused", "ports": "1-100"},
+			http.StatusConflict, "ScanTest resent"},
+		{"empty ports", map[string]any{"name": "ScanTest emptied", "ports": ""},
+			http.StatusOK, "ScanTest emptied"},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			body, err := json.Marshal(step.body)
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPut, "/scans/"+scan.ID.String(), bytes.NewReader(body))
+			req = mux.SetURLVars(req, map[string]string{"id": scan.ID.String()})
+			w := httptest.NewRecorder()
+			handler.UpdateScan(w, req)
+
+			assert.Equal(t, step.status, w.Code, w.Body.String())
+			stored, err := repo.GetScan(ctx, scan.ID)
+			require.NoError(t, err)
+			assert.Equal(t, step.wantName, stored.Name)
+			assert.Equal(t, "22", stored.Ports)
+		})
+	}
+}

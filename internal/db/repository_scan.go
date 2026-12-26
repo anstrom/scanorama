@@ -558,6 +558,13 @@ func skippedTargetsFromStats(raw []byte) []SkippedTarget {
 
 // GetScan retrieves a scan by ID.
 func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, error) {
+	return getScan(ctx, r.db, id)
+}
+
+// getScan reads a scan as GetScan returns it, on the database or a transaction.
+func getScan(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...interface{}) *sql.Row
+}, id uuid.UUID) (*Scan, error) {
 	query := `
 		SELECT
 			sj.id,
@@ -582,7 +589,7 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 	`
 
 	var osDetection bool
-	scan, err := processScanRow(r.db.QueryRowContext(ctx, query, id), &osDetection)
+	scan, err := processScanRow(q.QueryRowContext(ctx, query, id), &osDetection)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
 			return nil, errors.ErrNotFoundWithID("scan", id.String())
@@ -670,7 +677,49 @@ func updateScanJob(ctx context.Context, tx interface {
 	return nil
 }
 
-// UpdateScan updates an existing scan.
+// lockScanForUpdate locks the scan's row for the rest of the transaction and
+// refuses an input that would change what a started scan does. A scan counts as
+// started once it is queued: the dispatcher may already have copied these
+// fields into a queue job. The lock makes a start wait for the update, and the
+// update for a start under way. A started scan's input comes back without the
+// fields it repeats, so they are not written again.
+func lockScanForUpdate(ctx context.Context, tx *sql.Tx, id uuid.UUID, input *UpdateScanInput) error {
+	var status string
+	var queued bool
+	err := tx.QueryRowContext(ctx,
+		`SELECT status, queued_at IS NOT NULL FROM scan_jobs WHERE id = $1 FOR UPDATE`, id,
+	).Scan(&status, &queued)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return errors.ErrNotFoundWithID("scan", id.String())
+	}
+	if err != nil {
+		return sanitizeDBError("check scan status", err)
+	}
+	if !input.sendsDefinition() || (status == ScanJobStatusPending && !queued) {
+		return nil
+	}
+
+	stored, err := getScan(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if !input.changesDefinition(stored) {
+		input.ScanType, input.Ports, input.ProfileID = nil, nil, nil
+		return nil
+	}
+
+	state := fmt.Sprintf("is in state %q", status)
+	if status == ScanJobStatusPending {
+		state = "is waiting for a worker"
+	}
+	return errors.NewScanError(errors.CodeConflict, fmt.Sprintf(
+		"scan %s; targets, ports, scan type, profile and options can be changed only before it starts "+
+			"(name and description can be changed at any time)", state))
+}
+
+// UpdateScan updates an existing scan. Name and description can always be
+// changed; the rest only before the scan starts. After that a different value
+// is a conflict, and a repeated or empty one is ignored.
 func (r *ScanRepository) UpdateScan(ctx context.Context, id uuid.UUID, input UpdateScanInput) (*Scan, error) {
 	tx, err := r.db.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -678,13 +727,8 @@ func (r *ScanRepository) UpdateScan(ctx context.Context, id uuid.UUID, input Upd
 	}
 	defer rollbackTx(tx)
 
-	var exists bool
-	if err = tx.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM scan_jobs WHERE id = $1)", id).Scan(&exists); err != nil {
-		return nil, sanitizeDBError("check scan existence", err)
-	}
-	if !exists {
-		return nil, errors.ErrNotFoundWithID("scan", id.String())
+	if err := lockScanForUpdate(ctx, tx, id, &input); err != nil {
+		return nil, err
 	}
 
 	if err := updateScanJobDetails(ctx, tx, id, input); err != nil {

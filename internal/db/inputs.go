@@ -4,6 +4,8 @@
 package db
 
 import (
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +42,47 @@ type UpdateScanInput struct {
 	Ports       *string
 	ProfileID   *string
 	Status      *string
+	// UpdateScan stores none of Targets, Options and OSDetection, but a
+	// started scan refuses a value that differs from its own, as for the
+	// other fields that say what a scan does.
+	Targets     []string
+	Options     map[string]string
+	OSDetection *bool
+}
+
+// sendsDefinition reports whether the input sends anything that says what
+// the scan does, as opposed to its name, description or status.
+func (in UpdateScanInput) sendsDefinition() bool {
+	return in.ScanType != nil || in.Ports != nil || in.ProfileID != nil ||
+		len(in.Targets) > 0 || len(in.Options) > 0 || in.OSDetection != nil
+}
+
+// changesDefinition reports whether a value the input sends about what the
+// scan does differs from the stored scan's. An empty value changes nothing.
+func (in UpdateScanInput) changesDefinition(stored *Scan) bool {
+	differs := func(sent *string, kept string) bool { return sent != nil && *sent != kept }
+	profile := ""
+	if stored.ProfileID != nil {
+		profile = *stored.ProfileID
+	}
+	if differs(in.ScanType, stored.ScanType) || differs(in.Ports, stored.Ports) || differs(in.ProfileID, profile) {
+		return true
+	}
+	if len(in.Targets) > 0 && !slices.Equal(in.Targets, stored.Targets) {
+		return true
+	}
+	osDetection, _ := stored.Options[colOSDetection].(bool)
+	if in.OSDetection != nil && *in.OSDetection != osDetection {
+		return true
+	}
+	// Options are compared as a scan reports them: its values as strings.
+	for name, value := range in.Options {
+		kept, ok := stored.Options[name]
+		if value != "" && (!ok || value != fmt.Sprint(kept)) {
+			return true
+		}
+	}
+	return false
 }
 
 // ── Host inputs ───────────────────────────────────────────────────────────────

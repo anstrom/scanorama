@@ -2384,7 +2384,11 @@ export interface paths {
         /**
          * Update scan
          * @description Update an existing scan configuration. name, scan_type and ports are validated as on create
-         *     when set; an invalid value returns 400.
+         *     when set; an invalid value returns 400. name and description can be changed at any time.
+         *     Once a scan has started (waiting for a worker, running or finished), a request that would
+         *     change its targets, ports, scan_type, profile_id, options or os_detection returns 409 and
+         *     changes nothing. Sending the value the scan already has, or an empty one, is not a change.
+         *     targets are compared in order. targets, options and os_detection are not stored by an update.
          */
         put: operations["updateScan"];
         post?: never;
@@ -12546,6 +12550,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

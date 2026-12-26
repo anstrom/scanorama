@@ -8611,7 +8611,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Update an existing scan configuration. name, scan_type and ports are validated as on create\nwhen set; an invalid value returns 400.",
+                "description": "Update an existing scan configuration. name, scan_type and ports are validated as on create\nwhen set; an invalid value returns 400. name and description can be changed at any time.\nOnce a scan has started (waiting for a worker, running or finished), a request that would\nchange its targets, ports, scan_type, profile_id, options or os_detection returns 409 and\nchanges nothing. Sending the value the scan already has, or an empty one, is not a change.\ntargets are compared in order. targets, options and os_detection are not stored by an update.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8663,6 +8663,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
