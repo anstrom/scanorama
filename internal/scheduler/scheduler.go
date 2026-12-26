@@ -902,9 +902,13 @@ func hostScanConfig(profile *db.ScanProfile, host *db.Host) *scanning.ScanConfig
 }
 
 // hostProfile returns the profile to scan host with, after logging why when
-// there is none: a nil profile and error when no profile suits the host, an
-// error when its profile could not be loaded.
+// there is none: a nil profile and error when no profile suits the host or it
+// lost its address since the run selected it, an error when its address or
+// profile could not be looked up.
 func (s *Scheduler) hostProfile(ctx context.Context, host *db.Host, configProfileID string) (*db.ScanProfile, error) {
+	if holds, err := s.holdsAddress(ctx, host); err != nil || !holds {
+		return nil, err
+	}
 	profileID := s.selectProfileForHost(ctx, host, configProfileID)
 	if profileID == "" {
 		log.Printf("No profile available for host %s, skipping", host.IPAddress)
@@ -916,6 +920,23 @@ func (s *Scheduler) hostProfile(ctx context.Context, host *db.Host, configProfil
 		return nil, err
 	}
 	return profile, nil
+}
+
+// holdsAddress reports whether host still has the address the run selected it
+// with, logging when it does not. A run can take hours, and scanning the
+// address after another host took it over would probe that host instead.
+func (s *Scheduler) holdsAddress(ctx context.Context, host *db.Host) (bool, error) {
+	if s.db == nil {
+		return true, nil
+	}
+	holds, err := s.repo().HostHoldsAddress(ctx, host.ID, host.IPAddress)
+	switch {
+	case err != nil:
+		log.Printf("Not scanning host %s: %v", host.IPAddress, err)
+	case !holds:
+		log.Printf("Host %s no longer holds %s, skipping", host.ID, host.IPAddress)
+	}
+	return holds, err
 }
 
 // selectProfileForHost selects the appropriate profile for a host.
