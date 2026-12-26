@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -506,6 +507,37 @@ func TestSetAndGetDefault(t *testing.T) {
 	if retrieved.config.Level != LevelError {
 		t.Errorf("Expected level %s, got %s", LevelError, retrieved.config.Level)
 	}
+}
+
+// TestSetDefaultWhileLogging fails under -race unless the default logger can be
+// replaced while other goroutines use it.
+func TestSetDefaultWhileLogging(t *testing.T) {
+	previous := Default()
+	t.Cleanup(func() { SetDefault(previous) })
+	// A discarding logger takes no locks that could order the accesses.
+	discard := &Logger{Logger: slog.New(slog.DiscardHandler)}
+	SetDefault(discard)
+
+	var wg sync.WaitGroup
+	for _, use := range []func(){
+		func() { Default() },
+		func() { Debug("debug") },
+		func() { Info("info") },
+		func() { Warn("warn") },
+		func() { Error("error") },
+		func() { InfoScan("scan", "192.0.2.1") },
+		func() { ErrorDatabase("database", io.EOF) },
+	} {
+		wg.Go(func() {
+			for range 100 {
+				use()
+			}
+		})
+	}
+	for range 100 {
+		SetDefault(discard)
+	}
+	wg.Wait()
 }
 
 func TestSetServerDefault(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 )
 
 const (
@@ -140,12 +141,17 @@ func (l *Logger) ErrorDatabase(msg string, err error, fields ...any) {
 	l.Error(msg, allFields...)
 }
 
-// Global logger instance - can be replaced for testing.
-var defaultLogger = NewDefault()
+// defaultLogger is the global logger. It is atomic because it can be replaced
+// while other goroutines are logging.
+var defaultLogger = func() *atomic.Pointer[Logger] {
+	pointer := new(atomic.Pointer[Logger])
+	pointer.Store(NewDefault())
+	return pointer
+}()
 
 // SetDefault sets the default logger instance.
 func SetDefault(logger *Logger) {
-	defaultLogger = logger
+	defaultLogger.Store(logger)
 }
 
 // SetServerDefault makes logger the default here and for slog's package-level
@@ -162,35 +168,35 @@ func SetServerDefault(logger *Logger) {
 
 // Default returns the default logger instance.
 func Default() *Logger {
-	return defaultLogger
+	return defaultLogger.Load()
 }
 
 // Debug logs at debug level using the default logger.
 func Debug(msg string, fields ...any) {
-	defaultLogger.Debug(msg, fields...)
+	Default().Debug(msg, fields...)
 }
 
 // Info logs at info level using the default logger.
 func Info(msg string, fields ...any) {
-	defaultLogger.Info(msg, fields...)
+	Default().Info(msg, fields...)
 }
 
 // Warn logs at warn level using the default logger.
 func Warn(msg string, fields ...any) {
-	defaultLogger.Warn(msg, fields...)
+	Default().Warn(msg, fields...)
 }
 
 // Error logs at error level using the default logger.
 func Error(msg string, fields ...any) {
-	defaultLogger.Error(msg, fields...)
+	Default().Error(msg, fields...)
 }
 
 // InfoScan logs scan-related information using the default logger.
 func InfoScan(msg, target string, fields ...any) {
-	defaultLogger.InfoScan(msg, target, fields...)
+	Default().InfoScan(msg, target, fields...)
 }
 
 // ErrorDatabase logs database-related errors using the default logger.
 func ErrorDatabase(msg string, err error, fields ...any) {
-	defaultLogger.ErrorDatabase(msg, err, fields...)
+	Default().ErrorDatabase(msg, err, fields...)
 }
