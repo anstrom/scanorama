@@ -952,7 +952,7 @@ export interface paths {
         /**
          * Update host
          * @description Partially update a host. Only fields present in the body are changed; send an empty hostname or
-         *     notes to clear it.
+         *     notes to clear it. Scans and DNS enrichment keep a hostname set here until it is cleared.
          */
         put: operations["updateHost"];
         post?: never;

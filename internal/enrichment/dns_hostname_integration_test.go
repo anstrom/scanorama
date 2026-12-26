@@ -358,3 +358,18 @@ func TestEnrichHost_AddressChangedDuringEnrichment(t *testing.T) {
 		})
 	}
 }
+
+// A user can rename the host while its enrichment runs.
+func TestEnrichHost_NameEditedDuringEnrichment(t *testing.T) {
+	h := newPTRHost(t, oldPTRName, "ptr")
+	loaded := h.load()
+	typed := "typed.example.com"
+	_, err := db.NewHostRepository(h.database).UpdateHost(context.Background(), h.id,
+		db.UpdateHostInput{Hostname: &typed})
+	require.NoError(t, err)
+
+	h.err = internaldns.ErrNoRecords
+	h.enrich(loaded)
+	h.assertName(typed, "manual")
+	h.assertPTRRecords(oldPTRName)
+}
