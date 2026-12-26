@@ -85,7 +85,7 @@ Read every comment on the PR, not only Codex's: conversation comments, review su
 
 ### Commit structure audit
 Run `git log --oneline origin/main..HEAD`. Check two things:
-1. **Bare fixup! commits**: any commit whose subject starts with `fixup!` is a **blocker** — the author must run `git rebase --autosquash origin/main` and force-push before merge.
+1. **Bare fixup! commits**: any commit whose subject starts with `fixup!` is a **blocker** — the author must run `git -c sequence.editor=true rebase -i --autosquash origin/main` and force-push before merge.
 2. **Bundled concerns**: a commit that addresses unrelated changes (e.g. a bug fix + a refactor + a new feature) is a **blocker** — the branch must be split.
 
 ### Test coverage audit
