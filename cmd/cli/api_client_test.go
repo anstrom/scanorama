@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -539,22 +541,31 @@ func TestRequest_AcceptsHTTPSScheme(t *testing.T) {
 // ── handleAPIError (output smoke tests) ──────────────────────────────────────
 
 func TestHandleAPIError_UnauthorizedWritesToStderr(t *testing.T) {
-	oldStderr := os.Stderr
-	r, w, err := os.Pipe()
-	require.NoError(t, err)
-	os.Stderr = w
+	for _, tc := range []struct {
+		name, message, hint string
+		noAPIKey            bool
+	}{
+		{"invalid key", "bad key", "Please check your API key configuration", false},
+		{"missing key", missingAPIKeyMessage, "Set SCANORAMA_API_KEY", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldStderr := os.Stderr
+			r, w, err := os.Pipe()
+			require.NoError(t, err)
+			defer r.Close()
+			os.Stderr = w
+			handleAPIError(&APIError{
+				StatusCode: StatusUnauthorized, Message: tc.message, noAPIKey: tc.noAPIKey,
+			}, "list scans")
+			os.Stderr = oldStderr
+			require.NoError(t, w.Close())
 
-	handleAPIError(&APIError{StatusCode: StatusUnauthorized, Message: "bad key"}, "list scans")
-
-	w.Close()
-	os.Stderr = oldStderr
-
-	var buf = make([]byte, 4096)
-	n, _ := r.Read(buf)
-	output := string(buf[:n])
-
-	assert.Contains(t, output, "Authentication failed")
-	assert.Contains(t, output, "list scans")
+			output, err := io.ReadAll(r)
+			require.NoError(t, err)
+			assert.Contains(t, string(output), "Authentication failed for list scans")
+			assert.Contains(t, string(output), tc.hint)
+		})
+	}
 }
 
 func TestHandleAPIError_ForbiddenWritesToStderr(t *testing.T) {
@@ -741,6 +752,70 @@ func TestAPIClient_Get_TransportError(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, resp)
 	assert.Contains(t, err.Error(), "HTTP request failed")
+}
+
+func TestNetworksListWithoutAPIKey(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusUnauthorized} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/api/v1/networks", r.URL.Path)
+				assert.NotContains(t, r.Header, http.CanonicalHeaderKey("X-API-Key"))
+				assert.NotContains(t, r.Header, "Authorization")
+				w.WriteHeader(status)
+				if status == http.StatusOK {
+					_, _ = io.WriteString(w, `{"data": [], "pagination": {"total_pages": 0}}`)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			useServerEnv(t, srv.URL, "")
+			t.Setenv("SCANORAMA_API_KEY", "")
+			t.Setenv("SCANORAMA_CLI_API_KEY", "")
+			t.Setenv("SCANORAMA_API_KEY_FILE", "")
+
+			client, err := NewAPIClient()
+			require.NoError(t, err)
+			var out bytes.Buffer
+			err = networksList(client, &out, false)
+			if status == http.StatusOK {
+				require.NoError(t, err)
+				assert.NotEmpty(t, out.String())
+				return
+			}
+			require.ErrorContains(t, err, "no API key configured")
+			assert.ErrorContains(t, err, "Set SCANORAMA_API_KEY")
+			assert.True(t, isAPIStatus(err, http.StatusUnauthorized))
+			assert.Empty(t, out.String())
+		})
+	}
+}
+
+func TestUnauthorizedNamesUnusableKeyFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+
+	empty := filepath.Join(t.TempDir(), "empty")
+	require.NoError(t, os.WriteFile(empty, []byte("\n"), 0o600))
+
+	for _, tc := range []struct{ name, path, want string }{
+		{"relative", "relative/key", "must be an absolute path"},
+		{"missing", filepath.Join(t.TempDir(), "absent"), "no such file or directory"},
+		{"empty", empty, "is empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useServerEnv(t, srv.URL, "")
+			t.Setenv("SCANORAMA_API_KEY", "")
+			t.Setenv("SCANORAMA_CLI_API_KEY", "")
+			t.Setenv(apiKeyFileEnv, tc.path)
+
+			client, err := NewAPIClient()
+			require.NoError(t, err)
+			_, err = client.Get("/networks")
+			require.ErrorContains(t, err, apiKeyFileEnv)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
 }
 
 // ── WithAPIClient ─────────────────────────────────────────────────────────────
