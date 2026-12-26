@@ -105,3 +105,21 @@ func TestRemoveTags_StoredSpellings(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx, `SELECT tags FROM hosts WHERE id = $1`, id).Scan(&stored))
 	assert.Equal(t, pq.StringArray{"keep"}, stored)
 }
+
+func TestNetworkSummary_DisabledNetworks(t *testing.T) {
+	database, handler := liveAPI(t)
+	_, err := database.ExecContext(context.Background(), `INSERT INTO networks
+		(name, cidr, discovery_method, is_active)
+		VALUES ('enabled', '192.0.2.0/24', 'tcp', true), ('disabled', '198.51.100.0/24', 'tcp', false)`)
+	require.NoError(t, err)
+
+	cs := connect(t, handler, Options{})
+	out := withNotice(t, call(t, cs, "get_network_summary", nil))
+	active := map[string]any{}
+	for _, n := range out["networks"].([]any) {
+		row := n.(map[string]any)
+		active[row["cidr"].(string)] = row["is_active"]
+	}
+	assert.Equal(t, map[string]any{"192.0.2.0/24": true, "198.51.100.0/24": false}, active)
+	assert.EqualValues(t, 2, out["total_networks"])
+}
