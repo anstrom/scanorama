@@ -663,6 +663,20 @@ func TestListHosts_OrdersTiesByID(t *testing.T) {
 	}
 }
 
+func TestListHosts_SortsByID(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery("SELECT COUNT").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(`ORDER BY h\.id ASC NULLS LAST LIMIT`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	_, _, err := NewHostRepository(db).ListHosts(
+		context.Background(), &HostFilters{SortBy: "id", SortOrder: "asc"}, 0, 10)
+
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // ── GetHost success path (exercises applyHostScanVars) ────────────────────────
 
 // getHostColumns lists the columns returned by the GetHost SELECT in the

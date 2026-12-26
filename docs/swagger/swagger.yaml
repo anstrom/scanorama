@@ -6654,6 +6654,7 @@ paths:
       - default: last_seen
         description: Sort column; an unknown column sorts by last_seen
         enum:
+        - id
         - ip_address
         - hostname
         - os_family
@@ -8187,6 +8188,7 @@ paths:
       - default: last_seen
         description: Sort column; an unknown column sorts by last_seen
         enum:
+        - id
         - ip_address
         - hostname
         - os_family

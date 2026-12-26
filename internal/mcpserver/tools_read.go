@@ -94,7 +94,7 @@ func (t *tools) addReadTools(s *mcp.Server) {
 			p["device_type_source"].Enum = []any{"inferred", "confirmed", "manual", "unclassified"}
 			p["max_confidence"].Minimum, p["max_confidence"].Maximum = bounds(0, maxConfidencePercent)
 			p["sort_order"].Enum = []any{"asc", "desc"}
-			p["sort_by"].Enum = []any{"ip_address", "hostname", "os_family", "status", "last_seen", "first_seen",
+			p["sort_by"].Enum = []any{"id", "ip_address", "hostname", "os_family", "status", "last_seen", "first_seen",
 				"vendor", "device_type", "device_type_confidence", "open_ports", "scan_count"}
 			p["page"].Minimum = new(float64)
 			p[keyPageSize].Minimum, p[keyPageSize].Maximum = bounds(1, maxPageSize)
@@ -466,8 +466,11 @@ func (t *tools) networkSummary(ctx context.Context, _ *mcp.CallToolRequest, in N
 	var total int64
 	counted := 0
 	for page := 1; page <= maxSummaryPages; page++ {
-		q := url.Values{"network": {in.Network}, "page": {strconv.Itoa(page)},
-			keyPageSize: {strconv.Itoa(summaryPageSize)}}
+		// Host IDs stay fixed when discovery updates last_seen or a host's address.
+		q := url.Values{
+			"network": {in.Network}, "page": {strconv.Itoa(page)}, keyPageSize: {strconv.Itoa(summaryPageSize)},
+			"sort_by": {"id"}, "sort_order": {"asc"},
+		}
 		var hp hostPage
 		if err := t.c.get(ctx, "/hosts", q, &hp); err != nil {
 			return nil, nil, err
