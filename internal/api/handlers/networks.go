@@ -1339,7 +1339,8 @@ func (req *networkScanRequest) toCreateScanInput(
 //
 //	@Summary		Scan all active hosts in a network
 //	@Description	Creates a pending scan targeting every active host discovered in the network's CIDR,
-//	@Description	except hosts covered by an enabled global or network exclusion (400 if none remain).
+//	@Description	except hosts covered by an enabled global or network exclusion and hosts whose address
+//	@Description	another host has taken over (400 if none remain).
 //	@Description	With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
 //	@Description	Returns 409 unless the network is active and has scanning enabled.
 //	@Tags			Networks
@@ -1475,24 +1476,22 @@ func truncateBytes(s string, limit int) string {
 const maxNetworkScanTargets = 500
 
 // networkScanTargets returns the addresses of the active hosts in cidr that
-// no exclusion covers. On failure it also returns the HTTP status to answer.
+// still hold their address and that no exclusion covers. On failure it also returns the HTTP status to answer.
 func (h *NetworkHandler) networkScanTargets(
 	ctx context.Context, cidr string, excludeSlow bool,
 ) (targets []string, status int, err error) {
 	hosts, _, err := h.hostService.ListHosts(ctx, &db.HostFilters{
-		Status:      "up",
-		Network:     cidr,
-		ExcludeSlow: excludeSlow,
+		Status:         "up",
+		Network:        cidr,
+		ExcludeSlow:    excludeSlow,
+		ExcludeVacated: true,
 	}, 0, maxNetworkScanTargets)
 	if err != nil {
 		return nil, http.StatusInternalServerError, fmt.Errorf("failed to list hosts: %w", err)
 	}
 	if len(hosts) == 0 {
-		if excludeSlow {
-			return nil, http.StatusBadRequest,
-				fmt.Errorf("no active hosts remain after excluding slow targets in %s", cidr)
-		}
-		return nil, http.StatusBadRequest, fmt.Errorf("no active hosts found in network %s", cidr)
+		status, err = h.noTargetsReason(ctx, cidr, excludeSlow)
+		return nil, status, err
 	}
 
 	targets, err = h.unexcludedTargets(ctx, hosts)
@@ -1504,6 +1503,33 @@ func (h *NetworkHandler) networkScanTargets(
 			fmt.Errorf("every active host in network %s is excluded from scanning", cidr)
 	}
 	return targets, http.StatusOK, nil
+}
+
+// noTargetsReason returns the HTTP status and error for a network scan that
+// found no host to scan in cidr, naming what left none.
+func (h *NetworkHandler) noTargetsReason(ctx context.Context, cidr string, excludeSlow bool) (int, error) {
+	up := db.HostFilters{Status: db.HostStatusUp, Network: cidr}
+	holding := up
+	holding.ExcludeVacated = true
+	if excludeSlow {
+		_, held, err := h.hostService.ListHosts(ctx, &holding, 0, 1)
+		if err != nil {
+			return http.StatusInternalServerError, fmt.Errorf("failed to list hosts: %w", err)
+		}
+		if held > 0 {
+			return http.StatusBadRequest,
+				fmt.Errorf("no active hosts remain after excluding slow targets in %s", cidr)
+		}
+	}
+	_, active, err := h.hostService.ListHosts(ctx, &up, 0, 1)
+	if err != nil {
+		return http.StatusInternalServerError, fmt.Errorf("failed to list hosts: %w", err)
+	}
+	if active > 0 {
+		return http.StatusBadRequest,
+			fmt.Errorf("every active host in network %s has lost its address to another host", cidr)
+	}
+	return http.StatusBadRequest, fmt.Errorf("no active hosts found in network %s", cidr)
 }
 
 // unexcludedTargets returns the addresses of hosts that no enabled global

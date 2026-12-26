@@ -696,6 +696,13 @@ func TestBuildHostFilters(t *testing.T) {
 		assert.Equal(t, "192.168.1.0/24", args[0])
 	})
 
+	t.Run("exclude_vacated_filter_only", func(t *testing.T) {
+		whereClause, args := buildHostFilters(&HostFilters{ExcludeVacated: true})
+
+		assert.Equal(t, "WHERE h.ip_vacated = $1", whereClause)
+		assert.Equal(t, []any{false}, args)
+	})
+
 	t.Run("all_filters", func(t *testing.T) {
 		filters := &HostFilters{
 			Status:   "up",

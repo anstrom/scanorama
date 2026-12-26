@@ -3000,7 +3000,8 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 		netID := uuid.New()
 		nwe := makeNWE(netID, "Empty Net", "192.168.1.0/24")
 		netSvc.EXPECT().GetNetworkByID(gomock.Any(), netID).Return(nwe, nil)
-		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).Return([]*db.Host{}, int64(0), nil)
+		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, gomock.Any()).
+			Return([]*db.Host{}, int64(0), nil).MinTimes(1)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/networks/%s/scan", netID), nil)
@@ -3008,6 +3009,7 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "no active hosts found in network 192.168.1.0/24")
 	})
 
 	t.Run("drops hosts an exclusion covers", func(t *testing.T) {

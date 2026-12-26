@@ -8921,7 +8921,8 @@ paths:
       - application/json
       description: |-
         Creates a pending scan targeting every active host discovered in the network's CIDR,
-        except hosts covered by an enabled global or network exclusion (400 if none remain).
+        except hosts covered by an enabled global or network exclusion and hosts whose address
+        another host has taken over (400 if none remain).
         With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
         Returns 409 unless the network is active and has scanning enabled.
       operationId: startNetworkScan
@@ -11505,8 +11506,8 @@ paths:
       description: |-
         Queues smart scans for the eligible hosts matching the filter, at most limit of them
         (default 50, max 500). Returns 400 when limit is below 1 or above 500.
-      operationId: triggerSmartScanBatch
         Hosts whose address another host has taken over are skipped, with the reason in details.
+      operationId: triggerSmartScanBatch
       parameters:
       - description: Batch filter
         in: body

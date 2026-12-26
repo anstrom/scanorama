@@ -1888,7 +1888,8 @@ export interface paths {
         /**
          * Scan all active hosts in a network
          * @description Creates a pending scan targeting every active host discovered in the network's CIDR,
-         *     except hosts covered by an enabled global or network exclusion (400 if none remain).
+         *     except hosts covered by an enabled global or network exclusion and hosts whose address
+         *     another host has taken over (400 if none remain).
          *     With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
          *     Returns 409 unless the network is active and has scanning enabled.
          */
@@ -2890,8 +2891,8 @@ export interface paths {
          * Batch trigger Smart Scan
          * @description Queues smart scans for the eligible hosts matching the filter, at most limit of them
          *     (default 50, max 500). Returns 400 when limit is below 1 or above 500.
-         */
          *     Hosts whose address another host has taken over are skipped, with the reason in details.
+         */
         post: operations["triggerSmartScanBatch"];
         delete?: never;
         options?: never;

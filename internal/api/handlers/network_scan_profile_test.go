@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -103,24 +104,93 @@ func TestNetworkHandler_StartNetworkScan_InvalidOverride(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
-func TestNetworkScanExcludeSlow(t *testing.T) {
+// A refused network scan names what left no host to scan.
+func TestNetworkScan_NoTargetsReason(t *testing.T) {
+	const cidr = "192.0.2.0/24"
+	slow, vacated, slowVacated := makeHost(uuid.New(), "192.0.2.10"), makeHost(uuid.New(), "192.0.2.11"),
+		makeHost(uuid.New(), "192.0.2.12")
+	slow.SlowScan, slowVacated.SlowScan = true, true
+	vacated.IPVacated, slowVacated.IPVacated = true, true
+	const (
+		noHosts  = "no active hosts found in network " + cidr
+		allSlow  = "no active hosts remain after excluding slow targets in " + cidr
+		allMoved = "every active host in network " + cidr + " has lost its address to another host"
+	)
+
+	for _, tc := range []struct {
+		name  string
+		hosts []*db.Host
+		body  string
+		want  string
+	}{
+		{"no hosts", nil, `{}`, noHosts},
+		{"no hosts, excluding slow", nil, `{"exclude_slow":true}`, noHosts},
+		{"slow", []*db.Host{slow}, `{"exclude_slow":true}`, allSlow},
+		{"vacated", []*db.Host{vacated}, `{}`, allMoved},
+		{"vacated, excluding slow", []*db.Host{vacated}, `{"exclude_slow":true}`, allMoved},
+		{"slow and vacated, excluding slow", []*db.Host{slowVacated}, `{"exclude_slow":true}`, allMoved},
+		{"one slow, one vacated", []*db.Host{slow, vacated}, `{"exclude_slow":true}`, allSlow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, netSvc, ctrl := newNetworkHandlerWithMock(t)
+			defer ctrl.Finish()
+			hosts := mocks.NewMockHostServicer(ctrl)
+			// The scan service gets no expectations: no scan may be created.
+			h.WithHostService(hosts).WithScanService(mocks.NewMockScanServicer(ctrl))
+			id := uuid.New()
+			netSvc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(&services.NetworkWithExclusions{
+				Network: makeNetwork(id, "Office", cidr),
+			}, nil)
+			hosts.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, gomock.Any()).DoAndReturn(
+				func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+					assert.Equal(t, "up", f.Status)
+					assert.Equal(t, cidr, f.Network)
+					out := make([]*db.Host, 0, len(tc.hosts))
+					for _, host := range tc.hosts {
+						if (f.ExcludeSlow && host.SlowScan) || (f.ExcludeVacated && host.IPVacated) {
+							continue
+						}
+						out = append(out, host)
+					}
+					return out, int64(len(out)), nil
+				}).MinTimes(1)
+			netSvc.EXPECT().ApplicableExclusions(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+
+			w := requestNetworkScan(h, id, tc.body)
+
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			var resp map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+			assert.Equal(t, tc.want, resp["message"])
+		})
+	}
+}
+
+func TestNetworkScan_NoTargetsReasonLookupFails(t *testing.T) {
 	h, netSvc, ctrl := newNetworkHandlerWithMock(t)
 	defer ctrl.Finish()
 	hosts := mocks.NewMockHostServicer(ctrl)
 	h.WithHostService(hosts).WithScanService(mocks.NewMockScanServicer(ctrl))
 	id := uuid.New()
 	netSvc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(&services.NetworkWithExclusions{
-		Network: makeNetwork(id, "Office", "10.0.0.0/24"),
+		Network: makeNetwork(id, "Office", "192.0.2.0/24"),
 	}, nil)
-	hosts.EXPECT().ListHosts(gomock.Any(), &db.HostFilters{
-		Status: "up", Network: "10.0.0.0/24", ExcludeSlow: true,
-	}, 0, maxNetworkScanTargets).Return([]*db.Host{}, int64(0), nil)
+	gomock.InOrder(
+		hosts.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, maxNetworkScanTargets).
+			Return([]*db.Host{}, int64(0), nil),
+		hosts.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 1).
+			Return(nil, int64(0), fmt.Errorf("connection reset")),
+	)
+
+	assert.Equal(t, http.StatusInternalServerError, requestNetworkScan(h, id, `{}`).Code)
+}
+
+func requestNetworkScan(h *NetworkHandler, id uuid.UUID, body string) *httptest.ResponseRecorder {
 	router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/networks/"+id.String()+"/scan",
-		bytes.NewBufferString(`{"exclude_slow":true}`))
+		bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "after excluding slow targets")
+	return w
 }
