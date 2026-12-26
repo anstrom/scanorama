@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -50,25 +51,37 @@ func (r *DiscoveryRepository) RecordDiscoveredHost(
 	ambiguousIPs []string,
 	allowMACMove bool,
 ) (SightingOutcome, error) {
+	incomingMAC := strings.ToLower(strings.TrimSpace(h.MACAddress))
+	const maxAttempts = 3
+	for range maxAttempts {
+		outcome, err := r.recordSighting(
+			ctx, h, incomingMAC, sweepCIDR, ambiguousIPs, allowMACMove && incomingMAC != "")
+		if !errors.Is(err, errSightingHostsChanged) {
+			return outcome, err
+		}
+	}
+	return SightingOutcome{}, sanitizeDBError("lock discovery hosts", errSightingHostsChanged)
+}
+
+var errSightingHostsChanged = errors.New("discovery hosts changed while waiting for locks")
+
+func (r *DiscoveryRepository) recordSighting(
+	ctx context.Context, h *DiscoveredHost, incomingMAC, sweepCIDR string, ambiguousIPs []string, allowMACMove bool,
+) (SightingOutcome, error) {
 	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
 		return SightingOutcome{}, sanitizeDBError("begin record discovered host", err)
 	}
 	defer rollbackTx(tx)
 
-	incomingMAC := strings.ToLower(strings.TrimSpace(h.MACAddress))
-	// Lock the incumbent at h.IPAddress first, then any movable host by MAC.
-	// Concurrent MergeHosts locks rows by ascending UUID; PostgreSQL detects
-	// any rare deadlock and aborts cleanly.
-	incumbent, found, err := lockCurrentHostAtIP(ctx, tx, h.IPAddress)
+	sighting, err := lockSightingHosts(ctx, tx, h.IPAddress, incomingMAC, sweepCIDR, ambiguousIPs, allowMACMove)
 	if err != nil {
 		return SightingOutcome{}, err
 	}
 
 	var outcome SightingOutcome
-	if found {
-		outcome, err = r.recordSightingAtOccupiedIP(
-			ctx, tx, incumbent, h, incomingMAC, sweepCIDR, ambiguousIPs, allowMACMove)
+	if sighting.incumbent != nil {
+		outcome, err = recordSightingAtOccupiedIP(ctx, tx, sighting, h, incomingMAC)
 	} else {
 		outcome, err = r.recordSightingAtFreeIP(ctx, tx, h, incomingMAC, sweepCIDR, ambiguousIPs, allowMACMove)
 	}
@@ -108,52 +121,89 @@ type occupiedHost struct {
 	isVIP bool
 }
 
-func lockCurrentHostAtIP(ctx context.Context, tx *sqlx.Tx, ip string) (occupiedHost, bool, error) {
-	var row occupiedHost
-	const q = `SELECT id, mac_address::text, is_vip FROM hosts
-		WHERE ip_address = $1::inet AND NOT ip_vacated FOR UPDATE`
-	err := tx.QueryRowContext(ctx, q, ip).Scan(&row.id, &row.mac, &row.isVIP)
-	if errors.Is(err, sql.ErrNoRows) {
-		return occupiedHost{}, false, nil
-	}
-	if err != nil {
-		return occupiedHost{}, false, sanitizeDBError("lock current host at ip", err)
-	}
-	return row, true, nil
+type sightingHosts struct {
+	incumbent *occupiedHost
+	sameHost  bool
+	mover     *movableHost
 }
 
-func (r *DiscoveryRepository) recordSightingAtOccupiedIP(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	incumbent occupiedHost,
-	h *DiscoveredHost,
-	incomingMAC, sweepCIDR string,
-	ambiguousIPs []string,
-	allowMACMove bool,
-) (SightingOutcome, error) {
-	sameHost, err := isSameHostMAC(ctx, tx, incumbent, incomingMAC)
-	if err != nil {
-		return SightingOutcome{}, err
-	}
-	if sameHost {
-		return SightingOutcome{}, updateOccupiedHostSighting(ctx, tx, incumbent, h, incomingMAC)
+// With moves disabled only the incumbent needs a lock. Otherwise first identify
+// the possible pair without locking either row, then lock in the same UUID order
+// as host merges and group membership changes.
+func lockSightingHosts(
+	ctx context.Context, tx *sqlx.Tx, ip, mac, sweepCIDR string, ambiguousIPs []string, allowMACMove bool,
+) (sightingHosts, error) {
+	before, err := lookupSightingHosts(ctx, tx, ip, mac, sweepCIDR, ambiguousIPs, allowMACMove)
+	if err != nil || !allowMACMove || before.incumbent == nil {
+		return before, err
 	}
 
-	// Different MAC at an occupied IP. If the MAC uniquely identifies another
-	// known host whose previous IP is vacated or eligible in this sweep, vacate
-	// the incumbent and move the known host onto this IP (handles DHCP swaps).
-	if allowMACMove {
-		moverOldIP, swapped, err := trySwapHostAtOccupiedIP(
-			ctx, tx, incumbent.id, h, incomingMAC, sweepCIDR, ambiguousIPs)
-		if err != nil {
+	ids := []uuid.UUID{before.incumbent.id}
+	if before.mover != nil {
+		ids = append(ids, before.mover.ID)
+	}
+	const lock = `SELECT id FROM hosts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`
+	var locked []uuid.UUID
+	if err := tx.SelectContext(ctx, &locked, lock, pq.Array(ids)); err != nil {
+		return sightingHosts{}, sanitizeDBError("lock discovery hosts", err)
+	}
+
+	// A fresh statement sees changes committed while we waited, including
+	// known MACs and newly ambiguous matches. Never lock a replacement out
+	// of order: roll back and start over with the new participants.
+	after, err := lookupSightingHosts(ctx, tx, ip, mac, sweepCIDR, ambiguousIPs, allowMACMove)
+	if err != nil {
+		return sightingHosts{}, err
+	}
+	if after.incumbent == nil || !slices.Contains(locked, after.incumbent.id) ||
+		(after.mover != nil && !slices.Contains(locked, after.mover.ID)) {
+		return sightingHosts{}, errSightingHostsChanged
+	}
+	return after, nil
+}
+
+func lookupSightingHosts(
+	ctx context.Context, tx *sqlx.Tx, ip, mac, sweepCIDR string, ambiguousIPs []string, allowMACMove bool,
+) (sightingHosts, error) {
+	var row occupiedHost
+	q := `SELECT id, mac_address::text, is_vip FROM hosts
+		WHERE ip_address = $1::inet AND NOT ip_vacated`
+	if !allowMACMove {
+		q += " FOR UPDATE"
+	}
+	err := tx.QueryRowContext(ctx, q, ip).Scan(&row.id, &row.mac, &row.isVIP)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sightingHosts{}, nil
+	}
+	if err != nil {
+		return sightingHosts{}, sanitizeDBError("find current host at ip", err)
+	}
+	same, err := isSameHostMAC(ctx, tx, row, mac)
+	if err != nil || same || !allowMACMove {
+		return sightingHosts{incumbent: &row, sameHost: same}, err
+	}
+	mover, err := findUniqueMovableHostByMAC(ctx, tx, mac, &row.id, sweepCIDR, ambiguousIPs)
+	return sightingHosts{incumbent: &row, mover: mover}, err
+}
+
+func recordSightingAtOccupiedIP(
+	ctx context.Context, tx *sqlx.Tx, sighting sightingHosts, h *DiscoveredHost, incomingMAC string,
+) (SightingOutcome, error) {
+	incumbent := *sighting.incumbent
+	if sighting.sameHost {
+		return SightingOutcome{}, updateOccupiedHostSighting(ctx, tx, incumbent, h, incomingMAC)
+	}
+	if mover := sighting.mover; mover != nil {
+		if err := vacateHostForReuse(ctx, tx, incumbent.id); err != nil {
 			return SightingOutcome{}, err
 		}
-		if swapped {
-			return SightingOutcome{
-				VacatedHostID: incumbent.id,
-				MovedFromIP:   moverOldIP,
-			}, nil
+		if err := moveHostToIP(ctx, tx, mover.ID, mover.IP, h, incomingMAC); err != nil {
+			return SightingOutcome{}, err
 		}
+		slog.Info("host moved onto reused IP via MAC match",
+			"host_id", mover.ID, "old_ip", mover.IP, "new_ip", h.IPAddress,
+			"vacated_host_id", incumbent.id, "mac", incomingMAC)
+		return SightingOutcome{VacatedHostID: incumbent.id, MovedFromIP: mover.IP}, nil
 	}
 
 	// Unknown or ineligible conflicting MAC: keep incumbent untouched and record conflict.
@@ -171,31 +221,6 @@ func (r *DiscoveryRepository) recordSightingAtOccupiedIP(
 	return SightingOutcome{RecordedConflict: true}, nil
 }
 
-func trySwapHostAtOccupiedIP(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	incumbentID uuid.UUID,
-	h *DiscoveredHost,
-	incomingMAC, sweepCIDR string,
-	ambiguousIPs []string,
-) (moverOldIP string, swapped bool, err error) {
-	moverID, oldIP, ok, err := findUniqueMovableHostByMAC(
-		ctx, tx, incomingMAC, incumbentID, sweepCIDR, ambiguousIPs)
-	if err != nil || !ok {
-		return "", false, err
-	}
-	if err := vacateHostForReuse(ctx, tx, incumbentID); err != nil {
-		return "", false, err
-	}
-	if err := moveHostToIP(ctx, tx, moverID, oldIP, h, incomingMAC); err != nil {
-		return "", false, err
-	}
-	slog.Info("host moved onto reused IP via MAC match",
-		"host_id", moverID, "old_ip", oldIP, "new_ip", h.IPAddress,
-		"vacated_host_id", incumbentID, "mac", incomingMAC)
-	return oldIP, true, nil
-}
-
 func (r *DiscoveryRepository) recordSightingAtFreeIP(
 	ctx context.Context,
 	tx *sqlx.Tx,
@@ -204,19 +229,18 @@ func (r *DiscoveryRepository) recordSightingAtFreeIP(
 	ambiguousIPs []string,
 	allowMACMove bool,
 ) (SightingOutcome, error) {
-	if allowMACMove && incomingMAC != "" {
-		moverID, moverOldIP, ok, err := findUniqueMovableHostByMAC(
-			ctx, tx, incomingMAC, uuid.Nil, sweepCIDR, ambiguousIPs)
+	if allowMACMove {
+		mover, err := findUniqueMovableHostByMAC(ctx, tx, incomingMAC, nil, sweepCIDR, ambiguousIPs)
 		if err != nil {
 			return SightingOutcome{}, err
 		}
-		if ok {
-			if err := moveHostToIP(ctx, tx, moverID, moverOldIP, h, incomingMAC); err != nil {
+		if mover != nil {
+			if err := moveHostToIP(ctx, tx, mover.ID, mover.IP, h, incomingMAC); err != nil {
 				return SightingOutcome{}, err
 			}
 			slog.Info("host moved to new IP via MAC match",
-				"host_id", moverID, "old_ip", moverOldIP, "new_ip", h.IPAddress, "mac", incomingMAC)
-			return SightingOutcome{MovedFromIP: moverOldIP}, nil
+				"host_id", mover.ID, "old_ip", mover.IP, "new_ip", h.IPAddress, "mac", incomingMAC)
+			return SightingOutcome{MovedFromIP: mover.IP}, nil
 		}
 	}
 
@@ -283,30 +307,35 @@ func clearHostMACConflicts(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID) e
 	return nil
 }
 
+type movableHost struct {
+	ID uuid.UUID
+	IP string
+}
+
 // findUniqueMovableHostByMAC returns a single existing host owning mac that is
 // eligible to move onto a newly observed IP:
 //   - excludes excludeHostID (when non-nil)
 //   - skips infrastructure device types (router, switch, access_point, firewall)
 //   - requires either ip_vacated = true OR (ip_address <<= sweepCIDR AND old IP
 //     is not in ambiguousIPs)
-//   - returns ok=false if 0 or >1 hosts match (never guesses when ambiguous)
+//   - returns nil if 0 or >1 hosts match (never guesses when ambiguous)
 func findUniqueMovableHostByMAC(
 	ctx context.Context,
 	tx *sqlx.Tx,
 	mac string,
-	excludeHostID uuid.UUID,
+	excludeHostID *uuid.UUID,
 	sweepCIDR string,
 	ambiguousIPs []string,
-) (hostID uuid.UUID, oldIP string, ok bool, err error) {
+) (*movableHost, error) {
 	if ambiguousIPs == nil {
 		ambiguousIPs = []string{}
 	}
-	const q = `
-		SELECT h.id, host(h.ip_address)
+	q := `
+		SELECT h.id, host(h.ip_address) AS ip
 		FROM hosts h
 		WHERE NOT h.is_vip AND (h.mac_address = $1::macaddr
 		       OR EXISTS (SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = $1::macaddr))
-		  AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR h.id <> $2::uuid)
+		  AND ($2::uuid IS NULL OR h.id <> $2::uuid)
 		  AND COALESCE(h.device_type, '') NOT IN ('router', 'switch', 'access_point', 'firewall')
 		  AND (
 		      h.ip_vacated
@@ -316,35 +345,19 @@ func findUniqueMovableHostByMAC(
 		      )
 		  )
 		ORDER BY h.id
-		LIMIT 2
-		FOR UPDATE OF h`
-	rows, err := tx.QueryContext(ctx, q, mac, excludeHostID, sweepCIDR, pq.Array(ambiguousIPs))
-	if err != nil {
-		return uuid.Nil, "", false, sanitizeDBError("find movable host by mac", err)
+		LIMIT 2`
+	// A free IP has no incumbent. Lock candidates directly in ID order.
+	if excludeHostID == nil {
+		q += " FOR UPDATE OF h"
 	}
-	defer closeRows(rows)
-
-	var matches []struct {
-		id uuid.UUID
-		ip string
-	}
-	for rows.Next() {
-		var m struct {
-			id uuid.UUID
-			ip string
-		}
-		if err := rows.Scan(&m.id, &m.ip); err != nil {
-			return uuid.Nil, "", false, sanitizeDBError("scan movable host", err)
-		}
-		matches = append(matches, m)
-	}
-	if err := rows.Err(); err != nil {
-		return uuid.Nil, "", false, sanitizeDBError("iterate movable hosts", err)
+	var matches []movableHost
+	if err := tx.SelectContext(ctx, &matches, q, mac, excludeHostID, sweepCIDR, pq.Array(ambiguousIPs)); err != nil {
+		return nil, sanitizeDBError("find movable host by mac", err)
 	}
 	if len(matches) != 1 {
-		return uuid.Nil, "", false, nil
+		return nil, nil
 	}
-	return matches[0].id, matches[0].ip, true, nil
+	return &matches[0], nil
 }
 
 func vacateHostForReuse(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID) error {

@@ -68,13 +68,20 @@ func TestDiscoveryRepository_RecordDiscoveredHost_UnknownMACConflict(t *testing.
 	)
 
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ip).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(incumbentID, storedMAC, false))
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(incumbentID, reportedMAC).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	// No other known host owns reportedMAC.
-	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
+	expectLookup := func() {
+		mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ip).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).
+				AddRow(incumbentID, storedMAC, false))
+		mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(incumbentID, reportedMAC).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+		// No other known host owns reportedMAC.
+		mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
+	}
+	expectLookup()
+	mock.ExpectQuery("SELECT id FROM hosts WHERE id = ANY.*ORDER BY id FOR UPDATE").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(incumbentID))
+	expectLookup()
 	// Conflict recorded; incumbent hosts row is NOT overwritten.
 	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(incumbentID, reportedMAC, "Dell", MACSourceARP).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -106,12 +113,19 @@ func TestDiscoveryRepository_RecordDiscoveredHost_ReusedIPSwap(t *testing.T) {
 	)
 
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ip).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(incumbentID, storedMAC, false))
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(incumbentID, incomingMAC).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}).AddRow(moverID, moverOldIP))
+	expectLookup := func() {
+		mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ip).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).
+				AddRow(incumbentID, storedMAC, false))
+		mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(incumbentID, incomingMAC).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+		mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}).AddRow(moverID, moverOldIP))
+	}
+	expectLookup()
+	mock.ExpectQuery("SELECT id FROM hosts WHERE id = ANY.*ORDER BY id FOR UPDATE").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(incumbentID).AddRow(moverID))
+	expectLookup()
 	// Vacate incumbent without flipping status mid-sweep.
 	mock.ExpectExec(`UPDATE hosts SET ip_vacated = TRUE WHERE id = \$1`).WithArgs(incumbentID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -168,9 +182,15 @@ func TestRecordDiscoveredHost_VIPFollowsIP(t *testing.T) {
 	id := uuid.New()
 	const ip, mac = "192.0.2.77", "bc:24:11:00:00:02"
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT id, mac_address::text, is_vip FROM hosts").WithArgs(ip).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).
-			AddRow(id, "bc:24:11:00:00:01", true))
+	expectLookup := func() {
+		mock.ExpectQuery("SELECT id, mac_address::text, is_vip FROM hosts").WithArgs(ip).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).
+				AddRow(id, "bc:24:11:00:00:01", true))
+	}
+	expectLookup()
+	mock.ExpectQuery("SELECT id FROM hosts WHERE id = ANY.*ORDER BY id FOR UPDATE").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
+	expectLookup()
 	// No lookup for a movable node and no conflict insert, even with moves enabled.
 	mock.ExpectExec("UPDATE hosts SET status").
 		WithArgs(id, HostStatusUp, DiscoveryMethodARP, "Beta", mac, nil, true).
