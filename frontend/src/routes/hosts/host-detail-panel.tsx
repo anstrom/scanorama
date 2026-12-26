@@ -4,7 +4,7 @@ import { HostSpeed } from "./host-speed";
 import { useNow } from "../../lib/certificate-urgency";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { isNotFound } from "../../api/errors";
+import { getErrorMessage, isNotFound } from "../../api/errors";
 import {
   ScanLine,
   X,
@@ -126,9 +126,8 @@ export function HostDetailPanel({
   const [identityExpanded, setIdentityExpanded] = useState(false);
 
   // Tags
-  const [localTags, setLocalTags] = useState<string[] | null>(null);
-  const { mutateAsync: updateTags } = useUpdateHostTags();
-  const displayTags = localTags ?? (h.tags ?? []);
+  const { mutateAsync: updateTags, savingTags } = useUpdateHostTags(host.id ?? "");
+  const displayTags = savingTags ?? h.tags ?? [];
 
   // Groups
   const { mutateAsync: addToGroup, isPending: isAddingToGroup } = useAddHostsToGroup();
@@ -137,12 +136,11 @@ export function HostDetailPanel({
   const availableGroups = allGroups.filter((g) => !hostGroupIds.has(g.id));
 
   async function handleTagsChange(tags: string[]) {
-    setLocalTags(tags);
     try {
-      await updateTags({ hostId: h.id ?? "", tags });
-    } catch {
-      setLocalTags(null);
-      toast.error("Failed to update tags.");
+      await updateTags(tags);
+    } catch (err) {
+      toast.error(`Failed to update tags: ${getErrorMessage(err)}`);
+      throw err; // TagInput shows the reason and restores the refused tag.
     }
   }
 
@@ -602,7 +600,8 @@ export function HostDetailPanel({
                   <TagInput
                     tags={displayTags}
                     allTags={allTags}
-                    onChange={(tags) => void handleTagsChange(tags)}
+                    saving={savingTags !== undefined}
+                    onChange={handleTagsChange}
                   />
                 ) : !displayTags.length && h.automatic_tags?.length ? null : displayTags.length === 0 ? (
                   <p className="text-xs text-text-muted">No tags.</p>
