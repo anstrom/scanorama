@@ -12,7 +12,9 @@ import { ProfileFormModal } from "../components/profile-form-modal";
 import { useCan } from "../lib/permissions";
 import { usePageClamp } from "../hooks/use-page-clamp";
 import { useOpenItem } from "../hooks/use-open-item";
-import { formatRelativeTime, formatAbsoluteTime, shownPageCount, cn } from "../lib/utils";
+import { formatRelativeTime, formatAbsoluteTime, shownPageCount, cn, overLimit } from "../lib/utils";
+import { copyName, MAX_NEW_PROFILE_NAME } from "../lib/profile-name";
+import { LengthError } from "../components/length-error";
 import type { components } from "../api/types";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
@@ -139,6 +141,7 @@ function ProfileDetailPanel({
   const canDelete = useCan("DELETE", `/profiles/${p.id ?? ""}`);
   // Templates can only be forked; user profiles can also be edited and deleted.
   const hasActions = p.default ? canClone : canEdit || canClone || canDelete;
+  const cloneNameTooLong = overLimit(cloneName, MAX_NEW_PROFILE_NAME);
 
   async function handleDelete() {
     setActionError(null);
@@ -155,7 +158,7 @@ function ProfileDetailPanel({
   }
 
   function openCloneDialog() {
-    setCloneName(`${p.name ?? ""} (copy)`);
+    setCloneName(copyName(p.name ?? ""));
     setShowCloneDialog(true);
     setActionError(null);
   }
@@ -163,7 +166,7 @@ function ProfileDetailPanel({
   async function handleClone(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = cloneName.trim();
-    if (!trimmed) return;
+    if (!trimmed || cloneNameTooLong) return;
     setActionError(null);
     try {
       const forked = await cloneProfile({ id: p.id ?? "", name: trimmed });
@@ -266,19 +269,22 @@ function ProfileDetailPanel({
                 }}
                 className="flex items-center gap-2 w-full mt-1"
               >
-                <input
-                  type="text"
-                  value={cloneName}
-                  onChange={(e) => setCloneName(e.target.value)}
-                  autoFocus
-                  placeholder="New profile name"
-                  className="flex-1 px-2 py-1 text-xs rounded border border-border bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-border"
-                />
+                <div className="flex-1 flex flex-col gap-1">
+                  <input
+                    type="text"
+                    value={cloneName}
+                    onChange={(e) => setCloneName(e.target.value)}
+                    autoFocus
+                    placeholder="New profile name"
+                    className="w-full px-2 py-1 text-xs rounded border border-border bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-border"
+                  />
+                  <LengthError label="Name" value={cloneName} max={MAX_NEW_PROFILE_NAME} />
+                </div>
                 <Button
                   type="submit"
                   loading={isCloning}
                   className="text-xs h-7 px-3"
-                  disabled={!cloneName.trim()}
+                  disabled={!cloneName.trim() || cloneNameTooLong}
                 >
                   {p.default ? "Fork" : "Clone"}
                 </Button>

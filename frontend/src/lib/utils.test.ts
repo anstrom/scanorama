@@ -12,6 +12,7 @@ import {
   formatSchedulerTime,
   formatInZone,
   generateId,
+  overLimit,
 } from "./utils";
 
 afterEach(() => {
@@ -402,5 +403,16 @@ describe("countSummary", () => {
 
   it("shows a plain count when the filter matches everything", () => {
     expect(countSummary(58, 58, "host")).toBe("58 hosts");
+  });
+});
+
+describe("overLimit", () => {
+  it("counts characters, not UTF-16 units", () => {
+    expect(overLimit("😀😀😀😀", 4)).toBe(false);
+    expect(overLimit("界界界界界", 4)).toBe(true);
+  });
+
+  it("counts the text as it is sent, without surrounding spaces", () => {
+    expect(overLimit("  abcd  ", 4)).toBe(false);
   });
 });

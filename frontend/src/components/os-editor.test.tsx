@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ToastProvider } from "./toast-provider";
@@ -70,12 +70,24 @@ describe("OSEditor", () => {
     expect(screen.queryByText(/nmap guessed/)).not.toBeInTheDocument();
   });
 
-  it("limits the name and version to what the API accepts", async () => {
+  it.each([
+    ["Name", 255],
+    ["Version", 100],
+  ])("blocks saving a %s over %i characters and keeps what was typed", async (label, max) => {
     setup();
     renderEditor();
     await userEvent.click(screen.getByRole("button", { name: /edit os/i }));
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute("maxlength", "255");
-    expect(screen.getByRole("textbox", { name: "Version" })).toHaveAttribute("maxlength", "100");
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: label });
+    const save = screen.getByRole("button", { name: "Save" });
+
+    fireEvent.change(input, { target: { value: "😀".repeat(max) } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
+
+    fireEvent.change(input, { target: { value: "界".repeat(max + 1) } });
+    expect(input.value).toBe("界".repeat(max + 1));
+    expect(screen.getByRole("alert")).toHaveTextContent(`${max + 1} of ${max} characters`);
+    expect(save).toBeDisabled();
   });
 
   it("saves a manual OS from the form", async () => {

@@ -25,7 +25,7 @@ func TestNetworkScanName_FitsScanNameLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := networkScanName(tc.network, ipv6CIDR, 500)
-			assert.LessOrEqual(t, len(got), services.MaxScanNameLength)
+			assert.Equal(t, services.MaxScanNameLength, utf8.RuneCountInString(got))
 			assert.True(t, utf8.ValidString(got))
 			assert.Contains(t, got, "...")
 			assert.True(t, strings.HasSuffix(got, "("+ipv6CIDR+", 500 active hosts)"))
@@ -33,10 +33,11 @@ func TestNetworkScanName_FitsScanNameLimit(t *testing.T) {
 	}
 }
 
-func TestTruncateBytes(t *testing.T) {
-	assert.Equal(t, "short", truncateBytes("short", 10))
-	assert.Equal(t, "abcd...", truncateBytes("abcdefghij", 7))
-	// "ø" is two bytes: the cut backs off to a rune boundary.
-	assert.Equal(t, "ø...", truncateBytes("øøøø", 6))
-	assert.Equal(t, "", truncateBytes("abcdef", 2))
+func TestTruncateRunes(t *testing.T) {
+	assert.Equal(t, "short", truncateRunes("short", 10))
+	assert.Equal(t, "abcd...", truncateRunes("abcdefghij", 7))
+	// "ø" is two bytes and one character.
+	assert.Equal(t, "øøøø", truncateRunes("øøøø", 4))
+	assert.Equal(t, "øøø...", truncateRunes("øøøøøøø", 6))
+	assert.Equal(t, "", truncateRunes("abcdef", 2))
 }

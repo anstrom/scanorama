@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -724,7 +725,7 @@ func (h *ScheduleHandler) validateSmartScanScheduleRequest(req *SmartScanSchedul
 	if req.Name == "" {
 		return fmt.Errorf("schedule name is required")
 	}
-	if len(req.Name) > maxScheduleNameLength {
+	if utf8.RuneCountInString(req.Name) > maxScheduleNameLength {
 		return fmt.Errorf("schedule name too long (max %d characters)", maxScheduleNameLength)
 	}
 	if err := services.ValidateCronExpression(req.CronExpr); err != nil {
@@ -842,10 +843,10 @@ func (h *ScheduleHandler) validateBasicScheduleFields(req *ScheduleRequest) erro
 	if req.Name == "" {
 		return fmt.Errorf("schedule name is required")
 	}
-	if len(req.Name) > maxScheduleNameLength {
+	if utf8.RuneCountInString(req.Name) > maxScheduleNameLength {
 		return fmt.Errorf("schedule name too long (max %d characters)", maxScheduleNameLength)
 	}
-	if len(req.Description) > maxScheduleDescLength {
+	if utf8.RuneCountInString(req.Description) > maxScheduleDescLength {
 		return fmt.Errorf("description too long (max %d characters)", maxScheduleDescLength)
 	}
 	return nil
@@ -914,7 +915,7 @@ func (h *ScheduleHandler) validateScheduleOptions(req *ScheduleRequest) error {
 		if email == "" {
 			return fmt.Errorf("notification email %d is empty", i+1)
 		}
-		if len(email) > maxScheduleNameLength {
+		if utf8.RuneCountInString(email) > maxScheduleNameLength {
 			return fmt.Errorf("notification email %d too long (max %d characters)", i+1, maxScheduleNameLength)
 		}
 		// Basic email format validation
@@ -930,7 +931,7 @@ func (h *ScheduleHandler) validateScheduleTags(tags []string) error {
 		if tag == "" {
 			return fmt.Errorf("tag %d is empty", i+1)
 		}
-		if len(tag) > maxScheduleTagLength {
+		if utf8.RuneCountInString(tag) > maxScheduleTagLength {
 			return fmt.Errorf("tag %d too long (max %d characters)", i+1, maxScheduleTagLength)
 		}
 	}

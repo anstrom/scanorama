@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -647,7 +648,7 @@ func validateScanInput(input db.CreateScanInput) error {
 	if input.Name == "" {
 		return errors.NewScanError(errors.CodeValidation, "scan name is required")
 	}
-	if len(input.Name) > MaxScanNameLength {
+	if utf8.RuneCountInString(input.Name) > MaxScanNameLength {
 		return errors.NewScanError(errors.CodeValidation,
 			fmt.Sprintf("scan name too long (max %d characters)", MaxScanNameLength))
 	}
@@ -665,7 +666,7 @@ func validateScanInput(input db.CreateScanInput) error {
 			return errors.NewScanError(errors.CodeValidation,
 				fmt.Sprintf("target %d is empty", i+1))
 		}
-		if len(target) > MaxTargetLength {
+		if utf8.RuneCountInString(target) > MaxTargetLength {
 			return errors.NewScanError(errors.CodeValidation,
 				fmt.Sprintf("target %d too long (max %d characters)", i+1, MaxTargetLength))
 		}
@@ -742,7 +743,7 @@ func validateScanUpdate(input db.UpdateScanInput) error {
 		if *input.Name == "" {
 			return errors.NewScanError(errors.CodeValidation, "scan name is required")
 		}
-		if len(*input.Name) > MaxScanNameLength {
+		if utf8.RuneCountInString(*input.Name) > MaxScanNameLength {
 			return errors.NewScanError(errors.CodeValidation,
 				fmt.Sprintf("scan name too long (max %d characters)", MaxScanNameLength))
 		}

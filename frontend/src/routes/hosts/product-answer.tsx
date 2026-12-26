@@ -5,11 +5,11 @@ import type { components } from "../../api/types";
 import { Button, Skeleton } from "../../components";
 import { controlStyles } from "../../lib/table-styles";
 import { cn } from "../../lib/utils";
-import type { ProductAnswerState } from "./use-product-answer";
+import { LengthError } from "../../components/length-error";
+import { MAX_REASON_LENGTH, type ProductAnswerState } from "./use-product-answer";
 
 /** Catalog hits listed before the search has to be narrowed. */
 const MAX_RESULTS = 8;
-const MAX_REASON_LENGTH = 500;
 
 type UserProduct = components["schemas"]["products.UserProduct"];
 
@@ -155,7 +155,7 @@ function CatalogPicker({ state }: { state: ProductAnswerState }) {
               </span>
               <ConfirmButton
                 name={p.name}
-                busy={state.busy}
+                busy={state.cannotSave}
                 onClick={() => void state.save("confirmed", p.id)}
               />
             </li>
@@ -180,18 +180,18 @@ export function AnswerChoices({ state }: { state: ProductAnswerState }) {
         type="text"
         aria-label="Reason (optional)"
         placeholder="Reason (optional)"
-        maxLength={MAX_REASON_LENGTH}
         value={state.reason}
         onChange={(e) => state.setReason(e.target.value)}
         className={cn(controlStyles.field, "w-full")}
       />
+      <LengthError label="Reason" value={state.reason} max={MAX_REASON_LENGTH} />
       <CatalogPicker state={state} />
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           variant="secondary"
           className="px-2 py-0.5 text-[11px]"
-          disabled={state.busy}
+          disabled={state.cannotSave}
           onClick={() => void state.save("none")}
         >
           None of these
@@ -200,7 +200,7 @@ export function AnswerChoices({ state }: { state: ProductAnswerState }) {
           type="button"
           variant="secondary"
           className="px-2 py-0.5 text-[11px]"
-          disabled={state.busy}
+          disabled={state.cannotSave}
           onClick={() => void state.save("unknown")}
         >
           Don&apos;t know

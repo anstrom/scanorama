@@ -3,7 +3,8 @@ import { Pencil } from "lucide-react";
 import { useSetHostOS, type HostOSChange } from "../api/hooks/use-hosts";
 import type { components } from "../api/types";
 import { getErrorMessage } from "../api/errors";
-import { cn } from "../lib/utils";
+import { cn, overLimit } from "../lib/utils";
+import { LengthError } from "./length-error";
 import { useCan } from "../lib/permissions";
 import { controlStyles } from "../lib/table-styles";
 import { MAX_OS_NAME, MAX_OS_VERSION, OS_FAMILIES, isOSFamily } from "../lib/os-families";
@@ -61,6 +62,7 @@ export function OSEditor({
   const [draftFamily, setDraftFamily] = useState(isOSFamily(family) ? family : OS_FAMILIES[0]);
   const [draftName, setDraftName] = useState(name ?? "");
   const [draftVersion, setDraftVersion] = useState(version ?? "");
+  const tooLong = overLimit(draftName, MAX_OS_NAME) || overLimit(draftVersion, MAX_OS_VERSION);
 
   const guessDiffers =
     decided &&
@@ -114,6 +116,7 @@ export function OSEditor({
         }}
         onSubmit={(e) => {
           e.preventDefault();
+          if (tooLong) return;
           void save({ family: draftFamily, name: draftName.trim(), version: draftVersion.trim() });
         }}
       >
@@ -139,7 +142,6 @@ export function OSEditor({
           <input
             type="text"
             value={draftName}
-            maxLength={MAX_OS_NAME}
             placeholder="e.g. Apple tvOS"
             onChange={(e) => setDraftName(e.target.value)}
             className={cn(controlStyles.field, "flex-1")}
@@ -150,17 +152,18 @@ export function OSEditor({
           <input
             type="text"
             value={draftVersion}
-            maxLength={MAX_OS_VERSION}
             placeholder="e.g. 17.4"
             onChange={(e) => setDraftVersion(e.target.value)}
             className={cn(controlStyles.field, "flex-1")}
           />
         </label>
+        <LengthError label="Name" value={draftName} max={MAX_OS_NAME} />
+        <LengthError label="Version" value={draftVersion} max={MAX_OS_VERSION} />
         <div className="flex items-center gap-2 justify-end">
           <Button type="button" variant="ghost" className="text-xs h-7 px-2" onClick={() => setEditing(false)}>
             Cancel
           </Button>
-          <Button type="submit" loading={isPending} className="text-xs h-7 px-2">
+          <Button type="submit" loading={isPending} disabled={tooLong} className="text-xs h-7 px-2">
             Save
           </Button>
         </div>

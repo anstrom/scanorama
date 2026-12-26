@@ -21,12 +21,19 @@ import (
 )
 
 // mockProfileWriteServicer is a ProfileServicer that delegates only
-// CreateProfile and UpdateProfile.
+// GetProfile, CreateProfile, UpdateProfile and CloneProfile.
 type mockProfileWriteServicer struct {
 	nilProfileServicer
 	createProfileFn func(ctx context.Context, input db.CreateProfileInput) (*db.ScanProfile, error)
 	updateProfileFn func(ctx context.Context, id string, input db.UpdateProfileInput) (*db.ScanProfile, error)
 	getProfileFn    func(ctx context.Context, id string) (*db.ScanProfile, error)
+	cloneProfileFn  func(ctx context.Context, fromID, newName string) (*db.ScanProfile, error)
+}
+
+func (m *mockProfileWriteServicer) CloneProfile(
+	ctx context.Context, fromID, newName string,
+) (*db.ScanProfile, error) {
+	return m.cloneProfileFn(ctx, fromID, newName)
 }
 
 func (m *mockProfileWriteServicer) GetProfile(ctx context.Context, id string) (*db.ScanProfile, error) {
@@ -419,6 +426,60 @@ func TestProfileHandler_UpdateProfile_OSFamily(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.Equal(t, tt.want, got.OSFamily)
+		})
+	}
+}
+
+// Clone and fork name a new profile, so they check the name as create does,
+// whether or not the source exists.
+func TestProfileHandler_CloneProfile_Name(t *testing.T) {
+	longName := strings.Repeat("a", maxProfileIDLength+1)
+	tests := []struct {
+		name   string
+		source string
+		copyAs string
+		status int
+	}{
+		{name: "too long, existing source", source: "ssh", copyAs: longName, status: http.StatusBadRequest},
+		{name: "too long, missing source", source: "missing", copyAs: longName, status: http.StatusBadRequest},
+		{name: "empty, missing source", source: "missing", copyAs: "", status: http.StatusBadRequest},
+		{name: "at the limit", source: "ssh", copyAs: strings.Repeat("ø", maxProfileIDLength),
+			status: http.StatusCreated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			looked := false
+			svc := &mockProfileWriteServicer{
+				cloneProfileFn: func(_ context.Context, fromID, name string) (*db.ScanProfile, error) {
+					looked = true
+					if fromID == "missing" {
+						return nil, apierrors.ErrNotFoundWithID("profile", fromID)
+					}
+					return &db.ScanProfile{ID: name, Name: name}, nil
+				},
+			}
+			handler := NewProfileHandler(svc, createTestLogger(), metrics.NewRegistry())
+			raw, err := json.Marshal(map[string]any{"name": tt.copyAs})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles/"+tt.source+"/clone",
+				bytes.NewReader(raw))
+			w := httptest.NewRecorder()
+
+			handler.CloneProfile(w, mux.SetURLVars(req, map[string]string{"id": tt.source}))
+
+			require.Equal(t, tt.status, w.Code, w.Body.String())
+			assert.Equal(t, tt.status == http.StatusCreated, looked, "source looked up")
+			if tt.status != http.StatusBadRequest {
+				return
+			}
+			created := sendProfile(t, svc, http.MethodPost, "",
+				map[string]any{"name": tt.copyAs, "scan_type": "connect", "ports": "22"})
+			require.Equal(t, http.StatusBadRequest, created.Code, created.Body.String())
+			var cloneBody, createBody map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&cloneBody))
+			require.NoError(t, json.NewDecoder(created.Body).Decode(&createBody))
+			assert.Equal(t, createBody["message"], cloneBody["message"])
+			assert.NotEmpty(t, cloneBody["message"])
 		})
 	}
 }

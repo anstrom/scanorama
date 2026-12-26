@@ -605,7 +605,7 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 		return fmt.Errorf("scan name is required")
 	}
 
-	if len(req.Name) > services.MaxScanNameLength {
+	if utf8.RuneCountInString(req.Name) > services.MaxScanNameLength {
 		return fmt.Errorf("scan name too long (max %d characters)", services.MaxScanNameLength)
 	}
 
@@ -644,7 +644,7 @@ func validateScanUpdateRequest(req *ScanRequest) error {
 	if req.ExcludeSlow {
 		return fmt.Errorf("exclude_slow can only be set when creating a scan")
 	}
-	if len(req.Name) > services.MaxScanNameLength {
+	if utf8.RuneCountInString(req.Name) > services.MaxScanNameLength {
 		return fmt.Errorf("scan name too long (max %d characters)", services.MaxScanNameLength)
 	}
 	if req.ScanType != "" && !validRequestScanTypes[req.ScanType] {
@@ -719,7 +719,7 @@ func validateRequestTargets(targets []string) error {
 		if target == "" {
 			return fmt.Errorf("target %d is empty", i+1)
 		}
-		if len(target) > services.MaxTargetLength {
+		if utf8.RuneCountInString(target) > services.MaxTargetLength {
 			return fmt.Errorf("target %d too long (max %d characters)", i+1, services.MaxTargetLength)
 		}
 		if !services.IsValidScanTarget(target) {

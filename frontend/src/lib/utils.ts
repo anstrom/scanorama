@@ -290,3 +290,20 @@ export function countSummary(
   }
   return label(total);
 }
+
+/**
+ * The number of characters in text, as the server's length limits count them.
+ * text.length counts UTF-16 units instead, which is two for some characters.
+ */
+export function charCount(text: string): number {
+  return [...text].length;
+}
+
+/**
+ * Whether text, sent without surrounding spaces, is over a server limit of max
+ * characters. Fields keep what was typed and block saving instead of cutting:
+ * maxLength counts UTF-16 units, and cutting changes what the user entered.
+ */
+export function overLimit(text: string, max: number): boolean {
+  return charCount(text.trim()) > max;
+}

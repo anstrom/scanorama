@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
@@ -61,7 +62,10 @@ const entityTypeProfiles = "profiles"
 
 // Profile validation constants.
 const (
-	maxProfileNameLength  = 255
+	maxProfileNameLength = 255
+	// A profile's ID is made from its name when it is created or cloned, so a
+	// new name is limited by the ID column. An update keeps the ID.
+	maxProfileIDLength    = 100
 	maxProfileDescLength  = 1000
 	maxProfileHostTimeout = 30 * time.Minute
 	maxProfileScanDelay   = 60 * time.Second
@@ -99,9 +103,18 @@ func NewProfileHandler(service ProfileServicer, logger *slog.Logger, metricsMana
 	}
 }
 
+// NewProfileRequest documents the body of POST /profiles: a ProfileRequest
+// whose name has less room, because the new profile's ID is made from it.
+type NewProfileRequest struct {
+	ProfileRequest
+	// Name is required, and at most 100 characters as the ID is made from it.
+	Name string `json:"name" validate:"required,min=1" maxLength:"100"`
+}
+
 // ProfileRequest represents a profile creation/update request.
 type ProfileRequest struct {
 	// Name and ScanType are required on create; an update may omit them.
+	// An update keeps the ID, so it allows a name of up to 255 characters.
 	Name             string            `json:"name" validate:"omitempty,min=1,max=255"`
 	Description      string            `json:"description,omitempty"`
 	ScanType         string            `json:"scan_type" enums:"connect,syn,ack,aggressive,comprehensive"`
@@ -213,7 +226,7 @@ func (h *ProfileHandler) ListProfiles(w http.ResponseWriter, r *http.Request) {
 //	@Tags	Profiles
 //	@Accept	json
 //	@Produce	json
-//	@Param	profile body ProfileRequest true "Profile configuration"
+//	@Param	profile body NewProfileRequest true "Profile configuration"
 //	@Success	201 {object} ProfileResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -550,8 +563,9 @@ func (h *ProfileHandler) CloneProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if body.Name == "" {
-		writeError(w, r, http.StatusBadRequest, fmt.Errorf("name is required"))
+	// Before the source is looked up, so a bad name is 400 whether it exists or not.
+	if err := validateNewProfileName(body.Name); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
 
@@ -616,10 +630,10 @@ func (h *ProfileHandler) validateProfileRequest(req *ProfileRequest) error {
 // scan type may be omitted, which keeps the stored value; a value that is
 // sent is checked as on create.
 func (h *ProfileHandler) validateProfileUpdateRequest(req *ProfileRequest) error {
-	if len(req.Name) > maxProfileNameLength {
+	if utf8.RuneCountInString(req.Name) > maxProfileNameLength {
 		return fmt.Errorf("profile name too long (max %d characters)", maxProfileNameLength)
 	}
-	if len(req.Description) > maxProfileDescLength {
+	if utf8.RuneCountInString(req.Description) > maxProfileDescLength {
 		return fmt.Errorf("description too long (max %d characters)", maxProfileDescLength)
 	}
 	if req.ScanType != "" {
@@ -678,14 +692,23 @@ func (h *ProfileHandler) validateProfileSettings(req *ProfileRequest) error {
 	return h.validateProfileTags(req.Tags)
 }
 
-func (h *ProfileHandler) validateBasicProfileFields(req *ProfileRequest) error {
-	if req.Name == "" {
+// validateNewProfileName checks the name of a profile that is created or
+// cloned. The profile's ID is made from it, which sets the limit.
+func validateNewProfileName(name string) error {
+	if name == "" {
 		return fmt.Errorf("profile name is required")
 	}
-	if len(req.Name) > maxProfileNameLength {
-		return fmt.Errorf("profile name too long (max %d characters)", maxProfileNameLength)
+	if utf8.RuneCountInString(name) > maxProfileIDLength {
+		return fmt.Errorf("profile name too long (max %d characters)", maxProfileIDLength)
 	}
-	if len(req.Description) > maxProfileDescLength {
+	return nil
+}
+
+func (h *ProfileHandler) validateBasicProfileFields(req *ProfileRequest) error {
+	if err := validateNewProfileName(req.Name); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(req.Description) > maxProfileDescLength {
 		return fmt.Errorf("description too long (max %d characters)", maxProfileDescLength)
 	}
 	return nil
@@ -788,7 +811,7 @@ func (h *ProfileHandler) validateProfileTags(tags []string) error {
 		if tag == "" {
 			return fmt.Errorf("tag %d is empty", i+1)
 		}
-		if len(tag) > maxProfileTagLength {
+		if utf8.RuneCountInString(tag) > maxProfileTagLength {
 			return fmt.Errorf("tag %d too long (max %d characters)", i+1, maxProfileTagLength)
 		}
 	}
@@ -1039,5 +1062,6 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 
 // CloneProfileRequest names the copy made by POST /profiles/{id}/clone.
 type CloneProfileRequest struct {
-	Name string `json:"name" validate:"required"`
+	// Name is at most 100 characters, as the copy's ID is made from it.
+	Name string `json:"name" validate:"required" maxLength:"100"`
 }

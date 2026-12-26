@@ -16,7 +16,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { cn } from "../lib/utils";
+import { charCount, cn } from "../lib/utils";
 import { useSearch, type SearchResultItem } from "../api/hooks/use-search";
 import {
   useRecentPages,
@@ -84,7 +84,7 @@ function buildSections(
   searchResults: Record<string, SearchResultItem[]> | undefined,
   recentPages: RecentPage[],
 ): GroupedSection[] {
-  if (!query || query.length < 2) {
+  if (!query || charCount(query) < 2) {
     if (recentPages.length === 0) return [];
     // Map url → id so FlatResult keys are stable and unique.
     return [{ title: "Recent", items: recentPages.map((p) => ({ ...p, id: p.url })) }];
@@ -247,7 +247,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
   // Comparing inputValue === debouncedQuery prevents a flash of "no results"
   // during the 300ms debounce window before the query fires.
   const showEmpty =
-    debouncedQuery.length >= 2 &&
+    charCount(debouncedQuery) >= 2 &&
     inputValue === debouncedQuery &&
     !isLoading &&
     flatItems.length === 0;
@@ -354,7 +354,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
             </ul>
           )}
 
-          {flatItems.length === 0 && !showEmpty && !isLoading && inputValue.length < 2 && (
+          {flatItems.length === 0 && !showEmpty && !isLoading && charCount(inputValue) < 2 && (
             <p className="px-4 py-8 text-sm text-center text-text-muted">
               Type to search…
             </p>

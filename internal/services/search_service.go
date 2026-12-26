@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
@@ -77,13 +78,13 @@ func NewSearchService(
 // Search executes a cross-entity search for q, returning at most limit results
 // per entity type. q must be between 2 and 100 characters.
 func (s *SearchService) Search(ctx context.Context, q string, limit int) (*db.SearchResults, error) {
-	if len(q) < searchMinQueryLen {
+	if utf8.RuneCountInString(q) < searchMinQueryLen {
 		return nil, apierrors.NewScanError(
 			apierrors.CodeValidation,
 			fmt.Sprintf("query must be at least %d characters", searchMinQueryLen),
 		)
 	}
-	if len(q) > searchMaxQueryLen {
+	if utf8.RuneCountInString(q) > searchMaxQueryLen {
 		return nil, apierrors.NewScanError(
 			apierrors.CodeValidation,
 			fmt.Sprintf("query must be at most %d characters", searchMaxQueryLen),

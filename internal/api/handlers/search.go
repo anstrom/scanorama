@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
@@ -59,13 +60,13 @@ func NewSearchHandler(service SearchServicer, logger *slog.Logger, m *metrics.Re
 //	@ID	globalSearch
 func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
-	if len(q) < searchMinQueryLen {
+	if utf8.RuneCountInString(q) < searchMinQueryLen {
 		writeError(w, r, http.StatusBadRequest,
 			apierrors.NewScanError(apierrors.CodeValidation, "q must be at least 2 characters"),
 		)
 		return
 	}
-	if len(q) > searchMaxQueryLen {
+	if utf8.RuneCountInString(q) > searchMaxQueryLen {
 		writeError(w, r, http.StatusBadRequest,
 			apierrors.NewScanError(apierrors.CodeValidation, "q must be at most 100 characters"),
 		)

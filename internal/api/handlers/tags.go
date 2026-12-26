@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -289,7 +290,7 @@ func validateTagList(tags []string) error {
 	}
 	seen := make(map[string]struct{}, len(tags))
 	for i, tag := range tags {
-		if len(tag) > maxHostTagLength {
+		if utf8.RuneCountInString(tag) > maxHostTagLength {
 			return errors.NewScanError(errors.CodeValidation,
 				fmt.Sprintf("tag %d exceeds maximum length of %d characters", i+1, maxHostTagLength))
 		}

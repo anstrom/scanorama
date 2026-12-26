@@ -84,7 +84,7 @@ function HostProductMatch({ hostId }: { hostId: string }) {
     open && answer?.product_id !== id ? (
       <ConfirmButton
         name={name}
-        busy={state.busy}
+        busy={state.cannotSave}
         onClick={() => void state.save("confirmed", id)}
       />
     ) : null;
