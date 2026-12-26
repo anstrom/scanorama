@@ -1,6 +1,7 @@
 import { apiFetch as authedFetch } from "../client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePollInterval } from "../poll";
+import { IDENTITY_RANK_KEY } from "../../lib/identity-sources";
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
@@ -88,8 +89,11 @@ export function useUpdateSetting() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key, value }),
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["admin", "settings"] });
+    onSuccess: (_data, { key }) => {
+      // Host names are part of most responses, so none of them may stay cached.
+      void queryClient.invalidateQueries(
+        key === IDENTITY_RANK_KEY ? undefined : { queryKey: ["admin", "settings"] },
+      );
     },
   });
 }

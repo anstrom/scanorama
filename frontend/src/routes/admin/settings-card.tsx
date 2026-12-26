@@ -6,7 +6,9 @@ import { cn } from "../../lib/utils";
 import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
 import { useCan } from "../../lib/permissions";
+import { IDENTITY_RANK_KEY } from "../../lib/identity-sources";
 import { intBounds, settingError } from "./setting-validation";
+import { NameSourceOrder } from "./name-source-order";
 
 // ── Section 3 — Settings editor ───────────────────────────────────────────────
 
@@ -27,6 +29,10 @@ const SETTING_SECTIONS: Record<string, { label: string; keys: string[] }> = {
       "discovery.auto_scan_new_hosts",
       "discovery.auto_scan_max_hosts",
     ],
+  },
+  identity: {
+    label: "Host Names",
+    keys: [IDENTITY_RANK_KEY],
   },
   retention: {
     label: "Data Retention",
@@ -217,9 +223,13 @@ export function SettingsCard() {
             No settings available. Settings are loaded from the database.
           </p>
         ) : (
-          sectionSettings.map((s) => (
-            <SettingField key={s.key} setting={s} readOnly={!canEdit} />
-          ))
+          sectionSettings.map((s) =>
+            s.key === IDENTITY_RANK_KEY ? (
+              <NameSourceOrder key={s.key} value={s.value} readOnly={!canEdit} />
+            ) : (
+              <SettingField key={s.key} setting={s} readOnly={!canEdit} />
+            ),
+          )
         )}
       </div>
     </div>

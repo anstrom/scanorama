@@ -662,7 +662,9 @@ Otherwise a reload compares only the settings in the config file. It does not no
 
 ### Settings on the Admin page
 
-The **Configuration** card on the **Admin** page groups settings under **Scanning**, **Discovery** and **Data Retention**. The settings (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
+The **Configuration** card on the **Admin** page groups settings under **Scanning**, **Discovery**, **Host Names** and **Data Retention**. The settings (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
+
+**Host Names** sets the order in which name sources are tried for a host's display name (`identity.rank_order`). The default is `["cert","mdns","snmp","dns_zone","ptr"]`. A new order applies to the next request, in every list, sort and export. It ranks the sources and turns none off: sources left out of a value set through the API come last, in the default order. A custom name, then a hostname you typed, always win.
 
 #### Data retention
 
