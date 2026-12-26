@@ -26,6 +26,9 @@ func NewBannerRepository(db *DB) *BannerRepository {
 	return &BannerRepository{db: db}
 }
 
+// serviceNameHTTPS is the service the banner grabber stores for a TLS port.
+const serviceNameHTTPS = "https"
+
 // bannerText normalizes network bytes for PostgreSQL text columns after the
 // original bytes have been matched by the service fingerprinter.
 func bannerText(value *string) *string {
@@ -137,12 +140,16 @@ func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, b *PortBanner)
 // by a new non-null title, so a title from NSE storage survives a response
 // without one; ssh_key_fingerprint is left untouched.
 func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner) error {
+	return upsertHTTPPortData(ctx, r.db, b)
+}
+
+func upsertHTTPPortData(ctx context.Context, ex execer, b *PortBanner) error {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
 
-	_, err := r.db.ExecContext(ctx, `
+	_, err := ex.ExecContext(ctx, `
 		INSERT INTO port_banners
 			(id, host_id, port, protocol, raw_banner, service, version,
 			 http_status_code, http_redirect, http_response_headers, http_title, scanned_at)
@@ -170,12 +177,16 @@ func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner
 // service_guessed is cleared. On conflict it overwrites these columns but
 // leaves http_* columns untouched.
 func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, b *PortBanner) error {
+	return upsertSSHPortData(ctx, r.db, b)
+}
+
+func upsertSSHPortData(ctx context.Context, ex execer, b *PortBanner) error {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
 
-	_, err := r.db.ExecContext(ctx, `
+	_, err := ex.ExecContext(ctx, `
 		INSERT INTO port_banners
 			(id, host_id, port, protocol, raw_banner, service, version,
 			 ssh_key_fingerprint, scanned_at)
@@ -355,6 +366,133 @@ func (r *BannerRepository) SetCertificateDNSNames(
 		return false, sanitizeDBError("set certificate dns names", err)
 	}
 	return n > 0, nil
+}
+
+// TLSDataStored reports what is stored for a TCP port from TLS: a certificate,
+// and a banner whose service was identified, not guessed, as https.
+func (r *BannerRepository) TLSDataStored(
+	ctx context.Context, hostID uuid.UUID, port int,
+) (certificate, httpsBanner bool, err error) {
+	err = r.db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM certificates WHERE host_id = $1 AND port = $2),
+		       EXISTS (SELECT 1 FROM port_banners
+		               WHERE host_id = $1 AND port = $2 AND protocol = $3
+		                 AND service = $4 AND NOT service_guessed)`,
+		hostID, port, ProtocolTCP, serviceNameHTTPS,
+	).Scan(&certificate, &httpsBanner)
+	if err != nil {
+		return false, false, sanitizeDBError("tls data stored", err)
+	}
+	return certificate, httpsBanner, nil
+}
+
+// TLSReplacement is the outcome of replacing a port's TLS data.
+type TLSReplacement int
+
+const (
+	// TLSReplaced: the certificate is gone and the new banner is stored.
+	TLSReplaced TLSReplacement = iota
+	// TLSDataNewer: a certificate was stored after the grab began, so TLS was
+	// seen since. Nothing changed.
+	TLSDataNewer
+	// TLSHostMoved: the host no longer holds the probed address, so the grab
+	// says nothing about it. Nothing changed.
+	TLSHostMoved
+)
+
+// ReplaceTLSWithHTTP removes the certificate stored for b's host and port and
+// stores b, the banner of a port found to serve plain HTTP instead of TLS. ip is
+// the address that was probed, and grabStarted when the probe of the port began.
+// See replaceTLSData.
+func (r *BannerRepository) ReplaceTLSWithHTTP(
+	ctx context.Context, ip string, grabStarted time.Time, b *PortBanner,
+) (TLSReplacement, error) {
+	return r.replaceTLSData(ctx, ip, grabStarted, b, upsertHTTPPortData)
+}
+
+// ReplaceTLSWithSSH is ReplaceTLSWithHTTP for a port found to serve SSH.
+func (r *BannerRepository) ReplaceTLSWithSSH(
+	ctx context.Context, ip string, grabStarted time.Time, b *PortBanner,
+) (TLSReplacement, error) {
+	return r.replaceTLSData(ctx, ip, grabStarted, b, upsertSSHPortData)
+}
+
+// replaceTLSData removes a port's certificate and stores its new banner in one
+// transaction, so neither happens without the other. Nothing changes when the
+// host has left ip, or when a certificate was written since grabStarted.
+//
+// Only the certificate tells whether TLS was seen since. Every TLS grab writes
+// it before the https banner, while the banner's time also moves when a scan
+// stores nmap's script output, which happens during the banner grabs.
+func (r *BannerRepository) replaceTLSData(
+	ctx context.Context, ip string, grabStarted time.Time, b *PortBanner,
+	upsert func(context.Context, execer, *PortBanner) error,
+) (TLSReplacement, error) {
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return 0, sanitizeDBError("begin tls data replacement", err)
+	}
+	defer rollbackTx(tx)
+
+	// The lock keeps the host at this address until the commit.
+	var held int
+	err = tx.QueryRowContext(ctx, `
+		SELECT 1 FROM hosts
+		WHERE id = $1 AND ip_address = $2::inet AND NOT ip_vacated
+		FOR SHARE`, b.HostID, ip).Scan(&held)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return TLSHostMoved, nil
+	}
+	if err != nil {
+		return 0, sanitizeDBError("lock host for tls data replacement", err)
+	}
+
+	// Stored times have microseconds.
+	grabStarted = grabStarted.UTC().Truncate(time.Microsecond)
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM certificates WHERE host_id = $1 AND port = $2 AND scanned_at < $3`,
+		b.HostID, b.Port, grabStarted); err != nil {
+		return 0, sanitizeDBError("delete certificate", err)
+	}
+	var newer bool
+	if err := tx.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM certificates WHERE host_id = $1 AND port = $2)`,
+		b.HostID, b.Port).Scan(&newer); err != nil {
+		return 0, sanitizeDBError("check for a newer certificate", err)
+	}
+	if newer {
+		return TLSDataNewer, nil
+	}
+
+	if err := clearHTTPSBanner(ctx, tx, b, grabStarted); err != nil {
+		return 0, err
+	}
+	if err := upsert(ctx, tx, b); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, sanitizeDBError("commit tls data replacement", err)
+	}
+	return TLSReplaced, nil
+}
+
+// clearHTTPSBanner empties the columns of b's port that the upsert of b may keep
+// from an https banner. nmap's scripts write the title and the SSH key too, so
+// those stay in a row written since grabStarted.
+func clearHTTPSBanner(ctx context.Context, ex execer, b *PortBanner, grabStarted time.Time) error {
+	_, err := ex.ExecContext(ctx, `
+		UPDATE port_banners SET
+			http_status_code      = NULL,
+			http_redirect         = NULL,
+			http_response_headers = NULL,
+			http_title            = CASE WHEN scanned_at >= $5 THEN http_title END,
+			ssh_key_fingerprint   = CASE WHEN scanned_at >= $5 THEN ssh_key_fingerprint END
+		WHERE host_id = $1 AND port = $2 AND protocol = $3 AND service = $4`,
+		b.HostID, b.Port, ProtocolTCP, serviceNameHTTPS, grabStarted)
+	if err != nil {
+		return sanitizeDBError("clear https banner", err)
+	}
+	return nil
 }
 
 // ExpiringCertificate is a certificate record enriched with host IP and hostname.
