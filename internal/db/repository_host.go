@@ -49,7 +49,8 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 		)
 		VALUES (
 			:id, :ip_address, :hostname, :mac_address, :vendor,
-			:os_family, :os_name, :os_version, :os_confidence, :os_method, :os_details,
+			NULLIF(:os_family, ''), NULLIF(:os_name, ''), NULLIF(:os_version, ''),
+			:os_confidence, :os_method, :os_details,
 			:status, :discovery_method, :response_time_ms, :discovery_count
 		)
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
@@ -64,12 +65,14 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 				AND EXCLUDED.mac_address IS DISTINCT FROM hosts.mac_address THEN EXCLUDED.vendor
 				ELSE COALESCE(EXCLUDED.vendor, hosts.vendor) END,
 			-- A manual or confirmed OS survives scans; os_details still records nmap's match.
+			-- Otherwise NULL keeps the stored family, name or version and '' clears it to NULL.
+			-- EXCLUDED has NULL for both, so these three read the parameters.
 			os_family = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_family
-				ELSE COALESCE(EXCLUDED.os_family, hosts.os_family) END,
+				ELSE NULLIF(COALESCE(:os_family, hosts.os_family), '') END,
 			os_name = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_name
-				ELSE COALESCE(EXCLUDED.os_name, hosts.os_name) END,
+				ELSE NULLIF(COALESCE(:os_name, hosts.os_name), '') END,
 			os_version = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_version
-				ELSE COALESCE(EXCLUDED.os_version, hosts.os_version) END,
+				ELSE NULLIF(COALESCE(:os_version, hosts.os_version), '') END,
 			-- Such an OS has no detection confidence; os_details.accuracy keeps nmap's.
 			os_confidence = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_confidence
 				ELSE COALESCE(EXCLUDED.os_confidence, hosts.os_confidence) END,

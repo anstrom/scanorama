@@ -778,6 +778,36 @@ func TestSelectBestProfile_Mock_NoOSInfo_UsesGetAll(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// An OS match without a family must not choose a profile for some family by
+// its priority. Older versions stored an empty family for such a match.
+func TestSelectBestProfile_Mock_NameWithoutFamily_PicksGeneric(t *testing.T) {
+	empty, name, confidence := "", "Unknown device", 90
+	for label, family := range map[string]*string{"null family": nil, "empty family": &empty} {
+		t.Run(label, func(t *testing.T) {
+			mgr, mock, cleanup := newMockManager(t)
+			defer cleanup()
+
+			linux := sampleProfile("linux-server", "Linux Server")
+			linux.OSFamily = pq.StringArray{"linux"}
+			linux.Priority = 90
+			generic := sampleProfile("generic", "Generic")
+			generic.OSFamily = pq.StringArray{}
+			generic.Priority = 10
+			rows := sqlmock.NewRows(profileColumns)
+			addProfileRow(rows, linux)
+			addProfileRow(rows, generic)
+			mock.ExpectQuery("SELECT").WillReturnRows(rows)
+
+			got, err := mgr.SelectBestProfile(context.Background(),
+				&db.Host{OSFamily: family, OSName: &name, OSConfidence: &confidence})
+
+			require.NoError(t, err)
+			assert.Equal(t, "generic", got.ID)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 func TestSelectBestProfile_Mock_NoProfiles_ReturnsError(t *testing.T) {
 	mgr, mock, cleanup := newMockManager(t)
 	defer cleanup()

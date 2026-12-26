@@ -1287,9 +1287,9 @@ func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.
 
 // applyOSData copies the OS detection fields of a scan Host onto dbHost.
 // A detection replaces the family, name and version together, so an empty one
-// clears what the previous detection left: CreateOrUpdate keeps the stored
-// value on nil, and protects manual overrides separately. Without a detection
-// the stored values are left alone.
+// clears what the previous detection left: CreateOrUpdate stores NULL for an
+// empty string, keeps the stored value on nil, and protects manual overrides
+// separately. Without a detection the stored values are left alone.
 func applyOSData(dbHost *db.Host, host *Host) {
 	if host.OSFamily != "" || host.OSName != "" || len(host.ambiguousClasses) > 0 {
 		dbHost.OSFamily = &host.OSFamily

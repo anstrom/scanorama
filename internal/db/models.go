@@ -476,9 +476,10 @@ type Host struct {
 	ProductConfirmedAt        *time.Time `db:"product_confirmed_at" json:"-"`
 }
 
-// GetOSFingerprint returns the OS fingerprint information.
+// GetOSFingerprint returns the OS fingerprint information, or nil when the
+// host has no OS family: NULL, or the empty string older versions stored.
 func (h *Host) GetOSFingerprint() *OSFingerprint {
-	if h.OSFamily == nil {
+	if h.OSFamily == nil || *h.OSFamily == "" {
 		return nil
 	}
 
