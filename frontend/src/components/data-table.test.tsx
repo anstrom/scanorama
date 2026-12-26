@@ -32,6 +32,13 @@ function renderTable(body: React.ReactNode, footer?: React.ReactNode) {
 }
 
 describe("DataTable primitives", () => {
+  it("keeps visually hidden labels inside the scroll wrapper", () => {
+    renderTable(null);
+    // sr-only is absolutely positioned: without a positioned wrapper it is laid
+    // out against the page and widens it.
+    expect(screen.getByRole("table").parentElement).toHaveClass("relative", "overflow-x-auto");
+  });
+
   it("renders headers and cells with the shared compact classes", () => {
     renderTable(
       <tr>

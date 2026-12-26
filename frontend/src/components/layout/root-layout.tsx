@@ -234,9 +234,11 @@ export function RootLayout() {
         </dialog>
         <div className="flex flex-col flex-1 min-w-0">
           <Topbar title={title} onOpenMenu={() => drawer.current?.showModal()} />
+          {/* `relative` keeps sr-only text, which is absolutely positioned, in
+              this scroll area; laid out against the page it extends the page. */}
           <main
             data-scroll-restoration-id={MAIN_SCROLL_ID}
-            className="flex-1 overflow-y-auto p-4"
+            className="relative flex-1 overflow-y-auto p-4"
           >
             {showPage ? (
               <Outlet />

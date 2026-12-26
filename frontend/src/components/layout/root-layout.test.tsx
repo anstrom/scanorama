@@ -73,6 +73,17 @@ it("redirects /schedules to /networks", async () => {
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Networks");
 });
 
+it("keeps hidden text inside the content area's scroll box", async () => {
+  const testRouter = createRouter({
+    routeTree: router.routeTree,
+    history: createMemoryHistory({ initialEntries: ["/groups"] }),
+  });
+  render(<RouterProvider router={testRouter} />, { wrapper: createQueryWrapper().Wrapper });
+  // sr-only is absolutely positioned: without a positioned <main> it is laid
+  // out against the page, which then scrolls past its content.
+  expect(await screen.findByRole("main")).toHaveClass("relative", "overflow-y-auto");
+});
+
 it("restores the scroll position of the content area on Back and Forward", async () => {
   // <main> is the element that scrolls, so the router tracks it by id and
   // sends a new page back to its top.

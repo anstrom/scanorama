@@ -9,6 +9,12 @@ import { cn } from "./utils";
  */
 export const tableStyles = {
   card: "bg-surface rounded-lg border border-border overflow-hidden",
+  /**
+   * Horizontal scroll wrapper around a table. `relative` keeps absolutely
+   * positioned content, such as an sr-only header label, inside the wrapper;
+   * without it that content widens the page.
+   */
+  scroll: "relative overflow-x-auto",
   table: "w-full text-xs",
   headRow: "border-b border-border bg-surface-raised/40",
   th: cn(

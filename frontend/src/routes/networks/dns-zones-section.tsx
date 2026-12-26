@@ -9,6 +9,7 @@ import {
   type DNSZone,
 } from "../../api/hooks/use-dns-zones";
 import { useCan } from "../../lib/permissions";
+import { tableStyles } from "../../lib/table-styles";
 import { cn, formatAbsoluteTime, formatRelativeTime } from "../../lib/utils";
 import { DNSZoneDetailPanel } from "./dns-zone-detail-panel";
 import { DNSZoneModal } from "./dns-zone-modal";
@@ -182,7 +183,7 @@ export function DNSZonesSection() {
       </div>
 
       <div className="bg-surface rounded-lg border border-border overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className={tableStyles.scroll}>
           <table className="w-full text-xs border-collapse min-w-160">
             <thead>
               <tr className="bg-surface-raised border-b border-border text-left">

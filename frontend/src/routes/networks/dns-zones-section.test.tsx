@@ -168,6 +168,11 @@ describe("DNSZonesSection list", () => {
     expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
   });
 
+  it("keeps the hidden Actions label inside the table's scroll wrapper", async () => {
+    await renderWithRouter(<DNSZonesSection />);
+    expect(screen.getByText("Actions").closest(".overflow-x-auto")).toHaveClass("relative");
+  });
+
   it("shows the empty state", async () => {
     setupDefaultMocks([]);
     await renderWithRouter(<DNSZonesSection />);
