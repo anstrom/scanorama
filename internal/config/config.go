@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -344,7 +345,8 @@ type TLSConfig struct {
 	// Private key file path
 	KeyFile string `yaml:"key_file" json:"key_file"`
 
-	// CA certificate file (for client authentication)
+	// CAFile names a CA for client certificates, which the server does not
+	// support: validation rejects it when TLS is enabled.
 	CAFile string `yaml:"ca_file" json:"ca_file"`
 }
 
@@ -871,6 +873,16 @@ func (c *Config) GetDatabaseConfig() db.Config {
 // GetAPIAddress returns the full API address.
 func (c *Config) GetAPIAddress() string {
 	return fmt.Sprintf("%s:%d", c.API.Host, c.API.Port)
+}
+
+// GetAPIURL returns the URL of the API server, https when TLS is enabled.
+func (c *Config) GetAPIURL() string {
+	scheme := "http"
+	if c.API.TLS.Enabled {
+		scheme = "https"
+	}
+	host := strings.Trim(c.API.Host, "[]") // JoinHostPort adds them to an IPv6 address
+	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(c.API.Port))
 }
 
 // IsAPIEnabled returns true if API server is enabled.
