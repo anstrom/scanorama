@@ -1393,9 +1393,9 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.id <> ALL($%d::uuid[])", len(args)))
 	}
 
-	// Search is an ILIKE across ip_address (cast to text), hostname and the
-	// forward names (records and CNAME aliases) synced DNS zones give the
-	// host. It cannot be represented as a simple equality filterCondition, so
+	// Search is an ILIKE across ip_address (cast to text), hostname, the names
+	// in the host's PTR records and the forward names (records and CNAME
+	// aliases) synced DNS zones give the host. It cannot be represented as a simple equality filterCondition, so
 	// we append it manually after the standard conditions have been built.
 	if filters.Search != "" {
 		args = append(args, containsPattern(filters.Search))
@@ -1428,13 +1428,21 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	return whereClause, args
 }
 
-// hostSearchCondition matches a host whose address, hostname or DNS zone
-// name contains the pattern in placeholder $n. Zone names are those for the
-// address the host holds now.
+// unicodeSpace is every character strings.TrimSpace removes. BTRIM alone
+// removes only the plain space.
+const unicodeSpace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007" +
+	"\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+
+// hostSearchCondition matches a host whose address, hostname, PTR name or DNS
+// zone name contains the pattern in placeholder $n. Zone names are those for the
+// address the host holds now. PTR names are trimmed like the display name, so
+// a blank record matches nothing.
 func hostSearchCondition(n int) string {
 	return fmt.Sprintf(`(h.ip_address::text ILIKE $%[1]d OR h.hostname ILIKE $%[1]d
+		OR EXISTS (SELECT 1 FROM host_dns_records p
+			WHERE p.host_id = h.id AND p.record_type = 'PTR' AND BTRIM(p.value, '%[2]s') ILIKE $%[1]d)
 		OR EXISTS (SELECT 1 FROM dns_zone_records r JOIN dns_zones z ON z.id = r.zone_id
-			WHERE r.fqdn ILIKE $%[1]d AND `+dnsZoneRecordOwner+`))`, n)
+			WHERE r.fqdn ILIKE $%[1]d AND `+dnsZoneRecordOwner+`))`, n, unicodeSpace)
 }
 
 // getHostCount gets total count of hosts matching filters.
