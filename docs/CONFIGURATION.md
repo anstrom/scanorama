@@ -386,7 +386,8 @@ Notes:
 
 - The server fetches the provider's discovery document at startup and retries in the background
   if Entra is unreachable; it never fails to start because of it, and OIDC sign-in works once
-  discovery succeeds.
+  discovery succeeds. A sign-in waits for the provider for at most 80% of `write_timeout` (8 seconds
+  by default, never more than 15) and then shows an error page.
 - The state, nonce and PKCE verifier of a sign-in in progress travel in a 10-minute signed
   cookie. Its key is derived from the client secret, so restarts do not break a sign-in in
   progress; rotating the secret does.
