@@ -262,6 +262,10 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < StatusBadRequest {
+		return nil, redirectStatusError(resp)
+	}
+
 	// Read response body. An error body is only shown to the user, so no more
 	// of it is read than could be of use: a proxy's error page can be large.
 	var body io.Reader = resp.Body
@@ -314,6 +318,17 @@ func (c *APIClient) apiError(resp *http.Response, body *APIResponse) *APIError {
 		RequestID:  requestID,
 		Response:   body,
 		noAPIKey:   noAPIKey,
+	}
+}
+
+// redirectStatusError describes a 3xx response that reached the client: one it
+// does not follow, such as a redirect without a Location header. The request
+// was not carried out as asked, so it is no success.
+func redirectStatusError(resp *http.Response) *APIError {
+	return &APIError{
+		StatusCode: resp.StatusCode,
+		Message:    fmt.Sprintf("the server answered with HTTP status %d, which is not a success", resp.StatusCode),
+		RequestID:  resp.Header.Get(requestid.Header),
 	}
 }
 
