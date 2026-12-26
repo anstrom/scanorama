@@ -275,6 +275,30 @@ func TestBuildHostsFilters(t *testing.T) {
 	}
 }
 
+// --status takes every status the API filters on and passes it on.
+func TestHostsStatusFlag(t *testing.T) {
+	reset := func() { hostsStatus, hostsOSFamily, hostsLastSeen, hostsShowIgnored = "", "", "", false }
+	t.Cleanup(reset)
+	reset()
+
+	for _, status := range []string{"up", "down", "unknown", "gone"} {
+		hostsStatus = status
+		filters, err := buildHostsFilters()
+		require.NoError(t, err, status)
+
+		api, client := newFakeHostsAPI(t)
+		_, err = fetchHosts(client, filters)
+		require.NoError(t, err)
+		assert.Contains(t, api.queries[0], "status="+status)
+	}
+
+	hostsStatus = "sideways"
+	_, err := buildHostsFilters()
+	require.EqualError(t, err, "invalid status 'sideways'. Valid statuses: up, down, unknown, gone")
+
+	assert.Contains(t, hostsCmd.Flags().Lookup("status").Usage, "up, down, unknown, gone")
+}
+
 func TestDisplayHosts_SummaryCountsEachStatus(t *testing.T) {
 	now := time.Now()
 	hosts := []hostRecord{
