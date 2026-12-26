@@ -187,6 +187,7 @@ func hostJSON() map[string]any {
 			map[string]any{"source": "hostname", "detail": "phantom " + injection, "points": 5},
 			map[string]any{"source": "os_guess", "detail": "OpenWrt " + injection + " (96%)", "points": 5},
 			map[string]any{"source": "http_title", "detail": "Devialet " + injection, "points": 5},
+			map[string]any{"source": "mdns_model", "detail": "MacBook " + injection, "points": 5},
 		},
 		"display_name":        "Phantom108dB",
 		"display_name_source": "mdns",
@@ -321,7 +322,7 @@ func TestGetHost_WrapsDeviceSuppliedText(t *testing.T) {
 
 	evidence, ok := host["device_type_evidence"].([]any)
 	require.True(t, ok)
-	require.Len(t, evidence, 4)
+	require.Len(t, evidence, 5)
 	vendorEv := evidence[0].(map[string]any)
 	assert.Equal(t, "Devialet", vendorEv["detail"])
 	for _, e := range evidence[1:] {

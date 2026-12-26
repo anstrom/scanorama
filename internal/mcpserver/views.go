@@ -8,6 +8,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
 // Shapes the tools return. Fields scanorama computes (IDs, addresses, the
@@ -124,9 +125,8 @@ type hostDetail struct {
 	RecentScans        []scanResult `json:"recent_scans"`
 }
 
-// evidence is one classifier signal. Signals that quote a device (a host
-// name, a banner keyword, mDNS or SNMP text) carry their detail in
-// Untrusted.
+// evidence is one classifier signal. Its detail is in Untrusted unless the
+// source is in generatedEvidence.
 type evidence struct {
 	Source    string             `json:"source"`
 	Points    int                `json:"points"`
@@ -138,18 +138,26 @@ type untrustedEvidence struct {
 	Detail string `json:"detail"`
 }
 
-// deviceQuotingEvidence lists the evidence sources whose detail is text a
-// device chose, or may have: an OS guess quotes the OS name (which
-// smb-os-discovery takes from the host), and a manual OS name or the
-// manual_reason may repeat device text.
-var deviceQuotingEvidence = map[string]bool{
-	"hostname":      true,
-	"mdns":          true,
-	"banner":        true,
-	"snmp_sysdescr": true,
-	"http_title":    true,
-	"os_guess":      true,
-	"os_manual":     true,
+// generatedEvidence lists the evidence sources whose detail scanorama
+// generates itself. Add a source only when no part of its detail can come from
+// a device or a user; every other source is reported as untrusted.
+var generatedEvidence = map[devicetype.EvidenceSource]bool{
+	devicetype.EvidenceVendor:       true, // the registry's vendor for the MAC address
+	devicetype.EvidencePort:         true, // port number and protocol, a rule table key
+	devicetype.EvidencePortCategory: true, // a rule table key
+	devicetype.EvidenceClosedPort:   true, // a constant
+	devicetype.EvidenceOpenWrt:      true, // a constant
+}
+
+// evidenceView places an evidence entry's detail by its source.
+func evidenceView(e handlers.DeviceTypeEvidenceResponse) evidence {
+	ev := evidence{Source: e.Source, Points: e.Points}
+	if generatedEvidence[devicetype.EvidenceSource(e.Source)] {
+		ev.Detail = clean(e.Detail)
+	} else {
+		ev.Untrusted = &untrustedEvidence{Detail: clean(e.Detail)}
+	}
+	return ev
 }
 
 type scanResult struct {
@@ -221,13 +229,7 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 		d.UserSupplied = us
 	}
 	for _, e := range h.DeviceTypeEvidence {
-		ev := evidence{Source: e.Source, Points: e.Points}
-		if deviceQuotingEvidence[e.Source] {
-			ev.Untrusted = &untrustedEvidence{Detail: clean(e.Detail)}
-		} else {
-			ev.Detail = e.Detail
-		}
-		d.DeviceTypeEvidence = append(d.DeviceTypeEvidence, ev)
+		d.DeviceTypeEvidence = append(d.DeviceTypeEvidence, evidenceView(e))
 	}
 	for _, p := range h.Ports {
 		if p.State == "open" {
