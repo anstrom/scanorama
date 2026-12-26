@@ -1165,7 +1165,7 @@ func TestSaveDiscoveredHosts_ResponseTimeInMilliseconds(t *testing.T) {
 			mock.ExpectBegin()
 			mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ip).
 				WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(id, nil, false))
-			mock.ExpectExec(`UPDATE hosts SET`).WithArgs(id, "up", "ping", nil, nil, tt.want).
+			mock.ExpectExec(`UPDATE hosts SET`).WithArgs(id, "up", "ping", nil, nil, tt.want, true).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectExec(`INSERT INTO host_ip_history`).WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectCommit()

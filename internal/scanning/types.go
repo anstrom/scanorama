@@ -312,6 +312,9 @@ type Host struct {
 	// observedAt is when nmap was done with this host, in whole seconds; zero
 	// when nmap did not report it.
 	observedAt time.Time
+	// answeredAt is the time stored as the observation of a host the scan
+	// found up, set by markAnswerTimes; zero stores none.
+	answeredAt time.Time
 	// ScanDurationMs is the wall-clock milliseconds nmap spent scanning this
 	// host, derived from the per-host start/end timestamps in the XML output.
 	// Nil when nmap did not report per-host timing (e.g. the host was down).

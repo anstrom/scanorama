@@ -35,7 +35,14 @@ func (h *DiscoveredHost) args() []any {
 	if h.ResponseTimeMS > 0 {
 		rtt = h.ResponseTimeMS
 	}
-	return []any{h.IPAddress, h.Status, h.Method, vendor, mac, rtt}
+	return []any{h.IPAddress, h.Status, h.Method, vendor, mac, rtt, h.observed()}
+}
+
+// observed reports whether the sighting is an answer from the host itself. A
+// DNS sweep only finds a PTR record, which can outlive the device that had the
+// address, so it says the address is in use and not that the host answered.
+func (h *DiscoveredHost) observed() bool {
+	return h.Status == HostStatusUp && h.Method != DiscoveryMethodDNS
 }
 
 // responseTimeStatsSQL is the part of an UPDATE of hosts that records the
@@ -137,39 +144,42 @@ func (r *DiscoveryRepository) HostExistsByIP(ctx context.Context, ip string) (bo
 	return existingID != "", nil
 }
 
+const updateDiscoveredHostSQL = `
+		UPDATE hosts SET
+			status = $2,
+			discovery_method = $3,
+			last_seen = NOW(),
+			discovery_count = COALESCE(discovery_count, 0) + 1,
+			vendor = CASE WHEN is_vip AND $5::macaddr IS NOT NULL AND $5::macaddr IS DISTINCT FROM mac_address
+				THEN $4 ELSE COALESCE($4, vendor) END,
+			mac_address = COALESCE($5::macaddr, mac_address),
+			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
+			timeout_count = 0,
+			` + sightingObservedSQL + `,
+			` + responseTimeStatsSQL
+
+const updateDiscoveredHostByIPSQL = updateDiscoveredHostSQL + ` WHERE ip_address = $1 AND NOT ip_vacated`
+
 // UpdateDiscoveredHost records a new sighting of a known host: it refreshes
 // status and last_seen, resets timeout_count and maintains the response time
 // statistics.
 func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
-	updateQuery := `
-				UPDATE hosts SET
-					status = $2,
-					discovery_method = $3,
-					last_seen = NOW(),
-					discovery_count = COALESCE(discovery_count, 0) + 1,
-					vendor = CASE WHEN is_vip AND $5::macaddr IS NOT NULL AND $5::macaddr IS DISTINCT FROM mac_address
-						THEN $4 ELSE COALESCE($4, vendor) END,
-					mac_address = COALESCE($5::macaddr, mac_address),
-					mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
-					timeout_count = 0,
-					` + responseTimeStatsSQL + `
-				WHERE ip_address = $1 AND NOT ip_vacated`
-
-	_, err := r.db.ExecContext(ctx, updateQuery, h.args()...)
+	_, err := r.db.ExecContext(ctx, updateDiscoveredHostByIPSQL, h.args()...)
 	return err
 }
 
+const insertDiscoveredHostSQL = `
+		INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
+		                   vendor, mac_address, mac_source,
+		                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
+		                   response_time_count, response_time_sum_ms, last_observed_at)
+		VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr,
+		        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6,
+		        CASE WHEN $6::integer IS NULL THEN 0 ELSE 1 END, COALESCE($6::integer, 0),
+		        ` + sightingObservedAtSQL + `)`
+
 // InsertDiscoveredHost stores a host seen for the first time.
 func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
-	insertQuery := `
-				INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
-				                   vendor, mac_address, mac_source,
-				                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
-				                   response_time_count, response_time_sum_ms)
-				VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr,
-				        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6,
-				        CASE WHEN $6::integer IS NULL THEN 0 ELSE 1 END, COALESCE($6::integer, 0))`
-
-	_, err := r.db.ExecContext(ctx, insertQuery, h.args()...)
+	_, err := r.db.ExecContext(ctx, insertDiscoveredHostSQL, h.args()...)
 	return err
 }

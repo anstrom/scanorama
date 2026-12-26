@@ -221,15 +221,7 @@ func (r *DiscoveryRepository) recordSightingAtFreeIP(
 	}
 
 	var id uuid.UUID
-	const insertQuery = `
-		INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
-		                   vendor, mac_address, mac_source,
-		                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
-		                   response_time_count, response_time_sum_ms)
-		VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr,
-		        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6,
-		        CASE WHEN $6::integer IS NULL THEN 0 ELSE 1 END, COALESCE($6::integer, 0))
-		RETURNING id`
+	const insertQuery = insertDiscoveredHostSQL + ` RETURNING id`
 	if err := tx.QueryRowContext(ctx, insertQuery, h.args()...).Scan(&id); err != nil {
 		return SightingOutcome{}, sanitizeDBError("insert discovered host", err)
 	}
@@ -262,19 +254,7 @@ func isSameHostMAC(ctx context.Context, tx *sqlx.Tx, incumbent occupiedHost, inc
 func updateOccupiedHostSighting(
 	ctx context.Context, tx *sqlx.Tx, incumbent occupiedHost, h *DiscoveredHost, incomingMAC string,
 ) error {
-	const updateQuery = `
-		UPDATE hosts SET
-			status = $2,
-			discovery_method = $3,
-			last_seen = NOW(),
-			discovery_count = COALESCE(discovery_count, 0) + 1,
-			vendor = CASE WHEN is_vip AND $5::macaddr IS NOT NULL AND $5::macaddr IS DISTINCT FROM mac_address
-				THEN $4 ELSE COALESCE($4, vendor) END,
-			mac_address = COALESCE($5::macaddr, mac_address),
-			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
-			timeout_count = 0,
-			` + responseTimeStatsSQL + `
-		WHERE id = $1`
+	const updateQuery = updateDiscoveredHostSQL + ` WHERE id = $1`
 	args := h.args()
 	args[0] = incumbent.id
 	if _, err := tx.ExecContext(ctx, updateQuery, args...); err != nil {
@@ -408,8 +388,9 @@ func moveHostToIP(
 			mac_address = COALESCE($5::macaddr, mac_address),
 			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 			timeout_count = 0,
+			` + sightingObservedSQL + `,
 			` + responseTimeStatsSQL + `
-		WHERE id = $7`
+		WHERE id = $8`
 	if _, err := tx.ExecContext(ctx, moveQuery, append(h.args(), hostID)...); err != nil {
 		return sanitizeDBError("move host to new ip", err)
 	}

@@ -471,7 +471,7 @@ func TestPersistOSData_KeepsMACChangedSinceUpsert(t *testing.T) {
 	cleanupHost(t, database, ip)
 
 	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
-	created, err := hostRepo.UpsertForScan(ctx, ipAddr, db.HostStatusUp, "", "")
+	created, err := hostRepo.UpsertForScan(ctx, ipAddr, db.HostStatusUp, "", "", time.Time{})
 	require.NoError(t, err)
 	outcome, err := hostRepo.SetRouterARPMAC(ctx, created.ID, ip, macA, "Proxmox Server Solutions GmbH")
 	require.NoError(t, err)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -92,7 +93,7 @@ func (h *ptrHost) cache(name string) {
 func (h *ptrHost) scan(ptrName string) *db.Host {
 	h.t.Helper()
 	host, err := db.NewHostRepository(h.database).UpsertForScanWithPTR(
-		context.Background(), db.IPAddr{IP: net.ParseIP(h.ip)}, db.HostStatusUp, ptrName, "")
+		context.Background(), db.IPAddr{IP: net.ParseIP(h.ip)}, db.HostStatusUp, ptrName, "", time.Time{})
 	require.NoError(h.t, err)
 	return host
 }

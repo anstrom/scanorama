@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -142,7 +143,7 @@ func (f *duplicateFixture) storeScan(jobID, hostID uuid.UUID, openPorts ...int) 
 	host, err := f.hosts.GetHost(ctx, hostID)
 	require.NoError(f.t, err)
 	if !host.IPVacated {
-		_, err = f.hosts.UpsertForScan(ctx, host.IPAddress, HostStatusUp, "", "")
+		_, err = f.hosts.UpsertForScan(ctx, host.IPAddress, HostStatusUp, "", "", time.Time{})
 		require.NoError(f.t, err)
 	}
 	ports := make([]*PortScan, 0, len(openPorts))
