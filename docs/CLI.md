@@ -119,6 +119,12 @@ scanorama daemon status    # Check daemon status
 scanorama daemon stop      # Stop daemon
 ```
 
+The daemon commands read `./config.yaml` unless `--config` names another file. `status` and `stop`
+find the daemon through the PID file: `--pid-file`, else `daemon.pid_file` from the config. For the
+packaged service, use `sudo scanorama daemon status --config /etc/scanorama/config.yaml`. They exit
+with status 1 if the config or the PID file cannot be read, and never signal a process that is not a
+scanorama daemon.
+
 ---
 
 ## REST API & WebSockets

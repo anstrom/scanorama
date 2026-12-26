@@ -154,14 +154,13 @@ func TestStart_WorkDirCreationError(t *testing.T) {
 }
 
 // TestStart_PIDFileError covers the createPIDFile failure path.
-// We arrange for the PID file to already exist and contain the current PID,
+// We arrange for the PID file to already exist and name a running daemon,
 // so checkExistingPID reports "already running".
 func TestStart_PIDFileError(t *testing.T) {
 	cfg := minimalValidConfig(t)
 	cfg.Daemon.WorkDir = "" // skip WorkDir creation
 
-	// Pre-write a PID file with the current (live) PID.
-	require.NoError(t, os.WriteFile(cfg.Daemon.PIDFile, []byte(itoa(os.Getpid())), 0o600))
+	require.NoError(t, os.WriteFile(cfg.Daemon.PIDFile, []byte(itoa(startFakeDaemon(t))), 0o600))
 
 	d := silentDaemon2(t, cfg)
 	err := d.Start()

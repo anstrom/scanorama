@@ -3,10 +3,8 @@ package cli
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -182,95 +180,6 @@ func TestTruncateString(t *testing.T) {
 				"truncateString must never return a string longer than maxLen")
 		})
 	}
-}
-
-// ----------------------------------------------------------------------------
-// TestIsDaemonRunning
-// ----------------------------------------------------------------------------
-
-func TestIsDaemonRunning(t *testing.T) {
-	origPidFile := daemonPidFile
-	defer func() { daemonPidFile = origPidFile }()
-
-	tempDir, err := os.MkdirTemp("", "scanorama-pid-test-*")
-	require.NoError(t, err)
-	defer os.RemoveAll(tempDir)
-
-	t.Run("no PID file present returns false", func(t *testing.T) {
-		daemonPidFile = filepath.Join(tempDir, "nonexistent.pid")
-		assert.False(t, isDaemonRunning())
-	})
-
-	t.Run("PID file with non-numeric content returns false", func(t *testing.T) {
-		pidFile := filepath.Join(tempDir, "invalid.pid")
-		require.NoError(t, os.WriteFile(pidFile, []byte("not-a-number"), 0o644))
-		daemonPidFile = pidFile
-		assert.False(t, isDaemonRunning())
-	})
-
-	t.Run("PID file with non-existent PID returns false", func(t *testing.T) {
-		pidFile := filepath.Join(tempDir, "stale.pid")
-		// PID 99999 is extremely unlikely to be a live process on any OS.
-		require.NoError(t, os.WriteFile(pidFile, []byte("99999"), 0o644))
-		daemonPidFile = pidFile
-		assert.False(t, isDaemonRunning())
-	})
-
-	t.Run("PID file with current process PID returns true", func(t *testing.T) {
-		pidFile := filepath.Join(tempDir, "self.pid")
-		require.NoError(t, os.WriteFile(pidFile, []byte(fmt.Sprintf("%d", os.Getpid())), 0o644))
-		daemonPidFile = pidFile
-		assert.True(t, isDaemonRunning())
-	})
-}
-
-// ----------------------------------------------------------------------------
-// TestReadPIDFile
-// ----------------------------------------------------------------------------
-
-func TestReadPIDFile(t *testing.T) {
-	origPidFile := daemonPidFile
-	defer func() { daemonPidFile = origPidFile }()
-
-	tempDir, err := os.MkdirTemp("", "scanorama-readpid-test-*")
-	require.NoError(t, err)
-	defer os.RemoveAll(tempDir)
-
-	t.Run("valid PID in file is returned", func(t *testing.T) {
-		f := filepath.Join(tempDir, "valid.pid")
-		require.NoError(t, os.WriteFile(f, []byte("12345"), 0o644))
-		daemonPidFile = f
-
-		pid, err := readPIDFile()
-		require.NoError(t, err)
-		assert.Equal(t, 12345, pid)
-	})
-
-	t.Run("PID with surrounding whitespace and newline", func(t *testing.T) {
-		f := filepath.Join(tempDir, "whitespace.pid")
-		require.NoError(t, os.WriteFile(f, []byte("  42\n"), 0o644))
-		daemonPidFile = f
-
-		pid, err := readPIDFile()
-		require.NoError(t, err)
-		assert.Equal(t, 42, pid)
-	})
-
-	t.Run("non-numeric content returns error", func(t *testing.T) {
-		f := filepath.Join(tempDir, "bad.pid")
-		require.NoError(t, os.WriteFile(f, []byte("not-a-pid"), 0o644))
-		daemonPidFile = f
-
-		_, err := readPIDFile()
-		assert.Error(t, err)
-	})
-
-	t.Run("file does not exist returns error", func(t *testing.T) {
-		daemonPidFile = filepath.Join(tempDir, "missing.pid")
-
-		_, err := readPIDFile()
-		assert.Error(t, err)
-	})
 }
 
 // ----------------------------------------------------------------------------

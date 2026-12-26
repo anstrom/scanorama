@@ -1,0 +1,133 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const fakeDaemonEnv = "SCANORAMA_TEST_FAKE_DAEMON"
+
+// TestFakeDaemonProcess is not a test: startFakeDaemon runs it in a child
+// process, which waits until its stdin closes.
+func TestFakeDaemonProcess(t *testing.T) {
+	if os.Getenv(fakeDaemonEnv) == "" {
+		return // run directly; CI rejects skipped tests
+	}
+	fmt.Println("ready")
+	_, _ = os.Stdin.Read(make([]byte, 1))
+}
+
+// startFakeDaemon starts a child process with the command line of a scanorama
+// daemon.
+func startFakeDaemon(t *testing.T) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestFakeDaemonProcess$", "daemon", "start")
+	cmd.Env = append(os.Environ(), fakeDaemonEnv+"=1")
+	_, err := cmd.StdinPipe()
+	require.NoError(t, err)
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	_, err = bufio.NewReader(stdout).ReadString('\n')
+	require.NoError(t, err)
+	return cmd
+}
+
+// startSleep starts a process that has nothing to do with scanorama.
+func startSleep(t *testing.T) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command("sleep", "60")
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	return cmd
+}
+
+func writePIDFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "daemon.pid")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	return path
+}
+
+func TestDaemonStatus_Running(t *testing.T) {
+	pid := strconv.Itoa(startFakeDaemon(t).Process.Pid)
+	var out bytes.Buffer
+
+	require.NoError(t, printDaemonStatus(&out, writePIDFile(t, pid)))
+
+	assert.Contains(t, out.String(), "Status: Running")
+	assert.Contains(t, out.String(), "PID: "+pid)
+}
+
+func TestDaemonStatus_NotRunning(t *testing.T) {
+	var out bytes.Buffer
+	require.NoError(t, printDaemonStatus(&out, filepath.Join(t.TempDir(), "missing.pid")))
+	assert.Contains(t, out.String(), "Status: Not running")
+	assert.Contains(t, out.String(), "(not found)")
+
+	out.Reset()
+	pid := strconv.Itoa(startSleep(t).Process.Pid)
+	require.NoError(t, printDaemonStatus(&out, writePIDFile(t, pid)))
+	assert.Contains(t, out.String(), "Status: Not running")
+	assert.Contains(t, out.String(), "stale: PID "+pid)
+}
+
+// A PID file that cannot be used says nothing about the daemon.
+func TestDaemonStatusAndStop_UnusablePIDFile(t *testing.T) {
+	files := map[string]string{"invalid": writePIDFile(t, "not-a-pid")}
+	if os.Getuid() != 0 { // root can read every file
+		files["unreadable"] = writePIDFile(t, "42")
+		require.NoError(t, os.Chmod(files["unreadable"], 0))
+	}
+	for name, path := range files {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			assert.ErrorContains(t, printDaemonStatus(&out, path), "daemon status unknown")
+			assert.Error(t, stopDaemon(&out, path))
+			assert.Empty(t, out.String())
+		})
+	}
+}
+
+func TestStopDaemon_StopsDaemon(t *testing.T) {
+	cmd := startFakeDaemon(t)
+	var out bytes.Buffer
+
+	require.NoError(t, stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid))))
+
+	assert.Contains(t, out.String(), "Daemon stopped successfully")
+	_ = cmd.Wait()
+	status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	require.True(t, ok)
+	assert.Equal(t, syscall.SIGTERM, status.Signal())
+}
+
+func TestStopDaemon_NotRunning(t *testing.T) {
+	var out bytes.Buffer
+	require.NoError(t, stopDaemon(&out, filepath.Join(t.TempDir(), "missing.pid")))
+	assert.Contains(t, out.String(), "Daemon is not running")
+}
+
+func TestStopDaemon_LeavesUnrelatedProcessAlone(t *testing.T) {
+	cmd := startSleep(t)
+	var out bytes.Buffer
+
+	require.NoError(t, stopDaemon(&out, writePIDFile(t, strconv.Itoa(cmd.Process.Pid))))
+
+	assert.Contains(t, out.String(), "Daemon is not running (stale PID file")
+	var status syscall.WaitStatus
+	reaped, err := syscall.Wait4(cmd.Process.Pid, &status, syscall.WNOHANG, nil)
+	require.NoError(t, err)
+	assert.Zero(t, reaped, "the unrelated process must keep running")
+}

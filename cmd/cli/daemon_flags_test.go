@@ -24,7 +24,7 @@ func newDaemonFlagCmd(t *testing.T) *cobra.Command {
 
 	cmd := &cobra.Command{Use: "start"}
 	cmd.Flags().IntVar(&daemonPort, "port", 8080, "")
-	cmd.Flags().StringVar(&daemonPidFile, "pid-file", "/tmp/scanorama.pid", "")
+	cmd.Flags().StringVar(&daemonPidFile, "pid-file", "", "")
 	return cmd
 }
 
@@ -56,14 +56,15 @@ func TestApplyDaemonStartFlags_ExplicitFlagsOverrideConfig(t *testing.T) {
 	assert.Equal(t, "/tmp/from-flag.pid", daemonPidFile)
 }
 
-func TestResolveDaemonPIDFile_EmptyConfigKeepsFlagDefault(t *testing.T) {
+// The daemon writes no PID file then, so the CLI must not look at another one.
+func TestResolveDaemonPIDFile_EmptyConfigMeansNoPIDFile(t *testing.T) {
 	cmd := newDaemonFlagCmd(t)
 	cfg := config.Default()
 	cfg.Daemon.PIDFile = ""
 
 	resolveDaemonPIDFile(cmd, cfg)
 
-	assert.Equal(t, "/tmp/scanorama.pid", daemonPidFile)
+	assert.Empty(t, daemonPidFile)
 }
 
 func TestCheckForegroundOnly(t *testing.T) {
@@ -126,18 +127,29 @@ daemon:
 	viper.SetConfigFile(cfgFile)
 	t.Cleanup(func() { viper.SetConfigFile(orig) })
 
-	resolvePIDFileFromConfig(cmd)
+	require.NoError(t, resolvePIDFileFromConfig(cmd))
 
 	assert.Equal(t, "/run/scanorama/test-resolve.pid", daemonPidFile)
 }
 
-func TestResolvePIDFileFromConfig_UnloadableConfigKeepsFlagDefault(t *testing.T) {
+// Without a config there is no way to know where the daemon keeps its PID
+// file; a guess reported a running daemon as stopped.
+func TestResolvePIDFileFromConfig_UnloadableConfig(t *testing.T) {
 	cmd := newDaemonFlagCmd(t)
 	orig := viper.ConfigFileUsed()
 	viper.SetConfigFile(filepath.Join(t.TempDir(), "missing.yaml"))
 	t.Cleanup(func() { viper.SetConfigFile(orig) })
 
-	resolvePIDFileFromConfig(cmd)
+	require.ErrorContains(t, resolvePIDFileFromConfig(cmd), "--pid-file")
 
-	assert.Equal(t, "/tmp/scanorama.pid", daemonPidFile)
+	require.NoError(t, cmd.Flags().Set("pid-file", "/tmp/from-flag.pid"))
+	require.NoError(t, resolvePIDFileFromConfig(cmd))
+	assert.Equal(t, "/tmp/from-flag.pid", daemonPidFile)
+}
+
+func TestResolvePIDFileFromConfig_EmptyPIDFile(t *testing.T) {
+	cmd := newDaemonFlagCmd(t)
+	require.NoError(t, cmd.Flags().Set("pid-file", ""))
+
+	require.ErrorContains(t, resolvePIDFileFromConfig(cmd), "daemon.pid_file is empty")
 }

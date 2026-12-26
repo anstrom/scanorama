@@ -593,44 +593,14 @@ func (d *Daemon) initAPIServer() error {
 	return nil
 }
 
-// checkExistingPID checks if a PID file exists and if the process is still running.
+// checkExistingPID fails when the PID file names a running daemon, and removes
+// a file that is stale or does not hold a PID.
 func (d *Daemon) checkExistingPID() error {
-	if _, err := os.Stat(d.pidFile); os.IsNotExist(err) {
-		return nil // No PID file exists
+	if err := CheckNotRunning(d.pidFile); err != nil {
+		return err
 	}
-
-	// Read existing PID
-	data, err := os.ReadFile(d.pidFile)
-	if err != nil {
-		return fmt.Errorf("failed to read existing PID file: %w", err)
-	}
-
-	pid, err := strconv.Atoi(string(data))
-	if err != nil {
-		// Invalid PID file, remove it
-		_ = os.Remove(d.pidFile)
-		return nil
-	}
-
-	// Check if process is still running
-	if d.isProcessRunning(pid) {
-		return fmt.Errorf("daemon already running with PID %d", pid)
-	}
-
-	// Remove stale PID file
 	_ = os.Remove(d.pidFile)
 	return nil
-}
-
-// isProcessRunning checks if a process with the given PID is running.
-func (d *Daemon) isProcessRunning(pid int) bool {
-	process, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-
-	err = process.Signal(syscall.Signal(0))
-	return err == nil
 }
 
 // run executes the main daemon loop.
