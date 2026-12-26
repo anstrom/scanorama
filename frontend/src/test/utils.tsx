@@ -10,7 +10,9 @@ import {
 } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, act as actHook } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { expect } from "vitest";
 
 /**
  * Creates a fresh QueryClient for each test — no retries, no caching,
@@ -87,4 +89,19 @@ export async function renderWithRouter(
   });
 
   return result;
+}
+
+/** Presses Tab until `element` has focus, which shows the keyboard can reach it. */
+export async function tabTo(user: UserEvent, element: Element) {
+  for (let presses = 0; presses < 200 && document.activeElement !== element; presses++) {
+    await user.tab();
+  }
+  expect(element).toHaveFocus();
+}
+
+/** Asserts the keyboard highlight is on body row `index`, as a screen reader is told. */
+export function expectHighlighted(table: HTMLElement, index: number) {
+  const row = table.querySelectorAll("tbody tr")[index]!;
+  expect(row).toHaveAttribute("aria-current", "true");
+  expect(table).toHaveAttribute("aria-activedescendant", row.id);
 }

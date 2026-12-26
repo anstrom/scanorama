@@ -8,6 +8,8 @@ import { TableMessage } from "../components/data-table";
 import { formatRelativeTime, shownPageCount, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { useCan } from "../lib/permissions";
+import { useTableKeyNav } from "../hooks/use-table-key-nav";
+import { tableStyles } from "../lib/table-styles";
 import {
   useGroups,
   useGroupMembers,
@@ -455,6 +457,11 @@ export function GroupsPage() {
       )
     : groups;
 
+  const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
+    items: filteredGroups,
+    onActivate: (group) => setSelectedGroupId(group.id),
+  });
+
   const handleEdit = useCallback((group: HostGroup) => {
     setEditingGroup(group);
     setShowFormModal(true);
@@ -503,7 +510,11 @@ export function GroupsPage() {
 
         {/* Table */}
         <div className="bg-surface rounded-lg border border-border overflow-hidden">
-          <div className="overflow-x-auto">
+          <div
+            {...containerProps}
+            aria-label="Groups table"
+            className={cn("overflow-x-auto", tableStyles.region)}
+          >
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-border bg-surface">
@@ -561,14 +572,19 @@ export function GroupsPage() {
                         </td>
                       </tr>
                     )
-                    : filteredGroups.map((group) => (
+                    : filteredGroups.map((group, idx) => (
                       <tr
                         key={group.id}
-                        onClick={() => setSelectedGroupId(group.id)}
+                        {...rowProps(idx)}
+                        onClick={() => {
+                          setSelectedGroupId(group.id);
+                          setFocusedIndex(idx);
+                        }}
                         className={cn(
                           "border-b border-border/50 cursor-pointer transition-colors",
                           "hover:bg-surface-raised",
                           selectedGroupId === group.id && "bg-surface-raised",
+                          isFocused(idx) && tableStyles.rowFocused,
                         )}
                       >
                         <td className="py-3 px-4">
@@ -600,7 +616,7 @@ export function GroupsPage() {
                                 e.stopPropagation();
                                 handleEdit(group);
                               }}
-                              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface transition-colors opacity-0 group-hover:opacity-100"
+                              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>

@@ -12,6 +12,8 @@ import { ProfileFormModal } from "../components/profile-form-modal";
 import { useCan } from "../lib/permissions";
 import { usePageClamp } from "../hooks/use-page-clamp";
 import { useOpenItem } from "../hooks/use-open-item";
+import { useTableKeyNav } from "../hooks/use-table-key-nav";
+import { tableStyles } from "../lib/table-styles";
 import { formatRelativeTime, formatAbsoluteTime, shownPageCount, cn, overLimit } from "../lib/utils";
 import { copyName, MAX_NEW_PROFILE_NAME } from "../lib/profile-name";
 import { LengthError } from "../components/length-error";
@@ -531,6 +533,16 @@ export function ProfilesPage() {
     ? (fetchedProfile ?? profiles.find((p) => p.id === openId) ?? openFork)
     : null;
 
+  const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
+    items: profiles,
+    onActivate: (profile) => openItem(profile.id),
+  });
+
+  // Sorted from a header inside the table, the highlight would sit on another row.
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [sortBy, sortOrder, setFocusedIndex]);
+
   return (
     <div className="flex flex-col gap-4 h-full">
       {/* Toolbar */}
@@ -574,7 +586,11 @@ export function ProfilesPage() {
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto rounded border border-border">
+      <div
+        {...containerProps}
+        aria-label="Profiles table"
+        className={cn("flex-1 overflow-auto rounded border border-border", tableStyles.region)}
+      >
         <table className="w-full text-xs border-collapse min-w-160">
           <thead>
             <tr className="bg-surface-raised border-b border-border text-left">
@@ -638,14 +654,19 @@ export function ProfilesPage() {
                 </td>
               </tr>
             ) : (
-              profiles.map((profile) => (
+              profiles.map((profile, idx) => (
                 <tr
                   key={profile.id}
-                  onClick={() => openItem(profile.id)}
+                  {...rowProps(idx)}
+                  onClick={() => {
+                    openItem(profile.id);
+                    setFocusedIndex(idx);
+                  }}
                   className={cn(
                     "border-b border-border cursor-pointer transition-colors",
                     "hover:bg-surface-raised",
                     openId === profile.id && "bg-accent/8",
+                    isFocused(idx) && tableStyles.rowFocused,
                   )}
                 >
                   <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">

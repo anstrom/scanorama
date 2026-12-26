@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Plus, X, Pencil, Play, Clock } from "lucide-react";
 import { SortHeader } from "../../components/sort-header";
 import type { SortOrder } from "../../components/sort-header";
@@ -29,6 +29,7 @@ import type { ColumnDef } from "../../components/column-toggle";
 import { useCan } from "../../lib/permissions";
 import { tableStyles } from "../../lib/table-styles";
 import { usePageClamp } from "../../hooks/use-page-clamp";
+import { useTableKeyNav } from "../../hooks/use-table-key-nav";
 import { SCHEDULE_TYPE_LABELS, type ScheduleResponse } from "./constants";
 import { LastErrorIndicator, RunsSummary } from "./schedule-run-stats";
 import { formatLastDuration, lastErrorOf } from "./schedule-run-format";
@@ -631,6 +632,16 @@ export function SchedulesSection() {
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
 
+  const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
+    items: schedules,
+    onActivate: (schedule) => setSelectedScheduleId(schedule.id ?? null),
+  });
+
+  // Sorted from a header inside the table, the highlight would sit on another row.
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [sortBy, sortOrder, setFocusedIndex]);
+
   function handleStatusFilterChange(value: string) {
     setStatusFilter(value as StatusFilter);
     setPage(1);
@@ -683,7 +694,11 @@ export function SchedulesSection() {
 
       {/* Table */}
       <div className="bg-surface rounded-lg border border-border overflow-hidden">
-        <div className={tableStyles.scroll}>
+        <div
+          {...containerProps}
+          aria-label="Schedules table"
+          className={cn(tableStyles.scroll, tableStyles.region)}
+        >
           <table className="w-full text-xs border-collapse min-w-160">
             <thead>
               <tr className="bg-surface-raised border-b border-border text-left">
@@ -773,7 +788,7 @@ export function SchedulesSection() {
                   </td>
                 </tr>
               ) : (
-                schedules.map((schedule) => {
+                schedules.map((schedule, idx) => {
                   // A smart scan targets a CIDR (or every network), not a saved network.
                   const targetDisplay =
                     schedule.type === "smart_scan"
@@ -783,11 +798,16 @@ export function SchedulesSection() {
                   return (
                     <tr
                       key={schedule.id}
-                      onClick={() => setSelectedScheduleId(schedule.id ?? null)}
+                      {...rowProps(idx)}
+                      onClick={() => {
+                        setSelectedScheduleId(schedule.id ?? null);
+                        setFocusedIndex(idx);
+                      }}
                       className={cn(
                         "border-b border-border/50 last:border-0 cursor-pointer transition-colors",
                         "hover:bg-surface-raised/50",
                         selectedScheduleId === schedule.id && "bg-accent/8",
+                        isFocused(idx) && tableStyles.rowFocused,
                       )}
                     >
                       <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">

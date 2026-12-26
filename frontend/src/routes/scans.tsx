@@ -258,7 +258,7 @@ export function ScansPage() {
     selectedScanId && !pageScan && !isLoading ? selectedScanId : "",
   );
 
-  const { containerProps, isFocused, setFocusedIndex } = useTableKeyNav({
+  const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
     items: scans,
     onActivate: (scan) => openScan(scan.id),
     onEscape: closeDetail,
@@ -433,7 +433,6 @@ export function ScansPage() {
           {/* Keyboard-navigable container */}
           <div
             {...containerProps}
-            role="region"
             className={tableStyles.region}
             aria-label="Scans table"
           >
@@ -496,6 +495,7 @@ export function ScansPage() {
                     return (
                       <tr
                         key={scan.id}
+                        {...rowProps(idx)}
                         onClick={() => {
                           openScan(scan.id);
                           setFocusedIndex(idx);

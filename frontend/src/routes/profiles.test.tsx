@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createUrlState } from "../test/url-state";
 import { ProfilesPage } from "./profiles";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { expectHighlighted, tabTo } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -842,5 +843,41 @@ describe("ProfilesPage — name of a clone or fork", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     await userEvent.keyboard("{Enter}");
     expect(mutateAsync).toHaveBeenCalledWith({ id: "p1", name: "a".repeat(100) });
+  });
+});
+
+// ── Keyboard ──────────────────────────────────────────────────────────────────
+
+describe("ProfilesPage — keyboard", () => {
+  const details = { name: "Profile details" };
+
+  it("opens the focused row's details on Enter", async () => {
+    const user = userEvent.setup();
+    render(<ProfilesPage />);
+    const table = screen.getByRole("group", { name: "Profiles table" });
+    await tabTo(user, table);
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expectHighlighted(table, 1);
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("Full scan");
+  });
+
+  it("sorts from a header with Enter, opening no row and dropping the highlight", async () => {
+    const user = userEvent.setup();
+    render(<ProfilesPage />);
+    const table = screen.getByRole("group", { name: "Profiles table" });
+    await tabTo(user, table);
+    await user.keyboard("{ArrowDown}");
+    const header = screen.getByRole("columnheader", { name: /^name/i });
+    await tabTo(user, header);
+    await user.keyboard("{Enter}");
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
+
+    // The row under the old highlight is another one now.
+    await user.tab({ shift: true });
+    expect(table).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ import { NetworksPage } from "./networks";
 import { createUrlState } from "../test/url-state";
 import { ToastProvider } from "../components/toast-provider";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { expectHighlighted, tabTo } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -1736,5 +1737,116 @@ describe("NetworksPage — failed load", () => {
     render(<NetworksPage />);
     expect(screen.getAllByText("Office LAN").length).toBeGreaterThan(0);
     expect(screen.queryByText("Failed to load networks.")).not.toBeInTheDocument();
+  });
+});
+
+// ── Keyboard ──────────────────────────────────────────────────────────────────
+
+describe("NetworksPage — keyboard", () => {
+  const job = { id: "job-7", name: "Nightly sweep", status: "pending" };
+  const schedule = {
+    id: "sched-1",
+    name: "Office Nightly Scan",
+    type: "scan",
+    cron_expr: "0 2 * * *",
+    enabled: true,
+    network_id: "net-1",
+    network_name: "Office LAN",
+  };
+  const onePageOf = (item: object) => ({
+    data: [item],
+    pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+  });
+
+  function withSchedule() {
+    const run = vi.fn().mockResolvedValue(undefined);
+    mockUseRunSchedule.mockReturnValue({
+      ...idleMutation,
+      mutateAsync: run,
+    } as unknown as ReturnType<typeof useRunSchedule>);
+    mockUseSchedules.mockReturnValue(makeUseSchedulesResult({ data: onePageOf(schedule) }));
+    return run;
+  }
+
+  async function renderAt(region: string) {
+    const user = userEvent.setup();
+    render(<NetworksPage />);
+    const table = screen.getByRole("group", { name: region });
+    await tabTo(user, table);
+    await user.keyboard("{ArrowDown}");
+    expectHighlighted(table, 0);
+    return user;
+  }
+
+  it("opens the focused network's details on Enter", async () => {
+    const user = await renderAt("Networks table");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(screen.getByRole("dialog", { name: /network details/i })).toHaveTextContent("10.0.0.0/8");
+  });
+
+  it.each(["Networks table", "Schedules table"])(
+    "drops the highlight when the %s is sorted",
+    async (name) => {
+      withSchedule();
+      const user = await renderAt(name);
+      const table = screen.getByRole("group", { name });
+      const header = within(table).getByRole("columnheader", { name: /^name/i });
+      await tabTo(user, header);
+      await user.keyboard("{Enter}");
+      await tabTo(user, table);
+      await user.keyboard("{Enter}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
+
+  it("opens the focused schedule's details on Enter", async () => {
+    withSchedule();
+    const user = await renderAt("Schedules table");
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Schedule details" })).toBeInTheDocument();
+  });
+
+  it("leaves Enter on a schedule row's Run now button to the button", async () => {
+    const run = withSchedule();
+    const user = await renderAt("Schedules table");
+    await tabTo(user, screen.getByRole("button", { name: "Run Office Nightly Scan now" }));
+    await user.keyboard("{Enter}");
+    expect(run).toHaveBeenCalledWith("sched-1");
+    expect(screen.queryByRole("dialog", { name: "Schedule details" })).not.toBeInTheDocument();
+  });
+
+  it("opens the focused discovery job on Enter", async () => {
+    mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: onePageOf(job) }));
+    const user = await renderAt("Discovery jobs table");
+    await user.keyboard("{Enter}");
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/discovery", search: { job: "job-7" } });
+  });
+
+  it("leaves Enter on a discovery row's Start button to the button", async () => {
+    const start = vi.fn();
+    mockUseStartDiscovery.mockReturnValue({
+      ...idleMutation,
+      mutate: start,
+    } as unknown as ReturnType<typeof useStartDiscovery>);
+    mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: onePageOf(job) }));
+    const user = await renderAt("Discovery jobs table");
+    await tabTo(user, screen.getByRole("button", { name: /^▶ start$/i }));
+    await user.keyboard("{Enter}");
+    expect(start).toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("leaves Enter on Run now in a network's Schedules tab to the button", async () => {
+    const run = withSchedule();
+    const user = userEvent.setup();
+    render(<NetworksPage />);
+    const table = within(screen.getAllByRole("table")[0]);
+    await user.click(table.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await user.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+    await tabTo(user, within(panel).getByRole("button", { name: "Run Office Nightly Scan now" }));
+    await user.keyboard("{Enter}");
+    expect(run).toHaveBeenCalledWith("sched-1");
+    expect(screen.queryByRole("dialog", { name: "Schedule details" })).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,26 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useId } from "react";
+
+/** What inside a table handles its own keys. */
+const CONTROLS = [
+  "a[href]",
+  "button",
+  "input",
+  "select",
+  "textarea",
+  "summary",
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="button"]',
+  '[role="menu"]',
+  '[role="dialog"]',
+].join(",");
+
+/** Returns true when the key was pressed on a control inside the container. */
+function isFromControl(e: React.KeyboardEvent): boolean {
+  const control = (e.target as Element).closest(CONTROLS);
+  return (
+    control !== null && control !== e.currentTarget && e.currentTarget.contains(control)
+  );
+}
 
 export interface UseTableKeyNavOptions<T> {
   /** The current page of items shown in the table. */
@@ -15,14 +37,19 @@ export interface UseTableKeyNavResult {
   /** Index of the currently keyboard-focused row (-1 = none). */
   focusedIndex: number;
   setFocusedIndex: (index: number) => void;
-  /** Spread onto the keyboard-navigable container. */
+  /** Spread onto the keyboard-navigable container, which also needs a name. */
   containerProps: {
+    /** A group may name its active descendant; a region may not. */
+    role: "group";
+    "aria-activedescendant": string | undefined;
     tabIndex: 0;
     onKeyDown: (e: React.KeyboardEvent) => void;
     onBlur: (e: React.FocusEvent) => void;
   };
   /** Returns true if the given row index is currently focused. */
   isFocused: (index: number) => boolean;
+  /** Spread onto each row, so the highlighted one can be found and announced. */
+  rowProps: (index: number) => { id: string; "aria-current": true | undefined };
 }
 
 export function useTableKeyNav<T>({
@@ -32,13 +59,21 @@ export function useTableKeyNav<T>({
   onEscape,
 }: UseTableKeyNavOptions<T>): UseTableKeyNavResult {
   const [focusedIndex, setFocusedIndex] = useState(-1);
+  const idPrefix = useId();
+  const rowId = (index: number) => `${idPrefix}row-${index}`;
+  const activeId =
+    focusedIndex >= 0 && focusedIndex < items.length ? rowId(focusedIndex) : undefined;
+
+  // The highlight can move past what is on screen.
+  useEffect(() => {
+    if (activeId === undefined) return;
+    document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      // Ignore if the event originated inside an interactive element
-      // (input, select, button, textarea) to avoid stealing keystrokes.
-      const tag = (e.target as HTMLElement).tagName.toLowerCase();
-      if (["input", "select", "button", "textarea"].includes(tag)) return;
+      // A control in a row keeps its keys; Enter on it must not also open the row.
+      if (isFromControl(e)) return;
 
       switch (e.key) {
         case "ArrowDown":
@@ -86,10 +121,16 @@ export function useTableKeyNav<T>({
     focusedIndex,
     setFocusedIndex,
     containerProps: {
+      role: "group",
+      "aria-activedescendant": activeId,
       tabIndex: 0,
       onKeyDown: handleKeyDown,
       onBlur: handleBlur,
     },
     isFocused: (index: number) => index === focusedIndex,
+    rowProps: (index: number) => ({
+      id: rowId(index),
+      "aria-current": index === focusedIndex || undefined,
+    }),
   };
 }

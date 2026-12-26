@@ -16,6 +16,8 @@ import { useToast } from "../../components/toast-provider";
 import { useCan } from "../../lib/permissions";
 import { formatRelativeTime, shownPageCount, cn } from "../../lib/utils";
 import { usePageClamp } from "../../hooks/use-page-clamp";
+import { useTableKeyNav } from "../../hooks/use-table-key-nav";
+import { tableStyles } from "../../lib/table-styles";
 import {
   DISCOVERY_METHOD_LABELS,
   DISCOVERY_PAGE_SIZE,
@@ -42,6 +44,11 @@ export function DiscoverySection() {
   const jobs = data?.data ?? [];
   const totalPages = data?.pagination?.total_pages ?? 1;
   const shownPages = shownPageCount(page, totalPages, isError);
+
+  const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
+    items: jobs,
+    onActivate: (job) => openJob(job.id),
+  });
 
   const { mutate: startDiscovery } = useStartDiscovery();
   const { mutate: stopDiscovery } = useStopDiscovery();
@@ -91,7 +98,11 @@ export function DiscoverySection() {
         </div>
 
         <div className="bg-surface rounded-lg border border-border overflow-hidden">
-          <div className="overflow-x-auto">
+          <div
+            {...containerProps}
+            aria-label="Discovery jobs table"
+            className={cn("overflow-x-auto", tableStyles.region)}
+          >
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-border bg-surface-raised text-left">
@@ -136,13 +147,18 @@ export function DiscoverySection() {
                     </td>
                   </tr>
                 ) : (
-                  jobs.map((job) => (
+                  jobs.map((job, idx) => (
                     <tr
                       key={job.id}
-                      onClick={() => openJob(job.id)}
+                      {...rowProps(idx)}
+                      onClick={() => {
+                        openJob(job.id);
+                        setFocusedIndex(idx);
+                      }}
                       className={cn(
                         "border-b border-border/50 last:border-0 cursor-pointer",
                         "hover:bg-surface-raised/50 transition-colors",
+                        isFocused(idx) && tableStyles.rowFocused,
                       )}
                     >
                       <td className="py-2.5 px-4 pr-4">

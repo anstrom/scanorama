@@ -12,6 +12,7 @@ import { useGroups } from "../api/hooks/use-groups";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useHostAlertRules } from "../api/hooks/use-alerts";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
+import { expectHighlighted, tabTo } from "../test/utils";
 
 vi.mock("../api/hooks/use-products", () => ({
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -191,15 +192,6 @@ const mockToastError = vi.fn();
 vi.mock("../components/toast-provider", () => ({
   useToast: () => ({
     toast: { success: mockToastSuccess, error: mockToastError },
-  }),
-}));
-
-vi.mock("../hooks/use-table-key-nav", () => ({
-  useTableKeyNav: () => ({
-    focusedIndex: -1,
-    setFocusedIndex: vi.fn(),
-    containerProps: { tabIndex: 0, onKeyDown: vi.fn(), onBlur: vi.fn() },
-    isFocused: () => false,
   }),
 }));
 
@@ -3710,5 +3702,18 @@ describe("HostsPage URL state", () => {
         screen.queryByRole("button", { name: /^scan selected/i }),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("HostsPage keyboard", () => {
+  it("marks the row the arrow keys highlight and names it on the table", async () => {
+    const user = userEvent.setup();
+    render(<HostsPage />);
+    const table = screen.getByRole("group", { name: "Hosts table" });
+    await tabTo(user, table);
+
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+
+    expectHighlighted(table, 1);
   });
 });

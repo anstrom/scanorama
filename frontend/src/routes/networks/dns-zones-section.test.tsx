@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderWithRouter } from "../../test/utils";
+import { renderWithRouter, expectHighlighted, tabTo } from "../../test/utils";
 import { markSignedIn, resetAuthForTests } from "../../lib/auth";
 import { DNSZonesSection } from "./dns-zones-section";
 import { buildDNSZoneRequest } from "./dns-zone-form";
@@ -1024,5 +1024,34 @@ describe("DNSZoneModal name length", () => {
     expect(name.value).toBe("😀".repeat(256));
     expect(dialog.getByRole("alert")).toHaveTextContent("256 of 255 characters");
     expect(add).toBeDisabled();
+  });
+});
+
+// ── Keyboard ──────────────────────────────────────────────────────────────────
+
+describe("DNSZonesSection keyboard", () => {
+  async function focusFirstRow() {
+    const user = userEvent.setup();
+    await renderWithRouter(<DNSZonesSection />);
+    const table = screen.getByRole("group", { name: "DNS zones table" });
+    await tabTo(user, table);
+    await user.keyboard("{ArrowDown}");
+    expectHighlighted(table, 0);
+    return user;
+  }
+
+  it("opens the focused zone's details on Enter", async () => {
+    const user = await focusFirstRow();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Corp Private");
+  });
+
+  it("leaves Enter on a row's Sync button to the button", async () => {
+    syncMutate.mockResolvedValue(undefined);
+    const user = await focusFirstRow();
+    await tabTo(user, screen.getByRole("button", { name: "Sync Home LAN now" }));
+    await user.keyboard("{Enter}");
+    expect(syncMutate).toHaveBeenCalledWith("zone-1");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

@@ -90,6 +90,8 @@ export function NetworkSchedulesTab({ network }: NetworkSchedulesTabProps) {
                 tabIndex={0}
                 onClick={() => setSelectedScheduleId(s.id ?? null)}
                 onKeyDown={(e) => {
+                  // Enter on Run now belongs to that button, not to the card.
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     setSelectedScheduleId(s.id ?? null);
