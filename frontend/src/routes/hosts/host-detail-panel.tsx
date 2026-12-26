@@ -430,11 +430,14 @@ export function HostDetailPanel({
               <Skeleton className="h-6 w-40" />
             ) : (
               <DeviceTypeEditor
+                key={h.id} // a draft belongs to one host
                 hostId={h.id ?? ""}
                 type={h.device_type}
                 source={h.device_type_source}
                 confidence={h.device_type_confidence}
                 evidence={h.device_type_evidence}
+                reason={h.device_type_reason}
+                readOnly={!full} // a list row carries no reason
               />
             )}
           </section>
@@ -458,7 +461,7 @@ export function HostDetailPanel({
               </div>
             ) : (
               <OSEditor
-                key={`${h.os_family}|${h.os_name}|${h.os_version_detail}|${h.os_source}`}
+                key={`${h.id}|${h.os_family}|${h.os_name}|${h.os_version_detail}|${h.os_source}`}
                 hostId={h.id ?? ""}
                 family={h.os_family}
                 name={h.os_name}
@@ -466,6 +469,7 @@ export function HostDetailPanel({
                 source={h.os_source}
                 confidence={h.os_confidence}
                 detected={h.os_detected}
+                reason={h.os_reason}
               />
             )}
           </section>

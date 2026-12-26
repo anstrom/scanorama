@@ -116,6 +116,8 @@ describe("DeviceTypeEditor", () => {
     const mutateAsync = setup();
     renderEditor();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: /device type/i }), "nas");
+    expect(mutateAsync).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(mutateAsync).toHaveBeenCalledWith({ hostId: "h1", deviceType: "nas" });
     expect(await screen.findByText("Device type set to NAS.")).toBeInTheDocument();
   });
@@ -132,6 +134,7 @@ describe("DeviceTypeEditor", () => {
     setup(vi.fn().mockRejectedValue(new Error("unknown device_type")));
     renderEditor();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: /device type/i }), "camera");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/unknown device_type|Failed to update device type/)).toBeInTheDocument();
   });
 
@@ -279,5 +282,113 @@ describe("DeviceTypeEditor — confirm", () => {
     expect(await screen.findByText("host is gone")).toBeInTheDocument();
     expect(button()).toBeEnabled();
     expect(checkbox()).not.toBeInTheDocument();
+  });
+});
+
+describe("DeviceTypeEditor — reason", () => {
+  const manual = { type: "nas", source: "manual", confidence: null, reason: "It is a Synology" };
+  const select = () => screen.getByRole("combobox", { name: /device type/i });
+  const field = () => screen.getByRole("textbox", { name: /reason/i });
+  const save = () => screen.getByRole("button", { name: "Save" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+  });
+
+  it("sends the trimmed reason with the chosen type", async () => {
+    const mutateAsync = setup();
+    renderEditor();
+    await userEvent.selectOptions(select(), "nas");
+    await userEvent.type(field(), "  It is a Synology  ");
+    await userEvent.click(save());
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      deviceType: "nas",
+      reason: "It is a Synology",
+    });
+  });
+
+  it("keeps the stored reason when the type changes", async () => {
+    const mutateAsync = setup();
+    renderEditor(manual);
+    await userEvent.selectOptions(select(), "server");
+    expect(field()).toHaveValue("It is a Synology");
+    await userEvent.click(save());
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      deviceType: "server",
+      reason: "It is a Synology",
+    });
+  });
+
+  it("edits the reason of a manual type", async () => {
+    const mutateAsync = setup();
+    renderEditor(manual);
+    expect(screen.getByText("Reason: It is a Synology")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit reason" }));
+    await userEvent.clear(field());
+    await userEvent.type(field(), "Checked on site");
+    await userEvent.click(save());
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      deviceType: "nas",
+      reason: "Checked on site",
+    });
+  });
+
+  it.each(["Cancel", "Escape"])("drops the draft on %s", async (how) => {
+    const mutateAsync = setup();
+    renderEditor(manual);
+    await userEvent.selectOptions(select(), "server");
+    if (how === "Cancel") await userEvent.click(screen.getByRole("button", { name: how }));
+    else await userEvent.type(field(), "{Escape}");
+    expect(select()).toHaveValue("nas");
+    expect(screen.getByText("Reason: It is a Synology")).toBeInTheDocument();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft when saving fails", async () => {
+    setup(vi.fn().mockRejectedValue(new Error("boom")));
+    renderEditor();
+    await userEvent.selectOptions(select(), "nas");
+    await userEvent.type(field(), "mine");
+    await userEvent.click(save());
+    expect(await screen.findByText("boom")).toBeInTheDocument();
+    expect(field()).toHaveValue("mine");
+  });
+
+  it("blocks saving a reason over the limit", async () => {
+    setup();
+    renderEditor({ ...manual, reason: "x".repeat(501) });
+    await userEvent.click(screen.getByRole("button", { name: "Edit reason" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("501 of 500");
+    expect(save()).toBeDisabled();
+  });
+
+  it.each(["readonly", "operator"] as const)("shows a %s the reason without editing", (role) => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+    setup();
+    renderEditor(manual);
+    expect(screen.getByText("Reason: It is a Synology")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reason/i })).not.toBeInTheDocument();
+  });
+
+  it("marks the draft for a focused type select, not only for the form", async () => {
+    setup();
+    renderEditor({ type: "nas", source: "manual", confidence: null });
+    const select = screen.getByRole("combobox", { name: /device type/i });
+    expect(select.closest("[data-unsaved-draft]")).toBeNull();
+    await userEvent.selectOptions(select, "server");
+    expect(select.closest("[data-unsaved-draft]")).not.toBeNull();
+  });
+
+  it("offers no changes when read-only, so a reason it was not given is not removed", () => {
+    setup();
+    renderEditor({ type: "nas", source: "manual", confidence: null, readOnly: true });
+    expect(screen.getByText("Set manually")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reason/i })).not.toBeInTheDocument();
   });
 });

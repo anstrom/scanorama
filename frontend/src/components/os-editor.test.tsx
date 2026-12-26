@@ -344,3 +344,70 @@ describe("OSEditor with a draft over its limit and the global shortcuts", () => 
     expect(input).toHaveValue("x".repeat(max + 1));
   });
 });
+
+describe("OSEditor — reason", () => {
+  const manual = { ...stua, reason: "It is the living room Apple TV" };
+  const field = () => screen.getByRole("textbox", { name: /reason/i });
+  const save = () => screen.getByRole("button", { name: "Save" });
+  const edit = () => userEvent.click(screen.getByRole("button", { name: /edit os/i }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+  });
+
+  it("sends a typed reason with a new manual OS", async () => {
+    const mutateAsync = setup();
+    renderEditor();
+    await edit();
+    await userEvent.type(field(), " Seen on site ");
+    await userEvent.click(save());
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      os: { family: "Linux", name: "Linux 5.4", version: "", reason: "Seen on site" },
+    });
+  });
+
+  it("keeps the stored reason when other fields are edited", async () => {
+    const mutateAsync = setup();
+    renderEditor(manual);
+    expect(screen.getByText("Reason: It is the living room Apple TV")).toBeInTheDocument();
+    await edit();
+    await userEvent.type(screen.getByRole("textbox", { name: "Version" }), ".4");
+    await userEvent.click(save());
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      os: { family: "iOS", name: "Apple tvOS", version: "17.4", reason: manual.reason },
+    });
+  });
+
+  it("removes the reason when the field is emptied", async () => {
+    const mutateAsync = setup();
+    renderEditor(manual);
+    await edit();
+    await userEvent.clear(field());
+    expect(screen.getByRole("form", { name: "Edit OS" })).toHaveAttribute("data-unsaved-draft");
+    await userEvent.click(save());
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      os: { family: "iOS", name: "Apple tvOS", version: "17" },
+    });
+  });
+
+  it("blocks saving a reason over the limit", async () => {
+    setup();
+    renderEditor({ ...manual, reason: "x".repeat(501) });
+    await edit();
+    expect(screen.getByRole("alert")).toHaveTextContent("501 of 500");
+    expect(save()).toBeDisabled();
+  });
+
+  it("shows a read-only user the reason without editing", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    setup();
+    renderEditor(manual);
+    expect(screen.getByText("Reason: It is the living room Apple TV")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /edit os/i })).not.toBeInTheDocument();
+  });
+});
