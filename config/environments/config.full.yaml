@@ -244,6 +244,6 @@ logging:
   format: "text"
 
   # Log output destination
-  # Options: stdout, stderr, or absolute file path
+  # Options: stdout, stderr (in any case), or absolute file path; empty means stdout
   # Examples: "stdout", "/var/log/scanorama/app.log"
   output: "/var/log/scanorama/scanorama.log"

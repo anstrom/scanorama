@@ -25,8 +25,6 @@ const (
 	suggestionDistance = 2
 	// appName is the binary name and the default database role/database name.
 	appName = "scanorama"
-	// outputStderr is the logging.output that names standard error.
-	outputStderr = "stderr"
 )
 
 var (
@@ -214,7 +212,7 @@ func (r commandRole) logOutput(configured string) string {
 	if r == roleServer {
 		return configured
 	}
-	return outputStderr
+	return logging.OutputStderr
 }
 
 // fallbackLogger is the logger used when the configured one cannot be set up.

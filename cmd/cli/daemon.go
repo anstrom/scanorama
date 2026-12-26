@@ -4,7 +4,6 @@
 package cli
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -43,8 +42,8 @@ const (
 	daemonLogDirPerm  = 0o750
 	daemonLogFilePerm = 0o600
 
-	logOutputStdout = "stdout"
-	logOutputStderr = "stderr"
+	logOutputStdout = logging.OutputStdout
+	logOutputStderr = logging.OutputStderr
 )
 
 var (
@@ -394,19 +393,19 @@ func applyDaemonStartFlags(cmd *cobra.Command, cfg *config.Config) {
 	resolveDaemonPIDFile(cmd, cfg)
 }
 
-// applyLogFileFlag lets an explicit --log-file override logging.output. An
-// empty value means stdout.
+// applyLogFileFlag lets an explicit --log-file override logging.output. Its
+// value means what it means there.
 func applyLogFileFlag(cmd *cobra.Command, cfg *config.Config) {
 	if f := cmd.Flag("log-file"); f != nil && f.Changed {
-		cfg.Logging.Output = cmp.Or(strings.TrimSpace(daemonLogFile), logOutputStdout)
+		cfg.Logging.Output = logging.NormalizeOutput(daemonLogFile)
 	}
 }
 
 // daemonLogPath returns the file the daemon logs to: logging.output (which
 // --log-file overrides) when it names a file, or "" for stdout/stderr.
 func daemonLogPath(cfg *config.Config) string {
-	switch out := strings.TrimSpace(cfg.Logging.Output); out {
-	case "", logOutputStdout, logOutputStderr:
+	switch out := logging.NormalizeOutput(cfg.Logging.Output); out {
+	case logOutputStdout, logOutputStderr:
 		return ""
 	default:
 		return out
@@ -415,7 +414,7 @@ func daemonLogPath(cfg *config.Config) string {
 
 // daemonLogDesc describes where the daemon logs, for messages.
 func daemonLogDesc(cfg *config.Config) string {
-	return cmp.Or(strings.TrimSpace(cfg.Logging.Output), logOutputStdout)
+	return logging.NormalizeOutput(cfg.Logging.Output)
 }
 
 // setupDaemonLogging opens path for the daemon's own logger and points the
