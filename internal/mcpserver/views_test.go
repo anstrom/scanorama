@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
@@ -102,4 +103,23 @@ func TestEvidenceView_UnknownSourceIsUntrusted(t *testing.T) {
 	assert.Empty(t, got.Detail)
 	require.NotNil(t, got.Untrusted)
 	assert.Equal(t, strings.Repeat("a", maxUntrustedRunes)+truncatedMark, got.Untrusted.Detail)
+}
+
+func TestPortLabel(t *testing.T) {
+	assert.Equal(t, "22/tcp ssh x", portLabel(db.PortInfo{Port: 22, Protocol: "tcp", Service: "ssh\nx\u200b"}))
+	assert.Equal(t, "22/tcp", portLabel(db.PortInfo{Port: 22, Protocol: "tcp", Service: "\u200b"}))
+}
+
+func TestErrorMessage_IsCleanedAndCapped(t *testing.T) {
+	assert.Equal(t, "no host", errorMessage([]byte(`{"error":"Not Found","message":"no\nhost"}`)))
+	assert.Equal(t, "Not Found", errorMessage([]byte(`{"error":"Not\tFound"}`)))
+	long, capped := strings.Repeat("a", maxErrorRunes+1), strings.Repeat("a", maxErrorRunes)+truncatedMark
+	for _, body := range []string{long, `{"message":"` + long + `"}`, `{"error":"` + long + `"}`} {
+		assert.Equal(t, capped, errorMessage([]byte(body)))
+	}
+}
+
+func TestDetail_CleansTheDetectedOSFamily(t *testing.T) {
+	d := detail(&handlers.HostResponse{OSDetected: &handlers.DetectedOSResponse{Family: "Linux\u200b"}}, nil)
+	assert.Equal(t, "Linux", d.Untrusted.OSDetected.Family)
 }

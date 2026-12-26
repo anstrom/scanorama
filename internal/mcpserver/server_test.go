@@ -187,7 +187,7 @@ func hostJSON() map[string]any {
 			map[string]any{"source": "hostname", "detail": "phantom " + injection, "points": 5},
 			map[string]any{"source": "os_guess", "detail": "OpenWrt " + injection + " (96%)", "points": 5},
 			map[string]any{"source": "http_title", "detail": "Devialet " + injection, "points": 5},
-			map[string]any{"source": "mdns_model", "detail": "MacBook " + injection, "points": 5},
+			map[string]any{"source": "mdns_model", "detail": "model " + injection, "points": 5},
 		},
 		"display_name":        "Phantom108dB",
 		"display_name_source": "mdns",
@@ -468,7 +468,7 @@ func TestSearchServices(t *testing.T) {
 	api := newFakeAPI(t)
 	api.json("GET /api/v1/services", func() any {
 		return map[string]any{
-			"data": []any{map[string]any{"service": "http", "product": "lighttpd", "version": injection,
+			"data": []any{map[string]any{"service": "http\u200b", "product": "lighttpd", "version": injection,
 				"category": "web", "ports": []any{"80/tcp"}, "host_count": 3, "port_count": 3}},
 			"pagination": map[string]any{"page": 1, "page_size": 25, "total_items": 1, "total_pages": 1},
 		}
@@ -479,6 +479,7 @@ func TestSearchServices(t *testing.T) {
 	rows := out["services"].([]any)
 	require.Len(t, rows, 1)
 	row := rows[0].(map[string]any)
+	assert.Equal(t, "http", row["service"])
 	assert.EqualValues(t, 3, row["host_count"])
 	assert.NotContains(t, row, "version")
 	assert.Equal(t, injection, row["untrusted"].(map[string]any)["version"])
@@ -1012,6 +1013,9 @@ func TestClean(t *testing.T) {
 	assert.Equal(t, "�", clean("\xff"))
 	assert.Equal(t, "evil text", clean("evil\u202e\u2066 \u200btext\ufeff"), "bidi and zero-width characters go")
 	assert.Equal(t, "ab", clean("a\U000E0049\U000E0047b"), "the tag block goes")
+	assert.Equal(t, "ab", clean("a\ufe0e\U000E0100b"), "variation selectors go")
+	assert.Equal(t, "⚠\ufe0f check", clean("⚠\ufe0f check"), "the emoji selector stays")
+	assert.Equal(t, "ab", clean("a\u3164\u115f\u034fb"), "fillers go")
 	assert.Empty(t, clean(" \n "))
 	long := strings.Repeat("é", maxUntrustedRunes+5)
 	assert.Equal(t, strings.Repeat("é", maxUntrustedRunes)+truncatedMark, clean(long))

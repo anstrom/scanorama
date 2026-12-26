@@ -27,15 +27,22 @@ const maxUntrustedRunes = 300
 // maxNotesOutputRunes caps a host's notes in a tool result.
 const maxNotesOutputRunes = 2000
 
+// maxErrorRunes caps the API's reason for an error in a tool result.
+const maxErrorRunes = 1000
+
+// emojiSelector asks for the emoji form of the character before it. It is kept,
+// so a tag such as "⚠️ check" is the same text when a tool sends it back.
+const emojiSelector = '\uFE0F'
+
 // truncatedMark ends a device-supplied string that was cut short.
 const truncatedMark = "…[truncated]"
 
 // clean prepares a device-supplied string for a tool result: control
 // characters (line breaks included) become spaces, so a value cannot
-// pretend to end its field or start a new paragraph; invisible format
-// characters (bidi overrides, zero-width characters, the tag block) are
-// removed, so a value cannot hide text; and the value is cut to
-// maxUntrustedRunes.
+// pretend to end its field or start a new paragraph; invisible characters
+// (bidi overrides, zero-width characters, fillers, the tag block, variation
+// selectors except the emoji one) are removed, so a value cannot hide text;
+// and the value is cut to maxUntrustedRunes.
 func clean(s string) string {
 	return cleanN(s, maxUntrustedRunes)
 }
@@ -50,7 +57,10 @@ func cleanN(s string, maxRunes int) string {
 		switch {
 		case unicode.IsControl(r) || r == '\u2028' || r == '\u2029':
 			return ' '
-		case unicode.Is(unicode.Cf, r) || (r >= 0xE0000 && r <= 0xE007F):
+		case r == emojiSelector:
+			return r
+		case unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point),
+			r >= 0xE0000 && r <= 0xE007F:
 			return -1
 		}
 		return r

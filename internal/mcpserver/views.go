@@ -252,7 +252,7 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 	}
 	if o := h.OSDetected; o != nil {
 		u.OSDetected = &detectedOS{
-			Family: o.Family, Name: clean(o.Name), Generation: clean(o.Generation), Accuracy: o.Confidence,
+			Family: clean(o.Family), Name: clean(o.Name), Generation: clean(o.Generation), Accuracy: o.Confidence,
 		}
 	}
 	u.NameCandidates = nameCandidates(h.NameCandidates)
@@ -269,8 +269,8 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 // portLabel reads "22/tcp ssh", or "22/tcp" without a service name.
 func portLabel(p db.PortInfo) string {
 	label := fmt.Sprintf("%d/%s", p.Port, p.Protocol)
-	if p.Service != "" {
-		label += " " + p.Service
+	if service := clean(p.Service); service != "" {
+		label += " " + service
 	}
 	return label
 }
