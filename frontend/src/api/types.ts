@@ -3702,6 +3702,12 @@ export interface components {
             /** @description raw JSON string */
             value?: string;
         };
+        "db.SkippedTarget": {
+            /** @example host name does not resolve */
+            reason?: string;
+            /** @example nosuch.example */
+            target?: string;
+        };
         "db.UpdateDeviceInput": {
             name?: string;
             notes?: string;
@@ -4491,6 +4497,13 @@ export interface components {
             /** @enum {string} */
             scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
             schedule_id?: string;
+            skipped_target_count?: number;
+            /**
+             * @description SkippedTargets are the targets nmap rejected, and why, in a scan that
+             *     scanned others: a name that does not resolve, or an address nmap cannot
+             *     use. The list is limited to 100; SkippedTargetCount counts every one.
+             */
+            skipped_targets?: components["schemas"]["db.SkippedTarget"][];
             /**
              * @description Source is what started the scan; NetworkID is set for a scan started for
              *     a network. HostsUp and OpenPorts summarize the result.
