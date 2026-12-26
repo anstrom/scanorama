@@ -3610,17 +3610,19 @@ export interface components {
             total_ports?: number;
         };
         "db.SearchResult": {
-            id?: string;
-            label?: string;
+            id: string;
+            label: string;
             /** @enum {string} */
-            type?: "host" | "network" | "scan" | "profile";
-            url?: string;
+            type: "host" | "network" | "scan" | "profile";
+            /** @description URL is the path and query of the UI page that opens the item. */
+            url: string;
         };
         "db.SearchResults": {
-            results?: {
+            /** @description Results holds the hits under their type: host, network, scan or profile. */
+            results: {
                 [key: string]: components["schemas"]["db.SearchResult"][];
             };
-            total?: number;
+            total: number;
         };
         "db.ServiceAttentionCounts": {
             cleartext?: number;

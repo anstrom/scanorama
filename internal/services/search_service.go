@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -139,6 +140,12 @@ func (s *SearchService) Search(ctx context.Context, q string, limit int) (*db.Se
 	return out, nil
 }
 
+// uiLink returns the link that opens an item in the UI: its list page with the
+// item's ID in the search param that page reads (frontend/src/router.tsx).
+func uiLink(page, param, id string) string {
+	return page + "?" + url.Values{param: {id}}.Encode()
+}
+
 func (s *SearchService) searchHosts(ctx context.Context, q string, limit int) ([]db.SearchResult, error) {
 	hosts, _, err := s.hosts.ListHosts(ctx, &db.HostFilters{Search: q}, 0, limit)
 	if err != nil {
@@ -150,7 +157,7 @@ func (s *SearchService) searchHosts(ctx context.Context, q string, limit int) ([
 		results = append(results, db.SearchResult{
 			ID:    h.ID.String(),
 			Label: hostLabel(h),
-			URL:   "/hosts/" + h.ID.String(),
+			URL:   uiLink("/hosts", "hostId", h.ID.String()),
 			Type:  searchTypeHost,
 		})
 	}
@@ -177,7 +184,7 @@ func (s *SearchService) searchNetworks(ctx context.Context, q string, limit int)
 		results = append(results, db.SearchResult{
 			ID:    n.ID.String(),
 			Label: n.Name + " (" + n.CIDR.String() + ")",
-			URL:   "/networks/" + n.ID.String(),
+			URL:   uiLink("/networks", "network", n.ID.String()),
 			Type:  searchTypeNetwork,
 		})
 	}
@@ -219,7 +226,7 @@ func (s *SearchService) searchScans(ctx context.Context, q string, limit int) ([
 		results = append(results, db.SearchResult{
 			ID:    sc.ID.String(),
 			Label: scanLabel(sc),
-			URL:   "/scans/" + sc.ID.String(),
+			URL:   uiLink("/scans", "scan", sc.ID.String()),
 			Type:  searchTypeScan,
 		})
 	}
@@ -256,7 +263,7 @@ func (s *SearchService) searchProfiles(ctx context.Context, q string, limit int)
 			results = append(results, db.SearchResult{
 				ID:    p.ID,
 				Label: p.Name,
-				URL:   "/profiles/" + p.ID,
+				URL:   uiLink("/profiles", "profile", p.ID),
 				Type:  searchTypeProfile,
 			})
 		}
