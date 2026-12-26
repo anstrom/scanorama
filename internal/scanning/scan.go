@@ -361,12 +361,7 @@ func scannerError(ctx context.Context, config *ScanConfig, err error, stale nmap
 	// Detect privilege errors: several nmap features require raw sockets
 	// (root / CAP_NET_RAW). Surface a clear, actionable message rather than
 	// the generic "scanner execution failed".
-	errStr := err.Error()
-	if strings.Contains(errStr, "Operation not permitted") ||
-		strings.Contains(errStr, "requires root privileges") ||
-		strings.Contains(errStr, "requires elevated privileges") ||
-		strings.Contains(errStr, "raw sockets") ||
-		strings.Contains(errStr, "You requested a scan type which requires") {
+	if isPrivilegeError(err) {
 		recordScanError(ctx, config, "permission_denied")
 		logging.Error("Scanner requires elevated privileges",
 			"scan_type", config.ScanType, "os_detection", config.OSDetection, "error", err)
@@ -383,6 +378,16 @@ func scannerError(ctx context.Context, config *ScanConfig, err error, stale nmap
 	recordScanError(ctx, config, "execution_failed")
 	logging.Error("Scanner execution failed", "scan_type", config.ScanType, "error", err)
 	return errors.WrapScanError(errors.CodeScanFailed, "scanner execution failed", err)
+}
+
+// isPrivilegeError reports whether nmap failed for want of raw-socket rights.
+func isPrivilegeError(err error) bool {
+	errStr := err.Error()
+	return strings.Contains(errStr, "Operation not permitted") ||
+		strings.Contains(errStr, "requires root privileges") ||
+		strings.Contains(errStr, "requires elevated privileges") ||
+		strings.Contains(errStr, "raw sockets") ||
+		strings.Contains(errStr, "You requested a scan type which requires")
 }
 
 // excludeTargets drops excluded targets from config and tells nmap to skip
@@ -416,23 +421,32 @@ func applyExclusions(ctx context.Context, database *db.DB, config *ScanConfig) e
 	if err != nil {
 		return err
 	}
-	// Preserve the scan's own exclusions even when network rules have changed.
-	excluded = append(excluded, db.ParseExclusionList(config.Exclusions)...)
-	if len(excluded) == 0 {
-		return nil
+	if skipped := config.Exclude(excluded); skipped > 0 {
+		logging.Info("Skipping excluded scan targets", "excluded", skipped, "remaining", len(config.Targets))
 	}
-	kept := make([]string, 0, len(config.Targets))
-	for _, target := range config.Targets {
+	return nil
+}
+
+// Exclude removes the targets that excluded covers entirely and adds
+// excluded to c.Exclusions, so nmap skips those addresses inside the CIDR
+// and hostname targets that remain. The scan's own exclusions are kept. It
+// returns how many targets it removed.
+func (c *ScanConfig) Exclude(excluded db.ExclusionList) int {
+	// Preserve the scan's own exclusions even when network rules have changed.
+	excluded = append(excluded, db.ParseExclusionList(c.Exclusions)...)
+	if len(excluded) == 0 {
+		return 0
+	}
+	kept := make([]string, 0, len(c.Targets))
+	for _, target := range c.Targets {
 		if !excluded.CoversTarget(target) {
 			kept = append(kept, target)
 		}
 	}
-	if skipped := len(config.Targets) - len(kept); skipped > 0 {
-		logging.Info("Skipping excluded scan targets", "excluded", skipped, "remaining", len(kept))
-	}
-	config.Targets = kept
-	config.Exclusions = excluded.Strings()
-	return nil
+	skipped := len(c.Targets) - len(kept)
+	c.Targets = kept
+	c.Exclusions = excluded.Strings()
+	return skipped
 }
 
 // createAndRunScanner creates an nmap scanner with the given config and runs
@@ -932,14 +946,27 @@ func privilegeErrorMessage(config *ScanConfig) string {
 // GetScanResults (which queries port_scans by job_id) can find the data.
 // When scanID is nil a fresh UUID is generated (legacy / CLI path); when that
 // scan's results cannot be stored, RunScanWithContext marks its job failed.
+// What follows the stored results (see followStoredResults) runs in the
+// background.
 func storeScanResults(
 	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult, scanID *uuid.UUID,
 ) error {
+	followUp, err := storeResults(ctx, database, config, result, scanID)
+	go followUp()
+	return err
+}
+
+// storeResults is storeScanResults without the follow-up, which it returns
+// for the caller to run: followUp is never nil, and returns when all that
+// follows the stored results is done.
+func storeResults(
+	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult, scanID *uuid.UUID,
+) (followUp func(), err error) {
 	logging.Debug("Storing scan results", "targets", config.Targets)
 
 	statsJSON, err := scanStatsJSON(result)
 	if err != nil {
-		return err
+		return func() {}, err
 	}
 
 	jobRepo := db.NewScanJobRepository(database)
@@ -959,7 +986,7 @@ func storeScanResults(
 	} else {
 		jobID, err = createAdhocScanJob(ctx, database, jobRepo, config, result, statsJSON)
 		if err != nil {
-			return err
+			return func() {}, err
 		}
 	}
 
@@ -977,32 +1004,8 @@ func storeScanResults(
 	if err == nil {
 		logging.Debug("Successfully stored all scan results")
 	}
-	go callAlertEvaluator()
-	if len(storedHosts) == 0 {
-		if config.ProbeIdentitySNMP {
-			go runSNMPEnrichment(database, observations, config)
-		}
-		return err
-	}
-
-	// Enrich hosts whose results were stored, even after a partial failure.
-	enrichers := []func(){
-		func() { runBannerEnrichment(database, observations) },
-		func() { runSNMPEnrichment(database, observations, config) },
-		func() { runNSEDataStorage(database, storedHosts, observations) },
-		func() { runDNSEnrichment(database, storedHosts) },
-		func() { runMDNSEnrichment(database, storedHosts) },
-	}
-	hostIDs := make([]uuid.UUID, 0, len(storedHosts))
-	for _, h := range storedHosts {
-		hostIDs = append(hostIDs, h.ID)
-	}
-	// Scores and device types reflect the scan at once. The post-scan
-	// hook waits for enrichment (see enrichThenReEvaluate).
-	go runKnowledgeScoreUpdate(database, hostIDs)
-	go enrichThenReEvaluate(database, hostIDs, enrichers...)
-
-	return err
+	// Hosts whose results were stored are followed up even after a partial failure.
+	return func() { followStoredResults(database, config, storedHosts, observations) }, err
 }
 
 // adhocRecordTimeout bounds the write of a failed scan's record: the queue
@@ -1108,6 +1111,52 @@ func scanStatsJSON(result *ScanResult) (string, error) {
 	return string(b), nil
 }
 
+// followStoredResults runs what follows a scan whose results are stored:
+// alert evaluation, knowledge scores, enrichment and the post-scan hook. It
+// returns when all of it is done.
+//
+// After a scan another machine ran (source remote) nothing here connects to
+// the hosts, looks them up or queues a scan of them. This server may not
+// reach that segment at all, and where the scanner's address range is also
+// in use near the server, the same address is another device: its banners,
+// SNMP data and names would be stored on the host the scanner saw, and a
+// smart-scan stage would scan a device nobody asked about. Such a scan keeps
+// what its report says, NSE output included, and has its hosts rated again.
+func followStoredResults(database *db.DB, config *ScanConfig, stored []*db.Host, observations []Host) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(callAlertEvaluator)
+
+	remote := config.Source == db.ScanSourceRemote
+	if len(stored) == 0 {
+		if config.ProbeIdentitySNMP && !remote {
+			runSNMPEnrichment(database, observations, config)
+		}
+		return
+	}
+	hostIDs := make([]uuid.UUID, 0, len(stored))
+	for _, h := range stored {
+		hostIDs = append(hostIDs, h.ID)
+	}
+	if remote {
+		// The score counts the NSE output, so that is stored first.
+		runNSEDataStorage(database, stored, observations)
+		runKnowledgeScoreUpdate(database, hostIDs)
+		return
+	}
+
+	// Scores and device types reflect the scan at once. The post-scan
+	// hook waits for enrichment (see enrichThenReEvaluate).
+	wg.Go(func() { runKnowledgeScoreUpdate(database, hostIDs) })
+	enrichThenReEvaluate(database, hostIDs,
+		func() { runBannerEnrichment(database, observations) },
+		func() { runSNMPEnrichment(database, observations, config) },
+		func() { runNSEDataStorage(database, stored, observations) },
+		func() { runDNSEnrichment(database, stored) },
+		func() { runMDNSEnrichment(database, stored) },
+	)
+}
+
 // enrichThenReEvaluate runs the enrichment tasks concurrently and, once all
 // of them have returned, calls the post-scan hook for hostIDs. The hook
 // decides a host's next smart-scan stage, so it must see what enrichment
@@ -1143,6 +1192,19 @@ func createAdhocScanJob(
 	if err != nil {
 		return uuid.Nil, err
 	}
+	return insertAdhocScanJob(ctx, jobRepo, config, result, statsJSON, networkID)
+}
+
+// insertAdhocScanJob creates the running scan_job row of an ad-hoc scan,
+// linked to networkID unless that is uuid.Nil, and returns its ID.
+func insertAdhocScanJob(
+	ctx context.Context,
+	jobRepo *db.ScanJobRepository,
+	config *ScanConfig,
+	result *ScanResult,
+	statsJSON string,
+	networkID uuid.UUID,
+) (uuid.UUID, error) {
 	scanJob, err := newAdhocScanJob(config, result, networkID)
 	if err != nil {
 		return uuid.Nil, err
@@ -1262,7 +1324,11 @@ func normaliseToCIDR(ctx context.Context, target string) string {
 func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostRepository,
 	host *Host, jobID uuid.UUID) (*db.Host, []*db.PortScan, error) {
 	ipAddr := db.IPAddr{IP: net.ParseIP(host.Address)}
-	hostRepo = hostRepo.ForScan(host.ownershipSnapshot, host.selectedHost)
+	if host.remote {
+		hostRepo = hostRepo.ForRemoteScan(host.ownershipSnapshot, host.answeredAt)
+	} else {
+		hostRepo = hostRepo.ForScan(host.ownershipSnapshot, host.selectedHost)
+	}
 
 	switch host.Status {
 	case db.HostStatusUp:
@@ -1280,7 +1346,12 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 	dbHost, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, host)
 	if stderrors.Is(err, db.ErrHostHeld) {
 		// The results may describe another device, so they are dropped.
-		logging.Warn("Dropping scan results because address ownership is uncertain", "address", host.Address)
+		reason := "address ownership is uncertain"
+		if host.remote {
+			// ForRemoteScan holds a host for these reasons too.
+			reason += ", another MAC answered the scanner, or the host is known more recently than the scan"
+		}
+		logging.Warn("Dropping scan results: "+reason, "address", host.Address)
 		return nil, nil, nil
 	}
 	if err != nil {
@@ -1414,6 +1485,10 @@ func applyOSData(dbHost *db.Host, host *Host) {
 		dbHost.OSName = &host.OSName
 		dbHost.OSVersion = &host.OSVersion
 		detectedAt := host.observedAt
+		if host.remote {
+			// The scanner's clock, bounded to the run (answerTime).
+			detectedAt = host.answeredAt
+		}
 		if detectedAt.IsZero() {
 			detectedAt = time.Now()
 		}
