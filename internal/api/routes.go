@@ -85,8 +85,7 @@ func (s *Server) setupRoutes() {
 	s.setupSystemRoutes(api)
 
 	d := s.deps
-	scanHandler := apihandlers.NewScanHandler(d.scanSvc, s.logger, s.metrics)
-	scanHandler.SetScanDispatcher(s.scanEnqueuer())
+	scanHandler := s.newScanHandler()
 	hostHandler := s.newHostHandler()
 	discoveryHandler := apihandlers.NewDiscoveryHandler(d.discoveryRepo, s.logger, s.metrics).
 		WithEngine(s.discoveryEngine).
@@ -198,6 +197,15 @@ func (s *Server) routerARPSweepHook() func(cidr string) {
 	return enrichment.NewRouterARPEnricher(s.database, s.logger).OnSweep
 }
 
+// newScanHandler builds the scan handler with the queue that runs scans
+// here and the service that imports scans run elsewhere.
+func (s *Server) newScanHandler() *apihandlers.ScanHandler {
+	h := apihandlers.NewScanHandler(s.deps.scanSvc, s.logger, s.metrics)
+	h.SetScanDispatcher(s.scanEnqueuer())
+	h.SetScanImporter(s.deps.scanSvc)
+	return h
+}
+
 // newHostHandler builds the host handler with its optional enrichment
 // repositories and the background device type reclassifier.
 func (s *Server) newHostHandler() *apihandlers.HostHandler {
@@ -288,6 +296,8 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	api.HandleFunc("/scans/diff", h.GetScanDiff).Methods("GET")
 	api.HandleFunc("/scans/activity", h.GetScanActivity).Methods("GET")
 	api.HandleFunc("/scans/export", h.ExportScans).Methods("GET")
+	api.HandleFunc("/scans/import", h.ImportScan).Methods("POST")
+	api.HandleFunc("/scans/import/snapshot", h.GetScanImportSnapshot).Methods("GET")
 	api.HandleFunc("/scans", h.ListScans).Methods("GET")
 	api.HandleFunc("/scans", h.CreateScan).Methods("POST")
 	api.HandleFunc("/scans/"+uuidID, h.GetScan).Methods("GET")
@@ -394,6 +404,7 @@ func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandl
 	api.HandleFunc("/networks/"+uuidID+"/discovery", h.ListNetworkDiscoveryJobs).Methods("GET")
 	api.HandleFunc("/networks/"+uuidID+"/scan", h.StartNetworkScan).Methods("POST")
 	api.HandleFunc("/exclusions", h.ListGlobalExclusions).Methods("GET")
+	api.HandleFunc("/exclusions/applicable", h.GetApplicableExclusions).Methods("GET")
 	api.HandleFunc("/exclusions", h.CreateGlobalExclusion).Methods("POST")
 	api.HandleFunc("/exclusions/{id}", h.DeleteExclusion).Methods("DELETE")
 }

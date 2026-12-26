@@ -33,7 +33,10 @@ import (
 
 // Server timeout constants.
 const (
-	discoveryConfigTimeout   = 30 * time.Second
+	discoveryConfigTimeout = 30 * time.Second
+	// importFinishTimeout is how long a stopping server lets imported scans
+	// finish storing their results.
+	importFinishTimeout      = 30 * time.Second
 	nmapHaltTimeout          = 10 * time.Second
 	prometheusUpdateInterval = 5 * time.Second
 	// webhookDrainTimeout bounds how long shutdown waits for queued webhook
@@ -65,6 +68,10 @@ type Server struct {
 	// oidcHandler serves the OIDC endpoints; maintenance prunes its rate
 	// limits.
 	oidcHandler *apihandlers.OIDCHandler
+
+	// imports waits, at Stop, for the imported scans whose results are being
+	// stored; nil uses the scan service.
+	imports importWaiter
 
 	// scanQueue manages the bounded worker pool for scan execution.
 	scanQueue *scanning.ScanQueue
@@ -536,6 +543,7 @@ func (s *Server) Stop() error {
 	// http.Server.Shutdown leaves hijacked connections alone, so WebSocket
 	// clients and the hub goroutine are stopped here.
 	s.closeWebSockets()
+	s.finishImports()
 	if shutdownErr != nil {
 		// Requests that did not finish in time keep running. Each connection
 		// closes after its response, or when the process exits. A daemon
@@ -546,6 +554,32 @@ func (s *Server) Stop() error {
 
 	s.logger.Info("API server stopped successfully")
 	return nil
+}
+
+// importWaiter waits for the imported scans whose results are being stored.
+type importWaiter interface {
+	WaitForImports(ctx context.Context) error
+}
+
+// finishImports lets the imported scans whose results are being stored
+// finish, for up to importFinishTimeout. One still unfinished then is
+// stopped and marked failed: the server built next (after a restart or a
+// reload) calls every scan left running interrupted, and it cannot run a
+// remote scan again. The time is the imports' own, not what is left of the
+// HTTP shutdown's: a slow last request must not cost them theirs.
+func (s *Server) finishImports() {
+	imports := s.imports
+	if imports == nil {
+		if s.deps == nil || s.deps.scanSvc == nil {
+			return
+		}
+		imports = s.deps.scanSvc
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), importFinishTimeout)
+	defer cancel()
+	if err := imports.WaitForImports(ctx); err != nil {
+		s.logger.Warn("Stopped storing imported scans before they finished", "error", err)
+	}
 }
 
 // closeWebSockets drops the connected WebSocket clients and stops the hub.

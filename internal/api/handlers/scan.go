@@ -40,6 +40,7 @@ type ScanHandler struct {
 	logger     *slog.Logger
 	metrics    *metrics.Registry
 	dispatcher ScanEnqueuer
+	importer   ScanImporter
 }
 
 // NewScanHandler creates a new scan handler.
@@ -108,7 +109,7 @@ type ScanResponse struct {
 	HostPortCount  *int `json:"host_port_count,omitempty"`
 	// Source is what started the scan; NetworkID is set for a scan started for
 	// a network. HostsUp and OpenPorts summarize the result.
-	Source    *string    `json:"source,omitempty" enums:"api,auto,scheduled"`
+	Source    *string    `json:"source,omitempty" enums:"api,auto,scheduled,remote"`
 	NetworkID *uuid.UUID `json:"network_id,omitempty"`
 	HostsUp   *int       `json:"hosts_up,omitempty"`
 	OpenPorts *int       `json:"open_ports,omitempty"`
@@ -171,7 +172,7 @@ type ScanResult struct {
 //	@Param	status query string false "Filter by status" Enums(pending,running,completed,failed)
 //	@Param	scan_type query string false "Filter by scan type" Enums(connect,syn,ack,udp,aggressive,comprehensive)
 //	@Param	profile_id query string false "Filter by profile ID"
-//	@Param	source query string false "Only scans started by this source" Enums(api,auto,scheduled)
+//	@Param	source query string false "Only scans started by this source; remote is a scan another machine ran and sent here" Enums(api,auto,scheduled,remote)
 //	@Param	hide_automatic query bool false "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists" default(false)
 //	@Param	unresolved query bool false "Only scans that failed in the last 24 hours, without those a user stopped and those that a later completed scan of the same targets made up for" default(false)
 //	@Param	search query string false "Match a scan's name or targets, case-insensitively"
@@ -709,9 +710,9 @@ func validateBoolParam(r *http.Request, name string) error {
 func validateScanSourceParams(r *http.Request) error {
 	q := r.URL.Query()
 	switch src := q.Get("source"); src {
-	case "", db.ScanSourceAPI, db.ScanSourceAuto, db.ScanSourceScheduled:
+	case "", db.ScanSourceAPI, db.ScanSourceAuto, db.ScanSourceScheduled, db.ScanSourceRemote:
 	default:
-		return fmt.Errorf("unknown source %q: must be one of api, auto, scheduled", src)
+		return fmt.Errorf("unknown source %q: must be one of api, auto, scheduled, remote", src)
 	}
 	for _, name := range []string{"hide_automatic", "unresolved"} {
 		if err := validateBoolParam(r, name); err != nil {
