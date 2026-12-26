@@ -299,22 +299,26 @@ Migrations are embedded in the binary and tracked in the `schema_migrations` tab
 | `005_fix_scan_types` | Scan type constraint updates |
 | `006_api_keys_table` | `api_keys` and `api_key_roles` tables |
 
-If a migration has already been applied (identified by name and SHA-256 checksum), it is skipped. **Do not modify migration files after they have been applied** — the checksum check will detect the change and the startup will fail.
+A migration that has already been applied is skipped. Only its name is compared: the SHA-256 checksum is stored when it is first applied and not checked afterwards. **Do not modify migration files after they have been applied** — the change would be ignored without an error on every database that already has the migration.
 
 **Host tags (`084_normalize_host_tags`).** This migration rewrites every stored host tag in lowercase. The original
 spelling is not kept. When it is done, the log has a line `Normalized stored host tags` with the number of hosts changed.
 
 Stop the old version before you start the new one. The migration waits for open transactions that write or lock hosts,
 without a time limit, and holds back new ones until it is done. If the start stops at
-`Applying migration 084_normalize_host_tags...`, this query shows the sessions it waits for:
+`Applying migration 084_normalize_host_tags...`, run this query in Scanorama's database. It finds the waiting
+migration and shows only the sessions that block it:
 
 ```sql
-SELECT pid, application_name, client_addr, xact_start, query FROM pg_stat_activity
-WHERE pid IN (SELECT unnest(pg_blocking_pids(l.pid)) FROM pg_locks l
-              WHERE l.relation = 'hosts'::regclass AND l.mode = 'ExclusiveLock' AND NOT l.granted);
+SELECT b.pid, b.application_name, b.client_addr, b.xact_start, b.query
+FROM pg_stat_activity m JOIN pg_stat_activity b ON b.pid = ANY (pg_blocking_pids(m.pid))
+WHERE m.datname = current_database() AND m.wait_event_type = 'Lock' AND m.query LIKE '-- Migration 084:%';
 ```
 
 Let the session finish or end it with `pg_terminate_backend(pid)`; the start then goes on.
+
+A transaction of your own at Repeatable Read or Serializable that first read data before the migration was done, and
+then edits a host whose tags it changed, gets a serialization error (`40001`). Run that transaction again.
 
 The migration runs once, and nothing in the database refuses a tag in mixed case afterwards. Such a tag can come from an
 old process that is still running, from a time on an older version after a downgrade, or from data restored from an older
