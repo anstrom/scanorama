@@ -47,6 +47,7 @@ type userSupplied struct {
 	Tags             []string `json:"tags,omitempty"`
 	Notes            string   `json:"notes,omitempty"`
 	Groups           []string `json:"groups,omitempty"`
+	VIPReason        string   `json:"vip_reason,omitempty"`
 }
 
 // untrustedHost is the device-supplied part of a host. The OS name and
@@ -59,6 +60,7 @@ type untrustedHost struct {
 	Hostname          string          `json:"hostname,omitempty"`
 	DisplayName       string          `json:"display_name,omitempty"`
 	DisplayNameSource string          `json:"display_name_source,omitempty"`
+	MDNSModel         string          `json:"mdns_model,omitempty"`
 	NameCandidates    []nameCandidate `json:"name_candidates,omitempty"`
 	DNSRecords        []dnsRecord     `json:"dns_records,omitempty"`
 	Banners           []banner        `json:"banners,omitempty"`
@@ -114,6 +116,8 @@ type snmpData struct {
 // hostDetail is everything get_host returns.
 type hostDetail struct {
 	hostSummary
+	// IsVIP marks a floating address, whose MAC may change at a failover.
+	IsVIP              bool       `json:"is_vip,omitempty"`
 	FirstSeen          time.Time  `json:"first_seen"`
 	IgnoreScanning     bool       `json:"ignore_scanning"`
 	KnowledgeScore     int        `json:"knowledge_score"`
@@ -209,6 +213,7 @@ func summarize(h *handlers.HostResponse) hostSummary {
 func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail {
 	d := hostDetail{
 		hostSummary:    summarize(h),
+		IsVIP:          h.IsVIP,
 		FirstSeen:      h.FirstSeen,
 		IgnoreScanning: h.IgnoreScanning,
 		KnowledgeScore: h.KnowledgeScore,
@@ -225,7 +230,11 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 			us.Groups = append(us.Groups, name)
 		}
 	}
-	if us.Notes != "" || len(us.Groups) > 0 {
+	// A reason left on a host no longer marked as a VIP says nothing.
+	if h.IsVIP {
+		us.VIPReason = cleanPtr(h.VIPReason)
+	}
+	if us.Notes != "" || len(us.Groups) > 0 || us.VIPReason != "" {
 		d.UserSupplied = us
 	}
 	for _, e := range h.DeviceTypeEvidence {
@@ -255,6 +264,7 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 			Family: clean(o.Family), Name: clean(o.Name), Generation: clean(o.Generation), Accuracy: o.Confidence,
 		}
 	}
+	u.MDNSModel = cleanPtr(h.MDNSModel)
 	u.NameCandidates = nameCandidates(h.NameCandidates)
 	for _, r := range h.DNSRecords {
 		u.DNSRecords = append(u.DNSRecords, dnsRecord{Type: r.RecordType, Value: clean(r.Value)})
