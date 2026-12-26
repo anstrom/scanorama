@@ -801,12 +801,18 @@ func TestSaveDiscoveredHostsInNetwork_ReconcilesDisplacedReplacement(t *testing.
 
 	// 1. Sighting (ipOld, macB): occupied by host A (macA), macB unknown -> records conflict.
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ipOld).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(hostAID, macA, false))
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(hostAID, macB).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
+	expectLookup := func() {
+		mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ipOld).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(hostAID, macA, false))
+		mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(hostAID, macB).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+		mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
+	}
+	expectLookup()
+	mock.ExpectQuery("SELECT id FROM hosts WHERE id = ANY.*ORDER BY id FOR UPDATE").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(hostAID))
+	expectLookup()
 	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(hostAID, macB, "", db.MACSourceARP).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
