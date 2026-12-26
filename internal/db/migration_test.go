@@ -4,11 +4,15 @@ package db
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestMigrationSystem validates the complete migration system functionality.
@@ -286,6 +290,32 @@ func TestMigrationRollbackSafety(t *testing.T) {
 	})
 }
 
+// t.Cleanup functions run after the test's deferred cancel, and the database
+// must be dropped all the same.
+func TestSetupCleanMigrationDatabase_CleanupAfterCancel(t *testing.T) {
+	shared := connectTestDB(t)
+
+	var name string
+	t.Run("test with a canceled context", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		database, cleanup, err := setupCleanMigrationDatabase(ctx, testDBConfig(), t)
+		if err != nil {
+			t.Skipf("cannot set up a clean migration database: %v", err)
+		}
+		t.Cleanup(cleanup)
+		require.NoError(t, database.QueryRowContext(ctx, `SELECT current_database()`).Scan(&name))
+	})
+	if name == "" {
+		t.Skip("no database was created")
+	}
+
+	var exists bool
+	require.NoError(t, shared.QueryRowContext(context.Background(),
+		`SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&exists))
+	assert.False(t, exists, "%s was not dropped", name)
+}
+
 // setupCleanMigrationDatabase creates a completely clean database for migration testing
 func setupCleanMigrationDatabase(ctx context.Context, baseConfig *Config, t *testing.T) (*DB, func(), error) {
 	// Generate unique database name for this test
@@ -320,27 +350,36 @@ func setupCleanMigrationDatabase(ctx context.Context, baseConfig *Config, t *tes
 	cleanDB, err := Connect(ctx, &cleanConfig)
 	if err != nil {
 		// If connection fails, try to clean up the database
-		adminDB, _ := Connect(ctx, &adminConfig)
-		if adminDB != nil {
-			adminDB.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s", cleanDBName))
-			adminDB.Close()
-		}
+		dropMigrationDatabase(t, &adminConfig, cleanDBName)
 		return nil, nil, fmt.Errorf("cannot connect to clean test database: %w", err)
 	}
 
 	// Create cleanup function
 	cleanup := func() {
 		cleanDB.Close()
-		// Connect to admin database to drop the test database
-		if adminDB, err := Connect(ctx, &adminConfig); err == nil {
-			_, err := adminDB.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s", cleanDBName))
-			if err != nil {
-				t.Logf("Warning: Could not clean up test database %s: %v", cleanDBName, err)
-			}
-			adminDB.Close()
-		}
+		dropMigrationDatabase(t, &adminConfig, cleanDBName)
 	}
 
 	t.Logf("Created clean migration test database: %s", cleanDBName)
 	return cleanDB, cleanup, nil
+}
+
+// dropMigrationDatabase drops a database that setupCleanMigrationDatabase
+// created. It takes no context: the caller's has been canceled by the time
+// t.Cleanup runs.
+func dropMigrationDatabase(t *testing.T, adminConfig *Config, name string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	adminDB, err := Connect(ctx, adminConfig)
+	if err != nil {
+		t.Logf("Warning: Could not connect to drop test database %s: %v (cause: %v)", name, err, stderrors.Unwrap(err))
+		return
+	}
+	defer adminDB.Close()
+
+	if _, err := adminDB.ExecContext(ctx, "DROP DATABASE IF EXISTS "+name); err != nil {
+		t.Logf("Warning: Could not clean up test database %s: %v", name, err)
+	}
 }

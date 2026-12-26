@@ -155,7 +155,7 @@ func TestResponseTimeSamplesMigration(t *testing.T) {
 	if err != nil {
 		t.Skipf("cannot set up a clean migration database: %v", err)
 	}
-	defer cleanup() // not t.Cleanup: it needs ctx, which ends with this function
+	t.Cleanup(cleanup)
 	require.NoError(t, (&Migrator{db: database.DB}).Up(ctx))
 	_, err = database.ExecContext(ctx,
 		`ALTER TABLE hosts DROP COLUMN response_time_count, DROP COLUMN response_time_sum_ms`)
