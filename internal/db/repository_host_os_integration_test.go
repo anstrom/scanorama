@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -78,6 +79,38 @@ func TestCreateOrUpdate_StoresEmptyOSFieldsAsNull(t *testing.T) {
 		set(`os_family = 'BSD', os_name = 'BSD', os_version = 'BSD', os_source = '` + source + `'`)
 		write(str(""), str("BSD"))
 		write(str("Linux"), str("BSD"))
+	}
+}
+
+// An update without a detection time keeps the stored one (#1908).
+func TestCreateOrUpdate_KeepsOSDetectedAt(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+	id := addProductTestHost(t, db, "203.0.113.63")
+
+	first := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	later := first.Add(time.Hour)
+	for _, tt := range []struct {
+		name        string
+		write, want *time.Time
+	}{
+		{"none stored", nil, nil},
+		{"first detection", &first, &first},
+		{"no detection", nil, &first},
+		{"later detection", &later, &later},
+	} {
+		require.NoError(t, repo.CreateOrUpdate(ctx, &Host{
+			IPAddress: IPAddr{IP: net.ParseIP("203.0.113.63")}, Status: HostStatusUp, OSDetectedAt: tt.write,
+		}))
+		got, err := repo.GetHost(ctx, id)
+		require.NoError(t, err)
+		if tt.want == nil {
+			assert.Nil(t, got.OSDetectedAt, tt.name)
+			continue
+		}
+		require.NotNil(t, got.OSDetectedAt, tt.name)
+		assert.True(t, tt.want.Equal(*got.OSDetectedAt), "%s: got %s", tt.name, got.OSDetectedAt)
 	}
 }
 

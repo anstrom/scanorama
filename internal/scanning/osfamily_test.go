@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Ullaakut/nmap/v3"
@@ -140,7 +141,7 @@ func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
 	mock.ExpectQuery(`ON CONFLICT .*ELSE NULLIF\(COALESCE\(\?, hosts.os_family\), ''\) END`+
 		`.*ELSE NULLIF\(COALESCE\(\?, hosts.os_version\), ''\) END`).
 		WithArgs(anyArg, anyArg, anyArg, anyArg, anyArg,
-			"", name, "", nil, "nmap", anyArg,
+			"", name, "", nil, anyArg, "nmap", anyArg,
 			anyArg, anyArg, anyArg, anyArg,
 			"", name, "").
 		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
@@ -164,7 +165,7 @@ func TestPersistOSData_LeavesMACAndVendorOut(t *testing.T) {
 	anyArg := sqlmock.AnyArg()
 	mock.ExpectQuery(`ON CONFLICT`).
 		WithArgs(anyArg, anyArg, anyArg, nil, nil,
-			"linux", "Linux 6.1", anyArg, anyArg, anyArg, anyArg,
+			"linux", "Linux 6.1", anyArg, anyArg, anyArg, anyArg, anyArg,
 			anyArg, anyArg, anyArg, anyArg,
 			"linux", "Linux 6.1", anyArg).
 		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
@@ -276,14 +277,15 @@ func TestApplyOSData_DetectionReplacesFamilyNameAndVersion(t *testing.T) {
 
 func TestApplyOSData_NoDetectionLeavesDetailsAlone(t *testing.T) {
 	existing := db.JSONB(`{"family":"Linux"}`)
-	family, version := "Linux", "5.X"
-	dbHost := &db.Host{OSFamily: &family, OSVersion: &version, OSDetails: existing}
+	family, version, detectedAt := "Linux", "5.X", time.Now().Add(-time.Hour)
+	dbHost := &db.Host{OSFamily: &family, OSVersion: &version, OSDetectedAt: &detectedAt, OSDetails: existing}
 	h := makeNmapHost("192.168.0.115", nil, nil)
 	host := convertNmapHost(&h)
 	require.NotNil(t, host)
 	applyOSData(dbHost, host)
 	assert.Equal(t, &family, dbHost.OSFamily)
 	assert.Equal(t, &version, dbHost.OSVersion)
+	assert.Equal(t, &detectedAt, dbHost.OSDetectedAt)
 	assert.Equal(t, existing, dbHost.OSDetails)
 	assert.Nil(t, dbHost.OSConfidence, "zero accuracy must not be stored")
 }
