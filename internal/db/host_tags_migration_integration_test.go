@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +40,23 @@ func beforeHostTagsMigration(ctx context.Context, t *testing.T) (*DB, *Migrator)
 	return database, migrator
 }
 
+// onlyHostTagsMigration records the later migrations as applied, so Up runs
+// hostTagsMigration alone and a test sees which hosts that one writes. A later
+// migration rewrites every host. The schema then lacks what they add.
+func onlyHostTagsMigration(ctx context.Context, t *testing.T, database *DB, migrator *Migrator) {
+	t.Helper()
+	files, err := migrator.getMigrationFiles()
+	require.NoError(t, err)
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".sql")
+		if name > hostTagsMigration && !strings.HasPrefix(name, hostTagsMigration) {
+			_, err = database.ExecContext(ctx,
+				`INSERT INTO schema_migrations (name, checksum) VALUES ($1, 'not applied in this test')`, name)
+			require.NoError(t, err)
+		}
+	}
+}
+
 // insertTags stores a host with tags, a PostgreSQL array literal or nil, past
 // the repository, as an older version may have.
 func insertTags(ctx context.Context, t *testing.T, database *DB, ip string, tags any) uuid.UUID {
@@ -66,6 +85,7 @@ func TestHostTagsMigration_FoldsAsTheServerDoes(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			t.Cleanup(cancel)
 			database, migrator := beforeHostTagsMigration(ctx, t)
+			onlyHostTagsMigration(ctx, t, database, migrator)
 			if _, err := database.ExecContext(ctx, `ALTER TABLE hosts ALTER COLUMN tags TYPE text[] COLLATE `+
 				pq.QuoteIdentifier(collation)); err != nil {
 				t.Skipf("PostgreSQL has no collation %s: %v", collation, err)
@@ -209,6 +229,7 @@ func TestHostTagsMigration_TwoProcessesAtOnce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
 	database, migrator := beforeHostTagsMigration(ctx, t)
+	onlyHostTagsMigration(ctx, t, database, migrator)
 	id := insertTags(ctx, t, database, "192.0.2.10", `{Web,WEB}`)
 	_, err := database.ExecContext(ctx, `
 		CREATE TABLE host_writes (id uuid);

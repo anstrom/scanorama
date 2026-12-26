@@ -762,6 +762,7 @@ func mergeHostScalarFields(
 			),
 			first_seen      = LEAST(t.first_seen, s.first_seen),
 			last_seen       = GREATEST(t.last_seen, s.last_seen),
+			` + mergedObservationSQL + `,
 			discovery_count = COALESCE(t.discovery_count, 0) + COALESCE(s.discovery_count, 0),
 			` + mergedResponseTimesSQL + `,
 			-- The OS and the device type each move as a whole.

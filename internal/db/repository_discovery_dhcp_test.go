@@ -33,7 +33,7 @@ func TestDiscoveryRepository_RecordDiscoveredHost_MovesByMAC(t *testing.T) {
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(moverID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$1::inet`).
-		WithArgs(newIP, HostStatusUp, DiscoveryMethodARP, "Proxmox", mac, nil, moverID).
+		WithArgs(newIP, HostStatusUp, DiscoveryMethodARP, "Proxmox", mac, nil, true, moverID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, newIP, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -123,7 +123,7 @@ func TestDiscoveryRepository_RecordDiscoveredHost_ReusedIPSwap(t *testing.T) {
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(moverID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$1::inet`).
-		WithArgs(ip, HostStatusUp, DiscoveryMethodARP, nil, incomingMAC, 7, moverID).
+		WithArgs(ip, HostStatusUp, DiscoveryMethodARP, nil, incomingMAC, 7, true, moverID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, ip, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -173,7 +173,7 @@ func TestRecordDiscoveredHost_VIPFollowsIP(t *testing.T) {
 			AddRow(id, "bc:24:11:00:00:01", true))
 	// No lookup for a movable node and no conflict insert, even with moves enabled.
 	mock.ExpectExec("UPDATE hosts SET status").
-		WithArgs(id, HostStatusUp, DiscoveryMethodARP, "Beta", mac, nil).
+		WithArgs(id, HostStatusUp, DiscoveryMethodARP, "Beta", mac, nil, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO host_ip_history").WithArgs(id, ip, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))

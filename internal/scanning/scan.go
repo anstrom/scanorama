@@ -949,6 +949,7 @@ func storeScanResults(
 
 	// Store host and port scan results.
 	logging.Debug("Storing host results", "host_count", len(result.Hosts))
+	markAnswerTimes(result.Hosts, result.StartTime, time.Now())
 	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
 	err = stderrors.Join(statsErr, err)
 	if scanID == nil && err == nil {
@@ -1411,6 +1412,33 @@ func applyOSData(dbHost *db.Host, host *Host) {
 	}
 }
 
+// markAnswerTimes sets, for every host of a scan that started at started and
+// is stored at now, the time that is stored as the observation of the host.
+func markAnswerTimes(hosts []Host, started, now time.Time) {
+	for i := range hosts {
+		hosts[i].answeredAt = answerTime(hosts[i].observedAt, started, now)
+	}
+}
+
+// answerTime is the time at which a scan is known to have had a host's answer:
+// when nmap was done with the host, if nmap reports that and it lies within
+// the run, and otherwise the start of the run. It is never the time the result
+// is stored, which can be a day after the answer, and it is zero when the
+// start of the run is unknown too.
+//
+// nmap's time is checked because the stored observation is only ever raised: a
+// time in the future would stand for good. nmap reports whole seconds, so a
+// host done in the second the run started is before started by a fraction.
+func answerTime(nmapDone, started, now time.Time) time.Time {
+	if nmapDone.IsZero() || started.IsZero() {
+		return started
+	}
+	if nmapDone.Before(started.Truncate(time.Second)) || nmapDone.After(now) {
+		return started
+	}
+	return nmapDone
+}
+
 // getOrCreateHostSafely atomically upserts a host by IP address, eliminating
 // the TOCTOU race of the previous get-then-create pattern.
 func getOrCreateHostSafely(ctx context.Context, _ *db.DB, hostRepo *db.HostRepository,
@@ -1419,7 +1447,7 @@ func getOrCreateHostSafely(ctx context.Context, _ *db.DB, hostRepo *db.HostRepos
 	if host.hostnameFromPTR {
 		upsert = hostRepo.UpsertForScanWithPTR
 	}
-	dbHost, err := upsert(ctx, ipAddr, host.Status, host.Hostname, host.MACAddress)
+	dbHost, err := upsert(ctx, ipAddr, host.Status, host.Hostname, host.MACAddress, host.answeredAt)
 	if err != nil {
 		return nil, fmt.Errorf("failed to upsert host %s: %w", ipAddr, err)
 	}

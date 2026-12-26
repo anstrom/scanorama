@@ -48,7 +48,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 				),
 			)
 
-		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "")
+		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "", time.Time{})
 
 		require.NoError(t, err)
 		require.NotNil(t, host)
@@ -81,7 +81,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 				),
 			)
 
-		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "")
+		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "", time.Time{})
 
 		require.NoError(t, err)
 		require.NotNil(t, host.Hostname)
@@ -97,10 +97,11 @@ func TestUpsertForScan_Unit(t *testing.T) {
 	t.Run("no row back means a MAC conflict held the host", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`INSERT INTO hosts`).
-			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01", "").
+			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01", "", nil).
 			WillReturnRows(sqlmock.NewRows(upsertForScanColumns))
 
-		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "bc:24:11:00:00:01")
+		host, err := NewHostRepository(db).UpsertForScan(
+			context.Background(), ip, "up", "", "bc:24:11:00:00:01", time.Time{})
 
 		require.ErrorIs(t, err, ErrHostHeld)
 		assert.Nil(t, host)
@@ -112,7 +113,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 		mock.ExpectQuery(`INSERT INTO hosts`).
 			WillReturnError(fmt.Errorf("connection reset by peer"))
 
-		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "")
+		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "", "", time.Time{})
 
 		require.Error(t, err)
 		assert.Nil(t, host)

@@ -148,6 +148,10 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 // host with a pending MAC conflict is updated only when seenMAC is its own or a
 // known one; otherwise nothing is written and ErrHostHeld is returned.
 //
+// observedAt is when the scan got the host's answer, and is stored as an
+// observation of the host (see host_observation.go). It is never the time of
+// this write. A zero time stores no observation.
+//
 // The hostname is stored without a source; UpsertForScanWithPTR is for a name
 // from a PTR record. Both leave a hostname with another known source alone.
 //
@@ -155,17 +159,17 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 // concurrent scan goroutines could both see "not found" and then both attempt
 // an INSERT, causing a constraint violation.
 func (r *HostRepository) UpsertForScan(
-	ctx context.Context, ipAddr IPAddr, status, hostname, seenMAC string,
+	ctx context.Context, ipAddr IPAddr, status, hostname, seenMAC string, observedAt time.Time,
 ) (*Host, error) {
-	return r.upsertForScan(ctx, ipAddr, status, hostname, "", seenMAC)
+	return r.upsertForScan(ctx, ipAddr, status, hostname, "", seenMAC, observedAt)
 }
 
 // UpsertForScanWithPTR is UpsertForScan for a hostname the scan read from the
 // PTR record of the address.
 func (r *HostRepository) UpsertForScanWithPTR(
-	ctx context.Context, ipAddr IPAddr, status, ptrName, seenMAC string,
+	ctx context.Context, ipAddr IPAddr, status, ptrName, seenMAC string, observedAt time.Time,
 ) (*Host, error) {
-	return r.upsertForScan(ctx, ipAddr, status, ptrName, HostnameSourcePTR, seenMAC)
+	return r.upsertForScan(ctx, ipAddr, status, ptrName, HostnameSourcePTR, seenMAC, observedAt)
 }
 
 // keepHostnameSQL holds when a scan leaves the stored hostname as it is: the
@@ -174,16 +178,20 @@ const keepHostnameSQL = `EXCLUDED.hostname IS NULL
 				OR (COALESCE(hosts.hostname, '') <> '' AND COALESCE(hosts.hostname_source, 'ptr') <> 'ptr')`
 
 func (r *HostRepository) upsertForScan(
-	ctx context.Context, ipAddr IPAddr, status, hostname, hostnameSource, seenMAC string,
+	ctx context.Context, ipAddr IPAddr, status, hostname, hostnameSource, seenMAC string, observedAt time.Time,
 ) (*Host, error) {
 	const query = `
-		INSERT INTO hosts (ip_address, status, hostname, hostname_source)
-		VALUES ($1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END)
+		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at)
+		VALUES ($1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz)
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
 			status    = EXCLUDED.status,
 			last_seen  = NOW(),
 			timeout_count = 0,
+			last_observed_at = GREATEST(hosts.last_observed_at, $6::timestamptz),
+			last_unobserved_seen_at = CASE
+				WHEN hosts.last_unobserved_seen_at <= GREATEST(hosts.last_observed_at, $6::timestamptz)
+				THEN NULL ELSE hosts.last_unobserved_seen_at END,
 			hostname   = CASE WHEN ` + keepHostnameSQL + ` THEN hosts.hostname ELSE EXCLUDED.hostname END,
 			-- The name a PTR record gave keeps that source when it is also the scan target.
 			hostname_source = CASE WHEN ` + keepHostnameSQL + ` THEN hosts.hostname_source
@@ -211,7 +219,15 @@ func (r *HostRepository) upsertForScan(
 	var osDetectedAt *time.Time
 	var osDetails JSONB
 
-	err := r.db.QueryRowContext(ctx, query, ipAddr.String(), status, hostname, seenMAC, hostnameSource).Scan(
+	// Without a time the write is no observation: storing a result is not one.
+	var observed *time.Time
+	if !observedAt.IsZero() {
+		observed = &observedAt
+	}
+
+	err := r.db.QueryRowContext(ctx, query,
+		ipAddr.String(), status, hostname, seenMAC, hostnameSource, observed,
+	).Scan(
 		&host.ID,
 		&ipAddrStr,
 		&hostnameVal,

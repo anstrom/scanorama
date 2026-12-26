@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -338,7 +339,7 @@ func TestMACConflictEndsWhenHostIsSeenAgain(t *testing.T) {
 	}
 	// scan stores a scan that saw no MAC at ip, as for any routed host.
 	scan := func(ip string) error {
-		_, err := hosts.UpsertForScan(ctx, IPAddr{IP: net.ParseIP(ip)}, HostStatusUp, "", "")
+		_, err := hosts.UpsertForScan(ctx, IPAddr{IP: net.ParseIP(ip)}, HostStatusUp, "", "", time.Time{})
 		return err
 	}
 	newHost := func(t *testing.T, ip string) uuid.UUID {

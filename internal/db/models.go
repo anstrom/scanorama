@@ -480,6 +480,11 @@ type Host struct {
 	ProductConfirmationID     *string    `db:"product_confirmation_id" json:"-"`
 	ProductConfirmationReason *string    `db:"product_confirmation_reason" json:"-"`
 	ProductConfirmedAt        *time.Time `db:"product_confirmed_at" json:"-"`
+	// When the host last answered a sweep or a scan, and the latest time it was
+	// seen without that (see host_observation.go). Internal to the duplicates
+	// list: the fields let SELECT * scan a hosts row and stay out of host JSON.
+	LastObservedAt       *time.Time `db:"last_observed_at" json:"-"`
+	LastUnobservedSeenAt *time.Time `db:"last_unobserved_seen_at" json:"-"`
 }
 
 // GetOSFingerprint returns the OS fingerprint information, or nil when the

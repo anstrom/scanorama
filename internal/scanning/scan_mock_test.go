@@ -398,7 +398,7 @@ func TestStoreHostResults_Mock_DownHostUpdateFails(t *testing.T) {
 	mock.ExpectExec(markDownQuery).
 		WillReturnError(errors.New("connection reset"))
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.12", "up", "", "", "").
+		WithArgs("10.0.0.12", "up", "", "", "", nil).
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 			hostID, "10.0.0.12", nil, nil, nil,
 			nil, nil, nil, nil,
@@ -479,7 +479,7 @@ func TestStoreHostResults_Mock_HeldHost(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.14", "up", "", "", "").
+		WithArgs("10.0.0.14", "up", "", "", "", nil).
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns))
 
 	stored, observations, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
@@ -503,7 +503,7 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 	now := time.Now()
 	hostID := uuid.New()
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.13", "up", "web", "", "ptr").
+		WithArgs("10.0.0.13", "up", "web", "", "ptr", nil).
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 			hostID, "10.0.0.13", "web", nil, nil,
 			nil, nil, nil, nil,

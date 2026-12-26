@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -139,7 +140,7 @@ func TestSetPTRHostname_EmptyHostname(t *testing.T) {
 	id, ip := addNamedHost(t, database, nameAndSource{})
 	_, err := database.ExecContext(ctx, `UPDATE hosts SET hostname = '' WHERE id = $1`, id)
 	require.NoError(t, err)
-	host, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "")
+	host, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "", time.Time{})
 	require.NoError(t, err)
 	require.Nil(t, host.Hostname)
 
@@ -180,7 +181,7 @@ func TestUpsertForScan_HostnameSource(t *testing.T) {
 			if tc.fromPTR {
 				upsert = repo.UpsertForScanWithPTR
 			}
-			host, err := upsert(context.Background(), ip, HostStatusUp, tc.scanned, "")
+			host, err := upsert(context.Background(), ip, HostStatusUp, tc.scanned, "", time.Time{})
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, nameOf(host), "returned")
 			assert.Equal(t, tc.want, storedName(t, database, ip), "stored")
@@ -194,11 +195,11 @@ func TestUpsertForScan_NewHostHostnameSource(t *testing.T) {
 	ctx := context.Background()
 
 	fromPTR, named, unnamed := hostnameTestIP(t, database), hostnameTestIP(t, database), hostnameTestIP(t, database)
-	_, err := repo.UpsertForScanWithPTR(ctx, fromPTR, HostStatusUp, "ptr.example.com", "")
+	_, err := repo.UpsertForScanWithPTR(ctx, fromPTR, HostStatusUp, "ptr.example.com", "", time.Time{})
 	require.NoError(t, err)
-	_, err = repo.UpsertForScan(ctx, named, HostStatusUp, "target.example.com", "")
+	_, err = repo.UpsertForScan(ctx, named, HostStatusUp, "target.example.com", "", time.Time{})
 	require.NoError(t, err)
-	_, err = repo.UpsertForScanWithPTR(ctx, unnamed, HostStatusUp, "", "")
+	_, err = repo.UpsertForScanWithPTR(ctx, unnamed, HostStatusUp, "", "", time.Time{})
 	require.NoError(t, err)
 
 	assert.Equal(t, nameAndSource{"ptr.example.com", "ptr"}, storedName(t, database, fromPTR))
