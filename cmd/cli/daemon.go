@@ -169,11 +169,21 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 		fmt.Fprintf(os.Stderr, "Warning: failed to close database connection: %v\n", closeErr)
 	}
 
+	if err := serveDaemon(cmd, cfg); err != nil {
+		fmt.Fprintf(os.Stderr, "Error %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// serveDaemon runs the daemon until it shuts down. Its messages go to stderr
+// when logging.output names that, otherwise to stdout.
+func serveDaemon(cmd *cobra.Command, cfg *config.Config) error {
+	messages := daemon.StandardStream(cfg.Logging.Output)
 	if verbose {
-		fmt.Printf("Starting daemon with configuration:\n")
-		fmt.Printf("  PID file: %s\n", daemonPidFile)
-		fmt.Printf("  Log file: %s\n", daemonLogDesc(cfg))
-		fmt.Printf("  API port: %d\n", cfg.API.Port)
+		_, _ = fmt.Fprintf(messages, "Starting daemon with configuration:\n")
+		_, _ = fmt.Fprintf(messages, "  PID file: %s\n", daemonPidFile)
+		_, _ = fmt.Fprintf(messages, "  Log file: %s\n", daemonLogDesc(cfg))
+		_, _ = fmt.Fprintf(messages, "  API port: %d\n", cfg.API.Port)
 	}
 
 	// Pass build info through to the API server so handlers can report it correctly.
@@ -184,8 +194,7 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 	if logPath := daemonLogPath(cfg); logPath != "" {
 		logFile, err := setupDaemonLogging(cfg, logPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error opening log file: %v\n", err)
-			os.Exit(1)
+			return fmt.Errorf("opening log file: %w", err)
 		}
 		// The daemon writes to logFile until the process exits.
 		d.SetLogFile(logFile)
@@ -194,15 +203,14 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 	// Keep explicit flags in effect when SIGHUP re-reads the config file.
 	d.SetConfigOverride(func(c *config.Config) { applyDaemonStartFlags(cmd, c) })
 
-	fmt.Printf("Starting scanorama daemon...\n")
+	_, _ = fmt.Fprintf(messages, "Starting scanorama daemon...\n")
 	// Start blocks until the daemon shuts down (SIGTERM/SIGINT) and has
 	// cleaned up, PID file included, so there is nothing left to check here.
-	err = d.Start()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error starting daemon: %v\n", err)
-		os.Exit(1)
+	if err := d.Start(); err != nil {
+		return fmt.Errorf("starting daemon: %w", err)
 	}
-	fmt.Println("Daemon stopped")
+	_, _ = fmt.Fprintln(messages, "Daemon stopped")
+	return nil
 }
 
 func runDaemonStop(cmd *cobra.Command, _ []string) {
@@ -407,10 +415,7 @@ func daemonLogPath(cfg *config.Config) string {
 
 // daemonLogDesc describes where the daemon logs, for messages.
 func daemonLogDesc(cfg *config.Config) string {
-	if p := daemonLogPath(cfg); p != "" {
-		return p
-	}
-	return logOutputStdout
+	return cmp.Or(strings.TrimSpace(cfg.Logging.Output), logOutputStdout)
 }
 
 // setupDaemonLogging opens path for the daemon's own logger and points the
