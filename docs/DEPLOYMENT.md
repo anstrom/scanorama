@@ -229,11 +229,50 @@ Settings can be given as environment variables named `SCANORAMA_<SECTION>_<KEY>`
 | `SCANORAMA_DB_NAME` | _(none)_ | Database name |
 | `SCANORAMA_DB_USER` | _(none)_ | Database username |
 | `SCANORAMA_DB_PASSWORD` | _(none)_ | Database password |
+| `SCANORAMA_DB_PASSWORD_FILE` | _(none)_ | File holding the database password, see [Password from a file](#password-from-a-file) |
 | `SCANORAMA_DB_SSLMODE` | `disable` | SSL mode (`disable`, `require`, `verify-ca`, `verify-full`) |
 | `SCANORAMA_DB_MAX_OPEN_CONNS` | `25` | Maximum open connections in pool |
 | `SCANORAMA_DB_MAX_IDLE_CONNS` | `5` | Maximum idle connections in pool |
 | `SCANORAMA_DB_CONN_MAX_LIFETIME` | `5m` | Maximum connection lifetime (Go duration) |
 | `SCANORAMA_DB_CONN_MAX_IDLE_TIME` | `5m` | Maximum idle connection time (Go duration) |
+
+#### Password from a file
+
+`SCANORAMA_DB_PASSWORD_FILE` keeps the password out of the process environment and the config file. The server reads
+the file when it loads its configuration and drops trailing whitespace, including the final newline.
+
+- Set either `SCANORAMA_DB_PASSWORD` or `SCANORAMA_DB_PASSWORD_FILE`. With both set, loading fails.
+- A non-empty `database.password` in the config file wins over either variable and a warning is logged. Remove the key,
+  or leave it `""`, to use the file.
+- A missing, unreadable or empty file fails the load, even when the config file has a password.
+
+With systemd, `LoadCredential=` hands the service a private copy of a root-owned file (systemd 247 or later). Create
+the source file, readable by root only:
+
+```sh
+sudo sh -c 'umask 077 && set -C && : > /etc/scanorama/db-password'
+sudoedit /etc/scanorama/db-password   # the password, nothing else
+```
+
+Run `sudo systemctl edit scanorama` and add:
+
+```ini
+[Service]
+LoadCredential=db-password:/etc/scanorama/db-password
+Environment=SCANORAMA_DB_PASSWORD_FILE=%d/db-password
+```
+
+`%d` is the unit's credentials directory. If your systemd does not know it, use
+`/run/credentials/scanorama.service/db-password`. Then restart with `sudo systemctl restart scanorama`.
+
+Only the service gets this variable. A `scanorama` command that you run yourself and that connects to the database,
+such as `scanorama apikeys`, needs a password variable of its own. The source file is readable by root only, so run
+such a command as root:
+
+```sh
+sudo env SCANORAMA_DB_PASSWORD_FILE=/etc/scanorama/db-password \
+  scanorama --config /etc/scanorama/config.yaml apikeys create --name "admin"
+```
 
 ### Daemon
 
@@ -642,7 +681,9 @@ origin refused` in the server log.
 
 Never store database passwords in world-readable files. Use:
 
-- Config file with `chmod 640` owned by the `scanorama` user, or
+- Config file with `chmod 640` owned by the `scanorama` user,
+- A file named by `SCANORAMA_DB_PASSWORD_FILE`, such as a systemd credential
+  ([Password from a file](#password-from-a-file)), or
 - Environment variables via a root-owned `EnvironmentFile` in the systemd unit.
 
 ### Rate Limiting

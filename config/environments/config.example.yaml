@@ -37,7 +37,14 @@ database:
   username: "scanorama"
 
   # Database password (REQUIRED - can also be set via SCANORAMA_DB_PASSWORD)
-  # For security, consider using environment variables instead
+  # A non-empty value here wins over the environment: remove the line or set ""
+  # to use a variable. To keep the password out of this file and the process
+  # environment, set SCANORAMA_DB_PASSWORD_FILE to a file that holds it
+  # (trailing whitespace is dropped). Setting both variables is an error, and so
+  # is a missing, unreadable or empty file. With systemd:
+  #   [Service]
+  #   LoadCredential=db-password:/etc/scanorama/db-password
+  #   Environment=SCANORAMA_DB_PASSWORD_FILE=%d/db-password
   password: "your_secure_password_here"
 
   # SSL mode (disable, require, verify-ca, verify-full, prefer)

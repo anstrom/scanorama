@@ -114,6 +114,7 @@ it or delete it. Leave the secret blank when editing to preserve it.
 | `SCANORAMA_DB_NAME` | string | *(empty)* | Database name (**required** — validation fails if empty) |
 | `SCANORAMA_DB_USER` | string | *(empty)* | Database username (**required**) |
 | `SCANORAMA_DB_PASSWORD` | string | *(empty)* | Database password |
+| `SCANORAMA_DB_PASSWORD_FILE` | string | *(empty)* | File holding the database password; not together with `SCANORAMA_DB_PASSWORD`. See [DEPLOYMENT.md](DEPLOYMENT.md#password-from-a-file) |
 | `SCANORAMA_DB_SSLMODE` | string | `disable` | SSL mode: `disable`, `require`, `verify-ca`, `verify-full` |
 | `SCANORAMA_DB_MAX_OPEN_CONNS` | int | `25` | Maximum number of open connections in the pool |
 | `SCANORAMA_DB_MAX_IDLE_CONNS` | int | `5` | Maximum number of idle connections in the pool |

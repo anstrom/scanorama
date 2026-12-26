@@ -556,13 +556,10 @@ func Load(path string) (*Config, error) {
 		}
 	}
 
-	overridden, err := resolveInvalidEnv(invalidEnv, func(c *Config) error { return unmarshal(data, c) })
-	if err != nil {
+	decode := func(c *Config) error { return unmarshal(data, c) }
+	if err := mergeEnv(path, config, fromEnv, invalidEnv, decode); err != nil {
 		return nil, fmt.Errorf("invalid environment variable: %w", err)
 	}
-	fromEnv, secretOverridden := resolveOIDCSecret(&config.API.OIDC, fromEnv)
-	overridden = append(overridden, secretOverridden...)
-	warnEnvOverridden(path, append(overridden, resolveEnv(fromEnv)...))
 
 	// Validate and normalize configuration (lowercasing, path cleaning, etc.).
 	// Warnings are non-fatal; only hard errors abort loading.
