@@ -67,10 +67,14 @@ func applyEnv(cfg *Config) ([]envSetting, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 			return
 		}
-		field.Set(value)
-		if field.Kind() == reflect.Slice {
+		switch {
+		case oidcSecretSources[key] != "":
+			// Stored after the file is read, see resolveOIDCSecret.
+		case field.Kind() == reflect.Slice:
 			// The JSON decoder writes into the backing array it finds.
 			field.Set(reflect.AppendSlice(reflect.MakeSlice(field.Type(), 0, value.Len()), value))
+		default:
+			field.Set(value)
 		}
 		settings = append(settings, envSetting{key: key, name: name, field: field, value: value})
 	})
@@ -104,7 +108,46 @@ func resolveEnv(settings []envSetting) []envSetting {
 	return overridden
 }
 
-// warnedEnvOverrides records the variables already reported per config file:
+// The two ways to give the OIDC client secret. A config may use only one.
+const (
+	oidcSecretKey     = "api.oidc.client_secret"
+	oidcSecretFileKey = "api.oidc.client_secret_file"
+)
+
+// oidcSecretSources maps each of them to the other.
+var oidcSecretSources = map[string]string{
+	oidcSecretKey:     oidcSecretFileKey,
+	oidcSecretFileKey: oidcSecretKey,
+}
+
+// resolveOIDCSecret runs after the config file has been decoded and before
+// resolveEnv. applyEnv leaves the two settings alone, so they hold what the
+// file says. When the file gives the secret either way, no variable for it
+// counts: the variables are left out of the returned settings, and the ones
+// that say something else are returned as overridden, under the key that is in
+// the file. Otherwise resolveEnv stores the variables. Both ways in the file,
+// or both in variables, stay for validation to reject.
+func resolveOIDCSecret(o *OIDCConfig, settings []envSetting) (rest, overridden []envSetting) {
+	inFile := map[string]string{oidcSecretKey: o.ClientSecret, oidcSecretFileKey: o.ClientSecretFile}
+	if o.ClientSecret == "" && o.ClientSecretFile == "" {
+		return settings, nil
+	}
+	for _, s := range settings {
+		other := oidcSecretSources[s.key]
+		switch {
+		case other == "":
+			rest = append(rest, s)
+		case inFile[s.key] == "":
+			s.key = other
+			overridden = append(overridden, s)
+		case inFile[s.key] != s.value.String():
+			overridden = append(overridden, s)
+		}
+	}
+	return rest, overridden
+}
+
+// warnedEnvOverrides records the variables already reported per config file and key:
 // the CLI loads the same file more than once per command.
 var warnedEnvOverrides sync.Map
 
@@ -113,7 +156,7 @@ var warnedEnvOverrides sync.Map
 // secret.
 func warnEnvOverridden(path string, overridden []envSetting) {
 	for _, s := range overridden {
-		if _, seen := warnedEnvOverrides.LoadOrStore(path+":"+s.name, struct{}{}); seen {
+		if _, seen := warnedEnvOverrides.LoadOrStore(path+":"+s.name+":"+s.key, struct{}{}); seen {
 			continue
 		}
 		slog.Warn("Environment variable has no effect: the config file sets another value; "+

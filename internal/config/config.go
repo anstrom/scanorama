@@ -662,7 +662,8 @@ func Load(path string) (*Config, error) {
 		}
 	}
 
-	warnEnvOverridden(path, resolveEnv(fromEnv))
+	fromEnv, secretOverridden := resolveOIDCSecret(&config.API.OIDC, fromEnv)
+	warnEnvOverridden(path, append(secretOverridden, resolveEnv(fromEnv)...))
 
 	// Validate and normalize configuration (lowercasing, path cleaning, etc.).
 	// Warnings are non-fatal; only hard errors abort loading.
