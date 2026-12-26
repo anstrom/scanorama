@@ -36,7 +36,9 @@ var (
 
 // QueueStats provides a snapshot of the current queue state.
 type QueueStats struct {
-	// QueueDepth is the number of scan requests currently waiting in the queue.
+	// QueueDepth is the number of jobs currently waiting in the in-memory
+	// queue. Most waiting scans are in the database instead; see
+	// services.ScanDispatcher.WaitingJobs.
 	QueueDepth int
 	// ActiveScans is the number of scans currently being executed by workers.
 	ActiveScans int
@@ -342,7 +344,6 @@ func (q *ScanQueue) rejectClosed() error {
 
 func (q *ScanQueue) recordSubmission(job Job) {
 	q.totalSubmitted.Add(1)
-	q.updateQueueDepthMetric()
 	logging.Debug("Job submitted to queue",
 		"job_id", job.ID(), "job_type", job.Type(), "queue_depth", len(q.queue))
 }
@@ -403,8 +404,6 @@ func (q *ScanQueue) worker(ctx context.Context, workerID int) {
 	logging.Debug("Queue worker started", "worker_id", workerID)
 
 	for job := range q.queue {
-		q.updateQueueDepthMetric()
-
 		// Check if context is cancelled before starting a new job.
 		select {
 		case <-ctx.Done():
@@ -527,14 +526,5 @@ func (q *ScanQueue) updateMetrics() {
 	m := metrics.GetGlobalMetrics()
 	if m != nil {
 		m.SetActiveScans(int(q.activeScans.Load()))
-	}
-	q.updateQueueDepthMetric()
-}
-
-// updateQueueDepthMetric pushes the current queue depth to Prometheus.
-func (q *ScanQueue) updateQueueDepthMetric() {
-	m := metrics.GetGlobalMetrics()
-	if m != nil {
-		m.SetScanQueueDepth(float64(len(q.queue)))
 	}
 }

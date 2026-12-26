@@ -34,6 +34,8 @@ func (r *stopTestRepo) ListQueuedScanIDs(context.Context, int) ([]uuid.UUID, err
 	return make([]uuid.UUID, 0), nil
 }
 
+func (r *stopTestRepo) CountQueuedScans(context.Context) (int, error) { return 0, nil }
+
 func (r *stopTestRepo) GetScan(_ context.Context, id uuid.UUID) (*db.Scan, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
