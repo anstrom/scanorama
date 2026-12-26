@@ -365,3 +365,22 @@ func TestDisplayScheduledJobDetailsJSON(t *testing.T) {
 		assert.Contains(t, output, "  ", "JSON output should be indented")
 	})
 }
+
+func TestScheduledJobTimesNameTheirZone(t *testing.T) {
+	zone := time.FixedZone("CEST", 2*60*60)
+	lastRun := time.Date(2026, 6, 1, 1, 30, 5, 0, time.UTC)
+	job := ScheduledJob{
+		Name: "daily", CronExpr: "0 4 * * *",
+		CreatedAt: time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC),
+		LastRun:   &lastRun,
+		NextRun:   time.Date(2026, 6, 2, 4, 0, 0, 0, zone),
+	}
+
+	details := captureStdout(t, func() { displayScheduledJobDetails(&job) })
+	assert.Contains(t, details, "Created: 2026-05-01 09:00:00 UTC\n")
+	assert.Contains(t, details, "Last Run: 2026-06-01 01:30:05 UTC\n")
+	assert.Contains(t, details, "Next Run: 2026-06-02 04:00:00 CEST\n")
+
+	list := captureStdout(t, func() { displayScheduledJobs([]ScheduledJob{job}) })
+	assert.Contains(t, list, "2026-06-02 04:00 CEST  2026-06-01 01:30 UTC")
+}
