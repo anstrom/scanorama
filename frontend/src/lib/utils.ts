@@ -162,11 +162,10 @@ export function validatePortSpec(spec: string): string | null {
 
   // Strip optional leading protocol prefix for the whole spec (T: or U:)
   // Individual tokens can also have T:/U: prefixes
-  const tokens = trimmed
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
-  if (tokens.length === 0) return "Port specification is required.";
+  const tokens = trimmed.split(",").map((t) => t.trim());
+  // nmap, and so the API, allows one trailing comma and no other empty entry.
+  if (tokens.length > 1 && tokens[tokens.length - 1] === "") tokens.pop();
+  if (tokens.includes("")) return "Empty port entry: remove the extra comma.";
 
   for (const raw of tokens) {
     // Strip per-token protocol prefix
