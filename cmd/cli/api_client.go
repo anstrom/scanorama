@@ -425,6 +425,25 @@ func unknownEffect(method string) string {
 	return ", so whether the request took effect is unknown"
 }
 
+// requireFields makes sure that the body is a JSON object with a value for each
+// of the named fields. Without them null, {} or {"error": ...} would decode as
+// an empty result.
+func requireFields(resp *APIResponse, names ...string) error {
+	if len(resp.Raw) == 0 {
+		return resp.unusable("is empty", nil)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(resp.Raw, &fields); err != nil {
+		return resp.unusable("is not a JSON object", err)
+	}
+	for _, name := range names {
+		if value := fields[name]; value == nil || string(value) == "null" {
+			return resp.unusable(fmt.Sprintf("has no %q value", name), nil)
+		}
+	}
+	return nil
+}
+
 // decodeBody unmarshals the whole response body into v.
 func decodeBody(resp *APIResponse, v interface{}) error {
 	if err := json.Unmarshal(resp.Raw, v); err != nil {

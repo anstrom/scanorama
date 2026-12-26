@@ -167,6 +167,10 @@ func runSmartScanSuggestions(_ *cobra.Command, _ []string) {
 		if err != nil {
 			return err
 		}
+		if err := requireFields(resp, "total_hosts"); err != nil {
+			return err
+		}
+
 		summary, err := unmarshalAs[SuggestionSummary](resp.Data)
 		if err != nil {
 			return fmt.Errorf("unexpected response format: %w", err)
@@ -212,6 +216,10 @@ func runSmartScanStage(_ *cobra.Command, args []string) {
 		if err != nil {
 			return err
 		}
+		if err := requireFields(resp, "stage"); err != nil {
+			return err
+		}
+
 		stage, err := unmarshalAs[ScanStage](resp.Data)
 		if err != nil {
 			return fmt.Errorf("unexpected response format: %w", err)
@@ -235,6 +243,10 @@ func runSmartScanTrigger(_ *cobra.Command, args []string) {
 		if err != nil {
 			return err
 		}
+		if err := requireFields(resp, "queued"); err != nil {
+			return err
+		}
+
 		return printTriggerResult(resp.Data)
 	}); err != nil {
 		os.Exit(1)
@@ -285,6 +297,10 @@ func runSmartScanTriggerBatch(_ *cobra.Command, _ []string) {
 		if err != nil {
 			return err
 		}
+		if err := requireFields(resp, "queued", "skipped"); err != nil {
+			return err
+		}
+
 		result, err := unmarshalAs[map[string]interface{}](resp.Data)
 		if err != nil {
 			return fmt.Errorf("unexpected response format: %w", err)
