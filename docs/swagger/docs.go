@@ -8153,7 +8153,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.\nReturns 400 when enabled network exclusions cover every target.\nReturns 400 when a CIDR target covers more than 65,536 addresses (an IPv4 /16 or IPv6 /112),\nor when all targets together do.",
+                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.\nReturns 400 when enabled network exclusions cover every target.\nReturns 400 when a CIDR or octet range target covers more than 65,536 addresses\n(an IPv4 /16 or IPv6 /112), or when all targets together do.",
                 "consumes": [
                     "application/json"
                 ],

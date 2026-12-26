@@ -30,8 +30,8 @@ const MaxTargetLength = 200
 // MaxTargetCount is the maximum number of targets allowed per scan.
 const MaxTargetCount = 100
 
-// MaxScanAddresses caps how many addresses one CIDR target, and all targets
-// of one scan together, may cover. It is 65,536: an IPv4 /16, the largest
+// MaxScanAddresses caps how many addresses one CIDR or octet range target, and
+// all targets of one scan together, may cover. It is 65,536: an IPv4 /16, the largest
 // network discovery accepts (maxNetworkSizeBits in internal/discovery), or
 // an IPv6 /112. The limit is counted in addresses rather than prefix bits
 // because discovery's /16 prefix applied to IPv6 would allow 2^112 addresses.
@@ -55,8 +55,13 @@ const (
 // interior hyphens, not starting or ending with a hyphen (RFC 1123).
 var hostnameLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?$`)
 
+// numericLabel matches a number or a numeric range. nmap expands four of them
+// joined by dots as an octet range, so they never form a hostname.
+var numericLabel = regexp.MustCompile(`^\d+(-\d+)?$`)
+
 // IsValidScanTarget reports whether s is an acceptable scan target:
-// a plain IP address, a CIDR range, or an RFC 1123 hostname.
+// a plain IP address, a CIDR range, an nmap octet range such as
+// 192.0.2.10-20, or an RFC 1123 hostname.
 func IsValidScanTarget(s string) bool {
 	if net.ParseIP(s) != nil {
 		return true
@@ -64,17 +69,56 @@ func IsValidScanTarget(s string) bool {
 	if _, _, err := net.ParseCIDR(s); err == nil {
 		return true
 	}
+	if _, ok := octetRangeSize(s); ok {
+		return true
+	}
 	// Hostname: dot-separated labels, total length ≤ 253.
 	s = strings.TrimRight(s, ".") // strip optional trailing dot
 	if s == "" || len(s) > 253 {
 		return false
 	}
+	numeric := true
 	for _, label := range strings.Split(s, ".") {
 		if !hostnameLabel.MatchString(label) {
 			return false
 		}
+		numeric = numeric && numericLabel.MatchString(label)
 	}
-	return true
+	return !numeric
+}
+
+// octetRangeSize returns how many addresses s covers when it is an nmap octet
+// range: four dot-separated parts, each an octet or a from-to range of octets
+// (10.0-3.0.1-254). ok is false for anything else.
+func octetRangeSize(s string) (size int, ok bool) {
+	parts := strings.Split(s, ".")
+	if len(parts) != net.IPv4len {
+		return 0, false
+	}
+	size = 1
+	for _, part := range parts {
+		from, to, isRange := strings.Cut(part, "-")
+		if !isRange {
+			to = from
+		}
+		first, firstOK := parseOctet(from)
+		last, lastOK := parseOctet(to)
+		if !firstOK || !lastOK || first > last {
+			return 0, false
+		}
+		size *= last - first + 1
+	}
+	return size, true
+}
+
+// parseOctet parses a decimal IPv4 octet. Like net.ParseIP it rejects leading
+// zeros, which some tools read as octal.
+func parseOctet(s string) (value int, ok bool) {
+	n, err := strconv.ParseUint(s, 10, 8)
+	if err != nil || strconv.FormatUint(n, 10) != s {
+		return 0, false
+	}
+	return int(n), true
 }
 
 // validScanTypes lists the scan-type values accepted by the service layer.
@@ -606,7 +650,7 @@ func validateScanInput(input db.CreateScanInput) error {
 		}
 		if !IsValidScanTarget(target) {
 			return errors.NewScanError(errors.CodeValidation,
-				fmt.Sprintf("target %d: %q is not a valid IP address, CIDR range, or hostname", i+1, target))
+				fmt.Sprintf("target %d: %q is not a valid IP address, octet range, CIDR, or hostname", i+1, target))
 		}
 	}
 
@@ -633,8 +677,8 @@ func validateScanInput(input db.CreateScanInput) error {
 	return nil
 }
 
-// ValidateTargetAddressCount rejects a CIDR target covering more than
-// MaxScanAddresses addresses, and targets that together cover more than
+// ValidateTargetAddressCount rejects a CIDR or octet range target covering more
+// than MaxScanAddresses addresses, and targets that together cover more than
 // MaxScanAddresses. Targets are assumed to be syntactically valid; an IP
 // address or hostname counts as one address.
 func ValidateTargetAddressCount(targets []string) error {
@@ -649,6 +693,11 @@ func ValidateTargetAddressCount(targets []string) error {
 					i+1, target, MaxScanAddresses, ipv4Bits-maxScanAddressBits, ipv6Bits-maxScanAddressBits)
 			}
 			count = 1 << hostBits
+		} else if size, ok := octetRangeSize(target); ok {
+			if size > MaxScanAddresses {
+				return fmt.Errorf("target %d: %q is too large (max %d addresses)", i+1, target, MaxScanAddresses)
+			}
+			count = size
 		}
 		total += count
 		if total > MaxScanAddresses {

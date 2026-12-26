@@ -34,6 +34,12 @@ func TestValidateTargetAddressCount(t *testing.T) {
 		{"a /16 plus one address is too many", []string{"10.0.0.0/16", "10.1.0.1"}, "in total"},
 		{"two /16s are too many", []string{"10.0.0.0/16", "10.1.0.0/16"}, "in total"},
 		{"IPv4 and IPv6 ranges add up", []string{"10.0.0.0/17", "fd00::/113", "fd00:1::/113"}, "in total"},
+		{"octet range below the limit", []string{"192.0.2.10-20"}, ""},
+		{"octet range at the limit", []string{"10.0.0-255.0-255"}, ""},
+		{"octet range just above the limit", []string{"10.0-1.0-255.0-255"}, "too large"},
+		{"octet range like a /8", []string{"10.0-255.0-255.0-255"}, "too large"},
+		{"octet range like the whole internet", []string{"0-255.0-255.0-255.0-255"}, "too large"},
+		{"octet ranges add up", []string{"10.0.0-255.0-255", "192.0.2.1-1"}, "in total"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,6 +50,58 @@ func TestValidateTargetAddressCount(t *testing.T) {
 			}
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+func TestOctetRangeSize(t *testing.T) {
+	tests := []struct {
+		target string
+		size   int
+		ok     bool
+	}{
+		{"192.0.2.10-20", 11, true},
+		{"192.0.2.7-7", 1, true},
+		{"10.0-3.0.1-254", 4 * 254, true},
+		{"0-255.0-255.0-255.0-255", 1 << 32, true},
+		{"192.0.2.20-10", 0, false},
+		{"192.0.2.0-256", 0, false},
+		{"192.0.2.01-10", 0, false},
+		{"192.0.2.1-", 0, false},
+		{"192.0.2.-9", 0, false},
+		{"192.0.2.1-2-3", 0, false},
+		{"192.0.1-2", 0, false},
+		{"192.0.2.1-2.3", 0, false},
+		{"host.example", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			size, ok := octetRangeSize(tt.target)
+			assert.Equal(t, tt.ok, ok)
+			assert.Equal(t, tt.size, size)
+		})
+	}
+}
+
+func TestIsValidScanTarget_NumericLabels(t *testing.T) {
+	tests := []struct {
+		target string
+		want   bool
+	}{
+		{"192.0.2.10-20", true},
+		{"10-20.lan", true},
+		{"1.2.3.example", true},
+		{"192-0-2-1.example", true},
+		{"192.0.2.0-300", false},
+		{"192.0.2.20-10", false},
+		{"192.0.2.256", false},
+		{"10.0-255.0-255.0-255.", false},
+		{"10.0-255.0-255", false},
+		{"1234", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			assert.Equal(t, tt.want, IsValidScanTarget(tt.target))
 		})
 	}
 }
@@ -65,7 +123,7 @@ func TestValidateTargetAddressCount_ManySmallTargets(t *testing.T) {
 }
 
 func TestValidateScanInput_RejectsOversizedTarget(t *testing.T) {
-	for _, target := range []string{"0.0.0.0/0", "10.0.0.0/8", "fd00::/64"} {
+	for _, target := range []string{"0.0.0.0/0", "10.0.0.0/8", "fd00::/64", "10.0-255.0-255.0-255"} {
 		t.Run(target, func(t *testing.T) {
 			in := validCreateInput()
 			in.Targets = []string{target}
