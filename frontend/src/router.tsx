@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 import { RootLayout } from "./components/layout/root-layout";
 import { MAIN_SCROLL_ID } from "./lib/scroll";
+import { textParam } from "./lib/url-state";
 import { HomePage } from "./routes/home";
 import { ScansPage } from "./routes/scans";
 import { HostsPage } from "./routes/hosts";
@@ -66,10 +67,15 @@ const hostsRoute = createRoute({
   validateSearch: hostsSearchSchema,
 });
 
+const networksSearchSchema = z.object({
+  network: z.string().uuid().optional().catch(undefined),
+});
+
 const networksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/networks",
   component: NetworksPage,
+  validateSearch: networksSearchSchema,
 });
 
 const exclusionsRoute = createRoute({
@@ -91,10 +97,16 @@ const discoveryRoute = createRoute({
   validateSearch: discoverySearchSchema,
 });
 
+const profilesSearchSchema = z.object({
+  // Profile IDs come from the profile name, so they are not UUIDs.
+  profile: textParam,
+});
+
 const profilesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/profiles",
   component: ProfilesPage,
+  validateSearch: profilesSearchSchema,
 });
 
 const schedulesRoute = createRoute({

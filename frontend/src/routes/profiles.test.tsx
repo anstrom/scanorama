@@ -1,10 +1,21 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createUrlState } from "../test/url-state";
 import { ProfilesPage } from "./profiles";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
+
+const url = createUrlState();
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-router")>();
+  return {
+    ...actual,
+    useNavigate: () => url.useNavigate(),
+    useSearch: () => url.useSearch(),
+  };
+});
 
 vi.mock("../api/hooks/use-profiles", () => ({
   useProfile: vi.fn(() => ({ data: undefined })),
@@ -54,7 +65,7 @@ vi.mock("../components/column-toggle", () => ({
   ),
 }));
 
-import { useProfile, useProfiles, useDeleteProfile, useProfileStats } from "../api/hooks/use-profiles";
+import { useCloneProfile, useProfile, useProfiles, useDeleteProfile, useProfileStats } from "../api/hooks/use-profiles";
 
 const mockUseProfiles = vi.mocked(useProfiles);
 const mockUseDeleteProfile = vi.mocked(useDeleteProfile);
@@ -123,6 +134,7 @@ function makeUseProfilesResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  url.reset();
   resetAuthForTests();
   mockUseProfiles.mockReturnValue(makeUseProfilesResult());
   vi.mocked(useProfile).mockReturnValue({ data: undefined } as ReturnType<typeof useProfile>);
@@ -619,6 +631,82 @@ describe("ProfilesPage — open drawer follows the server data", () => {
 
     const drawer = screen.getByRole("dialog", { name: "Profile details" });
     expect(within(drawer).getByText("Edited description")).toBeInTheDocument();
+  });
+});
+
+describe("ProfilesPage — linked profile", () => {
+  const drawer = () => screen.queryByRole("dialog", { name: "Profile details" });
+  const editor = () => screen.queryByRole("dialog", { name: "Profile Form" });
+
+  it("opens the profile in ?profile= that the table does not list", () => {
+    vi.mocked(useProfile).mockImplementation(((id?: string) => ({
+      data: id === "lab-only" ? { id, name: "Lab only" } : undefined,
+    })) as unknown as typeof useProfile);
+    render(<ProfilesPage />);
+    expect(drawer()).toBeNull();
+    act(() => void url.navigate({ to: "/profiles", search: { profile: "lab-only" } }));
+    expect(drawer()).toHaveTextContent("Lab only");
+  });
+
+  it("writes a clicked profile to the URL, and Back closes it", async () => {
+    render(<ProfilesPage />);
+    await userEvent.click(screen.getByText("Quick scan"));
+    expect(url.search).toEqual({ profile: "p1" });
+    act(() => url.back());
+    expect(drawer()).toBeNull();
+  });
+
+  it("opens a clone in the editor before any query has it, but only once", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    const clone = { ...mockProfiles[0], id: "p1-copy", name: "Quick scan (copy)" };
+    vi.mocked(useCloneProfile).mockReturnValue({
+      mutateAsync: vi.fn().mockResolvedValue(clone),
+      isPending: false,
+    } as unknown as ReturnType<typeof useCloneProfile>);
+    const { rerender } = render(<ProfilesPage />);
+    await userEvent.click(screen.getByText("Quick scan"));
+    await userEvent.click(within(drawer()!).getByRole("button", { name: "Clone" }));
+    await userEvent.keyboard("{Enter}");
+    expect(url.search).toEqual({ profile: "p1-copy" });
+    expect(drawer()).toHaveTextContent("Quick scan (copy)");
+    expect(editor()).toBeInTheDocument();
+
+    await userEvent.click(within(editor()!).getByRole("button"));
+    act(() => url.back());
+    mockUseProfiles.mockReturnValue(
+      makeUseProfilesResult({ data: { data: [clone], pagination: mockPagination } }),
+    );
+    rerender(<ProfilesPage />);
+    act(() => url.forward());
+    expect(drawer()).toHaveTextContent("Quick scan (copy)");
+    expect(editor()).toBeNull();
+  });
+});
+
+describe("ProfilesPage — clone that finishes late", () => {
+  it("opens neither the clone nor, later, its editor", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    const clone = { ...mockProfiles[0], id: "p1-copy", name: "Quick scan (copy)" };
+    let finish: (profile: typeof clone) => void = () => {};
+    vi.mocked(useCloneProfile).mockReturnValue({
+      mutateAsync: vi.fn(() => new Promise((resolve) => (finish = resolve))),
+      isPending: false,
+    } as unknown as ReturnType<typeof useCloneProfile>);
+    const { rerender } = render(<ProfilesPage />);
+    await userEvent.click(screen.getByText("Quick scan"));
+    await userEvent.click(screen.getByRole("button", { name: "Clone" }));
+    await userEvent.keyboard("{Enter}");
+    act(() => url.back());
+    await act(async () => finish(clone));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    mockUseProfiles.mockReturnValue(
+      makeUseProfilesResult({ data: { data: [clone], pagination: mockPagination } }),
+    );
+    rerender(<ProfilesPage />);
+    await userEvent.click(screen.getByText("Quick scan (copy)"));
+    expect(screen.getByRole("dialog", { name: "Profile details" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Profile Form" })).toBeNull();
   });
 });
 

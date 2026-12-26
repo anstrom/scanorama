@@ -1,8 +1,9 @@
 import { useScanDiff } from "../api/hooks/use-scan-diff";
+import { useOpenItem } from "../hooks/use-open-item";
 import { isBadRequest } from "../api/errors";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { ScanLine, GitCompare, Search } from "lucide-react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import type { SortOrder } from "../components/sort-header";
 import {
   DataTable,
@@ -149,10 +150,11 @@ export function ScansPage() {
   const [sortBy, setSortBy] = useState<ScanSortColumn>("created_at");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   // /scans?scan=<id> opens that scan's detail, e.g. from a host's scan history.
-  const search = useSearch({ strict: false }) as { scan?: string };
-  const [selectedScanId, setSelectedScanId] = useState<string | null>(
-    search.scan ?? null,
-  );
+  const {
+    openId: selectedScanId,
+    openItem: openScan,
+    closeItem: closeDetail,
+  } = useOpenItem("/scans");
   // The run-scan dialog: null when closed, else the targets to prefill
   // ("" for a blank dialog).
   const [runScanTargets, setRunScanTargets] = useState<string | null>(null);
@@ -256,16 +258,9 @@ export function ScansPage() {
     selectedScanId && !pageScan && !isLoading ? selectedScanId : "",
   );
 
-  const closeDetail = () => {
-    setSelectedScanId(null);
-    if (search.scan) {
-      void navigate({ to: "/scans", search: {}, replace: true });
-    }
-  };
-
   const { containerProps, isFocused, setFocusedIndex } = useTableKeyNav({
     items: scans,
-    onActivate: (scan) => setSelectedScanId(scan.id ?? null),
+    onActivate: (scan) => openScan(scan.id),
     onEscape: closeDetail,
   });
 
@@ -502,7 +497,7 @@ export function ScansPage() {
                       <tr
                         key={scan.id}
                         onClick={() => {
-                          setSelectedScanId(scan.id ?? null);
+                          openScan(scan.id);
                           setFocusedIndex(idx);
                         }}
                         className={cn(
@@ -592,6 +587,9 @@ export function ScansPage() {
         const liveScan = pageScan ?? (selectedScanId ? fetchedScan : null);
         return liveScan ? (
           <ScanDetailPanel
+            // Another scan starts with a fresh panel: no delete confirmation
+            // carries over.
+            key={liveScan.id}
             scan={liveScan}
             onClose={closeDetail}
             onScanAgain={(targets) => setRunScanTargets(targets.join(", "))}

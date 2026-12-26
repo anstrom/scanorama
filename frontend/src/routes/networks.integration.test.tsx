@@ -37,7 +37,7 @@ it("keeps a disabled network open in the panel and does not enable it on edit", 
   });
 
   const { Wrapper } = createQueryWrapper();
-  await renderWithRouter(<Wrapper><NetworksPage /></Wrapper>);
+  await renderWithRouter(<Wrapper><NetworksPage /></Wrapper>, { path: "/networks" });
   const user = userEvent.setup();
   await user.click((await screen.findByText("Lab")).closest("tr")!);
   const panel = within(screen.getByRole("dialog", { name: /network details/i }));

@@ -567,6 +567,19 @@ describe("useDeleteNetwork", () => {
     });
   });
 
+  it("drops the deleted network's cached details", async () => {
+    mockDelete.mockResolvedValue(okDelete());
+    const { result, queryClient, actHook } = renderHookWithQuery(() => useDeleteNetwork());
+    queryClient.setQueryDefaults(["networks"], { gcTime: Infinity });
+    queryClient.setQueryData(["networks", "net-1"], { id: "net-1" });
+    queryClient.setQueryData(["networks", "net-2"], { id: "net-2" });
+    await actHook(async () => {
+      await result.current.mutateAsync("net-1");
+    });
+    expect(queryClient.getQueryData(["networks", "net-1"])).toBeUndefined();
+    expect(queryClient.getQueryData(["networks", "net-2"])).toBeDefined();
+  });
+
   it("invalidates network and schedule queries on success", async () => {
     mockDelete.mockResolvedValue(okDelete());
     const { result, queryClient, actHook } = renderHookWithQuery(() =>

@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Plus, Pencil, Trash2, X, SlidersHorizontal, Copy } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
@@ -10,6 +10,7 @@ import { Skeleton, PaginationBar } from "../components";
 import { ProfileFormModal } from "../components/profile-form-modal";
 import { useCan } from "../lib/permissions";
 import { usePageClamp } from "../hooks/use-page-clamp";
+import { useOpenItem } from "../hooks/use-open-item";
 import { formatRelativeTime, formatAbsoluteTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 import { ColumnToggle } from "../components/column-toggle";
@@ -447,9 +448,19 @@ export function ProfilesPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sortBy, setSortBy] = useState("name");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
-  const [selectedProfile, setSelectedProfile] =
-    useState<ProfileResponse | null>(null);
-  const [editAfterFork, setEditAfterFork] = useState(false);
+  const { openId, openItem, closeItem } = useOpenItem("/profiles");
+  // A profile just forked opens in the editor, before any query has it.
+  const [forkedProfile, setForkedProfile] = useState<ProfileResponse | null>(
+    null,
+  );
+  const openFork = forkedProfile?.id === openId ? forkedProfile : null;
+  // Once the user leaves the fork, it opens like any other profile.
+  const openForkId = openFork?.id;
+  useEffect(() => {
+    if (!openForkId) return;
+    return () =>
+      setForkedProfile((prev) => (prev?.id === openForkId ? null : prev));
+  }, [openForkId]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const canCreate = useCan("POST", "/profiles");
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
@@ -507,12 +518,10 @@ export function ProfilesPage() {
 
   // The drawer shows the current server data, not the row as it was clicked.
   // The profile query covers a profile that an edit moved off this page.
-  const { data: fetchedProfile } = useProfile(selectedProfile?.id);
-  const openProfile: ProfileResponse | null = selectedProfile && (
-    fetchedProfile ??
-    profiles.find((p) => p.id === selectedProfile.id) ??
-    selectedProfile
-  );
+  const { data: fetchedProfile } = useProfile(openId);
+  const openProfile: ProfileResponse | null | undefined = openId
+    ? (fetchedProfile ?? profiles.find((p) => p.id === openId) ?? openFork)
+    : null;
 
   return (
     <div className="flex flex-col gap-4 h-full">
@@ -620,11 +629,11 @@ export function ProfilesPage() {
               profiles.map((profile) => (
                 <tr
                   key={profile.id}
-                  onClick={() => setSelectedProfile(profile)}
+                  onClick={() => openItem(profile.id)}
                   className={cn(
                     "border-b border-border cursor-pointer transition-colors",
                     "hover:bg-surface-raised",
-                    selectedProfile?.id === profile.id && "bg-accent/8",
+                    openId === profile.id && "bg-accent/8",
                   )}
                 >
                   <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">
@@ -687,9 +696,9 @@ export function ProfilesPage() {
         <ProfileDetailPanel
           key={openProfile.id}
           profile={openProfile}
-          onClose={() => { setSelectedProfile(null); setEditAfterFork(false); }}
-          onForked={(forked) => { setSelectedProfile(forked); setEditAfterFork(true); }}
-          initiallyEditing={editAfterFork}
+          onClose={closeItem}
+          onForked={(forked) => { if (openItem(forked.id)) setForkedProfile(forked); }}
+          initiallyEditing={openFork !== null}
         />
       )}
 

@@ -8,6 +8,9 @@ type NavigateOptions = {
   replace?: boolean;
 };
 
+// Pages that keep state in the URL. Navigating elsewhere leaves the state alone.
+const PAGES = ["/hosts", "/services", "/scans", "/networks", "/profiles"];
+
 /**
  * An in-memory stand-in for the router's search params and history, for page
  * tests that mock "@tanstack/react-router": `useSearch` follows `navigate`
@@ -25,7 +28,7 @@ export function createUrlState(initial: Search = {}) {
   };
 
   const navigate = vi.fn((opts: NavigateOptions) => {
-    if (opts.to && opts.to !== "/hosts" && opts.to !== "/services") {
+    if (opts.to && !PAGES.includes(opts.to)) {
       return Promise.resolve();
     }
     const prev = entries[index]!;

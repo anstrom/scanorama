@@ -6,18 +6,19 @@ vi.mock("../api/hooks/use-scan-diff", () => ({
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createUrlState } from "../test/url-state";
 import { ScansPage } from "./scans";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
-const mockNavigate = vi.fn();
-let mockSearch: { scan?: string } = {};
+const url = createUrlState();
+const mockNavigate = url.navigate;
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
     ...actual,
-    useNavigate: () => mockNavigate,
-    useSearch: () => mockSearch,
+    useNavigate: () => url.useNavigate(),
+    useSearch: () => url.useSearch(),
   };
 });
 
@@ -240,6 +241,7 @@ function makeUseProfileResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  url.reset();
   resetAuthForTests();
   vi.mocked(useScanDiff).mockReset();
   mockUseScans.mockReturnValue(makeUseScansResult());
@@ -531,20 +533,20 @@ describe("ScansPage", () => {
 
   // ── Deep link ────────────────────────────────────────────────
   it("opens the detail panel for the scan named in ?scan=", () => {
-    mockSearch = { scan: "scan-1" };
+    url.reset({ scan: "scan-1" });
     try {
       render(<ScansPage />);
       expect(
         screen.getByRole("dialog", { name: /scan details/i }),
       ).toBeInTheDocument();
     } finally {
-      mockSearch = {};
+      url.reset();
     }
   });
 
   it("fetches a ?scan= scan that is not on the current page", () => {
     const off = "99999999-9999-4999-8999-999999999999";
-    mockSearch = { scan: off };
+    url.reset({ scan: off });
     mockUseScan.mockImplementation(
       (id: string) =>
         ({
@@ -558,13 +560,13 @@ describe("ScansPage", () => {
         screen.getByRole("dialog", { name: /scan details/i }),
       ).toBeInTheDocument();
     } finally {
-      mockSearch = {};
+      url.reset();
     }
   });
 
   it("opens a linked automatic scan the default filter leaves off the page", () => {
     const auto = "88888888-8888-4888-8888-888888888888";
-    mockSearch = { scan: auto };
+    url.reset({ scan: auto });
     mockUseScan.mockImplementation(
       (id: string) =>
         ({
@@ -583,22 +585,22 @@ describe("ScansPage", () => {
       const dialog = screen.getByRole("dialog", { name: /scan details/i });
       expect(within(dialog).getByText("Smart Scan: 10.0.0.9")).toBeInTheDocument();
     } finally {
-      mockSearch = {};
+      url.reset();
     }
   });
 
   it("does not fetch a scan that is on the current page", () => {
-    mockSearch = { scan: "scan-1" };
+    url.reset({ scan: "scan-1" });
     try {
       render(<ScansPage />);
       expect(mockUseScan).not.toHaveBeenCalledWith("scan-1");
     } finally {
-      mockSearch = {};
+      url.reset();
     }
   });
 
   it("clears ?scan= when the detail panel closes", async () => {
-    mockSearch = { scan: "scan-1" };
+    url.reset({ scan: "scan-1" });
     try {
       render(<ScansPage />);
       const dialog = screen.getByRole("dialog", { name: /scan details/i });
@@ -608,11 +610,34 @@ describe("ScansPage", () => {
       expect(mockNavigate).toHaveBeenCalledWith({
         to: "/scans",
         search: {},
-        replace: true,
+        resetScroll: false,
       });
+      expect(screen.queryByRole("dialog", { name: /scan details/i })).toBeNull();
     } finally {
-      mockSearch = {};
+      url.reset();
     }
+  });
+
+  it("opens a scan linked to while another one is open", async () => {
+    render(<ScansPage />);
+    act(() => void url.navigate({ to: "/scans", search: { scan: "scan-1" } }));
+    const details = () => screen.getByRole("dialog", { name: /scan details/i });
+    await userEvent.click(within(details()).getByRole("button", { name: /delete/i }));
+    const confirm = { name: /confirm|yes/i };
+    expect(within(details()).getByRole("button", confirm)).toBeInTheDocument();
+    const first = details().textContent;
+    act(() => void url.navigate({ to: "/scans", search: { scan: "scan-4" } }));
+    expect(details().textContent).not.toBe(first);
+    // The first scan's delete confirmation does not carry over.
+    expect(within(details()).queryByRole("button", confirm)).toBeNull();
+  });
+
+  it("writes a clicked scan to the URL, and Back closes it", async () => {
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    expect(url.search).toEqual({ scan: "scan-1" });
+    act(() => url.back());
+    expect(screen.queryByRole("dialog", { name: /scan details/i })).toBeNull();
   });
 
   it("opens no detail panel without ?scan=", () => {
@@ -1236,7 +1261,7 @@ describe("ScansPage", () => {
         mutateAsync: vi.fn().mockResolvedValue(undefined),
         isPending: false,
       } as unknown as ReturnType<typeof useDeleteScan>);
-      mockSearch = { scan: "scan-1" };
+      url.reset({ scan: "scan-1" });
       try {
         render(<ScansPage />);
         await userEvent.click(scanCheckboxes()[0]);
@@ -1250,12 +1275,12 @@ describe("ScansPage", () => {
           await screen.findByRole("button", { name: "New scan" }),
         ).toBeInTheDocument();
       } finally {
-        mockSearch = {};
+        url.reset();
       }
     });
 
     it("offers Rescan targets on a finished scan, prefilled with its targets", async () => {
-      mockSearch = { scan: "scan-1" };
+      url.reset({ scan: "scan-1" });
       try {
         render(<ScansPage />);
         const dialog = screen.getByRole("dialog", { name: /scan details/i });
@@ -1266,13 +1291,15 @@ describe("ScansPage", () => {
           "192.168.1.0/24",
         );
       } finally {
-        mockSearch = {};
+        url.reset();
       }
     });
   });
 
   describe("Compare button", () => {
-    beforeEach(() => mockNavigate.mockClear());
+    beforeEach(() => {
+      mockNavigate.mockClear();
+    });
 
     it("does not show Compare button initially", () => {
       render(<ScansPage />);
@@ -1368,12 +1395,12 @@ describe("ScansPage", () => {
 
 describe("ScansPage per role", () => {
   afterEach(() => {
-    mockSearch = {};
+    url.reset();
   });
 
   it("shows a reader no New scan and no write actions on a scan", () => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
-    mockSearch = { scan: "scan-1" };
+    url.reset({ scan: "scan-1" });
     render(<ScansPage />);
     expect(
       screen.queryByRole("button", { name: "New scan" }),
@@ -1407,7 +1434,7 @@ describe("ScansPage per role", () => {
 
   it("shows an operator New scan, Rescan targets and Delete", () => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
-    mockSearch = { scan: "scan-1" };
+    url.reset({ scan: "scan-1" });
     render(<ScansPage />);
     expect(screen.getByRole("button", { name: "New scan" })).toBeInTheDocument();
     const dialog = screen.getByRole("dialog", { name: /scan details/i });

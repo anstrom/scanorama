@@ -9,6 +9,7 @@ import { AddNetworkModal } from "../components/add-network-modal";
 import { formatRelativeTime, cn } from "../lib/utils";
 import { useCan } from "../lib/permissions";
 import { usePageClamp } from "../hooks/use-page-clamp";
+import { useOpenItem } from "../hooks/use-open-item";
 import {
   DISCOVERY_METHOD_LABELS,
   type NetworkResponse,
@@ -29,10 +30,9 @@ export function NetworksPage() {
   const [debouncedName, setDebouncedName] = useState("");
   const [sortBy, setSortBy] = useState("cidr");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
-  const [selectedNetwork, setSelectedNetwork] =
-    useState<NetworkResponse | null>(null);
+  const { openId, openItem, closeItem } = useOpenItem("/networks");
   const [showAddNetwork, setShowAddNetwork] = useState(false);
-  const { data: networkDetails } = useNetwork(selectedNetwork?.id ?? "");
+  const { data: networkDetails } = useNetwork(openId ?? "");
   const canAddNetwork = useCan("POST", "/networks");
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -82,6 +82,12 @@ export function NetworksPage() {
       return sortOrder === "asc" ? cmp : -cmp;
     });
   }, [data, sortBy, sortOrder]);
+
+  // The detail query covers networks the table leaves out: inactive ones, and
+  // those on another page.
+  const selectedNetwork: NetworkResponse | undefined = openId
+    ? (networkDetails ?? data?.data?.find((row) => row.id === openId))
+    : undefined;
 
   function handleShowInactiveChange(checked: boolean) {
     setShowInactive(checked);
@@ -193,14 +199,12 @@ export function NetworksPage() {
                   <tr
                     key={network.id}
                     onClick={() =>
-                      setSelectedNetwork(
-                        selectedNetwork?.id === network.id ? null : network,
-                      )
+                      openItem(openId === network.id ? undefined : network.id)
                     }
                     className={cn(
                       "border-b border-border cursor-pointer transition-colors",
                       "hover:bg-surface-raised",
-                      selectedNetwork?.id === network.id && "bg-accent/8",
+                      openId === network.id && "bg-accent/8",
                     )}
                   >
                     <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">
@@ -261,13 +265,11 @@ export function NetworksPage() {
       {/* Network detail panel */}
       {selectedNetwork && (
         <NetworkDetailPanel
-          // The detail query includes inactive networks even when the table
-          // filters them out.
-          network={
-            networkDetails ?? data?.data?.find((row) => row.id === selectedNetwork.id) ??
-            selectedNetwork
-          }
-          onClose={() => setSelectedNetwork(null)}
+          // Another network starts with a fresh panel: no form or delete
+          // confirmation carries over.
+          key={openId}
+          network={selectedNetwork}
+          onClose={closeItem}
         />
       )}
 
