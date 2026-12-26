@@ -11,7 +11,8 @@ import { useToast } from "../../components/toast-provider";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
 import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
 import { useCan } from "../../lib/permissions";
-import { formatRelativeTime } from "../../lib/utils";
+import { formatRelativeTime, shownPageCount } from "../../lib/utils";
+import { usePageClamp } from "../../hooks/use-page-clamp";
 import {
   DISCOVERY_METHOD_LABELS,
   type DiscoveryJobResponse,
@@ -32,12 +33,14 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
   const [page, setPage] = useState(1);
   const { toast } = useToast();
 
-  const { data, isLoading, isError } = useNetworkDiscoveryJobs(network.id ?? "", {
+  const { data, isLoading, isFetching, isError } = useNetworkDiscoveryJobs(network.id ?? "", {
     page,
     page_size: 10,
   });
+  usePageClamp(page, setPage, { data, isFetching });
   const jobs = data?.data ?? [];
   const totalPages = data?.pagination?.total_pages ?? 1;
+  const shownPages = shownPageCount(page, totalPages, isError);
 
   const canDiscover = useCan("POST", `/networks/${network.id ?? ""}/discover`);
   const canRerun = useCan("POST", "/discovery");
@@ -195,11 +198,11 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
           </div>
         )}
 
-        {!isLoading && totalPages > 1 && (
+        {!isLoading && shownPages > 1 && (
           <div className="mt-3">
             <PaginationBar
               page={page}
-              totalPages={totalPages}
+              totalPages={shownPages}
               onPrev={() => setPage((p) => Math.max(1, p - 1))}
               onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
             />

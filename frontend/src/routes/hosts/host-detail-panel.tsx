@@ -31,7 +31,8 @@ import { useHostNetworks } from "../../api/hooks/use-host-networks";
 import { useHostDuplicates } from "../../api/hooks/use-host-dhcp-identity";
 import { useToast } from "../../components/toast-provider";
 import { StatusBadge, Skeleton } from "../../components";
-import { formatRelativeTime } from "../../lib/utils";
+import { formatRelativeTime, shownPageCount } from "../../lib/utils";
+import { usePageClamp } from "../../hooks/use-page-clamp";
 import { cn, formatTargets } from "../../lib/utils";
 import { useCan } from "../../lib/permissions";
 import { TagInput } from "../../components/tag-input";
@@ -197,10 +198,20 @@ export function HostDetailPanel({
     data: hostScansData,
     isLoading: hostScansLoading,
     isError: hostScansError,
+    isFetching: hostScansFetching,
   } = useHostScans(host.id ?? "", {
     page: scanHistoryPage,
     page_size: SCAN_HISTORY_PAGE_SIZE,
   });
+  usePageClamp(scanHistoryPage, setScanHistoryPage, {
+    data: hostScansData,
+    isFetching: hostScansFetching,
+  });
+  const scanHistoryPages = shownPageCount(
+    scanHistoryPage,
+    hostScansData?.pagination?.total_pages ?? 1,
+    hostScansError,
+  );
   const { data: memberships } = useHostNetworks(host.id ?? "");
 
   // Smart Scan
@@ -905,7 +916,7 @@ export function HostDetailPanel({
 
             {/* Pagination */}
             {!hostScansLoading &&
-              (hostScansData?.pagination?.total_pages ?? 0) > 1 && (
+              scanHistoryPages > 1 && (
                 <div className="flex justify-between items-center mt-2 pt-2">
                   <button
                     type="button"
@@ -918,15 +929,11 @@ export function HostDetailPanel({
                     ← Prev
                   </button>
                   <span className="text-xs text-text-muted">
-                    {scanHistoryPage} /{" "}
-                    {hostScansData?.pagination?.total_pages ?? 1}
+                    {scanHistoryPage} / {scanHistoryPages}
                   </span>
                   <button
                     type="button"
-                    disabled={
-                      scanHistoryPage >=
-                      (hostScansData?.pagination?.total_pages ?? 1)
-                    }
+                    disabled={scanHistoryPage >= scanHistoryPages}
                     onClick={() => setScanHistoryPage((p) => p + 1)}
                     className="text-xs text-text-muted hover:text-text-primary disabled:opacity-40"
                   >

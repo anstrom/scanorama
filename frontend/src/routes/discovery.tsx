@@ -26,7 +26,8 @@ import {
   UNPRIVILEGED_DISCOVERY_HINT,
 } from "../components/discovery-unprivileged-note";
 import { useCan } from "../lib/permissions";
-import { formatRelativeTime } from "../lib/utils";
+import { formatRelativeTime, shownPageCount } from "../lib/utils";
+import { usePageClamp } from "../hooks/use-page-clamp";
 import { cn } from "../lib/utils";
 import type { components } from "../api/types";
 
@@ -634,11 +635,13 @@ export function DiscoveryPage() {
   const [compareRunB, setCompareRunB] = useState("");
 
   const queryParams = { page, page_size: PAGE_SIZE };
-  const { data, isLoading, isError } = useDiscoveryJobs(queryParams);
+  const { data, isLoading, isFetching, isError } = useDiscoveryJobs(queryParams);
+  usePageClamp(page, setPage, { data, isFetching });
 
   const jobs = data?.data ?? [];
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
+  const shownPages = shownPageCount(page, totalPages, isError);
 
   const { mutate: startDiscovery } = useStartDiscovery();
   const { mutate: stopDiscovery } = useStopDiscovery();
@@ -847,11 +850,11 @@ export function DiscoveryPage() {
           </div>
 
           {/* Pagination */}
-          {!isLoading && jobs.length > 0 && totalPages > 1 && (
+          {!isLoading && shownPages > 1 && (
             <div className="px-4 pb-3">
               <PaginationBar
                 page={page}
-                totalPages={totalPages}
+                totalPages={shownPages}
                 onPrev={() => setPage((p) => Math.max(1, p - 1))}
                 onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
               />

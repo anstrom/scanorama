@@ -14,7 +14,8 @@ import { DiscoveryJobError } from "../../components/discovery-job-error";
 import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
 import { useToast } from "../../components/toast-provider";
 import { useCan } from "../../lib/permissions";
-import { formatRelativeTime, cn } from "../../lib/utils";
+import { formatRelativeTime, shownPageCount, cn } from "../../lib/utils";
+import { usePageClamp } from "../../hooks/use-page-clamp";
 import {
   DISCOVERY_METHOD_LABELS,
   DISCOVERY_PAGE_SIZE,
@@ -35,10 +36,12 @@ export function DiscoverySection() {
   const canWriteDiscovery = useCan("POST", "/discovery");
 
   const queryParams = { page, page_size: DISCOVERY_PAGE_SIZE };
-  const { data, isLoading, isError } = useDiscoveryJobs(queryParams);
+  const { data, isLoading, isFetching, isError } = useDiscoveryJobs(queryParams);
+  usePageClamp(page, setPage, { data, isFetching });
 
   const jobs = data?.data ?? [];
   const totalPages = data?.pagination?.total_pages ?? 1;
+  const shownPages = shownPageCount(page, totalPages, isError);
 
   const { mutate: startDiscovery } = useStartDiscovery();
   const { mutate: stopDiscovery } = useStopDiscovery();
@@ -244,11 +247,11 @@ export function DiscoverySection() {
             </table>
           </div>
 
-          {!isLoading && jobs.length > 0 && totalPages > 1 && (
+          {!isLoading && shownPages > 1 && (
             <div className="px-4 pb-3">
               <PaginationBar
                 page={page}
-                totalPages={totalPages}
+                totalPages={shownPages}
                 onPrev={() => setPage((p) => Math.max(1, p - 1))}
                 onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
               />

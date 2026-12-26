@@ -8,7 +8,7 @@ import type { NetworkSortColumn } from "../api/hooks/use-networks";
 import { PaginationBar } from "../components";
 import { TableMessage } from "../components/data-table";
 import { AddNetworkModal } from "../components/add-network-modal";
-import { formatRelativeTime, cn } from "../lib/utils";
+import { formatRelativeTime, shownPageCount, cn } from "../lib/utils";
 import { useCan } from "../lib/permissions";
 import { usePageClamp } from "../hooks/use-page-clamp";
 import { useOpenItem } from "../hooks/use-open-item";
@@ -74,6 +74,7 @@ export function NetworksPage() {
   usePageClamp(page, setPage, { data, isFetching });
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
+  const shownPages = shownPageCount(page, totalPages, isError);
 
   // The server sorts, so the order spans all pages.
   const sortedNetworks = data?.data ?? [];
@@ -242,10 +243,10 @@ export function NetworksPage() {
         </div>
 
         {/* Pagination */}
-        {!isLoading && sortedNetworks.length > 0 && totalPages > 1 && (
+        {!isLoading && shownPages > 1 && (
           <PaginationBar
             page={page}
-            totalPages={totalPages}
+            totalPages={shownPages}
             onPrev={() => setPage((p) => Math.max(1, p - 1))}
             onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
           />

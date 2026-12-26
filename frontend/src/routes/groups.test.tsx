@@ -25,9 +25,15 @@ vi.mock("../components", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../components")>();
   return {
     ...actual,
-    PaginationBar: ({ page, totalPages, onNext }: { page: number; totalPages: number; onNext: () => void }) => (
+    PaginationBar: ({ page, totalPages, onPrev, onNext }: {
+      page: number;
+      totalPages: number;
+      onPrev: () => void;
+      onNext: () => void;
+    }) => (
       <div>
         {`Page ${page} of ${totalPages}`}
+        <button onClick={onPrev}>Previous page</button>
         <button onClick={onNext}>Next page</button>
       </div>
     ),
@@ -251,6 +257,25 @@ describe("GroupsPage — detail panel", () => {
     const panel = screen.getByRole("dialog", { name: /group details/i });
     expect(within(panel).getByText("Failed to load members.")).toBeInTheDocument();
     expect(within(panel).queryByText("No members in this group.")).not.toBeInTheDocument();
+  });
+
+  it("keeps Previous usable when a later member page fails", async () => {
+    mockUseGroupMembers.mockImplementation((_id, params) =>
+      (params?.page ?? 1) === 1
+        ? makeUseGroupMembersResult({
+            data: { data: mockMembers, pagination: { total_pages: 2, total: 40 } },
+          })
+        : makeUseGroupMembersResult({ data: undefined, isError: true }),
+    );
+    render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /group details/i });
+    await userEvent.click(within(panel).getByRole("button", { name: "Next page" }));
+    expect(within(panel).getByText("Failed to load members.")).toBeInTheDocument();
+    expect(within(panel).getByText("Page 2 of 2")).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Previous page" }));
+    expect(within(panel).getByText("192.168.1.1")).toBeInTheDocument();
   });
 
   it("asks the API to search the full membership from page one", async () => {

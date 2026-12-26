@@ -761,6 +761,27 @@ describe("ProfilesPage — failed load", () => {
     expect(screen.queryByText("No profiles found.")).not.toBeInTheDocument();
   });
 
+  it("keeps Previous usable when a later page fails", async () => {
+    mockUseProfiles.mockImplementation((params) =>
+      (params?.page ?? 1) === 1
+        ? makeUseProfilesResult({
+            data: {
+              data: mockProfiles,
+              pagination: { page: 1, page_size: 25, total_items: 50, total_pages: 2 },
+            },
+          })
+        : makeUseProfilesResult({ data: undefined, isError: true }),
+    );
+    render(<ProfilesPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Failed to load profiles.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(screen.getAllByText("Quick scan")[0]).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load profiles.")).not.toBeInTheDocument();
+  });
+
   it("keeps the loaded rows when a refetch fails", () => {
     mockUseProfiles.mockReturnValue(makeUseProfilesResult({ isError: true }));
     render(<ProfilesPage />);

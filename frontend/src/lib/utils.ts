@@ -5,6 +5,12 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+// The page count for a pagination bar. A later page that failed to load has no
+// total, so count up to the open page: Previous stays usable.
+export function shownPageCount(page: number, totalPages: number, isError: boolean): number {
+  return isError ? Math.max(page, totalPages) : totalPages;
+}
+
 const SECS_MINUTE = 60;
 const SECS_HOUR = 3600;
 const SECS_DAY = 86400;

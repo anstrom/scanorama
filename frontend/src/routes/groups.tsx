@@ -5,7 +5,7 @@ import { Button } from "../components/button";
 import { DetailDrawer } from "../components/detail-drawer";
 import { StatusBadge, Skeleton, PaginationBar } from "../components";
 import { TableMessage } from "../components/data-table";
-import { formatRelativeTime, cn } from "../lib/utils";
+import { formatRelativeTime, shownPageCount, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { useCan } from "../lib/permissions";
 import {
@@ -215,6 +215,7 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
   const membersLoading = isLoading || (isFetching && members.length === 0);
   const totalMemberPages = membersData?.pagination?.total_pages ?? 0;
   const lastMemberPage = Math.max(1, totalMemberPages);
+  const shownMemberPages = shownPageCount(memberPage, totalMemberPages, isError);
   if (membersData && !isFetching && memberPage > lastMemberPage) {
     setMemberPage(lastMemberPage);
   }
@@ -373,10 +374,10 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
               </div>
             )}
 
-            {!membersLoading && totalMemberPages > 1 && (
+            {!membersLoading && shownMemberPages > 1 && (
               <PaginationBar
                 page={memberPage}
-                totalPages={totalMemberPages}
+                totalPages={shownMemberPages}
                 onPrev={() => setMemberPage((p) => Math.max(1, p - 1))}
                 onNext={() => setMemberPage((p) => Math.min(totalMemberPages, p + 1))}
                 className="mt-3"
