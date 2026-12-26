@@ -13,6 +13,7 @@ import {
 import { useToast } from "./toast-provider";
 import { cidrTooLargeToScan, cn } from "../lib/utils";
 import {
+  selectedOwners,
   smartBatchMessage,
   smartBlocker,
   smartScopeFor,
@@ -36,6 +37,7 @@ export const MAX_SCAN_TARGETS = 100;
 export interface RunScanModalProps {
   /** Pre-fill the target field (e.g. a host IP from the Hosts page). */
   initialTarget?: string;
+  targetHostIDs?: Record<string, string>;
   /**
    * Pre-set targets for bulk scanning (e.g. IPs from a multi-host selection).
    * When provided the target source section is hidden and these IPs are used
@@ -54,6 +56,7 @@ export interface RunScanModalProps {
 export function RunScanModal({
   initialTarget = "",
   initialTargets,
+  targetHostIDs,
   onClose,
   onSubmitted,
 }: RunScanModalProps) {
@@ -134,7 +137,9 @@ export function RunScanModal({
     }
     try {
       const result = await triggerBatch({
-        network_cidr: smartCidr,
+        ...(targetHostIDs?.[smartCidr]
+          ? { host_ids: [targetHostIDs[smartCidr]] }
+          : { network_cidr: smartCidr }),
         ...(scanHow.excludeSlow && { exclude_slow: true }),
       });
       toast.success(smartBatchMessage(result));
@@ -221,7 +226,10 @@ export function RunScanModal({
 
     let result: Awaited<ReturnType<typeof createScan>> | undefined;
     try {
+      // An editable host target may have been replaced or joined by plain addresses.
+      const bindings = selectedOwners(effectiveTargets, targetHostIDs);
       result = await createScan({
+        ...(bindings && { target_host_ids: bindings }),
         name: scanName,
         targets: effectiveTargets,
         ...scanHow.settings(),
