@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertCircle,
+  Copy,
   Link2,
   Plus,
   Trash2,
@@ -267,12 +268,75 @@ function WebhookRow({
   );
 }
 
+/**
+ * Shows the secret the server generated for a new webhook. Only the create
+ * response carries it, so it cannot be read again after this is closed.
+ */
+function GeneratedSecret({ secret, onClose }: { secret: string; onClose: () => void }) {
+  const { toast } = useToast();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  async function handleCopy() {
+    if (await copyFrom(inputRef.current, secret)) {
+      toast.success("Secret copied.");
+    } else {
+      toast.error("Could not copy the secret. Select it and copy it yourself.");
+    }
+  }
+
+  return (
+    <div className="border-t border-border bg-surface-raised/20 px-4 py-4 space-y-3">
+      <p role="status" className="text-xs text-text-secondary">
+        Webhook created. Copy its signing secret now: it is not shown again, and the receiver
+        needs it to verify deliveries.
+      </p>
+      <div className="flex items-center gap-2">
+        <input
+          ref={inputRef}
+          type="text"
+          readOnly
+          value={secret}
+          aria-label="Webhook secret"
+          onFocus={(e) => e.target.select()}
+          className={cn(
+            "flex-1 min-w-0 px-2 py-1.5 text-xs font-mono rounded border border-border",
+            "bg-surface text-text-primary",
+            "focus:outline-none focus:ring-1 focus:ring-border",
+          )}
+        />
+        <Button
+          variant="secondary"
+          onClick={() => void handleCopy()}
+          icon={<Copy className="h-3 w-3" />}
+        >
+          Copy
+        </Button>
+        <Button onClick={onClose}>Done</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Copies text shown in an input; reports whether it worked. */
+async function copyFrom(input: HTMLInputElement | null, text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Browsers offer the Clipboard API only over HTTPS and on localhost;
+    // copying the selected text also works over plain HTTP.
+    input?.select();
+    return document.execCommand?.("copy") ?? false;
+  }
+}
+
 function AddWebhookForm({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
   const [url, setUrl] = useState("");
   const [secret, setSecret] = useState("");
   const [selectedEvents, setSelectedEvents] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [generatedSecret, setGeneratedSecret] = useState<string | null>(null);
   const { mutateAsync: createWebhook, isPending } = useCreateWebhook();
 
   function toggleEvent(value: string) {
@@ -293,12 +357,21 @@ function AddWebhookForm({ onClose }: { onClose: () => void }) {
       return;
     }
     try {
-      await createWebhook({ url: url.trim(), secret: secret.trim() || undefined, events: selectedEvents });
+      const ownSecret = secret.trim() || undefined;
+      const created = await createWebhook({ url: url.trim(), secret: ownSecret, events: selectedEvents });
+      if (!ownSecret && created?.secret) {
+        setGeneratedSecret(created.secret);
+        return;
+      }
       toast.success("Webhook created.");
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create webhook.");
     }
+  }
+
+  if (generatedSecret) {
+    return <GeneratedSecret secret={generatedSecret} onClose={onClose} />;
   }
 
   return (
@@ -375,7 +448,8 @@ function AddWebhookForm({ onClose }: { onClose: () => void }) {
           <Button type="submit" loading={isPending} icon={<Plus className="h-3 w-3" />}>
             Create Webhook
           </Button>
-          <Button type="button" variant="secondary" onClick={onClose}>
+          {/* Closing while the request runs would drop the generated secret. */}
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>
         </div>
