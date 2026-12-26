@@ -103,6 +103,33 @@ func TestRemoveTags_StoredSpellings(t *testing.T) {
 	assert.Equal(t, pq.StringArray{"keep"}, stored)
 }
 
+// Tags differ by more than their case, for assistants as for the web UI.
+func TestTags_CaseIgnored(t *testing.T) {
+	database, handler := liveAPI(t)
+	ctx := context.Background()
+	id := uuid.New()
+	_, err := database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address, tags) VALUES ($1, $2, $3)`,
+		id, "192.0.2.12", pq.Array([]string{"keep"}))
+	require.NoError(t, err)
+	storedTags := func() pq.StringArray {
+		var stored pq.StringArray
+		require.NoError(t, database.QueryRowContext(ctx, `SELECT tags FROM hosts WHERE id = $1`, id).Scan(&stored))
+		return stored
+	}
+
+	cs := connect(t, handler, Options{AllowWrites: true})
+	withNotice(t, call(t, cs, "add_tags", map[string]any{
+		"host_id": id.String(), "tags": []any{"Media", "MEDIA", "Keep"},
+	}))
+	assert.ElementsMatch(t, []string{"keep", "media"}, storedTags())
+
+	out := withNotice(t, call(t, cs, "remove_tags", map[string]any{"host_id": id.String(), "tags": []any{"Media"}}))
+	lists, ok := out["user_supplied"].(map[string]any)
+	require.True(t, ok, "the result lists what was removed")
+	assert.Equal(t, []any{removedTag("media", 1)}, lists["removed"])
+	assert.Equal(t, pq.StringArray{"keep"}, storedTags())
+}
+
 func TestNetworkSummary_DisabledNetworks(t *testing.T) {
 	database, handler := liveAPI(t)
 	_, err := database.ExecContext(context.Background(), `INSERT INTO networks
