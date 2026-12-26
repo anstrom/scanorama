@@ -206,7 +206,7 @@ func (h *PrivateCatalogHandler) Confirm(w http.ResponseWriter, r *http.Request) 
 
 func writePrivateCatalogParseError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errRequestBodyTooLarge) {
-		writeError(w, r, http.StatusRequestEntityTooLarge, errRequestBodyTooLarge)
+		writeError(w, r, http.StatusRequestEntityTooLarge, requestBodyTooLarge(maxRequestBodySize(r)))
 		return
 	}
 	writeError(w, r, http.StatusBadRequest, errors.New("provide one JSON object matching the request schema"))

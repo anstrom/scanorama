@@ -191,7 +191,7 @@ api:
   rate_limit_requests: 300
   rate_limit_window: 1m
   request_timeout: 30s
-  max_request_size: 1048576  # 1 MB
+  max_request_size: 10485760  # 10 MB
   tls:
     enabled: false
     cert_file: ""

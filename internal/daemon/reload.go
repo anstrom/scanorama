@@ -49,10 +49,9 @@ var reloadEffects = map[string]reloadEffect{
 	"scanning.rate_limit":               effectNone,
 	"scanning.snmp_community":           effectNone,
 
-	"api":                  effectServer,
-	"api.tls.ca_file":      effectNone, // rejected while TLS is enabled
-	"api.request_timeout":  effectNone,
-	"api.max_request_size": effectNone,
+	"api":                 effectServer,
+	"api.tls.ca_file":     effectNone, // rejected while TLS is enabled
+	"api.request_timeout": effectNone,
 
 	"discovery": effectNone,
 

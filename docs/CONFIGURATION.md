@@ -288,7 +288,7 @@ REST API server settings including bind address, timeouts, TLS, authentication, 
 | Idle Timeout | `idle_timeout` | duration | `60s` | Maximum time to wait for the next request on a keep-alive connection. |
 | Max Header Bytes | `max_header_bytes` | int | `1048576` (1 MB) | Maximum size of request headers in bytes. |
 | Request Timeout | `request_timeout` | duration | `30s` | Currently has no effect. |
-| Max Request Size | `max_request_size` | int | `1048576` (1 MB) | Currently has no effect. |
+| Max Request Size | `max_request_size` | int | `10485760` (10 MB) | Maximum size of a request body in bytes. A larger one is refused with `413`. `0` means the default. |
 
 #### TLS Settings
 
@@ -474,7 +474,7 @@ api:
   idle_timeout: 60s
   max_header_bytes: 1048576
   request_timeout: 30s
-  max_request_size: 1048576
+  max_request_size: 10485760  # 10 MB
 
   tls:
     enabled: false
@@ -706,7 +706,7 @@ An invalid file is rejected as a whole, and the daemon keeps its current setting
 | `api.*`, except those listed below | Applied. The API server is rebuilt. |
 | `scanning.worker_pool_size`, `scanning.max_concurrent_targets`, `scanning.scan_mode`, `scanning.nmap_min_version` | Applied. The API server is rebuilt. |
 | `database.*`, `logging.level`, `logging.format`, `logging.output`, `daemon.pid_file`, `daemon.work_dir`, `daemon.user`, `daemon.group`, `daemon.shutdown_timeout` | Not applied until the daemon is restarted. |
-| `api.tls.ca_file`, `api.request_timeout`, `api.max_request_size`, `discovery.*`, `logging.rotation.*`, `logging.structured`, `logging.request_logging`, `daemon.daemonize`, and the remaining `scanning.*` settings | None. The daemon does not use these settings, not even after a restart. |
+| `api.tls.ca_file`, `api.request_timeout`, `discovery.*`, `logging.rotation.*`, `logging.structured`, `logging.request_logging`, `daemon.daemonize`, and the remaining `scanning.*` settings | None. The daemon does not use these settings, not even after a restart. |
 
 The daemon log names the changed settings in each group, without their values:
 
@@ -798,7 +798,7 @@ api:
   idle_timeout: 60s
   max_header_bytes: 1048576
   request_timeout: 30s
-  max_request_size: 1048576
+  max_request_size: 10485760  # 10 MB
 
   tls:
     enabled: false           # TLS terminated at reverse proxy
@@ -913,7 +913,7 @@ api:
   idle_timeout: 120s
   max_header_bytes: 1048576
   request_timeout: 60s
-  max_request_size: 1048576
+  max_request_size: 10485760  # 10 MB
 
   tls:
     enabled: false
