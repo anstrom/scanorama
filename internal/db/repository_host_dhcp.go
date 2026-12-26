@@ -255,32 +255,48 @@ func applyNewHostResolution(
 	}, nil
 }
 
-// hostDuplicateQuery matches hosts sharing strong identity signals (globally
-// administered unicast non-FHRP MAC, normalized mDNS/PTR name, SSH host key
-// fingerprint, or TLS certificate) while excluding pairs recorded in
-// host_dismissed_duplicates and dropping high-fanout MACs/certificates shared
-// by more than 2 other hosts (legacy proxy-ARP or shared wildcard/fleet certs).
-// A name counts only when exactly one other host has it: factory default names
-// are shared by unrelated devices.
-// Exclude VIP pairs for every signal because VIPs also serve their backing nodes' TLS certificates and SSH keys.
+// hostDuplicateQuery lists the hosts that may be other records of the host $1.
+// The case it exists for is a device that changed its address or its MAC: its
+// old record stopped being seen when the new one appeared.
 //
-// A shared name alone does not list two hosts known to be different devices:
-// their MACs differ and the periods in which they were seen overlap. A period
-// runs from first_seen to the last time the host is known to have answered,
-// which can be earlier than last_seen:
+// Two hosts are a pair when they share a signal: a globally administered
+// unicast non-FHRP MAC (current or former), a normalized mDNS/PTR name, an SSH
+// host key fingerprint or a TLS certificate. A value that many hosts have is
+// not a signal: a name counts when exactly one other host has it (factory
+// default names), a MAC, key or certificate when at most two others have it
+// (proxy-ARP, wildcard certificates, keys and certificates of an image or a
+// product). Two others leave room for a device that changed twice. VIP pairs
+// are excluded for every signal because VIPs also serve their backing nodes'
+// TLS certificates and SSH keys, and so are pairs in host_dismissed_duplicates.
 //
-//   - A scan stores its results, and moves last_seen, only when it ends, up to
-//     a day after a host answered. When a scan wrote last_seen, only the start
-//     of that scan is certain: the device may have come back as the other host
-//     meanwhile. The port_scans trigger sets last_seen to the scanned_at of the
-//     rows it stores. A host without port rows has only the scan's timing row,
-//     so there last_seen has to fall within the scan. A scan whose end was
-//     never stored counts as 25 hours long: nmap runs for at most 24
-//     (maxPacedTimeoutSeconds in scanning), plus an hour to store the results.
-//   - A host marked gone was not seen after that, as every sighting sets the
-//     status back to up. Resolving a MAC conflict marks the old host gone in
-//     the transaction that creates the new one, so those periods only touch.
-//     A merge into a gone host breaks this rule (#1965).
+// A pair seen during the same period is two things that answered at once, so it
+// is not listed, however many names, keys and certificates it shares: those can
+// be copied. It is listed only when both hosts have the same MAC now and that
+// MAC is a signal. A former MAC does not do that, as a dock or an adapter moves
+// between machines, and a missing MAC changes nothing.
+//
+// A period runs from first_seen to the last time the host is known to have
+// answered, and periods that only touch are not the same period. When that was
+// is stored, not worked out from last_seen (see host_observation.go):
+//
+//   - A host whose observations account for everything recorded about it ends
+//     at last_observed_at. A scan that stores its result a day late, a PTR
+//     record that outlives the device and a merge do not move that time.
+//   - A host with last_unobserved_seen_at set has been recorded as seen without
+//     an observation behind it: every host from before these columns until it
+//     is next observed, one a user added, one from a resolved MAC conflict. It
+//     ends at last_seen, the widest it can have been present. When either host
+//     of a pair is such a host, both are read that way: what is not known
+//     about one cannot show that the two were never up together.
+//
+// The time a host was marked gone does not end a period. An observed host was
+// not observed after it, and for the others it would end the period too early
+// after a merge into a gone host (#1965).
+//
+// A record a scan created can have an end before its start: the host answered
+// at the time the scan gives, and first_seen is when the result was stored. It
+// is then in the same period as a host seen before that answer and after that
+// first_seen, and as no other.
 const hostDuplicateQuery = `
 	WITH my_macs(mac) AS MATERIALIZED (
 		SELECT mac FROM (
@@ -379,11 +395,7 @@ const hostDuplicateQuery = `
 			FROM raw_matches
 			WHERE NOT EXISTS (SELECT 1 FROM hosts WHERE id IN ($1, raw_matches.host_id) AND is_vip)
 		) counted
-		WHERE CASE kind
-			WHEN 'name' THEN match_count = 1
-			WHEN 'ssh_key' THEN TRUE
-			ELSE match_count <= 2
-		END
+		WHERE match_count <= CASE kind WHEN 'name' THEN 1 ELSE 2 END
 	),
 	shared AS (
 		SELECT host_id, kind, array_agg(DISTINCT value ORDER BY value) AS vals
@@ -392,25 +404,21 @@ const hostDuplicateQuery = `
 	),
 	periods AS (
 		SELECT h.id, h.mac_address, h.first_seen AS starts,
-		       LEAST(
-			h.last_seen,
-			CASE WHEN h.status = 'gone' THEN h.status_changed_at END,
-			(SELECT MIN(j.started_at)
-			 FROM port_scans p JOIN scan_jobs j ON j.id = p.job_id
-			 WHERE p.host_id = h.id AND p.scanned_at = h.last_seen),
-			(SELECT MIN(j.started_at)
-			 FROM host_scan_timings t JOIN scan_jobs j ON j.id = t.job_id
-			 WHERE t.host_id = h.id AND h.last_seen BETWEEN j.started_at
-				AND COALESCE(j.completed_at, j.started_at + INTERVAL '25 hours'))
-		       ) AS ends
+		       h.last_observed_at AS observed,
+		       GREATEST(h.last_seen, h.last_unobserved_seen_at, h.last_observed_at) AS seen,
+		       h.last_unobserved_seen_at IS NOT NULL AS unresolved
 		FROM hosts h
-		WHERE h.id IN (SELECT $1 UNION SELECT host_id FROM shared WHERE kind = 'name')
+		WHERE h.id IN (SELECT $1 UNION SELECT host_id FROM shared)
 	),
-	different_devices AS (
-		SELECT other.id AS host_id
+	same_period AS (
+		SELECT other.id AS host_id,
+		       CASE WHEN other.mac_address = me.mac_address THEN me.mac_address::text END AS same_mac
 		FROM periods me
-		JOIN periods other ON other.mac_address <> me.mac_address
-		  AND me.starts < other.ends AND other.starts < me.ends
+		JOIN periods other ON other.id <> me.id
+		  AND CASE WHEN me.unresolved OR other.unresolved
+			THEN me.starts < other.seen AND other.starts < me.seen
+			ELSE me.starts < other.observed AND other.starts < me.observed
+		      END
 		WHERE me.id = $1
 	),
 	grouped AS (
@@ -418,12 +426,13 @@ const hostDuplicateQuery = `
 		       COUNT(*) AS signal_count,
 		       json_agg(json_build_object('kind', s.kind, 'values', s.vals) ORDER BY s.kind) AS signals
 		FROM shared s
+		LEFT JOIN same_period p ON p.host_id = s.host_id
 		WHERE NOT EXISTS (
 			SELECT 1 FROM host_dismissed_duplicates d
 			WHERE d.host_low = LEAST($1, s.host_id) AND d.host_high = GREATEST($1, s.host_id)
 		)
 		GROUP BY s.host_id
-		HAVING bool_or(s.kind <> 'name') OR s.host_id NOT IN (SELECT host_id FROM different_devices)
+		HAVING bool_and(p.host_id IS NULL) OR bool_or(s.kind = 'mac' AND p.same_mac = ANY(s.vals))
 	)
 	SELECT h.id, host(h.ip_address), h.ip_vacated, h.hostname, h.custom_name,
 	       h.mac_address::text, h.vendor, h.status, h.first_seen, h.last_seen, g.signals
