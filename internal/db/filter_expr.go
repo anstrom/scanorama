@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/osfamily"
 )
@@ -188,6 +190,12 @@ func validateLeafExpr(expr *FilterExpr) error {
 	}
 	if expr.Field == filterFieldDeviceType && !devicetype.Valid(expr.Value) {
 		return fmt.Errorf("unknown device type %q", expr.Value)
+	}
+	if expr.Field == filterFieldGroup {
+		// uuid.Parse also takes forms PostgreSQL does not, such as urn:uuid:.
+		if id, err := uuid.Parse(expr.Value); err != nil || !strings.EqualFold(id.String(), expr.Value) {
+			return fmt.Errorf("group %q is not a group ID", expr.Value)
+		}
 	}
 
 	return validateLeafOperator(expr)

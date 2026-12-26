@@ -838,21 +838,27 @@ func TestFilterExprParse_GroupField(t *testing.T) {
 	}{
 		{
 			name:  "valid_is",
-			input: `{"field":"group","cmp":"is","value":"some-uuid"}`,
+			input: `{"field":"group","cmp":"is","value":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}`,
 		},
 		{
 			name:  "valid_is_not",
-			input: `{"field":"group","cmp":"is_not","value":"some-uuid"}`,
+			input: `{"field":"group","cmp":"is_not","value":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}`,
+		},
+		{
+			name:        "name_instead_of_id",
+			input:       `{"field":"group","cmp":"is","value":"Servers"}`,
+			expectError: true,
+			errorMsg:    `group "Servers" is not a group ID`,
 		},
 		{
 			name:        "invalid_op_contains",
-			input:       `{"field":"group","cmp":"contains","value":"x"}`,
+			input:       `{"field":"group","cmp":"contains","value":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}`,
 			expectError: true,
 			errorMsg:    "not valid for",
 		},
 		{
 			name:        "invalid_op_gt",
-			input:       `{"field":"group","cmp":"gt","value":"x"}`,
+			input:       `{"field":"group","cmp":"gt","value":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}`,
 			expectError: true,
 		},
 	}
