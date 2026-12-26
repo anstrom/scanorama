@@ -152,7 +152,8 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "reclassify",
 		Description: "Re-run the device type classifier now on hosts whose type is inferred, from their " +
-			"stored evidence. Hosts with a manual or confirmed type are reported and left alone. Ask the user first.",
+			"stored evidence. Hosts with a manual or confirmed type are reported and left alone. Each host has its " +
+			"own result or error. Ask the user first.",
 		Annotations: overwrite("Reclassify"),
 		InputSchema: schemaFor[ReclassifyInput](func(p map[string]*jsonschema.Schema) {
 			p["host_ids"].MinItems, p["host_ids"].MaxItems = intPtr(1), intPtr(maxReclassifyHosts)
@@ -294,6 +295,9 @@ type reclassifyOutcome struct {
 	Error  string       `json:"error,omitempty"`
 }
 
+// notAttempted is the outcome of the hosts after one that stopped the batch.
+const notAttempted = "not attempted: an earlier host failed"
+
 func (t *tools) reclassify(ctx context.Context, _ *mcp.CallToolRequest, in ReclassifyInput) (
 	*mcp.CallToolResult, any, error,
 ) {
@@ -306,20 +310,33 @@ func (t *tools) reclassify(ctx context.Context, _ *mcp.CallToolRequest, in Recla
 		return nil, nil, err
 	}
 	out := make([]reclassifyOutcome, 0, len(in.HostIDs))
-	for _, id := range in.HostIDs {
+	changed := false
+	for i, id := range in.HostIDs {
 		var h handlers.HostResponse
 		err := t.c.send(ctx, http.MethodPost, "/hosts/"+id+"/device-type/reclassify", nil, &h)
 		switch {
 		case err == nil:
+			changed = true
 			s := summarize(&h)
 			out = append(out, reclassifyOutcome{HostID: id, Host: &s})
 		case isStatus(err, http.StatusConflict), isStatus(err, http.StatusNotFound):
 			// Expected per host: a manual type, or an unknown ID.
 			out = append(out, reclassifyOutcome{HostID: id, Error: err.Error()})
-		default:
+		case !changed:
 			return nil, nil, err
+		default:
+			// Stop, but report the hosts already handled along with the rest.
+			out = append(out, reclassifyOutcome{HostID: id, Error: err.Error()})
+			for _, rest := range in.HostIDs[i+1:] {
+				out = append(out, reclassifyOutcome{HostID: rest, Error: notAttempted})
+			}
+			return reclassifyResult(out)
 		}
 	}
+	return reclassifyResult(out)
+}
+
+func reclassifyResult(out []reclassifyOutcome) (*mcp.CallToolResult, any, error) {
 	return result(struct {
 		Results []reclassifyOutcome `json:"results"`
 	}{out}, true)
