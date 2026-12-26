@@ -27,6 +27,8 @@ var addressChanges = map[string]struct {
 	update string
 	kept   bool
 }{
+	"pending conflict": {`INSERT INTO host_mac_conflicts (host_id, reported_mac)
+		VALUES ($1, '02:00:00:00:00:01')`, false},
 	"kept its address": {`UPDATE hosts SET status = 'up' WHERE id = $1`, true},
 	"moved":            {`UPDATE hosts SET ip_address = ip_address + 1 WHERE id = $1`, false},
 	"marked vacated":   {`UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, false},
@@ -55,7 +57,7 @@ func assertDropLogged(t *testing.T, logs string, id uuid.UUID, dropped bool) {
 	if dropped {
 		want = 1
 	}
-	assert.Equal(t, want, strings.Count(logs, "no longer holds the probed address"), logs)
+	assert.Equal(t, want, strings.Count(logs, "moved or has a pending MAC conflict"), logs)
 	if dropped {
 		assert.Contains(t, logs, "host_id="+id.String())
 	}

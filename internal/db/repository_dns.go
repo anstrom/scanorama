@@ -24,8 +24,8 @@ func NewDNSRepository(db *DB) *DNSRepository {
 // UpsertDNSRecords replaces all DNS records for the given host with those found
 // for ip. Existing records for the host are deleted and the new set is inserted.
 //
-// It returns false, and writes nothing, when the host no longer holds ip: the
-// records then belong to another host or to none.
+// It returns false, and writes nothing, when the host has left ip or a pending
+// MAC conflict makes the answer unreliable.
 func (r *DNSRepository) UpsertDNSRecords(
 	ctx context.Context, hostID uuid.UUID, ip IPAddr, records []DNSRecord,
 ) (bool, error) {
@@ -38,7 +38,7 @@ func (r *DNSRepository) UpsertDNSRecords(
 	// The lock keeps the address until the records are written.
 	var held int
 	err = tx.QueryRowContext(ctx,
-		`SELECT 1 FROM hosts WHERE id = $1 AND ip_address = $2::inet AND NOT ip_vacated FOR SHARE`,
+		checkProbeHost,
 		hostID, ip.String()).Scan(&held)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

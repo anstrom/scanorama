@@ -69,7 +69,7 @@ func (e *DNSEnricher) WithNetResolver(r netLookups) *DNSEnricher {
 // suitable deadline (the caller is responsible for timeout management). When
 // the host's address has no PTR record, its stored records and a hostname that
 // came from a PTR record are cleared. A failed PTR lookup changes nothing, and
-// neither does the answer for a host that was moved or renamed meanwhile.
+// neither does the answer for a host that moved, was renamed or has a MAC conflict.
 func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 	ip := host.IPAddress.String()
 
@@ -99,7 +99,7 @@ func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 		return err
 	}
 	if !written {
-		e.logger.Debug("enrichment: host moved during the DNS lookups, records dropped",
+		e.logger.Debug("enrichment: host moved or has a pending MAC conflict, records dropped",
 			"host_id", host.ID, "ip", ip)
 	}
 	return nil
@@ -172,8 +172,7 @@ func ptrHostname(host *db.Host) string {
 
 // updateHostname makes hosts.hostname follow the PTR name, "" for none. Names
 // from other sources stay; see db.HostRepository.SetPTRHostname. It returns
-// false when the host was moved or renamed since it was read, so that the
-// answer is not about it. A write failure is only logged.
+// false if the host moved, was renamed or has a pending MAC conflict. A write failure is only logged.
 func (e *DNSEnricher) updateHostname(ctx context.Context, host *db.Host, ptrName string) bool {
 	current, err := e.hostRepo.SetPTRHostname(ctx, host, ptrName)
 	if err != nil {
@@ -182,7 +181,7 @@ func (e *DNSEnricher) updateHostname(ctx context.Context, host *db.Host, ptrName
 		return true
 	}
 	if !current {
-		e.logger.Debug("enrichment: host changed during the PTR lookup, answer dropped",
+		e.logger.Debug("enrichment: host changed or has a pending MAC conflict, answer dropped",
 			"host_id", host.ID, "ptr_name", ptrName)
 	}
 	return current

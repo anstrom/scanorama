@@ -326,7 +326,7 @@ func TestDeviceRepository_UpdateMDNSInfo(t *testing.T) {
 	ctx, repo := context.Background(), NewDeviceRepository(db)
 	const update = `UPDATE hosts SET mdns_name = COALESCE.*` +
 		`mdns_model = COALESCE.*mdns_osxvers = COALESCE.*` +
-		`WHERE id = \$1 AND ip_address = \$2::inet AND NOT ip_vacated`
+		`WHERE id = \(SELECT enrichment_host\(\$1, \$2\)\)`
 	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "mac.local", "Mac14,2", "23").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	saved, err := repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Name: "mac.local", Model: "Mac14,2", OSXVersion: "23"})

@@ -85,8 +85,8 @@ func bannerVersion(value *string) *string {
 // UpsertPortBanner inserts or replaces a port banner record.
 //
 // Like every write below that takes ip, the address that was probed, it returns
-// false, and writes nothing, when the host no longer holds ip: the answer then
-// belongs to another host or to none.
+// false, and writes nothing, when the host has left ip or a pending
+// MAC conflict makes the answer unreliable.
 func (r *BannerRepository) UpsertPortBanner(ctx context.Context, ip string, b *PortBanner) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
@@ -112,7 +112,7 @@ func (r *BannerRepository) UpsertPortBanner(ctx context.Context, ip string, b *P
 // and optionally a raw banner) for a port. On conflict it never overwrites an
 // existing raw_banner (ZGrab2 data takes precedence), but updates NSE-specific
 // columns with any new non-null value. It writes only while the host holds ip,
-// the scanned address (see hostHoldsAddress), and returns whether it did.
+// the scanned address (see enrichment_host), and returns whether it did.
 func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
@@ -331,7 +331,7 @@ func (r *BannerRepository) ListCertificates(ctx context.Context, hostID uuid.UUI
 // as ListCertificates returned it: the ones that resolve to the host's
 // address ip, possibly none. The row is left alone when its CN or SANs have
 // changed since, since the result belongs to the old names, and when the host no
-// longer holds ip (see hostHoldsAddress); updated is false then.
+// longer holds ip (see enrichment_host); updated is false then.
 func (r *BannerRepository) SetCertificateDNSNames(
 	ctx context.Context, ip string, c *Certificate, names []string,
 ) (updated bool, err error) {
@@ -380,8 +380,8 @@ const (
 	// TLSDataNewer: a certificate was stored after the grab began, so TLS was
 	// seen since. Nothing changed.
 	TLSDataNewer
-	// TLSHostMoved: the host no longer holds the probed address, so the grab
-	// says nothing about it. Nothing changed.
+	// TLSHostMoved: the host left the address or a MAC conflict prevents
+	// identifying the device. Nothing changed.
 	TLSHostMoved
 )
 
@@ -404,7 +404,7 @@ func (r *BannerRepository) ReplaceTLSWithSSH(
 
 // replaceTLSData removes a port's certificate and stores its new banner in one
 // transaction, so neither happens without the other. Nothing changes when the
-// host has left ip, or when a certificate was written since grabStarted.
+// host has left ip, a MAC conflict holds it, or a certificate was written since grabStarted.
 //
 // Only the certificate tells whether TLS was seen since. Every TLS grab writes
 // it before the https banner, while the banner's time also moves when a scan
@@ -421,10 +421,7 @@ func (r *BannerRepository) replaceTLSData(
 
 	// The lock keeps the host at this address until the commit.
 	var held int
-	err = tx.QueryRowContext(ctx, `
-		SELECT 1 FROM hosts
-		WHERE id = $1 AND ip_address = $2::inet AND NOT ip_vacated
-		FOR SHARE`, b.HostID, ip).Scan(&held)
+	err = tx.QueryRowContext(ctx, checkProbeHost, b.HostID, ip).Scan(&held)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return TLSHostMoved, nil
 	}

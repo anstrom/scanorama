@@ -274,7 +274,7 @@ func (g *BannerGrabber) markProbeDone(ctx context.Context, t BannerTarget, port 
 }
 
 // logStored logs what went wrong with a write: its error, with the message
-// failure, or that the host no longer holds the probed address (held is false).
+// failure, or that the host moved or has a pending MAC conflict (held is false).
 func (g *BannerGrabber) logStored(t BannerTarget, port int, failure string, held bool, err error) {
 	switch {
 	case err != nil:
@@ -284,11 +284,10 @@ func (g *BannerGrabber) logStored(t BannerTarget, port int, failure string, held
 	}
 }
 
-// logMoved logs that a host lost the probed address during the grab, so that its
-// answers are dropped: once for each host, not for each of its ports.
+// logMoved reports dropped answers once per host, across all its ports.
 func (g *BannerGrabber) logMoved(t BannerTarget) {
 	if _, logged := g.movedHosts.LoadOrStore(t.HostID, true); !logged {
-		g.logger.Info("banner grab: answers dropped, the host no longer holds the probed address",
+		g.logger.Info("banner grab: answers dropped, the host moved or has a pending MAC conflict",
 			"host_id", t.HostID, "ip", t.IP)
 	}
 }

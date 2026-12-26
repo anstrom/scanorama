@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 const testSNMPCommunity = "test-identity"
@@ -102,9 +103,9 @@ func TestSNMPCommunityOnWire(t *testing.T) {
 	}
 }
 
-// TestSNMPIdentityProbe_PendingMACConflict checks that an identity scan's
-// direct probe leaves a host held by a MAC conflict alone (#1753). The target is
-// probed even when the scan stored nothing for it.
+// A scan that saw the host's MAC can trigger a follow-up probe (#1753).
+// That probe has no MAC evidence of its own, so its reply still cannot be
+// stored while the conflict is pending (#2008).
 func TestSNMPIdentityProbe_PendingMACConflict(t *testing.T) {
 	database := setupIdentitySNMPTestDB(t)
 	ctx := context.Background()
@@ -153,13 +154,18 @@ func TestSNMPIdentityProbe_PendingMACConflict(t *testing.T) {
 			runSNMPEnrichment(database, observations, config)
 
 			data, err := snmp.GetSNMPData(ctx, host.ID)
-			if tc.probed {
+			if tc.vip {
 				require.NoError(t, err)
 				require.NotNil(t, data.SysName)
 				assert.Equal(t, "identity-switch", *data.SysName)
 				return
 			}
-			assert.Error(t, err, "nothing is stored for a held host")
+			assert.True(t, errors.IsNotFound(err), "nothing is stored for a held host: %v", err)
+			if tc.probed {
+				capture := <-answered
+				require.NoError(t, capture.err)
+				return
+			}
 			// The community must not reach whatever holds the address.
 			select {
 			case capture := <-answered:
