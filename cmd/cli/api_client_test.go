@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -564,6 +565,7 @@ func TestHandleAPIError_UnauthorizedWritesToStderr(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, string(output), "Authentication failed for list scans")
 			assert.Contains(t, string(output), tc.hint)
+			assert.Equal(t, 1, strings.Count(string(output), tc.message), string(output))
 		})
 	}
 }
