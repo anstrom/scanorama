@@ -42,6 +42,7 @@ func expectKnownHostSeen(mock sqlmock.Sqlmock, ip string) {
 func TestScanNetwork_MarksMissingHostsGone(t *testing.T) {
 	oneHostUpNmap(t, "10.0.1.1")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	runID := uuid.New()
 
@@ -63,6 +64,7 @@ func TestScanNetwork_MarksMissingHostsGone(t *testing.T) {
 func TestScanNetwork_GonePassFailureKeepsResult(t *testing.T) {
 	oneHostUpNmap(t, "10.0.1.1")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 
 	expectKnownHostSeen(mock, "10.0.1.1")
@@ -81,6 +83,7 @@ func TestScanNetwork_GonePassFailureKeepsResult(t *testing.T) {
 func TestRunDiscovery_MarksMissingHostsGone(t *testing.T) {
 	oneHostUpNmap(t, "10.0.1.1")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	job := &db.DiscoveryJob{
 		ID:      uuid.New(),
@@ -155,6 +158,7 @@ func assertGonePassSkipped(t *testing.T, mock sqlmock.Sqlmock) {
 func TestScanNetwork_TruncatedSweepSkipsGonePass(t *testing.T) {
 	argsFile := argRecordingNmapUp(t, "10.0.1.1")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	expectKnownHostSeen(mock, "10.0.1.1")
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
@@ -175,6 +179,7 @@ func TestScanNetwork_TruncatedSweepSkipsGonePass(t *testing.T) {
 func TestScanNetwork_UnprivilegedPingSkipsGonePass(t *testing.T) {
 	argRecordingNmapUp(t, "10.0.1.1")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false)}
 	expectKnownHostSeen(mock, "10.0.1.1")
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
@@ -200,6 +205,7 @@ func silentNmap(t *testing.T, targets int, warning string) {
 func TestScanNetwork_SilentSweepNeedsConsecutiveMisses(t *testing.T) {
 	silentNmap(t, 6, "")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	runID := uuid.New()
 	mock.ExpectExec(`WITH updated AS`).
@@ -218,6 +224,7 @@ func TestScanNetwork_SilentSweepNeedsConsecutiveMisses(t *testing.T) {
 func TestScanNetwork_UnsentProbesSkipGonePass(t *testing.T) {
 	silentNmap(t, 6, "sendto in send_ip_packet_sd: sendto(4, packet, 28, 0, 10.0.1.1, 16) => Network is unreachable")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 
@@ -235,6 +242,7 @@ func TestScanNetwork_UnprivilegedSilentSweepNeedsRoute(t *testing.T) {
 		t.Helper()
 		silentNmap(t, 6, "")
 		database, mock := newMockDB(t)
+		expectRunStart(mock)
 		engine := &Engine{
 			db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false),
 			route: func(_ context.Context, ip string) error {
@@ -300,6 +308,7 @@ func TestProbedInSilence(t *testing.T) {
 func TestScanNetwork_NoStatisticsSkipsGonePass(t *testing.T) {
 	argRecordingNmap(t)
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 
@@ -314,6 +323,7 @@ func TestScanNetwork_NoStatisticsSkipsGonePass(t *testing.T) {
 func TestScanNetwork_FailedSweepSkipsGonePass(t *testing.T) {
 	writeFakeNmap(t, `echo "Failed to resolve given hostname/IP" >&2; exit 1`)
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 

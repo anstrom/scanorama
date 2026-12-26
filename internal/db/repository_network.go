@@ -132,8 +132,8 @@ func (r *NetworkRepository) ListExclusions(
 }
 
 // RunningDiscoveries returns the start time of the running discovery of each
-// network that has one, by network ID. Scheduled runs do not record when they
-// started; their job is created as they start.
+// network that has one, by network ID. A job still waiting for a worker has no
+// started_at, so created_at stands in.
 func (r *NetworkRepository) RunningDiscoveries(ctx context.Context) (map[uuid.UUID]time.Time, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT network_id, COALESCE(started_at, created_at)

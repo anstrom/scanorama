@@ -47,6 +47,7 @@ func staticExclusions(cidrs ...string) func(context.Context, []string) (db.Exclu
 func TestScanNetwork_SkipsExcludedTargets(t *testing.T) {
 	argsFile := argRecordingNmapUp(t, "10.0.1.1")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	var lookedUp []string
 	engine := &Engine{
 		db:         database,
@@ -109,6 +110,7 @@ func TestScanNetwork_ExclusionLookupFails_DoesNotRunNmap(t *testing.T) {
 func TestRunDiscovery_KeepsExcludedHostsFromGoingGone(t *testing.T) {
 	argRecordingNmapUp(t, "10.0.1.1")
 	database, mock := newMockDB(t)
+	expectRunStart(mock)
 	engine := &Engine{
 		db:         database,
 		rawSockets: rawSockets(true),
@@ -142,4 +144,66 @@ func TestDropExcludedTargets(t *testing.T) {
 
 	assert.Equal(t, []string{"10.0.1.3", "10.0.1.8"}, dropExcludedTargets(targets, excluded))
 	assert.Equal(t, targets, dropExcludedTargets(targets, nil))
+}
+
+// The job's start time is stamped under the caller's job ID before anything is
+// probed. A run that cannot record its start does not probe.
+func TestScanNetwork_RecordsStartBeforeProbing(t *testing.T) {
+	argsFile := argRecordingNmap(t)
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
+	runID := uuid.New()
+	stampErr := errors.New("connection reset")
+	mock.ExpectExec(`UPDATE discovery_jobs SET started_at`).
+		WithArgs(runID, sqlmock.AnyArg()).
+		WillReturnError(stampErr)
+
+	_, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/29", Method: methodPing}, runID)
+
+	require.ErrorIs(t, err, stampErr)
+	assert.NoFileExists(t, argsFile)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A stamp that matches no row means the job was stopped or deleted: the run
+// ends without probing and without saving the job.
+func TestDiscoveryRun_JobNoLongerRunning(t *testing.T) {
+	newStoppedEngine := func(t *testing.T) (*Engine, sqlmock.Sqlmock, string) {
+		t.Helper()
+		argsFile := argRecordingNmap(t)
+		database, mock := newMockDB(t)
+		mock.ExpectExec(`UPDATE discovery_jobs SET started_at`).WillReturnResult(sqlmock.NewResult(0, 0))
+		return &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}, mock, argsFile
+	}
+
+	t.Run("ScanNetwork", func(t *testing.T) {
+		engine, mock, argsFile := newStoppedEngine(t)
+
+		_, err := engine.ScanNetwork(context.Background(),
+			&Config{Network: "10.0.1.0/29", Method: methodPing}, uuid.New())
+
+		assert.ErrorIs(t, err, ErrJobNotRunning)
+		assert.NoFileExists(t, argsFile)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Discover's run", func(t *testing.T) {
+		engine, mock, argsFile := newStoppedEngine(t)
+		obs := newRecordingObserver()
+		engine.SetJobObserver(obs)
+		job := &db.DiscoveryJob{
+			ID: uuid.New(), Network: db.NetworkAddr{IPNet: mustParseCIDR("10.0.1.0/29")},
+			Method: methodPing, Status: db.DiscoveryJobStatusRunning,
+		}
+
+		engine.runDiscovery(context.Background(), job, &Config{Method: methodPing})
+
+		call := obs.waitFinished(t)
+		assert.ErrorIs(t, call.err, ErrJobNotRunning)
+		assert.Equal(t, db.DiscoveryJobStatusFailed, call.job.Status)
+		assert.Nil(t, call.job.CompletedAt, "the job is not finalized")
+		assert.NoFileExists(t, argsFile)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
 }

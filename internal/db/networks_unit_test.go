@@ -285,9 +285,10 @@ func TestDeleteDiscoveryJob(t *testing.T) {
 func TestStartDiscoveryJob(t *testing.T) {
 	id := uuid.New()
 
-	t.Run("success", func(t *testing.T) {
+	t.Run("success claims the job without recording a start time", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec(`UPDATE discovery_jobs`).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`SET status = 'running'\s+WHERE id = \$1 AND status = 'pending'`).
+			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		err := NewDiscoveryRepository(db).StartDiscoveryJob(context.Background(), id)
 		require.NoError(t, err)

@@ -70,6 +70,11 @@ const (
 	silentSweepsBeforeGone = 3
 )
 
+// ErrJobNotRunning is returned by ScanNetwork, and given to the JobObserver,
+// when the job was stopped or deleted before its run began. Nothing was probed
+// and the job is to be left as it is.
+var ErrJobNotRunning = stderrors.New("discovery job is no longer running")
+
 // Engine handles network discovery operations.
 type Engine struct {
 	db              *db.DB
@@ -220,12 +225,12 @@ type RunSummary struct {
 	Unprivileged bool
 }
 
-// ScanNetwork performs host discovery for the given config without creating or
-// managing any discovery_jobs DB rows. It validates the config, runs the nmap
-// scan, persists discovered hosts, marks the up hosts of the network it did
-// not find as gone (keyed to runID, the caller's discovery job), and reports
-// how the run went. Callers are responsible for updating the job status and
-// counts in the DB.
+// ScanNetwork performs host discovery for the given config on behalf of the
+// caller's discovery job runID. It validates the config, records that the job's
+// run has started, runs the nmap scan, persists discovered hosts, marks the up
+// hosts of the network it did not find as gone (keyed to runID), and reports
+// how the run went. Callers create the job and are responsible for updating its
+// status and counts in the DB.
 func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) (RunSummary, error) {
 	cfg = withCanonicalMethod(cfg)
 
@@ -251,7 +256,7 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 		maxHosts = 10000
 	}
 
-	found, scanErr := e.discoverHosts(ctx, *ipnet, maxHosts, cfg)
+	found, scanErr := e.discoverHosts(ctx, runID, *ipnet, maxHosts, cfg)
 	if scanErr != nil {
 		return RunSummary{}, scanErr
 	}
@@ -416,11 +421,21 @@ type sweep struct {
 	silent bool
 }
 
-// discoverHosts sweeps ipnet with the configured method, skipping excluded
-// addresses.
+// discoverHosts is the run of discovery job runID: it records that the run has
+// started and sweeps ipnet with the configured method, skipping excluded
+// addresses. Every discovery path sweeps through here, and only once the run
+// actually begins, so a job's started_at does not include the time it waited.
 func (e *Engine) discoverHosts(
-	ctx context.Context, ipnet net.IPNet, maxHosts int, cfg *Config,
+	ctx context.Context, runID uuid.UUID, ipnet net.IPNet, maxHosts int, cfg *Config,
 ) (sweep, error) {
+	started, err := e.markJobStarted(ctx, runID)
+	if err != nil {
+		return sweep{}, fmt.Errorf("failed to record the start of the discovery: %w", err)
+	}
+	if !started {
+		return sweep{}, ErrJobNotRunning
+	}
+
 	// Fail closed: without the exclusions the sweep could probe hosts the
 	// user asked never to touch.
 	excluded, err := e.loadExclusions(ctx, ipnet)
@@ -495,7 +510,11 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 			msg := runErr.Error()
 			job.ErrorMessage = &msg
 		}
-		e.finalizeDiscoveryJob(ctx, job)
+		// A job that ended before its run began is not saved: that would
+		// restore a deleted one.
+		if !stderrors.Is(runErr, ErrJobNotRunning) {
+			e.finalizeDiscoveryJob(ctx, job)
+		}
 		if e.observer != nil {
 			e.observer.DiscoveryFinished(job, runErr)
 		}
@@ -515,11 +534,11 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		maxHosts = 10000
 	}
 
-	found, scanErr := e.discoverHosts(ctx, job.Network.IPNet, maxHosts, config)
+	found, scanErr := e.discoverHosts(ctx, job.ID, job.Network.IPNet, maxHosts, config)
 	if scanErr != nil {
 		job.Status = db.DiscoveryJobStatusFailed
 		runErr = scanErr
-		slog.Error("discovery failed", "error", scanErr)
+		logRunError(job.ID, scanErr)
 		return
 	}
 	job.Unprivileged = found.unprivileged
@@ -532,6 +551,15 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 	e.recordResults(ctx, job.Network.IPNet, config.Method, found, job.ID)
 
 	slog.Info("discovery completed", "hosts_discovered", job.HostsDiscovered)
+}
+
+// logRunError logs why a background run did not complete.
+func logRunError(jobID uuid.UUID, err error) {
+	if stderrors.Is(err, ErrJobNotRunning) {
+		slog.Info("discovery not run: the job was stopped or deleted before it began", "job_id", jobID)
+		return
+	}
+	slog.Error("discovery failed", "error", err)
 }
 
 // calculateDynamicTimeout calculates timeout based on network size and base timeout.
@@ -912,6 +940,15 @@ func (e *Engine) finalizeDiscoveryJob(ctx context.Context, job *db.DiscoveryJob)
 	} else {
 		slog.Info("discovery job finalized", "job_id", job.ID)
 	}
+}
+
+// markJobStarted stamps the started_at of a running discovery job, and reports
+// whether the job is still to be run.
+func (e *Engine) markJobStarted(ctx context.Context, jobID uuid.UUID) (bool, error) {
+	if e.db == nil {
+		return true, nil
+	}
+	return db.NewDiscoveryRepository(e.db).MarkDiscoveryJobStarted(ctx, jobID, time.Now())
 }
 
 // saveDiscoveryJob saves or updates a discovery job in the database.

@@ -84,6 +84,7 @@ func TestScanNetwork_APIRunMarksMissingHostGone_Integration(t *testing.T) {
 		_, _ = database.ExecContext(context.Background(), `DELETE FROM discovery_jobs WHERE id = $1`, job.ID)
 	})
 
+	require.NoError(t, repo.StartDiscoveryJob(ctx, job.ID))
 	oneHostUpNmap(t, present)
 	engine := NewEngine(database)
 	engine.rawSockets = rawSockets(true)
@@ -138,6 +139,7 @@ func TestScanNetwork_SilentNetworkGoesGone_Integration(t *testing.T) {
 		t.Cleanup(func() {
 			_, _ = database.ExecContext(context.Background(), `DELETE FROM discovery_jobs WHERE id = $1`, job.ID)
 		})
+		require.NoError(t, repo.StartDiscoveryJob(ctx, job.ID))
 		_, err = engine.ScanNetwork(ctx, &Config{Network: cidr, Method: methodPing}, job.ID)
 		require.NoError(t, err)
 		_, err = database.ExecContext(ctx,

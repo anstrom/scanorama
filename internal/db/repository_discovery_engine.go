@@ -94,6 +94,25 @@ func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *Discove
 	return err
 }
 
+// MarkDiscoveryJobStarted records that the run of a running job began at the
+// given time, and reports whether it did. It does not for a job that does not
+// exist or is no longer running, because it was stopped before its run began:
+// that job is left as it is, and neither is an error.
+func (r *DiscoveryRepository) MarkDiscoveryJobStarted(
+	ctx context.Context, id uuid.UUID, at time.Time,
+) (bool, error) {
+	result, err := r.db.ExecContext(ctx,
+		`UPDATE discovery_jobs SET started_at = $2 WHERE id = $1 AND status = 'running'`, id, at)
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return rows > 0, nil
+}
+
 // DiscoveryJobStatus returns the job's status and completion time. The error
 // is sql.ErrNoRows when the job does not exist (yet).
 func (r *DiscoveryRepository) DiscoveryJobStatus(
