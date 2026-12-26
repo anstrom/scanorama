@@ -42,6 +42,8 @@ var (
 	scanProfile   string
 	scanTimeout   int
 	scanOSFamily  string
+	scanLocal     bool
+	scanReport    string
 )
 
 // scanCmd represents the scan command.
@@ -58,13 +60,29 @@ available depending on your needs and privileges.
 The scan runs on the Scanorama server, with the server's nmap and
 privileges, and appears in the scan list like any other. This command
 waits for it and prints the result. --live-hosts with more than 100 live
-hosts starts one scan per 100 hosts.`,
+hosts starts one scan per 100 hosts.
+
+With --local the scan runs on this machine instead, with its nmap, and
+the report is sent to the server, which stores it as a remote scan. Use it
+on a machine in a network segment the server cannot reach. That machine
+needs only this executable, nmap, the server's URL (SCANORAMA_SERVER_URL)
+and an API key. The server's exclusions still apply: they are read first
+and nmap skips them. The server stores what the report says and does not
+probe those hosts itself.
+
+If the server does not take the report, the report is saved in a file and
+the command to send it later is printed: --local --report FILE sends that
+saved report of the given targets without running nmap. An nmap report
+made any other way is refused: it lacks the mark the server gives before a
+scan, which tells it what has changed since.`,
 	Example: `  scanorama scan --live-hosts
   scanorama scan --targets 192.168.1.10-20
   scanorama scan --targets "192.168.1.1,192.168.1.10" --ports "22,80,443"
   scanorama scan --targets 192.168.1.10 --profile linux-server
   scanorama scan --live-hosts --type aggressive
-  scanorama scan --live-hosts --os-family windows --type aggressive`,
+  scanorama scan --live-hosts --os-family windows --type aggressive
+  SCANORAMA_SERVER_URL=https://scanorama.lan:8080 scanorama scan --local --targets 10.0.5.0/24
+  sudo -E scanorama scan --local --targets 10.0.5.0/24 --type syn`,
 	Run: runScan,
 }
 
@@ -82,6 +100,11 @@ func init() {
 	scanCmd.Flags().StringVar(&scanOSFamily, "os-family", "",
 		"Scan only hosts with specific OS family (windows, linux, macos)")
 
+	scanCmd.Flags().BoolVar(&scanLocal, "local", false,
+		"Run nmap on this machine and send its report to the server (a remote scan)")
+	scanCmd.Flags().StringVar(&scanReport, "report", "",
+		"With --local: send this report, which an earlier scan --local saved, instead of running nmap")
+
 	// Make targets and live-hosts mutually exclusive
 	scanCmd.MarkFlagsMutuallyExclusive("targets", "live-hosts")
 
@@ -93,7 +116,8 @@ func init() {
 	scanCmd.Flags().Lookup("type").Usage = "Scan type: connect (default), syn (the server's nmap needs " +
 		"raw-socket rights), ack, udp, aggressive, comprehensive"
 	scanCmd.Flags().Lookup("profile").Usage = "Use predefined scan profile (windows-server, linux-server, etc.)"
-	scanCmd.Flags().Lookup("timeout").Usage = "Seconds to wait for the scan; it keeps running on the server after that"
+	scanCmd.Flags().Lookup("timeout").Usage = "Seconds to wait for the scan; it keeps running on the server " +
+		"after that. With --local: seconds nmap may run (default: estimated from the ports and addresses)"
 	scanCmd.Flags().Lookup("os-family").Usage = "Filter targets by OS family when using --live-hosts"
 }
 
@@ -105,10 +129,24 @@ func runScan(cmd *cobra.Command, _ []string) {
 	}
 	client := mustCreateAPIClient()
 	wait := scanWait{interval: profileTestPollInterval, timeout: time.Duration(scanTimeout) * time.Second}
-	if err := scanRun(client, cmd.OutOrStdout(), opts, wait); err != nil {
+	if opts.Local {
+		err = runScanLocal(cmd, client, opts, wait)
+	} else {
+		err = scanRun(client, cmd.OutOrStdout(), opts, wait)
+	}
+	if err != nil {
 		reportCommandError(cmd.ErrOrStderr(), "run scan", err)
 		os.Exit(1)
 	}
+}
+
+// runScanLocal runs the scan with this machine's nmap.
+func runScanLocal(cmd *cobra.Command, client *APIClient, opts *scanOptions, wait scanWait) error {
+	run := localRun{wait: wait, scanner: scannerName(), root: os.Geteuid() == 0}
+	if cmd.Flags().Changed("timeout") {
+		run.timeoutSec = scanTimeout
+	}
+	return scanLocalRun(cmd.Context(), client, cmd.OutOrStdout(), opts, run)
 }
 
 // scanOptions is what the scan flags ask for. An empty ScanType or Ports means
@@ -121,6 +159,26 @@ type scanOptions struct {
 	Ports         string
 	ScanType      string
 	Profile       string
+	// Local runs nmap on this machine instead of on the server.
+	Local bool
+	// Report, with Local, is an nmap XML report to send instead of
+	// running nmap.
+	Report string
+}
+
+// checkLocalFlags refuses the flag combinations that make no sense for a
+// scan run on this machine, or without one.
+func checkLocalFlags() error {
+	switch {
+	case scanLocal && scanProfile != "":
+		return fmt.Errorf("--profile cannot be used with --local: profiles are applied by the server; " +
+			"give --type and --ports instead")
+	case scanReport != "" && !scanLocal:
+		return fmt.Errorf("--report needs --local: it sends the report of a scan run on this machine")
+	case scanReport != "" && scanLiveHosts:
+		return fmt.Errorf("--report needs --targets: name the targets the report is of")
+	}
+	return nil
 }
 
 // buildScanOptions validates the scan flags. With a profile, ports and scan
@@ -138,10 +196,13 @@ func buildScanOptions(portsSet, typeSet bool) (*scanOptions, error) {
 	if scanTimeout <= 0 {
 		return nil, fmt.Errorf("--timeout must be positive")
 	}
+	if err := checkLocalFlags(); err != nil {
+		return nil, err
+	}
 
 	opts := &scanOptions{
 		LiveHosts: scanLiveHosts, OSFamily: scanOSFamily, Profile: scanProfile,
-		Ports: scanPorts, ScanType: scanType,
+		Ports: scanPorts, ScanType: scanType, Local: scanLocal, Report: scanReport,
 	}
 	if scanProfile != "" {
 		if !portsSet {
@@ -164,25 +225,12 @@ func buildScanOptions(portsSet, typeSet bool) (*scanOptions, error) {
 // One scan takes at most maxScanTargets targets, so more live hosts than that
 // are split over several scans, each checked by the server like any other.
 func scanRun(client *APIClient, out io.Writer, opts *scanOptions, wait scanWait) error {
-	targets := opts.Targets
-	if opts.LiveHosts {
-		var err error
-		targets, opts.targetHostIDs, err = liveHostTargets(client, opts.OSFamily)
-		if err != nil {
-			return err
-		}
-	}
-	if len(targets) == 0 {
-		if opts.OSFamily != "" {
-			outf(out, "No live hosts found with OS family '%s'\n", opts.OSFamily)
-		} else {
-			outln(out, "No live hosts found. Run discovery first.")
-		}
-		return nil
+	targets, err := resolveScanTargets(client, out, opts)
+	if err != nil || len(targets) == 0 {
+		return err
 	}
 	if !opts.LiveHosts && len(targets) > maxScanTargets {
-		return fmt.Errorf("%d targets is more than one scan accepts (%d); narrow the selection or use a CIDR",
-			len(targets), maxScanTargets)
+		return tooManyTargetsError(len(targets))
 	}
 
 	outf(out, "Starting scan of %d target(s)...\n", len(targets))
@@ -239,8 +287,8 @@ func isAllExcluded(err error) bool {
 // scanRequestBody builds the POST /scans body for one batch of targets.
 func scanRequestBody(opts *scanOptions, name string, targets []string) map[string]interface{} {
 	body := map[string]interface{}{
-		payloadKeyName: name,
-		"targets":      targets,
+		payloadKeyName:    name,
+		payloadKeyTargets: targets,
 	}
 	if opts.LiveHosts {
 		ids := make(map[string]string, len(targets))
@@ -296,6 +344,35 @@ func awaitScanResults(client *APIClient, id string, deadline time.Time, wait sca
 		return nil, err
 	}
 	return fetchScanResults(client, id)
+}
+
+// resolveScanTargets returns what opts asks to scan: its targets, or the live
+// hosts the server knows, whose IDs it keeps in opts. With no live host to
+// scan it says so on out and returns no targets.
+func resolveScanTargets(client *APIClient, out io.Writer, opts *scanOptions) ([]string, error) {
+	targets := opts.Targets
+	if opts.LiveHosts {
+		var err error
+		targets, opts.targetHostIDs, err = liveHostTargets(client, opts.OSFamily)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(targets) == 0 {
+		if opts.OSFamily != "" {
+			outf(out, "No live hosts found with OS family '%s'\n", opts.OSFamily)
+		} else {
+			outln(out, "No live hosts found. Run discovery first.")
+		}
+		return nil, nil
+	}
+	return targets, nil
+}
+
+// tooManyTargetsError says that count targets are more than one scan takes.
+func tooManyTargetsError(count int) error {
+	return fmt.Errorf("%d targets is more than one scan accepts (%d); narrow the selection or use a CIDR",
+		count, maxScanTargets)
 }
 
 // liveHostTargets returns the addresses of the hosts that are up, not ignored

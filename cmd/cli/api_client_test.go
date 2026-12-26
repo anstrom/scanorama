@@ -877,3 +877,21 @@ func TestWithAPIClient_ReturnsFnError(t *testing.T) {
 
 	assert.ErrorIs(t, err, want)
 }
+
+// An nmap XML report is sent as a JSON string. Escaping its "<", ">" and "&"
+// for HTML, as encoding/json does unasked, would grow it by a quarter.
+func TestAPIClient_SendsXMLWithoutHTMLEscapes(t *testing.T) {
+	var gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		gotBody = string(body)
+		stdJSONResponse(w, http.StatusOK, &APIResponse{Message: "ok"})
+	}))
+	defer srv.Close()
+	client := &APIClient{baseURL: srv.URL, apiKey: "sk_test", httpClient: srv.Client()}
+
+	_, err := client.Post("/scans/import", map[string]string{"nmap_xml": `<nmaprun args="a & b"/>`})
+
+	require.NoError(t, err)
+	assert.Contains(t, gotBody, `<nmaprun args=\"a & b\"/>`)
+}

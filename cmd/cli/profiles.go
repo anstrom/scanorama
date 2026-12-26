@@ -251,7 +251,7 @@ func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dry
 func startProfileTestScan(client *APIClient, profile *apiProfile, target string) (string, error) {
 	return createAndStartScan(client, map[string]interface{}{
 		payloadKeyName:      truncateText(fmt.Sprintf("Profile test: %s on %s", profile.ID, target), maxScanNameLen),
-		"targets":           []string{target},
+		payloadKeyTargets:   []string{target},
 		payloadKeyProfileID: profile.ID,
 	})
 }
@@ -300,6 +300,15 @@ func fetchScanResults(client *APIClient, scanID string) (*apiScanResults, error)
 	}
 }
 
+// scanFailedError is waitForScan's error for a scan the server ended as failed.
+type scanFailedError struct {
+	scanID, reason string
+}
+
+func (e *scanFailedError) Error() string {
+	return fmt.Sprintf("scan %s failed: %s", e.scanID, e.reason)
+}
+
 // waitForScan polls the scan until it completes, fails, or wait.timeout passes.
 func waitForScan(client *APIClient, scanID string, wait scanWait) error {
 	return waitForScanUntil(client, scanID, time.Now().Add(wait.timeout), wait)
@@ -325,7 +334,7 @@ func waitForScanUntil(client *APIClient, scanID string, deadline time.Time, wait
 			if scan.ErrorMessage != nil && *scan.ErrorMessage != "" {
 				reason = *scan.ErrorMessage
 			}
-			return fmt.Errorf("scan %s failed: %s", scanID, reason)
+			return &scanFailedError{scanID: scanID, reason: reason}
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("scan %s is still %s after %s; it keeps running on the server (see Scans in the web UI)",

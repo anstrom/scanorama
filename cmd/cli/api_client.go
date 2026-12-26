@@ -27,6 +27,7 @@ const (
 	StatusForbidden           = 403
 	StatusNotFound            = 404
 	StatusConflict            = 409
+	StatusPayloadTooLarge     = 413
 	StatusTooManyRequests     = 429
 	StatusInternalServerError = 500
 )
@@ -162,6 +163,15 @@ func NewAPIClient() (*APIClient, error) {
 	}, nil
 }
 
+// withTimeout returns a client like c whose requests may take up to timeout.
+func (c *APIClient) withTimeout(timeout time.Duration) *APIClient {
+	slow := *c
+	httpClient := *c.httpClient
+	httpClient.Timeout = timeout
+	slow.httpClient = &httpClient
+	return &slow
+}
+
 // getAPIKeyFromSources retrieves API key from environment variables only
 func getAPIKeyFromSources() string {
 	// 1. Environment variable (highest priority)
@@ -252,11 +262,14 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	// Prepare request body
 	var requestBody io.Reader
 	if payload != nil {
-		jsonData, err := json.Marshal(payload)
-		if err != nil {
+		var body bytes.Buffer
+		encoder := json.NewEncoder(&body)
+		// No \u003c for "<": it would grow an nmap XML report by a quarter.
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(payload); err != nil {
 			return nil, fmt.Errorf("failed to marshal request payload: %w", err)
 		}
-		requestBody = bytes.NewBuffer(jsonData)
+		requestBody = &body
 	}
 
 	// Create HTTP request
