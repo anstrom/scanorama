@@ -818,11 +818,9 @@ func (s *Scheduler) processHostsViaQueue(
 		select {
 		case err := <-results:
 			outstanding--
-			if err != nil {
-				failed++
-			} else {
-				succeeded++
-			}
+			ok, bad := tallyHostScan(err)
+			succeeded += ok
+			failed += bad
 			return true
 		case <-ctx.Done():
 			return false
@@ -874,6 +872,26 @@ func (s *Scheduler) processHostsViaQueue(
 	return succeeded, failed
 }
 
+// errAddressLost reports a queued host scan that did not run because the host
+// no longer held its address when the scan was due to start.
+var errAddressLost = errors.New("host no longer holds its address")
+
+// tallyHostScan counts the outcome of one queued host scan. A host that lost
+// its address was skipped, so it counts as neither.
+func tallyHostScan(err error) (succeeded, failed int) {
+	switch {
+	case errors.Is(err, errAddressLost):
+		return 0, 0
+	case err != nil:
+		return 0, 1
+	default:
+		return 1, 0
+	}
+}
+
+// newScheduledScanJob builds the queue job that scans host with profile and
+// sends its outcome to results. The job can wait hours for a worker, so it
+// checks the host's address again when it starts.
 func (s *Scheduler) newScheduledScanJob(
 	profile *db.ScanProfile, host *db.Host, config *ScanJobConfig, results chan<- error,
 ) *scanning.ScanJob {
@@ -884,7 +902,25 @@ func (s *Scheduler) newScheduledScanJob(
 	scanConfig := hostScanConfig(profile, host)
 	identifyHostScan(scanConfig, config, host)
 	jobID := fmt.Sprintf("sched-%s-%s", host.ID, host.IPAddress)
-	return scanning.NewScanJob(jobID, scanConfig, s.db, runner, func(result *scanning.ScanResult, err error) {
+	// The job runs and reports on one goroutine, so addressLost needs no lock.
+	// The queue would count an error as a failed job, and a skip is not one.
+	addressLost := false
+	run := func(ctx context.Context, cfg *scanning.ScanConfig, database *db.DB) (*scanning.ScanResult, error) {
+		holds, err := s.holdsAddress(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		if !holds {
+			addressLost = true
+			return nil, nil
+		}
+		return runner(ctx, cfg, database)
+	}
+	return scanning.NewScanJob(jobID, scanConfig, s.db, run, func(result *scanning.ScanResult, err error) {
+		if addressLost {
+			results <- errAddressLost
+			return
+		}
 		if err != nil {
 			log.Printf("Queued scan %s failed: %v", jobID, err)
 		} else if result != nil {
@@ -934,7 +970,7 @@ func (s *Scheduler) holdsAddress(ctx context.Context, host *db.Host) (bool, erro
 	case err != nil:
 		log.Printf("Not scanning host %s: %v", host.IPAddress, err)
 	case !holds:
-		log.Printf("Host %s no longer holds %s, skipping", host.ID, host.IPAddress)
+		log.Printf("Host %s is gone or no longer holds %s, skipping", host.ID, host.IPAddress)
 	}
 	return holds, err
 }
