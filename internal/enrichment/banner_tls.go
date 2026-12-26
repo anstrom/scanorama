@@ -250,7 +250,7 @@ func (g *BannerGrabber) replaceTLSData(
 	case outcome == db.TLSDataNewer:
 		log.Info("kept a certificate stored while the port was grabbed")
 	case outcome == db.TLSHostMoved:
-		log.Info("dropped the banner of a host that left its address")
+		g.logMoved(p.target)
 	default:
 		log.Info("replaced the TLS data of a port that no longer uses TLS")
 	}

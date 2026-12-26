@@ -54,7 +54,7 @@ func runNSEDataStorage(database *db.DB, hosts []Host) {
 			if p.NSE == nil {
 				continue
 			}
-			storePortNSE(ctx, bannerRepo, dbHost.ID, p)
+			storePortNSE(ctx, bannerRepo, dbHost.ID, h.Address, p)
 		}
 	}
 }
@@ -70,7 +70,7 @@ func hasNSEData(h *Host) bool {
 }
 
 // storePortNSE writes the NSE data for a single port to the appropriate tables.
-func storePortNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, p *Port) {
+func storePortNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, ip string, p *Port) {
 	nse := p.NSE
 
 	// Persist http_title, ssh_key_fingerprint, and raw banner into port_banners.
@@ -100,7 +100,7 @@ func storePortNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID u
 	// Persist ssl-cert data into the certificates table.
 	if nse.SSLCert != nil {
 		cert := nseToDBCert(hostID, int(p.Number), nse.SSLCert)
-		if err := bannerRepo.UpsertCertificate(ctx, cert); err != nil {
+		if _, err := bannerRepo.UpsertCertificate(ctx, ip, cert); err != nil {
 			slog.Default().Warn("nse storage: failed to upsert certificate",
 				"host_id", hostID, "port", p.Number, "error", err)
 		}

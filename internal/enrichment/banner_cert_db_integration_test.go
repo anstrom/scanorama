@@ -63,6 +63,7 @@ func TestBannerGrabber_StoresCertificatesWithBinaryNames(t *testing.T) {
 				t.Run(grabber, func(t *testing.T) {
 					repo, target := bannerDatabaseFixture(t)
 					g := NewBannerGrabber(repo, slog.Default(), "")
+					g.mapAddr = onLoopback
 					if grabber == "zgrab2" {
 						require.NoError(t, g.grabZGrabHTTPS(ctx, target, port))
 					} else {

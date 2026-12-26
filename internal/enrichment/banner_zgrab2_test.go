@@ -343,6 +343,7 @@ func TestGrabZGrabHTTP_RedirectToOtherIP(t *testing.T) {
 			sqlmock.AnyArg(), // http_response_headers
 			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
+			sqlmock.AnyArg(), // probed address
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
@@ -392,6 +393,7 @@ func TestGrabZGrabHTTP_RedirectToSameIP(t *testing.T) {
 			sqlmock.AnyArg(), // http_response_headers
 			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
+			sqlmock.AnyArg(), // probed address
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
@@ -415,7 +417,7 @@ func TestGrabZGrabHTTP_RedirectToHTTPSPort(t *testing.T) {
 	anyArg := sqlmock.AnyArg()
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(anyArg, anyArg, port, "tcp", "HTTP 200 http", "http", "TestHTTPSD/1.0",
-			http.StatusOK, "https://"+tlsAddr+"/", anyArg, anyArg, anyArg).
+			http.StatusOK, "https://"+tlsAddr+"/", anyArg, anyArg, anyArg, anyArg).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	require.NoError(t, g.grabZGrabHTTP(context.Background(), BannerTarget{HostID: uuid.New(), IP: host}, port))
@@ -453,6 +455,7 @@ func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
 			sqlmock.AnyArg(), // http_response_headers
 			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
+			sqlmock.AnyArg(), // probed address
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
@@ -970,6 +973,7 @@ func TestStoreZGrabHTTPBanner_HTTP200(t *testing.T) {
 			sqlmock.AnyArg(), // http_response_headers
 			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
+			sqlmock.AnyArg(), // probed address
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	resp := &zgrabhttp_lib.Response{
@@ -1007,6 +1011,7 @@ func TestStoreZGrabHTTPBanner_UnfollowedRedirect(t *testing.T) {
 			sqlmock.AnyArg(), // http_response_headers
 			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
+			sqlmock.AnyArg(), // probed address
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	reqURL, err := url.Parse("http://10.0.0.5:80/")
@@ -1072,6 +1077,7 @@ func TestStoreZGrabHTTPBanner_HTTPS(t *testing.T) {
 			sqlmock.AnyArg(), // http_response_headers
 			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
+			sqlmock.AnyArg(), // probed address
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	resp := &zgrabhttp_lib.Response{
@@ -1111,6 +1117,7 @@ func TestStoreZGrabHTTPBanner_ServerHeader(t *testing.T) {
 			sqlmock.AnyArg(), // http_response_headers (includes Server)
 			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
+			sqlmock.AnyArg(), // probed address
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	hdr := zgrabhttp_lib.Header{}

@@ -37,7 +37,44 @@ var probeWrites = map[string]probeWrite{
 		},
 		`SELECT EXISTS (SELECT 1 FROM host_snmp_data WHERE host_id = $1)`,
 	},
+	"banner": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			return NewBannerRepository(database).UpsertPortBanner(ctx, ip, plainBanner(id, 21, "ftp"))
+		},
+		bannerStored,
+	},
+	"HTTP banner": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			b, status := plainBanner(id, 80, "http"), int16(200)
+			b.HTTPStatusCode, b.HTTPResponseHeaders = &status, JSONB(`{"Server": "example"}`)
+			return NewBannerRepository(database).UpsertHTTPPortData(ctx, ip, b)
+		},
+		bannerStored,
+	},
+	"SSH banner": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			return NewBannerRepository(database).UpsertSSHPortData(ctx, ip, plainBanner(id, 22, "ssh"))
+		},
+		bannerStored,
+	},
+	"extended probe mark": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			return NewBannerRepository(database).MarkExtendedProbeDone(ctx, id, ip, 9000)
+		},
+		`SELECT EXISTS (SELECT 1 FROM port_banners WHERE host_id = $1 AND extended_probe_done)`,
+	},
+	"certificate": {
+		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
+			cn, notAfter := "web.example.com", time.Now().Add(time.Hour)
+			return NewBannerRepository(database).UpsertCertificate(ctx, ip, &Certificate{
+				HostID: id, Port: 443, SubjectCN: &cn, SANs: []string{cn}, NotAfter: &notAfter,
+			})
+		},
+		`SELECT EXISTS (SELECT 1 FROM certificates WHERE host_id = $1)`,
+	},
 }
+
+const bannerStored = `SELECT EXISTS (SELECT 1 FROM port_banners WHERE host_id = $1 AND service IS NOT NULL)`
 
 func (w probeWrite) isStored(t *testing.T, database *DB, id uuid.UUID) bool {
 	t.Helper()

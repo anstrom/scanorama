@@ -20,7 +20,6 @@ import (
 func bannerDatabaseFixture(t *testing.T) (*db.BannerRepository, BannerTarget) {
 	t.Helper()
 	database, target := bannerHostFixture(t)
-	target.IP = "127.0.0.1"
 	return db.NewBannerRepository(database), target
 }
 
@@ -48,16 +47,36 @@ func bannerHostFixture(t *testing.T) (*db.DB, BannerTarget) {
 	return database, BannerTarget{HostID: id, IP: ip}
 }
 
+// onLoopback is a mapAddr that connects to the same port on loopback.
+func onLoopback(addr string) string {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	return net.JoinHostPort("127.0.0.1", port)
+}
+
+// requireHeld fails the test unless a conditional write of a probed answer found
+// the host at its address: requireHeld(t)(repo.UpsertPortBanner(...)).
+func requireHeld(t *testing.T) func(held bool, err error) {
+	t.Helper()
+	return func(held bool, err error) {
+		t.Helper()
+		require.NoError(t, err)
+		require.True(t, held, "the host must hold the address")
+	}
+}
+
 func TestBannerRepository_StoresSSHAndHTTPFieldsWithBinaryBytes(t *testing.T) {
 	repo, target := bannerDatabaseFixture(t)
 	ctx := context.Background()
 	raw, version, fingerprint := "SSH Device\x00-\xe9", "Device\x00-\xe9", "SHA256:test-fingerprint"
-	require.NoError(t, repo.UpsertSSHPortData(ctx, &db.PortBanner{
+	requireHeld(t)(repo.UpsertSSHPortData(ctx, target.IP, &db.PortBanner{
 		HostID: target.HostID, Port: 22, Protocol: db.ProtocolTCP, RawBanner: &raw, Version: &version,
 		SSHKeyFingerprint: &fingerprint,
 	}))
 	redirect, title, status := "http://192.0.2.1/?q=\xe9", "Example", int16(302)
-	require.NoError(t, repo.UpsertHTTPPortData(ctx, &db.PortBanner{
+	requireHeld(t)(repo.UpsertHTTPPortData(ctx, target.IP, &db.PortBanner{
 		HostID: target.HostID, Port: 80, Protocol: db.ProtocolTCP, HTTPRedirect: &redirect,
 		HTTPTitle: &title, HTTPStatusCode: &status,
 	}))

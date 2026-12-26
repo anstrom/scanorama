@@ -192,10 +192,12 @@ func (h *tlsHost) storeCertificate(t *testing.T, port int, cn string) {
 	t.Helper()
 	raw, version := "TLS 1.3 CN="+cn, tlsVersion13
 	notAfter := time.Now().Add(certLifeHours * time.Hour)
-	assert.NoError(t, h.repo.UpsertCertificate(context.Background(), &db.Certificate{
+	held, err := h.repo.UpsertCertificate(context.Background(), h.target.IP, &db.Certificate{
 		HostID: h.target.HostID, Port: port, SubjectCN: &cn, SANs: []string{cn},
 		NotAfter: &notAfter, TLSVersion: &version, RawBanner: &raw,
-	}))
+	})
+	assert.NoError(t, err)
+	assert.True(t, held)
 }
 
 // storeOldTLSData stores what a banner grab left behind when the port served
@@ -204,7 +206,7 @@ func (h *tlsHost) storeOldTLSData(t *testing.T, port int) {
 	t.Helper()
 	h.storeCertificate(t, port, oldCertCN)
 	banner, service, title, redirect, status := oldTLSBanner, serviceHTTPS, oldTLSTitle, oldRedirect, int16(200)
-	require.NoError(t, h.repo.UpsertHTTPPortData(context.Background(), &db.PortBanner{
+	requireHeld(t)(h.repo.UpsertHTTPPortData(context.Background(), h.target.IP, &db.PortBanner{
 		HostID: h.target.HostID, Port: port, Protocol: db.ProtocolTCP, RawBanner: &banner, Service: &service,
 		HTTPTitle: &title, HTTPRedirect: &redirect, HTTPStatusCode: &status,
 	}))
@@ -215,7 +217,7 @@ func (h *tlsHost) storeOldTLSData(t *testing.T, port int) {
 func (h *tlsHost) storeNSECertificate(t *testing.T, port int) {
 	t.Helper()
 	cn := oldCertCN
-	require.NoError(t, h.repo.UpsertCertificate(context.Background(), &db.Certificate{
+	requireHeld(t)(h.repo.UpsertCertificate(context.Background(), h.target.IP, &db.Certificate{
 		HostID: h.target.HostID, Port: port, SubjectCN: &cn,
 	}))
 }
@@ -302,7 +304,7 @@ func TestGrabOne_PlainHTTPReplacesTLSData(t *testing.T) {
 			}
 			h.storeOldTLSData(t, port)
 			if tc.probeDone {
-				require.NoError(t, h.repo.MarkExtendedProbeDone(ctx, h.target.HostID, port))
+				requireHeld(t)(h.repo.MarkExtendedProbeDone(ctx, h.target.HostID, h.target.IP, port))
 			}
 
 			h.grab(PortInfo{Number: port, Service: tc.service, AllowExtendedProbe: tc.extended})

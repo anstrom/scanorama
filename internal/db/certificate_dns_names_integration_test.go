@@ -20,9 +20,10 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
+	const ip = "192.0.2.60"
 	hostID := uuid.New()
 	_, err := database.ExecContext(ctx,
-		`INSERT INTO hosts (id, ip_address, status) VALUES ($1, '192.0.2.60', 'up')`, hostID)
+		`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, 'up')`, hostID, ip)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = database.ExecContext(context.Background(), `DELETE FROM certificates WHERE host_id = $1`, hostID)
@@ -34,7 +35,7 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 	cert := func() *Certificate {
 		return &Certificate{HostID: hostID, Port: 443, SubjectCN: &cn, SANs: []string{"web.example.com", "www.example.com"}}
 	}
-	require.NoError(t, repo.UpsertCertificate(ctx, cert()))
+	requireHeld(t)(repo.UpsertCertificate(ctx, ip, cert()))
 
 	certs, err := repo.ListCertificates(ctx, hostID)
 	require.NoError(t, err)
@@ -50,13 +51,13 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 	assert.Equal(t, []string{"web.example.com", "www.example.com"}, certs[0].DNSNames)
 	require.NotNil(t, certs[0].DNSCheckedAt)
 
-	hosts, _, err := NewHostRepository(database).ListHosts(ctx, &HostFilters{Search: "192.0.2.60"}, 0, 10)
+	hosts, _, err := NewHostRepository(database).ListHosts(ctx, &HostFilters{Search: ip}, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, hosts, 1)
 	assert.Equal(t, []string{"web.example.com", "www.example.com"}, hosts[0].CertDNSNames)
 
 	// A rescan that sees the same names keeps the result.
-	require.NoError(t, repo.UpsertCertificate(ctx, cert()))
+	requireHeld(t)(repo.UpsertCertificate(ctx, ip, cert()))
 	certs, err = repo.ListCertificates(ctx, hostID)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"web.example.com", "www.example.com"}, certs[0].DNSNames)
@@ -64,10 +65,10 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 
 	// So does nmap's ssl-cert write of the same certificate without SANs,
 	// which keeps the stored SANs; SANs in another order are the same set.
-	require.NoError(t, repo.UpsertCertificate(ctx, &Certificate{HostID: hostID, Port: 443, SubjectCN: &cn}))
+	requireHeld(t)(repo.UpsertCertificate(ctx, ip, &Certificate{HostID: hostID, Port: 443, SubjectCN: &cn}))
 	reordered := cert()
 	reordered.SANs = []string{"www.example.com", "web.example.com"}
-	require.NoError(t, repo.UpsertCertificate(ctx, reordered))
+	requireHeld(t)(repo.UpsertCertificate(ctx, ip, reordered))
 	certs, err = repo.ListCertificates(ctx, hostID)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"web.example.com", "www.example.com"}, certs[0].SANs)
@@ -77,7 +78,7 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 	// A certificate with other names has not been looked up.
 	renewed := cert()
 	renewed.SANs = []string{"web.example.com"}
-	require.NoError(t, repo.UpsertCertificate(ctx, renewed))
+	requireHeld(t)(repo.UpsertCertificate(ctx, ip, renewed))
 	certs, err = repo.ListCertificates(ctx, hostID)
 	require.NoError(t, err)
 	assert.Empty(t, certs[0].DNSNames)

@@ -396,7 +396,7 @@ func TestMarkProbeDone_DBError(t *testing.T) {
 		WillReturnError(fmt.Errorf("db unavailable"))
 
 	// Must not panic.
-	g.markProbeDone(context.Background(), uuid.New(), 8080)
+	g.markProbeDone(context.Background(), BannerTarget{HostID: uuid.New(), IP: "192.0.2.7"}, 8080)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
