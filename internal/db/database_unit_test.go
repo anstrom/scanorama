@@ -863,6 +863,12 @@ func TestHostOSFingerprint(t *testing.T) {
 		assert.Nil(t, fp)
 	})
 
+	t.Run("GetOSFingerprint_empty_family", func(t *testing.T) {
+		family, name := "", "Unknown device"
+		host := &Host{OSFamily: &family, OSName: &name}
+		assert.Nil(t, host.GetOSFingerprint())
+	})
+
 	t.Run("GetOSFingerprint_minimal", func(t *testing.T) {
 		family := "linux"
 		host := &Host{

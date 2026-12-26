@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ullaakut/nmap/v3"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -479,9 +480,10 @@ func TestPersistOSData_KeepsMACChangedSinceUpsert(t *testing.T) {
 	assert.Equal(t, macA, snapshot.MACAddress.String(), "the caller's host is left as it was read")
 }
 
-// #1773: a detection without a version must not keep the version of the OS
-// detected before it, while a scan that detects no OS leaves the OS alone.
-func TestStoreHostResults_NewOSReplacesPreviousVersion(t *testing.T) {
+// #1773: a detection replaces the family, name and version of the OS detected
+// before it, and stores NULL for those it does not have, while a scan that
+// detects no OS leaves the OS alone.
+func TestStoreHostResults_NewOSReplacesPreviousOne(t *testing.T) {
 	database := setupTestDB(t)
 	if database == nil {
 		return
@@ -492,7 +494,12 @@ func TestStoreHostResults_NewOSReplacesPreviousVersion(t *testing.T) {
 	jobID := uuid.New()
 	createScanJobForTest(t, ctx, database, jobID, ip+"/32")
 
-	store := func(matches ...nmap.OSMatch) *db.Host {
+	windowsClass := nmap.OSClass{Vendor: "Microsoft", Family: "Windows", Type: "general purpose", OSGeneration: "10"}
+	const windowsName = "Microsoft Windows 10 1709"
+	windows := []nmap.OSMatch{{Name: windowsName, Accuracy: 100, Classes: []nmap.OSClass{windowsClass}}}
+	str := func(s string) *string { return &s }
+
+	store := func(t *testing.T, matches []nmap.OSMatch) *db.Host {
 		t.Helper()
 		h := makeNmapHost(ip, nil, matches)
 		host := convertNmapHost(&h)
@@ -501,30 +508,47 @@ func TestStoreHostResults_NewOSReplacesPreviousVersion(t *testing.T) {
 		require.NoError(t, err)
 		got, err := db.NewHostRepository(database).GetByIP(ctx, db.IPAddr{IP: net.ParseIP(ip)})
 		require.NoError(t, err)
-		require.NotNil(t, got.OSFamily)
-		require.NotNil(t, got.OSName)
-		require.NotNil(t, got.OSVersion)
 		return got
 	}
 
-	windows := nmap.OSMatch{Name: "Microsoft Windows 10 1709", Accuracy: 100, Classes: []nmap.OSClass{
-		{Vendor: "Microsoft", Family: "Windows", Type: "general purpose", OSGeneration: "10"},
-	}}
-	got := store(windows)
-	assert.Equal(t, "Windows", *got.OSFamily)
-	assert.Equal(t, "10", *got.OSVersion)
+	for _, tt := range []struct {
+		name                            string
+		matches                         []nmap.OSMatch
+		wantFamily, wantOS, wantVersion *string
+	}{
+		{"no detection", nil, str("Windows"), str(windowsName), str("10")},
+		{"class without a version", []nmap.OSMatch{{Name: "lwIP 1.4.0 - 2.1", Accuracy: 95, Classes: []nmap.OSClass{
+			{Vendor: "lwIP", Family: "lwIP", Type: "specialized"},
+		}}}, str("Embedded"), str("lwIP 1.4.0 - 2.1"), nil},
+		{"no name", []nmap.OSMatch{{Accuracy: 90, Classes: []nmap.OSClass{
+			{Vendor: "Linux", Family: "Linux", Type: "general purpose", OSGeneration: "4.X"},
+		}}}, str("Linux"), nil, str("4.X")},
+		{"no class", []nmap.OSMatch{{Name: "Unknown device", Accuracy: 90}}, nil, str("Unknown device"), nil},
+		{"ambiguous classes", []nmap.OSMatch{{Name: "Windows or Linux", Accuracy: 90, Classes: []nmap.OSClass{
+			windowsClass, {Vendor: "Linux", Family: "Linux", Type: "general purpose", OSGeneration: "4.X"},
+		}}}, nil, str("Windows or Linux"), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := store(t, windows)
+			require.Equal(t, str("Windows"), got.OSFamily)
+			require.Equal(t, str("10"), got.OSVersion)
 
-	got = store()
-	assert.Equal(t, windows.Name, *got.OSName)
-	assert.Equal(t, "10", *got.OSVersion)
+			got = store(t, tt.matches)
+			assert.Equal(t, tt.wantFamily, got.OSFamily)
+			assert.Equal(t, tt.wantOS, got.OSName)
+			assert.Equal(t, tt.wantVersion, got.OSVersion)
 
-	lwip := nmap.OSMatch{Name: "lwIP 1.4.0 - 2.1", Accuracy: 95, Classes: []nmap.OSClass{
-		{Vendor: "lwIP", Family: "lwIP", Type: "specialized"},
-	}}
-	got = store(lwip)
-	assert.Equal(t, "Embedded", *got.OSFamily)
-	assert.Equal(t, lwip.Name, *got.OSName)
-	assert.Empty(t, *got.OSVersion)
+			if tt.wantFamily == nil {
+				// Without a family the host is scanned like one without an OS.
+				manager := profiles.NewManager(database)
+				want, err := manager.SelectBestProfile(ctx, &db.Host{})
+				require.NoError(t, err)
+				profile, err := manager.SelectBestProfile(ctx, got)
+				require.NoError(t, err)
+				assert.Equal(t, want.ID, profile.ID)
+			}
+		})
+	}
 }
 
 // TestStoreScanResults_ScanIDRoundTrip verifies the critical invariant that

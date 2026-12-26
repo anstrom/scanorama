@@ -96,7 +96,7 @@ func TestSetManualOS_NotFound(t *testing.T) {
 func TestCreateOrUpdate_KeepsAUsersOS(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery(`os_family = CASE WHEN hosts.os_source IN \('manual', 'confirmed'\) THEN hosts.os_family\s+` +
-		`ELSE COALESCE\(EXCLUDED.os_family, hosts.os_family\) END`).
+		`ELSE NULLIF\(COALESCE\(\?, hosts.os_family\), ''\) END`).
 		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
 
 	require.NoError(t, NewHostRepository(db).CreateOrUpdate(context.Background(), &Host{}))

@@ -33,6 +33,54 @@ func scanReportsOS(t *testing.T, repo *HostRepository, ip IPAddr, family, name s
 	require.NoError(t, repo.CreateOrUpdate(ctx, h))
 }
 
+// An empty OS field is stored as NULL, also when no host has the address: the
+// host row can be deleted between a scan's first write and its OS write.
+func TestCreateOrUpdate_StoresEmptyOSFieldsAsNull(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+	const ipStr = "203.0.113.62"
+	remove := func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	}
+	remove()
+	t.Cleanup(remove)
+
+	str := func(s string) *string { return &s }
+	// write saves one value in all three fields; want is what they then hold.
+	write := func(value, want *string) {
+		t.Helper()
+		ip := IPAddr{IP: net.ParseIP(ipStr)}
+		require.NoError(t, repo.CreateOrUpdate(ctx, &Host{
+			IPAddress: ip, Status: HostStatusUp, OSFamily: value, OSName: value, OSVersion: value,
+		}))
+		got, err := repo.GetByIP(ctx, ip)
+		require.NoError(t, err)
+		assert.Equal(t, want, got.OSFamily, "os_family")
+		assert.Equal(t, want, got.OSName, "os_name")
+		assert.Equal(t, want, got.OSVersion, "os_version")
+	}
+	set := func(assignments string) {
+		t.Helper()
+		_, err := db.ExecContext(ctx, `UPDATE hosts SET `+assignments+` WHERE ip_address = $1::inet`, ipStr)
+		require.NoError(t, err)
+	}
+
+	write(str(""), nil) // inserts the host
+	write(str("Linux"), str("Linux"))
+	write(nil, str("Linux"))
+	write(str("BSD"), str("BSD"))
+	write(str(""), nil)
+	set(`os_family = '', os_name = '', os_version = ''`)
+	write(nil, nil)
+
+	for _, source := range []string{"manual", "confirmed"} {
+		set(`os_family = 'BSD', os_name = 'BSD', os_version = 'BSD', os_source = '` + source + `'`)
+		write(str(""), str("BSD"))
+		write(str("Linux"), str("BSD"))
+	}
+}
+
 // TestHostRepository_ManualOS_SurvivesScans covers #1414: a manual OS
 // survives a scan reporting a different OS, the scan's match still lands in
 // os_details, the manual OS drives the device type, and "automatic"

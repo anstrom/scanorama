@@ -135,13 +135,14 @@ func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
 	family, version := "Windows", "10"
 	row := &db.Host{OSFamily: &family, OSVersion: &version}
 
-	// Empty strings replace the old guess on conflict. NULL would retain it.
+	// Empty strings clear the old guess on conflict. NULL would retain it.
 	anyArg := sqlmock.AnyArg()
-	mock.ExpectQuery(`ON CONFLICT .*ELSE COALESCE\(EXCLUDED.os_family, hosts.os_family\) END`+
-		`.*ELSE COALESCE\(EXCLUDED.os_version, hosts.os_version\) END`).
+	mock.ExpectQuery(`ON CONFLICT .*ELSE NULLIF\(COALESCE\(\?, hosts.os_family\), ''\) END`+
+		`.*ELSE NULLIF\(COALESCE\(\?, hosts.os_version\), ''\) END`).
 		WithArgs(anyArg, anyArg, anyArg, anyArg, anyArg,
 			"", name, "", nil, "nmap", anyArg,
-			anyArg, anyArg, anyArg, anyArg).
+			anyArg, anyArg, anyArg, anyArg,
+			"", name, "").
 		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
@@ -164,7 +165,8 @@ func TestPersistOSData_LeavesMACAndVendorOut(t *testing.T) {
 	mock.ExpectQuery(`ON CONFLICT`).
 		WithArgs(anyArg, anyArg, anyArg, nil, nil,
 			"linux", "Linux 6.1", anyArg, anyArg, anyArg, anyArg,
-			anyArg, anyArg, anyArg, anyArg).
+			anyArg, anyArg, anyArg, anyArg,
+			"linux", "Linux 6.1", anyArg).
 		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
