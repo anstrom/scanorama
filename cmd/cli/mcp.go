@@ -162,7 +162,7 @@ func mcpAPIKey() (string, error) {
 	}
 	clean := filepath.Clean(path)
 	if !filepath.IsAbs(clean) {
-		return "", fmt.Errorf("%s must be an absolute path, not %q", apiKeyFileEnv, path)
+		return "", fmt.Errorf("%s must be an absolute path to the API key file", apiKeyFileEnv)
 	}
 	info, err := os.Stat(clean)
 	if err != nil {

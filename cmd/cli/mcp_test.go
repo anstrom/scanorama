@@ -105,9 +105,12 @@ func TestMCPAPIKey_File(t *testing.T) {
 	t.Setenv("SCANORAMA_CLI_API_KEY", "")
 	dir := t.TempDir()
 
-	t.Setenv(apiKeyFileEnv, "relative/key")
+	const placeholder = "example-placeholder"
+	t.Setenv(apiKeyFileEnv, placeholder)
 	_, err := mcpAPIKey()
-	assert.ErrorContains(t, err, "absolute path")
+	require.Error(t, err)
+	assert.EqualError(t, err, "SCANORAMA_API_KEY_FILE must be an absolute path to the API key file")
+	assert.NotContains(t, err.Error(), placeholder)
 
 	t.Setenv(apiKeyFileEnv, filepath.Join(dir, "missing"))
 	_, err = mcpAPIKey()
