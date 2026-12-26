@@ -22,7 +22,7 @@ func TestMarkGoneHosts_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 		repo := NewHostRepository(db)
 
-		// Arg order: $1=up, $2=gone, $3=cidr, $4=discovered IPs, $5=run ID, $6=excluded CIDRs.
+		// Arg order: $1=up, $2=gone, $3=cidr, $4=discovered IPs, $5=run ID, $6=excluded CIDRs, $7=min misses.
 		mock.ExpectExec(`WITH updated AS`).
 			WithArgs(
 				HostStatusUp,
@@ -31,10 +31,11 @@ func TestMarkGoneHosts_Unit(t *testing.T) {
 				pq.Array([]string{"192.168.1.1", "192.168.1.2"}),
 				runID,
 				pq.Array([]string{}),
+				1,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 3))
 
-		n, err := repo.MarkGoneHosts(ctx, "192.168.1.0/24", []string{"192.168.1.1", "192.168.1.2"}, nil, runID)
+		n, err := repo.MarkGoneHosts(ctx, "192.168.1.0/24", []string{"192.168.1.1", "192.168.1.2"}, nil, runID, 1)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -62,10 +63,11 @@ func TestMarkGoneHosts_Unit(t *testing.T) {
 				pq.Array([]string{}),
 				runID,
 				pq.Array([]string{}),
+				1,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 7))
 
-		n, err := repo.MarkGoneHosts(ctx, "10.0.0.0/8", []string{}, nil, runID)
+		n, err := repo.MarkGoneHosts(ctx, "10.0.0.0/8", []string{}, nil, runID, 1)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -90,10 +92,11 @@ func TestMarkGoneHosts_Unit(t *testing.T) {
 				pq.Array([]string{}),
 				runID,
 				pq.Array([]string{}),
+				1,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 10))
 
-		n, err := repo.MarkGoneHosts(ctx, "10.0.0.0/8", []string{}, nil, runID)
+		n, err := repo.MarkGoneHosts(ctx, "10.0.0.0/8", []string{}, nil, runID, 1)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -118,10 +121,11 @@ func TestMarkGoneHosts_Unit(t *testing.T) {
 				pq.Array([]string{"172.16.0.1"}),
 				runID,
 				pq.Array([]string{}),
+				1,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 
-		n, err := repo.MarkGoneHosts(ctx, "172.16.0.0/12", []string{"172.16.0.1"}, nil, runID)
+		n, err := repo.MarkGoneHosts(ctx, "172.16.0.0/12", []string{"172.16.0.1"}, nil, runID, 1)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -146,11 +150,12 @@ func TestMarkGoneHosts_Unit(t *testing.T) {
 				pq.Array([]string{"10.0.1.1"}),
 				runID,
 				pq.Array([]string{"10.0.1.250/32", "10.0.1.128/28"}),
+				1,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		n, err := repo.MarkGoneHosts(ctx, "10.0.1.0/24", []string{"10.0.1.1"},
-			[]string{"10.0.1.250/32", "10.0.1.128/28"}, runID)
+			[]string{"10.0.1.250/32", "10.0.1.128/28"}, runID, 1)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -170,7 +175,7 @@ func TestMarkGoneHosts_Unit(t *testing.T) {
 		mock.ExpectExec(`WITH updated AS`).
 			WillReturnError(fmt.Errorf("connection reset"))
 
-		_, err := repo.MarkGoneHosts(ctx, "192.168.0.0/16", []string{"192.168.0.1"}, nil, runID)
+		_, err := repo.MarkGoneHosts(ctx, "192.168.0.0/16", []string{"192.168.0.1"}, nil, runID, 1)
 		if err == nil {
 			t.Fatal("expected an error, got nil")
 		}

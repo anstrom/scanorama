@@ -42,7 +42,8 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
 - **Discovery diffs & run comparison** — inspect new, gone, and changed hosts per run, or compare
   any two historical runs side by side
 - **Status lifecycle** — tracks `up`, `down`, `unknown`, and `gone` transitions with timestamps,
-  min/avg/max RTT, per-host scan duration, and timeout counts
+  min/avg/max RTT, per-host scan duration, and timeout counts. A host missing from a discovery run
+  is marked `gone` at once, or after three runs in a row when nothing in the network answers
 - **Exclusions** — global and per-network IP/CIDR exclusion lists respected by every discovery and
   scan job
 

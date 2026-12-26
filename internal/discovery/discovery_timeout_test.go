@@ -35,14 +35,14 @@ func TestNmapDiscoveryWithTargets_EnforcesTimeout(t *testing.T) {
 
 	start := time.Now()
 	// The parent context has no deadline: the timeout must come from the engine.
-	results, _, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	result, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.1"}, &Config{Method: methodPing}, scanTimeout)
 	elapsed := time.Since(start)
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, nmap.ErrScanTimeout)
 	assert.Contains(t, err.Error(), "timed out after 200ms")
-	assert.Nil(t, results)
+	assert.Nil(t, result.hosts)
 	assert.Less(t, elapsed, 10*time.Second, "nmap must be killed when the timeout expires")
 }
 
@@ -53,13 +53,13 @@ func TestNmapDiscoveryWithTargets_CompletesWithinTimeout(t *testing.T) {
 	writeFakeNmap(t, "printf '%s' '"+xml+"'")
 	engine := &Engine{}
 
-	results, _, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	result, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.5", "10.0.0.6"}, &Config{Method: methodPing}, 10*time.Second)
 
 	require.NoError(t, err)
-	require.Len(t, results, 1)
-	assert.Equal(t, "10.0.0.5", results[0].IPAddress.String())
-	assert.Equal(t, methodPing, results[0].Method)
+	require.Len(t, result.hosts, 1)
+	assert.Equal(t, "10.0.0.5", result.hosts[0].IPAddress.String())
+	assert.Equal(t, methodPing, result.hosts[0].Method)
 }
 
 func TestNmapDiscoveryWithTargets_ParentDeadlineReported(t *testing.T) {
@@ -68,7 +68,7 @@ func TestNmapDiscoveryWithTargets_ParentDeadlineReported(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
-	_, _, err := engine.nmapDiscoveryWithTargets(ctx,
+	_, err := engine.nmapDiscoveryWithTargets(ctx,
 		[]string{"10.0.0.1"}, &Config{Method: methodPing}, time.Minute)
 
 	require.Error(t, err)

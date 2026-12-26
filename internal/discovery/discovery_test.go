@@ -565,13 +565,13 @@ func TestNmapDiscoveryWithTargetsError(t *testing.T) {
 	cancelCtx, cancel := context.WithCancel(context.Background())
 	cancel() // Cancel immediately
 
-	results, _, err := engine.nmapDiscoveryWithTargets(cancelCtx,
+	result, err := engine.nmapDiscoveryWithTargets(cancelCtx,
 		[]string{"192.168.1.1"}, &Config{Method: "tcp"}, time.Second)
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, nmap.ErrScanInterrupt)
 	assert.Contains(t, err.Error(), "nmap scan failed")
-	assert.Nil(t, results)
+	assert.Nil(t, result.hosts)
 	assert.ErrorIs(t, gotCtxErr, context.Canceled, "nmap must run under the caller's canceled context")
 }
 
@@ -766,9 +766,10 @@ func TestNmapDiscoveryWithTargetsEmptyCase(t *testing.T) {
 	ctx := context.Background()
 
 	// Test empty targets case - this should return immediately without nmap execution
-	results, _, err := engine.nmapDiscoveryWithTargets(ctx, []string{}, &Config{Method: "tcp"}, 30*time.Second)
+	result, err := engine.nmapDiscoveryWithTargets(ctx, []string{}, &Config{Method: "tcp"}, 30*time.Second)
 	assert.NoError(t, err)
-	assert.Empty(t, results)
+	assert.Empty(t, result.hosts)
+	assert.False(t, result.silent, "nothing was probed")
 }
 
 func TestConvertNmapResultsEdgeCases(t *testing.T) {

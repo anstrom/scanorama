@@ -277,3 +277,37 @@ func TestDiscoveryDHCP_MoveAndSwap(t *testing.T) {
 	assert.Zero(t, goneEvents, "A↔B swap must not emit spurious gone transitions")
 	assert.False(t, swapped2.IPVacated)
 }
+
+// A merged host that takes over the source's address takes its misses too, so
+// one silent sweep cannot mark it gone for misses at its old address (#1768).
+func TestMergeHosts_AdoptedAddressKeepsItsMisses(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewHostRepository(database)
+	const oldIP, activeIP = "198.18.176.80", "198.18.176.81"
+	targetID, sourceID := uuid.New(), uuid.New()
+	runID := newDiscoveryRun(ctx, t, database)
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(ctx, `DELETE FROM hosts WHERE id IN ($1, $2)`, targetID, sourceID)
+		_, _ = database.ExecContext(ctx, `DELETE FROM discovery_jobs WHERE id = $1`, runID)
+	})
+	_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address IN ($1, $2)`, oldIP, activeIP)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `
+		INSERT INTO hosts (id, ip_address, ip_vacated, status, timeout_count, last_seen, last_timeout_at)
+		VALUES ($1, $2, TRUE, 'gone', 5, NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 minute'),
+		       ($3, $4, FALSE, 'up', 1, NOW() - INTERVAL '1 hour', NOW() - INTERVAL '5 minutes')`,
+		targetID, oldIP, sourceID, activeIP)
+	require.NoError(t, err)
+
+	_, err = repo.MergeHosts(ctx, targetID, sourceID)
+	require.NoError(t, err)
+	gone, err := repo.MarkGoneHosts(ctx, activeIP+"/32", nil, nil, runID, 3)
+	require.NoError(t, err)
+
+	assert.Zero(t, gone)
+	merged, err := repo.GetHost(ctx, targetID)
+	require.NoError(t, err)
+	assert.Equal(t, HostStatusUp, merged.Status)
+	assert.Equal(t, 2, merged.TimeoutCount)
+}
