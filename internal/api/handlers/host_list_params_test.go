@@ -15,6 +15,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // hostListPaths are the two endpoints that read the host list filters.
@@ -299,7 +300,7 @@ func TestListHosts_ExcludeVacated(t *testing.T) {
 			h, svc, ctrl := newHostHandlerWithMock(t)
 			defer ctrl.Finish()
 			if tc.code == http.StatusOK {
-				filters := &db.HostFilters{ExcludeVacated: tc.want}
+				filters := &db.HostFilters{ExcludeVacated: tc.want, NameRankOrder: services.DefaultIdentityRankOrder}
 				svc.EXPECT().ListHosts(gomock.Any(), filters, gomock.Any(), gomock.Any()).
 					Return([]*db.Host{}, int64(0), nil)
 			}

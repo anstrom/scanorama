@@ -78,7 +78,7 @@ func newTestSearchService(
 	networks searchNetworkRepo,
 ) *SearchService {
 	logger := slog.Default()
-	return NewSearchService(hosts, scans, profiles, networks, logger)
+	return NewSearchService(hosts, scans, profiles, networks, nil, logger)
 }
 
 func defaultMocks() (
@@ -333,7 +333,7 @@ func TestHostLabel(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.host.IPAddress = ip
-			assert.Equal(t, tc.want, hostLabel(&tc.host))
+			assert.Equal(t, tc.want, hostLabel(&tc.host, DefaultIdentityRankOrder))
 		})
 	}
 }

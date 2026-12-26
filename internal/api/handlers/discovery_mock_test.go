@@ -30,7 +30,7 @@ func newDiscoveryHandlerMock(t *testing.T) (*DiscoveryHandler, *mocks.MockDiscov
 	ctrl := gomock.NewController(t)
 	store := mocks.NewMockDiscoveryStore(ctrl)
 	h := NewDiscoveryHandler(store, createTestLogger(), metrics.NewRegistry()).
-		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}, nil))
 	return h, store, ctrl
 }
 

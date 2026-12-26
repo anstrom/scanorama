@@ -50,7 +50,7 @@ func (m *mockServiceInventoryStore) GetServiceSummary(
 // serveServices routes url through a router that mirrors setupServiceRoutes.
 func serveServices(store ServiceInventoryStore, url string) *httptest.ResponseRecorder {
 	h := NewServiceInventoryHandler(store, createTestLogger()).
-		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}, nil))
 	r := mux.NewRouter()
 	r.HandleFunc("/api/v1/services/summary", h.GetServiceSummary).Methods("GET")
 	r.HandleFunc("/api/v1/services/hosts", h.ListServiceHosts).Methods("GET")
@@ -249,7 +249,7 @@ func TestServiceInventory_ListServiceHosts_DisplayName(t *testing.T) {
 		},
 	}
 	serve := func(names stubHostIdentities) *httptest.ResponseRecorder {
-		h := NewServiceInventoryHandler(store, createTestLogger()).WithHostNames(services.NewHostNamer(names))
+		h := NewServiceInventoryHandler(store, createTestLogger()).WithHostNames(services.NewHostNamer(names, nil))
 		w := httptest.NewRecorder()
 		h.ListServiceHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/services/hosts?service=http", http.NoBody))
 		return w

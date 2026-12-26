@@ -60,7 +60,7 @@ func TestOverviewService_AddressMap_ExclusionsOfOverlappingNetworks(t *testing.T
 	_, err = repo.InsertExclusion(ctx, &innerID, "127.40.5.64/28", "")
 	require.NoError(t, err)
 
-	m, err := NewOverviewService(db.NewHostRepository(database), repo).AddressMap(ctx, time.Now())
+	m, err := NewOverviewService(db.NewHostRepository(database), repo, nil).AddressMap(ctx, time.Now())
 	require.NoError(t, err)
 
 	excluded := map[uuid.UUID][]ExcludedCells{}

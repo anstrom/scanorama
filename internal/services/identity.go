@@ -39,8 +39,8 @@ const (
 )
 
 // DefaultIdentityRankOrder matches the seeded identity.rank_order setting
-// (migrations 027, 068 and 070). Callers that can't reach the settings row
-// should use this slice so behavior stays consistent with a fresh install.
+// (migrations 027, 068 and 070). IdentityRanking.Order gives the saved order
+// and falls back to this one.
 //
 // A certificate name that DNS resolves to the host comes first: the host
 // serves it and DNS points it at the host, which settles the name without
@@ -160,15 +160,7 @@ func ResolveDisplayName(in IdentityInputs, rankOrder []string) IdentityResolutio
 		return IdentityResolution{Name: name, Source: SourceCustom, Confidence: confidenceCustom}
 	}
 
-	sources := make([]Source, 0, len(rankOrder)+2)
-	sources = append(sources, SourceManual)
-	for _, name := range rankOrder {
-		// These two rank by the fixed rules above, not by the rank order.
-		if s := Source(name); s != SourceManual && s != SourceHostname {
-			sources = append(sources, s)
-		}
-	}
-	for _, source := range append(sources, SourceHostname) {
+	for _, source := range rankedSources(rankOrder) {
 		c := pickFirstUsable(candidatesFrom(in, source))
 		if c == nil {
 			continue
@@ -179,29 +171,39 @@ func ResolveDisplayName(in IdentityInputs, rankOrder []string) IdentityResolutio
 	return IdentityResolution{Name: in.IPAddress, Source: SourceIP, Confidence: confidenceIP}
 }
 
+// rankedSources returns the sources in the order they are tried. manual and
+// hostname rank by the fixed rules of ResolveDisplayName, not by rankOrder.
+func rankedSources(rankOrder []string) []Source {
+	sources := make([]Source, 0, len(rankOrder)+2)
+	sources = append(sources, SourceManual)
+	for _, name := range rankOrder {
+		if s := Source(name); s != SourceManual && s != SourceHostname {
+			sources = append(sources, s)
+		}
+	}
+	return append(sources, SourceHostname)
+}
+
 // ListNameCandidates enumerates every name candidate for a host, usable or
-// not, in a stable order (manual, cert, mdns, snmp, dns_zone, ptr, hostname),
-// with unusable certificate names last: a certificate can carry many names that
-// do not resolve to the host. CustomName is
+// not, in the order ResolveDisplayName tries them (manual, the sources in
+// rankOrder, hostname), with unusable certificate names last: a certificate can
+// carry many names that do not resolve to the host. CustomName is
 // intentionally excluded — the API surfaces it as its own field because the
 // UI renders it in a separate input, not in the candidate table.
-func ListNameCandidates(in IdentityInputs) []NameCandidate {
+func ListNameCandidates(in IdentityInputs, rankOrder []string) []NameCandidate {
 	// Upper-bound: at most one row each from mdns, snmp and the hostname, plus
 	// one per zone record, PTR record and cert subject.
 	upperBound := 3 + len(in.DNSZoneRecords) + len(in.PTRRecords) + len(in.CertSubjects)
 	out := make([]NameCandidate, 0, upperBound)
-	out = append(out, candidatesFrom(in, SourceManual)...)
-	certs := candidatesFrom(in, SourceCert)
 	var unusableCerts []NameCandidate
-	for _, c := range certs {
-		if c.Usable {
+	for _, source := range rankedSources(rankOrder) {
+		for _, c := range candidatesFrom(in, source) {
+			if source == SourceCert && !c.Usable {
+				unusableCerts = append(unusableCerts, c)
+				continue
+			}
 			out = append(out, c)
-		} else {
-			unusableCerts = append(unusableCerts, c)
 		}
-	}
-	for _, source := range []Source{SourceMDNS, SourceSNMP, SourceDNSZone, SourcePTR, SourceHostname} {
-		out = append(out, candidatesFrom(in, source)...)
 	}
 	return append(out, unusableCerts...)
 }

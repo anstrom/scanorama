@@ -53,11 +53,15 @@ type OverviewNetworkStore interface {
 type OverviewService struct {
 	hosts    OverviewHostStore
 	networks OverviewNetworkStore
+	ranking  *IdentityRanking
 }
 
-// NewOverviewService creates an OverviewService.
-func NewOverviewService(hosts OverviewHostStore, networks OverviewNetworkStore) *OverviewService {
-	return &OverviewService{hosts: hosts, networks: networks}
+// NewOverviewService creates an OverviewService; a nil ranking names hosts by
+// the default order.
+func NewOverviewService(
+	hosts OverviewHostStore, networks OverviewNetworkStore, ranking *IdentityRanking,
+) *OverviewService {
+	return &OverviewService{hosts: hosts, networks: networks, ranking: ranking}
 }
 
 // AddressMap is every active network with the state of its addresses.
@@ -222,13 +226,14 @@ func (s *OverviewService) nameCells(ctx context.Context, grids []*networkGrid) e
 	if err != nil {
 		return err
 	}
+	rankOrder := s.ranking.Order(ctx)
 	for _, g := range grids {
 		for _, c := range g.cells {
 			if c.HostID == nil {
 				continue
 			}
 			if h, ok := hosts[*c.HostID]; ok {
-				c.Name = hostName(h)
+				c.Name = hostName(h, rankOrder)
 			}
 		}
 	}
@@ -250,8 +255,8 @@ func (s *OverviewService) identities(ctx context.Context, ids []uuid.UUID) (map[
 
 // hostName returns the host's display name, or "" when it has none and the
 // address stands in for it.
-func hostName(h *db.Host) string {
-	res := HostDisplayName(h)
+func hostName(h *db.Host, rankOrder []string) string {
+	res := HostDisplayName(h, rankOrder)
 	if res.Source == SourceIP {
 		return ""
 	}
@@ -442,6 +447,7 @@ func (s *OverviewService) HostChanges(ctx context.Context, since time.Time, limi
 		Since: since, NewCount: found.NewCount, GoneCount: found.GoneCount, ReturnedCount: found.ReturnedCount,
 		Changes: make([]HostChange, 0, len(found.Changes)),
 	}
+	rankOrder := s.ranking.Order(ctx)
 	for _, c := range found.Changes {
 		h, ok := hosts[c.HostID]
 		if !ok {
@@ -449,7 +455,7 @@ func (s *OverviewService) HostChanges(ctx context.Context, since time.Time, limi
 		}
 		change := HostChange{
 			Change: c.Kind, At: c.At, HostID: c.HostID, AwaySince: c.AwaySince,
-			IPAddress: h.IPAddress.String(), Name: hostName(h),
+			IPAddress: h.IPAddress.String(), Name: hostName(h, rankOrder),
 		}
 		if h.Vendor != nil {
 			change.Vendor = *h.Vendor

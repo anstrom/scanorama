@@ -30,7 +30,7 @@ func newDeviceHandlerWithMock(t *testing.T) (*DeviceHandler, *mocks.MockDeviceSe
 	ctrl := gomock.NewController(t)
 	svc := mocks.NewMockDeviceServicer(ctrl)
 	h := NewDeviceHandler(svc, createTestLogger(), metrics.NewRegistry()).
-		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}, nil))
 	return h, svc, ctrl
 }
 
@@ -661,7 +661,7 @@ func TestGetDevice_AttachedHostDisplayName(t *testing.T) {
 		}}
 		svc.EXPECT().GetDeviceDetail(gomock.Any(), id).Return(detail, nil)
 		w := httptest.NewRecorder()
-		newDeviceRouter(h.WithHostNames(services.NewHostNamer(names))).
+		newDeviceRouter(h.WithHostNames(services.NewHostNamer(names, nil))).
 			ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/devices/"+id.String(), nil))
 		return w
 	}

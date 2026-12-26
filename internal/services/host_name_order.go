@@ -12,7 +12,8 @@ import (
 )
 
 // ListHostIDsByName returns the IDs of all hosts matching filters in the order
-// of their display names, in the direction of filters.SortOrder. Case does not
+// of their display names, resolved with filters.NameRankOrder, in the direction
+// of filters.SortOrder. Case does not
 // count. Hosts shown by their address, having no name, come last in either
 // direction, as NULLs do when sorting by a column, and are ordered by address.
 //
@@ -23,7 +24,8 @@ func (s *HostService) ListHostIDsByName(ctx context.Context, filters *db.HostFil
 	if err != nil {
 		return nil, err
 	}
-	return orderHostsByName(hosts, strings.EqualFold(filters.SortOrder, "asc")), nil
+	rankOrder := completeRankOrder(filters.NameRankOrder)
+	return orderHostsByName(hosts, rankOrder, strings.EqualFold(filters.SortOrder, "asc")), nil
 }
 
 // ListHostsByID returns the hosts with the given IDs in the order of ids,
@@ -47,7 +49,7 @@ func (s *HostService) listHostsByName(
 	return hosts, int64(len(ids)), nil
 }
 
-func orderHostsByName(hosts []*db.Host, ascending bool) []uuid.UUID {
+func orderHostsByName(hosts []*db.Host, rankOrder []string, ascending bool) []uuid.UUID {
 	type entry struct {
 		host *db.Host
 		name string // lower case; empty when the host has no name
@@ -55,7 +57,7 @@ func orderHostsByName(hosts []*db.Host, ascending bool) []uuid.UUID {
 	entries := make([]entry, 0, len(hosts))
 	for _, host := range hosts {
 		e := entry{host: host}
-		if name := HostDisplayName(host); name.Source != SourceIP {
+		if name := HostDisplayName(host, rankOrder); name.Source != SourceIP {
 			e.name = strings.ToLower(name.Name)
 		}
 		entries = append(entries, e)

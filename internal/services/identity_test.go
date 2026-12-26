@@ -197,7 +197,7 @@ func TestListNameCandidates_ExcludesCustomName(t *testing.T) {
 		MDNSName:   strPtr("laptop.local"),
 	}
 
-	cs := ListNameCandidates(in)
+	cs := ListNameCandidates(in, DefaultIdentityRankOrder)
 
 	for _, c := range cs {
 		assert.NotEqual(t, SourceCustom, c.Source, "custom_name must not appear in candidate list")
@@ -220,7 +220,7 @@ func TestListNameCandidates_StableOrderCertMDNSSNMPPTR(t *testing.T) {
 		},
 	}
 
-	cs := ListNameCandidates(in)
+	cs := ListNameCandidates(in, DefaultIdentityRankOrder)
 
 	require.Len(t, cs, 4)
 	assert.Equal(t, SourceCert, cs[0].Source)
@@ -232,7 +232,7 @@ func TestListNameCandidates_StableOrderCertMDNSSNMPPTR(t *testing.T) {
 func TestListNameCandidates_ReturnsEmptySliceNotNil(t *testing.T) {
 	in := IdentityInputs{IPAddress: "10.1.2.3"}
 
-	cs := ListNameCandidates(in)
+	cs := ListNameCandidates(in, DefaultIdentityRankOrder)
 
 	require.NotNil(t, cs, "must be empty slice not nil so JSON encodes as [] not null")
 	assert.Len(t, cs, 0)
@@ -254,7 +254,7 @@ func TestListNameCandidates_IncludesUnusableWithReason(t *testing.T) {
 		},
 	}
 
-	cs := ListNameCandidates(in)
+	cs := ListNameCandidates(in, DefaultIdentityRankOrder)
 
 	type row struct {
 		source Source
@@ -280,7 +280,7 @@ func TestListNameCandidates_IncludesUnusableWithReason(t *testing.T) {
 func TestListNameCandidates_SNMPEmptyOrNilProducesNothing(t *testing.T) {
 	in := IdentityInputs{IPAddress: "10.1.2.3", SNMPSysName: strPtr("")}
 
-	cs := ListNameCandidates(in)
+	cs := ListNameCandidates(in, DefaultIdentityRankOrder)
 
 	assert.Empty(t, cs)
 }
@@ -314,7 +314,7 @@ func TestListNameCandidates_LocalPseudoDomainDropped(t *testing.T) {
 			{Name: "scanorama.local"},
 			{Name: "srv.corp.local"},
 		},
-	})
+	}, DefaultIdentityRankOrder)
 	require.Len(t, cs, 3)
 	assert.Equal(t, "scanorama", cs[0].Name)
 	assert.Equal(t, SourceMDNS, cs[0].Source)

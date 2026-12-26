@@ -494,6 +494,9 @@ type HostFilters struct {
 	SortBy        string // column to sort by: see validHostSortColumns
 	SortOrder     string // asc or desc
 	Vendor        string // filter by vendor name (partial match)
+	// NameRankOrder is the order of name sources that SortHostsByDisplayName
+	// resolves names with. Name the hosts listed with the same one.
+	NameRankOrder []string
 	// ExcludeVacated leaves out hosts whose last known address another host
 	// has taken over, so the list can serve as scan targets.
 	ExcludeVacated bool

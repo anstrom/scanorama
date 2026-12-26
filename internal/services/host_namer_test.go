@@ -32,7 +32,7 @@ func TestHostNamer_SetNames(t *testing.T) {
 	}}
 	rows := make([]db.HostName, 4)
 
-	require.NoError(t, NewHostNamer(store).SetNames(context.Background(), []NamedHost{
+	require.NoError(t, NewHostNamer(store, nil).SetNames(context.Background(), []NamedHost{
 		{ID: named, IPAddress: "192.0.2.10", Name: &rows[0]},
 		{ID: unnamed, IPAddress: "192.0.2.12", Name: &rows[1]},
 		{ID: named, IPAddress: "192.0.2.10", Name: &rows[2]},
@@ -50,13 +50,13 @@ func TestHostNamer_SetNames(t *testing.T) {
 
 func TestHostNamer_SetNames_NoRowsNoLookup(t *testing.T) {
 	store := &fakeIdentityStore{}
-	require.NoError(t, NewHostNamer(store).SetNames(context.Background(), nil))
+	require.NoError(t, NewHostNamer(store, nil).SetNames(context.Background(), nil))
 	assert.Empty(t, store.asked)
 }
 
 func TestHostNamer_SetNames_Error(t *testing.T) {
 	failed := errors.New("connection lost")
-	err := NewHostNamer(&fakeIdentityStore{err: failed}).SetNames(context.Background(),
+	err := NewHostNamer(&fakeIdentityStore{err: failed}, nil).SetNames(context.Background(),
 		[]NamedHost{{ID: uuid.New(), IPAddress: "192.0.2.10", Name: &db.HostName{}}})
 	assert.ErrorIs(t, err, failed)
 }

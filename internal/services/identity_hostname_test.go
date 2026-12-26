@@ -156,8 +156,8 @@ func TestHostnameCandidate_SameChecksAsItsSource(t *testing.T) {
 	}
 	for source, inputs := range reported {
 		for _, name := range names {
-			want := ListNameCandidates(inputs(name))
-			got := ListNameCandidates(IdentityInputs{Hostname: &name, HostnameSource: source})
+			want := ListNameCandidates(inputs(name), DefaultIdentityRankOrder)
+			got := ListNameCandidates(IdentityInputs{Hostname: &name, HostnameSource: source}, DefaultIdentityRankOrder)
 			if assert.Len(t, got, 1) && assert.Len(t, want, 1) {
 				assert.Equal(t, want[0].Usable, got[0].Usable, "%s %q", source, name)
 				assert.Equal(t, want[0].Name, got[0].Name, "%s %q", source, name)
@@ -242,7 +242,7 @@ func TestListNameCandidates_Hostname(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			got := make([]row, 0, len(tc.want))
-			for _, c := range ListNameCandidates(tc.in) {
+			for _, c := range ListNameCandidates(tc.in, DefaultIdentityRankOrder) {
 				got = append(got, row{c.Name, c.Source, c.Usable})
 				assert.Equal(t, c.Usable, c.NotUsableReason == "", "an unusable name says why")
 			}
