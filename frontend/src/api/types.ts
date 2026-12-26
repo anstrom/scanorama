@@ -8434,7 +8434,7 @@ export interface operations {
                 /** @description Search IP address, hostname and DNS zone names (records and CNAME aliases) */
                 search?: string;
                 /** @description Sort column; an unknown column sorts by last_seen */
-                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
+                sort_by?: "id" | "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Structured filter expression, JSON-encoded */
@@ -8945,7 +8945,7 @@ export interface operations {
                 /** @description Search IP address and hostname */
                 search?: string;
                 /** @description Sort column; an unknown column sorts by last_seen */
-                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
+                sort_by?: "id" | "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Filter by device type; unknown includes unclassified hosts */

@@ -3365,6 +3365,7 @@
                     },
                     {
                         "enum": [
+                            "id",
                             "ip_address",
                             "hostname",
                             "os_family",
@@ -4198,6 +4199,7 @@
                     },
                     {
                         "enum": [
+                            "id",
                             "ip_address",
                             "hostname",
                             "os_family",

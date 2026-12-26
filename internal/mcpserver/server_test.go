@@ -396,6 +396,7 @@ func TestListHosts_PassesFiltersAndWraps(t *testing.T) {
 
 	res := call(t, cs, "list_hosts", map[string]any{
 		"device_type": "unknown", "max_confidence": 40, "network": "192.168.0.0/24", "page": 2, "page_size": 10,
+		"sort_by": "id", "sort_order": "asc",
 	})
 	out := withNotice(t, res)
 	hosts := out["hosts"].([]any)
@@ -413,6 +414,8 @@ func TestListHosts_PassesFiltersAndWraps(t *testing.T) {
 	assert.Contains(t, req.Query, "network=192.168.0.0%2F24")
 	assert.Contains(t, req.Query, "page=2")
 	assert.Contains(t, req.Query, "page_size=10")
+	assert.Contains(t, req.Query, "sort_by=id")
+	assert.Contains(t, req.Query, "sort_order=asc")
 }
 
 func TestListHosts_RejectsAnUnknownDeviceType(t *testing.T) {
@@ -520,29 +523,37 @@ func TestGetNetworkSummary(t *testing.T) {
 		assert.NotContains(t, nets[1], "user_supplied", "no name, no user_supplied object")
 	})
 
-	t.Run("one network pages through its hosts", func(t *testing.T) {
+	t.Run("one network keeps its order when last_seen changes between pages", func(t *testing.T) {
 		api := newFakeAPI(t)
 		api.routes["GET /api/v1/hosts"] = func(w http.ResponseWriter, r *http.Request, _ []byte) {
-			assert.Equal(t, "10.0.0.0/24", r.URL.Query().Get("network"))
-			host := map[string]any{"device_type": "router", "os_family": "Linux", "status": "up"}
-			if r.URL.Query().Get("page") == "2" {
-				host = map[string]any{"device_type": "unknown", "status": "down"}
+			q := r.URL.Query()
+			assert.Equal(t, "192.0.2.0/24", q.Get("network"))
+			assert.Equal(t, "100", q.Get("page_size"))
+			router := map[string]any{"device_type": "router", "os_family": "Linux", "status": "up"}
+			hosts := []any{router}
+			if q.Get("page") == "1" {
+				for len(hosts) < 100 {
+					hosts = append(hosts, router)
+				}
+			} else if q.Get("sort_by") == "id" && q.Get("sort_order") == "asc" {
+				// With last_seen ordering a timestamp update would move a router onto page 2.
+				hosts[0] = map[string]any{"device_type": "unknown", "status": "down"}
 			}
 			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
-				"data":       []any{host},
-				"pagination": map[string]any{"total_items": 2, "total_pages": 2},
+				"data":       hosts,
+				"pagination": map[string]any{"total_items": 101, "total_pages": 2},
 			}))
 		}
 		cs := connect(t, api, Options{})
-		out := decode(t, call(t, cs, "get_network_summary", map[string]any{"network": "10.0.0.0/24"}))
-		assert.EqualValues(t, 2, out["counted_hosts"])
+		out := decode(t, call(t, cs, "get_network_summary", map[string]any{"network": "192.0.2.0/24"}))
+		assert.EqualValues(t, 101, out["counted_hosts"])
 		assert.Equal(t, false, out["truncated"])
 		assert.ElementsMatch(t, []any{
-			map[string]any{"value": "router", "count": float64(1)},
+			map[string]any{"value": "router", "count": float64(100)},
 			map[string]any{"value": "unknown", "count": float64(1)},
 		}, out["by_device_type"])
 		assert.ElementsMatch(t, []any{
-			map[string]any{"value": "Linux", "count": float64(1)},
+			map[string]any{"value": "Linux", "count": float64(100)},
 			map[string]any{"value": "Unknown", "count": float64(1)},
 		}, out["by_os_family"])
 	})

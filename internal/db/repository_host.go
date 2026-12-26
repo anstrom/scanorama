@@ -363,7 +363,7 @@ type HostFilters struct {
 	OSFamily      string
 	Network       string
 	Search        string // searches ip_address and hostname
-	SortBy        string // column to sort by: ip_address, hostname, os_family, status, last_seen, first_seen
+	SortBy        string // column to sort by: see validHostSortColumns
 	SortOrder     string // asc or desc
 	Vendor        string // filter by vendor name (partial match)
 	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
@@ -380,6 +380,7 @@ type HostFilters struct {
 }
 
 const (
+	sortColHostID              = "id"
 	sortColIPAddress           = "ip_address"
 	sortColOpenPorts           = "open_ports"
 	sortColScanDuration        = "scan_duration_ms"
@@ -427,6 +428,7 @@ func appendDeviceTypeFilters(
 
 // validHostSortColumns is the allowlist of columns that may be used in ORDER BY.
 var validHostSortColumns = map[string]string{
+	sortColHostID:         "h.id",
 	sortColIPAddress:      "h.ip_address",
 	filterFieldHostname:   filterColHostname,
 	filterFieldOSFamily:   filterColOSFamily,
@@ -445,6 +447,23 @@ var validHostSortColumns = map[string]string{
 	sortColResponseTimeAvgMS:  filterColResponseTimeAvgMS,
 	sortColScanDuration:       sortColScanDuration,
 	"scan_ms_per_port":        "timing.ms_per_port",
+}
+
+func hostOrderClause(sortBy, sortOrder string) string {
+	column, ok := validHostSortColumns[sortBy]
+	if !ok {
+		column = filterColLastSeen
+	}
+	direction := sortOrderDESC
+	if strings.EqualFold(sortOrder, sortOrderASC) {
+		direction = sortOrderASC
+	}
+	clause := fmt.Sprintf(" ORDER BY %s %s NULLS LAST", column, direction)
+	if sortBy != sortColHostID {
+		// Use the unique host ID to break ties in non-unique sort columns.
+		clause += ", h.id"
+	}
+	return clause
 }
 
 // listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
@@ -557,17 +576,7 @@ func (r *HostRepository) ListHosts(
 	// Add GROUP BY clause.
 	groupByClause := listHostsGroupBy
 
-	// Resolve ORDER BY clause from validated sort parameters.
-	orderCol := "h.last_seen"
-	if col, ok := validHostSortColumns[filters.SortBy]; ok {
-		orderCol = col
-	}
-	orderDir := sortOrderDESC
-	if strings.EqualFold(filters.SortOrder, sortOrderASC) {
-		orderDir = sortOrderASC
-	}
-	// h.id breaks ties, so a page boundary never repeats or skips a host.
-	orderClause := fmt.Sprintf(" ORDER BY %s %s NULLS LAST, h.id", orderCol, orderDir)
+	orderClause := hostOrderClause(filters.SortBy, filters.SortOrder)
 
 	// Combine query parts.
 	fullQuery := baseQuery + whereClause + groupByClause + orderClause + " LIMIT $" +

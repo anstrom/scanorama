@@ -322,7 +322,7 @@ type NameCandidateResponse struct {
 //	@Param	slow_targets query string false "Show slow hosts among these comma-separated IPs, CIDRs or inventory names"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address, hostname and DNS zone names (records and CNAME aliases)"
-//	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
+//	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(id,ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	200 {object} PaginatedResponse{data=[]HostResponse}

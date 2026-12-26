@@ -3371,6 +3371,7 @@ const docTemplate = `{
                     },
                     {
                         "enum": [
+                            "id",
                             "ip_address",
                             "hostname",
                             "os_family",
@@ -4204,6 +4205,7 @@ const docTemplate = `{
                     },
                     {
                         "enum": [
+                            "id",
                             "ip_address",
                             "hostname",
                             "os_family",
