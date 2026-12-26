@@ -3893,7 +3893,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Adds, removes or sets the given tags on every listed host, at most 500.\n\"add\" needs at least one tag.",
+                "description": "Adds, removes or sets the given tags on every listed host, at most 500.\n\"add\" needs at least one tag. Tags are stored in lowercase and match without regard\nto case; \"set\" refuses a list that names a tag twice.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4704,6 +4704,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "Tags are stored in lowercase. A list that names a tag twice, also in different\ncase, is refused.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4773,6 +4774,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "Tags are stored in lowercase. A tag the host already has, or that is named twice, is\nadded once.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4842,6 +4844,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "Tags match without regard to case.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10686,7 +10689,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns every distinct tag in use on hosts.",
+                "description": "Returns every distinct tag in use on hosts. Tags are stored in lowercase.",
                 "produces": [
                     "application/json"
                 ],
@@ -13774,6 +13777,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tags": {
+                    "description": "Tags are case-insensitive: they are stored in lowercase, each one once.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -14095,6 +14099,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tags": {
+                    "description": "Tags are the user-defined tags, in lowercase.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -14163,7 +14168,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tags": {
-                    "description": "Tags replaces the tag list; an empty list clears it.",
+                    "description": "Tags replaces the tag list; an empty list clears it. Tags are\ncase-insensitive: they are stored in lowercase, each one once.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -15805,7 +15810,7 @@ const docTemplate = `{
                     }
                 },
                 "tags": {
-                    "description": "Tags must not be empty for \"add\"; an empty list with \"set\" clears the tags.",
+                    "description": "Tags must not be empty for \"add\"; an empty list with \"set\" clears the tags.\nThey are case-insensitive and stored in lowercase.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -15826,6 +15831,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tag": {
+                    "description": "Tag matches a host tag without regard to case.",
                     "type": "string"
                 },
                 "trigger": {
@@ -16380,6 +16386,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "tags": {
+                    "description": "Tags are case-insensitive: they are stored in lowercase, without\nsurrounding whitespace.",
                     "type": "array",
                     "items": {
                         "type": "string"

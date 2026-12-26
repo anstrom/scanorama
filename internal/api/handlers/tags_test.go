@@ -707,6 +707,70 @@ func TestAutomaticTagCannotBeAssignedManually(t *testing.T) {
 	}
 }
 
+// The same tag in two cases is one tag: "add" takes it once, and replacing the
+// list refuses it as it refuses an exact repeat (#1954).
+func TestTagEndpoints_FoldCase(t *testing.T) {
+	id := uuid.New()
+	single := fmt.Sprintf("/hosts/%s/tags", id)
+	const bulk = "/hosts/bulk/tags"
+	bulkBody := func(tags, action string) string {
+		return fmt.Sprintf(`{"host_ids":[%q],"tags":%s,"action":%q}`, id, tags, action)
+	}
+	folded := []string{"web", "db"}
+	tests := []struct {
+		name, method, path, body string
+		expect                   func(*mocks.MockHostServicer)
+		wantErr                  string
+	}{
+		{name: "add", method: http.MethodPost, path: single, body: `{"tags":["Web"," WEB ","db","web"]}`,
+			expect: func(svc *mocks.MockHostServicer) {
+				svc.EXPECT().AddHostTags(gomock.Any(), id, folded).Return(nil)
+				svc.EXPECT().GetHost(gomock.Any(), id).Return(makeHost(id, "192.0.2.1"), nil)
+			}},
+		{name: "remove", method: http.MethodDelete, path: single, body: `{"tags":["Web","web"]}`,
+			expect: func(svc *mocks.MockHostServicer) {
+				svc.EXPECT().RemoveHostTags(gomock.Any(), id, []string{"Web", "web"}).Return(nil)
+				svc.EXPECT().GetHost(gomock.Any(), id).Return(makeHost(id, "192.0.2.1"), nil)
+			}},
+		{name: "replace", method: http.MethodPut, path: single, body: `{"tags":["Web","DB"]}`,
+			expect: func(svc *mocks.MockHostServicer) {
+				svc.EXPECT().UpdateHostTags(gomock.Any(), id, folded).Return(nil)
+				svc.EXPECT().GetHost(gomock.Any(), id).Return(makeHost(id, "192.0.2.1"), nil)
+			}},
+		{name: "replace with a repeat", method: http.MethodPut, path: single, body: `{"tags":["Web","web"]}`,
+			wantErr: `duplicate tag \"web\"`},
+		{name: "bulk add", method: http.MethodPost, path: bulk, body: bulkBody(`["Web","WEB","db"]`, "add"),
+			expect: func(svc *mocks.MockHostServicer) {
+				svc.EXPECT().BulkUpdateTags(gomock.Any(), []uuid.UUID{id}, folded, "add").Return(int64(1), nil)
+			}},
+		{name: "bulk remove", method: http.MethodPost, path: bulk, body: bulkBody(`["Web","WEB"]`, "remove"),
+			expect: func(svc *mocks.MockHostServicer) {
+				svc.EXPECT().BulkUpdateTags(gomock.Any(), []uuid.UUID{id}, []string{"web"}, "remove").
+					Return(int64(1), nil)
+			}},
+		{name: "bulk set with a repeat", method: http.MethodPost, path: bulk, body: bulkBody(`["Web","WEB"]`, "set"),
+			wantErr: `duplicate tag \"web\"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, svc, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			if tt.expect != nil {
+				tt.expect(svc)
+			}
+			w := httptest.NewRecorder()
+			newTagsRouter(h).ServeHTTP(w, httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body)))
+
+			if tt.wantErr == "" {
+				assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				return
+			}
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), tt.wantErr)
+		})
+	}
+}
+
 func TestBulkUpdateTags_HostIDLimit(t *testing.T) {
 	tests := []struct {
 		name       string

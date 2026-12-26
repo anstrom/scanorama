@@ -152,6 +152,12 @@ func TestMigrationFileNamingConvention(t *testing.T) {
 		assertMigrationSequence(t, files)
 	})
 
+	t.Run("each step belongs to a file", func(t *testing.T) {
+		for name := range migrationSteps {
+			assert.Contains(t, files, name+".sql", "a step without a file never runs")
+		}
+	})
+
 	t.Run("no duplicate numeric prefixes", func(t *testing.T) {
 		seen := make(map[string]string)
 		for _, f := range files {

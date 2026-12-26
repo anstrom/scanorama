@@ -301,6 +301,15 @@ Migrations are embedded in the binary and tracked in the `schema_migrations` tab
 
 If a migration has already been applied (identified by name and SHA-256 checksum), it is skipped. **Do not modify migration files after they have been applied** — the checksum check will detect the change and the startup will fail.
 
+**Host tags (`084_normalize_host_tags`).** This migration rewrites every stored host tag in lowercase and logs how many
+hosts it changed. The original spelling is not kept. Stop the old version before you start the new one: an old process
+that is still running can store tags in mixed case, which the new version then does not find. The same applies after a
+downgrade. To normalize the tags once more, stop Scanorama, delete the record and start the new version:
+
+```sql
+DELETE FROM schema_migrations WHERE name = '084_normalize_host_tags';
+```
+
 ---
 
 ## Running Scanorama

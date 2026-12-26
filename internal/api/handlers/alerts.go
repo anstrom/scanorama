@@ -33,8 +33,9 @@ func NewAlertHandler(svc AlertServicer, logger *slog.Logger, m *metrics.Registry
 
 // createAlertRuleRequest is the body for POST /api/v1/alerts.
 type createAlertRuleRequest struct {
-	HostID     *string `json:"host_id"`
-	GroupID    *string `json:"group_id"`
+	HostID  *string `json:"host_id"`
+	GroupID *string `json:"group_id"`
+	// Tag matches a host tag without regard to case.
 	Tag        *string `json:"tag"`
 	Trigger    string  `json:"trigger" enums:"online,offline,both"`
 	ChannelURL string  `json:"channel_url"`

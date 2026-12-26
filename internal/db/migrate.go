@@ -126,7 +126,15 @@ func (m *Migrator) calculateChecksum(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// executeMigration executes a single migration file.
+// migrationSteps are the changes to stored data that SQL cannot make, by the
+// name of their migration.
+var migrationSteps = map[string]func(ctx context.Context, tx *sqlx.Tx) error{
+	"084_normalize_host_tags": normalizeStoredHostTags,
+}
+
+// executeMigration executes a single migration file and its step, if it has
+// one, and records them. All of it is one transaction: a migration that fails
+// or is interrupted changes nothing and runs again on the next start.
 func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, filename string) error {
 	content, err := migrationFiles.ReadFile(filename)
 	if err != nil {
@@ -149,8 +157,14 @@ func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, fil
 		return fmt.Errorf("failed to execute migration %s: %w", filename, err)
 	}
 
-	// Record the migration
 	migrationName := strings.TrimSuffix(filepath.Base(filename), ".sql")
+	if step := migrationSteps[migrationName]; step != nil {
+		if err := step(ctx, tx); err != nil {
+			return fmt.Errorf("failed to execute the step of migration %s: %w", filename, err)
+		}
+	}
+
+	// Record the migration
 	insertQuery := `
 		INSERT INTO schema_migrations (name, checksum)
 		VALUES ($1, $2)`
