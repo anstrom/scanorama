@@ -128,12 +128,16 @@ export function customSummary(
 // Stop at the warning threshold even for a full range. Overlapping ranges
 // count once within a protocol, and a prefix applies until the next prefix.
 export function hasManyPorts(spec: string, bothProtocols = false): boolean {
-  if (validatePortSpec(spec)) return false;
+  // A stored profile may hold empty entries; the server drops them and runs it.
+  const tokens = spec
+    .toUpperCase()
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (validatePortSpec(tokens.join(","))) return false;
   const ports = new Set<string>();
   let protocols = bothProtocols ? "TU" : "T";
-  for (const token of spec.toUpperCase().split(",")) {
-    const part = token.trim();
-    if (!part) continue;
+  for (const part of tokens) {
     if (part[1] === ":") protocols = part[0];
     const range = part.replace(/^[TU]:/, "");
     if (range === "-" || range === "*") return true;

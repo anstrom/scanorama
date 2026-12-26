@@ -170,4 +170,9 @@ describe("hasManyPorts", () => {
     expect(hasManyPorts("1-500", true)).toBe(true);
     expect(hasManyPorts("1-500")).toBe(false);
   });
+
+  it("counts a stored list with an empty entry, which the server drops", () => {
+    expect(hasManyPorts("22,,1-5000")).toBe(true);
+    expect(hasManyPorts("22,,80")).toBe(false);
+  });
 });
