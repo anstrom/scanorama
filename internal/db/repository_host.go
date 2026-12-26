@@ -46,13 +46,13 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	query := `
 		INSERT INTO hosts (
 			id, ip_address, hostname, mac_address, vendor,
-			os_family, os_name, os_version, os_confidence, os_method, os_details,
+			os_family, os_name, os_version, os_confidence, os_detected_at, os_method, os_details,
 			status, discovery_method, response_time_ms, discovery_count
 		)
 		VALUES (
 			:id, :ip_address, :hostname, :mac_address, :vendor,
 			NULLIF(:os_family, ''), NULLIF(:os_name, ''), NULLIF(:os_version, ''),
-			:os_confidence, :os_method, :os_details,
+			:os_confidence, :os_detected_at, :os_method, :os_details,
 			:status, :discovery_method, :response_time_ms, :discovery_count
 		)
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
@@ -78,6 +78,8 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			-- Such an OS has no detection confidence; os_details.accuracy keeps nmap's.
 			os_confidence = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_confidence
 				ELSE COALESCE(EXCLUDED.os_confidence, hosts.os_confidence) END,
+			-- When a scan last detected an OS (the one in os_details), also under a manual or confirmed OS.
+			os_detected_at = COALESCE(EXCLUDED.os_detected_at, hosts.os_detected_at),
 			os_method = COALESCE(EXCLUDED.os_method, hosts.os_method),
 			-- A manual OS keeps the reason it was set with (os_details.manual_reason).
 			os_details = COALESCE(EXCLUDED.os_details || jsonb_strip_nulls(jsonb_build_object(

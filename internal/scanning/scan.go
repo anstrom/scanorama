@@ -1316,6 +1316,8 @@ func applyOSData(dbHost *db.Host, host *Host) {
 		dbHost.OSFamily = &host.OSFamily
 		dbHost.OSName = &host.OSName
 		dbHost.OSVersion = &host.OSVersion
+		now := time.Now()
+		dbHost.OSDetectedAt = &now
 	}
 	if host.OSAccuracy > 0 {
 		dbHost.OSConfidence = &host.OSAccuracy
