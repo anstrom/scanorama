@@ -684,15 +684,15 @@ func (s *Server) wireMetricSources() {
 	}
 	s.prom.SetDatabaseStatsSource(s.database.Stats)
 	repo := db.NewDiscoveryRepository(s.database)
-	s.prom.SetActiveDiscoverySource(func() int {
+	s.prom.SetActiveDiscoverySource(func() (int, bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), metricsQueryTimeout)
 		defer cancel()
 		n, err := repo.CountRunningDiscoveryJobs(ctx)
 		if err != nil {
 			s.logger.Debug("Failed to count running discovery jobs for metrics", "error", err)
-			return 0
+			return 0, false
 		}
-		return n
+		return n, true
 	})
 }
 

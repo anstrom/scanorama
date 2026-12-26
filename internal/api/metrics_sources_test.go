@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -53,5 +54,29 @@ func TestWireMetricSources_GaugesReflectPoolAndRunningJobs(t *testing.T) {
 
 	assert.InDelta(t, 1, gaugeValue(t, pm, "scanorama_database_connections_active"), 0)
 	assert.InDelta(t, 2, gaugeValue(t, pm, "scanorama_discovery_active"), 0)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWireMetricSources_DiscoveryGaugeKeepsValueWhenQueryFails(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = mockDB.Close() })
+	const countJobs = `SELECT COUNT\(\*\) FROM discovery_jobs WHERE status`
+	mock.ExpectQuery(countJobs).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	mock.ExpectQuery(countJobs).WillReturnError(errors.New("connection refused"))
+	mock.ExpectQuery(countJobs).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+
+	pm := metrics.NewPrometheusMetrics()
+	s := &Server{
+		database: &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")},
+		prom:     pm,
+		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	s.wireMetricSources()
+
+	for _, want := range []float64{2, 2, 0} {
+		pm.UpdateSystemMetrics()
+		assert.InDelta(t, want, gaugeValue(t, pm, "scanorama_discovery_active"), 0)
+	}
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
