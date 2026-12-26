@@ -17,7 +17,13 @@ other CLI commands.
 | *(authenticated reads)* | `list_private_rules`, `get_product_match`, `preview_private_rule`, `preview_product_contribution` |
 | `--allow-catalog-writes` | adds `confirm_private_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
 | `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
-| `--allow-scans` | adds `start_host_scan`, which sends traffic on the network |
+| `--allow-scans` | adds `start_host_scan`, which sends traffic on the network and refuses a host whose `ip_vacated` is true |
+
+Hosts in the results of `list_hosts`, `get_host` and `list_unidentified_hosts`, and the `host` that a
+write tool returns, have `ip_vacated`. It is `true` when another host has taken over the host's last
+known address, so `ip_address` may belong to a different device now. `start_host_scan` refuses such a
+host and says why: with a `profile_id`, that the address is only the last known one and nothing was
+scanned; without one, the server's reason, that the address has been taken over by another host.
 
 `list_unidentified_hosts` covers two groups: hosts of unknown type, and hosts of another type that
 the classifier inferred with a confidence of at most `max_confidence` (default 50). A call returns
