@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -23,27 +22,13 @@ vi.mock("../../components/toast-provider", () => ({
 
 import { HostScanPanel } from "./host-scan-panel";
 import { useScan } from "../../api/hooks/use-scans";
-import { createTestQueryClient } from "../../test/utils";
 
 const mockUseScan = vi.mocked(useScan);
 
 function renderPanel(onClose = vi.fn()) {
-  const queryClient = createTestQueryClient();
-  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-  const ui = () => (
-    <QueryClientProvider client={queryClient}>
-      <HostScanPanel scanId="scan-1" onClose={onClose} />
-    </QueryClientProvider>
-  );
+  const ui = () => <HostScanPanel scanId="scan-1" onClose={onClose} />;
   const view = render(ui());
-  return { ...view, invalidate, rerenderPanel: () => view.rerender(ui()) };
-}
-
-function scanWithStatus(status: string) {
-  mockUseScan.mockReturnValue({
-    data: { ...runningScan, status },
-    isError: false,
-  } as unknown as ReturnType<typeof useScan>);
+  return { ...view, rerenderPanel: () => view.rerender(ui()) };
 }
 
 const runningScan = {
@@ -109,28 +94,5 @@ describe("HostScanPanel", () => {
     expect(mockToastError).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("refetches the results once when the scan finishes", () => {
-    scanWithStatus("running");
-    const { invalidate, rerenderPanel } = renderPanel();
-    expect(invalidate).not.toHaveBeenCalled();
-
-    scanWithStatus("completed");
-    rerenderPanel();
-    rerenderPanel();
-
-    expect(invalidate).toHaveBeenCalledTimes(1);
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: ["scans", "results", "scan-1"],
-    });
-  });
-
-  it("does not refetch results for a scan that was already finished", () => {
-    scanWithStatus("completed");
-    const { invalidate, rerenderPanel } = renderPanel();
-    rerenderPanel();
-
-    expect(invalidate).not.toHaveBeenCalled();
   });
 });

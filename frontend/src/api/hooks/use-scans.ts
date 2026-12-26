@@ -64,7 +64,7 @@ export function useScan(id: string) {
   });
 }
 
-/** Poll interval for a pending or running scan's detail. */
+/** Poll interval for a pending or running scan's detail and results. */
 export const ACTIVE_SCAN_POLL_MS = 3_000;
 
 function isActiveScanStatus(status: string | undefined): boolean {
@@ -165,6 +165,11 @@ export function useCreateScan() {
   });
 }
 
+/**
+ * One page of a scan's results. Results read while the scan was active are
+ * cached apart from its final ones: the scan's status and its results are polled
+ * separately, so the last results read before it finished can lack ports.
+ */
 export function useScanResults(
   scanId: string,
   scanStatus?: string,
@@ -174,8 +179,10 @@ export function useScanResults(
     pageSize?: number;
   } = {},
 ) {
+  const active = isActiveScanStatus(scanStatus);
+  const pageKey = ["scans", "results", scanId, page, pageSize, state];
   return useQuery({
-    queryKey: ["scans", "results", scanId, page, pageSize, state],
+    queryKey: [...pageKey, active ? "active" : "final"],
     queryFn: async () => {
       const { data, error, response } = await api.GET(
         "/scans/{scanId}/results",
@@ -190,9 +197,12 @@ export function useScanResults(
       return data as ScanResultsResponse | undefined;
     },
     enabled: !!scanId,
-    refetchInterval: usePollInterval(
-      scanStatus === "pending" || scanStatus === "running" ? 3_000 : false,
-    ),
+    // Keep showing this page while its final results load.
+    placeholderData: (previous, previousQuery) =>
+      pageKey.every((part, i) => part === previousQuery?.queryKey[i])
+        ? previous
+        : undefined,
+    refetchInterval: usePollInterval(active ? ACTIVE_SCAN_POLL_MS : false),
   });
 }
 
