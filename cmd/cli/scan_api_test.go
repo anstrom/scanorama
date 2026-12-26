@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // newFakeScanAPI is the profiles fake (it serves /scans) plus GET /hosts.
@@ -168,18 +170,175 @@ func TestBuildScanOptions(t *testing.T) {
 	}
 }
 
-func TestScanRun_TooManyLiveHosts(t *testing.T) {
-	hosts := make([]hostRecord, maxScanTargets+1)
+// liveHosts returns n hosts that are up.
+func liveHosts(n int) []hostRecord {
+	hosts := make([]hostRecord, n)
 	for i := range hosts {
 		hosts[i] = hostSeen("10.0."+strconv.Itoa(i/250)+"."+strconv.Itoa(i%250+1), "up", time.Hour)
 	}
+	return hosts
+}
+
+// batchScanAPI serves one scan per POST /scans, numbered in order, and records
+// the request bodies. status is each scan's status; refuse, when set, answers
+// a create request itself and returns true.
+type batchScanAPI struct {
+	bodies []map[string]any
+	status map[string]string
+	refuse func(w http.ResponseWriter, request int) bool
+}
+
+func newBatchScanAPI(t *testing.T, scans int, hosts []hostRecord) (*batchScanAPI, *fakeProfilesAPI, *APIClient) {
+	t.Helper()
 	api, client := newFakeScanAPI(t, hosts...)
+	batch := &batchScanAPI{status: map[string]string{}}
+	requests := 0
+	api.overrides["POST /scans"] = func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		batch.bodies = append(batch.bodies, api.bodies["POST /scans"])
+		if batch.refuse != nil && batch.refuse(w, requests) {
+			return
+		}
+		writeTestJSON(w, http.StatusCreated, apiScan{ID: "scan-" + strconv.Itoa(requests)})
+	}
+	for n := 1; n <= scans; n++ {
+		id := "scan-" + strconv.Itoa(n)
+		batch.status[id] = scanStatusCompleted
+		api.overrides["POST /scans/"+id+"/start"] = func(w http.ResponseWriter, _ *http.Request) {
+			writeTestJSON(w, http.StatusAccepted, apiScan{ID: id})
+		}
+		api.overrides["GET /scans/"+id] = func(w http.ResponseWriter, _ *http.Request) {
+			writeTestJSON(w, http.StatusOK, apiScan{ID: id, Status: batch.status[id]})
+		}
+		api.overrides["GET /scans/"+id+"/results"] = func(w http.ResponseWriter, _ *http.Request) {
+			writeTestJSON(w, http.StatusOK, apiScanResults{TotalHosts: 1, OpenPorts: 1, Results: []apiScanResult{
+				{HostIP: "host-of-" + id, Port: 22, Protocol: "tcp", State: "open", Service: "ssh"},
+			}})
+		}
+	}
+	return batch, api, client
+}
+
+// batchTargets returns the targets of every create request, all together.
+func (b *batchScanAPI) batchTargets(t *testing.T) []any {
+	t.Helper()
+	var all []any
+	for _, body := range b.bodies {
+		targets, ok := body["targets"].([]any)
+		require.True(t, ok)
+		assert.LessOrEqual(t, len(targets), maxScanTargets)
+		all = append(all, targets...)
+	}
+	return all
+}
+
+func TestScanRun_SplitsManyLiveHosts(t *testing.T) {
+	hosts := liveHosts(2*maxScanTargets + 1)
+	batch, _, client := newBatchScanAPI(t, 3, hosts)
+
+	var out bytes.Buffer
+	require.NoError(t, scanRun(client, &out, &scanOptions{LiveHosts: true, ScanType: "connect"}, fastScanWait))
+
+	require.Len(t, batch.bodies, 3)
+	assert.Equal(t, "CLI scan of 100 target(s), part 1 of 3", batch.bodies[0]["name"])
+	assert.Equal(t, "CLI scan of 1 target(s), part 3 of 3", batch.bodies[2]["name"])
+	want := make([]any, len(hosts))
+	for i := range hosts {
+		want[i] = hosts[i].IP
+	}
+	assert.ElementsMatch(t, want, batch.batchTargets(t), "every host is scanned once")
+
+	got := out.String()
+	assert.Contains(t, got, "Starting scan of 201 target(s)")
+	assert.Contains(t, got, "Scan completed successfully!")
+	assert.Contains(t, got, "Hosts with results: 3")
+	assert.Contains(t, got, "Open ports found: 3")
+	assert.Contains(t, got, "host-of-scan-3")
+}
+
+func TestScanRun_SkipsAnExcludedBatch(t *testing.T) {
+	refused := services.AllTargetsExcludedMessage
+	batch, _, client := newBatchScanAPI(t, 2, liveHosts(maxScanTargets+1))
+	batch.refuse = func(w http.ResponseWriter, request int) bool {
+		if request == 1 {
+			writeTestError(w, http.StatusBadRequest, refused)
+		}
+		return request == 1
+	}
+
+	var out bytes.Buffer
+	require.NoError(t, scanRun(client, &out, &scanOptions{LiveHosts: true, ScanType: "connect"}, fastScanWait))
+	assert.Contains(t, out.String(), "Skipped 100 host(s): all are covered by network exclusions")
+	assert.Contains(t, out.String(), "host-of-scan-2")
+
+	batch.refuse = func(w http.ResponseWriter, _ int) bool {
+		writeTestError(w, http.StatusBadRequest, refused)
+		return true
+	}
+	err := scanRun(client, &out, &scanOptions{LiveHosts: true, ScanType: "connect"}, fastScanWait)
+	require.ErrorContains(t, err, refused, "nothing left to scan is an error, as with one batch")
+}
+
+func TestScanRun_OneFailedBatch(t *testing.T) {
+	batch, _, client := newBatchScanAPI(t, 2, liveHosts(maxScanTargets+1))
+	batch.status["scan-1"] = scanStatusFailed
 
 	var out bytes.Buffer
 	err := scanRun(client, &out, &scanOptions{LiveHosts: true, ScanType: "connect"}, fastScanWait)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "101 targets is more than one scan accepts")
-	assert.NotContains(t, api.calls, "POST /scans")
+	require.ErrorContains(t, err, "scan scan-1 failed")
+	assert.Contains(t, out.String(), "1 of 2 scans completed")
+	assert.Contains(t, out.String(), "host-of-scan-2")
+}
+
+func TestScanRun_LaterBatchFails(t *testing.T) {
+	refuse := func(batch *batchScanAPI, _ *fakeProfilesAPI) {
+		batch.refuse = func(w http.ResponseWriter, request int) bool {
+			if request == 2 {
+				writeTestError(w, http.StatusTooManyRequests, "rate limit exceeded")
+			}
+			return request == 2
+		}
+	}
+	notStarted := func(_ *batchScanAPI, api *fakeProfilesAPI) {
+		api.overrides["POST /scans/scan-2/start"] = func(w http.ResponseWriter, _ *http.Request) {
+			writeTestError(w, http.StatusConflict, "scan is already running")
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		fail func(*batchScanAPI, *fakeProfilesAPI)
+		want string
+	}{
+		{"creating it", refuse, "rate limit exceeded"},
+		{"starting it", notStarted, "scan scan-2 was created but could not be started"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			batch, api, client := newBatchScanAPI(t, 2, liveHosts(maxScanTargets+1))
+			tc.fail(batch, api)
+
+			var out bytes.Buffer
+			err := scanRun(client, &out, &scanOptions{LiveHosts: true, ScanType: "connect"}, fastScanWait)
+			require.ErrorContains(t, err, tc.want)
+			assert.Contains(t, out.String(), "Already started and still running on the server: scan-1\n")
+			assert.NotContains(t, api.calls, "GET /scans/scan-1", "the command does not wait")
+		})
+	}
+}
+
+func TestScanRun_TimeoutWithSeveralScans(t *testing.T) {
+	batch, _, client := newBatchScanAPI(t, 3, liveHosts(2*maxScanTargets+1))
+	batch.status["scan-1"] = "pending"
+	batch.status["scan-3"] = "running"
+	wait := scanWait{interval: time.Millisecond, timeout: 5 * time.Millisecond}
+
+	var out bytes.Buffer
+	err := scanRun(client, &out, &scanOptions{LiveHosts: true, ScanType: "connect"}, wait)
+	require.ErrorContains(t, err, "scan scan-1 is still pending")
+	assert.ErrorContains(t, err, "scan scan-3 is still running")
+	// scan-2 had finished, so its results are printed although the wait for
+	// scan-1 used up the time.
+	assert.Contains(t, out.String(), "1 of 3 scans completed")
+	assert.Contains(t, out.String(), "host-of-scan-2")
 }
 
 func TestScanRun_StartFailureAndTimeout(t *testing.T) {

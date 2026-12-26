@@ -67,7 +67,8 @@ scanorama discover --network office
 
 ### Scanning
 
-`scan` submits a scan job to the server and waits for the results.
+`scan` submits a scan job to the server and waits for the results. One scan job takes up to 100
+targets; with more live hosts, `--live-hosts` starts one job per 100 hosts.
 
 ```bash
 # Scan a specific target

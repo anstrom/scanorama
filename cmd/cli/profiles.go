@@ -299,7 +299,12 @@ func fetchScanResults(client *APIClient, scanID string) (*apiScanResults, error)
 
 // waitForScan polls the scan until it completes, fails, or wait.timeout passes.
 func waitForScan(client *APIClient, scanID string, wait scanWait) error {
-	deadline := time.Now().Add(wait.timeout)
+	return waitForScanUntil(client, scanID, time.Now().Add(wait.timeout), wait)
+}
+
+// waitForScanUntil is waitForScan with a deadline several scans can share.
+// A scan that has finished is reported also after the deadline.
+func waitForScanUntil(client *APIClient, scanID string, deadline time.Time, wait scanWait) error {
 	for {
 		resp, err := client.Get(scansEndpoint + "/" + url.PathEscape(scanID))
 		if err != nil {
