@@ -66,7 +66,10 @@ func TestOctetRangeSize(t *testing.T) {
 		{"0-255.0-255.0-255.0-255", 1 << 32, true},
 		{"192.0.2.20-10", 0, false},
 		{"192.0.2.0-256", 0, false},
-		{"192.0.2.01-10", 0, false},
+		{"192.0.2.01-10", 10, true},
+		{"192.0.2.010", 1, true}, // decimal, not octal
+		{"192.0.2.001-0300", 0, false},
+		{"192.0.2.+1-10", 0, false},
 		{"192.0.2.1-", 0, false},
 		{"192.0.2.-9", 0, false},
 		{"192.0.2.1-2-3", 0, false},
@@ -89,6 +92,8 @@ func TestIsValidScanTarget_NumericLabels(t *testing.T) {
 		want   bool
 	}{
 		{"192.0.2.10-20", true},
+		{"192.0.2.01-10", true},
+		{"192.000.002.001", true},
 		{"10-20.lan", true},
 		{"1.2.3.example", true},
 		{"192-0-2-1.example", true},
@@ -189,4 +194,51 @@ func TestScanService_UpdateScan_ValidInputReachesRepo(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, called)
 	assert.Equal(t, want, got)
+}
+
+func TestCanonicalTargets(t *testing.T) {
+	targets := []string{
+		"192.0.2.001", "192.000.002.01-010", "192.0.2.000-255", "192.0.2.100", "10.0-3.0.1-254",
+		"host-007.example", "192.0.2.0/24", "2001:db8::01",
+	}
+	want := []string{
+		"192.0.2.1", "192.0.2.1-10", "192.0.2.0-255", "192.0.2.100", "10.0-3.0.1-254",
+		"host-007.example", "192.0.2.0/24", "2001:db8::01",
+	}
+	assert.Equal(t, want, CanonicalTargets(targets))
+	assert.Equal(t, "192.0.2.001", targets[0], "the caller's list stays as it is")
+}
+
+// The slow-host lookup, the exclusions and the stored scan must all see the
+// address, not a name.
+func TestScanService_CreateScan_PaddedTarget(t *testing.T) {
+	var stored, looked, excluded []string
+	repo := &mockScanRepo{
+		createScan: func(_ context.Context, input db.CreateScanInput) (*db.Scan, error) {
+			stored = input.Targets
+			return &db.Scan{}, nil
+		},
+	}
+	svc := newTestScanService(repo)
+	svc.slowTargetIPs = func(_ context.Context, targets []string) ([]string, error) {
+		looked = targets
+		return nil, nil
+	}
+	svc.exclusionsFn = func(_ context.Context, targets []string) (db.ExclusionList, error) {
+		excluded = targets
+		return db.ParseExclusionList([]string{"192.0.2.1/32"}), nil
+	}
+	input := db.CreateScanInput{Name: "n", ScanType: "connect", Ports: "22", ExcludeSlow: true}
+
+	input.Targets = []string{"192.0.2.001"}
+	_, err := svc.CreateScan(context.Background(), input)
+	require.ErrorContains(t, err, "every target is covered by a network exclusion")
+
+	input.Targets = []string{"192.0.2.01-10"}
+	_, err = svc.CreateScan(context.Background(), input)
+	require.NoError(t, err)
+	want := []string{"192.0.2.1-10"}
+	assert.Equal(t, want, stored)
+	assert.Equal(t, want, looked)
+	assert.Equal(t, want, excluded)
 }
