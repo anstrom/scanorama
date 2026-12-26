@@ -378,3 +378,45 @@ func TestFetchScanResults_ReadsEveryPage(t *testing.T) {
 	assert.Len(t, results.Results, scanResultsPageSize+3)
 	assert.Equal(t, 103, results.OpenPorts)
 }
+
+func TestProfileCommandsPrintOnlyHarmlessIDs(t *testing.T) {
+	for _, tc := range []struct{ id, arg string }{
+		{"linux-server", "linux-server"},
+		{"büro_2.lan", "büro_2.lan"},
+		{"-evil", "<profile-id>"},
+		{"web-(prod)", "<profile-id>"},
+		{"bob's-hosts", "<profile-id>"},
+		{"a;reboot", "<profile-id>"},
+		{"two\nlines", "<profile-id>"},
+		{"", "<profile-id>"},
+	} {
+		profile := testProfile()
+		profile.ID = tc.id
+
+		var show, dryRun bytes.Buffer
+		displayProfileDetails(&show, &profile)
+		displayTestConfiguration(&dryRun, &profile, "192.0.2.10")
+
+		assert.Contains(t, show.String(), "scan --targets <host> --profile "+tc.arg+"\n")
+		assert.Contains(t, show.String(), "profiles test "+tc.arg+" --target <host>\n")
+		assert.Contains(t, dryRun.String(), "profiles test "+tc.arg+" --target 192.0.2.10\n")
+	}
+}
+
+func TestProfileOutputHasNoControlCharacters(t *testing.T) {
+	const hostile = "x\x1b[2K\r\n\u009b\u202e"
+	profile := testProfile()
+	profile.ID, profile.Name, profile.Description = hostile, hostile, hostile
+	profile.ScanType, profile.Ports, profile.Timing.Template = hostile, hostile, hostile
+	profile.OSFamily, profile.OSPattern, profile.Scripts = []string{hostile}, []string{hostile}, []string{hostile}
+	profile.Options = map[string]string{hostile: hostile}
+
+	var out bytes.Buffer
+	displayProfileDetails(&out, &profile)
+	displayTestConfiguration(&out, &profile, "192.0.2.10")
+
+	for _, r := range []string{"\x1b", "\r", "\u009b", "\u202e"} {
+		assert.NotContains(t, out.String(), r)
+	}
+	assert.NotContains(t, out.String(), "x [2K\n", "a newline in a field does not start a line")
+}

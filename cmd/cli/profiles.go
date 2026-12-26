@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 )
@@ -394,7 +396,7 @@ func findProfile(client *APIClient, nameOrID string) (*apiProfile, error) {
 			ids[i] = m.ID
 		}
 		return nil, fmt.Errorf("%d profiles are named '%s'; use an ID: %s",
-			len(matches), nameOrID, strings.Join(ids, ", "))
+			len(matches), nameOrID, printable(strings.Join(ids, ", ")))
 	}
 }
 
@@ -431,30 +433,30 @@ func displayProfiles(out io.Writer, profiles []apiProfile) {
 }
 
 func displayProfileDetails(out io.Writer, profile *apiProfile) {
-	outf(out, "Profile: %s\n", profile.Name)
+	outf(out, "Profile: %s\n", printable(profile.Name))
 	outln(out, strings.Repeat("=", profileDetailSeparator))
-	outf(out, "ID: %s\n", profile.ID)
-	outf(out, "Description: %s\n", profile.Description)
+	outf(out, "ID: %s\n", printable(profile.ID))
+	outf(out, "Description: %s\n", printable(profile.Description))
 
 	if len(profile.OSFamily) > 0 {
-		outf(out, "OS Family: %s\n", strings.Join(profile.OSFamily, ", "))
+		outf(out, "OS Family: %s\n", printable(strings.Join(profile.OSFamily, ", ")))
 	} else {
 		outf(out, "OS Family: Any\n")
 	}
 	if len(profile.OSPattern) > 0 {
-		outf(out, "OS Patterns: %s\n", strings.Join(profile.OSPattern, ", "))
+		outf(out, "OS Patterns: %s\n", printable(strings.Join(profile.OSPattern, ", ")))
 	}
 
-	outf(out, "Scan Type: %s\n", profile.ScanType)
-	outf(out, "Ports: %s\n", profile.Ports)
-	outf(out, "Timing: %s\n", profile.Timing.Template)
+	outf(out, "Scan Type: %s\n", printable(profile.ScanType))
+	outf(out, "Ports: %s\n", printable(profile.Ports))
+	outf(out, "Timing: %s\n", printable(profile.Timing.Template))
 	outf(out, "Priority: %d\n", profile.Priority)
 	outf(out, "Built-in: %t\n", profile.BuiltIn)
 	outf(out, "Created: %s\n", profile.CreatedAt.Format(timeFormatSeconds))
 	outf(out, "Updated: %s\n", profile.UpdatedAt.Format(timeFormatSeconds))
 
 	if len(profile.Scripts) > 0 {
-		outf(out, "Scripts: %s\n", strings.Join(profile.Scripts, ", "))
+		outf(out, "Scripts: %s\n", printable(strings.Join(profile.Scripts, ", ")))
 	}
 	outf(out, "Service detection: %t\n", profile.ServiceDetection)
 	outf(out, "OS detection: %t\n", profile.OSDetection)
@@ -466,19 +468,46 @@ func displayProfileDetails(out io.Writer, profile *apiProfile) {
 		outf(out, "Max rate: %d packets/s\n", profile.MaxRatePPS)
 	}
 	if len(profile.Options) > 0 {
-		outf(out, "Options: %+v\n", profile.Options)
+		outf(out, "Options: %s\n", printable(fmt.Sprintf("%+v", profile.Options)))
 	}
 	if profile.Ports != "" {
 		outln(out, "\nPort Configuration:")
 		displayPortList(out, profile.Ports)
 	}
 
+	// The ID, not the name: scan takes only the ID.
+	id := profileIDArg(profile.ID)
 	outf(out, "\nTo use this profile:\n")
-	outf(out, "  scanorama scan --targets <host> --profile %s\n", profile.Name)
-	outf(out, "  scanorama profiles test %s --target <host>\n", profile.Name)
+	outf(out, "  scanorama scan --targets <host> --profile %s\n", id)
+	outf(out, "  scanorama profiles test %s --target <host>\n", id)
+}
+
+// harmlessArg matches text that every shell reads as one unchanged word and
+// that a command does not take for a flag.
+var harmlessArg = regexp.MustCompile(`^[\p{L}\p{N}_.][\p{L}\p{N}_.-]*$`)
+
+// profileIDArg returns the ID for a command that is printed to be copied, or a
+// placeholder. An ID is made from the profile's name, so it can hold anything.
+func profileIDArg(id string) string {
+	if harmlessArg.MatchString(id) {
+		return id
+	}
+	return "<profile-id>"
+}
+
+// printable returns s with the characters that would act on a terminal, such
+// as escapes and newlines, replaced by spaces.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 func displayPortList(out io.Writer, ports string) {
+	ports = printable(ports)
 	switch {
 	case strings.Contains(ports, ","):
 		portList := strings.Split(ports, ",")
@@ -499,22 +528,22 @@ func displayPortList(out io.Writer, ports string) {
 }
 
 func displayTestConfiguration(out io.Writer, profile *apiProfile, target string) {
-	outf(out, "Test Configuration for Profile: %s\n", profile.Name)
+	outf(out, "Test Configuration for Profile: %s\n", printable(profile.Name))
 	outln(out, strings.Repeat("=", profileDetailSeparator))
 	outf(out, "Target: %s\n", target)
-	outf(out, "Scan Type: %s\n", profile.ScanType)
-	outf(out, "Ports: %s\n", profile.Ports)
-	outf(out, "Timing: %s\n", profile.Timing.Template)
+	outf(out, "Scan Type: %s\n", printable(profile.ScanType))
+	outf(out, "Ports: %s\n", printable(profile.Ports))
+	outf(out, "Timing: %s\n", printable(profile.Timing.Template))
 
 	if len(profile.Scripts) > 0 {
-		outf(out, "Scripts: %s\n", strings.Join(profile.Scripts, ", "))
+		outf(out, "Scripts: %s\n", printable(strings.Join(profile.Scripts, ", ")))
 	}
 
 	outln(out, "\nThis configuration would perform:")
 	displayPortList(out, profile.Ports)
 
 	outf(out, "\nTo actually run this test:\n")
-	outf(out, "  scanorama profiles test %s --target %s\n", profile.Name, target)
+	outf(out, "  scanorama profiles test %s --target %s\n", profileIDArg(profile.ID), target)
 }
 
 func displayScanResults(out io.Writer, results *apiScanResults) {
