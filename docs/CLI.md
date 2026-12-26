@@ -12,6 +12,13 @@ running Scanorama server over its REST API and require `SCANORAMA_API_KEY` when 
 enabled. They use the API address in the config file unless `SCANORAMA_SERVER_URL` is set. For an HTTPS
 server with a certificate from a private CA, set `SCANORAMA_CA_FILE`; see [TLS](DEPLOYMENT.md#tls).
 
+### Output and logs
+
+A command prints its result on stdout and its log lines, including those `-v` adds, on stderr, so
+`-o json` output can be piped. Only the commands that run the server, `api` and `daemon start`, log
+to `logging.output`; no other command opens or creates that file. To keep the log of another command,
+redirect its stderr.
+
 ### API Keys
 
 ```bash

@@ -543,7 +543,7 @@ Controls log level, format, and output destination. Scanorama does not rotate it
 |---------|----------|------|---------|-------------|
 | Level | `level` | string | `info` | Minimum log level: `debug`, `info`, `warn`, `error`. Messages without a `level` field, such as those of the daemon process and the scheduler, are always written. The log page in the web UI shows API server messages of every level. |
 | Format | `format` | string | `text` | Log output format: `text` (human-readable) or `json` (structured). |
-| Output | `output` | string | `stdout` | Log destination: `stdout`, `stderr`, or an absolute file path. |
+| Output | `output` | string | `stdout` | Where `api` and `daemon start` log: `stdout`, `stderr`, or an absolute file path. Other commands log to stderr. |
 
 ```yaml
 logging:

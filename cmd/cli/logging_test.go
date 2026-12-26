@@ -106,3 +106,75 @@ func TestNoCommandReplacesTheLoggingSetup(t *testing.T) {
 	}
 	walk(rootCmd)
 }
+
+// The log file belongs to the server: a client command that creates it, as
+// root for one, can leave a file the service user cannot write to.
+func TestClientCommand_LeavesTheLogFileAlone(t *testing.T) {
+	serveSettings(t)
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "blocker")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+
+	for name, output := range map[string]string{
+		"a file":                  filepath.Join(dir, "server.log"),
+		"a file that cannot open": filepath.Join(blocker, "server.log"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+			writeLoggingConfig(t, cfgPath, output)
+
+			_, stderr := runInProcess(t, "settings", "get", "-v", "--config", cfgPath)
+
+			assert.NoFileExists(t, output)
+			assert.NotContains(t, stderr, "Warning")
+			assert.Contains(t, stderr, "Structured logging initialized")
+		})
+	}
+}
+
+func TestServerCommands_LogToTheConfiguredFile(t *testing.T) {
+	t.Setenv("SCANORAMA_SECRET_KEY", "")
+	require.NoError(t, os.Unsetenv("SCANORAMA_SECRET_KEY"))
+	origAPI, origDaemon := apiCmd.RunE, daemonStartCmd.Run
+	t.Cleanup(func() { apiCmd.RunE, daemonStartCmd.Run = origAPI, origDaemon })
+	// Stand in for the running service: log once after the command's setup.
+	apiCmd.RunE = func(*cobra.Command, []string) error {
+		slog.Info("server running")
+		return nil
+	}
+	daemonStartCmd.Run = func(*cobra.Command, []string) { slog.Info("server running") }
+
+	for _, args := range [][]string{{"api"}, {"daemon", cmdStart}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			dir := t.TempDir()
+			cfgPath, logPath := filepath.Join(dir, "config.yaml"), filepath.Join(dir, "server.log")
+			writeLoggingConfig(t, cfgPath, logPath)
+
+			stdout, _ := runInProcess(t, append(args, "--config", cfgPath)...)
+
+			assert.Empty(t, stdout)
+			assert.Contains(t, readIfExists(t, logPath), "server running")
+		})
+	}
+}
+
+// A server whose log file cannot be opened says so and runs, logging to stdout.
+func TestServerCommands_FallBackToStdout(t *testing.T) {
+	t.Setenv("SCANORAMA_SECRET_KEY", "")
+	require.NoError(t, os.Unsetenv("SCANORAMA_SECRET_KEY"))
+	origAPI := apiCmd.RunE
+	t.Cleanup(func() { apiCmd.RunE = origAPI })
+	apiCmd.RunE = func(*cobra.Command, []string) error {
+		slog.Info("server running")
+		return nil
+	}
+	dir := t.TempDir()
+	blocker, cfgPath := filepath.Join(dir, "blocker"), filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	writeLoggingConfig(t, cfgPath, filepath.Join(blocker, "server.log"))
+
+	stdout, stderr := runInProcess(t, "api", "--config", cfgPath)
+
+	assert.Contains(t, stderr, "Warning: failed to initialize logging")
+	assert.Contains(t, stdout, "server running")
+}
