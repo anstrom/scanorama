@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -189,6 +190,15 @@ type ScanService struct {
 	// runs cancels the run of a stopped scan; nil when scans do not run in
 	// this process.
 	runs ScanRunCanceller
+	// importScan creates the job of an imported scan; nil without a database.
+	importScan scanImporter
+	// importSnapshot marks the inventory before a scan elsewhere; nil without a database.
+	importSnapshot func(ctx context.Context) (string, error)
+	// importsInFlight counts imported scans whose results are being stored.
+	importsInFlight sync.WaitGroup
+	// stopImports is closed, once, to stop the storing of imported scans.
+	stopImports     chan struct{}
+	stopImportsOnce sync.Once
 }
 
 // ScanRunCanceller cancels the run of a scan that is executing, killing its
@@ -214,12 +224,15 @@ func (s *ScanService) WithRunCanceller(c ScanRunCanceller) *ScanService {
 // NewScanService creates a new ScanService backed by the given repository.
 func NewScanService(repo scanRepository, logger *slog.Logger) *ScanService {
 	s := &ScanService{
-		repo:   repo,
-		logger: logger,
+		repo:        repo,
+		logger:      logger,
+		stopImports: make(chan struct{}),
 	}
 	if database := s.database(); database != nil {
 		s.exclusionsFn = db.NewNetworkRepository(database).ApplicableExclusions
 		s.slowTargetIPs = db.NewHostRepository(database).SlowTargetIPs
+		s.importScan = databaseImporter(database)
+		s.importSnapshot = db.NewHostRepository(database).ScanSnapshot
 	}
 	return s
 }
@@ -653,39 +666,8 @@ func computeOSDiff(resultsA, resultsB []*db.ScanResult) (changed bool, prevOS, c
 // validateScanInput checks all fields of a CreateScanInput before the record
 // is persisted. Returns a *errors.ScanError with CodeValidation on failure.
 func validateScanInput(input db.CreateScanInput) error {
-	if input.Name == "" {
-		return errors.NewScanError(errors.CodeValidation, "scan name is required")
-	}
-	if utf8.RuneCountInString(input.Name) > MaxScanNameLength {
-		return errors.NewScanError(errors.CodeValidation,
-			fmt.Sprintf("scan name too long (max %d characters)", MaxScanNameLength))
-	}
-
-	if len(input.Targets) == 0 {
-		return errors.NewScanError(errors.CodeValidation, "at least one target is required")
-	}
-	if len(input.Targets) > MaxTargetCount {
-		return errors.NewScanError(errors.CodeValidation,
-			fmt.Sprintf("too many targets (max %d)", MaxTargetCount))
-	}
-
-	for i, target := range input.Targets {
-		if target == "" {
-			return errors.NewScanError(errors.CodeValidation,
-				fmt.Sprintf("target %d is empty", i+1))
-		}
-		if utf8.RuneCountInString(target) > MaxTargetLength {
-			return errors.NewScanError(errors.CodeValidation,
-				fmt.Sprintf("target %d too long (max %d characters)", i+1, MaxTargetLength))
-		}
-		if !IsValidScanTarget(target) {
-			return errors.NewScanError(errors.CodeValidation,
-				fmt.Sprintf("target %d: %q is not a valid IP address, octet range, CIDR, or hostname", i+1, target))
-		}
-	}
-
-	if err := ValidateTargetAddressCount(input.Targets); err != nil {
-		return errors.NewScanError(errors.CodeValidation, err.Error())
+	if err := validateScanNameAndTargets(input.Name, input.Targets); err != nil {
+		return err
 	}
 
 	if !validScanTypes[input.ScanType] {
@@ -704,6 +686,47 @@ func validateScanInput(input db.CreateScanInput) error {
 		return errors.NewScanError(errors.CodeValidation, err.Error())
 	}
 
+	return nil
+}
+
+// validateScanNameAndTargets checks a scan's name and its targets: their
+// number, length and format, and how many addresses they cover. Returns a
+// *errors.ScanError with CodeValidation on failure.
+func validateScanNameAndTargets(name string, targets []string) error {
+	if name == "" {
+		return errors.NewScanError(errors.CodeValidation, "scan name is required")
+	}
+	if utf8.RuneCountInString(name) > MaxScanNameLength {
+		return errors.NewScanError(errors.CodeValidation,
+			fmt.Sprintf("scan name too long (max %d characters)", MaxScanNameLength))
+	}
+
+	if len(targets) == 0 {
+		return errors.NewScanError(errors.CodeValidation, "at least one target is required")
+	}
+	if len(targets) > MaxTargetCount {
+		return errors.NewScanError(errors.CodeValidation,
+			fmt.Sprintf("too many targets (max %d)", MaxTargetCount))
+	}
+
+	for i, target := range targets {
+		if target == "" {
+			return errors.NewScanError(errors.CodeValidation,
+				fmt.Sprintf("target %d is empty", i+1))
+		}
+		if utf8.RuneCountInString(target) > MaxTargetLength {
+			return errors.NewScanError(errors.CodeValidation,
+				fmt.Sprintf("target %d too long (max %d characters)", i+1, MaxTargetLength))
+		}
+		if !IsValidScanTarget(target) {
+			return errors.NewScanError(errors.CodeValidation,
+				fmt.Sprintf("target %d: %q is not a valid IP address, octet range, CIDR, or hostname", i+1, target))
+		}
+	}
+
+	if err := ValidateTargetAddressCount(targets); err != nil {
+		return errors.NewScanError(errors.CodeValidation, err.Error())
+	}
 	return nil
 }
 
