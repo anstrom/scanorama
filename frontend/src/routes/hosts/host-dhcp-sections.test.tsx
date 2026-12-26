@@ -163,6 +163,21 @@ describe("MACConflictsSection", () => {
 });
 
 describe("DuplicatesSection", () => {
+  it("names the values that are compared", () => {
+    mockUseHostDuplicates.mockReturnValue({
+      data: [{ host_id: "h2", ip_address: "192.0.2.99", signals: [] }],
+      isLoading: false,
+      isError: false,
+    });
+
+    render(<DuplicatesSection hostId="h1" />);
+    expect(
+      screen.getByText(
+        /sharing a MAC address, mDNS or reverse-DNS name, SSH host key, or TLS certificate\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows IP vacated badge, multi-value signal count, and confirms merge/dismiss", async () => {
     const user = userEvent.setup();
     mockUseHostDuplicates.mockReturnValue({

@@ -90,9 +90,9 @@ export function DuplicatesSection({ hostId }: { hostId: string }) {
         Possible Duplicates ({duplicates.length})
       </h3>
       <p className="text-text-muted">
-        Other hosts sharing a MAC address, hostname, SSH host key, or TLS
-        certificate. Merging moves history, ports, and tags into this host and
-        removes the duplicate.
+        Other hosts sharing a MAC address, mDNS or reverse-DNS name, SSH host
+        key, or TLS certificate. Merging moves history, ports, and tags into
+        this host and removes the duplicate.
       </p>
       <ul className="space-y-2">
         {duplicates.map((match) => {
