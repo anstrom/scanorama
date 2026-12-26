@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -37,10 +36,7 @@ func scratchDatabase(t *testing.T) *db.DB {
 	name := "scanorama_hostname_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	_, err = shared.ExecContext(ctx, "CREATE DATABASE "+name)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := shared.ExecContext(context.Background(), "DROP DATABASE IF EXISTS "+name)
-		assert.NoError(t, err)
-	})
+	t.Cleanup(func() { helpers.DropScratchDatabase(shared, name, t.Logf) })
 	database, err := db.ConnectAndMigrate(ctx, &db.Config{
 		Host: config.Host, Port: config.Port, Database: name, Username: config.Username, Password: config.Password,
 		SSLMode: config.SSLMode, MaxOpenConns: 5, MaxIdleConns: 2,

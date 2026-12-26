@@ -39,13 +39,10 @@ func liveAPI(t *testing.T) (*db.DB, http.Handler) {
 	t.Cleanup(func() { _ = admin.Close() })
 
 	dbCfg.Database = fmt.Sprintf("scanorama_test_mcp_%d", time.Now().UnixNano())
-	name := pq.QuoteIdentifier(dbCfg.Database)
-	_, err = admin.ExecContext(ctx, "CREATE DATABASE "+name)
+	name := dbCfg.Database
+	_, err = admin.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(name))
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := admin.ExecContext(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
-		assert.NoError(t, err)
-	})
+	t.Cleanup(func() { helpers.DropScratchDatabase(admin, name, t.Logf) })
 	database, err := db.ConnectAndMigrate(ctx, &dbCfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
