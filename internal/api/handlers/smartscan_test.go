@@ -347,6 +347,24 @@ func TestSmartScan_TriggerBatch_ReportsInFlightSkips(t *testing.T) {
 	assert.Equal(t, []any{}, raw["details"])
 }
 
+// TestSmartScan_TriggerBatch_ReportsVacatedSkips checks the wire key of the
+// hosts a batch skipped because another host holds their address.
+func TestSmartScan_TriggerBatch_ReportsVacatedSkips(t *testing.T) {
+	svc := &mockSmartScanServicer{
+		queueBatchFn: func(_ context.Context, _ services.BatchFilter) (*services.BatchResult, error) {
+			return &services.BatchResult{Skipped: 1, Vacated: 1, Details: []services.BatchDetailEntry{}}, nil
+		},
+	}
+
+	w := routeSmartScan(newSmartScanHandler(svc), "POST", "/api/v1/smart-scan/trigger-batch", nil)
+	require.Equal(t, http.StatusAccepted, w.Code)
+
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.InDelta(t, 1, raw["skipped"], 0)
+	assert.InDelta(t, 1, raw["vacated"], 0)
+}
+
 func TestSmartScan_TriggerBatch_InvalidHostID_Returns400(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"host_ids": []string{"not-a-uuid"}})
 	w := routeSmartScan(newSmartScanHandler(&mockSmartScanServicer{}),

@@ -2784,7 +2784,8 @@ export interface paths {
          * Refresh host identity
          * @description Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
          *     enrichment can fill in name signals. Runs even when the host already has a usable name.
-         *     Returns 409 when the host is gone, ignored or covered by a network exclusion.
+         *     Returns 409 when the host is gone, ignored or covered by a network exclusion, or when
+         *     another host has taken over its address.
          */
         post: operations["refreshHostIdentity"];
         delete?: never;
@@ -2825,7 +2826,8 @@ export interface paths {
         /**
          * Trigger Smart Scan for a host
          * @description Evaluates the host's knowledge gaps and queues the appropriate scan.
-         *     Returns 409 when the host is gone, ignored or covered by a network exclusion.
+         *     Returns 409 when the host is gone, ignored or covered by a network exclusion, or when
+         *     another host has taken over its address.
          */
         post: operations["triggerSmartScan"];
         delete?: never;
@@ -2889,6 +2891,7 @@ export interface paths {
          * @description Queues smart scans for the eligible hosts matching the filter, at most limit of them
          *     (default 50, max 500). Returns 400 when limit is below 1 or above 500.
          */
+         *     Hosts whose address another host has taken over are skipped, with the reason in details.
         post: operations["triggerSmartScanBatch"];
         delete?: never;
         options?: never;
@@ -5251,6 +5254,8 @@ export interface components {
             in_flight?: number;
             queued?: number;
             skipped?: number;
+            /** @description Vacated counts the skipped hosts whose address another host holds. */
+            vacated?: number;
         };
         "services.ContributionExport": {
             commit_message?: string;

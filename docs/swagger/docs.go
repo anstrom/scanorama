@@ -10235,7 +10235,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan\nenrichment can fill in name signals. Runs even when the host already has a usable name.\nReturns 409 when the host is gone, ignored or covered by a network exclusion.",
+                "description": "Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan\nenrichment can fill in name signals. Runs even when the host already has a usable name.\nReturns 409 when the host is gone, ignored or covered by a network exclusion, or when\nanother host has taken over its address.",
                 "produces": [
                     "application/json"
                 ],
@@ -10361,7 +10361,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Evaluates the host's knowledge gaps and queues the appropriate scan.\nReturns 409 when the host is gone, ignored or covered by a network exclusion.",
+                "description": "Evaluates the host's knowledge gaps and queues the appropriate scan.\nReturns 409 when the host is gone, ignored or covered by a network exclusion, or when\nanother host has taken over its address.",
                 "produces": [
                     "application/json"
                 ],
@@ -10526,7 +10526,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Queues smart scans for the eligible hosts matching the filter, at most limit of them\n(default 50, max 500). Returns 400 when limit is below 1 or above 500.",
+                "description": "Queues smart scans for the eligible hosts matching the filter, at most limit of them\n(default 50, max 500). Returns 400 when limit is below 1 or above 500.\nHosts whose address another host has taken over are skipped, with the reason in details.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16797,6 +16797,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "skipped": {
+                    "type": "integer"
+                },
+                "vacated": {
+                    "description": "Vacated counts the skipped hosts whose address another host holds.",
                     "type": "integer"
                 }
             }

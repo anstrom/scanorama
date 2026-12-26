@@ -38,7 +38,7 @@ type smartScanSettingsReader interface {
 // persists newly seen hosts. It:
 //  1. Short-circuits when both discovery.auto_enrich_new_hosts and
 //     discovery.auto_scan_new_hosts are disabled.
-//  2. Filters out gone, ignored, and network-excluded hosts (fail-closed).
+//  2. Filters out hosts that must not be scanned (see skipReason; fail-closed).
 //  3. Runs lightweight Tier 0 enrichment (DNS PTR/forward + unicast mDNS) on
 //     its own timeout budget when discovery.auto_enrich_new_hosts is enabled
 //     (default true), then updates knowledge scores and device types.
@@ -147,7 +147,8 @@ func (s *SmartScanService) queueDiscoveredHosts(
 	ctx context.Context, candidates []*db.Host, maxHosts int,
 ) {
 	// Reload every candidate and re-check exclusions before queueing so hosts
-	// deleted, ignored, or excluded while Tier 0 ran are never scanned.
+	// deleted, ignored, excluded or without their address since Tier 0 ran are
+	// never scanned.
 	reloaded := make([]*db.Host, 0, len(candidates))
 	for _, h := range candidates {
 		current, err := s.hostRepo.GetHost(ctx, h.ID)

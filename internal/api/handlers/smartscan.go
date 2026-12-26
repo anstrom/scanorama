@@ -112,7 +112,8 @@ func (h *SmartScanHandler) EvaluateHost(w http.ResponseWriter, r *http.Request) 
 //
 //	@Summary	Trigger Smart Scan for a host
 //	@Description	Evaluates the host's knowledge gaps and queues the appropriate scan.
-//	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion.
+//	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion, or when
+//	@Description	another host has taken over its address.
 //	@Tags	Smart Scan
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)
@@ -175,7 +176,8 @@ type triggerHostResponse struct {
 //	@Summary	Refresh host identity
 //	@Description	Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
 //	@Description	enrichment can fill in name signals. Runs even when the host already has a usable name.
-//	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion.
+//	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion, or when
+//	@Description	another host has taken over its address.
 //	@Tags	Smart Scan
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)
@@ -222,6 +224,7 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 //	@Summary	Batch trigger Smart Scan
 //	@Description	Queues smart scans for the eligible hosts matching the filter, at most limit of them
 //	@Description	(default 50, max 500). Returns 400 when limit is below 1 or above 500.
+//	@Description	Hosts whose address another host has taken over are skipped, with the reason in details.
 //	@Tags	Smart Scan
 //	@Accept	json
 //	@Produce	json
