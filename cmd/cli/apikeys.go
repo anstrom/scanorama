@@ -122,7 +122,8 @@ Examples:
 
   # Create a key with notes
   scanorama apikeys create --name "Admin Access" --notes "Emergency access key"`,
-	Run: runAPIKeysCreateCommand,
+	PreRunE: rejectEmptyExpiresIn,
+	Run:     runAPIKeysCreateCommand,
 }
 
 // apiKeysShowCmd shows details of a specific API key
@@ -174,8 +175,9 @@ Examples:
 
   # Remove the expiration
   scanorama apikeys update sk_live_abc123... --expires-in never`,
-	Args: cobra.ExactArgs(1),
-	Run:  runAPIKeysUpdateCommand,
+	Args:    cobra.ExactArgs(1),
+	PreRunE: rejectEmptyExpiresIn,
+	Run:     runAPIKeysUpdateCommand,
 }
 
 // apiKeysRevokeCmd revokes (deactivates) an API key
@@ -259,6 +261,16 @@ func setupDatabaseConnection() (*db.DB, error) {
 	}
 
 	return database, nil
+}
+
+// rejectEmptyExpiresIn refuses an --expires-in that was given an empty value,
+// which would otherwise count as leaving the flag out.
+func rejectEmptyExpiresIn(cmd *cobra.Command, _ []string) error {
+	flag := cmd.Flags().Lookup("expires-in")
+	if flag.Changed && flag.Value.String() == "" {
+		return errors.New(`--expires-in must not be empty: use a duration like "30d", "never", or omit the flag`)
+	}
+	return nil
 }
 
 // parseAPIKeyExpiration returns the time that lies value (like "30d" or "1h")
