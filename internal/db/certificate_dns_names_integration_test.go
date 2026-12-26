@@ -43,7 +43,7 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 	assert.Empty(t, certs[0].DNSNames)
 	assert.Nil(t, certs[0].DNSCheckedAt, "a new certificate has not been looked up")
 
-	updated, err := repo.SetCertificateDNSNames(ctx, certs[0], []string{"web.example.com", "www.example.com"})
+	updated, err := repo.SetCertificateDNSNames(ctx, ip, certs[0], []string{"web.example.com", "www.example.com"})
 	require.NoError(t, err)
 	require.True(t, updated)
 	certs, err = repo.ListCertificates(ctx, hostID)
@@ -85,7 +85,7 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 	assert.Nil(t, certs[0].DNSCheckedAt)
 
 	// A lookup of the earlier names does not land on the new ones.
-	updated, err = repo.SetCertificateDNSNames(ctx, looked, []string{"web.example.com"})
+	updated, err = repo.SetCertificateDNSNames(ctx, ip, looked, []string{"web.example.com"})
 	require.NoError(t, err)
 	assert.False(t, updated)
 	certs, err = repo.ListCertificates(ctx, hostID)

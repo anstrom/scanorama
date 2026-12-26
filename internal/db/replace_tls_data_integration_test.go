@@ -91,7 +91,7 @@ func TestReplaceTLSData_OnlyGivenHostAndPort(t *testing.T) {
 	outcome, err := repo.ReplaceTLSWithSSH(ctx, ip, time.Now(), plainBanner(hostID, 2222, "ssh"))
 	require.NoError(t, err)
 	assert.Equal(t, TLSReplaced, outcome)
-	updated, err := repo.SetCertificateDNSNames(ctx, before[443], []string{"web.example.com"})
+	updated, err := repo.SetCertificateDNSNames(ctx, ip, before[443], []string{"web.example.com"})
 	require.NoError(t, err)
 	assert.False(t, updated)
 

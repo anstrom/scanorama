@@ -145,3 +145,50 @@ func TestSNMPEnricher_EnrichHost_AddressChangedDuringProbe(t *testing.T) {
 		})
 	}
 }
+
+// lookupFunc is a HostLookup and a CNAMELookup without aliases.
+type lookupFunc func(name string) ([]string, error)
+
+func (f lookupFunc) LookupHost(_ context.Context, name string) ([]string, error) { return f(name) }
+
+func (f lookupFunc) LookupCNAME(_ context.Context, name string) (string, error) { return name, nil }
+
+// Whether a certificate name resolves to an address the host has left says
+// nothing about the host, so the earlier result stays.
+func TestCertNameVerifier_VerifyHost_AddressChangedDuringLookup(t *testing.T) {
+	for name, tc := range addressChanges {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			database, target := bannerHostFixture(t)
+			repo := db.NewBannerRepository(database)
+			for port, cn := range map[int]string{443: "web.example.com", 8443: "admin.example.com"} {
+				requireHeld(t)(repo.UpsertCertificate(ctx, target.IP, &db.Certificate{
+					HostID: target.HostID, Port: port, SubjectCN: &cn,
+				}))
+			}
+
+			change := sync.OnceFunc(changeAddress(t, database, target.HostID, tc.update))
+			logger, logs := bufferLogger()
+			lookup := lookupFunc(func(string) ([]string, error) {
+				change()
+				return []string{target.IP}, nil
+			})
+			v := NewCertNameVerifier(repo).WithLookups(lookup, lookup)
+			v.logger = logger
+			require.NoError(t, v.VerifyHost(ctx, target.HostID, target.IP))
+
+			certs, err := repo.ListCertificates(ctx, target.HostID)
+			require.NoError(t, err)
+			require.Len(t, certs, 2)
+			for _, c := range certs {
+				if tc.kept {
+					assert.Equal(t, []string{*c.SubjectCN}, c.DNSNames)
+				} else {
+					assert.Empty(t, c.DNSNames)
+					assert.Nil(t, c.DNSCheckedAt)
+				}
+			}
+			assertDropLogged(t, logs.String(), target.HostID, !tc.kept)
+		})
+	}
+}
