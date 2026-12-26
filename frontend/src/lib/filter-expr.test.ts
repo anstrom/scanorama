@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { parseFilterParam, pruneEmptyConditions, serializeFilter } from "./filter-expr";
+import {
+  hasGroupName,
+  parseFilterParam,
+  pruneEmptyConditions,
+  resolveGroupNames,
+  serializeFilter,
+  type FilterCondition,
+  type FilterGroup,
+} from "./filter-expr";
 
 describe("pruneEmptyConditions", () => {
   it("keeps filled conditions and drops empty ones", () => {
@@ -111,5 +119,32 @@ describe("parseFilterParam", () => {
     ["an oversized value", "A".repeat(9000)],
   ])("rejects %s", (_name, encoded) => {
     expect(parseFilterParam(encoded)).toBeNull();
+  });
+});
+
+describe("resolveGroupNames", () => {
+  const id = "50000000-0000-4000-8000-000000000001";
+  const groups = [{ id, name: "Servers" }];
+  const group = (value: string): FilterCondition => ({ field: "group", cmp: "is", value });
+
+  it("replaces a group's name with its ID, also in a sub-group", () => {
+    const status: FilterCondition = { field: "status", cmp: "is", value: "Servers" };
+    const saved: FilterGroup = {
+      op: "AND",
+      conditions: [status, group("Servers"), { op: "OR", conditions: [group("Servers")] }],
+    };
+    expect(hasGroupName(saved)).toBe(true);
+    const resolved = resolveGroupNames(saved, groups);
+    expect(resolved).toEqual({
+      op: "AND",
+      conditions: [status, group(id), { op: "OR", conditions: [group(id)] }],
+    });
+    expect(hasGroupName(resolved)).toBe(false);
+  });
+
+  it("keeps a name no group has, instead of dropping the condition", () => {
+    const saved: FilterGroup = { op: "AND", conditions: [group("Gone"), group(id)] };
+    expect(resolveGroupNames(saved, groups)).toBe(saved);
+    expect(hasGroupName(saved)).toBe(true);
   });
 });

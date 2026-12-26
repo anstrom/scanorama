@@ -546,4 +546,48 @@ describe("FilterBuilder — operator options by field type", () => {
     expect(values).not.toContain("is");
     expect(values).not.toContain("contains");
   });
+
+  // ── Group conditions ───────────────────────────────────────────────────────
+
+  describe("group conditions", () => {
+    const id = "50000000-0000-4000-8000-000000000001";
+    const groupOptions = [{ id, name: "Servers" }];
+    const byGroup = (value: string): FilterGroup => ({
+      op: "AND",
+      conditions: [{ field: "group", cmp: "is", value }],
+    });
+
+    it("applies the chosen group's ID", async () => {
+      const onApply = vi.fn();
+      const user = userEvent.setup();
+      render(<FilterBuilder value={null} onApply={onApply} groupOptions={groupOptions} />);
+      await user.selectOptions(screen.getByRole("combobox", { name: "Filter field" }), "Group");
+      await user.selectOptions(screen.getByRole("combobox", { name: "Filter value" }), "Servers");
+      await user.click(screen.getByRole("button", { name: "Apply filter" }));
+      expect(onApply).toHaveBeenCalledWith(byGroup(id));
+    });
+
+    it("shows a group that does not exist as unknown", () => {
+      render(<FilterBuilder value={byGroup("Gone")} onApply={vi.fn()} groupOptions={groupOptions} />);
+      expect(screen.getByRole("combobox", { name: "Filter value" })).toHaveDisplayValue("Unknown group (Gone)");
+    });
+
+    it("does not call a group unknown while there are no groups to compare with", () => {
+      render(<FilterBuilder value={byGroup(id)} onApply={vi.fn()} groupOptions={[]} />);
+      expect(screen.getByRole("combobox", { name: "Filter value" })).toHaveDisplayValue(id);
+    });
+
+    it("applies the group's ID from a preset saved with its name", async () => {
+      localStorage.clear();
+      saveFilterPreset("My servers", byGroup("Servers"));
+      const onApply = vi.fn();
+      const user = userEvent.setup();
+      render(<FilterBuilder value={null} onApply={onApply} groupOptions={groupOptions} />);
+      await user.click(screen.getByRole("button", { name: "Filter presets" }));
+      await user.click(screen.getByText("My servers"));
+      expect(onApply).toHaveBeenCalledWith(byGroup(id));
+      expect(screen.getByRole("combobox", { name: "Filter value" })).toHaveDisplayValue("Servers");
+      localStorage.clear();
+    });
+  });
 });

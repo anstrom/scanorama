@@ -126,6 +126,12 @@ describe("useHosts", () => {
     expect(result.current.isLoading).toBe(true);
   });
 
+  it("sends no request while disabled", () => {
+    const { result } = renderHookWithQuery(() => useHosts({ enabled: false }));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
   it("returns host list and pagination on success", async () => {
     mockGet.mockResolvedValue(
       ok({ data: [mockHost, mockHost2], pagination: mockPagination }),

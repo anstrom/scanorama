@@ -44,9 +44,10 @@ import { ExportButton } from "../components/export-button";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
 import { FilterBuilder } from "../components/filter-builder";
 import type { FilterGroup } from "../lib/filter-expr";
-import { parseFilterParam, serializeFilter } from "../lib/filter-expr";
+import { serializeFilter } from "../lib/filter-expr";
+import { useActiveFilter } from "./hosts/use-active-filter";
 import { useTags } from "../api/hooks/use-tags";
-import { useGroups, useAddHostsToGroup } from "../api/hooks/use-groups";
+import { useAddHostsToGroup } from "../api/hooks/use-groups";
 import { DeviceTypeBadge } from "../components/device-type-badge";
 import {
   DEVICE_TYPES,
@@ -133,7 +134,7 @@ export function HostsPage() {
   const deviceTypeFilter: DeviceType | "" = isDeviceType(search.type) ? search.type : "";
   const vendorFilter = search.vendor ?? "";
   const classificationFilter: ClassificationFilter = search.class ?? "";
-  const activeFilter = useMemo(() => parseFilterParam(search.filter), [search.filter]);
+  const { activeFilter, awaitingGroupId, allGroups } = useActiveFilter(search.filter);
   const commitSearchText = useCallback(
     (q: string) => void updateSearch({ q: q || undefined }, { replace: true }),
     [updateSearch],
@@ -186,7 +187,6 @@ export function HostsPage() {
     [statsSummary, osFilter],
   );
   const { data: allTags = [] } = useTags();
-  const { data: allGroups = [] } = useGroups();
   const { toast } = useToast();
   const {
     canEditHosts, canBulkClassify, canBulkOS, canReclassify,
@@ -213,13 +213,15 @@ export function HostsPage() {
     setSelectedView(selectionKey);
     clearSelection();
   }
-  const { data, isLoading, isError } = useHosts({
+  const { data, isLoading: hostsLoading, isError } = useHosts({
     page,
     page_size: pageSize,
     sort_by: sortBy,
     sort_order: sortOrder,
     ...filterParams,
+    enabled: !awaitingGroupId,
   });
+  const isLoading = hostsLoading || awaitingGroupId;
 
   const hosts = useMemo(() => data?.data ?? [], [data]);
   const pagination = data?.pagination;
