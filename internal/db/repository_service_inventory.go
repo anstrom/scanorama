@@ -196,17 +196,22 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 // was not open in the first scan job that reported the host: on a host that
 // was only just scanned, nothing is new. The rule cannot tell a port that
 // opened from one the earlier jobs did not cover, so a wider scan profile also
-// marks the ports it adds.
+// marks the ports it adds. Both facts survive the deletion of old scans: the
+// retention task keeps them in retained_port_states and retained_host_history.
 //
 // Placeholders: $1 new-signal window in days, then the scope arguments. The
 // single %s takes extra AND conditions.
 const serviceObsCTE = `
 	WITH scans AS (
 		SELECT ps.*, COALESCE(ps.protocol, 'tcp') AS proto,
-			FIRST_VALUE(ps.job_id) OVER (
-				PARTITION BY ps.host_id ORDER BY ps.scanned_at ASC NULLS LAST, ps.id ASC
-			) AS host_first_job
-		FROM port_scans ps
+			CASE WHEN rh.first_scanned_at <= MIN(ps.scanned_at) OVER (PARTITION BY ps.host_id)
+				THEN rh.first_job_id
+				ELSE FIRST_VALUE(ps.job_id) OVER (
+					PARTITION BY ps.host_id ORDER BY ps.scanned_at ASC NULLS LAST, ps.id ASC
+				)
+			END AS host_first_job
+		FROM port_observations ps
+		LEFT JOIN retained_host_history rh ON rh.host_id = ps.host_id
 	),
 	ranked AS (
 		SELECT s.host_id, s.port, s.proto AS protocol, s.state,
@@ -214,8 +219,8 @@ const serviceObsCTE = `
 			ROW_NUMBER() OVER (
 				PARTITION BY s.host_id, s.port, s.proto ORDER BY s.scanned_at DESC NULLS LAST, s.id DESC
 			) AS rn,
-			MIN(s.scanned_at) FILTER (WHERE s.state = 'open') OVER port_history AS first_seen,
-			BOOL_OR(s.state = 'open' AND s.job_id = s.host_first_job) OVER port_history AS open_in_first_job
+			MIN(s.first_open_at) OVER port_history AS first_seen,
+			BOOL_OR(s.first_open_job_id = s.host_first_job) OVER port_history AS open_in_first_job
 		FROM scans s
 		WINDOW port_history AS (PARTITION BY s.host_id, s.port, s.proto)
 	),

@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -165,17 +166,19 @@ func TestSettings_SetSetting_BoolRoundTrip(t *testing.T) {
 	assert.Equal(t, newVal, got.Value)
 }
 
+// It runs in a database of its own: a retention limit deletes scan history, so
+// a test must not set one in the shared database, not even for a moment.
 func TestSettings_SetSetting_UpdatedAtAdvances(t *testing.T) {
-	db := connectTestDB(t)
-	ctx := context.Background()
+	ctx := t.Context()
+	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	repo := NewSettingsRepository(database)
 
-	repo := NewSettingsRepository(db)
-
+	others, err := repo.ListSettings(ctx)
+	require.NoError(t, err)
+	isLimit := func(s Setting) bool { return s.Key == "retention.auto_purge_days" }
+	others = slices.DeleteFunc(others, isLimit)
 	before, err := repo.GetSetting(ctx, "retention.auto_purge_days")
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = repo.SetSetting(ctx, "retention.auto_purge_days", before.Value)
-	})
 
 	require.NoError(t, repo.SetSetting(ctx, "retention.auto_purge_days", "2"))
 
@@ -183,6 +186,9 @@ func TestSettings_SetSetting_UpdatedAtAdvances(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, !after.UpdatedAt.Before(before.UpdatedAt),
 		"updated_at should advance; before=%v after=%v", before.UpdatedAt, after.UpdatedAt)
+	settings, err := repo.ListSettings(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, others, slices.DeleteFunc(settings, isLimit), "other settings stay as they were")
 }
 
 func TestSettings_SetSetting_UnknownKeyReturnsNotFound(t *testing.T) {

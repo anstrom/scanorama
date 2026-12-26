@@ -744,6 +744,11 @@ func mergeHostChildTables(ctx context.Context, tx *sqlx.Tx, targetID, sourceID u
 			return sanitizeDBError(stmt.name, err)
 		}
 	}
+	for _, stmt := range mergeRetainedStatements {
+		if _, err := tx.ExecContext(ctx, stmt.query, targetID, sourceID); err != nil {
+			return sanitizeDBError(stmt.name, err)
+		}
+	}
 	return nil
 }
 

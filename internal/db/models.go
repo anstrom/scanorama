@@ -342,6 +342,7 @@ type ScanJob struct {
 	CreatedBy        *string    `db:"created_by" json:"created_by,omitempty"`
 	Source           *string    `db:"source" json:"source,omitempty"`
 	QueuedAt         *time.Time `db:"queued_at" json:"queued_at,omitempty"`
+	ResultsPurgedAt  *time.Time `db:"results_purged_at" json:"-"`
 }
 
 // OSFingerprint represents OS detection information.

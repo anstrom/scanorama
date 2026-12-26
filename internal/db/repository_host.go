@@ -654,7 +654,7 @@ const listHostsBaseQuery = `
 			SELECT id, job_id, state, ROW_NUMBER() OVER (
 				PARTITION BY port, COALESCE(protocol, 'tcp') ORDER BY scanned_at DESC NULLS LAST, id DESC
 			) AS latest
-			FROM port_scans WHERE host_id = h.id
+			FROM port_observations WHERE host_id = h.id
 		) ps ON true
 		LEFT JOIN scan_jobs sj2 ON sj2.id = ps.job_id
 		LEFT JOIN devices dv ON dv.id = h.device_id
@@ -807,7 +807,7 @@ func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, h
 			state,
 			COALESCE(service_name, '') AS service_name,
 			scanned_at
-		FROM port_scans
+		FROM port_observations
 		WHERE host_id = $1
 		ORDER BY port, COALESCE(protocol, 'tcp'), scanned_at DESC NULLS LAST, id DESC
 	`
