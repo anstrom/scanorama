@@ -25,8 +25,7 @@ const (
 	suggestionDistance = 2
 	// appName is the binary name and the default database role/database name.
 	appName = "scanorama"
-	// Log outputs (logging.output) that name the standard streams.
-	outputStdout = "stdout"
+	// outputStderr is the logging.output that names standard error.
 	outputStderr = "stderr"
 )
 
@@ -208,17 +207,14 @@ func roleOf(cmd *cobra.Command) commandRole {
 	}
 }
 
-// logOutput is where a command of this role logs, given logging.output.
-// Stdout holds nothing but a client's result or a protocol's messages.
+// logOutput is where a command of this role logs, given logging.output. Only
+// a server logs there. A client's stdout holds its result and a protocol
+// command's its messages, and neither may create the server's log file.
 func (r commandRole) logOutput(configured string) string {
-	switch {
-	case r == roleServer:
+	if r == roleServer {
 		return configured
-	// Whatever is configured: a path can name stdout too (/dev/stdout).
-	case r == roleProtocol, configured == outputStdout:
-		return outputStderr
 	}
-	return configured
+	return outputStderr
 }
 
 // fallbackLogger is the logger used when the configured one cannot be set up.
