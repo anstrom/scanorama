@@ -298,6 +298,42 @@ describe("when the opener cannot take the focus back", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(label ? screen.getByLabelText(label) : screen.getByRole("main")).toHaveFocus();
   });
+
+  // Browser Back with the dialog open: its page goes, and the dialog with it,
+  // in the same commit that brings in a page with a table of its own.
+  it.each([
+    ["opened from another page", false],
+    ["opened with no table focused", true],
+  ])("leaves the next page's table alone when its own page goes away (%s)", async (_name, openAtStart) => {
+    const user = userEvent.setup();
+    function Routes() {
+      const [route, setRoute] = useState<"from" | "own" | "next">(openAtStart ? "own" : "from");
+      return (
+        <main>
+          {route === "from" && (
+            <div key="from" data-table-nav tabIndex={0}>
+              <button onClick={() => setRoute("own")}>Leave</button>
+            </div>
+          )}
+          {route === "own" && (
+            <section key="own">
+              <Surface openAtStart returnFocusTo="[data-table-nav]" />
+              <button onClick={() => setRoute("next")}>Back</button>
+            </section>
+          )}
+          {route === "next" && <div key="next" data-table-nav tabIndex={0} aria-label="Unrelated" />}
+        </main>
+      );
+    }
+    render(<Routes />);
+    if (!openAtStart) await user.click(screen.getByText("Leave"));
+
+    await user.click(screen.getByText("Back"));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByLabelText("Unrelated")).not.toHaveFocus();
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
 });
 
 function DeletingDialog({ close }: { close: () => void }) {

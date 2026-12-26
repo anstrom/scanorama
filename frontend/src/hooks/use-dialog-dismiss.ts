@@ -82,11 +82,12 @@ function handleKey(
  * can consume a key first.
  *
  * Where the opener is gone or takes no focus, such as a row the dialog filtered
- * out, focus goes to the table it was in, else to the one returnFocusTo selects
- * (for a dialog opened from another page: no table was recorded, or the one
- * recorded went with that page), else to the nearest dialog around it that is
- * still open, else to the page. Without returnFocusTo, a table that has itself
- * gone is not replaced by a guess at another.
+ * out, focus goes to the table it was in, else to the one returnFocusTo selected
+ * when the dialog appeared (for a dialog opened from another page: no table was
+ * recorded, or the one recorded went with that page), else to the nearest dialog
+ * around it that is still open, else to the page. The returnFocusTo target is not
+ * looked up again: if it has gone too, such as when it left with the dialog's
+ * page, no other table is guessed at.
  *
  * The host and scan drawers pass trapFocus: false, so Tab still reaches what
  * is beside them, such as a scan drawer docked next to the host drawer. A
@@ -120,11 +121,13 @@ export function useDialogDismiss(
     const dialog = ref.current;
     if (!dialog) return;
     if (!dialog.contains(document.activeElement)) dialog.focus();
+    // Looked up while the dialog's own page is the one in the document. At
+    // close, the selector could match a table of the page that replaced it.
+    const named = returnFocusTo ? document.querySelector(returnFocusTo) : null;
     return () => {
       // Wait for removal, including any replacement dialog taking focus.
       queueMicrotask(() => {
         if (dialog.isConnected || document.activeElement !== document.body) return;
-        const named = returnFocusTo ? document.querySelector(returnFocusTo) : null;
         // A flag, not a node: it is set after this effect ran, so read it here.
         // eslint-disable-next-line react-hooks/exhaustive-deps
         const opener = itemDeleted?.current ? null : trigger;
