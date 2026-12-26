@@ -88,6 +88,7 @@ var invalidProfileFields = []struct {
 	{"unknown scan type", "scan_type", "stealth", "invalid scan type"},
 	{"unknown timing template", "timing", map[string]any{"template": "ludicrous"}, "invalid timing template"},
 	{"negative max retries", "max_retries", -1, "cannot be negative"},
+	{"empty port entry", "ports", "22,,80", "port list entry 2 is empty"},
 }
 
 func TestProfileHandler_CreateProfile_RejectsInvalidFields(t *testing.T) {

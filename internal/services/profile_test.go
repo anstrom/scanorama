@@ -351,3 +351,23 @@ func TestGetProfileStats_PropagatesError(t *testing.T) {
 	_, err := svc.GetProfileStats(ctx, "quick-scan")
 	require.Error(t, err)
 }
+
+// A copy of a profile saved with an empty port entry must be editable, which
+// the API allows only without it.
+func TestCloneProfile_DropsEmptyPortEntries(t *testing.T) {
+	var gotInput db.CreateProfileInput
+	repo := &mockProfileRepo{
+		getProfileFn: func(context.Context, string) (*db.ScanProfile, error) {
+			return &db.ScanProfile{ID: "old", ScanType: db.ScanTypeConnect, Ports: "22,,80"}, nil
+		},
+		createProfileFn: func(_ context.Context, in db.CreateProfileInput) (*db.ScanProfile, error) {
+			gotInput = in
+			return &db.ScanProfile{ID: "clone-id"}, nil
+		},
+	}
+
+	_, err := NewProfileService(repo, slog.Default()).CloneProfile(context.Background(), "old", "copy")
+
+	require.NoError(t, err)
+	assert.Equal(t, "22,80", gotInput.Ports)
+}

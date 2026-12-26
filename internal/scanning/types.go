@@ -178,6 +178,10 @@ func (c *ScanConfig) validatePortPart(part string) error {
 	if part == "" {
 		return nil
 	}
+	// nmap refuses a "+", which strconv.Atoi would take.
+	if strings.Contains(part, "+") {
+		return &ExecError{Op: opValidateConfig, Err: fmt.Errorf("invalid port: %s", part)}
+	}
 	if strings.Contains(part, "-") {
 		return c.validatePortRange(part)
 	}

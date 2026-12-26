@@ -71,6 +71,21 @@ func TestValidatePorts(t *testing.T) {
 			ports:   "80,abc,443",
 			wantErr: true,
 		},
+		{
+			name:    "one trailing comma",
+			ports:   "22,80,",
+			wantErr: false,
+		},
+		{
+			name:    "empty entry",
+			ports:   "22,,80",
+			wantErr: true,
+		},
+		{
+			name:    "empty entry after a T: prefix",
+			ports:   "T:22,,80",
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {

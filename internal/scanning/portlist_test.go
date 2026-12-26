@@ -6,6 +6,38 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// The cases follow what nmap 7.94 does with -p.
+func TestCheckPortEntries(t *testing.T) {
+	tests := []struct {
+		spec    string
+		wantErr string
+	}{
+		{spec: ""},
+		{spec: "22,80"},
+		{spec: " 22 , 80 "},
+		{spec: "22,"},
+		{spec: "22, "},
+		{spec: "T:22,U:53,"},
+		{spec: "22,,80", wantErr: "entry 2 is empty"},
+		{spec: ",22", wantErr: "entry 1 is empty"},
+		{spec: " ,22", wantErr: "entry 1 is empty"},
+		{spec: "22,,", wantErr: "entry 2 is empty"},
+		{spec: "22, ,80", wantErr: "entry 2 is empty"},
+		{spec: ",", wantErr: "entry 1 is empty"},
+		{spec: ",,", wantErr: "entry 1 is empty"},
+		{spec: " ", wantErr: "port list is blank"},
+		{spec: "T:22,,U:53", wantErr: "entry 2 is empty"},
+	}
+	for _, tt := range tests {
+		err := CheckPortEntries(tt.spec)
+		if tt.wantErr == "" {
+			assert.NoError(t, err, "spec %q", tt.spec)
+			continue
+		}
+		assert.ErrorContains(t, err, tt.wantErr, "spec %q", tt.spec)
+	}
+}
+
 func TestCompactPortList(t *testing.T) {
 	tests := []struct{ spec, want string }{
 		{"", ""},

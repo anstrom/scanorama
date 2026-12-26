@@ -155,3 +155,18 @@ func TestScanService_CreateScan_ProfileWithStoredEmptyPortEntry(t *testing.T) {
 	assert.Equal(t, "22,80", got.Ports)
 	assert.Equal(t, "22,80", ProfileScanConfig(profile, "10.0.0.1").Ports, "scheduled scans too")
 }
+
+// A stored list without any entry must not turn into nmap's default ports.
+func TestScanService_CreateScan_ProfileWithOnlyCommasIsRefused(t *testing.T) {
+	profileID := "old"
+	mock := &mockScanRepo{
+		getProfile: func(context.Context, string) (*db.ScanProfile, error) {
+			return &db.ScanProfile{ID: profileID, ScanType: "connect", Ports: ",,"}, nil
+		},
+	}
+	_, err := newTestScanService(mock).CreateScan(context.Background(), db.CreateScanInput{
+		Name: "S", Targets: []string{"10.0.0.1"}, ProfileID: &profileID,
+	})
+	require.Error(t, err)
+	assert.True(t, errors.IsCode(err, errors.CodeValidation))
+}
