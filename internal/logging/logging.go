@@ -5,6 +5,7 @@ package logging
 
 import (
 	"io"
+	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -145,6 +146,18 @@ var defaultLogger = NewDefault()
 // SetDefault sets the default logger instance.
 func SetDefault(logger *Logger) {
 	defaultLogger = logger
+}
+
+// SetServerDefault makes logger the default here and for slog's package-level
+// functions, so that a server applies its level, format and output to every
+// structured message. Output of the standard log package has no level; it
+// stays where it is, because slog would file it all, failures included, as info.
+func SetServerDefault(logger *Logger) {
+	SetDefault(logger)
+	writer, flags := log.Writer(), log.Flags()
+	slog.SetDefault(logger.Logger)
+	log.SetOutput(writer)
+	log.SetFlags(flags)
 }
 
 // Default returns the default logger instance.

@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLogLevel(t *testing.T) {
@@ -501,6 +506,35 @@ func TestSetAndGetDefault(t *testing.T) {
 	if retrieved.config.Level != LevelError {
 		t.Errorf("Expected level %s, got %s", LevelError, retrieved.config.Level)
 	}
+}
+
+func TestSetServerDefault(t *testing.T) {
+	orig, origSlog := Default(), slog.Default()
+	origWriter, origFlags := log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		SetDefault(orig)
+		slog.SetDefault(origSlog)
+		log.SetOutput(origWriter)
+		log.SetFlags(origFlags)
+	})
+	var plain bytes.Buffer
+	log.SetOutput(&plain)
+	path := filepath.Join(t.TempDir(), "server.log")
+	logger, err := New(Config{Level: LevelError, Format: FormatText, Output: path})
+	require.NoError(t, err)
+
+	SetServerDefault(logger)
+	Info("own info")
+	slog.Info("slog info")
+	slog.Error("slog error")
+	log.Print("plain failure")
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "info")
+	assert.Contains(t, string(data), "slog error")
+	assert.Contains(t, plain.String(), "plain failure", "must not be dropped as an info message")
+	assert.NotContains(t, plain.String(), "slog")
 }
 
 func TestLoggerWithComplexFields(t *testing.T) {

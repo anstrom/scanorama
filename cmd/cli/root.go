@@ -163,6 +163,9 @@ func initLogging() {
 		return
 	}
 
+	// The first messages of daemon start must already go to its --log-file.
+	applyLogFileFlag(daemonStartCmd, cfg)
+
 	// Convert config logging to our logging config
 	logConfig := logging.Config{
 		Level:     logging.LogLevel(cfg.Logging.Level),

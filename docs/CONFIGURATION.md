@@ -582,7 +582,7 @@ Controls log level, format, output destination, rotation, and request logging.
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
-| Level | `level` | string | `info` | Minimum log level: `debug`, `info`, `warn`, `error`. |
+| Level | `level` | string | `info` | Minimum log level: `debug`, `info`, `warn`, `error`. Messages without a `level` field, such as those of the daemon process and the scheduler, are always written. The log page in the web UI shows API server messages of every level. |
 | Format | `format` | string | `text` | Log output format: `text` (human-readable) or `json` (structured). |
 | Output | `output` | string | `stdout` | Log destination: `stdout`, `stderr`, or an absolute file path. |
 | Structured | `structured` | bool | `false` | Currently has no effect. Use `format: json` for structured output. |

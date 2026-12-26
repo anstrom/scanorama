@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -10,6 +11,8 @@ import (
 )
 
 func TestServerSecretKeyValidation(t *testing.T) {
+	origSlog := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(origSlog) })
 	const name = "SCANORAMA_SECRET_KEY"
 	for _, cmd := range []*cobra.Command{apiCmd, daemonStartCmd} {
 		require.NotNil(t, cmd.PreRunE)
