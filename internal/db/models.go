@@ -574,8 +574,10 @@ type Service struct {
 
 // DiffHost is a lightweight host snapshot used in discovery diff results.
 type DiffHost struct {
-	ID             uuid.UUID `db:"id"              json:"id"`
-	IPAddress      string    `db:"ip_address"      json:"ip_address"`
+	ID        uuid.UUID `db:"id"              json:"id"`
+	IPAddress string    `db:"ip_address"      json:"ip_address"`
+	HostName
+	// Hostname is the stored hostname, which may not be the display name.
 	Hostname       *string   `db:"hostname"        json:"hostname,omitempty"`
 	Status         string    `db:"status"          json:"status"`
 	PreviousStatus *string   `db:"previous_status" json:"previous_status,omitempty"`

@@ -30,6 +30,7 @@ import { useCan } from "../lib/permissions";
 import { formatRelativeTime, shownPageCount } from "../lib/utils";
 import { usePageClamp } from "../hooks/use-page-clamp";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
+import { hostDisplayName } from "../lib/identity-sources";
 import { tableStyles } from "../lib/table-styles";
 import { cn } from "../lib/utils";
 import type { components } from "../api/types";
@@ -89,7 +90,7 @@ function DiffHostRow({
         {host.ip_address}
       </span>
       <span className="text-text-muted w-20 shrink-0 truncate">
-        {host.hostname ?? "—"}
+        {hostDisplayName(host) ?? "—"}
       </span>
       <span className="text-text-muted flex-1 truncate">
         {host.vendor ?? "—"}

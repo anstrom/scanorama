@@ -21,6 +21,10 @@ interface DiscoveryListParams {
 export interface DiscoveryDiffHost {
   id: string;
   ip_address: string;
+  /** The name the host goes by; its address, with source "ip", when it has none. */
+  display_name?: string;
+  display_name_source?: string;
+  /** The stored hostname, which may not be the display name. */
   hostname?: string;
   status: string;
   previous_status?: string;

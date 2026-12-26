@@ -111,6 +111,12 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		{"device", func() map[string]viewHost {
 			return rows(object("/devices/"+device.String()), "hosts", "ip_address")
 		}},
+		{"discovery changes", func() map[string]viewHost {
+			return rows(object("/discovery/"+runB.String()+"/diff"), "new_hosts", "ip_address")
+		}},
+		{"discovery comparison", func() map[string]viewHost {
+			return rows(object("/discovery/compare?run_a="+runA.String()+"&run_b="+runB.String()), "new_hosts", "ip_address")
+		}},
 	} {
 		t.Run(view.name, func(t *testing.T) { assert.Equal(t, want, view.rows()) })
 	}

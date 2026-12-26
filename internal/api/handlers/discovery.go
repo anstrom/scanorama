@@ -23,6 +23,7 @@ import (
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/scanning"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // Validation constants.
@@ -65,6 +66,7 @@ const (
 // DiscoveryHandler handles discovery-related API endpoints.
 type DiscoveryHandler struct {
 	database  DiscoveryStore
+	names     *services.HostNamer
 	logger    *slog.Logger
 	metrics   *metrics.Registry
 	engine    *discovery.Engine
@@ -368,6 +370,24 @@ func (h *DiscoveryHandler) GetDiscoveryJob(w http.ResponseWriter, r *http.Reques
 		"api_discovery_jobs_retrieved_total")
 }
 
+// WithHostNames sets what resolves the display names of the hosts in a diff.
+func (h *DiscoveryHandler) WithHostNames(names *services.HostNamer) *DiscoveryHandler {
+	h.names = names
+	return h
+}
+
+// nameDiffHosts sets the display names of the hosts in the lists of one diff.
+func (h *DiscoveryHandler) nameDiffHosts(ctx context.Context, lists ...[]db.DiffHost) error {
+	var named []services.NamedHost
+	for _, hosts := range lists {
+		for i := range hosts {
+			row := &hosts[i]
+			named = append(named, services.NamedHost{ID: row.ID, IPAddress: row.IPAddress, Name: &row.HostName})
+		}
+	}
+	return h.names.SetNames(ctx, named)
+}
+
 // GetDiscoveryDiff handles GET /api/v1/discovery/{id}/diff
 //
 //	@Summary	List what a discovery run changed
@@ -393,6 +413,10 @@ func (h *DiscoveryHandler) GetDiscoveryDiff(w http.ResponseWriter, r *http.Reque
 	diff, err := h.database.GetDiscoveryDiff(r.Context(), jobID)
 	if err != nil {
 		handleDatabaseError(w, r, err, "get", "discovery diff", h.logger)
+		return
+	}
+	if err := h.nameDiffHosts(r.Context(), diff.NewHosts, diff.GoneHosts, diff.ChangedHosts); err != nil {
+		handleDatabaseError(w, r, err, "name the hosts of", "discovery diff", h.logger)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, diff)
@@ -441,6 +465,10 @@ func (h *DiscoveryHandler) GetDiscoveryCompare(w http.ResponseWriter, r *http.Re
 			return
 		}
 		handleDatabaseError(w, r, err, "compare", "discovery runs", h.logger)
+		return
+	}
+	if err := h.nameDiffHosts(r.Context(), diff.NewHosts, diff.GoneHosts, diff.ChangedHosts); err != nil {
+		handleDatabaseError(w, r, err, "name the hosts of", "discovery comparison", h.logger)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, diff)

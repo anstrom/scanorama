@@ -17,6 +17,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // ── TestDiscoveryHandler_GetDiscoveryDiff ─────────────────────────────────────
@@ -283,4 +284,47 @@ func TestDiscoveryHandler_GetDiscoveryCompare(t *testing.T) {
 		assert.Empty(t, resp.GoneHosts)
 		assert.Empty(t, resp.ChangedHosts)
 	})
+}
+
+// Both views show the hosts in all three lists by their display name.
+func TestDiscoveryHandler_ChangedHostsDisplayName(t *testing.T) {
+	jobA, jobB, hostID := uuid.New(), uuid.New(), uuid.New()
+	row := func() []db.DiffHost {
+		return []db.DiffHost{{ID: hostID, IPAddress: "192.0.2.10", Hostname: ptrNamedHost(hostID).Hostname}}
+	}
+	serve := func(path string, names stubHostIdentities) *httptest.ResponseRecorder {
+		h, store, ctrl := newDiscoveryHandlerMock(t)
+		defer ctrl.Finish()
+		h.WithHostNames(services.NewHostNamer(names))
+		store.EXPECT().GetDiscoveryDiff(gomock.Any(), jobB).AnyTimes().Return(
+			&db.DiscoveryDiff{JobID: jobB, NewHosts: row(), GoneHosts: row(), ChangedHosts: row()}, nil)
+		store.EXPECT().CompareDiscoveryRuns(gomock.Any(), jobA, jobB).AnyTimes().Return(
+			&db.DiscoveryCompareDiff{NewHosts: row(), GoneHosts: row(), ChangedHosts: row()}, nil)
+		r := mux.NewRouter()
+		r.HandleFunc("/discovery/compare", h.GetDiscoveryCompare)
+		r.HandleFunc("/discovery/{id}/diff", h.GetDiscoveryDiff)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		return w
+	}
+
+	for name, path := range map[string]string{
+		"diff":    "/discovery/" + jobB.String() + "/diff",
+		"compare": "/discovery/compare?run_a=" + jobA.String() + "&run_b=" + jobB.String(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := serve(path, stubHostIdentities{hosts: []*db.Host{ptrNamedHost(hostID)}})
+			require.Equal(t, http.StatusOK, w.Code)
+			raw := decodeRaw(t, w)
+			for _, list := range []string{"new_hosts", "gone_hosts", "changed_hosts"} {
+				rows, ok := raw[list].([]any)
+				require.True(t, ok, list)
+				require.Len(t, rows, 1, list)
+				assertPTRNamed(t, rows[0])
+			}
+
+			w = serve(path, stubHostIdentities{err: fmt.Errorf("connection refused")})
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
+		})
+	}
 }

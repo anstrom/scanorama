@@ -623,7 +623,9 @@ describe("DiscoveryPage", () => {
           {
             id: "h1",
             ip_address: "10.0.1.50",
-            hostname: "router-1",
+            hostname: "old.example.test",
+            display_name: "new.example.test",
+            display_name_source: "ptr",
             status: "up",
             vendor: "Cisco Systems",
             last_seen: new Date().toISOString(),
@@ -634,7 +636,8 @@ describe("DiscoveryPage", () => {
           {
             id: "h2",
             ip_address: "10.0.1.10",
-            hostname: "old-box",
+            display_name: "10.0.1.10",
+            display_name_source: "ip",
             status: "down",
             last_seen: new Date(Date.now() - 3 * 86_400_000).toISOString(),
             first_seen: new Date().toISOString(),
@@ -644,7 +647,8 @@ describe("DiscoveryPage", () => {
           {
             id: "h3",
             ip_address: "10.0.1.20",
-            hostname: "server-1",
+            display_name: "server-1",
+            display_name_source: "manual",
             status: "up",
             previous_status: "down",
             last_seen: new Date(Date.now() - 3_600_000).toISOString(),
@@ -668,6 +672,9 @@ describe("DiscoveryPage", () => {
     expect(within(dialog).getByText(/gone \(1\)/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/changed \(1\)/i)).toBeInTheDocument();
     expect(within(dialog).getByText("10.0.1.50")).toBeInTheDocument();
+    expect(within(dialog).getByText("new.example.test")).toBeInTheDocument();
+    expect(within(dialog).queryByText("old.example.test")).not.toBeInTheDocument();
+    expect(within(dialog).getAllByText("10.0.1.10")).toHaveLength(1);
     expect(within(dialog).getByText("42 hosts unchanged")).toBeInTheDocument();
     // status change arrow
     expect(within(dialog).getByText(/down → up/i)).toBeInTheDocument();
