@@ -596,3 +596,38 @@ func TestGetWorkerStatus_StoppedScansAreNotErrors(t *testing.T) {
 	assert.InDelta(t, 1, worker["error_rate"], 0)
 	assert.InDelta(t, 1, worker["metrics"].(map[string]any)["scans_stopped"], 0)
 }
+
+// stubWaitingJobs is a waitingJobCounter with a fixed answer.
+type stubWaitingJobs struct {
+	n   int
+	err error
+}
+
+func (s stubWaitingJobs) WaitingJobs(context.Context) (int, error) { return s.n, s.err }
+
+// TestGetWorkerStatus_QueueSizeCountsBacklog checks that queue_size counts
+// the scans waiting in the database, not only the in-memory queue (#1821).
+func TestGetWorkerStatus_QueueSizeCountsBacklog(t *testing.T) {
+	handler := createTestAdminHandler(t).
+		WithScanQueue(newTestScanQueue(t, 2, 10)).
+		WithWaitingJobs(stubWaitingJobs{n: 58})
+
+	rr := executeRequest(t, handler.GetWorkerStatus, createTestRequest(t, "/api/v1/admin/workers"))
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
+	assert.InDelta(t, 58, raw["queue_size"], 0)
+	assert.InDelta(t, 2, raw["total_workers"], 0)
+}
+
+func TestGetWorkerStatus_WaitingCountFails(t *testing.T) {
+	handler := createTestAdminHandler(t).
+		WithScanQueue(newTestScanQueue(t, 1, 10)).
+		WithWaitingJobs(stubWaitingJobs{err: fmt.Errorf("database is down")})
+
+	rr := executeRequest(t, handler.GetWorkerStatus, createTestRequest(t, "/api/v1/admin/workers"))
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	assert.Contains(t, rr.Body.String(), "failed to count waiting scans")
+}

@@ -233,6 +233,7 @@ func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager
 	}
 	if s.scanDispatcher != nil {
 		s.scanDispatcher.WithWaitObserver(s.activity)
+		hm.SetWaitingJobs(s.scanDispatcher)
 	}
 	api.HandleFunc("/activity",
 		apihandlers.NewActivityHandler(db.NewActivityRepository(s.database), s.logger).ListActivity).Methods("GET")

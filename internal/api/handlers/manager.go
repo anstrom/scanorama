@@ -36,6 +36,7 @@ func New(logger *slog.Logger, metricsManager *metrics.Registry) *HandlerManager 
 //	@Produce	json
 //	@Success	200 {object} WorkerStatusResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/admin/workers [get]
 //	@ID	getAdminWorkers
@@ -97,4 +98,9 @@ func (hm *HandlerManager) LogsWebSocket(w http.ResponseWriter, r *http.Request) 
 // SetScanQueue gives the admin handler the scan queue whose workers it reports.
 func (hm *HandlerManager) SetScanQueue(q *scanning.ScanQueue) {
 	hm.admin = hm.admin.WithScanQueue(q)
+}
+
+// SetWaitingJobs gives the admin handler what counts the waiting jobs it reports.
+func (hm *HandlerManager) SetWaitingJobs(c waitingJobCounter) {
+	hm.admin = hm.admin.WithWaitingJobs(c)
 }

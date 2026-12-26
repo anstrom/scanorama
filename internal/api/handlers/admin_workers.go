@@ -44,6 +44,15 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		workers = []WorkerInfo{}
 	}
 
+	if h.waiting != nil {
+		waiting, err := h.waiting.WaitingJobs(r.Context())
+		if err != nil {
+			handleDatabaseError(w, r, err, "count", "waiting scans", h.logger)
+			return
+		}
+		queueSize = waiting
+	}
+
 	activeCount := 0
 	idleCount := 0
 	for i := range workers {

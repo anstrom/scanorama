@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -25,6 +26,13 @@ type AdminHandler struct {
 	validator  *validator.Validate
 	ringBuffer *logging.RingBuffer
 	scanQueue  *scanning.ScanQueue
+	waiting    waitingJobCounter
+}
+
+// waitingJobCounter counts the jobs that wait for a worker, including scans
+// that wait in the database.
+type waitingJobCounter interface {
+	WaitingJobs(ctx context.Context) (int, error)
 }
 
 // NewAdminHandler creates a new admin handler.
@@ -47,6 +55,14 @@ func (h *AdminHandler) WithRingBuffer(rb *logging.RingBuffer) *AdminHandler {
 // returns the handler for method chaining.
 func (h *AdminHandler) WithScanQueue(q *scanning.ScanQueue) *AdminHandler {
 	h.scanQueue = q
+	return h
+}
+
+// WithWaitingJobs sets what counts the waiting jobs for the worker-status
+// endpoint and returns the handler for method chaining. Without it the
+// endpoint counts only the in-memory scan queue.
+func (h *AdminHandler) WithWaitingJobs(c waitingJobCounter) *AdminHandler {
+	h.waiting = c
 	return h
 }
 

@@ -4808,6 +4808,7 @@ export interface components {
             failed_jobs?: number;
             idle_workers?: number;
             processed_jobs?: number;
+            /** @description Jobs waiting for a worker, including scans that wait in the database. */
             queue_size?: number;
             /** @description Scans stopped while they ran (POST /scans/{id}/stop). */
             stopped_jobs?: number;
@@ -5791,6 +5792,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -495,6 +495,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -15548,6 +15554,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "queue_size": {
+                    "description": "Jobs waiting for a worker, including scans that wait in the database.",
                     "type": "integer"
                 },
                 "stopped_jobs": {
