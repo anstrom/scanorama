@@ -1429,6 +1429,33 @@ func TestListQueuedScanIDs_Unit(t *testing.T) {
 	})
 }
 
+// ── CountQueuedScans ──────────────────────────────────────────────────────────
+
+func TestCountQueuedScans_Unit(t *testing.T) {
+	const countQuery = `(?s)SELECT COUNT\(\*\)\s+FROM scan_jobs\s+` +
+		`WHERE status = 'pending' AND queued_at IS NOT NULL`
+
+	t.Run("returns the count", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(countQuery).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(58))
+
+		n, err := NewScanRepository(db).CountQueuedScans(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, 58, n)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("db error is wrapped", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(countQuery).WillReturnError(fmt.Errorf("db error"))
+
+		_, err := NewScanRepository(db).CountQueuedScans(context.Background())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "count queued scans")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
 // ── UpdateScan ────────────────────────────────────────────────────────────────
 
 func TestUpdateScan_Unit(t *testing.T) {

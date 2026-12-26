@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +35,7 @@ type fakeDispatchRepo struct {
 
 	startErr    error
 	listErr     error
+	countErr    error              // returned by CountQueuedScans when set
 	stopErr     error              // returned by StopScan when set
 	getErr      error              // returned by GetScan when set
 	completeErr error              // returned by CompleteScan when set
@@ -119,6 +121,14 @@ func (r *fakeDispatchRepo) ListQueuedScanIDs(_ context.Context, limit int) ([]uu
 		}
 	}
 	return ids, nil
+}
+
+func (r *fakeDispatchRepo) CountQueuedScans(ctx context.Context) (int, error) {
+	if r.countErr != nil {
+		return 0, r.countErr
+	}
+	ids, err := r.ListQueuedScanIDs(ctx, math.MaxInt)
+	return len(ids), err
 }
 
 func (r *fakeDispatchRepo) GetScan(_ context.Context, id uuid.UUID) (*db.Scan, error) {

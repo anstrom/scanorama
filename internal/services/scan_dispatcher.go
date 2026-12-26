@@ -20,6 +20,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
@@ -52,6 +53,7 @@ type ScanEnqueuer interface {
 type dispatcherRepository interface {
 	QueueScan(ctx context.Context, id uuid.UUID) error
 	ListQueuedScanIDs(ctx context.Context, limit int) ([]uuid.UUID, error)
+	CountQueuedScans(ctx context.Context) (int, error)
 	GetScan(ctx context.Context, id uuid.UUID) (*db.Scan, error)
 	StartScan(ctx context.Context, id uuid.UUID) error
 	CompleteScan(ctx context.Context, id uuid.UUID) error
@@ -181,6 +183,35 @@ func (d *ScanDispatcher) freeSlots() int {
 	return target - stats.QueueDepth
 }
 
+// WaitingJobs returns how many jobs wait for a worker: the scans waiting in
+// the database, plus the discovery and scheduler jobs in the queue, which have
+// no waiting scan. Dispatched scans stay pending until a worker picks them
+// up, so the database count includes them.
+func (d *ScanDispatcher) WaitingJobs(ctx context.Context) (int, error) {
+	scans, err := d.repo.CountQueuedScans(ctx)
+	if err != nil {
+		return 0, err
+	}
+	d.mu.Lock()
+	dispatched := len(d.inFlight) - len(d.runs)
+	d.mu.Unlock()
+	return scans + max(0, d.queue.Stats().QueueDepth-dispatched), nil
+}
+
+// updateDepthMetric reports WaitingJobs as the scan queue depth. When it
+// cannot be read the gauge keeps its last value.
+func (d *ScanDispatcher) updateDepthMetric(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	waiting, err := d.WaitingJobs(ctx)
+	if err != nil {
+		d.logger.Warn("Failed to count waiting scans", "error", err)
+		return
+	}
+	metrics.GetGlobalMetrics().SetScanQueueDepth(float64(waiting))
+}
+
 // Notify asks the dispatcher to look for waiting scans without waiting for
 // the next tick. It never blocks.
 func (d *ScanDispatcher) Notify() {
@@ -193,7 +224,8 @@ func (d *ScanDispatcher) Notify() {
 // Run dispatches waiting scans until ctx is cancelled: once at start (to pick
 // up a backlog left by a restart), on every tick, and whenever a job finishes.
 // At start and every unqueuedSweepInterval it also fails scans that were
-// never queued (see FailUnqueuedScans).
+// never queued (see FailUnqueuedScans). Every dispatch round also updates the
+// scan queue depth metric.
 func (d *ScanDispatcher) Run(ctx context.Context) {
 	ticker := time.NewTicker(d.interval)
 	defer ticker.Stop()
@@ -202,6 +234,7 @@ func (d *ScanDispatcher) Run(ctx context.Context) {
 
 	d.FailUnqueuedScans(ctx)
 	d.DispatchPending(ctx)
+	d.updateDepthMetric(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -213,6 +246,7 @@ func (d *ScanDispatcher) Run(ctx context.Context) {
 		case <-d.wake:
 		}
 		d.DispatchPending(ctx)
+		d.updateDepthMetric(ctx)
 	}
 }
 

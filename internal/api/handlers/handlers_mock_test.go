@@ -3129,6 +3129,9 @@ func (r *queueFullRepo) QueueScan(_ context.Context, id uuid.UUID) error {
 func (r *queueFullRepo) ListQueuedScanIDs(_ context.Context, _ int) ([]uuid.UUID, error) {
 	return r.queued, nil
 }
+func (r *queueFullRepo) CountQueuedScans(context.Context) (int, error) {
+	return len(r.queued), nil
+}
 func (r *queueFullRepo) GetScan(_ context.Context, id uuid.UUID) (*db.Scan, error) {
 	return makeScan(id, "Waiting", "pending", "connect"), nil
 }

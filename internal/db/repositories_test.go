@@ -379,6 +379,9 @@ func TestScanRepository_QueueLifecycle(t *testing.T) {
 		ids, err := repo.ListQueuedScanIDs(ctx, 1000)
 		require.NoError(t, err)
 		assert.Contains(t, ids, scan.ID)
+		count, err := repo.CountQueuedScans(ctx)
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, count, 1)
 
 		require.NoError(t, repo.StartScan(ctx, scan.ID))
 		ids, err = repo.ListQueuedScanIDs(ctx, 1000)

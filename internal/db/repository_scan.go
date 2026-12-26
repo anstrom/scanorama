@@ -1051,6 +1051,20 @@ func (r *ScanRepository) ListQueuedScanIDs(ctx context.Context, limit int) ([]uu
 	return ids, nil
 }
 
+// CountQueuedScans returns how many scans are waiting for a worker.
+func (r *ScanRepository) CountQueuedScans(ctx context.Context) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM scan_jobs
+		WHERE status = 'pending' AND queued_at IS NOT NULL
+	`).Scan(&n)
+	if err != nil {
+		return 0, sanitizeDBError("count queued scans", err)
+	}
+	return n, nil
+}
+
 // CompleteScan marks a running scan as successfully completed. A scan that
 // was stopped while it ran is already failed and stays so: the call returns a
 // conflict.
