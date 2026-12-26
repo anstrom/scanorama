@@ -114,6 +114,10 @@ type BannerGrabber struct {
 	logger      *slog.Logger
 	fingerprint *Fingerprinter
 	catalog     ServiceCatalog // optional; nil disables the port-catalog fallback
+
+	// mapAddr changes the address each connection is made to. Tests set it to
+	// give a listener on loopback another address; otherwise it is nil.
+	mapAddr func(addr string) string
 }
 
 // NewBannerGrabber creates a new BannerGrabber.
@@ -132,6 +136,15 @@ func NewBannerGrabber(repo *db.BannerRepository, logger *slog.Logger, extraFinge
 func (g *BannerGrabber) WithServiceCatalog(c ServiceCatalog) *BannerGrabber {
 	g.catalog = c
 	return g
+}
+
+// dial opens a TCP connection to a port of the scanned host.
+func (g *BannerGrabber) dial(ctx context.Context, addr string) (net.Conn, error) {
+	if g.mapAddr != nil {
+		addr = g.mapAddr(addr)
+	}
+	dialer := net.Dialer{Timeout: bannerDialTimeout}
+	return dialer.DialContext(ctx, "tcp", addr)
 }
 
 // EnrichHosts grabs banners for all targets concurrently.
@@ -174,34 +187,41 @@ func (g *BannerGrabber) EnrichHosts(ctx context.Context, targets []BannerTarget)
 	wg.Wait()
 }
 
-// grabOne dispatches to the appropriate grabber based on port and service.
-// Precedence: TLS ports → zgrab2 HTTPS (fallback to stdlib TLS);
-// SSH service → zgrab2 SSH (fallback to plain); HTTP service → zgrab2 HTTP
-// (fallback to plain); everything else → plain TCP.
+// grabOne grabs one port. TLS ports, and ports with stored TLS data, get a TLS
+// grab first (see grabTLSPort); the rest is grabbed by service (see
+// grabService). A port of a service that upgrades to TLS is not: its certificate
+// can come from the upgrade.
 func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo) {
+	started := time.Now()
 	addr := net.JoinHostPort(t.IP, strconv.Itoa(pi.Number))
+	stored := g.storedTLSData(ctx, t, pi.Number)
+	if tlsPorts[pi.Number] || (stored.any() && !upgradeServices[strings.ToLower(pi.Service)]) {
+		g.grabTLSPort(ctx, &plainGrab{target: t, port: pi, addr: addr, started: started, stored: stored})
+		return
+	}
+	g.grabService(ctx, t, pi, addr, stored)
+}
+
+// grabService dispatches to the appropriate grabber based on service.
+// Precedence: SSH service → zgrab2 SSH (fallback to plain); HTTP service →
+// zgrab2 HTTP (fallback to plain); everything else → plain TCP.
+func (g *BannerGrabber) grabService(
+	ctx context.Context, t BannerTarget, pi PortInfo, addr string, stored tlsData,
+) {
 	svc := strings.ToLower(pi.Service)
-
 	switch {
-	case tlsPorts[pi.Number]:
-		if err := g.grabZGrabHTTPS(ctx, t, pi.Number); err != nil {
-			g.logger.Debug("zgrab HTTPS failed, falling back to stdlib TLS",
-				"host", t.IP, "port", pi.Number, "error", err)
-			g.grabTLS(ctx, t, pi.Number, addr)
-		}
-
 	case svc == serviceSSH:
 		if err := g.grabZGrabSSH(ctx, t, pi.Number, addr); err != nil {
 			g.logger.Debug("zgrab SSH failed, falling back to plain grab",
 				"host", t.IP, "port", pi.Number, "error", err)
-			g.grabPlain(ctx, t, pi.Number, addr)
+			g.grabPlain(ctx, t, pi.Number, addr, stored)
 		}
 
 	case httpServices[svc]:
 		if err := g.grabZGrabHTTP(ctx, t, pi.Number); err != nil {
 			g.logger.Debug("zgrab HTTP failed, falling back to plain grab",
 				"host", t.IP, "port", pi.Number, "error", err)
-			g.grabPlain(ctx, t, pi.Number, addr)
+			g.grabPlain(ctx, t, pi.Number, addr, stored)
 		}
 
 	default:
@@ -212,11 +232,11 @@ func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo
 					"host_id", t.HostID, "port", pi.Number, "error", err)
 			}
 			if !done {
-				g.probeUnknown(ctx, t, pi.Number)
+				g.probeUnknown(ctx, t, pi.Number, stored)
 				return
 			}
 		}
-		g.grabPlain(ctx, t, pi.Number, addr)
+		g.grabPlain(ctx, t, pi.Number, addr, stored)
 	}
 }
 
@@ -224,7 +244,7 @@ func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo
 // with no nmap-identified service. Stops after the first probe that succeeds
 // (returns no error). Always calls MarkExtendedProbeDone when finished so the
 // sequence never repeats for this (host, port) pair.
-func (g *BannerGrabber) probeUnknown(ctx context.Context, t BannerTarget, port int) {
+func (g *BannerGrabber) probeUnknown(ctx context.Context, t BannerTarget, port int, stored tlsData) {
 	addr := net.JoinHostPort(t.IP, strconv.Itoa(port))
 
 	if err := g.grabZGrabHTTP(ctx, t, port); err == nil {
@@ -239,7 +259,7 @@ func (g *BannerGrabber) probeUnknown(ctx context.Context, t BannerTarget, port i
 		g.markProbeDone(ctx, t.HostID, port)
 		return
 	}
-	g.grabPlain(ctx, t, port, addr)
+	g.grabPlain(ctx, t, port, addr, stored)
 	g.markProbeDone(ctx, t.HostID, port)
 }
 
@@ -252,53 +272,82 @@ func (g *BannerGrabber) markProbeDone(ctx context.Context, hostID uuid.UUID, por
 	}
 }
 
-// grabPlain reads the initial banner bytes from a plain TCP connection.
-func (g *BannerGrabber) grabPlain(ctx context.Context, t BannerTarget, port int, addr string) {
-	dialer := net.Dialer{Timeout: bannerDialTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
-	if err != nil {
+// grabPlain reads the initial banner bytes from a plain TCP connection and
+// stores what they, or the port alone, say about the service. On a port with
+// stored TLS data, a malformed SSH identification names no service and does not
+// replace an https banner.
+func (g *BannerGrabber) grabPlain(
+	ctx context.Context, t BannerTarget, port int, addr string, stored tlsData,
+) {
+	raw, connected := g.readPlainBanner(ctx, addr)
+	if !connected {
 		return // host/port unreachable — not an error worth logging
+	}
+	if stored.any() && malformedSSH(raw) {
+		if !stored.httpsBanner {
+			g.storePlainBanner(ctx, t, &db.PortBanner{Port: port, RawBanner: trimmedText(raw)})
+		}
+		return
+	}
+	raw = trimmedText(raw)
+	// Always attempt fingerprint matching: port-only rules (Pattern="") fire even
+	// when no banner was received (binary protocols that wait for the client to speak).
+	svc, ver, guessed := g.identifyPlainService(ctx, port, raw)
+	g.storePlainBanner(ctx, t, &db.PortBanner{
+		Port: port, RawBanner: raw, Service: optionalText(svc), Version: optionalText(ver), ServiceGuessed: guessed,
+	})
+}
+
+// optionalText returns a pointer to s, or nil when s is empty.
+func optionalText(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// trimmedText returns text without surrounding space, or nil when it is nil.
+func trimmedText(text *string) *string {
+	if text == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*text)
+	return &trimmed
+}
+
+// readPlainBanner returns the first bytes a server sends on its own, or nil when
+// it sends none in time.
+func (g *BannerGrabber) readPlainBanner(ctx context.Context, addr string) (raw *string, connected bool) {
+	conn, err := g.dial(ctx, addr)
+	if err != nil {
+		return nil, false
 	}
 	defer conn.Close() //nolint:errcheck
 
 	if err := conn.SetDeadline(time.Now().Add(bannerReadTimeout)); err != nil {
-		return
+		return nil, false
 	}
 
 	buf := make([]byte, bannerReadBytes)
 	n, _ := conn.Read(buf) // partial reads are fine
-
-	var rawBanner *string
 	if n > 0 {
-		s := strings.TrimSpace(string(buf[:n]))
-		rawBanner = &s
+		s := string(buf[:n])
+		raw = &s
 	}
+	return raw, true
+}
 
-	banner := &db.PortBanner{
-		HostID:    t.HostID,
-		Port:      port,
-		Protocol:  db.ProtocolTCP,
-		RawBanner: rawBanner,
-	}
-
-	// Always attempt fingerprint matching: port-only rules (Pattern="") fire even
-	// when no banner was received (binary protocols that wait for the client to speak).
-	svc, ver, guessed := g.identifyPlainService(ctx, port, rawBanner)
-	if svc != "" {
-		banner.Service = &svc
-		banner.ServiceGuessed = guessed
-	}
-	if ver != "" {
-		banner.Version = &ver
-	}
-
-	if rawBanner == nil && svc == "" {
+// storePlainBanner stores the banner of a plain TCP port, unless it has neither
+// text nor a service name.
+func (g *BannerGrabber) storePlainBanner(ctx context.Context, t BannerTarget, banner *db.PortBanner) {
+	if banner.RawBanner == nil && banner.Service == nil {
 		return // nothing to store — no banner and no port-only rule matched
 	}
-
+	banner.HostID = t.HostID
+	banner.Protocol = db.ProtocolTCP
 	if err := g.repo.UpsertPortBanner(ctx, banner); err != nil {
 		g.logger.Warn("failed to store port banner",
-			"host", t.IP, "port", port, "error", err)
+			"host", t.IP, "port", banner.Port, "error", err)
 	}
 }
 
@@ -328,35 +377,17 @@ func (g *BannerGrabber) identifyPlainService(
 
 // grabTLS performs a TLS handshake using the stdlib, extracts certificate info,
 // and stores both a banner and a certificate record. Used as fallback when the
-// zgrab2 HTTPS scanner fails.
-func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, addr string) {
-	dialer := net.Dialer{Timeout: bannerDialTimeout}
-	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return
+// zgrab2 HTTPS scanner fails. It returns what the handshake showed.
+func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, addr string) tlsOutcome {
+	tlsConn, outcome := g.dialTLS(ctx, t.IP, addr)
+	if tlsConn == nil {
+		return outcome
 	}
-	defer rawConn.Close() //nolint:errcheck
-
-	// Scanner intentionally accepts any TLS version and self-signed certs so
-	// it can inspect endpoints that a strict client would reject.
-	tlsConn := tls.Client(rawConn, &tls.Config{ // nosemgrep
-		MinVersion:         tls.VersionTLS10, // nosemgrep
-		InsecureSkipVerify: true,             //nolint:gosec // nosemgrep
-		ServerName:         t.IP,
-	})
 	defer tlsConn.Close() //nolint:errcheck
-	if err := tlsConn.SetDeadline(time.Now().Add(bannerDialTimeout)); err != nil {
-		return
-	}
-	if err := tlsConn.Handshake(); err != nil {
-		// TLS failed — fall back to plain grab on this port.
-		g.grabPlain(ctx, t, port, addr)
-		return
-	}
 
 	cs := tlsConn.ConnectionState()
 	if len(cs.PeerCertificates) == 0 {
-		return
+		return outcome
 	}
 
 	leaf := cs.PeerCertificates[0]
@@ -415,6 +446,7 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 		g.logger.Warn("failed to store TLS banner",
 			"host", t.IP, "port", port, "error", err)
 	}
+	return outcome
 }
 
 // ── ZGrab2 scanners ──────────────────────────────────────────────────────────
@@ -470,7 +502,10 @@ func newZGrabHTTPScanner(useHTTPS bool) *zgrabhttp.Scanner {
 // zgrabHTTPScanner returns the shared zgrab2 HTTP scanner and a new dialer group
 // for one grab. useHTTPS controls whether TLS is used for the initial
 // connection. The dialer group only dials targetIP (see pinDialsToTarget).
-func zgrabHTTPScanner(targetIP net.IP, useHTTPS bool) (*zgrabhttp.Scanner, *zgrab2.DialerGroup, error) {
+// mapAddr is BannerGrabber.mapAddr.
+func zgrabHTTPScanner(
+	targetIP net.IP, useHTTPS bool, mapAddr func(string) string,
+) (*zgrabhttp.Scanner, *zgrab2.DialerGroup, error) {
 	scanner := zgrabPlainHTTPScanner
 	if useHTTPS {
 		scanner = zgrabHTTPSScanner
@@ -479,6 +514,9 @@ func zgrabHTTPScanner(targetIP net.IP, useHTTPS bool) (*zgrabhttp.Scanner, *zgra
 	dialGroup, err := scanner.GetDialerGroupConfig().GetDefaultDialerGroupFromConfig()
 	if err != nil {
 		return nil, nil, fmt.Errorf("get dialer group: %w", err)
+	}
+	if mapAddr != nil {
+		mapDials(dialGroup, mapAddr)
 	}
 	pinDialsToTarget(dialGroup, targetIP)
 	return scanner, dialGroup, nil
@@ -527,27 +565,52 @@ func pinDialsToTarget(dg *zgrab2.DialerGroup, targetIP net.IP) {
 	}
 }
 
-// grabZGrabHTTPS scans a TLS port using the zgrab2 HTTP module with TLS enabled.
-// Stores TLS certificate data (including cipher suite) and HTTP response fields.
-func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port int) error {
+// mapDials makes the dialer group's L4 dialer connect to mapAddr(addr) for addr.
+func mapDials(dg *zgrab2.DialerGroup, mapAddr func(string) string) {
+	l4 := dg.L4Dialer
+	dg.L4Dialer = func(t *zgrab2.ScanTarget) func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dial := l4(t)
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dial(ctx, network, mapAddr(addr))
+		}
+	}
+}
+
+// scanHTTP requests / from a port using the zgrab2 HTTP module, over TLS when
+// useHTTPS is set. err is non-nil when there was no response at all. scanErr is
+// the error of a scan that ended early but did get a response, typically
+// because of a redirect it refused to follow (see pinDialsToTarget).
+func (g *BannerGrabber) scanHTTP(
+	ctx context.Context, t BannerTarget, port int, useHTTPS bool,
+) (results *zgrabhttp.Results, scanErr, err error) {
 	ip := net.ParseIP(t.IP)
 	if ip == nil {
-		return fmt.Errorf("invalid IP: %s", t.IP)
+		return nil, nil, fmt.Errorf("invalid IP: %s", t.IP)
 	}
-	scanner, dialGroup, err := zgrabHTTPScanner(ip, true)
+	scanner, dialGroup, err := zgrabHTTPScanner(ip, useHTTPS, g.mapAddr)
 	if err != nil {
-		return fmt.Errorf("build scanner: %w", err)
+		return nil, nil, fmt.Errorf("build scanner: %w", err)
 	}
 	target := &zgrab2.ScanTarget{IP: ip, Port: uint(port)}
 
 	_, result, scanErr := scanner.Scan(ctx, dialGroup, target)
-	httpResults, ok := result.(*zgrabhttp.Results)
-	keepLastRedirectResponse(httpResults)
-	if !ok || httpResults == nil || httpResults.Response == nil {
+	results, ok := result.(*zgrabhttp.Results)
+	keepLastRedirectResponse(results)
+	if !ok || results == nil || results.Response == nil {
 		if scanErr != nil {
-			return fmt.Errorf("scan: %w", scanErr)
+			return nil, nil, fmt.Errorf("scan: %w", scanErr)
 		}
-		return fmt.Errorf("nil or unexpected result")
+		return nil, nil, fmt.Errorf("nil or unexpected result")
+	}
+	return results, scanErr, nil
+}
+
+// grabZGrabHTTPS scans a TLS port using the zgrab2 HTTP module with TLS enabled.
+// Stores TLS certificate data (including cipher suite) and HTTP response fields.
+func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port int) error {
+	httpResults, scanErr, err := g.scanHTTP(ctx, t, port, true)
+	if err != nil {
+		return err
 	}
 
 	// Extract TLS info from the first available TLS log (initial HTTPS request).
@@ -569,27 +632,11 @@ func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port
 
 // grabZGrabHTTP scans a plain-HTTP port using the zgrab2 HTTP module.
 func (g *BannerGrabber) grabZGrabHTTP(ctx context.Context, t BannerTarget, port int) error {
-	ip := net.ParseIP(t.IP)
-	if ip == nil {
-		return fmt.Errorf("invalid IP: %s", t.IP)
-	}
-	scanner, dialGroup, err := zgrabHTTPScanner(ip, false)
+	results, scanErr, err := g.scanHTTP(ctx, t, port, false)
 	if err != nil {
-		return fmt.Errorf("build scanner: %w", err)
+		return err
 	}
-	target := &zgrab2.ScanTarget{IP: ip, Port: uint(port)}
-
-	_, result, scanErr := scanner.Scan(ctx, dialGroup, target)
-	httpResults, ok := result.(*zgrabhttp.Results)
-	keepLastRedirectResponse(httpResults)
-	if !ok || httpResults == nil || httpResults.Response == nil {
-		if scanErr != nil {
-			return fmt.Errorf("scan: %w", scanErr)
-		}
-		return fmt.Errorf("nil or unexpected result")
-	}
-
-	g.storeZGrabHTTPBanner(ctx, t, port, httpResults)
+	g.storeZGrabHTTPBanner(ctx, t, port, results)
 	g.logPartialZGrabScan(t, port, scanErr)
 	return nil
 }
@@ -605,10 +652,31 @@ func (g *BannerGrabber) logPartialZGrabScan(t BannerTarget, port int, scanErr er
 		"host", t.IP, "port", port, "error", scanErr)
 }
 
-// grabZGrabSSH probes an SSH port using zgrab2's SSH library.
-// Extracts the server version string and host key fingerprint without
-// attempting authentication (DontAuthenticate: true).
+// grabZGrabSSH probes an SSH port (see scanSSH) and stores its banner.
 func (g *BannerGrabber) grabZGrabSSH(ctx context.Context, t BannerTarget, port int, addr string) error {
+	banner, _, err := g.scanSSH(ctx, t, port, addr)
+	if err != nil {
+		return err
+	}
+	g.storeSSHBanner(ctx, t, banner)
+	return nil
+}
+
+// storeSSHBanner stores a banner from scanSSH.
+func (g *BannerGrabber) storeSSHBanner(ctx context.Context, t BannerTarget, banner *db.PortBanner) {
+	if err := g.repo.UpsertSSHPortData(ctx, banner); err != nil {
+		g.logger.Warn("failed to store SSH banner",
+			"host", t.IP, "port", banner.Port, "error", err)
+	}
+}
+
+// scanSSH probes an SSH port using zgrab2's SSH library and returns its banner.
+// Extracts the server version string and host key fingerprint without
+// attempting authentication (DontAuthenticate: true). It fails unless the
+// server sent a complete line starting with "SSH-", which is returned as well.
+func (g *BannerGrabber) scanSSH(
+	ctx context.Context, t BannerTarget, port int, addr string,
+) (banner *db.PortBanner, identification string, err error) {
 	var capturedFingerprint string
 
 	connLog := &zgrabSSH.HandshakeLog{}
@@ -624,15 +692,14 @@ func (g *BannerGrabber) grabZGrabSSH(ctx context.Context, t BannerTarget, port i
 		},
 	}
 
-	dialer := net.Dialer{Timeout: bannerDialTimeout}
-	netConn, err := dialer.DialContext(ctx, "tcp", addr)
+	netConn, err := g.dial(ctx, addr)
 	if err != nil {
-		return fmt.Errorf("tcp dial: %w", err)
+		return nil, "", fmt.Errorf("tcp dial: %w", err)
 	}
 	defer netConn.Close() //nolint:errcheck
 
 	if err := netConn.SetDeadline(time.Now().Add(bannerDialTimeout)); err != nil {
-		return fmt.Errorf("set deadline: %w", err)
+		return nil, "", fmt.Errorf("set deadline: %w", err)
 	}
 
 	sshConn, _, _, err := zgrabSSH.NewClientConn(netConn, addr, sshCfg)
@@ -644,19 +711,20 @@ func (g *BannerGrabber) grabZGrabSSH(ctx context.Context, t BannerTarget, port i
 	// If neither fingerprint nor serverID were captured, the host is not SSH.
 	if capturedFingerprint == "" && connLog.ServerID == nil {
 		if err != nil {
-			return fmt.Errorf("ssh handshake: %w", err)
+			return nil, "", fmt.Errorf("ssh handshake: %w", err)
 		}
-		return fmt.Errorf("ssh: connected but no SSH evidence captured")
+		return nil, "", fmt.Errorf("ssh: connected but no SSH evidence captured")
 	}
 
 	var serverVersion string
 	if connLog.ServerID != nil {
 		serverVersion = connLog.ServerID.SoftwareVersion
+		identification = connLog.ServerID.Raw
 	}
 
 	raw := buildSSHBanner(serverVersion, capturedFingerprint)
 	svc := serviceSSH
-	banner := &db.PortBanner{
+	banner = &db.PortBanner{
 		HostID:    t.HostID,
 		Port:      port,
 		Protocol:  db.ProtocolTCP,
@@ -671,11 +739,7 @@ func (g *BannerGrabber) grabZGrabSSH(ctx context.Context, t BannerTarget, port i
 		banner.SSHKeyFingerprint = &fp
 	}
 
-	if err := g.repo.UpsertSSHPortData(ctx, banner); err != nil {
-		g.logger.Warn("failed to store SSH banner",
-			"host", t.IP, "port", port, "error", err)
-	}
-	return nil
+	return banner, identification, nil
 }
 
 // ── ZGrab2 result extraction helpers ────────────────────────────────────────
@@ -788,15 +852,29 @@ func (g *BannerGrabber) storeZGrabCert(ctx context.Context, t BannerTarget, port
 	}
 }
 
-// storeZGrabHTTPBanner extracts HTTP response fields from a zgrab2 HTTP result
-// and stores them via UpsertHTTPPortData.
+// storeZGrabHTTPBanner stores the banner of a zgrab2 HTTP result, if it has a
+// response.
 func (g *BannerGrabber) storeZGrabHTTPBanner(
 	ctx context.Context, t BannerTarget, port int, results *zgrabhttp.Results,
 ) {
-	resp := results.Response
-	if resp == nil {
+	if results.Response == nil {
 		return
 	}
+	g.storeHTTPBanner(ctx, t, zgrabHTTPBanner(t, port, results))
+}
+
+// storeHTTPBanner stores a banner from zgrabHTTPBanner.
+func (g *BannerGrabber) storeHTTPBanner(ctx context.Context, t BannerTarget, banner *db.PortBanner) {
+	if err := g.repo.UpsertHTTPPortData(ctx, banner); err != nil {
+		g.logger.Warn("failed to store HTTP banner",
+			"host", t.IP, "port", banner.Port, "error", err)
+	}
+}
+
+// zgrabHTTPBanner extracts HTTP response fields from a zgrab2 HTTP result, which
+// must have a response.
+func zgrabHTTPBanner(t BannerTarget, port int, results *zgrabhttp.Results) *db.PortBanner {
+	resp := results.Response
 
 	banner := &db.PortBanner{
 		HostID:   t.HostID,
@@ -840,11 +918,7 @@ func (g *BannerGrabber) storeZGrabHTTPBanner(
 
 	raw := buildHTTPBanner(resp.StatusCode, svc, banner.HTTPTitle)
 	banner.RawBanner = &raw
-
-	if err := g.repo.UpsertHTTPPortData(ctx, banner); err != nil {
-		g.logger.Warn("failed to store HTTP banner",
-			"host", t.IP, "port", port, "error", err)
-	}
+	return banner
 }
 
 // buildHTTPBanner returns the short banner text for an HTTP response: the

@@ -586,7 +586,7 @@ func TestProbeUnknown_HTTP_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port)
+	g.probeUnknown(context.Background(), target, port, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -618,7 +618,7 @@ func TestProbeUnknown_HTTPS_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port)
+	g.probeUnknown(context.Background(), target, port, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -647,7 +647,7 @@ func TestProbeUnknown_SSH_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port)
+	g.probeUnknown(context.Background(), target, port, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -691,8 +691,9 @@ func TestGrabOne_TLSPort_TriesHTTPS(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
-	// No DB calls expected — both HTTPS and TLS fallback fail before storing.
+	// No other DB calls expected — both HTTPS and TLS fallback fail before storing.
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 
@@ -714,6 +715,7 @@ func TestGrabOne_SSHService_TriesSSH(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
 	// SSH grab succeeds → banner INSERT.
 	mock.ExpectExec("INSERT INTO port_banners").
@@ -737,6 +739,7 @@ func TestGrabOne_HTTPService_TriesHTTP(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
 	// HTTP grab succeeds → banner INSERT.
 	mock.ExpectExec("INSERT INTO port_banners").
@@ -780,6 +783,7 @@ func TestGrabOne_SSHService_FallsBackToPlain(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
 	// grabPlain stores the banner received from the TCP server.
 	mock.ExpectExec("INSERT INTO port_banners").
@@ -805,6 +809,7 @@ func TestGrabOne_HTTPService_FallsBackToPlain(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
 	// grabPlain may or may not store a banner depending on parse result.
 	// Allow the call but don't require it.
@@ -844,7 +849,7 @@ func TestProbeUnknown_NoServer_SetsFlag(t *testing.T) {
 	parsePort(portStr, &port)
 
 	target := BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}
-	g.probeUnknown(ctx, target, port)
+	g.probeUnknown(ctx, target, port, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -864,6 +869,7 @@ func TestGrabOne_UnknownService_AllowedAndNotDone(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
 	// IsExtendedProbeDone returns false (no row) → probeUnknown runs.
 	mock.ExpectQuery("SELECT extended_probe_done FROM port_banners").
@@ -894,6 +900,7 @@ func TestGrabOne_UnknownService_AlreadyDone(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
 	// IsExtendedProbeDone returns true → skip probeUnknown, go to grabPlain.
 	mock.ExpectQuery("SELECT extended_probe_done FROM port_banners").
@@ -922,8 +929,9 @@ func TestGrabOne_UnknownService_CapExceeded(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
-	// No DB query expected — cap exceeded, probeUnknown skipped entirely.
+	// No probe-status query expected — cap exceeded, probeUnknown skipped entirely.
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 

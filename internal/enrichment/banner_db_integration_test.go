@@ -19,6 +19,15 @@ import (
 
 func bannerDatabaseFixture(t *testing.T) (*db.BannerRepository, BannerTarget) {
 	t.Helper()
+	database, target := bannerHostFixture(t)
+	target.IP = "127.0.0.1"
+	return db.NewBannerRepository(database), target
+}
+
+// bannerHostFixture returns a new host, with an address of its own, and removes
+// it afterwards.
+func bannerHostFixture(t *testing.T) (*db.DB, BannerTarget) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
 	}
@@ -36,7 +45,7 @@ func bannerDatabaseFixture(t *testing.T) (*db.BannerRepository, BannerTarget) {
 		_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, id)
 		assert.NoError(t, err)
 	})
-	return db.NewBannerRepository(database), BannerTarget{HostID: id, IP: "127.0.0.1"}
+	return database, BannerTarget{HostID: id, IP: ip}
 }
 
 func TestBannerRepository_StoresSSHAndHTTPFieldsWithBinaryBytes(t *testing.T) {
@@ -84,7 +93,7 @@ func TestBannerGrabber_StoresBinaryBanners(t *testing.T) {
 				}
 			}()
 			ctx := context.Background()
-			grabber.grabPlain(ctx, target, tc.port, ln.Addr().String())
+			grabber.grabPlain(ctx, target, tc.port, ln.Addr().String(), tlsData{})
 			rows, err := repo.ListPortBanners(ctx, target.HostID)
 			require.NoError(t, err)
 			for _, row := range rows {

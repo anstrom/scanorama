@@ -17,7 +17,9 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/big"
 	"net"
@@ -186,7 +188,7 @@ func TestGrabPlain_ReturnsBanner(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: hostID, IP: host, Ports: []PortInfo{{Number: port}}}
-	g.grabPlain(context.Background(), target, port, addr)
+	g.grabPlain(context.Background(), target, port, addr, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -213,7 +215,7 @@ func TestGrabPlain_NoData_NoUpsert(t *testing.T) {
 	parsePort(portStr, &port)
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port}}}
-	g.grabPlain(context.Background(), target, port, addr)
+	g.grabPlain(context.Background(), target, port, addr, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -228,7 +230,7 @@ func TestGrabPlain_UnreachableHost(t *testing.T) {
 
 	target := BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}
 	// Use a port that is almost certainly not listening.
-	g.grabPlain(ctx, target, 19999, "127.0.0.1:19999")
+	g.grabPlain(ctx, target, 19999, "127.0.0.1:19999", tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -298,7 +300,7 @@ func TestGrabPlain_NoBanner_PortOnlyServiceDetected(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port}}}
-	g.grabPlain(context.Background(), target, port, addr)
+	g.grabPlain(context.Background(), target, port, addr, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -331,6 +333,7 @@ func TestEnrichHosts_WithTCPTarget(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -398,31 +401,112 @@ func TestMarkProbeDone_DBError(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── grabTLS — fallback ────────────────────────────────────────────────────────
+// ── grabTLSPort — fallback ───────────────────────────────────────────────────
 
-// TestGrabTLS_FallsBackToPlain verifies that when the TLS handshake fails
-// (the target speaks plain TCP, not TLS), grabTLS falls back to grabPlain and
-// stores the raw banner.
-func TestGrabTLS_FallsBackToPlain(t *testing.T) {
+// TestGrabTLSPort_FallsBackToPlain verifies that a target which speaks plain
+// TCP, not TLS, falls back to a plain grab that stores the raw banner.
+func TestGrabTLSPort_FallsBackToPlain(t *testing.T) {
 	addr := startTCPServer(t, "NOT-TLS-BANNER\r\n")
-	host, portStr, err := net.SplitHostPort(addr)
-	require.NoError(t, err)
-
-	var port int
-	parsePort(portStr, &port)
+	host, port := splitAddr(t, addr)
 
 	database, mock := newBannerMockDB(t)
-	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
-
-	// grabPlain (called by grabTLS on handshake failure) stores the banner.
+	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.grabTLS(context.Background(), target, port, addr)
+	g.grabTLSPort(context.Background(), &plainGrab{
+		target: BannerTarget{HostID: uuid.New(), IP: host}, port: PortInfo{Number: port}, addr: addr,
+	})
 
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestGrabOne_FailedReplacementStoresNoBanner verifies that the new banner of a
+// port without TLS is not stored when its certificate could not be deleted, and
+// that the delete is undone when the banner could not be stored.
+func TestGrabOne_FailedReplacementStoresNoBanner(t *testing.T) {
+	lost := errors.New("connection lost")
+	failDelete := func(mock sqlmock.Sqlmock) {
+		mock.ExpectExec("DELETE FROM certificates").WillReturnError(lost)
+	}
+	failUpsert := func(mock sqlmock.Sqlmock) {
+		mock.ExpectExec("DELETE FROM certificates").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery("FROM certificates").WillReturnRows(sqlmock.NewRows([]string{"newer"}).AddRow(false))
+		mock.ExpectExec("UPDATE port_banners").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("INSERT INTO port_banners").WillReturnError(lost)
+	}
+	for _, tc := range []struct {
+		name, service string
+		start         func(*testing.T) string
+		fail          func(sqlmock.Sqlmock)
+	}{
+		{"HTTP, delete fails", serviceHTTP, startHTTPServer, failDelete},
+		{"HTTP, upsert fails", serviceHTTP, startHTTPServer, failUpsert},
+		{"SSH, delete fails", serviceSSH, startSSHServer, failDelete},
+		{"SSH, upsert fails", serviceSSH, startSSHServer, failUpsert},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, port := splitAddr(t, tc.start(t))
+			database, mock := newBannerMockDB(t)
+			var logs bytes.Buffer
+			g := NewBannerGrabber(db.NewBannerRepository(database), slog.New(slog.NewTextHandler(&logs, nil)), "")
+			expectTLSDataLookup(mock, true, true)
+			mock.ExpectBegin()
+			mock.ExpectQuery("FROM hosts").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
+			tc.fail(mock)
+			mock.ExpectRollback()
+
+			g.grabOne(context.Background(), BannerTarget{HostID: uuid.New(), IP: host},
+				PortInfo{Number: port, Service: tc.service})
+
+			require.NoError(t, mock.ExpectationsWereMet())
+			assert.Contains(t, logs.String(), "failed to replace the TLS data")
+			// sqlmock rejects an unexpected INSERT, which the grabber would log.
+			assert.NotContains(t, logs.String(), "failed to store")
+		})
+	}
+}
+
+// TestGrabOne_NoHandshakeForUpgradeServices verifies that a port with a stored
+// certificate gets no TLS handshake when nmap names a service that upgrades to
+// TLS: the certificate can come from the upgrade.
+func TestGrabOne_NoHandshakeForUpgradeServices(t *testing.T) {
+	for _, service := range []string{
+		"smtp", "SMTP-proxy", "submission", "lmtp", "imap", "pop3", "ftp", "nntp", "sieve", "ldap", "globalcatLDAP",
+		"postgresql", "mysql", "ms-sql-s", "vnc", "vnc-1", "xmpp", "xmpp-client", "xmpp-server", "jabber", "irc", "nut",
+	} {
+		t.Run(service, func(t *testing.T) {
+			t.Parallel()
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ln.Close() })
+			received := make(chan []byte, 1)
+			go func() {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer func() { _ = conn.Close() }()
+				_, _ = conn.Write([]byte("ready\r\n"))
+				_ = conn.SetReadDeadline(time.Now().Add(bannerReadTimeout))
+				data, _ := io.ReadAll(conn)
+				received <- data
+			}()
+			host, port := splitAddr(t, ln.Addr().String())
+			database, mock := newBannerMockDB(t)
+			g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
+			expectTLSDataLookup(mock, true, false)
+			mock.ExpectExec("INSERT INTO port_banners").WillReturnResult(sqlmock.NewResult(1, 1))
+			ctx, cancel := context.WithTimeout(context.Background(), bannerReadTimeout)
+			defer cancel()
+
+			g.grabOne(ctx, BannerTarget{HostID: uuid.New(), IP: host},
+				PortInfo{Number: port, Service: service})
+
+			assert.Empty(t, <-received)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 // parsePort parses a decimal port string into *out.
@@ -464,7 +548,7 @@ func TestProbeUnknown_PlainBannerOverIPv6(t *testing.T) {
 	mock.ExpectExec("INSERT INTO port_banners .*extended_probe_done").WillReturnResult(sqlmock.NewResult(1, 1))
 	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
 
-	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port)
+	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
