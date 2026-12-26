@@ -119,11 +119,12 @@ func init() {
 	daemonStartCmd.Flags().BoolVar(&daemonBackground, "background", false,
 		"No longer supported: the daemon runs in the foreground")
 	_ = daemonStartCmd.Flags().MarkHidden("background")
-	daemonStartCmd.Flags().IntVar(&daemonPort, "port", 8080, "Port for API server")
+	daemonStartCmd.Flags().IntVar(&daemonPort, "port", 0, "Port for API server")
 
 	// Add detailed descriptions
 	daemonStartCmd.Flags().Lookup("log-file").Usage = "File to write daemon logs (empty = stdout)"
-	daemonStartCmd.Flags().Lookup("port").Usage = "Port number for daemon API server"
+	daemonStartCmd.Flags().Lookup("port").Usage =
+		"Port number for daemon API server, 1-65535 (default: api.port from the config)"
 }
 
 func runDaemonStart(cmd *cobra.Command, _ []string) {

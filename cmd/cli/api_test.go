@@ -37,7 +37,7 @@ func TestLoadAndValidateConfig_DefaultsToWorkingDirectory(t *testing.T) {
 	require.NoError(t, os.WriteFile("config.yaml", []byte(apiTestConfig), 0o600))
 	useConfigFlag(t, "")
 
-	cfg, err := loadAndValidateConfig()
+	cfg, err := loadAndValidateConfig(apiCmd)
 
 	require.NoError(t, err)
 	assert.Equal(t, 7391, cfg.API.Port)
@@ -49,7 +49,7 @@ func TestLoadAndValidateConfig_ConfigFlag(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(apiTestConfig), 0o600))
 	useConfigFlag(t, path)
 
-	cfg, err := loadAndValidateConfig()
+	cfg, err := loadAndValidateConfig(apiCmd)
 
 	require.NoError(t, err)
 	assert.Equal(t, 7391, cfg.API.Port)
@@ -59,7 +59,7 @@ func TestLoadAndValidateConfig_NoConfigFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	useConfigFlag(t, "")
 
-	_, err := loadAndValidateConfig()
+	_, err := loadAndValidateConfig(apiCmd)
 
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
