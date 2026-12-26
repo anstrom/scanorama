@@ -6185,6 +6185,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.AuthSessionResponse"];
                 };
             };
+            /** @description The session could not be checked; try again */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     createAuthSession: {

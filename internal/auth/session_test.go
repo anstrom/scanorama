@@ -19,21 +19,28 @@ import (
 
 // ── fakes ────────────────────────────────────────────────────────────────────
 
-type fakeKeys struct{ valid map[string]*APIKeyInfo }
+type fakeKeys struct {
+	valid map[string]*APIKeyInfo
+	err   error // returned for every key, like a database outage
+}
 
 func (f *fakeKeys) ValidateAPIKey(ctx context.Context, apiKey string) (*APIKeyInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if f.err != nil {
+		return nil, f.err
+	}
 	if info, ok := f.valid[apiKey]; ok {
 		return info, nil
 	}
-	return nil, errors.New("invalid API key")
+	return nil, fmt.Errorf("invalid API key: %w", ErrInvalidCredentials)
 }
 
 type fakeSessions struct {
 	byHash    map[string]*Session
 	createErr error
+	lookupErr error
 	listErr   error
 	deleteErr error
 	seq       int
@@ -102,9 +109,12 @@ func (f *fakeSessions) DeleteSessionByID(_ context.Context, id string) (bool, er
 }
 
 func (f *fakeSessions) LookupSession(_ context.Context, h string, now time.Time) (*Session, error) {
+	if f.lookupErr != nil {
+		return nil, f.lookupErr
+	}
 	s, ok := f.byHash[h]
 	if !ok || !s.ExpiresAt.After(now) {
-		return nil, sql.ErrNoRows
+		return nil, fmt.Errorf("lookup ui session: %w", sql.ErrNoRows)
 	}
 	return s, nil
 }
@@ -162,10 +172,52 @@ func TestAuthenticator_CanceledContext(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotErrorIs(t, err, ErrInvalidCredentials)
 
+	sessions := newFakeSessions()
+	sessions.lookupErr = errors.New("pq: canceling statement due to user request")
+	_, err = newTestAuthenticator(nil, sessions).Session(ctx, "token")
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotErrorIs(t, err, ErrStoreUnavailable, "the client left; the database is fine")
+
 	// Config keys need no database, so they are still recognized.
 	cred, err := a.ValidateKey(ctx, "cfg-key")
 	require.NoError(t, err)
 	assert.NotEmpty(t, cred.ConfigKeyHash)
+}
+
+func TestAuthenticator_DatabaseOutage(t *testing.T) {
+	ctx := context.Background()
+	down := errors.New("connection refused")
+	sessions := newFakeSessions()
+	keys := &fakeKeys{valid: map[string]*APIKeyInfo{"sk_db": {ID: "key-1", Name: "ui"}}}
+	a := NewAuthenticatorWith(true, []string{"cfg-key"}, keys, sessions)
+	token, _, err := a.Login(ctx, "sk_db", SessionTTL)
+	require.NoError(t, err)
+
+	keys.err, sessions.lookupErr, sessions.createErr = down, down, down
+
+	_, err = a.ValidateKey(ctx, "sk_db")
+	require.ErrorIs(t, err, ErrStoreUnavailable)
+	require.ErrorIs(t, err, down)
+	assert.NotErrorIs(t, err, ErrInvalidCredentials)
+
+	_, err = a.ValidateKey(ctx, "cfg-key")
+	require.NoError(t, err, "config keys do not need the database")
+	_, err = a.ValidateKey(ctx, "")
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+
+	_, err = a.Session(ctx, token)
+	require.ErrorIs(t, err, ErrStoreUnavailable)
+	assert.NotErrorIs(t, err, ErrSessionNotFound)
+	assert.False(t, a.ValidateSession(ctx, token), "an unchecked session must not count as valid")
+
+	for _, key := range []string{"sk_db", "cfg-key"} {
+		_, _, err = a.Login(ctx, key, SessionTTL)
+		require.ErrorIs(t, err, ErrStoreUnavailable, key)
+	}
+
+	keys.err, sessions.lookupErr, sessions.createErr = nil, nil, nil
+	_, err = a.Session(ctx, token)
+	assert.NoError(t, err, "the same session works again after the outage")
 }
 
 func TestAuthenticator_LoginAndValidateSession(t *testing.T) {
@@ -184,8 +236,10 @@ func TestAuthenticator_LoginAndValidateSession(t *testing.T) {
 	assert.False(t, storedRaw)
 	assert.Contains(t, sessions.byHash, HashToken(token))
 
-	assert.False(t, a.ValidateSession(ctx, "forged"))
-	assert.False(t, a.ValidateSession(ctx, ""))
+	for _, unknown := range []string{"forged", ""} {
+		_, err = a.Session(ctx, unknown)
+		assert.ErrorIs(t, err, ErrSessionNotFound)
+	}
 }
 
 func TestAuthenticator_LoginRejectsInvalidKey(t *testing.T) {
@@ -403,8 +457,8 @@ func TestAuthenticator_LoginOIDC(t *testing.T) {
 	require.NoError(t, err)
 	assert.WithinDuration(t, time.Now().Add(RememberedSessionTTL), exp, time.Minute)
 
-	info, ok := a.Session(ctx, token)
-	require.True(t, ok)
+	info, err := a.Session(ctx, token)
+	require.NoError(t, err)
 	assert.Equal(t, SessionMethodOIDC, info.Method)
 	assert.Equal(t, "Ada Lovelace", info.DisplayName)
 	assert.Equal(t, RoleOperator, info.Role)
@@ -448,16 +502,16 @@ func TestAuthenticator_SessionInfoForKeys(t *testing.T) {
 
 	dbToken, _, err := a.Login(ctx, "sk_db", SessionTTL)
 	require.NoError(t, err)
-	info, ok := a.Session(ctx, dbToken)
-	require.True(t, ok)
+	info, err := a.Session(ctx, dbToken)
+	require.NoError(t, err)
 	assert.Equal(t, SessionMethodAPIKey, info.Method)
 	assert.Equal(t, "ui", info.DisplayName)
 	assert.Empty(t, info.Role, "API key sessions carry no role")
 
 	cfgToken, _, err := a.Login(ctx, "cfg-key", SessionTTL)
 	require.NoError(t, err)
-	info, ok = a.Session(ctx, cfgToken)
-	require.True(t, ok)
+	info, err = a.Session(ctx, cfgToken)
+	require.NoError(t, err)
 	assert.Equal(t, "Config API key", info.DisplayName)
 }
 
@@ -478,8 +532,8 @@ func TestAuthenticator_ListAndRevokeSessions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, list, 2)
 
-	info, ok := a.Session(ctx, token)
-	require.True(t, ok)
+	info, err := a.Session(ctx, token)
+	require.NoError(t, err)
 	require.NoError(t, a.RevokeSession(ctx, info.ID))
 	assert.False(t, a.ValidateSession(ctx, token))
 	assert.ErrorIs(t, a.RevokeSession(ctx, info.ID), ErrSessionNotFound)

@@ -161,7 +161,7 @@ func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Error("OIDC session could not be created", "error", err)
 		status := http.StatusInternalServerError
-		if errors.Is(err, auth.ErrSessionsUnavailable) {
+		if errors.Is(err, auth.ErrSessionsUnavailable) || errors.Is(err, auth.ErrStoreUnavailable) {
 			status = http.StatusServiceUnavailable
 		}
 		writeOIDCPage(w, status, "Signed in, but the session could not be stored. Try again.")

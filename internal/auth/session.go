@@ -44,7 +44,10 @@ var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	// ErrSessionsUnavailable means sessions cannot be stored (no database).
 	ErrSessionsUnavailable = errors.New("sessions require a database")
-	// ErrSessionNotFound means no live session has the given id.
+	// ErrStoreUnavailable means the database could not answer, so whether a key
+	// or session is valid is unknown.
+	ErrStoreUnavailable = errors.New("credential store unavailable")
+	// ErrSessionNotFound means no live session has the given token or id.
 	ErrSessionNotFound = errors.New("session not found")
 	// ErrUnknownRole means an OIDC identity carries a role that is not one of
 	// RoleAdmin, RoleOperator or RoleReadonly.
@@ -109,6 +112,8 @@ type SessionInfo struct {
 
 // KeyValidator validates database API keys (implemented by APIKeyRepository).
 type KeyValidator interface {
+	// ValidateAPIKey returns ErrInvalidCredentials when no active key matches.
+	// Any other error means the key could not be checked.
 	ValidateAPIKey(ctx context.Context, apiKey string) (*APIKeyInfo, error)
 }
 
@@ -212,15 +217,22 @@ func (a *Authenticator) WithOIDCIssuer(issuer string) *Authenticator {
 func (a *Authenticator) Enabled() bool { return a.enabled }
 
 // ValidateKey checks an API key against database keys first, then config keys.
-// It returns ErrInvalidCredentials when the key is not valid, and the error of
-// ctx when that ended before the database keys were checked.
+// It returns ErrInvalidCredentials when the key is neither, ErrStoreUnavailable
+// when it is not a config key and the database could not be asked, and the
+// error of ctx when that ended first. Config keys keep working while the
+// database is down.
 func (a *Authenticator) ValidateKey(ctx context.Context, apiKey string) (Credential, error) {
 	if apiKey == "" {
 		return Credential{}, ErrInvalidCredentials
 	}
+	invalid := ErrInvalidCredentials
 	if a.keys != nil {
-		if info, err := a.keys.ValidateAPIKey(ctx, apiKey); err == nil {
+		info, err := a.keys.ValidateAPIKey(ctx, apiKey)
+		if err == nil {
 			return Credential{APIKey: info}, nil
+		}
+		if !errors.Is(err, ErrInvalidCredentials) {
+			invalid = fmt.Errorf("validate API key: %w: %w", ErrStoreUnavailable, err)
 		}
 	}
 	for _, k := range a.configKeys {
@@ -231,7 +243,16 @@ func (a *Authenticator) ValidateKey(ctx context.Context, apiKey string) (Credent
 	if err := ctx.Err(); err != nil {
 		return Credential{}, fmt.Errorf("validate API key: %w", err)
 	}
-	return Credential{}, ErrInvalidCredentials
+	return Credential{}, invalid
+}
+
+// storeError describes a failed database call as ErrStoreUnavailable, unless it
+// failed because ctx ended.
+func storeError(ctx context.Context, action string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%s: %w", action, ctxErr)
+	}
+	return fmt.Errorf("%s: %w: %w", action, ErrStoreUnavailable, err)
 }
 
 // Login validates apiKey and creates a session lasting ttl. It returns the
@@ -280,7 +301,7 @@ func (a *Authenticator) createSession(
 	}
 	expiresAt := now.Add(ttl)
 	if err := a.sessions.CreateSession(ctx, HashToken(token), cred, expiresAt); err != nil {
-		return "", time.Time{}, fmt.Errorf("create session: %w", err)
+		return "", time.Time{}, storeError(ctx, "create session", err)
 	}
 	return token, expiresAt, nil
 }
@@ -288,25 +309,30 @@ func (a *Authenticator) createSession(
 // ValidateSession reports whether token names a live session whose
 // credential is still valid.
 func (a *Authenticator) ValidateSession(ctx context.Context, token string) bool {
-	_, ok := a.Session(ctx, token)
-	return ok
+	_, err := a.Session(ctx, token)
+	return err == nil
 }
 
-// Session returns the live session named by token, if its credential is
-// still valid.
-func (a *Authenticator) Session(ctx context.Context, token string) (*SessionInfo, bool) {
+// Session returns the live session named by token. It returns
+// ErrSessionNotFound when there is none or its credential is no longer valid,
+// ErrStoreUnavailable when the database could not be asked, and the error of
+// ctx when that ended first.
+func (a *Authenticator) Session(ctx context.Context, token string) (*SessionInfo, error) {
 	if a.sessions == nil || token == "" {
-		return nil, false
+		return nil, ErrSessionNotFound
 	}
 	s, err := a.sessions.LookupSession(ctx, HashToken(token), a.now())
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrSessionNotFound
+	}
 	if err != nil {
-		return nil, false
+		return nil, storeError(ctx, "look up session", err)
 	}
 	info, ok := a.sessionInfo(s)
 	if !ok {
-		return nil, false
+		return nil, ErrSessionNotFound
 	}
-	return &info, true
+	return &info, nil
 }
 
 // sessionInfo describes s, or reports false when its credential no longer

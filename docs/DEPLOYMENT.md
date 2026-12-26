@@ -679,6 +679,13 @@ Set `logging.level: debug` to see detailed per-request and per-scan traces. For 
 - `api.auth_enabled` is `true`. Supply the key via `X-API-Key: <key>` header.
 - Verify the key is listed in `api.api_keys` in the config, or was created via `scanorama apikeys create` and is active in the database.
 
+### API returns 503 "Credentials could not be checked"
+
+- PostgreSQL is not reachable, so the server cannot tell whether a key or session is valid. The web UI stays signed in
+  and recovers when the database is back.
+- Keys in `api.api_keys` keep authenticating as long as connections to PostgreSQL fail. If it accepts connections but does
+  not answer, requests wait for it, also with these keys.
+
 ### nmap scans fail with "permission denied"
 
 - The scan type requires raw socket access. Either:

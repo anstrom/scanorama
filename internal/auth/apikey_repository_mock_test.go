@@ -558,6 +558,7 @@ func TestMockValidateAPIKey_InvalidFormat(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, result)
 	assert.Contains(t, err.Error(), "invalid API key format")
+	assert.ErrorIs(t, err, ErrInvalidCredentials)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -591,6 +592,7 @@ func TestMockValidateAPIKey_NoRows(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, result)
 	assert.Contains(t, err.Error(), "invalid API key")
+	assert.ErrorIs(t, err, ErrInvalidCredentials)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -611,6 +613,7 @@ func TestMockValidateAPIKey_DBError(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, result)
 	assert.Contains(t, err.Error(), "failed to query API keys for validation")
+	assert.NotErrorIs(t, err, ErrInvalidCredentials)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -764,6 +767,7 @@ func TestMockValidateAPIKey_NoMatchReportsScanError(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, result)
 	assert.Contains(t, err.Error(), "failed to scan API key for validation")
+	assert.NotErrorIs(t, err, ErrInvalidCredentials)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

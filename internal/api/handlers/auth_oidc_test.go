@@ -261,17 +261,17 @@ func TestOIDCHandler_CallbackFailures(t *testing.T) {
 
 func TestOIDCHandler_CallbackSessionStoreError(t *testing.T) {
 	f := newOIDCFixture(t)
-	f.sessions.err = auth.ErrSessionsUnavailable
-	authURL, state := f.start(t, "")
-	code, st := f.provider.Authorize(t, authURL, adminClaims())
-	w := f.callback(t, callbackQuery(code, st), state)
-	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
-
-	f.sessions.err = errors.New("db down")
-	authURL, state = f.start(t, "")
-	code, st = f.provider.Authorize(t, authURL, adminClaims())
-	w = f.callback(t, callbackQuery(code, st), state)
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	for err, status := range map[error]int{
+		auth.ErrSessionsUnavailable:       http.StatusServiceUnavailable,
+		auth.ErrStoreUnavailable:          http.StatusServiceUnavailable,
+		errors.New("unexpected identity"): http.StatusInternalServerError,
+	} {
+		f.sessions.err = err
+		authURL, state := f.start(t, "")
+		code, st := f.provider.Authorize(t, authURL, adminClaims())
+		w := f.callback(t, callbackQuery(code, st), state)
+		assert.Equal(t, status, w.Code, err)
+	}
 }
 
 func TestOIDCHandler_RateLimit(t *testing.T) {

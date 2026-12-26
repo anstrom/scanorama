@@ -204,11 +204,7 @@ func authenticateKey(
 ) {
 	cred, err := a.ValidateKey(r.Context(), apiKey)
 	if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
-		logger.Debug("API request ended before its key was checked",
-			"request_id", GetRequestID(r),
-			"path", r.URL.Path,
-			"error", err)
-		w.WriteHeader(statusClientClosedRequest)
+		writeAuthUnchecked(logger, w, r, err)
 		return
 	}
 	if err != nil {
@@ -242,8 +238,12 @@ func authenticateSession(
 	a *auth.Authenticator, logger *slog.Logger, next http.Handler,
 	w http.ResponseWriter, r *http.Request, token string,
 ) {
-	info, ok := a.Session(r.Context(), token)
-	if !ok {
+	info, err := a.Session(r.Context(), token)
+	if err != nil && !errors.Is(err, auth.ErrSessionNotFound) {
+		writeAuthUnchecked(logger, w, r, err)
+		return
+	}
+	if err != nil {
 		logger.Info("API request with invalid or expired session",
 			"request_id", GetRequestID(r),
 			"path", r.URL.Path,
@@ -325,6 +325,28 @@ func isLoopbackHost(hostport string) bool {
 		return ip.IsLoopback()
 	}
 	return strings.EqualFold(h, "localhost")
+}
+
+// writeAuthUnchecked answers a request whose credentials could not be
+// checked. It must not be a 401: the credentials may well be valid, and the
+// web UI takes a 401 as signed out.
+func writeAuthUnchecked(logger *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
+	// A client that hung up cancels the lookup; that says nothing about the database.
+	if r.Context().Err() != nil {
+		logger.Debug("API request ended before its credentials were checked",
+			"request_id", GetRequestID(r),
+			"path", r.URL.Path,
+			"error", err)
+		w.WriteHeader(statusClientClosedRequest)
+		return
+	}
+	logger.Error("API request credentials could not be checked",
+		"request_id", GetRequestID(r),
+		"path", r.URL.Path,
+		"remote_addr", getClientIP(r),
+		"error", err)
+	writeAuthError(w, r, http.StatusServiceUnavailable, "Credentials could not be checked",
+		"The database is not available; try again shortly")
 }
 
 func writeAuthError(w http.ResponseWriter, r *http.Request, status int, msg, detail string) {

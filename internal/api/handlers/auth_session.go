@@ -17,10 +17,14 @@ import (
 // endpoints need.
 type SessionAuthenticator interface {
 	Enabled() bool
-	Session(ctx context.Context, token string) (*auth.SessionInfo, bool)
+	Session(ctx context.Context, token string) (*auth.SessionInfo, error)
 	Login(ctx context.Context, apiKey string, ttl time.Duration) (string, time.Time, error)
 	Logout(ctx context.Context, token string) error
 }
+
+// errAuthStoreUnavailable is what clients see when the database could not be
+// asked about their credentials; the cause is only logged.
+var errAuthStoreUnavailable = errors.New("the database is not available; try again shortly")
 
 // AuthSessionHandler serves GET/POST/DELETE /api/v1/auth/session.
 type AuthSessionHandler struct {
@@ -82,6 +86,7 @@ type CreateSessionRequest struct {
 //	@Tags	Auth
 //	@Produce	json
 //	@Success	200 {object} AuthSessionResponse
+//	@Failure	503 {object} ErrorResponse "The session could not be checked; try again"
 //	@Router	/auth/session [get]
 //	@ID	getAuthSession
 func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) {
@@ -90,9 +95,18 @@ func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) 
 		resp.OIDCEnabled = h.oidcLabel != ""
 		resp.OIDCButtonLabel = h.oidcLabel
 		if c, err := r.Cookie(auth.SessionCookieName); err == nil {
-			if info, ok := h.auth.Session(r.Context(), c.Value); ok {
+			info, err := h.auth.Session(r.Context(), c.Value)
+			switch {
+			case err == nil:
 				resp.Authenticated = true
 				resp.User = &SessionUser{DisplayName: info.DisplayName, AuthMethod: info.Method, Role: info.Role}
+			case clientCanceled(r, err):
+				w.WriteHeader(statusClientClosedRequest)
+				return
+			case !errors.Is(err, auth.ErrSessionNotFound):
+				h.logger.Error("Web UI session could not be checked", "error", err)
+				writeError(w, r, http.StatusServiceUnavailable, errAuthStoreUnavailable)
+				return
 			}
 		}
 	}
@@ -147,6 +161,10 @@ func (h *AuthSessionHandler) CreateSession(w http.ResponseWriter, r *http.Reques
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		h.logger.Warn("Web UI sign-in with invalid key", "request_id", getRequestIDFromContext(r.Context()))
 		writeError(w, r, http.StatusUnauthorized, fmt.Errorf("invalid API key"))
+		return
+	case errors.Is(err, auth.ErrStoreUnavailable):
+		h.logger.Error("Web UI sign-in failed", "error", err)
+		writeError(w, r, http.StatusServiceUnavailable, errAuthStoreUnavailable)
 		return
 	case errors.Is(err, auth.ErrSessionsUnavailable):
 		writeError(w, r, http.StatusServiceUnavailable, err)

@@ -21,20 +21,20 @@ import (
 type mockSessionAuthenticator struct {
 	enabled           bool
 	validateSessionFn func(ctx context.Context, token string) bool
-	sessionFn         func(ctx context.Context, token string) (*auth.SessionInfo, bool)
+	sessionFn         func(ctx context.Context, token string) (*auth.SessionInfo, error)
 	loginFn           func(ctx context.Context, apiKey string, ttl time.Duration) (string, time.Time, error)
 	logoutFn          func(ctx context.Context, token string) error
 }
 
 func (m *mockSessionAuthenticator) Enabled() bool { return m.enabled }
-func (m *mockSessionAuthenticator) Session(ctx context.Context, token string) (*auth.SessionInfo, bool) {
+func (m *mockSessionAuthenticator) Session(ctx context.Context, token string) (*auth.SessionInfo, error) {
 	if m.sessionFn != nil {
 		return m.sessionFn(ctx, token)
 	}
 	if !m.validateSessionFn(ctx, token) {
-		return nil, false
+		return nil, auth.ErrSessionNotFound
 	}
-	return &auth.SessionInfo{Method: auth.SessionMethodAPIKey, DisplayName: "ui"}, true
+	return &auth.SessionInfo{Method: auth.SessionMethodAPIKey, DisplayName: "ui"}, nil
 }
 func (m *mockSessionAuthenticator) Login(
 	ctx context.Context, apiKey string, ttl time.Duration,
@@ -93,6 +93,48 @@ func TestAuthSession_GetSession(t *testing.T) {
 		raw := decodeRaw(t, w)
 		assert.Equal(t, true, raw["auth_enabled"])
 		assert.Equal(t, false, raw["authenticated"])
+	})
+
+	t.Run("client gone", func(t *testing.T) {
+		h := NewAuthSessionHandler(&mockSessionAuthenticator{
+			enabled: true,
+			sessionFn: func(ctx context.Context, _ string) (*auth.SessionInfo, error) {
+				return nil, fmt.Errorf("look up session: %w", ctx.Err())
+			},
+		}, createTestLogger())
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody).WithContext(ctx)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "good"})
+		w := httptest.NewRecorder()
+		h.GetSession(w, req)
+		assert.Equal(t, statusClientClosedRequest, w.Code)
+	})
+
+	t.Run("unknown session", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "forged"})
+		w := httptest.NewRecorder()
+		h.GetSession(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, false, decodeRaw(t, w)["authenticated"])
+	})
+
+	t.Run("database outage is not signed out", func(t *testing.T) {
+		h := NewAuthSessionHandler(&mockSessionAuthenticator{
+			enabled: true,
+			sessionFn: func(context.Context, string) (*auth.SessionInfo, error) {
+				return nil, fmt.Errorf("%w: dial tcp 192.0.2.5:5432", auth.ErrStoreUnavailable)
+			},
+		}, createTestLogger())
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "good"})
+		w := httptest.NewRecorder()
+		h.GetSession(w, req)
+		require.Equal(t, http.StatusServiceUnavailable, w.Code)
+		raw := decodeRaw(t, w)
+		assert.NotContains(t, raw, "authenticated")
+		assert.NotContains(t, raw["message"], "192.0.2.5", "the cause is logged, not sent")
 	})
 
 	t.Run("auth disabled", func(t *testing.T) {
@@ -162,8 +204,10 @@ func TestAuthSession_CreateSession(t *testing.T) {
 				return "tok", exp, nil
 			case "sk_nodb":
 				return "", time.Time{}, auth.ErrSessionsUnavailable
+			case "sk_dbdown":
+				return "", time.Time{}, fmt.Errorf("%w: connection refused", auth.ErrStoreUnavailable)
 			case "sk_boom":
-				return "", time.Time{}, errors.New("db down")
+				return "", time.Time{}, errors.New("no randomness")
 			}
 			return "", time.Time{}, auth.ErrInvalidCredentials
 		},
@@ -258,7 +302,8 @@ func TestAuthSession_CreateSession(t *testing.T) {
 		{"malformed JSON", `{`, http.StatusBadRequest},
 		{"unknown field", `{"api_key":"sk_good","user":"x"}`, http.StatusBadRequest},
 		{"no database", `{"api_key":"sk_nodb"}`, http.StatusServiceUnavailable},
-		{"store failure", `{"api_key":"sk_boom"}`, http.StatusInternalServerError},
+		{"database outage", `{"api_key":"sk_dbdown"}`, http.StatusServiceUnavailable},
+		{"internal failure", `{"api_key":"sk_boom"}`, http.StatusInternalServerError},
 	}
 	for _, tc := range errorCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -341,11 +386,11 @@ func TestAuthSession_DeleteSession(t *testing.T) {
 func TestAuthSession_GetSessionReportsUserAndOIDC(t *testing.T) {
 	m := &mockSessionAuthenticator{
 		enabled: true,
-		sessionFn: func(_ context.Context, token string) (*auth.SessionInfo, bool) {
+		sessionFn: func(_ context.Context, token string) (*auth.SessionInfo, error) {
 			if token != "oidc" {
-				return nil, false
+				return nil, auth.ErrSessionNotFound
 			}
-			return &auth.SessionInfo{Method: auth.SessionMethodOIDC, DisplayName: "Ada", Role: auth.RoleOperator}, true
+			return &auth.SessionInfo{Method: auth.SessionMethodOIDC, DisplayName: "Ada", Role: auth.RoleOperator}, nil
 		},
 	}
 	h := NewAuthSessionHandler(m, createTestLogger()).WithOIDC("Microsoft")

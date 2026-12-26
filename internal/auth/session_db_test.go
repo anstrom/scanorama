@@ -84,8 +84,8 @@ func TestSessionRepository_Integration(t *testing.T) {
 		token, _, err := a.LoginOIDC(ctx, id, time.Hour)
 		require.NoError(t, err)
 
-		info, ok := a.Session(ctx, token)
-		require.True(t, ok)
+		info, err := a.Session(ctx, token)
+		require.NoError(t, err)
 		assert.Equal(t, SessionMethodOIDC, info.Method)
 		assert.Equal(t, "Ada Lovelace", info.DisplayName)
 		assert.Equal(t, RoleOperator, info.Role)

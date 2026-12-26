@@ -3,6 +3,8 @@ package middleware
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,7 +17,17 @@ import (
 )
 
 // memSessions is an in-memory auth.SessionStore.
-type memSessions struct{ byHash map[string]*auth.Session }
+type memSessions struct {
+	byHash    map[string]*auth.Session
+	lookupErr error
+}
+
+// fakeKeys is an auth.KeyValidator that fails every lookup with err.
+type fakeKeys struct{ err error }
+
+func (f *fakeKeys) ValidateAPIKey(context.Context, string) (*auth.APIKeyInfo, error) {
+	return nil, f.err
+}
 
 func (m *memSessions) CreateSession(_ context.Context, h string, c auth.Credential, exp time.Time) error {
 	s := &auth.Session{ExpiresAt: exp}
@@ -41,6 +53,9 @@ func (m *memSessions) DeleteOIDCSessions(context.Context, string, string) (int64
 }
 
 func (m *memSessions) LookupSession(_ context.Context, h string, _ time.Time) (*auth.Session, error) {
+	if m.lookupErr != nil {
+		return nil, m.lookupErr
+	}
 	if s, ok := m.byHash[h]; ok {
 		return s, nil
 	}
@@ -112,6 +127,55 @@ func TestAuthenticationWith_SessionCookie(t *testing.T) {
 	}
 }
 
+func TestAuthenticationWith_DatabaseOutage(t *testing.T) {
+	sessions := &memSessions{byHash: map[string]*auth.Session{}}
+	keys := &fakeKeys{err: auth.ErrInvalidCredentials}
+	a := auth.NewAuthenticatorWith(true, []string{"cfg-key"}, keys, sessions)
+	token, _, err := a.Login(context.Background(), "cfg-key", time.Hour)
+	require.NoError(t, err)
+	reached := false
+	h := AuthenticationWith(a, createTestLogger())(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	do := func(key, cookie string) (*httptest.ResponseRecorder, bool) {
+		reached = false
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody)
+		if key != "" {
+			req.Header.Set("X-API-Key", key)
+		}
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w, reached
+	}
+	w, _ := do("sk_db", "")
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+
+	down := errors.New("dial tcp 192.0.2.5:5432: connection refused")
+	keys.err, sessions.lookupErr = down, down
+	for name, credentials := range map[string][2]string{
+		"API key":        {"sk_db", ""},
+		"session cookie": {"", token},
+	} {
+		w, passed := do(credentials[0], credentials[1])
+		assert.Equal(t, http.StatusServiceUnavailable, w.Code, name)
+		assert.False(t, passed, name)
+		assert.NotContains(t, w.Body.String(), "192.0.2.5", name)
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		assert.Equal(t, "Credentials could not be checked", raw["error"], name)
+	}
+	w, _ = do("cfg-key", "")
+	assert.Equal(t, http.StatusOK, w.Code, "config keys do not need the database")
+
+	keys.err, sessions.lookupErr = auth.ErrInvalidCredentials, nil
+	w, _ = do("", token)
+	assert.Equal(t, http.StatusOK, w.Code, "the same session works again after the outage")
+}
+
 func TestAuthenticationWith_HeaderKeyWinsOverCookie(t *testing.T) {
 	h, token := newSessionTestHandler(t)
 
@@ -132,6 +196,20 @@ func TestAuthenticationWith_CanceledRequest(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody).WithContext(ctx)
 	req.Header.Set("X-API-Key", "unchecked")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	assert.Equal(t, statusClientClosedRequest, w.Code)
+}
+
+func TestAuthenticationWith_CanceledSessionLookup(t *testing.T) {
+	sessions := &memSessions{byHash: map[string]*auth.Session{}, lookupErr: context.Canceled}
+	a := auth.NewAuthenticatorWith(true, nil, nil, sessions)
+	h := AuthenticationWith(a, createTestLogger())(http.NotFoundHandler())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody).WithContext(ctx)
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "unchecked"})
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	assert.Equal(t, statusClientClosedRequest, w.Code)

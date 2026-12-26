@@ -337,11 +337,12 @@ func (k *storedAPIKey) hasGeneratedForm() bool {
 	return err == nil && cost == BcryptCost && generatedKeyPrefix.MatchString(k.info.KeyPrefix)
 }
 
-// ValidateAPIKey checks if an API key is valid for authentication. It stops
-// when ctx ends; the error then does not say whether the key is valid.
+// ValidateAPIKey checks if an API key is valid for authentication. It returns
+// ErrInvalidCredentials when no active key matches; any other error, such as
+// that of an ended ctx, means the key could not be checked.
 func (r *APIKeyRepository) ValidateAPIKey(ctx context.Context, apiKey string) (*APIKeyInfo, error) {
 	if !IsValidAPIKeyFormat(apiKey) {
-		return nil, fmt.Errorf("invalid API key format")
+		return nil, fmt.Errorf("invalid API key format: %w", ErrInvalidCredentials)
 	}
 
 	// The rows are closed before the first comparison: bcrypt is slow, and the
@@ -361,7 +362,7 @@ func (r *APIKeyRepository) ValidateAPIKey(ctx context.Context, apiKey string) (*
 		if scanErr != nil {
 			return nil, fmt.Errorf("failed to scan API key for validation: %w", scanErr)
 		}
-		return nil, fmt.Errorf("invalid API key")
+		return nil, fmt.Errorf("invalid API key: %w", ErrInvalidCredentials)
 	}
 
 	if len(key.permissions) > 0 {
