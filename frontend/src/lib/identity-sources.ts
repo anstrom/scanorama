@@ -21,6 +21,14 @@ export function identitySourceLabel(source: string): string {
   return Object.hasOwn(IDENTITY_SOURCE_LABELS, source) ? IDENTITY_SOURCE_LABELS[source] : source;
 }
 
+/**
+ * The name to show next to a host's address: its display name, or undefined
+ * when it has none and the address stands in for it.
+ */
+export function hostDisplayName(host: { display_name?: string; display_name_source?: string }): string | undefined {
+  return host.display_name_source === "ip" ? undefined : host.display_name || undefined;
+}
+
 const RECORD_TYPE_ORDER: Record<string, number> = { A: 0, AAAA: 0, CNAME: 1 };
 
 /**

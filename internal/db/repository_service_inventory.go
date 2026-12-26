@@ -119,8 +119,10 @@ type ServiceGroup struct {
 
 // ServiceHost is one open port of a host that runs a service.
 type ServiceHost struct {
-	HostID    uuid.UUID  `json:"host_id"`
-	IPAddress string     `json:"ip_address"`
+	HostID    uuid.UUID `json:"host_id"`
+	IPAddress string    `json:"ip_address"`
+	HostName
+	// Hostname is the stored hostname, which may not be the display name.
 	Hostname  string     `json:"hostname"`
 	Status    string     `json:"status"`
 	Port      int        `json:"port"`
@@ -220,7 +222,7 @@ const serviceObsCTE = `
 	obs AS (
 		SELECT r.host_id, r.port, r.protocol, r.first_seen, r.scanned_at AS last_seen,
 			h.ip_address, h.status,
-			COALESCE(NULLIF(h.custom_name, ''), NULLIF(h.hostname, ''), NULLIF(h.mdns_name, ''), '') AS hostname,
+			COALESCE(h.hostname, '') AS hostname,
 			COALESCE(
 				NULLIF(LOWER(BTRIM(r.service_name)), ''),
 				CASE WHEN NOT COALESCE(b.service_guessed, false) THEN NULLIF(LOWER(BTRIM(b.service)), '') END,

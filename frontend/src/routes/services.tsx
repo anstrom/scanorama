@@ -23,6 +23,7 @@ import {
   Th,
 } from "../components/data-table";
 import type { SortOrder } from "../components/sort-header";
+import { hostDisplayName } from "../lib/identity-sources";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn, formatAbsoluteTime, formatRelativeTime } from "../lib/utils";
 import { ExportButton } from "../components/export-button";
@@ -165,8 +166,8 @@ function ServiceHostsPanel({ group, scope }: { group: ServiceGroup; scope: Scope
                 >
                   {h.ip_address}
                 </Link>
-                {h.hostname && (
-                  <span className="ml-2 text-text-secondary">{h.hostname}</span>
+                {hostDisplayName(h) && (
+                  <span className="ml-2 text-text-secondary">{hostDisplayName(h)}</span>
                 )}
                 {h.status && h.status !== "up" && (
                   <span className="ml-2 text-text-muted">({h.status})</span>

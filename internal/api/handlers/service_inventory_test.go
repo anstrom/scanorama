@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // mockServiceInventoryStore wires only the methods a test case needs; an
@@ -48,7 +49,8 @@ func (m *mockServiceInventoryStore) GetServiceSummary(
 
 // serveServices routes url through a router that mirrors setupServiceRoutes.
 func serveServices(store ServiceInventoryStore, url string) *httptest.ResponseRecorder {
-	h := NewServiceInventoryHandler(store, createTestLogger())
+	h := NewServiceInventoryHandler(store, createTestLogger()).
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}))
 	r := mux.NewRouter()
 	r.HandleFunc("/api/v1/services/summary", h.GetServiceSummary).Methods("GET")
 	r.HandleFunc("/api/v1/services/hosts", h.ListServiceHosts).Methods("GET")
@@ -234,6 +236,37 @@ func TestServiceInventory_ListServiceHosts_OK(t *testing.T) {
 	pagination, ok := raw["pagination"].(map[string]any)
 	require.True(t, ok)
 	assert.EqualValues(t, 1, pagination["total_items"])
+}
+
+func TestServiceInventory_ListServiceHosts_DisplayName(t *testing.T) {
+	hostID := uuid.New()
+	store := &mockServiceInventoryStore{
+		listServiceHostsFn: func(context.Context, *db.ServiceHostFilters, int, int) ([]db.ServiceHost, int64, error) {
+			return []db.ServiceHost{
+				{HostID: hostID, IPAddress: "192.0.2.10", Hostname: "old.example.test", Port: 80},
+				{HostID: hostID, IPAddress: "192.0.2.10", Hostname: "old.example.test", Port: 8080},
+			}, 2, nil
+		},
+	}
+	serve := func(names stubHostIdentities) *httptest.ResponseRecorder {
+		h := NewServiceInventoryHandler(store, createTestLogger()).WithHostNames(services.NewHostNamer(names))
+		w := httptest.NewRecorder()
+		h.ListServiceHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/services/hosts?service=http", http.NoBody))
+		return w
+	}
+
+	w := serve(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(hostID)}})
+	require.Equal(t, http.StatusOK, w.Code)
+	rows, ok := decodeRaw(t, w)["data"].([]any)
+	require.True(t, ok)
+	require.Len(t, rows, 2)
+	for _, row := range rows {
+		assertPTRNamed(t, row)
+	}
+
+	w = serve(stubHostIdentities{err: fmt.Errorf("connection refused")})
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Contains(t, decodeRaw(t, w)["message"], "failed to name service hosts")
 }
 
 func TestServiceInventory_ListServiceHosts_OmittedProductMatchesAny(t *testing.T) {

@@ -494,7 +494,8 @@ func (s *Server) setupWebhookRoutes(api *mux.Router, h *apihandlers.WebhookHandl
 
 // setupServiceRoutes registers the service inventory endpoints.
 func (s *Server) setupServiceRoutes(api *mux.Router) {
-	h := apihandlers.NewServiceInventoryHandler(db.NewServiceInventoryRepository(s.database), s.logger)
+	h := apihandlers.NewServiceInventoryHandler(db.NewServiceInventoryRepository(s.database), s.logger).
+		WithHostNames(s.deps.hostNames)
 	api.HandleFunc("/services/summary", h.GetServiceSummary).Methods("GET")
 	api.HandleFunc("/services/export", h.ExportServices).Methods("GET")
 	api.HandleFunc("/services/hosts", h.ListServiceHosts).Methods("GET")

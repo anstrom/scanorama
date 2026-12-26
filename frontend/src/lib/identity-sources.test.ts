@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { identitySourceLabel } from "./identity-sources";
+import { hostDisplayName, identitySourceLabel } from "./identity-sources";
 import type { components } from "../api/types";
 
 type Source = NonNullable<components["schemas"]["handlers.HostResponse"]["display_name_source"]>;
@@ -24,5 +24,20 @@ describe("identitySourceLabel", () => {
 
   it.each(["other", "constructor", "__proto__"])("shows a source it does not know as it is: %s", (source) => {
     expect(identitySourceLabel(source)).toBe(source);
+  });
+});
+
+describe("hostDisplayName", () => {
+  it("is the display name", () => {
+    expect(hostDisplayName({ display_name: "nas.example.test", display_name_source: "ptr" })).toBe("nas.example.test");
+  });
+
+  it("is undefined when the address stands in for a name", () => {
+    expect(hostDisplayName({ display_name: "192.0.2.12", display_name_source: "ip" })).toBeUndefined();
+  });
+
+  it("is undefined without a display name", () => {
+    expect(hostDisplayName({})).toBeUndefined();
+    expect(hostDisplayName({ display_name: "" })).toBeUndefined();
   });
 });

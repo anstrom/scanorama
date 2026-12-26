@@ -2758,6 +2758,7 @@ export interface paths {
          * @description Returns the open ports that run a service, with host, product, version and banner.
          *     product and version match exactly; pass them empty (product=) to select the
          *     ports without a detected product or version, or leave them out to match any.
+         *     display_name is the host's name as in the host list, hostname its stored hostname.
          */
         get: operations["listServiceHosts"];
         put?: never;
@@ -3687,8 +3688,20 @@ export interface components {
         };
         "db.ServiceHost": {
             banner?: string;
+            /**
+             * @description DisplayName is the winning name chosen by the identity resolver, as in
+             *     the host list. A host without a usable name has its IP address here.
+             */
+            display_name?: string;
+            /**
+             * @description DisplayNameSource says where DisplayName came from; ip when the address
+             *     stands in for a name.
+             * @enum {string}
+             */
+            display_name_source?: "custom" | "manual" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "hostname" | "ip";
             first_seen?: string;
             host_id?: string;
+            /** @description Hostname is the stored hostname, which may not be the display name. */
             hostname?: string;
             ip_address?: string;
             last_seen?: string;
