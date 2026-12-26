@@ -108,6 +108,7 @@ func NewProfileHandler(service ProfileServicer, logger *slog.Logger, metricsMana
 type NewProfileRequest struct {
 	ProfileRequest
 	// Name is required, and at most 100 characters as the ID is made from it.
+	// It cannot be "." or "..", or contain /, \, ?, #, % or control characters.
 	Name string `json:"name" validate:"required,min=1" maxLength:"100"`
 }
 
@@ -692,7 +693,7 @@ func validateNewProfileName(name string) error {
 	if utf8.RuneCountInString(name) > maxProfileIDLength {
 		return fmt.Errorf("profile name too long (max %d characters)", maxProfileIDLength)
 	}
-	return nil
+	return db.CheckNewProfileName(name)
 }
 
 func (h *ProfileHandler) validateBasicProfileFields(req *ProfileRequest) error {
@@ -1054,5 +1055,6 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 // CloneProfileRequest names the copy made by POST /profiles/{id}/clone.
 type CloneProfileRequest struct {
 	// Name is at most 100 characters, as the copy's ID is made from it.
+	// It cannot be "." or "..", or contain /, \, ?, #, % or control characters.
 	Name string `json:"name" validate:"required" maxLength:"100"`
 }
