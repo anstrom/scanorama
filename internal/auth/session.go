@@ -109,7 +109,7 @@ type SessionInfo struct {
 
 // KeyValidator validates database API keys (implemented by APIKeyRepository).
 type KeyValidator interface {
-	ValidateAPIKey(apiKey string) (*APIKeyInfo, error)
+	ValidateAPIKey(ctx context.Context, apiKey string) (*APIKeyInfo, error)
 }
 
 // SessionStore persists web UI sessions (implemented by SessionRepository).
@@ -212,21 +212,26 @@ func (a *Authenticator) WithOIDCIssuer(issuer string) *Authenticator {
 func (a *Authenticator) Enabled() bool { return a.enabled }
 
 // ValidateKey checks an API key against database keys first, then config keys.
-func (a *Authenticator) ValidateKey(apiKey string) (Credential, bool) {
+// It returns ErrInvalidCredentials when the key is not valid, and the error of
+// ctx when that ended before the database keys were checked.
+func (a *Authenticator) ValidateKey(ctx context.Context, apiKey string) (Credential, error) {
 	if apiKey == "" {
-		return Credential{}, false
+		return Credential{}, ErrInvalidCredentials
 	}
 	if a.keys != nil {
-		if info, err := a.keys.ValidateAPIKey(apiKey); err == nil {
-			return Credential{APIKey: info}, true
+		if info, err := a.keys.ValidateAPIKey(ctx, apiKey); err == nil {
+			return Credential{APIKey: info}, nil
 		}
 	}
 	for _, k := range a.configKeys {
 		if subtle.ConstantTimeCompare([]byte(k.key), []byte(apiKey)) == 1 {
-			return Credential{ConfigKeyHash: k.id}, true
+			return Credential{ConfigKeyHash: k.id}, nil
 		}
 	}
-	return Credential{}, false
+	if err := ctx.Err(); err != nil {
+		return Credential{}, fmt.Errorf("validate API key: %w", err)
+	}
+	return Credential{}, ErrInvalidCredentials
 }
 
 // Login validates apiKey and creates a session lasting ttl. It returns the
@@ -235,9 +240,9 @@ func (a *Authenticator) Login(ctx context.Context, apiKey string, ttl time.Durat
 	if a.sessions == nil {
 		return "", time.Time{}, ErrSessionsUnavailable
 	}
-	cred, ok := a.ValidateKey(apiKey)
-	if !ok {
-		return "", time.Time{}, ErrInvalidCredentials
+	cred, err := a.ValidateKey(ctx, apiKey)
+	if err != nil {
+		return "", time.Time{}, err
 	}
 	if cred.APIKey == nil && cred.ConfigKeyHash == "" {
 		return "", time.Time{}, fmt.Errorf("config key cannot start web sessions")

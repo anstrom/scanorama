@@ -128,15 +128,19 @@ func ValidateAPIKey(apiKey, storedHash string) bool {
 	if apiKey == "" || storedHash == "" {
 		return false
 	}
+	return compareAPIKey(apiKey, storedHash) == nil
+}
 
+// compareAPIKey compares apiKey with a bcrypt hash. It returns nil on a match,
+// bcrypt.ErrMismatchedHashAndPassword when the comparison ran without one, and
+// another error when the hash is malformed and nothing was compared.
+func compareAPIKey(apiKey, storedHash string) error {
 	// Apply the same pre-processing as HashAPIKey for consistency.
 	keyBytes := []byte(apiKey)
 	if len(keyBytes) > BcryptMaxInputLength {
 		keyBytes = keyBytes[:BcryptMaxInputLength]
 	}
-
-	err := bcrypt.CompareHashAndPassword([]byte(storedHash), keyBytes)
-	return err == nil
+	return bcrypt.CompareHashAndPassword([]byte(storedHash), keyBytes)
 }
 
 // IsValidAPIKeyFormat checks if an API key has the correct format

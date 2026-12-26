@@ -7,13 +7,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -27,15 +30,29 @@ const (
 	statsKeyUsedKeys     = "used_keys"
 )
 
+// generatedKeyPrefix matches the key_prefix CreateDisplayPrefix derives from a
+// key made by GenerateAPIKey (lowercase base32).
+var generatedKeyPrefix = regexp.MustCompile(`^` + APIKeyPrefix + `_[a-z2-7]{8}\.{3}$`)
+
+// bcryptBodyLength is the length of the encoded salt and digest in a bcrypt hash.
+const bcryptBodyLength = 53
+
+// paddingHash is a well-formed bcrypt hash of cost BcryptCost with an all-zero
+// salt and digest. No key matches it; comparing with it only takes the time.
+var paddingHash = fmt.Sprintf("$2a$%02d$%s", BcryptCost, strings.Repeat(".", bcryptBodyLength))
+
 // APIKeyRepository provides database operations for API keys
 type APIKeyRepository struct {
 	db *db.DB
+	// compare is compareAPIKey, except in tests.
+	compare func(apiKey, storedHash string) error
 }
 
 // NewAPIKeyRepository creates a new API key repository
 func NewAPIKeyRepository(database *db.DB) *APIKeyRepository {
 	return &APIKeyRepository{
-		db: database,
+		db:      database,
+		compare: compareAPIKey,
 	}
 }
 
@@ -305,12 +322,67 @@ func (r *APIKeyRepository) RevokeAPIKey(keyID string) error {
 	return nil
 }
 
-// ValidateAPIKey checks if an API key is valid for authentication
-func (r *APIKeyRepository) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
+// storedAPIKey is an api_keys row as read for validation.
+type storedAPIKey struct {
+	info        APIKeyInfo
+	hash        string
+	permissions []byte
+}
+
+// hasGeneratedForm reports whether the row has the prefix and hash cost that
+// CreateAPIKey writes, so that its key can be found by prefix. Rows written
+// another way may have a prefix that does not follow from their key.
+func (k *storedAPIKey) hasGeneratedForm() bool {
+	cost, err := bcrypt.Cost([]byte(k.hash))
+	return err == nil && cost == BcryptCost && generatedKeyPrefix.MatchString(k.info.KeyPrefix)
+}
+
+// ValidateAPIKey checks if an API key is valid for authentication. It stops
+// when ctx ends; the error then does not say whether the key is valid.
+func (r *APIKeyRepository) ValidateAPIKey(ctx context.Context, apiKey string) (*APIKeyInfo, error) {
 	if !IsValidAPIKeyFormat(apiKey) {
 		return nil, fmt.Errorf("invalid API key format")
 	}
 
+	// The rows are closed before the first comparison: bcrypt is slow, and the
+	// connection must not stay checked out for it.
+	keys, scanErr, err := r.loadActiveKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := r.matchKey(ctx, apiKey, keys)
+	if err != nil {
+		return nil, err
+	}
+	if key == nil {
+		// If rows were skipped, the key may have been one of them, so report
+		// the scan failure instead of a plain mismatch.
+		if scanErr != nil {
+			return nil, fmt.Errorf("failed to scan API key for validation: %w", scanErr)
+		}
+		return nil, fmt.Errorf("invalid API key")
+	}
+
+	if len(key.permissions) > 0 {
+		if err := json.Unmarshal(key.permissions, &key.info.Permissions); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal permissions: %w", err)
+		}
+	} else {
+		key.info.Permissions = make(map[string]interface{})
+	}
+
+	// Update last used timestamp asynchronously to avoid slowing down auth. The
+	// key was used even if the client leaves now, so this does not end with ctx.
+	go r.updateLastUsed(key.info.ID)
+
+	return &key.info, nil
+}
+
+// loadActiveKeys reads the keys that are active and not expired. A row that
+// fails to scan is skipped rather than aborting validation: one malformed key
+// must not lock out every other API client. scanErr is the first such failure.
+func (r *APIKeyRepository) loadActiveKeys(ctx context.Context) (keys []storedAPIKey, scanErr, err error) {
 	query := `
 		SELECT id, name, key_prefix, key_hash, created_at, updated_at,
 		       last_used_at, expires_at, is_active, usage_count,
@@ -319,26 +391,21 @@ func (r *APIKeyRepository) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
 		WHERE is_active = true
 		AND (expires_at IS NULL OR expires_at > $1)`
 
-	rows, err := r.db.Query(query, time.Now().UTC())
+	rows, err := r.db.QueryContext(ctx, query, time.Now().UTC())
 	if err != nil {
-		return nil, fmt.Errorf("failed to query API keys for validation: %w", err)
+		return nil, nil, fmt.Errorf("failed to query API keys for validation: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	// A row that fails to scan is skipped rather than aborting validation:
-	// one malformed key must not lock out every other API client.
-	var scanErr error
 	for rows.Next() {
-		var key APIKeyInfo
-		var keyHash string
-		var permissionsJSON []byte
+		var key storedAPIKey
 		var notes sql.NullString
 
 		err := rows.Scan(
-			&key.ID, &key.Name, &key.KeyPrefix, &keyHash,
-			&key.CreatedAt, &key.UpdatedAt, &key.LastUsedAt,
-			&key.ExpiresAt, &key.IsActive, &key.UsageCount,
-			&permissionsJSON, &key.CreatedBy, &notes,
+			&key.info.ID, &key.info.Name, &key.info.KeyPrefix, &key.hash,
+			&key.info.CreatedAt, &key.info.UpdatedAt, &key.info.LastUsedAt,
+			&key.info.ExpiresAt, &key.info.IsActive, &key.info.UsageCount,
+			&key.permissions, &key.info.CreatedBy, &notes,
 		)
 		if err != nil {
 			logging.Warn("skipping API key row that failed to scan during validation", "error", err)
@@ -347,37 +414,74 @@ func (r *APIKeyRepository) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
 			}
 			continue
 		}
-		key.Notes = notes.String
-
-		// Check if this key matches the provided API key
-		if ValidateAPIKey(apiKey, keyHash) {
-			// Unmarshal permissions
-			if len(permissionsJSON) > 0 {
-				if err := json.Unmarshal(permissionsJSON, &key.Permissions); err != nil {
-					return nil, fmt.Errorf("failed to unmarshal permissions: %w", err)
-				}
-			} else {
-				key.Permissions = make(map[string]interface{})
-			}
-
-			// Update last used timestamp asynchronously to avoid slowing down auth
-			go r.updateLastUsed(key.ID)
-
-			return &key, nil
-		}
+		key.info.Notes = notes.String
+		keys = append(keys, key)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("error during API key validation: %w", err)
+		return nil, nil, fmt.Errorf("error during API key validation: %w", err)
+	}
+	return keys, scanErr, nil
+}
+
+// matchKey returns the entry of keys that apiKey belongs to, or nil if there is
+// none. It compares apiKey with the keys that share its prefix and with those
+// whose prefix cannot be relied on (see hasGeneratedForm).
+//
+// Every lookup without a match performs the same number of comparisons: those
+// with a shared prefix are padded to the size of the largest group of keys with
+// one prefix.
+func (r *APIKeyRepository) matchKey(
+	ctx context.Context, apiKey string, keys []storedAPIKey,
+) (*storedAPIKey, error) {
+	prefix := CreateDisplayPrefix(apiKey)
+	var samePrefix, anyPrefix []*storedAPIKey
+	groupSizes := make(map[string]int)
+	padding := 0
+	for i := range keys {
+		key := &keys[i]
+		if !key.hasGeneratedForm() {
+			anyPrefix = append(anyPrefix, key)
+			continue
+		}
+		groupSizes[key.info.KeyPrefix]++
+		padding = max(padding, groupSizes[key.info.KeyPrefix])
+		if key.info.KeyPrefix == prefix {
+			samePrefix = append(samePrefix, key)
+		}
 	}
 
-	// No key matched. If rows were skipped, the key may have been one of them,
-	// so report the scan failure instead of a plain mismatch.
-	if scanErr != nil {
-		return nil, fmt.Errorf("failed to scan API key for validation: %w", scanErr)
+	for _, key := range samePrefix {
+		err := r.compareKey(ctx, apiKey, key.hash)
+		if err == nil {
+			return key, nil
+		}
+		// A malformed hash fails without a comparison and keeps its padding.
+		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+			padding--
+		}
+	}
+	for _, key := range anyPrefix {
+		if r.compareKey(ctx, apiKey, key.hash) == nil {
+			return key, nil
+		}
+	}
+	for range padding {
+		_ = r.compareKey(ctx, apiKey, paddingHash)
 	}
 
-	return nil, fmt.Errorf("invalid API key")
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("API key validation stopped: %w", err)
+	}
+	return nil, nil
+}
+
+// compareKey compares apiKey with hash unless ctx has ended.
+func (r *APIKeyRepository) compareKey(ctx context.Context, apiKey, hash string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return r.compare(apiKey, hash)
 }
 
 // updateLastUsed updates the last_used_at timestamp and usage count

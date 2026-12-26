@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -267,6 +268,23 @@ func TestAuthSession_CreateSession(t *testing.T) {
 			assert.NotEmpty(t, decodeRaw(t, w)["message"])
 		})
 	}
+
+	t.Run("client gone", func(t *testing.T) {
+		h := NewAuthSessionHandler(&mockSessionAuthenticator{
+			enabled: true,
+			loginFn: func(ctx context.Context, _ string, _ time.Duration) (string, time.Time, error) {
+				return "", time.Time{}, fmt.Errorf("validate API key: %w", ctx.Err())
+			},
+		}, createTestLogger())
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session",
+			strings.NewReader(`{"api_key":"sk_good"}`)).WithContext(ctx)
+		w := httptest.NewRecorder()
+		h.CreateSession(w, req)
+		assert.Equal(t, statusClientClosedRequest, w.Code)
+		assert.Nil(t, sessionCookieFrom(w))
+	})
 
 	t.Run("auth disabled", func(t *testing.T) {
 		h := NewAuthSessionHandler(&mockSessionAuthenticator{}, createTestLogger())
