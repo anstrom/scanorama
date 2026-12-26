@@ -715,16 +715,30 @@ func mergeHostScalarFields(
 			product_confirmed_at = CASE WHEN t.product_confirmation_status IS NULL
 				THEN s.product_confirmed_at ELSE t.product_confirmed_at END
 		FROM (
-			-- The source's value wins when the target has none, or when only the
-			-- source's was set or confirmed by a user.
+			-- The source's value wins when only the source's was set or confirmed
+			-- by a user, or when neither was and the source's says more. On a tie
+			-- the target keeps its own.
+			WITH known AS (
+				SELECT id,
+					COALESCE(os_source IN ('manual', 'confirmed'), FALSE) AS os_by_user,
+					COALESCE(device_type_source IN ('manual', 'confirmed'), FALSE) AS type_by_user,
+					-- nmap can match a name without a class, which gives no family.
+					CASE WHEN os_family <> '' THEN 4
+						WHEN os_name <> '' THEN 3
+						WHEN os_version <> '' THEN 2
+						WHEN os_details NOT IN ('{}', '[]', 'null') THEN 1
+						ELSE 0 END AS os_rank,
+					CASE WHEN device_type NOT IN ('', 'unknown') THEN 3
+						WHEN device_type = 'unknown'
+							AND device_type_evidence NOT IN ('[]', '{}', 'null') THEN 2
+						WHEN device_type = 'unknown' THEN 1
+						ELSE 0 END AS type_rank
+				FROM hosts WHERE id IN ($1, $2)
+			)
 			SELECT src.*,
-				(dst.os_source IN ('manual', 'confirmed')) IS NOT TRUE
-					AND (COALESCE(dst.os_family, '') = ''
-						OR src.os_source IN ('manual', 'confirmed')) AS os_wins,
-				(dst.device_type_source IN ('manual', 'confirmed')) IS NOT TRUE
-					AND (COALESCE(dst.device_type, '') IN ('', 'unknown')
-						OR src.device_type_source IN ('manual', 'confirmed')) AS type_wins
-			FROM hosts src JOIN hosts dst ON dst.id = $1
+				NOT dk.os_by_user AND (sk.os_by_user OR sk.os_rank > dk.os_rank) AS os_wins,
+				NOT dk.type_by_user AND (sk.type_by_user OR sk.type_rank > dk.type_rank) AS type_wins
+			FROM hosts src JOIN known sk ON sk.id = src.id JOIN known dk ON dk.id = $1
 			WHERE src.id = $2
 		) s
 		WHERE t.id = $1`

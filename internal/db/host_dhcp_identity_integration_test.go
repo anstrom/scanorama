@@ -149,26 +149,38 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 
 // #1774: a merge keeps the OS and device type a user set or confirmed,
 // whichever host has them, over detected ones. The target's win when both hosts
-// have such a value, or neither has.
+// have such a value. When neither has, the values that say more win, and on a
+// tie the target's.
 func TestMergeHosts_KeepsUserDecidedOSAndDeviceType(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
 	repo := NewHostRepository(database)
 
 	const (
-		// The source columns are NULL on a host never scanned with OS detection.
+		// Every OS column is NULL on a host never scanned with OS detection.
 		noValues = `os_source = NULL`
 		detected = `os_family = 'Linux', os_name = 'Linux 4.x', os_version = '4.X', os_confidence = 90,
+			os_method = 'nmap', os_detected_at = '2026-01-02T03:04:05Z',
 			os_details = '{"name": "Linux 4.x"}', device_type = 'server', device_type_source = 'inferred',
 			device_type_confidence = 60, device_type_evidence = '[{"source": "os"}]'`
 		manual = `os_family = 'BSD', os_name = 'pfSense', os_source = 'manual',
 			os_details = '{"manual_reason": "web UI"}', device_type = 'firewall', device_type_source = 'manual',
 			device_type_evidence = '[{"source": "manual_reason"}]'`
 		confirmed = `os_family = 'Embedded', os_name = 'RouterOS', os_version = '7', os_source = 'confirmed',
+			os_method = 'smb', os_detected_at = '2026-02-03T04:05:06Z',
 			os_details = '{"accuracy": 98}', device_type = 'router', device_type_source = 'confirmed',
 			device_type_evidence = '[{"source": "snmp"}]'`
 		manualUnknown   = `device_type = 'unknown', device_type_source = 'manual'`
-		inferredUnknown = `device_type = 'unknown', device_type_source = 'inferred'`
+		inferredUnknown = `device_type = 'unknown', device_type_source = 'inferred',
+			device_type_confidence = 10, device_type_evidence = '[{"source": "vendor"}]'`
+		// A match without a class has no family; older versions stored it empty.
+		nameOnly = `os_name = 'Unknown device', os_confidence = 90, os_method = 'nmap',
+			os_detected_at = '2026-03-04T05:06:07Z', os_details = '{"name": "Unknown device"}'`
+		nameOnlyEmpty = nameOnly + `, os_family = '', os_version = ''`
+		emptyOS       = `os_family = '', os_name = '', os_version = ''`
+		versionOnly   = `os_version = '24.04'`
+		detailsOnly   = `os_details = '{"open_and_closed_tcp": true}'`
+		bareUnknown   = `device_type = 'unknown', device_type_source = 'inferred'`
 	)
 	// Every column that moves with the OS or the device type.
 	read := func(t *testing.T, id uuid.UUID) (os, deviceType string) {
@@ -198,6 +210,29 @@ func TestMergeHosts_KeepsUserDecidedOSAndDeviceType(t *testing.T) {
 		{"manual unknown type over inferred type", detected, manualUnknown, false, true},
 		{"inferred type under manual unknown target", manualUnknown, detected, true, false},
 		{"inferred type over inferred unknown target", inferredUnknown, detected, true, true},
+		{"inferred unknown target over empty source", inferredUnknown, noValues, false, false},
+		{"inferred unknown source over empty target", noValues, inferredUnknown, false, true},
+		{"manual source over empty target", noValues, manual, true, true},
+		{"name without a family over empty source", nameOnly, noValues, false, false},
+		{"name with an empty family over empty source", nameOnlyEmpty, noValues, false, false},
+		{"name with an empty family over source with empty strings", nameOnlyEmpty, emptyOS, false, false},
+		{"detected source over name without a family", nameOnly, detected, true, true},
+		{"name without a family over name without a family", nameOnly, `os_name = 'Other device'`, false, false},
+		{"manual source over name without a family", nameOnly, manual, true, true},
+		{"source name without a family over empty target", noValues, nameOnly, true, false},
+		{"source name with an empty family over target with empty strings", emptyOS, nameOnlyEmpty, true, false},
+		{"detected target over source name without a family", detected, nameOnly, false, false},
+		{"version alone over empty target", noValues, versionOnly, true, false},
+		{"version alone over empty source", versionOnly, noValues, false, false},
+		{"name without a family over version alone", versionOnly, nameOnly, true, false},
+		{"details alone over empty target", noValues, detailsOnly, true, false},
+		{"version alone over details alone", versionOnly, detailsOnly, false, false},
+		{"unknown type with evidence over one without", bareUnknown, inferredUnknown, false, true},
+		{"unknown type with evidence kept", inferredUnknown, bareUnknown, false, false},
+		{"unknown type with evidence over one with empty evidence", bareUnknown + `, device_type_evidence = 'null'`,
+			inferredUnknown, false, true},
+		{"unknown type without evidence over empty target", noValues, bareUnknown, false, true},
+		{"empty details over empty target", noValues, `os_details = '{}'`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := addProductTestHost(t, database, "192.0.2.242")
