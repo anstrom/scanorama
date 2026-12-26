@@ -9,6 +9,7 @@ import {
   ScanLine,
   SlidersHorizontal,
   RefreshCw,
+  ListChecks,
 } from "lucide-react";
 import {
   DataTable,
@@ -40,7 +41,6 @@ import { useUrlText } from "../lib/url-state";
 import { countSummary, describeGroupAdd, formatRelativeTime } from "../lib/utils";
 import { cn } from "../lib/utils";
 import { ColumnToggle } from "../components/column-toggle";
-import type { ColumnDef } from "../components/column-toggle";
 import { ExportButton } from "../components/export-button";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
 import { FilterBuilder } from "../components/filter-builder";
@@ -80,29 +80,15 @@ import {
 import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { BulkActionBar } from "./hosts/bulk-bar";
 import { FilterChip } from "./hosts/filter-chip";
+import { HOST_COLUMNS } from "./hosts/columns";
+import { CoveragePanel } from "./hosts/coverage-panel";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
 import { HostnameCell } from "./hosts/hostname-cell";
+import { ToolbarToggle } from "./hosts/toolbar-toggle";
 import { useHostPermissions } from "./hosts/use-host-permissions";
 
 type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
-
-const HOST_COLUMNS: ColumnDef[] = [
-  { key: "ip", label: "IP Address", alwaysVisible: true },
-  { key: "hostname", label: "Name" },
-  { key: "status", label: "Status", alwaysVisible: true },
-  { key: "device_type", label: "Type" },
-  { key: "confidence", label: "Confidence" },
-  { key: "speed", label: "Avg RTT" },
-  { key: "portTime", label: "Time/port", defaultVisible: false },
-  { key: "os", label: "OS" },
-  { key: "mac", label: "MAC Address" },
-  { key: "vendor", label: "Vendor" },
-  { key: "ports", label: "Open Ports" },
-  { key: "tags", label: "Tags" },
-  { key: "last_seen", label: "Last Seen" },
-  { key: "scans", label: "Scans" },
-];
 
 export function HostsPage() {
   // The list's filters, sort, page and the open host live in the URL (see
@@ -350,6 +336,8 @@ export function HostsPage() {
     [updateSearch],
   );
 
+  const showCoverage = search.view === "coverage";
+
   const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
     items: hosts,
     onActivate: openHost,
@@ -544,26 +532,28 @@ export function HostsPage() {
               and would be cut off at the start of a row. */}
           <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
             {/* Advanced filter toggle */}
-            <button
-              type="button"
-              aria-label="Advanced filter"
-              aria-pressed={showFilterBuilder}
+            <ToolbarToggle
+              name="Advanced filter"
+              label="Filter"
+              icon={SlidersHorizontal}
+              pressed={showFilterBuilder}
+              active={showFilterBuilder || activeFilter !== null}
               onClick={() => setShowFilterBuilder((s) => !s)}
-              className={cn(
-                "flex items-center gap-1 h-7 px-2 rounded border text-xs transition-colors",
-                showFilterBuilder || activeFilter
-                  ? "border-accent text-accent bg-accent/10"
-                  : "border-border text-text-muted hover:text-text-primary hover:bg-surface-raised",
-              )}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Filter</span>
               {activeFilter && (
                 <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-action text-on-action text-[10px] font-bold leading-none">
                   {activeFilter.conditions.length}
                 </span>
               )}
-            </button>
+            </ToolbarToggle>
+            <ToolbarToggle
+              name="Coverage"
+              label="Coverage"
+              icon={ListChecks}
+              pressed={showCoverage}
+              title="Show how many hosts lack a name, OS, device type or MAC address"
+              onClick={() => void updateSearch({ view: showCoverage ? undefined : "coverage" })}
+            />
 
             {canScan && (
               <Button
@@ -594,6 +584,15 @@ export function HostsPage() {
             />
           </div>
         </div>
+
+        {showCoverage && (
+          <CoveragePanel
+            filters={filterParams}
+            activeFilter={activeFilter}
+            enabled={!awaitingGroupId}
+            onFilter={handleApplyFilter}
+          />
+        )}
 
         {/* Set by links from the address map */}
         {search.net && (

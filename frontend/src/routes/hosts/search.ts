@@ -41,7 +41,8 @@ export const DEFAULT_HOST_PAGE_SIZE = HOST_PAGE_SIZES[0];
  * Search params of /hosts. Short keys, and only non-default values appear:
  * q (search text), status, os, type (device type), vendor, class
  * (classification), net (IP address or network in CIDR notation), sort, order,
- * page, size, filter (advanced expression), hostId (open host) and certPort.
+ * page, size, filter (advanced expression), view ("coverage" shows the coverage
+ * panel), hostId (open host) and certPort.
  * Invalid values fall back to the default.
  */
 export const hostsSearchSchema = z.object({
@@ -49,6 +50,7 @@ export const hostsSearchSchema = z.object({
   certPort: z.number().int().min(1).max(65535).optional().catch(undefined),
   // Links are untrusted: anything that is not a well-formed filter is dropped.
   filter: z.string().refine((f) => parseFilterParam(f) !== null).optional().catch(undefined),
+  view: enumParam(["coverage"] as const),
   q: textParam,
   status: enumParam(HOST_STATUSES),
   os: textParam,

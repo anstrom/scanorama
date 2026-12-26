@@ -5,7 +5,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { createUrlState } from "../test/url-state";
 import { HostsPage } from "./hosts";
-import { serializeFilter } from "../lib/filter-expr";
+import { useHostCoverage } from "../api/hooks/use-host-coverage";
+import { hostsFilter, serializeFilter, type FilterExpr } from "../lib/filter-expr";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useHostAlertRules } from "../api/hooks/use-alerts";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
@@ -50,6 +51,13 @@ vi.mock("../api/hooks/use-hosts", () => ({
     isPending: false,
   })),
   useReclassifyAllDeviceTypes: vi.fn(),
+}));
+
+vi.mock("../api/hooks/use-host-coverage", () => ({
+  useHostCoverage: vi.fn(() => ({
+    isError: false,
+    data: { total: 58, missing: { name: 24, os: 9, device_type: 30, mac: 5 }, knowledge_score: {} },
+  })),
 }));
 
 vi.mock("../api/hooks/use-dashboard", () => ({
@@ -992,6 +1000,41 @@ describe("HostsPage URL state", () => {
         screen.queryByRole("button", { name: /^scan selected/i }),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("HostsPage coverage", () => {
+  const missingOS = { field: "missing", cmp: "is", value: "os" } as const;
+
+  it("opens from the toolbar and filters the list, counting under the list's filters", async () => {
+    urlState.reset({ status: "up" });
+    render(<HostsPage />);
+    expect(useHostCoverage).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
+    expect(urlState.search).toEqual({ view: "coverage", status: "up" });
+    expect(useHostCoverage).toHaveBeenCalledWith({ status: "up" }, true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Missing OS: 9 of 58 hosts" }));
+    expect(urlState.search).toEqual({ view: "coverage", status: "up", filter: hostsFilter(missingOS) });
+    const filter = JSON.stringify({ op: "AND", conditions: [missingOS] });
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ status: "up", filter }));
+    expect(useHostCoverage).toHaveBeenLastCalledWith({ status: "up", filter }, true);
+
+    await userEvent.click(screen.getByRole("button", { name: /^Missing OS/ }));
+    expect(urlState.search).toEqual({ view: "coverage", status: "up" });
+  });
+
+  it("keeps the filter when it has no room for another condition", async () => {
+    const conditions: FilterExpr[] = Array.from({ length: 20 }, (_, i) => ({
+      field: "open_port", cmp: "is_not", value: String(i + 1),
+    }));
+    const filter = serializeFilter({ op: "AND", conditions });
+    urlState.reset({ view: "coverage", filter });
+    render(<HostsPage />);
+    await userEvent.click(screen.getByRole("button", { name: /^Missing OS/ }));
+    expect(urlState.search.filter).toBe(filter);
+    expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining("too large"));
   });
 });
 

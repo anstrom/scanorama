@@ -590,4 +590,32 @@ describe("FilterBuilder — operator options by field type", () => {
       localStorage.clear();
     });
   });
+
+  describe("groups deeper than the builder adds", () => {
+    const vendor = { field: "vendor", cmp: "contains", value: "X" } as const;
+    const up = { field: "status", cmp: "is", value: "up" } as const;
+    const nested: FilterGroup = {
+      op: "AND",
+      conditions: [{ op: "OR", conditions: [up, { op: "AND", conditions: [vendor] }] }],
+    };
+
+    it("shows their conditions", () => {
+      render(<FilterBuilder value={nested} onApply={vi.fn()} />);
+      expect(screen.getAllByRole("combobox", { name: "Filter field" })).toHaveLength(2);
+      expect(screen.getByDisplayValue("X")).toBeInTheDocument();
+    });
+
+    it("removes a group together with a parent it was alone in", async () => {
+      const onApply = vi.fn();
+      const user = userEvent.setup();
+      const alone: FilterGroup = {
+        op: "AND",
+        conditions: [up, { op: "OR", conditions: [{ op: "AND", conditions: [vendor] }] }],
+      };
+      render(<FilterBuilder value={alone} onApply={onApply} />);
+      await user.click(screen.getAllByRole("button", { name: "Remove group" })[1]!);
+      await user.click(screen.getByRole("button", { name: "Apply filter" }));
+      expect(onApply).toHaveBeenCalledWith({ op: "AND", conditions: [up] });
+    });
+  });
 });
