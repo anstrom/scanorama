@@ -56,6 +56,7 @@ func bindScanOwners(result *ScanResult, selected map[string]uuid.UUID) {
 	for i := range result.Hosts {
 		host := &result.Hosts[i]
 		host.ownershipSnapshot = result.ownershipSnapshot
+		host.remote = result.remote
 		host.selectedHost = owners[net.ParseIP(host.Address).String()]
 	}
 }

@@ -256,6 +256,8 @@ type ScanResult struct {
 	// set when that job is first built.
 	adhocJobID        uuid.UUID
 	ownershipSnapshot string
+	// remote says another machine ran the scan (see db.HostRepository.ForRemoteScan).
+	remote bool
 }
 
 // NewScanResult creates a new scan result with the current time as start time.
@@ -320,6 +322,8 @@ type Host struct {
 	answeredAt        time.Time
 	ownershipSnapshot string
 	selectedHost      uuid.UUID
+	// remote says another machine ran the scan, copied from the ScanResult.
+	remote bool
 	// ScanDurationMs is the wall-clock milliseconds nmap spent scanning this
 	// host, derived from the per-host start/end timestamps in the XML output.
 	// Nil when nmap did not report per-host timing (e.g. the host was down).
