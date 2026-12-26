@@ -494,9 +494,66 @@ describe("useScanResults", () => {
     expect(mockGet).toHaveBeenCalledWith("/scans/{scanId}/results", {
       params: { path: { scanId: "scan-1" }, query: { page: 2, page_size: 100, state: "open" } },
     });
-    const cached = queryClient.getQueryData(["scans", "results", "scan-1", 2, 100, "open"]);
+    const cached = queryClient.getQueryData(["scans", "results", "scan-1", 2, 100, "open", "final"]);
     expect(cached).toBeDefined();
-    expect(queryClient.getQueryData(["scans", "results", "scan-1", 2, 100, undefined])).toBeUndefined();
+    expect(queryClient.getQueryData(["scans", "results", "scan-1", 2, 100, undefined, "final"])).toBeUndefined();
+  });
+
+  describe("when the scan finishes", () => {
+    const noPorts = { ...mockScanResults, results: [], open_ports: 0 };
+
+    /** Renders the hook for a scan whose status the test can change. */
+    function renderWithStatus(status: string) {
+      const scan = { id: "scan-1", status };
+      const view = renderHookWithQuery(() =>
+        useScanResults(scan.id, scan.status, 1, { state: "open" }),
+      );
+      const update = (change: Partial<typeof scan>) => {
+        Object.assign(scan, change);
+        view.rerender();
+      };
+      return { ...view, update };
+    }
+
+    it.each(["completed", "failed"])("fetches the final results once the scan is %s", async (final) => {
+      mockGet.mockResolvedValueOnce(ok(noPorts)).mockResolvedValue(ok(mockScanResults));
+      const { result, update } = renderWithStatus("running");
+      await waitFor(() => expect(result.current.data?.results).toEqual([]));
+
+      update({ status: final });
+
+      // The results read so far stay on screen until the final ones arrive.
+      expect(result.current.data?.results).toEqual([]);
+      expect(result.current.isLoading).toBe(false);
+      await waitFor(() => expect(result.current.data?.results).toHaveLength(1));
+
+      update({});
+      expect(mockGet).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not fetch again when a pending scan starts running", async () => {
+      mockGet.mockResolvedValue(ok(noPorts));
+      const { result, update } = renderWithStatus("pending");
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      update({ status: "running" });
+
+      expect(result.current.fetchStatus).toBe("idle");
+      expect(mockGet).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not show one scan's results for another", async () => {
+      mockGet
+        .mockResolvedValueOnce(ok(mockScanResults))
+        .mockReturnValue(new Promise(() => {}));
+      const { result, update } = renderWithStatus("running");
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      update({ id: "scan-2", status: "completed" });
+
+      expect(result.current.data).toBeUndefined();
+      expect(result.current.isLoading).toBe(true);
+    });
   });
 });
 
