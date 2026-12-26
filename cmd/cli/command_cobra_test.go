@@ -26,6 +26,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -415,4 +416,57 @@ func TestUnknownCommand(t *testing.T) {
 	_, _, err := executeCommand("nonexistent-command")
 	assert.Error(t, err,
 		"an unknown top-level command should return an error")
+}
+
+// ─── Unknown subcommands ─────────────────────────────────────────────────────
+
+func TestUnknownSubcommandFails(t *testing.T) {
+	// The usage of every group, before the change to its command.
+	usage := map[string]string{}
+	var groups [][]string
+	var collect func(cmd *cobra.Command, path []string)
+	collect = func(cmd *cobra.Command, path []string) {
+		for _, sub := range cmd.Commands() {
+			if !sub.HasSubCommands() {
+				continue
+			}
+			subPath := append(append([]string{}, path...), sub.Name())
+			groups = append(groups, subPath)
+			usage[sub.CommandPath()] = sub.UsageString()
+			collect(sub, subPath)
+		}
+	}
+	rootCmd.InitDefaultCompletionCmd()
+	collect(rootCmd, nil)
+	require.Contains(t, groups, []string{"daemon"})
+	require.Contains(t, groups, []string{"networks", "exclusions"})
+
+	rejectUnknownSubcommands(rootCmd)
+
+	for _, path := range groups {
+		name := strings.Join(path, " ")
+		t.Run(name, func(t *testing.T) {
+			cmd, _, err := rootCmd.Find(path)
+			require.NoError(t, err)
+			assert.Equal(t, usage[cmd.CommandPath()], cmd.UsageString())
+
+			_, _, err = executeCommand(append(append([]string{}, path...), "zzz")...)
+			require.ErrorContains(t, err, `unknown command "zzz" for "scanorama `+name+`"`)
+
+			out, _, err := executeCommand(append(append([]string{}, path...), "--help")...)
+			require.NoError(t, err)
+			assert.Contains(t, out, "scanorama "+name+" [command]")
+
+			// hosts alone lists the hosts of a server.
+			if name == "hosts" {
+				return
+			}
+			bare, _, err := executeCommand(path...)
+			require.NoError(t, err)
+			assert.Equal(t, out, bare)
+		})
+	}
+
+	_, _, err := executeCommand("daemon", "stat")
+	require.ErrorContains(t, err, "Did you mean this?\n\tstart\n\tstatus")
 }

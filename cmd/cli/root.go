@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -20,6 +21,8 @@ const (
 	defaultDatabasePort         = 5432 // PostgreSQL default port
 	defaultMaxConcurrentTargets = 100  // default max concurrent scan targets
 	defaultConfigFile           = "config.yaml"
+	// suggestionDistance is cobra's default edit distance for "did you mean".
+	suggestionDistance = 2
 	// appName is the binary name and the default database role/database name.
 	appName = "scanorama"
 	// Log outputs (logging.output) that name the standard streams.
@@ -55,6 +58,7 @@ scheduling, and robust database persistence.`,
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() {
+	rejectUnknownSubcommands(rootCmd)
 	err := rootCmd.Execute()
 	if err != nil {
 		os.Exit(1)
@@ -72,6 +76,48 @@ func init() {
 	if err := viper.BindPFlag("verbose", rootCmd.PersistentFlags().Lookup("verbose")); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to bind verbose flag: %v\n", err)
 	}
+}
+
+// rejectUnknownSubcommands makes every command group under root fail on an
+// argument that names none of its subcommands, where cobra prints the group's
+// help and reports success. Call it once all commands have been added.
+func rejectUnknownSubcommands(root *cobra.Command) {
+	// Added by Execute otherwise, too late to be covered.
+	root.InitDefaultCompletionCmd()
+	var walk func(*cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		for _, sub := range cmd.Commands() {
+			if !sub.HasSubCommands() {
+				continue
+			}
+			walk(sub)
+			sub.Args = noUnknownSubcommand
+			// cobra only checks the arguments of a command that runs.
+			if !sub.Runnable() {
+				sub.RunE = func(c *cobra.Command, _ []string) error { return c.Help() }
+				// Keep the usage of a command that only groups others.
+				sub.SetUsageTemplate(strings.Replace(sub.UsageTemplate(),
+					"{{if .Runnable}}", "{{if and .Runnable (not .HasSubCommands)}}", 1))
+			}
+		}
+	}
+	walk(root)
+}
+
+// noUnknownSubcommand rejects any argument of a command group, worded like
+// cobra's message for an unknown command of the root.
+func noUnknownSubcommand(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	if cmd.SuggestionsMinimumDistance <= 0 {
+		cmd.SuggestionsMinimumDistance = suggestionDistance
+	}
+	msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	if suggestions := cmd.SuggestionsFor(args[0]); len(suggestions) > 0 {
+		msg += "\n\nDid you mean this?\n\t" + strings.Join(suggestions, "\n\t")
+	}
+	return errors.New(msg)
 }
 
 // initConfig reads in config file and ENV variables if set.
