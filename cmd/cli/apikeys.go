@@ -7,6 +7,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -81,14 +82,15 @@ var apiKeysListCmd = &cobra.Command{
 	Short:   "List API keys",
 	Long: `List all API keys with their metadata.
 
-By default, only active (non-revoked, non-expired) keys are shown.
-Use flags to include expired or inactive keys.
+By default, only active keys are shown. --show-expired adds the expired keys.
+--show-inactive adds the keys that were revoked, whether or not they have expired
+since, or deactivated in another way.
 
 Examples:
   # List active API keys
   scanorama apikeys list
 
-  # List all keys including expired and inactive
+  # List all keys, including expired and revoked ones
   scanorama apikeys list --show-expired --show-inactive
 
   # Output as JSON
@@ -279,14 +281,6 @@ func displayAPIKeysTable(keys []auth.APIKeyInfo) {
 	for i := range keys {
 		key := &keys[i]
 
-		// Determine status
-		status := "Active"
-		if !key.IsActive {
-			status = "Revoked"
-		} else if key.IsExpired() {
-			status = "Expired"
-		}
-
 		// Format timestamps
 		created := key.CreatedAt.Format("2006-01-02 15:04")
 		lastUsed := neverText
@@ -308,7 +302,7 @@ func displayAPIKeysTable(keys []auth.APIKeyInfo) {
 			displayID,
 			key.Name,
 			key.KeyPrefix,
-			status,
+			key.Status(),
 			created,
 			lastUsed,
 			expires,
@@ -318,14 +312,24 @@ func displayAPIKeysTable(keys []auth.APIKeyInfo) {
 	_ = table.Render()
 }
 
+// listedAPIKey is an API key in the JSON output of the list command.
+type listedAPIKey struct {
+	auth.APIKeyInfo
+	Status string `json:"status"` // active, expired, revoked or inactive
+}
+
 // displayAPIKeysJSON displays API keys in JSON format
 func displayAPIKeysJSON(keys []auth.APIKeyInfo) {
+	listed := make([]listedAPIKey, 0, len(keys))
+	for i := range keys {
+		listed = append(listed, listedAPIKey{APIKeyInfo: keys[i], Status: strings.ToLower(keys[i].Status())})
+	}
 	output := struct {
-		APIKeys []auth.APIKeyInfo `json:"api_keys"`
-		Count   int               `json:"count"`
+		APIKeys []listedAPIKey `json:"api_keys"`
+		Count   int            `json:"count"`
 	}{
-		APIKeys: keys,
-		Count:   len(keys),
+		APIKeys: listed,
+		Count:   len(listed),
 	}
 
 	jsonData, err := json.MarshalIndent(output, "", "  ")
@@ -473,13 +477,7 @@ func executeShowAPIKey(keyIdentifier string) error {
 	fmt.Printf("ID: %s\n", keyInfo.ID)
 	fmt.Printf("Name: %s\n", keyInfo.Name)
 	fmt.Printf("Prefix: %s\n", keyInfo.KeyPrefix)
-	status := "Active"
-	if !keyInfo.IsActive {
-		status = "Revoked"
-	} else if keyInfo.ExpiresAt != nil && keyInfo.ExpiresAt.Before(time.Now().UTC()) {
-		status = "Expired"
-	}
-	fmt.Printf("Status: %s\n", status)
+	fmt.Printf("Status: %s\n", keyInfo.Status())
 	fmt.Printf("Created: %s\n", keyInfo.CreatedAt.Format("2006-01-02 15:04:05 MST"))
 	if keyInfo.LastUsedAt != nil {
 		fmt.Printf("Last Used: %s\n", keyInfo.LastUsedAt.Format("2006-01-02 15:04:05 MST"))
@@ -556,6 +554,11 @@ func executeRevokeAPIKey(keyIdentifier string) error {
 		return fmt.Errorf("failed to find API key: %w", err)
 	}
 
+	if keyInfo.RevokedAt != nil {
+		printAlreadyRevoked(keyInfo)
+		return nil
+	}
+
 	if !apiKeyForce {
 		fmt.Printf("⚠️  Are you sure you want to revoke API key '%s' (%s)?\n", keyInfo.Name, keyInfo.KeyPrefix)
 		fmt.Println("This action cannot be undone.")
@@ -570,6 +573,11 @@ func executeRevokeAPIKey(keyIdentifier string) error {
 	}
 
 	err = revokeAPIKey(database, keyInfo.ID)
+	if errors.Is(err, auth.ErrAPIKeyAlreadyRevoked) {
+		// Someone else revoked it since it was looked up.
+		printAlreadyRevoked(keyInfo)
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("failed to revoke API key: %w", err)
 	}
@@ -578,6 +586,10 @@ func executeRevokeAPIKey(keyIdentifier string) error {
 	fmt.Println("═══════════════════════════════")
 	fmt.Printf("Key '%s' (%s) has been revoked and is no longer valid.\n", keyInfo.Name, keyInfo.KeyPrefix)
 	return nil
+}
+
+func printAlreadyRevoked(key *auth.APIKeyInfo) {
+	fmt.Printf("Key '%s' (%s) is already revoked. Nothing was changed.\n", key.Name, key.KeyPrefix)
 }
 
 // init registers the apikeys commands and flags
@@ -593,9 +605,9 @@ func init() {
 	apiKeysCmd.AddCommand(apiKeysRevokeCmd)
 
 	// List command flags
-	apiKeysListCmd.Flags().BoolVar(&apiKeyShowExpired, "show-expired", false, "Include expired keys in results")
+	apiKeysListCmd.Flags().BoolVar(&apiKeyShowExpired, "show-expired", false, "Also list expired keys")
 	apiKeysListCmd.Flags().BoolVar(&apiKeyShowInactive, "show-inactive", false,
-		"Include revoked/inactive keys in results")
+		"Also list revoked and otherwise inactive keys")
 	apiKeysListCmd.Flags().StringVarP(&apiKeyOutput, "output", "o", "table", "Output format (table, json)")
 
 	// Create command flags
