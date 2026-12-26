@@ -484,3 +484,54 @@ func TestProfileHandler_CloneProfile_Name(t *testing.T) {
 		})
 	}
 }
+
+// A new name whose ID could not be used in a URL path is rejected before the
+// service is called, on create, clone and fork.
+func TestProfileHandler_NewProfileName_URLUnsafe(t *testing.T) {
+	for _, name := range []string{".", "..", "a/b", `a\b`, "a?b", "a#b", "a%b", "a\nb", "a\x00b"} {
+		t.Run(name, func(t *testing.T) {
+			// nilProfileServicer panics if called: validation must stop the request first.
+			handler := NewProfileHandler(nilProfileServicer{}, createTestLogger(), metrics.NewRegistry())
+			for action, serve := range map[string]http.HandlerFunc{
+				"create": handler.CreateProfile,
+				"clone":  handler.CloneProfile,
+				"fork":   handler.ForkProfile,
+			} {
+				payload := map[string]any{"name": name}
+				if action == "create" {
+					payload["scan_type"] = "connect"
+				}
+				raw, err := json.Marshal(payload)
+				require.NoError(t, err)
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles", bytes.NewReader(raw))
+				w := httptest.NewRecorder()
+				serve(w, mux.SetURLVars(req, map[string]string{"id": "ssh"}))
+
+				require.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", action, w.Body.String())
+				var body map[string]any
+				require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+				assert.Contains(t, body["message"], "profile name cannot", action)
+			}
+		})
+	}
+}
+
+// An update keeps the ID, so it accepts any name, and a stored ID that a new
+// profile could not get still works.
+func TestProfileHandler_UpdateProfile_KeepsExistingIDs(t *testing.T) {
+	var updatedID, updatedName string
+	svc := &mockProfileWriteServicer{
+		updateProfileFn: func(
+			_ context.Context, id string, input db.UpdateProfileInput,
+		) (*db.ScanProfile, error) {
+			updatedID, updatedName = id, *input.Name
+			return &db.ScanProfile{ID: id, Name: *input.Name}, nil
+		},
+	}
+
+	w := sendProfile(t, svc, http.MethodPut, "tcp?udp", map[string]any{"name": "TCP/UDP 100%"})
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "tcp?udp", updatedID)
+	assert.Equal(t, "TCP/UDP 100%", updatedName)
+}

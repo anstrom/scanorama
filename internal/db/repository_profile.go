@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
@@ -237,10 +238,30 @@ func (r *ProfileRepository) attachUsage(ctx context.Context, profiles []*ScanPro
 	return nil
 }
 
+// profileNameReserved are the characters that have a meaning of their own in a
+// URL, where a profile's ID is one path segment.
+const profileNameReserved = `/\?#%`
+
+// CheckNewProfileName rejects a name whose generated ID could not be used in a
+// URL path. It applies only where an ID is made from a name, so stored profiles
+// are left alone, as is the name given when one is updated.
+func CheckNewProfileName(name string) error {
+	if name == "." || name == ".." {
+		return fmt.Errorf(`profile name cannot be "." or ".."`)
+	}
+	if strings.ContainsAny(name, profileNameReserved) || strings.ContainsFunc(name, unicode.IsControl) {
+		return fmt.Errorf(`profile name cannot contain /, \, ?, #, %% or control characters`)
+	}
+	return nil
+}
+
 // CreateProfile creates a new profile.
 func (r *ProfileRepository) CreateProfile(ctx context.Context, input CreateProfileInput) (*ScanProfile, error) {
 	if input.Name == "" {
 		return nil, fmt.Errorf("profile name is required")
+	}
+	if err := CheckNewProfileName(input.Name); err != nil {
+		return nil, errors.NewScanError(errors.CodeValidation, err.Error())
 	}
 	if input.ScanType == "" {
 		return nil, fmt.Errorf("scan_type is required")

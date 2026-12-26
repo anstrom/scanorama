@@ -13328,7 +13328,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "name": {
-                    "description": "Name is at most 100 characters, as the copy's ID is made from it.",
+                    "description": "Name is at most 100 characters, as the copy's ID is made from it.\nIt cannot be \".\" or \"..\", or contain /, \\, ?, #, % or control characters.",
                     "type": "string",
                     "maxLength": 100
                 }
@@ -14406,7 +14406,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "name": {
-                    "description": "Name is required, and at most 100 characters as the ID is made from it.",
+                    "description": "Name is required, and at most 100 characters as the ID is made from it.\nIt cannot be \".\" or \"..\", or contain /, \\, ?, #, % or control characters.",
                     "type": "string",
                     "maxLength": 100,
                     "minLength": 1

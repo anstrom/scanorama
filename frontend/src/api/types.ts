@@ -3942,7 +3942,10 @@ export interface components {
             updated?: number;
         };
         "handlers.CloneProfileRequest": {
-            /** @description Name is at most 100 characters, as the copy's ID is made from it. */
+            /**
+             * @description Name is at most 100 characters, as the copy's ID is made from it.
+             *     It cannot be "." or "..", or contain /, \, ?, #, % or control characters.
+             */
             name: string;
         };
         "handlers.ContributionInput": {
@@ -4420,7 +4423,10 @@ export interface components {
             max_rate_pps?: number;
             max_retries?: number;
             min_host_group_size?: number;
-            /** @description Name is required, and at most 100 characters as the ID is made from it. */
+            /**
+             * @description Name is required, and at most 100 characters as the ID is made from it.
+             *     It cannot be "." or "..", or contain /, \, ?, #, % or control characters.
+             */
             name: string;
             options?: {
                 [key: string]: string;
