@@ -61,6 +61,32 @@ func (r *ScanJobRepository) Create(ctx context.Context, job *ScanJob) error {
 	return nil
 }
 
+// RecordFailed stores job as failed, with its completion time and error
+// message, in one statement. It creates the row, at the job's start time as
+// Create does, or ends the job's running row, which keeps its other columns.
+// A job that already ended is left as it is.
+func (r *ScanJobRepository) RecordFailed(ctx context.Context, job *ScanJob) error {
+	job.Status = ScanJobStatusFailed
+	_, err := r.db.NamedExecContext(ctx, `
+		INSERT INTO scan_jobs (
+			id, network_id, status, created_at,
+			started_at, completed_at, error_message, execution_details, source
+		)
+		VALUES (
+			:id, :network_id, :status, :started_at,
+			:started_at, :completed_at, :error_message, :execution_details, :source
+		)
+		ON CONFLICT (id) DO UPDATE SET
+			status        = EXCLUDED.status,
+			completed_at  = EXCLUDED.completed_at,
+			error_message = EXCLUDED.error_message
+		WHERE scan_jobs.status = '`+ScanJobStatusRunning+`'`, job)
+	if err != nil {
+		return sanitizeDBError("record failed scan job", err)
+	}
+	return nil
+}
+
 // UpdateStatus updates a scan job status.
 func (r *ScanJobRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status string, errorMsg *string) error {
 	var query string

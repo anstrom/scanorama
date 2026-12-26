@@ -98,9 +98,9 @@ func TestRunScanWithContext_PortWriteFailureKeepsOtherHosts(t *testing.T) {
 	require.ErrorContains(t, err, "failed to store port scan results for host "+badIP)
 	assert.ErrorContains(t, err, "Data validation failed")
 
-	var job db.ScanJob
-	require.NoError(t, database.GetContext(ctx, &job, `SELECT * FROM scan_jobs WHERE execution_details->>'name' = $1`,
-		jobName))
+	jobs := scanJobsNamed(t, database, jobName)
+	require.Len(t, jobs, 1, "the job created for the results is the only record of the failure")
+	job := jobs[0]
 	assert.Equal(t, db.ScanJobStatusFailed, job.Status)
 	require.NotNil(t, job.ErrorMessage)
 	assert.Contains(t, *job.ErrorMessage, badIP)
