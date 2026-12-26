@@ -97,7 +97,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 	t.Run("no row back means a MAC conflict held the host", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`INSERT INTO hosts`).
-			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01", "", nil).
+			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01", "", nil, "", uuid.Nil).
 			WillReturnRows(sqlmock.NewRows(upsertForScanColumns))
 
 		host, err := NewHostRepository(db).UpsertForScan(
@@ -183,12 +183,13 @@ func TestMarkDownForScan_Unit(t *testing.T) {
 	ip := IPAddr{IP: net.ParseIP("10.0.0.7")}
 	const query = `^UPDATE hosts SET status = \$2 ` +
 		`WHERE ip_address = \$1 AND NOT ip_vacated AND status IS DISTINCT FROM \$2 ` +
-		`AND \(hosts\.is_vip OR NOT EXISTS \(SELECT 1 FROM host_mac_conflicts c WHERE c\.host_id = hosts\.id\)\)$`
+		`AND \(hosts\.is_vip OR NOT EXISTS \(SELECT 1 FROM host_mac_conflicts c WHERE c\.host_id = hosts\.id\)\) ` +
+		`AND id = \(SELECT owner FROM scan_address_owner`
 
 	t.Run("existing host — status updated, last_seen untouched", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectExec(query).
-			WithArgs("10.0.0.7", HostStatusDown).
+			WithArgs("10.0.0.7", HostStatusDown, "", uuid.Nil).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		err := NewHostRepository(db).MarkDownForScan(context.Background(), ip)
@@ -200,7 +201,7 @@ func TestMarkDownForScan_Unit(t *testing.T) {
 	t.Run("unknown or already down address — no row matched, no error", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectExec(query).
-			WithArgs("10.0.0.7", HostStatusDown).
+			WithArgs("10.0.0.7", HostStatusDown, "", uuid.Nil).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 
 		err := NewHostRepository(db).MarkDownForScan(context.Background(), ip)

@@ -75,6 +75,7 @@ func TestRunScanWithContext_PartlyExcludedRunsNmapWithExclude(t *testing.T) {
 
 	mock.ExpectQuery(applicableExclusionsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}).AddRow("10.0.1.250/32"))
+	mock.ExpectQuery("SELECT pg_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
 	ranMarker := guardNmap(t)
 
 	// The fake nmap fails, so the scan does too; what matters is its arguments.

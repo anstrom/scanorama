@@ -23,12 +23,31 @@ import (
 
 // HostRepository handles host operations.
 type HostRepository struct {
-	db *DB
+	db           *DB
+	scanSnapshot string
+	selectedHost uuid.UUID
 }
 
 // NewHostRepository creates a new host repository.
 func NewHostRepository(db *DB) *HostRepository {
 	return &HostRepository{db: db}
+}
+
+// ScanSnapshot captures transaction visibility before nmap starts. No
+// transaction or connection has to stay open while the scanner runs.
+func (r *HostRepository) ScanSnapshot(ctx context.Context) (string, error) {
+	var snapshot string
+	if err := r.db.GetContext(ctx, &snapshot, "SELECT pg_current_snapshot()::text"); err != nil {
+		return "", sanitizeDBError("capture scan snapshot", err)
+	}
+	return snapshot, nil
+}
+
+// ForScan binds the first up or down write to the ownership seen before
+// nmap ran. A selected host must also still own the address.
+func (r HostRepository) ForScan(snapshot string, selected uuid.UUID) *HostRepository {
+	r.scanSnapshot, r.selectedHost = snapshot, selected
+	return &r
 }
 
 // manualOSDetailsSQL is the os_details a user-set OS leaves: the old reason is
@@ -118,9 +137,9 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	return nil
 }
 
-// ErrHostHeld means a scan must leave the host at its address alone: the host
-// has a pending MAC conflict, so another device may be answering there.
-var ErrHostHeld = stderrors.New("host has a pending MAC conflict")
+// ErrHostHeld means a scan must leave the host at its address alone: ownership
+// changed or a pending MAC conflict makes the answer ambiguous.
+var ErrHostHeld = stderrors.New("scan cannot establish address ownership")
 
 // noMACConflictSQL holds for a stored host that is not held by a MAC conflict.
 // A floating address changes MAC by design and is never held.
@@ -181,8 +200,12 @@ func (r *HostRepository) upsertForScan(
 	ctx context.Context, ipAddr IPAddr, status, hostname, hostnameSource, seenMAC string, observedAt time.Time,
 ) (*Host, error) {
 	const query = `
+		WITH eligible AS MATERIALIZED (
+			SELECT owner FROM scan_address_owner($1::inet, NULLIF($7, '')::pg_snapshot, $8)
+		)
 		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at)
-		VALUES ($1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz)
+		SELECT $1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz
+		FROM eligible
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
 			status    = EXCLUDED.status,
@@ -198,10 +221,12 @@ func (r *HostRepository) upsertForScan(
 				WHEN EXCLUDED.hostname = hosts.hostname
 				THEN COALESCE(EXCLUDED.hostname_source, hosts.hostname_source)
 				ELSE EXCLUDED.hostname_source END
-		WHERE ` + noMACConflictSQL + `
+		-- An insert racing a first discovery must never update its winner.
+		WHERE hosts.id = (SELECT owner FROM eligible)
+			AND (` + noMACConflictSQL + `
 			OR hosts.mac_address = NULLIF($4, '')::macaddr
 			OR EXISTS (SELECT 1 FROM host_known_macs m
-				WHERE m.host_id = hosts.id AND m.mac_address = NULLIF($4, '')::macaddr)
+				WHERE m.host_id = hosts.id AND m.mac_address = NULLIF($4, '')::macaddr))
 		RETURNING
 			id, ip_address, hostname, mac_address, vendor,
 			os_family, os_name, os_version, os_confidence,
@@ -226,7 +251,7 @@ func (r *HostRepository) upsertForScan(
 	}
 
 	err := r.db.QueryRowContext(ctx, query,
-		ipAddr.String(), status, hostname, seenMAC, hostnameSource, observed,
+		ipAddr.String(), status, hostname, seenMAC, hostnameSource, observed, r.scanSnapshot, r.selectedHost,
 	).Scan(
 		&host.ID,
 		&ipAddrStr,
@@ -248,8 +273,7 @@ func (r *HostRepository) upsertForScan(
 		&host.Status,
 		&hostnameSourceVal,
 	)
-	// The insert either adds a row or updates one, so no row means the update
-	// was held back.
+	// No eligible owner, a racing insert or a pending MAC conflict.
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, ErrHostHeld
 	}
@@ -331,9 +355,11 @@ func (r *HostRepository) UpdateDetectedOS(ctx context.Context, host *Host) (bool
 // is left alone too: an address that does not answer shows no MAC.
 func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) error {
 	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND NOT ip_vacated AND status IS DISTINCT FROM $2
-		AND (` + noMACConflictSQL + `)`
+		AND (` + noMACConflictSQL + `)
+		AND id = (SELECT owner FROM scan_address_owner($1::inet, NULLIF($3, '')::pg_snapshot, $4))`
 
-	if _, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown); err != nil {
+	_, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown, r.scanSnapshot, r.selectedHost)
+	if err != nil {
 		return sanitizeDBError("mark host down for scan", err)
 	}
 	return nil

@@ -7,6 +7,8 @@ import (
 	"net"
 	"slices"
 
+	"github.com/google/uuid"
+
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
@@ -42,4 +44,18 @@ func checkTargetHosts(ctx context.Context, database *db.DB, cfg *ScanConfig) (nm
 		return skipped, &nmapexec.NoTargetsError{Skipped: skipped}
 	}
 	return skipped, nil
+}
+
+// bindScanOwners carries the pre-probe snapshot and any selected ID into
+// storage. Nmap can spell an IPv6 address differently from the target.
+func bindScanOwners(result *ScanResult, selected map[string]uuid.UUID) {
+	owners := make(map[string]uuid.UUID, len(selected))
+	for address, id := range selected {
+		owners[net.ParseIP(address).String()] = id
+	}
+	for i := range result.Hosts {
+		host := &result.Hosts[i]
+		host.ownershipSnapshot = result.ownershipSnapshot
+		host.selectedHost = owners[net.ParseIP(host.Address).String()]
+	}
 }
