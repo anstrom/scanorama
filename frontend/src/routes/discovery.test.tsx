@@ -1052,3 +1052,82 @@ describe("DiscoveryPage — keyboard", () => {
     expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
   });
 });
+
+// ── Drawer ────────────────────────────────────────────────────────────────────
+
+describe("DiscoveryPage — job drawer", () => {
+  const details = { name: /discovery job details/i };
+
+  async function openSecondJob() {
+    const user = userEvent.setup();
+    render(<DiscoveryPage />);
+    const table = screen.getByRole("group", { name: "Discovery jobs table" });
+    await tabTo(user, table);
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    return { user, table };
+  }
+
+  // From the Networks page the job arrives in the URL; no row here opened it.
+  it("returns focus to the jobs table when another page opened the job", async () => {
+    const user = userEvent.setup();
+    urlState.reset({ job: "job-2" });
+    render(<DiscoveryPage />);
+    expect(screen.getByRole("dialog", details)).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Discovery jobs table" })).toHaveFocus();
+  });
+
+  it("closes on Escape", async () => {
+    const { user } = await openSecondJob();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
+  });
+
+  it("keeps focus inside while it is open", async () => {
+    const { user } = await openSecondJob();
+    const drawer = screen.getByRole("dialog", details);
+    expect(drawer).toHaveFocus();
+    for (let presses = 0; presses < 6; presses++) {
+      await user.tab();
+      expect(drawer).toContainElement(document.activeElement as HTMLElement);
+    }
+  });
+
+  it("returns focus to the row that opened it", async () => {
+    const { user, table } = await openSecondJob();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
+    expect(table).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("DMZ Discovery");
+  });
+
+  it("opens the row moved to after a drawer, also after visiting a row button", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    const user = userEvent.setup();
+    render(<DiscoveryPage />);
+    const table = screen.getByRole("group", { name: "Discovery jobs table" });
+    await tabTo(user, table);
+    await user.keyboard("{ArrowDown}{Enter}{Escape}{ArrowDown}");
+    await tabTo(user, screen.getByRole("button", { name: /start/i }));
+    await user.tab({ shift: true });
+    expect(table).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("DMZ Discovery");
+  });
+
+  it("returns focus to a row opened with the mouse", async () => {
+    const user = userEvent.setup();
+    render(<DiscoveryPage />);
+    await user.click(screen.getByText("DMZ Discovery"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Discovery jobs table" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("DMZ Discovery");
+  });
+});

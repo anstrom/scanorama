@@ -1,7 +1,39 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 
 const FOCUSABLE =
   'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]';
+
+/** A keyboard-navigable table; see useTableKeyNav. */
+const TABLE = "[data-table-nav]";
+
+/** Focuses the first of these that is still on the page and takes the focus. */
+function focusFirst(targets: (Element | null)[]) {
+  for (const target of targets) {
+    if (!(target instanceof HTMLElement) || !target.isConnected || target === document.body) continue;
+    target.focus();
+    if (document.activeElement === target) return;
+  }
+}
+
+/** The dialogs an element is inside, nearest first. */
+function dialogsAround(element: Element | null | undefined): HTMLElement[] {
+  const dialog = element?.closest<HTMLElement>('[role="dialog"]');
+  return dialog ? [dialog, ...dialogsAround(dialog.parentElement)] : [];
+}
+
+/** The page's main landmark, made able to take focus. It is not a Tab stop. */
+function pageLandmark(): HTMLElement | null {
+  const main = document.querySelector("main");
+  if (main && !main.hasAttribute("tabindex")) main.tabIndex = -1;
+  return main;
+}
 
 type KeyEvent = Pick<
   globalThis.KeyboardEvent,
@@ -49,15 +81,36 @@ function handleKey(
  * closes it on Escape and returns focus to what opened it. Nested controls
  * can consume a key first.
  *
+ * Where the opener is gone or takes no focus, such as a row the dialog filtered
+ * out, focus goes to the table it was in, else to the one returnFocusTo selects
+ * (for a dialog a link from another page opened), else to the nearest dialog
+ * around it that is still open, else to the page. A table that has itself gone
+ * is not replaced by a guess at another.
+ *
  * Detail drawers pass trapFocus: false, so Tab still reaches what is beside
  * them, such as a scan drawer docked next to the host drawer.
  */
 export function useDialogDismiss(
   onClose: () => void,
-  { trapFocus = true }: { trapFocus?: boolean } = {},
+  {
+    trapFocus = true,
+    returnFocusTo,
+    itemDeleted,
+  }: {
+    trapFocus?: boolean;
+    returnFocusTo?: string;
+    /**
+     * Set to true before closing because the dialog's item was deleted. The
+     * opener may be in that item's row, which stays until the list has
+     * refetched, so focus goes to its table instead.
+     */
+    itemDeleted?: RefObject<boolean>;
+  } = {},
 ) {
   // Capture the trigger before React commits any autoFocus input.
   const [trigger] = useState(() => document.activeElement);
+  const [table] = useState(() => trigger?.closest(TABLE) ?? null);
+  const [outerDialogs] = useState(() => dialogsAround(trigger));
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -67,13 +120,17 @@ export function useDialogDismiss(
     return () => {
       // Wait for removal, including any replacement dialog taking focus.
       queueMicrotask(() => {
-        if (!dialog.isConnected && document.activeElement === document.body &&
-            trigger instanceof HTMLElement && trigger.isConnected) {
-          trigger.focus();
-        }
+        if (dialog.isConnected || document.activeElement !== document.body) return;
+        const named = returnFocusTo ? document.querySelector(returnFocusTo) : null;
+        // A flag, not a node: it is set after this effect ran, so read it here.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        const opener = itemDeleted?.current ? null : trigger;
+        // Each dialog, or its first control if it takes no focus itself.
+        const around = outerDialogs.flatMap((outer) => [outer, focusableIn(outer)[0] ?? null]);
+        focusFirst([opener, table ?? named, ...around, pageLandmark()]);
       });
     };
-  }, [trigger]);
+  }, [trigger, table, outerDialogs, returnFocusTo, itemDeleted]);
 
   // Focus falls to the body when the focused control is removed or disabled,
   // such as a delete button replaced by its confirmation. The topmost dialog

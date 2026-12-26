@@ -12,7 +12,7 @@ import { useGroups } from "../api/hooks/use-groups";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useHostAlertRules } from "../api/hooks/use-alerts";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
-import { expectHighlighted, tabTo } from "../test/utils";
+import { expectHighlighted, refetchable, tabTo } from "../test/utils";
 
 vi.mock("../api/hooks/use-products", () => ({
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -1948,6 +1948,27 @@ describe("HostsPage", () => {
       );
 
       expect(mutateAsync).toHaveBeenCalledWith("host-1");
+    });
+
+    it("leaves focus on the table after deleting the host", async () => {
+      const list = refetchable(
+        makeUseHostsResult(),
+        makeUseHostsResult({
+          data: {
+            data: mockHosts.slice(1),
+            pagination: { page: 1, page_size: 25, total_items: 2, total_pages: 1 },
+          },
+        }),
+      );
+      mockUseHosts.mockImplementation(list.useList);
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: /delete host/i }));
+
+      await userEvent.click(within(panel).getByRole("button", { name: "Confirm" }));
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      list.arrive();
+      expect(screen.getByRole("group", { name: "Hosts table" })).toHaveFocus();
     });
 
     // ── Scan this host button ─────────────────────────────────────

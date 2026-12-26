@@ -5,7 +5,7 @@ import { NetworksPage } from "./networks";
 import { createUrlState } from "../test/url-state";
 import { ToastProvider } from "../components/toast-provider";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
-import { expectHighlighted, tabTo } from "../test/utils";
+import { expectHighlighted, refetchable, tabTo } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -1517,6 +1517,35 @@ describe("NetworksPage — schedules section and network tab", () => {
     );
   });
 
+  it("keeps focus in Network details after deleting a schedule there, so Escape closes it", async () => {
+    const user = userEvent.setup();
+    const result = (data: typeof sampleSchedules) =>
+      makeUseSchedulesResult({
+        data: { data, pagination: { page: 1, page_size: 25, total_items: data.length, total_pages: 1 } },
+      });
+    const list = refetchable(
+      result(sampleSchedules),
+      result(sampleSchedules.filter((s) => s.name !== "Office Nightly Scan")),
+    );
+    mockUseSchedules.mockImplementation(list.useList);
+    render(<NetworksPage />);
+    await user.click(within(screen.getAllByRole("table")[0]!).getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await user.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+    await user.click(within(panel).getByText("Office Nightly Scan"));
+    const drawer = screen.getByRole("dialog", { name: /schedule details/i });
+    await user.click(within(drawer).getByRole("button", { name: /^delete$/i }));
+
+    await user.click(within(drawer).getByRole("button", { name: "Yes, delete" }));
+
+    expect(screen.queryByRole("dialog", { name: /schedule details/i })).not.toBeInTheDocument();
+    expect(panel).toHaveFocus();
+    list.arrive();
+    expect(panel).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("opens ScheduleDetailPanel when clicking a schedule in the network tab", async () => {
     mockUseSchedules.mockReturnValue(
       makeUseSchedulesResult({
@@ -1849,4 +1878,78 @@ describe("NetworksPage — keyboard", () => {
     expect(run).toHaveBeenCalledWith("sched-1");
     expect(screen.queryByRole("dialog", { name: "Schedule details" })).not.toBeInTheDocument();
   });
+});
+
+describe("NetworksPage — schedule drawer", () => {
+  it("closes on Escape and returns focus to the schedule that opened it", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: [{ id: "sched-1", name: "Office Nightly Scan", type: "scan", enabled: true }],
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    render(<NetworksPage />);
+    const opener = screen.getByRole("button", { name: "Office Nightly Scan" });
+    await tabTo(user, opener);
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Schedule details" })).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Schedule details" })).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it("closes only the schedule drawer over a network drawer on Escape", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: [
+            {
+              id: "sched-1",
+              name: "Office Nightly Scan",
+              type: "scan",
+              enabled: true,
+              network_id: "net-1",
+            },
+          ],
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    render(<NetworksPage />);
+    const table = within(screen.getAllByRole("table")[0]);
+    await user.click(table.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await user.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+    await user.click(within(panel).getByText("Office Nightly Scan"));
+    expect(screen.getByRole("dialog", { name: "Schedule details" })).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Schedule details" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /network details/i })).toBeInTheDocument();
+  });
+});
+
+it("leaves focus on the table after a delete from the drawer", async () => {
+  const user = userEvent.setup();
+  const list = refetchable(
+    makeUseNetworksResult(),
+    makeUseNetworksResult({ data: { data: mockNetworks.slice(1), pagination: mockPagination } }),
+  );
+  mockUseNetworks.mockImplementation(list.useList);
+  render(<NetworksPage />);
+  await user.click(screen.getByText("Office LAN").closest("tr")!);
+  const drawer = screen.getByRole("dialog", { name: /network details/i });
+  await user.click(within(drawer).getByRole("button", { name: /delete/i }));
+
+  await user.click(within(drawer).getByRole("button", { name: "Delete" }));
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  list.arrive();
+  expect(screen.queryByText("Office LAN")).not.toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Networks table" })).toHaveFocus();
 });

@@ -238,7 +238,7 @@ export function RootLayout() {
               this scroll area; laid out against the page it extends the page. */}
           <main
             data-scroll-restoration-id={MAIN_SCROLL_ID}
-            className="relative flex-1 overflow-y-auto p-4"
+            className="relative flex-1 overflow-y-auto p-4 focus:outline-none"
           >
             {showPage ? (
               <Outlet />

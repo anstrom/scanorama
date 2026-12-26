@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { cn } from "../lib/utils";
 
@@ -8,13 +9,19 @@ import { cn } from "../lib/utils";
 export function DetailDrawer({
   label,
   onClose,
+  returnFocusTo,
+  itemDeleted,
   children,
 }: {
   label: string;
   onClose: () => void;
+  /** Selects the drawer's table, for when no row on this page opened it. */
+  returnFocusTo?: string;
+  /** See useDialogDismiss. */
+  itemDeleted?: RefObject<boolean>;
   children: React.ReactNode;
 }) {
-  const dismissProps = useDialogDismiss(onClose);
+  const dismissProps = useDialogDismiss(onClose, { returnFocusTo, itemDeleted });
 
   return (
     <>

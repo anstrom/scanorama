@@ -1,8 +1,9 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Plus, X, Pencil, Play, Clock } from "lucide-react";
 import { SortHeader } from "../../components/sort-header";
 import type { SortOrder } from "../../components/sort-header";
 import { Button } from "../../components/button";
+import { DetailDrawer } from "../../components/detail-drawer";
 import {
   useSchedules,
   useEnableSchedule,
@@ -277,6 +278,7 @@ export function ScheduleDetailPanel({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
+  const itemDeleted = useRef(false);
 
   const { toast } = useToast();
 
@@ -318,6 +320,7 @@ export function ScheduleDetailPanel({
     try {
       await deleteSchedule(s.id ?? "");
       toast.success("Schedule deleted");
+      itemDeleted.current = true;
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Delete failed.";
@@ -329,25 +332,7 @@ export function ScheduleDetailPanel({
 
   return (
     <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/40 z-40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Panel */}
-      <div
-        role="dialog"
-        aria-label="Schedule details"
-        className={cn(
-          "fixed top-0 right-0 bottom-0 z-50",
-          "w-full max-w-110",
-          "bg-surface border-l border-border",
-          "flex flex-col overflow-hidden",
-          "shadow-xl",
-        )}
-      >
+      <DetailDrawer label="Schedule details" onClose={onClose} itemDeleted={itemDeleted}>
         {/* Header */}
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border shrink-0">
           <div className="flex flex-col gap-1.5 min-w-0">
@@ -539,7 +524,7 @@ export function ScheduleDetailPanel({
             />
           </section>
         </div>
-      </div>
+      </DetailDrawer>
 
       {/* Edit modal */}
       {showEditModal && (

@@ -189,6 +189,18 @@ describe("DeviceDetailPage — roles", () => {
     },
   );
 
+  it("closes the rename dialog on Escape and returns focus", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    const user = userEvent.setup();
+    render(<DeviceDetailPage id="d1" />);
+    const opener = screen.getByRole("button", { name: "Rename device" });
+    await user.click(opener);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Rename device" })).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
   it("shows an admin the device write controls", () => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
     render(<DeviceDetailPage id="d1" />);

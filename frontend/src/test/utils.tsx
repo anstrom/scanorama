@@ -11,7 +11,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, act as actHook } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { expect } from "vitest";
 
 /**
@@ -89,6 +89,27 @@ export async function renderWithRouter(
   });
 
   return result;
+}
+
+/**
+ * A mocked list hook whose refetch arrives when the test calls arrive(), such
+ * as after the drawer that started a delete has closed.
+ */
+export function refetchable<T>(before: T, after: T) {
+  let current = before;
+  const listeners = new Set<() => void>();
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+  return {
+    useList: () => useSyncExternalStore(subscribe, () => current),
+    arrive: () =>
+      act(() => {
+        current = after;
+        listeners.forEach((listener) => listener());
+      }),
+  };
 }
 
 /** Presses Tab until `element` has focus, which shows the keyboard can reach it. */

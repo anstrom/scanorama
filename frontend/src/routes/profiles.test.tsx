@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createUrlState } from "../test/url-state";
 import { ProfilesPage } from "./profiles";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
-import { expectHighlighted, tabTo } from "../test/utils";
+import { expectHighlighted, refetchable, tabTo } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -880,4 +880,24 @@ describe("ProfilesPage — keyboard", () => {
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
   });
+});
+
+it("leaves focus on the table after a delete from the drawer", async () => {
+  const user = userEvent.setup();
+  const list = refetchable(
+    makeUseProfilesResult(),
+    makeUseProfilesResult({ data: { data: mockProfiles.slice(1), pagination: mockPagination } }),
+  );
+  mockUseProfiles.mockImplementation(list.useList);
+  render(<ProfilesPage />);
+  await user.click(screen.getByText("Quick scan").closest("tr")!);
+  const drawer = screen.getByRole("dialog", { name: /profile details/i });
+  await user.click(within(drawer).getByRole("button", { name: /delete/i }));
+
+  await user.click(within(drawer).getByRole("button", { name: "Delete" }));
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  list.arrive();
+  expect(screen.queryByText("Quick scan")).not.toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Profiles table" })).toHaveFocus();
 });

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GroupsPage } from "./groups";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
-import { expectHighlighted, tabTo } from "../test/utils";
+import { expectHighlighted, refetchable, tabTo } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -559,4 +559,21 @@ describe("GroupsPage — keyboard", () => {
     expect(screen.getByRole("dialog")).toHaveAccessibleName(/edit group/i);
     expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
   });
+});
+
+it("leaves focus on the table after a delete from the drawer", async () => {
+  const user = userEvent.setup();
+  const list = refetchable(makeUseGroupsResult(), makeUseGroupsResult({ data: mockGroups.slice(1) }));
+  mockUseGroups.mockImplementation(list.useList);
+  render(<GroupsPage />);
+  await user.click(screen.getByText("Production").closest("tr")!);
+  const drawer = screen.getByRole("dialog", { name: /group details/i });
+  await user.click(within(drawer).getByRole("button", { name: /delete group/i }));
+
+  await user.click(within(drawer).getByRole("button", { name: "Confirm" }));
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  list.arrive();
+  expect(screen.queryByText("Production")).not.toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Groups table" })).toHaveFocus();
 });

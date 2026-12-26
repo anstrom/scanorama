@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderWithRouter, expectHighlighted, tabTo } from "../../test/utils";
+import { renderWithRouter, expectHighlighted, refetchable, tabTo } from "../../test/utils";
 import { markSignedIn, resetAuthForTests } from "../../lib/auth";
 import { DNSZonesSection } from "./dns-zones-section";
 import { buildDNSZoneRequest } from "./dns-zone-form";
@@ -431,6 +431,24 @@ describe("DNSZoneDetailPanel", () => {
     expect(
       await panel.findByText("Sync failed: TSIG verification failed"),
     ).toBeInTheDocument();
+  });
+
+  it("goes to the table after a delete, before and after the list refetches", async () => {
+    const zones = (data: DNSZone[]) => ({ data, isLoading: false, isError: false }) as never;
+    const list = refetchable(zones([axfrZone]), zones([]));
+    mockUseDNSZones.mockImplementation(list.useList);
+    deleteMutate.mockResolvedValue(undefined);
+    const panel = within(await openPanel());
+    await userEvent.click(panel.getByRole("button", { name: "Delete" }));
+
+    await userEvent.click(panel.getByRole("button", { name: "Yes, delete" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const table = screen.getByRole("group", { name: "DNS zones table" });
+    expect(table).toHaveFocus();
+    list.arrive();
+    expect(screen.queryByRole("button", { name: "View records of Home LAN" })).toBeNull();
+    expect(table).toHaveFocus();
   });
 
   it("deletes from the panel after confirming and closes it", async () => {

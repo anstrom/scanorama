@@ -8,6 +8,7 @@ import { formatRelativeTime, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { getErrorMessage } from "../api/errors";
 import { useCan } from "../lib/permissions";
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import {
   useDevice,
   useUpdateDevice,
@@ -46,6 +47,7 @@ function EditNameModal({ id, currentName, onClose }: EditNameModalProps) {
   const [name, setName] = useState(currentName);
   const [error, setError] = useState<string | null>(null);
   const { mutateAsync: updateDevice, isPending } = useUpdateDevice();
+  const dismissProps = useDialogDismiss(onClose);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -65,7 +67,9 @@ function EditNameModal({ id, currentName, onClose }: EditNameModalProps) {
     <>
       <div className="fixed inset-0 bg-black/50 z-50" onClick={onClose} aria-hidden="true" />
       <div
+        {...dismissProps}
         role="dialog"
+        aria-modal="true"
         aria-label="Rename device"
         className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-sm bg-surface border border-border rounded-lg shadow-xl p-6 space-y-4"
       >
