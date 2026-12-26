@@ -43,6 +43,10 @@ var ErrAPIKeyEnded = errors.New(
 // key made by GenerateAPIKey (lowercase base32).
 var generatedKeyPrefix = regexp.MustCompile(`^` + APIKeyPrefix + `_[a-z2-7]{8}\.{3}$`)
 
+// shortAPIKeyID matches the abbreviated UUID printed by apikeys list, with or
+// without its dots.
+var shortAPIKeyID = regexp.MustCompile(`^([[:xdigit:]]{8})(\.{3})?$`)
+
 // bcryptBodyLength is the length of the encoded salt and digest in a bcrypt hash.
 const bcryptBodyLength = 53
 
@@ -180,54 +184,76 @@ func (r *APIKeyRepository) ListAPIKeys(showExpired, showInactive bool) ([]APIKey
 	return keys, nil
 }
 
-// FindAPIKeyByIdentifier finds an API key by ID or prefix
+// FindAPIKeyByIdentifier finds an API key by UUID, short ID or key prefix, in any
+// letter case. The identifier must match exactly one key, active or not.
 func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInfo, error) {
-	var query string
-	var args []interface{}
-
-	// Try to parse as UUID first, if it fails, search by prefix
-	_, err := uuid.Parse(identifier)
-	if err == nil {
-		// Valid UUID - search by ID only
-		query = `
-			SELECT id, name, key_prefix, created_at, updated_at, last_used_at,
-			       expires_at, is_active, usage_count, permissions,
-			       created_by, notes, revoked_at
-			FROM api_keys
-			WHERE id = $1
-			LIMIT 1`
-		args = []interface{}{identifier}
-	} else {
-		// Not a valid UUID - search by prefix
-		query = `
-			SELECT id, name, key_prefix, created_at, updated_at, last_used_at,
-			       expires_at, is_active, usage_count, permissions,
-			       created_by, notes, revoked_at
-			FROM api_keys
-			WHERE key_prefix LIKE $1 || '%'
-			LIMIT 1`
-		args = []interface{}{db.EscapeLike(identifier)}
+	identifier = strings.TrimSpace(identifier)
+	if identifier == "" {
+		return nil, fmt.Errorf("API key identifier is required")
 	}
 
-	var key APIKeyInfo
-	var permissionsJSON []byte
-	var notes sql.NullString
-
-	err = r.db.QueryRow(query, args...).Scan(
-		&key.ID, &key.Name, &key.KeyPrefix, &key.CreatedAt, &key.UpdatedAt,
-		&key.LastUsedAt, &key.ExpiresAt, &key.IsActive, &key.UsageCount,
-		&permissionsJSON, &key.CreatedBy, &notes, &key.RevokedAt,
-	)
-
-	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("API key not found: %s", identifier)
+	query := `
+		SELECT id, name, key_prefix, created_at, updated_at, last_used_at,
+		       expires_at, is_active, usage_count, permissions,
+		       created_by, notes, revoked_at
+		FROM api_keys`
+	var args []any
+	id, err := uuid.Parse(identifier)
+	switch short := shortAPIKeyID.FindStringSubmatch(identifier); {
+	case err == nil:
+		query += " WHERE id = $1"
+		args = []any{id.String()}
+	case short != nil:
+		// Eight hex digits can also be the start of a key prefix.
+		query += " WHERE id::text ILIKE $1 || '%' OR key_prefix ILIKE $2 || '%' ORDER BY id"
+		args = []any{short[1], db.EscapeLike(identifier)}
+	default:
+		query += " WHERE key_prefix ILIKE $1 || '%' ORDER BY id"
+		args = []any{db.EscapeLike(identifier)}
 	}
+
+	rows, err := r.db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query API key: %w", err)
 	}
-	key.Notes = notes.String
+	defer func() { _ = rows.Close() }()
 
-	// Unmarshal permissions
+	return uniqueAPIKey(rows, identifier)
+}
+
+func uniqueAPIKey(rows *sql.Rows, identifier string) (*APIKeyInfo, error) {
+	var key APIKeyInfo
+	var permissionsJSON []byte
+	var notes sql.NullString
+	var matches []string
+	for rows.Next() {
+		if err := rows.Scan(
+			&key.ID, &key.Name, &key.KeyPrefix, &key.CreatedAt, &key.UpdatedAt,
+			&key.LastUsedAt, &key.ExpiresAt, &key.IsActive, &key.UsageCount,
+			&permissionsJSON, &key.CreatedBy, &notes, &key.RevokedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan API key: %w", err)
+		}
+		match := fmt.Sprintf("%s (%q, prefix %q)", key.ID, key.Name, key.KeyPrefix)
+		if status := key.Status(); status != APIKeyStatusActive {
+			match += ", " + strings.ToLower(status)
+		}
+		matches = append(matches, match)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating API key matches: %w", err)
+	}
+	switch len(matches) {
+	case 0:
+		return nil, apiKeyNotFound(identifier)
+	case 1:
+	default:
+		// Without the identifier: it could be a short key that starts another prefix.
+		return nil, fmt.Errorf("ambiguous API key identifier. Use one of these full IDs:\n  %s",
+			strings.Join(matches, "\n  "))
+	}
+
+	key.Notes = notes.String
 	if len(permissionsJSON) > 0 {
 		if err := json.Unmarshal(permissionsJSON, &key.Permissions); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal permissions: %w", err)
@@ -239,12 +265,37 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 	return &key, nil
 }
 
+// apiKeyNotFound repeats the identifier only if it cannot be or contain an API
+// key: it is shorter than any key or a UUID as the ID column prints it. Without
+// its hyphens, a UUID looks like a key made of random hex digits.
+func apiKeyNotFound(identifier string) error {
+	id, err := uuid.Parse(identifier)
+	isID := err == nil && strings.EqualFold(id.String(), identifier)
+	if len(identifier) < minAPIKeyLength || isID {
+		return fmt.Errorf("API key not found: %q", identifier)
+	}
+	return errors.New("API key not found: pass the ID or key prefix that apikeys list prints, not the key")
+}
+
+// resolveAPIKeyID resolves a prefix once so the write targets only that row.
+func (r *APIKeyRepository) resolveAPIKeyID(identifier string) (string, error) {
+	identifier = strings.TrimSpace(identifier)
+	if id, err := uuid.Parse(identifier); err == nil {
+		return id.String(), nil
+	}
+	key, err := r.FindAPIKeyByIdentifier(identifier)
+	if err != nil {
+		return "", err
+	}
+	return key.ID, nil
+}
+
 // UpdateAPIKey updates an API key's metadata. If updates has an expiration and
 // the key has expired or been revoked, nothing changes and the error is
 // ErrAPIKeyEnded.
-func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interface{}) (*APIKeyInfo, error) {
+func (r *APIKeyRepository) UpdateAPIKey(identifier string, updates map[string]interface{}) (*APIKeyInfo, error) {
 	if len(updates) == 0 {
-		return r.FindAPIKeyByIdentifier(keyID)
+		return r.FindAPIKeyByIdentifier(identifier)
 	}
 
 	// Build dynamic update query
@@ -277,8 +328,12 @@ func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interfa
 	argIndex++
 
 	// Add WHERE clause
+	keyID, err := r.resolveAPIKeyID(identifier)
+	if err != nil {
+		return nil, err
+	}
 	args = append(args, keyID)
-	condition := fmt.Sprintf("(id = $%d OR key_prefix LIKE $%d || '%%')", argIndex, argIndex)
+	condition := fmt.Sprintf("id = $%d", argIndex)
 	_, setsExpiry := updates[updateFieldExpiresAt]
 	if setsExpiry {
 		// Part of the statement, so that a key that ends after the caller looked
@@ -308,9 +363,10 @@ func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interfa
 
 	if rowsAffected == 0 {
 		if !setsExpiry {
-			return nil, fmt.Errorf("API key not found: %s", keyID)
+			return nil, apiKeyNotFound(identifier)
 		}
-		if _, err := r.FindAPIKeyByIdentifier(keyID); err != nil {
+		// With the identifier as given: keyID has hyphens that hide a config key.
+		if _, err := r.FindAPIKeyByIdentifier(identifier); err != nil {
 			return nil, err
 		}
 		return nil, ErrAPIKeyEnded
@@ -322,13 +378,17 @@ func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interfa
 
 // RevokeAPIKey deactivates an API key and records when. A key that is already
 // revoked stays as it is, and the error is ErrAPIKeyAlreadyRevoked.
-func (r *APIKeyRepository) RevokeAPIKey(keyID string) error {
+func (r *APIKeyRepository) RevokeAPIKey(identifier string) error {
+	keyID, err := r.resolveAPIKeyID(identifier)
+	if err != nil {
+		return err
+	}
 	// The condition is part of the statement so that only the first of two
 	// concurrent revocations writes.
 	query := `
 		UPDATE api_keys
 		SET is_active = false, revoked_at = $1
-		WHERE (id = $2 OR key_prefix LIKE $2 || '%')
+		WHERE id = $2
 		AND revoked_at IS NULL`
 
 	result, err := r.db.Exec(query, time.Now().UTC(), keyID)
@@ -342,7 +402,7 @@ func (r *APIKeyRepository) RevokeAPIKey(keyID string) error {
 	}
 
 	if rowsAffected == 0 {
-		if _, err := r.FindAPIKeyByIdentifier(keyID); err != nil {
+		if _, err := r.FindAPIKeyByIdentifier(identifier); err != nil {
 			return err
 		}
 		return ErrAPIKeyAlreadyRevoked

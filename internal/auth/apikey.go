@@ -25,6 +25,9 @@ const (
 	// BcryptMaxInputLength is the maximum input length for bcrypt (72 bytes)
 	BcryptMaxInputLength = 72
 
+	// minAPIKeyLength is the length of the shortest API key IsValidAPIKeyFormat accepts
+	minAPIKeyLength = 15
+
 	// MinAPIKeyNameLength is the minimum length for API key names
 	MinAPIKeyNameLength = 1
 	// MaxAPIKeyNameLength is the maximum length for API key names
@@ -157,7 +160,7 @@ func IsValidAPIKeyFormat(apiKey string) bool {
 
 	// Check total length (prefix + underscore + random part)
 	// Example: sk_abcd1234... should be around 35-40 characters
-	if len(apiKey) < 15 || len(apiKey) > 50 {
+	if len(apiKey) < minAPIKeyLength || len(apiKey) > 50 {
 		return false
 	}
 
