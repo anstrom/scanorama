@@ -265,6 +265,30 @@ func TestBannerRepository_UpsertCertificate_OK(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// PostgreSQL rejects NUL and invalid UTF-8 in text, which would lose the
+// certificate.
+func TestBannerRepository_UpsertCertificate_CleansText(t *testing.T) {
+	db, mock := newMockDB(t)
+	cn, issuer, raw := "a\x00b", "Caf\xe9 CA", "TLS TLS 1.2 CN=a\x00b"
+	keyType, tlsVersion, cipher := "RSA\x00", "TLS 1.2\x00", "CIPHER\x00"
+	c := &Certificate{
+		HostID: uuid.New(), Port: 443, SubjectCN: &cn, Issuer: &issuer, RawBanner: &raw,
+		SANs:    []string{"www\x00.example.com", "\x00", "caf\xe9.example.com"},
+		KeyType: &keyType, TLSVersion: &tlsVersion, CipherSuite: &cipher,
+	}
+	mock.ExpectExec("INSERT INTO certificates").
+		WithArgs(
+			sqlmock.AnyArg(), c.HostID, c.Port, "ab",
+			pq.Array([]string{"www.example.com", "caf\uFFFD.example.com"}),
+			"Caf\uFFFD CA", nil, nil, "RSA", "TLS 1.2", "CIPHER", "TLS TLS 1.2 CN=ab",
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	require.NoError(t, NewBannerRepository(db).UpsertCertificate(context.Background(), c))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestBannerRepository_UpsertCertificate_AssignsID(t *testing.T) {
 	db, mock := newMockDB(t)
 	repo := NewBannerRepository(db)
