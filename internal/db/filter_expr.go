@@ -461,6 +461,12 @@ func translateSimpleExpr(
 	}
 	expr, col = normalizeOSFamilyExpr(expr, col)
 
+	if filterDateFields[expr.Field] && expr.Cmp != filterCmpBetween {
+		if day, e := time.Parse(time.DateOnly, expr.Value); e == nil {
+			return translateWholeDayExpr(expr, col, day, startIdx)
+		}
+	}
+
 	switch expr.Cmp {
 	case filterCmpIs:
 		val, e := parseFieldValue(expr.Field, expr.Value)
@@ -497,6 +503,29 @@ func translateSimpleExpr(
 	case filterCmpBetween:
 		return translateBetweenExpr(expr, col, startIdx)
 
+	default:
+		return "", nil, fmt.Errorf("unsupported operator %q for field %q", expr.Cmp, expr.Field)
+	}
+}
+
+// translateWholeDayExpr compares a date column with a calendar date, which
+// stands for the full UTC day: gt means after its end, lt before its start.
+func translateWholeDayExpr(
+	expr *FilterExpr, col string, day time.Time, startIdx int,
+) (sqlFrag string, args []interface{}, err error) {
+	nextDay := day.AddDate(0, 0, 1)
+	within := fmt.Sprintf("(%s >= $%d AND %s < $%d)", col, startIdx, col, startIdx+1)
+
+	switch expr.Cmp {
+	case filterCmpIs:
+		return within, []interface{}{day, nextDay}, nil
+	case filterCmpIsNot:
+		// IS NOT TRUE also matches hosts without a value, like IS DISTINCT FROM.
+		return within + " IS NOT TRUE", []interface{}{day, nextDay}, nil
+	case filterCmpGt:
+		return fmt.Sprintf("%s >= $%d", col, startIdx), []interface{}{nextDay}, nil
+	case filterCmpLt:
+		return fmt.Sprintf("%s < $%d", col, startIdx), []interface{}{day}, nil
 	default:
 		return "", nil, fmt.Errorf("unsupported operator %q for field %q", expr.Cmp, expr.Field)
 	}

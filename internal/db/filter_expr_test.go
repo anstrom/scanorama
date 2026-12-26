@@ -365,17 +365,33 @@ func TestFilterExprTranslate(t *testing.T) {
 		assert.Equal(t, 15, ts.Day())
 	})
 
-	t.Run("date_field_date_only", func(t *testing.T) {
-		expr := &FilterExpr{Field: "last_seen", Cmp: "is", Value: "2024-03-20"}
-		sql, args, err := TranslateFilterExpr(expr, 1)
-		require.NoError(t, err)
-		assert.Equal(t, "h.last_seen = $1", sql)
-		require.Len(t, args, 1)
-		ts, ok := args[0].(time.Time)
-		require.True(t, ok, "expected a time.Time argument")
-		assert.Equal(t, 2024, ts.Year())
-		assert.Equal(t, time.March, ts.Month())
-		assert.Equal(t, 20, ts.Day())
+	t.Run("date_field_date_only_means_whole_day", func(t *testing.T) {
+		day := time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)
+		nextDay := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+		tests := []struct {
+			cmp      string
+			wantSQL  string
+			wantArgs []interface{}
+		}{
+			{"is", "(h.last_seen >= $3 AND h.last_seen < $4)", []interface{}{day, nextDay}},
+			{"is_not", "(h.last_seen >= $3 AND h.last_seen < $4) IS NOT TRUE", []interface{}{day, nextDay}},
+			{"gt", "h.last_seen >= $3", []interface{}{nextDay}},
+			{"lt", "h.last_seen < $3", []interface{}{day}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.cmp, func(t *testing.T) {
+				expr := &FilterExpr{Field: "last_seen", Cmp: tt.cmp, Value: "2024-12-31"}
+				sql, args, err := TranslateFilterExpr(expr, 3)
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantSQL, sql)
+				assert.Equal(t, tt.wantArgs, args)
+			})
+		}
+	})
+
+	t.Run("date_field_date_only_unsupported_operator", func(t *testing.T) {
+		_, _, err := TranslateFilterExpr(&FilterExpr{Field: "last_seen", Cmp: "contains", Value: "2024-12-31"}, 1)
+		require.ErrorContains(t, err, "unsupported operator")
 	})
 
 	t.Run("date_field_between", func(t *testing.T) {
