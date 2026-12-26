@@ -284,3 +284,30 @@ func TestSlowTargetsFilter_PaddedOctets(t *testing.T) {
 
 	assert.Equal(t, []string{"192.0.2.1", "192.0.2.1-10"}, h.getHostFilters(req).SlowTargets)
 }
+
+func TestListHosts_ExcludeVacated(t *testing.T) {
+	for value, tc := range map[string]struct {
+		code int
+		want bool
+	}{
+		"":      {http.StatusOK, false},
+		"true":  {http.StatusOK, true},
+		"false": {http.StatusOK, false},
+		"maybe": {http.StatusBadRequest, false},
+	} {
+		t.Run("value "+value, func(t *testing.T) {
+			h, svc, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			if tc.code == http.StatusOK {
+				filters := &db.HostFilters{ExcludeVacated: tc.want}
+				svc.EXPECT().ListHosts(gomock.Any(), filters, gomock.Any(), gomock.Any()).
+					Return([]*db.Host{}, int64(0), nil)
+			}
+
+			w := httptest.NewRecorder()
+			h.ListHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts?exclude_vacated="+value, nil))
+
+			assert.Equal(t, tc.code, w.Code)
+		})
+	}
+}

@@ -41,6 +41,7 @@ const (
 //	@Param	status      query  string  false  "Filter by host status" Enums(up,down,unknown,gone)
 //	@Param	os          query  string  false  "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
 //	@Param	network     query  string  false  "Filter by IP address or CIDR range"
+//	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
 //	@Param	vendor      query  string  false  "Filter by vendor, case-insensitive substring"
 //	@Param	search      query  string  false  "Search IP address and hostname"
 //	@Param	sort_by     query  string  false  "Sort column; an unknown column sorts by last_seen" Enums(id,ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)

@@ -8462,6 +8462,8 @@ export interface operations {
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
+                /** @description Leave out hosts whose last known address another host holds */
+                exclude_vacated?: boolean;
                 /** @description Show slow hosts among the targets of a stored scan */
                 slow_scan_id?: string;
                 /** @description Show slow hosts among these comma-separated IPs, CIDRs or inventory names */
@@ -8977,6 +8979,8 @@ export interface operations {
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
+                /** @description Leave out hosts whose last known address another host holds */
+                exclude_vacated?: boolean;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
                 /** @description Search IP address and hostname */
