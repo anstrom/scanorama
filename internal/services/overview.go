@@ -251,7 +251,7 @@ func (s *OverviewService) identities(ctx context.Context, ids []uuid.UUID) (map[
 // hostName returns the host's display name, or "" when it has none and the
 // address stands in for it.
 func hostName(h *db.Host) string {
-	res := ResolveDisplayName(HostIdentityInputs(h), DefaultIdentityRankOrder)
+	res := HostDisplayName(h)
 	if res.Source == SourceIP {
 		return ""
 	}

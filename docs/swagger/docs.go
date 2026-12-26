@@ -10092,7 +10092,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the open ports that run a service, with host, product, version and banner.\nproduct and version match exactly; pass them empty (product=) to select the\nports without a detected product or version, or leave them out to match any.",
+                "description": "Returns the open ports that run a service, with host, product, version and banner.\nproduct and version match exactly; pass them empty (product=) to select the\nports without a detected product or version, or leave them out to match any.\ndisplay_name is the host's name as in the host list, hostname its stored hostname.",
                 "produces": [
                     "application/json"
                 ],
@@ -12705,6 +12705,25 @@ const docTemplate = `{
                 "banner": {
                     "type": "string"
                 },
+                "display_name": {
+                    "description": "DisplayName is the winning name chosen by the identity resolver, as in\nthe host list. A host without a usable name has its IP address here.",
+                    "type": "string"
+                },
+                "display_name_source": {
+                    "description": "DisplayNameSource says where DisplayName came from; ip when the address\nstands in for a name.",
+                    "type": "string",
+                    "enum": [
+                        "custom",
+                        "manual",
+                        "mdns",
+                        "snmp",
+                        "dns_zone",
+                        "ptr",
+                        "cert",
+                        "hostname",
+                        "ip"
+                    ]
+                },
                 "first_seen": {
                     "type": "string"
                 },
@@ -12712,6 +12731,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "hostname": {
+                    "description": "Hostname is the stored hostname, which may not be the display name.",
                     "type": "string"
                 },
                 "ip_address": {

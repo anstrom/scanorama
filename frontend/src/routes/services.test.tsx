@@ -98,7 +98,9 @@ const HOSTS = [
   {
     host_id: "550e8400-e29b-41d4-a716-446655440001",
     ip_address: "10.0.0.5",
-    hostname: "nas",
+    hostname: "old.example.test",
+    display_name: "new.example.test",
+    display_name_source: "ptr",
     status: "up",
     port: 22,
     protocol: "tcp",
@@ -113,6 +115,8 @@ const HOSTS = [
     host_id: "550e8400-e29b-41d4-a716-446655440002",
     ip_address: "10.0.0.9",
     hostname: "",
+    display_name: "10.0.0.9",
+    display_name_source: "ip",
     status: "down",
     port: 2222,
     protocol: "tcp",
@@ -576,7 +580,10 @@ describe("ServicesPage", () => {
     expect(link.getAttribute("href")).toContain(
       "hostId=550e8400-e29b-41d4-a716-446655440001",
     );
-    expect(within(hosts).getByText("nas")).toBeInTheDocument();
+    expect(within(hosts).getByText("new.example.test")).toBeInTheDocument();
+    expect(within(hosts).queryByText("old.example.test")).not.toBeInTheDocument();
+    // An unnamed host's address is not repeated as its name.
+    expect(within(hosts).getAllByText("10.0.0.9")).toHaveLength(1);
     expect(within(hosts).getByText("22/tcp")).toBeInTheDocument();
     expect(within(hosts).getByText("SSH OpenSSH_9.6p1")).toBeInTheDocument();
     expect(within(hosts).getByText("(down)")).toBeInTheDocument();

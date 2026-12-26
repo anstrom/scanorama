@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 const (
@@ -39,12 +40,19 @@ type ServiceInventoryStore interface {
 // ServiceInventoryHandler handles the service inventory endpoints.
 type ServiceInventoryHandler struct {
 	store  ServiceInventoryStore
+	names  *services.HostNamer
 	logger *slog.Logger
 }
 
 // NewServiceInventoryHandler creates a new ServiceInventoryHandler.
 func NewServiceInventoryHandler(store ServiceInventoryStore, logger *slog.Logger) *ServiceInventoryHandler {
 	return &ServiceInventoryHandler{store: store, logger: logger.With("handler", "services")}
+}
+
+// WithHostNames sets what resolves the display names of the hosts shown.
+func (h *ServiceInventoryHandler) WithHostNames(names *services.HostNamer) *ServiceInventoryHandler {
+	h.names = names
+	return h
 }
 
 // ServiceListResponse is one page of service groups.
@@ -193,6 +201,7 @@ func (h *ServiceInventoryHandler) ListServices(w http.ResponseWriter, r *http.Re
 //	@Description	Returns the open ports that run a service, with host, product, version and banner.
 //	@Description	product and version match exactly; pass them empty (product=) to select the
 //	@Description	ports without a detected product or version, or leave them out to match any.
+//	@Description	display_name is the host's name as in the host list, hostname its stored hostname.
 //	@Tags	services
 //	@Produce	json
 //	@Param	service     query  string  true   "Exact service name"
@@ -243,6 +252,16 @@ func (h *ServiceInventoryHandler) ListServiceHosts(w http.ResponseWriter, r *htt
 	}
 	if hosts == nil {
 		hosts = make([]db.ServiceHost, 0)
+	}
+	named := make([]services.NamedHost, 0, len(hosts))
+	for i := range hosts {
+		row := &hosts[i]
+		named = append(named, services.NamedHost{ID: row.HostID, IPAddress: row.IPAddress, Name: &row.HostName})
+	}
+	if err := h.names.SetNames(r.Context(), named); err != nil {
+		h.logger.Error("failed to name service hosts", "error", err)
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to name service hosts: %w", err))
+		return
 	}
 	writeJSON(w, r, http.StatusOK, ServiceHostListResponse{
 		Data:       hosts,
