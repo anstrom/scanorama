@@ -2,7 +2,7 @@ import { waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { apiFetch } from "../client";
-import { useGroupMembers } from "./use-groups";
+import { useAddHostsToGroup, useGroupMembers, useRemoveHostsFromGroup } from "./use-groups";
 
 vi.mock("../client", () => ({ apiFetch: vi.fn() }));
 
@@ -23,4 +23,27 @@ it("sends the group member search with the requested page", async () => {
     page_size: "10",
     search: "switch & router",
   });
+});
+
+// A host deleted elsewhere makes a member change a 404: the lists still showing
+// it have to be read again.
+it.each([
+  ["a removal", useRemoveHostsFromGroup],
+  ["an add", useAddHostsToGroup],
+])("refetches after %s the server refuses", async (_name, useMemberChange) => {
+  vi.mocked(apiFetch).mockResolvedValueOnce(
+    Response.json({ message: "host with ID h1 not found" }, { status: 404 }),
+  );
+  const { result, queryClient } = renderHookWithQuery(() => useMemberChange());
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+  await expect(
+    result.current.mutateAsync({ groupId: "g1", hostIds: ["h1"] }),
+  ).rejects.toThrow("host with ID h1 not found");
+
+  expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+    ["groups", "g1"],
+    ["groups"],
+    ["hosts"],
+  ]);
 });
