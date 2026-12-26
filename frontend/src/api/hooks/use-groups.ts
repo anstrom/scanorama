@@ -142,7 +142,8 @@ export function useAddHostsToGroup() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ host_ids: hostIds }),
       }),
-    onSuccess: (_data, { groupId }) => {
+    // Also after an error: a 404 means a selected host or the group is gone.
+    onSettled: (_data, _error, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: ["groups", groupId] });
       void queryClient.invalidateQueries({ queryKey: ["groups"] });
       void queryClient.invalidateQueries({ queryKey: ["hosts"] });
@@ -159,7 +160,8 @@ export function useRemoveHostsFromGroup() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ host_ids: hostIds }),
       }),
-    onSuccess: (_data, { groupId }) => {
+    // Also after an error: a 404 means a listed host or the group is gone.
+    onSettled: (_data, _error, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: ["groups", groupId] });
       void queryClient.invalidateQueries({ queryKey: ["groups"] });
       void queryClient.invalidateQueries({ queryKey: ["hosts"] });
