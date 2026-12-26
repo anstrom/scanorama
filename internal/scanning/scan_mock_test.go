@@ -503,7 +503,7 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 	now := time.Now()
 	hostID := uuid.New()
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.13", "up", "web", "", "").
+		WithArgs("10.0.0.13", "up", "web", "", "ptr").
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 			hostID, "10.0.0.13", "web", nil, nil,
 			nil, nil, nil, nil,
@@ -522,8 +522,8 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 	stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
 		Address:  "10.0.0.13",
 		Status:   "up",
-		Hostname: "web",
-		Ports:    []Port{{Number: 22, Protocol: "tcp", State: "open", Service: "ssh"}},
+		Hostname: "web", hostnameFromPTR: true,
+		Ports: []Port{{Number: 22, Protocol: "tcp", State: "open", Service: "ssh"}},
 	}})
 
 	require.NoError(t, err)

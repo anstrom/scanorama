@@ -427,6 +427,49 @@ func TestGetOrCreateHostSafely_ExistingHost(t *testing.T) {
 	assert.Equal(t, firstID, secondHost.ID, "should return same host ID")
 }
 
+// TestPersistOSData_KeepsHostnameChangedSinceUpsert verifies that the OS write
+// of a scan does not bring back a hostname that was replaced or removed since
+// the scan read the host.
+func TestPersistOSData_KeepsHostnameChangedSinceUpsert(t *testing.T) {
+	database := setupTestDB(t)
+	if database == nil {
+		return
+	}
+	ctx := context.Background()
+	hostRepo := db.NewHostRepository(database)
+	const ip = "2001:db8:1915::20"
+	cleanupHost(t, database, ip)
+
+	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
+	scanned := &Host{Address: ip, Status: "up", Hostname: "ptr.example.com", hostnameFromPTR: true}
+	typed := "typed.example.com"
+
+	snapshot, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, scanned)
+	require.NoError(t, err)
+	require.NotNil(t, snapshot.HostnameSource)
+	require.Equal(t, db.HostnameSourcePTR, *snapshot.HostnameSource)
+	_, err = hostRepo.UpdateHost(ctx, snapshot.ID, db.UpdateHostInput{Hostname: &typed})
+	require.NoError(t, err)
+
+	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux"})
+	got, err := hostRepo.GetHost(ctx, snapshot.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.Hostname)
+	assert.Equal(t, typed, *got.Hostname)
+	require.NotNil(t, got.HostnameSource)
+	assert.Equal(t, db.HostnameSourceManual, *got.HostnameSource)
+	require.NotNil(t, got.OSName)
+	assert.Equal(t, "Linux 6.1", *got.OSName, "the OS fields are written")
+
+	empty := ""
+	_, err = hostRepo.UpdateHost(ctx, snapshot.ID, db.UpdateHostInput{Hostname: &empty})
+	require.NoError(t, err)
+	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux"})
+	got, err = hostRepo.GetHost(ctx, snapshot.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.Hostname, "a removed hostname stays removed")
+}
+
 // TestPersistOSData_KeepsMACChangedSinceUpsert is the regression test for an
 // OS write restoring a stale MAC: the host's router MAC changes between the
 // scan's UpsertForScan and its OS write, and the OS write must keep the new

@@ -782,6 +782,16 @@ func TestConvertNmapHost_UserHostnameCaptured(t *testing.T) {
 	if result.Hostname != "proxmox-dev.example.com" {
 		t.Errorf("Hostname: want %q (user type wins), got %q", "proxmox-dev.example.com", result.Hostname)
 	}
+	if result.hostnameFromPTR {
+		t.Error("the scan target is not a PTR name")
+	}
+
+	// The order of the names does not matter.
+	h.Hostnames[0], h.Hostnames[1] = h.Hostnames[1], h.Hostnames[0]
+	result = convertNmapHost(&h)
+	if result.Hostname != "proxmox-dev.example.com" || result.hostnameFromPTR {
+		t.Errorf("want the scan target, got %q (from PTR: %t)", result.Hostname, result.hostnameFromPTR)
+	}
 }
 
 func TestConvertNmapHost_PTRFallbackWhenNoUser(t *testing.T) {
@@ -795,6 +805,9 @@ func TestConvertNmapHost_PTRFallbackWhenNoUser(t *testing.T) {
 	}
 	if result.Hostname != "ptr.example.com" {
 		t.Errorf("Hostname: want %q (PTR fallback), got %q", "ptr.example.com", result.Hostname)
+	}
+	if !result.hostnameFromPTR {
+		t.Error("want the name marked as a PTR name")
 	}
 }
 
