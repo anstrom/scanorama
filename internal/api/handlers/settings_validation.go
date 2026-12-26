@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -115,9 +116,13 @@ func isIdentitySource(source string) bool {
 
 // portList accepts a JSON string holding at least one valid port or range.
 func portList(value []byte) error {
+	const msg = `must be a non-empty port list such as "22,80,1000-2000"`
 	spec, ok := decodeAs[string](value)
-	if !ok || strings.Trim(spec, ", ") == "" || services.ParsePortSpec(spec) != nil {
-		return fmt.Errorf(`must be a non-empty port list such as "22,80,1000-2000"`)
+	if !ok || spec == "" {
+		return errors.New(msg)
+	}
+	if err := services.ParsePortSpec(spec); err != nil {
+		return fmt.Errorf("%s: %w", msg, err)
 	}
 	return nil
 }

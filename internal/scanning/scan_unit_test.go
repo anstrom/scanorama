@@ -1073,6 +1073,13 @@ func TestValidatePortRange(t *testing.T) {
 // TestValidate_PortError exercises the branch in Validate where validatePorts
 // returns an error (previously uncovered at 87.5%).
 func TestValidate_PortError(t *testing.T) {
+	t.Run("signed_numbers_nmap_refuses", func(t *testing.T) {
+		for _, spec := range []string{"+22", "22-+80", "+22-80", "U:+53", "80,+443"} {
+			cfg := &ScanConfig{Targets: []string{"192.168.1.1"}, ScanType: "connect", Ports: spec}
+			assert.ErrorContains(t, cfg.Validate(), "invalid port", "spec %q", spec)
+		}
+	})
+
 	t.Run("invalid_single_port_non_numeric", func(t *testing.T) {
 		cfg := &ScanConfig{
 			Targets:  []string{"192.168.1.1"},

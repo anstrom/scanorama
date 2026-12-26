@@ -53,6 +53,8 @@ func TestSettingsHandler_UpdateSettings_RejectsOutOfRange(t *testing.T) {
 		{"smartscan.identity_enrichment.ports", `",,"`, "must be a non-empty port list"},
 		{"smartscan.refresh.ports", `"70000"`, "must be a non-empty port list"},
 		{"smartscan.refresh.ports", "80", "must be a non-empty port list"},
+		{"smartscan.refresh.ports", `"22,,80"`,
+			`must be a non-empty port list such as "22,80,1000-2000": port list entry 2 is empty`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key+"="+tt.value, func(t *testing.T) {
@@ -81,6 +83,7 @@ func TestSettingsHandler_UpdateSettings_AcceptsBounds(t *testing.T) {
 		{"discovery.methods", `["icmp","arp","tcp_connect"]`},
 		{"identity.rank_order", `["cert","mdns","snmp","dns_zone","ptr"]`},
 		{"smartscan.refresh.ports", `"T:80,U:53,1024-9999"`},
+		{"smartscan.refresh.ports", `"22,80,"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key+"="+tt.value, func(t *testing.T) {

@@ -233,7 +233,8 @@ func TestParsePortSpec_EdgeCases(t *testing.T) {
 		{"port 1 (min)", "1", false, ""},
 		{"port 65535 (max)", "65535", false, ""},
 		{"range 1-65535 (full)", "1-65535", false, ""},
-		{"comma with empty token", "80,,443", false, ""},
+		{"comma with empty token", "80,,443", true, "port list entry 2 is empty"},
+		{"trailing comma", "80,443,", false, ""},
 		{"leading/trailing spaces in token", " 80 ", false, ""},
 
 		// Invalid cases — inverted range

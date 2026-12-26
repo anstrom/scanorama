@@ -18,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // -- Validation constants --
@@ -766,7 +767,11 @@ func validateScanUpdate(input db.UpdateScanInput) error {
 // The spec is comma-separated with optional T:/U: protocol prefixes and
 // optional hyphenated ranges (e.g. "T:80,U:53,1024-9999").
 // Every individual port value must be in the range 1-65535.
+// An empty entry is rejected, except the one a single trailing comma leaves.
 func ParsePortSpec(ports string) error {
+	if err := scanning.CheckPortEntries(ports); err != nil {
+		return err
+	}
 	for _, token := range strings.Split(ports, ",") {
 		token = strings.TrimSpace(token)
 		if token == "" {
@@ -790,6 +795,10 @@ func parsePortToken(token string) error {
 	// Reject tokens containing whitespace (e.g. "80 - 443").
 	if strings.ContainsAny(token, " 	") {
 		return fmt.Errorf("invalid port spec %q: whitespace not allowed", token)
+	}
+	// nmap refuses a "+", which strconv.Atoi would take.
+	if strings.Contains(token, "+") {
+		return fmt.Errorf("invalid port %q: must be a number without a sign", token)
 	}
 	parts := strings.SplitN(token, "-", 2)
 	if len(parts) == 2 {

@@ -793,9 +793,10 @@ func TestParsePortSpec(t *testing.T) {
 			expectError: false,
 		},
 		{
-			name:        "empty token between commas is ok",
+			name:        "empty token between commas",
 			ports:       "80,,443",
-			expectError: false,
+			expectError: true,
+			errorMsg:    "port list entry 2 is empty",
 		},
 		{
 			name:        "boundary low port 1",

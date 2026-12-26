@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -310,6 +311,10 @@ func liveHostTargets(client *APIClient, osFamily string) ([]string, error) {
 func validatePorts(ports string) error {
 	if ports == "" {
 		return fmt.Errorf("empty port specification")
+	}
+	// The server's rule, checked before the shortcut below skips the entries.
+	if err := scanning.CheckPortEntries(ports); err != nil {
+		return err
 	}
 
 	// Handle special cases

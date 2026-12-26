@@ -10,6 +10,7 @@ import (
 	"log/slog"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // profileRepository defines the data-access operations required by ProfileService.
@@ -82,8 +83,9 @@ func (s *ProfileService) CloneProfile(ctx context.Context, fromID, newName strin
 		Name:        newName,
 		Description: fmt.Sprintf("Clone of %s", source.Name),
 		ScanType:    source.ScanType,
-		Ports:       source.Ports,
-		Timing:      source.Timing,
+		// Without its empty entries, which would keep the clone from being edited.
+		Ports:  scanning.CompactPortList(source.Ports),
+		Timing: source.Timing,
 	}
 
 	if len(source.Options) > 0 {
