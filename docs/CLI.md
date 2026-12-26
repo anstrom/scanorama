@@ -22,7 +22,7 @@ scanorama apikeys create --name "my-key"
 export SCANORAMA_API_KEY=sk_live_abc123...
 
 scanorama apikeys list
-scanorama apikeys revoke <id>
+scanorama apikeys revoke <id>   # <id>: full ID, short ID as listed, or unique key prefix
 ```
 
 ### Networks & Exclusions

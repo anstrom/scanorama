@@ -132,14 +132,17 @@ var apiKeysShowCmd = &cobra.Command{
 	Short:   "Show API key details",
 	Long: `Show detailed information about a specific API key.
 
-You can specify the key by its ID or by its display prefix.
+Use the full ID, the short ID printed by apikeys list, or a unique key prefix.
 
 Examples:
   # Show key details by prefix
   scanorama apikeys show sk_live_abc123...
 
   # Show key details by full ID
-  scanorama apikeys show 12345678-1234-1234-1234-123456789012`,
+  scanorama apikeys show 12345678-1234-1234-1234-123456789012
+
+  # Show key details by short ID
+  scanorama apikeys show 12345678...`,
 	Args: cobra.ExactArgs(1),
 	Run:  runAPIKeysShowCommand,
 }
@@ -156,6 +159,8 @@ cannot be changed - create a new key if you need a different key value.
 
 The expiration of an expired or revoked key cannot be changed: create a new key
 instead.
+
+Use the full ID, the short ID printed by apikeys list, or a unique key prefix.
 
 Examples:
   # Update key name
@@ -182,6 +187,8 @@ var apiKeysRevokeCmd = &cobra.Command{
 
 Revoked keys are kept in the database for audit purposes but cannot be used
 for authentication. This action cannot be undone.
+
+Use the full ID, the short ID printed by apikeys list, or a unique key prefix.
 
 Examples:
   # Revoke a key

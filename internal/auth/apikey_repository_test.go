@@ -280,6 +280,114 @@ func TestAPIKeyRepository_FindAPIKeyByIdentifier(t *testing.T) {
 	}
 }
 
+func TestAPIKeyRepository_ResolveAndRevokeIdentifiers(t *testing.T) {
+	repo, cleanup := setupTestRepository(t)
+	defer cleanup()
+
+	const (
+		alice = "d07e1d00-0000-4000-8000-000000000001"
+		bob   = "d07e1d00-0000-4000-8000-000000000002"
+		carol = "d07e1d01-0000-4000-8000-000000000003"
+	)
+	_, err := repo.db.Exec(`
+		INSERT INTO api_keys (id, name, key_prefix, key_hash) VALUES
+		($1, 'Test Alice', 'sk_same1111...', 'unused-alice'),
+		($2, 'Test Bob',   'sk_same2222...', 'unused-bob'),
+		($3, 'Test Carol', 'sk_same3333...', 'unused-carol')`, alice, bob, carol)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		identifier string
+		message    string
+		matches    []string
+	}{
+		{"", "identifier is required", nil},
+		{"  ", "identifier is required", nil},
+		{"sk_missing", "API key not found", nil},
+		{"sk_same", "ambiguous API key identifier", []string{alice, bob, carol}},
+		{"d07e1d00...", "ambiguous API key identifier", []string{alice, bob}},
+		{"sk%", "API key not found", nil},
+		{"sk_same_", "API key not found", nil},
+		{"d07e1d02...", "API key not found", nil},
+		{"d07e1d0", "API key not found", nil},
+	} {
+		t.Run("reject "+tc.identifier, func(t *testing.T) {
+			key, err := repo.FindAPIKeyByIdentifier(tc.identifier)
+			require.ErrorContains(t, err, tc.message)
+			assert.Nil(t, key)
+			for _, id := range tc.matches {
+				assert.ErrorContains(t, err, id)
+			}
+			require.ErrorContains(t, repo.RevokeAPIKey(tc.identifier), tc.message)
+			_, err = repo.UpdateAPIKey(tc.identifier, map[string]interface{}{"name": "unexpected update"})
+			require.ErrorContains(t, err, tc.message)
+		})
+	}
+
+	const dave = "d07e1d03-0000-4000-8000-000000000004"
+	_, err = repo.db.Exec(`
+		INSERT INTO api_keys (id, name, key_prefix, key_hash) VALUES
+		($1, 'Test Dave', 'sk_same4444...', 'unused-dave')`, dave)
+	require.NoError(t, err)
+
+	for identifier, id := range map[string]string{
+		" " + alice:           alice,
+		"\tSK_Same2222... \n": bob,
+		" D07E1D01...":        carol,
+		strings.ToUpper(dave): dave,
+	} {
+		t.Run("match "+identifier, func(t *testing.T) {
+			key, err := repo.FindAPIKeyByIdentifier(identifier)
+			require.NoError(t, err)
+			assert.Equal(t, id, key.ID)
+			require.True(t, key.IsActive)
+
+			renamed, err := repo.UpdateAPIKey(identifier, map[string]interface{}{"name": "Test renamed " + id})
+			require.NoError(t, err)
+			assert.Equal(t, id, renamed.ID)
+			assert.Equal(t, "Test renamed "+id, renamed.Name)
+
+			require.NoError(t, repo.RevokeAPIKey(identifier))
+			var others int
+			require.NoError(t, repo.db.QueryRow(
+				"SELECT COUNT(*) FROM api_keys WHERE id <> $1 AND name = $2", id, renamed.Name).Scan(&others))
+			assert.Zero(t, others, "only the named key is renamed")
+			revoked, err := repo.FindAPIKeyByIdentifier(id)
+			require.NoError(t, err)
+			assert.False(t, revoked.IsActive)
+		})
+	}
+}
+
+func TestAPIKeyRepository_ShortIDWithoutDots(t *testing.T) {
+	repo, cleanup := setupTestRepository(t)
+	defer cleanup()
+
+	const byID, byPrefix = "d07e1d02-0000-4000-8000-000000000001", "e07e1d02-0000-4000-8000-000000000002"
+	_, err := repo.db.Exec(`
+		INSERT INTO api_keys (id, name, key_prefix, key_hash) VALUES
+		($1, 'Test By ID', 'sk_dots1111...', 'unused-by-id')`, byID)
+	require.NoError(t, err)
+
+	key, err := repo.FindAPIKeyByIdentifier("d07e1d02")
+	require.NoError(t, err)
+	assert.Equal(t, byID, key.ID)
+
+	// A prefix written by hand may look like a short ID; neither key may win.
+	_, err = repo.db.Exec(`
+		INSERT INTO api_keys (id, name, key_prefix, key_hash, is_active) VALUES
+		($1, 'Test By Prefix', 'd07e1d02...', 'unused-by-prefix', false)`, byPrefix)
+	require.NoError(t, err)
+
+	for _, identifier := range []string{"d07e1d02", "d07e1d02...", "D07E1D02", "D07E1D02...", " D07e1d02 "} {
+		_, err = repo.FindAPIKeyByIdentifier(identifier)
+		require.ErrorContains(t, err, "ambiguous API key identifier")
+		assert.ErrorContains(t, err, byID)
+		assert.ErrorContains(t, err, `prefix "d07e1d02..."), inactive`)
+		require.ErrorContains(t, repo.RevokeAPIKey(identifier), "ambiguous API key identifier")
+	}
+}
+
 func TestAPIKeyRepository_UpdateAPIKey(t *testing.T) {
 	repo, cleanup := setupTestRepository(t)
 	if repo == nil {

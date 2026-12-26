@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -319,7 +320,6 @@ func TestMockFindAPIKeyByIdentifier_NotFound_UUID(t *testing.T) {
 	defer cleanup()
 
 	id := "00000000-0000-0000-0000-000000000000"
-	// Empty rows triggers sql.ErrNoRows on QueryRow().Scan().
 	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns))
 
 	key, err := repo.FindAPIKeyByIdentifier(id)
@@ -519,7 +519,12 @@ func TestMockRevokeAPIKey_ByPrefix(t *testing.T) {
 	repo, mock, cleanup := newMockRepo(t)
 	defer cleanup()
 
-	mock.ExpectExec("UPDATE").
+	id := "12345678-1234-1234-1234-123456789abc"
+	now := time.Now().UTC()
+	rows := sqlmock.NewRows(apiKeyColumns).
+		AddRow(id, "Prefix Key", "sk_abcd1234...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "", nil)
+	mock.ExpectQuery(`WHERE key_prefix ILIKE \$1`).WithArgs(`sk\_abcd1234`).WillReturnRows(rows)
+	mock.ExpectExec(`WHERE id = \$2\s+AND revoked_at IS NULL$`).WithArgs(sqlmock.AnyArg(), id).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	err := repo.RevokeAPIKey("sk_abcd1234")
@@ -532,8 +537,6 @@ func TestMockRevokeAPIKey_NotFound(t *testing.T) {
 	repo, mock, cleanup := newMockRepo(t)
 	defer cleanup()
 
-	mock.ExpectExec("UPDATE").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns))
 
 	err := repo.RevokeAPIKey("nonexistent-prefix")
@@ -564,11 +567,119 @@ func TestMockRevokeAPIKey_DBError(t *testing.T) {
 	mock.ExpectExec("UPDATE").
 		WillReturnError(errors.New("exec error"))
 
-	err := repo.RevokeAPIKey("some-prefix")
+	err := repo.RevokeAPIKey("12345678-1234-1234-1234-123456789abc")
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to revoke API key")
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMockFindAPIKeyByIdentifier_RowError(t *testing.T) {
+	repo, mock, cleanup := newMockRepo(t)
+	defer cleanup()
+
+	now := time.Now().UTC()
+	rows := sqlmock.NewRows(apiKeyColumns).
+		AddRow("first", "First Key", "sk_aaaa1111...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "", nil).
+		AddRow("second", "Second Key", "sk_aaaa2222...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "", nil).
+		RowError(1, errors.New("connection interrupted"))
+	mock.ExpectQuery("SELECT").WillReturnRows(rows)
+
+	key, err := repo.FindAPIKeyByIdentifier("sk_aaaa")
+	require.ErrorContains(t, err, "connection interrupted")
+	assert.Nil(t, key)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMockFindAPIKeyByIdentifier_NotFoundDoesNotRepeatAKey(t *testing.T) {
+	generated, err := GenerateAPIKey("leak check")
+	require.NoError(t, err)
+
+	key := generated.Key
+	for _, identifier := range []string{
+		key, " " + key + "\n", `"` + key + `"`, strings.ToUpper(key),
+		key[:15], key[:20], key[:21], // whole keys by IsValidAPIKeyFormat
+		"0123456789abcdef0123456789abcdef", // a key from the config file, and a UUID without hyphens
+	} {
+		repo, mock, cleanup := newMockRepo(t)
+		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns))
+
+		_, err = repo.FindAPIKeyByIdentifier(identifier)
+
+		require.ErrorContains(t, err, "API key not found")
+		assert.EqualError(t, err,
+			"API key not found: pass the ID or key prefix that apikeys list prints, not the key")
+		assert.NoError(t, mock.ExpectationsWereMet())
+		cleanup()
+	}
+}
+
+func TestMockWriteAPIKey_NotFoundDoesNotRepeatAKey(t *testing.T) {
+	const configKey = "0123456789abcdef0123456789abcdef" // also a UUID without hyphens
+	const notFound = "API key not found: pass the ID or key prefix that apikeys list prints, not the key"
+	for name, tc := range map[string]struct {
+		looksUp bool
+		write   func(*APIKeyRepository) error
+	}{
+		"rename": {false, func(r *APIKeyRepository) error {
+			_, err := r.UpdateAPIKey(configKey, map[string]interface{}{"name": "x"})
+			return err
+		}},
+		"change the expiry": {true, func(r *APIKeyRepository) error {
+			_, err := r.UpdateAPIKey(configKey, map[string]interface{}{"expires_at": nil})
+			return err
+		}},
+		"revoke": {true, func(r *APIKeyRepository) error { return r.RevokeAPIKey(configKey) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, mock, cleanup := newMockRepo(t)
+			defer cleanup()
+			mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 0))
+			if tc.looksUp {
+				mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns))
+			}
+
+			assert.EqualError(t, tc.write(repo), notFound)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestMockFindAPIKeyByIdentifier_Ambiguous(t *testing.T) {
+	repo, mock, cleanup := newMockRepo(t)
+	defer cleanup()
+
+	now := time.Now().UTC()
+	past := now.Add(-time.Hour)
+	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns).
+		AddRow("id-1", "Active", "sk_a", now, now, nil, nil, true, 0, nil, nil, "", nil).
+		AddRow("id-2", "Expired", "sk_b", now, now, nil, past, true, 0, nil, nil, "", nil).
+		AddRow("id-3", "Cleaned up", "sk_c", now, now, nil, past, false, 0, nil, nil, "", nil).
+		AddRow("id-4", "Revoked", "sk_d", now, now, nil, nil, false, 0, nil, nil, "", now))
+
+	_, err := repo.FindAPIKeyByIdentifier("sk_secret123456789")
+
+	assert.EqualError(t, err, `ambiguous API key identifier. Use one of these full IDs:
+  id-1 ("Active", prefix "sk_a")
+  id-2 ("Expired", prefix "sk_b"), expired
+  id-3 ("Cleaned up", prefix "sk_c"), expired
+  id-4 ("Revoked", prefix "sk_d"), revoked`)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMockFindAPIKeyByIdentifier_NotFoundRepeatsOtherIdentifiers(t *testing.T) {
+	for _, identifier := range []string{
+		"sk_abcd2345...", "sk_abcd2345", "d07e1d00...", "D07E1D00-0000-4000-8000-000000000001",
+	} {
+		repo, mock, cleanup := newMockRepo(t)
+		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns))
+
+		_, err := repo.FindAPIKeyByIdentifier(" " + identifier + "\t")
+
+		assert.EqualError(t, err, `API key not found: "`+identifier+`"`)
+		assert.NoError(t, mock.ExpectationsWereMet())
+		cleanup()
+	}
 }
 
 // ---------------------------------------------------------------------------
