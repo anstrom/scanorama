@@ -645,11 +645,18 @@ func validateAPIPortAndHost(
 		)
 	}
 
-	if cfg.Host == "" {
+	_, bracketedIPv6 := unbracketIPv6(cfg.Host)
+	switch {
+	case cfg.Host == "":
 		result.addError(
 			section, "host",
 			"API host address is required "+
 				"when API is enabled",
+		)
+	case strings.ContainsAny(cfg.Host, "[]") && !bracketedIPv6:
+		result.addError(
+			section, "host",
+			fmt.Sprintf("API host %q: brackets are only accepted around an IPv6 address", cfg.Host),
 		)
 	}
 }
