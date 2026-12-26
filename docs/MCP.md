@@ -132,6 +132,9 @@ for backups and conflicts with administrator rules.
   `user_supplied` fields.
 - **No cross-host redirects:** The client does not follow HTTP redirects to another host so the API
   key stays with the server you specified. Use an `https://` URL whenever the server is not local.
+- **No lost writes on redirects:** A change that the server redirects with a 301, 302 or 303 fails,
+  because following the redirect would drop the change. If the redirect leads to the API, the error
+  names the address to set as `--server`.
 - **Privacy:** If your MCP client uses a hosted model, queried inventory data leaves your network
   and is sent to that model provider. Using a client backed by a local model keeps data on your
   machine.

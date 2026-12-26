@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -827,6 +828,97 @@ func TestClient_RefusesRedirectsToAnotherHost(t *testing.T) {
 	var out map[string]any
 	require.NoError(t, c.get(context.Background(), "/same", nil, &out), "a redirect on the same host is followed")
 	assert.Equal(t, true, out["ok"])
+}
+
+// redirectTo answers every request that api does not serve itself, that is
+// every path without the /new prefix, with a redirect there.
+func redirectTo(api *fakeAPI, status int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/new/") {
+			http.Redirect(w, r, "/new"+r.URL.Path, status)
+			return
+		}
+		http.StripPrefix("/new", api).ServeHTTP(w, r)
+	})
+}
+
+func TestWriteTools_Redirects(t *testing.T) {
+	const scanPath = "/api/v1/scans"
+	hostPath := "/api/v1/hosts/" + testHostID
+	notes := map[string]any{"host_id": testHostID, "notes": "living room"}
+	newAPI := func(t *testing.T) *fakeAPI {
+		api := newFakeAPI(t)
+		api.json("GET "+hostPath, updatedHost(nil))
+		api.json("PUT "+hostPath, updatedHost(nil))
+		api.json("GET "+scanPath, func() any { return map[string]any{"data": []any{}} })
+		return api
+	}
+
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther} {
+		t.Run(http.StatusText(status)+" is an error", func(t *testing.T) {
+			api := newAPI(t)
+			cs := connect(t, redirectTo(api, status), Options{AllowWrites: true, AllowScans: true})
+
+			res := call(t, cs, "set_notes", notes)
+			assert.True(t, res.IsError, "the write did not arrive")
+			assert.Contains(t, text(t, res), "drops the PUT request")
+			assert.Regexp(t, `set --server to http://127\.0\.0\.1:\d+/new$`, text(t, res))
+
+			res = call(t, cs, "start_host_scan", map[string]any{"host_id": testHostID, "profile_id": "p1"})
+			assert.True(t, res.IsError)
+			assert.Contains(t, text(t, res), "drops the POST request")
+			assert.NotContains(t, text(t, res), "was created")
+			assert.Empty(t, api.writes())
+		})
+	}
+
+	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(http.StatusText(status)+" keeps the write", func(t *testing.T) {
+			api := newAPI(t)
+			cs := connect(t, redirectTo(api, status), Options{AllowWrites: true})
+			decode(t, call(t, cs, "set_notes", notes))
+			req := api.find(http.MethodPut, hostPath)
+			require.NotNil(t, req)
+			assert.JSONEq(t, `{"notes":"living room"}`, req.Body)
+		})
+	}
+
+	t.Run("to a login page", func(t *testing.T) {
+		api := newAPI(t)
+		api.routes["PUT "+hostPath] = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+			http.Redirect(w, r, "/login", http.StatusFound)
+		}
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "set_notes", notes)
+		assert.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "/login, which drops the PUT request")
+		assert.NotContains(t, text(t, res), "--server", "a login page does not tell where the API is")
+	})
+
+	t.Run("without a Location header", func(t *testing.T) {
+		api := newAPI(t)
+		api.routes["PUT "+hostPath] = func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+			w.WriteHeader(http.StatusFound)
+		}
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "set_notes", notes)
+		assert.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "302 Found")
+	})
+}
+
+func TestServerURL(t *testing.T) {
+	for target, want := range map[string]string{
+		"https://scanorama.example/api/v1/hosts/1?x=y": "https://scanorama.example",
+		"https://192.0.2.1:8443/inv/api/v1/scans":      "https://192.0.2.1:8443/inv",
+		"https://user:pw@scanorama.example/api/v1/x":   "https://scanorama.example",
+		"https://192.0.2.1/api/v1/scan/api/v1/hosts/1": "https://192.0.2.1/api/v1/scan",
+		"https://scanorama.example/login?to=/api/v1/x": "",
+	} {
+		u, err := url.Parse(target)
+		require.NoError(t, err)
+		assert.Equal(t, want, serverURL(u))
+	}
 }
 
 func TestStartHostScan_RefusesAnIgnoredHost(t *testing.T) {
