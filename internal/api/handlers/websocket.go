@@ -10,12 +10,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 
+	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
@@ -33,7 +33,6 @@ const (
 	bufferSize       = 256                                                // Size of the broadcast channel buffer
 	logsHistoryBurst = 100                                                // Recent log entries sent on connect
 
-	loopbackHostname    = "localhost"
 	wsConnTypeScan      = "scan"
 	wsConnTypeDiscovery = "discovery"
 	wsLabelType         = "type"
@@ -45,34 +44,6 @@ const (
 	wsTypeDiscoveryUpdate  = "discovery_update"
 	wsTypeHostStatusChange = "host_status_change"
 )
-
-// checkOrigin returns true if the WebSocket upgrade request should be accepted.
-// It allows same-host origins and treats all loopback addresses as equivalent
-// so that a Vite dev proxy (which rewrites Host but not Origin) works correctly.
-func checkOrigin(origin, host string) bool {
-	if origin == "" {
-		return true // non-browser clients send no Origin
-	}
-	if origin == "http://"+host || origin == "https://"+host {
-		return true
-	}
-	originURL, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	originHost := originURL.Hostname()
-	hostName, _, _ := net.SplitHostPort(host)
-	if hostName == "" {
-		hostName = host
-	}
-	isLoopback := func(h string) bool {
-		if ip := net.ParseIP(h); ip != nil {
-			return ip.IsLoopback()
-		}
-		return h == loopbackHostname
-	}
-	return isLoopback(originHost) && isLoopback(hostName)
-}
 
 // WebSocketHandler handles WebSocket connections for real-time updates.
 type WebSocketHandler struct {
@@ -160,9 +131,6 @@ func NewWebSocketHandler(logger *slog.Logger, metricsManager *metrics.Registry) 
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  1024,
 			WriteBufferSize: 1024,
-			CheckOrigin: func(r *http.Request) bool {
-				return checkOrigin(r.Header.Get("Origin"), r.Host)
-			},
 		},
 		scanClients:        make(map[*websocket.Conn]bool),
 		discoveryClients:   make(map[*websocket.Conn]bool),
@@ -174,10 +142,26 @@ func NewWebSocketHandler(logger *slog.Logger, metricsManager *metrics.Registry) 
 		done:               make(chan struct{}),
 	}
 
+	handler.upgrader.CheckOrigin = handler.checkOrigin
+
 	// Start the hub goroutine
 	go handler.run()
 
 	return handler
+}
+
+// checkOrigin reports whether to accept a WebSocket upgrade. CORS does not
+// cover WebSockets, so this check is what stops another site's page from
+// connecting with the user's session. It is the one HTTP writes get.
+func (h *WebSocketHandler) checkOrigin(r *http.Request) bool {
+	if !middleware.CrossOrigin(r) {
+		return true
+	}
+	h.logger.Warn("WebSocket from another origin refused; a reverse proxy must pass the original Host",
+		"request_id", getRequestIDFromContext(r.Context()),
+		"origin", r.Header.Get("Origin"),
+		"host", r.Host)
+	return false
 }
 
 // ScanWebSocket handles WebSocket connections for scan updates.

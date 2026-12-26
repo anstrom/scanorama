@@ -24,11 +24,14 @@ import (
 )
 
 func TestCheckOrigin(t *testing.T) {
+	h := NewWebSocketHandler(createTestLogger(), nil)
+	t.Cleanup(h.Shutdown)
 	tests := []struct {
-		name   string
-		origin string
-		host   string
-		want   bool
+		name    string
+		origin  string
+		host    string
+		headers map[string]string
+		want    bool
 	}{
 		// No origin — non-browser clients always allowed
 		{name: "empty origin", origin: "", host: "127.0.0.1:8080", want: true},
@@ -59,12 +62,50 @@ func TestCheckOrigin(t *testing.T) {
 
 		// Malformed origin
 		{name: "malformed origin", origin: "://not a url", host: "127.0.0.1:8080", want: false},
+		{name: "null origin", origin: "null", host: "127.0.0.1:8080", want: false},
+
+		// A proxy rewrote Host
+		{
+			name: "same-origin fetch metadata", origin: "https://scan.example", host: "127.0.0.1:8080",
+			headers: map[string]string{"Sec-Fetch-Site": "same-origin"}, want: true,
+		},
+		{
+			name: "X-Forwarded-Host matches", origin: "https://scan.example", host: "127.0.0.1:8080",
+			headers: map[string]string{"X-Forwarded-Host": "scan.example"}, want: true,
+		},
+		{
+			name: "X-Forwarded-Host differs", origin: "https://evil.example", host: "127.0.0.1:8080",
+			headers: map[string]string{"X-Forwarded-Host": "scan.example"}, want: false,
+		},
+		{name: "proxy passes no original host", origin: "https://scan.example", host: "127.0.0.1:8080", want: false},
+
+		// Another page, whatever the other headers say
+		{
+			name: "cross-site", origin: "https://scan.example", host: "scan.example",
+			headers: map[string]string{"Sec-Fetch-Site": "cross-site"}, want: false,
+		},
+		{
+			name: "sibling service", origin: "https://wiki.home.example", host: "127.0.0.1:8080",
+			headers: map[string]string{"Sec-Fetch-Site": "same-site", "X-Forwarded-Host": "wiki.home.example"},
+			want:    false,
+		},
+		{
+			name: "none does not vouch for a foreign origin", origin: "https://evil.example", host: "127.0.0.1:8080",
+			headers: map[string]string{"Sec-Fetch-Site": "none"}, want: false,
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := checkOrigin(tc.origin, tc.host)
-			assert.Equal(t, tc.want, got)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/ws", http.NoBody)
+			req.Host = tc.host
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			for k, v := range tc.headers {
+				req.Header.Set(k, v)
+			}
+			assert.Equal(t, tc.want, h.checkOrigin(req))
 		})
 	}
 }
