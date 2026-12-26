@@ -19,6 +19,9 @@ export type SignInResult = { ok: true } | { ok: false; message: string };
 /** How long the session check may take before it counts as failed. */
 export const SESSION_CHECK_TIMEOUT_MS = 10_000;
 
+/** How often a failed session check is repeated until it gets an answer. */
+export const SESSION_CHECK_RETRY_MS = 5_000;
+
 /** Asks for the session once; rejects on a timeout or network error. */
 async function fetchSession(timeoutMs: number) {
   const controller = new AbortController();
@@ -40,8 +43,13 @@ async function fetchSession(timeoutMs: number) {
  * Auth being off ({ auth_enabled: false }) releases the app at once. A check
  * that cannot be completed (timeout, network error, non-2xx answer) is not
  * the same thing: it records a failed check, which keeps protected queries
- * held back and lets the layout offer a retry. A rate-limited check is not a
- * failed one: it tries again until it gets through, as queries do.
+ * held back while the layout tries again. The server answers 503 when its
+ * database is down and it cannot tell whether the session is valid. A
+ * rate-limited check is not a failed one: it tries again until it gets
+ * through, as queries do.
+ *
+ * An answer from before a later sign-in or sign-out says nothing about the
+ * session any more and does not change it.
  */
 export async function checkSession(
   timeoutMs: number = SESSION_CHECK_TIMEOUT_MS,
@@ -52,7 +60,7 @@ export async function checkSession(
     session = await fetchSession(timeoutMs);
     while (session.status === HTTP_TOO_MANY_REQUESTS) {
       await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_RETRY_MS));
-      if (authGeneration() !== gen) return; // signed in meanwhile
+      if (authGeneration() !== gen) return; // signed in or out meanwhile
       session = await fetchSession(timeoutMs);
     }
   } catch {
@@ -77,6 +85,7 @@ export async function checkSession(
       ? (data.oidc_button_label ?? "single sign-on")
       : undefined,
   );
+  if (authGeneration() !== gen) return; // signed in or out meanwhile
   if (data.authenticated) markSignedIn(data.user);
   else markAuthRequired(gen);
 }
@@ -120,7 +129,11 @@ export async function signIn(
     return { ok: false, message: "Invalid API key." };
   }
   if (status === HTTP_UNAVAILABLE) {
-    return { ok: false, message: "Sign-in needs the server's database." };
+    return {
+      ok: false,
+      message:
+        "The server cannot check sign-ins right now because its database is not available. Try again shortly.",
+    };
   }
   if (status < 200 || status >= 300) {
     return { ok: false, message: `Server error (${status}).` };

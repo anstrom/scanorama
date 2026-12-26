@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -19,6 +19,7 @@ vi.mock("../../api/client", () => ({
 vi.mock("../theme-toggle", () => ({ ThemeToggle: () => null }));
 
 import { api, apiFetch } from "../../api/client";
+import { SESSION_CHECK_RETRY_MS } from "../../api/session";
 import { createQueryClient } from "../../api/query-client";
 import { useGroups } from "../../api/hooks/use-groups";
 import { markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
@@ -231,6 +232,78 @@ describe("RootLayout authentication gate", () => {
 
     expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(protectedRequests()).toEqual([]);
+  });
+
+  describe("when the server's database is down on load", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps checking and shows the page without a sign-in once it is back", async () => {
+      stubApi({ auth_enabled: true, authenticated: true, user: { display_name: "ada" } });
+      const stubbed = mockGet.getMockImplementation()!;
+      let down = true;
+      mockGet.mockImplementation(((path: string, ...rest: unknown[]) => {
+        if (path === SESSION && down) {
+          return Promise.resolve({
+            data: undefined,
+            error: { message: "the database is not available" },
+            response: new Response(null, { status: 503 }),
+          });
+        }
+        return (stubbed as (...a: unknown[]) => unknown)(path, ...rest);
+      }) as never);
+      renderLayout();
+      await screen.findByRole("button", { name: "Retry" });
+
+      // Still down at the first repeat: neither the page nor the prompt opens.
+      const checks = () => requestedPaths().filter((p) => p === SESSION).length;
+      const before = checks();
+      await act(() => vi.advanceTimersByTimeAsync(SESSION_CHECK_RETRY_MS));
+      expect(checks()).toBeGreaterThan(before);
+      expect(screen.queryByText("probe page")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      down = false;
+      await act(() => vi.advanceTimersByTimeAsync(SESSION_CHECK_RETRY_MS));
+      expect(await screen.findByText("probe page")).toBeInTheDocument();
+      expect(screen.queryByLabelText(/api key/i)).not.toBeInTheDocument();
+
+      // Answered: the check stops repeating.
+      const after = checks();
+      await act(() => vi.advanceTimersByTimeAsync(3 * SESSION_CHECK_RETRY_MS));
+      expect(checks()).toBe(after);
+    });
+
+    it("does not start a second check when Retry is clicked during one", async () => {
+      stubApi({ auth_enabled: true, authenticated: true, user: { display_name: "ada" } });
+      const stubbed = mockGet.getMockImplementation()!;
+      failSessionCheckOnce();
+      renderLayout();
+      const button = await screen.findByRole("button", { name: "Retry" });
+
+      // The automatic check starts and stays unanswered.
+      let answer!: () => void;
+      mockGet.mockImplementation(((path: string, ...rest: unknown[]) => {
+        const reply = () => (stubbed as (...a: unknown[]) => unknown)(path, ...rest);
+        if (path !== SESSION) return reply();
+        return new Promise((resolve) => (answer = () => resolve(reply())));
+      }) as never);
+      const checks = () => requestedPaths().filter((p) => p === SESSION).length;
+      const before = checks();
+      await act(() => vi.advanceTimersByTimeAsync(SESSION_CHECK_RETRY_MS));
+      expect(checks()).toBe(before + 1);
+
+      fireEvent.click(button);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(checks()).toBe(before + 1);
+
+      await act(async () => answer());
+      expect(await screen.findByText("probe page")).toBeInTheDocument();
+    });
   });
 
   it("recovers when Retry reaches the server and auth is disabled", async () => {
