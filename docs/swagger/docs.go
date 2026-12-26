@@ -12491,6 +12491,12 @@ const docTemplate = `{
         },
         "db.SearchResult": {
             "type": "object",
+            "required": [
+                "id",
+                "label",
+                "type",
+                "url"
+            ],
             "properties": {
                 "id": {
                     "type": "string"
@@ -12508,14 +12514,20 @@ const docTemplate = `{
                     ]
                 },
                 "url": {
+                    "description": "URL is the path and query of the UI page that opens the item.",
                     "type": "string"
                 }
             }
         },
         "db.SearchResults": {
             "type": "object",
+            "required": [
+                "results",
+                "total"
+            ],
             "properties": {
                 "results": {
+                    "description": "Results holds the hits under their type: host, network, scan or profile.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "array",

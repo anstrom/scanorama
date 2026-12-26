@@ -1025,7 +1025,13 @@ definitions:
         - profile
         type: string
       url:
+        description: URL is the path and query of the UI page that opens the item.
         type: string
+    required:
+    - id
+    - label
+    - type
+    - url
     type: object
   db.SearchResults:
     properties:
@@ -1034,9 +1040,14 @@ definitions:
           items:
             $ref: '#/definitions/db.SearchResult'
           type: array
+        description: 'Results holds the hits under their type: host, network, scan
+          or profile.'
         type: object
       total:
         type: integer
+    required:
+    - results
+    - total
     type: object
   db.ServiceAttentionCounts:
     properties:

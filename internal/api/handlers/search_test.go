@@ -56,7 +56,7 @@ func TestSearchHandler_Success(t *testing.T) {
 	hostResult := db.SearchResult{
 		ID:    "host-uuid",
 		Label: "192.168.1.1 (myhost)",
-		URL:   "/hosts/host-uuid",
+		URL:   "/hosts?hostId=host-uuid",
 		Type:  "host",
 	}
 
@@ -95,7 +95,7 @@ func TestSearchHandler_Success(t *testing.T) {
 	h := hosts[0].(map[string]any)
 	assert.Equal(t, "host-uuid", h["id"])
 	assert.Equal(t, "192.168.1.1 (myhost)", h["label"])
-	assert.Equal(t, "/hosts/host-uuid", h["url"])
+	assert.Equal(t, "/hosts?hostId=host-uuid", h["url"])
 	assert.Equal(t, "host", h["type"])
 }
 

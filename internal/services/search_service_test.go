@@ -275,22 +275,44 @@ func TestSearchService_HostRepoError_DoesNotFailOtherSections(t *testing.T) {
 	assert.NotNil(t, results)
 }
 
-func TestSearchService_ResultsHaveCorrectURLs(t *testing.T) {
-	id := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-
-	hostRepo := &mockSearchHostRepo{
-		listHostsFn: func(_ context.Context, _ *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
-			h := &db.Host{}
-			h.ID = id
-			return []*db.Host{h}, 1, nil
+// The UI has no page per item: a link opens the list page with the item's ID in
+// a search param. command-palette-links.test.tsx opens the same four links.
+func TestSearchService_ResultURLs(t *testing.T) {
+	id := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	svc := newTestSearchService(
+		&mockSearchHostRepo{
+			listHostsFn: func(context.Context, *db.HostFilters, int, int) ([]*db.Host, int64, error) {
+				return []*db.Host{{ID: id}}, 1, nil
+			},
 		},
-	}
-	_, s, p, n := defaultMocks()
-	svc := newTestSearchService(hostRepo, s, p, n)
+		&mockSearchScanRepo{
+			listScansFn: func(context.Context, db.ScanFilters, int, int) ([]*db.Scan, int64, error) {
+				return []*db.Scan{{ID: id, Name: "lab scan"}}, 1, nil
+			},
+		},
+		&mockSearchProfileRepo{
+			listProfilesFn: func(context.Context, db.ProfileFilters, int, int) ([]*db.ScanProfile, int64, error) {
+				return []*db.ScanProfile{{ID: "lab-r&d", Name: "Lab R&D"}}, 1, nil
+			},
+		},
+		&mockSearchNetworkRepo{
+			searchFn: func(context.Context, string, int) ([]*db.Network, error) {
+				return []*db.Network{{ID: id, Name: "Lab"}}, nil
+			},
+		},
+	)
 
-	results, err := svc.Search(context.Background(), "00", 10)
+	results, err := svc.Search(context.Background(), "lab", 10)
 
 	require.NoError(t, err)
-	require.Len(t, results.Results["host"], 1)
-	assert.Equal(t, "/hosts/"+id.String(), results.Results["host"][0].URL)
+	for resultType, want := range map[string]string{
+		"host":    "/hosts?hostId=" + id.String(),
+		"network": "/networks?network=" + id.String(),
+		"scan":    "/scans?scan=" + id.String(),
+		"profile": "/profiles?profile=lab-r%26d",
+	} {
+		if assert.Len(t, results.Results[resultType], 1, resultType) {
+			assert.Equal(t, want, results.Results[resultType][0].URL)
+		}
+	}
 }
