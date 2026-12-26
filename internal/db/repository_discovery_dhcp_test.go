@@ -32,7 +32,8 @@ func TestDiscoveryRepository_RecordDiscoveredHost_MovesByMAC(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(moverID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$2::inet`).
+	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$1::inet`).
+		WithArgs(newIP, HostStatusUp, DiscoveryMethodARP, "Proxmox", mac, nil, moverID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, newIP, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -121,7 +122,8 @@ func TestDiscoveryRepository_RecordDiscoveredHost_ReusedIPSwap(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(moverID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$2::inet`).
+	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$1::inet`).
+		WithArgs(ip, HostStatusUp, DiscoveryMethodARP, nil, incomingMAC, 7, moverID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, ip, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -132,10 +134,11 @@ func TestDiscoveryRepository_RecordDiscoveredHost_ReusedIPSwap(t *testing.T) {
 	mock.ExpectCommit()
 
 	outcome, err := repo.RecordDiscoveredHost(context.Background(), &DiscoveredHost{
-		IPAddress:  ip,
-		Status:     HostStatusUp,
-		Method:     DiscoveryMethodARP,
-		MACAddress: incomingMAC,
+		IPAddress:      ip,
+		Status:         HostStatusUp,
+		Method:         DiscoveryMethodARP,
+		MACAddress:     incomingMAC,
+		ResponseTimeMS: 7,
 	}, "192.168.1.0/24", nil, true)
 	require.NoError(t, err)
 	assert.Equal(t, incumbentID, outcome.VacatedHostID)

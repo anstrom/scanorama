@@ -224,9 +224,11 @@ func (r *DiscoveryRepository) recordSightingAtFreeIP(
 	const insertQuery = `
 		INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
 		                   vendor, mac_address, mac_source,
-		                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
+		                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
+		                   response_time_count, response_time_sum_ms)
 		VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr,
-		        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6)
+		        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6,
+		        CASE WHEN $6::integer IS NULL THEN 0 ELSE 1 END, COALESCE($6::integer, 0))
 		RETURNING id`
 	if err := tx.QueryRowContext(ctx, insertQuery, h.args()...).Scan(&id); err != nil {
 		return SightingOutcome{}, sanitizeDBError("insert discovered host", err)
@@ -271,17 +273,7 @@ func updateOccupiedHostSighting(
 			mac_address = COALESCE($5::macaddr, mac_address),
 			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 			timeout_count = 0,
-			response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN $6::integer ELSE response_time_ms END,
-			response_time_min_ms = CASE WHEN $6::integer IS NOT NULL
-				THEN LEAST(COALESCE(response_time_min_ms, $6::integer), $6::integer)
-				ELSE response_time_min_ms END,
-			response_time_max_ms = CASE WHEN $6::integer IS NOT NULL
-				THEN GREATEST(COALESCE(response_time_max_ms, $6::integer), $6::integer)
-				ELSE response_time_max_ms END,
-			response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL
-				THEN (COALESCE(response_time_avg_ms, 0) * COALESCE(discovery_count, 0) + $6::integer)
-				     / (COALESCE(discovery_count, 0) + 1)
-				ELSE response_time_avg_ms END
+			` + responseTimeStatsSQL + `
 		WHERE id = $1`
 	args := h.args()
 	args[0] = incumbent.id
@@ -404,42 +396,21 @@ func moveHostToIP(
 		return sanitizeDBError("close old host ip history", err)
 	}
 
-	var vendor, mac, rtt any
-	if h.Vendor != "" {
-		vendor = h.Vendor
-	}
-	if incomingMAC != "" {
-		mac = incomingMAC
-	}
-	if h.ResponseTimeMS > 0 {
-		rtt = h.ResponseTimeMS
-	}
-
 	const moveQuery = `
 		UPDATE hosts SET
-			ip_address = $2::inet,
+			ip_address = $1::inet,
 			ip_vacated = FALSE,
-			status = $3,
-			discovery_method = $4,
+			status = $2,
+			discovery_method = $3,
 			last_seen = NOW(),
 			discovery_count = COALESCE(discovery_count, 0) + 1,
-			vendor = COALESCE($5, vendor),
-			mac_address = COALESCE($6::macaddr, mac_address),
-			mac_source = CASE WHEN $6::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
+			vendor = COALESCE($4, vendor),
+			mac_address = COALESCE($5::macaddr, mac_address),
+			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 			timeout_count = 0,
-			response_time_ms = CASE WHEN $7::integer IS NOT NULL THEN $7::integer ELSE response_time_ms END,
-			response_time_min_ms = CASE WHEN $7::integer IS NOT NULL
-				THEN LEAST(COALESCE(response_time_min_ms, $7::integer), $7::integer)
-				ELSE response_time_min_ms END,
-			response_time_max_ms = CASE WHEN $7::integer IS NOT NULL
-				THEN GREATEST(COALESCE(response_time_max_ms, $7::integer), $7::integer)
-				ELSE response_time_max_ms END,
-			response_time_avg_ms = CASE WHEN $7::integer IS NOT NULL
-				THEN (COALESCE(response_time_avg_ms, 0) * COALESCE(discovery_count, 0) + $7::integer)
-				     / (COALESCE(discovery_count, 0) + 1)
-				ELSE response_time_avg_ms END
-		WHERE id = $1`
-	if _, err := tx.ExecContext(ctx, moveQuery, hostID, h.IPAddress, h.Status, h.Method, vendor, mac, rtt); err != nil {
+			` + responseTimeStatsSQL + `
+		WHERE id = $7`
+	if _, err := tx.ExecContext(ctx, moveQuery, append(h.args(), hostID)...); err != nil {
 		return sanitizeDBError("move host to new ip", err)
 	}
 

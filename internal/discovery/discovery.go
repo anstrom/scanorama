@@ -1023,6 +1023,16 @@ func (e *Engine) saveDiscoveredHostsTrackNew(ctx context.Context, results []Resu
 	return e.saveDiscoveredHostsInNetwork(ctx, "", results)
 }
 
+// responseTimeMS returns a response time in whole milliseconds, 0 when none was
+// measured. One below 1 ms counts as 1 ms, since 0 would drop it from the
+// host's average.
+func responseTimeMS(d time.Duration) int {
+	if d <= 0 {
+		return 0
+	}
+	return max(1, int(d.Milliseconds()))
+}
+
 // saveDiscoveredHostsInNetwork persists discovery results for a swept subnet,
 // computing sweep-wide MAC counts once so proxy-ARP/shared MACs never trigger
 // automatic DHCP host moves, and returns IPs of genuinely new hosts.
@@ -1057,7 +1067,7 @@ func (e *Engine) saveDiscoveredHostsInNetwork(
 			Method:         result.Method,
 			Vendor:         result.Vendor,
 			MACAddress:     normalizeSweepMAC(result.MACAddress),
-			ResponseTimeMS: int(result.ResponseTime.Milliseconds()),
+			ResponseTimeMS: responseTimeMS(result.ResponseTime),
 		}
 		allowMove := isEligibleMoveMAC(result.MACAddress, macCounts)
 		outcome, err := repo.RecordDiscoveredHost(ctx, host, sweepCIDR, ambiguousIPs, allowMove)
