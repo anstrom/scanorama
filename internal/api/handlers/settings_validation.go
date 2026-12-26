@@ -22,7 +22,7 @@ var settingRules = map[string]settingRule{
 	services.SettingAutoScanMaxHosts:      nonNegativeInt,
 	services.SettingAutoPurgeDays:         nonNegativeInt,
 	services.SettingMaxScanHistory:        nonNegativeInt,
-	"identity.rank_order":                 listOf(isIdentitySource, services.DefaultIdentityRankOrder),
+	services.SettingIdentityRankOrder:     identityRankOrder,
 	"smartscan.os_detection.ports":        portList,
 	"smartscan.identity_enrichment.ports": portList,
 	"smartscan.refresh.ports":             portList,
@@ -78,19 +78,20 @@ func boolean(value []byte) error {
 	return nil
 }
 
-// listOf accepts a non-empty string array whose every item is valid.
-func listOf(valid func(string) bool, allowed []string) settingRule {
-	return func(value []byte) error {
-		items, ok := decodeAs[[]string](value)
-		if !ok || len(items) == 0 || slices.ContainsFunc(items, func(s string) bool { return !valid(s) }) {
-			return fmt.Errorf("must be a non-empty list of: %s", strings.Join(allowed, ", "))
-		}
-		return nil
+// identityRankOrder accepts a non-empty list of name sources, each at most once.
+func identityRankOrder(value []byte) error {
+	allowed := services.DefaultIdentityRankOrder
+	unknown := func(source string) bool { return !slices.Contains(allowed, source) }
+	items, ok := decodeAs[[]string](value)
+	if !ok || len(items) == 0 || slices.ContainsFunc(items, unknown) {
+		return fmt.Errorf("must be a non-empty list of: %s", strings.Join(allowed, ", "))
 	}
-}
-
-func isIdentitySource(source string) bool {
-	return slices.Contains(services.DefaultIdentityRankOrder, source)
+	for i, source := range items {
+		if slices.Contains(items[:i], source) {
+			return fmt.Errorf("must list %s only once", source)
+		}
+	}
+	return nil
 }
 
 // portList accepts a JSON string holding at least one valid port or range.
