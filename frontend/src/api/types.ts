@@ -8519,7 +8519,7 @@ export interface operations {
                 slow_targets?: string;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Search IP address, hostname and DNS zone names (records and CNAME aliases) */
+                /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
                 /** @description Sort column; an unknown column sorts by last_seen */
                 sort_by?: "id" | "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
