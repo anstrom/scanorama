@@ -30,7 +30,7 @@ type netLookups interface {
 //
 // It performs:
 //   - A PTR (reverse) lookup for the host IP to discover its hostname.
-//   - If a hostname is found and the host has none set, it writes it back to hosts.hostname.
+//   - hosts.hostname follows that name when it came from a PTR record or is not set.
 //   - Forward A/AAAA lookups on the discovered hostname.
 //   - TXT and MX record collection on the discovered hostname.
 //
@@ -66,31 +66,31 @@ func (e *DNSEnricher) WithNetResolver(r netLookups) *DNSEnricher {
 }
 
 // EnrichHost performs DNS enrichment for a single host. ctx should carry a
-// suitable deadline (the caller is responsible for timeout management). The
-// host's stored records are cleared when its address has no PTR record, and
-// left unchanged when the PTR lookup fails.
+// suitable deadline (the caller is responsible for timeout management). When
+// the host's address has no PTR record, its stored records and a hostname that
+// came from a PTR record are cleared. A failed PTR lookup changes nothing, and
+// neither does the answer for a host that was moved or renamed meanwhile.
 func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 	ip := host.IPAddress.String()
 
-	var records []db.DNSRecord
+	hostname, err := e.ptrName(ctx, host)
+	if err != nil {
+		e.logger.Debug("enrichment: PTR lookup failed",
+			"ip", ip, "error", err)
+		return nil
+	}
+	// The PTR record keeps the name as resolved; the hostname drops .local.
+	if !e.updateHostname(ctx, host, StripMDNSSuffix(hostname)) {
+		return nil
+	}
 
-	// PTR lookup — use the cached resolver for deduplication.
-	hostname, ptrErr := e.resolver.LookupAddr(ctx, ip)
-	if ptrErr == nil && hostname != "" {
+	var records []db.DNSRecord
+	// Forward lookups only make sense if we have a resolved hostname.
+	if hostname != "" {
 		records = append(records, db.DNSRecord{
 			RecordType: "PTR",
 			Value:      hostname,
 		})
-		// The PTR record keeps the name as resolved; the hostname drops .local.
-		e.maybeSetHostname(ctx, host, StripMDNSSuffix(hostname))
-	} else if !errors.Is(ptrErr, internaldns.ErrNoRecords) {
-		e.logger.Debug("enrichment: PTR lookup failed",
-			"ip", ip, "error", ptrErr)
-		return nil
-	}
-
-	// Forward lookups only make sense if we have a resolved hostname.
-	if hostname != "" {
 		records = append(records, e.forwardRecords(ctx, host.ID, hostname)...)
 	}
 
@@ -114,21 +114,70 @@ func (e *DNSEnricher) EnrichHosts(ctx context.Context, hosts []*db.Host) {
 	}
 }
 
-// maybeSetHostname writes hostname back to hosts.hostname when the host
-// currently has none. Non-fatal: a write failure is only logged.
-func (e *DNSEnricher) maybeSetHostname(ctx context.Context, host *db.Host, hostname string) {
-	if host.Hostname != nil && *host.Hostname != "" {
-		return
+// ptrName returns the name in the PTR record of the host's address, or "" when
+// the address has none.
+//
+// When the address has several PTR records, the one with the host's name
+// counts: DNS returns them in varying order.
+//
+// The cached answer can be older than a hostname a scan just read from the PTR
+// record, so a cached answer that would replace or remove such a hostname is
+// looked up again without the cache. The result settles it: the hostname
+// follows a new answer, and a failure is cached. The next such lookup needs
+// another scan that finds a PTR name.
+func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (string, error) {
+	ip, current := host.IPAddress.String(), ptrHostname(host)
+	names, fromCache, err := e.resolver.LookupAddrNames(ctx, ip)
+	name := matchingName(names, current)
+	answered := err == nil || errors.Is(err, internaldns.ErrNoRecords)
+	if fromCache && answered && current != "" && StripMDNSSuffix(name) != current {
+		names, err = e.resolver.LookupAddrLive(ctx, ip)
+		name = matchingName(names, current)
 	}
-	if _, err := e.hostRepo.UpdateHost(ctx, host.ID, db.UpdateHostInput{
-		Hostname: &hostname,
-	}); err != nil {
+	if errors.Is(err, internaldns.ErrNoRecords) {
+		return "", nil
+	}
+	return name, err
+}
+
+// matchingName returns the name that gives the hostname current, else the first
+// one, or "" without names.
+func matchingName(names []string, current string) string {
+	for _, name := range names {
+		if StripMDNSSuffix(name) == current {
+			return name
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}
+
+// ptrHostname returns the host's hostname if it came from a PTR record.
+func ptrHostname(host *db.Host) string {
+	if host.Hostname == nil || host.HostnameSource == nil || *host.HostnameSource != db.HostnameSourcePTR {
+		return ""
+	}
+	return *host.Hostname
+}
+
+// updateHostname makes hosts.hostname follow the PTR name, "" for none. Names
+// from other sources stay; see db.HostRepository.SetPTRHostname. It returns
+// false when the host was moved or renamed since it was read, so that the
+// answer is not about it. A write failure is only logged.
+func (e *DNSEnricher) updateHostname(ctx context.Context, host *db.Host, ptrName string) bool {
+	current, err := e.hostRepo.SetPTRHostname(ctx, host, ptrName)
+	if err != nil {
 		e.logger.Warn("enrichment: failed to write PTR hostname",
-			"host_id", host.ID, "hostname", hostname, "error", err)
-		return
+			"host_id", host.ID, "hostname", ptrName, "error", err)
+		return true
 	}
-	e.logger.Debug("enrichment: set hostname from PTR",
-		"host_id", host.ID, "hostname", hostname)
+	if !current {
+		e.logger.Debug("enrichment: host changed during the PTR lookup, answer dropped",
+			"host_id", host.ID, "ptr_name", ptrName)
+	}
+	return current
 }
 
 // forwardRecords collects A, AAAA, CNAME, MX, TXT, and SRV records for the given hostname.

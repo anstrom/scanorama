@@ -7,15 +7,14 @@ package enrichment
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"net"
 	"testing"
-	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
-	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -83,6 +82,14 @@ func expectRecordsCleared(mock sqlmock.Sqlmock) {
 	mock.ExpectCommit()
 }
 
+// expectHostname expects a host that has not changed since it was read to be
+// written with the given hostname and source, nil for none.
+func expectHostname(mock sqlmock.Sqlmock, hostname, source driver.Value) {
+	mock.ExpectExec("UPDATE hosts SET hostname = ").
+		WithArgs(sqlmock.AnyArg(), "192.0.2.1", sqlmock.AnyArg(), sqlmock.AnyArg(), hostname, source).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+}
+
 // ─── NewDNSEnricher ───────────────────────────────────────────────────────────
 
 func TestNewDNSEnricher(t *testing.T) {
@@ -148,6 +155,7 @@ func TestEnrichHost_NoPTRRecord(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
+	expectHostname(hostMock, nil, nil)
 
 	// Cache miss → injected lookup returns ErrNoRecords.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
@@ -205,8 +213,8 @@ func TestEnrichHost_ResolverError(t *testing.T) {
 // ─── EnrichHost — PTR found, hostname already set ─────────────────────────────
 
 // TestEnrichHost_PTRFound_HostnameAlreadySet verifies that when the host
-// already has a hostname the repository UpdateHost is NOT called, and the PTR
-// record is stored.
+// already has a hostname from elsewhere the update leaves it, and the PTR record
+// is stored.
 func TestEnrichHost_PTRFound_HostnameAlreadySet(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
@@ -214,24 +222,24 @@ func TestEnrichHost_PTRFound_HostnameAlreadySet(t *testing.T) {
 
 	const ptrName = "known.example.com"
 
+	expectHostname(hostMock, "existing.example.com", nil)
+
 	// Resolver: cache miss → lookup succeeds → upsert cache.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	expectCacheWrite(resolverMock)
+	noOpCacheExpect(resolverMock) // A/AAAA
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
 			return []string{ptrName}, nil
 		}),
 		internaldns.WithLookupHostFn(func(_ context.Context, _ string) ([]string, error) {
-			return []string{"192.0.2.1"}, nil
+			return nil, internaldns.ErrNoRecords
 		}),
 	)
 
 	// DNS repo: BEGIN, DELETE, INSERT PTR, COMMIT.
-	// forwardRecords uses net.DefaultResolver directly; in a unit-test
-	// environment the hostname likely won't resolve, so no forward records
-	// are added and only the PTR INSERT occurs.
 	dnsMock.ExpectBegin()
 	dnsMock.ExpectExec("DELETE FROM host_dns_records").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -241,20 +249,20 @@ func TestEnrichHost_PTRFound_HostnameAlreadySet(t *testing.T) {
 	dnsMock.ExpectCommit()
 
 	host := makeHostWithHostname("192.0.2.1", "existing.example.com")
-	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB))
+	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB)).
+		WithNetResolver(&fakeNetResolver{})
 	err := enricher.EnrichHost(context.Background(), host)
 
 	require.NoError(t, err)
 	require.NoError(t, resolverMock.ExpectationsWereMet())
 	require.NoError(t, dnsMock.ExpectationsWereMet())
-	// hostDB should have no calls because hostname was already set.
 	require.NoError(t, hostMock.ExpectationsWereMet())
 }
 
 // ─── EnrichHost — PTR found, no existing hostname ─────────────────────────────
 
 // TestEnrichHost_PTRFound_SetsHostname verifies that when the host has no
-// hostname, EnrichHost calls UpdateHost and stores the PTR record.
+// hostname, EnrichHost sets it and stores the PTR record.
 func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
@@ -267,48 +275,23 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	expectCacheWrite(resolverMock)
+	noOpCacheExpect(resolverMock) // A/AAAA
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
 			return []string{ptrName}, nil
 		}),
-		// forwardRecords uses net.DefaultResolver; suppress it by making
-		// WithLookupHostFn irrelevant (forwardRecords goes direct to
-		// net.DefaultResolver, not through the Resolver wrapper). The test
-		// will accept whatever comes back from net.DefaultResolver for the
-		// forward lookups — the assertions focus on the PTR handling path.
+		internaldns.WithLookupHostFn(func(_ context.Context, _ string) ([]string, error) {
+			return nil, internaldns.ErrNoRecords
+		}),
 	)
 
-	// hostDB: UpdateHost path — BEGIN, lock host, UPDATE, COMMIT, GetHost.
-	now := time.Now().UTC()
-	hostCols := []string{
-		"id", "ip_address", "hostname", "mac_address", "vendor",
-		"os_family", "os_name", "os_version", "os_confidence", "os_detected_at",
-		"last_seen", "created_at", "status", "ignore_scanning",
-		"timeout_count", "open_port_count", "scan_count",
-	}
-	hostMock.ExpectBegin()
-	hostMock.ExpectQuery("SELECT is_vip FROM hosts").
-		WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
-	hostMock.ExpectExec("UPDATE hosts").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	hostMock.ExpectCommit()
-	// GetHost after commit.
-	hostMock.ExpectQuery("SELECT .+ FROM hosts").
-		WillReturnRows(sqlmock.NewRows(hostCols).AddRow(
-			hostID, "192.0.2.1", ptrName, nil, nil,
-			nil, nil, nil, nil, nil,
-			now, now, "up", false,
-			0, 0, 0,
-		))
+	expectHostname(hostMock, ptrName, "ptr")
 
-	// DNS repo: BEGIN, DELETE, INSERT PTR, (possibly more from forwardRecords), COMMIT.
-	// We use AnyArg matching via WillReturnResult so extra forward records are
-	// handled gracefully — but we must still set up the mandatory expectations.
+	// DNS repo: BEGIN, DELETE, INSERT PTR, COMMIT.
 	dnsMock.ExpectBegin()
 	dnsMock.ExpectExec("DELETE FROM host_dns_records").
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	// At minimum the PTR record.
 	dnsMock.ExpectExec("INSERT INTO host_dns_records").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	dnsMock.ExpectCommit()
@@ -319,13 +302,12 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 		// Hostname is nil — should be set by EnrichHost.
 	}
 
-	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB))
-	// EnrichHost may fail if forwardRecords inserts more rows than we expect.
-	// Accept both nil error and "unmet expectations" errors from sqlmock as
-	// long as hostMock expectations for UpdateHost are met.
-	_ = enricher.EnrichHost(context.Background(), host)
+	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB)).
+		WithNetResolver(&fakeNetResolver{})
+	require.NoError(t, enricher.EnrichHost(context.Background(), host))
 
-	// The key invariant: UpdateHost was called with the discovered hostname.
+	require.NoError(t, resolverMock.ExpectationsWereMet())
+	require.NoError(t, dnsMock.ExpectationsWereMet())
 	require.NoError(t, hostMock.ExpectationsWereMet())
 }
 
@@ -348,15 +330,7 @@ func TestEnrichHost_MDNSPTR_HostnameDropsLocal(t *testing.T) {
 		}),
 	)
 
-	hostMock.ExpectBegin()
-	hostMock.ExpectQuery("SELECT is_vip FROM hosts").
-		WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
-	hostMock.ExpectExec("UPDATE hosts").
-		WithArgs("printer", hostID).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	hostMock.ExpectCommit()
-	hostMock.ExpectQuery("SELECT .+ FROM hosts").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(hostID))
+	expectHostname(hostMock, "printer", "ptr")
 
 	dnsMock.ExpectBegin()
 	dnsMock.ExpectExec("DELETE FROM host_dns_records").WillReturnResult(sqlmock.NewResult(0, 0))
@@ -383,11 +357,16 @@ func TestEnrichHost_UpsertError(t *testing.T) {
 
 	const ptrName = "host.example.com"
 
-	noOpCacheExpect(resolverMock)
+	noOpCacheExpect(resolverMock) // PTR
+	noOpCacheExpect(resolverMock) // A/AAAA
+	expectHostname(hostMock, "existing.example.com", nil)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
 			return []string{ptrName}, nil
+		}),
+		internaldns.WithLookupHostFn(func(_ context.Context, _ string) ([]string, error) {
+			return nil, internaldns.ErrNoRecords
 		}),
 	)
 
@@ -395,7 +374,8 @@ func TestEnrichHost_UpsertError(t *testing.T) {
 	dnsMock.ExpectBegin().WillReturnError(fmt.Errorf("db unavailable"))
 
 	host := makeHostWithHostname("192.0.2.1", "existing.example.com")
-	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB))
+	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB)).
+		WithNetResolver(&fakeNetResolver{})
 	err := enricher.EnrichHost(context.Background(), host)
 
 	require.Error(t, err)
@@ -449,6 +429,7 @@ func TestForwardRecords_NotCalledWithoutPTR(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
+	expectHostname(hostMock, nil, nil)
 
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
@@ -582,6 +563,7 @@ func TestEnrichHosts_ProcessesOneHost(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
+	expectHostname(hostMock, nil, nil)
 
 	// PTR lookup returns ErrNoRecords → EnrichHost clears the stored records.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
@@ -611,11 +593,16 @@ func TestEnrichHosts_EnrichHostFails(t *testing.T) {
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
 
-	noOpCacheExpect(resolverMock)
+	noOpCacheExpect(resolverMock) // PTR
+	noOpCacheExpect(resolverMock) // A/AAAA
+	expectHostname(hostMock, "existing.example.com", nil)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
 			return []string{"host.example.com"}, nil
+		}),
+		internaldns.WithLookupHostFn(func(_ context.Context, _ string) ([]string, error) {
+			return nil, internaldns.ErrNoRecords
 		}),
 	)
 
@@ -623,7 +610,8 @@ func TestEnrichHosts_EnrichHostFails(t *testing.T) {
 	dnsMock.ExpectBegin().WillReturnError(fmt.Errorf("db unavailable"))
 
 	host := makeHostWithHostname("192.0.2.1", "existing.example.com")
-	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB))
+	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB)).
+		WithNetResolver(&fakeNetResolver{})
 	// EnrichHosts must not panic and must not propagate the error.
 	enricher.EnrichHosts(context.Background(), []*db.Host{host})
 
@@ -632,101 +620,29 @@ func TestEnrichHosts_EnrichHostFails(t *testing.T) {
 	require.NoError(t, hostMock.ExpectationsWereMet())
 }
 
-// ─── maybeSetHostname — error path ───────────────────────────────────────────
+// ─── updateHostname — error path ─────────────────────────────────────────────
 
-// getHostCols lists the columns scanned by GetHost in positional order.
-var getHostCols = []string{
-	"id", "ip_address", "hostname", "mac_address", "vendor",
-	"os_family", "os_name", "os_version", "os_confidence",
-	"os_detected_at", "os_method", "os_details",
-	"discovery_method",
-	"response_time_ms", "response_time_min_ms", "response_time_max_ms", "response_time_avg_ms",
-	"ignore_scanning", "exclude_scheduled_scans", "ip_vacated", "is_vip", "vip_reason",
-	"first_seen", "last_seen", "status",
-	"status_changed_at", "previous_status", "timeout_count",
-	"tags",
-	"knowledge_score",
-	"device_id", "mdns_name", "mdns_model", "mdns_osxvers", "device_name",
-	"custom_name", "hostname_source", "notes",
-	"device_type", "device_type_source", "device_type_confidence",
-	"device_type_evidence", "vip_hint",
-	"os_source", "mac_source", "scan_duration_ms", "scan_port_count", "slow",
-}
-
-// TestMaybeSetHostname_UpdateHostSucceeds verifies that maybeSetHostname logs
-// a debug message when UpdateHost completes without error.
-func TestMaybeSetHostname_UpdateHostSucceeds(t *testing.T) {
-	resolverDB, _ := newMockDB(t)
-	dnsDB, _ := newMockDB(t)
+// TestEnrichHost_HostnameWriteFails verifies that a failed hostname write does
+// not keep the DNS records from being stored.
+func TestEnrichHost_HostnameWriteFails(t *testing.T) {
+	resolverDB, resolverMock := newMockDB(t)
+	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
 
-	hostID := uuid.New()
-	hostname := "discovered.example.com"
-	now := time.Now().UTC()
+	noOpCacheExpect(resolverMock)
+	hostMock.ExpectExec("UPDATE hosts SET hostname = ").WillReturnError(fmt.Errorf("db unavailable"))
+	expectRecordsCleared(dnsMock)
 
-	// Full UpdateHost transaction sequence.
-	hostMock.ExpectBegin()
-	hostMock.ExpectQuery("SELECT is_vip FROM hosts").
-		WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
-	hostMock.ExpectExec("UPDATE hosts").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	hostMock.ExpectCommit()
-	// GetHost after commit: main row + fetchHostPorts + fetchHostScanCount + GetHostGroups.
-	hostMock.ExpectQuery("SELECT").
-		WillReturnRows(sqlmock.NewRows(getHostCols).AddRow(
-			hostID, "192.0.2.1", &hostname, nil, nil,
-			nil, nil, nil, nil,
-			nil, nil, nil,
-			nil,
-			nil, nil, nil, nil,
-			false, false, false, false, nil,
-			now, now, "up",
-			nil, nil, 0,
-			pq.StringArray{},
-			0,
-			nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
-			nil, nil, nil, // custom_name, hostname_source, notes
-			nil, nil, nil, // device_type, device_type_source, device_type_confidence
-			nil, "", // device_type_evidence, vip_hint
-			nil, nil, nil, nil, false, // os_source, mac_source and scan timing
-		))
-	hostMock.ExpectQuery("SELECT DISTINCT").
-		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "service_name", "scanned_at"}))
-	hostMock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	hostMock.ExpectQuery("SELECT hg.id").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
-
-	resolver := internaldns.New(resolverDB)
+	resolver := internaldns.New(resolverDB,
+		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
+			return nil, internaldns.ErrNoRecords
+		}),
+	)
 	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB))
-
-	host := &db.Host{
-		ID:        hostID,
-		IPAddress: db.IPAddr{IP: net.ParseIP("192.0.2.1")},
-		// Hostname is nil — maybeSetHostname will call UpdateHost.
-	}
-	enricher.maybeSetHostname(context.Background(), host, hostname)
+	require.NoError(t, enricher.EnrichHost(context.Background(), makeHost("192.0.2.1")))
 
 	require.NoError(t, hostMock.ExpectationsWereMet())
-}
-
-// TestMaybeSetHostname_UpdateHostFails verifies that a DB error from
-// UpdateHost is only logged; maybeSetHostname must not propagate it.
-func TestMaybeSetHostname_UpdateHostFails(t *testing.T) {
-	resolverDB, _ := newMockDB(t)
-	dnsDB, _ := newMockDB(t)
-	hostDB, hostMock := newMockDB(t)
-
-	// UpdateHost fails immediately at BEGIN.
-	hostMock.ExpectBegin().WillReturnError(fmt.Errorf("db unavailable"))
-
-	resolver := internaldns.New(resolverDB)
-	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB))
-
-	host := makeHost("192.0.2.1") // Hostname is nil — maybeSetHostname will attempt UpdateHost.
-	enricher.maybeSetHostname(context.Background(), host, "discovered.example.com")
-
-	require.NoError(t, hostMock.ExpectationsWereMet())
+	require.NoError(t, dnsMock.ExpectationsWereMet())
 }
 
 // ─── forwardRecords — SRV ─────────────────────────────────────────────────────
