@@ -692,30 +692,20 @@ func mergeHostScalarFields(
 			first_seen      = LEAST(t.first_seen, s.first_seen),
 			last_seen       = GREATEST(t.last_seen, s.last_seen),
 			discovery_count = COALESCE(t.discovery_count, 0) + COALESCE(s.discovery_count, 0),
-			os_family       = COALESCE(NULLIF(t.os_family, ''), s.os_family),
-			os_name         = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_name ELSE t.os_name END,
-			os_version      = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_version ELSE t.os_version END,
-			os_confidence   = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_confidence ELSE t.os_confidence END,
-			os_detected_at  = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_detected_at ELSE t.os_detected_at END,
-			os_method       = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_method ELSE t.os_method END,
-			os_details      = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_details ELSE t.os_details END,
-			os_source       = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_source ELSE t.os_source END,
-			device_type     = CASE
-				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type
-				ELSE t.device_type
-			END,
-			device_type_source = CASE
-				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type_source
-				ELSE t.device_type_source
-			END,
-			device_type_confidence = CASE
-				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type_confidence
-				ELSE t.device_type_confidence
-			END,
-			device_type_evidence = CASE
-				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type_evidence
-				ELSE t.device_type_evidence
-			END,
+			-- The OS and the device type each move as a whole.
+			os_family       = CASE WHEN s.os_wins THEN s.os_family ELSE t.os_family END,
+			os_name         = CASE WHEN s.os_wins THEN s.os_name ELSE t.os_name END,
+			os_version      = CASE WHEN s.os_wins THEN s.os_version ELSE t.os_version END,
+			os_confidence   = CASE WHEN s.os_wins THEN s.os_confidence ELSE t.os_confidence END,
+			os_detected_at  = CASE WHEN s.os_wins THEN s.os_detected_at ELSE t.os_detected_at END,
+			os_method       = CASE WHEN s.os_wins THEN s.os_method ELSE t.os_method END,
+			os_details      = CASE WHEN s.os_wins THEN s.os_details ELSE t.os_details END,
+			os_source       = CASE WHEN s.os_wins THEN s.os_source ELSE t.os_source END,
+			device_type = CASE WHEN s.type_wins THEN s.device_type ELSE t.device_type END,
+			device_type_source = CASE WHEN s.type_wins THEN s.device_type_source ELSE t.device_type_source END,
+			device_type_confidence = CASE WHEN s.type_wins
+				THEN s.device_type_confidence ELSE t.device_type_confidence END,
+			device_type_evidence = CASE WHEN s.type_wins THEN s.device_type_evidence ELSE t.device_type_evidence END,
 			-- The user's product answer moves as a whole, and the target's wins.
 			product_confirmation_status = COALESCE(t.product_confirmation_status, s.product_confirmation_status),
 			product_confirmation_id = CASE WHEN t.product_confirmation_status IS NULL
@@ -724,8 +714,20 @@ func mergeHostScalarFields(
 				THEN s.product_confirmation_reason ELSE t.product_confirmation_reason END,
 			product_confirmed_at = CASE WHEN t.product_confirmation_status IS NULL
 				THEN s.product_confirmed_at ELSE t.product_confirmed_at END
-		FROM hosts s
-		WHERE t.id = $1 AND s.id = $2`
+		FROM (
+			-- The source's value wins when the target has none, or when only the
+			-- source's was set or confirmed by a user.
+			SELECT src.*,
+				(dst.os_source IN ('manual', 'confirmed')) IS NOT TRUE
+					AND (COALESCE(dst.os_family, '') = ''
+						OR src.os_source IN ('manual', 'confirmed')) AS os_wins,
+				(dst.device_type_source IN ('manual', 'confirmed')) IS NOT TRUE
+					AND (COALESCE(dst.device_type, '') IN ('', 'unknown')
+						OR src.device_type_source IN ('manual', 'confirmed')) AS type_wins
+			FROM hosts src JOIN hosts dst ON dst.id = $1
+			WHERE src.id = $2
+		) s
+		WHERE t.id = $1`
 	if _, err := tx.ExecContext(ctx, mergeRow, target.id, source.id, adoptSourceIP); err != nil {
 		return sanitizeDBError("merge host metadata", err)
 	}

@@ -147,6 +147,84 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	assert.Empty(t, dups)
 }
 
+// #1774: a merge keeps the OS and device type a user set or confirmed,
+// whichever host has them, over detected ones. The target's win when both hosts
+// have such a value, or neither has.
+func TestMergeHosts_KeepsUserDecidedOSAndDeviceType(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewHostRepository(database)
+
+	const (
+		// The source columns are NULL on a host never scanned with OS detection.
+		noValues = `os_source = NULL`
+		detected = `os_family = 'Linux', os_name = 'Linux 4.x', os_version = '4.X', os_confidence = 90,
+			os_details = '{"name": "Linux 4.x"}', device_type = 'server', device_type_source = 'inferred',
+			device_type_confidence = 60, device_type_evidence = '[{"source": "os"}]'`
+		manual = `os_family = 'BSD', os_name = 'pfSense', os_source = 'manual',
+			os_details = '{"manual_reason": "web UI"}', device_type = 'firewall', device_type_source = 'manual',
+			device_type_evidence = '[{"source": "manual_reason"}]'`
+		confirmed = `os_family = 'Embedded', os_name = 'RouterOS', os_version = '7', os_source = 'confirmed',
+			os_details = '{"accuracy": 98}', device_type = 'router', device_type_source = 'confirmed',
+			device_type_evidence = '[{"source": "snmp"}]'`
+		manualUnknown   = `device_type = 'unknown', device_type_source = 'manual'`
+		inferredUnknown = `device_type = 'unknown', device_type_source = 'inferred'`
+	)
+	// Every column that moves with the OS or the device type.
+	read := func(t *testing.T, id uuid.UUID) (os, deviceType string) {
+		t.Helper()
+		require.NoError(t, database.QueryRowContext(ctx, `
+			SELECT jsonb_build_array(os_family, os_name, os_version, os_confidence, os_method,
+			                         os_detected_at, os_details, os_source)::text,
+			       jsonb_build_array(device_type, device_type_source, device_type_confidence,
+			                         device_type_evidence)::text
+			FROM hosts WHERE id = $1`, id).Scan(&os, &deviceType))
+		return os, deviceType
+	}
+
+	for _, tc := range []struct {
+		name, target, source         string
+		sourceOSWins, sourceTypeWins bool
+	}{
+		{"manual source over detected target", detected, manual, true, true},
+		{"confirmed source over detected target", detected, confirmed, true, true},
+		{"manual target over detected source", manual, detected, false, false},
+		{"confirmed target over manual source", confirmed, manual, false, false},
+		{"detected target over detected source", detected,
+			`os_family = 'Windows', device_type = 'workstation', device_type_source = 'inferred'`, false, false},
+		{"detected source over empty target", noValues, detected, true, true},
+		{"detected target over empty source", detected, noValues, false, false},
+		{"only the source OS is manual", detected, `os_family = 'BSD', os_source = 'manual'`, true, false},
+		{"manual unknown type over inferred type", detected, manualUnknown, false, true},
+		{"inferred type under manual unknown target", manualUnknown, detected, true, false},
+		{"inferred type over inferred unknown target", inferredUnknown, detected, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := addProductTestHost(t, database, "192.0.2.242")
+			source := addProductTestHost(t, database, "192.0.2.243")
+			for id, values := range map[uuid.UUID]string{target: tc.target, source: tc.source} {
+				_, err := database.ExecContext(ctx, `UPDATE hosts SET `+values+` WHERE id = $1`, id)
+				require.NoError(t, err)
+			}
+			wantOS, wantType := read(t, target)
+			sourceOS, sourceType := read(t, source)
+			if tc.sourceOSWins {
+				wantOS = sourceOS
+			}
+			if tc.sourceTypeWins {
+				wantType = sourceType
+			}
+
+			_, err := repo.MergeHosts(ctx, target, source)
+			require.NoError(t, err)
+
+			gotOS, gotType := read(t, target)
+			assert.JSONEq(t, wantOS, gotOS)
+			assert.JSONEq(t, wantType, gotType)
+		})
+	}
+}
+
 // TestHostDHCPIdentity_ResolveSameHostVendor checks the vendor a same_host
 // resolution leaves: the new MAC's vendor when it has one, and none when the
 // new MAC has no vendor, rather than the vendor of the MAC it replaced.
