@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -173,11 +174,8 @@ func ruleMatchesTransition(rule *db.AlertRule, t *db.StatusTransitionRow) bool {
 		return true
 	}
 	if rule.Tag != nil {
-		for _, tag := range t.Tags {
-			if tag == *rule.Tag {
-				return true
-			}
-		}
+		// Host tags are stored normalized; the rule's tag is stored as it was sent.
+		return slices.Contains(t.Tags, db.NormalizeHostTag(*rule.Tag))
 	}
 	return false
 }
