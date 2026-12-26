@@ -164,6 +164,17 @@ describe("ScanNetworkModal", () => {
     expect(screen.getByText(/active hosts will be scanned/)).toBeInTheDocument();
   });
 
+  it("counts only up hosts that hold their address", () => {
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    expect(mockUseHosts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        network: "192.168.1.0/24",
+        status: "up",
+        exclude_vacated: true,
+      }),
+    );
+  });
+
   it("shows a loading indicator while fetching hosts", () => {
     mockUseHosts.mockReturnValue({
       data: undefined,
