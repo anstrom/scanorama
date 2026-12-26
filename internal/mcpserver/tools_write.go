@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -138,13 +139,15 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 			Title: "Add tags", DestructiveHint: additive, IdempotentHint: true, OpenWorldHint: closedWorld,
 		},
 		InputSchema: tagSchema,
-	}, t.tags(http.MethodPost))
+	}, t.addTags)
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "remove_tags",
-		Description: "Remove tags from a host. Ask the user first.",
+		Name: "remove_tags",
+		Description: "Remove tags from a host. A tag is matched by how get_host or list_hosts displays it, so " +
+			"stored tags that look alike, such as with one space and with two, are removed together. The result " +
+			"counts the stored tags removed for each and lists the tags not found. Ask the user first.",
 		Annotations: overwrite("Remove tags"),
 		InputSchema: tagSchema,
-	}, t.tags(http.MethodDelete))
+	}, t.removeTags)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "set_notes",
@@ -292,19 +295,88 @@ func (t *tools) setCustomName(ctx context.Context, _ *mcp.CallToolRequest, in Se
 	return t.put(ctx, http.MethodPatch, in.HostID, "/custom-name", handlers.CustomNameRequest{CustomName: name})
 }
 
-func (t *tools) tags(method string) mcp.ToolHandlerFor[TagsInput, any] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in TagsInput) (*mcp.CallToolResult, any, error) {
-		tags := make([]string, 0, len(in.Tags))
-		for _, tag := range in.Tags {
-			if tag = strings.TrimSpace(tag); tag != "" {
-				tags = append(tags, tag)
-			}
+// errNoTags rejects a call whose tags are all blank.
+var errNoTags = errors.New("tags must name at least one tag")
+
+func (t *tools) addTags(ctx context.Context, _ *mcp.CallToolRequest, in TagsInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	// Stored as given. Cleaning is for what assistants are shown: it drops
+	// characters that words are written with, such as the zero-width non-joiner.
+	tags := make([]string, 0, len(in.Tags))
+	for _, tag := range in.Tags {
+		if tag = strings.TrimSpace(tag); tag != "" {
+			tags = append(tags, tag)
 		}
-		if len(tags) == 0 {
-			return nil, nil, errors.New("tags must name at least one tag")
-		}
-		return t.put(ctx, method, in.HostID, "/tags", map[string][]string{"tags": tags})
 	}
+	if len(tags) == 0 {
+		return nil, nil, errNoTags
+	}
+	return t.put(ctx, http.MethodPost, in.HostID, "/tags", map[string][]string{"tags": tags})
+}
+
+// tagRemoval is what remove_tags did with the tags asked for.
+type tagRemoval struct {
+	Removed  []tagCount `json:"removed"`
+	NotFound []string   `json:"not_found"`
+}
+
+// tagCount is the number of stored tags that were shown as Tag.
+type tagCount struct {
+	Tag   string `json:"tag"`
+	Count int    `json:"count"`
+}
+
+func (t *tools) removeTags(ctx context.Context, _ *mcp.CallToolRequest, in TagsInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	asked := uniqueClean(in.Tags)
+	if len(asked) == 0 {
+		return nil, nil, errNoTags
+	}
+	if err := t.requireAuth(ctx); err != nil {
+		return nil, nil, err
+	}
+	h, err := t.fetchHost(ctx, in.HostID)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The assistant only sees cleaned text, which need not be the stored one,
+	// and several stored tags can look the same. Send each stored spelling, as
+	// often as it occurs: the API removes one tag for each it is given.
+	var stored []string
+	found := map[string]int{}
+	for _, tag := range h.Tags {
+		if shown := clean(tag); slices.Contains(asked, shown) {
+			stored = append(stored, tag)
+			found[shown]++
+		}
+	}
+	if len(stored) > 0 {
+		var after handlers.HostResponse
+		body := map[string][]string{"tags": stored}
+		if err := t.c.send(ctx, http.MethodDelete, "/hosts/"+in.HostID+"/tags", body, &after); err != nil {
+			return nil, nil, err
+		}
+		h = &after
+	}
+	left := cleanAll(h.Tags)
+	done := tagRemoval{Removed: make([]tagCount, 0, len(asked)), NotFound: make([]string, 0, len(asked))}
+	for _, tag := range asked {
+		switch {
+		case found[tag] == 0:
+			done.NotFound = append(done.NotFound, tag)
+		case slices.Contains(left, tag):
+			return nil, nil, errors.New("a tag is still on the host: the tags changed while they were being " +
+				"removed. Read the host again with get_host")
+		default:
+			done.Removed = append(done.Removed, tagCount{Tag: tag, Count: found[tag]})
+		}
+	}
+	return result(struct {
+		Host         hostSummary `json:"host"`
+		UserSupplied tagRemoval  `json:"user_supplied"`
+	}{summarize(h), done}, true)
 }
 
 func (t *tools) setNotes(ctx context.Context, _ *mcp.CallToolRequest, in SetNotesInput) (

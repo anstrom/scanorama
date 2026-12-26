@@ -137,6 +137,12 @@ for backups and conflicts with administrator rules.
   still clear them. The API cannot tell that notes changed between the read and the write of
   `append_notes`, so a change that anyone else makes at the same moment can be lost, for example in the
   web UI or through a second MCP server.
+- **Tags are matched as shown:** `add_tags` stores a tag as it is given, without surrounding
+  whitespace. Tool results show a tag on one line, with single spaces and without invisible
+  characters. `remove_tags` takes tags as shown and removes every stored tag shown that way, so
+  look-alike spellings, such as one with a double space typed in the web UI, are removed together.
+  Its result, in `user_supplied`, counts the stored tags removed for each tag under `removed` and
+  lists the tags not on the host under `not_found`.
 - **Auth required for writes:** Writes refuse to run against a server with `auth_enabled: false`;
   the command checks `GET /api/v1/auth/session` before every write.
 - **Untrusted device strings:** Hostnames, OS names and versions, banners, HTTP titles, TLS names,

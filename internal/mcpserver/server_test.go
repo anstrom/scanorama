@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -969,8 +970,6 @@ func TestSmallWriteTools(t *testing.T) {
 			`{"custom_name":null}`},
 		{"add_tags", map[string]any{"tags": []any{"audio", " "}}, http.MethodPost, base + "/tags",
 			`{"tags":["audio"]}`},
-		{"remove_tags", map[string]any{"tags": []any{"audio"}}, http.MethodDelete, base + "/tags",
-			`{"tags":["audio"]}`},
 		{"set_notes", map[string]any{"notes": "living room"}, http.MethodPut, base, `{"notes":"living room"}`},
 		{"set_notes", map[string]any{"notes": ""}, http.MethodPut, base, `{"notes":""}`},
 	}
@@ -988,6 +987,154 @@ func TestSmallWriteTools(t *testing.T) {
 			assert.JSONEq(t, tc.body, req.Body)
 		})
 	}
+}
+
+// taggedHostAPI is a stubbed host whose stored tags DELETE removes the way
+// the API does: one occurrence for each tag listed.
+func taggedHostAPI(t *testing.T, stored ...string) *fakeAPI {
+	api := newFakeAPI(t)
+	base := "/api/v1/hosts/" + testHostID
+	api.json("GET "+base, updatedHost(map[string]any{"tags": stored}))
+	api.routes["DELETE "+base+"/tags"] = func(w http.ResponseWriter, _ *http.Request, body []byte) {
+		var req struct {
+			Tags []string `json:"tags"`
+		}
+		require.NoError(t, json.Unmarshal(body, &req))
+		left := slices.Clone(stored)
+		for _, tag := range req.Tags {
+			if i := slices.Index(left, tag); i >= 0 {
+				left = slices.Delete(left, i, i+1)
+			}
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(updatedHost(map[string]any{"tags": left})()))
+	}
+	return api
+}
+
+// removedTag is one entry of remove_tags' removed list.
+func removedTag(tag string, count int) map[string]any {
+	return map[string]any{"tag": tag, "count": float64(count)}
+}
+
+// removeTags calls remove_tags and returns the host's remaining tags and the
+// removed and not_found lists.
+func removeTags(t *testing.T, api *fakeAPI, tags ...any) (left, removed, notFound any) {
+	t.Helper()
+	cs := connect(t, api, Options{AllowWrites: true})
+	out := withNotice(t, call(t, cs, "remove_tags", map[string]any{"host_id": testHostID, "tags": tags}))
+	if us, ok := out["host"].(map[string]any)["user_supplied"].(map[string]any); ok {
+		left = us["tags"]
+	}
+	lists, ok := out["user_supplied"].(map[string]any)
+	require.True(t, ok, "tags are user-written, so the lists are in user_supplied")
+	return left, lists["removed"], lists["not_found"]
+}
+
+func TestRemoveTags(t *testing.T) {
+	path := "/api/v1/hosts/" + testHostID + "/tags"
+
+	t.Run("removes the stored spelling of the tags the assistant was shown", func(t *testing.T) {
+		api := taggedHostAPI(t, "living  room", "media\u200dcenter", "keep", "living room")
+		left, removed, notFound := removeTags(t, api, "living room", "mediacenter", "attic")
+		assert.Equal(t, []any{"keep"}, left)
+		assert.Equal(t, []any{removedTag("living room", 2), removedTag("mediacenter", 1)}, removed)
+		assert.Equal(t, []any{"attic"}, notFound)
+		req := api.find(http.MethodDelete, path)
+		require.NotNil(t, req)
+		assert.JSONEq(t, `{"tags":["living  room","media\u200dcenter","living room"]}`, req.Body)
+	})
+
+	t.Run("says how many stored tags were shown as the one asked for", func(t *testing.T) {
+		for name, stored := range map[string][]string{
+			"two spellings": {"living room", "living  room", "keep"},
+			"a duplicate":   {"living room", "living room", "keep"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				left, removed, notFound := removeTags(t, taggedHostAPI(t, stored...), "living room")
+				assert.Equal(t, []any{"keep"}, left)
+				assert.Equal(t, []any{removedTag("living room", 2)}, removed)
+				assert.Equal(t, []any{}, notFound)
+			})
+		}
+	})
+
+	t.Run("sends nothing when no tag is on the host", func(t *testing.T) {
+		api := taggedHostAPI(t, "keep")
+		left, removed, notFound := removeTags(t, api, "attic", " attic ")
+		assert.Equal(t, []any{"keep"}, left)
+		assert.Equal(t, []any{}, removed)
+		assert.Equal(t, []any{"attic"}, notFound, "a tag named twice is listed once")
+		assert.Empty(t, api.writes())
+	})
+
+	t.Run("fails when a tag is still there afterwards", func(t *testing.T) {
+		api := taggedHostAPI(t, "audio")
+		api.json("DELETE "+path, updatedHost(map[string]any{"tags": []any{"au\u200bdio"}}))
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "remove_tags", map[string]any{"host_id": testHostID, "tags": []any{"audio"}})
+		require.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "still on the host")
+	})
+
+	t.Run("refuses blank tags", func(t *testing.T) {
+		api := taggedHostAPI(t, "audio")
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "remove_tags", map[string]any{"host_id": testHostID, "tags": []any{" ", "\u200b"}})
+		require.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "at least one tag")
+		assert.Empty(t, api.writes())
+	})
+
+	t.Run("refuses a host ID that is not a UUID", func(t *testing.T) {
+		api := newFakeAPI(t)
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "remove_tags", map[string]any{"host_id": "../admin", "tags": []any{"audio"}})
+		require.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "not a UUID")
+		assert.Empty(t, api.writes())
+	})
+
+	t.Run("fails when the host cannot be read", func(t *testing.T) {
+		api := taggedHostAPI(t, "audio")
+		api.status("GET /api/v1/hosts/"+testHostID, http.StatusNotFound, "host not found")
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "remove_tags", map[string]any{"host_id": testHostID, "tags": []any{"audio"}})
+		require.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "host not found")
+		assert.Empty(t, api.writes())
+	})
+
+	t.Run("fails when the tags cannot be removed", func(t *testing.T) {
+		api := taggedHostAPI(t, "audio")
+		api.status("DELETE "+path, http.StatusInternalServerError, "database is down")
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "remove_tags", map[string]any{"host_id": testHostID, "tags": []any{"audio"}})
+		require.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "database is down")
+	})
+}
+
+// The zero-width non-joiner is part of how a Persian word is written.
+func TestAddTags_StoresTheTagAsGiven(t *testing.T) {
+	path := "/api/v1/hosts/" + testHostID + "/tags"
+	api := newFakeAPI(t)
+	api.json("POST "+path, updatedHost(nil))
+	cs := connect(t, api, Options{AllowWrites: true})
+	withNotice(t, call(t, cs, "add_tags", map[string]any{
+		"host_id": testHostID, "tags": []any{"می\u200cروم", " media  center\n", " "},
+	}))
+	req := api.find(http.MethodPost, path)
+	require.NotNil(t, req)
+	assert.JSONEq(t, `{"tags":["می\u200cروم","media  center"]}`, req.Body)
+
+	t.Run("refuses blank tags", func(t *testing.T) {
+		api := newFakeAPI(t)
+		cs := connect(t, api, Options{AllowWrites: true})
+		res := call(t, cs, "add_tags", map[string]any{"host_id": testHostID, "tags": []any{" ", "\t"}})
+		require.True(t, res.IsError)
+		assert.Contains(t, text(t, res), "at least one tag")
+		assert.Empty(t, api.writes())
+	})
 }
 
 func TestReclassify(t *testing.T) {
