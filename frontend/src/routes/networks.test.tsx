@@ -1710,6 +1710,27 @@ describe("NetworksPage — failed load", () => {
     expect(screen.queryByText("No networks found.")).not.toBeInTheDocument();
   });
 
+  it("keeps Previous usable when a later page fails", async () => {
+    mockUseNetworks.mockImplementation((params) =>
+      (params?.page ?? 1) === 1
+        ? makeUseNetworksResult({
+            data: {
+              data: mockNetworks,
+              pagination: { page: 1, page_size: 25, total_items: 50, total_pages: 2 },
+            },
+          })
+        : makeUseNetworksResult({ data: undefined, isError: true }),
+    );
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Failed to load networks.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(screen.getAllByText("Office LAN")[0]).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load networks.")).not.toBeInTheDocument();
+  });
+
   it("keeps the loaded rows when a refetch fails", () => {
     mockUseNetworks.mockReturnValue(makeUseNetworksResult({ isError: true }));
     render(<NetworksPage />);

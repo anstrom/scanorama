@@ -973,6 +973,47 @@ describe("DiscoveryPage — failed load", () => {
     expect(screen.queryByText("No discovery jobs found.")).not.toBeInTheDocument();
   });
 
+  it("keeps Previous usable when a later page fails", async () => {
+    mockUseDiscoveryJobs.mockImplementation((params) =>
+      (params?.page ?? 1) === 1
+        ? makeUseDiscoveryJobsResult({
+            data: {
+              data: mockJobs,
+              pagination: { page: 1, page_size: 20, total_items: 40, total_pages: 2 },
+            },
+          })
+        : makeUseDiscoveryJobsResult({ data: undefined, isError: true }),
+    );
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Failed to load discovery jobs.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(screen.getAllByText("10.0.0.0/8")[0]).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load discovery jobs.")).not.toBeInTheDocument();
+  });
+
+  it("returns to the last page when the list shrinks below the open one", async () => {
+    let totalPages = 2;
+    mockUseDiscoveryJobs.mockImplementation((params) => {
+      const page = params?.page ?? 1;
+      return makeUseDiscoveryJobsResult({
+        data: {
+          data: page <= totalPages ? mockJobs : [],
+          pagination: { page, page_size: 20, total_items: totalPages * 20, total_pages: totalPages },
+        },
+      });
+    });
+    const { rerender } = render(<DiscoveryPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+
+    totalPages = 1;
+    rerender(<DiscoveryPage />);
+    expect(screen.getAllByText("10.0.0.0/8").length).toBeGreaterThan(0);
+  });
+
   it("keeps the loaded rows when a refetch fails", () => {
     mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ isError: true }));
     render(<DiscoveryPage />);

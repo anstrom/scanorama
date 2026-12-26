@@ -12,7 +12,7 @@ import { ProfileFormModal } from "../components/profile-form-modal";
 import { useCan } from "../lib/permissions";
 import { usePageClamp } from "../hooks/use-page-clamp";
 import { useOpenItem } from "../hooks/use-open-item";
-import { formatRelativeTime, formatAbsoluteTime, cn } from "../lib/utils";
+import { formatRelativeTime, formatAbsoluteTime, shownPageCount, cn } from "../lib/utils";
 import type { components } from "../api/types";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
@@ -516,6 +516,7 @@ export function ProfilesPage() {
   const profiles = data?.data ?? [];
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
+  const shownPages = shownPageCount(page, totalPages, isError);
 
   // The drawer shows the current server data, not the row as it was clicked.
   // The profile query covers a profile that an edit moved off this page.
@@ -687,10 +688,10 @@ export function ProfilesPage() {
       </div>
 
       {/* Pagination */}
-      {!isLoading && profiles.length > 0 && totalPages > 1 && (
+      {!isLoading && shownPages > 1 && (
         <PaginationBar
           page={page}
-          totalPages={totalPages}
+          totalPages={shownPages}
           onPrev={() => setPage((p) => Math.max(1, p - 1))}
           onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
         />

@@ -1268,6 +1268,48 @@ describe("HostsPage", () => {
       expect(within(panel).queryByText("No scan history for this host.")).not.toBeInTheDocument();
     });
 
+    it("keeps Prev usable when a later scan history page fails", async () => {
+      mockUseHostScans.mockImplementation((_id, params) =>
+        (params?.page ?? 1) === 1
+          ? makeUseHostScansResult({
+              data: {
+                data: [{ id: "scan-1", name: "quick-scan", status: "completed" }],
+                pagination: { page: 1, page_size: 5, total_items: 10, total_pages: 2 },
+              },
+            })
+          : makeUseHostScansResult({ data: undefined, isError: true }),
+      );
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: /next →/i }));
+      expect(within(panel).getByText("Failed to load scan history.")).toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: /next →/i })).toBeDisabled();
+
+      await userEvent.click(within(panel).getByRole("button", { name: /← prev/i }));
+      expect(within(panel).getByText("quick-scan")).toBeInTheDocument();
+    });
+
+    it("returns to the last scan history page when the history shrinks", async () => {
+      let totalPages = 2;
+      mockUseHostScans.mockImplementation((_id, params) => {
+        const page = params?.page ?? 1;
+        return makeUseHostScansResult({
+          data: {
+            data: page <= totalPages ? [{ id: "scan-1", name: "quick-scan", status: "completed" }] : [],
+            pagination: { page, page_size: 5, total_items: totalPages * 5, total_pages: totalPages },
+          },
+        });
+      });
+      const { rerender } = render(<HostsPage />);
+      await userEvent.click(screen.getAllByRole("row")[1]);
+      const panel = screen.getByRole("dialog", { name: /host details/i });
+      await userEvent.click(within(panel).getByRole("button", { name: /next →/i }));
+      expect(within(panel).getByText("2 / 2")).toBeInTheDocument();
+
+      totalPages = 1;
+      rerender(<HostsPage />);
+      expect(within(panel).getByText("quick-scan")).toBeInTheDocument();
+    });
+
     it("shows the advertised mDNS model in Identity", async () => {
       mockUseHost.mockReturnValue(
         makeUseHostResult({ data: { ...mockFullHost, mdns_model: "MacBookPro18,3" } }),
