@@ -109,6 +109,14 @@ describe("Topbar", () => {
     expect(onSearch).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a named search button at every width", () => {
+    render(<Topbar title="Test" />);
+    const button = screen.getByRole("button", { name: "Search hosts, networks, scans" });
+    // jsdom applies no media queries: `hidden` is what would hide it below lg.
+    expect(button).not.toHaveClass("hidden");
+    expect(button.querySelector("svg")).not.toHaveClass("hidden");
+  });
+
   // ── ThemeToggle integration ────────────────────────────────────────────────
 
   it("renders the theme menu button", () => {
