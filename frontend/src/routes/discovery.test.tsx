@@ -1067,7 +1067,9 @@ describe("DiscoveryPage — job drawer", () => {
     return { user, table };
   }
 
-  // From the Networks page the job arrives in the URL; no row here opened it.
+  // The job arrives in the URL, and no table had focus when the drawer rendered.
+  // use-dialog-dismiss.test.tsx covers a drawer that renders while the table of
+  // the page being left still has it.
   it("returns focus to the jobs table when another page opened the job", async () => {
     const user = userEvent.setup();
     urlState.reset({ job: "job-2" });
