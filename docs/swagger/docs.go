@@ -902,6 +902,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.AuthSessionResponse"
                         }
+                    },
+                    "503": {
+                        "description": "The session could not be checked; try again",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             },
