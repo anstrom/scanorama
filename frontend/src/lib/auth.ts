@@ -38,9 +38,10 @@ const INITIAL: AuthState = { authRequired: false, signedIn: false };
 
 let state: AuthState = INITIAL;
 const listeners = new Set<() => void>();
-// Bumped on every sign-in. A request records it when it starts, so a 401 for
-// a request sent before the latest sign-in (e.g. a poll in flight while the
-// prompt was open) does not reopen the prompt.
+// Bumped whenever this browser is signed in or out. A request records it when
+// it starts, so an answer from before the latest change is ignored: a late 401
+// (e.g. for a poll in flight while the prompt was open) does not reopen the
+// prompt, and a late session check does not undo a sign-out.
 let generation = 0;
 
 function setState(next: AuthState): void {
@@ -48,7 +49,7 @@ function setState(next: AuthState): void {
   listeners.forEach((l) => l());
 }
 
-/** The sign-in generation to pass back to markAuthRequired for a request. */
+/** The current generation, for a request to compare with when it is answered. */
 export function authGeneration(): number {
   return generation;
 }
@@ -56,11 +57,12 @@ export function authGeneration(): number {
 /**
  * A request got 401 or the session check found none: open the prompt.
  * Pass the generation the request started in; 401s from before the latest
- * sign-in are ignored.
+ * sign-in or sign-out are ignored.
  */
 export function markAuthRequired(startedIn?: number): void {
   if (startedIn !== undefined && startedIn !== generation) return;
   if (state.authRequired) return;
+  generation++;
   setState({
     authRequired: true,
     signedIn: false,

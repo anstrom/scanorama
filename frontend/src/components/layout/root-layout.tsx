@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useRouterState, useNavigate } from "@tanstack/react-router";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -9,7 +9,7 @@ import { OnboardingWizard } from "../onboarding-wizard";
 import { SignInModal } from "../sign-in-modal";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useWs } from "../../lib/use-ws";
-import { checkSession } from "../../api/session";
+import { SESSION_CHECK_RETRY_MS, checkSession } from "../../api/session";
 import { Button } from "../button";
 import { useAuth } from "../../lib/auth";
 import { MAIN_SCROLL_ID } from "../../lib/scroll";
@@ -101,15 +101,42 @@ function GlobalShortcuts() {
 // ── Session check failure ──────────────────────────────────────────────────────
 // Shown in place of the page when /auth/session could not be answered (timeout,
 // network error, server error). The page's protected queries stay held back
-// rather than all failing with 401, and Retry runs the check again.
+// rather than all failing with 401. The check repeats on its own until it gets
+// an answer, so the page comes back after an outage; Retry runs it at once, or
+// waits for the one that is already running.
 
 function SessionCheckFailed() {
   const [retrying, setRetrying] = useState(false);
+  const running = useRef<Promise<void>>(undefined);
+
+  const check = useCallback(() => {
+    running.current ??= checkSession().finally(() => {
+      running.current = undefined;
+    });
+    return running.current;
+  }, []);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    function schedule() {
+      timer = setTimeout(() => {
+        void check().finally(() => {
+          if (!stopped) schedule();
+        });
+      }, SESSION_CHECK_RETRY_MS);
+    }
+    schedule();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [check]);
 
   async function retry() {
     setRetrying(true);
     try {
-      await checkSession();
+      await check();
     } finally {
       setRetrying(false);
     }
@@ -124,8 +151,8 @@ function SessionCheckFailed() {
         Unable to reach the server to verify your session
       </p>
       <p className="text-xs text-text-secondary">
-        Check that the server is running and your connection is up, then try
-        again.
+        Check that the server and its database are running and your connection
+        is up. This page tries again every few seconds.
       </p>
       <Button onClick={() => void retry()} loading={retrying}>
         Retry

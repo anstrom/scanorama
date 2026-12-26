@@ -78,11 +78,48 @@ describe("checkSession", () => {
     expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 
-  it("records a failed check on a server error", async () => {
-    mockGet.mockReturnValue(res(undefined, 500));
+  it("does not undo a sign-out when an older check is answered late", async () => {
+    const signedInAnswer = {
+      data: { auth_enabled: true, authenticated: true, user: { display_name: "ada" } },
+      response: new Response(),
+    };
+    mockGet.mockReturnValueOnce(res(undefined, 503));
+    await checkSession();
+    expect(getAuthState().sessionCheckFailed).toBe(true);
+
+    let answerOlder!: (v: unknown) => void;
+    mockGet.mockReturnValueOnce(new Promise((r) => (answerOlder = r)) as never);
+    const older = checkSession();
+    mockGet.mockResolvedValueOnce(signedInAnswer as never);
+    await checkSession();
+    expect(getAuthState().signedIn).toBe(true);
+
+    mockDelete.mockReturnValue(res(undefined, 204));
+    await signOut();
+    answerOlder(signedInAnswer);
+    await older;
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
+  });
+
+  it("does not replace the user of a later sign-in with an older answer", async () => {
+    let answer!: (v: unknown) => void;
+    mockGet.mockReturnValue(new Promise((r) => (answer = r)) as never);
+    const older = checkSession();
+    markSignedIn({ display_name: "grace" });
+    answer({
+      data: { auth_enabled: true, authenticated: true, user: { display_name: "ada" } },
+      response: new Response(),
+    });
+    await older;
+    expect(getAuthState().user).toEqual({ display_name: "grace" });
+  });
+
+  it.each([500, 503])("records a failed check, not a sign-out, on status %i", async (status) => {
+    mockGet.mockReturnValue(res(undefined, status));
     await checkSession();
     expect(getAuthState().sessionCheckFailed).toBe(true);
     expect(getAuthState().sessionKnown).toBeFalsy();
+    expect(getAuthState().authRequired).toBe(false);
   });
 
   describe("when the check is rate limited", () => {
@@ -197,7 +234,10 @@ describe("signIn", () => {
 
   it.each([
     [401, "Invalid API key."],
-    [503, "Sign-in needs the server's database."],
+    [
+      503,
+      "The server cannot check sign-ins right now because its database is not available. Try again shortly.",
+    ],
     [500, "Server error (500)."],
   ])("reports status %i", async (status, message) => {
     mockPost.mockReturnValue(res(undefined, status));
