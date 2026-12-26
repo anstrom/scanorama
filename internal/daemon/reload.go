@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"crypto/tls"
 	"reflect"
 	"strings"
 
+	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
 )
 
@@ -48,7 +50,7 @@ var reloadEffects = map[string]reloadEffect{
 	"scanning.snmp_community":           effectNone,
 
 	"api":                  effectServer,
-	"api.tls":              effectNone,
+	"api.tls.ca_file":      effectNone, // rejected while TLS is enabled
 	"api.request_timeout":  effectNone,
 	"api.max_request_size": effectNone,
 
@@ -181,12 +183,46 @@ func (d *Daemon) apiServerDown() bool {
 }
 
 // checkServerConfig finds a problem that would keep the API server from being
-// built from cfg, before the running server is stopped. Validation only
-// checks that the OIDC client secret file exists; the server reads it.
-func checkServerConfig(cfg *config.Config) error {
-	if !cfg.API.Enabled || !cfg.API.AuthEnabled || !cfg.API.OIDC.Enabled {
+// built from cfg, before the running server is stopped. Validation does not
+// read the TLS certificate, and only checks that the OIDC client secret file
+// exists. It returns the certificate for the new server, nil without TLS.
+func (d *Daemon) checkServerConfig(cfg *config.Config) (*tls.Certificate, error) {
+	if !cfg.API.Enabled {
+		return nil, nil
+	}
+	var cert *tls.Certificate
+	if cfg.API.TLS.Enabled {
+		var err error
+		if cert, err = cfg.API.TLS.LoadCertificate(); err != nil {
+			return nil, err
+		}
+		if !d.apiServerDown() {
+			if err := api.CheckReplacement(d.getAPIServer().Certificate(), cert); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if cfg.API.AuthEnabled && cfg.API.OIDC.Enabled {
+		if _, err := cfg.API.OIDC.ResolveClientSecret(); err != nil {
+			return nil, err
+		}
+	}
+	return cert, nil
+}
+
+// reloadCertificate makes the running API server use the current contents of
+// its certificate files, which can change without any setting changing.
+func (d *Daemon) reloadCertificate() error {
+	srv := d.getAPIServer()
+	if srv == nil {
 		return nil
 	}
-	_, err := cfg.API.OIDC.ResolveClientSecret()
-	return err
+	changed, err := srv.ReloadCertificate()
+	if err != nil {
+		return err
+	}
+	if changed {
+		d.logger.Println("TLS certificate reloaded")
+	}
+	return nil
 }

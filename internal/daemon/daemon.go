@@ -783,12 +783,16 @@ func (d *Daemon) reloadConfiguration() error {
 	// earlier failure left it down. On failure keep the previous
 	// configuration, which the server is back on if it could be restored.
 	if len(changes.server) > 0 || (applied.API.Enabled && d.apiServerDown()) {
-		if err := checkServerConfig(applied); err != nil {
+		cert, err := d.checkServerConfig(applied)
+		if err != nil {
 			return fmt.Errorf("new configuration cannot be applied, previous configuration kept: %w", err)
 		}
-		if err := d.restartAPIServer(applied); err != nil {
+		if err := d.restartAPIServer(applied, api.WithCertificate(cert)); err != nil {
 			return fmt.Errorf("API server restart failed, previous configuration kept: %w", err)
 		}
+	} else if err := d.reloadCertificate(); err != nil {
+		// The server keeps running, but its certificate files may be new.
+		return fmt.Errorf("previous certificate and configuration kept: %w", err)
 	}
 
 	d.setConfig(applied)
@@ -922,10 +926,11 @@ func (d *Daemon) reconnectDatabase() error {
 }
 
 // restartAPIServer replaces the running API server with one built from
-// newConfig. If the new server cannot be created or cannot bind its address,
-// a server on the current (previous) settings is brought back and the error
-// is returned, so the caller can keep the previous configuration.
-func (d *Daemon) restartAPIServer(newConfig *config.Config) error {
+// newConfig and opts. If the new server cannot be created or cannot bind its
+// address, a server on the current (previous) settings and the previous
+// server's certificate is brought back and the error is returned, so the
+// caller can keep the previous configuration.
+func (d *Daemon) restartAPIServer(newConfig *config.Config, opts ...api.Option) error {
 	d.logger.Println("Restarting API server...")
 	prevConfig := d.getConfig()
 
@@ -946,28 +951,29 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config) error {
 		return nil
 	}
 
-	err := d.startAPIServerWith(newConfig)
+	err := d.startAPIServerWith(newConfig, opts...)
 	if err == nil {
 		return nil
 	}
 	if errors.Is(err, errDaemonStopped) {
 		return err // shutting down: nothing to bring back
 	}
-	if oldRun == nil && oldSrv == nil {
+	if oldSrv == nil {
 		return err // there was no server to bring back
 	}
-	if rbErr := d.startAPIServerWith(prevConfig); rbErr != nil {
+	// Its certificate files may be gone or replaced since it loaded them.
+	if rbErr := d.startAPIServerWith(prevConfig, api.WithCertificate(oldSrv.Certificate())); rbErr != nil {
 		return fmt.Errorf("%w; restoring the previous API server also failed, the API is down: %w", err, rbErr)
 	}
 	d.logger.Printf("Restored API server on previous settings (%s)", prevConfig.GetAPIAddress())
 	return err
 }
 
-// startAPIServerWith creates an API server from cfg, binds its address and
+// startAPIServerWith creates an API server from cfg and opts, binds its address and
 // launches it. Binding first turns a port conflict into an error here rather
 // than a log line from a server that is already published.
-func (d *Daemon) startAPIServerWith(cfg *config.Config) error {
-	srv, err := api.New(cfg, d.getDatabase())
+func (d *Daemon) startAPIServerWith(cfg *config.Config, opts ...api.Option) error {
+	srv, err := api.New(cfg, d.getDatabase(), opts...)
 	if err != nil {
 		return fmt.Errorf("create API server: %w", err)
 	}
