@@ -646,7 +646,7 @@ func TestGroupsMembersFailsWithoutAList(t *testing.T) {
 			{http.StatusOK, `{"data":[{"id":"host-1"}],"pagination":{"total_pages":2}}`},
 			{http.StatusInternalServerError, `{"message":"database is gone"}`},
 		}, "database is gone"},
-		{"not JSON", []answer{{http.StatusOK, "<html>proxy</html>"}}, "failed to decode API response"},
+		{"not JSON", []answer{{http.StatusOK, "<html>proxy</html>"}}, "not JSON: <html>proxy</html>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requests := 0

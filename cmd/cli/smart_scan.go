@@ -188,9 +188,10 @@ func runSmartScanProfileRecs(_ *cobra.Command, _ []string) {
 		if err != nil {
 			return err
 		}
-		recs, err := unmarshalAs[[]ProfileRecommendation](resp.Data)
-		if err != nil {
-			return fmt.Errorf("unexpected response format: %w", err)
+		// The body is a bare list, without the data envelope.
+		var recs []ProfileRecommendation
+		if err := decodeBody(resp, &recs); err != nil {
+			return err
 		}
 		if smartScanOutput == outputFormatJSON {
 			displayProfileRecommendationsJSON(recs)

@@ -280,8 +280,22 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	if resp.StatusCode >= StatusBadRequest {
 		return nil, c.apiError(resp, &apiResp)
 	}
+	// A proxy's page or a cut body must not pass for an empty result. Only a
+	// 204 comes without a body.
+	if resp.StatusCode != http.StatusNoContent && !json.Valid(bodyBytes) {
+		return nil, unreadableResponseError(resp.StatusCode, bodyBytes)
+	}
 
 	return &apiResp, nil
+}
+
+// unreadableResponseError describes a success response that is not JSON.
+func unreadableResponseError(status int, body []byte) error {
+	reason := "the body is empty"
+	if len(body) > 0 {
+		reason = "not JSON: " + printableErrorText(string(body))
+	}
+	return fmt.Errorf("cannot read the server's response (status %d): %s", status, reason)
 }
 
 // apiError describes a response with an error status.
@@ -324,7 +338,13 @@ func parseAPIResponse(bodyBytes []byte) APIResponse {
 		return apiResp
 	}
 	if err := json.Unmarshal(bodyBytes, &apiResp); err != nil {
+		// The text an error status prints.
 		apiResp.Error = string(bodyBytes)
+		// A list, say: the caller gets it, and rejects a shape it does not
+		// expect instead of finding no data.
+		if json.Valid(bodyBytes) {
+			apiResp.Data = json.RawMessage(bodyBytes)
+		}
 		return apiResp
 	}
 	if apiResp.Data == nil && apiResp.Error == "" {

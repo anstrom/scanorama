@@ -461,7 +461,7 @@ func TestRequest_200_ReturnsResponse(t *testing.T) {
 
 func TestRequest_EmptyBody_ReturnsEmptyResponse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
 
