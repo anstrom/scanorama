@@ -143,7 +143,7 @@ func TestProfileHandler_ValidateProfileRequest(t *testing.T) {
 		{
 			name: "maximum valid name length",
 			request: &ProfileRequest{
-				Name:     strings.Repeat("a", 255),
+				Name:     strings.Repeat("a", maxProfileIDLength),
 				ScanType: "connect",
 			},
 			expectError: false,
@@ -750,8 +750,8 @@ func TestProfileHandler_RequestValidation_Comprehensive(t *testing.T) {
 
 	t.Run("maximum valid profile request", func(t *testing.T) {
 		req := &ProfileRequest{
-			Name:        strings.Repeat("a", 255),  // max length
-			Description: strings.Repeat("b", 1000), // max length
+			Name:        strings.Repeat("a", maxProfileIDLength), // max length
+			Description: strings.Repeat("b", 1000),               // max length
 			ScanType:    "comprehensive",
 			Ports:       "1-65535",
 			Timing: TimingProfile{
@@ -774,15 +774,15 @@ func TestProfileHandler_RequestValidation_Comprehensive(t *testing.T) {
 	t.Run("boundary conditions", func(t *testing.T) {
 		// Test exactly at the boundary
 		req := &ProfileRequest{
-			Name:        strings.Repeat("a", 255),  // exactly max length
-			Description: strings.Repeat("b", 1000), // exactly max length
+			Name:        strings.Repeat("a", maxProfileIDLength), // exactly max length
+			Description: strings.Repeat("b", 1000),               // exactly max length
 			ScanType:    "connect",
 		}
 		err := handler.validateProfileRequest(req)
 		assert.NoError(t, err)
 
 		// Test just over the boundary
-		req.Name = strings.Repeat("a", 256) // one over max length
+		req.Name = strings.Repeat("a", maxProfileIDLength+1) // one over max length
 		err = handler.validateProfileRequest(req)
 		assert.Error(t, err)
 

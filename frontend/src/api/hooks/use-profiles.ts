@@ -3,7 +3,8 @@ import { api, apiFetch } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
 
-type CreateProfileRequest = components["schemas"]["handlers.ProfileRequest"];
+type CreateProfileRequest = components["schemas"]["handlers.NewProfileRequest"];
+type UpdateProfileRequest = components["schemas"]["handlers.ProfileRequest"];
 
 // ProfileStats is fetched from the stats endpoint which is not yet in the
 // auto-generated types (regenerated after `make docs`).
@@ -96,7 +97,7 @@ export function useUpdateProfile() {
       body,
     }: {
       id: string;
-      body: CreateProfileRequest;
+      body: UpdateProfileRequest;
     }) => {
       const { data, error, response } = await api.PUT("/profiles/{profileId}", {
         params: { path: { profileId: id } },

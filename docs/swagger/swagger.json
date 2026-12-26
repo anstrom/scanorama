@@ -7609,7 +7609,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.ProfileRequest"
+                            "$ref": "#/definitions/handlers.NewProfileRequest"
                         }
                     }
                 ],
@@ -13236,7 +13236,9 @@
             ],
             "properties": {
                 "name": {
-                    "type": "string"
+                    "description": "Name is at most 100 characters, as the copy's ID is made from it.",
+                    "type": "string",
+                    "maxLength": 100
                 }
             }
         },
@@ -14277,6 +14279,101 @@
                 }
             }
         },
+        "handlers.NewProfileRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "default": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "host_timeout": {
+                    "type": "string"
+                },
+                "max_host_group_size": {
+                    "type": "integer"
+                },
+                "max_rate_pps": {
+                    "type": "integer"
+                },
+                "max_retries": {
+                    "type": "integer"
+                },
+                "min_host_group_size": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name is required, and at most 100 characters as the ID is made from it.",
+                    "type": "string",
+                    "maxLength": 100,
+                    "minLength": 1
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "os_detection": {
+                    "type": "boolean"
+                },
+                "os_family": {
+                    "description": "OSFamily makes automatic scans use this profile for hosts of these families.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "Linux",
+                            "Windows",
+                            "macOS",
+                            "iOS",
+                            "Android",
+                            "BSD",
+                            "Embedded",
+                            "Other"
+                        ]
+                    }
+                },
+                "ports": {
+                    "type": "string"
+                },
+                "scan_delay": {
+                    "type": "string"
+                },
+                "scan_type": {
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                },
+                "script_scan": {
+                    "type": "boolean"
+                },
+                "service_detection": {
+                    "type": "boolean"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "timing": {
+                    "$ref": "#/definitions/handlers.TimingProfile"
+                },
+                "udp_scan": {
+                    "type": "boolean"
+                }
+            }
+        },
         "handlers.OSFamilyCount": {
             "type": "object",
             "properties": {
@@ -14405,7 +14502,7 @@
                     "type": "integer"
                 },
                 "name": {
-                    "description": "Name and ScanType are required on create; an update may omit them.",
+                    "description": "Name and ScanType are required on create; an update may omit them.\nAn update keeps the ID, so it allows a name of up to 255 characters.",
                     "type": "string",
                     "maxLength": 255,
                     "minLength": 1

@@ -586,7 +586,7 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case trimmed == "":
 			name = nil
-		case len(trimmed) > maxCustomNameLength:
+		case utf8.RuneCountInString(trimmed) > maxCustomNameLength:
 			writeError(w, r, http.StatusBadRequest,
 				fmt.Errorf("custom_name too long (max %d characters)", maxCustomNameLength))
 			return
@@ -1170,19 +1170,19 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 	// IPv4 host instead of creating a second inet row of family 6.
 	req.IP = ip.String()
 
-	if len(req.Hostname) > maxHostnameLength {
+	if utf8.RuneCountInString(req.Hostname) > maxHostnameLength {
 		return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
 	}
 
-	if len(req.Description) > maxHostDescriptionLength {
+	if utf8.RuneCountInString(req.Description) > maxHostDescriptionLength {
 		return fmt.Errorf("description too long (max %d characters)", maxHostDescriptionLength)
 	}
 
-	if len(req.OS) > maxOSInfoLength {
+	if utf8.RuneCountInString(req.OS) > maxOSInfoLength {
 		return fmt.Errorf("OS info too long (max %d characters)", maxOSInfoLength)
 	}
 
-	if len(req.OSVersion) > maxOSVersionLength {
+	if utf8.RuneCountInString(req.OSVersion) > maxOSVersionLength {
 		return fmt.Errorf("OS version field too long (max %d characters)", maxOSVersionLength)
 	}
 
@@ -1191,7 +1191,7 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 		if tag == "" {
 			return fmt.Errorf("tag %d is empty", i+1)
 		}
-		if len(tag) > maxHostTagLength {
+		if utf8.RuneCountInString(tag) > maxHostTagLength {
 			return fmt.Errorf("tag %d too long (max %d characters)", i+1, maxHostTagLength)
 		}
 	}
@@ -1314,13 +1314,13 @@ func hostUpdateIsEmpty(input *db.UpdateHostInput) bool {
 // validateHostUpdateRequest enforces the same length limits as host creation
 // on the fields that are present.
 func validateHostUpdateRequest(req *HostUpdateRequest) error {
-	if req.Hostname != nil && len(*req.Hostname) > maxHostnameLength {
+	if req.Hostname != nil && utf8.RuneCountInString(*req.Hostname) > maxHostnameLength {
 		return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
 	}
-	if req.OS != nil && len(*req.OS) > maxOSInfoLength {
+	if req.OS != nil && utf8.RuneCountInString(*req.OS) > maxOSInfoLength {
 		return fmt.Errorf("OS info too long (max %d characters)", maxOSInfoLength)
 	}
-	if req.OSVersion != nil && len(*req.OSVersion) > maxOSInfoLength {
+	if req.OSVersion != nil && utf8.RuneCountInString(*req.OSVersion) > maxOSInfoLength {
 		return fmt.Errorf("OS version too long (max %d characters)", maxOSInfoLength)
 	}
 	if req.VIPReason != nil && utf8.RuneCountInString(*req.VIPReason) > maxHostNotesLength {

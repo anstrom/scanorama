@@ -1491,6 +1491,9 @@ definitions:
   handlers.CloneProfileRequest:
     properties:
       name:
+        description: Name is at most 100 characters, as the copy's ID is made from
+          it.
+        maxLength: 100
         type: string
     required:
     - name
@@ -2332,6 +2335,76 @@ definitions:
       usable:
         type: boolean
     type: object
+  handlers.NewProfileRequest:
+    properties:
+      default:
+        type: boolean
+      description:
+        type: string
+      host_timeout:
+        type: string
+      max_host_group_size:
+        type: integer
+      max_rate_pps:
+        type: integer
+      max_retries:
+        type: integer
+      min_host_group_size:
+        type: integer
+      name:
+        description: Name is required, and at most 100 characters as the ID is made
+          from it.
+        maxLength: 100
+        minLength: 1
+        type: string
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      os_detection:
+        type: boolean
+      os_family:
+        description: OSFamily makes automatic scans use this profile for hosts of
+          these families.
+        items:
+          enum:
+          - Linux
+          - Windows
+          - macOS
+          - iOS
+          - Android
+          - BSD
+          - Embedded
+          - Other
+          type: string
+        type: array
+      ports:
+        type: string
+      scan_delay:
+        type: string
+      scan_type:
+        enum:
+        - connect
+        - syn
+        - ack
+        - aggressive
+        - comprehensive
+        type: string
+      script_scan:
+        type: boolean
+      service_detection:
+        type: boolean
+      tags:
+        items:
+          type: string
+        type: array
+      timing:
+        $ref: '#/definitions/handlers.TimingProfile'
+      udp_scan:
+        type: boolean
+    required:
+    - name
+    type: object
   handlers.OSFamilyCount:
     properties:
       count:
@@ -2417,8 +2490,9 @@ definitions:
       min_host_group_size:
         type: integer
       name:
-        description: Name and ScanType are required on create; an update may omit
-          them.
+        description: |-
+          Name and ScanType are required on create; an update may omit them.
+          An update keeps the ID, so it allows a name of up to 255 characters.
         maxLength: 255
         minLength: 1
         type: string
@@ -9516,7 +9590,7 @@ paths:
         name: profile
         required: true
         schema:
-          $ref: '#/definitions/handlers.ProfileRequest'
+          $ref: '#/definitions/handlers.NewProfileRequest'
       produces:
       - application/json
       responses:

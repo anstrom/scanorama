@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -361,6 +361,21 @@ describe("the user's answer about a host's product", () => {
     expect(setProduct).toHaveBeenCalledWith(
       sent("confirmed", "model-2", "seen it"),
     );
+  });
+
+  it("blocks every answer while the reason is over its limit", async () => {
+    const user = await show({ ...onPlatform, candidates: [product] });
+    const reason = screen.getByLabelText("Reason (optional)");
+    const answers = ["Confirm Radio", "Confirm Player", "None of these", "Don't know"];
+    fireEvent.change(reason, { target: { value: "界".repeat(501) } });
+    expect(reason).toHaveValue("界".repeat(501));
+    expect(screen.getByRole("alert")).toHaveTextContent("501 of 500 characters");
+    for (const name of answers) expect(button(name)).toBeDisabled();
+
+    fireEvent.change(reason, { target: { value: "😀".repeat(500) } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(button("None of these"));
+    expect(setProduct).toHaveBeenCalledWith(sent("none", undefined, "😀".repeat(500)));
   });
 
   it("confirms one of several competing candidates", async () => {

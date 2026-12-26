@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createUrlState } from "../test/url-state";
@@ -787,5 +787,60 @@ describe("ProfilesPage — failed load", () => {
     render(<ProfilesPage />);
     expect(screen.getAllByText("Quick scan").length).toBeGreaterThan(0);
     expect(screen.queryByText("Failed to load profiles.")).not.toBeInTheDocument();
+  });
+});
+
+describe("ProfilesPage — name of a clone or fork", () => {
+  // Astral characters are two UTF-16 units each; the limit counts them as one.
+  const wide = "𝔸";
+
+  async function openDialog(profile: (typeof mockProfiles)[number] & { default?: boolean }) {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    const mutateAsync = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useCloneProfile).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useCloneProfile>);
+    mockUseProfiles.mockReturnValue(
+      makeUseProfilesResult({ data: { data: [profile], pagination: mockPagination } }),
+    );
+    render(<ProfilesPage />);
+    await userEvent.click(screen.getByText(profile.name));
+    const action = profile.default ? "Fork" : "Clone";
+    await userEvent.click(screen.getByRole("button", { name: action }));
+    const input = screen.getByPlaceholderText("New profile name");
+    // The drawer button that opened the form has the same name.
+    const submit = () => within(input.closest("form")!).getByRole("button", { name: action });
+    return { input, submit, mutateAsync };
+  }
+
+  it("shortens the suggested name of a long source to fit, keeping the suffix", async () => {
+    const { input, mutateAsync } = await openDialog({ ...mockProfiles[0], name: wide.repeat(95) });
+    const suggested = `${wide.repeat(93)} (copy)`;
+    expect(input).toHaveValue(suggested);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await userEvent.keyboard("{Enter}");
+    expect(mutateAsync).toHaveBeenCalledWith({ id: "p1", name: suggested });
+  });
+
+  it.each([false, true])("says how long an over-limit name is and sends nothing (template: %s)", async (template) => {
+    const { input, submit, mutateAsync } = await openDialog({ ...mockProfiles[0], default: template });
+    await userEvent.clear(input);
+    await userEvent.click(input);
+    await userEvent.paste("a".repeat(101));
+
+    expect(input).toHaveValue("a".repeat(101));
+    expect(screen.getByRole("alert")).toHaveTextContent("Name: 101 of 100 characters");
+    expect(submit()).toBeDisabled();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(submit());
+    fireEvent.submit(input.closest("form")!);
+    expect(mutateAsync).not.toHaveBeenCalled();
+
+    await userEvent.type(input, "{Backspace}");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(mutateAsync).toHaveBeenCalledWith({ id: "p1", name: "a".repeat(100) });
   });
 });

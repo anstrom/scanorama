@@ -53,6 +53,13 @@ describe("useSearch", () => {
     expect(mockGet).not.toHaveBeenCalled();
   });
 
+  it("is disabled for one character written as two UTF-16 units", () => {
+    const { result } = renderHookWithQuery(() => useSearch("𠀋"));
+
+    expect(result.current.isLoading).toBe(false);
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
   it("fires when query has 2+ characters", async () => {
     mockGet.mockReturnValue(ok(mockResults));
 

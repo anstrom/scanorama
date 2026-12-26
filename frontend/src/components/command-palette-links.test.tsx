@@ -32,6 +32,17 @@ describe("CommandPalette links in the app's routes", () => {
     } as ReturnType<typeof useSearch>);
   });
 
+  it("does not search for one character outside the BMP", () => {
+    render(
+      <RouterContextProvider router={router}>
+        <CommandPalette onClose={vi.fn()} />
+      </RouterContextProvider>,
+    );
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "😀" } });
+    expect(screen.queryByText("a host")).not.toBeInTheDocument();
+    expect(screen.getByText("Type to search…")).toBeInTheDocument();
+  });
+
   it.each([
     ["a host", "/hosts", { hostId: ID }],
     ["a network", "/networks", { network: ID }],

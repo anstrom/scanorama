@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { RefreshCw, Info } from "lucide-react";
 
-import { cn } from "../lib/utils";
+import { cn, overLimit } from "../lib/utils";
+import { LengthError } from "./length-error";
 import { identitySourceLabel } from "../lib/identity-sources";
 import { HostDNSZoneRecords } from "./host-dns-zone-records";
 import { useCan } from "../lib/permissions";
@@ -124,6 +125,9 @@ function CompactPanel({
   );
 }
 
+// The server's limit on a custom name, in characters.
+const MAX_CUSTOM_NAME = 255;
+
 function FullPanel({
   host,
   candidates,
@@ -214,7 +218,6 @@ function FullPanel({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="e.g. office-router"
-            maxLength={255}
             aria-label="Custom name"
             className="flex-1 px-2 py-1 text-xs rounded border border-border bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-border min-w-0"
           />
@@ -222,6 +225,7 @@ function FullPanel({
             size="sm"
             onClick={() => void onSave()}
             loading={update.isPending}
+            disabled={overLimit(input, MAX_CUSTOM_NAME)}
           >
             Save
           </Button>
@@ -236,6 +240,7 @@ function FullPanel({
             </Button>
           ) : null}
         </div>}
+        {canRename && <LengthError label="Custom name" value={input} max={MAX_CUSTOM_NAME} />}
       </section>
 
       <section>

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ToastProvider } from "../../components/toast-provider";
@@ -69,7 +69,15 @@ describe("BulkOSDialog", () => {
     );
     expect(screen.queryByRole("textbox", { name: "Name" })).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Family" }), "Embedded");
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute("maxlength", "255");
+    const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+    const apply = screen.getByRole("button", { name: "Apply to 2 hosts" });
+    fireEvent.change(name, { target: { value: "😀".repeat(256) } });
+    expect(name.value).toBe("😀".repeat(256));
+    expect(screen.getByRole("alert")).toHaveTextContent("256 of 255 characters");
+    expect(apply).toBeDisabled();
+    fireEvent.change(name, { target: { value: "😀".repeat(255) } });
+    expect(apply).toBeEnabled();
+    await userEvent.clear(name);
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Shelly ");
     await userEvent.click(screen.getByRole("button", { name: "Apply to 2 hosts" }));
     expect(mutateAsync).toHaveBeenCalledWith({

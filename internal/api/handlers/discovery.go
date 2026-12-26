@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -677,7 +678,7 @@ func (h *DiscoveryHandler) validateDiscoveryRequest(req *DiscoveryRequest) error
 }
 
 func (h *DiscoveryHandler) validateBasicFields(req *DiscoveryRequest) error {
-	if len(req.Name) > maxDiscoveryNameLength {
+	if utf8.RuneCountInString(req.Name) > maxDiscoveryNameLength {
 		return fmt.Errorf("discovery job name too long (max %d characters)", maxDiscoveryNameLength)
 	}
 	if len(req.Networks) == 0 {
@@ -703,7 +704,7 @@ func (h *DiscoveryHandler) validateNetworks(networks []string) error {
 			// Not a single IP either.
 			return fmt.Errorf("network %d has invalid format: %s", i+1, network)
 		}
-		if len(network) > maxDescriptionLength {
+		if utf8.RuneCountInString(network) > maxDescriptionLength {
 			return fmt.Errorf("network %d too long (max %d characters)", i+1, maxDescriptionLength)
 		}
 	}

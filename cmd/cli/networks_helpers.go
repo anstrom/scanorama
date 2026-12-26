@@ -188,10 +188,11 @@ func displayNetworks(out io.Writer, networks []apiNetwork) {
 // truncateText shortens s to at most limit characters, ending in "...".
 func truncateText(s string, limit int) string {
 	const ellipsis = "..."
-	if len(s) <= limit {
+	chars := []rune(s)
+	if len(chars) <= limit {
 		return s
 	}
-	return s[:limit-len(ellipsis)] + ellipsis
+	return string(chars[:limit-len(ellipsis)]) + ellipsis
 }
 
 func displayNetworkDetails(out io.Writer, network *apiNetwork) {

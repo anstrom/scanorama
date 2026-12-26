@@ -15,7 +15,8 @@ import { useDialogDismiss } from "../../hooks/use-dialog-dismiss";
 import { DEVICE_TYPES, DEVICE_TYPE_META, isDeviceType } from "../../lib/device-types";
 import { MAX_OS_NAME, MAX_OS_VERSION, OS_FAMILIES, isOSFamily } from "../../lib/os-families";
 import { controlStyles } from "../../lib/table-styles";
-import { cn } from "../../lib/utils";
+import { cn, overLimit } from "../../lib/utils";
+import { LengthError } from "../../components/length-error";
 
 /** Select value meaning "clear the overrides and detect automatically". */
 const AUTOMATIC = "automatic";
@@ -145,6 +146,8 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
   const [name, setName] = useState("");
   const [version, setVersion] = useState("");
   const automatic = family === AUTOMATIC;
+  // Automatic sends no name or version.
+  const tooLong = !automatic && (overLimit(name, MAX_OS_NAME) || overLimit(version, MAX_OS_VERSION));
 
   async function apply() {
     const os = automatic
@@ -191,7 +194,6 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
             <input
               type="text"
               value={name}
-              maxLength={MAX_OS_NAME}
               placeholder="e.g. Shelly firmware"
               onChange={(e) => setName(e.target.value)}
               className={cn(controlStyles.field, "flex-1")}
@@ -202,18 +204,19 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
             <input
               type="text"
               value={version}
-              maxLength={MAX_OS_VERSION}
               onChange={(e) => setVersion(e.target.value)}
               className={cn(controlStyles.field, "flex-1")}
             />
           </label>
+          <LengthError label="Name" value={name} max={MAX_OS_NAME} />
+          <LengthError label="Version" value={version} max={MAX_OS_VERSION} />
         </>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="secondary" type="button" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="button" loading={isPending} onClick={() => void apply()}>
+        <Button type="button" loading={isPending} disabled={tooLong} onClick={() => void apply()}>
           Apply to {hostCount(count)}
         </Button>
       </div>

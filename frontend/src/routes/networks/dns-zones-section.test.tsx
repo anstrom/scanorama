@@ -1,4 +1,4 @@
-import { act, screen, within, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderWithRouter } from "../../test/utils";
@@ -1007,5 +1007,22 @@ describe("buildDNSZoneRequest", () => {
     expect(buildDNSZoneRequest({ ...base, zoneName: "bad zone" })).toEqual({
       error: 'Zone name "bad zone" is not a valid DNS name.',
     });
+  });
+});
+
+describe("DNSZoneModal name length", () => {
+  it("keeps a name that is too long and blocks adding the zone", async () => {
+    await renderWithRouter(<DNSZonesSection />);
+    await userEvent.click(screen.getByRole("button", { name: "Add zone" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const name = dialog.getByRole<HTMLInputElement>("textbox", { name: "Display name" });
+    const add = dialog.getByRole("button", { name: "Add zone" });
+
+    fireEvent.change(name, { target: { value: "😀".repeat(255) } });
+    expect(add).toBeEnabled();
+    fireEvent.change(name, { target: { value: "😀".repeat(256) } });
+    expect(name.value).toBe("😀".repeat(256));
+    expect(dialog.getByRole("alert")).toHaveTextContent("256 of 255 characters");
+    expect(add).toBeDisabled();
   });
 });

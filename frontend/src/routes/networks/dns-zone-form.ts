@@ -4,6 +4,7 @@ import type {
   DNSZoneRequest,
 } from "../../api/hooks/use-dns-zones";
 import { isAzureProvider } from "./dns-zone-format";
+import { charCount } from "../../lib/utils";
 
 // ── Options ───────────────────────────────────────────────────────────────────
 
@@ -112,7 +113,7 @@ export function buildDNSZoneRequest(
   const name = form.name.trim();
   const zoneName = form.zoneName.trim().toLowerCase();
   if (!name) return { error: "Display name is required." };
-  if (name.length > MAX_NAME_LENGTH) {
+  if (charCount(name) > MAX_NAME_LENGTH) {
     return { error: `Display name must be at most ${MAX_NAME_LENGTH} characters.` };
   }
   if (!zoneName) return { error: "Zone name is required (e.g. home.lan)." };

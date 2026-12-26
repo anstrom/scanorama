@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ProfileFormModal } from "./profile-form-modal";
@@ -171,5 +171,32 @@ describe("ProfileFormModal OS families", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(updateAsync.mock.calls[0][0].body.os_family).toEqual([]);
+  });
+});
+
+describe("ProfileFormModal name length", () => {
+  const name = () => screen.getByLabelText<HTMLInputElement>("Name");
+
+  it.each(["😀", "界"])("blocks creating a name over 100 of %s", (char) => {
+    render(<ProfileFormModal mode="create" onClose={vi.fn()} />);
+    const create = screen.getByRole("button", { name: "Create profile" });
+
+    fireEvent.change(name(), { target: { value: char.repeat(100) } });
+    expect(create).toBeEnabled();
+    fireEvent.change(name(), { target: { value: char.repeat(101) } });
+    expect(name().value).toBe(char.repeat(101));
+    expect(screen.getByRole("alert")).toHaveTextContent("101 of 100 characters");
+    expect(create).toBeDisabled();
+  });
+
+  it("allows 255 characters when renaming", () => {
+    render(<ProfileFormModal mode="edit" initial={{ id: "p1", name: "Old" }} onClose={vi.fn()} />);
+    const save = screen.getByRole("button", { name: "Save changes" });
+
+    fireEvent.change(name(), { target: { value: "界".repeat(255) } });
+    expect(save).toBeEnabled();
+    fireEvent.change(name(), { target: { value: "界".repeat(256) } });
+    expect(screen.getByRole("alert")).toHaveTextContent("256 of 255 characters");
+    expect(save).toBeDisabled();
   });
 });

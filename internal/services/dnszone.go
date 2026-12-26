@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -226,7 +227,7 @@ func normalizeZone(in *db.DNSZoneInput) error {
 	if in.Name == "" {
 		return validationError("name is required")
 	}
-	if len(in.Name) > maxDNSZoneNameLength {
+	if utf8.RuneCountInString(in.Name) > maxDNSZoneNameLength {
 		return validationError("name must be at most %d characters", maxDNSZoneNameLength)
 	}
 	in.ZoneName = dnszone.NormalizeName(in.ZoneName)

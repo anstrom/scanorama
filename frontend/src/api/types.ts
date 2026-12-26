@@ -3878,6 +3878,7 @@ export interface components {
             updated?: number;
         };
         "handlers.CloneProfileRequest": {
+            /** @description Name is at most 100 characters, as the copy's ID is made from it. */
             name: string;
         };
         "handlers.ContributionInput": {
@@ -4334,6 +4335,32 @@ export interface components {
             source?: "custom" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert";
             usable?: boolean;
         };
+        "handlers.NewProfileRequest": {
+            default?: boolean;
+            description?: string;
+            host_timeout?: string;
+            max_host_group_size?: number;
+            max_rate_pps?: number;
+            max_retries?: number;
+            min_host_group_size?: number;
+            /** @description Name is required, and at most 100 characters as the ID is made from it. */
+            name: string;
+            options?: {
+                [key: string]: string;
+            };
+            os_detection?: boolean;
+            /** @description OSFamily makes automatic scans use this profile for hosts of these families. */
+            os_family?: ("Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other")[];
+            ports?: string;
+            scan_delay?: string;
+            /** @enum {string} */
+            scan_type?: "connect" | "syn" | "ack" | "aggressive" | "comprehensive";
+            script_scan?: boolean;
+            service_detection?: boolean;
+            tags?: string[];
+            timing?: components["schemas"]["handlers.TimingProfile"];
+            udp_scan?: boolean;
+        };
         "handlers.OSFamilyCount": {
             count?: number;
             family?: string;
@@ -4380,7 +4407,10 @@ export interface components {
             max_rate_pps?: number;
             max_retries?: number;
             min_host_group_size?: number;
-            /** @description Name and ScanType are required on create; an update may omit them. */
+            /**
+             * @description Name and ScanType are required on create; an update may omit them.
+             *     An update keeps the ID, so it allows a name of up to 255 characters.
+             */
             name?: string;
             options?: {
                 [key: string]: string;
@@ -11700,7 +11730,7 @@ export interface operations {
         /** @description Profile configuration */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["handlers.ProfileRequest"];
+                "application/json": components["schemas"]["handlers.NewProfileRequest"];
             };
         };
         responses: {

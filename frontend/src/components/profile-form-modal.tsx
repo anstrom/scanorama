@@ -4,11 +4,13 @@ import { X } from "lucide-react";
 import { Button } from "./button";
 import { useCreateProfile, useUpdateProfile } from "../api/hooks/use-profiles";
 import { useToast } from "./toast-provider";
-import { cn } from "../lib/utils";
+import { cn, overLimit } from "../lib/utils";
+import { LengthError } from "./length-error";
+import { MAX_NEW_PROFILE_NAME } from "../lib/profile-name";
 import { OS_FAMILIES } from "../lib/os-families";
 import type { components } from "../api/types";
 
-type CreateProfileRequest = components["schemas"]["handlers.ProfileRequest"];
+type CreateProfileRequest = components["schemas"]["handlers.NewProfileRequest"];
 
 const SCAN_TYPES = [
   { value: "connect", label: "Connect (-sT)" },
@@ -17,6 +19,10 @@ const SCAN_TYPES = [
   { value: "aggressive", label: "Aggressive (-sS -sV -A)" },
   { value: "comprehensive", label: "Comprehensive (-sS -sV --script=default)" },
 ] as const;
+
+// A new profile's ID is made from its name, so creating allows less than
+// renaming, which keeps the ID.
+const MAX_NAME = 255;
 
 export interface ProfileFormModalProps {
   mode: "create" | "edit";
@@ -51,6 +57,8 @@ export function ProfileFormModal({
     initial?.os_family ?? [],
   );
   const [error, setError] = useState<string | null>(null);
+  const maxName = mode === "create" ? MAX_NEW_PROFILE_NAME : MAX_NAME;
+  const nameTooLong = overLimit(name, maxName);
 
   // The Connect scan cannot run -sU, so the option does not apply to it.
   const udpUnavailable = scanType === "connect";
@@ -72,6 +80,7 @@ export function ProfileFormModal({
       setError("Name is required.");
       return;
     }
+    if (nameTooLong) return;
 
     // On edit an empty string clears the stored value; on create it is left out.
     const optionalText = (value: string) =>
@@ -177,6 +186,7 @@ export function ProfileFormModal({
                 "focus:outline-none focus:ring-1 focus:ring-border",
               )}
             />
+            <LengthError label="Name" value={name} max={maxName} />
           </div>
 
           {/* Scan type */}
@@ -326,7 +336,7 @@ export function ProfileFormModal({
             <Button variant="secondary" type="button" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" loading={isPending}>
+            <Button type="submit" loading={isPending} disabled={nameTooLong}>
               {mode === "create" ? "Create profile" : "Save changes"}
             </Button>
           </div>

@@ -10,7 +10,8 @@ import {
   type DNSZone,
   type DNSZoneProvider,
 } from "../../api/hooks/use-dns-zones";
-import { cn } from "../../lib/utils";
+import { cn, overLimit } from "../../lib/utils";
+import { LengthError } from "../../components/length-error";
 import { isAzureProvider } from "./dns-zone-format";
 import {
   buildDNSZoneRequest,
@@ -190,10 +191,10 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
                   value={form.name}
                   onChange={(e) => set("name", e.target.value)}
                   placeholder="Home LAN"
-                  maxLength={MAX_NAME_LENGTH}
                   autoFocus
                   className={inputClass}
                 />
+                <LengthError label="Display name" value={form.name} max={MAX_NAME_LENGTH} />
               </Field>
               <Field id={`${id}-zone`} label="Zone name">
                 <input
@@ -428,7 +429,7 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" loading={isPending}>
+            <Button type="submit" loading={isPending} disabled={overLimit(form.name, MAX_NAME_LENGTH)}>
               {isEdit ? "Save changes" : "Add zone"}
             </Button>
           </div>

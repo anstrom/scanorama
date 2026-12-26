@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
+import { charCount } from "../../lib/utils";
 
 export type SearchResultItem = components["schemas"]["db.SearchResult"];
 export type SearchResults = components["schemas"]["db.SearchResults"];
@@ -14,7 +15,7 @@ const SEARCH_LIMIT = 10;
  * staleTime: 0 — search results should always be fresh.
  */
 export function useSearch(query: string) {
-  const enabled = query.length >= 2;
+  const enabled = charCount(query) >= 2;
 
   return useQuery<SearchResults>({
     queryKey: ["search", query],

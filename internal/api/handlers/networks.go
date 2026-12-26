@@ -249,7 +249,7 @@ func (h *NetworkHandler) validateCreateNetworkRequest(req *CreateNetworkRequest)
 	if strings.TrimSpace(req.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if len(req.Name) > maxNetworkNameLen {
+	if utf8.RuneCountInString(req.Name) > maxNetworkNameLen {
 		return fmt.Errorf("name too long (max 100 characters)")
 	}
 	if req.CIDR == "" {
@@ -271,7 +271,7 @@ func (h *NetworkHandler) validateUpdateNetworkRequest(req *UpdateNetworkRequest)
 		if strings.TrimSpace(*req.Name) == "" {
 			return fmt.Errorf("name cannot be empty")
 		}
-		if len(*req.Name) > maxNetworkNameLen {
+		if utf8.RuneCountInString(*req.Name) > maxNetworkNameLen {
 			return fmt.Errorf("name too long (max 100 characters)")
 		}
 	}
@@ -327,7 +327,7 @@ func (h *NetworkHandler) validateRenameNetworkRequest(req *RenameNetworkRequest)
 	if strings.TrimSpace(req.NewName) == "" {
 		return fmt.Errorf("new_name is required")
 	}
-	if len(req.NewName) > maxNetworkNameLen {
+	if utf8.RuneCountInString(req.NewName) > maxNetworkNameLen {
 		return fmt.Errorf("new_name too long (max 100 characters)")
 	}
 	return nil
@@ -1451,25 +1451,21 @@ func networkScanName(network, cidr string, hosts int) string {
 		noun = "host"
 	}
 	const format = "Network scan: %s (%s, %d active %s)"
-	budget := services.MaxScanNameLength - len(fmt.Sprintf(format, "", cidr, hosts, noun))
-	return fmt.Sprintf(format, truncateBytes(network, budget), cidr, hosts, noun)
+	budget := services.MaxScanNameLength - utf8.RuneCountInString(fmt.Sprintf(format, "", cidr, hosts, noun))
+	return fmt.Sprintf(format, truncateRunes(network, budget), cidr, hosts, noun)
 }
 
-// truncateBytes shortens s to at most limit bytes, cutting on a rune boundary
-// and ending in "..." when it cuts.
-func truncateBytes(s string, limit int) string {
+// truncateRunes shortens s to at most limit characters, ending in "..." when
+// it cuts.
+func truncateRunes(s string, limit int) string {
 	const ellipsis = "..."
-	if len(s) <= limit {
+	if utf8.RuneCountInString(s) <= limit {
 		return s
 	}
 	if limit < len(ellipsis) {
 		return ""
 	}
-	cut := limit - len(ellipsis)
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + ellipsis
+	return string([]rune(s)[:limit-len(ellipsis)]) + ellipsis
 }
 
 // maxNetworkScanTargets caps how many active hosts a network scan lists.
