@@ -104,9 +104,11 @@ Do **not** squash these into one. Keep them discrete so the history is readable 
 If you catch an error in a previous commit on the same branch (lint failure, typo, missed edge case), fix it with a fixup rather than a new standalone commit:
 
 ```bash
-git commit --fixup=<sha>             # ties the correction to the original
-git rebase --autosquash origin/main  # folds it in before pushing
+git commit --fixup=<sha>  # ties the correction to the original
+git -c sequence.editor=true rebase -i --autosquash origin/main  # folds it in before pushing
 ```
+
+Keep the `-i`: before git 2.44, `--autosquash` without it silently leaves the fixups in place.
 
 Never push bare `fixup!` commits. Never add a standalone "fix lint" or "oops" commit — always tie it back to the original with `--fixup`.
 
@@ -138,7 +140,7 @@ The git hooks enforce quality automatically:
 Before pushing, squash fixup commits and verify the fuller test suite passes:
 
 ```bash
-git rebase --autosquash origin/main
+git -c sequence.editor=true rebase -i --autosquash origin/main
 go test -race ./internal/...   # fuller than the hook's -short run (~30s)
 git push origin my-branch      # hook runs lint + swagger + tests; force-with-lease if already pushed
 ```
