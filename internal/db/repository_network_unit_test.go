@@ -208,6 +208,7 @@ func TestNetworkRepository_ApplicableExclusions(t *testing.T) {
 	mock.ExpectQuery(exactSQL(wantApplicableExclusionsSQL)).WillReturnError(errNetworkRepo)
 	_, err = repo.ApplicableExclusions(context.Background(), []string{"10.0.1.0/24"})
 	require.ErrorIs(t, err, errNetworkRepo)
+	assert.NotContains(t, err.Error(), errNetworkRepo.Error(), "scan records show this error; it hides the driver's")
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
