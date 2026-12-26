@@ -38,6 +38,9 @@ const (
 
 	// defaultReconnectBaseDelay is the first backoff step of reconnectDatabase.
 	defaultReconnectBaseDelay = 2 * time.Second
+
+	// outputStderr is the logging.output that names standard error.
+	outputStderr = "stderr"
 )
 
 // File permission constants.
@@ -114,6 +117,16 @@ func absPath(path string) string {
 	return path
 }
 
+// StandardStream returns the standard stream for the daemon's messages, given
+// logging.output: stderr if it names that, otherwise stdout. A log file is not
+// a standard stream: give it to SetLogFile.
+func StandardStream(output string) *os.File {
+	if output == outputStderr {
+		return os.Stderr
+	}
+	return os.Stdout
+}
+
 // New creates a new daemon instance.
 func New(cfg *config.Config) *Daemon {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -121,7 +134,7 @@ func New(cfg *config.Config) *Daemon {
 	return &Daemon{
 		config:  cfg,
 		pidFile: absPath(cfg.Daemon.PIDFile),
-		logger:  log.New(os.Stdout, "[daemon] ", log.LstdFlags|log.Lshortfile),
+		logger:  log.New(StandardStream(cfg.Logging.Output), "[daemon] ", log.LstdFlags|log.Lshortfile),
 		ctx:     ctx,
 		cancel:  cancel,
 		connect: db.ConnectAndMigrate,

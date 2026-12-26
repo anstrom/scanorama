@@ -33,3 +33,19 @@ func TestSetLogFile_NilKeepsStdout(t *testing.T) {
 
 	assert.Equal(t, os.Stdout, d.logger.Writer())
 }
+
+// The daemon's lines follow logging.output from the start; a log file is set
+// afterwards, with SetLogFile.
+func TestNew_LoggerFollowsLoggingOutput(t *testing.T) {
+	for output, want := range map[string]*os.File{
+		"":                  os.Stdout,
+		"stdout":            os.Stdout,
+		"stderr":            os.Stderr,
+		"/var/log/scan.log": os.Stdout,
+	} {
+		cfg := config.Default()
+		cfg.Logging.Output = output
+
+		assert.Same(t, want, New(cfg).logger.Writer(), "output %q", output)
+	}
+}

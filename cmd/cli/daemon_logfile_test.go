@@ -5,7 +5,9 @@ import (
 	"cmp"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -65,6 +67,10 @@ func TestDaemonLogDesc(t *testing.T) {
 	cfg := config.Default()
 	cfg.Logging.Output = ""
 	assert.Equal(t, "stdout", daemonLogDesc(cfg))
+	cfg.Logging.Output = "stdout"
+	assert.Equal(t, "stdout", daemonLogDesc(cfg))
+	cfg.Logging.Output = "stderr"
+	assert.Equal(t, "stderr", daemonLogDesc(cfg))
 	cfg.Logging.Output = "/var/log/scan.log"
 	assert.Equal(t, "/var/log/scan.log", daemonLogDesc(cfg))
 }
@@ -170,6 +176,118 @@ func TestDaemonStart_FirstMessagesFollowLogFileFlag(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The daemon's own lines and daemon start's messages go to the stream
+// logging.output names. With a log file, the lines go there and the messages
+// stay on stdout.
+func TestServeDaemon_FollowsLoggingOutput(t *testing.T) {
+	const (
+		daemonLine   = "[daemon] "
+		startMessage = "\nStarting scanorama daemon...\n" // unlike the daemon's line, no prefix
+		logDesc      = "  Log file: "
+		logFile      = "daemon.log"
+	)
+	for name, tc := range map[string]struct {
+		output                   string // logFile is a file in the test directory
+		messagesTo, daemonLineTo string
+	}{
+		"stdout": {output: logOutputStdout, messagesTo: logOutputStdout, daemonLineTo: logOutputStdout},
+		"empty":  {output: "", messagesTo: logOutputStdout, daemonLineTo: logOutputStdout},
+		"stderr": {output: logOutputStderr, messagesTo: logOutputStderr, daemonLineTo: logOutputStderr},
+		"file":   {output: logFile, messagesTo: logOutputStdout, daemonLineTo: logFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, _ := fakeDatabaseDir(t) // the daemon fails when it connects
+			cfg, err := config.Load(filepath.Join(dir, "config.yaml"))
+			require.NoError(t, err)
+			cfg.Daemon.WorkDir = "" // Start would change the test's directory
+			cfg.Logging.Output = tc.output
+			wantDesc := cmp.Or(tc.output, logOutputStdout)
+			if tc.output == logFile {
+				cfg.Logging.Output = filepath.Join(dir, logFile)
+				wantDesc = cfg.Logging.Output
+			}
+
+			// Start registers these and never releases them: without this, SIGINT
+			// and SIGTERM no longer end the test binary.
+			t.Cleanup(func() {
+				signal.Reset(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGUSR1, syscall.SIGUSR2)
+			})
+			streams := captureStandardStreams(t)
+			err = serveDaemon(&cobra.Command{}, cfg)
+			require.ErrorContains(t, err, "starting daemon: ")
+
+			got := streams()
+			got[logFile] = readIfExists(t, filepath.Join(dir, logFile))
+			assert.Contains(t, got[tc.messagesTo], startMessage)
+			assert.Contains(t, got[tc.messagesTo], logDesc+wantDesc+"\n")
+			assert.Contains(t, got[tc.daemonLineTo], daemonLine)
+			assert.Contains(t, got[tc.daemonLineTo], "Connecting to database...")
+			for destination, content := range got {
+				if destination != tc.messagesTo {
+					assert.NotContains(t, content, startMessage, "destination %q", destination)
+					assert.NotContains(t, content, logDesc, "destination %q", destination)
+				}
+				if destination != tc.daemonLineTo {
+					assert.NotContains(t, content, daemonLine, "destination %q", destination)
+				}
+			}
+		})
+	}
+}
+
+// A log file that cannot be opened ends daemon start before the daemon runs.
+func TestServeDaemon_UnopenableLogFile(t *testing.T) {
+	dir, _ := fakeDatabaseDir(t)
+	cfg, err := config.Load(filepath.Join(dir, "config.yaml"))
+	require.NoError(t, err)
+	cfg.Daemon.WorkDir = "" // as above, should the daemon start after all
+	blocker := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	cfg.Logging.Output = filepath.Join(blocker, "daemon.log")
+
+	streams := captureStandardStreams(t)
+	err = serveDaemon(&cobra.Command{}, cfg)
+	got := streams()
+
+	require.ErrorContains(t, err, "opening log file: create log directory: ")
+	for destination, content := range got {
+		assert.NotContains(t, content, "Starting scanorama daemon...", "destination %q", destination)
+		assert.NotContains(t, content, "[daemon] ", "destination %q", destination)
+		assert.NotContains(t, content, "Daemon stopped", "destination %q", destination)
+	}
+}
+
+// captureStandardStreams sends os.Stdout and os.Stderr to files until the test
+// ends, with verbose output on, and returns a function that reads what was
+// written to each.
+func captureStandardStreams(t *testing.T) func() map[string]string {
+	t.Helper()
+	orig, origSlog := logging.Default(), slog.Default()
+	origStdout, origStderr, origVerbose := os.Stdout, os.Stderr, verbose
+	dir := t.TempDir()
+	stdout, err := os.Create(filepath.Join(dir, logOutputStdout))
+	require.NoError(t, err)
+	stderr, err := os.Create(filepath.Join(dir, logOutputStderr))
+	require.NoError(t, err)
+	restore := func() { os.Stdout, os.Stderr, verbose = origStdout, origStderr, origVerbose }
+	t.Cleanup(func() {
+		restore()
+		logging.SetDefault(orig)
+		slog.SetDefault(origSlog)
+		_ = stdout.Close()
+		_ = stderr.Close()
+	})
+
+	os.Stdout, os.Stderr, verbose = stdout, stderr, true
+	return func() map[string]string {
+		restore() // so that failed assertions are reported
+		return map[string]string{
+			logOutputStdout: readIfExists(t, stdout.Name()),
+			logOutputStderr: readIfExists(t, stderr.Name()),
+		}
 	}
 }
 
