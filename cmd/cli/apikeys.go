@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -153,6 +154,9 @@ var apiKeysUpdateCmd = &cobra.Command{
 You can update the name, notes, and expiration time. The actual key value
 cannot be changed - create a new key if you need a different key value.
 
+The expiration of an expired or revoked key cannot be changed: create a new key
+instead.
+
 Examples:
   # Update key name
   scanorama apikeys update sk_live_abc123... --name "New Name"
@@ -161,7 +165,10 @@ Examples:
   scanorama apikeys update sk_live_abc123... --notes "Updated description"
 
   # Set expiration (30 days from now)
-  scanorama apikeys update sk_live_abc123... --expires-in 30d`,
+  scanorama apikeys update sk_live_abc123... --expires-in 30d
+
+  # Remove the expiration
+  scanorama apikeys update sk_live_abc123... --expires-in never`,
 	Args: cobra.ExactArgs(1),
 	Run:  runAPIKeysUpdateCommand,
 }
@@ -247,14 +254,22 @@ func setupDatabaseConnection() (*db.DB, error) {
 	return database, nil
 }
 
-// parseExpirationDuration parses duration strings like "30d", "1h", "7d"
-func parseExpirationDuration(durationStr string) (time.Time, error) {
-	duration, err := parseDurationString(durationStr)
+// parseAPIKeyExpiration returns the time that lies value (like "30d" or "1h")
+// from now, or nil if value is "never".
+func parseAPIKeyExpiration(value string) (*time.Time, error) {
+	if strings.EqualFold(value, "never") {
+		return nil, nil
+	}
+	duration, err := parseDurationString(value)
 	if err != nil {
-		return time.Time{}, err
+		return nil, fmt.Errorf("invalid expiration %q: %w", value, err)
+	}
+	if duration <= 0 {
+		return nil, fmt.Errorf("invalid expiration %q: must be positive, or \"never\"", value)
 	}
 
-	return time.Now().UTC().Add(duration), nil
+	expiration := time.Now().UTC().Add(duration)
+	return &expiration, nil
 }
 
 // parseDurationString parses duration strings with support for days
@@ -262,11 +277,15 @@ func parseDurationString(s string) (time.Duration, error) {
 	// Handle days separately since time.ParseDuration doesn't support 'd'
 	if strings.HasSuffix(s, "d") {
 		daysStr := strings.TrimSuffix(s, "d")
-		days, err := strconv.Atoi(daysStr)
+		days, err := strconv.ParseInt(daysStr, 10, 64)
 		if err != nil {
 			return 0, fmt.Errorf("invalid days format: %s", daysStr)
 		}
-		return time.Duration(days) * 24 * time.Hour, nil
+		const day = 24 * time.Hour
+		if maxDays := int64(math.MaxInt64 / day); days > maxDays || days < -maxDays {
+			return 0, fmt.Errorf("at most %d days are possible", maxDays)
+		}
+		return time.Duration(days) * day, nil
 	}
 
 	// Use standard duration parsing for other units
@@ -409,11 +428,11 @@ func executeCreateAPIKey() error {
 
 	// Set additional metadata
 	if apiKeyExpiresIn != "" {
-		expiration, err := parseExpirationDuration(apiKeyExpiresIn)
+		expiration, err := parseAPIKeyExpiration(apiKeyExpiresIn)
 		if err != nil {
-			return fmt.Errorf("invalid expiration format '%s': %w", apiKeyExpiresIn, err)
+			return err
 		}
-		generatedKey.KeyInfo.ExpiresAt = &expiration
+		generatedKey.KeyInfo.ExpiresAt = expiration
 	}
 	generatedKey.KeyInfo.Notes = apiKeyNotes
 
@@ -495,7 +514,31 @@ func executeShowAPIKey(keyIdentifier string) error {
 	return nil
 }
 
+// apiKeyUpdates returns the changes that the flags of the update command ask for.
+func apiKeyUpdates() (map[string]interface{}, error) {
+	updates := make(map[string]interface{})
+	if apiKeyName != "" {
+		updates["name"] = apiKeyName
+	}
+	if apiKeyNotes != "" {
+		updates["notes"] = apiKeyNotes
+	}
+	if apiKeyExpiresIn != "" {
+		expiration, err := parseAPIKeyExpiration(apiKeyExpiresIn)
+		if err != nil {
+			return nil, err
+		}
+		updates["expires_at"] = expiration
+	}
+	return updates, nil
+}
+
 func executeUpdateAPIKey(keyIdentifier string) error {
+	updates, err := apiKeyUpdates()
+	if err != nil {
+		return err
+	}
+
 	database, err := setupDatabaseConnection()
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -509,14 +552,6 @@ func executeUpdateAPIKey(keyIdentifier string) error {
 	keyInfo, err := findAPIKey(database, keyIdentifier)
 	if err != nil {
 		return fmt.Errorf("failed to find API key: %w", err)
-	}
-
-	updates := make(map[string]interface{})
-	if apiKeyName != "" {
-		updates["name"] = apiKeyName
-	}
-	if apiKeyNotes != "" {
-		updates["notes"] = apiKeyNotes
 	}
 
 	if len(updates) == 0 {
@@ -534,6 +569,11 @@ func executeUpdateAPIKey(keyIdentifier string) error {
 	fmt.Printf("ID: %s\n", updatedKey.ID)
 	fmt.Printf("Name: %s\n", updatedKey.Name)
 	fmt.Printf("Prefix: %s\n", updatedKey.KeyPrefix)
+	if updatedKey.ExpiresAt != nil {
+		fmt.Printf("Expires: %s\n", updatedKey.ExpiresAt.Format("2006-01-02 15:04:05 MST"))
+	} else {
+		fmt.Println("Expires: Never")
+	}
 	fmt.Printf("Updated: %s\n", updatedKey.UpdatedAt.Format("2006-01-02 15:04:05 MST"))
 	return nil
 }
@@ -612,14 +652,15 @@ func init() {
 
 	// Create command flags
 	apiKeysCreateCmd.Flags().StringVarP(&apiKeyName, "name", "n", "", "Name for the API key (required)")
-	apiKeysCreateCmd.Flags().StringVar(&apiKeyExpiresIn, "expires-in", "", "Expiration time (e.g., 30d, 1h, 7d)")
+	apiKeysCreateCmd.Flags().StringVar(&apiKeyExpiresIn, "expires-in", "", "Expiration time (e.g., 30d, 1h, never)")
 	apiKeysCreateCmd.Flags().StringVar(&apiKeyNotes, "notes", "", "Optional notes/description")
 	_ = apiKeysCreateCmd.MarkFlagRequired("name")
 
 	// Update command flags
 	apiKeysUpdateCmd.Flags().StringVarP(&apiKeyName, "name", "n", "", "Update the key name")
 	apiKeysUpdateCmd.Flags().StringVar(&apiKeyNotes, "notes", "", "Update notes/description")
-	apiKeysUpdateCmd.Flags().StringVar(&apiKeyExpiresIn, "expires-in", "", "Update expiration time (e.g., 30d, 1h, 7d)")
+	apiKeysUpdateCmd.Flags().StringVar(&apiKeyExpiresIn, "expires-in", "",
+		"Update expiration time (e.g., 30d, 1h, never)")
 
 	// Revoke command flags
 	apiKeysRevokeCmd.Flags().BoolVarP(&apiKeyForce, "force", "f", false, "Force revocation without confirmation")
