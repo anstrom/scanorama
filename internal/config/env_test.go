@@ -185,8 +185,6 @@ func TestLoad_InvalidVariableAndFile(t *testing.T) {
 		{"JSON key in another case", "SCANORAMA_API_PORT", "c.json", jsonDB + `"API": {"Port": 8443}}`, false},
 		{"false in file", "SCANORAMA_API_ENABLE_CORS", "c.yaml", yamlDB + "api: {enable_cors: false}\n", false},
 		{"duration in file", "SCANORAMA_API_READ_TIMEOUT", "c.yaml", yamlDB + "api: {read_timeout: 30s}\n", false},
-		{"not a number in file", "SCANORAMA_SCANNING_RETRY_BACKOFF_MULTIPLIER", "c.yaml",
-			yamlDB + "scanning: {retry: {backoff_multiplier: .nan}}\n", false},
 		{"through a YAML merge", "SCANORAMA_API_PORT", "c.yaml",
 			yamlDB + "x-api: &x {port: 8443}\napi: {<<: *x}\n", false},
 		{"absent", "SCANORAMA_API_PORT", "c.yaml", yamlDB, true},

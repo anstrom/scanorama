@@ -239,7 +239,6 @@ func normalizeScanningConfig(cfg *ScanningConfig) {
 	cfg.ScanMode = strings.ToLower(
 		strings.TrimSpace(cfg.ScanMode),
 	)
-	cfg.DefaultPorts = strings.TrimSpace(cfg.DefaultPorts)
 }
 
 // normalizeAPIConfig cleans up API configuration values.
@@ -521,24 +520,6 @@ func ValidateScanningConfig(
 			),
 		)
 	}
-	if cfg.DefaultInterval <= 0 {
-		result.addError(
-			section, "default_interval",
-			"default scan interval must be positive",
-		)
-	}
-	if cfg.MaxScanTimeout < 0 {
-		result.addError(
-			section, "max_scan_timeout",
-			"max scan timeout must not be negative",
-		)
-	} else if cfg.MaxScanTimeout == 0 {
-		result.addWarning(
-			section, "max_scan_timeout",
-			"max scan timeout is zero; "+
-				"scans may run indefinitely",
-		)
-	}
 
 	// Validate scan mode
 	validScanTypes := map[string]bool{
@@ -564,9 +545,6 @@ func ValidateScanningConfig(
 		)
 	}
 
-	validateScanningRetry(cfg, section, result)
-	validateScanningRateLimit(cfg, section, result)
-
 	if v := strings.TrimSpace(cfg.NmapMinVersion); v != "" {
 		if _, ok := nmapexec.ParseVersion(v); !ok {
 			result.addError(
@@ -589,69 +567,6 @@ func ValidateScanningConfig(
 	}
 
 	return result
-}
-
-// validateScanningRetry validates the retry sub-section of
-// scanning configuration.
-func validateScanningRetry(
-	cfg *ScanningConfig,
-	section string,
-	result *ValidationResult,
-) {
-	if cfg.Retry.MaxRetries < 0 {
-		result.addError(
-			section, "retry.max_retries",
-			"max retries must not be negative",
-		)
-	}
-	if cfg.Retry.RetryDelay < 0 {
-		result.addError(
-			section, "retry.retry_delay",
-			"retry delay must not be negative",
-		)
-	}
-	if cfg.Retry.BackoffMultiplier < 0 {
-		result.addError(
-			section, "retry.backoff_multiplier",
-			"backoff multiplier must not be negative",
-		)
-	} else if cfg.Retry.BackoffMultiplier > 0 &&
-		cfg.Retry.BackoffMultiplier < 1.0 {
-		result.addWarning(
-			section, "retry.backoff_multiplier",
-			fmt.Sprintf(
-				"backoff multiplier %.2f is less than 1.0;"+
-					" retries will use decreasing delays",
-				cfg.Retry.BackoffMultiplier,
-			),
-		)
-	}
-}
-
-// validateScanningRateLimit validates the rate_limit sub-section
-// of scanning configuration.
-func validateScanningRateLimit(
-	cfg *ScanningConfig,
-	section string,
-	result *ValidationResult,
-) {
-	if !cfg.RateLimit.Enabled {
-		return
-	}
-	if cfg.RateLimit.RequestsPerSecond <= 0 {
-		result.addError(
-			section, "rate_limit.requests_per_second",
-			"requests per second must be positive"+
-				" when rate limiting is enabled",
-		)
-	}
-	if cfg.RateLimit.BurstSize <= 0 {
-		result.addError(
-			section, "rate_limit.burst_size",
-			"burst size must be positive"+
-				" when rate limiting is enabled",
-		)
-	}
 }
 
 // ValidateAPIConfig validates the API configuration section,
@@ -758,12 +673,6 @@ func validateAPITimeouts(
 		result.addError(
 			section, "idle_timeout",
 			"API idle timeout must be positive",
-		)
-	}
-	if cfg.RequestTimeout < 0 {
-		result.addError(
-			section, "request_timeout",
-			"API request timeout must not be negative",
 		)
 	}
 }
@@ -1036,48 +945,7 @@ func ValidateLoggingConfig(
 		}
 	}
 
-	// Validate rotation
-	validateLoggingRotation(cfg, section, result)
-
 	return result
-}
-
-// validateLoggingRotation validates the rotation sub-section
-// of logging configuration.
-func validateLoggingRotation(
-	cfg *LoggingConfig,
-	section string,
-	result *ValidationResult,
-) {
-	if !cfg.Rotation.Enabled {
-		return
-	}
-	if cfg.Output == outputStdout || cfg.Output == outputStderr {
-		result.addWarning(
-			section, "rotation.enabled",
-			"log rotation is enabled but output is"+
-				" stdout/stderr; rotation has no effect",
-		)
-	}
-	if cfg.Rotation.MaxSizeMB <= 0 {
-		result.addError(
-			section, "rotation.max_size_mb",
-			"log rotation max size must be positive"+
-				" when rotation is enabled",
-		)
-	}
-	if cfg.Rotation.MaxBackups < 0 {
-		result.addError(
-			section, "rotation.max_backups",
-			"log rotation max backups must not be negative",
-		)
-	}
-	if cfg.Rotation.MaxAgeDays < 0 {
-		result.addError(
-			section, "rotation.max_age_days",
-			"log rotation max age must not be negative",
-		)
-	}
 }
 
 // ValidateDiscoveryConfig validates the discovery configuration

@@ -36,31 +36,19 @@ var reloadEffects = map[string]reloadEffect{
 
 	"database": effectRestart,
 
-	"scanning.worker_pool_size":         effectServer,
-	"scanning.max_concurrent_targets":   effectServer,
-	"scanning.scan_mode":                effectServer,
-	"scanning.nmap_min_version":         effectServer,
-	"scanning.default_interval":         effectNone,
-	"scanning.max_scan_timeout":         effectNone,
-	"scanning.default_ports":            effectNone,
-	"scanning.enable_service_detection": effectNone,
-	"scanning.enable_os_detection":      effectNone,
-	"scanning.retry":                    effectNone,
-	"scanning.rate_limit":               effectNone,
-	"scanning.snmp_community":           effectNone,
+	"scanning.worker_pool_size":       effectServer,
+	"scanning.max_concurrent_targets": effectServer,
+	"scanning.scan_mode":              effectServer,
+	"scanning.nmap_min_version":       effectServer,
 
-	"api":                 effectServer,
-	"api.tls.ca_file":     effectNone, // rejected while TLS is enabled
-	"api.request_timeout": effectNone,
+	"api":             effectServer,
+	"api.tls.ca_file": effectNone, // rejected while TLS is enabled
 
 	"discovery": effectNone,
 
-	"logging.level":           effectRestart,
-	"logging.format":          effectRestart,
-	"logging.output":          effectRestart,
-	"logging.rotation":        effectNone,
-	"logging.structured":      effectNone,
-	"logging.request_logging": effectNone,
+	"logging.level":  effectRestart,
+	"logging.format": effectRestart,
+	"logging.output": effectRestart,
 }
 
 // lookupReloadEffect returns the effect of key's longest match in

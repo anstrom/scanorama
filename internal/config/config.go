@@ -27,26 +27,14 @@ import (
 const (
 	// Default timeout and retry values.
 	defaultShutdownTimeoutSec = 30
-	defaultRetryDelaySec      = 30
-	defaultRequestTimeoutSec  = 30
-	defaultMaxRetries         = 3
-	defaultBackoffMultiplier  = 2.0
 
 	// Default scanning configuration values.
 	defaultWorkerPoolSize       = 10
-	defaultScanTimeoutMin       = 10
 	defaultMaxConcurrentTargets = 100
-	defaultRequestsPerSecond    = 100
-	defaultBurstSize            = 200
 
 	// Default API configuration.
 	defaultAPIPort        = 8080
 	defaultMaxRequestSize = 10 * 1024 * 1024 // 10MB
-
-	// Default logging configuration.
-	defaultMaxSizeMB  = 100
-	defaultMaxBackups = 5
-	defaultMaxAgeDays = 30
 
 	// Security validation constants.
 	maxConfigSize      = 10 * 1024 * 1024 // Maximum config file size (10MB)
@@ -125,36 +113,11 @@ type ScanningConfig struct {
 	// Number of concurrent scanning workers
 	WorkerPoolSize int `yaml:"worker_pool_size" json:"worker_pool_size"`
 
-	// Default scan interval for targets
-	DefaultInterval time.Duration `yaml:"default_interval" json:"default_interval"`
-
-	// Maximum scan timeout per target
-	MaxScanTimeout time.Duration `yaml:"max_scan_timeout" json:"max_scan_timeout"`
-
-	// Default ports to scan
-	DefaultPorts string `yaml:"default_ports" json:"default_ports"`
-
 	// Preferred scan mode
 	ScanMode string `yaml:"scan_mode" json:"scan_mode"`
 
 	// Maximum concurrent targets per job
 	MaxConcurrentTargets int `yaml:"max_concurrent_targets" json:"max_concurrent_targets"`
-
-	// Enable service detection
-	EnableServiceDetection bool `yaml:"enable_service_detection" json:"enable_service_detection"`
-
-	// Enable OS detection
-	EnableOSDetection bool `yaml:"enable_os_detection" json:"enable_os_detection"`
-
-	// Retry configuration
-	Retry RetryConfig `yaml:"retry" json:"retry"`
-
-	// Rate limiting
-	RateLimit RateLimitConfig `yaml:"rate_limit" json:"rate_limit"`
-
-	// SNMPCommunity is the SNMPv2c community string used for post-scan SNMP
-	// enrichment. Defaults to "public".
-	SNMPCommunity string `yaml:"snmp_community" json:"snmp_community"`
 
 	// NmapMinVersion is the oldest nmap that does not draw an "outdated"
 	// warning at startup and on the admin status page, such as "7.95". Empty
@@ -169,30 +132,6 @@ func (c *ScanningConfig) NmapMinimum() string {
 		return v
 	}
 	return nmapexec.RecommendedMinVersion
-}
-
-// RetryConfig holds retry settings for failed scans.
-type RetryConfig struct {
-	// Maximum number of retries
-	MaxRetries int `yaml:"max_retries" json:"max_retries"`
-
-	// Delay between retries
-	RetryDelay time.Duration `yaml:"retry_delay" json:"retry_delay"`
-
-	// Exponential backoff multiplier
-	BackoffMultiplier float64 `yaml:"backoff_multiplier" json:"backoff_multiplier"`
-}
-
-// RateLimitConfig holds rate limiting settings.
-type RateLimitConfig struct {
-	// Enable rate limiting
-	Enabled bool `yaml:"enabled" json:"enabled"`
-
-	// Requests per second
-	RequestsPerSecond int `yaml:"requests_per_second" json:"requests_per_second"`
-
-	// Burst size
-	BurstSize int `yaml:"burst_size" json:"burst_size"`
 }
 
 // APIConfig holds API server settings.
@@ -240,9 +179,6 @@ type APIConfig struct {
 	// TrustedProxies lists the CIDR blocks or IPs of reverse proxies whose
 	// X-Forwarded-For and X-Real-IP headers are honored. Empty trusts nobody.
 	TrustedProxies []string `yaml:"trusted_proxies" json:"trusted_proxies"`
-
-	// Request timeout (deprecated, use ReadTimeout)
-	RequestTimeout time.Duration `yaml:"request_timeout" json:"request_timeout"`
 
 	// Largest request body accepted, in bytes; 0 means the default
 	MaxRequestSize int64 `yaml:"max_request_size" json:"max_request_size"`
@@ -359,33 +295,6 @@ type LoggingConfig struct {
 
 	// Log output (stdout, stderr, file path)
 	Output string `yaml:"output" json:"output"`
-
-	// Log file rotation
-	Rotation RotationConfig `yaml:"rotation" json:"rotation"`
-
-	// Enable structured logging
-	Structured bool `yaml:"structured" json:"structured"`
-
-	// Enable request logging for API
-	RequestLogging bool `yaml:"request_logging" json:"request_logging"`
-}
-
-// RotationConfig holds log rotation settings.
-type RotationConfig struct {
-	// Enable log rotation
-	Enabled bool `yaml:"enabled" json:"enabled"`
-
-	// Maximum file size in MB
-	MaxSizeMB int `yaml:"max_size_mb" json:"max_size_mb"`
-
-	// Maximum number of backup files
-	MaxBackups int `yaml:"max_backups" json:"max_backups"`
-
-	// Maximum age in days
-	MaxAgeDays int `yaml:"max_age_days" json:"max_age_days"`
-
-	// Compress rotated files
-	Compress bool `yaml:"compress" json:"compress"`
 }
 
 // DiscoveryConfig contains discovery engine configuration.
@@ -473,25 +382,9 @@ func defaultDaemonConfig() DaemonConfig {
 // defaultScanningConfig returns the default scanning configuration.
 func defaultScanningConfig() ScanningConfig {
 	return ScanningConfig{
-		WorkerPoolSize:         defaultWorkerPoolSize,
-		DefaultInterval:        1 * time.Hour,
-		MaxScanTimeout:         defaultScanTimeoutMin * time.Minute,
-		DefaultPorts:           "22,80,443,8080,8443",
-		ScanMode:               defaultScanMode,
-		MaxConcurrentTargets:   defaultMaxConcurrentTargets,
-		EnableServiceDetection: true,
-		EnableOSDetection:      false,
-		Retry: RetryConfig{
-			MaxRetries:        defaultMaxRetries,
-			RetryDelay:        defaultRetryDelaySec * time.Second,
-			BackoffMultiplier: defaultBackoffMultiplier,
-		},
-		RateLimit: RateLimitConfig{
-			Enabled:           true,
-			RequestsPerSecond: defaultRequestsPerSecond,
-			BurstSize:         defaultBurstSize,
-		},
-		SNMPCommunity: "public",
+		WorkerPoolSize:       defaultWorkerPoolSize,
+		ScanMode:             defaultScanMode,
+		MaxConcurrentTargets: defaultMaxConcurrentTargets,
 	}
 }
 
@@ -518,7 +411,6 @@ func defaultAPIConfig() APIConfig {
 		RateLimitEnabled:  true,
 		RateLimitRequests: 300,
 		RateLimitWindow:   time.Minute,
-		RequestTimeout:    defaultRequestTimeoutSec * time.Second,
 		MaxRequestSize:    defaultMaxRequestSize,
 	}
 }
@@ -544,15 +436,6 @@ func defaultLoggingConfig() LoggingConfig {
 		Level:  defaultLogLevel,
 		Format: defaultLogFormat,
 		Output: outputStdout,
-		Rotation: RotationConfig{
-			Enabled:    false,
-			MaxSizeMB:  defaultMaxSizeMB,
-			MaxBackups: defaultMaxBackups,
-			MaxAgeDays: defaultMaxAgeDays,
-			Compress:   true,
-		},
-		Structured:     false,
-		RequestLogging: true,
 	}
 }
 
@@ -610,6 +493,7 @@ func Load(path string) (*Config, error) {
 	// Start with defaults and environment variables
 	config := Default()
 	fromEnv, invalidEnv := applyEnv(config)
+	warnRemovedEnv(path)
 
 	// Check if file exists and get file info for security validation
 	fileInfo, err := os.Stat(path)
@@ -651,6 +535,7 @@ func Load(path string) (*Config, error) {
 		}
 	case ".json":
 		unmarshal = safeJSONUnmarshal
+		data = dropRemovedJSONKeys(path, data)
 		if err := unmarshal(data, config); err != nil {
 			return nil, fmt.Errorf("failed to parse JSON config: %w", err)
 		}
@@ -803,8 +688,8 @@ func safeYAMLUnmarshal(data []byte, dest interface{}) error {
 	return nil
 }
 
-// warnedUnknownKeys records the config contents already reported by
-// decodeYAMLConfig, keyed by path and content hash. The CLI loads the same file
+// warnedUnknownKeys records the config contents already checked by
+// firstWarning, keyed by path and content hash. The CLI loads the same file
 // more than once per command (logging setup, then the command itself); each
 // version of a file is reported once per process, so an edited file that is
 // reloaded is checked again.
@@ -816,14 +701,25 @@ func decodeYAMLConfig(path string, data []byte, dest *Config) error {
 	if err := safeYAMLUnmarshal(data, dest); err != nil {
 		return err
 	}
-	key := fmt.Sprintf("%s:%x", path, sha256.Sum256(data))
-	if _, seen := warnedUnknownKeys.LoadOrStore(key, struct{}{}); seen {
+	if !firstWarning(path, data) {
 		return nil
 	}
+	removed := removedYAMLKeys(data)
+	warnRemovedKeys(path, removed)
 	for _, msg := range unknownYAMLKeys(data) {
-		slog.Warn("Ignoring unknown config key", "file", path, "detail", msg)
+		if !reportedAsRemoved(removed, msg) {
+			slog.Warn("Ignoring unknown config key", "file", path, "detail", msg)
+		}
 	}
 	return nil
+}
+
+// firstWarning reports whether data, read from path, has not been checked for
+// ignored keys before in this process.
+func firstWarning(path string, data []byte) bool {
+	key := fmt.Sprintf("%s:%x", path, sha256.Sum256(data))
+	_, seen := warnedUnknownKeys.LoadOrStore(key, struct{}{})
+	return !seen
 }
 
 // unknownYAMLKeys returns one message per key in data that no Config field

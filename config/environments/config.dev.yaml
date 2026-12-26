@@ -36,38 +36,11 @@ scanning:
   # Fewer workers for development
   worker_pool_size: 5
 
-  # Shorter intervals for faster testing
-  default_interval: "30m"
-
-  # Shorter timeout for development
-  max_scan_timeout: "5m"
-
-  # Common development ports
-  default_ports: "22,80,443,8080,8443,9000,3000,5000"
-
   # Use connect scan (doesn't require root)
   scan_mode: "connect"
 
   # Smaller concurrent targets for development
   max_concurrent_targets: 10
-
-  # Enable service detection
-  enable_service_detection: true
-
-  # Disable OS detection (requires root)
-  enable_os_detection: false
-
-  # Faster retry configuration for development
-  retry:
-    max_retries: 2
-    retry_delay: "10s"
-    backoff_multiplier: 1.5
-
-  # More permissive rate limiting for development
-  rate_limit:
-    enabled: true
-    requests_per_second: 50
-    burst_size: 100
 
 # API Server Configuration - Development settings
 api:
@@ -86,9 +59,6 @@ api:
   enable_cors: true
   cors_origins: ["*"]
 
-  # Shorter timeout for development
-  request_timeout: "15s"
-
   # Standard request size limit
   max_request_size: 10485760  # 10 MB
 
@@ -102,13 +72,3 @@ logging:
 
   # Output to stdout for development
   output: "stdout"
-
-  # No rotation needed for development
-  rotation:
-    enabled: false
-
-  # Disable structured logging for better readability
-  structured: false
-
-  # Enable API request logging
-  request_logging: true

@@ -173,17 +173,15 @@ func TestReload_UnusedSetting_IsReportedOnce(t *testing.T) {
 	writeConfigBody(t, path, `
 daemon:
   daemonize: true
-scanning:
-  retry:
-    max_retries: 9
-logging:
-  structured: true
+api:
+  tls:
+    ca_file: /etc/scanorama/tls/ca.pem
 `)
 	require.NoError(t, d.reloadConfiguration())
 
 	assert.Same(t, first, d.getAPIServer())
 	assert.Contains(t, logged.String(), "have no effect on the daemon: "+
-		"daemon.daemonize, scanning.retry.max_retries, logging.structured\n")
+		"daemon.daemonize, api.tls.ca_file\n")
 	assert.NotContains(t, logged.String(), "Configuration reloaded")
 
 	logged.Reset()

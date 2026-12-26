@@ -116,15 +116,12 @@ func setConfigDefaults() {
 	// Scanning configuration
 	viper.SetDefault("scanning.worker_pool_size", 10)
 	viper.SetDefault("scanning.scan_mode", "syn")
-	viper.SetDefault("scanning.default_ports", "22,80,443,8080,8443")
 	viper.SetDefault("scanning.max_concurrent_targets", defaultMaxConcurrentTargets)
 
 	// Logging configuration
 	viper.SetDefault("logging.level", "info")
 	viper.SetDefault("logging.format", "text")
 	viper.SetDefault("logging.output", "stdout")
-	viper.SetDefault("logging.structured", false)
-	viper.SetDefault("logging.request_logging", true)
 }
 
 // getVersion returns the version string.

@@ -35,24 +35,9 @@ func validFullConfig() *Config {
 			ConnMaxIdleTime: 5 * time.Minute,
 		},
 		Scanning: ScanningConfig{
-			WorkerPoolSize:         10,
-			DefaultInterval:        1 * time.Hour,
-			MaxScanTimeout:         10 * time.Minute,
-			DefaultPorts:           "22,80,443,8080,8443",
-			ScanMode:               "syn",
-			MaxConcurrentTargets:   100,
-			EnableServiceDetection: true,
-			EnableOSDetection:      false,
-			Retry: RetryConfig{
-				MaxRetries:        3,
-				RetryDelay:        30 * time.Second,
-				BackoffMultiplier: 2.0,
-			},
-			RateLimit: RateLimitConfig{
-				Enabled:           true,
-				RequestsPerSecond: 100,
-				BurstSize:         200,
-			},
+			WorkerPoolSize:       10,
+			ScanMode:             "syn",
+			MaxConcurrentTargets: 100,
 		},
 		API: APIConfig{
 			Enabled:           true,
@@ -70,7 +55,6 @@ func validFullConfig() *Config {
 			RateLimitEnabled:  true,
 			RateLimitRequests: 100,
 			RateLimitWindow:   time.Minute,
-			RequestTimeout:    30 * time.Second,
 			MaxRequestSize:    1024 * 1024,
 		},
 		Discovery: DiscoveryConfig{
@@ -88,15 +72,6 @@ func validFullConfig() *Config {
 			Level:  "info",
 			Format: "text",
 			Output: "stdout",
-			Rotation: RotationConfig{
-				Enabled:    false,
-				MaxSizeMB:  100,
-				MaxBackups: 5,
-				MaxAgeDays: 30,
-				Compress:   true,
-			},
-			Structured:     false,
-			RequestLogging: true,
 		},
 	}
 }
@@ -351,70 +326,6 @@ func TestValidateLoggingConfig_EmptyOutputWarning(t *testing.T) {
 	assertHasWarning(t, result, "output")
 }
 
-func TestValidateLoggingConfig_RotationWithStdout(t *testing.T) {
-	cfg := &LoggingConfig{
-		Level:  "info",
-		Format: "text",
-		Output: "stdout",
-		Rotation: RotationConfig{
-			Enabled:    true,
-			MaxSizeMB:  100,
-			MaxBackups: 5,
-			MaxAgeDays: 30,
-		},
-	}
-	result := ValidateLoggingConfig(cfg)
-	assertHasWarning(t, result, "rotation.enabled")
-}
-
-func TestValidateLoggingConfig_RotationInvalidMaxSize(t *testing.T) {
-	cfg := &LoggingConfig{
-		Level:  "info",
-		Format: "text",
-		Output: "/var/log/scanorama.log",
-		Rotation: RotationConfig{
-			Enabled:    true,
-			MaxSizeMB:  0,
-			MaxBackups: 5,
-			MaxAgeDays: 30,
-		},
-	}
-	result := ValidateLoggingConfig(cfg)
-	assertHasError(t, result, "rotation.max_size_mb")
-}
-
-func TestValidateLoggingConfig_RotationNegativeBackups(t *testing.T) {
-	cfg := &LoggingConfig{
-		Level:  "info",
-		Format: "text",
-		Output: "/var/log/scanorama.log",
-		Rotation: RotationConfig{
-			Enabled:    true,
-			MaxSizeMB:  100,
-			MaxBackups: -1,
-			MaxAgeDays: 30,
-		},
-	}
-	result := ValidateLoggingConfig(cfg)
-	assertHasError(t, result, "rotation.max_backups")
-}
-
-func TestValidateLoggingConfig_RotationNegativeAge(t *testing.T) {
-	cfg := &LoggingConfig{
-		Level:  "info",
-		Format: "text",
-		Output: "/var/log/scanorama.log",
-		Rotation: RotationConfig{
-			Enabled:    true,
-			MaxSizeMB:  100,
-			MaxBackups: 5,
-			MaxAgeDays: -1,
-		},
-	}
-	result := ValidateLoggingConfig(cfg)
-	assertHasError(t, result, "rotation.max_age_days")
-}
-
 func TestValidateLoggingConfig_Nil(t *testing.T) {
 	result := ValidateLoggingConfig(nil)
 	if !result.HasErrors() {
@@ -502,71 +413,6 @@ func TestValidateScanningConfig_ZeroConcurrentTargets(t *testing.T) {
 	cfg.MaxConcurrentTargets = 0
 	result := ValidateScanningConfig(cfg)
 	assertHasError(t, result, "max_concurrent_targets")
-}
-
-func TestValidateScanningConfig_NegativeDefaultInterval(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.DefaultInterval = -1 * time.Hour
-	result := ValidateScanningConfig(cfg)
-	assertHasError(t, result, "default_interval")
-}
-
-func TestValidateScanningConfig_NegativeMaxScanTimeout(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.MaxScanTimeout = -1 * time.Minute
-	result := ValidateScanningConfig(cfg)
-	assertHasError(t, result, "max_scan_timeout")
-}
-
-func TestValidateScanningConfig_ZeroMaxScanTimeoutWarning(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.MaxScanTimeout = 0
-	result := ValidateScanningConfig(cfg)
-	assertHasWarning(t, result, "max_scan_timeout")
-}
-
-func TestValidateScanningConfig_NegativeRetryDelay(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.Retry.RetryDelay = -1 * time.Second
-	result := ValidateScanningConfig(cfg)
-	assertHasError(t, result, "retry.retry_delay")
-}
-
-func TestValidateScanningConfig_NegativeRetries(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.Retry.MaxRetries = -1
-	result := ValidateScanningConfig(cfg)
-	assertHasError(t, result, "retry.max_retries")
-}
-
-func TestValidateScanningConfig_NegativeBackoffMultiplier(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.Retry.BackoffMultiplier = -1.0
-	result := ValidateScanningConfig(cfg)
-	assertHasError(t, result, "retry.backoff_multiplier")
-}
-
-func TestValidateScanningConfig_SmallBackoffWarning(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.Retry.BackoffMultiplier = 0.5
-	result := ValidateScanningConfig(cfg)
-	assertHasWarning(t, result, "retry.backoff_multiplier")
-}
-
-func TestValidateScanningConfig_RateLimitEnabledZeroRPS(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.RateLimit.Enabled = true
-	cfg.RateLimit.RequestsPerSecond = 0
-	result := ValidateScanningConfig(cfg)
-	assertHasError(t, result, "rate_limit.requests_per_second")
-}
-
-func TestValidateScanningConfig_RateLimitEnabledZeroBurst(t *testing.T) {
-	cfg := validScanningConfig()
-	cfg.RateLimit.Enabled = true
-	cfg.RateLimit.BurstSize = 0
-	result := ValidateScanningConfig(cfg)
-	assertHasError(t, result, "rate_limit.burst_size")
 }
 
 func TestValidateScanningConfig_LargeWorkerPoolWarning(t *testing.T) {
@@ -658,13 +504,6 @@ func TestValidateAPIConfig_NegativeIdleTimeout(t *testing.T) {
 	cfg.IdleTimeout = -1 * time.Second
 	result := ValidateAPIConfig(cfg)
 	assertHasError(t, result, "idle_timeout")
-}
-
-func TestValidateAPIConfig_NegativeRequestTimeout(t *testing.T) {
-	cfg := validAPIConfig()
-	cfg.RequestTimeout = -1 * time.Second
-	result := ValidateAPIConfig(cfg)
-	assertHasError(t, result, "request_timeout")
 }
 
 func TestValidateAPIConfig_ZeroMaxHeaderBytes(t *testing.T) {
@@ -1320,23 +1159,9 @@ func TestValidationResult_HasWarningsNoErrors(t *testing.T) {
 
 func validScanningConfig() *ScanningConfig {
 	return &ScanningConfig{
-		WorkerPoolSize:         10,
-		DefaultInterval:        1 * time.Hour,
-		MaxScanTimeout:         10 * time.Minute,
-		DefaultPorts:           "22,80,443",
-		ScanMode:               "syn",
-		MaxConcurrentTargets:   100,
-		EnableServiceDetection: true,
-		Retry: RetryConfig{
-			MaxRetries:        3,
-			RetryDelay:        30 * time.Second,
-			BackoffMultiplier: 2.0,
-		},
-		RateLimit: RateLimitConfig{
-			Enabled:           true,
-			RequestsPerSecond: 100,
-			BurstSize:         200,
-		},
+		WorkerPoolSize:       10,
+		ScanMode:             "syn",
+		MaxConcurrentTargets: 100,
 	}
 }
 
@@ -1356,7 +1181,6 @@ func validAPIConfig() *APIConfig {
 		RateLimitEnabled:  true,
 		RateLimitRequests: 100,
 		RateLimitWindow:   time.Minute,
-		RequestTimeout:    30 * time.Second,
 		MaxRequestSize:    1024 * 1024,
 	}
 }

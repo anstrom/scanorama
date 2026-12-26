@@ -98,7 +98,6 @@ api:
 
 scanning:
   worker_pool_size: 5
-  default_ports: "22,80,443"
 `
 
 	err = os.WriteFile(testConfigPath, []byte(testConfigContent), 0644)
