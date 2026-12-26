@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -247,7 +248,7 @@ func acquireMigrationLock(ctx context.Context, conn *sqlx.Conn) error {
 	if acquired {
 		return nil
 	}
-	fmt.Println("Waiting for migration lock (held by another session)...")
+	slog.Info("waiting for migration lock held by another session")
 	_, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", migrationLockKey)
 	return err
 }
@@ -290,15 +291,15 @@ func (m *Migrator) up(ctx context.Context, conn migrationConn) error {
 		migrationName := strings.TrimSuffix(filepath.Base(file), ".sql")
 
 		if _, exists := applied[migrationName]; exists {
-			fmt.Printf("Migration %s already applied, skipping\n", migrationName)
+			slog.Debug("migration already applied, skipping", "migration", migrationName)
 			continue
 		}
 
-		fmt.Printf("Applying migration %s...\n", migrationName)
+		slog.Info("applying migration", "migration", migrationName)
 		if err := m.executeMigration(ctx, conn, file); err != nil {
 			return fmt.Errorf("migration %s failed: %w", migrationName, err)
 		}
-		fmt.Printf("Migration %s applied successfully\n", migrationName)
+		slog.Info("migration applied", "migration", migrationName)
 	}
 
 	return nil

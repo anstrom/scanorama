@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	stderrors "errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -39,7 +40,7 @@ func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, er
 	}
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil {
-			fmt.Printf("repository_device: close rows: %v\n", closeErr)
+			slog.Warn("failed to close rows", "error", closeErr)
 		}
 	}()
 
