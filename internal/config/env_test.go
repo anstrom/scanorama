@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -190,6 +191,82 @@ func TestLoad_JSONKeepsOIDCVariables(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, cfg.API.OIDC.Enabled)
 	assert.Equal(t, "oidc-from-env", cfg.API.OIDC.ClientSecret)
+}
+
+// client_secret and client_secret_file exclude each other. A variable for one
+// must not stop the start when the file sets the other, and it must never
+// decide which of two secrets in the file is used.
+func TestLoad_OIDCSecretInFileWinsOverVariables(t *testing.T) {
+	dir := t.TempDir()
+	inFile, inEnv := filepath.Join(dir, "in-file"), filepath.Join(dir, "in-env")
+	for _, path := range []string{inFile, inEnv} {
+		require.NoError(t, os.WriteFile(path, []byte("content"), DefaultFilePermissions))
+	}
+	const secretVar, fileVar = "SCANORAMA_API_OIDC_CLIENT_SECRET", "SCANORAMA_API_OIDC_CLIENT_SECRET_FILE"
+	const both = "set client_secret or client_secret_file, not both"
+	type want struct{ secret, file, err string }
+	for _, tc := range []struct {
+		name               string
+		fileSecret, file   string // in the config file
+		envSecret, envFile string
+		want               want
+		warnings           []string
+	}{
+		{"path in file, secret in variable", "", inFile, "env-secret", "", want{file: inFile}, []string{secretVar}},
+		{"secret in file, path in variable", "file-secret", "", "", inEnv, want{secret: "file-secret"},
+			[]string{fileVar}},
+		{"path in file, both in variables", "", inFile, "env-secret", inEnv, want{file: inFile},
+			[]string{secretVar, fileVar}},
+		{"path in file and equal in variable, with secret", "", inFile, "env-secret", inFile, want{file: inFile},
+			[]string{secretVar}},
+		{"secret in file and equal in variable, with path", "file-secret", "", "file-secret", inEnv,
+			want{secret: "file-secret"}, []string{fileVar}},
+		{"both in file", "file-secret", inFile, "", "", want{err: both}, nil},
+		{"both in file, one equal in variable", "file-secret", inFile, "file-secret", "", want{err: both}, nil},
+		{"both in file, the other equal in variable", "file-secret", inFile, "", inFile, want{err: both}, nil},
+		{"secret in variable only", "", "", "env-secret", "", want{secret: "env-secret"}, nil},
+		{"path in variable only", "", "", "", inEnv, want{file: inEnv}, nil},
+		{"both in variables", "", "", "env-secret", inEnv, want{err: both}, nil},
+	} {
+		// JSON is valid YAML, so both decoders read the same text.
+		for _, ext := range []string{"yaml", "json"} {
+			t.Run(tc.name+" "+ext, func(t *testing.T) {
+				logged := captureEnvLog(t)
+				t.Setenv(secretVar, tc.envSecret)
+				t.Setenv(fileVar, tc.envFile)
+				cfg, err := Load(writeEnvTestConfig(t, "config."+ext, fmt.Sprintf(`{
+					"database": {"host": "localhost", "database": "d", "username": "u"},
+					"api": {"auth_enabled": true, "oidc": {"enabled": true, "client_id": "scanorama",
+						"issuer": "https://login.example.com/tenant",
+						"redirect_url": "https://scanorama.example.com/api/v1/auth/oidc/callback",
+						"client_secret": %q, "client_secret_file": %q}}}`, tc.fileSecret, tc.file)))
+				if tc.want.err != "" {
+					require.ErrorContains(t, err, tc.want.err)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, tc.want.secret, cfg.API.OIDC.ClientSecret)
+				assert.Equal(t, tc.want.file, cfg.API.OIDC.ClientSecretFile)
+				out := logged.String()
+				assert.Equal(t, len(tc.warnings), strings.Count(out, "Environment variable has no effect"), out)
+				for _, name := range tc.warnings {
+					assert.Contains(t, out, "variable="+name+" ")
+				}
+				assert.NotContains(t, out, "env-secret")
+				assert.NotContains(t, out, "file-secret")
+			})
+		}
+	}
+}
+
+// captureEnvLog collects what is logged during the test.
+func captureEnvLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logged bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &logged
 }
 
 // Every variable must belong to one setting, be of a type parseEnvValue
