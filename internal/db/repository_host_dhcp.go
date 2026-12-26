@@ -731,7 +731,14 @@ func mergeHostScalarFields(
 	if _, err := tx.ExecContext(ctx, mergeRow, target.id, source.id, adoptSourceIP); err != nil {
 		return sanitizeDBError("merge host metadata", err)
 	}
+	return updateMergedAddresses(ctx, tx, target, source, adoptSourceIP)
+}
 
+// updateMergedAddresses marks an address taken over from source as target's
+// current one, and drops target's conflict over the MAC address source had.
+func updateMergedAddresses(
+	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow, adoptSourceIP bool,
+) error {
 	if adoptSourceIP {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE host_ip_history SET is_current = (ip_address = $2::inet) WHERE host_id = $1`,
