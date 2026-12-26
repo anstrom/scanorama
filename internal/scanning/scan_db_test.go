@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -476,6 +477,54 @@ func TestPersistOSData_KeepsMACChangedSinceUpsert(t *testing.T) {
 	require.NotNil(t, got.OSName)
 	assert.Equal(t, "Linux 6.1", *got.OSName, "the OS fields are written")
 	assert.Equal(t, macA, snapshot.MACAddress.String(), "the caller's host is left as it was read")
+}
+
+// #1773: a detection without a version must not keep the version of the OS
+// detected before it, while a scan that detects no OS leaves the OS alone.
+func TestStoreHostResults_NewOSReplacesPreviousVersion(t *testing.T) {
+	database := setupTestDB(t)
+	if database == nil {
+		return
+	}
+	ctx := context.Background()
+	const ip = "10.48.2.21"
+	cleanupHost(t, database, ip)
+	jobID := uuid.New()
+	createScanJobForTest(t, ctx, database, jobID, ip+"/32")
+
+	store := func(matches ...nmap.OSMatch) *db.Host {
+		t.Helper()
+		h := makeNmapHost(ip, nil, matches)
+		host := convertNmapHost(&h)
+		require.NotNil(t, host)
+		_, _, err := storeHostResults(ctx, database, jobID, []Host{*host})
+		require.NoError(t, err)
+		got, err := db.NewHostRepository(database).GetByIP(ctx, db.IPAddr{IP: net.ParseIP(ip)})
+		require.NoError(t, err)
+		require.NotNil(t, got.OSFamily)
+		require.NotNil(t, got.OSName)
+		require.NotNil(t, got.OSVersion)
+		return got
+	}
+
+	windows := nmap.OSMatch{Name: "Microsoft Windows 10 1709", Accuracy: 100, Classes: []nmap.OSClass{
+		{Vendor: "Microsoft", Family: "Windows", Type: "general purpose", OSGeneration: "10"},
+	}}
+	got := store(windows)
+	assert.Equal(t, "Windows", *got.OSFamily)
+	assert.Equal(t, "10", *got.OSVersion)
+
+	got = store()
+	assert.Equal(t, windows.Name, *got.OSName)
+	assert.Equal(t, "10", *got.OSVersion)
+
+	lwip := nmap.OSMatch{Name: "lwIP 1.4.0 - 2.1", Accuracy: 95, Classes: []nmap.OSClass{
+		{Vendor: "lwIP", Family: "lwIP", Type: "specialized"},
+	}}
+	got = store(lwip)
+	assert.Equal(t, "Embedded", *got.OSFamily)
+	assert.Equal(t, lwip.Name, *got.OSName)
+	assert.Empty(t, *got.OSVersion)
 }
 
 // TestStoreScanResults_ScanIDRoundTrip verifies the critical invariant that

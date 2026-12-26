@@ -1262,18 +1262,14 @@ func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.
 }
 
 // applyOSData copies the OS detection fields of a scan Host onto dbHost.
-// Empty fields normally leave stored values alone. For an ambiguous
-// match, explicitly clear a previous guess: CreateOrUpdate keeps the old
-// family and version on nil and protects manual overrides separately.
+// A detection replaces the family, name and version together, so an empty one
+// clears what the previous detection left: CreateOrUpdate keeps the stored
+// value on nil, and protects manual overrides separately. Without a detection
+// the stored values are left alone.
 func applyOSData(dbHost *db.Host, host *Host) {
-	ambiguous := len(host.ambiguousClasses) > 0
-	if host.OSFamily != "" || ambiguous {
+	if host.OSFamily != "" || host.OSName != "" || len(host.ambiguousClasses) > 0 {
 		dbHost.OSFamily = &host.OSFamily
-	}
-	if host.OSName != "" || ambiguous {
 		dbHost.OSName = &host.OSName
-	}
-	if host.OSVersion != "" || ambiguous {
 		dbHost.OSVersion = &host.OSVersion
 	}
 	if host.OSAccuracy > 0 {
