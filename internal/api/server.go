@@ -236,6 +236,7 @@ func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 
 	// Setup middleware
 	server.setupMiddleware(&apiConfig, trustedProxies)
+	server.router.Use(apihandlers.LimitRequestBody(cfg.API.MaxRequestSize))
 
 	// Create HTTP server
 	server.httpServer = &http.Server{

@@ -248,7 +248,7 @@ func TestProfileHandler_UpdateProfile_RejectsBadBodies(t *testing.T) {
 		{"null", `null`, http.StatusBadRequest, "must be an object"},
 		{"unknown field", `{"bogus":1}`, http.StatusBadRequest, "unknown field"},
 		{"trailing data", `{"name":"x"} {}`, http.StatusBadRequest, "unexpected data after the JSON value"},
-		{"too large", `{"description":"` + strings.Repeat("a", maxRequestBodySize) + `"}`,
+		{"too large", `{"description":"` + strings.Repeat("a", int(DefaultMaxRequestBodySize)) + `"}`,
 			http.StatusRequestEntityTooLarge, "too large"},
 	}
 	for _, tt := range tests {

@@ -44,11 +44,11 @@ func TestCreateHost_OversizedBody(t *testing.T) {
 	}{
 		{
 			name: "value over the limit",
-			body: `{"hostname":"` + strings.Repeat("a", maxRequestBodySize) + `"}`,
+			body: `{"hostname":"` + strings.Repeat("a", int(DefaultMaxRequestBodySize)) + `"}`,
 		},
 		{
 			name: "trailing data over the limit",
-			body: `{"ip_address":"192.0.2.15"}` + strings.Repeat(" ", maxRequestBodySize),
+			body: `{"ip_address":"192.0.2.15"}` + strings.Repeat(" ", int(DefaultMaxRequestBodySize)),
 		},
 	}
 	for _, tt := range tests {

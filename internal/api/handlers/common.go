@@ -280,11 +280,18 @@ func newPaginationInfo(params PaginationParams, totalItems int64) PaginationInfo
 
 // Request parsing utilities
 
-// maxRequestBodySize caps a JSON request body (10MB) to prevent DoS attacks.
-const maxRequestBodySize = 10 * 1024 * 1024
+// errRequestBodyTooLarge marks a request body over the limit of
+// LimitRequestBody.
+var errRequestBodyTooLarge = stderrors.New("request body too large")
 
-// errRequestBodyTooLarge marks a request body over maxRequestBodySize.
-var errRequestBodyTooLarge = stderrors.New("request body too large (max 10MB)")
+// requestBodyTooLarge returns an errRequestBodyTooLarge that names limit.
+func requestBodyTooLarge(limit int64) error {
+	const mb = 1024 * 1024
+	if limit%mb == 0 {
+		return fmt.Errorf("%w (max %dMB)", errRequestBodyTooLarge, limit/mb)
+	}
+	return fmt.Errorf("%w (max %d bytes)", errRequestBodyTooLarge, limit)
+}
 
 // parseJSON parses JSON request body into the provided destination with security constraints.
 // The body must hold exactly one JSON value: anything but whitespace after it is an error.
@@ -293,7 +300,8 @@ func parseJSON(r *http.Request, dest interface{}) error {
 		return fmt.Errorf("request body is empty")
 	}
 
-	r.Body = http.MaxBytesReader(nil, r.Body, maxRequestBodySize)
+	limit := maxRequestBodySize(r)
+	r.Body = http.MaxBytesReader(nil, r.Body, limit)
 
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -304,14 +312,14 @@ func parseJSON(r *http.Request, dest interface{}) error {
 	var tooLarge *http.MaxBytesError
 	if err := decoder.Decode(dest); err != nil {
 		if stderrors.As(err, &tooLarge) {
-			return errRequestBodyTooLarge
+			return requestBodyTooLarge(limit)
 		}
 		return fmt.Errorf("invalid JSON: %w", err)
 	}
 
 	if err := decoder.Decode(&struct{}{}); !stderrors.Is(err, io.EOF) {
 		if stderrors.As(err, &tooLarge) {
-			return errRequestBodyTooLarge
+			return requestBodyTooLarge(limit)
 		}
 		return fmt.Errorf("invalid JSON: unexpected data after the JSON value")
 	}
@@ -326,11 +334,12 @@ func parseJSONWithFields(r *http.Request, dest interface{}) (map[string]json.Raw
 	if r.Body == nil {
 		return nil, fmt.Errorf("request body is empty")
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxRequestBodySize))
+	limit := maxRequestBodySize(r)
+	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, limit))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if stderrors.As(err, &tooLarge) {
-			return nil, errRequestBodyTooLarge
+			return nil, requestBodyTooLarge(limit)
 		}
 		return nil, fmt.Errorf("failed to read request body: %w", err)
 	}

@@ -5,6 +5,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -237,7 +238,12 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) {
 	var req triggerBatchRequest
 	if r.ContentLength > 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		limit := maxRequestBodySize(r)
+		if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit)).Decode(&req); err != nil {
+			var tooLarge *http.MaxBytesError
+			if stderrors.As(err, &tooLarge) {
+				err = requestBodyTooLarge(limit)
+			}
 			writeError(w, r, http.StatusBadRequest, err)
 			return
 		}

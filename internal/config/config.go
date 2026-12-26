@@ -40,9 +40,8 @@ const (
 	defaultBurstSize            = 200
 
 	// Default API configuration.
-	defaultAPIPort          = 8080
-	defaultMaxRequestSizeMB = 1024
-	bytesPerMB              = 1024
+	defaultAPIPort        = 8080
+	defaultMaxRequestSize = 10 * 1024 * 1024 // 10MB
 
 	// Default logging configuration.
 	defaultMaxSizeMB  = 100
@@ -245,7 +244,7 @@ type APIConfig struct {
 	// Request timeout (deprecated, use ReadTimeout)
 	RequestTimeout time.Duration `yaml:"request_timeout" json:"request_timeout"`
 
-	// Maximum request size
+	// Largest request body accepted, in bytes; 0 means the default
 	MaxRequestSize int64 `yaml:"max_request_size" json:"max_request_size"`
 }
 
@@ -520,7 +519,7 @@ func defaultAPIConfig() APIConfig {
 		RateLimitRequests: 300,
 		RateLimitWindow:   time.Minute,
 		RequestTimeout:    defaultRequestTimeoutSec * time.Second,
-		MaxRequestSize:    defaultMaxRequestSizeMB * bytesPerMB, // 1MB
+		MaxRequestSize:    defaultMaxRequestSize,
 	}
 }
 
