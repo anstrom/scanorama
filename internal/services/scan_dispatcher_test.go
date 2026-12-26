@@ -41,6 +41,8 @@ type fakeDispatchRepo struct {
 	completeErr error              // returned by CompleteScan when set
 	runOptions  *db.ScanRunOptions // returned on every GetScan
 	sweepErr    error              // returned by FailUnqueuedScans when set
+	targets     []string           // returned on every GetScan when set
+	onStart     func()             // runs after StartScan when set
 }
 
 func newFakeDispatchRepo() *fakeDispatchRepo {
@@ -146,6 +148,9 @@ func (r *fakeDispatchRepo) GetScan(_ context.Context, id uuid.UUID) (*db.Scan, e
 		Options:    map[string]any{"os_detection": true},
 		RunOptions: r.runOptions,
 	}
+	if r.targets != nil {
+		scan.Targets = r.targets
+	}
 	if msg, ok := r.errMsg[id]; ok {
 		scan.ErrorMessage = &msg
 	}
@@ -170,6 +175,9 @@ func (r *fakeDispatchRepo) StartScan(_ context.Context, id uuid.UUID) error {
 	if r.startErr != nil {
 		return r.startErr
 	}
+	if r.onStart != nil {
+		defer r.onStart()
+	}
 	return r.transition(id, db.ScanJobStatusPending, db.ScanJobStatusRunning)
 }
 
@@ -180,7 +188,10 @@ func (r *fakeDispatchRepo) CompleteScan(_ context.Context, id uuid.UUID) error {
 	return r.transition(id, db.ScanJobStatusRunning, db.ScanJobStatusCompleted)
 }
 
-func (r *fakeDispatchRepo) StopScan(_ context.Context, id uuid.UUID, errMsg ...string) error {
+func (r *fakeDispatchRepo) StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.stopErr != nil {
@@ -445,6 +456,71 @@ func TestScanDispatcher_RunnerErrorMarksScanFailed(t *testing.T) {
 	status, _ := repo.get(id)
 	assert.Equal(t, db.ScanJobStatusFailed, status)
 	assert.Equal(t, "nmap exploded", repo.errMsg[id])
+}
+
+// A scan stored before octet ranges counted toward the address limit must not
+// run, whether it is started now or was already waiting.
+func TestScanDispatcher_StoredScanOverAddressLimitFails(t *testing.T) {
+	start := map[string]func(*ScanDispatcher, *fakeDispatchRepo, uuid.UUID) error{
+		"started": func(d *ScanDispatcher, _ *fakeDispatchRepo, id uuid.UUID) error {
+			_, err := d.Enqueue(context.Background(), id)
+			return err
+		},
+		"waiting": func(d *ScanDispatcher, repo *fakeDispatchRepo, id uuid.UUID) error {
+			err := repo.QueueScan(context.Background(), id)
+			d.DispatchPending(context.Background())
+			return err
+		},
+	}
+	for name, enqueue := range start {
+		t.Run(name, func(t *testing.T) {
+			d, repo, queue, spy := newTestDispatcher(2)
+			repo.targets = []string{"10.0-255.0-255.0-255"}
+			id := uuid.New()
+			repo.add(id)
+			require.NoError(t, enqueue(d, repo, id))
+
+			require.ErrorContains(t, queue.runNext(t), "too large")
+
+			status, _ := repo.get(id)
+			assert.Equal(t, db.ScanJobStatusFailed, status)
+			assert.Contains(t, repo.errMsg[id], "too large")
+			assert.Zero(t, spy.count(), "nmap must not run")
+			assert.False(t, d.isInFlight(id))
+		})
+	}
+}
+
+// A scan stopped just before the check keeps its stop reason.
+func TestScanDispatcher_StoredScanOverAddressLimitStopped(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(2)
+	repo.targets = []string{"10.0-255.0-255.0-255"}
+	repo.stopErr = errors.ErrConflictWithReason("scan", "already failed")
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	require.ErrorIs(t, queue.runNext(t), ErrScanStopped)
+}
+
+// A shutdown right after the scan was marked running must not leave it running:
+// the failure is stored although the worker's context is done.
+func TestScanDispatcher_StoredScanOverAddressLimitAtShutdown(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(2)
+	repo.targets = []string{"10.0-255.0-255.0-255"}
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	repo.onStart = cancel
+
+	require.Error(t, queue.jobs[0].Execute(ctx))
+
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Zero(t, spy.count())
 }
 
 // TestScanDispatcher_ScanStoppedWhileRunningStaysFailed covers a scan stopped

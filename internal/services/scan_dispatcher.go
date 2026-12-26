@@ -421,6 +421,18 @@ var ErrScanStopped = scanning.ErrScanStopped
 // defaultStoppedReason is reported when a stopped scan's reason cannot be read.
 const defaultStoppedReason = "stopped"
 
+// runWithinLimit runs a scan whose targets are within the address limit.
+// CreateScan checks the limit too, but a scan stored by an older version may
+// have passed a weaker check.
+func (d *ScanDispatcher) runWithinLimit(
+	ctx context.Context, cfg *scanning.ScanConfig, database *db.DB,
+) (*scanning.ScanResult, error) {
+	if err := ValidateTargetAddressCount(cfg.Targets); err != nil {
+		return nil, err
+	}
+	return d.runner(ctx, cfg, database)
+}
+
 // buildJob turns a stored scan into a queue job. The job marks the scan
 // running when a worker picks it up, and completed or failed when it ends.
 func (d *ScanDispatcher) buildJob(scan *db.Scan) *dispatchedJob {
@@ -428,7 +440,7 @@ func (d *ScanDispatcher) buildJob(scan *db.Scan) *dispatchedJob {
 	cfg := scanning.ConfigFromScan(scan, d.defaultScanType)
 
 	job := &dispatchedJob{scanID: scanID, d: d}
-	job.ScanJob = scanning.NewScanJob(scanID.String(), cfg, d.database, d.runner,
+	job.ScanJob = scanning.NewScanJob(scanID.String(), cfg, d.database, d.runWithinLimit,
 		func(_ *scanning.ScanResult, err error) {
 			ctx := context.Background()
 			if err != nil {
