@@ -327,3 +327,19 @@ func readIfExists(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// An upper-case stream name is the stream, from the config and from --log-file.
+func TestDaemonLog_StreamNameInAnyCase(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Logging.Output = "STDERR"
+
+	assert.Empty(t, daemonLogPath(cfg))
+	assert.Equal(t, logOutputStderr, daemonLogDesc(cfg))
+
+	cmd := &cobra.Command{}
+	cmd.Flags().StringVar(&daemonLogFile, "log-file", "", "")
+	require.NoError(t, cmd.Flags().Set("log-file", "Stdout"))
+	applyLogFileFlag(cmd, cfg)
+
+	assert.Equal(t, logOutputStdout, cfg.Logging.Output)
+}
