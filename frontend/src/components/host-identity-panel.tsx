@@ -151,7 +151,8 @@ function FullPanel({
 
   const hostId = host.id ?? "";
   const canRename = useCan("PATCH", `/hosts/${hostId}/custom-name`);
-  const canRefresh = useCan("POST", `/smart-scan/hosts/${hostId}/refresh-identity`);
+  const canRefresh =
+    useCan("POST", `/smart-scan/hosts/${hostId}/refresh-identity`) && !host.ip_vacated;
 
   async function save(name: string | null) {
     if (!hostId) return;
