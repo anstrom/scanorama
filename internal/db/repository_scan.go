@@ -135,7 +135,9 @@ func appendScanTextFilters(
 		extra = append(extra, fmt.Sprintf("sj.source = $%d", len(args)))
 	}
 	if filters.HideAutomatic {
-		extra = append(extra, fmt.Sprintf("(sj.source IS NULL OR sj.source = '%s')", ScanSourceAPI))
+		// A remote scan is one a person ran by hand, like an API scan.
+		extra = append(extra, fmt.Sprintf("(sj.source IS NULL OR sj.source IN ('%s', '%s'))",
+			ScanSourceAPI, ScanSourceRemote))
 	}
 	if filters.Unresolved {
 		extra = append(extra, unresolvedScanCondition)

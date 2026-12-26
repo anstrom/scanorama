@@ -1916,9 +1916,9 @@ func TestBuildScanFilters_SourceAndSearch(t *testing.T) {
 		assert.Equal(t, []interface{}{"completed", ScanSourceAuto}, args)
 	})
 
-	t.Run("hide automatic keeps api and unrecorded sources", func(t *testing.T) {
+	t.Run("hide automatic keeps api, remote and unrecorded sources", func(t *testing.T) {
 		where, args := buildScanFilters(ScanFilters{HideAutomatic: true})
-		assert.Equal(t, "WHERE (sj.source IS NULL OR sj.source = 'api')", where)
+		assert.Equal(t, "WHERE (sj.source IS NULL OR sj.source IN ('api', 'remote'))", where)
 		assert.Empty(t, args)
 	})
 

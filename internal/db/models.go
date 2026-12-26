@@ -721,6 +721,9 @@ const (
 	ScanSourceAPI       = "api"       // triggered by a user via the API
 	ScanSourceAuto      = "auto"      // triggered by post-scan auto-progression
 	ScanSourceScheduled = "scheduled" // triggered by the cron scheduler
+	// ScanSourceRemote is a scan another machine ran with its own nmap and
+	// sent here as a report (scanorama scan --local).
+	ScanSourceRemote = "remote"
 )
 
 // Discovery method names. Networks, discovery jobs, discovery schedules and
