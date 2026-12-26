@@ -374,6 +374,8 @@ func (h *GroupHandler) modifyGroupMembers(
 // Adds one or more hosts to the group.
 //
 //	@Summary	Add hosts to a group
+//	@Description	Hosts already in the group are left as they are and not counted.
+//	@Description	If any host ID belongs to no host, the answer is 404 naming those IDs and no host is added.
 //	@Tags	Groups
 //	@Accept	json
 //	@Produce	json
@@ -395,6 +397,8 @@ func (h *GroupHandler) AddGroupMembers(w http.ResponseWriter, r *http.Request) {
 // Removes one or more hosts from the group.
 //
 //	@Summary	Remove hosts from a group
+//	@Description	Hosts that are not in the group are not counted: a removal can be repeated while the hosts exist.
+//	@Description	If any host ID belongs to no host, the answer is 404 naming those IDs and no host is removed.
 //	@Tags	Groups
 //	@Accept	json
 //	@Produce	json

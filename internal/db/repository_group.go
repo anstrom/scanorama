@@ -237,73 +237,92 @@ func (r *GroupRepository) DeleteGroup(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// Member changes are one statement each. requested_hosts is the hosts that
+// exist, locked so that none can be deleted before the change is made, and
+// missing_hosts the requested IDs that belong to no host. Nothing is changed
+// when any is missing. The hosts are locked in ID order, as a host merge locks
+// them, so that the two cannot deadlock.
+const (
+	memberHostsCTE = `
+		WITH requested_hosts AS (
+			SELECT id FROM hosts WHERE id = ANY($2::uuid[]) ORDER BY id FOR KEY SHARE
+		), missing_hosts AS (
+			SELECT unnest($2::uuid[]) AS id EXCEPT SELECT id FROM requested_hosts
+		), changed AS (`
+	memberCountsSelect = `
+			RETURNING host_id
+		)
+		SELECT (SELECT count(*) FROM changed), ARRAY(SELECT id FROM missing_hosts ORDER BY id)`
+
+	addMembersQuery = memberHostsCTE + `
+			INSERT INTO host_group_members (host_id, group_id)
+			SELECT id, $1::uuid FROM requested_hosts WHERE NOT EXISTS (SELECT 1 FROM missing_hosts)
+			ON CONFLICT DO NOTHING` + memberCountsSelect
+	removeMembersQuery = memberHostsCTE + `
+			DELETE FROM host_group_members
+			WHERE group_id = $1 AND host_id IN (SELECT id FROM requested_hosts)
+				AND NOT EXISTS (SELECT 1 FROM missing_hosts)` + memberCountsSelect
+)
+
 // AddHostsToGroup adds hosts to a group and returns the number of memberships
 // it created. Existing memberships and repeated IDs are ignored, so they do not
-// count.
+// count. An ID that belongs to no host is a not-found error naming it, and then
+// no host is added.
 func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error) {
+	return r.changeMembers(ctx, "add hosts to group", addMembersQuery, groupID, hostIDs)
+}
+
+// RemoveHostsFromGroup removes hosts from a group and returns the number of
+// memberships it deleted. A host that is not a member does not count. An ID
+// that belongs to no host is a not-found error naming it, and then no host is
+// removed.
+func (r *GroupRepository) RemoveHostsFromGroup(
+	ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID,
+) (int64, error) {
+	return r.changeMembers(ctx, "remove hosts from group", removeMembersQuery, groupID, hostIDs)
+}
+
+// changeMembers runs addMembersQuery or removeMembersQuery.
+func (r *GroupRepository) changeMembers(
+	ctx context.Context, operation, query string, groupID uuid.UUID, hostIDs []uuid.UUID,
+) (int64, error) {
 	if len(hostIDs) == 0 {
 		return 0, nil
 	}
 	// Check the group first: when both the group and a host are missing, the
-	// foreign key that fires first is not defined, and the group is what the
-	// caller should hear about.
+	// group is what the caller should hear about.
 	if err := r.requireGroup(ctx, groupID); err != nil {
 		return 0, err
 	}
-	// One row per host ID; ON CONFLICT DO NOTHING skips existing memberships
-	// and repeated IDs.
-	result, err := r.db.ExecContext(ctx,
-		`INSERT INTO host_group_members (host_id, group_id)
-		SELECT unnest($1::uuid[]), $2
-		ON CONFLICT DO NOTHING`,
-		pq.Array(hostIDs), groupID,
-	)
+	var changed int64
+	var missing pq.StringArray
+	err := r.db.QueryRowContext(ctx, query, groupID, pq.Array(hostIDs)).Scan(&changed, &missing)
 	if err != nil {
-		if pqErr := pq.As(err, pqerror.ForeignKeyViolation); pqErr != nil {
-			return 0, membershipNotFoundError(pqErr, groupID)
+		// The group may have been deleted since it was checked. The hosts
+		// are locked, so no other foreign key can fire.
+		if pq.As(err, pqerror.ForeignKeyViolation) != nil {
+			return 0, errors.ErrNotFoundWithID("group", groupID.String())
 		}
-		return 0, sanitizeDBError("add hosts to group", err)
+		return 0, sanitizeDBError(operation, err)
 	}
-	return rowsAffected(result, "add hosts to group")
+	if len(missing) > 0 {
+		return 0, hostsNotFoundError(missing)
+	}
+	return changed, nil
+}
+
+// hostsNotFoundError names the requested host IDs that belong to no host.
+func hostsNotFoundError(ids []string) error {
+	if len(ids) == 1 {
+		return errors.ErrNotFoundWithID("host", ids[0])
+	}
+	return errors.NewScanError(errors.CodeNotFound,
+		fmt.Sprintf("hosts with IDs %s not found", strings.Join(ids, ", ")))
 }
 
 // requireGroup returns a not-found error when the group does not exist.
 func (r *GroupRepository) requireGroup(ctx context.Context, groupID uuid.UUID) error {
 	return requireRow(ctx, r.db, groupExistsQuery, "group", groupID)
-}
-
-// groupMembersGroupFK is the foreign key from host_group_members.group_id to
-// host_groups (named by PostgreSQL's default <table>_<column>_fkey scheme).
-const groupMembersGroupFK = "host_group_members_group_id_fkey"
-
-// membershipNotFoundError turns a foreign key violation on host_group_members
-// into a not-found error naming the missing side: the group, or a host.
-func membershipNotFoundError(pqErr *pq.Error, groupID uuid.UUID) error {
-	if pqErr.Constraint == groupMembersGroupFK {
-		return errors.ErrNotFoundWithID("group", groupID.String())
-	}
-	return errors.WrapScanError(errors.CodeNotFound, "one or more hosts not found", pqErr)
-}
-
-// RemoveHostsFromGroup removes hosts from a group and returns the number of
-// memberships it deleted.
-func (r *GroupRepository) RemoveHostsFromGroup(
-	ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID,
-) (int64, error) {
-	if len(hostIDs) == 0 {
-		return 0, nil
-	}
-	if err := r.requireGroup(ctx, groupID); err != nil {
-		return 0, err
-	}
-	result, err := r.db.ExecContext(ctx,
-		`DELETE FROM host_group_members WHERE group_id = $1 AND host_id = ANY($2::uuid[])`,
-		groupID, pq.Array(hostIDs),
-	)
-	if err != nil {
-		return 0, sanitizeDBError("remove hosts from group", err)
-	}
-	return rowsAffected(result, "remove hosts from group")
 }
 
 // GetGroupMembers filters hosts by IP or by the names the host search looks at

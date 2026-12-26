@@ -752,9 +752,17 @@ export interface paths {
         /** List the hosts in a group */
         get: operations["listGroupMembers"];
         put?: never;
-        /** Add hosts to a group */
+        /**
+         * Add hosts to a group
+         * @description Hosts already in the group are left as they are and not counted.
+         *     If any host ID belongs to no host, the answer is 404 naming those IDs and no host is added.
+         */
         post: operations["addGroupMembers"];
-        /** Remove hosts from a group */
+        /**
+         * Remove hosts from a group
+         * @description Hosts that are not in the group are not counted: a removal can be repeated while the hosts exist.
+         *     If any host ID belongs to no host, the answer is 404 naming those IDs and no host is removed.
+         */
         delete: operations["removeGroupMembers"];
         options?: never;
         head?: never;

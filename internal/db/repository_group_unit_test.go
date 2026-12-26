@@ -7,7 +7,6 @@ import (
 	"context"
 	"database/sql/driver"
 	"fmt"
-	"regexp"
 	"testing"
 	"time"
 
@@ -386,48 +385,109 @@ func TestGroupRepository_AddHostsToGroup_EmptyIDs_NoOp(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestGroupRepository_AddHostsToGroup_DBError(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("INSERT INTO host_group_members").
-		WillReturnError(fmt.Errorf("foreign key violation"))
-
-	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(),
-		uuid.New(), []uuid.UUID{uuid.New()})
-
-	require.Error(t, err)
-	assert.Zero(t, n)
-	require.NoError(t, mock.ExpectationsWereMet())
+// expectGroupExists queues the group check that precedes every member change.
+func expectGroupExists(mock sqlmock.Sqlmock, exists bool) {
+	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(exists))
 }
 
-func TestGroupRepository_AddHostsToGroup_UnknownHost_NotFound(t *testing.T) {
-	db, mock := newMockDB(t)
+// memberCounts is the row a member change answers with: how many memberships
+// it changed, and the requested IDs that belong to no host, as a Postgres array.
+func memberCounts(changed int, missing string) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{"count", "missing"}).AddRow(changed, missing)
+}
 
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("INSERT INTO host_group_members").
-		WillReturnError(&pq.Error{
-			Code:       pqerror.ForeignKeyViolation,
-			Constraint: "host_group_members_host_id_fkey",
-			Message:    "insert or update violates foreign key constraint",
+// memberChanges are the two directions of a member change, which report
+// unknown hosts, a missing group and database errors alike.
+var memberChanges = []struct {
+	name      string
+	statement string
+	operation string
+	change    func(*GroupRepository, context.Context, uuid.UUID, []uuid.UUID) (int64, error)
+}{
+	{
+		"add", "INSERT INTO host_group_members", "add hosts to group",
+		(*GroupRepository).AddHostsToGroup,
+	},
+	{
+		"remove", "DELETE FROM host_group_members", "remove hosts from group",
+		(*GroupRepository).RemoveHostsFromGroup,
+	},
+}
+
+func TestGroupRepository_MemberChange_Success(t *testing.T) {
+	for _, tt := range memberChanges {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			hostID, groupID := uuid.New(), uuid.New()
+			ids := []uuid.UUID{hostID, hostID}
+			expectGroupExists(mock, true)
+			// One statement whatever the number of IDs, which travel as a single
+			// bound array; it locks the hosts so none can vanish under it.
+			mock.ExpectQuery(`(?s)FOR KEY SHARE.*`+tt.statement).
+				WithArgs(groupID, pq.Array(ids)).
+				WillReturnRows(memberCounts(1, "{}"))
+
+			n, err := tt.change(NewGroupRepository(db), context.Background(), groupID, ids)
+
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), n)
+			require.NoError(t, mock.ExpectationsWereMet())
 		})
-
-	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(),
-		uuid.New(), []uuid.UUID{uuid.New()})
-
-	require.Error(t, err)
-	assert.Zero(t, n)
-	assert.True(t, errors.IsNotFound(err), "expected not-found error, got: %v", err)
-	assert.Contains(t, err.Error(), "hosts not found")
-	require.NoError(t, mock.ExpectationsWereMet())
+	}
 }
 
-func TestGroupRepository_AddHostsToGroup_UnknownGroup_NotFound(t *testing.T) {
+func TestGroupRepository_MemberChange_UnknownHosts(t *testing.T) {
+	first := "00000000-0000-4000-8000-000000000001"
+	second := "00000000-0000-4000-8000-000000000002"
+	cases := map[string]struct{ missing, want string }{
+		"one": {"{" + first + "}", "host with ID " + first + " not found"},
+		"two": {"{" + first + "," + second + "}", "hosts with IDs " + first + ", " + second + " not found"},
+	}
+	for _, tt := range memberChanges {
+		for name, c := range cases {
+			t.Run(tt.name+" "+name, func(t *testing.T) {
+				db, mock := newMockDB(t)
+				expectGroupExists(mock, true)
+				mock.ExpectQuery(tt.statement).WillReturnRows(memberCounts(0, c.missing))
+
+				n, err := tt.change(NewGroupRepository(db), context.Background(),
+					uuid.New(), []uuid.UUID{uuid.New()})
+
+				require.Error(t, err)
+				assert.Zero(t, n)
+				assert.True(t, errors.IsNotFound(err), "expected not-found error, got: %v", err)
+				assert.Contains(t, err.Error(), c.want)
+				require.NoError(t, mock.ExpectationsWereMet())
+			})
+		}
+	}
+}
+
+func TestGroupRepository_MemberChange_MissingGroupCheckedFirst(t *testing.T) {
+	for _, tt := range memberChanges {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			groupID := uuid.New()
+			// No change is expected: the missing group is reported before it.
+			expectGroupExists(mock, false)
+
+			n, err := tt.change(NewGroupRepository(db), context.Background(), groupID, []uuid.UUID{uuid.New()})
+
+			require.Error(t, err)
+			assert.Zero(t, n)
+			assert.True(t, errors.IsNotFound(err), "expected not-found error, got: %v", err)
+			assert.Contains(t, err.Error(), "group with ID "+groupID.String())
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+// The group can be deleted between its check and the change.
+func TestGroupRepository_AddHostsToGroup_GroupDeletedSinceCheck(t *testing.T) {
 	db, mock := newMockDB(t)
 	groupID := uuid.New()
-
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("INSERT INTO host_group_members").
+	expectGroupExists(mock, true)
+	mock.ExpectQuery("INSERT INTO host_group_members").
 		WillReturnError(&pq.Error{
 			Code:       pqerror.ForeignKeyViolation,
 			Constraint: "host_group_members_group_id_fkey",
@@ -444,60 +504,23 @@ func TestGroupRepository_AddHostsToGroup_UnknownGroup_NotFound(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestGroupRepository_AddHostsToGroup_Success(t *testing.T) {
-	db, mock := newMockDB(t)
+func TestGroupRepository_MemberChange_DBError(t *testing.T) {
+	for _, tt := range memberChanges {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			expectGroupExists(mock, true)
+			mock.ExpectQuery(tt.statement).WillReturnError(fmt.Errorf("timeout"))
 
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	// The repeated ID inserts one row; ON CONFLICT DO NOTHING drops the other.
-	hostID := uuid.New()
-	groupID := uuid.New()
-	ids := []uuid.UUID{hostID, hostID}
-	// One fixed statement whatever the number of IDs: the IDs travel as a
-	// single bound array, not as generated placeholders.
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO host_group_members (host_id, group_id)
-		SELECT unnest($1::uuid[]), $2
-		ON CONFLICT DO NOTHING`)).
-		WithArgs(pq.Array(ids), groupID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+			n, err := tt.change(NewGroupRepository(db), context.Background(),
+				uuid.New(), []uuid.UUID{uuid.New()})
 
-	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(), groupID, ids)
-
-	require.NoError(t, err)
-	assert.Equal(t, int64(1), n)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestGroupRepository_AddHostsToGroup_MissingGroupCheckedFirst(t *testing.T) {
-	db, mock := newMockDB(t)
-	groupID := uuid.New()
-
-	// No INSERT is expected: the missing group is reported before it.
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-
-	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(),
-		groupID, []uuid.UUID{uuid.New()})
-
-	require.Error(t, err)
-	assert.Zero(t, n)
-	assert.True(t, errors.IsNotFound(err), "expected not-found error, got: %v", err)
-	assert.Contains(t, err.Error(), "group with ID "+groupID.String())
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestGroupRepository_RemoveHostsFromGroup_MissingGroup(t *testing.T) {
-	db, mock := newMockDB(t)
-	groupID := uuid.New()
-
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-
-	n, err := NewGroupRepository(db).RemoveHostsFromGroup(context.Background(),
-		groupID, []uuid.UUID{uuid.New()})
-
-	require.Error(t, err)
-	assert.Zero(t, n)
-	assert.True(t, errors.IsNotFound(err), "expected not-found error, got: %v", err)
-	assert.Contains(t, err.Error(), "group with ID "+groupID.String())
-	require.NoError(t, mock.ExpectationsWereMet())
+			require.Error(t, err)
+			assert.Zero(t, n)
+			assert.Contains(t, err.Error(), tt.operation)
+			assert.False(t, errors.IsNotFound(err))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 // ── RemoveHostsFromGroup ───────────────────────────────────────────────────
@@ -509,36 +532,6 @@ func TestGroupRepository_RemoveHostsFromGroup_EmptyIDs_NoOp(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Zero(t, n)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestGroupRepository_RemoveHostsFromGroup_DBError(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("DELETE FROM host_group_members").
-		WillReturnError(fmt.Errorf("timeout"))
-
-	n, err := NewGroupRepository(db).RemoveHostsFromGroup(context.Background(),
-		uuid.New(), []uuid.UUID{uuid.New()})
-
-	require.Error(t, err)
-	assert.Zero(t, n)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestGroupRepository_RemoveHostsFromGroup_Success(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("DELETE FROM host_group_members").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	n, err := NewGroupRepository(db).RemoveHostsFromGroup(context.Background(),
-		uuid.New(), []uuid.UUID{uuid.New(), uuid.New()})
-
-	require.NoError(t, err)
-	assert.Equal(t, int64(1), n)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -652,20 +645,4 @@ func groupMemberRow(id uuid.UUID, ip, status string, ts time.Time) []driver.Valu
 		0,                // timeout_count
 		pq.StringArray{}, // tags
 	}
-}
-
-func TestGroupRepository_RemoveHostsFromGroup_RowsAffectedError(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("DELETE FROM host_group_members").
-		WillReturnResult(sqlmock.NewErrorResult(fmt.Errorf("driver lost count")))
-
-	n, err := NewGroupRepository(db).RemoveHostsFromGroup(context.Background(),
-		uuid.New(), []uuid.UUID{uuid.New()})
-
-	require.Error(t, err)
-	assert.Zero(t, n)
-	assert.Contains(t, err.Error(), "remove hosts from group: rows affected")
-	require.NoError(t, mock.ExpectationsWereMet())
 }
