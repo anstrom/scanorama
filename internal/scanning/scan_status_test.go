@@ -54,10 +54,24 @@ func captureCompletionStatus(t *testing.T) func() []string {
 // scansTotal reads the scans counter for connect scans with the given status.
 func scansTotal(t *testing.T, status string) float64 {
 	t.Helper()
+	return connectScanCounter(t, "scanorama_scan_total", status)
+}
+
+// scanErrors reads the scan errors counter for connect scans, all types.
+func scanErrors(t *testing.T) float64 {
+	t.Helper()
+	return connectScanCounter(t, "scanorama_scan_errors_total", "")
+}
+
+// connectScanCounter sums a counter over its connect scan series, only those
+// with the given status label when status is not empty.
+func connectScanCounter(t *testing.T, name, status string) float64 {
+	t.Helper()
+	total := 0.0
 	families, err := metrics.GetGlobalMetrics().GetRegistry().Gather()
 	require.NoError(t, err)
 	for _, family := range families {
-		if family.GetName() != "scanorama_scan_total" {
+		if family.GetName() != name {
 			continue
 		}
 		for _, metric := range family.GetMetric() {
@@ -65,16 +79,17 @@ func scansTotal(t *testing.T, status string) float64 {
 			for _, label := range metric.GetLabel() {
 				labels[label.GetName()] = label.GetValue()
 			}
-			if labels["status"] == status && labels["scan_type"] == scanTypeConnect {
-				return metric.GetCounter().GetValue()
+			if labels["scan_type"] == scanTypeConnect && (status == "" || labels["status"] == status) {
+				total += metric.GetCounter().GetValue()
 			}
 		}
 	}
-	return 0
+	return total
 }
 
 // TestRunScanWithContext_CompletionStatus checks that a scan returning an error
-// is logged and counted as one (#1759).
+// is logged and counted as one (#1759), and one stopped while it ran as
+// cancelled, without an error (#1825).
 func TestRunScanWithContext_CompletionStatus(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -89,10 +104,10 @@ func TestRunScanWithContext_CompletionStatus(t *testing.T) {
 		}, "error"},
 		{"interrupted while nmap runs", func(t *testing.T, cancel context.CancelFunc) {
 			installFakeRun(t, nil, nmap.ErrScanInterrupt, cancel)
-		}, "error"},
+		}, "cancelled"},
 		{"interrupted as nmap finishes", func(t *testing.T, cancel context.CancelFunc) {
 			installFakeRun(t, &nmap.Run{}, nil, cancel)
-		}, "error"},
+		}, "cancelled"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,20 +115,48 @@ func TestRunScanWithContext_CompletionStatus(t *testing.T) {
 			defer cancel()
 			tc.nmap(t, cancel)
 			logged := captureCompletionStatus(t)
-			succeeded, failed := scansTotal(t, "success"), scansTotal(t, "error")
+			statuses := []string{"success", "error", "cancelled"}
+			before := make(map[string]float64, len(statuses))
+			for _, status := range statuses {
+				before[status] = scansTotal(t, status)
+			}
+			errorsBefore := scanErrors(t)
 
 			_, err := RunScanWithContext(ctx, fakeScanConfig(scanTypeConnect, 0), nil)
 
 			assert.Equal(t, tc.status == "success", err == nil, "error: %v", err)
 			assert.Equal(t, []string{tc.status}, logged())
-			wantSucceeded, wantFailed := 0.0, 1.0
-			if tc.status == "success" {
-				wantSucceeded, wantFailed = 1, 0
+			for _, status := range statuses {
+				want := 0.0
+				if status == tc.status {
+					want = 1
+				}
+				assert.InDelta(t, want, scansTotal(t, status)-before[status], 0, "%s scans", status)
 			}
-			assert.InDelta(t, wantSucceeded, scansTotal(t, "success")-succeeded, 0, "successful scans")
-			assert.InDelta(t, wantFailed, scansTotal(t, "error")-failed, 0, "failed scans")
+			wantErrors := 0.0
+			if tc.status == "error" {
+				wantErrors = 1
+			}
+			assert.InDelta(t, wantErrors, scanErrors(t)-errorsBefore, 0, "scan errors")
 		})
 	}
+}
+
+// TestRunScanWithContext_CancelledOutsideNmap checks that a stop that makes a
+// database step of the scan fail is not counted as that step's error (#1825).
+func TestRunScanWithContext_CancelledOutsideNmap(t *testing.T) {
+	database, _, cleanup := newMockScanDB(t)
+	t.Cleanup(cleanup)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelled, failed, errorsBefore := scansTotal(t, "cancelled"), scansTotal(t, "error"), scanErrors(t)
+
+	_, err := RunScanWithContext(ctx, fakeScanConfig(scanTypeConnect, 0), database)
+
+	require.Error(t, err)
+	assert.InDelta(t, 1, scansTotal(t, "cancelled")-cancelled, 0, "cancelled scans")
+	assert.InDelta(t, 0, scansTotal(t, "error")-failed, 0, "failed scans")
+	assert.InDelta(t, 0, scanErrors(t)-errorsBefore, 0, "scan errors")
 }
 
 // TestRunScanWithContext_FailureBeforeNmap checks that a scan that fails before

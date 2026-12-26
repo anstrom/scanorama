@@ -199,6 +199,33 @@ func recordScanDuration(config *ScanConfig, start time.Time) {
 	m.RecordScanDuration(config.ScanType, time.Since(start))
 }
 
+// runCancelled reports whether a stop or a shutdown ended the run under ctx.
+// A deadline that expired is a timeout, not a cancellation.
+func runCancelled(ctx context.Context) bool {
+	return stderrors.Is(ctx.Err(), context.Canceled)
+}
+
+// completionStatus is the status a finished scan is counted under. An error
+// after the run was cancelled is not a failure of the scan.
+func completionStatus(ctx context.Context, err error) string {
+	switch {
+	case err == nil:
+		return "success"
+	case runCancelled(ctx):
+		return "cancelled"
+	default:
+		return "error"
+	}
+}
+
+// recordScanError counts a scan failure, unless the run was cancelled.
+func recordScanError(ctx context.Context, config *ScanConfig, errorType string) {
+	if runCancelled(ctx) {
+		return
+	}
+	metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, errorType)
+}
+
 // RunScanWithContext performs a network scan based on the provided configuration and context.
 // It uses nmap to scan the specified targets and ports, returning detailed results
 // about discovered hosts and services. If database is provided, results are stored.
@@ -226,10 +253,7 @@ func RunScanWithContext(
 		}
 		scanResult.Complete()
 		// Record scan completion metrics
-		status := "success"
-		if scanErr != nil {
-			status = "error"
-		}
+		status := completionStatus(ctx, scanErr)
 		metrics.GetGlobalMetrics().IncrementScansTotal(config.ScanType, status)
 		logging.Info("Scan operation completed",
 			"scan_type", config.ScanType,
@@ -240,7 +264,7 @@ func RunScanWithContext(
 
 	// Validate the configuration
 	if err := validateScanConfig(config); err != nil {
-		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "config_invalid")
+		recordScanError(ctx, config, "config_invalid")
 		return nil, errors.WrapScanError(errors.CodeValidation, "invalid configuration", err)
 	}
 
@@ -266,7 +290,7 @@ func RunScanWithContext(
 	// A scan stopped (or shut down) just as nmap finished stores nothing, so
 	// no results or post-scan hooks follow a stop. A timeout that expires
 	// after nmap returned its full report does not drop it.
-	if stderrors.Is(ctx.Err(), context.Canceled) {
+	if runCancelled(ctx) {
 		return nil, errors.WrapScanError(errors.CodeScanFailed, "scan cancelled before its results were stored",
 			context.Cause(ctx))
 	}
@@ -281,7 +305,7 @@ func RunScanWithContext(
 				"scan_type", config.ScanType,
 				"host_count", len(scanResult.Hosts))
 			scanResult.Error = fmt.Errorf("failed to store scan results: %w", err)
-			metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "storage_failed")
+			recordScanError(ctx, config, "storage_failed")
 			return nil, scanResult.Error
 		}
 	}
@@ -290,11 +314,12 @@ func RunScanWithContext(
 }
 
 // scannerError classifies an nmap failure: a timeout, missing privileges,
-// or a generic execution failure. It records the matching error metric.
+// or a generic execution failure. It records the matching error metric,
+// except for a cancelled run.
 func scannerError(ctx context.Context, config *ScanConfig, err error) error {
 	// Check if this is a timeout error and preserve that information
 	if strings.Contains(err.Error(), "timed out") || ctx.Err() == context.DeadlineExceeded {
-		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "timeout")
+		recordScanError(ctx, config, "timeout")
 		logging.Error("Scanner execution timed out", "scan_type", config.ScanType, "error", err)
 		return errors.WrapScanError(errors.CodeTimeout, "scan operation timed out", err)
 	}
@@ -308,7 +333,7 @@ func scannerError(ctx context.Context, config *ScanConfig, err error) error {
 		strings.Contains(errStr, "requires elevated privileges") ||
 		strings.Contains(errStr, "raw sockets") ||
 		strings.Contains(errStr, "You requested a scan type which requires") {
-		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "permission_denied")
+		recordScanError(ctx, config, "permission_denied")
 		logging.Error("Scanner requires elevated privileges",
 			"scan_type", config.ScanType, "os_detection", config.OSDetection, "error", err)
 		return errors.WrapScanError(errors.CodeScanFailed, privilegeErrorMessage(config), err)
@@ -316,13 +341,12 @@ func scannerError(ctx context.Context, config *ScanConfig, err error) error {
 
 	// A run cancelled by a stop or a shutdown did not fail on its own; the
 	// caller records why it ended.
-	if stderrors.Is(ctx.Err(), context.Canceled) {
-		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "cancelled")
+	if runCancelled(ctx) {
 		logging.Info("Scanner stopped before it finished", "scan_type", config.ScanType, "error", err)
 		return errors.WrapScanError(errors.CodeScanFailed, "scan cancelled", err)
 	}
 
-	metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "execution_failed")
+	recordScanError(ctx, config, "execution_failed")
 	logging.Error("Scanner execution failed", "scan_type", config.ScanType, "error", err)
 	return errors.WrapScanError(errors.CodeScanFailed, "scanner execution failed", err)
 }
@@ -338,7 +362,7 @@ func excludeTargets(ctx context.Context, database *db.DB, config *ScanConfig) (b
 		return true, nil, nil
 	}
 	if err := applyExclusions(ctx, database, config); err != nil {
-		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "exclusions_unavailable")
+		recordScanError(ctx, config, "exclusions_unavailable")
 		return false, nil, errors.WrapScanError(errors.CodeScanFailed, "failed to load network exclusions", err)
 	}
 	if len(config.Targets) == 0 {
