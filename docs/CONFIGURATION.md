@@ -664,6 +664,27 @@ Otherwise a reload compares only the settings in the config file. It does not no
 
 The **Configuration** card on the **Admin** page groups settings under **Scanning**, **Discovery** and **Data Retention**. The settings (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
 
+#### Data retention
+
+Two settings limit how much scan history is kept. Both are `0` by default, which disables them. When both are set, a scan's results go as soon as either limit is passed.
+
+| Setting | Effect |
+|---|---|
+| `retention.auto_purge_days` | Deletes the results of scans that ended more than this many days ago, and the scans themselves, including failed scans and scans without results. |
+| `retention.max_scan_history` | Keeps the results of this many finished scans per host, the latest ones, and deletes the host's older results. |
+
+The cleanup runs when the server starts and then every hour, for at most 10 minutes at a time. A run that stops early, because of the time or after 10 hosts failed, is continued by the next one with the hosts it did not reach. Only finished scans (completed or failed) count and are deleted. If either setting holds anything but a whole number of at least 0, nothing is deleted and the log has a warning.
+
+**The deleted history cannot be brought back.** Before you set a limit, and before the first start of a version that applies one you saved earlier, make a backup if you may need the history. See [Scan history cleanup](DEPLOYMENT.md#scan-history-cleanup).
+
+What stays:
+
+- A host's current ports, services, slow-scan mark and scan timing, and when a port was first seen open. They stay as the last scan left them, even when that scan is deleted.
+- Results other hosts still need. A scan of several hosts loses only the results of the hosts that are past the limit, and is deleted when none are left. Until then its number of hosts up is still that of the original scan, but its open ports and results cover only the hosts that remain, and it can still be listed under a host whose results are gone.
+- The entry of a scan created or finished less than a day ago, without its results. A Smart Scan entry stays for 7 days, and a full TCP one for `smartscan.full_tcp_cooldown_days`, because it stops the same stage from being queued again.
+
+Scan counts, scan comparisons, activity and profile usage cover only the scans that are left. Discovery jobs and host status events are not affected.
+
 ---
 
 ## Example Configurations
