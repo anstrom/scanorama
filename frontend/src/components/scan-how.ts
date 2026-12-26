@@ -192,13 +192,14 @@ export function smartEligibleCount(summary: SuggestionSummary): number {
 /**
  * The toast text for a Smart scan batch: what it queued, which hosts it
  * skipped because a scan of theirs is already queued or running, and which
- * it skipped as excluded.
+ * it skipped as excluded or because another host holds their address.
  */
 export function smartBatchMessage(result: BatchResult): string {
   const plural = (n: number) => (n === 1 ? "" : "s");
   const queued = result.queued ?? 0;
   const inFlight = result.in_flight ?? 0;
   const excluded = result.excluded ?? 0;
+  const vacated = result.vacated ?? 0;
   const parts = [];
   if (queued) parts.push(`Smart scan queued for ${queued} host${plural(queued)}.`);
   if (inFlight) {
@@ -207,8 +208,13 @@ export function smartBatchMessage(result: BatchResult): string {
         "a scan queued or running.",
     );
   }
-  if (!queued && !inFlight && !excluded) parts.push("No hosts needed scanning.");
+  if (!queued && !inFlight && !excluded && !vacated) parts.push("No hosts needed scanning.");
   if (excluded) parts.push(`Skipped ${excluded} excluded host${plural(excluded)}.`);
+  if (vacated) {
+    parts.push(
+      `Skipped ${vacated} host${plural(vacated)} whose address was taken over by another host.`,
+    );
+  }
   return parts.join(" ");
 }
 
