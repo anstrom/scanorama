@@ -45,8 +45,8 @@ API keys allow clients (CLI tools, dashboards, monitoring apps) to authenticate
 with the API server. Keys are stored in the database with metadata like usage
 tracking, expiration, and access controls.
 
-To use CLI commands that call the API server, set the SCANORAMA_API_KEY
-environment variable to one of the keys created here.
+To use CLI commands that call the API server, put one of the keys created here
+in a file only you can read and set SCANORAMA_API_KEY_FILE to its absolute path.
 
 Examples:
   # Create an API key for a dashboard application
@@ -54,7 +54,6 @@ Examples:
 
   # Create an API key for CLI usage
   scanorama apikeys create --name "CLI Access"
-  export SCANORAMA_API_KEY=sk_abc123...
 
   # List all active API keys
   scanorama apikeys list
@@ -107,7 +106,9 @@ var apiKeysCreateCmd = &cobra.Command{
 
 The key will be displayed only once during creation for security reasons.
 Make sure to save it in a secure location. To use the key with CLI commands,
-set it as an environment variable: export SCANORAMA_API_KEY=your_key_here
+put it in a file only you can read, using a text editor, and set
+SCANORAMA_API_KEY_FILE to the file's absolute path. SCANORAMA_API_KEY and
+SCANORAMA_CLI_API_KEY take precedence over the file when they are set.
 
 Examples:
   # Create an API key for an application
@@ -115,7 +116,6 @@ Examples:
 
   # Create an API key for CLI usage
   scanorama apikeys create --name "CLI Access"
-  # Then: export SCANORAMA_API_KEY=sk_abc123...
 
   # Create a key that expires in 30 days
   scanorama apikeys create --name "Testing" --expires-in 30d
@@ -458,12 +458,18 @@ func executeCreateAPIKey() error {
 		return fmt.Errorf("failed to store API key: %w", err)
 	}
 
+	printCreatedAPIKey(keyInfo, generatedKey.Key)
+	return nil
+}
+
+// printCreatedAPIKey shows a new key. It is the only time the key is printed.
+func printCreatedAPIKey(keyInfo *auth.APIKeyInfo, key string) {
 	fmt.Println("🔑 API Key Created Successfully")
 	fmt.Println("═══════════════════════════════")
 	fmt.Printf("Key ID: %s\n", keyInfo.ID)
 	fmt.Printf("Name: %s\n", keyInfo.Name)
 	fmt.Printf("Prefix: %s\n", keyInfo.KeyPrefix)
-	fmt.Printf("Full Key: %s\n", generatedKey.Key)
+	fmt.Printf("Full Key: %s\n", key)
 	fmt.Printf("Created: %s\n", keyInfo.CreatedAt.Format("2006-01-02 15:04:05 MST"))
 	if keyInfo.ExpiresAt != nil {
 		fmt.Printf("Expires: %s\n", keyInfo.ExpiresAt.Format("2006-01-02 15:04:05 MST"))
@@ -474,12 +480,8 @@ func executeCreateAPIKey() error {
 	fmt.Println()
 	fmt.Println("⚠️  IMPORTANT: Save this key now - it will not be shown again!")
 	fmt.Println()
-	fmt.Println("To use this key with CLI commands:")
-	fmt.Printf("  export SCANORAMA_API_KEY=%s\n", generatedKey.Key)
-	fmt.Println()
-	fmt.Println("Or add it to your shell profile for permanent use:")
-	fmt.Printf("  echo 'export SCANORAMA_API_KEY=%s' >> ~/.bashrc\n", generatedKey.Key)
-	return nil
+	fmt.Println("To use it with CLI commands, put it in a file only you can read, using a")
+	fmt.Println("text editor, and set SCANORAMA_API_KEY_FILE to the file's absolute path.")
 }
 
 func executeShowAPIKey(keyIdentifier string) error {

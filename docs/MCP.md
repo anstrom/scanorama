@@ -194,7 +194,7 @@ Add to `claude_desktop_config.json`:
     "scanorama": {
       "command": "/usr/local/bin/scanorama",
       "args": ["mcp", "--server", "https://scanorama.lan"],
-      "env": { "SCANORAMA_API_KEY": "sk_live_abc123..." }
+      "env": { "SCANORAMA_API_KEY_FILE": "/home/you/.config/scanorama/api-key" }
     }
   }
 }
@@ -204,10 +204,10 @@ Add to `claude_desktop_config.json`:
 
 ```bash
 # Read-only inventory access
-claude mcp add scanorama --env SCANORAMA_API_KEY=sk_live_abc123... \
+claude mcp add scanorama --env SCANORAMA_API_KEY_FILE="$HOME/.config/scanorama/api-key" \
   -- scanorama mcp --server https://scanorama.lan
 
 # Include host classification/annotation tools (each change still asks for confirmation)
-claude mcp add scanorama-rw --env SCANORAMA_API_KEY=sk_live_abc123... \
+claude mcp add scanorama-rw --env SCANORAMA_API_KEY_FILE="$HOME/.config/scanorama/api-key" \
   -- scanorama mcp --server https://scanorama.lan --allow-writes
 ```

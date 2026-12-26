@@ -137,13 +137,14 @@ logging:
 #
 # Using API keys:
 # - Clients need an API key to authenticate with the server
-# - For CLI: Set SCANORAMA_API_KEY environment variable to one of the valid keys
-# - Example: export SCANORAMA_API_KEY=your-api-key-here
+# - For CLI: Put one of the valid keys in a file only you can read and set
+#   SCANORAMA_API_KEY_FILE to the file's absolute path
+# - Example: export SCANORAMA_API_KEY_FILE=/path/to/keyfile
 #
 # Complete setup example:
 # 1. Create/configure API keys (this file or via CLI)
 # 2. Start server: scanorama daemon start
-# 3. Configure client: export SCANORAMA_API_KEY=your-api-key-here
+# 3. Configure client: export SCANORAMA_API_KEY_FILE=/path/to/keyfile
 # 4. Use CLI: scanorama scan list
 
 # Environment Variables:
