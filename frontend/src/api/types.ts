@@ -4087,6 +4087,10 @@ export interface components {
              */
             active?: boolean;
             description?: string;
+            /**
+             * @description Hostname sets the hostname, with surrounding whitespace removed; an empty
+             *     or whitespace-only string is ignored.
+             */
             hostname?: string;
             ip_address: string;
             metadata?: {
@@ -4268,7 +4272,10 @@ export interface components {
             description?: string;
             /** @description ExcludeScheduledScans skips scheduled scans and scheduled Smart scans only. */
             exclude_scheduled_scans?: boolean;
-            /** @description Hostname sets the hostname; an empty string clears it. */
+            /**
+             * @description Hostname sets the hostname, with surrounding whitespace removed; an empty
+             *     or whitespace-only string clears it.
+             */
             hostname?: string;
             /**
              * @description Accepted for compatibility with clients that send the full HostRequest

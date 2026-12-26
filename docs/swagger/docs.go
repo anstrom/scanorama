@@ -13754,6 +13754,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "hostname": {
+                    "description": "Hostname sets the hostname, with surrounding whitespace removed; an empty\nor whitespace-only string is ignored.",
                     "type": "string"
                 },
                 "ip_address": {
@@ -14132,7 +14133,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "hostname": {
-                    "description": "Hostname sets the hostname; an empty string clears it.",
+                    "description": "Hostname sets the hostname, with surrounding whitespace removed; an empty\nor whitespace-only string clears it.",
                     "type": "string"
                 },
                 "ip_address": {

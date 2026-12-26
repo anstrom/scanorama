@@ -1415,6 +1415,39 @@ func TestHostHandler_CreateHost_IPv4MappedConflictsWithIPv4(t *testing.T) {
 	assert.Equal(t, "host with IP 192.0.2.10 already exists", raw["message"])
 }
 
+func TestHostHandler_CreateHost_TrimsHostname(t *testing.T) {
+	longest := strings.Repeat("a", maxHostnameLength)
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"only spaces", `{"ip_address":"192.0.2.10","hostname":"   "}`, ""},
+		{"surrounding spaces", `{"ip_address":"192.0.2.10","hostname":"  web-01  "}`, "web-01"},
+		{"within the limit once trimmed", `{"ip_address":"192.0.2.10","hostname":" ` + longest + ` "}`, longest},
+		{"not sent", `{"ip_address":"192.0.2.10"}`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			store.EXPECT().
+				CreateHost(gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, input db.CreateHostInput) (*db.Host, error) {
+					assert.Equal(t, tt.want, input.Hostname)
+					return &db.Host{ID: uuid.New()}, nil
+				})
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts", strings.NewReader(tt.body))
+			w := httptest.NewRecorder()
+			h.CreateHost(w, req)
+
+			assert.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		})
+	}
+}
+
 func TestHostHandler_CreateHost_StoresCanonicalIP(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"::ffff:10.1.2.3", "10.1.2.3"},

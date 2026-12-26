@@ -121,6 +121,44 @@ func TestHostHandler_UpdateHost_HostnameTooLong(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
+func TestHostHandler_UpdateHost_TrimsHostname(t *testing.T) {
+	longest := strings.Repeat("a", maxHostnameLength)
+	tests := []struct {
+		name     string
+		hostname string
+		want     string
+	}{
+		{"only spaces clears", "   ", ""},
+		{"only other whitespace clears", "\t\r\n\u00a0\u3000", ""},
+		{"surrounding spaces", "  web-01  ", "web-01"},
+		{"within the limit once trimmed", " " + longest + " ", longest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body, err := json.Marshal(map[string]string{"hostname": tt.hostname})
+			require.NoError(t, err)
+			svc := &captureUpdateHostServicer{}
+
+			w := putHost(t, svc, string(body))
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.NotNil(t, svc.got)
+			require.NotNil(t, svc.got.Hostname, "a sent hostname must reach the DB layer")
+			assert.Equal(t, tt.want, *svc.got.Hostname)
+		})
+	}
+}
+
+func TestHostHandler_UpdateHost_OmittedHostnameIsUnchanged(t *testing.T) {
+	svc := &captureUpdateHostServicer{}
+
+	w := putHost(t, svc, `{"active":true}`)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NotNil(t, svc.got)
+	assert.Nil(t, svc.got.Hostname)
+}
+
 func TestHostHandler_UpdateHost_NoUpdatableFields(t *testing.T) {
 	for _, body := range []string{`{}`, `{"description":"notes"}`, `{"hostname":null}`, `{"notes":null}`} {
 		t.Run(body, func(t *testing.T) {
