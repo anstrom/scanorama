@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -64,6 +65,10 @@ func New(c *Client, opts Options) *mcp.Server {
 // tools holds the tool handlers.
 type tools struct {
 	c *Client
+	// notesMu serializes changes to notes, which read the current ones first.
+	notesMu sync.Mutex
+	// cutNotes holds the hosts whose notes get_host last returned cut.
+	cutNotes hostSet
 }
 
 // requireAuth refuses a write when the server does not authenticate.

@@ -16,7 +16,7 @@ other CLI commands.
 | *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary` (read only) |
 | *(authenticated reads)* | `list_private_rules`, `get_product_match`, `preview_private_rule`, `preview_product_contribution` |
 | `--allow-catalog-writes` | adds `confirm_private_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
-| `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `reclassify` |
+| `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network |
 
 Without `--server`, `scanorama mcp` uses the API address from the config file.
@@ -122,6 +122,12 @@ for backups and conflicts with administrator rules.
   each call unless you explicitly auto-approve them. Leave write tools on manual approval.
 - **Audit reasons:** `set_device_type` and `set_os` require a reason, which is stored with the
   manual override and shown as `"Set by an assistant: ..."`.
+- **Notes are not cut by accident:** `get_host` shows notes on one line and at most 2,000 characters
+  of them. `append_notes` adds to the stored notes and leaves them as they are; `set_notes` refuses to
+  replace notes longer than `get_host` shows, or notes that `get_host` last returned cut, but can
+  still clear them. The API cannot tell that notes changed between the read and the write of
+  `append_notes`, so a change that anyone else makes at the same moment can be lost, for example in the
+  web UI or through a second MCP server.
 - **Auth required for writes:** Writes refuse to run against a server with `auth_enabled: false`;
   the command checks `GET /api/v1/auth/session` before every write.
 - **Untrusted device strings:** Hostnames, OS names and versions, banners, HTTP titles, TLS names,

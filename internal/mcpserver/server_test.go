@@ -231,7 +231,7 @@ func TestListTools_DefaultIsReadOnly(t *testing.T) {
 
 func TestListTools_FlagsAddWriteAndScanTools(t *testing.T) {
 	writeTools := []string{"set_device_type", "set_os", "set_custom_name", "add_tags", "remove_tags",
-		"set_notes", "reclassify"}
+		"set_notes", "append_notes", "reclassify"}
 
 	cases := []struct {
 		name      string
@@ -277,7 +277,7 @@ func TestListTools_FlagsAddWriteAndScanTools(t *testing.T) {
 			if tool.Annotations.ReadOnlyHint {
 				continue
 			}
-			want := tool.Name != "add_tags"
+			want := tool.Name != "add_tags" && tool.Name != "append_notes"
 			assert.Equal(t, want, *tool.Annotations.DestructiveHint, tool.Name)
 		}
 	})
@@ -565,6 +565,7 @@ func TestWriteTools_RefuseWhenAuthIsDisabled(t *testing.T) {
 		"add_tags":        {"host_id": testHostID, "tags": []any{"audio"}},
 		"remove_tags":     {"host_id": testHostID, "tags": []any{"audio"}},
 		"set_notes":       {"host_id": testHostID, "notes": "living room"},
+		"append_notes":    {"host_id": testHostID, "text": "living room"},
 		"reclassify":      {"host_ids": []any{testHostID}},
 		"start_host_scan": {"host_id": testHostID},
 	}
@@ -730,6 +731,7 @@ func TestSmallWriteTools(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.tool+" "+tc.body, func(t *testing.T) {
 			api := newFakeAPI(t)
+			api.json("GET "+base, updatedHost(nil))
 			api.json(tc.method+" "+tc.path, updatedHost(nil))
 			cs := connect(t, api, Options{AllowWrites: true})
 			tc.args["host_id"] = testHostID
