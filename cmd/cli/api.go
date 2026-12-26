@@ -21,6 +21,12 @@ import (
 	"github.com/anstrom/scanorama/internal/logging"
 )
 
+// The range of TCP ports a server can be told to listen on.
+const (
+	minTCPPort = 1
+	maxTCPPort = 65535
+)
+
 var (
 	apiHost string
 	apiPort int
@@ -49,11 +55,29 @@ The API server provides:
 }
 
 // prepareServerCommand runs before both server commands. It applies the logging
-// settings to every structured message, and validates the key before the
-// command connects to the database.
+// settings to every structured message, and validates --port and the key before
+// the command connects to the database.
 func prepareServerCommand(cmd *cobra.Command, args []string) error {
 	logging.SetServerDefault(logging.Default())
+	if err := validatePortFlag(cmd); err != nil {
+		return err
+	}
 	return validateSecretKey(cmd, args)
+}
+
+// validatePortFlag refuses a --port that was given and names no TCP port.
+func validatePortFlag(cmd *cobra.Command) error {
+	if !cmd.Flags().Changed("port") {
+		return nil
+	}
+	port, err := cmd.Flags().GetInt("port")
+	if err != nil {
+		return fmt.Errorf("reading --port: %w", err)
+	}
+	if port < minTCPPort || port > maxTCPPort {
+		return fmt.Errorf("--port must be between %d and %d, got %d", minTCPPort, maxTCPPort, port)
+	}
+	return nil
 }
 
 func validateSecretKey(_ *cobra.Command, _ []string) error {
@@ -68,22 +92,23 @@ func init() {
 	apiCmd.Flags().IntVar(&apiPort, "port", 0, "API server port (overrides config)")
 
 	// Add detailed descriptions
-	apiCmd.Flags().Lookup("host").Usage = "Host address to bind API server (empty = use config value)"
-	apiCmd.Flags().Lookup("port").Usage = "Port number for API server (0 = use config value)"
+	apiCmd.Flags().Lookup("host").Usage = "Host address to bind API server (default: api.host from the config)"
+	apiCmd.Flags().Lookup("port").Usage = "Port number for API server, 1-65535 (default: api.port from the config)"
 }
 
-// loadAndValidateConfig loads and validates the API configuration.
-func loadAndValidateConfig() (*config.Config, error) {
+// loadAndValidateConfig loads and validates the API configuration, with the
+// flags cmd was given applied over it.
+func loadAndValidateConfig(cmd *cobra.Command) (*config.Config, error) {
 	cfg, err := config.Load(getConfigFilePath())
 	if err != nil {
 		return nil, fmt.Errorf("error loading config: %w", err)
 	}
 
 	// Override API configuration from command line flags
-	if apiHost != "" {
+	if cmd.Flags().Changed("host") {
 		cfg.API.Host = apiHost
 	}
-	if apiPort > 0 {
+	if cmd.Flags().Changed("port") {
 		cfg.API.Port = apiPort
 	}
 
@@ -153,7 +178,7 @@ func printAPIEndpoints() {
 	}
 }
 
-func runAPIServer(_ *cobra.Command, _ []string) error {
+func runAPIServer(cmd *cobra.Command, _ []string) error {
 	logger := logging.Default()
 
 	if verbose {
@@ -161,7 +186,7 @@ func runAPIServer(_ *cobra.Command, _ []string) error {
 	}
 
 	// Load and validate configuration
-	cfg, err := loadAndValidateConfig()
+	cfg, err := loadAndValidateConfig(cmd)
 	if err != nil {
 		return err
 	}
