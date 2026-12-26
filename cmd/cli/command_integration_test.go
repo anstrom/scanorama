@@ -1,14 +1,12 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -486,62 +484,6 @@ logging:
 		assert.NoError(t, err)
 		assert.Equal(t, "flag-config-host", viper.GetString("database.host"))
 		assert.Equal(t, 5434, viper.GetInt("database.port"))
-	})
-
-	t.Run("verbose_flag_simulation", func(t *testing.T) {
-		// Test verbose flag behavior
-		// In a real scenario, this would affect logging level
-		verbose := true
-		assert.True(t, verbose) // Simulate verbose flag being set
-
-		// Test that verbose flag affects behavior
-		if verbose {
-			// In real implementation, this would set log level to debug
-			expectedLogLevel := "debug"
-			assert.Equal(t, "debug", expectedLogLevel)
-		}
-	})
-}
-
-func TestCommandTimeoutHandling(t *testing.T) {
-	t.Run("context_timeout_simulation", func(t *testing.T) {
-		// Test timeout handling in commands
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		defer cancel()
-
-		// Simulate a long-running operation
-		select {
-		case <-time.After(200 * time.Millisecond):
-			t.Error("Operation should have timed out")
-		case <-ctx.Done():
-			assert.Error(t, ctx.Err())
-			assert.Contains(t, ctx.Err().Error(), "deadline exceeded")
-		}
-	})
-
-	t.Run("graceful_shutdown_simulation", func(t *testing.T) {
-		// Test graceful shutdown behavior
-		shutdownTimeout := 5 * time.Second
-		assert.Equal(t, 5*time.Second, shutdownTimeout)
-
-		// Simulate shutdown context
-		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
-
-		// Simulate quick shutdown
-		shutdownComplete := make(chan bool, 1)
-		go func() {
-			time.Sleep(10 * time.Millisecond) // Quick shutdown
-			shutdownComplete <- true
-		}()
-
-		select {
-		case <-shutdownComplete:
-			// Shutdown completed successfully
-			assert.True(t, true)
-		case <-ctx.Done():
-			t.Error("Shutdown should have completed before timeout")
-		}
 	})
 }
 

@@ -17,12 +17,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -32,9 +32,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	zcrypto_tls "github.com/zmap/zcrypto/tls"
-	zgrabhttp_lib "github.com/zmap/zgrab2/lib/http"
-	zgrabhttp "github.com/zmap/zgrab2/modules/http"
 	gossh "golang.org/x/crypto/ssh"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -754,24 +751,6 @@ func TestGrabOne_HTTPService_TriesHTTP(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── storeZGrabHTTPBanner ──────────────────────────────────────────────────────
-
-// TestStoreZGrabHTTPBanner_NilResponse verifies that storeZGrabHTTPBanner
-// returns immediately without a DB call when the response is nil.
-func TestStoreZGrabHTTPBanner_NilResponse(t *testing.T) {
-	database, mock := newBannerMockDB(t)
-	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
-
-	// The HTTPS server response must be non-nil at the Results level
-	// but the embedded Response field is nil.
-	results := &zgrabhttp.Results{Response: nil}
-	g.storeZGrabHTTPBanner(context.Background(), BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}, 443, results)
-
-	// No INSERT expected.
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 // TestGrabOne_SSHService_FallsBackToPlain verifies that grabOne falls back to
 // grabPlain when the port speaks SSH protocol but grabZGrabSSH fails because
 // the target is not actually an SSH server (plain TCP, not SSH handshake).
@@ -944,192 +923,123 @@ func TestGrabOne_UnknownService_CapExceeded(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── storeZGrabHTTPBanner — response variants ──────────────────────────────────
+// TestEnrichHosts_WithTCPTarget exercises EnrichHosts end-to-end against a TCP
+// server (kept under !race because EnrichHosts may invoke zgrab2 probes).
+func TestEnrichHosts_WithTCPTarget(t *testing.T) {
+	addr := startTCPServer(t, "220 FTP Server (vsftpd)\r\n")
+	host, portStr, err := net.SplitHostPort(addr)
+	require.NoError(t, err)
 
-// UpsertHTTPPortData args: id, host_id, port, protocol, raw_banner, service,
-// version, http_status_code, http_redirect, http_response_headers, http_title, scanned_at.
-// ($1 through $12 — see repository_banners.go:UpsertHTTPPortData)
+	var port int
+	parsePort(portStr, &port)
 
-// TestStoreZGrabHTTPBanner_HTTP200 verifies that a plain-HTTP 200 response
-// stores service="http" and http_status_code=200.
-func TestStoreZGrabHTTPBanner_HTTP200(t *testing.T) {
+	hostID := uuid.New()
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
+	expectTLSDataLookup(mock, false, false)
 
-	svc := "http"
-	sc := int16(200)
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			80,               // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service: "http"
-			(*string)(nil),   // version: nil (no Server header)
-			&sc,              // http_status_code: 200
-			(*string)(nil),   // http_redirect
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
-		).WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	resp := &zgrabhttp_lib.Response{
-		StatusCode: 200,
-		Header:     zgrabhttp_lib.Header{},
-	}
-	results := &zgrabhttp.Results{Response: resp}
-	g.storeZGrabHTTPBanner(context.Background(), BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}, 80, results)
+	targets := []BannerTarget{{HostID: hostID, IP: host, Ports: []PortInfo{{Number: port}}}}
+	g.EnrichHosts(context.Background(), targets)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestStoreZGrabHTTPBanner_UnfollowedRedirect verifies that when the stored
-// response is a redirect that wasn't followed, http_redirect holds where the
-// Location header points, not the URL that sent the redirect.
-func TestStoreZGrabHTTPBanner_UnfollowedRedirect(t *testing.T) {
-	database, mock := newBannerMockDB(t)
-	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
-
-	svc := "http"
-	sc := int16(http.StatusFound)
-	redirect := "https://router.local/login"
-	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			80,               // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service
-			(*string)(nil),   // version
-			&sc,              // http_status_code: 302
-			&redirect,        // http_redirect: the Location target
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
-		).WillReturnResult(sqlmock.NewResult(1, 1))
-
-	reqURL, err := url.Parse("http://10.0.0.5:80/")
-	require.NoError(t, err)
-	resp := &zgrabhttp_lib.Response{
-		StatusCode: http.StatusFound,
-		Header:     zgrabhttp_lib.Header{"Location": []string{"https://router.local/login"}},
-		Request:    &zgrabhttp_lib.Request{URL: reqURL},
+// TestGrabOne_FailedReplacementStoresNoBanner verifies that the new banner of a
+// port without TLS is not stored when its certificate could not be deleted, and
+// that the delete is undone when the banner could not be stored.
+func TestGrabOne_FailedReplacementStoresNoBanner(t *testing.T) {
+	lost := errors.New("connection lost")
+	failDelete := func(mock sqlmock.Sqlmock) {
+		mock.ExpectExec("DELETE FROM certificates").WillReturnError(lost)
 	}
-	results := &zgrabhttp.Results{RedirectResponseChain: []*zgrabhttp_lib.Response{resp}}
-	keepLastRedirectResponse(results)
-	g.storeZGrabHTTPBanner(context.Background(), BannerTarget{HostID: uuid.New(), IP: "10.0.0.5"}, 80, results)
+	failUpsert := func(mock sqlmock.Sqlmock) {
+		mock.ExpectExec("DELETE FROM certificates").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery("FROM certificates").WillReturnRows(sqlmock.NewRows([]string{"newer"}).AddRow(false))
+		mock.ExpectExec("UPDATE port_banners").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("INSERT INTO port_banners").WillReturnError(lost)
+	}
+	for _, tc := range []struct {
+		name, service string
+		start         func(*testing.T) string
+		fail          func(sqlmock.Sqlmock)
+	}{
+		{"HTTP, delete fails", serviceHTTP, startHTTPServer, failDelete},
+		{"HTTP, upsert fails", serviceHTTP, startHTTPServer, failUpsert},
+		{"SSH, delete fails", serviceSSH, startSSHServer, failDelete},
+		{"SSH, upsert fails", serviceSSH, startSSHServer, failUpsert},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, port := splitAddr(t, tc.start(t))
+			database, mock := newBannerMockDB(t)
+			var logs bytes.Buffer
+			g := NewBannerGrabber(db.NewBannerRepository(database), slog.New(slog.NewTextHandler(&logs, nil)), "")
+			expectTLSDataLookup(mock, true, true)
+			mock.ExpectBegin()
+			mock.ExpectQuery("FROM enrichment_host").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
+			tc.fail(mock)
+			mock.ExpectRollback()
+
+			g.grabOne(context.Background(), BannerTarget{HostID: uuid.New(), IP: host},
+				PortInfo{Number: port, Service: tc.service})
+
+			require.NoError(t, mock.ExpectationsWereMet())
+			assert.Contains(t, logs.String(), "failed to replace the TLS data")
+			// sqlmock rejects an unexpected INSERT, which the grabber would log.
+			assert.NotContains(t, logs.String(), "failed to store")
+		})
+	}
+}
+
+// A port with no known service that speaks neither HTTP nor SSH ends in the
+// plain grab, which dials the joined address: on IPv6 it needs brackets.
+func TestProbeUnknown_PlainBannerOverIPv6(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = c.Write([]byte("220 mail.example.com ESMTP\r\n"))
+			}(conn)
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	database, mock := newBannerMockDB(t)
+	mock.ExpectExec("INSERT INTO port_banners").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec("INSERT INTO port_banners .*extended_probe_done").WillReturnResult(sqlmock.NewResult(1, 1))
+	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
+
+	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port, tlsData{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestRedirectTarget_RelativeLocation verifies a relative Location header is
-// resolved against the request URL.
-func TestRedirectTarget_RelativeLocation(t *testing.T) {
-	reqURL, err := url.Parse("http://10.0.0.5:8080/admin/")
-	require.NoError(t, err)
-	resp := &zgrabhttp_lib.Response{
-		StatusCode: http.StatusMovedPermanently,
-		Header:     zgrabhttp_lib.Header{"Location": []string{"login"}},
-		Request:    &zgrabhttp_lib.Request{URL: reqURL},
-	}
-	require.Equal(t, "http://10.0.0.5:8080/admin/login", redirectTarget(resp))
-}
+// TestGrabTLSPort_FallsBackToPlain verifies that a target which speaks plain
+// TCP, not TLS, falls back to a plain grab that stores the raw banner.
+func TestGrabTLSPort_FallsBackToPlain(t *testing.T) {
+	addr := startTCPServer(t, "NOT-TLS-BANNER\r\n")
+	host, port := splitAddr(t, addr)
 
-// TestRedirectTarget_FinalResponse verifies a non-redirect response yields the
-// URL of its own request, ignoring any Location header.
-func TestRedirectTarget_FinalResponse(t *testing.T) {
-	reqURL, err := url.Parse("https://10.0.0.5/home")
-	require.NoError(t, err)
-	resp := &zgrabhttp_lib.Response{
-		StatusCode: http.StatusOK,
-		Header:     zgrabhttp_lib.Header{"Location": []string{"/elsewhere"}},
-		Request:    &zgrabhttp_lib.Request{URL: reqURL},
-	}
-	require.Equal(t, "https://10.0.0.5/home", redirectTarget(resp))
-}
-
-// TestStoreZGrabHTTPBanner_HTTPS verifies that service="https" is stored when
-// resp.TLS is non-nil (HTTPS connection detected).
-func TestStoreZGrabHTTPBanner_HTTPS(t *testing.T) {
 	database, mock := newBannerMockDB(t)
-	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
-
-	svc := "https"
-	sc := int16(200)
+	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			443,              // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service: "https" (TLS detected)
-			(*string)(nil),   // version
-			&sc,              // http_status_code: 200
-			(*string)(nil),   // http_redirect
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
-		).WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	resp := &zgrabhttp_lib.Response{
-		StatusCode: 200,
-		Header:     zgrabhttp_lib.Header{},
-		TLS:        &zcrypto_tls.ConnectionState{},
-	}
-	results := &zgrabhttp.Results{Response: resp}
-
-	target := BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}
-	g.storeZGrabHTTPBanner(context.Background(), target, 443, results)
-
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// TestStoreZGrabHTTPBanner_ServerHeader verifies that the Server response
-// header is stored as the banner Version field.
-func TestStoreZGrabHTTPBanner_ServerHeader(t *testing.T) {
-	database, mock := newBannerMockDB(t)
-	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
-
-	svc := "http"
-	sc := int16(200)
-	ver := "nginx/1.24.0"
-	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			80,               // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service: "http"
-			&ver,             // version: "nginx/1.24.0" (from Server header)
-			&sc,              // http_status_code: 200
-			(*string)(nil),   // http_redirect
-			sqlmock.AnyArg(), // http_response_headers (includes Server)
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
-		).WillReturnResult(sqlmock.NewResult(1, 1))
-
-	hdr := zgrabhttp_lib.Header{}
-	hdr.Set("Server", "nginx/1.24.0")
-	resp := &zgrabhttp_lib.Response{
-		StatusCode: 200,
-		Header:     hdr,
-	}
-	results := &zgrabhttp.Results{Response: resp}
-
-	target := BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}
-	g.storeZGrabHTTPBanner(context.Background(), target, 80, results)
+	g.grabTLSPort(context.Background(), &plainGrab{
+		target: BannerTarget{HostID: uuid.New(), IP: host}, port: PortInfo{Number: port}, addr: addr,
+	})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }

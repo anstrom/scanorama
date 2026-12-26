@@ -892,55 +892,6 @@ func TestCommonHandlers_EdgeCases(t *testing.T) {
 	})
 }
 
-// Helper function tests.
-func TestHelperFunctions(t *testing.T) {
-	t.Run("pagination offset calculation", func(t *testing.T) {
-		testCases := []struct {
-			page     int
-			pageSize int
-			expected int
-		}{
-			{1, 10, 0},
-			{2, 10, 10},
-			{3, 20, 40},
-			{10, 5, 45},
-		}
-
-		for _, tc := range testCases {
-			offset := (tc.page - 1) * tc.pageSize
-			assert.Equal(t, tc.expected, offset)
-		}
-	})
-}
-
-func TestCommonHandlers_TypeSafety(t *testing.T) {
-	t.Run("pagination params type", func(t *testing.T) {
-		params := PaginationParams{
-			Page:     1,
-			PageSize: 50,
-			Offset:   0,
-		}
-
-		assert.IsType(t, int(0), params.Page)
-		assert.IsType(t, int(0), params.PageSize)
-		assert.IsType(t, int(0), params.Offset)
-	})
-
-	t.Run("error response type", func(t *testing.T) {
-		response := ErrorResponse{
-			Error:     "Test Error",
-			Message:   "Test Message",
-			Timestamp: time.Now(),
-			RequestID: "test-req",
-		}
-
-		assert.IsType(t, string(""), response.Error)
-		assert.IsType(t, string(""), response.Message)
-		assert.IsType(t, time.Time{}, response.Timestamp)
-		assert.IsType(t, string(""), response.RequestID)
-	})
-}
-
 func TestHandleDatabaseError_LogsDatabaseValidationErrors(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Integration tests for web UI sessions against PostgreSQL (skipped in short
 // mode or when no test database is available).
 package auth

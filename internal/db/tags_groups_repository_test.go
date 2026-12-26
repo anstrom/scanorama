@@ -1,3 +1,5 @@
+//go:build integration
+
 // Package db provides integration tests for host-tag and host-group repository
 // operations. These tests require a running Postgres instance; they are
 // skipped automatically in short mode (or when no database is reachable).

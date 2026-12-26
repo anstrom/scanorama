@@ -316,71 +316,38 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "missing database host",
-			config: &Config{
-				Database: db.Config{
-					Port:            5432,
-					Database:        "testdb",
-					Username:        "testuser",
-					Password:        "testpass",
-					SSLMode:         "disable",
-					MaxOpenConns:    10,
-					MaxIdleConns:    5,
-					ConnMaxLifetime: 5 * time.Minute,
-					ConnMaxIdleTime: 5 * time.Minute,
-				},
-			},
+			config: func() *Config {
+				c := Default()
+				c.Database.Host = ""
+				return c
+			}(),
 			wantErr: true,
 		},
 		{
 			name: "invalid database port",
-			config: &Config{
-				Database: db.Config{
-					Host:            "localhost",
-					Port:            0,
-					Database:        "testdb",
-					Username:        "testuser",
-					Password:        "testpass",
-					SSLMode:         "disable",
-					MaxOpenConns:    10,
-					MaxIdleConns:    5,
-					ConnMaxLifetime: 5 * time.Minute,
-					ConnMaxIdleTime: 5 * time.Minute,
-				},
-			},
+			config: func() *Config {
+				c := Default()
+				c.Database.Port = 0
+				return c
+			}(),
 			wantErr: true,
 		},
 		{
 			name: "missing database name",
-			config: &Config{
-				Database: db.Config{
-					Host:            "localhost",
-					Port:            5432,
-					Database:        "testdb",
-					Username:        "testuser",
-					SSLMode:         "disable",
-					MaxOpenConns:    10,
-					MaxIdleConns:    5,
-					ConnMaxLifetime: 5 * time.Minute,
-					ConnMaxIdleTime: 5 * time.Minute,
-				},
-			},
+			config: func() *Config {
+				c := Default()
+				c.Database.Database = ""
+				return c
+			}(),
 			wantErr: true,
 		},
 		{
 			name: "missing database user",
-			config: &Config{
-				Database: db.Config{
-					Host:            "localhost",
-					Port:            5432,
-					Username:        "testuser",
-					Password:        "testpass",
-					SSLMode:         "disable",
-					MaxOpenConns:    10,
-					MaxIdleConns:    5,
-					ConnMaxLifetime: 5 * time.Minute,
-					ConnMaxIdleTime: 5 * time.Minute,
-				},
-			},
+			config: func() *Config {
+				c := Default()
+				c.Database.Username = ""
+				return c
+			}(),
 			wantErr: true,
 		},
 	}

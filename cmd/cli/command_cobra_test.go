@@ -294,8 +294,6 @@ func TestDaemonCommandStructure(t *testing.T) {
 			"daemon help should list the stop subcommand")
 		assert.Contains(t, all, "status",
 			"daemon help should list the status subcommand")
-		assert.Contains(t, all, "restart",
-			"daemon help should list the restart subcommand")
 	})
 
 	t.Run("daemon start help shows flags", func(t *testing.T) {

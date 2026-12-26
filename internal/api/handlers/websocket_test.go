@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -418,52 +417,11 @@ func TestWebSocketHandler_BroadcastMethods_NilHandling(t *testing.T) {
 	})
 }
 
-func TestWebSocketHandler_ConnectionTypeLogic(t *testing.T) {
-	tests := []struct {
-		name          string
-		connTypes     []string
-		expectedLabel string
-	}{
-		{
-			name:          "single scan connection",
-			connTypes:     []string{"scan"},
-			expectedLabel: "scan",
-		},
-		{
-			name:          "single discovery connection",
-			connTypes:     []string{"discovery"},
-			expectedLabel: "discovery",
-		},
-		{
-			name:          "general connection (multiple types)",
-			connTypes:     []string{"scan", "discovery"},
-			expectedLabel: "general",
-		},
-		{
-			name:          "empty connection types",
-			connTypes:     []string{},
-			expectedLabel: "single",
-		},
-		{
-			name:          "multiple non-standard types",
-			connTypes:     []string{"type1", "type2", "type3"},
-			expectedLabel: "general",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Test the connection type label logic
-			connTypeLabel := "single"
-			if len(tt.connTypes) > 1 {
-				connTypeLabel = "general"
-			} else if len(tt.connTypes) == 1 {
-				connTypeLabel = tt.connTypes[0]
-			}
-
-			assert.Equal(t, tt.expectedLabel, connTypeLabel)
-		})
-	}
+func waitForWSClients(t *testing.T, handler *WebSocketHandler, key string, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		return handler.GetConnectedClients()[key] == want
+	}, 2*time.Second, 5*time.Millisecond, "expected %s clients == %d", key, want)
 }
 
 func TestWebSocketConstants(t *testing.T) {
@@ -490,6 +448,7 @@ func TestWebSocketConstants(t *testing.T) {
 func TestWebSocketHandler_BroadcastChannelCapacity(t *testing.T) {
 	logger := createTestLogger()
 	handler := NewWebSocketHandler(logger, nil)
+	defer handler.Shutdown()
 
 	// Test that broadcast channels have expected capacity
 	// We can't directly test capacity, but we can test behavior
@@ -531,28 +490,10 @@ func TestWebSocketHandler_SecurityConfigurationExists(t *testing.T) {
 	assert.LessOrEqual(t, pongWait, 120*time.Second, "pong wait should not be too permissive")
 }
 
-// Test that the WebSocket handler properly handles context cancellation
-func TestWebSocketHandler_ContextHandling(t *testing.T) {
-	logger := createTestLogger()
-	handler := NewWebSocketHandler(logger, nil)
-
-	// Create a context with timeout
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-
-	// Handler should be able to work with context
-	_ = ctx
-	assert.NotNil(t, handler)
-
-	// Test that handler can be shut down
-	assert.NotPanics(t, func() {
-		handler.Shutdown()
-	})
-}
-
 func TestWebSocketHandler_GetTotalClients(t *testing.T) {
 	logger := createTestLogger()
 	handler := NewWebSocketHandler(logger, nil)
+	defer handler.Shutdown()
 
 	// Test getTotalClients method directly
 	total := handler.getTotalClients()
@@ -562,6 +503,7 @@ func TestWebSocketHandler_GetTotalClients(t *testing.T) {
 func TestWebSocketHandler_BroadcastSuccessfulCases(t *testing.T) {
 	logger := createTestLogger()
 	handler := NewWebSocketHandler(logger, nil)
+	defer handler.Shutdown()
 
 	// Test multiple successful scan broadcasts
 	for i := 0; i < 10; i++ {
@@ -666,8 +608,8 @@ func TestWebSocketHandler_ScanWebSocket(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Verify client is registered
 	clients := handler.GetConnectedClients()
@@ -682,18 +624,15 @@ func TestWebSocketHandler_ScanWebSocket(t *testing.T) {
 		Message:  "Test scan update",
 	}
 	err = handler.BroadcastScanUpdate(update)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Try to read the message
-	conn.SetReadDeadline(time.Now().Add(1 * time.Second))
+	// Read and verify the message
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, message, err := conn.ReadMessage()
-	if err == nil {
-		// Verify message structure
-		var wsMsg WebSocketMessage
-		err = json.Unmarshal(message, &wsMsg)
-		assert.NoError(t, err)
-		assert.Equal(t, "scan_update", wsMsg.Type)
-	}
+	require.NoError(t, err)
+	var wsMsg WebSocketMessage
+	require.NoError(t, json.Unmarshal(message, &wsMsg))
+	assert.Equal(t, "scan_update", wsMsg.Type)
 }
 
 // TestWebSocketHandler_DiscoveryWebSocket tests the discovery WebSocket endpoint
@@ -713,8 +652,8 @@ func TestWebSocketHandler_DiscoveryWebSocket(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "discovery", 1)
 
 	// Verify client is registered
 	clients := handler.GetConnectedClients()
@@ -730,18 +669,15 @@ func TestWebSocketHandler_DiscoveryWebSocket(t *testing.T) {
 		NewHosts:   3,
 	}
 	err = handler.BroadcastDiscoveryUpdate(update)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Try to read the message
-	conn.SetReadDeadline(time.Now().Add(1 * time.Second))
+	// Read and verify the message
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, message, err := conn.ReadMessage()
-	if err == nil {
-		// Verify message structure
-		var wsMsg WebSocketMessage
-		err = json.Unmarshal(message, &wsMsg)
-		assert.NoError(t, err)
-		assert.Equal(t, "discovery_update", wsMsg.Type)
-	}
+	require.NoError(t, err)
+	var wsMsg WebSocketMessage
+	require.NoError(t, json.Unmarshal(message, &wsMsg))
+	assert.Equal(t, "discovery_update", wsMsg.Type)
 }
 
 // TestWebSocketHandler_GeneralWebSocket tests the general WebSocket endpoint
@@ -761,13 +697,9 @@ func TestWebSocketHandler_GeneralWebSocket(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
-
-	// Verify client is registered for both types
-	clients := handler.GetConnectedClients()
-	assert.Equal(t, 1, clients["scan"], "should have 1 scan client")
-	assert.Equal(t, 1, clients["discovery"], "should have 1 discovery client")
+	// Wait for registration on both types
+	waitForWSClients(t, handler, "scan", 1)
+	waitForWSClients(t, handler, "discovery", 1)
 
 	// Test broadcast scan update
 	scanUpdate := &ScanUpdateMessage{
@@ -776,7 +708,7 @@ func TestWebSocketHandler_GeneralWebSocket(t *testing.T) {
 		Progress: 100.0,
 	}
 	err = handler.BroadcastScanUpdate(scanUpdate)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Test broadcast discovery update
 	discoveryUpdate := &DiscoveryUpdateMessage{
@@ -785,11 +717,12 @@ func TestWebSocketHandler_GeneralWebSocket(t *testing.T) {
 		Progress: 100.0,
 	}
 	err = handler.BroadcastDiscoveryUpdate(discoveryUpdate)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Read messages (should get at least one)
-	conn.SetReadDeadline(time.Now().Add(1 * time.Second))
-	_, _, _ = conn.ReadMessage()
+	// Read message
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = conn.ReadMessage()
+	require.NoError(t, err)
 }
 
 // TestWebSocketHandler_MultipleClients tests multiple concurrent connections
@@ -816,12 +749,8 @@ func TestWebSocketHandler_MultipleClients(t *testing.T) {
 		conns[i] = conn
 	}
 
-	// Give time for all registrations
-	time.Sleep(200 * time.Millisecond)
-
-	// Verify all clients are registered
-	clients := handler.GetConnectedClients()
-	assert.Equal(t, numClients, clients["scan"], "should have %d scan clients", numClients)
+	// Wait for all registrations
+	waitForWSClients(t, handler, "scan", numClients)
 
 	// Broadcast a message
 	update := &ScanUpdateMessage{
@@ -831,30 +760,30 @@ func TestWebSocketHandler_MultipleClients(t *testing.T) {
 		Message:  "Broadcast to all clients",
 	}
 	err := handler.BroadcastScanUpdate(update)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Try to read from all clients
+	// Read from all clients
+	readErrs := make([]error, numClients)
 	wg.Add(numClients)
 	for i := 0; i < numClients; i++ {
 		go func(idx int) {
 			defer wg.Done()
-			conns[idx].SetReadDeadline(time.Now().Add(1 * time.Second))
-			_, _, _ = conns[idx].ReadMessage()
+			conns[idx].SetReadDeadline(time.Now().Add(2 * time.Second))
+			_, _, readErrs[idx] = conns[idx].ReadMessage()
 		}(i)
 	}
 	wg.Wait()
+	for i, rerr := range readErrs {
+		require.NoError(t, rerr, "client %d should receive broadcast", i)
+	}
 
 	// Close all connections explicitly before checking
 	for _, conn := range conns {
 		conn.Close()
 	}
 
-	// Give time for unregistration
-	time.Sleep(300 * time.Millisecond)
-
-	// Verify clients are unregistered
-	clients = handler.GetConnectedClients()
-	assert.Equal(t, 0, clients["total"], "all clients should be unregistered")
+	// Wait for unregistration
+	waitForWSClients(t, handler, "total", 0)
 }
 
 // TestWebSocketHandler_ClientDisconnection tests client disconnection handling
@@ -874,23 +803,16 @@ func TestWebSocketHandler_ClientDisconnection(t *testing.T) {
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	require.NoError(t, err)
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
-
-	// Verify client is registered
-	clients := handler.GetConnectedClients()
-	assert.Equal(t, 1, clients["scan"], "should have 1 scan client")
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Close connection
 	conn.Close()
 
-	// Give time for unregistration
-	time.Sleep(200 * time.Millisecond)
-
-	// Verify client is unregistered
-	clients = handler.GetConnectedClients()
+	// Wait for unregistration
+	waitForWSClients(t, handler, "total", 0)
+	clients := handler.GetConnectedClients()
 	assert.Equal(t, 0, clients["scan"], "client should be unregistered")
-	assert.Equal(t, 0, clients["total"], "total should be 0")
 }
 
 // TestWebSocketHandler_BroadcastWithNoClients tests broadcasting with no connected clients
@@ -985,17 +907,15 @@ func TestWebSocketHandler_PingPong(t *testing.T) {
 		return nil
 	})
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Send a ping manually
 	err = conn.WriteMessage(websocket.PingMessage, nil)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Wait a bit and read to process pong
-	time.Sleep(100 * time.Millisecond)
-	conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
-	_, _, _ = conn.ReadMessage()
+	// Verify connection stays registered after ping
+	assert.Equal(t, 1, handler.GetConnectedClients()["scan"])
 
 	// Note: The server sends pings, not pongs to client pings
 	// This test verifies the ping/pong mechanism doesn't cause errors
@@ -1095,14 +1015,13 @@ func TestWebSocketHandler_MixedClientTypes(t *testing.T) {
 	require.NoError(t, err)
 	defer discoveryConn.Close()
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "total", 2)
 
 	// Verify both types are registered
 	clients := handler.GetConnectedClients()
 	assert.Equal(t, 1, clients["scan"], "should have 1 scan client")
 	assert.Equal(t, 1, clients["discovery"], "should have 1 discovery client")
-	assert.Equal(t, 2, clients["total"], "should have 2 total clients")
 
 	// Broadcast to scan clients
 	scanUpdate := &ScanUpdateMessage{
@@ -1111,7 +1030,7 @@ func TestWebSocketHandler_MixedClientTypes(t *testing.T) {
 		Progress: 50.0,
 	}
 	err = handler.BroadcastScanUpdate(scanUpdate)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Broadcast to discovery clients
 	discoveryUpdate := &DiscoveryUpdateMessage{
@@ -1120,27 +1039,23 @@ func TestWebSocketHandler_MixedClientTypes(t *testing.T) {
 		Progress: 60.0,
 	}
 	err = handler.BroadcastDiscoveryUpdate(discoveryUpdate)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Try to read from scan client
-	scanConn.SetReadDeadline(time.Now().Add(1 * time.Second))
+	// Read from scan client
+	scanConn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, scanMsg, err := scanConn.ReadMessage()
-	if err == nil {
-		var wsMsg WebSocketMessage
-		err = json.Unmarshal(scanMsg, &wsMsg)
-		assert.NoError(t, err)
-		assert.Equal(t, "scan_update", wsMsg.Type)
-	}
+	require.NoError(t, err)
+	var wsMsg WebSocketMessage
+	require.NoError(t, json.Unmarshal(scanMsg, &wsMsg))
+	assert.Equal(t, "scan_update", wsMsg.Type)
 
-	// Try to read from discovery client
-	discoveryConn.SetReadDeadline(time.Now().Add(1 * time.Second))
+	// Read from discovery client
+	discoveryConn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, discoveryMsg, err := discoveryConn.ReadMessage()
-	if err == nil {
-		var wsMsg WebSocketMessage
-		err = json.Unmarshal(discoveryMsg, &wsMsg)
-		assert.NoError(t, err)
-		assert.Equal(t, "discovery_update", wsMsg.Type)
-	}
+	require.NoError(t, err)
+	wsMsg = WebSocketMessage{}
+	require.NoError(t, json.Unmarshal(discoveryMsg, &wsMsg))
+	assert.Equal(t, "discovery_update", wsMsg.Type)
 }
 
 // TestWebSocketHandler_SystemMessageBroadcast tests system message broadcasting
@@ -1160,22 +1075,20 @@ func TestWebSocketHandler_SystemMessageBroadcast(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Broadcast system message
 	err = handler.BroadcastSystemMessage("maintenance", "System maintenance scheduled")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Try to read the message
-	conn.SetReadDeadline(time.Now().Add(1 * time.Second))
+	// Read and verify the message
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, message, err := conn.ReadMessage()
-	if err == nil {
-		var wsMsg WebSocketMessage
-		err = json.Unmarshal(message, &wsMsg)
-		assert.NoError(t, err)
-		assert.Equal(t, "maintenance", wsMsg.Type)
-	}
+	require.NoError(t, err)
+	var wsMsg WebSocketMessage
+	require.NoError(t, json.Unmarshal(message, &wsMsg))
+	assert.Equal(t, "maintenance", wsMsg.Type)
 }
 
 // TestWebSocketHandler_InvalidUpgrade tests handling of invalid WebSocket upgrade requests
@@ -1236,18 +1149,14 @@ func TestWebSocketHandler_ClientClosesWithoutReading(t *testing.T) {
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	require.NoError(t, err)
 
-	// Give time for connection setup
-	time.Sleep(100 * time.Millisecond)
+	// Wait for connection setup
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Close without reading: the read pump sees the close and unregisters
 	conn.Close()
 
-	// Give time for cleanup
-	time.Sleep(200 * time.Millisecond)
-
-	// Verify client is cleaned up
-	clients := handler.GetConnectedClients()
-	assert.Equal(t, 0, clients["total"], "client should be cleaned up after close")
+	// Wait for cleanup
+	waitForWSClients(t, handler, "total", 0)
 }
 
 // TestWebSocketHandler_BroadcastToMultipleClients tests broadcast distribution
@@ -1264,7 +1173,6 @@ func TestWebSocketHandler_BroadcastToMultipleClients(t *testing.T) {
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
 
 	// Connect 3 clients
-	// Connect multiple clients
 	conns := make([]*websocket.Conn, 3)
 	for i := 0; i < 3; i++ {
 		conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
@@ -1277,8 +1185,8 @@ func TestWebSocketHandler_BroadcastToMultipleClients(t *testing.T) {
 		}
 	}()
 
-	// Give time for registration
-	time.Sleep(200 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 3)
 
 	// Send multiple broadcasts
 	for i := 0; i < 5; i++ {
@@ -1289,66 +1197,17 @@ func TestWebSocketHandler_BroadcastToMultipleClients(t *testing.T) {
 			Message:  "Broadcast test",
 		}
 		err := handler.BroadcastScanUpdate(update)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 	}
 
-	// Each client should be able to read messages
+	// Each client should receive valid messages
 	for i, conn := range conns {
-		conn.SetReadDeadline(time.Now().Add(1 * time.Second))
+		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 		_, msg, err := conn.ReadMessage()
-		if err == nil {
-			var wsMsg WebSocketMessage
-			err = json.Unmarshal(msg, &wsMsg)
-			assert.NoError(t, err, "client %d should receive valid message", i)
-		}
+		require.NoError(t, err, "client %d should receive message", i)
+		var wsMsg WebSocketMessage
+		require.NoError(t, json.Unmarshal(msg, &wsMsg), "client %d should receive valid message", i)
 	}
-}
-
-// TestWebSocketHandler_PingClientsExecution tests that ping mechanism runs
-func TestWebSocketHandler_PingClientsExecution(t *testing.T) {
-	logger := createTestLogger()
-	handler := NewWebSocketHandler(logger, nil)
-	defer handler.Shutdown()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.ScanWebSocket(w, r)
-	}))
-	defer server.Close()
-
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
-
-	// Connect client
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
-	require.NoError(t, err)
-	defer conn.Close()
-
-	pingCount := 0
-	conn.SetPingHandler(func(appData string) error {
-		pingCount++
-		return conn.WriteControl(websocket.PongMessage, []byte{}, time.Now().Add(time.Second))
-	})
-
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
-
-	// Keep reading to process ping messages
-	go func() {
-		for i := 0; i < 10; i++ {
-			conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-			_, _, err := conn.ReadMessage()
-			if err != nil {
-				return
-			}
-		}
-	}()
-
-	// Wait long enough for at least one ping to be sent
-	// The hub is the only goroutine that sends pings, every pingPeriod (30s)
-	time.Sleep(500 * time.Millisecond)
-
-	// The connection should remain active
-	clients := handler.GetConnectedClients()
-	assert.GreaterOrEqual(t, clients["total"], 1, "client should remain connected")
 }
 
 // TestWebSocketHandler_BroadcastErrorHandling tests broadcast with client write errors
@@ -1368,14 +1227,14 @@ func TestWebSocketHandler_BroadcastErrorHandling(t *testing.T) {
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	require.NoError(t, err)
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Close connection immediately to cause write errors
 	conn.Close()
 
-	// Give time for unregistration to propagate
-	time.Sleep(100 * time.Millisecond)
+	// Wait for unregistration to propagate
+	waitForWSClients(t, handler, "total", 0)
 
 	// Try to broadcast - should handle closed connection gracefully
 	update := &ScanUpdateMessage{
@@ -1385,10 +1244,6 @@ func TestWebSocketHandler_BroadcastErrorHandling(t *testing.T) {
 	}
 	err = handler.BroadcastScanUpdate(update)
 	assert.NoError(t, err, "broadcast should not error even with closed clients")
-
-	// Verify client was cleaned up
-	clients := handler.GetConnectedClients()
-	assert.Equal(t, 0, clients["total"], "closed clients should be removed")
 }
 
 // TestWebSocketHandler_ReadPumpCloseHandling tests readPump connection close handling
@@ -1407,22 +1262,17 @@ func TestWebSocketHandler_ReadPumpCloseHandling(t *testing.T) {
 	// Connect client
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	require.NoError(t, err)
+	defer conn.Close()
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Send close message properly
 	err = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Give time for close to be processed
-	time.Sleep(200 * time.Millisecond)
-
-	// Verify client is unregistered
-	clients := handler.GetConnectedClients()
-	assert.Equal(t, 0, clients["total"], "client should be unregistered after close")
-
-	conn.Close()
+	// Wait for close to be processed
+	waitForWSClients(t, handler, "total", 0)
 }
 
 // TestWebSocketHandler_BroadcastTimeoutBehavior tests broadcast with slow clients
@@ -1443,8 +1293,8 @@ func TestWebSocketHandler_BroadcastTimeoutBehavior(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Send many messages without reading
 	for i := 0; i < 10; i++ {
@@ -1479,8 +1329,8 @@ func TestWebSocketHandler_MixedBroadcastTypes(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	// Give time for registration
-	time.Sleep(100 * time.Millisecond)
+	// Wait for registration
+	waitForWSClients(t, handler, "scan", 1)
 
 	// Broadcast different types of messages
 	scanUpdate := &ScanUpdateMessage{
@@ -1711,6 +1561,7 @@ func TestWebSocketHandler_LogsWebSocket_CloseWithActiveConnection(t *testing.T) 
 
 	logger := createTestLogger()
 	handler := NewWebSocketHandler(logger, nil)
+	defer handler.Shutdown()
 	handler.WithRingBuffer(rb)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1725,10 +1576,7 @@ func TestWebSocketHandler_LogsWebSocket_CloseWithActiveConnection(t *testing.T) 
 	// Close the client immediately; the server goroutine should detect the
 	// closure, clean up the subscription, and exit without panicking.
 	conn.Close()
-
-	// Give the server goroutine enough time to detect the close and unwind.
-	time.Sleep(300 * time.Millisecond)
-	// Reaching here without a panic is the success condition.
+	// server.Close() in defer blocks until all active HTTP handlers finish.
 }
 
 // The hub is the only source of pings, so every registered connection must

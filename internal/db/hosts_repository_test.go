@@ -1,3 +1,5 @@
+//go:build integration
+
 package db
 
 import (
@@ -88,8 +90,7 @@ func dbEnvIntOrDefault(key string, def int) int {
 }
 
 // strPtr / intPtr — local test helpers.
-func strPtr(s string) *string { return &s }
-func intPtr(i int) *int       { return &i }
+func intPtr(i int) *int { return &i }
 
 // TestHostRepository_CreateOrUpdate_BasicInsert verifies that a minimal host
 // record can be inserted and then retrieved by IP address.

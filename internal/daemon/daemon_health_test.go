@@ -28,6 +28,7 @@ func TestReconnectDatabase_ContextCancelledDuringRetry(t *testing.T) {
 
 	d := newSilentDaemon(t)
 	d.ctx = ctx
+	d.reconnectBaseDelay = 20 * time.Millisecond
 	// Point at a host that will refuse connections immediately.
 	d.config = &config.Config{
 		Database: db.Config{
@@ -44,7 +45,7 @@ func TestReconnectDatabase_ContextCancelledDuringRetry(t *testing.T) {
 	// Cancel the context just after calling reconnectDatabase so that the
 	// second attempt's select picks ctx.Done().
 	go func() {
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(15 * time.Millisecond)
 		cancel()
 	}()
 
@@ -54,15 +55,14 @@ func TestReconnectDatabase_ContextCancelledDuringRetry(t *testing.T) {
 
 // TestReconnectDatabase_AllAttemptsExhausted verifies that reconnectDatabase
 // returns an error after exhausting all retries when the context stays alive
-// but every connection attempt fails.  We use a very short timeout so the
-// exponential-backoff sleeps are skipped via ctx.Done().
+// but every connection attempt fails.
 func TestReconnectDatabase_AllAttemptsExhausted(t *testing.T) {
-	// Give the test a hard deadline so it cannot hang.
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
 	d := newSilentDaemon(t)
 	d.ctx = ctx
+	d.reconnectBaseDelay = 5 * time.Millisecond
 	d.config = &config.Config{
 		Database: db.Config{
 			Host:     "127.0.0.1",
@@ -193,9 +193,9 @@ func TestReconnectDatabase_NilDatabaseSkipsClose(t *testing.T) {
 		},
 	})
 	d.database = nil // explicit nil so Close is not called
+	d.reconnectBaseDelay = 5 * time.Millisecond
 
-	// Short timeout so the test doesn't take 5 * retry cycles.
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	d.ctx = ctx
 
@@ -216,10 +216,11 @@ func TestReconnectDatabase_ContextCancelledOnSecondAttempt(t *testing.T) {
 			Database: "d",
 		},
 	})
+	d.reconnectBaseDelay = 50 * time.Millisecond
 
 	// Give enough time for attempt 1 to fail, then cancel so attempt 2
 	// hits the ctx.Done() select branch.
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer cancel()
 	d.ctx = ctx
 
@@ -247,8 +248,9 @@ func TestReconnectDatabase_NilDB_AllRetriesExhausted(t *testing.T) {
 		},
 	})
 	d.database = nil
+	d.reconnectBaseDelay = 5 * time.Millisecond
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	d.ctx = ctx
 

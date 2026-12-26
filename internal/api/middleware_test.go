@@ -135,13 +135,6 @@ func TestResponseWriter(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
-	t.Run("default status code is 200", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		rw := &responseWriter{ResponseWriter: rec, statusCode: 200}
-
-		assert.Equal(t, http.StatusOK, rw.statusCode)
-	})
-
 	t.Run("records the status the client gets when a second one is written", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		rw := wrapResponseWriter(rec)

@@ -151,11 +151,6 @@ func setupTestDB(t *testing.T) (database *db.DB, cleanup func()) {
 }
 
 func getEnvOrDefault(key, defaultValue string) string {
-	if val := context.Background().Value(key); val != nil {
-		if strVal, ok := val.(string); ok {
-			return strVal
-		}
-	}
 	if val, ok := os.LookupEnv(key); ok && val != "" {
 		return val
 	}

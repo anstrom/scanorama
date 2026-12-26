@@ -1,3 +1,5 @@
+//go:build integration
+
 // Package db — integration tests for SettingsRepository.
 // These tests require a running Postgres instance and will be skipped
 // automatically in short mode or when no database is reachable.

@@ -8,14 +8,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
 func TestBuiltinHandlers(t *testing.T) {
 	cfg := createTestConfig()
-	database := createTestDatabase()
-	database.On("Ping", mock.Anything).Return(nil)
 
 	server, err := New(cfg, nil)
 	require.NoError(t, err)

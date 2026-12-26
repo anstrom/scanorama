@@ -53,12 +53,6 @@ var uncomparableHash = testHash(BcryptCost, "!")
 
 var errUncomparable = errors.New("illegal base64 data")
 
-// otherKeyWithPrefixOf returns a different key with the same display prefix.
-func otherKeyWithPrefixOf(apiKey string) string {
-	const shared = len(APIKeyPrefix) + 1 + 8
-	return apiKey[:shared] + strings.Repeat("7", len(apiKey)-shared)
-}
-
 const (
 	lookupKeyA = "sk_aaaaaaaa222222222222222222222222"
 	lookupKeyB = "sk_bbbbbbbb222222222222222222222222"

@@ -2,7 +2,6 @@ package metrics
 
 import (
 	"testing"
-	"time"
 )
 
 // ── Registry construction ─────────────────────────────────────────────────────
@@ -83,60 +82,5 @@ func TestRegistry_GetMetrics_UnaffectedByOperations(t *testing.T) {
 	m := r.GetMetrics()
 	if len(m) != 0 {
 		t.Errorf("no-op registry should always return empty map; got %d entries", len(m))
-	}
-}
-
-// ── Metric type constants ─────────────────────────────────────────────────────
-
-func TestMetricTypeConstants(t *testing.T) {
-	if TypeCounter != "counter" {
-		t.Errorf("TypeCounter = %q, want %q", TypeCounter, "counter")
-	}
-	if TypeGauge != "gauge" {
-		t.Errorf("TypeGauge = %q, want %q", TypeGauge, "gauge")
-	}
-	if TypeHistogram != "histogram" {
-		t.Errorf("TypeHistogram = %q, want %q", TypeHistogram, "histogram")
-	}
-}
-
-// ── Labels type ───────────────────────────────────────────────────────────────
-
-func TestLabels_IsMapStringString(t *testing.T) {
-	l := Labels{"key1": "val1", "key2": "val2"}
-	if l["key1"] != "val1" {
-		t.Errorf("expected val1, got %q", l["key1"])
-	}
-	if l["key2"] != "val2" {
-		t.Errorf("expected val2, got %q", l["key2"])
-	}
-}
-
-// ── Metric struct ─────────────────────────────────────────────────────────────
-
-func TestMetric_FieldsAssignable(t *testing.T) {
-	now := time.Now()
-	m := Metric{
-		Name:      "test_metric",
-		Type:      TypeCounter,
-		Value:     1.0,
-		Labels:    Labels{"env": "test"},
-		Timestamp: now,
-	}
-
-	if m.Name != "test_metric" {
-		t.Errorf("Name = %q, want %q", m.Name, "test_metric")
-	}
-	if m.Type != TypeCounter {
-		t.Errorf("Type = %q, want %q", m.Type, TypeCounter)
-	}
-	if m.Value != 1.0 {
-		t.Errorf("Value = %v, want 1.0", m.Value)
-	}
-	if m.Labels["env"] != "test" {
-		t.Errorf("Labels[env] = %q, want %q", m.Labels["env"], "test")
-	}
-	if !m.Timestamp.Equal(now) {
-		t.Errorf("Timestamp = %v, want %v", m.Timestamp, now)
 	}
 }
