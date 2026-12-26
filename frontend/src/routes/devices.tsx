@@ -4,6 +4,7 @@ import { Button } from "../components/button";
 import { StatusBadge, Skeleton } from "../components";
 import { DeviceTypeBadge } from "../components/device-type-badge";
 import { deviceTypeForHosts } from "../lib/device-types";
+import { hostDisplayName } from "../lib/identity-sources";
 import { formatRelativeTime, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { getErrorMessage } from "../api/errors";
@@ -270,8 +271,8 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
                 <div key={h.id} className="flex items-center justify-between gap-2 py-1.5 border-b border-border/40 last:border-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="font-mono text-xs text-text-primary shrink-0">{h.ip_address}</span>
-                    {h.hostname && (
-                      <span className="text-xs text-text-muted truncate">{h.hostname}</span>
+                    {hostDisplayName(h) && (
+                      <span className="text-xs text-text-muted truncate">{hostDisplayName(h)}</span>
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

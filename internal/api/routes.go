@@ -101,7 +101,8 @@ func (s *Server) setupRoutes() {
 		services.NewGroupService(db.NewGroupRepository(s.database), s.logger), s.logger, s.metrics).
 		WithHostNames(d.hostNames)
 	deviceHandler := apihandlers.NewDeviceHandler(
-		services.NewDeviceService(db.NewDeviceRepository(s.database), s.logger), s.logger, s.metrics)
+		services.NewDeviceService(db.NewDeviceRepository(s.database), s.logger), s.logger, s.metrics).
+		WithHostNames(d.hostNames)
 	certHandler := apihandlers.NewCertificateHandler(d.bannerRepo, s.logger, s.metrics)
 	profileManager := profiles.NewManager(s.database)
 	smartScanSvc := s.newSmartScanService(profileManager)

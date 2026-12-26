@@ -108,6 +108,9 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		{"group members", func() map[string]viewHost {
 			return rows(object("/groups/"+group.String()+"/hosts"), "data", "ip_address")
 		}},
+		{"device", func() map[string]viewHost {
+			return rows(object("/devices/"+device.String()), "hosts", "ip_address")
+		}},
 	} {
 		t.Run(view.name, func(t *testing.T) { assert.Equal(t, want, view.rows()) })
 	}

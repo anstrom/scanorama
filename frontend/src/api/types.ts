@@ -3210,7 +3210,19 @@ export interface components {
              * @enum {string}
              */
             device_type_source?: "inferred" | "confirmed" | "manual";
+            /**
+             * @description DisplayName is the winning name chosen by the identity resolver, as in
+             *     the host list. A host without a usable name has its IP address here.
+             */
+            display_name?: string;
+            /**
+             * @description DisplayNameSource says where DisplayName came from; ip when the address
+             *     stands in for a name.
+             * @enum {string}
+             */
+            display_name_source?: "custom" | "manual" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "hostname" | "ip";
             first_seen?: string;
+            /** @description Hostname is the stored hostname, which may not be the display name. */
             hostname?: string;
             id?: string;
             ip_address?: string;
