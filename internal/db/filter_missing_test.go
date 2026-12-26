@@ -1,0 +1,106 @@
+package db
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	sqlmock "github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestFilterExpr_Missing(t *testing.T) {
+	for value, want := range map[string]string{
+		"os":          "COALESCE(NULLIF(h.os_family, ''), 'Unknown') = 'Unknown'",
+		"device_type": "COALESCE(h.device_type, 'unknown') = 'unknown'",
+		"mac":         "h.mac_address IS NULL",
+		"name":        "FALSE", // until WithNameless
+	} {
+		expr, err := ParseFilterExpr([]byte(`{"field":"missing","cmp":"is","value":"` + value + `"}`))
+		require.NoError(t, err)
+		sql, args, err := TranslateFilterExpr(expr, 1)
+		require.NoError(t, err)
+		assert.Equal(t, want, sql)
+		assert.Empty(t, args)
+	}
+
+	sql, _, err := TranslateFilterExpr(&FilterExpr{Field: "missing", Cmp: "is_not", Value: "mac"}, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "NOT (h.mac_address IS NULL)", sql)
+}
+
+func TestFilterExpr_MissingRejected(t *testing.T) {
+	for data, want := range map[string]string{
+		`{"field":"missing","cmp":"is","value":"vendor"}`:     `unknown missing value "vendor"`,
+		`{"field":"missing","cmp":"contains","value":"name"}`: "use is or is_not",
+		`{"field":"missing","value":"name"}`:                  "use is or is_not",
+	} {
+		_, err := ParseFilterExpr([]byte(data))
+		assert.ErrorContains(t, err, want)
+	}
+}
+
+func TestFilterExpr_KnowledgeScore(t *testing.T) {
+	sql, args, err := TranslateFilterExpr(
+		&FilterExpr{Field: "knowledge_score", Cmp: "between", Value: "25", Value2: "49"}, 3)
+	require.NoError(t, err)
+	assert.Equal(t, "h.knowledge_score::int BETWEEN $3 AND $4", sql)
+	assert.Equal(t, []any{25, 49}, args)
+}
+
+func TestFilterExpr_WithNameless(t *testing.T) {
+	expr := &FilterExpr{Op: "AND", Conditions: []FilterExpr{
+		{Field: "status", Cmp: "is", Value: "up"},
+		{Op: "OR", Conditions: []FilterExpr{{Field: "missing", Cmp: "is_not", Value: "name"}}},
+	}}
+	require.True(t, expr.NeedsNames())
+	assert.False(t, (*FilterExpr)(nil).NeedsNames())
+	assert.False(t, (&FilterExpr{Field: "missing", Cmp: "is", Value: "os"}).NeedsNames())
+
+	// Not resolved: "has a name" must match nothing rather than every host.
+	sql, _, err := TranslateFilterExpr(expr, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "(h.status = $1) AND ((FALSE))", sql)
+
+	ids := []uuid.UUID{uuid.New()}
+	sql, args, err := TranslateFilterExpr(expr.WithNameless(ids), 1)
+	require.NoError(t, err)
+	assert.Equal(t, "(h.status = $1) AND ((NOT (h.id = ANY($2::uuid[]))))", sql)
+	assert.Equal(t, []any{"up", pq.Array(ids)}, args)
+	assert.Nil(t, expr.Conditions[1].Conditions[0].nameless, "the original is left alone")
+
+	// No nameless hosts is an answer too, not an unresolved filter.
+	sql, _, err = TranslateFilterExpr(expr.WithNameless(nil), 1)
+	require.NoError(t, err)
+	assert.NotContains(t, sql, "FALSE")
+}
+
+var coverageColumns = []string{"total", "os", "type", "mac", "avg", "b0", "b25", "b50", "b75"}
+
+func TestHostCoverage(t *testing.T) {
+	database, mock := newMockDB(t)
+	mock.ExpectQuery(`SELECT COUNT\(\*\).+FROM hosts h WHERE h.status = \$1 AND \(h.mac_address IS NULL\)$`).
+		WithArgs("up").
+		WillReturnRows(sqlmock.NewRows(coverageColumns).AddRow(120, 30, 40, 120, 41.5, 50, 40, 20, 10))
+
+	got, err := NewHostRepository(database).HostCoverage(context.Background(), &HostFilters{
+		Status: "up", Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: "mac"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, &HostCoverage{
+		Total: 120, MissingOS: 30, MissingDeviceType: 40, MissingMAC: 120,
+		Score: KnowledgeScoreStats{Average: 41.5, Band0to25: 50, Band25to50: 40, Band50to75: 20, Band75to100: 10},
+	}, got)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHostCoverage_NilFiltersAndDBError(t *testing.T) {
+	database, mock := newMockDB(t)
+	mock.ExpectQuery(`FROM hosts h$`).WillReturnError(errors.New("boom"))
+	_, err := NewHostRepository(database).HostCoverage(context.Background(), nil)
+	require.Error(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

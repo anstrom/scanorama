@@ -4031,6 +4031,164 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/coverage": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Counts all hosts matching the filters, how many of them lack a name, OS, device type or\nMAC address, and how many fall in each knowledge score band. Takes the filters of GET /hosts.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Get host coverage",
+                "operationId": "getHostCoverage",
+                "parameters": [
+                    {
+                        "enum": [
+                            "up",
+                            "down",
+                            "unknown",
+                            "gone"
+                        ],
+                        "type": "string",
+                        "description": "Filter by status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "router",
+                            "switch",
+                            "access_point",
+                            "firewall",
+                            "server",
+                            "workstation",
+                            "laptop",
+                            "hypervisor",
+                            "nas",
+                            "printer",
+                            "camera",
+                            "phone",
+                            "tablet",
+                            "tv_media",
+                            "appliance",
+                            "climate",
+                            "energy",
+                            "iot",
+                            "smart_home",
+                            "game_console",
+                            "voip",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "Filter by device type; unknown includes unclassified hosts",
+                        "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "inferred",
+                            "confirmed",
+                            "manual",
+                            "unclassified"
+                        ],
+                        "type": "string",
+                        "description": "Filter by where the device type came from; unclassified selects hosts never classified",
+                        "name": "device_type_source",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "Only inferred hosts whose device type confidence is at most this value",
+                        "name": "max_confidence",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family",
+                        "name": "os",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by IP address or CIDR range",
+                        "name": "network",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Leave out hosts whose last known address another host holds",
+                        "name": "exclude_vacated",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Count slow hosts among the targets of a stored scan",
+                        "name": "slow_scan_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Count slow hosts among these comma-separated IPs, CIDRs or inventory names",
+                        "name": "slow_targets",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by vendor, case-insensitive substring",
+                        "name": "vendor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Structured filter expression, JSON-encoded",
+                        "name": "filter",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostCoverageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/device-type/reclassify": {
             "post": {
                 "security": [
@@ -13782,6 +13940,54 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 100
+                }
+            }
+        },
+        "handlers.HostCoverageResponse": {
+            "type": "object",
+            "properties": {
+                "avg_knowledge_score": {
+                    "description": "AvgKnowledgeScore is 0 when no host matches.",
+                    "type": "number"
+                },
+                "knowledge_score": {
+                    "description": "KnowledgeScore counts the matching hosts in each score band; the upper\nbound belongs to the next band, except 100.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.KnowledgeScoreDistribution"
+                        }
+                    ]
+                },
+                "missing": {
+                    "description": "Missing counts the matching hosts that lack each kind of data. The filter\n{\"field\":\"missing\",\"cmp\":\"is\",\"value\":\"\u003ckey\u003e\"} lists the hosts of a count.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.HostMissingCounts"
+                        }
+                    ]
+                },
+                "total": {
+                    "description": "Total is the number of matching hosts.",
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.HostMissingCounts": {
+            "type": "object",
+            "properties": {
+                "device_type": {
+                    "description": "DeviceType counts hosts that are unclassified or of type unknown.",
+                    "type": "integer"
+                },
+                "mac": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name counts hosts shown by their address because no usable name is known.",
+                    "type": "integer"
+                },
+                "os": {
+                    "type": "integer"
                 }
             }
         },

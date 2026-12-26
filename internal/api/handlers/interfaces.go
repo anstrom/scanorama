@@ -92,6 +92,7 @@ type DiscoveryStore interface {
 //go:generate go run go.uber.org/mock/mockgen -typed -destination mocks/mock_host_servicer.go -package mocks github.com/anstrom/scanorama/internal/api/handlers HostServicer
 type HostServicer interface {
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
+	HostCoverage(ctx context.Context, filters *db.HostFilters) (*db.HostCoverage, error)
 	ListHostIDsByName(ctx context.Context, filters *db.HostFilters) ([]uuid.UUID, error)
 	ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)

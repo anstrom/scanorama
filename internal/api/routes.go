@@ -312,6 +312,7 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 		services.NewContributionService(s.deps.hostRepo, s.deps.bannerRepo), s.authenticator.Enabled())).Methods("POST")
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
 	api.HandleFunc("/hosts/export", h.ExportHosts).Methods("GET")
+	api.HandleFunc("/hosts/coverage", h.GetHostCoverage).Methods("GET")
 	api.HandleFunc("/hosts", h.ListHosts).Methods("GET")
 	api.HandleFunc("/hosts", h.CreateHost).Methods("POST")
 	api.HandleFunc("/hosts", h.BulkDeleteHosts).Methods("DELETE")

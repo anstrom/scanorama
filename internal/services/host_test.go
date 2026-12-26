@@ -23,6 +23,7 @@ import (
 type mockHostRepo struct {
 	listHostsFn         func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	listHostNamesFn     func(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error)
+	hostCoverageFn      func(ctx context.Context, filters *db.HostFilters) (*db.HostCoverage, error)
 	listHostsByIDFn     func(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
 	createHostFn        func(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	getHostFn           func(ctx context.Context, id uuid.UUID) (*db.Host, error)
@@ -105,6 +106,10 @@ func (m *mockHostRepo) ListHosts(
 
 func (m *mockHostRepo) ListHostNames(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error) {
 	return m.listHostNamesFn(ctx, filters)
+}
+
+func (m *mockHostRepo) HostCoverage(ctx context.Context, filters *db.HostFilters) (*db.HostCoverage, error) {
+	return m.hostCoverageFn(ctx, filters)
 }
 
 func (m *mockHostRepo) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error) {

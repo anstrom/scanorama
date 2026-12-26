@@ -23,6 +23,8 @@ type fakeReclassifyRepo struct {
 	failing map[uuid.UUID]bool
 	block   chan struct{}
 	started chan struct{}
+	// listNames serves the hosts a filter on a missing name is resolved from.
+	listNames func(context.Context, *db.HostFilters) ([]*db.Host, error)
 
 	mu        sync.Mutex
 	filters   *db.HostFilters
@@ -34,6 +36,10 @@ func (f *fakeReclassifyRepo) ListReclassifiableHostIDs(
 ) ([]uuid.UUID, error) {
 	f.filters = filters
 	return f.ids, f.listErr
+}
+
+func (f *fakeReclassifyRepo) ListHostNames(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error) {
+	return f.listNames(ctx, filters)
 }
 
 func (f *fakeReclassifyRepo) RefreshDeviceType(ctx context.Context, id uuid.UUID) error {
