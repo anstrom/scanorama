@@ -814,7 +814,7 @@ func TestSaveDiscoveredHostsInNetwork_ReconcilesDisplacedReplacement(t *testing.
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(hostAID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$2::inet`).
+	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$1::inet`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(hostAID, ipNew, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -1136,6 +1136,39 @@ func TestSaveDiscoveredHosts_EmptyVendorAndZeroRTT(t *testing.T) {
 	err := engine.saveDiscoveredHosts(ctx, results)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// #1906: a response time below 1 ms is a measured one, not NULL, or a fast host
+// would be averaged over its slow answers only.
+func TestSaveDiscoveredHosts_ResponseTimeInMilliseconds(t *testing.T) {
+	const ip = "192.0.2.41"
+	for _, tt := range []struct {
+		measured time.Duration
+		want     any
+	}{
+		{0, nil},
+		{time.Microsecond, 1},
+		{400 * time.Microsecond, 1},
+		{time.Millisecond, 1},
+		{4900 * time.Microsecond, 4},
+	} {
+		t.Run(tt.measured.String(), func(t *testing.T) {
+			engine, mock := newEngine(t)
+			id := uuid.New()
+			mock.ExpectBegin()
+			mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ip).
+				WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(id, nil, false))
+			mock.ExpectExec(`UPDATE hosts SET`).WithArgs(id, "up", "ping", nil, nil, tt.want).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(`INSERT INTO host_ip_history`).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+
+			require.NoError(t, engine.saveDiscoveredHosts(context.Background(), []Result{
+				{IPAddress: net.ParseIP(ip), Status: "up", Method: "ping", ResponseTime: tt.measured},
+			}))
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 // ─── dnsScan ──────────────────────────────────────────────────────────────────

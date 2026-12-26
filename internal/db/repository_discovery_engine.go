@@ -38,6 +38,19 @@ func (h *DiscoveredHost) args() []any {
 	return []any{h.IPAddress, h.Status, h.Method, vendor, mac, rtt}
 }
 
+// responseTimeStatsSQL is the part of an UPDATE of hosts that records the
+// response time of a sighting, $6 as in DiscoveredHost.args. NULL leaves
+// everything as it is: LEAST and GREATEST ignore it. The average comes from the
+// sum and the count of the measured response times, not from discovery_count,
+// which also counts sightings without one, nor from the rounded average.
+const responseTimeStatsSQL = `response_time_ms = COALESCE($6::integer, response_time_ms),
+			response_time_min_ms = LEAST(response_time_min_ms, $6::integer),
+			response_time_max_ms = GREATEST(response_time_max_ms, $6::integer),
+			response_time_count = response_time_count + CASE WHEN $6::integer IS NULL THEN 0 ELSE 1 END,
+			response_time_sum_ms = response_time_sum_ms + COALESCE($6::integer, 0),
+			response_time_avg_ms = CASE WHEN $6::integer IS NULL THEN response_time_avg_ms
+				ELSE ROUND((response_time_sum_ms + $6::integer)::numeric / (response_time_count + 1)) END`
+
 // SaveDiscoveryJob inserts the job, or when it already exists and is still
 // running updates its status, completion time, host counts and error message.
 // A job that already ended (a user stopped it) is left as it is, so the
@@ -120,17 +133,7 @@ func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *Disco
 					mac_address = COALESCE($5::macaddr, mac_address),
 					mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 					timeout_count = 0,
-					response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN $6::integer ELSE response_time_ms END,
-					response_time_min_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN LEAST(COALESCE(response_time_min_ms, $6::integer), $6::integer)
-						ELSE response_time_min_ms END,
-					response_time_max_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN GREATEST(COALESCE(response_time_max_ms, $6::integer), $6::integer)
-						ELSE response_time_max_ms END,
-					response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN (COALESCE(response_time_avg_ms, 0) * COALESCE(discovery_count, 0) + $6::integer)
-						     / (COALESCE(discovery_count, 0) + 1)
-						ELSE response_time_avg_ms END
+					` + responseTimeStatsSQL + `
 				WHERE ip_address = $1 AND NOT ip_vacated`
 
 	_, err := r.db.ExecContext(ctx, updateQuery, h.args()...)
@@ -142,9 +145,11 @@ func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *Disco
 	insertQuery := `
 				INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
 				                   vendor, mac_address, mac_source,
-				                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
+				                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
+				                   response_time_count, response_time_sum_ms)
 				VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr,
-				        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6)`
+				        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6,
+				        CASE WHEN $6::integer IS NULL THEN 0 ELSE 1 END, COALESCE($6::integer, 0))`
 
 	_, err := r.db.ExecContext(ctx, insertQuery, h.args()...)
 	return err

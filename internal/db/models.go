@@ -400,6 +400,9 @@ type Host struct {
 	ResponseTimeMinMS *int       `db:"response_time_min_ms" json:"response_time_min_ms,omitempty"`
 	ResponseTimeMaxMS *int       `db:"response_time_max_ms" json:"response_time_max_ms,omitempty"`
 	ResponseTimeAvgMS *int       `db:"response_time_avg_ms" json:"response_time_avg_ms,omitempty"`
+	// The measured response times behind the average; see responseTimeStatsSQL.
+	ResponseTimeCount int   `db:"response_time_count" json:"-"`
+	ResponseTimeSumMS int64 `db:"response_time_sum_ms" json:"-"`
 	// ExcludeScheduledScans skips only scheduler-selected work.
 	ExcludeScheduledScans bool    `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
 	IsVIP                 bool    `db:"is_vip" json:"is_vip"`

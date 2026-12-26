@@ -646,6 +646,23 @@ func mergeHostChildTables(ctx context.Context, tx *sqlx.Tx, targetID, sourceID u
 	return nil
 }
 
+// mergedResponseTimesSQL is the part of the merge that combines the response
+// times of the target t and the source s. The latest one is that of the host
+// seen last, if it has one. The average is the mean of all counted ones; when
+// neither host has any, both averages are from before they were counted, and the
+// target keeps its own or takes the source's. LEAST and GREATEST ignore NULL.
+const mergedResponseTimesSQL = `response_time_ms = CASE WHEN s.last_seen > t.last_seen
+				THEN COALESCE(s.response_time_ms, t.response_time_ms)
+				ELSE COALESCE(t.response_time_ms, s.response_time_ms) END,
+			response_time_min_ms = LEAST(t.response_time_min_ms, s.response_time_min_ms),
+			response_time_max_ms = GREATEST(t.response_time_max_ms, s.response_time_max_ms),
+			response_time_count  = t.response_time_count + s.response_time_count,
+			response_time_sum_ms = t.response_time_sum_ms + s.response_time_sum_ms,
+			response_time_avg_ms = CASE WHEN t.response_time_count + s.response_time_count > 0
+				THEN ROUND((t.response_time_sum_ms + s.response_time_sum_ms)::numeric
+					/ (t.response_time_count + s.response_time_count))
+				ELSE COALESCE(t.response_time_avg_ms, s.response_time_avg_ms) END`
+
 func mergeHostScalarFields(
 	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow,
 ) error {
@@ -692,6 +709,7 @@ func mergeHostScalarFields(
 			first_seen      = LEAST(t.first_seen, s.first_seen),
 			last_seen       = GREATEST(t.last_seen, s.last_seen),
 			discovery_count = COALESCE(t.discovery_count, 0) + COALESCE(s.discovery_count, 0),
+			` + mergedResponseTimesSQL + `,
 			-- The OS and the device type each move as a whole.
 			os_family       = CASE WHEN s.os_wins THEN s.os_family ELSE t.os_family END,
 			os_name         = CASE WHEN s.os_wins THEN s.os_name ELSE t.os_name END,
