@@ -655,3 +655,37 @@ func BenchmarkIsValidAPIKeyFormat(b *testing.B) {
 		IsValidAPIKeyFormat(key)
 	}
 }
+
+func TestAPIKeyInfo_Status(t *testing.T) {
+	now := time.Now().UTC()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+
+	for _, tc := range []struct {
+		name      string
+		isActive  bool
+		expiresAt *time.Time
+		revokedAt *time.Time
+		want      string
+	}{
+		{"active without expiry", true, nil, nil, APIKeyStatusActive},
+		{"active before expiry", true, &future, nil, APIKeyStatusActive},
+		{"expired, not yet cleaned up", true, &past, nil, APIKeyStatusExpired},
+		{"expired and cleaned up", false, &past, nil, APIKeyStatusExpired},
+		{"revoked without expiry", false, nil, &now, APIKeyStatusRevoked},
+		{"revoked, expiry ahead", false, &future, &now, APIKeyStatusRevoked},
+		{"revoked, then expired", false, &past, &past, APIKeyStatusRevoked},
+		{"expired, then revoked", false, &past, &now, APIKeyStatusRevoked},
+		{"inactive without a reason", false, nil, nil, APIKeyStatusInactive},
+		{"inactive without a reason, expiry ahead", false, &future, nil, APIKeyStatusInactive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A write after the expiry must not change the status.
+			for _, updatedAt := range []time.Time{past.Add(-time.Hour), now} {
+				key := APIKeyInfo{
+					IsActive: tc.isActive, ExpiresAt: tc.expiresAt, RevokedAt: tc.revokedAt, UpdatedAt: updatedAt,
+				}
+				assert.Equal(t, tc.want, key.Status())
+			}
+		})
+	}
+}
