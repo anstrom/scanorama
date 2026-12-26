@@ -282,6 +282,12 @@ func (r *ScanJobRepository) RecordHostTiming(ctx context.Context, jobID, hostID 
 	return nil
 }
 
+// SkippedTarget is a scan target nmap rejected, as stored in scan_stats.
+type SkippedTarget struct {
+	Target string `json:"target" example:"nosuch.example"`
+	Reason string `json:"reason" example:"host name does not resolve"`
+}
+
 // Scan represents a scan configuration and execution state.
 type Scan struct {
 	ID           uuid.UUID              `json:"id" db:"id"`
@@ -319,6 +325,11 @@ type Scan struct {
 	// its stats; nil for a scan that has not finished or that predates the
 	// recording.
 	NmapVersion *string `json:"nmap_version,omitempty" db:"-"`
+	// SkippedTargets are the targets nmap rejected while it scanned the
+	// others, recorded in the scan's stats up to a limit; SkippedTargetCount
+	// counts all of them.
+	SkippedTargets     []SkippedTarget `json:"skipped_targets,omitempty" db:"-"`
+	SkippedTargetCount int             `json:"skipped_target_count,omitempty" db:"-"`
 	// RunOptions holds the scan's profile settings and one-run exclusions.
 	// ListScans, GetHostScans and GetScan fill it; nil means the scan has none.
 	RunOptions *ScanRunOptions `json:"-" db:"-"`

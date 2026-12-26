@@ -85,16 +85,18 @@ func buildScanFilters(filters ScanFilters) (whereClause string, args []interface
 }
 
 // scanOriginResultColumns are the columns processScanRow reads after
-// execution_details: what started the scan, a summary of its result and the
-// nmap version that ran it. Every
-// query that feeds processScanRow selects them.
+// execution_details: what started the scan, a summary of its result, the
+// nmap version that ran it and the targets nmap skipped. Every query that
+// feeds processScanRow selects them.
 const scanOriginResultColumns = `
 			sj.source,
 			sj.network_id,
 			NULLIF(sj.scan_stats->>'hosts_up', '')::int                    AS hosts_up,
 			(SELECT COUNT(*) FROM port_scans ps
 				WHERE ps.job_id = sj.id AND ps.state = 'open')             AS open_ports,
-			NULLIF(sj.scan_stats->>'nmap_version', '')                     AS nmap_version`
+			NULLIF(sj.scan_stats->>'nmap_version', '')                     AS nmap_version,
+			sj.scan_stats->'skipped_targets'                               AS skipped_targets,
+			NULLIF(sj.scan_stats->>'skipped_target_count', '')::int        AS skipped_target_count`
 
 // scanNameExpr and scanTargetsExpr are what ?search= matches: the scan's own
 // name (or its network's) and its stored target list or network CIDR.
@@ -185,7 +187,8 @@ func processScanRow(rows interface{ Scan(...any) error }, extra ...any) (*Scan, 
 	var description sql.NullString
 	var execDetailsStr sql.NullString
 	var source, networkID sql.NullString
-	var hostsUp, openPorts sql.NullInt64
+	var hostsUp, openPorts, skippedCount sql.NullInt64
+	var skippedTargets []byte
 
 	dest := []any{
 		&scan.ID,
@@ -206,6 +209,8 @@ func processScanRow(rows interface{ Scan(...any) error }, extra ...any) (*Scan, 
 		&hostsUp,
 		&openPorts,
 		&scan.NmapVersion,
+		&skippedTargets,
+		&skippedCount,
 	}
 	err := rows.Scan(slices.Concat(dest, extra)...)
 	if err != nil {
@@ -227,6 +232,8 @@ func processScanRow(rows interface{ Scan(...any) error }, extra ...any) (*Scan, 
 	}
 	n := int(openPorts.Int64)
 	scan.OpenPorts = &n
+	scan.SkippedTargets = skippedTargetsFromStats(skippedTargets)
+	scan.SkippedTargetCount = int(skippedCount.Int64)
 
 	if description.Valid {
 		scan.Description = description.String
@@ -533,6 +540,20 @@ func runOptionsFromExecDetails(execDetailsJSON string) *ScanRunOptions {
 		return nil
 	}
 	return &opts
+}
+
+// skippedTargetsFromStats decodes the skipped_targets of a scan's stats. A
+// scan that skipped none has an empty list.
+func skippedTargetsFromStats(raw []byte) []SkippedTarget {
+	if len(raw) == 0 {
+		return make([]SkippedTarget, 0)
+	}
+	var skipped []SkippedTarget
+	if err := json.Unmarshal(raw, &skipped); err != nil {
+		slog.Warn("ignoring malformed skipped scan targets", "error", err)
+		return make([]SkippedTarget, 0)
+	}
+	return append(make([]SkippedTarget, 0, len(skipped)), skipped...)
 }
 
 // GetScan retrieves a scan by ID.
