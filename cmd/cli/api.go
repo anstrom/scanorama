@@ -67,7 +67,7 @@ func init() {
 
 // loadAndValidateConfig loads and validates the API configuration.
 func loadAndValidateConfig() (*config.Config, error) {
-	cfg, err := config.Load(cfgFile)
+	cfg, err := config.Load(getConfigFilePath())
 	if err != nil {
 		return nil, fmt.Errorf("error loading config: %w", err)
 	}
