@@ -4,8 +4,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
-	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -231,22 +229,16 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 //	@Success	202 {object} services.BatchResult
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	413 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/smart-scan/trigger-batch [post]
 //	@ID	triggerSmartScanBatch
 func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) {
 	var req triggerBatchRequest
-	if r.ContentLength > 0 {
-		limit := maxRequestBodySize(r)
-		if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit)).Decode(&req); err != nil {
-			var tooLarge *http.MaxBytesError
-			if stderrors.As(err, &tooLarge) {
-				err = requestBodyTooLarge(limit)
-			}
-			writeError(w, r, http.StatusBadRequest, err)
-			return
-		}
+	if err := parseOptionalJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
 	}
 
 	limit, err := batchLimit(req.Limit)

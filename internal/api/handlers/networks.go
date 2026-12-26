@@ -1352,6 +1352,7 @@ func (req *networkScanRequest) toCreateScanInput(
 //	@Failure		401			{object}	ErrorResponse
 //	@Failure		404			{object}	ErrorResponse
 //	@Failure		409			{object}	ErrorResponse
+//	@Failure		413			{object}	ErrorResponse
 //	@Failure		500			{object}	ErrorResponse
 //	@Failure		503			{object}	ErrorResponse
 //	@Security		ApiKeyAuth
@@ -1372,14 +1373,11 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Parse optional request body — ignore silently if the body is empty or
-	// not JSON so that callers can POST without a body for the default behavior.
+	// Without a body, the scan uses the defaults.
 	var req networkScanRequest
-	if r.ContentLength > 0 {
-		if err := parseJSON(r, &req); err != nil {
-			writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", err))
-			return
-		}
+	if err := parseOptionalJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", err))
+		return
 	}
 
 	nwe, err := h.service.GetNetworkByID(r.Context(), networkID)
