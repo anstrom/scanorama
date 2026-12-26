@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -56,6 +57,13 @@ func TestMCPCommand_SilencesUsageOnRuntimeErrors(t *testing.T) {
 // stderr for scanorama mcp, whose stdout carries the protocol, even with -v,
 // whatever logging.output says.
 func TestMCP_VerboseLogsStayOffStdout(t *testing.T) {
+	// Stand in for the protocol session: log once after the command's setup.
+	origRun := mcpCmd.RunE
+	t.Cleanup(func() { mcpCmd.RunE = origRun })
+	mcpCmd.RunE = func(*cobra.Command, []string) error {
+		logging.Info("after setup")
+		return nil
+	}
 	dir := t.TempDir()
 	// A regular file where the log's directory should be: nothing below it
 	// can be opened.
@@ -74,8 +82,8 @@ func TestMCP_VerboseLogsStayOffStdout(t *testing.T) {
 			if output != "" {
 				writeLoggingConfig(t, cfgPath, output)
 			}
-			out := initOutput(t, []string{appName, "mcp", "-v", "--config", cfgPath}, cfgPath)
-			assert.Empty(t, out, "nothing but the protocol may reach stdout")
+			stdout, _ := runInProcess(t, "mcp", "-v", "--config", cfgPath)
+			assert.Empty(t, stdout, "nothing but the protocol may reach stdout")
 		})
 	}
 	// A path can name stdout (/dev/stdout), so none is opened.
@@ -90,31 +98,6 @@ func writeLoggingConfig(t *testing.T, path, output string) {
 		"logging:\n  level: info\n  format: text\n  output: "+output+"\n"), 0o600))
 	_, err := config.Load(path)
 	require.NoError(t, err)
-}
-
-// initOutput initializes the config for args with -v, logs once, and returns
-// what reached stdout.
-func initOutput(t *testing.T, args []string, cfgPath string) string {
-	t.Helper()
-	oldArgs, oldCfg, oldVerbose := os.Args, cfgFile, verbose
-	oldLogger := logging.Default()
-	t.Cleanup(func() {
-		os.Args, cfgFile, verbose = oldArgs, oldCfg, oldVerbose
-		logging.SetDefault(oldLogger)
-	})
-	os.Args, cfgFile, verbose = args, cfgPath, true
-
-	return captureStdout(t, func() {
-		initConfig()
-		logging.Info("after init")
-	})
-}
-
-func TestStdoutReserved(t *testing.T) {
-	assert.True(t, stdoutReserved([]string{"mcp", "-v"}))
-	assert.True(t, stdoutReserved([]string{"--config", "x.yaml", "mcp"}))
-	assert.False(t, stdoutReserved([]string{"hosts"}))
-	assert.False(t, stdoutReserved(nil))
 }
 
 func TestMCPAPIKey_File(t *testing.T) {
