@@ -5,7 +5,7 @@ import {
   createRootRoute,
   redirect,
 } from "@tanstack/react-router";
-import { z } from "zod";
+import { z } from "./lib/zod";
 import { RootLayout } from "./components/layout/root-layout";
 import { MAIN_SCROLL_ID } from "./lib/scroll";
 import { textParam } from "./lib/url-state";

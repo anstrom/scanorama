@@ -29,4 +29,15 @@ export default defineConfig([
       'max-lines': ['error', { max: 1000, skipBlankLines: true, skipComments: true }],
     },
   },
+  {
+    // src/lib/zod.ts turns off code generation, which the CSP blocks.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/lib/zod.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{ name: 'zod', message: 'Import z from src/lib/zod instead.' }],
+        patterns: [{ group: ['zod/*'], message: 'Import z from src/lib/zod instead.' }],
+      }],
+    },
+  },
 ])

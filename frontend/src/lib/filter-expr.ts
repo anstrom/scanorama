@@ -1,7 +1,7 @@
 // Filter expression types for the advanced filter builder.
 // These mirror the FilterExpr types accepted by the backend's ?filter= query param.
 
-import { z } from "zod";
+import { z } from "./zod";
 import { generateId } from "./utils";
 import { DEVICE_TYPES } from "./device-types";
 
