@@ -181,6 +181,10 @@ func stripProtocolPrefixes(ports string) string {
 			out = append(out, part)
 		}
 	}
+	// Bare prefixes stay, for nmap to refuse: an empty list means its default ports.
+	if len(out) == 0 {
+		return ports
+	}
 	return strings.Join(out, ",")
 }
 
@@ -433,8 +437,9 @@ func createAndRunScanner(ctx context.Context, config *ScanConfig) (*nmap.Run, nm
 	return result, nmapexec.SkippedTargets(warnings), nil
 }
 
-// normalizePortSpec strips redundant or unsupported T:/U: protocol prefixes
-// from config.Ports and returns whether UDP ports remain after normalization.
+// normalizePortSpec drops the empty entries of config.Ports, which nmap refuses
+// and stored lists may still hold, strips redundant or unsupported T:/U:
+// protocol prefixes, and returns whether UDP ports remain after normalization.
 //
 // Two cases require stripping:
 //  1. TCP-only spec (no U: ports): the T: prefix is a no-op for TCP scans and
@@ -442,6 +447,7 @@ func createAndRunScanner(ctx context.Context, config *ScanConfig) (*nmap.Run, nm
 //  2. Connect scan with UDP ports: -sU requires raw sockets and can't be combined
 //     with -sT unprivileged; drop the UDP ports and strip all prefixes.
 func normalizePortSpec(config *ScanConfig) (hasUDP bool) {
+	config.Ports = CompactPortList(config.Ports)
 	ports := strings.ToUpper(config.Ports)
 	hasUDP = strings.Contains(ports, "U:")
 	hasTCPPrefix := strings.Contains(ports, "T:")
