@@ -27,7 +27,7 @@ database:
   port: 5432
   database: scanorama
   username: scanorama
-  password: ""                   # empty: SCANORAMA_DB_PASSWORD if set, else peer auth over the local socket
+  password: ""                   # empty: SCANORAMA_DB_PASSWORD(_FILE) if set, else peer auth
   ssl_mode: disable              # not used over the Unix socket; require for remote
   max_open_conns: 25
   max_idle_conns: 5

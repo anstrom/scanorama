@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const envPrefix = "SCANORAMA_"
@@ -162,6 +163,40 @@ func resolveEnv(settings []envSetting) []envSetting {
 	return overridden
 }
 
+// dbPasswordFileEnv names a file that holds the database password, for a
+// secret that should not sit in the environment or the config file.
+const dbPasswordFileEnv = "SCANORAMA_DB_PASSWORD_FILE"
+
+// addDBPasswordFile reads the file named by dbPasswordFileEnv and adds its
+// content to settings as the value for database.password, so that resolveEnv
+// gives it the same precedence as SCANORAMA_DB_PASSWORD. Trailing whitespace
+// is not part of the password. Both variables together are an error, as are a
+// file that cannot be read and an empty one. No error quotes the password.
+func addDBPasswordFile(cfg *Config, settings []envSetting) ([]envSetting, error) {
+	path := os.Getenv(dbPasswordFileEnv)
+	if path == "" {
+		return settings, nil
+	}
+	const key = "database.password"
+	if os.Getenv(envName(key)) != "" {
+		return nil, fmt.Errorf("%s and %s are both set, use only one", envName(key), dbPasswordFileEnv)
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // the operator chooses the path
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dbPasswordFileEnv, err)
+	}
+	password := strings.TrimRightFunc(string(data), unicode.IsSpace)
+	if password == "" {
+		return nil, fmt.Errorf("%s: file %s is empty", dbPasswordFileEnv, path)
+	}
+	return append(settings, envSetting{
+		key:   key,
+		name:  dbPasswordFileEnv,
+		field: reflect.ValueOf(&cfg.Database.Password).Elem(),
+		value: reflect.ValueOf(password),
+	}), nil
+}
+
 // The two ways to give the OIDC client secret. A config may use only one.
 const (
 	oidcSecretKey     = "api.oidc.client_secret"
@@ -199,6 +234,25 @@ func resolveOIDCSecret(o *OIDCConfig, settings []envSetting) (rest, overridden [
 		}
 	}
 	return rest, overridden
+}
+
+// mergeEnv settles the environment against the config file at path, which has
+// been decoded into cfg: settings and invalid are what applyEnv returned. It
+// reads SCANORAMA_DB_PASSWORD_FILE and warns about the variables the file
+// overrides.
+func mergeEnv(path string, cfg *Config, settings, invalid []envSetting, decode func(*Config) error) error {
+	overridden, err := resolveInvalidEnv(invalid, decode)
+	if err != nil {
+		return err
+	}
+	settings, err = addDBPasswordFile(cfg, settings)
+	if err != nil {
+		return err
+	}
+	settings, secretOverridden := resolveOIDCSecret(&cfg.API.OIDC, settings)
+	overridden = append(overridden, secretOverridden...)
+	warnEnvOverridden(path, append(overridden, resolveEnv(settings)...))
+	return nil
 }
 
 // warnedEnvOverrides records the variables already reported per config file and key:
