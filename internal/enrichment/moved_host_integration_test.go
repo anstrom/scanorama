@@ -8,13 +8,16 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/gosnmp/gosnmp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // addressChanges is what can happen to a host's address between the probe of
@@ -103,6 +106,40 @@ func TestMDNSEnricher_EnrichHosts_AddressChangedDuringLookup(t *testing.T) {
 				}
 				require.NotNil(t, host.MDNSName)
 				assert.Equal(t, "tv.local", *host.MDNSName)
+			}
+			assertDropLogged(t, logs.String(), target.HostID, !tc.kept)
+		})
+	}
+}
+
+// The same for a host that loses its address while its SNMP agent is read.
+func TestSNMPEnricher_EnrichHost_AddressChangedDuringProbe(t *testing.T) {
+	for name, tc := range addressChanges {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			database, target := bannerHostFixture(t)
+			change := sync.OnceFunc(changeAddress(t, database, target.HostID, tc.update))
+			mib := append(ifTableMIB(1),
+				gosnmp.SnmpPDU{Name: oidSysName, Type: gosnmp.OctetString, Value: []byte("switch")})
+			port := snmpAgent{mib: mib, refuse: func(*gosnmp.SnmpPacket) bool {
+				change()
+				return false
+			}}.start(t)
+
+			repo := db.NewSNMPRepository(database)
+			logger, logs := bufferLogger()
+			e := NewSNMPEnricher(repo, logger)
+			e.mapIP = func(string) string { return "127.0.0.1" }
+			require.NoError(t, e.EnrichHost(ctx, SNMPTarget{HostID: target.HostID, IP: target.IP, Port: port}))
+
+			data, err := repo.GetSNMPData(ctx, target.HostID)
+			if tc.kept {
+				require.NoError(t, err)
+				require.NotNil(t, data.SysName)
+				assert.Equal(t, "switch", *data.SysName)
+			} else {
+				assert.True(t, errors.IsNotFound(err), "nothing is stored, got %v, %v", data, err)
+				assert.NotContains(t, logs.String(), "enriched host")
 			}
 			assertDropLogged(t, logs.String(), target.HostID, !tc.kept)
 		})

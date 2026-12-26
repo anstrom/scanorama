@@ -26,7 +26,7 @@ func TestSNMPRepository_KeepsInterfacesNotRead(t *testing.T) {
 		{"not read", nil, JSONB(`[{"name": "eth0"}]`)},
 		{"none left", JSONB(`[]`), JSONB(`[]`)},
 	} {
-		require.NoError(t, repo.UpsertSNMPData(ctx, &HostSNMPData{HostID: host, Interfaces: step.stored}))
+		requireHeld(t)(repo.UpsertSNMPData(ctx, "127.77.1.10", &HostSNMPData{HostID: host, Interfaces: step.stored}))
 		got, err := repo.GetSNMPData(ctx, host)
 		require.NoError(t, err)
 		assert.JSONEq(t, string(step.want), string(got.Interfaces), step.name)

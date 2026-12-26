@@ -128,6 +128,10 @@ type SNMPTarget struct {
 type SNMPEnricher struct {
 	repo   *db.SNMPRepository
 	logger *slog.Logger
+
+	// mapIP changes the address each session is opened to. Tests set it to give
+	// an agent on loopback another address; otherwise it is nil.
+	mapIP func(ip string) string
 }
 
 // NewSNMPEnricher creates a new SNMPEnricher.
@@ -136,7 +140,8 @@ func NewSNMPEnricher(repo *db.SNMPRepository, logger *slog.Logger) *SNMPEnricher
 }
 
 // EnrichHost probes a single host via SNMPv2c and stores the results.
-// Returns nil if the host does not respond (non-fatal).
+// Returns nil if the host does not respond (non-fatal), and when the answer is
+// dropped because the host lost the address since it was looked up.
 func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error {
 	port := target.Port
 	if port == 0 {
@@ -147,9 +152,14 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 		community = target.Community
 	}
 
+	address := target.IP
+	if e.mapIP != nil {
+		address = e.mapIP(address)
+	}
+
 	g := &gosnmp.GoSNMP{
 		Context:            ctx,
-		Target:             target.IP,
+		Target:             address,
 		Port:               port,
 		Community:          community,
 		Version:            gosnmp.Version2c,
@@ -186,8 +196,14 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 
 	data.HostID = target.HostID
 
-	if err := e.repo.UpsertSNMPData(ctx, data); err != nil {
+	saved, err := e.repo.UpsertSNMPData(ctx, target.IP, data)
+	if err != nil {
 		return fmt.Errorf("snmp enrichment: upsert failed for %s: %w", target.IP, err)
+	}
+	if !saved {
+		e.logger.Info("snmp: answer dropped, the host no longer holds the probed address",
+			"host_id", target.HostID, "ip", target.IP)
+		return nil
 	}
 
 	e.logger.Info("snmp: enriched host", "ip", target.IP, "sys_name", ptrStr(data.SysName))

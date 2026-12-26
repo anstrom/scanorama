@@ -17,6 +17,14 @@ func hostHoldsAddress(id, ip string) string {
 	return "id = " + id + " AND ip_address = " + ip + "::inet AND NOT ip_vacated"
 }
 
+// withHeldHost returns a WITH clause for a write to a table other than hosts:
+// held has the host's id while hostHoldsAddress is true, and no row otherwise.
+// Its lock keeps the address with the host until the write is committed. Take
+// the rows to write from it: INSERT ... SELECT ... FROM held.
+func withHeldHost(id, ip string) string {
+	return "WITH held AS (SELECT id FROM hosts WHERE " + hostHoldsAddress(id, ip) + " FOR SHARE)"
+}
+
 // anyRows reports whether a conditional write wrote something. action names the
 // write in an error.
 func anyRows(result sql.Result, err error, action string) (bool, error) {

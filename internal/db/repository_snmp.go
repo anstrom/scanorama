@@ -24,19 +24,22 @@ func NewSNMPRepository(db *DB) *SNMPRepository {
 	return &SNMPRepository{db: db}
 }
 
-// UpsertSNMPData inserts or replaces SNMP data for a host. Nil Interfaces mean
-// they could not be read: the stored ones are kept.
-func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, d *HostSNMPData) error {
+// UpsertSNMPData inserts or replaces the SNMP data read from ip for a host. Nil
+// Interfaces mean they could not be read: the stored ones are kept.
+//
+// It returns false, and writes nothing, when the host no longer holds ip: the
+// data then belongs to another host or to none.
+func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, ip string, d *HostSNMPData) (bool, error) {
 	if d.HostID == uuid.Nil {
-		return fmt.Errorf("host ID is required")
+		return false, fmt.Errorf("host ID is required")
 	}
 	d.CollectedAt = time.Now().UTC()
 
-	_, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, withHeldHost("$1", "$12")+`
 		INSERT INTO host_snmp_data
 			(host_id, sys_name, sys_descr, sys_location, sys_contact,
 			 sys_uptime, if_count, interfaces, community, collected_at, sys_object_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::jsonb, '[]'::jsonb),$9,$10,$11)
+		SELECT held.id,$2,$3,$4,$5,$6,$7,COALESCE($8::jsonb, '[]'::jsonb),$9,$10,$11 FROM held
 		ON CONFLICT (host_id) DO UPDATE SET
 			sys_name     = EXCLUDED.sys_name,
 			sys_descr    = EXCLUDED.sys_descr,
@@ -49,11 +52,8 @@ func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, d *HostSNMPData) er
 			community    = EXCLUDED.community,
 			collected_at = EXCLUDED.collected_at`,
 		d.HostID, d.SysName, d.SysDescr, d.SysLocation, d.SysContact,
-		d.SysUptime, d.IfCount, d.Interfaces, d.Community, d.CollectedAt, d.SysObjectID)
-	if err != nil {
-		return sanitizeDBError("upsert SNMP data", err)
-	}
-	return nil
+		d.SysUptime, d.IfCount, d.Interfaces, d.Community, d.CollectedAt, d.SysObjectID, ip)
+	return anyRows(result, err, "upsert SNMP data")
 }
 
 // GetSNMPData returns SNMP data for a host, or nil if none collected.
