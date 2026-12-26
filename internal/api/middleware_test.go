@@ -142,6 +142,29 @@ func TestResponseWriter(t *testing.T) {
 		assert.Equal(t, http.StatusOK, rw.statusCode)
 	})
 
+	t.Run("records the status the client gets when a second one is written", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		rw := wrapResponseWriter(rec)
+
+		rw.WriteHeader(http.StatusNotFound)
+		rw.WriteHeader(http.StatusInternalServerError)
+
+		assert.Equal(t, http.StatusNotFound, rw.statusCode)
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+
+	t.Run("is a Flusher", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		var w http.ResponseWriter = wrapResponseWriter(rec)
+
+		flusher, ok := w.(http.Flusher)
+		require.True(t, ok)
+		flusher.Flush()
+
+		assert.True(t, rec.Flushed)
+		assert.True(t, wrapResponseWriter(w).wroteHeader)
+	})
+
 	t.Run("a handler behind the logging middleware can extend its write deadline", func(t *testing.T) {
 		server, err := New(createTestConfig(), nil)
 		require.NoError(t, err)
