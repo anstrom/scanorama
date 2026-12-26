@@ -191,15 +191,6 @@ func parseUpdateResponse(data interface{}) (map[string]interface{}, error) {
 	return result, nil
 }
 
-// truncateValue shortens a string to at most maxLen characters, appending "..."
-// if truncation occurred.
-func truncateValue(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen-3] + "..."
-}
-
 // displaySettingsTable renders settings as an ASCII table to stdout.
 func displaySettingsTable(settings []Setting) {
 	table := tablewriter.NewWriter(os.Stdout)
@@ -210,7 +201,7 @@ func displaySettingsTable(settings []Setting) {
 		_ = table.Append([]string{
 			s.Key,
 			s.Type,
-			truncateValue(s.Value, settingsMaxValueLen),
+			truncateText(s.Value, settingsMaxValueLen),
 			s.Description,
 			s.UpdatedAt,
 		})
