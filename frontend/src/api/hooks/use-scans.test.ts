@@ -240,20 +240,25 @@ describe("useScan", () => {
   });
 
   it("keeps refetching a running scan and stops once it has finished", async () => {
-    mockGet
-      .mockResolvedValueOnce(ok({ ...mockScans[0], status: "running" }))
-      .mockResolvedValue(ok({ ...mockScans[0], status: "completed" }));
+    vi.useFakeTimers();
+    try {
+      mockGet
+        .mockResolvedValueOnce(ok({ ...mockScans[0], status: "running" }))
+        .mockResolvedValue(ok({ ...mockScans[0], status: "completed" }));
 
-    const { result } = renderHookWithQuery(() => useScan("scan-1"));
-    await waitFor(() => expect(result.current.data?.status).toBe("running"));
-    await waitFor(
-      () => expect(result.current.data?.status).toBe("completed"),
-      { timeout: ACTIVE_SCAN_POLL_MS + 2_000 },
-    );
-    const calls = mockGet.mock.calls.length;
-    await new Promise((r) => setTimeout(r, ACTIVE_SCAN_POLL_MS + 500));
-    expect(mockGet.mock.calls.length).toBe(calls);
-  }, 15_000);
+      const { result } = renderHookWithQuery(() => useScan("scan-1"));
+      await vi.waitFor(() => expect(result.current.data?.status).toBe("running"));
+
+      await vi.advanceTimersByTimeAsync(ACTIVE_SCAN_POLL_MS);
+      await vi.waitFor(() => expect(result.current.data?.status).toBe("completed"));
+
+      const calls = mockGet.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(ACTIVE_SCAN_POLL_MS * 2);
+      expect(mockGet.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("enters error state when api.GET returns an error", async () => {
     mockGet.mockResolvedValue(fail("not found"));
