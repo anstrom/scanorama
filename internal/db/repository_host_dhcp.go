@@ -513,9 +513,8 @@ func (r *HostRepository) DismissHostDuplicate(
 }
 
 // MergeHosts merges sourceID into targetID in one transaction and deletes sourceID.
-// Rows are locked in ascending UUID order; if a concurrent discovery sweep locks
-// the same two rows by IP then mover in the opposite order, PostgreSQL deadlock
-// detection aborts one transaction cleanly (discovery logs and skips the sighting).
+// Rows are locked in ascending UUID order, the order discovery locks the hosts of
+// a sighting in, so the two do not deadlock over the pair.
 func (r *HostRepository) MergeHosts(
 	ctx context.Context, targetID, sourceID uuid.UUID,
 ) (*MergeHostResult, error) {
@@ -563,6 +562,27 @@ type mergeHostRow struct {
 	ipVacated bool
 	mac       sql.NullString
 	status    string
+	lastSeen  sql.NullTime
+	isVIP     bool
+}
+
+// Keep the target's address unless it was vacated or a newer live record
+// supersedes one that is not up. Ties and missing times do not establish recency.
+func (target mergeHostRow) shouldAdoptIP(source mergeHostRow) bool {
+	if source.ipVacated {
+		return false
+	}
+	if target.ipVacated {
+		return true
+	}
+	return target.status != HostStatusUp && source.status == HostStatusUp &&
+		target.lastSeen.Valid && source.lastSeen.Valid && source.lastSeen.Time.After(target.lastSeen.Time)
+}
+
+// stopsFloating reports whether the merge moves target from a floating address
+// to an ordinary one. Its MACs then name former backing nodes, not the host.
+func (target mergeHostRow) stopsFloating(source mergeHostRow) bool {
+	return target.isVIP && !source.isVIP && target.shouldAdoptIP(source)
 }
 
 func lockMergePair(
@@ -570,7 +590,7 @@ func lockMergePair(
 ) (target, source mergeHostRow, err error) {
 	low, high := orderedUUIDs(targetID, sourceID)
 	const query = `
-		SELECT id, host(ip_address), ip_vacated, mac_address::text, status
+		SELECT id, host(ip_address), ip_vacated, mac_address::text, status, last_seen, is_vip
 		FROM hosts
 		WHERE id IN ($1, $2)
 		ORDER BY id
@@ -584,7 +604,9 @@ func lockMergePair(
 	var foundTarget, foundSource bool
 	for rows.Next() {
 		var row mergeHostRow
-		if err := rows.Scan(&row.id, &row.ip, &row.ipVacated, &row.mac, &row.status); err != nil {
+		if err := rows.Scan(
+			&row.id, &row.ip, &row.ipVacated, &row.mac, &row.status, &row.lastSeen, &row.isVIP,
+		); err != nil {
 			return target, source, fmt.Errorf("scan merge host: %w", err)
 		}
 		switch row.id {
@@ -631,6 +653,13 @@ func mergeHostHistoryAndMACs(
 	}
 	if err := ensureHostIPHistory(ctx, tx, target.id, source.ip, false); err != nil {
 		return err
+	}
+
+	// Before the source's MACs are copied, which may include some of these.
+	if target.stopsFloating(source) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM host_known_macs WHERE host_id = $1`, target.id); err != nil {
+			return sanitizeDBError("clear former VIP MACs", err)
+		}
 	}
 
 	if source.mac.Valid && source.mac.String != "" {
@@ -707,8 +736,8 @@ func mergeHostChildTables(ctx context.Context, tx *sqlx.Tx, targetID, sourceID u
 		{name: "merge timeout events", query: `UPDATE host_timeout_events SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge alert rules", query: `UPDATE alert_rules SET host_id = $1 WHERE host_id = $2`},
 	}
-	// Source's pending host_mac_conflicts and host_dismissed_duplicates rows
-	// intentionally cascade-delete when the source host row is removed.
+	// Source's host_dismissed_duplicates rows cascade-delete with the source host,
+	// and so do its MAC conflicts unless target takes its address.
 
 	for _, stmt := range statements {
 		if _, err := tx.ExecContext(ctx, stmt.query, targetID, sourceID); err != nil {
@@ -743,16 +772,28 @@ const mergedHostnameSQL = `hostname = CASE WHEN s.hostname_wins THEN s.hostname
 			hostname_source = CASE WHEN s.hostname_wins THEN s.hostname_source
 				WHEN s.target_named THEN t.hostname_source END`
 
+// releaseAdoptedAddress says whether target takes source's address, and if so
+// releases it from source to satisfy the unique index. The floating flag belongs
+// to the address: where either host has it, source's MAC also replaces target's.
+func releaseAdoptedAddress(
+	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow,
+) (adoptIP, adoptMAC bool, err error) {
+	if !target.shouldAdoptIP(source) {
+		return false, false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, source.id); err != nil {
+		return false, false, sanitizeDBError("vacate source before ip transfer", err)
+	}
+	return true, target.isVIP || source.isVIP, nil
+}
+
+// The status trigger records any transition on the kept host.
 func mergeHostScalarFields(
 	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow,
 ) error {
-	// If target's IP was vacated while source holds an active IP, transfer the
-	// active IP onto target (vacate source first to satisfy the unique index).
-	adoptSourceIP := target.ipVacated && !source.ipVacated
-	if adoptSourceIP {
-		if _, err := tx.ExecContext(ctx, `UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, source.id); err != nil {
-			return sanitizeDBError("vacate source before ip transfer", err)
-		}
+	adoptSourceIP, adoptSourceMAC, err := releaseAdoptedAddress(ctx, tx, target, source)
+	if err != nil {
+		return err
 	}
 
 	const mergeRow = `
@@ -760,6 +801,8 @@ func mergeHostScalarFields(
 			ip_address  = CASE WHEN $3 THEN s.ip_address ELSE t.ip_address END,
 			ip_vacated  = CASE WHEN $3 THEN FALSE ELSE t.ip_vacated END,
 			status      = CASE WHEN $3 THEN s.status ELSE t.status END,
+			is_vip      = CASE WHEN $3 THEN s.is_vip ELSE t.is_vip END,
+			vip_reason  = CASE WHEN $3 THEN s.vip_reason ELSE t.vip_reason END,
 			timeout_count   = CASE WHEN $3 THEN s.timeout_count ELSE t.timeout_count END,
 			last_timeout_at = CASE WHEN $3 THEN s.last_timeout_at ELSE t.last_timeout_at END,
 			` + mergedHostnameSQL + `,
@@ -767,9 +810,9 @@ func mergeHostScalarFields(
 			mdns_name   = COALESCE(NULLIF(t.mdns_name, ''), s.mdns_name),
 			mdns_model = COALESCE(NULLIF(t.mdns_model, ''), s.mdns_model),
 			mdns_osxvers = COALESCE(NULLIF(t.mdns_osxvers, ''), s.mdns_osxvers),
-			mac_address = COALESCE(t.mac_address, s.mac_address),
-			mac_source  = CASE WHEN t.mac_address IS NOT NULL THEN t.mac_source ELSE s.mac_source END,
-			vendor      = COALESCE(NULLIF(t.vendor, ''), s.vendor),
+			mac_address = CASE WHEN $4 THEN s.mac_address ELSE COALESCE(t.mac_address, s.mac_address) END,
+			mac_source  = CASE WHEN NOT $4 AND t.mac_address IS NOT NULL THEN t.mac_source ELSE s.mac_source END,
+			vendor      = CASE WHEN $4 THEN s.vendor ELSE COALESCE(NULLIF(t.vendor, ''), s.vendor) END,
 			device_id   = COALESCE(t.device_id, s.device_id),
 			ignore_scanning         = (t.ignore_scanning OR s.ignore_scanning),
 			exclude_scheduled_scans = (t.exclude_scheduled_scans OR s.exclude_scheduled_scans),
@@ -842,14 +885,15 @@ func mergeHostScalarFields(
 			WHERE src.id = $2
 		) s
 		WHERE t.id = $1`
-	if _, err := tx.ExecContext(ctx, mergeRow, target.id, source.id, adoptSourceIP); err != nil {
+	if _, err := tx.ExecContext(ctx, mergeRow, target.id, source.id, adoptSourceIP, adoptSourceMAC); err != nil {
 		return sanitizeDBError("merge host metadata", err)
 	}
 	return updateMergedAddresses(ctx, tx, target, source, adoptSourceIP)
 }
 
 // updateMergedAddresses marks an address taken over from source as target's
-// current one, and drops target's conflict over the MAC address source had.
+// current one, with the MAC conflicts at it. Otherwise it drops target's
+// conflict over the MAC address source had.
 func updateMergedAddresses(
 	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow, adoptSourceIP bool,
 ) error {
@@ -860,6 +904,7 @@ func updateMergedAddresses(
 		); err != nil {
 			return sanitizeDBError("mark adopted ip current", err)
 		}
+		return replaceMergedMACConflicts(ctx, tx, target.id, source.id)
 	}
 
 	if source.mac.Valid && source.mac.String != "" {
@@ -869,6 +914,28 @@ func updateMergedAddresses(
 		); err != nil {
 			return sanitizeDBError("clear resolved conflict on merge", err)
 		}
+	}
+	return nil
+}
+
+// replaceMergedMACConflicts gives target the MAC conflicts of source, whose
+// address it has taken over: a conflict says who else answered at an address.
+// Target's own are about the address it left. A MAC that the merged host has or
+// has had is no longer in dispute. Call it after the MACs have been merged.
+func replaceMergedMACConflicts(ctx context.Context, tx *sqlx.Tx, targetID, sourceID uuid.UUID) error {
+	if err := clearHostMACConflicts(ctx, tx, targetID); err != nil {
+		return err
+	}
+	const moveUnresolved = `
+		INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor, mac_source, first_seen, last_seen)
+		SELECT $1, c.reported_mac, c.vendor, c.mac_source, c.first_seen, c.last_seen
+		FROM host_mac_conflicts c
+		WHERE c.host_id = $2
+		  AND NOT EXISTS (SELECT 1 FROM hosts h WHERE h.id = $1 AND h.mac_address = c.reported_mac)
+		  AND NOT EXISTS (SELECT 1 FROM host_known_macs m
+		                  WHERE m.host_id = $1 AND m.mac_address = c.reported_mac)`
+	if _, err := tx.ExecContext(ctx, moveUnresolved, targetID, sourceID); err != nil {
+		return sanitizeDBError("move host mac conflicts", err)
 	}
 	return nil
 }
