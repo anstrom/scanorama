@@ -448,6 +448,20 @@ func TestMockUpdateAPIKey_NotFound(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestMockUpdateAPIKey_ExpiryNotFound(t *testing.T) {
+	repo, mock, cleanup := newMockRepo(t)
+	defer cleanup()
+
+	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns))
+
+	_, err := repo.UpdateAPIKey("12345678-1234-1234-1234-123456789abc", map[string]interface{}{"expires_at": nil})
+
+	require.ErrorContains(t, err, "API key not found")
+	require.NotErrorIs(t, err, ErrAPIKeyEnded)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestMockUpdateAPIKey_DBError(t *testing.T) {
 	repo, mock, cleanup := newMockRepo(t)
 	defer cleanup()

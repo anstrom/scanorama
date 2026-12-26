@@ -33,6 +33,12 @@ const (
 // ErrAPIKeyAlreadyRevoked means that a key to revoke had been revoked before.
 var ErrAPIKeyAlreadyRevoked = errors.New("API key is already revoked")
 
+// ErrAPIKeyEnded means that the expiration of a key was not changed because the
+// key had expired or been revoked. Changing it could make the key valid again.
+var ErrAPIKeyEnded = errors.New(
+	"the expiration of an expired or revoked API key cannot be changed, so nothing was updated;" +
+		" create a new key instead")
+
 // generatedKeyPrefix matches the key_prefix CreateDisplayPrefix derives from a
 // key made by GenerateAPIKey (lowercase base32).
 var generatedKeyPrefix = regexp.MustCompile(`^` + APIKeyPrefix + `_[a-z2-7]{8}\.{3}$`)
@@ -233,7 +239,9 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 	return &key, nil
 }
 
-// UpdateAPIKey updates an API key's metadata
+// UpdateAPIKey updates an API key's metadata. If updates has an expiration and
+// the key has expired or been revoked, nothing changes and the error is
+// ErrAPIKeyEnded.
 func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interface{}) (*APIKeyInfo, error) {
 	if len(updates) == 0 {
 		return r.FindAPIKeyByIdentifier(keyID)
@@ -270,14 +278,23 @@ func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interfa
 
 	// Add WHERE clause
 	args = append(args, keyID)
+	condition := fmt.Sprintf("(id = $%d OR key_prefix LIKE $%d || '%%')", argIndex, argIndex)
+	_, setsExpiry := updates[updateFieldExpiresAt]
+	if setsExpiry {
+		// Part of the statement, so that a key that ends after the caller looked
+		// it up is refused too. The clock is that of ValidateAPIKey.
+		argIndex++
+		args = append(args, time.Now().UTC())
+		condition += fmt.Sprintf(" AND is_active AND (expires_at IS NULL OR expires_at > $%d)", argIndex)
+	}
 
 	// SET columns come from the whitelisted update fields above; every value is bound as $N.
 	query := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 		`
 		UPDATE api_keys
 		SET %s
-		WHERE id = $%d OR key_prefix LIKE $%d || '%%'`,
-		strings.Join(setParts, ", "), argIndex, argIndex)
+		WHERE %s`,
+		strings.Join(setParts, ", "), condition)
 
 	result, err := r.db.Exec(query, args...)
 	if err != nil {
@@ -290,7 +307,13 @@ func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interfa
 	}
 
 	if rowsAffected == 0 {
-		return nil, fmt.Errorf("API key not found: %s", keyID)
+		if !setsExpiry {
+			return nil, fmt.Errorf("API key not found: %s", keyID)
+		}
+		if _, err := r.FindAPIKeyByIdentifier(keyID); err != nil {
+			return nil, err
+		}
+		return nil, ErrAPIKeyEnded
 	}
 
 	// Return the updated key
