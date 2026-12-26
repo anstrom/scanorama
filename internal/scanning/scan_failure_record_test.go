@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	stderrors "errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,34 +74,47 @@ func lockNetwork(t *testing.T, database *db.DB, networkID uuid.UUID) *networkLoc
 
 func (l *networkLock) release() { _ = l.tx.Rollback() }
 
-// hasWaiter reports whether a statement waits for the locked row. A waiter for
-// a row waits for the transaction that locked it. The query runs in that
-// transaction because the lock and the insert use up the test's connections;
-// unlike pg_stat_activity, pg_locks is current within a transaction.
+// hasWaiter reports whether a write of a scan job waits for the locked row.
+// Other statements can wait for it too, such as the fixture cleanup of another
+// test run against the same database, and a write that arrives after one of
+// them waits behind it instead of directly for this transaction. The query runs
+// in the transaction that holds the lock because the lock and the insert use up
+// the test's connections.
 func (l *networkLock) hasWaiter() (waiting bool, err error) {
+	// A transaction keeps its first view of pg_stat_activity until told to drop it.
+	if _, err = l.tx.ExecContext(context.Background(), `SELECT pg_stat_clear_snapshot()`); err != nil {
+		return false, err
+	}
 	err = l.tx.GetContext(context.Background(), &waiting, `
 		SELECT EXISTS (
-			SELECT 1 FROM pg_locks
-			WHERE NOT granted AND locktype = 'transactionid' AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`)
+			SELECT 1 FROM pg_stat_activity AS w, unnest(pg_blocking_pids(w.pid)) AS blocker(pid)
+			WHERE w.query LIKE '%INSERT INTO scan_jobs%'
+				AND (blocker.pid = pg_backend_pid() OR pg_backend_pid() = ANY(pg_blocking_pids(blocker.pid))))`)
 	return waiting, err
 }
 
-// onceBlocked calls then as soon as a statement waits for the locked row, or
-// after 30 seconds without one. The returned channel then receives nil if a
-// statement waited, or else an error.
+// awaitWaiter polls until hasWaiter returns want, for at most 30 seconds.
+func (l *networkLock) awaitWaiter(want bool) error {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		waiting, err := l.hasWaiter()
+		switch {
+		case err != nil || waiting == want:
+			return err
+		case time.Now().After(deadline):
+			return fmt.Errorf("scan job write waiting for the locked network is still %t, not %t", waiting, want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// onceBlocked calls then as soon as a scan job write waits for the locked row,
+// or after 30 seconds without one. The returned channel then receives nil if
+// one waited, or else an error.
 func (l *networkLock) onceBlocked(then func()) <-chan error {
 	result := make(chan error, 1)
 	go func() {
-		deadline := time.Now().Add(30 * time.Second)
-		waiting, err := l.hasWaiter()
-		for !waiting && err == nil {
-			if time.Now().After(deadline) {
-				err = stderrors.New("no statement waited for the locked network")
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-			waiting, err = l.hasWaiter()
-		}
+		err := l.awaitWaiter(true)
 		then()
 		result <- err
 	}()
@@ -426,9 +440,9 @@ func TestRunScanWithContext_FailureRecordTimesOut(t *testing.T) {
 
 	require.True(t, giveUp.Stop(), "the write gives up while the network is still locked")
 	require.NoError(t, <-blocked, "the write waited for the lock")
-	waiting, err := lock.hasWaiter()
-	require.NoError(t, err)
-	require.False(t, waiting, "the write is no longer pending in the database")
+	// The database gets the cancellation over a connection of its own. The lock is
+	// still held, so only that can end the write.
+	require.NoError(t, lock.awaitWaiter(false), "the write is no longer pending in the database")
 	require.ErrorContains(t, scanErr, "scanner execution failed")
 	assert.Equal(t, "Failed to record failed scan", lastError()["msg"])
 	lock.release()
