@@ -19,7 +19,7 @@ import (
 )
 
 const holdsAddressQuery = `SELECT EXISTS \(\s*SELECT 1 FROM hosts\s+` +
-	`WHERE id = \$1 AND ip_address = \$2::inet AND NOT ip_vacated\)`
+	`WHERE id = \$1 AND ip_address = \$2::inet AND NOT ip_vacated AND status IS DISTINCT FROM 'gone'\)`
 
 func expectHoldsAddress(mock sqlmock.Sqlmock, host *db.Host, holds bool) {
 	mock.ExpectQuery(holdsAddressQuery).WithArgs(host.ID, host.IPAddress.String()).
@@ -42,6 +42,7 @@ func TestProcessHostsViaQueue_SkipsHostVacatedSinceSelection(t *testing.T) {
 	vacated, holder := hostWithIP("192.0.2.10"), hostWithIP("192.0.2.11")
 	expectHoldsAddress(mock, vacated, false)
 	expectHoldsAddress(mock, holder, true)
+	expectHoldsAddress(mock, holder, true) // again when the scan starts
 	expectScanProfile(profileMock, "p1")
 
 	queue := scanning.NewScanQueue(1, 5)
@@ -66,6 +67,48 @@ func TestProcessHostsViaQueue_SkipsHostVacatedSinceSelection(t *testing.T) {
 	defer mu.Unlock()
 	assert.Equal(t, []string{"192.0.2.11"}, targets)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A submitted scan can wait hours for a worker, so the address is checked once
+// more when the scan starts.
+func TestProcessHostsViaQueue_AddressCheckedWhenTheScanStarts(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		atStart    func(sqlmock.Sqlmock, *db.Host)
+		wantFailed int
+	}{
+		{"address lost while queued is a skip", func(mock sqlmock.Sqlmock, host *db.Host) {
+			expectHoldsAddress(mock, host, false)
+		}, 0},
+		{"failed check is a failure", func(mock sqlmock.Sqlmock, _ *db.Host) {
+			mock.ExpectQuery(holdsAddressQuery).WillReturnError(errors.New("connection reset"))
+		}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr, profileMock := newMockProfileManager(t)
+			database, mock := newMockDB(t)
+			host := hostWithIP("192.0.2.10")
+			expectHoldsAddress(mock, host, true) // before it is submitted
+			tc.atStart(mock, host)
+			expectScanProfile(profileMock, "p1")
+
+			queue := scanning.NewScanQueue(1, 5)
+			queue.Start(context.Background())
+			t.Cleanup(queue.Stop)
+			s := NewScheduler(database, nil, mgr).WithScanQueue(queue)
+			s.scanRunner = func(context.Context, *scanning.ScanConfig, *db.DB) (*scanning.ScanResult, error) {
+				t.Error("the address belongs to another host and must not be scanned")
+				return &scanning.ScanResult{}, nil
+			}
+
+			succeeded, failed := s.processHostsViaQueue(
+				context.Background(), []*db.Host{host}, &ScanJobConfig{ProfileID: "p1"})
+
+			assert.Zero(t, succeeded)
+			assert.Equal(t, tc.wantFailed, failed)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestProcessHostsForScanning_SkipsHostVacatedSinceSelection(t *testing.T) {

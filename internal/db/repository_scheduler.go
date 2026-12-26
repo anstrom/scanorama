@@ -281,14 +281,14 @@ func (r *SchedulerRepository) HostsForScheduledScan(ctx context.Context, f Sched
 }
 
 // HostHoldsAddress reports whether ip is still the current address of the host
-// with the given ID: false once the host moved, was deleted, or lost the
-// address to another host.
+// with the given ID: false once the host is gone, moved, was deleted, or lost
+// the address to another host.
 func (r *SchedulerRepository) HostHoldsAddress(ctx context.Context, id uuid.UUID, ip IPAddr) (bool, error) {
 	var holds bool
 	err := r.db.QueryRowContext(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM hosts
-			WHERE id = $1 AND ip_address = $2::inet AND NOT ip_vacated)`,
+			WHERE id = $1 AND ip_address = $2::inet AND NOT ip_vacated AND status IS DISTINCT FROM 'gone')`,
 		id, ip.String()).Scan(&holds)
 	if err != nil {
 		return false, fmt.Errorf("failed to check the host's address: %w", err)

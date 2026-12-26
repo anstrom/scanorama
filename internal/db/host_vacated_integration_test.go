@@ -71,3 +71,9 @@ func TestVacatedHostsAreNotScanTargets_Integration(t *testing.T) {
 		}
 	})
 }
+
+		_, err := database.ExecContext(ctx, `UPDATE hosts SET status = 'gone' WHERE id = $1`, holder)
+		require.NoError(t, err)
+		got, err := repo.HostHoldsAddress(ctx, holder, IPAddr{IP: net.ParseIP(ip)})
+		require.NoError(t, err)
+		assert.False(t, got, "gone")
