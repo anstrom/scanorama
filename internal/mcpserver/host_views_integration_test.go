@@ -4,6 +4,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -55,8 +56,12 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		($2, '192.0.2.0/24', 'tcp', 'completed', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 hour')`,
 		runA, runB)
 
+	zone := uuid.New()
+	exec(`INSERT INTO dns_zones (id, name, zone_name, provider) VALUES ($1, 'views', 'example.test', 'axfr')`, zone)
+
 	hosts := []struct {
 		ip, hostname, custom, ptr string
+		mdns, snmp, zone, cert    string
 		want                      viewHost
 	}{
 		{ip: "192.0.2.10", hostname: "old.example.test", ptr: "new.example.test",
@@ -64,20 +69,39 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		{ip: "192.0.2.11", hostname: "stored.example.test", custom: "Front desk",
 			want: viewHost{"Front desk", "custom", "stored.example.test"}},
 		{ip: "192.0.2.12", want: viewHost{"192.0.2.12", "ip", ""}},
+		{ip: "192.0.2.13", hostname: "stored-13.example.test", mdns: "speaker.local",
+			want: viewHost{"speaker", "mdns", "stored-13.example.test"}},
+		{ip: "192.0.2.14", hostname: "stored-14.example.test", snmp: "core-switch",
+			want: viewHost{"core-switch", "snmp", "stored-14.example.test"}},
+		{ip: "192.0.2.15", hostname: "stored-15.example.test", zone: "zone.example.test",
+			want: viewHost{"zone.example.test", "dns_zone", "stored-15.example.test"}},
+		{ip: "192.0.2.16", hostname: "stored-16.example.test", cert: "cert.example.test",
+			want: viewHost{"cert.example.test", "cert", "stored-16.example.test"}},
 	}
 	want := map[string]viewHost{} // by address
 	for _, h := range hosts {
 		id := uuid.New()
 		want[h.ip] = h.want
-		exec(`INSERT INTO hosts (id, ip_address, status, hostname, custom_name, device_id, first_seen, last_seen)
-			VALUES ($1, $2, 'up', NULLIF($3, ''), NULLIF($4, ''), $5, NOW(), NOW())`, id, h.ip, h.hostname, h.custom, device)
+		exec(`INSERT INTO hosts (id, ip_address, status, hostname, custom_name, mdns_name, device_id, first_seen, last_seen)
+			VALUES ($1, $2, 'up', NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), $6, NOW(), NOW())`,
+			id, h.ip, h.hostname, h.custom, h.mdns, device)
 		if h.ptr != "" {
 			exec(`INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, 'PTR', $2)`, id, h.ptr)
 		}
+		if h.snmp != "" {
+			exec(`INSERT INTO host_snmp_data (host_id, sys_name) VALUES ($1, $2)`, id, h.snmp)
+		}
+		if h.zone != "" {
+			exec(`INSERT INTO dns_zone_records (zone_id, fqdn, record_type, value, resolved_ip)
+				VALUES ($1, $2, 'A', $3, $4::inet)`, zone, h.zone, h.ip, h.ip)
+		}
+		exec(`INSERT INTO host_timeout_events (host_id, discovery_run_id) VALUES ($1, $2)`, id, runB)
+		exec(`INSERT INTO host_status_events (host_id, from_status, to_status) VALUES ($1, 'down', 'up')`, id)
 		exec(`INSERT INTO host_group_members (host_id, group_id) VALUES ($1, $2)`, id, group)
 		exec(`INSERT INTO port_scans (job_id, host_id, port, protocol, state, service_name)
 			VALUES ($1, $2, 443, 'tcp', 'open', 'https')`, scan, id)
-		exec(`INSERT INTO certificates (host_id, port, not_after) VALUES ($1, 443, NOW() + INTERVAL '5 days')`, id)
+		exec(`INSERT INTO certificates (host_id, port, not_after, dns_names)
+			VALUES ($1, 443, NOW() + INTERVAL '5 days', array_remove(ARRAY[$2::text], ''))`, id, h.cert)
 	}
 
 	// rows reads the named list in a JSON object as hosts by address.
@@ -111,17 +135,45 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		{"device", func() map[string]viewHost {
 			return rows(object("/devices/"+device.String()), "hosts", "ip_address")
 		}},
-		{"discovery changes", func() map[string]viewHost {
-			return rows(object("/discovery/"+runB.String()+"/diff"), "new_hosts", "ip_address")
-		}},
-		{"discovery comparison", func() map[string]viewHost {
-			return rows(object("/discovery/compare?run_a="+runA.String()+"&run_b="+runB.String()), "new_hosts", "ip_address")
-		}},
 		{"expiring certificates", func() map[string]viewHost {
 			return rows(object("/certificates/expiring"), "certificates", "host_ip")
 		}},
+		{"JSON export", func() map[string]viewHost {
+			var list []any
+			require.NoError(t, json.NewDecoder(get("/hosts/export?format=json").Body).Decode(&list))
+			return rows(map[string]any{"hosts": list}, "hosts", "ip")
+		}},
+		{"CSV export", func() map[string]viewHost {
+			lines, err := csv.NewReader(get("/hosts/export?format=csv").Body).ReadAll()
+			require.NoError(t, err)
+			list := make([]any, 0, len(lines))
+			for _, line := range lines[1:] {
+				row := map[string]any{}
+				for i, column := range lines[0] {
+					row[column] = line[i]
+				}
+				list = append(list, row)
+			}
+			return rows(map[string]any{"hosts": list}, "hosts", "ip")
+		}},
 	} {
 		t.Run(view.name, func(t *testing.T) { assert.Equal(t, want, view.rows()) })
+	}
+
+	diffs := map[string]string{
+		"changes":    "/discovery/" + runB.String() + "/diff",
+		"comparison": "/discovery/compare?run_a=" + runA.String() + "&run_b=" + runB.String(),
+	}
+	for _, list := range []string{"new_hosts", "gone_hosts", "changed_hosts"} {
+		if list == "changed_hosts" {
+			// Only a host known before the run can have changed.
+			exec(`UPDATE hosts SET first_seen = NOW() - INTERVAL '1 day'`)
+		}
+		for name, path := range diffs {
+			t.Run("discovery "+name+" "+list, func(t *testing.T) {
+				assert.Equal(t, want, rows(object(path), list, "ip_address"))
+			})
+		}
 	}
 
 	t.Run("global search", func(t *testing.T) {
@@ -131,6 +183,8 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		}
 		assert.ElementsMatch(t, []string{
 			"192.0.2.10 (new.example.test)", "192.0.2.11 (Front desk)", "192.0.2.12",
+			"192.0.2.13 (speaker)", "192.0.2.14 (core-switch)", "192.0.2.15 (zone.example.test)",
+			"192.0.2.16 (cert.example.test)",
 		}, labels, strings.Join(labels, "\n"))
 	})
 

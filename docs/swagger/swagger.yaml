@@ -8376,7 +8376,9 @@ paths:
       description: |-
         Streams all hosts matching the active filters as a file download.
         Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
-        open_port_count, device_type, notes.
+        open_port_count, device_type, notes, display_name, display_name_source.
+        hostname is the stored hostname; display_name is the host's name as in the host list,
+        or its IP address, with the source ip, when it has none.
         Uses chunked DB reads so large exports do not buffer in memory.
       operationId: exportHosts
       parameters:

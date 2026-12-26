@@ -4152,7 +4152,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes.\nUses chunked DB reads so large exports do not buffer in memory.",
+                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
                 "produces": [
                     "text/csv",
                     "application/json"
