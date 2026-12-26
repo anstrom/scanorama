@@ -205,6 +205,14 @@ func missingAPIKeyReason() string {
 	return fmt.Sprintf("no API key: %s: %s is empty", apiKeyFileEnv, clean)
 }
 
+// endpointWithID checks the raw segment because the server routes decoded paths.
+func endpointWithID(base, id string) (string, error) {
+	if id == "" || id == "." || id == ".." || strings.Contains(id, "/") {
+		return "", errors.New(`ID must be nonempty, contain no slashes, and differ from "." and ".."`)
+	}
+	return base + "/" + url.PathEscape(id), nil
+}
+
 // Get performs a GET request to the specified endpoint
 func (c *APIClient) Get(endpoint string) (*APIResponse, error) {
 	return c.request("GET", endpoint, nil)

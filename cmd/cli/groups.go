@@ -296,7 +296,11 @@ func executeGroupsList() error {
 
 func executeGroupsShow(id string) error {
 	return WithAPIClient("show group", func(client *APIClient) error {
-		resp, err := client.Get(groupsEndpoint + "/" + id)
+		endpoint, err := endpointWithID(groupsEndpoint, id)
+		if err != nil {
+			return err
+		}
+		resp, err := client.Get(endpoint)
 		if err != nil {
 			return err
 		}
@@ -362,7 +366,11 @@ func executeGroupsUpdate(id string) error {
 			return fmt.Errorf("at least one of --name, --description, or --color must be provided")
 		}
 
-		resp, err := client.Put(groupsEndpoint+"/"+id, payload)
+		endpoint, err := endpointWithID(groupsEndpoint, id)
+		if err != nil {
+			return err
+		}
+		resp, err := client.Put(endpoint, payload)
 		if err != nil {
 			return err
 		}
@@ -383,7 +391,11 @@ func executeGroupsUpdate(id string) error {
 
 func executeGroupsDelete(id string) error {
 	return WithAPIClient("delete group", func(client *APIClient) error {
-		_, err := client.Delete(groupsEndpoint + "/" + id)
+		endpoint, err := endpointWithID(groupsEndpoint, id)
+		if err != nil {
+			return err
+		}
+		_, err = client.Delete(endpoint)
 		if err != nil {
 			return err
 		}
@@ -414,6 +426,10 @@ func executeGroupsMembers(id string) error {
 // count never matches its pages gets an error, not an endless read: the read
 // stops after too many pages of repeats, or too far past the first count.
 func fetchGroupMembers(client *APIClient, groupID string) ([]groupMember, error) {
+	endpoint, err := endpointWithID(groupsEndpoint, groupID)
+	if err != nil {
+		return nil, err
+	}
 	members := make([]groupMember, 0)
 	seen := make(map[string]bool)
 	firstTotalPages, repeatPages := 0, 0
@@ -422,8 +438,7 @@ func fetchGroupMembers(client *APIClient, groupID string) ([]groupMember, error)
 		query.Set("page", strconv.Itoa(page))
 		query.Set("page_size", strconv.Itoa(groupMembersPageSize))
 
-		resp, err := client.Get(groupsEndpoint + "/" + url.PathEscape(groupID) + groupsMembersPath +
-			"?" + query.Encode())
+		resp, err := client.Get(endpoint + groupsMembersPath + "?" + query.Encode())
 		if err != nil {
 			return nil, err
 		}
@@ -474,11 +489,14 @@ func executeGroupsMemberChange(groupID string, add bool) error {
 	hostIDs := splitHosts(groupsHosts)
 
 	return WithAPIClient(operation, func(client *APIClient) error {
-		endpoint := groupsEndpoint + "/" + groupID + groupsMembersPath
+		endpoint, err := endpointWithID(groupsEndpoint, groupID)
+		if err != nil {
+			return err
+		}
+		endpoint += groupsMembersPath
 		payload := groupsMemberRequest{HostIDs: hostIDs}
 
 		var resp *APIResponse
-		var err error
 		if add {
 			resp, err = client.Post(endpoint, payload)
 		} else {

@@ -15,7 +15,7 @@ import (
 const (
 	smartScanSuggestionsPath  = "/smart-scan/suggestions"
 	smartScanProfileRecsPath  = "/smart-scan/profile-recommendations"
-	smartScanHostsBasePath    = "/smart-scan/hosts/"
+	smartScanHostsBasePath    = "/smart-scan/hosts"
 	smartScanTriggerBatchPath = "/smart-scan/trigger-batch"
 	smartScanStageSuffix      = "/stage"
 	smartScanTriggerSuffix    = "/trigger"
@@ -209,10 +209,18 @@ func runSmartScanProfileRecs(_ *cobra.Command, _ []string) {
 }
 
 func runSmartScanStage(_ *cobra.Command, args []string) {
-	hostID := args[0]
-	endpoint := smartScanHostsBasePath + hostID + smartScanStageSuffix
-	if err := WithAPIClient("smart-scan stage", func(client *APIClient) error {
-		resp, err := client.Get(endpoint)
+	if err := executeSmartScanStage(args[0]); err != nil {
+		os.Exit(1)
+	}
+}
+
+func executeSmartScanStage(hostID string) error {
+	return WithAPIClient("smart-scan stage", func(client *APIClient) error {
+		endpoint, err := endpointWithID(smartScanHostsBasePath, hostID)
+		if err != nil {
+			return err
+		}
+		resp, err := client.Get(endpoint + smartScanStageSuffix)
 		if err != nil {
 			return err
 		}
@@ -230,16 +238,22 @@ func runSmartScanStage(_ *cobra.Command, args []string) {
 			displayScanStageTable(stage)
 		}
 		return nil
-	}); err != nil {
+	})
+}
+
+func runSmartScanTrigger(_ *cobra.Command, args []string) {
+	if err := executeSmartScanTrigger(args[0]); err != nil {
 		os.Exit(1)
 	}
 }
 
-func runSmartScanTrigger(_ *cobra.Command, args []string) {
-	hostID := args[0]
-	endpoint := smartScanHostsBasePath + hostID + smartScanTriggerSuffix
-	if err := WithAPIClient("smart-scan trigger", func(client *APIClient) error {
-		resp, err := client.Post(endpoint, nil)
+func executeSmartScanTrigger(hostID string) error {
+	return WithAPIClient("smart-scan trigger", func(client *APIClient) error {
+		endpoint, err := endpointWithID(smartScanHostsBasePath, hostID)
+		if err != nil {
+			return err
+		}
+		resp, err := client.Post(endpoint+smartScanTriggerSuffix, nil)
 		if err != nil {
 			return err
 		}
@@ -248,9 +262,7 @@ func runSmartScanTrigger(_ *cobra.Command, args []string) {
 		}
 
 		return printTriggerResult(resp.Data)
-	}); err != nil {
-		os.Exit(1)
-	}
+	})
 }
 
 // printTriggerResult handles the two valid outcomes of POST /smart-scan/hosts/{id}/trigger:
