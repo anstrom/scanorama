@@ -230,7 +230,7 @@ func runAPIKeysShowCommand(cmd *cobra.Command, args []string) {
 // runAPIKeysUpdateCommand handles the update subcommand
 func runAPIKeysUpdateCommand(cmd *cobra.Command, args []string) {
 	keyIdentifier := args[0]
-	if err := executeUpdateAPIKey(keyIdentifier); err != nil {
+	if err := executeUpdateAPIKey(keyIdentifier, cmd.Flags().Changed("name")); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
@@ -536,9 +536,12 @@ func executeShowAPIKey(keyIdentifier string) error {
 }
 
 // apiKeyUpdates returns the changes that the flags of the update command ask for.
-func apiKeyUpdates() (map[string]interface{}, error) {
+func apiKeyUpdates(nameSet bool) (map[string]interface{}, error) {
 	updates := make(map[string]interface{})
-	if apiKeyName != "" {
+	if nameSet {
+		if err := auth.ValidateKeyName(apiKeyName); err != nil {
+			return nil, fmt.Errorf("invalid key name: %w", err)
+		}
 		updates["name"] = apiKeyName
 	}
 	if apiKeyNotes != "" {
@@ -554,8 +557,8 @@ func apiKeyUpdates() (map[string]interface{}, error) {
 	return updates, nil
 }
 
-func executeUpdateAPIKey(keyIdentifier string) error {
-	updates, err := apiKeyUpdates()
+func executeUpdateAPIKey(keyIdentifier string, nameSet bool) error {
+	updates, err := apiKeyUpdates(nameSet)
 	if err != nil {
 		return err
 	}

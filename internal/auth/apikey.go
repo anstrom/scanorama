@@ -66,7 +66,7 @@ type GeneratedAPIKey struct {
 
 // GenerateAPIKey creates a new API key with the specified name
 func GenerateAPIKey(name string) (*GeneratedAPIKey, error) {
-	if err := validateKeyName(name); err != nil {
+	if err := ValidateKeyName(name); err != nil {
 		return nil, fmt.Errorf("invalid key name: %w", err)
 	}
 
@@ -237,8 +237,8 @@ func (k *APIKeyInfo) IsValid() bool {
 	return k.IsActive && !k.IsExpired()
 }
 
-// validateKeyName validates the API key name
-func validateKeyName(name string) error {
+// ValidateKeyName checks that name is usable as the name of an API key.
+func ValidateKeyName(name string) error {
 	if name == "" {
 		return fmt.Errorf("key name cannot be empty")
 	}
