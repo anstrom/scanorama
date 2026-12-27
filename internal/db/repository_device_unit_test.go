@@ -187,6 +187,20 @@ func TestDeviceRepository_AttachHost_NotFound(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestDeviceRepository_AttachHost_DeviceNotFound(t *testing.T) {
+	db, mock := newMockDB(t)
+
+	mock.ExpectExec(`UPDATE hosts SET device_id`).
+		WillReturnError(&pq.Error{Code: pqerror.ForeignKeyViolation})
+
+	err := NewDeviceRepository(db).AttachHost(context.Background(), uuid.New(), uuid.New())
+
+	require.Error(t, err)
+	assert.True(t, errors.IsCode(err, errors.CodeNotFound))
+	assert.ErrorContains(t, err, "device not found")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // ── DetachHost ────────────────────────────────────────────────────────────
 
 func TestDeviceRepository_DetachHost_Success(t *testing.T) {

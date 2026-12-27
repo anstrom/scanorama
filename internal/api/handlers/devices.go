@@ -223,6 +223,12 @@ func (h *DeviceHandler) AttachHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.AttachHost(r.Context(), deviceID, hostID); err != nil {
+		// The missing side may be the device or the host, so report the
+		// error's own message instead of handleDatabaseError's "host not found".
+		if errors.IsNotFound(err) {
+			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
 		handleDatabaseError(w, r, err, "attach", "host", h.logger)
 		return
 	}

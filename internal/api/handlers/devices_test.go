@@ -433,23 +433,31 @@ func TestAttachHost_InvalidHostID(t *testing.T) {
 }
 
 func TestAttachHost_NotFound(t *testing.T) {
-	h, svc, ctrl := newDeviceHandlerWithMock(t)
-	defer ctrl.Finish()
+	// Either side of the association can be missing; the response must say which.
+	for _, missing := range []string{"device", "host"} {
+		t.Run(missing, func(t *testing.T) {
+			h, svc, ctrl := newDeviceHandlerWithMock(t)
+			defer ctrl.Finish()
 
-	deviceID := uuid.New()
-	hostID := uuid.New()
+			deviceID := uuid.New()
+			hostID := uuid.New()
 
-	svc.EXPECT().
-		AttachHost(gomock.Any(), deviceID, hostID).
-		Return(notFoundErr("device", deviceID.String()))
+			svc.EXPECT().
+				AttachHost(gomock.Any(), deviceID, hostID).
+				Return(apierrors.NewScanError(apierrors.CodeNotFound, missing+" not found"))
 
-	r := newDeviceRouter(h)
-	path := fmt.Sprintf("/devices/%s/hosts/%s", deviceID, hostID)
-	req := httptest.NewRequest(http.MethodPost, path, nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+			r := newDeviceRouter(h)
+			path := fmt.Sprintf("/devices/%s/hosts/%s", deviceID, hostID)
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusNotFound, w.Code)
+			assert.Equal(t, http.StatusNotFound, w.Code)
+			var raw map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+			assert.Equal(t, missing+" not found", raw["message"])
+		})
+	}
 }
 
 func TestDetachHost_Success(t *testing.T) {
