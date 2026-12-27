@@ -55,15 +55,15 @@ describe("SettingsCard", () => {
 
   it("renders Smart Scan full TCP settings in the Scanning tab", () => {
     render(<SettingsCard />);
-    expect(screen.getByText("auto full tcp")).toBeInTheDocument();
-    expect(screen.getByText("full tcp max ms per port")).toBeInTheDocument();
+    expect(screen.getByText("Auto full TCP")).toBeInTheDocument();
+    expect(screen.getByText("Full TCP max ms per port")).toBeInTheDocument();
   });
 
   it.each(["12.5", "-5", "", "99999999999999999999"])(
     "shows an inline error and disables Save for %j",
     async (text) => {
       render(<SettingsCard />);
-      const input = screen.getByLabelText("full tcp max ms per port");
+      const input = screen.getByLabelText("Full TCP max ms per port");
 
       await userEvent.clear(input);
       if (text) await userEvent.type(input, text);
@@ -132,9 +132,9 @@ describe("SettingsCard", () => {
 
   it("labels every input, selects included", () => {
     render(<SettingsCard />);
-    expect(screen.getByRole("combobox", { name: "auto full tcp" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Auto full TCP" })).toBeVisible();
     expect(
-      screen.getByRole("spinbutton", { name: "full tcp max ms per port" }),
+      screen.getByRole("spinbutton", { name: "Full TCP max ms per port" }),
     ).toBeVisible();
   });
 

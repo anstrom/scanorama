@@ -85,7 +85,10 @@ function SettingField({
     }
   }
 
-  const label = setting.key.split(".").pop()!.replace(/_/g, " ");
+  const label = setting.key.split(".").pop()!
+    .replace(/_/g, " ")
+    .replace(/\btcp\b/g, "TCP")
+    .replace(/^./, (first) => first.toUpperCase());
 
   return (
     <div className="flex items-start gap-3 py-2.5 border-b border-border/40 last:border-0">
@@ -93,7 +96,7 @@ function SettingField({
         <div className="flex items-center gap-1.5 mb-0.5">
           <label
             htmlFor={id}
-            className="text-xs font-medium text-text-primary capitalize"
+            className="text-xs font-medium text-text-primary"
           >
             {label}
           </label>
