@@ -26,8 +26,11 @@ type HostRepository struct {
 	db           *DB
 	scanSnapshot string
 	selectedHost uuid.UUID
-	// remoteScan holds a host whose MAC contradicts the scan's (ForRemoteScan).
+	// remoteScan holds a host whose MAC contradicts the scan's, and one that
+	// is known more recently than the scan saw it (ForRemoteScan).
 	remoteScan bool
+	// remoteSeenAt is when a remote scan had its answer about the host.
+	remoteSeenAt time.Time
 }
 
 // NewHostRepository creates a new host repository.
@@ -59,9 +62,38 @@ func (r HostRepository) ForScan(snapshot string, selected uuid.UUID) *HostReposi
 // ErrHostHeld, when the MAC that answered the scan is neither the host's own
 // nor a known one. A host without a MAC, a scan that saw none and a floating
 // address say nothing either way and are not held.
-func (r HostRepository) ForRemoteScan(snapshot string) *HostRepository {
-	r.scanSnapshot, r.selectedHost, r.remoteScan = snapshot, uuid.Nil, true
+//
+// Its report can also arrive long after the scan. seenAt is when the scan had
+// its answer about the host, and what is known of the host more recently than
+// that stays:
+//
+//   - A host that got another status than the scan's after seenAt is held,
+//     and so is one that has another status and missed a discovery run after
+//     seenAt: the miss confirms that status. One whose ports a later scan has
+//     stored (last_port_scan_at) is held too: the report's ports would count
+//     as the current ones.
+//   - A host the scan found down is held when it was seen, observed or changed
+//     after seenAt.
+//   - A host found up is last seen at seenAt, or when it was seen since, never
+//     when the report is stored: storing a report is not a sighting. A miss
+//     counted after seenAt stays counted.
+//
+// A host that was only seen again since, or that already has the scan's
+// status, is not held: a server that sights the hosts between the scan and
+// the report would otherwise lose most of every report, and a report can be
+// stored again after a failed attempt. Without seenAt nothing says how old the
+// result is, and a known host is held.
+func (r HostRepository) ForRemoteScan(snapshot string, seenAt time.Time) *HostRepository {
+	r.scanSnapshot, r.selectedHost, r.remoteScan, r.remoteSeenAt = snapshot, uuid.Nil, true, seenAt
 	return &r
+}
+
+// remoteSeenAtArg is remoteSeenAt as a query argument: NULL when unknown.
+func (r *HostRepository) remoteSeenAtArg() *time.Time {
+	if r.remoteSeenAt.IsZero() {
+		return nil
+	}
+	return &r.remoteSeenAt
 }
 
 // manualOSDetailsSQL is the os_details a user-set OS leaves: the old reason is
@@ -215,20 +247,26 @@ const keepHostnameSQL = `EXCLUDED.hostname IS NULL
 				OR (COALESCE(hosts.hostname, '') <> '' AND COALESCE(hosts.hostname_source, 'ptr') <> 'ptr')`
 
 // upsertForScanSQL is the statement of upsertForScan. $9 says that another
-// machine ran the scan (ForRemoteScan).
+// machine ran the scan and $10 when that scan had the host's answer
+// (ForRemoteScan). A host such a scan adds was last seen then, but first seen
+// now: first_seen is when the inventory got the host.
 const upsertForScanSQL = `
 		WITH eligible AS MATERIALIZED (
 			SELECT owner FROM scan_write_owner(
 				$1::inet, NULLIF($7, '')::pg_snapshot, $8, NULLIF($4, '')::macaddr)
 		)
-		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at)
-		SELECT $1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz
+		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at, last_seen)
+		SELECT $1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz,
+			CASE WHEN $9 THEN COALESCE($10::timestamptz, NOW()) ELSE NOW() END
 		FROM eligible
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
 			status    = EXCLUDED.status,
-			last_seen  = NOW(),
-			timeout_count = 0,
+			-- Now. A remote scan's report is no sighting: the host was seen when
+			-- that scan saw it, and a miss counted since then stands.
+			last_seen  = CASE WHEN $9 THEN GREATEST(hosts.last_seen, $10::timestamptz) ELSE NOW() END,
+			timeout_count = CASE WHEN $9 AND (hosts.last_timeout_at > $10::timestamptz) IS TRUE
+				THEN hosts.timeout_count ELSE 0 END,
 			last_observed_at = GREATEST(hosts.last_observed_at, $6::timestamptz),
 			last_unobserved_seen_at = CASE
 				WHEN hosts.last_unobserved_seen_at <= GREATEST(hosts.last_observed_at, $6::timestamptz)
@@ -242,11 +280,18 @@ const upsertForScanSQL = `
 		-- An insert racing a first discovery must never update its winner.
 		WHERE hosts.id = (SELECT owner FROM eligible)
 			-- A scan another machine ran ($9) that saw another MAC than the host's
-			-- saw another device. This reads the locked row, not the snapshot.
+			-- saw another device. The host's own MAC is read from the locked row;
+			-- its known MACs are those of the statement's snapshot, so one stored
+			-- while this write waits still holds the host.
 			AND NOT ($9 AND NOT hosts.is_vip
 				AND (hosts.mac_address <> NULLIF($4, '')::macaddr) IS TRUE
 				AND NOT EXISTS (SELECT 1 FROM host_known_macs m
 					WHERE m.host_id = hosts.id AND m.mac_address = NULLIF($4, '')::macaddr))
+			-- Nor does its report replace a status or ports stored since the scan.
+			AND NOT ($9 AND ($10::timestamptz IS NULL
+				OR (hosts.last_port_scan_at > $10::timestamptz) IS TRUE
+				OR (hosts.status IS DISTINCT FROM EXCLUDED.status
+					AND GREATEST(hosts.status_changed_at, hosts.last_timeout_at) > $10::timestamptz) IS TRUE))
 		RETURNING
 			id, ip_address, hostname, mac_address, vendor,
 			os_family, os_name, os_version, os_confidence,
@@ -275,7 +320,7 @@ func (r *HostRepository) upsertForScan(
 
 	err := r.db.QueryRowContext(ctx, upsertForScanSQL,
 		ipAddr.String(), status, hostname, seenMAC, hostnameSource, observed, r.scanSnapshot, r.selectedHost,
-		r.remoteScan,
+		r.remoteScan, r.remoteSeenAtArg(),
 	).Scan(
 		&host.ID,
 		&ipAddrStr,
@@ -298,7 +343,7 @@ func (r *HostRepository) upsertForScan(
 		&hostnameSourceVal,
 	)
 	// No eligible owner, a racing insert, a pending MAC conflict, or a remote
-	// scan that saw another MAC.
+	// scan that saw another MAC or is older than what is known of the host.
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, ErrHostHeld
 	}
@@ -380,10 +425,15 @@ func (r *HostRepository) UpdateDetectedOS(ctx context.Context, host *Host) (bool
 // is left alone too, checked as in UpsertForScan: an address that does not
 // answer shows no MAC.
 func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) error {
+	// For a remote scan ($5, which had its answer at $6) a host known more
+	// recently than that stays as it is (ForRemoteScan).
 	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND NOT ip_vacated AND status IS DISTINCT FROM $2
-		AND id = (SELECT owner FROM scan_write_owner($1::inet, NULLIF($3, '')::pg_snapshot, $4, NULL))`
+		AND id = (SELECT owner FROM scan_write_owner($1::inet, NULLIF($3, '')::pg_snapshot, $4, NULL))
+		AND NOT ($5 AND ($6::timestamptz IS NULL
+			OR (GREATEST(last_seen, last_observed_at, status_changed_at) > $6::timestamptz) IS TRUE))`
 
-	_, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown, r.scanSnapshot, r.selectedHost)
+	_, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown, r.scanSnapshot, r.selectedHost,
+		r.remoteScan, r.remoteSeenAtArg())
 	if err != nil {
 		return sanitizeDBError("mark host down for scan", err)
 	}

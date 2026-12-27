@@ -330,7 +330,7 @@ func TestStoreHostResults_Mock_DownNewHost(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectExec(markDownQuery).
-		WithArgs("10.0.0.9", db.HostStatusDown, "", uuid.Nil).
+		WithArgs("10.0.0.9", db.HostStatusDown, "", uuid.Nil, false, nil).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	stored, _, err := storeHostResults(context.Background(), database, uuid.New(),
@@ -349,7 +349,7 @@ func TestStoreHostResults_Mock_DownExistingHost(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectExec(markDownQuery).
-		WithArgs("10.0.0.10", db.HostStatusDown, "", uuid.Nil).
+		WithArgs("10.0.0.10", db.HostStatusDown, "", uuid.Nil, false, nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
@@ -398,7 +398,7 @@ func TestStoreHostResults_Mock_DownHostUpdateFails(t *testing.T) {
 	mock.ExpectExec(markDownQuery).
 		WillReturnError(errors.New("connection reset"))
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.12", "up", "", "", "", nil, "", uuid.Nil, false).
+		WithArgs("10.0.0.12", "up", "", "", "", nil, "", uuid.Nil, false, nil).
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 			hostID, "10.0.0.12", nil, nil, nil,
 			nil, nil, nil, nil,
@@ -430,7 +430,8 @@ func TestStoreHostResults_SummarizesFailedHosts(t *testing.T) {
 	}
 	writeErr := errors.New("connection reset")
 	for _, host := range hosts {
-		mock.ExpectExec(markDownQuery).WithArgs(host.Address, db.HostStatusDown, "", uuid.Nil).WillReturnError(writeErr)
+		mock.ExpectExec(markDownQuery).WithArgs(host.Address, db.HostStatusDown, "", uuid.Nil, false, nil).
+			WillReturnError(writeErr)
 	}
 
 	_, _, err := storeHostResults(t.Context(), database, uuid.New(), hosts)
@@ -459,7 +460,7 @@ func TestStoreHostResults_StopsOnCancellation(t *testing.T) {
 	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
 
 	const firstIP, nextIP = "10.0.0.24", "10.0.0.25"
-	mock.ExpectExec(markDownQuery).WithArgs(firstIP, db.HostStatusDown, "", uuid.Nil).
+	mock.ExpectExec(markDownQuery).WithArgs(firstIP, db.HostStatusDown, "", uuid.Nil, false, nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	_, _, err = storeHostResults(ctx, database, uuid.New(), []Host{
@@ -480,7 +481,7 @@ func TestStoreHostResults_Mock_HeldHost(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.14", "up", "", "", "", nil, "", uuid.Nil, false).
+		WithArgs("10.0.0.14", "up", "", "", "", nil, "", uuid.Nil, false, nil).
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns))
 
 	stored, observations, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
@@ -504,7 +505,7 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 	now := time.Now()
 	hostID := uuid.New()
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WithArgs("10.0.0.13", "up", "web", "", "ptr", nil, "", uuid.Nil, false).
+		WithArgs("10.0.0.13", "up", "web", "", "ptr", nil, "", uuid.Nil, false, nil).
 		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
 			hostID, "10.0.0.13", "web", nil, nil,
 			nil, nil, nil, nil,
