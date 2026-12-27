@@ -14,8 +14,8 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/logging"
-	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
+	"github.com/anstrom/scanorama/test/helpers"
 )
 
 // captureCompletionStatus sends the default logger to a file until the test
@@ -54,37 +54,14 @@ func captureCompletionStatus(t *testing.T) func() []string {
 // scansTotal reads the scans counter for connect scans with the given status.
 func scansTotal(t *testing.T, status string) float64 {
 	t.Helper()
-	return connectScanCounter(t, "scanorama_scan_total", status)
+	labels := map[string]string{"scan_type": scanTypeConnect, "status": status}
+	return helpers.MetricCount(t, "scanorama_scan_total", labels)
 }
 
 // scanErrors reads the scan errors counter for connect scans, all types.
 func scanErrors(t *testing.T) float64 {
 	t.Helper()
-	return connectScanCounter(t, "scanorama_scan_errors_total", "")
-}
-
-// connectScanCounter sums a counter over its connect scan series, only those
-// with the given status label when status is not empty.
-func connectScanCounter(t *testing.T, name, status string) float64 {
-	t.Helper()
-	total := 0.0
-	families, err := metrics.GetGlobalMetrics().GetRegistry().Gather()
-	require.NoError(t, err)
-	for _, family := range families {
-		if family.GetName() != name {
-			continue
-		}
-		for _, metric := range family.GetMetric() {
-			labels := map[string]string{}
-			for _, label := range metric.GetLabel() {
-				labels[label.GetName()] = label.GetValue()
-			}
-			if labels["scan_type"] == scanTypeConnect && (status == "" || labels["status"] == status) {
-				total += metric.GetCounter().GetValue()
-			}
-		}
-	}
-	return total
+	return helpers.MetricCount(t, "scanorama_scan_errors_total", map[string]string{"scan_type": scanTypeConnect})
 }
 
 // TestRunScanWithContext_CompletionStatus checks that a scan returning an error

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/test/helpers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -156,6 +157,11 @@ func TestScanQueue_SubmitBeforeStart(t *testing.T) {
 	q.Stop()
 }
 
+func rejectedScans(t *testing.T, reason string) float64 {
+	t.Helper()
+	return helpers.MetricCount(t, "scanorama_scan_rejected_total", map[string]string{"reason": reason})
+}
+
 func TestScanQueue_SubmitAfterStop(t *testing.T) {
 	q := NewScanQueue(2, 10)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -164,9 +170,11 @@ func TestScanQueue_SubmitAfterStop(t *testing.T) {
 	q.Stop()
 
 	// After Stop, submitting should return ErrQueueClosed.
+	before := rejectedScans(t, "queue_closed")
 	err := q.Submit(newSuccessJob("after-stop-1"))
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrQueueClosed, "Submit after Stop must return ErrQueueClosed")
+	assert.InDelta(t, 1, rejectedScans(t, "queue_closed")-before, 0)
 
 	// TotalRejected should have been incremented.
 	stats := q.Stats()
@@ -216,9 +224,11 @@ func TestScanQueue_QueueFull(t *testing.T) { //nolint:cyclop
 	}
 
 	// This submit should exceed the buffer capacity.
+	before := rejectedScans(t, "queue_full")
 	err := q.Submit(newSuccessJob("overflow"))
 	require.Error(t, err, "Submit should fail when queue is full")
 	assert.ErrorIs(t, err, ErrQueueFull, "Error should be ErrQueueFull")
+	assert.InDelta(t, 1, rejectedScans(t, "queue_full")-before, 0)
 
 	stats := q.Stats()
 	assert.GreaterOrEqual(t, stats.TotalRejected, int64(1),
