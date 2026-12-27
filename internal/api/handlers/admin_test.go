@@ -706,3 +706,24 @@ func TestGetWorkerStatus_ClientGoneDuringCount(t *testing.T) {
 	assert.Equal(t, statusClientClosedRequest, rr.Code)
 	assert.Empty(t, rr.Body.String())
 }
+
+// A discovery a user stopped is a stopped job, but not a stopped scan.
+func TestGetWorkerStatus_StoppedDiscoveriesAreNotScans(t *testing.T) {
+	q := newTestScanQueue(t, 1, 10)
+	handler := createTestAdminHandler(t).WithScanQueue(q)
+	require.NoError(t, q.Submit(&errJob{id: "scan", err: scanning.ErrScanStopped}))
+	require.NoError(t, q.Submit(&errJob{
+		id: "discovery", jobType: scanning.JobTypeDiscovery, err: errDiscoveryStoppedByUser,
+	}))
+	waitForWorkerStatus(t, handler, func(r WorkerStatusResponse) bool { return r.StoppedJobs == 2 })
+
+	rr := executeRequest(t, handler.GetWorkerStatus, createTestRequest(t, "/api/v1/admin/workers"))
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
+	assert.InDelta(t, 2, raw["stopped_jobs"], 0)
+	assert.InDelta(t, 0, raw["failed_jobs"], 0)
+	assert.InDelta(t, 1, raw["summary"].(map[string]any)["total_scans_stopped"], 0)
+	worker := raw["workers"].([]any)[0].(map[string]any)
+	assert.InDelta(t, 2, worker["jobs_stopped"], 0)
+	assert.InDelta(t, 1, worker["metrics"].(map[string]any)["scans_stopped"], 0)
+}

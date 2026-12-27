@@ -202,6 +202,17 @@ type UpdateDiscoveryJobInput struct {
 	StartedAt       *time.Time
 	CompletedAt     *time.Time
 	Unprivileged    *bool
+	// OnlyIfRunning leaves a job that is no longer running as it is; the update
+	// then returns not found.
+	OnlyIfRunning bool
+}
+
+// statusGuard is the extra WHERE condition OnlyIfRunning asks for.
+func (in UpdateDiscoveryJobInput) statusGuard() string {
+	if in.OnlyIfRunning {
+		return " AND status = 'running'"
+	}
+	return ""
 }
 
 // ── Group inputs ──────────────────────────────────────────────────────────────

@@ -12,9 +12,9 @@ type WorkerStatusResponse struct {
 	// When those cannot be counted, only the jobs in the in-memory queue.
 	QueueSize     int   `json:"queue_size"`
 	ProcessedJobs int64 `json:"processed_jobs"`
-	// Jobs that failed with an error; stopped scans count in stopped_jobs instead.
+	// Jobs that failed with an error; stopped jobs count in stopped_jobs instead.
 	FailedJobs int64 `json:"failed_jobs"`
-	// Scans stopped while they ran (POST /scans/{id}/stop).
+	// Scans and discoveries a user stopped.
 	StoppedJobs    int64                  `json:"stopped_jobs"`
 	AvgJobDuration time.Duration          `json:"avg_job_duration"`
 	Workers        []WorkerInfo           `json:"workers"`

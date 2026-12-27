@@ -7,8 +7,11 @@ import { router } from "../../router";
 import { MAIN_SCROLL_ID } from "../../lib/scroll";
 import { markAuthRequired, markSessionKnown, resetAuthForTests } from "../../lib/auth";
 
+const ws = vi.hoisted(() => ({
+  manager: null as null | { on: (type: string, fn: (msg: unknown) => void) => () => void },
+}));
 vi.mock("../../lib/use-ws", () => ({
-  useWs: () => ({ manager: null }),
+  useWs: () => ({ manager: ws.manager }),
   useWsStatus: () => "connected",
 }));
 vi.mock("../../api/hooks/use-system", () => ({ useHealth: () => ({}) }));
@@ -50,6 +53,7 @@ vi.mock("../theme-toggle", () => ({ ThemeToggle: () => null }));
 // SignInModal is mocked, so the session check never runs: say it has answered
 // (auth disabled), otherwise the layout holds the page back.
 beforeEach(() => {
+  ws.manager = null;
   resetAuthForTests();
   markSessionKnown();
 });
@@ -248,4 +252,27 @@ it("returns focus from the search dialog to the top bar's search button", async 
 
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(button).toHaveFocus();
+});
+
+// The API sends a stopped discovery as failed, which is not announced (#2010).
+it("announces a completed discovery but not a stopped one", async () => {
+  const handlers: ((msg: unknown) => void)[] = [];
+  ws.manager = {
+    on: (type, fn) => {
+      if (type === "discovery_update") handlers.push(fn);
+      return () => {};
+    },
+  };
+  const testRouter = createRouter({
+    routeTree: router.routeTree,
+    history: createMemoryHistory({ initialEntries: ["/groups"] }),
+  });
+  render(<RouterProvider router={testRouter} />, { wrapper: createQueryWrapper().Wrapper });
+  await screen.findByText("Create group");
+  const send = (data: object) => act(() => handlers.forEach((fn) => fn({ data })));
+
+  send({ job_id: "a", status: "failed", error: "stopped by user" });
+  expect(screen.queryByText(/Discovery completed/)).not.toBeInTheDocument();
+  send({ job_id: "b", status: "completed" });
+  expect(await screen.findByText(/Discovery completed: no changes/)).toBeInTheDocument();
 });

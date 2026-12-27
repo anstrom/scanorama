@@ -301,6 +301,7 @@ func (r *DiscoveryRepository) UpdateDiscoveryJob(
 	queryBuilder.WriteString(strings.Join(setParts, ", "))
 	queryBuilder.WriteString(" WHERE id = $")
 	queryBuilder.WriteString(strconv.Itoa(argIndex))
+	queryBuilder.WriteString(input.statusGuard())
 	queryBuilder.WriteString(" RETURNING " + discoveryJobColumns)
 
 	job, err := scanDiscoveryJob(r.db.QueryRowContext(ctx, queryBuilder.String(), args...))

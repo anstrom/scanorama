@@ -3055,8 +3055,8 @@ export interface paths {
          *     scan.started and scan.completed carry a scan_update (scan_id is the queue job ID
          *     for scheduled per-host scans); discovery.completed carries a discovery_update;
          *     host.online and host.offline carry a host_status_change. scan.completed and
-         *     discovery.completed also fire when the job fails or a running scan is stopped, with
-         *     status "failed" and error; a waiting scan that is cancelled fires none.
+         *     discovery.completed also fire when the job fails, or a running scan or a discovery is
+         *     stopped, with status "failed" and error; a waiting scan that is cancelled fires none.
          *     The URL may not point to a link-local address (169.254.0.0/16, fe80::/10), which
          *     includes cloud metadata services; loopback and private addresses are allowed.
          */
@@ -5014,7 +5014,7 @@ export interface components {
         "handlers.WorkerStatusResponse": {
             active_workers?: number;
             avg_job_duration?: number;
-            /** @description Jobs that failed with an error; stopped scans count in stopped_jobs instead. */
+            /** @description Jobs that failed with an error; stopped jobs count in stopped_jobs instead. */
             failed_jobs?: number;
             idle_workers?: number;
             processed_jobs?: number;
@@ -5023,7 +5023,7 @@ export interface components {
              *     When those cannot be counted, only the jobs in the in-memory queue.
              */
             queue_size?: number;
-            /** @description Scans stopped while they ran (POST /scans/{id}/stop). */
+            /** @description Scans and discoveries a user stopped. */
             stopped_jobs?: number;
             summary?: {
                 [key: string]: unknown;

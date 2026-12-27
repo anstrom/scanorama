@@ -1170,7 +1170,8 @@ func checkNetworkDiscoverable(network *db.Network) (int, error) {
 func (h *NetworkHandler) submitDiscoveryJob(ctx context.Context, djob *discoveryJob) error {
 	if h.scanQueue == nil {
 		go func() {
-			if err := djob.Execute(context.Background()); err != nil {
+			err := djob.Execute(context.Background())
+			if err != nil && !stderrors.Is(err, scanning.ErrScanStopped) {
 				h.logger.Error("Network discovery goroutine failed", "job_id", djob.jobID, "error", err)
 			}
 		}()
