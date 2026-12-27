@@ -172,6 +172,25 @@ func (v *IdentityReport) loadHistory(ctx context.Context, tx *sql.Tx, id uuid.UU
 }
 
 func (v *IdentityReport) publish(ctx context.Context, tx *sql.Tx, catalog *identity.Catalog) error {
+	for _, i := range v.recognize(catalog) {
+		run := &v.History[i]
+		data, err := json.Marshal(run.Claims)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO identity_runs(observation_id,revision,claims) VALUES ($1,$2,$3)`,
+			run.Observation.ID, run.Revision, string(data))
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recognize projects missing runs in memory, preserving prior publications.
+// Only the full identity report persists the returned new run indices.
+func (v *IdentityReport) recognize(catalog *identity.Catalog) []int {
+	var pending []int
 	history := v.History
 	v.History = make([]identity.Record, 0, len(history))
 	for i := range history {
@@ -187,18 +206,10 @@ func (v *IdentityReport) publish(ctx context.Context, tx *sql.Tx, catalog *ident
 		if run.Claims == nil {
 			run.Claims = []identity.Claim{}
 		}
-		data, err := json.Marshal(run.Claims)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO identity_runs(observation_id,revision,claims) VALUES ($1,$2,$3)`,
-			r.Observation.ID, run.Revision, string(data))
-		if err != nil {
-			return err
-		}
+		pending = append(pending, len(v.History))
 		v.History = append(v.History, run)
 	}
-	return nil
+	return pending
 }
 
 func (c *IdentityChange) observe(ctx context.Context, tx *sql.Tx, id uuid.UUID,

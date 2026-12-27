@@ -2148,6 +2148,11 @@ definitions:
     type: object
   handlers.HostProductRequest:
     properties:
+      model:
+        description: Model is optional with "confirmed". An empty or omitted model
+          clears the saved model.
+        maxLength: 120
+        type: string
       product_id:
         description: |-
           ProductID is a product in the catalog. Required with "confirmed",
@@ -2168,6 +2173,28 @@ definitions:
         type: string
     required:
     - status
+    type: object
+  handlers.HostProductSummary:
+    properties:
+      kind:
+        enum:
+        - device
+        - hardware
+        - os
+        - software
+        type: string
+      manufacturer:
+        type: string
+      model:
+        type: string
+      name:
+        type: string
+      product_id:
+        type: string
+    required:
+    - kind
+    - name
+    - product_id
     type: object
   handlers.HostRequest:
     properties:
@@ -2449,6 +2476,11 @@ definitions:
         type: array
       previous_status:
         type: string
+      products:
+        description: Products lists the confirmed device and accepted current inventory.
+        items:
+          $ref: '#/definitions/handlers.HostProductSummary'
+        type: array
       response_time_avg_ms:
         type: integer
       response_time_max_ms:
@@ -2492,6 +2524,8 @@ definitions:
         type: string
       vip_reason:
         type: string
+    required:
+    - products
     type: object
   handlers.HostUpdateRequest:
     properties:
@@ -4801,6 +4835,11 @@ definitions:
         type: string
       manufacturer:
         type: string
+      models:
+        description: Models are suggestions for an operator confirming the product.
+        items:
+          type: string
+        type: array
       name:
         type: string
       signals:
@@ -4821,6 +4860,10 @@ definitions:
       confirmed_at:
         type: string
       manufacturer:
+        type: string
+      model:
+        description: Model is the model supplied by the user when confirming the product.
+        maxLength: 120
         type: string
       product_id:
         type: string

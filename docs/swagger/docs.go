@@ -15389,6 +15389,11 @@ const docTemplate = `{
                 "status"
             ],
             "properties": {
+                "model": {
+                    "description": "Model is optional with \"confirmed\". An empty or omitted model clears the saved model.",
+                    "type": "string",
+                    "maxLength": 120
+                },
                 "product_id": {
                     "description": "ProductID is a product in the catalog. Required with \"confirmed\",\nnot allowed otherwise.",
                     "type": "string"
@@ -15406,6 +15411,37 @@ const docTemplate = `{
                         "none",
                         "unknown"
                     ]
+                }
+            }
+        },
+        "handlers.HostProductSummary": {
+            "type": "object",
+            "required": [
+                "kind",
+                "name",
+                "product_id"
+            ],
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "device",
+                        "hardware",
+                        "os",
+                        "software"
+                    ]
+                },
+                "manufacturer": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
                 }
             }
         },
@@ -15444,6 +15480,9 @@ const docTemplate = `{
         },
         "handlers.HostResponse": {
             "type": "object",
+            "required": [
+                "products"
+            ],
             "properties": {
                 "automatic_tags": {
                     "type": "array",
@@ -15712,6 +15751,13 @@ const docTemplate = `{
                 },
                 "previous_status": {
                     "type": "string"
+                },
+                "products": {
+                    "description": "Products lists the confirmed device and accepted current inventory.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.HostProductSummary"
+                    }
                 },
                 "response_time_avg_ms": {
                     "type": "integer"
@@ -18947,6 +18993,13 @@ const docTemplate = `{
                 "manufacturer": {
                     "type": "string"
                 },
+                "models": {
+                    "description": "Models are suggestions for an operator confirming the product.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "name": {
                     "type": "string"
                 },
@@ -18973,6 +19026,11 @@ const docTemplate = `{
                 },
                 "manufacturer": {
                     "type": "string"
+                },
+                "model": {
+                    "description": "Model is the model supplied by the user when confirming the product.",
+                    "type": "string",
+                    "maxLength": 120
                 },
                 "product_id": {
                     "type": "string"
