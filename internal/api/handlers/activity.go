@@ -407,8 +407,7 @@ func (h *ActivityHandler) ListActivity(w http.ResponseWriter, r *http.Request) {
 
 	events, err := h.store.ListRecentActivity(r.Context(), limit)
 	if err != nil {
-		h.logger.Error("Failed to list recent activity", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list recent activity"))
+		handleInternalError(w, r, h.logger, err, "failed to list recent activity")
 		return
 	}
 

@@ -1126,6 +1126,12 @@ func TestHandleDatabaseError_Cancellation(t *testing.T) {
 			w := httptest.NewRecorder()
 
 			handleDatabaseError(w, req, tt.err, "list", "host", logger)
+			assert.Equal(t, tt.wantStatus, w.Code)
+			assert.Contains(t, logs.String(), tt.wantLevel)
+			logs.Reset()
+			w = httptest.NewRecorder()
+			handleInternalError(w, req, logger, tt.err, "failed to list hosts")
+			assert.NotContains(t, w.Body.String(), "pq:")
 
 			assert.Equal(t, tt.wantStatus, w.Code)
 			assert.Contains(t, logs.String(), tt.wantLevel)

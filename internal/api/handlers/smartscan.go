@@ -65,8 +65,7 @@ func (h *SmartScanHandler) GetSuggestions(w http.ResponseWriter, r *http.Request
 	}
 	summary, err := h.service.GetSuggestions(r.Context(), networkCIDR)
 	if err != nil {
-		h.logger.Error("Failed to get smart scan suggestions", "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to get smart scan suggestions")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, summary)
@@ -101,8 +100,7 @@ func (h *SmartScanHandler) EvaluateHost(w http.ResponseWriter, r *http.Request) 
 			writeError(w, r, http.StatusNotFound, err)
 			return
 		}
-		h.logger.Error("Failed to evaluate host stage", "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to evaluate host stage", "host_id", hostID)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, stage)
@@ -144,8 +142,7 @@ func (h *SmartScanHandler) TriggerHost(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusConflict, err)
 			return
 		}
-		h.logger.Error("Failed to trigger smart scan", "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to trigger smart scan", "host_id", hostID)
 		return
 	}
 
@@ -207,8 +204,7 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 			writeError(w, r, http.StatusConflict, err)
 			return
 		}
-		h.logger.Error("Failed to refresh host identity", "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to refresh host identity", "host_id", hostID)
 		return
 	}
 
@@ -269,8 +265,7 @@ func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) 
 		Limit:       limit,
 	})
 	if err != nil {
-		h.logger.Error("Failed to queue batch smart scan", "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to queue batch smart scan")
 		return
 	}
 	writeJSON(w, r, http.StatusAccepted, result)
@@ -316,8 +311,7 @@ func batchLimit(limit *int) (int, error) {
 func (h *SmartScanHandler) GetProfileRecommendations(w http.ResponseWriter, r *http.Request) {
 	recs, err := h.service.GetProfileRecommendations(r.Context())
 	if err != nil {
-		h.logger.Error("Failed to get profile recommendations", "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to get profile recommendations")
 		return
 	}
 	if recs == nil {

@@ -131,7 +131,7 @@ func (h *HostHandler) exportPages(ctx context.Context, filters *db.HostFilters) 
 		for offset := 0; ; offset += exportPageSize {
 			hosts, _, err := h.service.ListHosts(ctx, filters, offset, exportPageSize)
 			if err != nil {
-				h.logger.Error("export hosts read error", "offset", offset, "error", err)
+				logRequestFailure(ctx, h.logger, err, "export hosts read error", "offset", offset)
 				return
 			}
 			if len(hosts) == 0 || !yield(hosts) || len(hosts) < exportPageSize {
@@ -147,13 +147,13 @@ func (h *HostHandler) exportPagesByName(ctx context.Context, filters *db.HostFil
 	return func(yield func([]*db.Host) bool) {
 		ids, err := h.service.ListHostIDsByName(ctx, filters)
 		if err != nil {
-			h.logger.Error("export hosts read error", "error", err)
+			logRequestFailure(ctx, h.logger, err, "export hosts read error")
 			return
 		}
 		for page := range slices.Chunk(ids, exportPageSize) {
 			hosts, err := h.service.ListHostsByID(ctx, page)
 			if err != nil {
-				h.logger.Error("export hosts read error", "error", err)
+				logRequestFailure(ctx, h.logger, err, "export hosts read error")
 				return
 			}
 			if !yield(hosts) {

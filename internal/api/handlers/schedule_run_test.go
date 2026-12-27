@@ -70,7 +70,7 @@ func TestScheduleHandler_RunSchedule(t *testing.T) {
 		{"503 without a scheduler", services.ErrSchedulerUnavailable,
 			http.StatusServiceUnavailable, "the scheduler is not running"},
 		{"500 for anything else", stderrors.New("db down"),
-			http.StatusInternalServerError, "failed to run schedule: db down"},
+			http.StatusInternalServerError, "failed to run schedule"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

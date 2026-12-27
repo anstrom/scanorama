@@ -126,7 +126,7 @@ func (h *ServiceInventoryHandler) eachServiceChunk(
 	for offset := 0; ; offset += exportPageSize {
 		groups, _, err := h.store.ListServices(ctx, filters, offset, exportPageSize)
 		if err != nil {
-			h.logger.Error("export services read error", "offset", offset, "error", err)
+			logRequestFailure(ctx, h.logger, err, "export services read error", "offset", offset)
 			return
 		}
 		if len(groups) == 0 || !emit(groups) || len(groups) < exportPageSize {

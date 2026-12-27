@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 
 	"github.com/anstrom/scanorama/internal/errors"
 )
@@ -116,6 +117,14 @@ func (r *AlertRepository) CreateAlertRule(
 	)
 	ar, err := scanAlertRule(row)
 	if err != nil {
+		if fk := pq.As(err, pqerror.ForeignKeyViolation); fk != nil {
+			switch fk.Constraint {
+			case "alert_rules_host_id_fkey":
+				return nil, errors.NewScanError(errors.CodeNotFound, "host not found")
+			case "alert_rules_group_id_fkey":
+				return nil, errors.NewScanError(errors.CodeNotFound, "group not found")
+			}
+		}
 		return nil, sanitizeDBError("create alert rule", err)
 	}
 	return ar, nil

@@ -192,7 +192,13 @@ func TestStatsHandler_GetStatsSummary_StoreErrors(t *testing.T) {
 			store := fullStatsStore()
 			breakOne(store)
 
-			rr := getStatsSummary(t, store)
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			rr := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/stats/summary", http.NoBody)
+			NewStatsHandler(store, logger).GetStatsSummary(rr, req)
+			assert.Contains(t, logs.String(), errStore.Error())
+			assert.NotContains(t, rr.Body.String(), errStore.Error())
 
 			assert.Equal(t, http.StatusInternalServerError, rr.Code)
 			assert.NotContains(t, rr.Body.String(), "hosts_by_status")

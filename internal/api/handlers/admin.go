@@ -116,8 +116,7 @@ func (h *SettingsHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 
 	settings, err := h.repo.ListSettings(r.Context())
 	if err != nil {
-		h.logger.Error("Failed to list settings", "error", err, "request_id", requestID)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to list settings")
 		return
 	}
 
@@ -171,8 +170,7 @@ func (h *SettingsHandler) UpdateSettings(w http.ResponseWriter, r *http.Request)
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("setting %q not found", req.Key))
 			return
 		}
-		h.logger.Error("Failed to update setting", "key", req.Key, "error", err, "request_id", requestID)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to update setting", "key", req.Key)
 		return
 	}
 

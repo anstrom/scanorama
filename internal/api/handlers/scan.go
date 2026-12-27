@@ -250,9 +250,7 @@ func (h *ScanHandler) CreateScan(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, err)
 			return
 		}
-		h.logger.Error("Failed to create scan", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to create scan: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to create scan")
 		return
 	}
 
@@ -433,9 +431,7 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("scan not found"))
 			return
 		}
-		h.logger.Error("Failed to look up scan", "request_id", requestID, "scan_id", scanID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to look up scan: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to look up scan", "scan_id", scanID)
 		return
 	}
 
@@ -446,9 +442,7 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("scan not found"))
 			return
 		}
-		h.logger.Error("Failed to get scan results", "request_id", requestID, "scan_id", scanID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to retrieve scan results: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to retrieve scan results", "scan_id", scanID)
 		return
 	}
 
@@ -472,9 +466,7 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 		scanResults[i] = h.resultToResponse(result)
 	}
 	if err := h.nameResults(r.Context(), scanResults, results); err != nil {
-		h.logger.Error("Failed to name scan result hosts", "request_id", requestID, "scan_id", scanID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to retrieve scan results: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to retrieve scan results", "scan_id", scanID)
 		return
 	}
 
@@ -549,8 +541,7 @@ func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusConflict, err)
 			return
 		}
-		h.logger.Error("Failed to start scan", "request_id", requestID, "scan_id", scanID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to start scan: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to start scan", "scan_id", scanID)
 		return
 	}
 
@@ -973,10 +964,7 @@ func (h *ScanHandler) GetScanDiff(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, err)
 			return
 		}
-		h.logger.Error("Failed to compute scan diff",
-			"scan_a", aStr, "scan_b", bStr, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to compute scan diff: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to compute scan diff", "scan_a", aStr, "scan_b", bStr)
 		return
 	}
 
@@ -1018,8 +1006,7 @@ func (h *ScanHandler) GetScanActivity(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, err)
 			return
 		}
-		h.logger.Error("Failed to get scan activity", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to get scan activity"))
+		handleInternalError(w, r, h.logger, err, "failed to get scan activity")
 		return
 	}
 

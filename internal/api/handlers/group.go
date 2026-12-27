@@ -88,8 +88,7 @@ type groupMemberResponse struct {
 func (h *GroupHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
 	groups, err := h.service.ListGroups(r.Context())
 	if err != nil {
-		h.logger.Error("Failed to list groups", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list groups: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to list groups")
 		return
 	}
 	if groups == nil {

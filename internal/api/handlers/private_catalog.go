@@ -233,6 +233,10 @@ func writePrivateCatalogError(w http.ResponseWriter, r *http.Request, err error)
 	case apierrors.IsNotFound(err):
 		status, message = http.StatusNotFound, "host not found"
 	default:
+		if clientCanceled(r.Context(), err) {
+			w.WriteHeader(statusClientClosedRequest)
+			return
+		}
 		slog.ErrorContext(r.Context(), "Private catalog operation failed", "cause", products.CatalogFailureReason(err))
 	}
 	writeError(w, r, status, errors.New(message))

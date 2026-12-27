@@ -182,8 +182,7 @@ func (h *ServiceInventoryHandler) ListServices(w http.ResponseWriter, r *http.Re
 
 	groups, total, err := h.store.ListServices(r.Context(), filters, params.Offset, params.PageSize)
 	if err != nil {
-		h.logger.Error("failed to list services", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list services: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to list services")
 		return
 	}
 	if groups == nil {
@@ -246,8 +245,7 @@ func (h *ServiceInventoryHandler) ListServiceHosts(w http.ResponseWriter, r *htt
 
 	hosts, total, err := h.store.ListServiceHosts(r.Context(), filters, params.Offset, params.PageSize)
 	if err != nil {
-		h.logger.Error("failed to list service hosts", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list service hosts: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to list service hosts")
 		return
 	}
 	if hosts == nil {
@@ -259,8 +257,7 @@ func (h *ServiceInventoryHandler) ListServiceHosts(w http.ResponseWriter, r *htt
 		named = append(named, services.NamedHost{ID: row.HostID, IPAddress: row.IPAddress, Name: &row.HostName})
 	}
 	if err := h.names.SetNames(r.Context(), named); err != nil {
-		h.logger.Error("failed to name service hosts", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to name service hosts: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to name service hosts")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ServiceHostListResponse{
@@ -296,8 +293,7 @@ func (h *ServiceInventoryHandler) GetServiceSummary(w http.ResponseWriter, r *ht
 
 	summary, err := h.store.GetServiceSummary(r.Context(), scope)
 	if err != nil {
-		h.logger.Error("failed to summarize services", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to summarize services: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to summarize services")
 		return
 	}
 	if summary.VersionSpread == nil {

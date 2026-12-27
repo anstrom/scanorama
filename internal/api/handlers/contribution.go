@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -64,7 +65,7 @@ func PreviewContribution(service contributionReporter, authEnabled bool) http.Ha
 			ConfirmedPublicIdentity: input.ConfirmedPublicIdentity,
 		})
 		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, errors.New("product preview failed"))
+			handleInternalError(w, r, slog.Default(), err, "product preview failed")
 			return
 		}
 		writeJSON(w, r, http.StatusOK, report)

@@ -90,8 +90,7 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 
 	results, err := h.service.Search(r.Context(), q, limit)
 	if err != nil {
-		h.logger.Error("search failed", "query", q, "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "search failed")
 		return
 	}
 

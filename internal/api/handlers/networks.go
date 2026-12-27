@@ -1059,15 +1059,16 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 		NetworkID: &networkID,
 	})
 	if err != nil {
-		h.logger.Error("Failed to create discovery job for network",
-			"request_id", requestID, "network_id", networkID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to create discovery job: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to create discovery job", "network_id", networkID)
 		return
 	}
 
 	// Transition the job to running.
 	if status, err := h.startNetworkDiscoveryJob(r.Context(), job.ID, network); err != nil {
+		if status == http.StatusInternalServerError {
+			handleInternalError(w, r, h.logger, err, "failed to start discovery job", "job_id", job.ID)
+			return
+		}
 		writeError(w, r, status, err)
 		return
 	}
@@ -1103,8 +1104,7 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 	// Return the freshly-started job.
 	updated, err := h.discoveryStore.GetDiscoveryJob(r.Context(), job.ID)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to retrieve started discovery job: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to retrieve started discovery job")
 		return
 	}
 
@@ -1135,8 +1135,6 @@ func (h *NetworkHandler) startNetworkDiscoveryJob(
 	}
 	requestID := getRequestIDFromContext(ctx)
 	if !stderrors.Is(err, db.ErrDiscoveryAlreadyRunning) {
-		h.logger.Error("Failed to start discovery job",
-			"request_id", requestID, "job_id", jobID, "error", err)
 		return http.StatusInternalServerError, fmt.Errorf("failed to start discovery job: %w", err)
 	}
 	if delErr := h.discoveryStore.DeleteDiscoveryJob(context.WithoutCancel(ctx), jobID); delErr != nil {
@@ -1400,8 +1398,8 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	targets, hostIDs, status, err := h.networkScanTargets(r.Context(), cidr, req.ExcludeSlow)
 	if err != nil {
 		if status == http.StatusInternalServerError {
-			h.logger.Error("Failed to collect network scan targets",
-				"request_id", requestID, "network_id", networkID, "error", err)
+			handleInternalError(w, r, h.logger, err, "failed to collect network scan targets", "network_id", networkID)
+			return
 		}
 		writeError(w, r, status, err)
 		return
@@ -1420,10 +1418,7 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 			writeError(w, r, http.StatusNotFound, err)
 			return
 		}
-		h.logger.Error("Failed to create network scan",
-			"request_id", requestID, "network_id", networkID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to create scan: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to create scan", "network_id", networkID)
 		return
 	}
 

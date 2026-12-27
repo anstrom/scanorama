@@ -77,8 +77,7 @@ type WebSessionList struct {
 func (h *AuthSessionsHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
 	infos, err := h.sessions.ListSessions(r.Context())
 	if err != nil {
-		h.logger.Error("Listing web UI sessions failed", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list sessions"))
+		handleInternalError(w, r, h.logger, err, "failed to list sessions")
 		return
 	}
 	out := WebSessionList{Sessions: make([]WebSession, 0, len(infos))}
@@ -120,8 +119,7 @@ func (h *AuthSessionsHandler) RevokeSession(w http.ResponseWriter, r *http.Reque
 		writeError(w, r, http.StatusNotFound, fmt.Errorf("session not found"))
 		return
 	case err != nil:
-		h.logger.Error("Revoking a web UI session failed", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to revoke session"))
+		handleInternalError(w, r, h.logger, err, "failed to revoke session")
 		return
 	}
 	h.logger.Info("Web UI session revoked", "session_id", id.String(),
@@ -153,8 +151,7 @@ func (h *AuthSessionsHandler) RevokeUserSessions(w http.ResponseWriter, r *http.
 	}
 	n, err := h.sessions.RevokeUserSessions(r.Context(), subject)
 	if err != nil {
-		h.logger.Error("Revoking a user's web UI sessions failed", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to revoke sessions"))
+		handleInternalError(w, r, h.logger, err, "failed to revoke sessions")
 		return
 	}
 	h.logger.Info("Web UI sessions of a user revoked", "subject", subject, "count", n,

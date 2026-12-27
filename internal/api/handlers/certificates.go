@@ -93,15 +93,11 @@ func (h *CertificateHandler) GetExpiringCertificates(w http.ResponseWriter, r *h
 
 	certs, err := h.repo.ListExpiringCertificatesWithHosts(r.Context(), days)
 	if err != nil {
-		h.logger.Error("failed to list expiring certificates", "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to list expiring certificates: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to list expiring certificates")
 		return
 	}
 	if err := h.nameHosts(r.Context(), certs); err != nil {
-		h.logger.Error("failed to name hosts of expiring certificates", "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to name hosts of expiring certificates: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to name hosts of expiring certificates")
 		return
 	}
 

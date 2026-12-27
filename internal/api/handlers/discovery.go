@@ -602,9 +602,7 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 	// Return the updated job.
 	updated, err := h.database.GetDiscoveryJob(r.Context(), jobID)
 	if err != nil {
-		h.logger.Error("Failed to get discovery job after start",
-			"request_id", requestID, "job_id", jobID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to retrieve updated job"))
+		handleInternalError(w, r, h.logger, err, "failed to retrieve updated job", "job_id", jobID)
 		return
 	}
 

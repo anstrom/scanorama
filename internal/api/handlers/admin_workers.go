@@ -53,7 +53,7 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case err == nil:
 			queueSize = waiting
-		case clientCanceled(r, err):
+		case clientCanceled(r.Context(), err):
 			handleDatabaseError(w, r, err, "count", "waiting scans", h.logger)
 			return
 		default:

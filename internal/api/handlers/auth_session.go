@@ -100,7 +100,7 @@ func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) 
 			case err == nil:
 				resp.Authenticated = true
 				resp.User = &SessionUser{DisplayName: info.DisplayName, AuthMethod: info.Method, Role: info.Role}
-			case clientCanceled(r, err):
+			case clientCanceled(r.Context(), err):
 				w.WriteHeader(statusClientClosedRequest)
 				return
 			case !errors.Is(err, auth.ErrSessionNotFound):
@@ -154,7 +154,7 @@ func (h *AuthSessionHandler) CreateSession(w http.ResponseWriter, r *http.Reques
 	}
 	token, expiresAt, err := h.auth.Login(r.Context(), key, ttl)
 	switch {
-	case clientCanceled(r, err):
+	case clientCanceled(r.Context(), err):
 		h.logger.Debug("Client canceled web UI sign-in", "request_id", getRequestIDFromContext(r.Context()))
 		w.WriteHeader(statusClientClosedRequest)
 		return
@@ -170,8 +170,7 @@ func (h *AuthSessionHandler) CreateSession(w http.ResponseWriter, r *http.Reques
 		writeError(w, r, http.StatusServiceUnavailable, err)
 		return
 	case err != nil:
-		h.logger.Error("Web UI sign-in failed", "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to create session"))
+		handleInternalError(w, r, h.logger, err, "failed to create session")
 		return
 	}
 
@@ -219,8 +218,7 @@ func (h *AuthSessionHandler) DeleteSession(w http.ResponseWriter, r *http.Reques
 
 	if c, err := r.Cookie(auth.SessionCookieName); err == nil {
 		if err := h.auth.Logout(r.Context(), c.Value); err != nil {
-			h.logger.Error("Web UI sign-out failed", "error", err)
-			writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to end session"))
+			handleInternalError(w, r, h.logger, err, "failed to end session")
 			return
 		}
 	}

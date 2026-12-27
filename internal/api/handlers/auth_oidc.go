@@ -159,7 +159,10 @@ func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	token, expiresAt, err := h.sessions.LoginOIDC(r.Context(), login.Identity, ttl)
 	if err != nil {
-		h.logger.Error("OIDC session could not be created", "error", err)
+		if logRequestFailure(r.Context(), h.logger, err, "OIDC session could not be created") {
+			w.WriteHeader(statusClientClosedRequest)
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, auth.ErrSessionsUnavailable) || errors.Is(err, auth.ErrStoreUnavailable) {
 			status = http.StatusServiceUnavailable

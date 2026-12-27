@@ -251,8 +251,7 @@ func (h *ScheduleHandler) CreateSchedule(w http.ResponseWriter, r *http.Request)
 			writeError(w, r, http.StatusConflict, fmt.Errorf("a schedule named %q already exists", req.Name))
 			return
 		}
-		h.logger.Error("Failed to create schedule", "request_id", getRequestIDFromContext(r.Context()), "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to create schedule: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to create schedule")
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, h.scheduleToResponse(schedule))
@@ -348,8 +347,7 @@ func (h *ScheduleHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request)
 			writeError(w, r, http.StatusConflict, fmt.Errorf("a schedule named %q already exists", req.Name))
 			return
 		}
-		h.logger.Error("Failed to update schedule", "request_id", getRequestIDFromContext(r.Context()), "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update schedule: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to update schedule")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, h.scheduleToResponse(schedule))
@@ -423,9 +421,7 @@ func (h *ScheduleHandler) EnableSchedule(w http.ResponseWriter, r *http.Request)
 				fmt.Errorf("schedule not found"))
 			return
 		}
-		h.logger.Error("Failed to activate schedule", "request_id", requestID, "schedule_id", scheduleID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to activate schedule: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to activate schedule", "schedule_id", scheduleID)
 		return
 	}
 
@@ -497,10 +493,7 @@ func (h *ScheduleHandler) DisableSchedule(w http.ResponseWriter, r *http.Request
 				fmt.Errorf("schedule not found"))
 			return
 		}
-		h.logger.Error("Failed to deactivate schedule",
-			"request_id", requestID, "schedule_id", scheduleID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to deactivate schedule: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to deactivate schedule", "schedule_id", scheduleID)
 		return
 	}
 
@@ -555,8 +548,7 @@ func (h *ScheduleHandler) GetScheduleNextRun(w http.ResponseWriter, r *http.Requ
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("schedule not found"))
 			return
 		}
-		h.logger.Error("Failed to compute next run", "request_id", requestID, "schedule_id", scheduleID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to compute next run: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to compute next run", "schedule_id", scheduleID)
 		return
 	}
 
@@ -619,10 +611,7 @@ func (h *ScheduleHandler) CreateSmartScanSchedule(w http.ResponseWriter, r *http
 			writeError(w, r, http.StatusConflict, fmt.Errorf("a schedule named %q already exists", req.Name))
 			return
 		}
-		h.logger.Error("Failed to create smart scan schedule",
-			"request_id", getRequestIDFromContext(r.Context()), "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to create smart scan schedule: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to create smart scan schedule")
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, h.scheduleToResponse(schedule))
@@ -714,9 +703,7 @@ func (h *ScheduleHandler) writeSmartScanUpdateError(
 	case errors.IsConflict(err):
 		writeError(w, r, http.StatusConflict, fmt.Errorf("a schedule named %q already exists", req.Name))
 	default:
-		h.logger.Error("Failed to update smart scan schedule",
-			"request_id", getRequestIDFromContext(r.Context()), "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update smart scan schedule: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to update smart scan schedule")
 	}
 }
 
@@ -776,9 +763,7 @@ func (h *ScheduleHandler) checkScheduleReferences(
 		writeError(w, r, http.StatusBadRequest, err)
 		return false
 	}
-	h.logger.Error("Failed to check schedule references",
-		"request_id", getRequestIDFromContext(r.Context()), "error", err)
-	writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to check schedule references: %w", err))
+	handleInternalError(w, r, h.logger, err, "failed to check schedule references")
 	return false
 }
 
@@ -795,9 +780,7 @@ func (h *ScheduleHandler) checkChangedScheduleReferences(
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("schedule not found"))
 			return false
 		}
-		h.logger.Error("Failed to load schedule for update",
-			"request_id", getRequestIDFromContext(r.Context()), "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update schedule: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to update schedule")
 		return false
 	}
 	if existing.JobType == db.ScheduledJobTypeSmartScan {
@@ -1262,9 +1245,7 @@ func (h *ScheduleHandler) writeRunScheduleError(
 	case stderrors.Is(err, services.ErrSchedulerUnavailable):
 		writeError(w, r, http.StatusServiceUnavailable, err)
 	default:
-		h.logger.Error("Failed to run schedule", "request_id", getRequestIDFromContext(r.Context()),
-			"schedule_id", scheduleID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to run schedule: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to run schedule", "schedule_id", scheduleID)
 	}
 }
 

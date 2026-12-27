@@ -74,8 +74,7 @@ func (req *snmpCredUpsertRequest) validate() error {
 func (h *SNMPCredentialsHandler) ListSNMPCredentials(w http.ResponseWriter, r *http.Request) {
 	creds, err := h.repo.ListSNMPCredentials(r.Context())
 	if err != nil {
-		h.logger.Error("list snmp credentials", "err", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to list SNMP credentials")
 		return
 	}
 
@@ -154,8 +153,7 @@ func (h *SNMPCredentialsHandler) DeleteSNMPCredential(w http.ResponseWriter, r *
 			writeError(w, r, http.StatusNotFound, err)
 			return
 		}
-		h.logger.Error("delete snmp credential", "id", id, "err", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to delete SNMP credential", "id", id)
 		return
 	}
 

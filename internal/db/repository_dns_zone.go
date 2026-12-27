@@ -31,7 +31,7 @@ var ErrDNSZoneSecretDecrypt = stderrors.New(
 // configChanged is the conflict a sync's write returns for a stale version.
 func configChanged() error {
 	return errors.WrapScanError(errors.CodeConflict,
-		"dns_zone conflict: the zone's settings changed during the sync; its result was discarded",
+		"the zone's settings changed during the sync; its result was discarded",
 		ErrDNSZoneConfigChanged)
 }
 

@@ -270,7 +270,7 @@ func TestCommonErrorCreationFunctions(t *testing.T) {
 		if err.Code != CodeConflict {
 			t.Errorf("Expected code %s, got %s", CodeConflict, err.Code)
 		}
-		expected := "[CONFLICT] host conflict: duplicate IP address"
+		expected := "[CONFLICT] duplicate IP address"
 		if err.Error() != expected {
 			t.Errorf("Expected error message '%s', got '%s'", expected, err.Error())
 		}

@@ -182,7 +182,7 @@ func ErrNotFoundWithID(resource, id string) *ScanError {
 
 // ErrConflictWithReason creates a conflict error with specific reason.
 func ErrConflictWithReason(resource, reason string) *ScanError {
-	return NewScanError(CodeConflict, fmt.Sprintf("%s conflict: %s", resource, reason))
+	return NewScanError(CodeConflict, reason).WithContext("resource", resource)
 }
 
 // ErrForbidden creates a forbidden error.
