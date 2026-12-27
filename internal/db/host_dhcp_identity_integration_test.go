@@ -294,6 +294,11 @@ func TestMergeHosts_KeepsHandTypedHostname(t *testing.T) {
 		// Before #1953 a hostname of only whitespace could be saved.
 		spaces     = name{"   ", "manual"}
 		whitespace = name{" \t\n\r\f\v", "manual"}
+		// Before #1978 one of only invisible characters could be.
+		noBreak   = name{"\u00a0", "manual"}
+		invisible = name{" \u200b\u2060\ufeff", "manual"}
+		joiners   = name{"\u200c\u200d", "manual"}
+		joined    = name{"می\u200cخواهم", "manual"}
 	)
 	read := func(t *testing.T, id uuid.UUID) (got name) {
 		t.Helper()
@@ -332,6 +337,14 @@ func TestMergeHosts_KeepsHandTypedHostname(t *testing.T) {
 		{"target of unknown origin over manual source of only spaces", unknown, spaces, unknown},
 		{"ptr source over manual target of only spaces", spaces, ptr, ptr},
 		{"ptr source over manual target of other whitespace", whitespace, ptr, ptr},
+		{"ptr target over manual source of only a no-break space", ptr, noBreak, ptr},
+		{"ptr target over manual source of only invisible characters", ptr, invisible, ptr},
+		{"ptr target over manual source of only joiners", ptr, joiners, ptr},
+		{"ptr source over manual target of only a no-break space", noBreak, ptr, ptr},
+		{"ptr source over manual target of only invisible characters", invisible, ptr, ptr},
+		{"manual source with a joiner over ptr target", ptr, joined, joined},
+		{"unnamed target and manual source of only invisible characters", none, invisible, none},
+		{"both of only invisible characters", invisible, joiners, none},
 		{"both unnamed", none, none, none},
 		{"unnamed target and source with an empty manual name", none, emptyManual, none},
 		{"unnamed target and source with a source but no name", none, nullManual, none},
@@ -588,4 +601,43 @@ func TestMergeHosts_AdoptedAddressKeepsItsMisses(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, HostStatusUp, merged.Status)
 	assert.Equal(t, 2, merged.TimeoutCount)
+}
+
+// #1978: a custom name without a visible character counts as none in a merge.
+func TestMergeHosts_IgnoresBlankCustomName(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewHostRepository(database)
+
+	for _, tc := range []struct {
+		name                 string
+		target, source, want any
+	}{
+		{"target keeps its own", "Front desk", "Back office", "Front desk"},
+		{"source over none", nil, "Back office", "Back office"},
+		{"source over empty", "", "Back office", "Back office"},
+		{"source over whitespace", " \u00a0", "Back office", "Back office"},
+		{"source over invisible characters", "\u200b\u2060\ufeff", "Back office", "Back office"},
+		{"target over invisible characters", "Front desk", "\u200b", "Front desk"},
+		{"joiners in a name are kept", "\u200b", "👩\u200d💻", "👩\u200d💻"},
+		{"none and invisible characters", nil, "\u200d", nil},
+		{"both blank", " ", "\u200b", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := addProductTestHost(t, database, "192.0.2.242")
+			source := addProductTestHost(t, database, "192.0.2.243")
+			for id, name := range map[uuid.UUID]any{target: tc.target, source: tc.source} {
+				_, err := database.ExecContext(ctx, `UPDATE hosts SET custom_name = $2 WHERE id = $1`, id, name)
+				require.NoError(t, err)
+			}
+
+			_, err := repo.MergeHosts(ctx, target, source)
+			require.NoError(t, err)
+
+			var got any
+			require.NoError(t, database.QueryRowContext(ctx,
+				`SELECT custom_name FROM hosts WHERE id = $1`, target).Scan(&got))
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }

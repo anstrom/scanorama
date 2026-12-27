@@ -776,13 +776,16 @@ const mergedPortScanSQL = `last_port_scan_ports = CASE
 				THEN s.last_port_scan_ports ELSE t.last_port_scan_ports END,
 			last_port_scan_at = GREATEST(t.last_port_scan_at, s.last_port_scan_at)`
 
-// mergedHostnameSQL is the part of the merge that picks the hostname, together
-// with its source, of the target t or the source s. When neither host has a
-// hostname, both columns become NULL.
-const mergedHostnameSQL = `hostname = CASE WHEN s.hostname_wins THEN s.hostname
+// mergedNamesSQL is the part of the merge that picks the hostname, together with
+// its source, and the custom name of the target t or the source s. What neither
+// host has becomes NULL. $5 is visibleNamePattern: a name it does not match
+// counts as none.
+const mergedNamesSQL = `hostname = CASE WHEN s.hostname_wins THEN s.hostname
 				WHEN s.target_named THEN t.hostname END,
 			hostname_source = CASE WHEN s.hostname_wins THEN s.hostname_source
-				WHEN s.target_named THEN t.hostname_source END`
+				WHEN s.target_named THEN t.hostname_source END,
+			custom_name = CASE WHEN t.custom_name ~ $5 THEN t.custom_name
+				WHEN s.custom_name ~ $5 THEN s.custom_name END`
 
 // releaseAdoptedAddress says whether target takes source's address, and if so
 // releases it from source to satisfy the unique index. The floating flag belongs
@@ -817,8 +820,7 @@ func mergeHostScalarFields(
 			vip_reason  = CASE WHEN $3 THEN s.vip_reason ELSE t.vip_reason END,
 			timeout_count   = CASE WHEN $3 THEN s.timeout_count ELSE t.timeout_count END,
 			last_timeout_at = CASE WHEN $3 THEN s.last_timeout_at ELSE t.last_timeout_at END,
-			` + mergedHostnameSQL + `, ` + mergedPortScanSQL + `,
-			custom_name = COALESCE(NULLIF(t.custom_name, ''), s.custom_name),
+			` + mergedNamesSQL + `, ` + mergedPortScanSQL + `,
 			mdns_name   = COALESCE(NULLIF(t.mdns_name, ''), s.mdns_name),
 			mdns_model = COALESCE(NULLIF(t.mdns_model, ''), s.mdns_model),
 			mdns_osxvers = COALESCE(NULLIF(t.mdns_osxvers, ''), s.mdns_osxvers),
@@ -870,8 +872,7 @@ func mergeHostScalarFields(
 			-- the target keeps its own.
 			WITH known AS (
 				SELECT id,
-					-- A hostname of only ASCII whitespace counts as none.
-					COALESCE(btrim(hostname, E' \t\n\r\f\x0B'), '') <> '' AS named,
+					COALESCE(hostname ~ $5, FALSE) AS named,
 					COALESCE(hostname_source = 'manual', FALSE) AS name_by_user,
 					COALESCE(os_source IN ('manual', 'confirmed'), FALSE) AS os_by_user,
 					COALESCE(device_type_source IN ('manual', 'confirmed'), FALSE) AS type_by_user,
@@ -897,7 +898,8 @@ func mergeHostScalarFields(
 			WHERE src.id = $2
 		) s
 		WHERE t.id = $1`
-	if _, err := tx.ExecContext(ctx, mergeRow, target.id, source.id, adoptSourceIP, adoptSourceMAC); err != nil {
+	args := []any{target.id, source.id, adoptSourceIP, adoptSourceMAC, visibleNamePattern}
+	if _, err := tx.ExecContext(ctx, mergeRow, args...); err != nil {
 		return sanitizeDBError("merge host metadata", err)
 	}
 	return updateMergedAddresses(ctx, tx, target, source, adoptSourceIP)
