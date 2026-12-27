@@ -2,6 +2,7 @@ package test
 
 import (
 	"context"
+	"database/sql"
 	"flag"
 	"fmt"
 	"os"
@@ -218,18 +219,20 @@ func dropScratchDatabase(ctx context.Context, admin, scratch *helpers.DatabaseCo
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-// TestBasicScanFunctionality tests that scanning works and stores results correctly.
-func TestBasicScanFunctionality(t *testing.T) {
-	database := requireDB(t)
-	requireNmap(t)
-
-	testStartTime := time.Now()
-	t.Cleanup(func() { cleanupRows(t, database, testStartTime) })
-	ctx := context.Background()
+// runLocalhostScan identifies the host through this ad-hoc job's port rows.
+// The host is shared across tests, and nmap reports whole seconds, so even
+// this run's answer can predate the test's start by a fraction of a second.
+func runLocalhostScan(t *testing.T, database *db.DB, ports string) (jobID, hostID uuid.UUID) {
+	t.Helper()
+	ctx := t.Context()
+	var previous sql.NullTime
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT MAX(last_seen) FROM hosts WHERE ip_address = $1 AND NOT ip_vacated`, testLocalhostIP).Scan(&previous))
 
 	scanConfig := &scanning.ScanConfig{
+		Name:        uuid.NewString(),
 		Targets:     []string{testLocalhostIP},
-		Ports:       "22",
+		Ports:       ports,
 		ScanType:    "connect",
 		TimeoutSec:  10,
 		Concurrency: 1,
@@ -242,32 +245,43 @@ func TestBasicScanFunctionality(t *testing.T) {
 
 	host := result.Hosts[0]
 	assert.Equal(t, "up", host.Status, "Host should be detected as up")
-	assert.Equal(t, "127.0.0.1", host.Address, "Host IP should match target")
+	assert.Equal(t, testLocalhostIP, host.Address, "Host IP should match target")
 
-	var hostCount int
-	err = database.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM hosts WHERE ip_address = $2 AND last_seen >= $1`,
-		testStartTime, testLocalhostIP).Scan(&hostCount)
-	require.NoError(t, err)
-	assert.GreaterOrEqual(t, hostCount, 1, "Should have stored at least one host record")
+	var seen, probe time.Time
+	require.NoError(t, database.QueryRowContext(ctx, `
+		SELECT sj.id, h.id, h.last_seen, h.last_port_scan_at
+		FROM scan_jobs sj
+		JOIN port_scans ps ON ps.job_id = sj.id
+		JOIN hosts h ON h.id = ps.host_id
+		WHERE sj.execution_details->>'name' = $1 AND sj.started_at = $2 AND sj.status = 'completed'
+		  AND h.ip_address = $3 AND NOT h.ip_vacated`,
+		scanConfig.Name, result.StartTime, testLocalhostIP).Scan(&jobID, &hostID, &seen, &probe))
 
-	var jobCount int
-	err = database.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM scan_jobs WHERE created_at >= $1 AND status = 'completed'`,
-		testStartTime).Scan(&jobCount)
-	require.NoError(t, err)
-	assert.GreaterOrEqual(t, jobCount, 1, "Should have created at least one scan job")
+	assert.False(t, probe.Before(result.StartTime.Truncate(time.Second)), "probe predates the scan")
+	assert.False(t, probe.After(result.EndTime), "probe follows the scan")
+	want := probe
+	if previous.Valid && previous.Time.After(probe) {
+		want = previous.Time
+	}
+	assert.Equal(t, want, seen, "last_seen must preserve the later of the probe and the prior sighting")
+	return jobID, hostID
+}
+
+// TestBasicScanFunctionality tests that scanning works and stores results correctly.
+func TestBasicScanFunctionality(t *testing.T) {
+	database := requireDB(t)
+	requireNmap(t)
+
+	testStartTime := time.Now()
+	t.Cleanup(func() { cleanupRows(t, database, testStartTime) })
+	jobID, hostID := runLocalhostScan(t, database, "22")
 
 	var portScanCount int
-	err = database.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM port_scans ps
-		 JOIN hosts h ON ps.host_id = h.id
-		 WHERE h.ip_address = '127.0.0.1' AND ps.port = 22 AND ps.scanned_at >= $1`,
-		testStartTime).Scan(&portScanCount)
+	err := database.QueryRowContext(t.Context(), `
+		SELECT COUNT(*) FROM port_scans WHERE job_id = $1 AND host_id = $2
+		  AND port = 22 AND protocol = 'tcp' AND scanned_at >= $3`, jobID, hostID, testStartTime).Scan(&portScanCount)
 	require.NoError(t, err)
-	assert.GreaterOrEqual(t, portScanCount, 1, "Should have stored port scan results")
-
-	t.Logf("TestBasicScanFunctionality: %d hosts, %d jobs, %d port scans", hostCount, jobCount, portScanCount)
+	assert.Equal(t, 1, portScanCount, "Should have stored the requested port for this job and host")
 }
 
 // TestDiscoveryFunctionality tests discovery job creation and database operations.
@@ -357,16 +371,7 @@ func TestDatabaseQueries(t *testing.T) {
 	t.Cleanup(func() { cleanupRows(t, database, testStartTime) })
 	ctx := context.Background()
 
-	// Seed data for this test.
-	scanConfig := &scanning.ScanConfig{
-		Targets:     []string{testLocalhostIP},
-		Ports:       "8080,8022,8379",
-		ScanType:    "connect",
-		TimeoutSec:  10,
-		Concurrency: 1,
-	}
-	_, err := scanning.RunScanWithContext(ctx, scanConfig, database)
-	require.NoError(t, err, "Setup scan should succeed")
+	jobID, hostID := runLocalhostScan(t, database, "8080,8022,8379")
 
 	t.Run("QueryActiveHosts", func(t *testing.T) {
 		hostRepo := db.NewHostRepository(database)
@@ -385,12 +390,6 @@ func TestDatabaseQueries(t *testing.T) {
 	})
 
 	t.Run("QueryPortScansByHost", func(t *testing.T) {
-		var hostID uuid.UUID
-		err := database.QueryRowContext(ctx,
-			`SELECT id FROM hosts WHERE ip_address = $2 AND last_seen >= $1`,
-			testStartTime, testLocalhostIP).Scan(&hostID)
-		require.NoError(t, err, "Should find test host")
-
 		portRepo := db.NewPortScanRepository(database)
 		portScans, err := portRepo.GetByHost(ctx, hostID)
 		require.NoError(t, err)
@@ -398,7 +397,7 @@ func TestDatabaseQueries(t *testing.T) {
 		ciPorts := map[int]bool{8080: true, 8022: true, 8379: true}
 		var foundCIPort bool
 		for _, ps := range portScans {
-			if !ciPorts[ps.Port] {
+			if ps.JobID != jobID || !ciPorts[ps.Port] {
 				continue
 			}
 			foundCIPort = true
@@ -430,15 +429,14 @@ func TestDatabaseQueries(t *testing.T) {
 			FROM scan_jobs sj
 			LEFT JOIN networks n ON sj.network_id = n.id
 			LEFT JOIN port_scans ps ON sj.id = ps.job_id
-			WHERE sj.created_at >= $1
-			GROUP BY sj.id, n.name, sj.status, sj.completed_at
-			ORDER BY sj.created_at DESC`, testStartTime)
+			WHERE sj.id = $1
+			GROUP BY sj.id, n.name, sj.status, sj.completed_at`, jobID)
 		require.NoError(t, err)
-		require.NotEmpty(t, jobResults, "Should find scan job results from our test")
+		require.Len(t, jobResults, 1, "Should find scan job results from our test")
 
 		job := jobResults[0]
 		assert.Equal(t, "completed", job.Status)
-		assert.GreaterOrEqual(t, job.HostsScanned, 1)
+		assert.Equal(t, 1, job.HostsScanned)
 		assert.NotNil(t, job.CompletedAt)
 	})
 }
