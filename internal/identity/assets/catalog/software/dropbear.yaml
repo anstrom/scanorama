@@ -1,0 +1,8 @@
+kind: software
+id: dropbear
+name: Dropbear
+vendor: Dropbear
+aliases: [Dropbear sshd]
+subtype: daemon
+source:
+  provider: scanorama

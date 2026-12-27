@@ -1,0 +1,7 @@
+kind: software
+id: openbsd-openssh
+name: OpenSSH
+vendor: OpenBSD
+subtype: daemon
+source:
+  provider: scanorama

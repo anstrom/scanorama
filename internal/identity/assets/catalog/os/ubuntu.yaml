@@ -1,0 +1,7 @@
+kind: os
+id: ubuntu
+name: Ubuntu
+vendor: Canonical
+aliases: [Ubuntu Linux]
+source:
+  provider: scanorama

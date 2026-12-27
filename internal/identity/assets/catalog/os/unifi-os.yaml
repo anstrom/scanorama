@@ -1,0 +1,7 @@
+kind: os
+id: unifi-os
+name: UniFi OS
+vendor: Ubiquiti
+aliases: [Ubiquiti UniFi OS]
+source:
+  provider: scanorama

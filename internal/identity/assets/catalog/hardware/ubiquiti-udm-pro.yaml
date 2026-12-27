@@ -1,0 +1,10 @@
+kind: hardware
+id: ubiquiti-udm-pro
+name: Dream Machine Pro
+vendor: Ubiquiti
+aliases: [UDM-Pro, UniFi Dream Machine Pro]
+model: UDM-Pro
+relations:
+  ships_with: [unifi-os]
+source:
+  provider: scanorama

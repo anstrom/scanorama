@@ -1,0 +1,7 @@
+kind: software
+id: gitlab
+name: GitLab
+vendor: GitLab
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: software
+id: gitlab-runner
+name: GitLab Runner
+vendor: GitLab
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,11 @@
+kind: hardware
+id: synology-ds923-plus
+name: DiskStation DS923+
+vendor: Synology
+aliases: [Synology DS923+, DS923+]
+model: DS923+
+relations:
+  parent: synology-diskstation
+  ships_with: [synology-dsm]
+source:
+  provider: scanorama

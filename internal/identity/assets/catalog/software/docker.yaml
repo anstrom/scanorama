@@ -1,0 +1,8 @@
+kind: software
+id: docker
+name: Docker
+vendor: Docker
+aliases: [Docker Engine, Docker Remote API]
+subtype: runtime
+source:
+  provider: scanorama

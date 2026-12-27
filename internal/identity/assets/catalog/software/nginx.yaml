@@ -1,0 +1,8 @@
+kind: software
+id: nginx
+name: NGINX
+vendor: F5
+aliases: [nginx httpd]
+subtype: daemon
+source:
+  provider: scanorama

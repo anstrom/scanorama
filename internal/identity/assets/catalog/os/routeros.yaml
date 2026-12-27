@@ -1,0 +1,7 @@
+kind: os
+id: routeros
+name: RouterOS
+vendor: MikroTik
+aliases: [MikroTik RouterOS]
+source:
+  provider: scanorama

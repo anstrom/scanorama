@@ -1,0 +1,7 @@
+kind: software
+id: mysql
+name: MySQL
+vendor: Oracle
+subtype: database
+source:
+  provider: scanorama
