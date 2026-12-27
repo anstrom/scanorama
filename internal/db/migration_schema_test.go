@@ -97,7 +97,8 @@ func TestSchemaAfterMigrations(t *testing.T) {
 		}{
 			{
 				"networks table with scan columns",
-				"SELECT id, name, cidr, is_active, scan_enabled, scan_interval_seconds, scan_ports, scan_type FROM networks LIMIT 0",
+				`SELECT id, name, cidr, is_active, scan_enabled, scan_interval_seconds,
+				 scan_ports, scan_type FROM networks LIMIT 0`,
 			},
 			{
 				"hosts table with ip_address and ignore_scanning columns",

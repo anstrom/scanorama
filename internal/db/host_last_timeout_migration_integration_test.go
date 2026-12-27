@@ -51,7 +51,8 @@ func TestHostLastTimeoutMigration(t *testing.T) {
 	_, err = database.ExecContext(ctx, string(migration))
 	require.NoError(t, err)
 
-	n, err := NewHostRepository(database).MarkGoneHosts(ctx, "192.0.2.0/24", nil, nil, newDiscoveryRun(ctx, t, database), 3)
+	runID := newDiscoveryRun(ctx, t, database)
+	n, err := NewHostRepository(database).MarkGoneHosts(ctx, "192.0.2.0/24", nil, nil, runID, 3)
 	require.NoError(t, err)
 	assert.Equal(t, 1, n, "only the host that was gone already is gone")
 

@@ -43,7 +43,8 @@ func TestDeleteNetworkPreservesScanHistoryAndDisablesSchedules(t *testing.T) {
 	exec(`INSERT INTO hosts (id, ip_address) VALUES ($1, $2)`, hostID, ipPrefix+"::22")
 	exec(`INSERT INTO scan_jobs (id, network_id, status, started_at, completed_at)
 	      VALUES ($1, $2, 'completed', NOW(), NOW())`, scanID, networkID)
-	exec(`INSERT INTO scan_jobs (id, network_id, status, queued_at) VALUES ($1, $2, 'pending', NOW())`, queuedID, networkID)
+	exec(`INSERT INTO scan_jobs (id, network_id, status, queued_at) VALUES ($1, $2, 'pending', NOW())`,
+		queuedID, networkID)
 	exec(`INSERT INTO port_scans (job_id, host_id, port, state) VALUES ($1, $2, 22, 'open')`, scanID, hostID)
 	const insertSchedule = `INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, next_run, run_count)
 	                         VALUES ($1, $2, $3, '0 * * * *', $4::jsonb, NOW() + interval '1 hour', 3)`
@@ -82,7 +83,8 @@ func TestDeleteNetworkPreservesScanHistoryAndDisablesSchedules(t *testing.T) {
 		var enabled bool
 		var nextRun sql.NullTime
 		var runCount int
-		err = database.QueryRowContext(ctx, `SELECT enabled, next_run, run_count FROM scheduled_jobs WHERE id = $1`, id).
+		err = database.QueryRowContext(ctx,
+			`SELECT enabled, next_run, run_count FROM scheduled_jobs WHERE id = $1`, id).
 			Scan(&enabled, &nextRun, &runCount)
 		require.NoError(t, err)
 		assert.Equal(t, id == unrelatedSchedule, enabled)

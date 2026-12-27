@@ -48,17 +48,19 @@ func plainBanner(hostID uuid.UUID, port int, service string) *PortBanner {
 }
 
 // portRows returns a host's certificates and banners by port.
-func portRows(t *testing.T, repo *BannerRepository, hostID uuid.UUID) (map[int]*Certificate, map[int]*PortBanner) {
+func portRows(t *testing.T, repo *BannerRepository, hostID uuid.UUID) (
+	byPort map[int]*Certificate, bannerByPort map[int]*PortBanner,
+) {
 	t.Helper()
 	certs, err := repo.ListCertificates(context.Background(), hostID)
 	require.NoError(t, err)
-	byPort := make(map[int]*Certificate, len(certs))
+	byPort = make(map[int]*Certificate, len(certs))
 	for _, c := range certs {
 		byPort[c.Port] = c
 	}
 	banners, err := repo.ListPortBanners(context.Background(), hostID)
 	require.NoError(t, err)
-	bannerByPort := make(map[int]*PortBanner, len(banners))
+	bannerByPort = make(map[int]*PortBanner, len(banners))
 	for _, b := range banners {
 		bannerByPort[b.Port] = b
 	}

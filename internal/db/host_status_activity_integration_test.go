@@ -132,7 +132,8 @@ func TestActivityRepository_ScanAndDiscoveryRows(t *testing.T) {
 	// A host-list scan (targets in execution_details) and a network scan,
 	// both finishing "tomorrow" so they sort ahead of anything else in the DB.
 	listScan, netScan, netID := uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO networks (id, name, cidr) VALUES ($1, $2, $3::cidr)`, netID, "activity-"+netID.String()[:8], scanNetCIDR)
+	exec(`INSERT INTO networks (id, name, cidr) VALUES ($1, $2, $3::cidr)`,
+		netID, "activity-"+netID.String()[:8], scanNetCIDR)
 	cleanup(`DELETE FROM networks WHERE id = $1`, netID)
 	exec(`INSERT INTO scan_jobs (id, network_id, status, started_at, completed_at, execution_details)
 	      VALUES ($1, NULL, 'completed', NOW(), NOW() + interval '1 day',

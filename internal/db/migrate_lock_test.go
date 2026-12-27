@@ -33,7 +33,7 @@ func TestMigratorUp_ConcurrentCallsSucceed(t *testing.T) {
 	if err != nil {
 		t.Skipf("Cannot setup clean migration database: %v", err)
 	}
-	defer cleanup()
+	t.Cleanup(cleanup)
 
 	var dbName string
 	require.NoError(t, cleanDB.GetContext(ctx, &dbName, "SELECT current_database()"))
@@ -45,7 +45,7 @@ func TestMigratorUp_ConcurrentCallsSucceed(t *testing.T) {
 	for i := range pools {
 		pools[i], err = Connect(ctx, &cfg)
 		require.NoError(t, err)
-		defer pools[i].Close()
+		t.Cleanup(func() { _ = pools[i].Close() })
 	}
 
 	start := make(chan struct{})

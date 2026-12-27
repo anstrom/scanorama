@@ -51,7 +51,8 @@ func TestDiscoveryDHCP_SwapLockOrder(t *testing.T) {
 				tc.incumbent, target, tc.mover, oldIP, mac)
 			require.NoError(t, err)
 			t.Cleanup(func() {
-				_, err := database.ExecContext(context.Background(), "DELETE FROM hosts WHERE id IN ($1, $2)", low, high)
+				_, err := database.ExecContext(context.Background(),
+					"DELETE FROM hosts WHERE id IN ($1, $2)", low, high)
 				assert.NoError(t, err)
 			})
 

@@ -777,7 +777,10 @@ func TestNetworkRepository_CRUD(t *testing.T) {
 	// 2. Select back
 	var got Network
 	err = db.GetContext(ctx, &got,
-		"SELECT id, name, cidr, is_active, scan_enabled, scan_interval_seconds, scan_ports, scan_type, discovery_method, host_count, active_host_count, created_at, updated_at FROM networks WHERE id = $1",
+		`SELECT id, name, cidr, is_active, scan_enabled, scan_interval_seconds,
+		        scan_ports, scan_type, discovery_method, host_count, active_host_count,
+		        created_at, updated_at
+		 FROM networks WHERE id = $1`,
 		id)
 	require.NoError(t, err)
 
@@ -1221,7 +1224,8 @@ func TestScheduleRepository_UpdateSchedule_NotFound(t *testing.T) {
 	db := connectTestDB(t)
 
 	name := "ghost"
-	_, err := NewScheduleRepository(db).UpdateSchedule(context.Background(), uuid.New(), UpdateScheduleInput{Name: &name})
+	_, err := NewScheduleRepository(db).UpdateSchedule(
+		context.Background(), uuid.New(), UpdateScheduleInput{Name: &name})
 	require.Error(t, err)
 }
 
@@ -1682,7 +1686,7 @@ func TestScanRepository_ListScans_SourceSearchAndResults(t *testing.T) {
 
 	byTarget, _, err := repo.ListScans(ctx, ScanFilters{Search: "10.211.0.2"}, 0, 100)
 	require.NoError(t, err)
-	var targetIDs []uuid.UUID
+	targetIDs := make([]uuid.UUID, 0, len(byTarget))
 	for _, s := range byTarget {
 		targetIDs = append(targetIDs, s.ID)
 	}

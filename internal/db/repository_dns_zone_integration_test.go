@@ -389,7 +389,7 @@ func TestHostRepository_DNSZoneNamesIntegration(t *testing.T) {
 		listed, total, err := hosts.ListHosts(ctx, &HostFilters{Search: "WWW.example", Network: "127.77.0.0/16"}, 0, 10)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), total)
-		ids := []uuid.UUID{}
+		ids := make([]uuid.UUID, 0, len(listed))
 		for _, h := range listed {
 			ids = append(ids, h.ID)
 		}
@@ -408,7 +408,7 @@ func TestHostRepository_DNSZoneNamesIntegration(t *testing.T) {
 		listed, _, err := hosts.ListHosts(ctx, &HostFilters{Network: "127.77.1.10/32"}, 0, 10)
 		require.NoError(t, err)
 		require.Len(t, listed, 1)
-		names := []string{}
+		names := make([]string, 0, len(listed[0].DNSZoneNames))
 		for _, n := range listed[0].DNSZoneNames {
 			names = append(names, n.RecordType+" "+n.FQDN)
 			assert.Equal(t, "example.test", n.ZoneName)
@@ -467,7 +467,7 @@ func TestDNSZoneRecords_FollowReassignedAddress(t *testing.T) {
 	names := func(id uuid.UUID) []string {
 		recs, err := zones.ListHostDNSRecords(ctx, id)
 		require.NoError(t, err)
-		out := []string{}
+		out := make([]string, 0, len(recs))
 		for _, r := range recs {
 			require.NotNil(t, r.HostID)
 			assert.Equal(t, id, *r.HostID)
@@ -560,8 +560,8 @@ func TestDNSZoneRepository_UpdateKeepsRecordsInLine(t *testing.T) {
 	}
 	zone, err := repo.Create(ctx, base)
 	require.NoError(t, err)
-	// sync stores the zone's records, after a failed attempt left an error.
-	sync := func(t *testing.T) *DNSZone {
+	// syncZone stores the zone's records, after a failed attempt left an error.
+	syncZone := func(t *testing.T) *DNSZone {
 		t.Helper()
 		z, err := repo.Get(ctx, zone.ID)
 		require.NoError(t, err)
@@ -599,7 +599,7 @@ func TestDNSZoneRepository_UpdateKeepsRecordsInLine(t *testing.T) {
 	for name, in := range map[string]DNSZoneInput{"zone name": renamed, "provider": switched} {
 		t.Run("changing the "+name+" clears the records", func(t *testing.T) {
 			update(t, base)
-			before := sync(t)
+			before := syncZone(t)
 
 			got := update(t, in)
 
@@ -616,7 +616,7 @@ func TestDNSZoneRepository_UpdateKeepsRecordsInLine(t *testing.T) {
 
 	t.Run("changing the network matches the records anew", func(t *testing.T) {
 		update(t, base)
-		before := sync(t)
+		before := syncZone(t)
 		require.Equal(t, 2, before.LastMatchedHosts)
 
 		scoped := base
@@ -637,7 +637,7 @@ func TestDNSZoneRepository_UpdateKeepsRecordsInLine(t *testing.T) {
 	})
 
 	t.Run("other changes keep the records", func(t *testing.T) {
-		before := sync(t)
+		before := syncZone(t)
 		moved := base
 		moved.Name, moved.Config.Server = "dnszone-it-edited-2", "127.0.0.2:53"
 		got := update(t, moved)

@@ -20,11 +20,13 @@ func TestGroupMemberSearchFiltersBeforePagination(t *testing.T) {
 	group, err := repo.CreateGroup(ctx, CreateGroupInput{Name: "search-test-" + key})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, repo.DeleteGroup(ctx, group.ID)) })
-	var ids []uuid.UUID
-	for i, name := range []string{"alpha", "beta", "switch_last", "switch-last"} {
+	names := []string{"alpha", "beta", "switch_last", "switch-last"}
+	ids := make([]uuid.UUID, 0, len(names))
+	for i, name := range names {
 		id := uuid.New()
 		ip := fmt.Sprintf("2001:db8:%s:%s::%x", key[:4], key[4:8], i+1)
-		_, err := database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address, hostname) VALUES ($1, $2, $3)`, id, ip, name)
+		_, err := database.ExecContext(ctx,
+			`INSERT INTO hosts (id, ip_address, hostname) VALUES ($1, $2, $3)`, id, ip, name)
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, id)

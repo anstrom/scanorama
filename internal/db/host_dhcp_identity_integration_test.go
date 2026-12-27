@@ -394,7 +394,8 @@ func TestHostDHCPIdentity_ResolveSameHostVendor(t *testing.T) {
 				`UPDATE hosts SET mac_address = $2::macaddr, vendor = 'Acme' WHERE id = $1`, host.ID, tc.oldMAC)
 			require.NoError(t, err)
 			_, err = database.ExecContext(ctx,
-				`INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor) VALUES ($1, $2::macaddr, NULLIF($3, ''))`,
+				`INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor)
+				 VALUES ($1, $2::macaddr, NULLIF($3, ''))`,
 				host.ID, tc.newMAC, tc.conflictVendor)
 			require.NoError(t, err)
 
@@ -552,11 +553,12 @@ func TestMergeHosts_KeepsAddressHistoryTimes(t *testing.T) {
 
 	_, err = repo.MergeHosts(ctx, targetID, sourceID)
 	require.NoError(t, err)
-	folded := []row{
-		{IP: targetIP, FirstHours: 200, LastHours: 2, IsCurrent: true},
-		{IP: sourceIP, FirstHours: 480, LastHours: 240},
-		{IP: sharedIP, FirstHours: 600, LastHours: 250},
-	}
+	folded := make([]row, 0, 4)
+	folded = append(folded,
+		row{IP: targetIP, FirstHours: 200, LastHours: 2, IsCurrent: true},
+		row{IP: sourceIP, FirstHours: 480, LastHours: 240},
+		row{IP: sharedIP, FirstHours: 600, LastHours: 250},
+	)
 	assert.Equal(t, folded, history())
 
 	// The record without history shares the target's address, which has one.

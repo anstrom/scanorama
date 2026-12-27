@@ -58,8 +58,10 @@ func TestHostCoverage_CountsMatchTheirFilters(t *testing.T) {
 		{"mac", FilterExpr{Field: "missing", Cmp: "is", Value: "mac"}, c.MissingMAC, 3},
 		{"has mac", FilterExpr{Field: "missing", Cmp: "is_not", Value: "mac"}, c.Total - c.MissingMAC, 4},
 		{"0-24", FilterExpr{Field: "knowledge_score", Cmp: "lt", Value: "25"}, c.Score.Band0to25, 2},
-		{"25-49", FilterExpr{Field: "knowledge_score", Cmp: "between", Value: "25", Value2: "49"}, c.Score.Band25to50, 2},
-		{"50-74", FilterExpr{Field: "knowledge_score", Cmp: "between", Value: "50", Value2: "74"}, c.Score.Band50to75, 1},
+		{"25-49", FilterExpr{Field: "knowledge_score", Cmp: "between", Value: "25", Value2: "49"},
+			c.Score.Band25to50, 2},
+		{"50-74", FilterExpr{Field: "knowledge_score", Cmp: "between", Value: "50", Value2: "74"},
+			c.Score.Band50to75, 1},
 		{"75-100", FilterExpr{Field: "knowledge_score", Cmp: "gt", Value: "74"}, c.Score.Band75to100, 2},
 		{"beyond smallint", FilterExpr{Field: "knowledge_score", Cmp: "gt", Value: "99999"}, 0, 0},
 	} {

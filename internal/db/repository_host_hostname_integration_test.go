@@ -19,7 +19,8 @@ func hostnameTestIP(t *testing.T, database *DB) IPAddr {
 	id := uuid.NewString()
 	ip := IPAddr{IP: net.ParseIP("2001:db8:" + id[:4] + ":" + id[4:8] + "::1915")}
 	t.Cleanup(func() {
-		_, err := database.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ip.String())
+		_, err := database.ExecContext(context.Background(),
+			`DELETE FROM hosts WHERE ip_address = $1::inet`, ip.String())
 		assert.NoError(t, err)
 	})
 	return ip
@@ -107,7 +108,8 @@ func TestSetPTRHostname_HostChangedSinceRead(t *testing.T) {
 			`hostname = 'scan.example.com'`, nameAndSource{"scan.example.com", "ptr"}},
 		"same name typed by a user": {nameAndSource{old, "ptr"},
 			`hostname_source = 'manual'`, nameAndSource{old, "manual"}},
-		"name cleared":          {nameAndSource{old, "ptr"}, `hostname = NULL, hostname_source = NULL`, nameAndSource{}},
+		"name cleared": {nameAndSource{old, "ptr"},
+			`hostname = NULL, hostname_source = NULL`, nameAndSource{}},
 		"moved":                 {nameAndSource{old, "ptr"}, `ip_address = ip_address + 1`, nameAndSource{old, "ptr"}},
 		"moved, without a name": {nameAndSource{}, `ip_address = ip_address + 1`, nameAndSource{}},
 		"gave up its address":   {nameAndSource{old, "ptr"}, `ip_vacated = TRUE`, nameAndSource{old, "ptr"}},
