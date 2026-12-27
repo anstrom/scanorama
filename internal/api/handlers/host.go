@@ -36,15 +36,14 @@ const (
 
 // Validation constants for host fields.
 const (
-	maxHostnameLength        = 255
-	maxHostDescriptionLength = 1000
-	maxHostNotesLength       = db.MaxHostNotesLength
-	maxOSInfoLength          = 100
-	maxOSNameLength          = 255 // a manual OS name; the width of hosts.os_name
-	maxOSVersionLength       = 100
-	maxServicesLength        = 100
-	maxHostTagLength         = db.MaxHostTagLength
-	maxHostMetadataKeys      = 50
+	maxHostnameLength   = 255
+	maxHostNotesLength  = db.MaxHostNotesLength
+	maxOSInfoLength     = 100
+	maxOSNameLength     = 255 // a manual OS name; the width of hosts.os_name
+	maxOSVersionLength  = 100
+	maxServicesLength   = 100
+	maxHostTagLength    = db.MaxHostTagLength
+	maxHostMetadataKeys = 50
 )
 
 // HostHandler handles host-related API endpoints.
@@ -122,8 +121,7 @@ type HostRequest struct {
 	IP string `json:"ip_address" validate:"required,ip"`
 	// Hostname sets the hostname, with surrounding whitespace removed; a string
 	// without a visible character is ignored, as an empty one is.
-	Hostname    string `json:"hostname,omitempty"`
-	Description string `json:"description,omitempty"`
+	Hostname string `json:"hostname,omitempty"`
 	// OS is the OS family. Known names are normalized as scan results are
 	// ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are refused.
 	// An OS given here is a manual override, which scans keep.
@@ -133,8 +131,7 @@ type HostRequest struct {
 	OSVersion string `json:"os_version,omitempty"`
 	// Tags are case-insensitive: they are stored in lowercase, each one once.
 	// At most 100 different tags of at most 50 characters.
-	Tags     []string          `json:"tags,omitempty"`
-	Metadata map[string]string `json:"metadata,omitempty"`
+	Tags []string `json:"tags,omitempty"`
 	// Active controls scanning (ignore_scanning = !active). Omitted or null
 	// means active: a created host is scanned unless the client opts out.
 	Active *bool `json:"active,omitempty"`
@@ -177,12 +174,8 @@ type HostUpdateRequest struct {
 	// omitted or null, the notes are replaced whatever they are.
 	ExpectedNotes *string `json:"expected_notes,omitempty"`
 
-	// Accepted for compatibility with clients that send the full HostRequest
-	// shape; hosts have no stored description (notes replace it) and the IP
-	// is immutable.
-	IP          string            `json:"ip_address,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Metadata    map[string]string `json:"metadata,omitempty"`
+	// Accepted for compatibility with clients sending HostRequest. The IP is immutable.
+	IP string `json:"ip_address,omitempty"`
 }
 
 // HostResponse represents a host response.
@@ -366,7 +359,7 @@ type NameCandidateResponse struct {
 //	@Param	slow_targets query string false "Show slow hosts among these comma-separated IPs, CIDRs or inventory names"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host"
-//	@Param	sort_by query string false "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest" Enums(id,ip_address,display_name,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port,knowledge_score,last_port_scan) default(last_seen)
+//	@Param	sort_by query string false "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column returns 400; last_port_scan counts a host never scanned as the oldest" Enums(id,ip_address,display_name,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port,knowledge_score,last_port_scan) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	200 {object} PaginatedResponse{data=[]HostResponse}
@@ -688,10 +681,10 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeviceTypeRequest is the body of PUT /hosts/{id}/device-type.
-// A device type sets a manual override; null clears it, handing the host
+// A device type sets a manual override; null or "automatic" clears it, handing the host
 // back to the classifier.
 type DeviceTypeRequest struct {
-	DeviceType *string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	DeviceType *string `json:"device_type" binding:"required" extensions:"x-nullable" enums:"automatic,router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
 	// Reason says why the type was chosen; it is kept with the manual type
 	// and returned as device_type_reason. Only with a device type.
 	Reason string `json:"reason,omitempty" maxLength:"500"`
@@ -739,7 +732,11 @@ func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(v, &t); err != nil {
 		return fmt.Errorf("device_type must be a string or null")
 	}
-	d.DeviceType = &t
+	if t == deviceTypeAutomatic {
+		d.DeviceType = nil
+	} else {
+		d.DeviceType = &t
+	}
 	return nil
 }
 
@@ -826,6 +823,9 @@ func validateSlowTargets(r *http.Request) error {
 // Shared by ListHosts and ExportHosts, which both read the params via
 // getHostFilters.
 func validateHostFilterParams(r *http.Request) error {
+	if column := r.URL.Query().Get("sort_by"); !db.ValidHostSortColumn(column) {
+		return fmt.Errorf("unknown sort_by %q", column)
+	}
 	if err := validateSlowTargets(r); err != nil {
 		return err
 	}
@@ -884,7 +884,7 @@ func (h *HostHandler) confirmDeviceType(
 //	@Description	Set a manual device type, which automatic classification never overwrites.
 //	@Description	Pass "confirm": true with the inferred type to confirm it instead: classification then
 //	@Description	keeps it too, and device_type_source is "confirmed".
-//	@Description	Pass {"device_type": null} to clear either and re-run classification.
+//	@Description	Set device_type to null or "automatic" to clear the override and re-run classification.
 //	@Tags	Hosts
 //	@Accept	json
 //	@Produce	json
@@ -1250,10 +1250,6 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 	req.Hostname = db.NormalizeHostName(req.Hostname)
 	if utf8.RuneCountInString(req.Hostname) > maxHostnameLength {
 		return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
-	}
-
-	if utf8.RuneCountInString(req.Description) > maxHostDescriptionLength {
-		return fmt.Errorf("description too long (max %d characters)", maxHostDescriptionLength)
 	}
 
 	req.OS = strings.TrimSpace(req.OS)

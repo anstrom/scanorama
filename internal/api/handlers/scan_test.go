@@ -220,13 +220,6 @@ func TestScanHandler_GetScanFilters(t *testing.T) {
 			},
 		},
 		{
-			name:        "tag filter",
-			queryParams: "?tag=production",
-			expectedFilter: db.ScanFilters{
-				Tags: []string{"production"},
-			},
-		},
-		{
 			name:        "profile ID filter",
 			queryParams: "?profile_id=123",
 			expectedFilter: db.ScanFilters{
@@ -235,11 +228,10 @@ func TestScanHandler_GetScanFilters(t *testing.T) {
 		},
 		{
 			name:        "multiple filters",
-			queryParams: "?status=running&scan_type=syn&tag=test",
+			queryParams: "?status=running&scan_type=syn",
 			expectedFilter: db.ScanFilters{
 				Status:   "running",
 				ScanType: "syn",
-				Tags:     []string{"test"},
 			},
 		},
 		{
@@ -258,7 +250,6 @@ func TestScanHandler_GetScanFilters(t *testing.T) {
 
 			assert.Equal(t, tt.expectedFilter.Status, filters.Status)
 			assert.Equal(t, tt.expectedFilter.ScanType, filters.ScanType)
-			assert.Equal(t, tt.expectedFilter.Tags, filters.Tags)
 
 			if tt.expectedFilter.ProfileID != nil {
 				require.NotNil(t, filters.ProfileID)
@@ -314,9 +305,6 @@ func TestScanHandler_RequestToDBScan(t *testing.T) {
 		ScanType:    "connect",
 		Ports:       "1-1000",
 		ProfileID:   func() *string { id := "123"; return &id }(),
-		Options:     map[string]string{"timeout": "30"},
-		ScheduleID:  func() *uuid.UUID { id := uuid.New(); return &id }(),
-		Tags:        []string{"test", "api"},
 	}
 
 	result := handler.requestToCreateScan(request)
@@ -683,7 +671,6 @@ func BenchmarkScanHandler_ValidateScanRequest(b *testing.B) {
 		Targets:  []string{"192.168.1.0/24", "10.0.0.0/8"},
 		ScanType: "connect",
 		Ports:    "1-65535",
-		Tags:     []string{"benchmark", "test"},
 	}
 
 	b.ResetTimer()
@@ -696,7 +683,7 @@ func BenchmarkScanHandler_GetScanFilters(b *testing.B) {
 	logger := createTestLogger()
 	handler := NewScanHandler(nilScanServicer{}, logger, metrics.NewRegistry())
 
-	req := httptest.NewRequest("GET", "/api/v1/scans?status=running&scan_type=syn&tag=test&profile_id=123", http.NoBody)
+	req := httptest.NewRequest("GET", "/api/v1/scans?status=running&scan_type=syn&profile_id=123", http.NoBody)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -716,9 +703,6 @@ func TestScanHandler_RequestValidation_Comprehensive(t *testing.T) {
 			ScanType:    "comprehensive",
 			Ports:       "1-65535",
 			ProfileID:   func() *string { id := "linux-server"; return &id }(),
-			Options:     map[string]string{"key": "value"},
-			ScheduleID:  func() *uuid.UUID { id := uuid.New(); return &id }(),
-			Tags:        []string{"tag1", "tag2"},
 		}
 
 		// Fill targets with valid IPs (10.0.0.1 – 10.0.0.10).

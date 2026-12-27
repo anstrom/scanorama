@@ -411,7 +411,6 @@ type ScanFilters struct {
 	Status    string
 	ScanType  string
 	ProfileID *string
-	Tags      []string
 	// Source restricts the list to scans started by one ScanSource*.
 	Source string
 	// HideAutomatic leaves out scans queued by smart scan or a schedule,

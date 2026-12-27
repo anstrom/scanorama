@@ -58,7 +58,7 @@ func (h *ScanHandler) SetScanDispatcher(d ScanEnqueuer) {
 	h.dispatcher = d
 }
 
-// ScanRequest represents a scan creation/update request.
+// ScanRequest represents a scan creation request.
 //
 // With ProfileID set, ScanType, Ports and OSDetection are optional overrides;
 // omitted ones take the profile's values (see services.ScanService.CreateScan).
@@ -68,17 +68,28 @@ type ScanRequest struct {
 	TargetHostIDs map[string]uuid.UUID `json:"target_host_ids,omitempty"`
 	// ExcludeSlow omits known slow targets for this scan only, on creation.
 	ExcludeSlow bool `json:"exclude_slow,omitempty"`
-	// Name and Targets are required on create; an update may omit them.
-	Name        string            `json:"name" validate:"omitempty,min=1,max=255"`
-	Description string            `json:"description,omitempty"`
-	Targets     []string          `json:"targets" validate:"omitempty,min=1"`
-	ScanType    string            `json:"scan_type,omitempty" validate:"omitempty,oneof=connect syn ack udp aggressive comprehensive"` //nolint:lll
-	OSDetection *bool             `json:"os_detection,omitempty"`
-	Ports       string            `json:"ports,omitempty"`
-	ProfileID   *string           `json:"profile_id,omitempty"`
+	// Name and Targets are required on create.
+	Name        string   `json:"name" validate:"required,min=1,max=255"`
+	Description string   `json:"description,omitempty"`
+	Targets     []string `json:"targets" validate:"required,min=1"`
+	ScanType    string   `json:"scan_type,omitempty" validate:"omitempty,oneof=connect syn ack udp aggressive comprehensive"` //nolint:lll
+	OSDetection *bool    `json:"os_detection,omitempty"`
+	Ports       string   `json:"ports,omitempty"`
+	ProfileID   *string  `json:"profile_id,omitempty"`
+}
+
+// ScanUpdateRequest accepts editable fields and the configuration values
+// checked for conflicts on started scans.
+type ScanUpdateRequest struct {
+	Name        string  `json:"name,omitempty"`
+	Description string  `json:"description,omitempty"`
+	ScanType    string  `json:"scan_type,omitempty" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
+	Ports       string  `json:"ports,omitempty"`
+	ProfileID   *string `json:"profile_id,omitempty"`
+	// Only checked for conflicts, never stored by an update.
+	Targets     []string          `json:"targets,omitempty"`
 	Options     map[string]string `json:"options,omitempty"`
-	ScheduleID  *uuid.UUID        `json:"schedule_id,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
+	OSDetection *bool             `json:"os_detection,omitempty"`
 }
 
 // ScanResponse represents a scan response.
@@ -319,7 +330,7 @@ func (h *ScanHandler) GetScan(w http.ResponseWriter, r *http.Request) {
 //	@Accept	json
 //	@Produce	json
 //	@Param	scanId path string true "Scan ID" format(uuid)
-//	@Param	scan body ScanRequest true "Updated scan configuration"
+//	@Param	scan body ScanUpdateRequest true "Updated scan configuration"
 //	@Success	200 {object} ScanResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -336,7 +347,7 @@ func (h *ScanHandler) UpdateScan(w http.ResponseWriter, r *http.Request) {
 		h.logger,
 		h.metrics,
 		func(r *http.Request) (db.UpdateScanInput, error) {
-			var req ScanRequest
+			var req ScanUpdateRequest
 			if err := parseJSON(r, &req); err != nil {
 				return db.UpdateScanInput{}, err
 			}
@@ -652,10 +663,7 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 
 // validateScanUpdateRequest validates the fields of an update request that
 // requestToUpdateScan applies, with the rules used on create.
-func validateScanUpdateRequest(req *ScanRequest) error {
-	if req.ExcludeSlow {
-		return fmt.Errorf("exclude_slow can only be set when creating a scan")
-	}
+func validateScanUpdateRequest(req *ScanUpdateRequest) error {
 	if utf8.RuneCountInString(req.Name) > services.MaxScanNameLength {
 		return fmt.Errorf("scan name too long (max %d characters)", services.MaxScanNameLength)
 	}
@@ -753,10 +761,6 @@ func (h *ScanHandler) getScanFilters(r *http.Request) db.ScanFilters {
 		filters.ScanType = scanType
 	}
 
-	if tag := r.URL.Query().Get("tag"); tag != "" {
-		filters.Tags = []string{tag}
-	}
-
 	if profileID := r.URL.Query().Get("profile_id"); profileID != "" {
 		filters.ProfileID = &profileID
 	}
@@ -798,10 +802,10 @@ func (h *ScanHandler) requestToCreateScan(req *ScanRequest) db.CreateScanInput {
 	return input
 }
 
-// requestToUpdateScan converts a ScanRequest to a typed UpdateScanInput for the DB layer.
+// requestToUpdateScan converts a ScanUpdateRequest to a typed UpdateScanInput for the DB layer.
 // Only non-empty string fields are set so that absent-but-valid empty values don't
 // accidentally overwrite existing data.
-func (h *ScanHandler) requestToUpdateScan(req *ScanRequest) db.UpdateScanInput {
+func (h *ScanHandler) requestToUpdateScan(req *ScanUpdateRequest) db.UpdateScanInput {
 	input := db.UpdateScanInput{
 		// Not stored by an update, but a change is refused once the scan has started.
 		Targets:     req.Targets,

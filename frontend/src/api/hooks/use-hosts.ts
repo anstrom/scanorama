@@ -165,11 +165,7 @@ export function useSetDeviceType() {
         "/hosts/{id}/device-type",
         {
           params: { path: { id: hostId } },
-          // Send an explicit null to clear: the generated type cannot say
-          // "nullable", but the API reads null as "clear the override".
-          body: { device_type: deviceType, reason, confirm } as unknown as {
-            device_type?: DeviceType;
-          },
+          body: { device_type: deviceType, reason, confirm },
         },
       );
       if (error) throw new ApiError(response.status, error);

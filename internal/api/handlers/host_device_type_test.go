@@ -85,38 +85,42 @@ func TestHostHandler_SetDeviceType_Reason(t *testing.T) {
 	assert.NotContains(t, raw, "device_type_evidence", "the reason is not classifier evidence")
 }
 
-func TestHostHandler_SetDeviceType_NullClearsOverride(t *testing.T) {
-	h, store, ctrl := newHostHandlerWithMock(t)
-	defer ctrl.Finish()
+func TestHostHandler_SetDeviceType_ClearOverride(t *testing.T) {
+	for _, body := range []string{`{"device_type":null}`, `{"device_type":"automatic"}`} {
+		t.Run(body, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
 
-	hostID := uuid.New()
-	typ, source, conf := "nas", "inferred", 70
-	store.EXPECT().
-		SetDeviceType(gomock.Any(), hostID, gomock.Nil(), "").
-		Return(&db.Host{
-			ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.21")},
-			DeviceType: &typ, DeviceTypeSource: &source, DeviceTypeConfidence: &conf,
-			DeviceTypeEvidence: db.JSONB(`[{"source":"vendor","detail":"Synology Incorporated","points":50},` +
-				`{"source":"os_guess","detail":"Linux 4.4 (91%)","points":20}]`),
-		}, nil)
+			hostID := uuid.New()
+			typ, source, conf := "nas", "inferred", 70
+			store.EXPECT().
+				SetDeviceType(gomock.Any(), hostID, gomock.Nil(), "").
+				Return(&db.Host{
+					ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.21")},
+					DeviceType: &typ, DeviceTypeSource: &source, DeviceTypeConfidence: &conf,
+					DeviceTypeEvidence: db.JSONB(`[{"source":"vendor","detail":"Synology Incorporated","points":50},` +
+						`{"source":"os_guess","detail":"Linux 4.4 (91%)","points":20}]`),
+				}, nil)
 
-	w := httptest.NewRecorder()
-	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"device_type":null}`))
+			w := httptest.NewRecorder()
+			h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), body))
 
-	require.Equal(t, http.StatusOK, w.Code)
-	var raw map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
-	assert.Equal(t, "nas", raw["device_type"])
-	assert.Equal(t, "inferred", raw["device_type_source"])
-	assert.InDelta(t, 70, raw["device_type_confidence"], 0)
-	evidence, ok := raw["device_type_evidence"].([]any)
-	require.True(t, ok, "device_type_evidence must be an array")
-	require.Len(t, evidence, 2)
-	first, ok := evidence[0].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "vendor", first["source"])
-	assert.Equal(t, "Synology Incorporated", first["detail"])
-	assert.InDelta(t, 50, first["points"], 0)
+			require.Equal(t, http.StatusOK, w.Code)
+			var raw map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+			assert.Equal(t, "nas", raw["device_type"])
+			assert.Equal(t, "inferred", raw["device_type_source"])
+			assert.InDelta(t, 70, raw["device_type_confidence"], 0)
+			evidence, ok := raw["device_type_evidence"].([]any)
+			require.True(t, ok, "device_type_evidence must be an array")
+			require.Len(t, evidence, 2)
+			first, ok := evidence[0].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, "vendor", first["source"])
+			assert.Equal(t, "Synology Incorporated", first["detail"])
+			assert.InDelta(t, 50, first["points"], 0)
+		})
+	}
 }
 
 func TestDeviceTypeEvidence_EmptyOrInvalid(t *testing.T) {

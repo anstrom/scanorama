@@ -312,3 +312,14 @@ func TestListHosts_ExcludeVacated(t *testing.T) {
 		})
 	}
 }
+
+func TestHostListRejectsUnknownSort(t *testing.T) {
+	for _, path := range hostListPaths {
+		h, _, ctrl := newHostHandlerWithMock(t)
+		w := httptest.NewRecorder()
+		serveHostList(h, path, w, httptest.NewRequest(http.MethodGet, path+"?sort_by=bogus", nil))
+		ctrl.Finish()
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "sort_by")
+	}
+}
