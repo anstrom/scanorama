@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -20,14 +20,10 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
-)
-
-const (
-	actionEnabled  = "enabled"
-	actionDisabled = "disabled"
 )
 
 // Scheduler manages scheduled discovery and scanning jobs.
@@ -140,7 +136,8 @@ func identifyHostScan(cfg *scanning.ScanConfig, config *ScanJobConfig, host *db.
 	}
 	id, err := uuid.Parse(config.NetworkID)
 	if err != nil {
-		log.Printf("Scan job '%s': invalid network_id %q: %v", config.Name, config.NetworkID, err)
+		logging.Warn("Scan job has an invalid network ID; the scan is not linked to it",
+			logSchedule, config.Name, logNetworkID, config.NetworkID, logError, err)
 		return
 	}
 	cfg.NetworkID = &id
@@ -228,7 +225,8 @@ func (s *Scheduler) Start() error {
 	s.cron.Start()
 	s.running = true
 
-	log.Printf("Scheduler started with %d jobs", len(s.jobs))
+	// The API server logs that the scheduler started and stopped.
+	logging.Info("Loaded scheduled jobs", "count", len(s.jobs))
 	return nil
 }
 
@@ -245,8 +243,6 @@ func (s *Scheduler) Stop() {
 	s.cron.Stop()
 	s.cancel()
 	s.running = false
-
-	log.Println("Scheduler stopped")
 }
 
 // AddDiscoveryJob adds a new scheduled discovery job.
@@ -340,8 +336,8 @@ func (s *Scheduler) addJobToCron(cronExpr string, job *db.ScheduledJob, executeF
 	wrappedFunc := func() {
 		defer func() {
 			if r := recover(); r != nil {
-				log.Printf("PANIC in scheduled job '%s' (ID: %s, Type: %s): %v",
-					job.Name, job.ID, job.Type, r)
+				logPanicked("Panic in scheduled job", r,
+					logSchedule, job.Name, logScheduleID, job.ID, logType, job.Type)
 				// Mark job as not running in case panic happened during execution
 				s.mu.Lock()
 				if scheduledJob, exists := s.jobs[job.ID]; exists {
@@ -366,7 +362,8 @@ func (s *Scheduler) addJobToCron(cronExpr string, job *db.ScheduledJob, executeF
 		NextRun: *job.NextRun,
 	}
 
-	log.Printf("Added %s job '%s' with schedule '%s'", job.Type, job.Name, cronExpr)
+	logging.Info("Added scheduled job",
+		logSchedule, job.Name, logScheduleID, job.ID, logType, job.Type, logCron, cronExpr)
 	return nil
 }
 
@@ -392,7 +389,7 @@ func (s *Scheduler) RemoveJob(ctx context.Context, jobID uuid.UUID) error {
 	// Remove from memory
 	delete(s.jobs, jobID)
 
-	log.Printf("Removed scheduled job '%s'", job.Config.Name)
+	logging.Info("Removed scheduled job", logSchedule, job.Config.Name, logScheduleID, jobID)
 	return nil
 }
 
@@ -401,7 +398,7 @@ func (s *Scheduler) GetJobs() []*ScheduledJob {
 	ctx := context.Background()
 	dbJobs, err := s.loadJobsFromDatabase(ctx)
 	if err != nil {
-		log.Printf("Failed to load jobs from database: %v", err)
+		logging.Error("Failed to load scheduled jobs from the database", logError, err)
 		return []*ScheduledJob{}
 	}
 
@@ -455,12 +452,11 @@ func (s *Scheduler) setJobEnabled(ctx context.Context, jobID uuid.UUID, enabled 
 	// Update in-memory config
 	job.Config.Enabled = enabled
 
-	action := actionDisabled
+	msg := "Disabled scheduled job"
 	if enabled {
-		action = actionEnabled
+		msg = "Enabled scheduled job"
 	}
-
-	log.Printf("Job '%s' %s", job.Config.Name, action)
+	logging.Info(msg, logSchedule, job.Config.Name, logScheduleID, jobID)
 	return nil
 }
 
@@ -468,7 +464,7 @@ func (s *Scheduler) setJobEnabled(ctx context.Context, jobID uuid.UUID, enabled 
 func (s *Scheduler) executeDiscoveryJob(jobID uuid.UUID, config DiscoveryJobConfig) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("PANIC in executeDiscoveryJob (jobID: %s): %v", jobID, r)
+			logPanicked("Panic in discovery job", r, logScheduleID, jobID)
 			// Ensure job is marked as not running
 			s.mu.Lock()
 			if job, exists := s.jobs[jobID]; exists {
@@ -488,7 +484,8 @@ func (s *Scheduler) executeDiscoveryJob(jobID uuid.UUID, config DiscoveryJobConf
 	}
 
 	if job.Running {
-		log.Printf("Discovery job '%s' is already running, skipping", job.Config.Name)
+		logging.Warn("Scheduled job is already running, skipping this run",
+			logSchedule, job.Config.Name, logScheduleID, jobID, logType, job.Config.Type)
 		s.mu.Unlock()
 		return
 	}
@@ -505,7 +502,8 @@ func (s *Scheduler) executeDiscoveryJob(jobID uuid.UUID, config DiscoveryJobConf
 	}()
 
 	startTime := job.LastRun
-	log.Printf("Executing discovery job '%s' for network %s", job.Config.Name, config.Network)
+	logging.Info("Executing discovery job", logSchedule, job.Config.Name, logScheduleID, jobID,
+		logNetwork, config.Network, logNetworkID, config.NetworkID)
 	ctx := context.Background()
 
 	// Always record the run in the database, even on failure, so the
@@ -515,8 +513,8 @@ func (s *Scheduler) executeDiscoveryJob(jobID uuid.UUID, config DiscoveryJobConf
 	defer func() { s.updateJobLastRun(ctx, jobID, startTime, outcome) }()
 
 	outcome = s.runDiscoveryJob(job.Config.Name, config)
-	log.Printf("Discovery job '%s' finished in %s: %s",
-		job.Config.Name, time.Since(startTime).Round(time.Millisecond), outcome.status)
+	logging.Info("Discovery job finished", logSchedule, job.Config.Name, logScheduleID, jobID,
+		logStatus, outcome.status, logDuration, time.Since(startTime).Round(time.Millisecond))
 }
 
 // runDiscoveryJob runs one discovery of the job's network, waits for it to
@@ -552,16 +550,18 @@ func (s *Scheduler) runDiscoveryJob(name string, config DiscoveryJobConfig) runO
 	if errors.Is(err, db.ErrDiscoveryAlreadyRunning) {
 		// A manual run, or another schedule, is still discovering this
 		// network; the next tick tries again.
-		log.Printf("Discovery job '%s' skipped: network %s already has a discovery job running", name, network)
+		logging.Warn("Discovery job skipped: the network already has a discovery running",
+			logSchedule, name, logNetwork, network)
 		return runSkipped()
 	}
 	if err != nil {
-		log.Printf("Discovery job '%s' failed to start: %v", name, err)
+		logFailure(slog.LevelError, "Discovery job failed to start", err, logSchedule, name, logNetwork, network)
 		return runFailed(err)
 	}
 	err = s.discovery.WaitForCompletion(ctx, discoveryJob.ID, discoveryWaitTimeout(config))
 	if err != nil {
-		log.Printf("Discovery job '%s' (discovery job %s) did not complete: %v", name, discoveryJob.ID, err)
+		logFailure(slog.LevelError, "Discovery job did not complete", err,
+			logSchedule, name, logNetwork, network, logDiscoveryID, discoveryJob.ID)
 		return discoveryWaitOutcome(err)
 	}
 	return runSucceeded()
@@ -571,7 +571,7 @@ func (s *Scheduler) runDiscoveryJob(name string, config DiscoveryJobConfig) runO
 func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("PANIC in executeScanJob (jobID: %s): %v", jobID, r)
+			logPanicked("Panic in scan job", r, logScheduleID, jobID)
 			// Ensure job is marked as not running
 			s.cleanupJobExecution(jobID)
 		}
@@ -585,7 +585,7 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 	defer s.cleanupJobExecution(jobID)
 
 	startTime := job.LastRun
-	log.Printf("Executing scan job '%s'", job.Config.Name)
+	logging.Info("Executing scan job", logSchedule, job.Config.Name, logScheduleID, jobID)
 	ctx := context.Background()
 
 	// Always record the run when the job finishes (success or failure). A
@@ -594,8 +594,8 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 	defer func() { s.updateJobLastRun(ctx, jobID, startTime, outcome) }()
 
 	outcome = s.runScanJob(s.lifetimeContext(), job.Config.Name, config)
-	log.Printf("Scan job '%s' finished in %s: %s",
-		job.Config.Name, time.Since(startTime).Round(time.Millisecond), outcome.status)
+	logging.Info("Scan job finished", logSchedule, job.Config.Name, logScheduleID, jobID,
+		logStatus, outcome.status, logDuration, time.Since(startTime).Round(time.Millisecond))
 }
 
 // runScanJob runs one scan of the hosts config selects and returns how it
@@ -624,33 +624,43 @@ func (s *Scheduler) runScanJob(ctx context.Context, name string, config *ScanJob
 	// Get hosts to scan based on configuration
 	hosts, err := s.getHostsToScan(ctx, &runCfg)
 	if err != nil {
-		log.Printf("Scan job '%s' failed to get hosts: %v", name, err)
+		logFailure(slog.LevelError, "Scan job failed to get hosts", err, logSchedule, name)
 		return runFailed(fmt.Errorf("get hosts to scan: %w", err))
 	}
 
 	if len(hosts) == 0 {
-		log.Printf("Scan job '%s' found no hosts to scan", name)
+		logging.Info("Scan job found no hosts to scan", logSchedule, name)
 		return runSucceeded()
 	}
 
 	hosts, err = s.dropExcludedHosts(ctx, name, hosts)
 	if err != nil {
-		log.Printf("Scan job '%s' skipped: %v", name, err)
+		logFailure(slog.LevelError, "Scan job failed to load network exclusions", err, logSchedule, name)
 		return runFailed(fmt.Errorf("load network exclusions: %w", err))
 	}
 	if len(hosts) == 0 {
-		log.Printf("Scan job '%s' skipped: every host it selected is covered by a network exclusion", name)
+		logging.Info("Scan job skipped: every host it selected is covered by a network exclusion", logSchedule, name)
 		return runSucceeded()
 	}
 
-	log.Printf("Scan job '%s' found %d hosts to scan", name, len(hosts))
+	logging.Info("Scan job found hosts to scan", logSchedule, name, logHosts, len(hosts))
 
 	// Process hosts for scanning (bounded concurrency, results persisted by RunScanWithContext).
 	succeeded, failed, err := s.processHostsForScanning(ctx, hosts, &runCfg)
 	if err != nil {
 		return runFailed(err)
 	}
-	return hostScanOutcome(len(hosts), succeeded, failed)
+	outcome := hostScanOutcome(len(hosts), succeeded, failed)
+	if outcome.err != nil {
+		// Host scans cut short by a stopping scheduler are not a failure to report.
+		level := slog.LevelError
+		if ctx.Err() != nil {
+			level = slog.LevelInfo
+		}
+		logFailure(level, "Scan job failed", outcome.err, logSchedule, name,
+			logHosts, len(hosts), "succeeded", succeeded, "failed", failed)
+	}
+	return outcome
 }
 
 // prepareJobExecution validates and prepares a job for execution.
@@ -666,7 +676,8 @@ func (s *Scheduler) prepareJobExecution(jobID uuid.UUID) (*ScheduledJob, bool) {
 	}
 
 	if job.Running {
-		log.Printf("Scan job '%s' is already running, skipping", job.Config.Name)
+		logging.Warn("Scheduled job is already running, skipping this run",
+			logSchedule, job.Config.Name, logScheduleID, jobID, logType, job.Config.Type)
 		return nil, false
 	}
 
@@ -704,7 +715,7 @@ func (s *Scheduler) processHostsForScanning(
 	ctx context.Context, hosts []*db.Host, config *ScanJobConfig,
 ) (succeeded, failed int, err error) {
 	if s.profiles == nil {
-		log.Printf("Scan job skipped: no profile manager configured")
+		logging.Error("Scan job failed: no profile manager configured", logSchedule, config.Name)
 		return 0, 0, errNoProfileManager
 	}
 
@@ -737,7 +748,7 @@ hostLoop:
 	for i, host := range hosts {
 		// Check for context cancellation before starting the next goroutine.
 		if ctx.Err() != nil {
-			log.Printf("Scan job context canceled after dispatching %d/%d hosts", i, len(hosts))
+			logging.Info("Scan job canceled", logSchedule, config.Name, "dispatched", i, logHosts, len(hosts))
 			break
 		}
 
@@ -754,7 +765,8 @@ hostLoop:
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
-			log.Printf("Scan job context canceled while waiting for semaphore slot")
+			logging.Info("Scan job canceled while waiting to scan a host",
+				logSchedule, config.Name, "dispatched", i, logHosts, len(hosts))
 			break hostLoop
 		}
 
@@ -767,7 +779,7 @@ hostLoop:
 			defer func() { <-sem }() // release semaphore slot
 			defer func() {
 				if r := recover(); r != nil {
-					log.Printf("PANIC while scanning host %s: %v", h.IPAddress, r)
+					logPanicked("Panic while scanning host", r, logSchedule, config.Name, logHost, h.IPAddress.String())
 					tally(false)
 				}
 			}()
@@ -779,19 +791,20 @@ hostLoop:
 
 			identifyHostScan(scanConfig, config, h)
 
-			log.Printf("Scanning host %s (%s) with profile %s (ports: %s, type: %s)",
-				h.IPAddress, osFamily, pID, scanConfig.Ports, scanConfig.ScanType)
+			logging.Debug("Scanning host", logSchedule, config.Name, logHost, h.IPAddress.String(),
+				"os_family", osFamily, logProfile, pID, "ports", scanConfig.Ports, "scan_type", scanConfig.ScanType)
 
 			result, err := scanning.RunScanWithContext(ctx, scanConfig, s.db)
 			if err != nil {
-				log.Printf("Failed to scan host %s with profile %s: %v", h.IPAddress, pID, err)
+				logFailure(slog.LevelWarn, "Failed to scan host", err,
+					logSchedule, config.Name, logHost, h.IPAddress.String(), logProfile, pID)
 				tally(false)
 				return
 			}
 			tally(true)
 
-			log.Printf("Completed scan of host %s: %d hosts responded, %d up",
-				h.IPAddress, result.Stats.Total, result.Stats.Up)
+			logging.Debug("Completed scan of host", logSchedule, config.Name, logHost, h.IPAddress.String(),
+				"hosts_total", result.Stats.Total, "hosts_up", result.Stats.Up)
 		}(host, profile.ID, hostScanConfig(profile, host))
 	}
 
@@ -833,7 +846,7 @@ func (s *Scheduler) processHostsViaQueue(
 	for i, host := range hosts {
 		// Check for context cancellation before submitting the next job.
 		if ctx.Err() != nil {
-			log.Printf("Scan job context canceled after processing %d/%d hosts", i, len(hosts))
+			logging.Info("Scan job canceled", logSchedule, config.Name, "processed", i, logHosts, len(hosts))
 			break
 		}
 		if outstanding == limit && !collect() {
@@ -855,13 +868,15 @@ func (s *Scheduler) processHostsViaQueue(
 		hostIP := host.IPAddress.String()
 		job := s.newScheduledScanJob(profile, host, config, results)
 		if err := s.scanQueue.SubmitWait(ctx, job); err != nil {
-			log.Printf("Could not submit %d remaining host scans, starting with %s: %v", len(hosts)-i, hostIP, err)
+			logFailure(slog.LevelWarn, "Could not submit the remaining host scans", err,
+				logSchedule, config.Name, "remaining", len(hosts)-i, logHost, hostIP)
 			failed += len(hosts) - i
 			break
 		}
 
 		outstanding++
-		log.Printf("Submitted scan for host %s to queue (profile %s)", hostIP, profile.ID)
+		logging.Debug("Submitted host scan to queue",
+			logSchedule, config.Name, logHost, hostIP, logProfile, profile.ID, "job_id", job.ID())
 	}
 
 	for outstanding > 0 {
@@ -921,10 +936,10 @@ func (s *Scheduler) newScheduledScanJob(
 			results <- errAddressLost
 			return
 		}
-		if err != nil {
-			log.Printf("Queued scan %s failed: %v", jobID, err)
-		} else if result != nil {
-			log.Printf("Queued scan %s completed: %d hosts up", jobID, result.Stats.Up)
+		// The queue logs a failed job itself.
+		if err == nil && result != nil {
+			logging.Debug("Queued host scan completed",
+				logSchedule, config.Name, "job_id", jobID, "hosts_up", result.Stats.Up)
 		}
 		results <- err
 	})
@@ -947,12 +962,12 @@ func (s *Scheduler) hostProfile(ctx context.Context, host *db.Host, configProfil
 	}
 	profileID := s.selectProfileForHost(ctx, host, configProfileID)
 	if profileID == "" {
-		log.Printf("No profile available for host %s, skipping", host.IPAddress)
 		return nil, nil
 	}
 	profile, err := s.profiles.GetByID(ctx, profileID)
 	if err != nil {
-		log.Printf("Failed to get profile %s for host %s: %v", profileID, host.IPAddress, err)
+		logFailure(slog.LevelWarn, "Failed to get the profile for host", err,
+			logProfile, profileID, logHost, host.IPAddress.String())
 		return nil, err
 	}
 	return profile, nil
@@ -968,21 +983,25 @@ func (s *Scheduler) holdsAddress(ctx context.Context, host *db.Host) (bool, erro
 	holds, err := s.repo().HostHoldsAddress(ctx, host.ID, host.IPAddress)
 	switch {
 	case err != nil:
-		log.Printf("Not scanning host %s: %v", host.IPAddress, err)
+		logFailure(slog.LevelWarn, "Not scanning host: its address could not be checked", err,
+			logHostID, host.ID, logHost, host.IPAddress.String())
 	case !holds:
-		log.Printf("Host %s is gone or no longer holds %s, skipping", host.ID, host.IPAddress)
+		logging.Info("Host is gone or no longer holds its address, skipping",
+			logHostID, host.ID, logHost, host.IPAddress.String())
 	}
 	return holds, err
 }
 
-// selectProfileForHost selects the appropriate profile for a host.
+// selectProfileForHost selects the appropriate profile for a host. It returns
+// "", after logging why, when there is none.
 func (s *Scheduler) selectProfileForHost(ctx context.Context, host *db.Host, configProfileID string) string {
 	profileID := configProfileID
 	if profileID == "" || profileID == "auto" {
 		// Auto-select profile based on OS
 		profile, err := s.profiles.SelectBestProfile(ctx, host)
 		if err != nil {
-			log.Printf("Failed to select profile for host %s: %v", host.IPAddress, err)
+			logFailure(slog.LevelWarn, "No profile available for host, skipping", err,
+				logHost, host.IPAddress.String())
 			return ""
 		}
 		profileID = profile.ID
@@ -1017,7 +1036,7 @@ func (s *Scheduler) dropExcludedHosts(ctx context.Context, jobName string, hosts
 		}
 	}
 	if dropped := len(hosts) - len(kept); dropped > 0 {
-		log.Printf("Scan job '%s' skips %d host(s) covered by a network exclusion", jobName, dropped)
+		logging.Info("Scan job skips hosts covered by a network exclusion", logSchedule, jobName, "skipped", dropped)
 	}
 	return kept, nil
 }
@@ -1037,11 +1056,12 @@ func scheduledScanFilter(config *ScanJobConfig) db.ScheduledScanFilter {
 func (s *Scheduler) loadScheduledJobs() error {
 	jobs, skipped, err := s.repo().ListEnabledScheduledJobs(s.ctx)
 	for _, rowErr := range skipped {
-		log.Printf("Failed to process scheduled job: %v", rowErr)
+		logging.Error("Failed to read scheduled job", logError, rowErr)
 	}
 	for _, job := range jobs {
 		if procErr := s.processScheduledJob(job); procErr != nil {
-			log.Printf("Failed to process scheduled job: %v", procErr)
+			logging.Error("Failed to schedule job",
+				logSchedule, job.Name, logScheduleID, job.ID, logType, job.Type, logError, procErr)
 		}
 	}
 	return err
@@ -1067,7 +1087,7 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 
 	jobs, skipped, err := s.repo().ListEnabledScheduledJobs(ctx)
 	for _, rowErr := range skipped {
-		log.Printf("Failed to process scheduled job: %v", rowErr)
+		logging.Error("Failed to read scheduled job", logError, rowErr)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to load scheduled jobs: %w", err)
@@ -1109,7 +1129,7 @@ func (s *Scheduler) dropJob(id uuid.UUID, job *ScheduledJob) {
 		return
 	}
 	s.cron.Remove(job.CronID)
-	log.Printf("Removed scheduled job '%s'", job.Config.Name)
+	logging.Info("Removed scheduled job", logSchedule, job.Config.Name, logScheduleID, id)
 
 	if !job.Running {
 		delete(s.jobs, id)
@@ -1132,7 +1152,8 @@ func (s *Scheduler) syncJob(job *db.ScheduledJob) {
 	// Register the new entry first: if it is rejected, the old one stays.
 	cronID, err := s.addJobToCronScheduler(job)
 	if err != nil {
-		log.Printf("Failed to add job %s to cron: %v", job.Name, err)
+		logging.Error("Failed to schedule job",
+			logSchedule, job.Name, logScheduleID, job.ID, logType, job.Type, logError, err)
 		return
 	}
 	if exists && !current.dropped {
@@ -1143,10 +1164,12 @@ func (s *Scheduler) syncJob(job *db.ScheduledJob) {
 	if exists {
 		s.jobs[job.ID].Running = current.Running
 		s.jobs[job.ID].LastRun = current.LastRun
-		log.Printf("Updated %s job '%s' with schedule '%s'", job.Type, job.Name, job.CronExpression)
+		logging.Info("Updated scheduled job",
+			logSchedule, job.Name, logScheduleID, job.ID, logType, job.Type, logCron, job.CronExpression)
 		return
 	}
-	log.Printf("Added %s job '%s' with schedule '%s'", job.Type, job.Name, job.CronExpression)
+	logging.Info("Added scheduled job",
+		logSchedule, job.Name, logScheduleID, job.ID, logType, job.Type, logCron, job.CronExpression)
 }
 
 // sameScheduledJob reports whether a and b would be registered identically.
@@ -1301,7 +1324,7 @@ func smartScanScoreThreshold(threshold int) int {
 // executeSmartScanJob runs a scheduled smart scan by calling QueueBatch.
 func (s *Scheduler) executeSmartScanJob(jobID uuid.UUID, config SmartScanJobConfig) {
 	if s.smartScan == nil {
-		log.Printf("Smart scan job %s skipped: no SmartScanService configured", jobID)
+		logging.Error("Smart scan job skipped: no smart scan service configured", logScheduleID, jobID)
 		return
 	}
 
@@ -1329,12 +1352,13 @@ func (s *Scheduler) runSmartScanJob(jobID uuid.UUID, config SmartScanJobConfig) 
 	if config.NetworkCIDR != "" {
 		allowed, err := s.cidrScanAllowed(ctx, config.NetworkCIDR)
 		if err != nil {
-			log.Printf("Smart scan job %s skipped: checking network %s: %v", jobID, config.NetworkCIDR, err)
+			logFailure(slog.LevelError, "Smart scan job failed to check its network", err,
+				logScheduleID, jobID, logNetwork, config.NetworkCIDR)
 			return runFailed(fmt.Errorf("check network %s: %w", config.NetworkCIDR, err))
 		}
 		if !allowed {
-			log.Printf("Smart scan job %s skipped: network %s is disabled or has scanning disabled",
-				jobID, config.NetworkCIDR)
+			logging.Info("Smart scan job skipped: the network is disabled or has scanning disabled",
+				logScheduleID, jobID, logNetwork, config.NetworkCIDR)
 			return runSkipped()
 		}
 	}
@@ -1349,10 +1373,11 @@ func (s *Scheduler) runSmartScanJob(jobID uuid.UUID, config SmartScanJobConfig) 
 
 	result, err := s.smartScan.QueueBatch(ctx, filter)
 	if err != nil {
-		log.Printf("Smart scan job %s failed: %v", jobID, err)
+		logFailure(slog.LevelError, "Smart scan job failed", err, logScheduleID, jobID)
 		return runFailed(err)
 	}
-	log.Printf("Smart scan job %s queued %d scans, skipped %d", jobID, result.Queued, result.Skipped)
+	logging.Info("Smart scan job finished",
+		logScheduleID, jobID, "queued", result.Queued, "skipped", result.Skipped)
 	return runSucceeded()
 }
 
@@ -1379,7 +1404,7 @@ func (s *Scheduler) discoverBeforeScan(ctx context.Context, config *ScanJobConfi
 		return
 	}
 	if s.discovery == nil {
-		log.Printf("Scan job '%s': no discovery engine; scanning known hosts only", config.Name)
+		logging.Warn("No discovery engine; scanning known hosts only", logSchedule, config.Name)
 		return
 	}
 
@@ -1389,21 +1414,22 @@ func (s *Scheduler) discoverBeforeScan(ctx context.Context, config *ScanJobConfi
 	}
 	job, err := s.discovery.Discover(ctx, &discoveryConfig)
 	if errors.Is(err, db.ErrDiscoveryAlreadyRunning) {
-		log.Printf("Scan job '%s': network %s already has a discovery running; scanning known hosts",
-			config.Name, network)
+		logging.Warn("The network already has a discovery running; scanning known hosts only",
+			logSchedule, config.Name, logNetwork, network)
 		return
 	}
 	if err != nil {
-		log.Printf("Scan job '%s': discovery of %s failed to start: %v; scanning known hosts",
-			config.Name, network, err)
+		logFailure(slog.LevelWarn, "Discovery before the scan failed to start; scanning known hosts only", err,
+			logSchedule, config.Name, logNetwork, network)
 		return
 	}
 	if err := s.discovery.WaitForCompletion(ctx, job.ID, discoverFirstTimeout); err != nil {
-		log.Printf("Scan job '%s': discovery of %s did not complete: %v; scanning known hosts",
-			config.Name, network, err)
+		logFailure(slog.LevelWarn, "Discovery before the scan did not complete; scanning known hosts only", err,
+			logSchedule, config.Name, logNetwork, network, logDiscoveryID, job.ID)
 		return
 	}
-	log.Printf("Scan job '%s': discovery of %s completed before the scan", config.Name, network)
+	logging.Info("Discovery completed before the scan",
+		logSchedule, config.Name, logNetwork, network, logDiscoveryID, job.ID)
 }
 
 // resolveDiscoveryTarget returns the CIDR and method a discovery job should
@@ -1425,11 +1451,13 @@ func (s *Scheduler) resolveDiscoveryTarget(
 	if config.Network != "" {
 		allowed, err := s.cidrDiscoveryAllowed(context.Background(), config.Network)
 		if err != nil {
-			log.Printf("Discovery job '%s' failed: checking network %s: %v", jobName, config.Network, err)
+			logFailure(slog.LevelError, "Discovery failed to check its network", err,
+				logSchedule, jobName, logNetwork, config.Network)
 			return "", "", fmt.Errorf("check network %s: %w", config.Network, err)
 		}
 		if !allowed {
-			log.Printf("Discovery job '%s' skipped: network %s has discovery disabled", jobName, config.Network)
+			logging.Info("Discovery skipped: the network has discovery disabled",
+				logSchedule, jobName, logNetwork, config.Network)
 			return "", "", fmt.Errorf("network %s has discovery disabled: %w", config.Network, errNetworkGated)
 		}
 	}
@@ -1442,11 +1470,13 @@ func (s *Scheduler) resolveDiscoveryTarget(
 func (s *Scheduler) resolveDiscoveryNetwork(jobName, networkID string) (cidr, method string, err error) {
 	cidr, method, isActive, err := s.repo().NetworkDiscoveryTarget(context.Background(), networkID)
 	if err != nil {
-		log.Printf("Discovery job '%s': failed to resolve network %s: %v", jobName, networkID, err)
+		logFailure(networkLookupLevel(err), "Discovery failed to look up its network", err,
+			logSchedule, jobName, logNetworkID, networkID)
 		return "", "", networkLookupError(networkID, err)
 	}
 	if !isActive {
-		log.Printf("Discovery job '%s' skipped: network %s has discovery disabled", jobName, networkID)
+		logging.Info("Discovery skipped: the network has discovery disabled",
+			logSchedule, jobName, logNetworkID, networkID)
 		return "", "", fmt.Errorf("network %s has discovery disabled: %w", networkID, errNetworkGated)
 	}
 	return cidr, method, nil
@@ -1458,11 +1488,13 @@ func (s *Scheduler) resolveDiscoveryNetwork(jobName, networkID string) (cidr, me
 func (s *Scheduler) resolveScanNetwork(jobName, networkID string) (cidr string, err error) {
 	cidr, scanAllowed, err := s.repo().NetworkScanTarget(context.Background(), networkID)
 	if err != nil {
-		log.Printf("Scan job '%s': failed to resolve network %s: %v", jobName, networkID, err)
+		logFailure(networkLookupLevel(err), "Scan job failed to look up its network", err,
+			logSchedule, jobName, logNetworkID, networkID)
 		return "", networkLookupError(networkID, err)
 	}
 	if !scanAllowed {
-		log.Printf("Scan job '%s' skipped: network %s is disabled or has scanning disabled", jobName, networkID)
+		logging.Info("Scan job skipped: the network is disabled or has scanning disabled",
+			logSchedule, jobName, logNetworkID, networkID)
 		return "", fmt.Errorf("network %s is disabled or has scanning disabled: %w", networkID, errNetworkGated)
 	}
 	return cidr, nil
@@ -1549,7 +1581,7 @@ func (s *Scheduler) updateJobLastRun(ctx context.Context, jobID uuid.UUID, lastR
 		run.Error = outcome.err.Error()
 	}
 	if err := s.repo().UpdateScheduledJobRun(ctx, jobID, run); err != nil {
-		log.Printf("Failed to update last/next run time for job %s: %v", jobID, err)
+		logging.Error("Failed to record the run of a scheduled job", logScheduleID, jobID, logError, err)
 		return
 	}
 
@@ -1571,7 +1603,8 @@ func (s *Scheduler) calculateNextRun(jobID uuid.UUID, after time.Time) time.Time
 
 	schedule, err := cron.ParseStandard(job.Config.CronExpression)
 	if err != nil {
-		log.Printf("Failed to parse cron expression for job %s: %v", jobID, err)
+		logging.Error("Failed to parse the cron expression of a scheduled job",
+			logSchedule, job.Config.Name, logScheduleID, jobID, logCron, job.Config.CronExpression, logError, err)
 		return time.Time{}
 	}
 

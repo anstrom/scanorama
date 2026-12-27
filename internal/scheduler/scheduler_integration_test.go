@@ -560,7 +560,6 @@ func TestIntegration_ExecuteDiscoveryJob_DiscoverError_UpdatesLastRun(t *testing
 
 // ─────────────────────────────────────────────────────────────────────────────
 // executeDiscoveryJob — success path (Discover returns a job)
-// Covers line 450-451: log.Printf("Discovery job '%s' completed…", discoveryJob.ID)
 // ─────────────────────────────────────────────────────────────────────────────
 
 func TestIntegration_ExecuteDiscoveryJob_Success_LogsCompletion(t *testing.T) {
