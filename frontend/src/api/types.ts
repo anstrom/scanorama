@@ -4344,6 +4344,8 @@ export interface components {
              * @description OS is the OS family. Known names are normalized as scan results are
              *     ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are refused.
              *     An OS given here is a manual override, which scans keep.
+             *     Surrounding whitespace is removed from os and os_version, and an empty
+             *     string is ignored.
              */
             os?: string;
             os_version?: string;
@@ -4557,7 +4559,8 @@ export interface components {
              *     which scans keep, as PUT /hosts/{id}/os does: the family must be a
              *     known one, os_version sets the OS name, and a name not sent is
              *     cleared. PUT /hosts/{id}/os also sets the version and can switch back
-             *     to automatic.
+             *     to automatic. Surrounding whitespace is removed from both, and one that
+             *     is then empty counts as not sent.
              */
             os?: string;
             os_version?: string;

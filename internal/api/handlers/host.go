@@ -127,6 +127,8 @@ type HostRequest struct {
 	// OS is the OS family. Known names are normalized as scan results are
 	// ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are refused.
 	// An OS given here is a manual override, which scans keep.
+	// Surrounding whitespace is removed from os and os_version, and an empty
+	// string is ignored.
 	OS        string `json:"os,omitempty"`
 	OSVersion string `json:"os_version,omitempty"`
 	// Tags are case-insensitive: they are stored in lowercase, each one once.
@@ -150,7 +152,8 @@ type HostUpdateRequest struct {
 	// which scans keep, as PUT /hosts/{id}/os does: the family must be a
 	// known one, os_version sets the OS name, and a name not sent is
 	// cleared. PUT /hosts/{id}/os also sets the version and can switch back
-	// to automatic.
+	// to automatic. Surrounding whitespace is removed from both, and one that
+	// is then empty counts as not sent.
 	OS        *string `json:"os,omitempty"`
 	OSVersion *string `json:"os_version,omitempty"`
 	// Tags replaces the tag list; an empty list clears it. Tags are
@@ -1253,10 +1256,12 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 		return fmt.Errorf("description too long (max %d characters)", maxHostDescriptionLength)
 	}
 
+	req.OS = strings.TrimSpace(req.OS)
 	if utf8.RuneCountInString(req.OS) > maxOSInfoLength {
 		return fmt.Errorf("OS info too long (max %d characters)", maxOSInfoLength)
 	}
 
+	req.OSVersion = strings.TrimSpace(req.OSVersion)
 	if utf8.RuneCountInString(req.OSVersion) > maxOSVersionLength {
 		return fmt.Errorf("OS version field too long (max %d characters)", maxOSVersionLength)
 	}
@@ -1388,7 +1393,8 @@ func hostUpdateIsEmpty(input *db.UpdateHostInput) bool {
 }
 
 // validateHostUpdateRequest enforces the same length limits as host creation
-// on the fields that are present, and trims a hostname before checking it.
+// on the fields that are present, and trims a hostname and the OS fields before
+// checking them.
 func validateHostUpdateRequest(req *HostUpdateRequest) error {
 	if req.Hostname != nil {
 		// No visible character becomes "", which clears the hostname.
@@ -1398,11 +1404,8 @@ func validateHostUpdateRequest(req *HostUpdateRequest) error {
 			return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
 		}
 	}
-	if req.OS != nil && utf8.RuneCountInString(*req.OS) > maxOSInfoLength {
-		return fmt.Errorf("OS info too long (max %d characters)", maxOSInfoLength)
-	}
-	if req.OSVersion != nil && utf8.RuneCountInString(*req.OSVersion) > maxOSInfoLength {
-		return fmt.Errorf("OS version too long (max %d characters)", maxOSInfoLength)
+	if err := trimHostUpdateOS(req); err != nil {
+		return err
 	}
 	if req.VIPReason != nil && utf8.RuneCountInString(*req.VIPReason) > maxHostNotesLength {
 		return fmt.Errorf("VIP reason too long (max %d characters)", maxHostNotesLength)
@@ -1415,6 +1418,25 @@ func validateHostUpdateRequest(req *HostUpdateRequest) error {
 	}
 	if req.Tags != nil {
 		return validateManualTags(*req.Tags)
+	}
+	return nil
+}
+
+// trimHostUpdateOS trims the OS fields that are present and checks their length.
+func trimHostUpdateOS(req *HostUpdateRequest) error {
+	if req.OS != nil {
+		family := strings.TrimSpace(*req.OS)
+		req.OS = &family
+		if utf8.RuneCountInString(family) > maxOSInfoLength {
+			return fmt.Errorf("OS info too long (max %d characters)", maxOSInfoLength)
+		}
+	}
+	if req.OSVersion != nil {
+		version := strings.TrimSpace(*req.OSVersion)
+		req.OSVersion = &version
+		if utf8.RuneCountInString(version) > maxOSInfoLength {
+			return fmt.Errorf("OS version too long (max %d characters)", maxOSInfoLength)
+		}
 	}
 	return nil
 }

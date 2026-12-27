@@ -14468,7 +14468,7 @@
                     }
                 },
                 "os": {
-                    "description": "OS is the OS family. Known names are normalized as scan results are\n(\"FreeBSD\" → \"BSD\", \"Mac OS X\" → \"macOS\"); others are refused.\nAn OS given here is a manual override, which scans keep.",
+                    "description": "OS is the OS family. Known names are normalized as scan results are\n(\"FreeBSD\" → \"BSD\", \"Mac OS X\" → \"macOS\"); others are refused.\nAn OS given here is a manual override, which scans keep.\nSurrounding whitespace is removed from os and os_version, and an empty\nstring is ignored.",
                     "type": "string"
                 },
                 "os_version": {
@@ -14873,7 +14873,7 @@
                     "maxLength": 10000
                 },
                 "os": {
-                    "description": "OS is the OS family, normalized like HostRequest.OS; empty leaves it\nunchanged. Setting os or os_version makes the OS a manual override,\nwhich scans keep, as PUT /hosts/{id}/os does: the family must be a\nknown one, os_version sets the OS name, and a name not sent is\ncleared. PUT /hosts/{id}/os also sets the version and can switch back\nto automatic.",
+                    "description": "OS is the OS family, normalized like HostRequest.OS; empty leaves it\nunchanged. Setting os or os_version makes the OS a manual override,\nwhich scans keep, as PUT /hosts/{id}/os does: the family must be a\nknown one, os_version sets the OS name, and a name not sent is\ncleared. PUT /hosts/{id}/os also sets the version and can switch back\nto automatic. Surrounding whitespace is removed from both, and one that\nis then empty counts as not sent.",
                     "type": "string"
                 },
                 "os_version": {
