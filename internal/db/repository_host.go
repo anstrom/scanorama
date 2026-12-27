@@ -1537,7 +1537,7 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.id <> ALL($%d::uuid[])", len(args)))
 	}
 
-	// Search is an ILIKE across ip_address (cast to text), hostname, the names
+	// Search is an ILIKE across ip_address (without netmask), hostname, the names
 	// in the host's PTR records and the forward names (records and CNAME
 	// aliases) synced DNS zones give the host. It cannot be represented as a simple equality filterCondition, so
 	// we append it manually after the standard conditions have been built.
@@ -1580,9 +1580,10 @@ const unicodeSpace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u200
 // hostSearchCondition matches a host whose address, hostname, PTR name or DNS
 // zone name contains the pattern in placeholder $n. Zone names are those for the
 // address the host holds now. PTR names are trimmed like the display name, so
-// a blank record matches nothing.
+// a blank record matches nothing. The address is compared without its netmask,
+// so "32" does not match every host.
 func hostSearchCondition(n int) string {
-	return fmt.Sprintf("(h.ip_address::text ILIKE $%d OR %s)", n, hostNameSearchCondition(n))
+	return fmt.Sprintf("(host(h.ip_address) ILIKE $%d OR %s)", n, hostNameSearchCondition(n))
 }
 
 // hostNameSearchCondition is the part of hostSearchCondition about names: OR
