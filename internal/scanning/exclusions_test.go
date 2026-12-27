@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,5 +164,19 @@ func TestApplyExclusionsPreservesOneRunExclusions(t *testing.T) {
 	require.NoError(t, applyExclusions(context.Background(), database, cfg))
 	assert.ElementsMatch(t, []string{"192.0.2.11/32", "192.0.2.1/32"}, cfg.Exclusions)
 	assert.Equal(t, []string{"192.0.2.0/24"}, cfg.Targets)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRunScanWithContext_StoredTargetsNowExcluded(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+	mock.ExpectQuery(applicableExclusionsQuery).
+		WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}).AddRow("192.0.2.1/32"))
+	ran := guardNmap(t)
+	id := uuid.New()
+	cfg := &ScanConfig{ScanID: &id, Targets: []string{"192.0.2.1"}, ScanType: scanTypeConnect}
+	_, err := RunScanWithContext(t.Context(), cfg, database)
+	require.ErrorContains(t, err, "every scan target is excluded")
+	assert.NoFileExists(t, ran)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

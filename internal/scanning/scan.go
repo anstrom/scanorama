@@ -310,12 +310,8 @@ func RunScanWithContext(
 		return nil, scannerError(nmapCtx, config, err, stale)
 	}
 
-	// A scan stopped (or shut down) just as nmap finished stores nothing, so
-	// no results or post-scan hooks follow a stop. A timeout that expires
-	// after nmap returned its full report does not drop it.
-	if runCancelled(ctx) {
-		return nil, errors.WrapScanError(errors.CodeScanFailed, "scan cancelled before its results were stored",
-			context.Cause(ctx))
+	if err := checkScanResult(ctx, config, result); err != nil {
+		return nil, err
 	}
 
 	// Convert results to our format
@@ -432,6 +428,9 @@ func excludeTargets(ctx context.Context, database *db.DB, config *ScanConfig) (b
 	}
 	if len(config.Targets) == 0 {
 		logging.Info("Every scan target is excluded; nothing to scan", "scan_id", config.ScanID)
+		if config.ScanID != nil {
+			return false, nil, errors.NewScanError(errors.CodeScanFailed, allExcludedMessage)
+		}
 		result := NewScanResult()
 		result.Complete()
 		return false, result, nil
@@ -473,6 +472,30 @@ func (c *ScanConfig) Exclude(excluded db.ExclusionList) int {
 	c.Targets = kept
 	c.Exclusions = excluded.Strings()
 	return skipped
+}
+
+func checkScanResult(ctx context.Context, config *ScanConfig, result *nmap.Run) error {
+	// A stop before storage wins over the result. A timeout that expires
+	// after nmap returned its full report does not drop it.
+	if runCancelled(ctx) {
+		return errors.WrapScanError(errors.CodeScanFailed, "scan cancelled before its results were stored",
+			context.Cause(ctx))
+	}
+	if noTargetsScanned(result) {
+		recordScanError(ctx, config, "targets_rejected")
+		return errors.NewScanError(errors.CodeScanFailed, noTargetsMessage)
+	}
+	return nil
+}
+
+const (
+	noTargetsMessage   = "nmap scanned no targets"
+	allExcludedMessage = "every scan target is excluded"
+)
+
+// Down hosts can be absent from the report, but count in the total.
+func noTargetsScanned(run *nmap.Run) bool {
+	return run.Stats.Hosts.Total == 0 && len(run.Hosts) == 0
 }
 
 // createAndRunScanner creates an nmap scanner with the given config and runs

@@ -250,7 +250,7 @@ func TestRunScanWithContext_ScanCancelledWhileStoringIsRecorded(t *testing.T) {
 	config := scheduledTestConfig(t)
 	networkID := addScheduledNetwork(t, database)
 	config.NetworkID = &networkID
-	installFakeRun(t, &nmap.Run{}, nil, nil)
+	installFakeRun(t, oneDownHost(), nil, nil)
 	lock := lockNetwork(t, database, networkID)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -273,7 +273,7 @@ func TestRunScanWithContext_StorageFailureBeforeJobIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
 	config := scheduledTestConfig(t)
 	config.Targets = []string{"not/a-network"}
-	installFakeRun(t, &nmap.Run{}, nil, nil)
+	installFakeRun(t, oneDownHost(), nil, nil)
 
 	_, scanErr := RunScanWithContext(t.Context(), config, database)
 
@@ -306,7 +306,7 @@ func TestRunScanWithContext_FailureRecordReusesJobID(t *testing.T) {
 		WillReturnError(stderrors.New("connection reset"))
 	mock.ExpectExec("INSERT INTO scan_jobs .* ON CONFLICT").WithArgs(args(db.ScanJobStatusFailed)...).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	installFakeRun(t, &nmap.Run{}, nil, nil)
+	installFakeRun(t, oneDownHost(), nil, nil)
 	networkID := uuid.New()
 	config := fakeScanConfig(scanTypeConnect, 0)
 	config.NetworkID = &networkID
