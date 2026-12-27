@@ -21,7 +21,7 @@ type SupportedProduct struct {
 	Aliases      []string `json:"aliases" validate:"required"`
 	Signals      []string `json:"signals" validate:"required"`
 	Capabilities []string `json:"capabilities" validate:"required"`
-	// Models are suggestions for an operator confirming the product.
+	// Models support name-based recognition and manual confirmation.
 	Models []string `json:"models,omitempty"`
 }
 

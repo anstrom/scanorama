@@ -3,6 +3,7 @@ kind: product
 id: wiim-pro
 name: WiiM Pro
 manufacturer: WiiM
+models: ["WiiM Pro"]
 platforms: [linkplay]
 provenance: Synthetic model identifiers from the examples in Scanorama issue 1607.
 rules:
