@@ -872,7 +872,9 @@ export interface paths {
          * Change tags on several hosts
          * @description Adds, removes or sets the given tags on every listed host, at most 500.
          *     "add" needs at least one tag. Tags are stored in lowercase and match without regard
-         *     to case; "set" refuses a list that names a tag twice.
+         *     to case; "set" refuses a list that names a tag twice. Fails with 400, changing no host,
+         *     when it adds a new tag to any host and leaves that host with more than 100 tags or with any
+         *     tag longer than 50 characters, also one it already has.
          */
         post: operations["bulkUpdateTags"];
         delete?: never;
@@ -1097,13 +1099,15 @@ export interface paths {
         /**
          * Replace a host's tags
          * @description Tags are stored in lowercase. A list that names a tag twice, also in different
-         *     case, is refused.
+         *     case, is refused. A host can have at most 100 tags of at most 50 characters; a list
+         *     that breaks a limit is refused with 400 unless it adds no tag the host does not have.
          */
         put: operations["replaceHostTags"];
         /**
          * Add tags to a host
          * @description Tags are stored in lowercase. A tag the host already has, or that is named twice, is
-         *     added once.
+         *     added once. Fails with 400, adding nothing, when a new tag would leave the host with
+         *     more than 100 tags or with any tag longer than 50 characters, also one it already has.
          */
         post: operations["addHostTags"];
         /**
@@ -4329,7 +4333,10 @@ export interface components {
              */
             os?: string;
             os_version?: string;
-            /** @description Tags are case-insensitive: they are stored in lowercase, each one once. */
+            /**
+             * @description Tags are case-insensitive: they are stored in lowercase, each one once.
+             *     At most 100 different tags of at most 50 characters.
+             */
             tags?: string[];
         };
         "handlers.HostResponse": {
@@ -4542,7 +4549,9 @@ export interface components {
             os_version?: string;
             /**
              * @description Tags replaces the tag list; an empty list clears it. Tags are
-             *     case-insensitive: they are stored in lowercase, each one once.
+             *     case-insensitive: they are stored in lowercase, each one once. A host can
+             *     have at most 100 tags of at most 50 characters; a list that breaks a limit
+             *     is refused unless it adds no tag the host does not have.
              */
             tags?: string[];
             /** @description VIPReason records why the address floats. An empty string clears it. */

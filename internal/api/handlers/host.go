@@ -43,8 +43,7 @@ const (
 	maxOSNameLength          = 255 // a manual OS name; the width of hosts.os_name
 	maxOSVersionLength       = 100
 	maxServicesLength        = 100
-	maxHostTagCount          = 100
-	maxHostTagLength         = 50
+	maxHostTagLength         = db.MaxHostTagLength
 	maxHostMetadataKeys      = 50
 )
 
@@ -123,6 +122,7 @@ type HostRequest struct {
 	OS        string `json:"os,omitempty"`
 	OSVersion string `json:"os_version,omitempty"`
 	// Tags are case-insensitive: they are stored in lowercase, each one once.
+	// At most 100 different tags of at most 50 characters.
 	Tags     []string          `json:"tags,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
 	// Active controls scanning (ignore_scanning = !active). Omitted or null
@@ -146,7 +146,9 @@ type HostUpdateRequest struct {
 	OS        *string `json:"os,omitempty"`
 	OSVersion *string `json:"os_version,omitempty"`
 	// Tags replaces the tag list; an empty list clears it. Tags are
-	// case-insensitive: they are stored in lowercase, each one once.
+	// case-insensitive: they are stored in lowercase, each one once. A host can
+	// have at most 100 tags of at most 50 characters; a list that breaks a limit
+	// is refused unless it adds no tag the host does not have.
 	Tags *[]string `json:"tags,omitempty"`
 	// Active toggles scanning (ignore_scanning = !active).
 	Active *bool `json:"active,omitempty"`

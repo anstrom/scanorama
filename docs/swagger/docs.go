@@ -3924,7 +3924,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Adds, removes or sets the given tags on every listed host, at most 500.\n\"add\" needs at least one tag. Tags are stored in lowercase and match without regard\nto case; \"set\" refuses a list that names a tag twice.",
+                "description": "Adds, removes or sets the given tags on every listed host, at most 500.\n\"add\" needs at least one tag. Tags are stored in lowercase and match without regard\nto case; \"set\" refuses a list that names a tag twice. Fails with 400, changing no host,\nwhen it adds a new tag to any host and leaves that host with more than 100 tags or with any\ntag longer than 50 characters, also one it already has.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5027,7 +5027,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Tags are stored in lowercase. A list that names a tag twice, also in different\ncase, is refused.",
+                "description": "Tags are stored in lowercase. A list that names a tag twice, also in different\ncase, is refused. A host can have at most 100 tags of at most 50 characters; a list\nthat breaks a limit is refused with 400 unless it adds no tag the host does not have.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5097,7 +5097,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Tags are stored in lowercase. A tag the host already has, or that is named twice, is\nadded once.",
+                "description": "Tags are stored in lowercase. A tag the host already has, or that is named twice, is\nadded once. Fails with 400, adding nothing, when a new tag would leave the host with\nmore than 100 tags or with any tag longer than 50 characters, also one it already has.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14462,7 +14462,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tags": {
-                    "description": "Tags are case-insensitive: they are stored in lowercase, each one once.",
+                    "description": "Tags are case-insensitive: they are stored in lowercase, each one once.\nAt most 100 different tags of at most 50 characters.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -14867,7 +14867,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tags": {
-                    "description": "Tags replaces the tag list; an empty list clears it. Tags are\ncase-insensitive: they are stored in lowercase, each one once.",
+                    "description": "Tags replaces the tag list; an empty list clears it. Tags are\ncase-insensitive: they are stored in lowercase, each one once. A host can\nhave at most 100 tags of at most 50 characters; a list that breaks a limit\nis refused unless it adds no tag the host does not have.",
                     "type": "array",
                     "items": {
                         "type": "string"

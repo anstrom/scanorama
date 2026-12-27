@@ -748,6 +748,10 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	if input.IPAddress == "" {
 		return nil, fmt.Errorf("ip_address is required")
 	}
+	tags := NormalizeHostTags(input.Tags)
+	if err := checkHostTagLimits(nil, tags, false); err != nil {
+		return nil, err
+	}
 
 	hostID := uuid.New()
 	now := time.Now().UTC()
@@ -786,7 +790,7 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	// Always include tags (defaults to empty array if nil/empty).
 	columns = append(columns, "tags")
 	placeholders = append(placeholders, fmt.Sprintf("$%d", argIndex))
-	args = append(args, pq.Array(NormalizeHostTags(input.Tags)))
+	args = append(args, pq.Array(tags))
 	argIndex++
 
 	query := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
@@ -1081,10 +1085,8 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 	if err != nil {
 		return nil, sanitizeDBError("lock host for update", err)
 	}
-	if input.ExpectedNotes != nil {
-		if err := checkExpectedNotes(ctx, tx, id, *input.ExpectedNotes); err != nil {
-			return nil, err
-		}
+	if err := checkHostUpdate(ctx, tx, id, input); err != nil {
+		return nil, err
 	}
 
 	// Build dynamic SET clause from non-nil pointer fields.
@@ -1135,6 +1137,20 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 
 	// Retrieve and return the updated host.
 	return r.GetHost(ctx, id)
+}
+
+// checkHostUpdate checks input against what is stored for the host, whose row
+// the caller has locked.
+func checkHostUpdate(ctx context.Context, tx *sql.Tx, id uuid.UUID, input UpdateHostInput) error {
+	if input.ExpectedNotes != nil {
+		if err := checkExpectedNotes(ctx, tx, id, *input.ExpectedNotes); err != nil {
+			return err
+		}
+	}
+	if input.Tags != nil {
+		return lockAndCheckHostTags(ctx, tx, []uuid.UUID{id}, NormalizeHostTags(*input.Tags), false)
+	}
+	return nil
 }
 
 // checkExpectedNotes returns a conflict unless the host's notes are expected.
@@ -1735,14 +1751,10 @@ func (r *HostRepository) GetAllTags(ctx context.Context) ([]string, error) {
 
 // UpdateHostTags replaces the tags on a host with the provided list.
 func (r *HostRepository) UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error {
-	result, err := r.db.ExecContext(ctx,
-		`UPDATE hosts SET tags = $1 WHERE id = $2`,
-		pq.Array(NormalizeHostTags(tags)), id,
-	)
+	n, err := r.writeHostTags(ctx, "update host tags", []uuid.UUID{id}, tags, false)
 	if err != nil {
-		return sanitizeDBError("update host tags", err)
+		return err
 	}
-	n, _ := result.RowsAffected()
 	if n == 0 {
 		return errors.ErrNotFoundWithID("host", id.String())
 	}
@@ -1751,16 +1763,10 @@ func (r *HostRepository) UpdateHostTags(ctx context.Context, id uuid.UUID, tags 
 
 // AddHostTags appends tags to a host's tag list, deduplicating the result.
 func (r *HostRepository) AddHostTags(ctx context.Context, id uuid.UUID, tags []string) error {
-	const query = `
-		UPDATE hosts
-		SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(tags || $1::text[]) t)
-		WHERE id = $2
-	`
-	result, err := r.db.ExecContext(ctx, query, pq.Array(NormalizeHostTags(tags)), id)
+	n, err := r.writeHostTags(ctx, "add host tags", []uuid.UUID{id}, tags, true)
 	if err != nil {
-		return sanitizeDBError("add host tags", err)
+		return err
 	}
-	n, _ := result.RowsAffected()
 	if n == 0 {
 		return errors.ErrNotFoundWithID("host", id.String())
 	}
@@ -1785,34 +1791,32 @@ func (r *HostRepository) RemoveHostTags(ctx context.Context, id uuid.UUID, tags 
 	return nil
 }
 
-// BulkUpdateTags applies a tag operation to multiple hosts in one query.
-// action must be "add", "remove", or "set".
+// BulkUpdateTags applies a tag operation to all the hosts or, on an error, to
+// none. action must be "add", "remove", or "set".
 func (r *HostRepository) BulkUpdateTags(
 	ctx context.Context, ids []uuid.UUID, tags []string, action string,
 ) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	var query string
+	const operation = "bulk update tags"
 	switch action {
 	case "set":
-		query = `UPDATE hosts SET tags = $1::text[] WHERE id = ANY($2::uuid[])`
+		return r.writeHostTags(ctx, operation, ids, tags, false)
 	case "add":
-		query = `UPDATE hosts
-                 SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(tags || $1::text[]) t)
-                 WHERE id = ANY($2::uuid[])`
+		return r.writeHostTags(ctx, operation, ids, tags, true)
 	case "remove":
-		query = `UPDATE hosts
-                 SET tags = array(SELECT unnest(tags) EXCEPT ALL SELECT unnest($1::text[]))
-                 WHERE id = ANY($2::uuid[])`
+		const query = `UPDATE hosts
+			SET tags = array(SELECT unnest(tags) EXCEPT ALL SELECT unnest($1::text[]))
+			WHERE id = ANY($2::uuid[])`
+		result, err := r.db.ExecContext(ctx, query, pq.Array(NormalizeHostTags(tags)), pq.Array(ids))
+		if err != nil {
+			return 0, sanitizeDBError(operation, err)
+		}
+		return rowsAffected(result, operation)
 	default:
 		return 0, fmt.Errorf("unknown bulk tag action %q: must be add, remove, or set", action)
 	}
-	result, err := r.db.ExecContext(ctx, query, pq.Array(NormalizeHostTags(tags)), pq.Array(ids))
-	if err != nil {
-		return 0, sanitizeDBError("bulk update tags", err)
-	}
-	return rowsAffected(result, "bulk update tags")
 }
 
 // GetHostGroups returns the group summaries for all groups the host belongs to.
