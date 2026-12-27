@@ -111,6 +111,10 @@ func namedDeviceSummary(id, brand, model, source string) []any {
 	}
 	if source != "" {
 		product["detection_source"] = source
+		product["hardware_product_id"] = map[string]string{
+			"Phantom 108 dB": "devialet-phantom-108-db", "USW-Flex": "ubiquiti-usw-flex",
+			"UDM-Pro": "ubiquiti-udm-pro", "": "hp-printers",
+		}[model]
 	}
 	return []any{product}
 }

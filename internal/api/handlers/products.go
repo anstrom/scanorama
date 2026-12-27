@@ -15,6 +15,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/products"
 )
 
@@ -86,9 +87,34 @@ func (h *ProductsHandler) List(w http.ResponseWriter, r *http.Request) {
 			diagnostics = h.Diagnostics()
 		}
 		writeJSON(w, r, http.StatusOK, productListResponse{
-			Summary: c.Summary(), Diagnostics: catalogDiagnosticsFrom(diagnostics),
+			Summary: deviceChoices(c), Diagnostics: catalogDiagnosticsFrom(diagnostics),
 		})
 	}
+}
+
+// deviceChoices joins the picker to the same recognition targets as host reads.
+// Private and administrator replacements own their own manual choices.
+func deviceChoices(c *products.Catalog) products.Summary {
+	summary := c.Summary()
+	recognition, err := identity.DefaultDeviceRecognition()
+	if err != nil {
+		return summary
+	}
+	for i := range summary.Products {
+		p := &summary.Products[i]
+		if useDeviceHints(c, recognition, p.ID) {
+			p.Models = recognition.Models(p.ID)
+		}
+	}
+	return summary
+}
+
+func useDeviceHints(c *products.Catalog, r *identity.DeviceRecognition, id string) bool {
+	if r.Vendor(id) == "" || c.Source(id) == products.SourcePrivate || c.Source(id) == products.SourceAdmin {
+		return false
+	}
+	p, ok := c.FindProduct(id)
+	return ok && r.Vendor(id) == p.Manufacturer
 }
 
 // Host evaluates stored observations without returning the observations themselves.

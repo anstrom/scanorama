@@ -17,7 +17,7 @@ func TestEmbeddedModelSuggestions(t *testing.T) {
 	row := &rows[index]
 	want := []string{"Phantom I 108 dB", "Phantom Ultimate 108 dB", "Phantom I 103 dB", "Phantom II 95 dB",
 		"Phantom II 98 dB", "Phantom Ultimate 98 dB", "Phantom Reactor 600", "Phantom Reactor 900", "Phantom Gold",
-		"Phantom Silver", "Phantom Classic", "Dione", "Mania", "Phantom 108 dB"}
+		"Phantom Silver", "Phantom Classic", "Dione", "Mania"}
 	require.Equal(t, want, row.Models)
 	wire, err := json.Marshal(row)
 	require.NoError(t, err)

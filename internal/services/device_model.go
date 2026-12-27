@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // DeviceHints supplements observed names without changing the display name.
@@ -18,12 +18,14 @@ type DeviceHints struct {
 type deviceEvidence struct {
 	brandID     string
 	brandSource Source
-	models      []products.ModelMatch
+	models      []identity.ModelMatch
 	modelSource Source
 }
 
 // DetectDevice combines independent hints. Conflicting labels require an operator.
-func (in *IdentityInputs) DetectDevice(catalog *products.Catalog, hints DeviceHints) (products.ModelMatch, Source) {
+func (in *IdentityInputs) DetectDevice(
+	catalog *identity.DeviceRecognition, hints DeviceHints,
+) (identity.ModelMatch, Source) {
 	evidence := deviceEvidence{brandID: hints.ConfirmedID}
 	if hints.MDNSModel != "" {
 		evidence.addModels(catalog.ModelCandidates(hints.MDNSModel), SourceMDNS)
@@ -36,7 +38,7 @@ func (in *IdentityInputs) DetectDevice(catalog *products.Catalog, hints DeviceHi
 			}
 			id := catalog.MatchBrandName(hints.DeviceType, candidate.Name)
 			if !evidence.addBrand(id, from) || !evidence.addModels(catalog.ModelCandidates(candidate.Name), from) {
-				return products.ModelMatch{}, ""
+				return identity.ModelMatch{}, ""
 			}
 		}
 	}
@@ -55,7 +57,7 @@ func (e *deviceEvidence) addBrand(id string, source Source) bool {
 }
 
 // Keep only models consistent with every name that identifies a model.
-func (e *deviceEvidence) addModels(matches []products.ModelMatch, source Source) bool {
+func (e *deviceEvidence) addModels(matches []identity.ModelMatch, source Source) bool {
 	if len(matches) == 0 {
 		return true
 	}
@@ -63,30 +65,29 @@ func (e *deviceEvidence) addModels(matches []products.ModelMatch, source Source)
 		e.models, e.modelSource = matches, source
 		return true
 	}
-	e.models = slices.DeleteFunc(e.models, func(m products.ModelMatch) bool { return !slices.Contains(matches, m) })
+	e.models = slices.DeleteFunc(e.models, func(m identity.ModelMatch) bool { return !slices.Contains(matches, m) })
 	return len(e.models) > 0
 }
 
-func (e *deviceEvidence) resolve(catalog *products.Catalog, vendor string) (products.ModelMatch, Source) {
+func (e *deviceEvidence) resolve(catalog *identity.DeviceRecognition, vendor string) (identity.ModelMatch, Source) {
 	if e.brandID != "" && len(e.models) > 0 {
-		e.models = slices.DeleteFunc(e.models, func(m products.ModelMatch) bool { return m.ProductID != e.brandID })
+		e.models = slices.DeleteFunc(e.models, func(m identity.ModelMatch) bool { return m.DeviceID != e.brandID })
 		if len(e.models) == 0 {
-			return products.ModelMatch{}, ""
+			return identity.ModelMatch{}, ""
 		}
 	}
 	// The network adapter vendor can break a tie, but never identifies a
 	// model on its own or overrides stronger evidence.
 	if len(e.models) > 1 && strings.TrimSpace(vendor) != "" {
-		e.models = slices.DeleteFunc(e.models, func(m products.ModelMatch) bool {
-			p, ok := catalog.FindProduct(m.ProductID)
-			return !ok || !strings.EqualFold(p.Manufacturer, strings.TrimSpace(vendor))
+		e.models = slices.DeleteFunc(e.models, func(m identity.ModelMatch) bool {
+			return !strings.EqualFold(catalog.Vendor(m.DeviceID), strings.TrimSpace(vendor))
 		})
 	}
 	if len(e.models) == 1 {
 		return e.models[0], e.modelSource
 	}
 	if e.brandSource != "" {
-		return products.ModelMatch{ProductID: e.brandID}, e.brandSource
+		return identity.ModelMatch{DeviceID: e.brandID}, e.brandSource
 	}
-	return products.ModelMatch{}, ""
+	return identity.ModelMatch{}, ""
 }

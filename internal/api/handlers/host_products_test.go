@@ -99,6 +99,9 @@ func TestHostProductSummariesUnavailable(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		var raw map[string]any
 		require.NoError(t, json.NewDecoder(rec.Body).Decode(&raw))
+		if calls == 1 {
+			assert.Equal(t, true, raw["device_suggestions_disabled"])
+		}
 		return raw["products"]
 	}
 	assert.Equal(t, []any{}, read())
@@ -125,15 +128,66 @@ func TestHostProductInferredSummary(t *testing.T) {
 	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "Phantom108dB-ABC123.lan"}}}
 	want := HostProductSummary{
 		ProductID: "devialet", Kind: "device", Name: "Devialet", Manufacturer: "Devialet",
-		Model: "Phantom 108 dB", DetectionSource: "ptr",
+		Model: "Phantom 108 dB", DetectionSource: "ptr", HardwareProductID: "devialet-phantom-108-db",
 	}
 	assert.Equal(t, []HostProductSummary{want}, page.forHost(&db.Host{ID: automatic}, &in))
 	assert.Equal(t, []HostProductSummary{want}, page.forHost(&db.Host{ID: brand}, &in))
 	assert.Equal(t, []HostProductSummary{}, page.forHost(&db.Host{ID: declined}, &in))
-	want.Model, want.DetectionSource = "Phantom Ultimate 108 dB", ""
+	want.Model, want.DetectionSource, want.HardwareProductID = "Phantom Ultimate 108 dB", "", ""
 	assert.Equal(t, []HostProductSummary{want}, page.forHost(&db.Host{ID: exact}, &in))
 	page.catalog = func() *products.Catalog { return nil }
 	assert.Equal(t, []HostProductSummary{}, page.forHost(&db.Host{ID: automatic}, &in))
 	assert.Equal(t, []HostProductSummary{{ProductID: "devialet", Kind: "device", Name: "devialet"}},
 		page.forHost(&db.Host{ID: brand}, &in))
+}
+
+func TestSavedModelAndInventoryShareHardwareTarget(t *testing.T) {
+	c, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	host := &db.Host{ID: uuid.New()}
+	item := db.HostProducts{ConfirmedID: "devialet", Model: "Phantom 108 dB", Current: []productcatalog.Product{
+		{ID: "devialet-phantom-108-db", Name: "Phantom 108 dB", Kind: productcatalog.Hardware, Vendor: "Devialet"},
+	}}
+	page := hostProductPage{
+		items:   map[uuid.UUID]db.HostProducts{host.ID: item},
+		catalog: func() *products.Catalog { return c },
+	}
+	got := page.forHost(host, &services.IdentityInputs{})
+	require.Len(t, got, 1)
+	assert.Empty(t, got[0].DetectionSource)
+	assert.Equal(t, item.Model, got[0].Model)
+	item.Model = "Phantxm 108 dB"
+	page.items[host.ID] = item
+	assert.Len(t, page.forHost(host, &services.IdentityInputs{}), 2)
+}
+
+func TestRecognitionChoicesRespectPrivateOverrides(t *testing.T) {
+	store, err := products.OpenStore(t.TempDir(), "")
+	require.NoError(t, err)
+	active := store.Snapshot()
+	const id = "ubiquiti"
+	choices := func(c *products.Catalog) []string {
+		for _, row := range deviceChoices(c).Products {
+			if row.ID == id {
+				return row.Models
+			}
+		}
+		return nil
+	}
+	require.Contains(t, choices(active.Catalog), "USW-Flex")
+	preview, err := store.Preview(active.Revision, []products.LocalRule{{
+		ID: "local-switches", Override: &products.Override{TargetID: id, TargetVersion: active.Entries[id].Version},
+		YAML: `schema_version: 1
+kind: product
+id: ubiquiti
+name: Ubiquiti
+manufacturer: Ubiquiti
+models: [Custom]
+provenance: Synthetic
+`,
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Custom"}, choices(preview.Catalog()))
+	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "USW-Flex-2"}}}
+	assert.Empty(t, detectHardware(preview.Catalog(), &in, services.DeviceHints{}))
 }
