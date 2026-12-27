@@ -7,6 +7,7 @@ import {
 } from "../../api/hooks/use-products";
 import { useToast } from "../../components/toast-provider";
 import { useCan } from "../../lib/permissions";
+import type { DeviceChoice } from "./model-choices";
 import { overLimit } from "../../lib/utils";
 
 export const MAX_REASON_LENGTH = 500;
@@ -18,10 +19,12 @@ export function useProductAnswer(hostId: string) {
   const canClear = useCan("DELETE", `/hosts/${hostId}/product`);
   const set = useSetHostProduct();
   const clear = useClearHostProduct();
+  const [editing, setEditing] = useState<DeviceChoice>();
   const [changing, setChanging] = useState(false);
   const [reason, setReason] = useState("");
 
   const reset = () => {
+    setEditing(undefined);
     setChanging(false);
     setReason("");
   };
@@ -36,7 +39,7 @@ export function useProductAnswer(hostId: string) {
   const busy = set.isPending || clear.isPending;
   const reasonTooLong = overLimit(reason, MAX_REASON_LENGTH);
 
-  async function save(status: HostProductAnswer["status"], productId?: string) {
+  async function save(status: HostProductAnswer["status"], productId?: string, model?: string) {
     if (reasonTooLong) return;
     try {
       await set.mutateAsync({
@@ -44,6 +47,7 @@ export function useProductAnswer(hostId: string) {
         answer: {
           status,
           product_id: productId,
+          model,
           reason: reason.trim() || undefined,
         },
       });
@@ -65,6 +69,8 @@ export function useProductAnswer(hostId: string) {
   }
 
   return {
+    editing,
+    setEditing,
     canSet,
     canClear,
     busy,

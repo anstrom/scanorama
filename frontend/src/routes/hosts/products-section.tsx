@@ -31,6 +31,10 @@ import {
   splitIdentities,
   type LifecycleView,
 } from "./identity-view";
+import { DeviceModelForm } from "./device-model";
+import { deviceSuggestion, type DeviceChoice } from "./model-choices";
+import { productLabel } from "./product-label";
+import type { HostWithDetails } from "./types";
 import { ManualProductForm } from "./manual-product-form";
 import { ProductMatch } from "./product-match";
 
@@ -336,10 +340,12 @@ function Identities({
   data,
   catalog,
   onDecided,
+  hasDevice,
 }: {
   hostId: string;
   data: HostIdentities;
   catalog?: CatalogProduct[];
+  hasDevice: boolean;
   onDecided: (trigger: Element | null) => void;
 }) {
   const { toast } = useToast();
@@ -425,7 +431,7 @@ function Identities({
         <ul aria-label="Identified products" className="divide-y divide-border/50">
           {identityRows(shown)}
         </ul>
-      ) : (
+      ) : !hasDevice && (
         <p className="text-text-muted">
           {data.current.length > 0
             ? "No current products."
@@ -453,16 +459,24 @@ function Identities({
   );
 }
 
-export function ProductsSection({ hostId }: { hostId: string }) {
+type ProductsProps = { hostId: string; host?: HostWithDetails };
+
+export function ProductsSection({ hostId, host }: ProductsProps) {
   // Keyed so an open form never carries to another host.
-  return <HostProducts key={hostId} hostId={hostId} />;
+  return <HostProducts key={hostId} hostId={hostId} host={host} />;
 }
 
-function HostProducts({ hostId }: { hostId: string }) {
+function HostProducts({ hostId, host }: ProductsProps) {
   const { data, isLoading, isError } = useHostIdentities(hostId);
   const { data: catalog } = useIdentityCatalog();
   const canAdd = useCan("POST", `/hosts/${hostId}/identities/manual`);
+  const canSetDevice = useCan("PUT", `/hosts/${hostId}/product`);
+  const confirmed = host?.products?.find((p) => p.kind === "device");
+  const device = confirmed
+    ? { id: confirmed.product_id, name: confirmed.name, model: confirmed.model }
+    : host && deviceSuggestion(host);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<DeviceChoice>();
   const heading = useRef<HTMLHeadingElement>(null);
 
   // The used control goes away, which would drop keyboard focus. Leave it
@@ -484,7 +498,7 @@ function HostProducts({ hostId }: { hostId: string }) {
         >
           Products
         </h3>
-        {canAdd && data && !adding && (
+        {canAdd && data && !adding && !editing && (
           <button
             type="button"
             onClick={() => setAdding(true)}
@@ -494,9 +508,36 @@ function HostProducts({ hostId }: { hostId: string }) {
           </button>
         )}
       </div>
+      {device && !editing && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 wrap-anywhere">
+            <p className="text-[11px] text-text-muted">{confirmed ? "Confirmed device" : "Suggested brand"}</p>
+            <p className="font-medium text-text-primary">{confirmed ? productLabel(confirmed) : device.name}</p>
+          </div>
+          {canSetDevice && !adding && (
+            <Button type="button" variant="secondary" className={SMALL_BUTTON} onClick={() => setEditing(device)}>
+              {device.model ? "Edit model" : "Choose model"}
+            </Button>
+          )}
+        </div>
+      )}
+      {editing && canSetDevice && (
+        <DeviceModelForm
+          hostId={hostId}
+          device={editing}
+          onDone={() => {
+            setEditing(undefined);
+            heading.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {adding && (
         <ManualProductForm
           hostId={hostId}
+          onChooseDevice={canSetDevice ? (device) => {
+            setAdding(false);
+            setEditing(device);
+          } : undefined}
           onDone={() => {
             setAdding(false);
             heading.current?.focus({ preventScroll: true });
@@ -514,6 +555,7 @@ function HostProducts({ hostId }: { hostId: string }) {
           data={data}
           catalog={catalog}
           onDecided={keepFocus}
+          hasDevice={!!device}
         />
       ) : isError ? (
         <p className="text-danger">Could not load products.</p>
@@ -521,9 +563,11 @@ function HostProducts({ hostId }: { hostId: string }) {
       {isError && data && (
         <p className="text-warning">Could not refresh. Showing the last result.</p>
       )}
-      <Disclosure label="Device product match">
-        <ProductMatch hostId={hostId} />
-      </Disclosure>
+      {!editing && (
+        <Disclosure label="Device product match">
+          <ProductMatch hostId={hostId} />
+        </Disclosure>
+      )}
     </section>
   );
 }

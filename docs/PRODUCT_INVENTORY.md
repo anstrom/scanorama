@@ -1,10 +1,25 @@
 # Product inventory
 
-Open **Hosts**, select a host and expand **Products**. Each row describes
+The **Products** column on **Hosts** shows the confirmed device and accepted
+inventory products. Select the count next to the first product to see the rest.
+Open a host and go to **Products** to see details. Each inventory row describes
 either the host or one address, transport, port and optional virtual host.
 GitLab and NGINX can appear together on a route. Their versions and support
 assessments are independent. A previous version labeled as history cannot
 trigger a new support warning.
+
+## Choose a device model
+
+Select **Choose model** beside a suggested brand or confirmed device. For
+Devialet, select a model from the list or type one. Then select **Save model**.
+You can also use **Add product** to search for Devialet or a model name.
+A hostname such as `Phantom108dB` can suggest the brand without identifying
+the generation. Scanorama leaves that choice to you.
+
+Use **Edit model** to change the model. To remove just the model, empty the
+field and select **Clear model**. The device and its note stay confirmed.
+The model belongs to this host and survives rescans. It does not change the
+automatic match or lifecycle findings.
 
 ## Review a product
 

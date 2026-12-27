@@ -5,6 +5,8 @@ import {
   useIdentityCatalog,
   type CatalogProduct,
 } from "../../api/hooks/use-identities";
+import { useProducts } from "../../api/hooks/use-products";
+import { matchingModels, type DeviceChoice } from "./model-choices";
 import { Button, Skeleton } from "../../components";
 import { useToast } from "../../components/toast-provider";
 import { controlStyles } from "../../lib/table-styles";
@@ -26,25 +28,46 @@ const matches = (product: CatalogProduct, term: string) =>
 function CatalogResults({
   query,
   onPick,
+  onChooseDevice,
 }: {
   query: string;
+  onChooseDevice?: (device: DeviceChoice) => void;
   onPick: (product: CatalogProduct) => void;
 }) {
   const { data, isLoading, isError } = useIdentityCatalog();
+  const devices = useProducts();
   const term = query.trim().toLowerCase();
   if (term === "") return null;
-  if (isLoading) return <Skeleton className="h-6 w-40" />;
-  if (isError && !data) {
-    return <p className="text-danger">Could not load the product catalog.</p>;
-  }
+  const brands = onChooseDevice ? (devices.data?.products ?? []).filter((p) =>
+    p.kind === "product" && p.models?.length &&
+    ([p.name, p.manufacturer, ...p.aliases].some((text) => text.toLowerCase().includes(term)) ||
+      matchingModels(p.models, term).length > 0)
+  ) : [];
   const hits = (data ?? []).filter((p) => matches(p, term));
-  if (hits.length === 0) {
+  const limit = Math.max(0, MAX_RESULTS - brands.length);
+  const more = hits.length + brands.length - MAX_RESULTS;
+  if (!hits.length && !brands.length) {
+    if (isLoading || (onChooseDevice && devices.isLoading)) return <Skeleton className="h-6 w-40" />;
+    if (isError || (onChooseDevice && devices.isError)) {
+      return <p className="text-danger">Could not load the product catalog.</p>;
+    }
     return <p className="text-text-muted">No products match.</p>;
   }
   return (
     <>
       <ul aria-label="Matching products" className="space-y-0.5">
-        {hits.slice(0, MAX_RESULTS).map((p) => (
+        {brands.slice(0, MAX_RESULTS).map((p) => (
+          <li key={`device-${p.id}`}>
+            <button
+              type="button"
+              className="w-full rounded px-2 py-1 text-left hover:bg-surface-raised"
+              onClick={() => onChooseDevice?.({ id: p.id, name: p.name })}
+            >
+              <span className="text-text-primary">{p.name}</span> · Choose model
+            </button>
+          </li>
+        ))}
+        {hits.slice(0, limit).map((p) => (
           <li key={p.id}>
             <button
               type="button"
@@ -59,9 +82,9 @@ function CatalogResults({
           </li>
         ))}
       </ul>
-      {hits.length > MAX_RESULTS && (
+      {more > 0 && (
         <p className="text-[11px] text-text-muted">
-          {hits.length - MAX_RESULTS} more. Narrow the search to see them.
+          {more} more. Narrow the search to see them.
         </p>
       )}
     </>
@@ -72,8 +95,10 @@ function CatalogResults({
 export function ManualProductForm({
   hostId,
   onDone,
+  onChooseDevice,
 }: {
   hostId: string;
+  onChooseDevice?: (device: DeviceChoice) => void;
   onDone: () => void;
 }) {
   const { toast } = useToast();
@@ -147,7 +172,7 @@ export function ManualProductForm({
             onChange={(e) => setQuery(e.target.value)}
             className={cn(controlStyles.field, "w-full")}
           />
-          <CatalogResults query={query} onPick={setPicked} />
+          <CatalogResults query={query} onPick={setPicked} onChooseDevice={onChooseDevice} />
         </>
       )}
       <div className="flex gap-2">

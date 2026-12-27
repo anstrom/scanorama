@@ -6,6 +6,7 @@ import { Button, Skeleton } from "../../components";
 import { controlStyles } from "../../lib/table-styles";
 import { cn } from "../../lib/utils";
 import { LengthError } from "../../components/length-error";
+import { matchingModels } from "./model-choices";
 import { MAX_REASON_LENGTH, type ProductAnswerState } from "./use-product-answer";
 
 /** Catalog hits listed before the search has to be narrowed. */
@@ -53,7 +54,7 @@ function AnswerText({ answer }: { answer: UserProduct }) {
           </Link>
           <span className="text-[11px] text-text-muted">
             {" "}
-            {answer.manufacturer}
+            {answer.manufacturer !== answer.product_name && answer.manufacturer}
           </span>
         </>
       ) : (
@@ -79,12 +80,24 @@ export function UserAnswer({
     >
       <p className="text-[11px] text-text-muted">Your answer</p>
       <AnswerText answer={answer} />
+      {answer.model && <p className="wrap-anywhere">Model: {answer.model}</p>}
       {answer.reason && (
         <p className="break-words text-[11px] text-text-muted">
           {answer.reason}
         </p>
       )}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
+        {state.canSet && !state.changing && answer.product_name && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="px-2 py-0.5 text-[11px]"
+            disabled={state.busy}
+            onClick={() => state.setEditing({ id: answer.product_id, name: answer.product_name })}
+          >
+            {answer.model ? "Edit model" : "Choose model"}
+          </Button>
+        )}
         {state.canSet && !state.changing && (
           <Button
             type="button"
@@ -112,7 +125,7 @@ export function UserAnswer({
   );
 }
 
-function CatalogPicker({ state }: { state: ProductAnswerState }) {
+function CatalogPicker({ state, answer }: { state: ProductAnswerState; answer?: UserProduct }) {
   const { data, isLoading, isError } = useProducts();
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
@@ -120,9 +133,9 @@ function CatalogPicker({ state }: { state: ProductAnswerState }) {
     ? (data?.products ?? []).filter(
         (p) =>
           p.kind === "product" &&
-          [p.name, p.manufacturer, p.id, ...p.aliases].some((text) =>
+          (matchingModels(p.models, term).length > 0 || [p.name, p.manufacturer, p.id, ...p.aliases].some((text) =>
             text.toLowerCase().includes(term),
-          ),
+          )),
       )
     : [];
 
@@ -150,13 +163,24 @@ function CatalogPicker({ state }: { state: ProductAnswerState }) {
                 {p.name}
                 <span className="text-[11px] text-text-muted">
                   {" "}
-                  {p.manufacturer}
+                  {p.manufacturer !== p.name && p.manufacturer}
                 </span>
               </span>
+              {!!p.models?.length && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="px-2 py-0.5 text-[11px]"
+                  disabled={state.cannotSave}
+                  onClick={() => state.setEditing({ id: p.id, name: p.name })}
+                >
+                  Choose model
+                </Button>
+              )}
               <ConfirmButton
                 name={p.name}
                 busy={state.cannotSave}
-                onClick={() => void state.save("confirmed", p.id)}
+                onClick={() => void state.save("confirmed", p.id, answer?.product_id === p.id ? answer.model : undefined)}
               />
             </li>
           ))}
@@ -172,7 +196,7 @@ function CatalogPicker({ state }: { state: ProductAnswerState }) {
 }
 
 /** The answers that are not a listed candidate, and an optional reason. */
-export function AnswerChoices({ state }: { state: ProductAnswerState }) {
+export function AnswerChoices({ state, answer }: { state: ProductAnswerState; answer?: UserProduct }) {
   return (
     <div className="space-y-1">
       <p>Which product is this?</p>
@@ -185,7 +209,7 @@ export function AnswerChoices({ state }: { state: ProductAnswerState }) {
         className={cn(controlStyles.field, "w-full")}
       />
       <LengthError label="Reason" value={state.reason} max={MAX_REASON_LENGTH} />
-      <CatalogPicker state={state} />
+      <CatalogPicker state={state} answer={answer} />
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
