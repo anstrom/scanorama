@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createUrlState } from "../test/url-state";
 import { ScansPage } from "./scans";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
-import { expectHighlighted, refetchable, tabTo } from "../test/utils";
+import { expectHighlighted, refetchable, renderWithRouter, tabTo } from "../test/utils";
 
 const url = createUrlState();
 const mockNavigate = url.navigate;
@@ -1096,6 +1096,21 @@ describe("ScansPage", () => {
   });
 
   // ── Pagination bar ────────────────────────────────────────────
+  it("changes the rows per page and resets to the first page", async () => {
+    url.reset({ page: 2, status: "completed" });
+    mockUseScans.mockReturnValue(makeUseScansResult({ data: {
+      data: mockScans, pagination: { total_items: 30, total_pages: 2 },
+    } }));
+    await renderWithRouter(<ScansPage />, { path: "/scans" });
+    const size = screen.getByLabelText("Rows per page");
+    expect(size).toHaveValue("25");
+    await userEvent.selectOptions(size, "50");
+    expect(mockUseScans).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, page_size: 50, status: "completed" }),
+    );
+    expect(size).toHaveValue("50");
+  });
+
   it("shows pagination when there are multiple pages", () => {
     mockUseScans.mockReturnValue(
       makeUseScansResult({
