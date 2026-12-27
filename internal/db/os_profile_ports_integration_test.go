@@ -83,7 +83,7 @@ func TestOSFamilyLookupsIgnoreSpelling(t *testing.T) {
 	ids := func(family string) []string {
 		profiles, err := catalog.ListForOSFamily(ctx, family)
 		require.NoError(t, err)
-		got := []string{}
+		got := make([]string, 0, len(profiles))
 		for _, p := range profiles {
 			got = append(got, p.ID)
 		}

@@ -121,7 +121,8 @@ func TestAppendNotes_Concurrent(t *testing.T) {
 	t.Run("all kept, with the change they waited for", func(t *testing.T) {
 		const writers = 20
 		id := addHostWithNotes(t, database, strPtr("before"))
-		want := []string{"edited"}
+		want := make([]string, 1, 1+writers)
+		want[0] = "edited"
 		for i := range writers {
 			want = append(want, fmt.Sprintf("line %d", i))
 		}

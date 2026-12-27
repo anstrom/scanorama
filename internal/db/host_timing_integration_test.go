@@ -52,7 +52,9 @@ func TestHostTimingHistory(t *testing.T) {
 	jobs := NewScanJobRepository(database)
 	id := uuid.New()
 	const ip = "192.0.2.217"
-	require.NoError(t, hosts.CreateOrUpdate(ctx, &Host{ID: id, IPAddress: IPAddr{IP: net.ParseIP(ip)}, Status: HostStatusUp}))
+	require.NoError(t, hosts.CreateOrUpdate(ctx, &Host{
+		ID: id, IPAddress: IPAddr{IP: net.ParseIP(ip)}, Status: HostStatusUp,
+	}))
 	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", id) })
 	record := func(ms, ports int, status string) {
 		job := uuid.New()
@@ -112,7 +114,8 @@ func TestSlowTargetIPs(t *testing.T) {
 	repo := NewHostRepository(database)
 	id, job := uuid.New(), uuid.New()
 	const ip = "192.0.2.215"
-	_, err := database.ExecContext(ctx, "INSERT INTO hosts (id,ip_address,hostname) VALUES ($1,$2,'timed.test')", id, ip)
+	_, err := database.ExecContext(ctx,
+		"INSERT INTO hosts (id,ip_address,hostname) VALUES ($1,$2,'timed.test')", id, ip)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", id) })
 	_, err = database.ExecContext(ctx, `INSERT INTO scan_jobs(id,status,started_at,completed_at)

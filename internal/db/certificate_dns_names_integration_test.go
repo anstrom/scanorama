@@ -33,7 +33,10 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 	repo := NewBannerRepository(database)
 	cn := "web.example.com"
 	cert := func() *Certificate {
-		return &Certificate{HostID: hostID, Port: 443, SubjectCN: &cn, SANs: []string{"web.example.com", "www.example.com"}}
+		return &Certificate{
+			HostID: hostID, Port: 443, SubjectCN: &cn,
+			SANs: []string{"web.example.com", "www.example.com"},
+		}
 	}
 	requireHeld(t)(repo.UpsertCertificate(ctx, ip, cert()))
 

@@ -75,7 +75,8 @@ func (f *retentionFixture) job(status string, hours int, name string) uuid.UUID 
 func (f *retentionFixture) port(job, host uuid.UUID, port int, state, version string) {
 	f.t.Helper()
 	f.exec(`
-		INSERT INTO port_scans (job_id, host_id, port, state, service_name, service_product, service_version, scanned_at)
+		INSERT INTO port_scans (job_id, host_id, port, state,
+		    service_name, service_product, service_version, scanned_at)
 		SELECT id, $2, $3, $4, 'svc', 'Product', $5, COALESCE(started_at, NOW()) FROM scan_jobs WHERE id = $1`,
 		job, host, port, state, version)
 }
@@ -457,7 +458,8 @@ func TestRetentionPreservesRandomHistory(t *testing.T) {
 	require.NotEmpty(t, before.Slow)
 
 	for _, limits := range []RetentionLimits{
-		{MaxAgeDays: 30}, {MaxScansPerHost: 20}, {MaxAgeDays: 9, MaxScansPerHost: 9}, {MaxScansPerHost: 1}, {MaxAgeDays: 1},
+		{MaxAgeDays: 30}, {MaxScansPerHost: 20}, {MaxAgeDays: 9, MaxScansPerHost: 9},
+		{MaxScansPerHost: 1}, {MaxAgeDays: 1},
 	} {
 		hostScans, _ := f.purge(limits)
 		assert.Positive(t, hostScans)

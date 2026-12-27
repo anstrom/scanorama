@@ -48,7 +48,8 @@ func TestRemoteScanWrite_MACDecidesWhetherItIsTheSameHost(t *testing.T) {
 			require.NoError(t, err)
 			before := hostRow(t, database, id)
 
-			_, err = repo.ForRemoteScan(snapshot, time.Now()).UpsertForScan(ctx, ip, HostStatusUp, "", tc.seenMAC, time.Now())
+			_, err = repo.ForRemoteScan(snapshot, time.Now()).UpsertForScan(
+				ctx, ip, HostStatusUp, "", tc.seenMAC, time.Now())
 
 			write := scanWrite{from: HostStatusDown, to: HostStatusUp, seenMAC: tc.seenMAC}
 			requireScanOutcome(t, database, id, write, err, tc.written, before)

@@ -44,13 +44,13 @@ func (f *serviceFixture) host(ip, hostname string) uuid.UUID {
 
 // portScan records one port observation with nmap's service name, product
 // and version (empty strings are stored as NULL).
-func (f *serviceFixture) portScan(job, host uuid.UUID, port int, proto, state, name, product, version string) {
+func (f *serviceFixture) portScan(job, host uuid.UUID, port int, state, name, product, version string) {
 	f.t.Helper()
 	_, err := f.db.ExecContext(context.Background(), `
 		INSERT INTO port_scans
 			(job_id, host_id, port, protocol, state, service_name, service_product, service_version, scanned_at)
 		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NOW() - $9::interval)`,
-		job, host, port, proto, state, name, product, version, f.jobAge(job))
+		job, host, port, ProtocolTCP, state, name, product, version, f.jobAge(job))
 	require.NoError(f.t, err)
 }
 
@@ -84,45 +84,45 @@ func newServiceFixture(t *testing.T) (*serviceFixture, [4]uuid.UUID) {
 	}
 
 	h1 := f.host("10.91.0.1", "alpha")
-	f.portScan(f.jobOld, h1, 22, "tcp", "open", "ssh", "", "")
-	f.portScan(f.jobNew, h1, 22, "tcp", "open", "ssh", "", "")
+	f.portScan(f.jobOld, h1, 22, "open", "ssh", "", "")
+	f.portScan(f.jobNew, h1, 22, "open", "ssh", "", "")
 	f.banner(h1, 22, "ssh", "OpenSSH_9.6p1", "SSH OpenSSH_9.6p1")
-	f.portScan(f.jobOld, h1, 80, "tcp", "open", "http", "", "")
-	f.portScan(f.jobNew, h1, 80, "tcp", "closed", "http", "", "")
+	f.portScan(f.jobOld, h1, 80, "open", "http", "", "")
+	f.portScan(f.jobNew, h1, 80, "closed", "http", "", "")
 	f.banner(h1, 80, "http", "nginx/1.18.0", "HTTP 200 http")
 
 	h2 := f.host("10.91.0.2", "")
-	f.portScan(f.jobOld, h2, 22, "tcp", "open", "ssh", "", "")
+	f.portScan(f.jobOld, h2, 22, "open", "ssh", "", "")
 	f.banner(h2, 22, "ssh", "OpenSSH_7.4p1", "SSH OpenSSH_7.4p1")
-	f.portScan(f.jobNew, h2, 23, "tcp", "open", "telnet", "", "")
+	f.portScan(f.jobNew, h2, 23, "open", "telnet", "", "")
 
 	h3 := f.host("10.92.0.3", "gamma")
-	f.portScan(f.jobMid, h3, 22, "tcp", "open", "ssh", "", "")
+	f.portScan(f.jobMid, h3, 22, "open", "ssh", "", "")
 	f.banner(h3, 22, "ssh", "OpenSSH_10.2p1", "SSH OpenSSH_10.2p1")
-	f.portScan(f.jobMid, h3, 443, "tcp", "open", "https", "nginx", "1.24.0")
+	f.portScan(f.jobMid, h3, 443, "open", "https", "nginx", "1.24.0")
 	f.banner(h3, 443, "https", "nginx/1.18.0", "HTTP 200 https")
-	f.portScan(f.jobMid, h3, 5432, "tcp", "open", "postgresql", "", "")
+	f.portScan(f.jobMid, h3, 5432, "open", "postgresql", "", "")
 
 	h4 := f.host("10.92.0.4", "delta")
-	f.portScan(f.jobOld, h4, 22, "tcp", "open", "ssh", "", "")
+	f.portScan(f.jobOld, h4, 22, "open", "ssh", "", "")
 	f.banner(h4, 22, "ssh", "dropbear_2020.81", "SSH dropbear_2020.81")
-	f.portScan(f.jobOld, h4, 80, "tcp", "closed", "http", "", "")
-	f.portScan(f.jobMid, h4, 80, "tcp", "open", "http", "", "")
+	f.portScan(f.jobOld, h4, 80, "closed", "http", "", "")
+	f.portScan(f.jobMid, h4, 80, "open", "http", "", "")
 	f.banner(h4, 80, "http", "nginx/1.24.0 (Ubuntu)", "HTTP 200 http")
 
 	return f, [4]uuid.UUID{h1, h2, h3, h4}
 }
 
 // groupKey names a service group in assertions.
-func groupKey(g ServiceGroup) string {
+func groupKey(g *ServiceGroup) string {
 	return g.Service + "|" + g.Product + "|" + g.Version
 }
 
 func findGroup(t *testing.T, groups []ServiceGroup, key string) ServiceGroup {
 	t.Helper()
-	for _, g := range groups {
-		if groupKey(g) == key {
-			return g
+	for i := range groups {
+		if groupKey(&groups[i]) == key {
+			return groups[i]
 		}
 	}
 	require.Failf(t, "group not found", "%s in %v", key, groups)
@@ -142,8 +142,8 @@ func TestServiceInventoryDB_ListServices_LatestState(t *testing.T) {
 	assert.Equal(t, int64(8), total)
 
 	keys := make([]string, 0, len(groups))
-	for _, g := range groups {
-		keys = append(keys, groupKey(g))
+	for i := range groups {
+		keys = append(keys, groupKey(&groups[i]))
 	}
 	assert.ElementsMatch(t, []string{
 		"ssh|OpenSSH|9.6p1", "ssh|OpenSSH|7.4p1", "ssh|OpenSSH|10.2p1", "ssh|dropbear|2020.81",
@@ -239,7 +239,7 @@ func TestServiceInventoryDB_ListServices_FiltersAndOrder(t *testing.T) {
 	}, 0, 50)
 	require.NoError(t, err)
 	require.Len(t, groups, 3)
-	assert.Equal(t, "ssh|OpenSSH|9.6p1", groupKey(groups[0]))
+	assert.Equal(t, "ssh|OpenSSH|9.6p1", groupKey(&groups[0]))
 	assert.Equal(t, 2, groups[0].ServiceHostCount, "counts are computed inside the scope")
 
 	// Paging keeps the total and returns the requested slice.
@@ -377,7 +377,7 @@ func TestServiceInventoryDB_BannerDerivation(t *testing.T) {
 	}
 	host := f.host("10.93.0.1", "banners")
 	for _, c := range cases {
-		f.portScan(f.jobOld, host, c.port, "tcp", "open", c.name, "", "")
+		f.portScan(f.jobOld, host, c.port, "open", c.name, "", "")
 		_, err := database.ExecContext(ctx, `
 			INSERT INTO port_banners (host_id, port, protocol, service, version, service_guessed)
 			VALUES ($1, $2, 'tcp', $3, NULLIF($4, ''), $5)`,
@@ -429,12 +429,12 @@ func TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon(t *testing.T) {
 	ctx := context.Background()
 
 	// http: 8080/tcp is "web" on two hosts, 37777/tcp is "camera" on one.
-	f.portScan(f.jobNew, hosts[0], 8080, "tcp", "open", "http", "", "")
-	f.portScan(f.jobNew, hosts[1], 8080, "tcp", "open", "http", "", "")
-	f.portScan(f.jobNew, hosts[2], 37777, "tcp", "open", "http", "", "")
+	f.portScan(f.jobNew, hosts[0], 8080, "open", "http", "", "")
+	f.portScan(f.jobNew, hosts[1], 8080, "open", "http", "", "")
+	f.portScan(f.jobNew, hosts[2], 37777, "open", "http", "", "")
 	// tied: one "web" and one "camera" observation.
-	f.portScan(f.jobNew, hosts[0], 8081, "tcp", "open", "tied", "", "")
-	f.portScan(f.jobNew, hosts[1], 37777, "tcp", "open", "tied", "", "")
+	f.portScan(f.jobNew, hosts[0], 8081, "open", "tied", "", "")
+	f.portScan(f.jobNew, hosts[1], 37777, "open", "tied", "", "")
 	_, err := f.db.ExecContext(ctx, `
 		INSERT INTO port_definitions (port, protocol, service, category) VALUES (8081, 'tcp', 'tied', 'web')
 		ON CONFLICT (port, protocol) DO UPDATE SET category = 'web'`)

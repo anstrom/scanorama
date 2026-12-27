@@ -66,7 +66,7 @@ func TestCIDRMembership_IncludesNetworkAddress(t *testing.T) {
 		assert.Equal(t, 1, active)
 	})
 
-	t.Run("is_ip_excluded honours a /32 exclusion", func(t *testing.T) {
+	t.Run("is_ip_excluded honors a /32 exclusion", func(t *testing.T) {
 		_, err := database.ExecContext(ctx,
 			`INSERT INTO network_exclusions (network_id, excluded_cidr) VALUES ($1, $2::cidr)`,
 			networkID, networkCIDR)

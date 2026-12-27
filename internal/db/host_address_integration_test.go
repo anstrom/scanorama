@@ -39,14 +39,16 @@ var probeWrites = map[string]probeWrite{
 	},
 	"replace TLS with HTTP": {
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
-			outcome, err := NewBannerRepository(database).ReplaceTLSWithHTTP(ctx, ip, time.Now(), plainBanner(id, 443, "http"))
+			outcome, err := NewBannerRepository(database).ReplaceTLSWithHTTP(
+				ctx, ip, time.Now(), plainBanner(id, 443, "http"))
 			return outcome == TLSReplaced, err
 		},
 		bannerStored,
 	},
 	"replace TLS with SSH": {
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
-			outcome, err := NewBannerRepository(database).ReplaceTLSWithSSH(ctx, ip, time.Now(), plainBanner(id, 443, "ssh"))
+			outcome, err := NewBannerRepository(database).ReplaceTLSWithSSH(
+				ctx, ip, time.Now(), plainBanner(id, 443, "ssh"))
 			return outcome == TLSReplaced, err
 		},
 		bannerStored,
@@ -134,9 +136,9 @@ func (w probeWrite) isStored(t *testing.T, database *DB, id uuid.UUID) bool {
 
 // Seed the certificate before taking the discovery lock. Otherwise its
 // foreign key check could wait on the host instead of the write under test.
-func probeHost(t *testing.T, database *DB, name string) (uuid.UUID, string) {
+func probeHost(t *testing.T, database *DB, name string) (id uuid.UUID, ip string) {
 	t.Helper()
-	id, ip := tlsDataHost(t, database)
+	id, ip = tlsDataHost(t, database)
 	if name == "certificate names" {
 		_, err := database.ExecContext(context.Background(), `
 			INSERT INTO certificates (id, host_id, port, subject_cn)

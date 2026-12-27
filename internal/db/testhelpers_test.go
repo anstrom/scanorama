@@ -13,7 +13,7 @@ import (
 
 const trueString = "true"
 
-// getTestConfigs returns a prioritised list of database configurations to try.
+// getTestConfigs returns a prioritized list of database configurations to try.
 // It prefers environment variables, then config files, then hardcoded defaults.
 func getTestConfigs() []Config {
 	isCI := os.Getenv("GITHUB_ACTIONS") == trueString

@@ -198,7 +198,8 @@ func (f *duplicateFixture) duplicates(id uuid.UUID) map[uuid.UUID][]string {
 	matches, err := f.hosts.GetHostDuplicates(context.Background(), id)
 	require.NoError(f.t, err)
 	found := make(map[uuid.UUID][]string, len(matches))
-	for _, m := range matches {
+	for i := range matches {
+		m := &matches[i]
 		kinds := make([]string, 0, len(m.Signals))
 		for _, s := range m.Signals {
 			kinds = append(kinds, s.Kind)
@@ -699,7 +700,9 @@ func TestHostDuplicates_NotObservedYet(t *testing.T) {
 		// that lost its address is never observed again, so a write after the
 		// new record appeared hides the pair for good.
 		f := newDuplicateFixture(t)
-		oldHost := f.host(dupHost{ip: dupIP1, mac: dupMAC1, firstDays: 30, lastDays: 2, vacated: true, unobserved: true})
+		oldHost := f.host(dupHost{
+			ip: dupIP1, mac: dupMAC1, firstDays: 30, lastDays: 2, vacated: true, unobserved: true,
+		})
 		newHost := f.host(dupHost{ip: dupIP2, mac: dupMAC2})
 		f.exec(`UPDATE hosts SET first_seen = NOW() - INTERVAL '30 minutes' WHERE id = $1`, newHost)
 		f.assertPair(oldHost, newHost, "name")

@@ -79,7 +79,8 @@ func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
 		{"ever scanned", FilterExpr{Field: "missing", Cmp: "is_not", Value: "ports"}, c.Total - c.MissingPorts, 8},
 		{"unidentified", FilterExpr{Field: "missing", Cmp: "is", Value: "services"}, c.MissingServices, 3},
 		{"not in 7 days", FilterExpr{Field: "port_scan_age_days", Cmp: "gt", Value: "7"}, c.NotPortScannedRecently, 2},
-		{"in 7 days", FilterExpr{Field: "port_scan_age_days", Cmp: "lt", Value: "7"}, c.Total - c.NotPortScannedRecently, 7},
+		{"in 7 days", FilterExpr{Field: "port_scan_age_days", Cmp: "lt", Value: "7"},
+			c.Total - c.NotPortScannedRecently, 7},
 		{"not in 30 days", FilterExpr{Field: "port_scan_age_days", Cmp: "gt", Value: "30"}, 1, 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
