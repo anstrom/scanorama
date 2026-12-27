@@ -106,6 +106,8 @@ type ScanConfig struct {
 	MaxRetries *int
 	// MaxRatePPS caps packets per second (--max-rate); 0 means no cap.
 	MaxRatePPS int
+	// HostTimeout limits nmap's work on one host. Zero uses the scan deadline.
+	HostTimeout time.Duration
 	// ScanDelay waits between probes (--scan-delay); 0 means none.
 	ScanDelay time.Duration
 }

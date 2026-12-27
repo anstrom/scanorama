@@ -315,6 +315,14 @@ The API returns 400 for unknown fields in JSON request bodies.
   the profile is built in. Read `scripts` for the list of scripts. The older `tags` key repeats it.
   Only `template` belongs inside `timing`. Send `max_retries`, `host_timeout` and `scan_delay` at
   the top level. The API rejects other nested timing fields, including RTT limits and `max_scan_delay`.
+  Requests and responses use duration strings for both fields. Clients that read nanosecond counts
+  from responses must now parse strings. A zero duration is omitted from responses.
+
+  For example, `{"host_timeout":"1m30s","scan_delay":"250ms"}` gives nmap up to 90 seconds per
+  host and spaces probes 250 milliseconds apart. The overall scan deadline still applies. Set
+  `host_timeout` to `"0s"` to use that deadline for each host. A positive timeout must be a whole
+  number of milliseconds up to 30 minutes. The scan delay must be between zero and 60 seconds.
+  Invalid values return 400. Existing profiles above the host limit run with a 30-minute cap.
 - **Scans** — Omit `tags` and `schedule_id` on create and update. Omit `options` on create.
   On update, `targets`, `options` and `os_detection` only check for conflicts with a started
   scan. They do not change its configuration. The list and export endpoints ignore `?tag=`.

@@ -28,6 +28,15 @@ func TestProfileScanConfig_PreservesTimeoutFloorWithoutRunOptions(t *testing.T) 
 	assert.Equal(t, cfg.TimeoutSec, stored.TimeoutSec)
 }
 
+func TestProfileScanConfig_HostTimeoutAlone(t *testing.T) {
+	profile := &db.ScanProfile{ID: "custom", ScanType: "connect"}
+	plain := ProfileScanConfig(profile, "192.0.2.1")
+	profile.Options = db.JSONB(`{"host_timeout":"1m30s"}`)
+	cfg := ProfileScanConfig(profile, "192.0.2.1")
+	assert.Equal(t, 90*time.Second, cfg.HostTimeout)
+	assert.Equal(t, plain.TimeoutSec, cfg.TimeoutSec, "the per-host limit must not shorten the whole scan")
+}
+
 func TestProfileScanConfig_AppliesEveryProfileField(t *testing.T) {
 	cfg := ProfileScanConfig(&db.ScanProfile{
 		Ports: "22,80", ScanType: "syn", Timing: "polite",

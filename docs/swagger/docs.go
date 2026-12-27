@@ -15357,6 +15357,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "host_timeout": {
+                    "description": "HostTimeout limits each host to at most the scan deadline. Use a duration\nstring in whole milliseconds up to 30m, e.g. \"1m30s\". Zero uses the scan deadline.",
                     "type": "string"
                 },
                 "max_host_group_size": {
@@ -15407,6 +15408,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "scan_delay": {
+                    "description": "ScanDelay is the wait between probes, a duration string from 0s to 60s.",
                     "type": "string"
                 },
                 "scan_type": {
@@ -15543,6 +15545,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "host_timeout": {
+                    "description": "HostTimeout limits each host to at most the scan deadline. Use a duration\nstring in whole milliseconds up to 30m, e.g. \"1m30s\". Zero uses the scan deadline.",
                     "type": "string"
                 },
                 "max_host_group_size": {
@@ -15593,6 +15596,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "scan_delay": {
+                    "description": "ScanDelay is the wait between probes, a duration string from 0s to 60s.",
                     "type": "string"
                 },
                 "scan_type": {
@@ -15633,7 +15637,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "host_timeout": {
-                    "type": "integer"
+                    "description": "HostTimeout limits each host to at most the scan deadline. Use a duration\nstring in whole milliseconds up to 30m, e.g. \"1m30s\". Zero uses the scan deadline.",
+                    "type": "string"
                 },
                 "id": {
                     "type": "string"
@@ -15686,7 +15691,8 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "scan_delay": {
-                    "type": "integer"
+                    "description": "ScanDelay is the wait between probes, a duration string from 0s to 60s.",
+                    "type": "string"
                 },
                 "scan_type": {
                     "type": "string",

@@ -594,11 +594,8 @@ func buildScanOptions(config *ScanConfig) []nmap.Option {
 		options = append(options, nmap.WithTimingTemplate(nmap.TimingAggressive))
 	}
 
-	// Pass --host-timeout to nmap so it enforces its own deadline even if the
-	// Go context is cancelled or the parent process dies. Use the same value
-	// as the scan's TimeoutSec so the two are in sync.
-	if config.TimeoutSec > 0 {
-		options = append(options, nmap.WithHostTimeout(time.Duration(config.TimeoutSec)*time.Second))
+	if timeout := config.hostTimeout(); timeout > 0 {
+		options = append(options, nmap.WithHostTimeout(timeout))
 	}
 
 	// Add host discovery options for better reliability and useful scanning options
@@ -608,6 +605,16 @@ func buildScanOptions(config *ScanConfig) []nmap.Option {
 	)
 
 	return options
+}
+
+// A profile can shorten the per-host limit without changing the deadline
+// for the whole scan. Otherwise keep the scan's timeout.
+func (c *ScanConfig) hostTimeout() time.Duration {
+	deadline := time.Duration(c.TimeoutSec) * time.Second
+	if c.HostTimeout > 0 && (deadline <= 0 || c.HostTimeout < deadline) {
+		return c.HostTimeout
+	}
+	return deadline
 }
 
 // profileTuningOptions returns the nmap options for the tuning a scan takes

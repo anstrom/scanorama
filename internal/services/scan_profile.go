@@ -16,6 +16,7 @@ const (
 	profileOptUDPScan          = "udp_scan"
 	profileOptMaxRetries       = "max_retries"
 	profileOptMaxRatePPS       = "max_rate_pps"
+	profileOptHostTimeout      = "host_timeout"
 	profileOptScanDelay        = "scan_delay"
 )
 
@@ -91,6 +92,7 @@ func runOptionsFromProfile(profile *db.ScanProfile, opts map[string]interface{})
 	if n, ok := opts[profileOptMaxRatePPS].(float64); ok && n > 0 {
 		ro.MaxRatePPS = int(n)
 	}
+	ro.HostTimeout = OptionDuration(opts[profileOptHostTimeout])
 	if d := OptionDuration(opts[profileOptScanDelay]); d > 0 {
 		ro.ScanDelay = d.String()
 	}

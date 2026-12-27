@@ -113,6 +113,12 @@ var invalidProfileFields = []struct {
 	{"udp scan type", "scan_type", "udp", "invalid scan type"},
 	{"unknown scan type", "scan_type", "stealth", "invalid scan type"},
 	{"unknown timing template", "timing", map[string]any{"template": "ludicrous"}, "invalid timing template"},
+	{"host timeout negative", "host_timeout", "-1ms", "host timeout cannot be negative"},
+	{"host timeout too long", "host_timeout", "30m1ms", "host timeout too large"},
+	{"host timeout too short", "host_timeout", "500us", "whole number of milliseconds"},
+	{"host timeout invalid", "host_timeout", "later", "invalid duration format"},
+	{"scan delay negative", "scan_delay", "-1ms", "scan delay cannot be negative"},
+	{"scan delay too long", "scan_delay", "60s1ms", "scan delay too large"},
 	{"negative max retries", "max_retries", -1, "cannot be negative"},
 	{"empty port entry", "ports", "22,,80", "port list entry 2 is empty"},
 }
@@ -160,6 +166,50 @@ func TestProfileHandler_UpdateProfile_RejectsInvalidFields(t *testing.T) {
 
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, decodeErrorBody(t, w), tt.wantMsg)
+		})
+	}
+}
+
+func TestProfileWrite_DurationStrings(t *testing.T) {
+	// Simulate the JSON options column, which stores durations as nanoseconds.
+	stored := func(opts map[string]any) *db.ScanProfile {
+		raw, err := json.Marshal(opts)
+		require.NoError(t, err)
+		return &db.ScanProfile{ID: "custom", Options: raw}
+	}
+	svc := &mockProfileWriteServicer{
+		createProfileFn: func(_ context.Context, input db.CreateProfileInput) (*db.ScanProfile, error) {
+			assert.Equal(t, 30*time.Minute, input.Options["host_timeout"])
+			assert.Equal(t, time.Minute, input.Options["scan_delay"])
+			assert.NotContains(t, input.Options, "default")
+			return stored(input.Options), nil
+		},
+		updateProfileFn: func(_ context.Context, _ string, input db.UpdateProfileInput) (*db.ScanProfile, error) {
+			return stored(input.Options), nil
+		},
+	}
+	for _, tt := range []struct {
+		method, id, timeout, delay, wantTimeout, wantDelay string
+		status                                             int
+	}{
+		{http.MethodPost, "", "30m", "60s", "30m0s", "1m0s", http.StatusCreated},
+		{http.MethodPut, "custom", "1ms", "250ms", "1ms", "250ms", http.StatusOK},
+		{http.MethodPut, "custom", "0s", "0s", "", "", http.StatusOK},
+	} {
+		t.Run(tt.method+"/"+tt.timeout, func(t *testing.T) {
+			w := sendProfile(t, svc, tt.method, tt.id, map[string]any{
+				"name": "custom", "scan_type": "connect", "host_timeout": tt.timeout, "scan_delay": tt.delay,
+			})
+			require.Equal(t, tt.status, w.Code, w.Body.String())
+			var raw map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+			if tt.wantTimeout == "" {
+				assert.NotContains(t, raw, "host_timeout")
+				assert.NotContains(t, raw, "scan_delay")
+				return
+			}
+			assert.Equal(t, tt.wantTimeout, raw["host_timeout"])
+			assert.Equal(t, tt.wantDelay, raw["scan_delay"])
 		})
 	}
 }

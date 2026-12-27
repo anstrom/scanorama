@@ -19,6 +19,7 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/osfamily"
+	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -65,12 +66,11 @@ const (
 	maxProfileNameLength = 255
 	// A profile's ID is made from its name when it is created or cloned, so a
 	// new name is limited by the ID column. An update keeps the ID.
-	maxProfileIDLength    = 100
-	maxProfileDescLength  = 1000
-	maxProfileHostTimeout = 30 * time.Minute
-	maxProfileScanDelay   = 60 * time.Second
-	maxProfileRetries     = 10
-	maxProfileRatePPS     = 10000
+	maxProfileIDLength   = 100
+	maxProfileDescLength = 1000
+	maxProfileScanDelay  = 60 * time.Second
+	maxProfileRetries    = 10
+	maxProfileRatePPS    = 10000
 
 	scanTypeComprehensive = "comprehensive"
 	scanTypeAggressive    = "aggressive"
@@ -126,11 +126,14 @@ type ProfileRequest struct {
 	ScriptScan       bool              `json:"script_scan"`
 	UDPScan          bool              `json:"udp_scan"`
 	MaxRetries       int               `json:"max_retries,omitempty"`
-	HostTimeout      Duration          `json:"host_timeout,omitempty"`
-	ScanDelay        Duration          `json:"scan_delay,omitempty"`
-	MaxRatePPS       int               `json:"max_rate_pps,omitempty"`
-	MaxHostGroupSize int               `json:"max_host_group_size,omitempty"`
-	MinHostGroupSize int               `json:"min_host_group_size,omitempty"`
+	// HostTimeout limits each host to at most the scan deadline. Use a duration
+	// string in whole milliseconds up to 30m, e.g. "1m30s". Zero uses the scan deadline.
+	HostTimeout Duration `json:"host_timeout,omitempty"`
+	// ScanDelay is the wait between probes, a duration string from 0s to 60s.
+	ScanDelay        Duration `json:"scan_delay,omitempty"`
+	MaxRatePPS       int      `json:"max_rate_pps,omitempty"`
+	MaxHostGroupSize int      `json:"max_host_group_size,omitempty"`
+	MinHostGroupSize int      `json:"min_host_group_size,omitempty"`
 	// OSFamily makes automatic scans use this profile for hosts of these families.
 	OSFamily []string `json:"os_family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
 }
@@ -155,11 +158,14 @@ type ProfileResponse struct {
 	ScriptScan       bool              `json:"script_scan"`
 	UDPScan          bool              `json:"udp_scan"`
 	MaxRetries       int               `json:"max_retries,omitempty"`
-	HostTimeout      time.Duration     `json:"host_timeout,omitempty"`
-	ScanDelay        time.Duration     `json:"scan_delay,omitempty"`
-	MaxRatePPS       int               `json:"max_rate_pps,omitempty"`
-	MaxHostGroupSize int               `json:"max_host_group_size,omitempty"`
-	MinHostGroupSize int               `json:"min_host_group_size,omitempty"`
+	// HostTimeout limits each host to at most the scan deadline. Use a duration
+	// string in whole milliseconds up to 30m, e.g. "1m30s". Zero uses the scan deadline.
+	HostTimeout Duration `json:"host_timeout,omitempty"`
+	// ScanDelay is the wait between probes, a duration string from 0s to 60s.
+	ScanDelay        Duration `json:"scan_delay,omitempty"`
+	MaxRatePPS       int      `json:"max_rate_pps,omitempty"`
+	MaxHostGroupSize int      `json:"max_host_group_size,omitempty"`
+	MinHostGroupSize int      `json:"min_host_group_size,omitempty"`
 	// Deprecated: Tags repeats Scripts for older clients. Use scripts instead.
 	Tags []string `json:"tags,omitempty"`
 	// OSFamily and OSPattern say which hosts the profile suits; empty means any.
@@ -726,8 +732,11 @@ func (h *ProfileHandler) validateProfileTimeouts(req *ProfileRequest) error {
 	if hostTimeout < 0 {
 		return fmt.Errorf("host timeout cannot be negative")
 	}
-	if hostTimeout > maxProfileHostTimeout {
-		return fmt.Errorf("host timeout too large (max %s)", maxProfileHostTimeout)
+	if hostTimeout > scanning.MaxProfileHostTimeout {
+		return fmt.Errorf("host timeout too large (max %s)", scanning.MaxProfileHostTimeout)
+	}
+	if hostTimeout%time.Millisecond != 0 {
+		return fmt.Errorf("host timeout must be a whole number of milliseconds")
 	}
 	scanDelay := req.ScanDelay.ToDuration()
 	if scanDelay < 0 {
@@ -994,8 +1003,9 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 		extractScanFlags(parsedOptions, profile)
 
 	// Extract additional options using helper function
-	response.MaxRetries, response.MaxRatePPS, response.HostTimeout, response.ScanDelay =
-		extractAdditionalOptions(parsedOptions)
+	retries, rate, timeout, delay := extractAdditionalOptions(parsedOptions)
+	response.MaxRetries, response.MaxRatePPS = retries, rate
+	response.HostTimeout, response.ScanDelay = NewDuration(timeout), NewDuration(delay)
 
 	response.MinHostGroupSize = storedInt(parsedOptions[optMinHostGroupSize])
 	response.MaxHostGroupSize = storedInt(parsedOptions[optMaxHostGroupSize])
