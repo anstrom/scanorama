@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SessionsCard } from "./sessions-card";
 import { ToastProvider } from "../../components/toast-provider";
 import type { WebSession } from "../../api/hooks/use-sessions";
@@ -67,11 +67,6 @@ beforeEach(() => {
     mutateAsync: revokeUser,
     isPending: false,
   } as any);
-  vi.spyOn(window, "confirm").mockReturnValue(true);
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
 });
 
 describe("SessionsCard", () => {
@@ -140,21 +135,22 @@ describe("SessionsCard", () => {
     await userEvent.click(
       within(adaRow!).getByRole("button", { name: /^end$/i }),
     );
-    expect(window.confirm).toHaveBeenCalledWith(
-      "End this session of Ada Lovelace?",
-    );
+    expect(within(adaRow!).getByText("End this session of Ada Lovelace?")).toBeVisible();
+    expect(revoke).not.toHaveBeenCalled();
+    await userEvent.click(within(adaRow!).getByRole("button", { name: "Confirm" }));
     expect(revoke).toHaveBeenCalledWith("s-1");
     expect(await screen.findByText("Session ended.")).toBeInTheDocument();
   });
 
   it("does nothing when the confirmation is declined", async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
     setup();
     const [, adaRow] = screen.getAllByRole("row");
     await userEvent.click(
       within(adaRow!).getByRole("button", { name: /^end$/i }),
     );
+    await userEvent.click(within(adaRow!).getByRole("button", { name: "Cancel" }));
     expect(revoke).not.toHaveBeenCalled();
+    expect(within(adaRow!).queryByText("Confirm")).toBeNull();
   });
 
   it("ends every session of the user by subject", async () => {
@@ -163,6 +159,9 @@ describe("SessionsCard", () => {
     await userEvent.click(
       within(adaRow!).getByRole("button", { name: /end all/i }),
     );
+    expect(within(adaRow!).getByText("End every session of Ada Lovelace?")).toBeVisible();
+    expect(revokeUser).not.toHaveBeenCalled();
+    await userEvent.click(within(adaRow!).getByRole("button", { name: "Confirm" }));
     expect(revokeUser).toHaveBeenCalledWith("sub-ada");
     expect(
       await screen.findByText("Ended 2 sessions of Ada Lovelace."),
@@ -176,6 +175,7 @@ describe("SessionsCard", () => {
     await userEvent.click(
       within(adaRow!).getByRole("button", { name: /^end$/i }),
     );
+    await userEvent.click(within(adaRow!).getByRole("button", { name: "Confirm" }));
     expect(
       await screen.findByText("Failed to end the session: session not found"),
     ).toBeInTheDocument();

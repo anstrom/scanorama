@@ -1,6 +1,7 @@
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useCallback } from "react";
 import { X, Plus, Pencil, Trash2, Users, Search } from "lucide-react";
+import { ConfirmAction } from "../components/confirm-action";
 import { Button } from "../components/button";
 import { DetailDrawer } from "../components/detail-drawer";
 import { StatusBadge, Skeleton, PaginationBar } from "../components";
@@ -411,24 +412,12 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
               Delete group
             </button>
           ) : (
-            <div className="flex items-center justify-center gap-2">
-              <span className="text-xs text-text-muted">Delete this group?</span>
-              <Button
-                variant="danger"
-                onClick={() => void handleDelete()}
-                loading={isDeleting}
-                className="text-xs h-6 px-2"
-              >
-                Confirm
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => setShowDeleteConfirm(false)}
-                className="text-xs h-6 px-2"
-              >
-                Cancel
-              </Button>
-            </div>
+            <ConfirmAction
+              question="Delete this group?"
+              pending={isDeleting}
+              onCancel={() => setShowDeleteConfirm(false)}
+              onConfirm={() => void handleDelete()}
+            />
           )}
         </div>}
     </DetailDrawer>

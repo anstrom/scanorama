@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ConfirmAction } from "../../components/confirm-action";
 import { KeyRound, LogOut, UserX, Users } from "lucide-react";
 import {
   useRevokeSession,
@@ -50,10 +52,10 @@ function SessionRow({ session }: { session: WebSession }) {
   const { toast } = useToast();
   const revoke = useRevokeSession();
   const revokeUser = useRevokeUserSessions();
+  const [action, setAction] = useState<"one" | "all" | null>(null);
   const who = session.display_name || "this user";
 
   async function handleRevoke() {
-    if (!confirm(`End this session of ${who}?`)) return;
     try {
       await revoke.mutateAsync(session.id ?? "");
       toast.success("Session ended.");
@@ -64,7 +66,6 @@ function SessionRow({ session }: { session: WebSession }) {
 
   async function handleRevokeUser() {
     if (!session.oidc_subject) return;
-    if (!confirm(`End every session of ${who}?`)) return;
     try {
       const n = await revokeUser.mutateAsync(session.oidc_subject);
       toast.success(`Ended ${n} session${n === 1 ? "" : "s"} of ${who}.`);
@@ -91,27 +92,38 @@ function SessionRow({ session }: { session: WebSession }) {
         {session.expires_at ? formatAbsoluteTime(session.expires_at) : "—"}
       </td>
       <td className="px-4 py-3">
-        <div className="flex items-center justify-end gap-1.5">
-          <Button
-            variant="ghost"
-            onClick={() => void handleRevoke()}
-            loading={revoke.isPending}
-            icon={<LogOut className="h-3 w-3" />}
-          >
-            End
-          </Button>
-          {session.oidc_subject && (
+        {action ? (
+          <ConfirmAction
+            question={action === "all" ? `End every session of ${who}?` : `End this session of ${who}?`}
+            pending={revoke.isPending || revokeUser.isPending}
+            onCancel={() => setAction(null)}
+            onConfirm={async () => {
+              if (action === "all") await handleRevokeUser();
+              else await handleRevoke();
+              setAction(null);
+            }}
+          />
+        ) : (
+          <div className="flex items-center justify-end gap-1.5">
             <Button
               variant="ghost"
-              onClick={() => void handleRevokeUser()}
-              loading={revokeUser.isPending}
-              icon={<UserX className="h-3 w-3" />}
-              title="End every session of this user"
+              onClick={() => setAction("one")}
+              icon={<LogOut className="h-3 w-3" />}
             >
-              End all
+              End
             </Button>
-          )}
-        </div>
+            {session.oidc_subject && (
+              <Button
+                variant="ghost"
+                onClick={() => setAction("all")}
+                icon={<UserX className="h-3 w-3" />}
+                title="End every session of this user"
+              >
+                End all
+              </Button>
+            )}
+          </div>
+        )}
       </td>
     </tr>
   );

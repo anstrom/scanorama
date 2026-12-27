@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "../../components";
 import { cn, formatRelativeTime } from "../../lib/utils";
+import { ConfirmAction } from "../../components/confirm-action";
 import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
 import {
@@ -125,6 +126,7 @@ function WebhookRow({
   const { mutateAsync: updateWebhook, isPending: updatePending } = useUpdateWebhook();
   const { mutateAsync: deleteWebhook, isPending: deletePending } = useDeleteWebhook();
   const { mutateAsync: testWebhook, isPending: testPending } = useTestWebhook();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
 
   async function handleToggleEnabled() {
@@ -136,12 +138,13 @@ function WebhookRow({
   }
 
   async function handleDelete() {
-    if (!confirm(`Delete webhook for ${endpoint.url}?`)) return;
     try {
       await deleteWebhook(endpoint.id);
       toast.success("Webhook deleted.");
     } catch {
       toast.error("Failed to delete webhook.");
+    } finally {
+      setConfirmDelete(false);
     }
   }
 
@@ -205,46 +208,54 @@ function WebhookRow({
           {formatRelativeTime(endpoint.created_at)}
         </td>
         <td className="px-4 py-3">
-          <div className="flex items-center gap-1">
-            <Button
-              variant="secondary"
-              onClick={() => void handleToggleEnabled()}
-              loading={updatePending}
-              className="text-[10px] h-6 px-2"
-            >
-              {endpoint.enabled ? "Disable" : "Enable"}
-            </Button>
-            {/* Browsers show no title on a disabled button, so the span
-                carries it. The API refuses a test delivery to a disabled
-                webhook (409). */}
-            <span
-              title={
-                endpoint.enabled
-                  ? WEBHOOK_TEST_HINT
-                  : "Enable this webhook to send a test delivery"
-              }
-            >
+          {confirmDelete ? (
+            <ConfirmAction
+              question={`Delete webhook for ${endpoint.url}?`}
+              pending={deletePending}
+              onCancel={() => setConfirmDelete(false)}
+              onConfirm={() => void handleDelete()}
+            />
+          ) : (
+            <div className="flex items-center gap-1">
               <Button
                 variant="secondary"
-                onClick={() => void handleTest()}
-                loading={testPending}
-                disabled={!endpoint.enabled}
-                icon={<FlaskConical className="h-3 w-3" />}
+                onClick={() => void handleToggleEnabled()}
+                loading={updatePending}
                 className="text-[10px] h-6 px-2"
               >
-                Test
+                {endpoint.enabled ? "Disable" : "Enable"}
               </Button>
-            </span>
-            <Button
-              variant="ghost"
-              onClick={() => void handleDelete()}
-              loading={deletePending}
-              icon={<Trash2 className="h-3 w-3" />}
-              className="text-[10px] h-6 px-2 text-danger hover:text-danger hover:bg-danger/10"
-            >
-              Delete
-            </Button>
-          </div>
+              {/* Browsers show no title on a disabled button, so the span
+                  carries it. The API refuses a test delivery to a disabled
+                  webhook (409). */}
+              <span
+                title={
+                  endpoint.enabled
+                    ? WEBHOOK_TEST_HINT
+                    : "Enable this webhook to send a test delivery"
+                }
+              >
+                <Button
+                  variant="secondary"
+                  onClick={() => void handleTest()}
+                  loading={testPending}
+                  disabled={!endpoint.enabled}
+                  icon={<FlaskConical className="h-3 w-3" />}
+                  className="text-[10px] h-6 px-2"
+                >
+                  Test
+                </Button>
+              </span>
+              <Button
+                variant="ghost"
+                onClick={() => setConfirmDelete(true)}
+                icon={<Trash2 className="h-3 w-3" />}
+                className="text-[10px] h-6 px-2 text-danger hover:text-danger hover:bg-danger/10"
+              >
+                Delete
+              </Button>
+            </div>
+          )}
           {testError && (
             <p role="alert" className="mt-1 max-w-xs break-words text-[10px] text-danger">
               {testError}
