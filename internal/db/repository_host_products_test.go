@@ -8,12 +8,15 @@ import (
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 func TestHostProductsBatch(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewIdentityRepository(database)
-	page, err := repo.HostProducts(t.Context(), nil)
+	loadCatalog := func() (*identity.Catalog, error) { return nil, assert.AnError }
+	page, err := repo.hostProducts(t.Context(), nil, loadCatalog)
 	require.NoError(t, err)
 	assert.Empty(t, page)
 
@@ -26,10 +29,27 @@ func TestHostProductsBatch(t *testing.T) {
 	mock.ExpectQuery("FROM identity_observations").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectCommit()
-	page, err = repo.HostProducts(t.Context(), ids)
+	page, err = repo.hostProducts(t.Context(), ids, loadCatalog)
 	require.NoError(t, err)
 	assert.Equal(t, HostProducts{ConfirmedID: "devialet"}, page[ids[0]])
 	assert.True(t, page[ids[1]].Declined)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHostProductsCatalogFailureRollsBack(t *testing.T) {
+	database, mock := newMockDB(t)
+	host := uuid.New()
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}))
+	mock.ExpectQuery("FROM identity_observations").
+		WillReturnRows(sqlmock.NewRows([]string{"host_id"}).AddRow(host)).RowsWillBeClosed()
+	mock.ExpectRollback()
+
+	page, err := NewIdentityRepository(database).hostProducts(t.Context(), []uuid.UUID{host},
+		func() (*identity.Catalog, error) { return nil, assert.AnError })
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.Nil(t, page)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

@@ -71,14 +71,28 @@ func loadRecognitionCatalog(root fs.FS, data []byte) (*Catalog, error) {
 // Revision identifies the combined catalog and recognition snapshot.
 func (c *Catalog) Revision() string { return c.revision }
 
+// Product returns a detached copy of the product with the specified ID.
+func (c *Catalog) Product(id string) (productcatalog.Product, bool) {
+	p, ok := c.byID[id]
+	if !ok {
+		return productcatalog.Product{}, false
+	}
+	product := *p
+	detachProduct(&product)
+	return product, true
+}
+
 // Products returns a detached copy in canonical file order.
 func (c *Catalog) Products() []productcatalog.Product {
 	products := slices.Clone(c.products)
 	for i := range products {
-		p := &products[i]
-		p.Aliases = slices.Clone(p.Aliases)
-		p.Relations.ShipsWith = slices.Clone(p.Relations.ShipsWith)
-		p.Relations.RunsOn = slices.Clone(p.Relations.RunsOn)
+		detachProduct(&products[i])
 	}
 	return products
+}
+
+func detachProduct(p *productcatalog.Product) {
+	p.Aliases = slices.Clone(p.Aliases)
+	p.Relations.ShipsWith = slices.Clone(p.Relations.ShipsWith)
+	p.Relations.RunsOn = slices.Clone(p.Relations.RunsOn)
 }

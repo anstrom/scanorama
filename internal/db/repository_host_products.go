@@ -26,13 +26,15 @@ type HostProducts struct {
 // HostProducts reads one page at a consistent point in time. Unlike Host it
 // takes no host locks, publishes no runs and does not reconcile findings.
 func (r *IdentityRepository) HostProducts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]HostProducts, error) {
+	return r.hostProducts(ctx, ids, identity.DefaultCatalog)
+}
+
+func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
+	loadCatalog func() (*identity.Catalog, error),
+) (map[uuid.UUID]HostProducts, error) {
 	out := make(map[uuid.UUID]HostProducts, len(ids))
 	if len(ids) == 0 {
 		return out, nil
-	}
-	catalog, err := identity.DefaultCatalog()
-	if err != nil {
-		return nil, err
 	}
 	tx, err := r.database.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -50,30 +52,33 @@ func (r *IdentityRepository) HostProducts(ctx context.Context, ids []uuid.UUID) 
 		return nil, fmt.Errorf("read product history: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	products := make(map[string]productcatalog.Product)
-	entries := catalog.Products()
-	for i := range entries {
-		p := &entries[i]
-		products[p.ID] = *p
+	if rows.Next() {
+		catalog, loadErr := loadCatalog()
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		err = readHostHistories(rows, catalog.Revision(), func(host uuid.UUID, history []identity.Record) {
+			report := IdentityReport{History: history}
+			report.recognize(catalog)
+			current := identity.Project(report.History, decisions[host], now, r.Policy)
+			item := out[host]
+			item.Current = acceptedProducts(current, catalog)
+			out[host] = item
+		})
+	} else {
+		err = rows.Err()
 	}
-	err = readHostHistories(rows, catalog.Revision(), func(host uuid.UUID, history []identity.Record) {
-		report := IdentityReport{History: history}
-		report.recognize(catalog)
-		current := identity.Project(report.History, decisions[host], now, r.Policy)
-		item := out[host]
-		item.Current = acceptedProducts(current, products)
-		out[host] = item
-	})
 	if err != nil {
 		return nil, fmt.Errorf("read host product observations: %w", err)
 	}
 	return out, tx.Commit()
 }
 
+// readHostHistories starts with rows positioned on the first history row.
 func readHostHistories(rows *sql.Rows, revision string, emit func(uuid.UUID, []identity.Record)) error {
 	var host uuid.UUID
 	var history []identity.Record
-	for rows.Next() {
+	for more := true; more; more = rows.Next() {
 		id, record, closed, err := readProductRecord(rows)
 		if err != nil {
 			return err
@@ -181,12 +186,15 @@ func readProductRecord(rows *sql.Rows) (uuid.UUID, identity.Record, sql.NullTime
 	return id, record, closed, err
 }
 
-func acceptedProducts(current []identity.Current, products map[string]productcatalog.Product) []productcatalog.Product {
+func acceptedProducts(current []identity.Current, catalog *identity.Catalog) []productcatalog.Product {
 	seen := make(map[string]bool)
 	out := make([]productcatalog.Product, 0)
 	for i := range current {
 		claim := &current[i]
-		if p, ok := products[claim.Product]; ok && claim.State == "accepted" && !seen[p.ID] {
+		if claim.State != "accepted" || seen[claim.Product] {
+			continue
+		}
+		if p, ok := catalog.Product(claim.Product); ok {
 			out = append(out, p)
 			seen[p.ID] = true
 		}
