@@ -151,7 +151,9 @@ func ValidateTargetFamilies(targets ...string) error {
 		host, _, _ := strings.Cut(strings.TrimSpace(target), "/")
 		addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
 		if err == nil && addr.Is6() {
-			return errors.NewScanError(errors.CodeValidation, fmt.Sprintf("IPv6 targets are not supported: %q", target))
+			// Some callers check the target length only after this validation.
+			msg := fmt.Sprintf("IPv6 targets are not supported: %.200q", target)
+			return errors.NewScanError(errors.CodeValidation, msg)
 		}
 	}
 	return nil
