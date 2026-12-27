@@ -22,7 +22,14 @@ catalog uses paths relative to this directory.
 Use `schema_version: 1`, a display name, and a provenance note explaining where
 the definition comes from. For a product, include the manufacturer. Add aliases,
 public documentation links, and operator notes where relevant. A product's optional
-`models` list supplies suggestions when an operator confirms the product.
+`models` list supplies both the manual picker and device recognition from
+mDNS, PTR and verified certificate names. Use the actual model spelling. For
+example, `models: ["USW-Flex", "UDM-Pro"]` lets `USW-Flex-2.local` identify
+Ubiquiti USW-Flex. The matcher accepts an optional manufacturer prefix and
+ignores case, spaces, hyphens and underscores. An exact label wins before
+removing a trailing instance number or serial. Keep a generation-neutral
+model in the list if that is all a device announces. A model shared by two
+brands needs a distinguishing prefix.
 
 Rules name a signal, an operator, a pattern, and an evidence strength of
 `weak`, `moderate`, or `strong`. Use `exact`, `contains`, and `prefix` for

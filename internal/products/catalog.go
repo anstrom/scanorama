@@ -20,6 +20,7 @@ type Catalog struct {
 	definitions []Definition
 	rulesHash   string
 	matchers    []compiledDefinition
+	models      map[string]ModelMatch
 	sources     map[string]Source
 }
 
@@ -101,6 +102,7 @@ func buildCatalog(definitions []Definition, sources map[string]Source) (*Catalog
 	}
 	return &Catalog{
 		definitions: definitions, rulesHash: hash, matchers: compileDefinitions(definitions), sources: sources,
+		models: indexModels(definitions),
 	}, nil
 }
 

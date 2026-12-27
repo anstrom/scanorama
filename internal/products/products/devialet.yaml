@@ -18,8 +18,9 @@ models:
   - Phantom Classic
   - Dione
   - Mania
+  - Phantom 108 dB
 provenance: Scanorama device type inventory (#1532).
 documentation:
   - https://assets.devialet.com/en-eu/phantom-speaker/compare/
   - https://help.devialet.com/hc/en-us/articles/213982249
-notes: Type hint only. Model suggestions require operator confirmation.
+notes: Type hint only for classification. Phantom 108 dB identifies the family without a generation.
