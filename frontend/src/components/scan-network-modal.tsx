@@ -226,6 +226,7 @@ export function ScanNetworkModal({
                 summary={smartQuery.data}
                 isLoading={smartQuery.isLoading}
                 error={smartQuery.error}
+                onNavigate={onClose}
               />
             }
           />

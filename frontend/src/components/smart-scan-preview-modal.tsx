@@ -1,6 +1,8 @@
+import { Link } from "@tanstack/react-router";
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { X, Zap, Loader2 } from "lucide-react";
 import { Button } from "./button";
+import { hostsFilter } from "../lib/filter-expr";
 import { cn } from "../lib/utils";
 import type { ScanStage, SuggestionSummary } from "../api/hooks/use-smart-scan";
 import { smartEligibleCount, smartSuggestionGroups } from "./scan-how";
@@ -133,6 +135,8 @@ export function HostSmartScanPreviewModal({
 
 interface BatchSmartScanPreviewProps {
   networkName: string;
+  /** The network the summary counts, which the group links keep to. */
+  networkCidr?: string;
   summary: SuggestionSummary;
   isPending: boolean;
   onConfirm: () => void;
@@ -143,14 +147,29 @@ interface SuggestionRowProps {
   label: string;
   count: number;
   action: string | undefined;
+  gap: string;
+  networkCidr?: string;
+  onNavigate?: () => void;
 }
 
-function SuggestionRow({ label, count, action }: SuggestionRowProps) {
+function SuggestionRow({ label, count, action, gap, networkCidr, onNavigate }: SuggestionRowProps) {
   return (
     <div className="flex items-center justify-between text-xs py-1">
       <span className="text-text-secondary">{label}</span>
       <div className="flex items-center gap-3">
-        <span className="font-mono text-text-primary tabular-nums">{count}</span>
+        {count > 0 ? (
+          <Link
+            to="/hosts"
+            search={{ filter: hostsFilter({ field: "smart_gap", cmp: "is", value: gap }), net: networkCidr }}
+            onClick={onNavigate}
+            aria-label={`${label}: show ${count} ${count === 1 ? "host" : "hosts"}`}
+            className="font-mono tabular-nums text-accent underline"
+          >
+            {count}
+          </Link>
+        ) : (
+          <span className="font-mono text-text-primary tabular-nums">{count}</span>
+        )}
         <span className="text-[11px] text-text-muted font-mono bg-surface-raised px-1.5 py-0.5 rounded w-24 text-center">
           {action}
         </span>
@@ -159,14 +178,32 @@ function SuggestionRow({ label, count, action }: SuggestionRowProps) {
   );
 }
 
-/** The knowledge-gap groups Smart scan acts on, with their host counts. */
-export function SmartSuggestionList({ summary }: { summary: SuggestionSummary }) {
+/**
+ * The knowledge-gap groups Smart scan acts on, with their host counts. A count
+ * links to its hosts; onNavigate closes whatever holds the list.
+ */
+export function SmartSuggestionList({
+  summary,
+  networkCidr,
+  onNavigate,
+}: {
+  summary: SuggestionSummary;
+  networkCidr?: string;
+  onNavigate?: () => void;
+}) {
   return (
     <div className="rounded-md border border-border bg-surface-raised divide-y divide-border/50">
       {smartSuggestionGroups(summary).map((g) => (
         <div key={g.label} className="px-3">
           <div className={cn(!g.count && "opacity-40")}>
-            <SuggestionRow label={g.label} count={g.count ?? 0} action={g.action} />
+            <SuggestionRow
+              label={g.label}
+              count={g.count ?? 0}
+              action={g.action}
+              gap={g.gap}
+              networkCidr={networkCidr}
+              onNavigate={onNavigate}
+            />
           </div>
         </div>
       ))}
@@ -176,6 +213,7 @@ export function SmartSuggestionList({ summary }: { summary: SuggestionSummary })
 
 export function BatchSmartScanPreviewModal({
   networkName,
+  networkCidr,
   summary,
   isPending,
   onConfirm,
@@ -215,7 +253,7 @@ export function BatchSmartScanPreviewModal({
 
         <div className="text-xs text-text-muted">{networkName}</div>
 
-        <SmartSuggestionList summary={summary} />
+        <SmartSuggestionList summary={summary} networkCidr={networkCidr} onNavigate={onClose} />
 
         {eligibleCount === 0 ? (
           <p className="text-xs text-text-muted text-center">

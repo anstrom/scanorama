@@ -178,13 +178,16 @@ export function smartScopeFor(targets: string[]): SmartScope {
   return { cidr: targets[0] };
 }
 
-/** The knowledge-gap groups Smart scan queues hosts for. */
+/**
+ * The knowledge-gap groups Smart scan queues hosts for. gap is the value of the
+ * smart_gap filter field that lists a group's hosts.
+ */
 export function smartSuggestionGroups(summary: SuggestionSummary) {
   return [
-    { label: "No OS info", ...summary.no_os_info },
-    { label: "No open ports", ...summary.no_ports },
-    { label: "No service banners", ...summary.no_services },
-    { label: "Stale (>30 days)", ...summary.stale },
+    { label: "No OS info", gap: "no_os_info", ...summary.no_os_info },
+    { label: "No open ports", gap: "no_ports", ...summary.no_ports },
+    { label: "No service banners", gap: "no_services", ...summary.no_services },
+    { label: "Stale (>30 days)", gap: "stale", ...summary.stale },
   ];
 }
 

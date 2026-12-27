@@ -490,6 +490,7 @@ export function RunScanModal({
                 summary={smartQuery.data}
                 isLoading={smartQuery.isLoading}
                 error={smartQuery.error}
+                onNavigate={onClose}
               />
             }
           />

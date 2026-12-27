@@ -411,6 +411,7 @@ export function NetworkDetailPanel({
         <BatchSmartScanPreviewModal
           networkName={n.name ?? n.cidr ?? "Network"}
           summary={smartScanSuggestions}
+          networkCidr={initialNetwork.cidr ?? undefined}
           isPending={isBatchPending}
           onConfirm={() => void handleSmartScanBatch()}
           onClose={() => setShowSmartScanPreview(false)}
