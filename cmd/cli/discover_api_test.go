@@ -22,11 +22,31 @@ type fakeDiscoveryAPI struct {
 	bodies      map[string]map[string]any
 	fail        map[string]int
 	jobs        int
+	// exclusions is what a sweep of any targets must skip, and
+	// exclusionTargets the targets each request for it named.
+	exclusions       []string
+	exclusionTargets []string
+	// busyPolls is how many more times the list of running discoveries shows
+	// one of busyNetwork. Imports are refused with 409 while it does.
+	busyPolls   int
+	busyNetwork string
+	// importAnswer is the job an import is answered with; its ID is set.
+	importAnswer apiDiscoveryJob
+	// drop lists the requests whose connection is closed without an answer.
+	drop map[string]bool
 }
 
 func (f *fakeDiscoveryAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := r.Method + " " + r.URL.Path
 	f.calls = append(f.calls, key)
+	if f.drop[key] {
+		if hijacker, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hijacker.Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}
+		return
+	}
 	if status, ok := f.fail[key]; ok {
 		writeTestError(w, status, "rejected")
 		return
@@ -57,6 +77,22 @@ func (f *fakeDiscoveryAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeTestJSON(w, http.StatusCreated, created)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/discover"):
 		writeTestJSON(w, http.StatusAccepted, newJob())
+	case key == "GET /exclusions/applicable":
+		f.exclusionTargets = append(f.exclusionTargets, r.URL.Query().Get("targets"))
+		writeTestJSON(w, http.StatusOK, map[string]any{"exclusions": f.exclusions})
+	case key == "POST /discovery/import" && f.busyPolls > 0:
+		writeTestError(w, http.StatusConflict, "network already has a discovery job running")
+	case key == "POST /discovery/import":
+		job := f.importAnswer
+		job.ID = newJob().ID
+		writeTestJSON(w, http.StatusCreated, job)
+	case key == "GET /discovery":
+		running := make([]map[string]any, 0)
+		if f.busyPolls > 0 && r.URL.Query().Get("status") == "running" {
+			f.busyPolls--
+			running = append(running, map[string]any{"networks": []string{f.busyNetwork}, "status": "running"})
+		}
+		writeTestJSON(w, http.StatusOK, map[string]any{"data": running})
 	case key == "POST /discovery":
 		job := newJob()
 		job.Status = "pending"
@@ -81,7 +117,8 @@ func (f *fakeDiscoveryAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func newFakeDiscoveryAPI(t *testing.T, networks ...apiNetwork) (*fakeDiscoveryAPI, *APIClient) {
 	t.Helper()
 	api := &fakeDiscoveryAPI{
-		networks: networks, bodies: map[string]map[string]any{}, fail: map[string]int{},
+		networks: networks, bodies: map[string]map[string]any{}, fail: map[string]int{}, exclusions: []string{},
+		drop: map[string]bool{}, importAnswer: apiDiscoveryJob{Status: "completed", HostsFound: 2},
 		jobStatuses: []apiDiscoveryJob{{Status: "running"}, {Status: "completed", HostsFound: 12}},
 	}
 	server := httptest.NewServer(api)

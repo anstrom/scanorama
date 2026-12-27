@@ -79,6 +79,59 @@ scanorama discover 10.0.0.0/24 --method dns    # Reverse DNS sweep
 scanorama discover --network office
 ```
 
+#### Discovering from another machine (remote discovery)
+
+The server finds only the hosts it can reach, and sees MAC addresses only on its own network
+segments. `discover --local` runs the sweep with the nmap of the machine you are at, for example a
+laptop plugged into another segment, and sends nmap's report to the server. The server stores it
+like one of its own discoveries: the hosts that answered, their MAC addresses and vendors, and what
+changed since the last run. The job is listed as **Remote**.
+
+That machine needs only the `scanorama` executable, `nmap`, the server's URL and an API key that may
+start discoveries. With `SCANORAMA_SERVER_URL` set no config file is needed:
+
+```bash
+export SCANORAMA_SERVER_URL=https://scanorama.lan:8080
+export SCANORAMA_API_KEY=sk_live_abc123...
+
+# Sweep the segment this machine is on. sudo gives nmap raw sockets, so it sends ARP probes and
+# reports MAC addresses; -E keeps the two variables above for the root process.
+sudo -E scanorama discover --local 10.0.5.0/24 --method arp
+
+# Sweep the networks of all of this machine's interfaces
+sudo -E scanorama discover --local --all-networks
+
+# Sweep a registered network from here, with its configured method
+sudo -E scanorama discover --local --network lab
+```
+
+- nmap reports a MAC address only for a host on a segment the machine is in, and only with raw
+  sockets. Without them (no `sudo`) nmap sends TCP connect probes, finds fewer hosts and no MAC
+  addresses; the command says so, and the job is marked unprivileged.
+- After the import the server does not probe the hosts itself: no DNS or mDNS lookups, no automatic
+  scan of new hosts and no reading of the gateway's ARP table. It may not reach that segment, and
+  where the same address range is also in use near the server, its probes would reach other devices.
+- The report must be fresh: one of a sweep that began more than an hour ago, or that does not say when
+  it began, is refused, because its hosts are stored as seen now. What the server learned since the
+  sweep began stays: a host it has seen since is not marked gone, and one it found down or gone since
+  is not set up. The start time is the sweeping machine's clock, so keep it set right.
+- The server's exclusions still apply. They are read before anything is swept and nmap skips them;
+  if they cannot be read, nothing is swept. The server also drops excluded hosts from a report.
+- A registered network is swept with its own method unless `--method` is given. The `dns` method
+  asks the server's resolver, so it is not available with `--local`. A registered network with
+  discovery disabled is not swept: the server takes no sweep of it.
+- Hosts of the network that did not answer are marked gone, as after a discovery the server runs.
+  They are left as they are when the sweep could not have seen them: nmap had no raw sockets (for
+  the ping, icmp and arp methods), the network has more than 10000 addresses, no host answered, or
+  the report counts fewer addresses than the network has outside the server's exclusions.
+- While the server runs its own discovery of the network, it takes no sweep of it: the command
+  waits for that to finish, up to six minutes, and then sends the report.
+- The report must be the report of the sweep: the server refuses one with hosts outside the network.
+- The multicast name sweep (mDNS) still runs on the server, for its own segments.
+
+The same import is available to other tools as `POST /api/v1/discovery/import`, which takes the
+output of `nmap -sn -oX`.
+
 ### Scanning
 
 `scan` submits a scan job to the server and waits for the results. One scan job takes up to 100
@@ -171,8 +224,8 @@ scanorama scan --local --live-hosts
 - The report must be the report of the scan: when every target is an address or a CIDR, the server
   refuses a report with hosts outside them.
 - A scan may cover at most 65536 addresses, as on the server; a larger one is refused before nmap runs.
-- Like a scan the server runs, a remote scan does not record MAC addresses; those come from discovery,
-  which still runs on the server.
+- Like a scan the server runs, a remote scan does not record MAC addresses; those come from discovery
+  (see [remote discovery](#discovering-from-another-machine-remote-discovery)).
 - After the import the server does not probe the hosts itself: no banner grabbing, SNMP, DNS or mDNS
   lookups, and no smart-scan stage. It may not reach that segment at all, and where the same address
   range is also in use near the server, its probes would reach other devices and be stored on the
@@ -234,7 +287,7 @@ authentication via `X-API-Key: <key>` (or a web UI session cookie) when `api.aut
 | **Hosts** | `GET/POST/DELETE /api/v1/hosts`, `GET/PUT/DELETE /api/v1/hosts/{id}`, `GET /api/v1/hosts/{id}/scans` |
 | **Devices** | `GET/POST /api/v1/devices`, `GET/PUT/DELETE /api/v1/devices/{id}` |
 | **Scans** | `GET/POST /api/v1/scans`, `GET/PUT/DELETE /api/v1/scans/{id}`, `/results`, `POST /start`, `POST /stop` |
-| **Discovery** | `GET/POST /api/v1/discovery`, `GET /compare?run_a=&run_b=`, `GET /{id}/diff`, `POST /{id}/start`, `POST /{id}/stop` |
+| **Discovery** | `GET/POST /api/v1/discovery`, `POST /import`, `GET /compare?run_a=&run_b=`, `GET /{id}/diff`, `POST /{id}/start`, `POST /{id}/stop` |
 | **Networks** | `GET/POST /api/v1/networks`, `/stats`, `/{id}/enable`, `/{id}/disable`, `/{id}/rename`, `/{id}/discover`, `/{id}/scan`, `/{id}/exclusions` |
 | **Exclusions** | `GET/POST /api/v1/exclusions`, `DELETE /api/v1/exclusions/{id}` |
 | **Profiles** | `GET/POST /api/v1/profiles`, `GET/PUT/DELETE /api/v1/profiles/{id}`, `POST /api/v1/profiles/{id}/clone` |
