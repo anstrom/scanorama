@@ -149,7 +149,10 @@ describe("Timeout review", () => {
   it("shows measured candidates without claiming a cause", () => {
     vi.mocked(useSlowTargets).mockReturnValue({
       isLoading: false, isError: false,
-      data: { total: 1, hosts: [{id: "h1", ip_address: "192.0.2.8", scan_duration_ms: 16000, scan_port_count: 100}] },
+      data: {
+        total: 1,
+        hosts: [{ id: "h1", ip_address: "192.0.2.8", scan_duration_ms: 16000, scan_port_count: 100, products: [] }],
+      },
     });
     render(<ScanDetailPanel scan={scan} onClose={vi.fn()} />);
     expect(useSlowTargets).toHaveBeenCalledWith([], false, "scan-1");

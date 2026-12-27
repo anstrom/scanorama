@@ -47,7 +47,7 @@ function Page() {
   const [open, setOpen] = useState(true);
   return open ? (
     <HostDetailPanel
-      host={{ id: HOST_ID }}
+      host={{ id: HOST_ID, products: [] }}
       onClose={() => setOpen(false)}
       onScan={vi.fn()}
       allTags={[]}

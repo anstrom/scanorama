@@ -43,12 +43,14 @@ const full: HostResponse = {
   last_port_scan_at: recent,
   last_port_scan_ports: 1000,
   knowledge_score: 90,
+  products: [],
 };
 const bare: HostResponse = {
   id: "b",
   ip_address: "192.0.2.2",
   display_name: "192.0.2.2",
   display_name_source: "ip",
+  products: [],
 };
 const unsure: HostResponse = {
   ...full,

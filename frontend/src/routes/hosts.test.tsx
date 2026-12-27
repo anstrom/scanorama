@@ -6,6 +6,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { createUrlState } from "../test/url-state";
 import { HostsPage } from "./hosts";
 import { markSessionKnown, resetAuthForTests } from "../lib/auth";
+import { useHostProducts } from "../api/hooks/use-products";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
 
 vi.mock("../api/hooks/use-identities", () => ({
@@ -16,7 +17,7 @@ vi.mock("../api/hooks/use-identities", () => ({
 }));
 
 vi.mock("../api/hooks/use-products", () => ({
-  useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
+  useHostProducts: vi.fn(() => ({ data: undefined, isLoading: false, isError: false })),
   useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
@@ -414,10 +415,14 @@ describe("HostsPage", () => {
     mockUseHosts.mockReturnValue(
       makeUseHostsResult({ isLoading: true, data: undefined }),
     );
-    const { container } = render(<HostsPage />);
-    // Each skeleton row has multiple Skeleton cells (animate-pulse divs)
-    const skeletons = container.querySelectorAll(".animate-pulse");
-    expect(skeletons.length).toBeGreaterThanOrEqual(8);
+    render(<HostsPage />);
+    const [, ...skeletonRows] = screen.getAllByRole("row");
+    expect(skeletonRows).toHaveLength(8);
+    const productsIndex = columnIndex("Products");
+    for (const row of skeletonRows) {
+      const cells = within(row).getAllByRole("cell");
+      expect(cells[productsIndex].querySelector(".animate-pulse.w-28")).toBeInTheDocument();
+    }
   });
 
   it("does not show empty message while loading", () => {
@@ -516,13 +521,89 @@ describe("HostsPage", () => {
     expect(screen.getByText("2")).toBeInTheDocument();
   });
 
-  // ── Open port count ───────────────────────────────────────────
-
   function columnIndex(name: string) {
     return screen.getAllByRole("columnheader").indexOf(
       screen.getByRole("columnheader", { name }),
     );
   }
+
+  // ── Products column ───────────────────────────────────────────
+
+  it("shows confirmed models and reveals inventory products without requesting host products", async () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: {
+        data: [
+          {
+            ...mockHosts[0],
+            products: [
+              { product_id: "nginx", name: "nginx", kind: "software" },
+              {
+                product_id: "devialet",
+                name: "Devialet",
+                manufacturer: "Devialet",
+                model: "Phantom I 108 dB",
+                kind: "device",
+              },
+              { product_id: "linux", name: "Linux", kind: "os" },
+            ],
+          },
+          {
+            ...mockHosts[1],
+            products: [{ product_id: "switch", name: "Network Switch", kind: "hardware" }],
+          },
+          { ...mockHosts[2], products: [] },
+        ],
+      },
+    }));
+    const user = userEvent.setup();
+    render(<HostsPage />);
+
+    const productsIndex = columnIndex("Products");
+    const [, first, second, third] = screen.getAllByRole("row");
+    const productsCell = within(within(first).getAllByRole("cell")[productsIndex]);
+    expect(productsCell.getByText("Devialet Phantom I 108 dB")).toBeInTheDocument();
+    expect(within(second).getAllByRole("cell")[productsIndex]).toHaveTextContent("Network Switch");
+    expect(within(third).getAllByRole("cell")[productsIndex]).toHaveTextContent("—");
+    expect(productsCell.queryByText("nginx")).not.toBeInTheDocument();
+
+    const disclosure = productsCell.getByRole("button", { name: "+2 more products", expanded: false });
+    disclosure.focus();
+    await user.keyboard("{Enter}");
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(productsCell.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["nginx", "Linux"]);
+    await user.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(productsCell.queryByRole("list")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
+    expect(useHostProducts).not.toHaveBeenCalled();
+  });
+
+  it("lets the column menu hide and restore products", async () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: {
+        data: [{
+          ...mockHosts[0],
+          products: [{ product_id: "devialet", name: "Devialet", manufacturer: "Devialet", kind: "device" }],
+        }],
+      },
+    }));
+    const user = userEvent.setup();
+    render(<HostsPage />);
+    const toggle = screen.getByRole("button", { name: /toggle columns/i });
+    expect(screen.getByRole("columnheader", { name: "Products" })).toBeInTheDocument();
+    expect(screen.getByText("Devialet")).toBeInTheDocument();
+
+    await user.click(toggle);
+    const products = screen.getByRole("menuitemcheckbox", { name: "Products", checked: true });
+    await user.click(products);
+    expect(screen.queryByRole("columnheader", { name: "Products" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Devialet")).not.toBeInTheDocument();
+    await user.click(products);
+    expect(screen.getByRole("columnheader", { name: "Products" })).toBeInTheDocument();
+    expect(screen.getByText("Devialet")).toBeInTheDocument();
+  });
+
+  // ── Open port count ───────────────────────────────────────────
 
   it("shows open port count when open_ports is set", () => {
     render(<HostsPage />);
@@ -639,7 +720,7 @@ describe("HostsPage", () => {
     );
     render(<HostsPage />);
     const confidence = (row: number) =>
-      within(screen.getAllByRole("row")[row]).getAllByRole("cell")[5];
+      within(screen.getAllByRole("row")[row]).getAllByRole("cell")[columnIndex("Confidence")];
     expect(confidence(1)).toHaveTextContent("85%");
     expect(confidence(2)).toHaveTextContent("45%");
     expect(within(confidence(2)).getByText("45%")).toHaveClass("text-warning");
