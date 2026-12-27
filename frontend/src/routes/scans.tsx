@@ -42,7 +42,7 @@ import { ExportButton } from "../components/export-button";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
 import { useCan } from "../lib/permissions";
 
-const PAGE_SIZE = 25;
+const PAGE_SIZES = [25, 50, 100] as const;
 const SEARCH_DEBOUNCE_MS = 300;
 
 type ScanStatus = "all" | "pending" | "running" | "completed" | "failed";
@@ -142,6 +142,7 @@ export function ScansPage() {
   const navigate = useNavigate({ from: "/scans" });
   const search = useSearch({ from: "/scans" });
   const page = search.page ?? 1;
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const statusFilter = search.status ?? "all";
   const setPage = useCallback((next: number, replace = false) => {
     void navigate({
@@ -242,7 +243,7 @@ export function ScansPage() {
 
   const queryParams = {
     page,
-    page_size: PAGE_SIZE,
+    page_size: pageSize,
     sort_by: sortBy,
     sort_order: sortOrder,
     ...(statusFilter !== "all" ? { status: statusFilter } : {}),
@@ -440,13 +441,19 @@ export function ScansPage() {
         <TableCard
           footer={
             !isLoading &&
-            pagination && (totalPages <= 1 ? (
+            pagination && (totalPages === 0 ? (
               <p className="border-t border-border pt-2 text-xs text-text-muted">{summary}</p>
             ) : (
               <PaginationBar
                 page={page}
                 totalPages={totalPages}
                 summary={summary}
+                pageSize={pageSize}
+                pageSizes={PAGE_SIZES}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1, true);
+                }}
                 onPrev={() => setPage(page - 1)}
                 onNext={() => setPage(page + 1)}
                 className="pt-2"
