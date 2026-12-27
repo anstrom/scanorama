@@ -1459,6 +1459,42 @@ func TestHostHandler_CreateHost_TrimsHostname(t *testing.T) {
 	}
 }
 
+func TestHostHandler_CreateHost_TrimsOS(t *testing.T) {
+	longest := strings.Repeat("a", maxOSVersionLength)
+	tests := []struct {
+		name         string
+		fields       string
+		family, info string
+	}{
+		{"only whitespace", `"os":"  ","os_version":" \t\u00a0"`, "", ""},
+		{"surrounding whitespace", `"os":" freebsd ","os_version":" FreeBSD 14\n"`, "BSD", "FreeBSD 14"},
+		{"blank version with a family", `"os":"Linux","os_version":"  "`, "Linux", ""},
+		{"empty", `"os":"","os_version":""`, "", ""},
+		{"within the limit once trimmed", `"os_version":" ` + longest + ` "`, "", longest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			store.EXPECT().
+				CreateHost(gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, input db.CreateHostInput) (*db.Host, error) {
+					assert.Equal(t, tt.family, input.OSFamily)
+					assert.Equal(t, tt.info, input.OSName)
+					return &db.Host{ID: uuid.New()}, nil
+				})
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts",
+				strings.NewReader(`{"ip_address":"192.0.2.10",`+tt.fields+`}`))
+			w := httptest.NewRecorder()
+			h.CreateHost(w, req)
+
+			assert.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		})
+	}
+}
+
 func TestHostHandler_CreateHost_StoresCanonicalIP(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"::ffff:10.1.2.3", "10.1.2.3"},

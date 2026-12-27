@@ -162,8 +162,44 @@ func TestHostHandler_UpdateHost_OmittedHostnameIsUnchanged(t *testing.T) {
 	assert.Nil(t, svc.got.Hostname)
 }
 
+func TestHostHandler_UpdateHost_TrimsOS(t *testing.T) {
+	longest := strings.Repeat("a", maxOSInfoLength)
+	tests := []struct {
+		name         string
+		body         string
+		family, info *string
+	}{
+		{"surrounding whitespace", `{"os":" freebsd\t","os_version":" FreeBSD 14\u00a0"}`,
+			strPtr("BSD"), strPtr("FreeBSD 14")},
+		{"blank version with a family", `{"os":"Linux","os_version":"  "}`, strPtr("Linux"), nil},
+		{"blank family with a version", `{"os":"  ","os_version":"Debian 12"}`, nil, strPtr("Debian 12")},
+		{"both blank", `{"active":true,"os":" ","os_version":"\t"}`, nil, nil},
+		{"within the limit once trimmed", `{"os_version":" ` + longest + ` "}`, nil, &longest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &captureUpdateHostServicer{}
+
+			w := putHost(t, svc, tt.body)
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.NotNil(t, svc.got)
+			assert.Equal(t, tt.family, svc.got.OSFamily)
+			assert.Equal(t, tt.info, svc.got.OSName)
+		})
+	}
+
+	for _, field := range []string{"os", "os_version"} {
+		t.Run(field+" too long", func(t *testing.T) {
+			w := putHost(t, &captureUpdateHostServicer{}, `{"`+field+`":"`+longest+`a"}`)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+		})
+	}
+}
+
 func TestHostHandler_UpdateHost_NoUpdatableFields(t *testing.T) {
-	for _, body := range []string{`{}`, `{"description":"notes"}`, `{"hostname":null}`, `{"notes":null}`} {
+	for _, body := range []string{`{}`, `{"description":"notes"}`, `{"hostname":null}`, `{"notes":null}`,
+		`{"os":"","os_version":""}`, `{"os":"  "}`, `{"os_version":" \u00a0\t"}`} {
 		t.Run(body, func(t *testing.T) {
 			w := putHost(t, &captureUpdateHostServicer{}, body)
 

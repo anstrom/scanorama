@@ -108,3 +108,37 @@ func TestHostNames_WithoutVisibleCharacterAreNotStored(t *testing.T) {
 		})
 	}
 }
+
+// #1979: a blank OS value is as good as none: it neither changes the stored OS
+// nor makes it a manual one, which scans would keep.
+func TestHostOS_BlankValuesAreNotStored(t *testing.T) {
+	a := newHostFieldsAPI(t)
+	const columns = "os_family, os_name, os_version, os_source"
+
+	for _, blank := range []string{"", "  ", " \t\u00a0"} {
+		t.Run(blank, func(t *testing.T) {
+			id := a.create(t, map[string]any{"os": blank, "os_version": blank})
+			assert.Equal(t, []any{nil, nil, nil, nil}, a.stored(t, id, columns), "created")
+
+			path := "/" + id.String()
+			a.exec(t, `UPDATE hosts SET os_family = 'Linux', os_name = 'Linux 5.15', os_version = '5.X' WHERE id = $1`, id)
+			detected := []any{"Linux", "Linux 5.15", "5.X", nil}
+			a.send(t, http.MethodPut, path,
+				map[string]any{"os": blank, "os_version": blank, "notes": "rack 3"}, http.StatusOK)
+			assert.Equal(t, detected, a.stored(t, id, columns), "with another field")
+			a.send(t, http.MethodPut, path, map[string]any{"os_version": blank}, http.StatusBadRequest)
+			assert.Equal(t, detected, a.stored(t, id, columns), "alone")
+
+			a.send(t, http.MethodPut, path, map[string]any{"os": " bsd ", "os_version": blank}, http.StatusOK)
+			assert.Equal(t, []any{"BSD", nil, nil, "manual"}, a.stored(t, id, columns), "with a family")
+		})
+	}
+
+	t.Run("surrounding whitespace is removed", func(t *testing.T) {
+		id := a.create(t, map[string]any{"os": " linux ", "os_version": " Debian 12 "})
+		assert.Equal(t, []any{"Linux", "Debian 12", nil, "manual"}, a.stored(t, id, columns), "created")
+
+		a.send(t, http.MethodPut, "/"+id.String(), map[string]any{"os_version": "\tDebian 13 "}, http.StatusOK)
+		assert.Equal(t, []any{"Linux", "Debian 13", nil, "manual"}, a.stored(t, id, columns), "updated")
+	})
+}
