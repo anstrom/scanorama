@@ -46,6 +46,9 @@ const (
 // store a sweep: one without a database.
 var ErrImportUnavailable = stderrors.New("discovery import is not available")
 
+// ErrImportHostLookup is safe to store on the job and report to clients.
+var ErrImportHostLookup = stderrors.New("could not check for newer host state, so no hosts were saved")
+
 // ErrNetworkDiscoveryDisabled is wrapped by the error ImportReport returns
 // for a sweep of a registered network that has discovery disabled.
 var ErrNetworkDiscoveryDisabled = stderrors.New("the network has discovery disabled")
@@ -291,10 +294,11 @@ func (e *Engine) storeImport(
 	}
 
 	job.HostsResponsive = len(found.hosts)
-	job.HostsDiscovered = len(found.hosts)
-	e.recordResults(ctx, job.Network.IPNet, job.Method, found, job.ID)
-	var storeErr error
-	if ctx.Err() != nil {
+	storeErr := e.recordResults(ctx, job.Network.IPNet, job.Method, found, job.ID)
+	if storeErr == nil {
+		job.HostsDiscovered = len(found.hosts)
+	}
+	if storeErr == nil && ctx.Err() != nil {
 		storeErr = fmt.Errorf("storing the sweep took longer than %s; its results are partly stored: %w",
 			ImportStoreTimeout, ctx.Err())
 	}
