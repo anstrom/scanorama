@@ -1,11 +1,9 @@
 package scheduler
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
-	"log"
 	"sync"
 	"testing"
 
@@ -17,6 +15,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	"github.com/anstrom/scanorama/internal/logging"
 )
 
 // A scheduled discovery on a network whose discovery is still running is
@@ -41,10 +40,7 @@ func TestExecuteDiscoveryJob_SkipsNetworkWithRunningDiscovery(t *testing.T) {
 	expectRunRecorded(mock, db.ScheduledRunSkipped).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	var logs bytes.Buffer
-	prevOutput := log.Writer()
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(prevOutput) })
+	logs := captureLogs(t, logging.LevelDebug)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -75,8 +71,13 @@ func TestExecuteDiscoveryJob_SkipsNetworkWithRunningDiscovery(t *testing.T) {
 	s.executeDiscoveryJob(jobID, config)
 
 	require.NoError(t, mock.ExpectationsWereMet(), "no discovery may run after the refused insert")
-	assert.Contains(t, logs.String(),
-		"Discovery job 'nightly-discovery' skipped: network "+cidr+" already has a discovery job running")
-	assert.NotContains(t, logs.String(), "failed")
+	entries := logs()
+	skip := findLog(t, entries, "Discovery job skipped: the network already has a discovery running")
+	assert.Equal(t, "WARN", skip["level"])
+	assert.Equal(t, "nightly-discovery", skip["schedule"])
+	assert.Equal(t, cidr, skip["network"])
+	for _, entry := range entries {
+		assert.NotEqual(t, "ERROR", entry["level"], entry["msg"])
+	}
 	assert.False(t, s.jobs[jobID].Running, "the schedule is free to run on its next tick")
 }
