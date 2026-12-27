@@ -15144,7 +15144,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "scan_duration_ms": {
-                    "description": "Latest measured duration for this host in a completed scan.",
+                    "description": "Latest measured duration for this host in a completed scan without service detection.",
                     "type": "integer"
                 },
                 "scan_port_count": {

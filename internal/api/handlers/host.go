@@ -230,7 +230,7 @@ type HostResponse struct {
 	ResponseTimeMS    *int       `json:"response_time_ms,omitempty"`
 	ResponseTimeMinMS *int       `json:"response_time_min_ms,omitempty"`
 	ResponseTimeMaxMS *int       `json:"response_time_max_ms,omitempty"`
-	// Latest measured duration for this host in a completed scan.
+	// Latest measured duration for this host in a completed scan without service detection.
 	ScanDurationMs    *int           `json:"scan_duration_ms,omitempty"`
 	ScanPortCount     *int           `json:"scan_port_count,omitempty"`
 	AutomaticTags     []string       `json:"automatic_tags,omitempty"`
