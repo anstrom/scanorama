@@ -1560,6 +1560,20 @@ describe("HostsPage", () => {
       expect(mockToastError).toHaveBeenCalledWith("Network error");
     });
 
+    it("shows hardware evidence and overrides only hardware", async () => {
+      const mutateAsync = vi.fn().mockResolvedValue({});
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, hardware: "virtual", hardware_source: "inferred",
+          hardware_confidence: 65, hardware_evidence: [{source: "vendor", detail: "VMware", points: 40}] },
+      }));
+      const panel = within(await openPanel());
+      expect(panel.getByText("Inferred · 65/100")).toBeInTheDocument();
+      expect(panel.getByText("vendor · VMware")).toBeInTheDocument();
+      await userEvent.selectOptions(panel.getByLabelText("Hardware classification"), "physical");
+      expect(mutateAsync).toHaveBeenCalledWith({ hostId: mockFullHost.id, body: { hardware: "physical" } });
+    });
+
     it.each([true, false])("toggles the VIP flag from %s without changing other fields", async (isVIP) => {
       const mutateAsync = vi.fn().mockResolvedValue({});
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));

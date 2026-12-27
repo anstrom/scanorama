@@ -1,0 +1,256 @@
+# First match wins. An empty pattern requires a specific port.
+version: 1
+fingerprints:
+  - service: 'OpenSSH'
+    port: 22
+    pattern: '(?i)^SSH-'
+    version_pattern: 'OpenSSH_([0-9][0-9a-z._-]*)'
+  - service: 'Redis'
+    port: 6379
+    pattern: '(?i)redis|PONG|\-NOAUTH|\-ERR.*redis'
+  # Redis on non-standard ports (version in INFO response)
+  - service: 'Redis'
+    pattern: '(?i)redis_version:([0-9.]+)'
+    version_pattern: 'redis_version:([0-9.]+)'
+  - service: 'PostgreSQL'
+    port: 5432
+    pattern: '(?i)postgresql|FATAL.*database|FATAL.*role'
+  # MySQL sends a binary handshake; 0x0a = protocol version, followed by version string.
+  - service: 'MySQL'
+    port: 3306
+    pattern: '(?i)mysql|mariadb|\n[\d]+\.[\d]+\.[\d]+'
+    version_pattern: '([\d]+\.[\d]+\.[\d]+[-\w]*)'
+  # Port-only fallback for binary MySQL handshakes without text markers.
+  - service: 'MySQL'
+    port: 3306
+    pattern: ''
+  - service: 'MongoDB'
+    port: 27017
+    pattern: '(?i)mongodb|You are trying to access MongoDB'
+  - service: 'Elasticsearch'
+    port: 9200
+    pattern: '(?i)"cluster_name"|"tagline".*elasticsearch|You Know, for Search'
+    version_pattern: '"number"\s*:\s*"([0-9.]+)"'
+  - service: 'Memcached'
+    port: 11211
+    pattern: '(?i)memcached|VERSION\s+[\d.]+'
+    version_pattern: 'VERSION\s+([\d.]+)'
+  - service: 'RabbitMQ'
+    port: 5672
+    pattern: '(?i)AMQP|RabbitMQ'
+  - service: 'RabbitMQ Management'
+    port: 15672
+    pattern: '(?i)RabbitMQ|Management'
+  - service: 'Kafka'
+    port: 9092
+    pattern: '(?i)kafka|Not enough data to read RequestHeader'
+  - service: 'SMB'
+    port: 445
+    pattern: ''
+  - service: 'SMB'
+    port: 139
+    pattern: ''
+  - service: 'RDP'
+    port: 3389
+    pattern: ''
+  # All Server:-header rules must appear before the generic ^HTTP/ rule or
+  # they will never match (first-wins ordering).
+  - service: 'nginx'
+    pattern: '(?i)Server:\s*nginx'
+    version_pattern: 'Server:\s*nginx/([\d.]+)'
+  - service: 'Apache'
+    pattern: '(?i)Server:\s*Apache'
+    version_pattern: 'Server:\s*Apache/([\d.]+)'
+  - service: 'lighttpd'
+    pattern: '(?i)Server:\s*lighttpd'
+    version_pattern: 'Server:\s*lighttpd/([\d.]+)'
+  - service: 'Caddy'
+    pattern: '(?i)Server:\s*Caddy'
+    version_pattern: 'Server:\s*Caddy/([\d.]+)'
+  - service: 'IIS'
+    pattern: '(?i)Server:\s*Microsoft-IIS'
+    version_pattern: 'Microsoft-IIS/([\d.]+)'
+  - service: 'OpenResty'
+    pattern: '(?i)Server:\s*openresty'
+    version_pattern: 'Server:\s*openresty/([\d.]+)'
+  - service: 'Tengine'
+    pattern: '(?i)Server:\s*Tengine'
+  - service: 'Cherokee'
+    pattern: '(?i)Server:\s*Cherokee'
+  - service: 'Hiawatha'
+    pattern: '(?i)Server:\s*Hiawatha'
+  - service: 'Gunicorn'
+    pattern: '(?i)Server:\s*gunicorn'
+    version_pattern: 'gunicorn/([\d.]+)'
+  - service: 'Jetty'
+    pattern: '(?i)Server:\s*Jetty'
+    version_pattern: 'Jetty\(([\d.]+)\)'
+  - service: 'Tomcat'
+    pattern: '(?i)Server:\s*Tomcat|Apache-Coyote'
+    version_pattern: 'Apache Tomcat/([\d.]+)'
+  - service: 'Node.js/Express'
+    pattern: '(?i)Server:\s*Node\.js|powered by Express'
+  - service: 'Werkzeug'
+    pattern: '(?i)Server:\s*Werkzeug'
+    version_pattern: 'Werkzeug/([\d.]+)'
+  - service: 'Waitress'
+    pattern: '(?i)Server:\s*waitress'
+  - service: 'Uvicorn'
+    pattern: '(?i)Server:\s*uvicorn'
+  - service: 'PHP'
+    pattern: '(?i)X-Powered-By:\s*PHP'
+    version_pattern: 'X-Powered-By:\s*PHP/([\d.]+)'
+  - service: 'HAProxy'
+    pattern: '(?i)Server:\s*HAProxy|via:.*haproxy'
+  - service: 'Squid'
+    pattern: '(?i)Server:\s*Squid'
+    version_pattern: 'Squid/([\d.]+)'
+  - service: 'Varnish'
+    pattern: '(?i)Server:\s*Varnish|X-Varnish:'
+  - service: 'Traefik'
+    pattern: '(?i)Server:\s*traefik'
+  - service: 'Envoy'
+    pattern: '(?i)Server:\s*envoy'
+  # Generic HTTP fallback — must be last in this group so all Server: rules above win.
+  - service: 'HTTP'
+    pattern: '(?i)^HTTP/[0-9.]+ '
+  - service: 'FTP'
+    port: 21
+    pattern: '(?i)^220.*ftp|^220.*FileZilla|^220.*ProFTPD|^220.*vsftpd'
+    version_pattern: '(?i)(?:ProFTPD|vsftpd|FileZilla)[/ ]([\d.]+)'
+  - service: 'FTP'
+    port: 21
+    pattern: '^220 '
+  - service: 'SMTP'
+    pattern: '(?i)^220.*smtp|^220.*mail|^220.*postfix|^220.*exim|^220.*sendmail'
+  - service: 'POP3'
+    pattern: '(?i)^\+OK.*pop'
+  - service: 'IMAP'
+    pattern: '(?i)^\* OK.*IMAP|^\* OK.*Dovecot|^\* OK.*Courier'
+  # BIND sends a version string via TXT query; banner grabbers may see the
+  # BIND version response or a refused/NXDOMAIN on TCP port 53.
+  - service: 'DNS'
+    port: 53
+    pattern: '(?i)bind|named|version\.bind|REFUSED|NXDOMAIN'
+  - service: 'DNS'
+    port: 53
+    pattern: ''
+  - service: 'DNS-over-TLS'
+    port: 853
+    pattern: ''
+  - service: 'DNS-over-HTTPS'
+    port: 8053
+    pattern: '(?i)dns'
+  - service: 'mDNS'
+    port: 5353
+    pattern: ''
+  - service: 'phpMyAdmin'
+    port: 8080
+    pattern: '(?i)phpMyAdmin|phpmyadmin'
+  - service: 'pgAdmin'
+    port: 8080
+    pattern: '(?i)pgAdmin'
+  - service: 'Telnet'
+    port: 23
+    pattern: ''
+  - service: 'VNC'
+    port: 5900
+    pattern: '(?i)^RFB [0-9]'
+    version_pattern: 'RFB ([\d.]+)'
+  - service: 'VNC'
+    port: 5901
+    pattern: '(?i)^RFB [0-9]'
+  - service: 'X11'
+    port: 6000
+    pattern: ''
+  - service: 'LDAP'
+    port: 389
+    pattern: ''
+  - service: 'LDAPS'
+    port: 636
+    pattern: ''
+  - service: 'NTP'
+    port: 123
+    pattern: ''
+  - service: 'Syslog'
+    port: 514
+    pattern: ''
+  - service: 'Docker API'
+    port: 2375
+    pattern: '(?i)"ApiVersion"|docker'
+  - service: 'Docker API (TLS)'
+    port: 2376
+    pattern: '(?i)"ApiVersion"|docker'
+  - service: 'Kubernetes API'
+    port: 6443
+    pattern: '(?i)kubernetes|k8s|apiserver'
+  - service: 'Kubelet'
+    port: 10250
+    pattern: '(?i)kubelet'
+  - service: 'Prometheus'
+    port: 9090
+    pattern: '(?i)prometheus|HELP process_'
+  - service: 'Node Exporter'
+    port: 9100
+    pattern: '(?i)HELP node_|HELP go_gc'
+  - service: 'Grafana'
+    port: 3000
+    pattern: '(?i)Grafana|grafana'
+  - service: 'Consul'
+    port: 8500
+    pattern: '(?i)consul'
+  - service: 'etcd'
+    port: 2379
+    pattern: '(?i)etcd'
+  - service: 'Vault'
+    port: 8200
+    pattern: '(?i)vault|Vault'
+  - service: 'HDFS NameNode'
+    port: 50070
+    pattern: '(?i)NameNode|HDFS'
+  - service: 'HDFS DataNode'
+    port: 50075
+    pattern: '(?i)DataNode|HDFS'
+  - service: 'ZooKeeper'
+    port: 2181
+    pattern: '(?i)zxid|Zookeeper|imok'
+  - service: 'MQTT'
+    port: 1883
+    pattern: ''
+  - service: 'CouchDB'
+    port: 5984
+    pattern: '(?i)"couchdb"|"Welcome".*"couchdb"'
+    version_pattern: '"version"\s*:\s*"([^"]+)"'
+  - service: 'InfluxDB'
+    port: 8086
+    pattern: '(?i)influxdb|InfluxDB'
+  - service: 'Cassandra'
+    port: 9042
+    pattern: ''
+  - service: 'Neo4j'
+    port: 7474
+    pattern: '(?i)neo4j|Neo4j'
+  - service: 'MSSQL'
+    port: 1433
+    pattern: ''
+  - service: 'Oracle DB'
+    port: 1521
+    pattern: ''
+  - service: 'Citrix ICA'
+    port: 1494
+    pattern: ''
+  - service: 'Citrix CGP'
+    port: 2598
+    pattern: ''
+  - service: 'SIP'
+    port: 5060
+    pattern: '(?i)^SIP/|^REGISTER SIP|^OPTIONS SIP'
+  - service: 'IRC'
+    port: 6667
+    pattern: '(?i):.*NOTICE.*\*.*:'
+  - service: 'IRC (TLS)'
+    port: 6697
+    pattern: '(?i):.*NOTICE.*\*.*:'
+  - service: 'Git'
+    port: 9418
+    pattern: ''

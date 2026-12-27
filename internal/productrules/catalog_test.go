@@ -1,0 +1,41 @@
+package productrules
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestRejectInvalidCatalog(t *testing.T) {
+	for _, raw := range []string{
+		"version: 1\nunknown_key: true", "version: 1\nversion: 2", "version: 1\n---\nversion: 2",
+	} {
+		require.Error(t, decode([]byte(raw), &Catalog{}))
+	}
+	for name, change := range map[string]func(*Catalog){
+		"unsupported version": func(c *Catalog) { c.Version++ },
+		"unknown type":        func(c *Catalog) { c.Vendor[0].Add["invalid"] = 50 },
+		"zero weight":         func(c *Catalog) { c.Vendor[0].Add[Camera] = 0 },
+		"empty keyword":       func(c *Catalog) { c.Vendor[0].Keywords = []string{" "} },
+		"bad prefix":          func(c *Catalog) { c.Guest.VirtualPrefixes = []string{"ab:cd"} },
+		"bad composite port":  func(c *Catalog) { c.Guest.WebPorts = []string{"65536/tcp"} },
+		"bad pattern":         func(c *Catalog) { c.Hostname[0].Pattern = "[" },
+		"empty match":         func(c *Catalog) { c.MDNSModel[0].Pattern = ".*" },
+		"unsupported output":  func(c *Catalog) { c.Text[0].Hardware = "virtual" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := Builtin()
+			change(&c)
+			require.Error(t, c.validate())
+		})
+	}
+}
+
+func TestServiceCatalogValidation(t *testing.T) {
+	for _, f := range []Fingerprint{
+		{Service: "any"}, {Service: "invalid", Pattern: "["},
+		{Service: "invalid", Port: 80, VersionPattern: "no capture"},
+	} {
+		require.Error(t, serviceCatalog{Version: 1, Fingerprints: []Fingerprint{f}}.validate())
+	}
+}

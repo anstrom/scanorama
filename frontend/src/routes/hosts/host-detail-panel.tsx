@@ -47,6 +47,7 @@ import { InlineEditText } from "../../components/inline-edit-text";
 import { DeviceTypeEditor } from "../../components/device-type-editor";
 import { ProductsSection } from "./products-section";
 import { OSEditor } from "../../components/os-editor";
+import { HardwareSection } from "./hardware-section";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
 import { DeviceSection } from "./device-section";
@@ -445,6 +446,8 @@ export function HostDetailPanel({
               />
             )}
           </section>
+
+          <HardwareSection host={h} loading={isLoading} canEdit={canEditHost && !!full} />
 
           {h.id && <ProductsSection hostId={h.id} host={h} />}
 

@@ -208,8 +208,8 @@ generic:
     "darwin", "dnvrs-webs", "dropbear", "dvr", "embedded", "embedded web server", "freebsd",
     "gitlab", "goahead", "grafana", "iis windows server", "ip camera", "ip phone", "jenkins",
     "linux", "mariadb", "microsoft sql server", "microsoft-iis", "mysql", "netbsd", "network camera",
-    "nextcloud", "nginx", "nvr", "openbsd", "pi-hole", "portainer", "postgresql", "printer",
-    "router", "samba", "sip phone", "solaris", "switch", "webcam", "webmin", "windows",
+    "nextcloud", "nginx", "nvr", "openbsd", "pi-hole", "portainer", "postgresql", "printer", "qemu",
+    "router", "samba", "sip phone", "solaris", "switch", "virtualbox", "webcam", "webmin", "windows",
     "windows server", "wireless ap"]
   oids: ["1.3.6.1.4.1.8072"]
   mdns: ["_ipp._tcp", "_ipps._tcp", "_pdl-datastream._tcp", "_printer._tcp", "_rfb._tcp",

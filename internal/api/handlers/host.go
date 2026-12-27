@@ -143,6 +143,8 @@ type HostRequest struct {
 // an omitted or null field leaves the stored value unchanged, so clients can
 // send partial updates such as {"hostname": "web-01"}.
 type HostUpdateRequest struct {
+	// Hardware sets a manual classification. Use automatic to resume inference.
+	Hardware *string `json:"hardware,omitempty" enums:"automatic,physical,virtual,unknown"`
 	// Hostname sets the hostname, with surrounding whitespace removed; a string
 	// without a visible character clears it, as an empty one does.
 	Hostname *string `json:"hostname,omitempty"`
@@ -286,6 +288,11 @@ type HostResponse struct {
 	HostnameSource *string `json:"hostname_source,omitempty" enums:"manual,ptr,mdns,snmp,cert"`
 	// Notes is the free-form user notes for the host; omitted when unset.
 	Notes string `json:"notes,omitempty"`
+	// Hardware is independent of the functional device type.
+	Hardware           string                       `json:"hardware" enums:"physical,virtual,unknown"`
+	HardwareSource     string                       `json:"hardware_source" enums:"inferred,manual"`
+	HardwareConfidence *int                         `json:"hardware_confidence,omitempty"`
+	HardwareEvidence   []DeviceTypeEvidenceResponse `json:"hardware_evidence,omitempty"`
 	// DeviceType is the kind of device. Always set; "unknown" when the host
 	// has not been classified or no type scored high enough.
 	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
@@ -319,15 +326,14 @@ type DetectedOSResponse struct {
 	Confidence *int `json:"confidence,omitempty"`
 }
 
-// DeviceTypeEvidenceResponse is one signal that added points to a host's
-// inferred device type.
+// DeviceTypeEvidenceResponse describes a device type or hardware signal.
 type DeviceTypeEvidenceResponse struct {
 	// Source is the kind of signal.
-	Source string `json:"source" enums:"os_guess,os_manual,vendor,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,openwrt"` //nolint:lll // swagger enum list
+	Source string `json:"source" enums:"os_guess,os_manual,vendor,mac_prefix,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,openwrt"` //nolint:lll // swagger enum list
 	// Detail is the matched value: an OS match with its accuracy, a hostname,
 	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
 	Detail string `json:"detail"`
-	// Points is what the signal added to the type's score.
+	// Points is the signal weight before corroboration and conflict checks.
 	Points int `json:"points"`
 }
 
@@ -1400,13 +1406,20 @@ func (h *HostHandler) requestToCreateHost(req *HostRequest) db.CreateHostInput {
 func hostUpdateIsEmpty(input *db.UpdateHostInput) bool {
 	return input.Hostname == nil && input.OSFamily == nil && input.OSName == nil &&
 		input.Tags == nil && input.IgnoreScanning == nil && input.Notes == nil && input.ExcludeScheduledScans == nil &&
-		input.IsVIP == nil && input.VIPReason == nil
+		input.IsVIP == nil && input.VIPReason == nil && input.HardwareOverride == nil
 }
 
 // validateHostUpdateRequest enforces the same length limits as host creation
 // on the fields that are present, and trims a hostname and the OS fields before
 // checking them.
 func validateHostUpdateRequest(req *HostUpdateRequest) error {
+	if req.Hardware != nil {
+		switch *req.Hardware {
+		case "automatic", devicetype.Physical, devicetype.Virtual, devicetype.HardwareUnknown:
+		default:
+			return fmt.Errorf("invalid hardware classification %q", *req.Hardware)
+		}
+	}
 	if req.Hostname != nil {
 		// No visible character becomes "", which clears the hostname.
 		hostname := db.NormalizeHostName(*req.Hostname)
@@ -1463,6 +1476,13 @@ func (h *HostHandler) requestToUpdateHost(req *HostUpdateRequest) db.UpdateHostI
 		ExcludeScheduledScans: req.ExcludeScheduledScans,
 		IsVIP:                 req.IsVIP,
 		VIPReason:             req.VIPReason,
+	}
+	if req.Hardware != nil {
+		value := *req.Hardware
+		if value == "automatic" {
+			value = ""
+		}
+		input.HardwareOverride = &value
 	}
 	// Empty OS strings have always meant "leave unchanged"; keep that.
 	if req.OS != nil && *req.OS != "" {
@@ -1661,6 +1681,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	if host.Vendor != nil {
 		response.Vendor = *host.Vendor
 	}
+	populateHardwareFields(&response, host)
 	populateResponseTimeFields(&response, host)
 
 	response.KnowledgeScore = host.KnowledgeScore
@@ -1668,4 +1689,37 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	response.LastPortScanPorts = host.LastPortScanPorts
 
 	return response
+}
+
+// Use the same inputs for the aggregate list and the detailed port history.
+func populateHardwareFields(r *HostResponse, host *db.Host) {
+	if host.HardwareOverride != nil {
+		r.Hardware = *host.HardwareOverride
+		r.HardwareSource = db.DeviceTypeSourceManual
+		return
+	}
+	signals := devicetype.HardwareSignals{
+		Vendor: r.Vendor, MAC: r.MACAddress, Hostname: r.Hostname, VIP: host.IsVIP, Vacated: host.IPVacated,
+		OpenPorts: host.OpenPortKeys,
+	}
+	if host.MDNSModel != nil {
+		signals.MDNSModel = *host.MDNSModel
+	}
+	if host.MDNSName != nil {
+		signals.MDNSName = *host.MDNSName
+	}
+	for _, p := range host.Ports {
+		if p.State == db.PortStateOpen {
+			signals.OpenPorts = append(signals.OpenPorts, strconv.Itoa(p.Port)+"/"+p.Protocol)
+		}
+	}
+	result := devicetype.ClassifyHardware(signals)
+	r.Hardware = result.Hardware
+	r.HardwareSource = db.DeviceTypeSourceInferred
+	r.HardwareConfidence = &result.Confidence
+	for _, e := range result.Evidence {
+		r.HardwareEvidence = append(r.HardwareEvidence, DeviceTypeEvidenceResponse{
+			Source: string(e.Source), Detail: e.Detail, Points: e.Points,
+		})
+	}
 }

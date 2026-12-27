@@ -57,14 +57,7 @@ func UserDecided(source string) bool {
 	return Source(source) == SourceManual || Source(source) == SourceConfirmed
 }
 
-// all lists every type in tie-break order: when two types score the same,
-// the one listed first wins. More specific kinds come before generic ones
-// (a NAS is also a server; a laptop is also a workstation).
-var all = []Type{
-	Printer, Camera, NAS, Hypervisor, Firewall, Router, AccessPoint, Switch,
-	VoIP, GameConsole, TVMedia, Appliance, Climate, Energy, SmartHome, IoT, Phone, Tablet, Laptop,
-	Workstation, Server, Unknown,
-}
+var all = productrules.TypeOrder()
 
 // All returns every device type, Unknown last.
 func All() []Type {

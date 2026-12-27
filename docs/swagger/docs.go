@@ -14928,7 +14928,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "points": {
-                    "description": "Points is what the signal added to the type's score.",
+                    "description": "Points is the signal weight before corroboration and conflict checks.",
                     "type": "integer"
                 },
                 "source": {
@@ -14938,6 +14938,7 @@ const docTemplate = `{
                         "os_guess",
                         "os_manual",
                         "vendor",
+                        "mac_prefix",
                         "hostname",
                         "port",
                         "port_category",
@@ -15634,6 +15635,31 @@ const docTemplate = `{
                         "$ref": "#/definitions/db.HostGroupSummary"
                     }
                 },
+                "hardware": {
+                    "description": "Hardware is independent of the functional device type.",
+                    "type": "string",
+                    "enum": [
+                        "physical",
+                        "virtual",
+                        "unknown"
+                    ]
+                },
+                "hardware_confidence": {
+                    "type": "integer"
+                },
+                "hardware_evidence": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DeviceTypeEvidenceResponse"
+                    }
+                },
+                "hardware_source": {
+                    "type": "string",
+                    "enum": [
+                        "inferred",
+                        "manual"
+                    ]
+                },
                 "hostname": {
                     "type": "string"
                 },
@@ -15852,6 +15878,16 @@ const docTemplate = `{
                 "expected_notes": {
                     "description": "ExpectedNotes is the notes the client started from, exactly as read, or\nan empty string for a host without notes. When the stored notes differ,\nthe request fails with 409 and changes nothing. Only with notes; when\nomitted or null, the notes are replaced whatever they are.",
                     "type": "string"
+                },
+                "hardware": {
+                    "description": "Hardware sets a manual classification. Use automatic to resume inference.",
+                    "type": "string",
+                    "enum": [
+                        "automatic",
+                        "physical",
+                        "virtual",
+                        "unknown"
+                    ]
                 },
                 "hostname": {
                     "description": "Hostname sets the hostname, with surrounding whitespace removed; a string\nwithout a visible character clears it, as an empty one does.",

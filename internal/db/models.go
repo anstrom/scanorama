@@ -466,6 +466,11 @@ type Host struct {
 	HostnameSource *string `db:"hostname_source" json:"hostname_source,omitempty"`
 	// Notes holds free-form user notes for the host. NULL means no notes.
 	Notes *string `db:"notes" json:"notes,omitempty"`
+	// HardwareOverride is independent of the device type. A nil override
+	// lets the classifier use the current observations on each inventory read.
+	HardwareOverride *string `db:"hardware_override" json:"-"`
+	// OpenPortKeys holds the latest open port/protocol pairs on list rows.
+	OpenPortKeys []string `db:"-" json:"-"`
 	// DeviceType is the kind of device (see internal/devicetype). NULL means
 	// the host has not been classified yet.
 	DeviceType *string `db:"device_type" json:"device_type,omitempty"`

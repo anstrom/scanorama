@@ -106,6 +106,7 @@ type CreateHostInput struct {
 // UpdateHostInput holds the optional fields that may be changed on an existing
 // host.  A nil pointer means "leave this field unchanged".
 type UpdateHostInput struct {
+	HardwareOverride *string // empty restores automatic inference
 	// Hostname sets the hostname when non-nil, as one a user entered; a pointer
 	// to "" clears it.
 	Hostname              *string

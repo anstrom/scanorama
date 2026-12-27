@@ -31,6 +31,7 @@ const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   os_guess: "OS guess",
   os_manual: "OS set or confirmed",
   vendor: "MAC vendor",
+  mac_prefix: "MAC prefix",
   hostname: "hostname",
   port: "open port",
   port_category: "port category",

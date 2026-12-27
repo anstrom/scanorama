@@ -914,7 +914,7 @@ func TestClassify_MacWithoutLockdown(t *testing.T) {
 
 	osX := Classify(exact(Signals{OSName: "Apple OS X 10.10", ClosedPorts: ports(tcp(62078))}))
 	assert.Equal(t, Workstation, osX.Type)
-	assert.Equal(t, 30+macWithoutLockdownPoints, osX.Scores[Workstation])
+	assert.Equal(t, 30+25, osX.Scores[Workstation])
 }
 
 // TestClassify_IdentificationPortRules covers the port rules added for the

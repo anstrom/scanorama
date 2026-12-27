@@ -60,6 +60,7 @@ func declaredEvidenceSources(t *testing.T) []devicetype.EvidenceSource {
 // only if scanorama generates every part of its detail.
 func TestEvidenceView_EverySource(t *testing.T) {
 	plain := map[devicetype.EvidenceSource]bool{
+		devicetype.EvidenceMACPrefix:    true, // normalized prefix from the built-in list
 		devicetype.EvidenceVendor:       true,
 		devicetype.EvidencePort:         true,
 		devicetype.EvidencePortCategory: true,
@@ -139,4 +140,19 @@ func TestDetail_LeavesOutEmptyVIPAndModel(t *testing.T) {
 		assert.Equal(t, h.IsVIP, strings.Contains(string(b), `"is_vip":true`), name)
 		assert.Equal(t, h.IsVIP, strings.Contains(string(b), "is_vip"), name)
 	}
+}
+
+func TestHardwareView(t *testing.T) {
+	confidence := 55
+	host := &handlers.HostResponse{
+		Hardware: "physical", HardwareConfidence: &confidence, HardwareSource: "inferred",
+		HardwareEvidence: []handlers.DeviceTypeEvidenceResponse{{Source: "hostname", Detail: "iPhone", Points: 55}},
+	}
+	d := detail(host, nil)
+	assert.Equal(t, "physical", d.Hardware)
+	assert.Equal(t, &confidence, d.HardwareConfidence)
+	require.Len(t, d.HardwareEvidence, 1)
+	assert.Empty(t, d.HardwareEvidence[0].Detail)
+	require.NotNil(t, d.HardwareEvidence[0].Untrusted)
+	assert.Equal(t, "iPhone", d.HardwareEvidence[0].Untrusted.Detail)
 }

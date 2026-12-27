@@ -1763,7 +1763,8 @@ definitions:
           a port ("8291/tcp"), a vendor or a keyword found in a banner.
         type: string
       points:
-        description: Points is what the signal added to the type's score.
+        description: Points is the signal weight before corroboration and conflict
+          checks.
         type: integer
       source:
         description: Source is the kind of signal.
@@ -1771,6 +1772,7 @@ definitions:
         - os_guess
         - os_manual
         - vendor
+        - mac_prefix
         - hostname
         - port
         - port_category
@@ -2373,6 +2375,24 @@ definitions:
         items:
           $ref: '#/definitions/db.HostGroupSummary'
         type: array
+      hardware:
+        description: Hardware is independent of the functional device type.
+        enum:
+        - physical
+        - virtual
+        - unknown
+        type: string
+      hardware_confidence:
+        type: integer
+      hardware_evidence:
+        items:
+          $ref: '#/definitions/handlers.DeviceTypeEvidenceResponse'
+        type: array
+      hardware_source:
+        enum:
+        - inferred
+        - manual
+        type: string
       hostname:
         type: string
       hostname_source:
@@ -2559,6 +2579,15 @@ definitions:
           an empty string for a host without notes. When the stored notes differ,
           the request fails with 409 and changes nothing. Only with notes; when
           omitted or null, the notes are replaced whatever they are.
+        type: string
+      hardware:
+        description: Hardware sets a manual classification. Use automatic to resume
+          inference.
+        enum:
+        - automatic
+        - physical
+        - virtual
+        - unknown
         type: string
       hostname:
         description: |-

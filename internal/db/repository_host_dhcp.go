@@ -864,6 +864,7 @@ func mergeHostScalarFields(
 			os_method       = CASE WHEN s.os_wins THEN s.os_method ELSE t.os_method END,
 			os_details      = CASE WHEN s.os_wins THEN s.os_details ELSE t.os_details END,
 			os_source       = CASE WHEN s.os_wins THEN s.os_source ELSE t.os_source END,
+			hardware_override = COALESCE(t.hardware_override, s.hardware_override),
 			device_type = CASE WHEN s.type_wins THEN s.device_type ELSE t.device_type END,
 			device_type_source = CASE WHEN s.type_wins THEN s.device_type_source ELSE t.device_type_source END,
 			device_type_confidence = CASE WHEN s.type_wins
