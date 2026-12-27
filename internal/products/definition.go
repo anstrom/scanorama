@@ -48,6 +48,7 @@ type Definition struct {
 	Name          string   `json:"name" yaml:"name"`
 	Manufacturer  string   `json:"manufacturer,omitempty" yaml:"manufacturer,omitempty"`
 	Aliases       []string `json:"aliases,omitempty" yaml:"aliases,omitempty"`
+	Models        []string `json:"models,omitempty" yaml:"models,omitempty"`
 	Provenance    string   `json:"provenance" yaml:"provenance"`
 	Documentation []string `json:"documentation,omitempty" yaml:"documentation,omitempty"`
 	Notes         string   `json:"notes,omitempty" yaml:"notes,omitempty"`

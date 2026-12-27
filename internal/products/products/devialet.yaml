@@ -4,5 +4,22 @@ id: devialet
 name: Devialet
 manufacturer: Devialet
 aliases: ["Phantom"]
+models:
+  - Phantom I 108 dB
+  - Phantom Ultimate 108 dB
+  - Phantom I 103 dB
+  - Phantom II 95 dB
+  - Phantom II 98 dB
+  - Phantom Ultimate 98 dB
+  - Phantom Reactor 600
+  - Phantom Reactor 900
+  - Phantom Gold
+  - Phantom Silver
+  - Phantom Classic
+  - Dione
+  - Mania
 provenance: Scanorama device type inventory (#1532).
-notes: Type hint only. This entry does not identify a product or model.
+documentation:
+  - https://assets.devialet.com/en-eu/phantom-speaker/compare/
+  - https://help.devialet.com/hc/en-us/articles/213982249
+notes: Type hint only. Model suggestions require operator confirmation.

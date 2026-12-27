@@ -125,6 +125,7 @@ func (c *Catalog) Definitions() []Definition {
 	for i := range c.definitions {
 		definition := c.definitions[i]
 		definition.Aliases = slices.Clone(definition.Aliases)
+		definition.Models = slices.Clone(definition.Models)
 		definition.Documentation = slices.Clone(definition.Documentation)
 		definition.Platforms = slices.Clone(definition.Platforms)
 		definition.Rules = slices.Clone(definition.Rules)

@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
@@ -93,6 +95,11 @@ func validateValues(definition *Definition) error {
 		parsed, err := url.Parse(link)
 		if err != nil || parsed.Hostname() == "" || parsed.User != nil {
 			return fmt.Errorf("documentation[%d]: expected an HTTP(S) URL without credentials", i)
+		}
+	}
+	for i, model := range definition.Models {
+		if strings.TrimSpace(model) != model || strings.ContainsFunc(model, unicode.IsControl) {
+			return fmt.Errorf("models[%d]: expected model name without surrounding whitespace or control characters", i)
 		}
 	}
 	return nil

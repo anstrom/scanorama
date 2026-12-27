@@ -11,6 +11,12 @@
     "name": {"$ref": "#/$defs/text"},
     "manufacturer": {"$ref": "#/$defs/text"},
     "aliases": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+    "models": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1, "maxLength": 120},
+      "description": "Model suggestions shown when an operator confirms this product."
+    },
     "provenance": {"$ref": "#/$defs/text", "description": "Public source or origin of the definition."},
     "documentation": {
       "type": "array",
@@ -30,7 +36,7 @@
     {
       "if": {"properties": {"kind": {"const": "product"}}},
       "then": {"required": ["manufacturer"]},
-      "else": {"not": {"required": ["platforms"]}}
+      "else": {"not": {"anyOf": [{"required": ["platforms"]}, {"required": ["models"]}]}}
     },
     {
       "if": {"properties": {"kind": {"const": "generic"}}},

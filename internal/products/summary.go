@@ -21,6 +21,8 @@ type SupportedProduct struct {
 	Aliases      []string `json:"aliases" validate:"required"`
 	Signals      []string `json:"signals" validate:"required"`
 	Capabilities []string `json:"capabilities" validate:"required"`
+	// Models are suggestions for an operator confirming the product.
+	Models []string `json:"models,omitempty"`
 }
 
 // Summary projects the same immutable catalog for the API and documentation.
@@ -32,7 +34,7 @@ func (c *Catalog) Summary() Summary {
 	for i := range defs {
 		d := &defs[i]
 		row := SupportedProduct{ID: d.ID, Name: d.Name, Kind: d.Kind, Manufacturer: d.Manufacturer,
-			Aliases: append([]string{}, d.Aliases...),
+			Aliases: append([]string{}, d.Aliases...), Models: slices.Clone(d.Models),
 			Signals: make([]string, 0, len(d.Rules)), Capabilities: []string{}}
 		for _, rule := range d.Rules {
 			row.Signals = append(row.Signals, rule.Signal)
