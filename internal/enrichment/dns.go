@@ -3,11 +3,13 @@
 package enrichment
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -125,8 +127,8 @@ func (e *DNSEnricher) EnrichHosts(ctx context.Context, hosts []*db.Host) {
 // ptrName returns the name in the PTR record of the host's address, or "" when
 // the address has none.
 //
-// When the address has several PTR records, the one with the host's name
-// counts: DNS returns them in varying order.
+// When the address has several PTR records, matchingName picks one, the same
+// whatever order DNS returns them in.
 //
 // The cached answer can be older than a hostname a scan just read from the PTR
 // record, so a cached answer that would replace or remove such a hostname is
@@ -149,17 +151,25 @@ func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (string, error
 }
 
 // matchingName returns the name that gives the hostname current, else the first
-// one, or "" without names.
+// in comparePTRNames order, or "" without names. It leaves names as it is: the
+// resolver shares the slice between concurrent callers.
 func matchingName(names []string, current string) string {
-	for _, name := range names {
+	if len(names) == 0 {
+		return ""
+	}
+	sorted := slices.SortedFunc(slices.Values(names), comparePTRNames)
+	for _, name := range sorted {
 		if StripMDNSSuffix(name) == current {
 			return name
 		}
 	}
-	if len(names) == 0 {
-		return ""
-	}
-	return names[0]
+	return sorted[0]
+}
+
+// comparePTRNames orders names without regard to case, as DNS does. Names that
+// differ only in case are ordered by their bytes.
+func comparePTRNames(a, b string) int {
+	return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
 }
 
 // ptrHostname returns the host's hostname if it came from a PTR record.
