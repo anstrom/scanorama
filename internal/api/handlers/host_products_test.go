@@ -18,6 +18,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 type hostProductReadFunc func([]uuid.UUID) (map[uuid.UUID]db.HostProducts, error)
@@ -107,4 +108,32 @@ func TestHostProductSummariesUnavailable(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{
 		"kind": "device", "product_id": "local-device", "name": "local-device", "model": "Custom",
 	}}, read())
+}
+
+func TestHostProductInferredSummary(t *testing.T) {
+	catalog, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	brand, automatic, declined, exact := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	page := hostProductPage{
+		items: map[uuid.UUID]db.HostProducts{
+			brand:    {ConfirmedID: "devialet"},
+			declined: {Declined: true},
+			exact:    {ConfirmedID: "devialet", Model: "Phantom Ultimate 108 dB"},
+		},
+		catalog: func() *products.Catalog { return catalog },
+	}
+	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "Phantom108dB-ABC123.lan"}}}
+	want := HostProductSummary{
+		ProductID: "devialet", Kind: "device", Name: "Devialet", Manufacturer: "Devialet",
+		Model: "Phantom 108 dB", ModelSource: "ptr",
+	}
+	assert.Equal(t, []HostProductSummary{want}, page.forHost(automatic, &in))
+	assert.Equal(t, []HostProductSummary{want}, page.forHost(brand, &in))
+	assert.Equal(t, []HostProductSummary{}, page.forHost(declined, &in))
+	want.Model, want.ModelSource = "Phantom Ultimate 108 dB", ""
+	assert.Equal(t, []HostProductSummary{want}, page.forHost(exact, &in))
+	page.catalog = func() *products.Catalog { return nil }
+	assert.Equal(t, []HostProductSummary{}, page.forHost(automatic, &in))
+	assert.Equal(t, []HostProductSummary{{ProductID: "devialet", Kind: "device", Name: "devialet"}},
+		page.forHost(brand, &in))
 }

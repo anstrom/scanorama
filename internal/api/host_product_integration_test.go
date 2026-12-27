@@ -8,11 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestHostProductModelRoundTrip(t *testing.T) {
+func newHostProductAPI(t *testing.T) *identityAPI {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
 	}
@@ -24,17 +27,26 @@ func TestHostProductModelRoundTrip(t *testing.T) {
 	database := newScratchDatabase(t)
 	srv, err := New(cfg, database)
 	require.NoError(t, err)
-	a := identityAPI{database: database, srv: srv}
+	return &identityAPI{database: database, srv: srv}
+}
+
+func (a *identityAPI) requestProductJSON(t *testing.T, method, path string, body any) map[string]any {
+	t.Helper()
+	w := a.serve(method, path, identityTestKey, body)
+	require.Equal(t, http.StatusOK, w.Code, "%s %s: %s", method, path, w.Body.String())
+	var result map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&result))
+	return result
+}
+
+func TestHostProductModelRoundTrip(t *testing.T) {
+	a := newHostProductAPI(t)
 	host := a.addHost(t, "192.0.2.21")
 	a.addPort(t, host, "open", "GitLab", "17.8.2", time.Now().Add(-time.Hour))
 	path := "/hosts/" + host.String()
 	request := func(method, url string, body any) map[string]any {
 		t.Helper()
-		w := a.serve(method, url, identityTestKey, body)
-		require.Equal(t, http.StatusOK, w.Code, "%s %s: %s", method, url, w.Body.String())
-		var result map[string]any
-		require.NoError(t, json.NewDecoder(w.Body).Decode(&result))
-		return result
+		return a.requestProductJSON(t, method, url, body)
 	}
 
 	const suggested = "Phantom I 108 dB"
@@ -82,4 +94,208 @@ func TestHostProductModelRoundTrip(t *testing.T) {
 		require.Len(t, rows, 1)
 		assert.Equal(t, want, rows[0].(map[string]any)["products"])
 	}
+}
+
+const inferredPhantomModel = "Phantom 108 dB"
+
+func devialetSummaries(model, source string) []any {
+	return namedDeviceSummary("devialet", "Devialet", model, source)
+}
+
+func namedDeviceSummary(id, brand, model, source string) []any {
+	product := map[string]any{
+		"kind": "device", "product_id": id, "name": brand, "manufacturer": brand,
+	}
+	if model != "" {
+		product["model"] = model
+	}
+	if source != "" {
+		product["model_source"] = source
+	}
+	return []any{product}
+}
+
+func (a *identityAPI) listedHostProducts(t *testing.T) map[string]any {
+	t.Helper()
+	rows, ok := a.requestProductJSON(t, http.MethodGet, "/hosts", nil)["data"].([]any)
+	require.True(t, ok, "the hosts list should contain an array of hosts")
+	listed := make(map[string]any, len(rows))
+	for _, row := range rows {
+		h := row.(map[string]any)
+		listed[h["id"].(string)] = h["products"]
+	}
+	return listed
+}
+
+func TestHostProductInferredFromStoredNames(t *testing.T) {
+	a := newHostProductAPI(t)
+	const (
+		speaker    = "pHaNtOm108dB-TEST123.example.test."
+		router     = "Ubiquiti-UDM-Pro.example.test"
+		switchName = "USW-Flex.example.test"
+	)
+	type certificateNames struct {
+		commonName     string
+		sans, verified []string
+	}
+	cases := []struct {
+		name, ip, mdns, hostname, hostnameSource, dnsType, dnsName string
+		cert                                                       *certificateNames
+		want                                                       []any
+	}{
+		{
+			name: "mDNS name", ip: "192.0.2.30", mdns: "Phantom108dB-TEST456.local",
+			want: devialetSummaries(inferredPhantomModel, "mdns"),
+		},
+		{
+			name: "PTR record", ip: "192.0.2.31", dnsType: "PTR", dnsName: speaker,
+			want: devialetSummaries(inferredPhantomModel, "ptr"),
+		},
+		{
+			name: "PTR hostname", ip: "192.0.2.32",
+			hostname: speaker, hostnameSource: "ptr", want: devialetSummaries(inferredPhantomModel, "ptr"),
+		},
+		{
+			name: "mDNS hostname", ip: "192.0.2.33",
+			hostname: speaker, hostnameSource: "mdns", want: devialetSummaries(inferredPhantomModel, "mdns"),
+		},
+		{name: "manual hostname", ip: "192.0.2.34", hostname: speaker, hostnameSource: "manual"},
+		{name: "DNS record other than PTR", ip: "192.0.2.35", dnsType: "CNAME", dnsName: speaker},
+		{name: "different sound level", ip: "192.0.2.36", mdns: "Phantom98dB-TEST456.local"},
+		{name: "domain contains model", ip: "192.0.2.37", mdns: "printer.Phantom108dB-TEST456.local"},
+		{
+			name: "another brand from mDNS", ip: "192.0.2.40", mdns: "UDM-Pro.local",
+			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "UDM-Pro", "mdns"),
+		},
+		{
+			name: "brand and model from PTR", ip: "192.0.2.41", dnsType: "PTR", dnsName: router,
+			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "UDM-Pro", "ptr"),
+		},
+		{
+			name: "verified certificate CN with unverified SAN", ip: "192.0.2.42",
+			cert: &certificateNames{commonName: router, sans: []string{switchName}, verified: []string{router}},
+			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "UDM-Pro", "cert"),
+		},
+		{
+			name: "verified certificate SAN with unverified CN", ip: "192.0.2.43",
+			cert: &certificateNames{commonName: router, sans: []string{switchName}, verified: []string{switchName}},
+			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "USW-Flex", "cert"),
+		},
+		{
+			name: "unverified certificate names", ip: "192.0.2.44",
+			cert: &certificateNames{commonName: router, sans: []string{switchName}, verified: []string{}},
+		},
+		{
+			name: "PTR conflicts with mDNS and certificate", ip: "192.0.2.45",
+			mdns: "UDM-Pro.local", dnsType: "PTR", dnsName: switchName,
+			cert: &certificateNames{commonName: router, verified: []string{router}},
+		},
+		{
+			name: "certificate conflicts with mDNS and PTR", ip: "192.0.2.46",
+			mdns: "UDM-Pro.local", dnsType: "PTR", dnsName: router,
+			cert: &certificateNames{commonName: switchName, verified: []string{switchName}},
+		},
+		{
+			name: "numbered Ubiquiti switch name", ip: "192.0.2.47", mdns: "USW-Flex-2.local",
+			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "USW-Flex", "mdns"),
+		},
+	}
+	hosts := make([]uuid.UUID, len(cases))
+	for i, tc := range cases {
+		hosts[i] = a.addHost(t, tc.ip)
+		a.exec(t, `UPDATE hosts
+			SET mdns_name = NULLIF($2, ''), hostname = NULLIF($3, ''), hostname_source = NULLIF($4, '')
+			WHERE id = $1`, hosts[i], tc.mdns, tc.hostname, tc.hostnameSource)
+		if tc.dnsType != "" {
+			a.exec(t, `INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, $2, $3)`,
+				hosts[i], tc.dnsType, tc.dnsName)
+		}
+		if tc.cert != nil {
+			a.exec(t, `INSERT INTO certificates (host_id, port, subject_cn, sans, dns_names, dns_checked_at, not_after)
+				VALUES ($1, 443, $2, $3, $4, NOW(), NOW() + INTERVAL '1 day')`,
+				hosts[i], tc.cert.commonName, pq.Array(tc.cert.sans), pq.Array(tc.cert.verified))
+		}
+	}
+
+	listed := a.listedHostProducts(t)
+	require.Len(t, listed, len(cases))
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hostID := hosts[i].String()
+			path := "/hosts/" + hostID
+			want := tc.want
+			if want == nil {
+				want = []any{}
+			}
+			assert.Equal(t, want, listed[hostID])
+			assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, path, nil)["products"])
+			assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
+		})
+	}
+}
+
+func TestHostProductInferredModelRespectsOperatorAnswer(t *testing.T) {
+	a := newHostProductAPI(t)
+	host := a.addHost(t, "192.0.2.38")
+	path := "/hosts/" + host.String()
+	assertSummary := func(t *testing.T, want []any) {
+		t.Helper()
+		assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, path, nil)["products"])
+		assert.Equal(t, want, a.listedHostProducts(t)[host.String()])
+	}
+	saveAnswer := func(t *testing.T, body map[string]string) map[string]any {
+		t.Helper()
+		return a.requestProductJSON(t, http.MethodPut, path+"/product", body)
+	}
+	assertAnswer := func(t *testing.T, want map[string]any) {
+		t.Helper()
+		assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, path+"/products", nil)["user_product"])
+	}
+	rename := func(name string) {
+		t.Helper()
+		a.exec(t, `UPDATE hosts SET mdns_name = $2 WHERE id = $1`, host, name)
+	}
+
+	brand := saveAnswer(t, map[string]string{
+		"status": "confirmed", "product_id": "devialet", "reason": "From the speaker label",
+	})
+	assert.NotContains(t, brand, "model")
+	assertSummary(t, devialetSummaries("", ""))
+	rename("Phantom108dB-TEST789.local")
+	inferred := devialetSummaries(inferredPhantomModel, "mdns")
+	assertSummary(t, inferred)
+	assertAnswer(t, brand)
+
+	rename("living-room.local")
+	assertSummary(t, devialetSummaries("", ""))
+	assertAnswer(t, brand)
+	rename("Phantom108dB-TEST012.local")
+	assertSummary(t, inferred)
+
+	const exactModel = "Phantom I 108 dB"
+	exact := saveAnswer(t, map[string]string{"status": "confirmed", "product_id": "devialet", "model": exactModel})
+	assertSummary(t, devialetSummaries(exactModel, ""))
+	assertAnswer(t, exact)
+	rename("living-room.local")
+	assertSummary(t, devialetSummaries(exactModel, ""))
+	assertAnswer(t, exact)
+	rename("Phantom108dB-TEST345.local")
+
+	other := saveAnswer(t, map[string]string{"status": "confirmed", "product_id": "wiim-pro"})
+	assertSummary(t, []any{map[string]any{
+		"kind": "device", "product_id": "wiim-pro", "name": "WiiM Pro", "manufacturer": "WiiM",
+	}})
+	assertAnswer(t, other)
+
+	for _, status := range []string{"unknown", "none"} {
+		t.Run(status, func(t *testing.T) {
+			override := saveAnswer(t, map[string]string{"status": status})
+			assertSummary(t, []any{})
+			assertAnswer(t, override)
+		})
+	}
+	w := a.serve(http.MethodDelete, path+"/product", identityTestKey, nil)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	assertSummary(t, inferred)
+	assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
 }

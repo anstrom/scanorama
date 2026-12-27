@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"context"
+	"sync"
 
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // HostProductSummary intentionally excludes evidence, versions and operator notes.
@@ -16,6 +18,8 @@ type HostProductSummary struct {
 	Name         string `json:"name" validate:"required"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 	Model        string `json:"model,omitempty"`
+	// ModelSource is present only when the model was inferred from a name.
+	ModelSource string `json:"model_source,omitempty" enums:"mdns,ptr,cert"`
 }
 
 type hostProductReader interface {
@@ -33,15 +37,20 @@ func (h *HostHandler) WithHostProducts(reader hostProductReader, catalog *Produc
 	return h
 }
 
-// hostWithProducts keeps single-host reads and mutation responses consistent.
-func (h *HostHandler) hostWithProducts(ctx context.Context, host *db.Host) HostResponse {
-	resp := h.hostToResponse(host)
-	summaries := h.loadHostProducts(ctx, []*db.Host{host})
-	resp.Products = append(resp.Products, summaries[host.ID]...)
-	return resp
+type hostProductPage struct {
+	items   map[uuid.UUID]db.HostProducts
+	catalog func() *products.Catalog
 }
 
-func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) map[uuid.UUID][]HostProductSummary {
+// singleHostProducts keeps single-host reads and mutation responses consistent.
+func (h *HostHandler) singleHostProducts(
+	ctx context.Context, host *db.Host, inputs *services.IdentityInputs,
+) []HostProductSummary {
+	summaries := h.loadHostProducts(ctx, []*db.Host{host})
+	return summaries.forHost(host.ID, inputs)
+}
+
+func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) *hostProductPage {
 	loader := h.productSummaries
 	if loader == nil || len(hosts) == 0 {
 		return nil
@@ -58,37 +67,29 @@ func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) ma
 		h.logger.WarnContext(ctx, "failed to load host products", "error", err)
 		return nil
 	}
-	var catalog *products.Catalog
-	for _, item := range items {
-		if item.ConfirmedID != "" {
-			catalog, err = loader.catalog.Catalog()
-			if err != nil {
-				h.logger.WarnContext(ctx, "product catalog unavailable")
-			}
-			break
+	return &hostProductPage{items: items, catalog: sync.OnceValue(func() *products.Catalog {
+		catalog, err := loader.catalog.Catalog()
+		if err != nil {
+			h.logger.WarnContext(ctx, "product catalog unavailable")
+			return nil
 		}
-	}
-	out := make(map[uuid.UUID][]HostProductSummary, len(items))
-	for id, item := range items {
-		out[id] = productSummaries(item, catalog)
-	}
-	return out
+		return catalog
+	})}
 }
 
-func productSummaries(item db.HostProducts, catalog *products.Catalog) []HostProductSummary {
+func (page *hostProductPage) forHost(id uuid.UUID, inputs *services.IdentityInputs) []HostProductSummary {
+	if page == nil {
+		return []HostProductSummary{}
+	}
+	item := page.items[id]
 	out := make([]HostProductSummary, 0, len(item.Current)+1)
-	if id := item.ConfirmedID; id != "" {
-		device := HostProductSummary{ProductID: id, Kind: "device", Name: id, Model: item.Model}
-		if catalog != nil {
-			if p, ok := catalog.FindProduct(id); ok {
-				device.Name, device.Manufacturer = p.Name, p.Manufacturer
-			}
-		}
+	device := page.device(item, inputs)
+	if device.ProductID != "" {
 		out = append(out, device)
 	}
 	for i := range item.Current {
 		p := &item.Current[i]
-		if p.ID == item.ConfirmedID {
+		if p.ID == device.ProductID {
 			continue
 		}
 		out = append(out, HostProductSummary{
@@ -96,4 +97,31 @@ func productSummaries(item db.HostProducts, catalog *products.Catalog) []HostPro
 		})
 	}
 	return out
+}
+
+// A specific operator model takes precedence. A brand-only answer can
+// still be refined from the current names without changing the saved answer.
+func (page *hostProductPage) device(item db.HostProducts, inputs *services.IdentityInputs) HostProductSummary {
+	if item.Declined {
+		return HostProductSummary{}
+	}
+	id, model := item.ConfirmedID, item.Model
+	var source services.Source
+	catalog := page.catalog()
+	if catalog != nil && model == "" {
+		match, from := inputs.DetectDeviceModel(catalog)
+		if id == "" || id == match.ProductID {
+			id, model, source = match.ProductID, match.Model, from
+		}
+	}
+	if id == "" {
+		return HostProductSummary{}
+	}
+	device := HostProductSummary{ProductID: id, Kind: "device", Name: id, Model: model, ModelSource: string(source)}
+	if catalog != nil {
+		if p, ok := catalog.FindProduct(id); ok {
+			device.Name, device.Manufacturer = p.Name, p.Manufacturer
+		}
+	}
+	return device
 }

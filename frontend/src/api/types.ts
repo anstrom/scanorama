@@ -4623,6 +4623,11 @@ export interface components {
             kind: "device" | "hardware" | "os" | "software";
             manufacturer?: string;
             model?: string;
+            /**
+             * @description ModelSource is present only when the model was inferred from a name.
+             * @enum {string}
+             */
+            model_source?: "mdns" | "ptr" | "cert";
             name: string;
             product_id: string;
         };
@@ -6028,7 +6033,7 @@ export interface components {
             id: string;
             kind: string;
             manufacturer: string;
-            /** @description Models are suggestions for an operator confirming the product. */
+            /** @description Models support name-based recognition and manual confirmation. */
             models?: string[];
             name: string;
             signals: string[];
