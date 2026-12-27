@@ -129,16 +129,20 @@ func TestMergeHosts_KeepsTargetAddress(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			database := newHostScratchDB(t)
-			repo := NewHostRepository(database)
 			target, source := uuid.New(), uuid.New()
 			const ip = "192.0.2.51"
-			_, err := database.ExecContext(ctx, `
-				INSERT INTO hosts (id, ip_address, status, last_seen, ip_vacated)
-				VALUES ($1, $2, $3, $4, FALSE), ($5, '192.0.2.52', $6, $7, $8)`,
-				target, ip, tc.targetStatus, tc.targetSeen, source, tc.sourceStatus, tc.sourceSeen, tc.vacated)
-			require.NoError(t, err)
-			_, err = repo.MergeHosts(ctx, target, source)
+			// Only the old schema allows a missing last_seen. In those cases
+			// the stored bound ties the other host's sighting after backfill.
+			database := migratedTestDB(t, "094", func(database *DB) {
+				_, err := database.ExecContext(ctx, `
+					INSERT INTO hosts (id, ip_address, status, last_seen, ip_vacated, last_unobserved_seen_at)
+					VALUES ($1, $2, $3, $4, FALSE, COALESCE($4::timestamptz, $7::timestamptz)),
+					       ($5, '192.0.2.52', $6, $7, $8, COALESCE($7::timestamptz, $4::timestamptz))`,
+					target, ip, tc.targetStatus, tc.targetSeen, source, tc.sourceStatus, tc.sourceSeen, tc.vacated)
+				require.NoError(t, err)
+			})
+			repo := NewHostRepository(database)
+			_, err := repo.MergeHosts(ctx, target, source)
 			require.NoError(t, err)
 			host, err := repo.GetHost(ctx, target)
 			require.NoError(t, err)
