@@ -228,7 +228,7 @@ func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager
 	s.activity = apihandlers.NewActivityPublisher(s.websocket, s.logger).WithWebhooks(s.webhookPublisher())
 	if s.discoveryEngine != nil && s.database != nil {
 		// Scheduled discoveries run on the engine, outside the scan queue.
-		s.activity.WithDiscoveryDiffs(s.deps.discoveryRepo)
+		s.activity.WithDiscoveries(s.deps.discoveryRepo)
 		s.discoveryEngine.SetJobObserver(s.activity)
 	}
 	if s.scanQueue != nil {

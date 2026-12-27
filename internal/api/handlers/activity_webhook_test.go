@@ -142,6 +142,7 @@ func TestActivityPublisher_WebhookEvents(t *testing.T) {
 			event: services.EventDiscoveryCompleted,
 			fire: func(t *testing.T, p *ActivityPublisher) {
 				store := mocks.NewMockDiscoveryStore(gomock.NewController(t))
+				expectRunningRow(store)
 				store.EXPECT().GetDiscoveryDiff(gomock.Any(), activityDiscID).Return(discoveryDiff(1, 0, 2), nil)
 				p.JobFinished(newActivityDiscoveryJob(store, 7), nil)
 			},
@@ -233,7 +234,9 @@ func TestActivityPublisher_WebhookFailedJobs(t *testing.T) {
 
 	jobErr := fmt.Errorf("nmap exited with status 1")
 	p.JobFinished(newActivityScanJob(nil, jobErr), jobErr)
-	p.JobFinished(newActivityDiscoveryJob(mocks.NewMockDiscoveryStore(ctrl), 0), jobErr)
+	store := mocks.NewMockDiscoveryStore(ctrl)
+	expectRunningRow(store)
+	p.JobFinished(newActivityDiscoveryJob(store, 0), jobErr)
 
 	require.Equal(t, []string{services.EventScanCompleted, services.EventDiscoveryCompleted}, w.types())
 	assert.Equal(t, "failed", w.events[0].Payload.(*ScanUpdateMessage).Status)
@@ -288,6 +291,11 @@ func TestHostStatusWebhookEvent(t *testing.T) {
 // fakeDiffs is a discoveryDiffReader returning a fixed diff.
 type fakeDiffs struct{ diff *db.DiscoveryDiff }
 
+func (fakeDiffs) GetDiscoveryJob(context.Context, uuid.UUID) (*db.DiscoveryJob, error) {
+	// Still running, so the run's own outcome is announced.
+	return &db.DiscoveryJob{Status: db.DiscoveryJobStatusRunning}, nil
+}
+
 func (f fakeDiffs) GetDiscoveryDiff(context.Context, uuid.UUID) (*db.DiscoveryDiff, error) {
 	return f.diff, nil
 }
@@ -304,7 +312,7 @@ func engineDiscoveryJob(status string, hosts int) *db.DiscoveryJob {
 func TestActivityPublisher_EngineDiscoveryLifecycle(t *testing.T) {
 	b := &recordingBroadcaster{}
 	w := &recordingWebhooks{}
-	p := newSyncPublisher(b).WithWebhooks(w).WithDiscoveryDiffs(fakeDiffs{discoveryDiff(3, 1, 0)})
+	p := newSyncPublisher(b).WithWebhooks(w).WithDiscoveries(fakeDiffs{discoveryDiff(3, 1, 0)})
 
 	p.DiscoveryStarted(engineDiscoveryJob(db.DiscoveryJobStatusRunning, 0))
 	p.DiscoveryFinished(engineDiscoveryJob(db.DiscoveryJobStatusCompleted, 9), nil)

@@ -8,6 +8,7 @@ package handlers
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
@@ -53,16 +55,17 @@ type WebhookPublisher interface {
 //
 // With WithWebhooks, the same events go to webhook subscribers: scan.started
 // when a scan starts, scan.completed and discovery.completed when a job
-// ends (Status says whether it completed or failed), and host.online or
+// ends (Status says whether it completed or failed; a stopped discovery is
+// failed, as in its row), and host.online or
 // host.offline when a host's status changes. The payload is the WebSocket
 // message for the event.
 type ActivityPublisher struct {
 	ws       activityBroadcaster
 	webhooks WebhookPublisher
-	// diffs reads the diff of discoveries the engine reports (see
-	// DiscoveryFinished); queue jobs carry their own store.
-	diffs  discoveryDiffReader
-	logger *slog.Logger
+	// discoveries reads the row and diff of discoveries the engine reports
+	// (see DiscoveryFinished); queue jobs carry their own store.
+	discoveries discoveryReader
+	logger      *slog.Logger
 	// spawn runs slow work off the queue's worker goroutine; tests make it synchronous.
 	spawn func(func())
 }
@@ -81,9 +84,9 @@ var (
 	_ discovery.JobObserver = (*ActivityPublisher)(nil)
 )
 
-// WithDiscoveryDiffs sets where DiscoveryFinished reads a discovery's diff.
-func (p *ActivityPublisher) WithDiscoveryDiffs(d discoveryDiffReader) *ActivityPublisher {
-	p.diffs = d
+// WithDiscoveries sets where DiscoveryFinished reads a discovery's row and diff.
+func (p *ActivityPublisher) WithDiscoveries(d discoveryReader) *ActivityPublisher {
+	p.discoveries = d
 	return p
 }
 
@@ -128,6 +131,10 @@ func (p *ActivityPublisher) ScanWaiting(scanID, target string) {
 // JobStarted implements scanning.JobObserver.
 func (p *ActivityPublisher) JobStarted(job scanning.Job) {
 	if j, ok := job.(*discoveryJob); ok {
+		// Stopped while it waited: it will not run, only JobFinished reports it.
+		if j.cancelCtx.Err() != nil {
+			return
+		}
 		p.logErr(p.ws.BroadcastDiscoveryUpdate(&DiscoveryUpdateMessage{
 			JobID: j.jobID.String(), Network: j.network, Status: db.DiscoveryJobStatusRunning,
 		}))
@@ -181,33 +188,58 @@ func scanFinished(j scanResulter, err error) *ScanUpdateMessage {
 	return msg
 }
 
-// discoveryDiffReader reads a discovery job's diff.
-type discoveryDiffReader interface {
+// discoveryReader reads a discovery job and its diff.
+type discoveryReader interface {
+	GetDiscoveryJob(ctx context.Context, id uuid.UUID) (*db.DiscoveryJob, error)
 	GetDiscoveryDiff(ctx context.Context, jobID uuid.UUID) (*db.DiscoveryDiff, error)
 }
 
 // discoveryFinished builds the completed or failed update for a discovery
-// job. A completed update carries the job's diff counts; if the diff cannot
-// be read (or diffs is nil) the update is still sent, without them.
+// job. The job's row has the last word, so that the update and the webhook
+// agree with it: a job a user stopped is failed there however its run ended.
+// err and hostsFound, what the run itself reported, are used when the row
+// cannot be read (or reader is nil) or is still running. It returns nil for a
+// job that has been deleted. A completed update carries the job's diff counts;
+// if the diff cannot be read the update is still sent, without them.
 func (p *ActivityPublisher) discoveryFinished(
-	jobID uuid.UUID, network string, hostsFound int, diffs discoveryDiffReader, err error,
+	jobID uuid.UUID, network string, hostsFound int, reader discoveryReader, err error,
 ) *DiscoveryUpdateMessage {
-	msg := &DiscoveryUpdateMessage{JobID: jobID.String(), Network: network}
+	ctx, cancel := context.WithTimeout(context.Background(), activityDiffTimeout)
+	defer cancel()
+
+	msg := &DiscoveryUpdateMessage{JobID: jobID.String(), Network: network, Status: db.DiscoveryJobStatusCompleted}
 	if err != nil {
-		msg.Status = db.DiscoveryJobStatusFailed
-		msg.Error = err.Error()
-		return msg
+		msg.Status, msg.Error = db.DiscoveryJobStatusFailed, err.Error()
+		if stderrors.Is(err, errDiscoveryStoppedByUser) {
+			msg.Error = discoveryStoppedByUser
+		}
 	}
-	msg.Status = db.DiscoveryJobStatusCompleted
-	msg.Progress = progressComplete
-	msg.HostsFound = hostsFound
-	if diffs == nil {
+	if reader != nil {
+		job, rowErr := reader.GetDiscoveryJob(ctx, jobID)
+		switch {
+		case apierrors.IsNotFound(rowErr):
+			return nil
+		case rowErr != nil:
+			p.logger.Warn("Could not read discovery job for activity update", "job_id", jobID, "error", rowErr)
+		case job.Status == db.DiscoveryJobStatusFailed:
+			msg.Status = job.Status
+			if reason := stringValue(job.ErrorMessage); reason != "" {
+				msg.Error = reason
+			}
+		case job.Status == db.DiscoveryJobStatusCompleted:
+			msg.Status, msg.Error, hostsFound = job.Status, "", job.HostsDiscovered
+		}
+	}
+	if msg.Status != db.DiscoveryJobStatusCompleted {
 		return msg
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), activityDiffTimeout)
-	defer cancel()
-	diff, diffErr := diffs.GetDiscoveryDiff(ctx, jobID)
+	msg.Progress = progressComplete
+	msg.HostsFound = hostsFound
+	if reader == nil {
+		return msg
+	}
+	diff, diffErr := reader.GetDiscoveryDiff(ctx, jobID)
 	if diffErr != nil {
 		p.logger.Warn("Could not read discovery diff for activity update",
 			"job_id", jobID, "error", diffErr)
@@ -220,8 +252,11 @@ func (p *ActivityPublisher) discoveryFinished(
 }
 
 // publishDiscoveryFinished sends a discovery's final update to the feed and
-// to discovery.completed subscribers.
+// to discovery.completed subscribers. A nil msg sends nothing.
 func (p *ActivityPublisher) publishDiscoveryFinished(msg *DiscoveryUpdateMessage) {
+	if msg == nil {
+		return
+	}
 	p.logErr(p.ws.BroadcastDiscoveryUpdate(msg))
 	p.publishWebhook(services.EventDiscoveryCompleted, msg)
 }
@@ -241,7 +276,7 @@ func (p *ActivityPublisher) DiscoveryFinished(job *db.DiscoveryJob, err error) {
 		err = fmt.Errorf("discovery failed")
 	}
 	p.publishDiscoveryFinished(
-		p.discoveryFinished(job.ID, job.Network.String(), job.HostsDiscovered, p.diffs, err))
+		p.discoveryFinished(job.ID, job.Network.String(), job.HostsDiscovered, p.discoveries, err))
 }
 
 // PublishHostStatusChange broadcasts a host status transition reported by

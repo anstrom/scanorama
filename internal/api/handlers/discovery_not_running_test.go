@@ -14,6 +14,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api/handlers/mocks"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // A queued job that was stopped before a worker took it, with nothing left to
@@ -38,6 +39,6 @@ func TestDiscoveryJobExecute_JobNoLongerRunning(t *testing.T) {
 		cleanup:   func() {},
 	}
 
-	assert.NoError(t, job.Execute(context.Background()))
+	assert.ErrorIs(t, job.Execute(context.Background()), scanning.ErrScanStopped)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

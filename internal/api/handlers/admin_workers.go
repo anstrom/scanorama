@@ -25,6 +25,7 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	var discoveriesCompleted int64
 	var totalFailed int64
 	var totalStopped int64
+	var discoveriesStopped int64
 	var queueSize int
 	var avgJobDuration time.Duration
 
@@ -35,6 +36,7 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		discoveriesCompleted = stats.DiscoveriesCompleted
 		totalFailed = stats.TotalFailed
 		totalStopped = stats.TotalStopped
+		discoveriesStopped = stats.DiscoveriesStopped
 		avgJobDuration = stats.AvgJobDuration()
 
 		snaps := h.scanQueue.Snapshot()
@@ -90,7 +92,7 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		Workers:        workers,
 		Summary: map[string]interface{}{
 			"total_scans_completed":     totalProcessed - discoveriesCompleted,
-			"total_scans_stopped":       totalStopped,
+			"total_scans_stopped":       totalStopped - discoveriesStopped,
 			"total_discovery_completed": discoveriesCompleted,
 			"overall_error_rate":        overallErrorRate,
 		},
@@ -118,7 +120,7 @@ func workerInfoFromSnapshot(snap *scanning.WorkerSnapshot) WorkerInfo {
 			"scans_completed":     int(snap.JobsDone - snap.DiscoveriesDone),
 			"discovery_completed": int(snap.DiscoveriesDone),
 			"errors":              int(snap.JobsFailed),
-			"scans_stopped":       int(snap.JobsStopped),
+			"scans_stopped":       int(snap.JobsStopped - snap.DiscoveriesStopped),
 		},
 	}
 

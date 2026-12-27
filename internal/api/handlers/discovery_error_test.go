@@ -18,6 +18,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // A failed discovery job's reason is returned as last_error by
@@ -127,7 +128,7 @@ func TestDiscoveryJob_ExecuteAfterUserStopLeavesRow(t *testing.T) {
 		cleanup:   func() {},
 	}
 
-	require.NoError(t, job.Execute(context.Background()))
+	require.ErrorIs(t, job.Execute(context.Background()), scanning.ErrScanStopped)
 }
 
 // StopDiscovery ends the row before it cancels the run, and leaves the run

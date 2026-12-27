@@ -90,8 +90,15 @@ func newActivityScanJob(result *scanning.ScanResult, err error) *scanning.ScanJo
 func newActivityDiscoveryJob(store DiscoveryStore, hostsFound int) *discoveryJob {
 	return &discoveryJob{
 		id: activityDiscID.String(), jobID: activityDiscID, network: "192.168.1.0/24",
-		database: store, hostsFound: hostsFound,
+		database: store, hostsFound: hostsFound, cancelCtx: context.Background(),
 	}
+}
+
+// expectRunningRow makes the publisher read a row the run has not ended, so
+// that it announces the run's own outcome.
+func expectRunningRow(store *mocks.MockDiscoveryStore) {
+	store.EXPECT().GetDiscoveryJob(gomock.Any(), activityDiscID).AnyTimes().Return(
+		&db.DiscoveryJob{Status: db.DiscoveryJobStatusRunning}, nil)
 }
 
 func discoveryDiff(newHosts, goneHosts, changed int) *db.DiscoveryDiff {
@@ -131,6 +138,7 @@ func TestActivityPublisher_ScanLifecycle(t *testing.T) {
 func TestActivityPublisher_DiscoveryCompletedWithDiff(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mocks.NewMockDiscoveryStore(ctrl)
+	expectRunningRow(store)
 	store.EXPECT().GetDiscoveryDiff(gomock.Any(), activityDiscID).Return(discoveryDiff(2, 1, 4), nil)
 
 	b := &recordingBroadcaster{}
@@ -153,6 +161,7 @@ func TestActivityPublisher_DiscoveryCompletedWithDiff(t *testing.T) {
 func TestActivityPublisher_DiscoveryDiffErrorStillPublishes(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mocks.NewMockDiscoveryStore(ctrl)
+	expectRunningRow(store)
 	store.EXPECT().GetDiscoveryDiff(gomock.Any(), activityDiscID).Return(nil, fmt.Errorf("db down"))
 
 	b := &recordingBroadcaster{}
@@ -167,7 +176,9 @@ func TestActivityPublisher_DiscoveryDiffErrorStillPublishes(t *testing.T) {
 func TestActivityPublisher_DiscoveryFailed(t *testing.T) {
 	ctrl := gomock.NewController(t) // no diff is read for a failed job
 	b := &recordingBroadcaster{}
-	job := newActivityDiscoveryJob(mocks.NewMockDiscoveryStore(ctrl), 0)
+	store := mocks.NewMockDiscoveryStore(ctrl)
+	expectRunningRow(store)
+	job := newActivityDiscoveryJob(store, 0)
 	newSyncPublisher(b).JobFinished(job, fmt.Errorf("context canceled"))
 
 	require.Len(t, b.discoveries, 1)
@@ -242,6 +253,7 @@ func (*otherJob) Execute(context.Context) error { return nil }
 func TestActivityPublisher_DiscoveryFinishedOffWorker(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mocks.NewMockDiscoveryStore(ctrl)
+	expectRunningRow(store)
 	store.EXPECT().GetDiscoveryDiff(gomock.Any(), activityDiscID).Return(discoveryDiff(0, 0, 0), nil)
 
 	b := &recordingBroadcaster{}
@@ -381,6 +393,7 @@ func buildActivityFixture(t *testing.T) []WebSocketMessage {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	store := mocks.NewMockDiscoveryStore(ctrl)
+	expectRunningRow(store)
 	store.EXPECT().GetDiscoveryDiff(gomock.Any(), activityDiscID).Return(discoveryDiff(2, 1, 0), nil)
 
 	b := &recordingBroadcaster{}

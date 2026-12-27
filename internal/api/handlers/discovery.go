@@ -109,6 +109,13 @@ func (h *DiscoveryHandler) WithScanQueue(q *scanning.ScanQueue) *DiscoveryHandle
 	return h
 }
 
+// What Execute returns for a run whose job was ended by someone else. Both wrap
+// scanning.ErrScanStopped, so the queue counts a stop and not a failure.
+var (
+	errDiscoveryStoppedByUser = fmt.Errorf("%w: %s", scanning.ErrScanStopped, discoveryStoppedByUser)
+	errDiscoveryEnded         = fmt.Errorf("%w: discovery job is no longer running", scanning.ErrScanStopped)
+)
+
 // discoveryJob implements scanning.Job for nmap host-discovery operations.
 // It is created by StartDiscovery and submitted to the shared ScanQueue so
 // that discovery work appears alongside scan work in the admin worker view.
@@ -137,9 +144,17 @@ func (j *discoveryJob) Type() string { return scanning.JobTypeDiscovery }
 func (j *discoveryJob) Target() string { return j.network }
 
 // Execute implements scanning.Job. It runs the nmap discovery scan, updates
-// the DB on completion or failure, and calls cleanup when done.
+// the DB on completion or failure, and calls cleanup when done. A run whose
+// job a user stopped, or that otherwise is no longer running, returns an error
+// that wraps scanning.ErrScanStopped and leaves the row alone.
 func (j *discoveryJob) Execute(workerCtx context.Context) error {
 	defer j.cleanup()
+
+	// Stopped while it waited in the queue: probe nothing.
+	if j.cancelCtx.Err() != nil {
+		j.logger.Info("Discovery job stopped by user before its run", "job_id", j.jobID)
+		return errDiscoveryStoppedByUser
+	}
 
 	// Derive a context that honors both worker shutdown and per-job stop.
 	ctx, cancel := context.WithCancel(workerCtx)
@@ -163,18 +178,22 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 	// sweep returns its partial results without an error).
 	if j.cancelCtx.Err() != nil {
 		j.logger.Info("Discovery job stopped by user", "job_id", j.jobID)
-		return nil
+		return errDiscoveryStoppedByUser
 	}
 	// Stopped or deleted before the run began, with nothing yet to cancel.
 	if stderrors.Is(err, discovery.ErrJobNotRunning) {
 		j.logger.Info("Discovery job ended before its run began", "job_id", j.jobID)
-		return nil
+		return errDiscoveryEnded
 	}
 
 	dbCtx := context.Background()
 	if err != nil {
 		j.logger.Error("Discovery execution failed", "job_id", j.jobID, "error", err)
 		if stopErr := j.database.StopDiscoveryJob(dbCtx, j.jobID, err.Error()); stopErr != nil {
+			// A stop can end the row before it cancels the run.
+			if apierrors.IsNotFound(stopErr) {
+				return errDiscoveryEnded
+			}
 			j.logger.Error("Failed to mark discovery job as failed",
 				"job_id", j.jobID, "error", stopErr)
 		}
@@ -190,7 +209,12 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 		HostsDiscovered: &hostsFound,
 		HostsResponsive: &hostsFound,
 		Unprivileged:    &summary.Unprivileged,
+		OnlyIfRunning:   true,
 	}); updateErr != nil {
+		if apierrors.IsNotFound(updateErr) {
+			j.logger.Info("Discovery job ended before its results were recorded", "job_id", j.jobID)
+			return errDiscoveryEnded
+		}
 		j.logger.Error("Failed to mark discovery job as completed",
 			"job_id", j.jobID, "error", updateErr)
 		return updateErr
@@ -601,7 +625,8 @@ func (h *DiscoveryHandler) submitDiscoveryJob(ctx context.Context, djob *discove
 	if h.scanQueue == nil {
 		// Fallback: no queue configured, run in an unbounded goroutine.
 		go func() {
-			if err := djob.Execute(djob.cancelCtx); err != nil {
+			err := djob.Execute(djob.cancelCtx)
+			if err != nil && !stderrors.Is(err, scanning.ErrScanStopped) {
 				h.logger.Error("Discovery goroutine failed", "job_id", djob.jobID, "error", err)
 			}
 		}()
