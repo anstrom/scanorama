@@ -178,22 +178,90 @@ func TestRemoteScanWrite_HoldsAKnownHostWhenTheScanHasNoTime(t *testing.T) {
 	assert.JSONEq(t, before, hostRow(t, database, upID), "a host is not marked down by a scan without a time")
 }
 
-// A scan run here still updates status while keeping a later sighting.
-func TestScanWrite_AScanRunHereIsNotHeldByNewerState(t *testing.T) {
+// Unlike a remote report, a local result for the same owner can still
+// contribute its observation and ports after a newer status change or miss.
+func TestScanWrite_KeepsNewerState(t *testing.T) {
+	database := migratedTestDB(t, "", nil)
+	repo := NewHostRepository(database)
+	// nmap reports whole seconds. A change a fraction of a second later
+	// must still win, even when both times fall in the same second.
+	answer := remoteSeenAt
+	later := answer.Add(250 * time.Millisecond)
+	earlier := answer.Add(-time.Minute)
+	for _, tc := range []struct {
+		name, status string
+		changed      time.Time
+		missed       *time.Time
+		untimed      bool
+	}{
+		{"found down since", HostStatusDown, later, nil, false},
+		{"marked gone since", HostStatusGone, later, &later, false},
+		{"gone before, missed again since", HostStatusGone, earlier, &later, false},
+		{"still up, missed since", HostStatusUp, earlier, &later, false},
+		{"untimed, down", HostStatusDown, earlier, nil, true},
+		{"untimed, gone", HostStatusGone, earlier, &earlier, true},
+		{"untimed, still up with misses", HostStatusUp, earlier, &earlier, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			id, ip := seedHostKnownAt(t, database, tc.status)
+			misses := 0
+			if tc.missed != nil {
+				misses = 2
+			}
+			_, err := database.ExecContext(ctx, `
+				UPDATE hosts SET status_changed_at = $2, last_timeout_at = $3, timeout_count = $4
+				WHERE id = $1`, id, tc.changed, tc.missed, misses)
+			require.NoError(t, err)
+			snapshot, err := repo.ScanSnapshot(ctx)
+			require.NoError(t, err)
+			scan := repo.ForScan(snapshot, id)
+			probe, wantSeen := answer, answer
+			if tc.untimed {
+				probe = time.Time{}
+				wantSeen = time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+			}
+			host, err := scan.UpsertForScan(ctx, ip, HostStatusUp, "", "", probe)
+			require.NoError(t, err)
+			assert.Equal(t, id, host.ID)
+			assert.Equal(t, tc.status, host.Status)
+			assert.True(t, host.LastSeen.Equal(wantSeen), "last seen %s", host.LastSeen)
+
+			stored, err := repo.GetHost(ctx, id)
+			require.NoError(t, err)
+			require.NotNil(t, stored.StatusChangedAt)
+			assert.True(t, stored.StatusChangedAt.Equal(tc.changed))
+			assert.Nil(t, stored.PreviousStatus)
+			assert.Equal(t, misses, stored.TimeoutCount)
+			var events int
+			require.NoError(t, database.GetContext(ctx, &events,
+				`SELECT COUNT(*) FROM host_status_events WHERE host_id = $1`, id))
+			assert.Zero(t, events, "a late answer creates no status history")
+		})
+	}
+}
+
+func TestScanWrite_FreshAnswerEndsMisses(t *testing.T) {
 	database := migratedTestDB(t, "", nil)
 	ctx := t.Context()
-	id, ip := seedHostKnownAt(t, database, HostStatusDown,
-		`UPDATE hosts SET last_seen = '2026-03-02', status_changed_at = '2026-03-02' WHERE id = $1`)
+	id, ip := seedHostKnownAt(t, database, HostStatusGone,
+		`UPDATE hosts SET timeout_count = 3, last_timeout_at = '2026-02-28' WHERE id = $1`)
 	repo := NewHostRepository(database)
 	snapshot, err := repo.ScanSnapshot(ctx)
 	require.NoError(t, err)
-
-	host, err := repo.ForScan(snapshot, uuid.Nil).UpsertForScan(ctx, ip, HostStatusUp, "", "", remoteSeenAt)
-
+	host, err := repo.ForScan(snapshot, id).UpsertForScan(ctx, ip, HostStatusUp, "", "", remoteSeenAt)
 	require.NoError(t, err)
-	assert.Equal(t, id, host.ID)
 	assert.Equal(t, HostStatusUp, host.Status)
-	assert.True(t, host.LastSeen.Equal(time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)), "last seen %s", host.LastSeen)
+	stored, err := repo.GetHost(ctx, id)
+	require.NoError(t, err)
+	assert.Zero(t, stored.TimeoutCount)
+	assert.True(t, stored.LastSeen.Equal(remoteSeenAt))
+	require.NotNil(t, stored.PreviousStatus)
+	assert.Equal(t, HostStatusGone, *stored.PreviousStatus)
+	var events int
+	require.NoError(t, database.GetContext(ctx, &events, `
+		SELECT COUNT(*) FROM host_status_events WHERE host_id = $1 AND from_status = 'gone' AND to_status = 'up'`, id))
+	assert.Equal(t, 1, events)
 }
 
 // Writing ports is never a sighting, regardless of where the scan ran.
