@@ -8,10 +8,10 @@ import { formatJobDuration, formatRelativeTime } from "../../lib/utils";
 interface WorkerInfo {
   id: string;
   status: string;
-  start_time?: string;
   current_job?: {
     type?: string;
     target?: string;
+    start_time?: string;
   } | null;
 }
 
@@ -38,6 +38,7 @@ export function WorkersCard() {
     typeof payload?.avg_job_duration === "number"
       ? payload.avg_job_duration
       : 0;
+  const queueSize = payload?.queue_size;
 
   return (
     <div className="bg-surface rounded-lg border border-border overflow-hidden">
@@ -45,9 +46,10 @@ export function WorkersCard() {
       <div className="px-4 py-3 border-b border-border flex items-center gap-2">
         <Activity className="h-4 w-4 text-text-muted" />
         <span className="text-xs font-medium text-text-primary">Workers</span>
-        {!isLoading && workers.length > 0 && (
+        {!isLoading && (workers.length > 0 || typeof queueSize === "number") && (
           <span className="ml-auto text-[10px] text-text-muted">
             {workers.length} worker{workers.length !== 1 ? "s" : ""}
+            {typeof queueSize === "number" && ` · ${queueSize} queued`}
             {avgJobDuration > 0 &&
               ` · avg job ${formatJobDuration(avgJobDuration)}`}
           </span>
@@ -59,7 +61,7 @@ export function WorkersCard() {
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b border-border">
-              {["ID", "Status", "Task", "Started"].map((col) => (
+              {["ID", "Status", "Task", "Task started"].map((col) => (
                 <th
                   key={col}
                   className="text-left px-4 py-2 text-[10px] uppercase tracking-wide text-text-muted font-medium"
@@ -111,8 +113,8 @@ export function WorkersCard() {
                     {workerTaskDescription(worker)}
                   </td>
                   <td className="px-4 py-3 text-text-muted whitespace-nowrap">
-                    {worker.start_time
-                      ? formatRelativeTime(worker.start_time)
+                    {worker.status !== "idle" && worker.current_job?.start_time
+                      ? formatRelativeTime(worker.current_job.start_time)
                       : "—"}
                   </td>
                 </tr>
