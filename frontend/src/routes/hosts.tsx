@@ -464,7 +464,7 @@ export function HostsPage() {
               label="Coverage"
               icon={ListChecks}
               pressed={showCoverage}
-              title="Show how many hosts lack a name, OS, device type or MAC address"
+              title="Show what is known and missing for each host"
               onClick={() => void updateSearch({ view: showCoverage ? undefined : "coverage" })}
             />
 

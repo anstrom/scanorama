@@ -19,6 +19,36 @@ export const MISSING_DATA = [
   condition: FilterCondition;
 }[];
 
+/** How old a port scan may be before the coverage view's preset selects it. */
+export const PORT_SCAN_PRESET_DAYS = 7;
+
+/** Gaps in what scans have found; count reads each one from the coverage response. */
+export const SCAN_GAPS: readonly {
+  label: string;
+  name: string;
+  condition: FilterCondition;
+  count: (c: Coverage) => number | undefined;
+}[] = [
+  {
+    label: "Never scanned",
+    name: "Never port-scanned",
+    condition: missing("ports"),
+    count: (c) => c.missing?.ports,
+  },
+  {
+    label: `Not in ${PORT_SCAN_PRESET_DAYS} days`,
+    name: `Not port-scanned in ${PORT_SCAN_PRESET_DAYS} days`,
+    condition: { field: "port_scan_age_days", cmp: "gt", value: String(PORT_SCAN_PRESET_DAYS) },
+    count: (c) => c.not_port_scanned_7d,
+  },
+  {
+    label: "Unknown services",
+    name: "Unidentified services",
+    condition: missing("services"),
+    count: (c) => c.missing?.services,
+  },
+];
+
 /** The bands of the API's score distribution; scores are whole numbers. */
 export const SCORE_BANDS = [
   { key: "0_25", label: "0–24", condition: { field: "knowledge_score", cmp: "lt", value: "25" } },

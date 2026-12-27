@@ -52,6 +52,20 @@ describe("CoveragePanel", () => {
     expect(screen.getByRole("button", { name: "Missing MAC address: 0 of 120 hosts" })).toBeDisabled();
   });
 
+  it("counts the gaps in scans and services, and filters to them", async () => {
+    mockCoverage.mockReturnValue(result({
+      data: { total: 120, missing: { ports: 5, services: 11 }, not_port_scanned_7d: 17 },
+    }));
+    const onFilter = renderPanel();
+    expect(screen.getByRole("button", { name: "Never port-scanned: 5 of 120 hosts" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Unidentified services: 11 of 120 hosts" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Not port-scanned in 7 days: 17 of 120 hosts" }));
+    expect(onFilter).toHaveBeenCalledWith({
+      op: "AND",
+      conditions: [{ field: "port_scan_age_days", cmp: "gt", value: "7" }],
+    });
+  });
+
   it("filters to the hosts behind a count", async () => {
     const onFilter = renderPanel();
     await userEvent.click(screen.getByRole("button", { name: /^Missing Name/ }));
