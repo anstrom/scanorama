@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,6 +21,103 @@ import (
 )
 
 const oidcRedirect = "https://scanorama.test/api/v1/auth/oidc/callback"
+
+const oidcMarker = "oidc-response-marker"
+
+func TestOIDCSecurity_CallbackLogsStepWithoutProviderData(t *testing.T) {
+	const tokenError = `{"error":"invalid_grant","error_description":"` + oidcMarker + `"}`
+	const unknownError = `{"error":"` + oidcMarker + `"}`
+	for _, tc := range []struct {
+		step, path   string
+		status       int
+		body, detail string
+		claims       map[string]any
+	}{
+		{"key fetch", oidctest.KeysPath, http.StatusServiceUnavailable, oidcMarker, "", nil},
+		{"key fetch", oidctest.KeysPath, http.StatusOK, oidcMarker, "", nil},
+		{"token exchange", oidctest.TokenPath, http.StatusBadRequest, tokenError, "invalid_grant", nil},
+		{"token exchange", oidctest.TokenPath, http.StatusBadRequest, unknownError, "unknown_error", nil},
+		{"token exchange", oidctest.TokenPath, http.StatusOK, oidcMarker, "", nil},
+		{"verification", "", 0, "", "", map[string]any{"iss": oidcMarker}},
+		{"claims", "", 0, "", "", map[string]any{"name": []string{oidcMarker}}},
+		{"role mapping", "", 0, "", "", map[string]any{"roles": []string{oidcMarker}}},
+	} {
+		t.Run(tc.step+" "+http.StatusText(tc.status)+" "+tc.detail, func(t *testing.T) {
+			p := oidctest.New(t)
+			if tc.path != "" {
+				p.Responses = map[string]http.HandlerFunc{
+					tc.path: func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(tc.status)
+						_, _ = w.Write([]byte(tc.body))
+					},
+				}
+			}
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			o, err := auth.NewOIDC(auth.OIDCSettings{
+				Issuer: p.Issuer(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
+				RedirectURL: oidcRedirect,
+			}, logger)
+			require.NoError(t, err)
+			f := &oidcFixture{handler: NewOIDCHandler(o, &mockOIDCSessions{}, logger)}
+			authURL, cookie := f.start(t, "")
+			code, state := p.Authorize(t, authURL, oidctest.TokenOptions{Claims: tc.claims})
+			w := f.callback(t, callbackQuery(code, state), cookie)
+			if tc.step == "role mapping" {
+				assert.Equal(t, http.StatusForbidden, w.Code)
+			} else {
+				assert.Equal(t, http.StatusBadGateway, w.Code)
+				assert.Contains(t, logs.String(), "OIDC sign-in could not be verified")
+			}
+			assert.Contains(t, logs.String(), p.Issuer())
+			assert.Contains(t, logs.String(), tc.step)
+			if tc.status != 0 {
+				assert.Contains(t, logs.String(), fmt.Sprintf("HTTP %d", tc.status))
+			}
+			if tc.detail != "" {
+				assert.Contains(t, logs.String(), tc.detail)
+			}
+			assert.NotContains(t, logs.String(), oidcMarker)
+			assert.NotContains(t, w.Body.String(), oidcMarker)
+		})
+	}
+}
+
+type failedOIDCFlow struct{}
+
+func (failedOIDCFlow) Issuer() string { return "https://example.com" }
+
+func (failedOIDCFlow) BeginLogin(context.Context, bool) (authURL, stateCookie string, err error) {
+	return "", "", fmt.Errorf("%w: %s", auth.ErrOIDCNotReady, oidcMarker)
+}
+
+func (failedOIDCFlow) FinishLogin(context.Context, string, string, string) (*auth.OIDCLogin, error) {
+	return nil, fmt.Errorf("%w: %s", auth.ErrOIDCInvalidToken, oidcMarker)
+}
+
+func TestOIDCSecurity_HandlerWarningsOmitFlowErrorText(t *testing.T) {
+	var logs bytes.Buffer
+	h := NewOIDCHandler(failedOIDCFlow{}, &mockOIDCSessions{}, slog.New(slog.NewTextHandler(&logs, nil)))
+	for _, tc := range []struct {
+		handler       http.HandlerFunc
+		message, step string
+		status        int
+	}{
+		{h.Login, "OIDC sign-in could not start", "provider unavailable", http.StatusServiceUnavailable},
+		{h.Callback, "OIDC sign-in could not be verified", "verification", http.StatusBadGateway},
+	} {
+		logs.Reset()
+		w := httptest.NewRecorder()
+		tc.handler(w, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
+		assert.Equal(t, tc.status, w.Code)
+		assert.Contains(t, logs.String(), tc.message)
+		assert.Contains(t, logs.String(), tc.step)
+		assert.Contains(t, logs.String(), failedOIDCFlow{}.Issuer())
+		assert.NotContains(t, logs.String(), oidcMarker)
+		assert.NotContains(t, w.Body.String(), oidcMarker)
+	}
+}
 
 type mockOIDCSessions struct {
 	created []auth.OIDCIdentity
@@ -241,9 +341,9 @@ func TestOIDCHandler_CallbackFailures(t *testing.T) {
 		{"provider access_denied", func(t *testing.T, f *oidcFixture) *httptest.ResponseRecorder {
 			return f.callback(t, "error=access_denied&error_description=nope")
 		}, http.StatusForbidden, "denied access"},
-		{"provider error code is escaped", func(t *testing.T, f *oidcFixture) *httptest.ResponseRecorder {
-			return f.callback(t, url.Values{"error": {"<script>x</script>"}}.Encode())
-		}, http.StatusBadRequest, "&lt;script&gt;"},
+		{"provider error code", func(t *testing.T, f *oidcFixture) *httptest.ResponseRecorder {
+			return f.callback(t, "error=server_error")
+		}, http.StatusBadRequest, "(server_error)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -259,6 +359,17 @@ func TestOIDCHandler_CallbackFailures(t *testing.T) {
 	}
 }
 
+func TestOIDCSecurity_ProviderErrorOmitsUnrecognizedText(t *testing.T) {
+	var logs bytes.Buffer
+	f := &oidcFixture{handler: NewOIDCHandler(failedOIDCFlow{}, nil, slog.New(slog.NewTextHandler(&logs, nil)))}
+	w := f.callback(t, url.Values{"error": {"<script>" + oidcMarker + "</script>"}}.Encode())
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "The sign-in provider reported an error")
+	assert.NotContains(t, w.Body.String(), "<script>")
+	assert.NotContains(t, w.Body.String(), oidcMarker)
+	assert.NotContains(t, logs.String(), oidcMarker)
+}
+
 func TestOIDCHandler_CallbackSessionStoreError(t *testing.T) {
 	f := newOIDCFixture(t)
 	for err, status := range map[error]int{
@@ -271,6 +382,28 @@ func TestOIDCHandler_CallbackSessionStoreError(t *testing.T) {
 		code, st := f.provider.Authorize(t, authURL, adminClaims())
 		w := f.callback(t, callbackQuery(code, st), state)
 		assert.Equal(t, status, w.Code, err)
+	}
+}
+
+func TestOIDCSecurity_SessionLogsOmitSubjectAndStoreDetails(t *testing.T) {
+	f := newOIDCFixture(t)
+	var logs bytes.Buffer
+	f.handler = NewOIDCHandler(f.handler.flow, f.sessions, slog.New(slog.NewTextHandler(&logs, nil)))
+	for _, err := range []error{nil, errors.New(oidcMarker)} {
+		f.sessions.err = err
+		authURL, cookie := f.start(t, "")
+		opts := adminClaims()
+		opts.Claims["oid"] = oidcMarker
+		code, state := f.provider.Authorize(t, authURL, opts)
+		w := f.callback(t, callbackQuery(code, state), cookie)
+		if err == nil {
+			assert.Equal(t, http.StatusFound, w.Code)
+		} else {
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
+		}
+		assert.Contains(t, logs.String(), f.provider.Issuer())
+		assert.NotContains(t, logs.String(), oidcMarker)
+		logs.Reset()
 	}
 }
 

@@ -30,6 +30,7 @@ const (
 
 // OIDCFlow runs the provider side of an OIDC sign-in (implemented by auth.OIDC).
 type OIDCFlow interface {
+	Issuer() string
 	BeginLogin(ctx context.Context, remember bool) (authURL, stateCookie string, err error)
 	FinishLogin(ctx context.Context, stateCookie, state, code string) (*auth.OIDCLogin, error)
 }
@@ -53,6 +54,9 @@ type OIDCHandler struct {
 // NewOIDCHandler creates an OIDCHandler. A nil flow means OIDC sign-in is
 // not configured: both endpoints answer 404.
 func NewOIDCHandler(flow OIDCFlow, sessions OIDCSessionCreator, logger *slog.Logger) *OIDCHandler {
+	if flow != nil {
+		logger = logger.With("issuer", flow.Issuer())
+	}
 	return &OIDCHandler{
 		flow:            flow,
 		sessions:        sessions,
@@ -95,7 +99,7 @@ func (h *OIDCHandler) Login(w http.ResponseWriter, r *http.Request) {
 	remember := r.URL.Query().Get("remember") == "true"
 	authURL, state, err := h.flow.BeginLogin(r.Context(), remember)
 	if err != nil {
-		h.logger.Warn("OIDC sign-in could not start", "error", err)
+		h.logger.Warn("OIDC sign-in could not start", "step", auth.OIDCDiagnostic(err))
 		writeOIDCPage(w, http.StatusServiceUnavailable,
 			"The sign-in provider is not reachable right now. Try again shortly, or sign in with an API key.")
 		return
@@ -159,7 +163,9 @@ func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	token, expiresAt, err := h.sessions.LoginOIDC(r.Context(), login.Identity, ttl)
 	if err != nil {
-		if logRequestFailure(r.Context(), h.logger, err, "OIDC session could not be created") {
+		const message = "OIDC session could not be created"
+		if clientCanceled(r.Context(), err) {
+			h.logger.DebugContext(r.Context(), message, "step", "session creation canceled")
 			w.WriteHeader(statusClientClosedRequest)
 			return
 		}
@@ -167,13 +173,12 @@ func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, auth.ErrSessionsUnavailable) || errors.Is(err, auth.ErrStoreUnavailable) {
 			status = http.StatusServiceUnavailable
 		}
+		h.logger.ErrorContext(r.Context(), message, "status", status)
 		writeOIDCPage(w, status, "Signed in, but the session could not be stored. Try again.")
 		return
 	}
 	h.endReplacedSession(r)
-	h.logger.Info("Web UI sign-in through OIDC",
-		"subject", login.Identity.Subject, "role", login.Identity.Role,
-		"request_id", getRequestIDFromContext(r.Context()))
+	h.logger.Info("Web UI sign-in through OIDC")
 
 	cookie := sessionCookie(r, token) //nolint:gosec // G124: Secure is forced to true on the next line
 	// Sign-in through OIDC only runs over https (see oidcLoginCookie).
@@ -188,6 +193,7 @@ func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OIDCHandler) providerError(w http.ResponseWriter, code string) {
+	code = auth.OIDCErrorCode(code)
 	h.logger.Warn("OIDC provider returned an error", "error_code", code)
 	if code == "access_denied" {
 		writeOIDCPage(w, http.StatusForbidden,
@@ -198,13 +204,14 @@ func (h *OIDCHandler) providerError(w http.ResponseWriter, code string) {
 }
 
 func (h *OIDCHandler) loginError(w http.ResponseWriter, err error) {
+	logger := h.logger.With("step", auth.OIDCDiagnostic(err))
 	switch {
 	case errors.Is(err, auth.ErrOIDCBadState):
-		h.logger.Warn("OIDC callback with invalid or expired state")
+		logger.Warn("OIDC callback with invalid or expired state")
 		writeOIDCPage(w, http.StatusBadRequest,
 			"This sign-in expired or was started in another browser. Start it again.")
 	case errors.Is(err, auth.ErrOIDCNoRole):
-		h.logger.Warn("OIDC sign-in without a Scanorama role")
+		logger.Warn("OIDC sign-in without a Scanorama role")
 		writeOIDCPage(w, http.StatusForbidden,
 			"Your account has no Scanorama role. Ask an administrator to assign you "+
 				"Scanorama.Admin, Scanorama.Operator or Scanorama.Reader.")
@@ -212,7 +219,7 @@ func (h *OIDCHandler) loginError(w http.ResponseWriter, err error) {
 		writeOIDCPage(w, http.StatusServiceUnavailable,
 			"The sign-in provider is not reachable right now. Try again shortly, or sign in with an API key.")
 	default:
-		h.logger.Warn("OIDC sign-in could not be verified", "error", err)
+		logger.Warn("OIDC sign-in could not be verified")
 		writeOIDCPage(w, http.StatusBadGateway, "The sign-in could not be verified. Try again.")
 	}
 }
@@ -224,7 +231,7 @@ func (h *OIDCHandler) endReplacedSession(r *http.Request) {
 		return
 	}
 	if err := h.sessions.Logout(r.Context(), c.Value); err != nil {
-		h.logger.Warn("Could not end the replaced web UI session", "error", err)
+		h.logger.Warn("Could not end the replaced web UI session")
 	}
 }
 
