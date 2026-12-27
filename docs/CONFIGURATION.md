@@ -542,7 +542,7 @@ Controls log level, format, and output destination. Scanorama does not rotate it
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
-| Level | `level` | string | `info` | Minimum log level: `debug`, `info`, `warn`, `error`. Messages without a `level` field, such as those of the daemon process and the scheduler, are always written. The log page in the web UI shows API server messages of every level. |
+| Level | `level` | string | `info` | Minimum log level: `debug`, `info`, `warn`, `error`. Scheduler messages follow it too: `error` is a scheduled run that failed, `warn` one that was skipped because of an overlap or a missing network, or that could not cover everything, `info` the start and result of each run, and `debug` each host scan. Messages without a `level` field, such as those of the daemon process, are always written. The log page in the web UI shows API server messages of every level. |
 | Format | `format` | string | `text` | Log output format: `text` (human-readable) or `json` (structured). |
 | Output | `output` | string | `stdout` | Where `api` and `daemon start` log: `stdout`, `stderr`, or an absolute file path. `stdout` and `stderr` are recognized in any case, and an empty value means `stdout`. For a file named like a stream, write `./stderr` or `./stdout`; `--log-file` reads its value the same way. Other commands log to stderr. |
 
