@@ -165,9 +165,24 @@ type apiScanResult struct {
 func runProfilesCommand(cmd *cobra.Command, operation string, fn func(*APIClient, io.Writer) error) {
 	client := mustCreateAPIClient()
 	if err := fn(client, cmd.OutOrStdout()); err != nil {
-		reportCommandError(cmd.ErrOrStderr(), operation, err)
+		reportCommandError(cmd.ErrOrStderr(), operation, printableProfileError(err))
 		os.Exit(1)
 	}
+}
+
+// printableProfileError applies the terminal security fix to error details
+// while preserving the API status hints and any context such as a scan ID.
+func printableProfileError(err error) error {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		if prefix, ok := strings.CutSuffix(err.Error(), apiErr.Error()); ok {
+			detail := *apiErr
+			detail.Message = printable(detail.Message)
+			detail.RequestID = printable(detail.RequestID)
+			return fmt.Errorf("%s%w", printable(prefix), &detail)
+		}
+	}
+	return errors.New(printable(err.Error()))
 }
 
 func runProfilesList(cmd *cobra.Command, _ []string) {
@@ -216,7 +231,7 @@ func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dry
 		return err
 	}
 	if err := validateIP(target); err != nil {
-		return fmt.Errorf("invalid target IP '%s': %w", target, err)
+		return fmt.Errorf("invalid target IP '%s': %w", printable(target), printableProfileError(err))
 	}
 	profile, err := findProfile(client, nameOrID)
 	if err != nil {
@@ -227,16 +242,17 @@ func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dry
 		return nil
 	}
 
-	outf(out, "Testing profile '%s' against target '%s'...\n", profile.Name, target)
+	name := printable(profile.Name)
+	outf(out, "Testing profile '%s' against target '%s'...\n", name, printable(target))
 	outln(out, strings.Repeat("-", profileDetailSeparator))
 	outf(out, "  Scan type: %s\n  Ports: %s\n  Timing: %s\n\n",
-		profile.ScanType, profile.Ports, profile.Timing.Template)
+		printable(profile.ScanType), printable(profile.Ports), printable(profile.Timing.Template))
 
 	scanID, err := startProfileTestScan(client, profile, target)
 	if err != nil {
 		return err
 	}
-	outf(out, "Scan %s started; waiting for it to finish...\n", scanID)
+	outf(out, "Scan %s started; waiting for it to finish...\n", printable(scanID))
 
 	if err := waitForScan(client, scanID, wait); err != nil {
 		return err
@@ -247,7 +263,7 @@ func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dry
 		return err
 	}
 	displayScanResults(out, results)
-	outf(out, "\nProfile '%s' test completed\n", profile.Name)
+	outf(out, "\nProfile '%s' test completed\n", name)
 	return nil
 }
 
@@ -271,7 +287,7 @@ func createAndStartScan(client *APIClient, body map[string]interface{}) (string,
 		return "", err
 	}
 	if _, err := client.Post(scansEndpoint+"/"+url.PathEscape(scan.ID)+"/start", nil); err != nil {
-		return "", fmt.Errorf("scan %s was created but could not be started: %w", scan.ID, err)
+		return "", fmt.Errorf("scan %s was created but could not be started: %w", printable(scan.ID), err)
 	}
 	return scan.ID, nil
 }
@@ -310,7 +326,7 @@ type scanFailedError struct {
 }
 
 func (e *scanFailedError) Error() string {
-	return fmt.Sprintf("scan %s failed: %s", e.scanID, e.reason)
+	return fmt.Sprintf("scan %s failed: %s", printable(e.scanID), printable(e.reason))
 }
 
 // waitForScan polls the scan until it completes, fails, or wait.timeout passes.
@@ -342,7 +358,7 @@ func waitForScanUntil(client *APIClient, scanID string, deadline time.Time, wait
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("scan %s is still %s after %s; it keeps running on the server (see Scans in the web UI)",
-				scanID, scan.Status, wait.timeout)
+				printable(scanID), printable(scan.Status), wait.timeout)
 		}
 		time.Sleep(wait.interval)
 	}
@@ -403,7 +419,7 @@ func findProfile(client *APIClient, nameOrID string) (*apiProfile, error) {
 	}
 	switch len(matches) {
 	case 0:
-		return nil, errors.New("profile '" + nameOrID + "' not found")
+		return nil, errors.New("profile '" + printable(nameOrID) + "' not found")
 	case 1:
 		return matches[0], nil
 	default:
@@ -412,7 +428,7 @@ func findProfile(client *APIClient, nameOrID string) (*apiProfile, error) {
 			ids[i] = m.ID
 		}
 		return nil, fmt.Errorf("%d profiles are named '%s'; use an ID: %s",
-			len(matches), nameOrID, printable(strings.Join(ids, ", ")))
+			len(matches), printable(nameOrID), printable(strings.Join(ids, ", ")))
 	}
 }
 
@@ -430,17 +446,17 @@ func displayProfiles(out io.Writer, profiles []apiProfile) {
 		profile := &profiles[i]
 		osFamily := "Any"
 		if len(profile.OSFamily) > 0 {
-			osFamily = truncateText(strings.Join(profile.OSFamily, ","), maxOSFamilyDisplayLen)
+			osFamily = truncateText(printable(strings.Join(profile.OSFamily, ",")), maxOSFamilyDisplayLen)
 		}
 		builtIn := "No"
 		if profile.BuiltIn {
 			builtIn = "Yes"
 		}
 		outf(out, "%-20s %-12s %-15s %-40s %s\n",
-			profile.Name,
-			profile.ScanType,
+			printable(profile.Name),
+			printable(profile.ScanType),
 			osFamily,
-			truncateText(profile.Description, maxDescriptionDisplayLen),
+			truncateText(printable(profile.Description), maxDescriptionDisplayLen),
 			builtIn)
 	}
 
@@ -544,6 +560,7 @@ func displayPortList(out io.Writer, ports string) {
 }
 
 func displayTestConfiguration(out io.Writer, profile *apiProfile, target string) {
+	target = printable(target)
 	outf(out, "Test Configuration for Profile: %s\n", printable(profile.Name))
 	outln(out, strings.Repeat("=", profileDetailSeparator))
 	outf(out, "Target: %s\n", target)
@@ -572,7 +589,7 @@ func displayScanResults(out io.Writer, results *apiScanResults) {
 	outf(out, "\n%-16s %-10s %-10s %s\n", "Host", "Port", "State", "Service")
 	for i := range results.Results {
 		r := &results.Results[i]
-		outf(out, "%-16s %-10s %-10s %s\n",
-			r.HostIP, fmt.Sprintf("%d/%s", r.Port, r.Protocol), r.State, r.Service)
+		port := fmt.Sprintf("%d/%s", r.Port, printable(r.Protocol))
+		outf(out, "%-16s %-10s %-10s %s\n", printable(r.HostIP), port, printable(r.State), printable(r.Service))
 	}
 }
