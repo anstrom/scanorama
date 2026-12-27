@@ -16,4 +16,12 @@ export const HOST_COLUMNS: ColumnDef[] = [
   { key: "tags", label: "Tags" },
   { key: "last_seen", label: "Last Seen" },
   { key: "scans", label: "Scans" },
+  { key: "score", label: "Score", defaultVisible: false },
+  { key: "portScan", label: "Port scanned", defaultVisible: false },
 ];
+
+/** Columns hidden by default that are shown while the list is sorted by them. */
+export const SORTED_COLUMNS: Partial<Record<string, string>> = {
+  knowledge_score: "score",
+  last_port_scan: "portScan",
+};

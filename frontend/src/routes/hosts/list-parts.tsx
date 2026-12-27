@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import { Skeleton } from "../../components";
 import { Td } from "../../components/data-table";
 import { tableStyles } from "../../lib/table-styles";
-import { cn } from "../../lib/utils";
+import { cn, formatRelativeTime } from "../../lib/utils";
 import { LOW_CONFIDENCE } from "./list-filters";
 import type { HostResponse } from "./types";
 
@@ -78,11 +78,11 @@ export function SkeletonRows({
               <Skeleton className="h-3 w-8" />
             </Td>
           )}
-          {colVis.scans && (
-            <Td>
+          {["scans", "score", "portScan"].map((key) => colVis[key] && (
+            <Td key={key}>
               <Skeleton className="h-3 w-8" />
             </Td>
-          )}
+          ))}
         </tr>
       ))}
     </>
@@ -125,6 +125,17 @@ export function ConfidenceCell({ host }: { host: HostResponse }) {
     );
   }
   return <span className="text-text-muted">—</span>;
+}
+
+/** When the host was last port-scanned; the title gives the number of ports. */
+export function PortScanCell({ host }: { host: HostResponse }) {
+  if (!host.last_port_scan_at) return <span className="text-text-muted">Never</span>;
+  const ports = host.last_port_scan_ports;
+  return (
+    <span title={ports ? `${ports.toLocaleString()} ${ports === 1 ? "port" : "ports"}` : undefined}>
+      {formatRelativeTime(host.last_port_scan_at)}
+    </span>
+  );
 }
 
 export function HostTags({ host, onFilter }: { host: HostResponse; onFilter: (tag: string) => void }) {

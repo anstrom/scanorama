@@ -693,6 +693,23 @@ describe("HostsPage", () => {
     expect(screen.getByText("120 ms/port")).toBeInTheDocument();
   });
 
+  it.each([
+    ["knowledge_score", "Score", "40"],
+    ["last_port_scan", "Port scanned", "Never"],
+  ])("shows the hidden column the list is sorted by: %s", async (sort, header, cell) => {
+    urlState.reset({ sort, order: "asc" });
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: { data: [{ ...mockHosts[0], knowledge_score: 40 }] },
+    }));
+    render(<HostsPage />);
+    expect(within(screen.getAllByRole("row")[1]).getByText(cell)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("columnheader", { name: header }));
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: sort, sort_order: "desc" }),
+    );
+  });
+
   it("sorts Avg RTT slowest first, then fastest first", async () => {
     render(<HostsPage />);
     for (const order of ["desc", "asc"]) {
