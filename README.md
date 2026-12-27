@@ -67,8 +67,9 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
   `comprehensive`, with optional service/version detection, plus **scan diffs** to see port changes
   between scans
 - **Smart Scan** — identifies knowledge gaps per host and queues targeted follow-up scans
-- **Remote scans** — `scanorama scan --local` runs nmap on the machine it is started on, such as a
-  laptop in a segment the server cannot reach, and sends the report to the server
+- **Remote scans and discovery** — `scanorama scan --local` and `scanorama discover --local` run
+  nmap on the machine they are started on, such as a laptop in a segment the server cannot reach,
+  and send the report to the server; a remote discovery brings the segment's MAC addresses
 - **Profiles & schedules** — cloneable scan profiles and cron-scheduled discovery or scan jobs run
   by a configurable concurrent worker pool
 

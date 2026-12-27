@@ -5,6 +5,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 const (
@@ -48,6 +51,7 @@ var (
 	discoverTimeout        int
 	discoverAdd            bool
 	discoverAddName        string
+	discoverLocal          bool
 )
 
 // discoverCmd represents the discover command.
@@ -67,12 +71,24 @@ exclusion of a registered network that overlaps the target (see
 
 Discovery runs on the Scanorama server; this command starts the job, waits
 for it and prints what it found. A configured network is discovered with its
-own discovery method.`,
+own discovery method.
+
+With --local the sweep runs on this machine instead, with its nmap, and the
+report is sent to the server, which stores it as a remote discovery. Use it
+on a machine in a network segment the server cannot reach: on its own
+segment nmap also reports the MAC address and vendor of each host, when it
+has raw sockets (run the command with sudo). That machine needs only this
+executable, nmap, the server's URL (SCANORAMA_SERVER_URL) and an API key.
+The server's exclusions still apply: they are read first and nmap skips
+them. A configured network is swept with its own method unless --method is
+given; the dns method only runs on the server.`,
 	Example: `  scanorama discover 192.168.1.0/24
   scanorama discover --configured-networks
   scanorama discover --network corp-lan
   scanorama discover 192.168.1.0/24 --add --name "corp-lan"
-  scanorama discover --all-networks --method arp`,
+  scanorama discover --all-networks --method arp
+  sudo -E scanorama discover --local 10.0.5.0/24 --method arp
+  sudo -E scanorama discover --local --all-networks`,
 	Args: func(cmd *cobra.Command, args []string) error {
 		// Count exclusive flags
 		flagCount := 0
@@ -123,6 +139,8 @@ func init() {
 	discoverCmd.Flags().BoolVar(&discoverAdd, "add", false, "Add the discovered network to configured networks")
 	discoverCmd.Flags().StringVar(&discoverAddName, "name", "",
 		"Name for the network when using --add (defaults to CIDR if not specified)")
+	discoverCmd.Flags().BoolVar(&discoverLocal, "local", false,
+		"Run the sweep with this machine's nmap and send its report to the server (a remote discovery)")
 
 	// Add flag descriptions
 	discoverCmd.Flags().Lookup("all-networks").Usage = "Discover the networks of this machine's interfaces " +
@@ -131,7 +149,7 @@ func init() {
 	discoverCmd.Flags().Lookup("network").Usage = "Discover specific configured network by name"
 	discoverCmd.Flags().Lookup("method").Usage = discoveryMethodUsage
 	discoverCmd.Flags().Lookup("timeout").Usage = "Base seconds to wait for a job, scaled up with the size " +
-		"of the network; the job keeps running on the server after that"
+		"of the network; the job keeps running on the server after that. Not used with --local"
 	discoverCmd.Flags().Lookup("add").Usage = "Add the discovered network to configured networks after discovery"
 	discoverCmd.Flags().Lookup("name").Usage = "Name for the network when using --add (defaults to CIDR)"
 
@@ -310,6 +328,9 @@ func runDiscovery(cmd *cobra.Command, args []string) {
 	if len(args) > 0 {
 		opts.CIDR = args[0]
 	}
+	if discoverLocal {
+		opts.Local = newLocalSweep(cmd.Context())
+	}
 
 	client := mustCreateAPIClient()
 	if err := discoverRun(client, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts, discoveryPollInterval); err != nil {
@@ -330,6 +351,9 @@ type discoverOptions struct {
 	TimeoutSeconds int
 	Add            bool
 	AddName        string
+	// Local, when set, sweeps with this machine's nmap instead of the
+	// server's and sends the server the report.
+	Local *localSweep
 }
 
 // discoveryTarget is one network to discover. A registered network is
@@ -338,6 +362,18 @@ type discoveryTarget struct {
 	CIDR      string
 	Name      string
 	NetworkID string
+	// Method is a registered network's own discovery method.
+	Method string
+	// Disabled is set for a registered network that has discovery disabled.
+	Disabled bool
+}
+
+// registeredTarget is the discovery target of a registered network.
+func registeredTarget(network *apiNetwork) discoveryTarget {
+	return discoveryTarget{
+		CIDR: network.CIDR, Name: network.Name, NetworkID: network.ID, Method: network.DiscoveryMethod,
+		Disabled: !network.IsActive,
+	}
 }
 
 // apiDiscoveryJob is the part of a discovery job the command reads.
@@ -350,13 +386,22 @@ type apiDiscoveryJob struct {
 }
 
 // discoverRun starts a discovery job on the server for each target network,
-// waits for it and prints what it found to out. One failing network does not
-// stop the others: its error goes to errOut, and the returned error reports
-// how many failed.
+// waits for it and prints what it found to out. With opts.Local each network
+// is swept from this machine instead and the server stores the report. One
+// failing network does not stop the others: its error goes to errOut, and
+// the returned error reports how many failed.
 func discoverRun(client *APIClient, out, errOut io.Writer, opts *discoverOptions, poll time.Duration) error {
+	// Refuse before --add registers a network for a sweep that cannot run.
+	if opts.Local != nil && opts.Method == db.DiscoveryMethodDNS {
+		return fmt.Errorf("the dns method only runs on the server: use ping, tcp, arp or icmp with --local")
+	}
 	targets, err := discoveryTargets(client, out, opts)
 	if err != nil {
 		return err
+	}
+	discover := func(target *discoveryTarget) error { return discoverOne(client, out, target, opts, poll) }
+	if opts.Local != nil {
+		discover = func(target *discoveryTarget) error { return discoverOneLocal(client, out, target, opts) }
 	}
 
 	failed := 0
@@ -364,7 +409,11 @@ func discoverRun(client *APIClient, out, errOut io.Writer, opts *discoverOptions
 		if len(targets) > 1 {
 			outf(out, "\n=== Discovering Network %d/%d: %s ===\n", i+1, len(targets), target.CIDR)
 		}
-		if err := discoverOne(client, out, &target, opts, poll); err != nil {
+		err := discover(&target)
+		if errors.Is(err, errDiscoveryInterrupted) {
+			return fmt.Errorf("interrupted during the sweep of %s; nothing of it was sent", target.CIDR)
+		}
+		if err != nil {
 			failed++
 			outf(errOut, "Error: discovery of %s failed: %v\n", target.CIDR, err)
 		}
@@ -375,6 +424,11 @@ func discoverRun(client *APIClient, out, errOut io.Writer, opts *discoverOptions
 
 	outln(out, "\nDiscovery complete!")
 	outln(out, "Use 'scanorama hosts' to view all discovered hosts")
+	if opts.Local != nil {
+		// The server may not reach what was found from here.
+		outln(out, "Use 'scanorama scan --local --targets <network>' to scan a network from this machine")
+		return nil
+	}
 	outln(out, "Use 'scanorama scan --live-hosts' to scan discovered hosts")
 	return nil
 }
@@ -395,7 +449,7 @@ func discoveryTargets(client *APIClient, out io.Writer, opts *discoverOptions) (
 		}
 		targets := make([]discoveryTarget, len(networks))
 		for i := range networks {
-			targets[i] = discoveryTarget{CIDR: networks[i].CIDR, Name: networks[i].Name, NetworkID: networks[i].ID}
+			targets[i] = registeredTarget(&networks[i])
 		}
 		return targets, nil
 
@@ -404,7 +458,7 @@ func discoveryTargets(client *APIClient, out io.Writer, opts *discoverOptions) (
 		if err != nil {
 			return nil, err
 		}
-		return []discoveryTarget{{CIDR: network.CIDR, Name: network.Name, NetworkID: network.ID}}, nil
+		return []discoveryTarget{registeredTarget(network)}, nil
 
 	case opts.CIDR == "":
 		return nil, fmt.Errorf("a network is required: give a CIDR, --network, --configured-networks or --all-networks")
@@ -414,7 +468,7 @@ func discoveryTargets(client *APIClient, out io.Writer, opts *discoverOptions) (
 		if err != nil {
 			return nil, err
 		}
-		return []discoveryTarget{{CIDR: network.CIDR, Name: network.Name, NetworkID: network.ID}}, nil
+		return []discoveryTarget{registeredTarget(network)}, nil
 
 	default:
 		cidr, err := discoveryCIDR(opts.CIDR)
@@ -504,8 +558,11 @@ func addDiscoveredNetwork(client *APIClient, out io.Writer, opts *discoverOption
 	// that merely has the name must not be discovered in its place.
 	for i := range networks {
 		if networks[i].CIDR == cidr {
-			outf(out, "Network '%s' (%s) is already configured and uses its own discovery method\n",
-				networks[i].Name, networks[i].CIDR)
+			note := " and uses its own discovery method"
+			if opts.Local != nil && opts.MethodSet {
+				note = "" // a sweep from this machine uses --method when given
+			}
+			outf(out, "Network '%s' (%s) is already configured%s\n", networks[i].Name, networks[i].CIDR, note)
 			return &networks[i], nil
 		}
 	}
