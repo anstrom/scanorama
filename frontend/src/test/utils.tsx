@@ -14,6 +14,12 @@ import type { UserEvent } from "@testing-library/user-event";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { expect } from "vitest";
 
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
 /**
  * Creates a fresh QueryClient for each test — no retries, no caching,
  * so tests are isolated and failures surface immediately.
