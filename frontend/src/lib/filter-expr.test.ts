@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import {
   hasGroupName,
   parseFilterParam,
+  hostsFilter,
   pruneEmptyConditions,
   resolveGroupNames,
   serializeFilter,
@@ -127,6 +128,18 @@ describe("parseFilterParam", () => {
     ["an oversized value", "A".repeat(9000)],
   ])("rejects %s", (_name, encoded) => {
     expect(parseFilterParam(encoded)).toBeNull();
+  });
+});
+
+describe("host_id filters", () => {
+  const ids = (n: number) =>
+    Array.from({ length: n }, (_, i) => `00000000-0000-0000-0000-${String(i).padStart(12, "0")}`).join(",");
+  const link = (field: string, value: string) => hostsFilter({ field, cmp: "is", value });
+
+  it("takes up to 100 IDs, past the text limit of other fields", () => {
+    expect(parseFilterParam(link("host_id", ids(100)))).not.toBeNull();
+    expect(parseFilterParam(link("host_id", ids(101)))).toBeNull();
+    expect(parseFilterParam(link("hostname", ids(100)))).toBeNull();
   });
 });
 
