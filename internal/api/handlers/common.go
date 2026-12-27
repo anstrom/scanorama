@@ -429,7 +429,7 @@ func handleDatabaseError(
 ) {
 	requestID := getRequestIDFromContext(r.Context())
 
-	if clientCanceled(r, err) {
+	if clientCanceled(r.Context(), err) {
 		logger.Debug(fmt.Sprintf("Client canceled request to %s %s", operation, entityType),
 			"request_id", requestID,
 			"error", err)
@@ -477,8 +477,8 @@ func handleDatabaseError(
 // clientCanceled reports whether err is only the request's own cancellation:
 // the client went away and the query was interrupted. A cancel while the client
 // still waits, such as a statement timeout, is a server error.
-func clientCanceled(r *http.Request, err error) bool {
-	return stderrors.Is(r.Context().Err(), context.Canceled) && db.IsCanceled(err)
+func clientCanceled(ctx context.Context, err error) bool {
+	return stderrors.Is(ctx.Err(), context.Canceled) && db.IsCanceled(err)
 }
 
 // errorCause returns the driver error a DatabaseError keeps out of its message,
@@ -730,4 +730,28 @@ func (op *JobControlOperation) ExecuteStop(
 
 	// Record metrics
 	recordCRUDMetric(op.Metrics, metricName, nil)
+}
+
+// handleInternalError keeps the underlying failure in the log and returns only
+// the operation's public message.
+func handleInternalError(
+	w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error, message string, attrs ...any,
+) {
+	if logRequestFailure(r.Context(), logger, err, message, attrs...) {
+		w.WriteHeader(statusClientClosedRequest)
+		return
+	}
+	writeError(w, r, http.StatusInternalServerError, stderrors.New(message))
+}
+
+// logRequestFailure reports whether the client canceled. Streaming exports
+// can only log a read failure once the response has started.
+func logRequestFailure(ctx context.Context, logger *slog.Logger, err error, message string, attrs ...any) bool {
+	attrs = append(attrs, "request_id", getRequestIDFromContext(ctx), "error", err)
+	if clientCanceled(ctx, err) {
+		logger.DebugContext(ctx, message, attrs...)
+		return true
+	}
+	logger.ErrorContext(ctx, message, append(attrs, "cause", errorCause(err))...)
+	return false
 }

@@ -1079,9 +1079,7 @@ func (h *HostHandler) BulkDeleteHosts(w http.ResponseWriter, r *http.Request) {
 
 	deleted, err := h.service.BulkDeleteHosts(r.Context(), uuids)
 	if err != nil {
-		h.logger.Error("Failed to bulk-delete hosts", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to delete hosts: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to delete hosts")
 		return
 	}
 
@@ -1129,8 +1127,7 @@ func (h *HostHandler) GetHostScans(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("host not found"))
 			return
 		}
-		h.logger.Error("Failed to verify host existence", "request_id", requestID, "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to retrieve host: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to retrieve host", "host_id", hostID)
 		return
 	}
 
@@ -1153,9 +1150,7 @@ func (h *HostHandler) GetHostScans(w http.ResponseWriter, r *http.Request) {
 				fmt.Errorf("host not found"))
 			return
 		}
-		h.logger.Error("Failed to get host scans", "request_id", requestID, "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to retrieve host scans: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to retrieve host scans", "host_id", hostID)
 		return
 	}
 
@@ -1193,8 +1188,6 @@ func (h *HostHandler) GetHostScans(w http.ResponseWriter, r *http.Request) {
 //	@Router	/hosts/{hostId}/networks [get]
 //	@ID	getHostNetworks
 func (h *HostHandler) GetHostNetworks(w http.ResponseWriter, r *http.Request) {
-	requestID := getRequestIDFromContext(r.Context())
-
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
@@ -1206,19 +1199,13 @@ func (h *HostHandler) GetHostNetworks(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("host not found"))
 			return
 		}
-		h.logger.Error("Failed to verify host existence",
-			"request_id", requestID, "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to retrieve host: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to retrieve host", "host_id", hostID)
 		return
 	}
 
 	networks, err := h.service.GetHostNetworks(r.Context(), hostID)
 	if err != nil {
-		h.logger.Error("Failed to get host networks",
-			"request_id", requestID, "host_id", hostID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to list host networks: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to list host networks", "host_id", hostID)
 		return
 	}
 

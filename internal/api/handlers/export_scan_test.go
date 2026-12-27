@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -202,4 +205,23 @@ func TestScanHandler_ExportScans_MultiPage_CSV(t *testing.T) {
 	rows, err := r.ReadAll()
 	require.NoError(t, err)
 	assert.Len(t, rows, exportPageSize+2)
+}
+
+func TestExportScansCanceledRead(t *testing.T) {
+	for _, err := range []error{context.Canceled, context.DeadlineExceeded} {
+		t.Run(err.Error(), func(t *testing.T) {
+			h, store, ctrl := newScanHandlerWithMock(t)
+			defer ctrl.Finish()
+			var logs bytes.Buffer
+			h.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			store.EXPECT().ListScans(gomock.Any(), gomock.Any(), 0, exportPageSize).Return(nil, int64(0), err)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/scans/export?format=csv", http.NoBody)
+			w := httptest.NewRecorder()
+			h.ExportScans(w, req)
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, err == context.DeadlineExceeded, strings.Contains(logs.String(), "level=ERROR"))
+		})
+	}
 }

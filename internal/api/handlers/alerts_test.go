@@ -493,3 +493,21 @@ func TestListAlertRulesForHost_HostNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Contains(t, w.Body.String(), "host not found")
 }
+
+func TestCreateAlertRuleMissingTarget(t *testing.T) {
+	for _, target := range []string{"host", "group"} {
+		t.Run(target, func(t *testing.T) {
+			svc := &mockAlertServicer{createFn: func(context.Context, db.CreateAlertRuleInput) (*db.AlertRule, error) {
+				return nil, apierrors.NewScanError(apierrors.CodeNotFound, target+" not found")
+			}}
+			body := fmt.Sprintf(`{"%s_id":%q,"trigger":"online","channel_url":"https://example.com/hook"}`,
+				target, uuid.New().String())
+			req := httptest.NewRequest(http.MethodPost, "/alerts", bytes.NewBufferString(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			newAlertRouter(newAlertHandler(svc)).ServeHTTP(w, req)
+			require.Equal(t, http.StatusNotFound, w.Code)
+			assert.Contains(t, w.Body.String(), target+" not found")
+		})
+	}
+}

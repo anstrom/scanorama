@@ -86,8 +86,7 @@ func (h *HostHandler) TriggerFilteredSmartScan(w http.ResponseWriter, r *http.Re
 		Stage: req.Stage, HostIDs: ids, Selected: true, Limit: len(ids),
 	})
 	if err != nil {
-		h.logger.Error("Failed to queue smart scan of filtered hosts", "error", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to queue smart scan of filtered hosts")
 		return
 	}
 	writeJSON(w, r, http.StatusAccepted, result)

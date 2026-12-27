@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
 
@@ -113,6 +114,10 @@ func (h *AlertHandler) CreateAlertRule(w http.ResponseWriter, r *http.Request) {
 
 	rule, err := h.svc.CreateAlertRule(r.Context(), input)
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
 		handleDatabaseError(w, r, err, "create", entityTypeAlertRule, h.logger)
 		return
 	}

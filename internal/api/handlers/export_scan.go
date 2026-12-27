@@ -70,7 +70,7 @@ func (h *ScanHandler) exportScansCSV(w http.ResponseWriter, ctx context.Context,
 	for {
 		scans, _, err := h.service.ListScans(ctx, filters, offset, exportPageSize)
 		if err != nil {
-			h.logger.Error("export scans read error", "offset", offset, "error", err)
+			logRequestFailure(ctx, h.logger, err, "export scans read error", "offset", offset)
 			break
 		}
 		if len(scans) == 0 {
@@ -103,7 +103,7 @@ func (h *ScanHandler) exportScansJSON(w http.ResponseWriter, ctx context.Context
 	for {
 		scans, _, err := h.service.ListScans(ctx, filters, offset, exportPageSize)
 		if err != nil {
-			h.logger.Error("export scans read error", "offset", offset, "error", err)
+			logRequestFailure(ctx, h.logger, err, "export scans read error", "offset", offset)
 			break
 		}
 		if len(scans) == 0 {

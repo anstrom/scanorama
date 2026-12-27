@@ -96,7 +96,7 @@ type PortCount struct {
 func (h *StatsHandler) GetStatsSummary(w http.ResponseWriter, r *http.Request) {
 	response, err := h.summary(r.Context())
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleInternalError(w, r, h.logger, err, "failed to get stats summary")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, response)

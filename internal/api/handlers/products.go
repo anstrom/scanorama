@@ -266,6 +266,5 @@ func writeHostProductError(w http.ResponseWriter, r *http.Request, err error, me
 		writeError(w, r, http.StatusNotFound, errors.New("host not found"))
 		return
 	}
-	slog.Error(message, "request_id", getRequestIDFromContext(r.Context()), "error", err)
-	writeError(w, r, http.StatusInternalServerError, errors.New(message))
+	handleInternalError(w, r, slog.Default(), err, message)
 }

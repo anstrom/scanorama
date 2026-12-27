@@ -291,8 +291,7 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("profile not found"))
 			return
 		}
-		h.logger.Error("Failed to get profile", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to get profile: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to get profile")
 		return
 	}
 
@@ -383,9 +382,7 @@ func (h *ProfileHandler) writeProfileUpdateError(w http.ResponseWriter, r *http.
 	case errors.IsForbidden(err):
 		writeError(w, r, http.StatusForbidden, err)
 	default:
-		h.logger.Error("Failed to update profile",
-			"request_id", getRequestIDFromContext(r.Context()), "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update profile: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to update profile")
 	}
 }
 
@@ -463,8 +460,7 @@ func (h *ProfileHandler) DeleteProfile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusForbidden, err)
 			return
 		}
-		h.logger.Error("Failed to delete profile", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to delete profile: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to delete profile")
 		return
 	}
 
@@ -516,8 +512,7 @@ func (h *ProfileHandler) GetProfileStats(w http.ResponseWriter, r *http.Request)
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("profile not found"))
 			return
 		}
-		h.logger.Error("Failed to get profile stats", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to get profile stats: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to get profile stats")
 		return
 	}
 

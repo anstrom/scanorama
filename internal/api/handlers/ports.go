@@ -79,7 +79,7 @@ func (h *PortHandler) ListPorts(w http.ResponseWriter, r *http.Request) {
 
 	ports, total, err := h.repo.ListPortDefinitions(r.Context(), filters, params.Offset, params.PageSize)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list ports: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to list ports")
 		return
 	}
 	if ports == nil {
@@ -145,7 +145,7 @@ func (h *PortHandler) GetPort(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("no definition for port %d/%s", portNum, protocol))
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("port lookup failed: %w", err))
+		handleInternalError(w, r, h.logger, err, "port lookup failed")
 		return
 	}
 
@@ -167,7 +167,7 @@ func (h *PortHandler) GetPort(w http.ResponseWriter, r *http.Request) {
 func (h *PortHandler) ListPortHostCounts(w http.ResponseWriter, r *http.Request) {
 	counts, err := h.repo.ListPortHostCounts(r.Context())
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list port host counts: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to list port host counts")
 		return
 	}
 	if counts == nil {
@@ -191,7 +191,7 @@ func (h *PortHandler) ListPortHostCounts(w http.ResponseWriter, r *http.Request)
 func (h *PortHandler) ListPortCategories(w http.ResponseWriter, r *http.Request) {
 	cats, err := h.repo.ListCategories(r.Context())
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list categories: %w", err))
+		handleInternalError(w, r, h.logger, err, "failed to list categories")
 		return
 	}
 

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -319,6 +320,8 @@ func TestPortHandler_ListPortCategories_Empty(t *testing.T) {
 
 func TestPortHandler_ListPortCategories_DBError(t *testing.T) {
 	h, mock := newPortHandlerWithMock(t)
+	var logs bytes.Buffer
+	h.logger = slog.New(slog.NewTextHandler(&logs, nil))
 
 	mock.ExpectQuery("SELECT DISTINCT category").
 		WillReturnError(fmt.Errorf("connection reset"))
@@ -329,6 +332,8 @@ func TestPortHandler_ListPortCategories_DBError(t *testing.T) {
 	h.ListPortCategories(rr, req)
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	assert.Contains(t, logs.String(), `cause="connection reset"`)
+	assert.NotContains(t, rr.Body.String(), "connection reset")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
