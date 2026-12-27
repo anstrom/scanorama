@@ -442,6 +442,44 @@ describe("DiscoveryPage", () => {
     expect(screen.queryByText("TCP probes only")).not.toBeInTheDocument();
   });
 
+  // #2055: a sweep another machine ran and sent in.
+  it("marks a remote run in its row and details", async () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: {
+          data: [{ ...mockJobs[0], remote: true, unprivileged: true }],
+          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<DiscoveryPage />);
+    expect(screen.getByText("Remote")).toHaveAttribute(
+      "title",
+      expect.stringContaining("Another machine ran this sweep"),
+    );
+    // The nmap without raw sockets is the other machine's, not the server's.
+    expect(screen.getByText("TCP probes only")).toHaveAttribute(
+      "title",
+      expect.stringContaining("Run discover --local with sudo"),
+    );
+
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", {
+      name: /discovery job details/i,
+    });
+    expect(
+      within(dialog).getByText(/Another machine ran this sweep/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/on the machine that ran this sweep/),
+    ).toBeInTheDocument();
+  });
+
+  it("does not mark a run of the server's own as remote", () => {
+    render(<DiscoveryPage />);
+    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
+  });
+
   it("clicking Start does not open the detail panel", async () => {
     render(<DiscoveryPage />);
     const startButton = screen.getByRole("button", { name: /start/i });

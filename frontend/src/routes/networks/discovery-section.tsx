@@ -11,6 +11,7 @@ import { PaginationBar, StatusBadge } from "../../components";
 import { TableMessage } from "../../components/data-table";
 import { CreateDiscoveryModal } from "../../components/create-discovery-modal";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
+import { DiscoveryRemoteNote } from "../../components/discovery-remote-note";
 import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
 import { useToast } from "../../components/toast-provider";
 import { useCan } from "../../lib/permissions";
@@ -173,8 +174,13 @@ export function DiscoverySection() {
                         {job.method
                           ? (DISCOVERY_METHOD_LABELS[job.method] ?? job.method)
                           : "—"}
+                        <DiscoveryRemoteNote
+                          remote={job.remote}
+                          className="block mt-1"
+                        />
                         <DiscoveryUnprivilegedNote
                           unprivileged={job.unprivileged}
+                          remote={job.remote}
                           className="block mt-1"
                         />
                       </td>

@@ -1214,6 +1214,24 @@ describe("NetworksPage — discovery job errors", () => {
     expect(within(panel).getByText("TCP probes only")).toBeInTheDocument();
   });
 
+  it("marks a remote run in the table and a network's Discoveries tab", async () => {
+    const remoteJob = { ...completedJob, remote: true };
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: { data: [remoteJob], pagination: onePage },
+      }),
+    );
+    mockUseNetworkDiscoveryJobs.mockReturnValue(
+      makeUseNetworkDiscoveryJobsResult({
+        data: { data: [remoteJob], pagination: onePage },
+      }),
+    );
+    render(<NetworksPage />);
+    expect(screen.getByText("Remote")).toBeInTheDocument();
+    const panel = await openDiscoveriesTab("Office LAN");
+    expect(within(panel).getByText("Remote")).toBeInTheDocument();
+  });
+
   it("shows the API's message when Start is refused", async () => {
     mockUseDiscoveryJobs.mockReturnValue(
       makeUseDiscoveryJobsResult({

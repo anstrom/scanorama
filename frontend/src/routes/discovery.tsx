@@ -23,7 +23,12 @@ import { TableMessage } from "../components/data-table";
 import { CreateDiscoveryModal } from "../components/create-discovery-modal";
 import { DiscoveryJobError } from "../components/discovery-job-error";
 import {
+  DiscoveryRemoteNote,
+  REMOTE_DISCOVERY_HINT,
+} from "../components/discovery-remote-note";
+import {
   DiscoveryUnprivilegedNote,
+  REMOTE_UNPRIVILEGED_DISCOVERY_HINT,
   UNPRIVILEGED_DISCOVERY_HINT,
 } from "../components/discovery-unprivileged-note";
 import { useCan } from "../lib/permissions";
@@ -357,8 +362,18 @@ function DiscoveryDetailPanel({
                     }
                   />
                   <MetaRow label="Status" value={job.status} />
+                  {job.remote && (
+                    <MetaRow label="Run by" value={REMOTE_DISCOVERY_HINT} />
+                  )}
                   {job.unprivileged && (
-                    <MetaRow label="Probes" value={UNPRIVILEGED_DISCOVERY_HINT} />
+                    <MetaRow
+                      label="Probes"
+                      value={
+                        job.remote
+                          ? REMOTE_UNPRIVILEGED_DISCOVERY_HINT
+                          : UNPRIVILEGED_DISCOVERY_HINT
+                      }
+                    />
                   )}
                 </div>
               </section>
@@ -777,8 +792,13 @@ export function DiscoveryPage() {
                         {job.method
                           ? (DISCOVERY_METHOD_LABELS[job.method] ?? job.method)
                           : "—"}
+                        <DiscoveryRemoteNote
+                          remote={job.remote}
+                          className="block mt-1"
+                        />
                         <DiscoveryUnprivilegedNote
                           unprivileged={job.unprivileged}
+                          remote={job.remote}
                           className="block mt-1"
                         />
                       </td>
