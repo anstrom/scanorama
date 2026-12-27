@@ -64,6 +64,37 @@ func scanErrors(t *testing.T) float64 {
 	return helpers.MetricCount(t, "scanorama_scan_errors_total", map[string]string{"scan_type": scanTypeConnect})
 }
 
+func TestRunScanWithContext_ResultMetrics(t *testing.T) {
+	// One of the three "up" hosts never answered. The down host appears
+	// only in the summary, and one host has only summarized ports.
+	xml := "<nmaprun>" + pnXMLOneOpen + pnXMLFilteredOnly + pnXMLClosedExtraports +
+		`<runstats><hosts up="3" down="1" total="4"/></runstats></nmaprun>`
+	var run nmap.Run
+	require.NoError(t, nmap.Parse([]byte(xml), &run))
+	installFakeRun(t, &run, nil, nil)
+
+	hosts := func(status string) float64 {
+		return helpers.MetricCount(t, "scanorama_scan_hosts_total",
+			map[string]string{"scan_type": scanTypeConnect, "host_status": status})
+	}
+	ports := func(status string) float64 {
+		return helpers.MetricCount(t, "scanorama_scan_ports_total",
+			map[string]string{"scan_type": scanTypeConnect, "port_status": status})
+	}
+	up, down, unknown := hosts("up"), hosts("down"), hosts("unknown")
+	open, closed, filtered := ports("open"), ports("closed"), ports("filtered")
+
+	_, err := RunScanWithContext(context.Background(), fakeScanConfig(scanTypeConnect, 0), nil)
+
+	require.NoError(t, err)
+	assert.InDelta(t, 2, hosts("up")-up, 0, "up hosts")
+	assert.InDelta(t, 1, hosts("down")-down, 0, "down hosts")
+	assert.InDelta(t, 1, hosts("unknown")-unknown, 0, "unknown hosts")
+	assert.InDelta(t, 1, ports("open")-open, 0, "open ports")
+	assert.InDelta(t, 51, ports("closed")-closed, 0, "summarized closed ports")
+	assert.InDelta(t, 3, ports("filtered")-filtered, 0, "filtered ports")
+}
+
 // TestRunScanWithContext_CompletionStatus checks that a scan returning an error
 // is logged and counted as one (#1759), and one stopped while it ran as
 // cancelled, without an error (#1825).

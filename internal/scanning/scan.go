@@ -320,6 +320,7 @@ func RunScanWithContext(
 
 	// Convert results to our format
 	convertNmapResults(result, scanResult)
+	recordScanResults(config.ScanType, scanResult.Stats, result)
 	scanResult.SkippedTargets = skipped
 	scanResult.SkippedTargets.Merge(stale)
 
@@ -336,6 +337,31 @@ func RunScanWithContext(
 	}
 
 	return scanResult, nil
+}
+
+// recordScanResults counts the work done by a local scan, even if storage
+// later fails. Use the corrected summary: down hosts may have no host entry
+// and a target assumed up by -Pn may have been reclassified as unknown.
+func recordScanResults(scanType string, stats HostStats, run *nmap.Run) {
+	m := metrics.GetGlobalMetrics()
+	m.IncrementHostsScanned(scanType, db.HostStatusUp, stats.Up)
+	m.IncrementHostsScanned(scanType, db.HostStatusDown, stats.Down)
+	m.IncrementHostsScanned(scanType, db.HostStatusUnknown, max(0, stats.Total-stats.Up-stats.Down))
+
+	// Sum locally so even a large scan updates Prometheus once per state.
+	ports := make(map[string]int)
+	for i := range run.Hosts {
+		host := &run.Hosts[i]
+		for j := range host.Ports {
+			ports[normalizePortState(host.Ports[j].State.State)]++
+		}
+		for _, extra := range host.ExtraPorts {
+			ports[normalizePortState(extra.State)] += extra.Count
+		}
+	}
+	for state, count := range ports {
+		m.IncrementPortsScanned(scanType, state, count)
+	}
 }
 
 // scannerError classifies an nmap failure: every target rejected, a timeout,
