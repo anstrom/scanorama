@@ -157,4 +157,31 @@ describe("PaginationBar", () => {
     render(<PaginationBar page={1} totalPages={3} onPrev={vi.fn()} onNext={vi.fn()} />);
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
+
+  // jsdom has no layout, so this pins the classes that do the wrapping.
+  it("moves the page info to its own row when the bar is narrow", () => {
+    const { container } = render(
+      <PaginationBar
+        page={1}
+        totalPages={3}
+        onPrev={vi.fn()}
+        onNext={vi.fn()}
+        summary="12 of 58 hosts"
+      />,
+    );
+    const info = screen.getByText("Page 1 of 3").parentElement;
+    expect(container.firstChild).toHaveClass("@container");
+    expect(container.firstChild?.firstChild).toHaveClass("flex-wrap");
+    expect(info).toHaveClass("flex-wrap", "@max-md:order-first", "@max-md:w-full");
+    // Visual reordering only: the focus order stays Previous, Next.
+    expect(info?.previousElementSibling).toHaveAccessibleName("Previous page");
+    expect(info?.nextElementSibling).toHaveAccessibleName("Next page");
+  });
+
+  it("stays on one row when it only has the page number to show", () => {
+    render(<PaginationBar page={1} totalPages={3} onPrev={vi.fn()} onNext={vi.fn()} />);
+    const info = screen.getByText("Page 1 of 3").parentElement;
+    expect(info).not.toHaveClass("@max-md:order-first");
+    expect(info).not.toHaveClass("@max-md:w-full");
+  });
 });
