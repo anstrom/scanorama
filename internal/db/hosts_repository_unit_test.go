@@ -905,3 +905,43 @@ func TestUpdateHost_VIPCleanupFailureRollsBack(t *testing.T) {
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestHostRepository_UpdateHost_ExpectedNotes(t *testing.T) {
+	id, notes, expected := uuid.New(), "new", "old"
+	mockStored := func(mock sqlmock.Sqlmock) *sqlmock.ExpectedQuery {
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT is_vip FROM hosts WHERE id = \$1 FOR UPDATE`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
+		return mock.ExpectQuery(`SELECT COALESCE\(notes, ''\) FROM hosts`).WithArgs(id)
+	}
+	update := func(db *DB) error {
+		_, err := NewHostRepository(db).UpdateHost(context.Background(), id,
+			UpdateHostInput{Notes: &notes, ExpectedNotes: &expected})
+		return err
+	}
+
+	t.Run("other notes stored", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mockStored(mock).WillReturnRows(sqlmock.NewRows([]string{"notes"}).AddRow("other"))
+		mock.ExpectRollback()
+		assert.True(t, errors.IsConflict(update(db)))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+	t.Run("read error", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mockStored(mock).WillReturnError(fmt.Errorf("connection reset"))
+		mock.ExpectRollback()
+		err := update(db)
+		require.Error(t, err)
+		assert.False(t, errors.IsConflict(err))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestHostRepository_AppendNotes_DBError(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectExec(`UPDATE hosts SET notes`).WillReturnError(fmt.Errorf("connection reset"))
+	_, err := NewHostRepository(db).AppendNotes(context.Background(), uuid.New(), "x")
+	assert.True(t, errors.IsCode(err, errors.CodeDatabaseQuery))
+	require.NoError(t, mock.ExpectationsWereMet())
+}

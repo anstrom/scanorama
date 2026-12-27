@@ -1069,6 +1069,11 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 	if err != nil {
 		return nil, sanitizeDBError("lock host for update", err)
 	}
+	if input.ExpectedNotes != nil {
+		if err := checkExpectedNotes(ctx, tx, id, *input.ExpectedNotes); err != nil {
+			return nil, err
+		}
+	}
 
 	// Build dynamic SET clause from non-nil pointer fields.
 	setParts, args := buildHostUpdateSet(input)
@@ -1118,6 +1123,52 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 
 	// Retrieve and return the updated host.
 	return r.GetHost(ctx, id)
+}
+
+// checkExpectedNotes returns a conflict unless the host's notes are expected.
+// The caller holds the row lock, so they stay that way until it commits.
+func checkExpectedNotes(ctx context.Context, tx *sql.Tx, id uuid.UUID, expected string) error {
+	var stored string
+	err := tx.QueryRowContext(ctx, "SELECT COALESCE(notes, '') FROM hosts WHERE id = $1", id).Scan(&stored)
+	if err != nil {
+		return sanitizeDBError("read host notes", err)
+	}
+	if stored != expected {
+		return errors.ErrConflictWithReason("host", "its notes have changed since they were read")
+	}
+	return nil
+}
+
+// appendedNotesSQL is a host's notes with $2 added on a new line.
+const appendedNotesSQL = `COALESCE(notes, '') ||
+	CASE WHEN COALESCE(notes, '') = '' OR right(notes, 1) = E'\n' THEN '' ELSE E'\n' END || $2::text`
+
+// appendHostNotesSQL appends to host $1's notes, unless they would be longer
+// than $3 characters. One statement, so that an append that waited for another
+// writer adds to what that one stored.
+const appendHostNotesSQL = `UPDATE hosts SET notes = ` + appendedNotesSQL + `
+	WHERE id = $1 AND char_length(` + appendedNotesSQL + `) <= $3`
+
+// AppendNotes adds text on a new line after a host's notes. Notes that would
+// be longer than MaxHostNotesLength are a validation error and stay as they are.
+func (r *HostRepository) AppendNotes(ctx context.Context, id uuid.UUID, text string) (*Host, error) {
+	res, err := r.db.ExecContext(ctx, appendHostNotesSQL, id, text, MaxHostNotesLength)
+	if err != nil {
+		return nil, sanitizeDBError("append host notes", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("append host notes: rows affected: %w", err)
+	}
+	host, err := r.GetHost(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, errors.NewScanError(errors.CodeValidation, fmt.Sprintf(
+			"the notes would be too long (max %d characters); nothing was added", MaxHostNotesLength))
+	}
+	return host, nil
 }
 
 // buildHostUpdateSet returns the SET clause fragments and positional args for

@@ -81,6 +81,45 @@ func (c *MockHostServicerAddHostTagsCall) DoAndReturn(f func(context.Context, uu
 	return c
 }
 
+// AppendNotes mocks base method.
+func (m *MockHostServicer) AppendNotes(ctx context.Context, id uuid.UUID, text string) (*db.Host, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AppendNotes", ctx, id, text)
+	ret0, _ := ret[0].(*db.Host)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AppendNotes indicates an expected call of AppendNotes.
+func (mr *MockHostServicerMockRecorder) AppendNotes(ctx, id, text any) *MockHostServicerAppendNotesCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AppendNotes", reflect.TypeOf((*MockHostServicer)(nil).AppendNotes), ctx, id, text)
+	return &MockHostServicerAppendNotesCall{Call: call}
+}
+
+// MockHostServicerAppendNotesCall wrap *gomock.Call
+type MockHostServicerAppendNotesCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerAppendNotesCall) Return(arg0 *db.Host, arg1 error) *MockHostServicerAppendNotesCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerAppendNotesCall) Do(f func(context.Context, uuid.UUID, string) (*db.Host, error)) *MockHostServicerAppendNotesCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerAppendNotesCall) DoAndReturn(f func(context.Context, uuid.UUID, string) (*db.Host, error)) *MockHostServicerAppendNotesCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // BulkDeleteHosts mocks base method.
 func (m *MockHostServicer) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error) {
 	m.ctrl.T.Helper()

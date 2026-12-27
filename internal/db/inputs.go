@@ -123,7 +123,13 @@ type UpdateHostInput struct {
 	Tags *[]string
 	// Notes sets the host's notes when non-nil; a pointer to "" clears them.
 	Notes *string
+	// ExpectedNotes, when non-nil, makes the whole update a conflict unless the
+	// stored notes are exactly these; "" stands for no notes.
+	ExpectedNotes *string
 }
+
+// MaxHostNotesLength is how many characters a host's notes may have.
+const MaxHostNotesLength = 10000
 
 // ── Profile inputs ────────────────────────────────────────────────────────────
 

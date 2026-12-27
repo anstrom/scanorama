@@ -4615,7 +4615,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Partially update a host. Only fields present in the body are changed; send an empty hostname or\nnotes to clear it. Scans and DNS enrichment keep a hostname set here until it is cleared.",
+                "description": "Partially update a host. Only fields present in the body are changed; send an empty hostname or\nnotes to clear it. Scans and DNS enrichment keep a hostname set here until it is cleared.\nSend expected_notes with notes to get a 409, and no change, when the notes changed since they\nwere read.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4667,6 +4667,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4766,6 +4772,78 @@ const docTemplate = `{
                             "items": {
                                 "$ref": "#/definitions/db.Network"
                             }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/hosts/{hostId}/notes": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Add text on a new line after the host's notes. Appends made at the same time are all kept.\nFails with 400, adding nothing, when the notes would be longer than 10,000 characters.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Append to a host's notes",
+                "operationId": "appendHostNotes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Text to add",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AppendNotesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostResponse"
                         }
                     },
                     "400": {
@@ -13321,6 +13399,20 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.AppendNotesRequest": {
+            "type": "object",
+            "required": [
+                "append"
+            ],
+            "properties": {
+                "append": {
+                    "description": "Append is added on a new line after the current notes, as given.",
+                    "type": "string",
+                    "maxLength": 10000,
+                    "minLength": 1
+                }
+            }
+        },
         "handlers.AuthSessionResponse": {
             "type": "object",
             "properties": {
@@ -14454,6 +14546,10 @@ const docTemplate = `{
                 "exclude_scheduled_scans": {
                     "description": "ExcludeScheduledScans skips scheduled scans and scheduled Smart scans only.",
                     "type": "boolean"
+                },
+                "expected_notes": {
+                    "description": "ExpectedNotes is the notes the client started from, exactly as read, or\nan empty string for a host without notes. When the stored notes differ,\nthe request fails with 409 and changes nothing. Only with notes; when\nomitted or null, the notes are replaced whatever they are.",
+                    "type": "string"
                 },
                 "hostname": {
                     "description": "Hostname sets the hostname, with surrounding whitespace removed; an empty\nor whitespace-only string clears it.",

@@ -26,6 +26,7 @@ type hostRepository interface {
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
+	AppendNotes(ctx context.Context, id uuid.UUID, text string) (*db.Host, error)
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	SetManualDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
 	ConfirmDeviceType(ctx context.Context, id uuid.UUID, seen devicetype.Type) (*db.Host, error)
@@ -165,6 +166,12 @@ func updateInputIsEmpty(input db.UpdateHostInput) bool {
 		input.OSVersion == nil && input.IgnoreScanning == nil && input.Status == nil && input.Tags == nil &&
 		input.Notes == nil && input.ExcludeScheduledScans == nil &&
 		input.IsVIP == nil && input.VIPReason == nil
+}
+
+// AppendNotes adds text on a new line after a host's notes, keeping what other
+// writers store at the same time.
+func (s *HostService) AppendNotes(ctx context.Context, id uuid.UUID, text string) (*db.Host, error) {
+	return s.repo.AppendNotes(ctx, id, text)
 }
 
 // UpdateCustomName sets or clears the user-defined display-name override for
