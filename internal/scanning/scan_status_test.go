@@ -105,7 +105,7 @@ func TestRunScanWithContext_CompletionStatus(t *testing.T) {
 		status string
 	}{
 		{"nmap finishes", func(t *testing.T, _ context.CancelFunc) {
-			installFakeRun(t, &nmap.Run{}, nil, nil)
+			installFakeRun(t, oneDownHost(), nil, nil)
 		}, "success"},
 		{"nmap fails", func(t *testing.T, _ context.CancelFunc) {
 			installFakeNmap(t, "exit 2\n")

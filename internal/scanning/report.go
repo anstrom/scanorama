@@ -47,6 +47,9 @@ func RunReport(ctx context.Context, config *ScanConfig) ([]byte, error) {
 		}
 		return nil, scannerError(nmapCtx, config, err, nmapexec.Skipped{})
 	}
+	if noTargetsScanned(run) {
+		return nil, errors.NewScanError(errors.CodeScanFailed, noTargetsMessage)
+	}
 	report, err := io.ReadAll(run.ToReader())
 	if err != nil {
 		return nil, fmt.Errorf("read nmap report: %w", err)
@@ -249,6 +252,9 @@ func PrepareImport(
 	if err != nil {
 		return nil, err
 	}
+	if result.Stats.Total == 0 && len(result.Hosts) == 0 {
+		return nil, errors.NewScanError(errors.CodeValidation, noTargetsMessage)
+	}
 	if err := checkReportHosts(result, config.Targets); err != nil {
 		return nil, err
 	}
@@ -258,18 +264,8 @@ func PrepareImport(
 	result.ownershipSnapshot = snapshot
 	result.remote = true
 
-	if len(result.Hosts) > 0 {
-		addresses := make([]string, len(result.Hosts))
-		for i := range result.Hosts {
-			addresses[i] = result.Hosts[i].Address
-		}
-		excluded, err := db.NewNetworkRepository(database).ApplicableExclusions(ctx, addresses)
-		if err != nil {
-			return nil, fmt.Errorf("failed to load network exclusions: %w", err)
-		}
-		if dropped := removeExcludedHosts(result, excluded); dropped > 0 {
-			logging.Info("Dropped excluded hosts from an imported scan", "excluded", dropped)
-		}
+	if err := applyImportExclusions(ctx, database, result); err != nil {
+		return nil, err
 	}
 
 	statsJSON, err := scanStatsJSON(result)
@@ -289,6 +285,28 @@ func PrepareImport(
 		return nil, err
 	}
 	return &Import{JobID: jobID, database: database, config: &cfg, result: result}, nil
+}
+
+func applyImportExclusions(ctx context.Context, database *db.DB, result *ScanResult) error {
+	if len(result.Hosts) == 0 {
+		return nil
+	}
+	addresses := make([]string, len(result.Hosts))
+	for i := range result.Hosts {
+		addresses[i] = result.Hosts[i].Address
+	}
+	excluded, err := db.NewNetworkRepository(database).ApplicableExclusions(ctx, addresses)
+	if err != nil {
+		return fmt.Errorf("failed to load network exclusions: %w", err)
+	}
+	if dropped := removeExcludedHosts(result, excluded); dropped > 0 {
+		logging.Info("Dropped excluded hosts from an imported scan", "excluded", dropped)
+		if result.Stats.Total == 0 && len(result.Hosts) == 0 {
+			return errors.NewScanError(errors.CodeValidation, allExcludedMessage)
+		}
+	}
+
+	return nil
 }
 
 // Store writes the imported results and marks the scan job completed, or

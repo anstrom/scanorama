@@ -138,7 +138,7 @@ func TestRunScanWithContext_CancelledAfterNmapStoresNothing(t *testing.T) {
 // kept, unlike a stop.
 func TestRunScanWithContext_DeadlineAfterNmapKeepsResult(t *testing.T) {
 	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-		return &nmap.Run{}, nil, nil
+		return oneDownHost(), nil, nil
 	})
 	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
@@ -165,4 +165,25 @@ func TestRunScanWithContext_CancelledRunIsNotAFailure(t *testing.T) {
 	assert.Contains(t, err.Error(), "scan cancelled")
 	assert.True(t, errors.IsCode(err, errors.CodeScanFailed))
 	assert.ErrorIs(t, err, nmap.ErrScanInterrupt)
+}
+
+func TestScanRejectsZeroTargets(t *testing.T) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		return &nmap.Run{}, []string{"WARNING: No targets were specified, so 0 hosts scanned."}, nil
+	})
+	cfg := fakeScanConfig(scanTypeConnect, 0)
+	_, err := RunScanWithContext(t.Context(), cfg, nil)
+	require.ErrorContains(t, err, "nmap scanned no targets")
+	_, err = RunReport(t.Context(), cfg)
+	require.ErrorContains(t, err, "nmap scanned no targets")
+	report := []byte(`<nmaprun><runstats><hosts total="0"/></runstats></nmaprun>`)
+	_, err = PrepareImport(t.Context(), nil, cfg, report, "")
+	require.ErrorContains(t, err, "nmap scanned no targets")
+}
+
+func oneDownHost() *nmap.Run {
+	run := &nmap.Run{}
+	run.Stats.Hosts.Total = 1
+	run.Stats.Hosts.Down = 1
+	return run
 }

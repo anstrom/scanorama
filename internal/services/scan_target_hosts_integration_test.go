@@ -92,7 +92,10 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 		t.Cleanup(func() { scanning.SetPostScanHook(nil) })
 	} else {
 		nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-			return &nmap.Run{}, nil, nil
+			run := &nmap.Run{}
+			run.Stats.Hosts.Total = 3
+			run.Stats.Hosts.Down = run.Stats.Hosts.Total
+			return run, nil, nil
 		})
 	}
 	require.NoError(t, mixedJob.Execute(ctx))

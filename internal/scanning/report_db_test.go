@@ -171,6 +171,23 @@ func TestPrepareImport_LinksTheScanToItsNetwork(t *testing.T) {
 	}
 }
 
+func TestPrepareImportRejectsAllExcluded(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	networks := db.NewNetworkRepository(database)
+	_, err := networks.InsertExclusion(ctx, nil, "192.0.2.1/32", "remote import test")
+	require.NoError(t, err)
+	cfg := remoteScanConfig()
+	cfg.Targets = []string{"192.0.2.1"}
+	report := `<nmaprun><host><status state="up"/><address addr="192.0.2.1" addrtype="ipv4"/></host>` +
+		`<runstats><hosts up="1" total="1"/></runstats></nmaprun>`
+	_, err = PrepareImport(ctx, database, cfg, []byte(report), scanSnapshot(t, database))
+	require.ErrorContains(t, err, "every scan target is excluded")
+	_, count, err := db.NewScanRepository(database).ListScans(ctx, db.ScanFilters{Search: cfg.Name}, 0, 1)
+	require.NoError(t, err)
+	require.Zero(t, count)
+}
+
 func TestPrepareImport_LinksNoNetworkWhenNoneContainsTheScan(t *testing.T) {
 	database := setupTestDB(t)
 	if database == nil {
