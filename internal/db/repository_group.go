@@ -325,8 +325,8 @@ func (r *GroupRepository) requireGroup(ctx context.Context, groupID uuid.UUID) e
 	return requireRow(ctx, r.db, groupExistsQuery, "group", groupID)
 }
 
-// GetGroupMembers filters hosts by IP or by the names the host search looks at
-// before paginating a group.
+// GetGroupMembers filters a group's hosts as the host search does before
+// paginating them.
 func (r *GroupRepository) GetGroupMembers(
 	ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
 ) ([]*Host, int64, error) {
@@ -337,8 +337,7 @@ func (r *GroupRepository) GetGroupMembers(
 	matchingMembers := `
 		FROM hosts h
 		JOIN host_group_members hgm ON h.id = hgm.host_id
-		WHERE hgm.group_id = $1 AND ($2 = '' OR host(h.ip_address) ILIKE $2 OR ` +
-		hostNameSearchCondition(2) + `)
+		WHERE hgm.group_id = $1 AND ($2 = '' OR ` + hostSearchCondition(2) + `)
 	`
 	var total int64
 	err := r.db.QueryRowContext(ctx,

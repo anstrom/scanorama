@@ -18,7 +18,7 @@ func TestHostSearchCondition_MatchesDNSZoneNames(t *testing.T) {
 
 	require.Len(t, args, 2)
 	assert.Equal(t, "%grafana%", args[1])
-	assert.Contains(t, where, "h.ip_address::text ILIKE $2 OR h.hostname ILIKE $2")
+	assert.Contains(t, where, "host(h.ip_address) ILIKE $2 OR h.hostname ILIKE $2")
 	// A zone name matches through the address the host holds now, never
 	// through the host the last sync stored.
 	assert.Regexp(t, `EXISTS \(SELECT 1 FROM dns_zone_records r .*\s+WHERE r\.fqdn ILIKE \$2 AND `+
@@ -52,7 +52,7 @@ func TestHostSearchCondition_AloneStartsWhere(t *testing.T) {
 	where, args := buildHostFilters(&HostFilters{Search: "nas"})
 
 	require.Len(t, args, 1)
-	assert.Regexp(t, `^WHERE \(h\.ip_address::text ILIKE \$1`, where)
+	assert.Regexp(t, `^WHERE \(host\(h\.ip_address\) ILIKE \$1`, where)
 	assert.Contains(t, where, "r.fqdn ILIKE $1")
 }
 

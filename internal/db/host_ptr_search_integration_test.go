@@ -40,6 +40,7 @@ func TestListHosts_SearchFindsPTRNames(t *testing.T) {
 		"alpha":           {id},
 		"zulu.ptrsearch":  {id},
 		"bravo.ptrsearch": {},
+		"/32":             {}, // the netmask is not part of the address
 	} {
 		listed, total, err := repo.ListHosts(ctx, &HostFilters{Search: search, Network: "127.10.43.0/24"}, 0, 10)
 		require.NoError(t, err)
