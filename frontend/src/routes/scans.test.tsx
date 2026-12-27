@@ -1295,6 +1295,18 @@ describe("ScansPage", () => {
       mockNavigate.mockClear();
     });
 
+    it("lets the filter bar's buttons wrap", async () => {
+      render(<ScansPage />);
+      const checkboxes = scanCheckboxes();
+      await userEvent.click(checkboxes[0]);
+      await userEvent.click(checkboxes[3]);
+      // The row's width sets the width of the whole bar below sm. jsdom has no
+      // layout, so this pins the classes and not the result.
+      expect(
+        screen.getByRole("button", { name: "Compare" }).parentElement,
+      ).toHaveClass("flex-wrap", "justify-end");
+    });
+
     it("does not show Compare button initially", () => {
       render(<ScansPage />);
       expect(screen.queryByRole("button", { name: /compare/i })).not.toBeInTheDocument();
