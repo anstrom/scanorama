@@ -11,6 +11,13 @@ import { clearUnsavedNotesForTests, unsavedNotes } from "./unsaved-notes";
 // Real hooks and query cache over a stubbed client that refuses a stale
 // expected_notes as the API does.
 const { get, put, del } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), del: vi.fn() }));
+vi.mock("../../api/hooks/use-identities", () => ({
+  useHostIdentities: () => ({ data: undefined, isLoading: false, isError: false }),
+  useIdentityCatalog: () => ({ data: undefined, isLoading: false, isError: false }),
+  useDecideIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAddManualIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
 vi.mock("../../api/client", () => ({
   API_BASE_URL: "/api/v1", api: { GET: get, PUT: put, DELETE: del }, apiFetch: vi.fn(),
 }));

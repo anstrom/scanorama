@@ -8,6 +8,13 @@ import { HostDetailPanel } from "./host-detail-panel";
 // Real hooks and query cache over a stubbed client: what is under test is how
 // the tag input, the pending save and the cached host work together.
 const { get, apiFetch } = vi.hoisted(() => ({ get: vi.fn(), apiFetch: vi.fn() }));
+vi.mock("../../api/hooks/use-identities", () => ({
+  useHostIdentities: () => ({ data: undefined, isLoading: false, isError: false }),
+  useIdentityCatalog: () => ({ data: undefined, isLoading: false, isError: false }),
+  useDecideIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAddManualIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
 vi.mock("../../api/client", () => ({ api: { GET: get }, apiFetch }));
 vi.mock("../../lib/permissions", () => ({ useCan: () => true }));
 

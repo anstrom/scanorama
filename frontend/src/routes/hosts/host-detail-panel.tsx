@@ -45,7 +45,7 @@ import { useHostScanRefresh } from "../../hooks/use-host-scan-refresh";
 import { useHostSmartScanPreview } from "../../hooks/use-smart-scan-preview";
 import { InlineEditText } from "../../components/inline-edit-text";
 import { DeviceTypeEditor } from "../../components/device-type-editor";
-import { ProductMatch } from "./product-match";
+import { ProductsSection } from "./products-section";
 import { OSEditor } from "../../components/os-editor";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
@@ -446,7 +446,7 @@ export function HostDetailPanel({
             )}
           </section>
 
-          {h.id && <ProductMatch hostId={h.id} />}
+          {h.id && <ProductsSection hostId={h.id} />}
 
           {/* Operating system */}
           <section>
