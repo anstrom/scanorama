@@ -27,7 +27,6 @@ func TestScanRepository_CreateAndGet(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.1/32'")
 	source := ScanSourceAPI
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-create",
@@ -77,7 +76,6 @@ func TestScanRepository_ListScans(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.2/32'")
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-list",
 		Targets:  []string{"127.0.0.2"},
@@ -111,7 +109,6 @@ func TestScanRepository_UpdateScan(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.1/32'")
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-update",
 		Targets:  []string{"127.0.0.1"},
@@ -140,7 +137,6 @@ func TestScanRepository_DeleteScan(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.3/32'")
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-delete",
 		Targets:  []string{"127.0.0.3"},
@@ -167,7 +163,6 @@ func TestScanRepository_DeleteScan_Running(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.5/32'")
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-running",
 		Targets:  []string{"127.0.0.5"},
@@ -191,7 +186,6 @@ func TestScanRepository_StartCompleteScan(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.4/32'")
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-lifecycle",
 		Targets:  []string{"127.0.0.4"},
@@ -219,14 +213,13 @@ func TestScanRepository_StartCompleteScan(t *testing.T) {
 }
 
 func TestScanRepository_CompleteScanStampsNetworkLastScan(t *testing.T) {
-	db := connectTestDB(t)
+	db := newHostScratchDB(t)
 	ctx := context.Background()
 
 	var networkID uuid.UUID
 	require.NoError(t, db.QueryRowContext(ctx, `
 		INSERT INTO networks (name, cidr, discovery_method)
 		VALUES ('last-scan-test', '127.0.9.0/24', 'tcp') RETURNING id`).Scan(&networkID))
-	t.Cleanup(func() { _, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", networkID) })
 
 	netRepo := NewNetworkRepository(db)
 	lastScan := func() *time.Time {
@@ -272,14 +265,13 @@ func TestScanRepository_CompleteScanStampsNetworkLastScan(t *testing.T) {
 }
 
 func TestScanJobRepository_StampNetworkLastScan(t *testing.T) {
-	db := connectTestDB(t)
+	db := newHostScratchDB(t)
 	ctx := context.Background()
 
 	var networkID uuid.UUID
 	require.NoError(t, db.QueryRowContext(ctx, `
 		INSERT INTO networks (name, cidr, discovery_method)
 		VALUES ('stamp-test', '127.0.8.0/24', 'tcp') RETURNING id`).Scan(&networkID))
-	t.Cleanup(func() { _, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", networkID) })
 
 	netRepo := NewNetworkRepository(db)
 	repo := NewScanJobRepository(db)
@@ -317,7 +309,6 @@ func TestScanRepository_StopScan(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.1/32'")
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-stop",
 		Targets:  []string{"127.0.0.1"},
@@ -457,7 +448,6 @@ func TestScanRepository_GetScanResults(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.1/32'")
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-results",
 		Targets:  []string{"127.0.0.1"},
@@ -479,7 +469,6 @@ func TestScanRepository_GetScanSummary(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.1/32'")
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-summary",
 		Targets:  []string{"127.0.0.1"},
@@ -1543,8 +1532,9 @@ func TestScanRepository_CreateScan_MultipleTargets(t *testing.T) {
 
 	ctx := context.Background()
 
+	name := "multi-target-test-" + uuid.NewString()
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
-		Name:     "multi-target-test",
+		Name:     name,
 		Targets:  []string{"10.202.0.1", "10.202.0.2"},
 		ScanType: "connect",
 		Ports:    "80",
@@ -1552,15 +1542,15 @@ func TestScanRepository_CreateScan_MultipleTargets(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, scan)
 	t.Cleanup(func() {
-		_, _ = db.ExecContext(ctx, "DELETE FROM scan_jobs WHERE created_at >= $1", scan.CreatedAt)
-		_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr IN ('10.202.0.1/32','10.202.0.2/32')")
+		_, err := db.ExecContext(ctx, `DELETE FROM scan_jobs WHERE execution_details->>'name' = $1`, name)
+		assert.NoError(t, err)
 	})
 
 	// The PR fix creates exactly ONE scan_job regardless of target count.
 	// The full target list is stored in execution_details["scan_targets"].
 	var count int
 	err = db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM scan_jobs WHERE created_at >= $1", scan.CreatedAt).Scan(&count)
+		`SELECT COUNT(*) FROM scan_jobs WHERE execution_details->>'name' = $1`, name).Scan(&count)
 	require.NoError(t, err)
 	assert.Equal(t, 1, count, "multi-target scan must produce exactly one scan_job")
 
@@ -1721,7 +1711,7 @@ func TestMigration051_BackfillsScheduledScanSource(t *testing.T) {
 // history lists: each one that included the host, once, even on a network
 // with schedules, and none that only scanned its neighbors.
 func TestHostRepository_GetHostScans(t *testing.T) {
-	db := connectTestDB(t)
+	db := newHostScratchDB(t)
 
 	ctx := context.Background()
 	const (
@@ -1731,19 +1721,6 @@ func TestHostRepository_GetHostScans(t *testing.T) {
 		ipC        = "2001:db8::1:5"  // outside the network
 		namePrefix = "host-scans-test-"
 	)
-
-	cleanup := func() {
-		_, _ = db.ExecContext(ctx,
-			"DELETE FROM scan_jobs WHERE execution_details->>'name' LIKE $1", namePrefix+"%")
-		_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address IN ($1::inet, $2::inet, $3::inet)",
-			ipA, ipB, ipC)
-		// Deleting the network also deletes the jobs linked to it.
-		_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = $1::cidr OR name = $2",
-			cidr, namePrefix+"net")
-		_, _ = db.ExecContext(ctx, "DELETE FROM scheduled_jobs WHERE name LIKE $1", namePrefix+"%")
-	}
-	cleanup()       // leftovers from an earlier run
-	defer cleanup() // runs before the deferred db.Close
 
 	hostRepo := NewHostRepository(db)
 	hosts := map[string]uuid.UUID{ipA: uuid.New(), ipB: uuid.New(), ipC: uuid.New()}
@@ -1905,18 +1882,12 @@ func TestHostRepository_GetHostScans(t *testing.T) {
 // history returns the same data as the scans list for a scan with several
 // targets and for a failed scan.
 func TestHostRepository_GetHostScans_MatchesScanList(t *testing.T) {
-	db := connectTestDB(t)
+	db := newHostScratchDB(t)
 	ctx := context.Background()
 	const (
 		ip   = "203.0.113.171"
 		name = "host-scans-parity-"
 	)
-	cleanup := func() {
-		_, _ = db.ExecContext(ctx, "DELETE FROM scan_jobs WHERE execution_details->>'name' LIKE $1", name+"%")
-		_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = $1::inet", ip)
-	}
-	cleanup()
-	defer cleanup()
 
 	hostID := uuid.New()
 	hostRepo := NewHostRepository(db)
