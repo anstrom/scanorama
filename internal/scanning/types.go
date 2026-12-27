@@ -2,12 +2,14 @@ package scanning
 
 import (
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
@@ -136,10 +138,28 @@ func (c *ScanConfig) Validate() error {
 	return c.validatePorts()
 }
 
-// validateTargets checks that no target looks like a nmap flag (starts with '-').
-// The HTTP handler already validates targets as IPs/CIDRs; this defense-in-depth
-// check also covers CLI and internal callers that bypass the handler.
+// ValidateTargetFamilies rejects IPv6 scan targets before any part of a
+// selection runs. Keep IPv4-mapped literals in their original family and
+// leave name resolution to nmap. Exclusions and inventory filters are separate.
+func ValidateTargetFamilies(targets ...string) error {
+	for _, target := range targets {
+		if !strings.Contains(target, ":") {
+			continue
+		}
+		host, _, _ := strings.Cut(strings.TrimSpace(target), "/")
+		addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
+		if err == nil && addr.Is6() {
+			return errors.NewScanError(errors.CodeValidation, fmt.Sprintf("IPv6 targets are not supported: %q", target))
+		}
+	}
+	return nil
+}
+
+// validateTargets also rejects flags for callers that bypass the API.
 func (c *ScanConfig) validateTargets() error {
+	if err := ValidateTargetFamilies(c.Targets...); err != nil {
+		return err
+	}
 	for _, target := range c.Targets {
 		if strings.HasPrefix(target, "-") {
 			return &ExecError{

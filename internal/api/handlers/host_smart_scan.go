@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -75,6 +77,12 @@ func (h *HostHandler) TriggerFilteredSmartScan(w http.ResponseWriter, r *http.Re
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("unknown stage %q", req.Stage))
 		return
 	}
+	if req.AllMatching {
+		if err := scanning.ValidateTargetFamilies(r.URL.Query().Get("network")); err != nil {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
+	}
 	ids, ok := h.resolveBulkHostIDs(w, r, req.HostIDs, req.AllMatching)
 	if !ok {
 		return
@@ -87,6 +95,10 @@ func (h *HostHandler) TriggerFilteredSmartScan(w http.ResponseWriter, r *http.Re
 		Stage: req.Stage, HostIDs: ids, Selected: true, Limit: len(ids),
 	})
 	if err != nil {
+		if errors.IsCode(err, errors.CodeValidation) {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
 		handleInternalError(w, r, h.logger, err, "failed to queue smart scan of filtered hosts")
 		return
 	}

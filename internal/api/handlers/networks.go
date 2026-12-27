@@ -1396,6 +1396,10 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	}
 	cidr := network.CIDR.String()
 
+	if err := scanning.ValidateTargetFamilies(cidr); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 	targets, hostIDs, status, err := h.networkScanTargets(r.Context(), cidr, req.ExcludeSlow)
 	if err != nil {
 		if status == http.StatusInternalServerError {

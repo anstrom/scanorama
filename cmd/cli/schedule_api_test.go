@@ -216,3 +216,24 @@ func TestFetchServerNextRun(t *testing.T) {
 
 	assert.Nil(t, fetchServerNextRun(client, "unknown"), "the caller keeps its own value when the server has none")
 }
+
+type handlerTransport struct{ api http.Handler }
+
+func (s handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	s.api.ServeHTTP(w, req)
+	return w.Result(), nil
+}
+
+func TestScheduleAddRejectsIPv6ScanOnly(t *testing.T) {
+	const cidr = "2001:db8::/64"
+	api := &fakeSchedulesAPI{networks: []apiNetwork{testNetwork("net-1", "test", cidr, true)}}
+	client := &APIClient{baseURL: "https://server.example", httpClient: &http.Client{Transport: handlerTransport{api}}}
+	spec := &scheduleSpec{Type: scheduleTypeScan, Network: "test"}
+	err := scheduleAdd(client, &bytes.Buffer{}, spec)
+	require.ErrorContains(t, err, cidr)
+	assert.Nil(t, api.posted)
+	spec.Type = scheduleTypeDiscovery
+	require.NoError(t, scheduleAdd(client, &bytes.Buffer{}, spec))
+	assert.NotNil(t, api.posted)
+}

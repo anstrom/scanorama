@@ -16,6 +16,8 @@ import (
 	"unicode"
 
 	"github.com/spf13/cobra"
+
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 const (
@@ -179,10 +181,6 @@ func runProfilesShow(cmd *cobra.Command, args []string) {
 }
 
 func runProfilesTest(cmd *cobra.Command, args []string) {
-	if err := validateIP(profileTestTarget); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: invalid target IP '%s': %v\n", profileTestTarget, err)
-		os.Exit(1)
-	}
 	runProfilesCommand(cmd, "test profile", func(client *APIClient, out io.Writer) error {
 		wait := scanWait{interval: profileTestPollInterval, timeout: profileTestTimeout}
 		return profilesTest(client, out, args[0], profileTestTarget, profileTestDryRun, wait)
@@ -214,6 +212,12 @@ type scanWait struct {
 }
 
 func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dryRun bool, wait scanWait) error {
+	if err := scanning.ValidateTargetFamilies(target); err != nil {
+		return err
+	}
+	if err := validateIP(target); err != nil {
+		return fmt.Errorf("invalid target IP '%s': %w", target, err)
+	}
 	profile, err := findProfile(client, nameOrID)
 	if err != nil {
 		return err

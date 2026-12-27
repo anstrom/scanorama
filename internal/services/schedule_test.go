@@ -489,13 +489,20 @@ func TestNextRun_NilWithoutNextFireTime(t *testing.T) {
 // ValidateReferences
 // ---------------------------------------------------------------------------
 
-type fakeNetworkLookup struct{ err error }
+type fakeNetworkLookup struct {
+	err  error
+	cidr string
+}
 
 func (f fakeNetworkLookup) GetNetwork(_ context.Context, id uuid.UUID) (*db.Network, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &db.Network{ID: id}, nil
+	network := &db.Network{ID: id}
+	if f.cidr != "" {
+		return network, network.CIDR.Scan(f.cidr)
+	}
+	return network, nil
 }
 
 type fakeProfileLookup struct {
@@ -555,7 +562,7 @@ func TestValidateReferences(t *testing.T) {
 			if tt.skipNetwork {
 				id = uuid.Nil
 			}
-			err := svc.ValidateReferences(context.Background(), id, tt.profileID)
+			err := svc.ValidateReferences(context.Background(), id, tt.profileID, true)
 			switch {
 			case tt.wantCode:
 				require.Error(t, err)
@@ -574,7 +581,7 @@ func TestValidateReferences_SkipsProfileLookupWhenEmpty(t *testing.T) {
 	called := false
 	svc := NewScheduleService(&mockScheduleRepo{}, slog.Default()).WithReferences(
 		fakeNetworkLookup{}, fakeProfileLookup{called: &called})
-	require.NoError(t, svc.ValidateReferences(context.Background(), uuid.New(), ""))
+	require.NoError(t, svc.ValidateReferences(context.Background(), uuid.New(), "", true))
 	assert.False(t, called)
 }
 
@@ -806,4 +813,12 @@ func TestExprLocation(t *testing.T) {
 	assert.Equal(t, "Europe/Oslo", ExprLocation("TZ=Europe/Oslo 0 2 * * *").String())
 	assert.Equal(t, "Asia/Tokyo", ExprLocation("CRON_TZ=Asia/Tokyo 0 2 * * *").String())
 	assert.Nil(t, ExprLocation("0 2 * * *"))
+}
+
+func TestValidateReferencesIPv6ScanOnly(t *testing.T) {
+	const cidr = "2001:db8::/64"
+	svc := NewScheduleService(&mockScheduleRepo{}, slog.Default()).WithReferences(fakeNetworkLookup{cidr: cidr}, nil)
+	id := uuid.New()
+	require.ErrorContains(t, svc.ValidateReferences(t.Context(), id, "", true), cidr)
+	require.NoError(t, svc.ValidateReferences(t.Context(), id, "", false))
 }

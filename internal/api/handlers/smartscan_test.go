@@ -493,3 +493,40 @@ func TestSmartScan_TriggerHost_ServiceError_Returns500(t *testing.T) {
 		"/api/v1/smart-scan/hosts/"+uuid.New().String()+"/trigger", nil)
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
+
+func TestSmartScanIPv6Refusal(t *testing.T) {
+	const reason = "IPv6 targets are not supported: \"2001:db8::1\""
+	err := apierrors.NewScanError(apierrors.CodeValidation, reason)
+	refuse := func(context.Context, uuid.UUID) (uuid.UUID, error) { return uuid.Nil, err }
+	svc := &mockSmartScanServicer{
+		queueSmartScanFn: refuse, queueIdentityEnrichmentFn: refuse,
+		queueBatchFn: func(context.Context, services.BatchFilter) (*services.BatchResult, error) { return nil, err },
+	}
+	host := "/hosts/" + uuid.NewString()
+	for _, path := range []string{host + "/trigger", host + "/refresh-identity", "/trigger-batch"} {
+		w := routeSmartScan(newSmartScanHandler(svc), http.MethodPost, "/api/v1/smart-scan"+path, nil)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, reason, decodeErrorBody(t, w))
+	}
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	w := triggerFiltered(h.WithSmartScanQueuer(svc), "", `{"host_ids":["`+uuid.NewString()+`"]}`)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, reason, decodeErrorBody(t, w))
+}
+
+func TestSmartScanIPv6NetworkFilter(t *testing.T) {
+	const cidr = "2001:db8::/64"
+	const reason = `IPv6 targets are not supported: "2001:db8::/64"`
+	svc := &mockSmartScanServicer{}
+	w := routeSmartScan(newSmartScanHandler(svc), http.MethodPost, "/api/v1/smart-scan/trigger-batch",
+		[]byte(`{"network_cidr":"`+cidr+`"}`))
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, reason, decodeErrorBody(t, w))
+
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	w = triggerFiltered(h.WithSmartScanQueuer(svc), "?network="+cidr, `{"all_matching":true}`)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, reason, decodeErrorBody(t, w))
+}

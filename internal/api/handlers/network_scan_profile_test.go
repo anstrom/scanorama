@@ -52,6 +52,19 @@ func postNetworkScan(
 	return w
 }
 
+func TestStartNetworkScanRejectsIPv6(t *testing.T) {
+	h, svc, ctrl := newNetworkHandlerWithMock(t)
+	defer ctrl.Finish()
+	h.WithHostService(mocks.NewMockHostServicer(ctrl)).WithScanService(mocks.NewMockScanServicer(ctrl))
+	id := uuid.New()
+	svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(&services.NetworkWithExclusions{
+		Network: makeNetwork(id, "test", "2001:db8::/64"),
+	}, nil)
+	w := requestNetworkScan(h, id, "")
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, `IPv6 targets are not supported: "2001:db8::/64"`, decodeErrorBody(t, w))
+}
+
 func TestNetworkHandler_StartNetworkScan_WithProfile(t *testing.T) {
 	w := postNetworkScan(t, `{"profile_id":"linux-server"}`,
 		func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {

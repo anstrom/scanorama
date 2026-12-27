@@ -190,23 +190,16 @@ func TestRunScanWithContext_InvalidScheduledScanIsRecorded(t *testing.T) {
 	assert.Contains(t, *job.ErrorMessage, "70000", "the record says what is invalid")
 }
 
-// TestRunScanWithContext_RejectedScheduledScanIsRecorded covers a run in which
-// nmap rejects every target, as it does an IPv6 host: it exits with status 0
-// but scanned nothing. The record names the target once.
 func TestRunScanWithContext_RejectedScheduledScanIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
 	config := scheduledTestConfig(t)
 	config.Targets = []string{"2001:db8::1"}
-	installFakeNmap(t, `echo '2001:db8::1 looks like an IPv6 target specification -- you have to use the -6 option.' >&2
-echo '<nmaprun><runstats><finished exit="success"/><hosts up="0" down="0" total="0"/></runstats></nmaprun>'
-`)
-
+	ranMarker := guardNmap(t)
 	_, scanErr := RunScanWithContext(t.Context(), config, database)
-
-	var rejected *nmapexec.NoTargetsError
-	require.ErrorAs(t, scanErr, &rejected)
-	job := requireOneFailedJob(t, database, config.Name, "[SCAN_FAILED] "+rejected.Error())
+	require.ErrorContains(t, scanErr, "IPv6 targets are not supported")
+	job := requireOneFailedJob(t, database, config.Name, scanErr.Error())
 	assert.Contains(t, *job.ErrorMessage, "2001:db8::1")
+	assert.NoFileExists(t, ranMarker)
 }
 
 // TestRunScanWithContext_StoppedScheduledScanIsRecorded checks that a run a

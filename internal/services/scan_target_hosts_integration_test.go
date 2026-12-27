@@ -140,3 +140,49 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 	require.NotNil(t, failed.ErrorMessage)
 	require.Contains(t, *failed.ErrorMessage, addr(2)+" (selected host")
 }
+
+func TestIPv6RefusalCreatesNoJob(t *testing.T) {
+	database, closeDB := setupTestDB(t)
+	t.Cleanup(closeDB)
+	repo := db.NewScanRepository(database)
+	svc := NewScanService(repo, slog.Default())
+	in := validCreateInput()
+	in.Name = uuid.NewString()
+	for _, target := range []string{"2001:db8::1", "[2001:db8::1]", "2001:db8::/120", "::ffff:192.0.2.1"} {
+		for _, targets := range [][]string{{target}, {"192.0.2.1", target}} {
+			in.Targets = targets
+			_, err := svc.CreateScan(t.Context(), in)
+			require.ErrorContains(t, err, "IPv6 targets are not supported")
+			require.ErrorContains(t, err, target)
+		}
+	}
+	_, count, err := repo.ListScans(t.Context(), db.ScanFilters{Search: in.Name}, 0, 1)
+	require.NoError(t, err)
+	require.Zero(t, count)
+}
+
+func TestStoredIPv6JobFails(t *testing.T) {
+	database, closeDB := setupTestDB(t)
+	t.Cleanup(closeDB)
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		t.Fatal("stored IPv6 targets reached nmap")
+		return nil, nil, nil
+	})
+	repo := db.NewScanRepository(database)
+	input := validCreateInput()
+	input.Targets = []string{"192.0.2.1", "2001:db8::1"}
+	scan, err := repo.CreateScan(t.Context(), input)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, repo.DeleteScan(context.Background(), scan.ID)) })
+	q := &fakeJobQueue{capacity: 1}
+	dispatcher := NewScanDispatcher(repo, q, database, slog.Default())
+	_, err = dispatcher.Enqueue(t.Context(), scan.ID)
+	require.NoError(t, err)
+	require.ErrorContains(t, q.runNext(t), "IPv6 targets are not supported")
+	stored, err := repo.GetScan(t.Context(), scan.ID)
+	require.NoError(t, err)
+	require.Equal(t, db.ScanJobStatusFailed, stored.Status)
+	require.Equal(t, input.Targets, stored.Targets)
+	require.NotNil(t, stored.ErrorMessage)
+	require.Contains(t, *stored.ErrorMessage, `IPv6 targets are not supported: "2001:db8::1"`)
+}

@@ -107,7 +107,7 @@ func (nilScheduleServicer) NextRun(_ context.Context, _ uuid.UUID) (*time.Time, 
 	panic("nilScheduleServicer: NextRun called unexpectedly")
 }
 
-func (nilScheduleServicer) ValidateReferences(_ context.Context, _ uuid.UUID, _ string) error {
+func (nilScheduleServicer) ValidateReferences(_ context.Context, _ uuid.UUID, _ string, _ bool) error {
 	panic("nilScheduleServicer: ValidateReferences called unexpectedly")
 }
 

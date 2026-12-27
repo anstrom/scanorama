@@ -160,6 +160,22 @@ func TestBuildScanOptions(t *testing.T) {
 	assert.Equal(t, "22,80", opts.Ports, "an explicit flag overrides the profile")
 	assert.Equal(t, "connect", opts.ScanType)
 
+	for _, target := range []string{"2001:db8::1", "[2001:db8::1]", "2001:db8::/64", "::ffff:192.0.2.1"} {
+		reset()
+		scanTargets = "192.0.2.1," + target
+		_, err = buildScanOptions(false, false)
+		require.ErrorContains(t, err, "IPv6 targets are not supported")
+		require.ErrorContains(t, err, target)
+		_, err = resolveScanTargets(nil, &bytes.Buffer{}, &scanOptions{Targets: []string{target}})
+		require.ErrorContains(t, err, target)
+		err = profilesTest(nil, &bytes.Buffer{}, "test", target, true, scanWait{})
+		require.ErrorContains(t, err, target)
+	}
+	reset()
+	scanTargets = "192.0.2.1,192.0.2.0/24,192.0.2.5-10,host.example"
+	_, err = buildScanOptions(false, false)
+	require.NoError(t, err)
+
 	for _, bad := range []func(){
 		func() { scanType = "stealth" },
 		func() { scanPorts = "99999" },
@@ -362,4 +378,23 @@ func TestScanRun_StartFailureAndTimeout(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "scan scan-1 is still pending")
 	assert.Contains(t, err.Error(), "keeps running on the server")
+}
+
+func TestScanRunRefusesMixedLiveHostsBeforeFirstBatch(t *testing.T) {
+	hosts := make([]hostRecord, 0, maxScanTargets+1)
+	for i := 1; i <= maxScanTargets; i++ {
+		hosts = append(hosts, hostSeen("192.0.2."+strconv.Itoa(i), "up", time.Hour))
+	}
+	hosts = append(hosts, hostSeen("2001:db8::1", "up", time.Hour))
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodGet, r.Method)
+		require.Equal(t, "/hosts", r.URL.Path)
+		writeTestJSON(w, http.StatusOK, map[string]any{"data": hosts, "pagination": map[string]any{"total_pages": 1}})
+	})
+	client := &APIClient{baseURL: "https://server.example", httpClient: &http.Client{Transport: handlerTransport{api}}}
+	opts := &scanOptions{LiveHosts: true}
+	err := scanRun(client, &bytes.Buffer{}, opts, scanWait{})
+	require.ErrorContains(t, err, "2001:db8::1")
+	err = scanLocalRun(t.Context(), client, &bytes.Buffer{}, opts, localRun{})
+	require.ErrorContains(t, err, "2001:db8::1")
 }
