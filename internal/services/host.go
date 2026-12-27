@@ -22,6 +22,7 @@ type hostRepository interface {
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	ListHostNames(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error)
 	HostCoverage(ctx context.Context, filters *db.HostFilters) (*db.HostCoverage, error)
+	HostCoverageDetails(ctx context.Context, ids []uuid.UUID) ([]db.HostCoverageDetail, error)
 	ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)

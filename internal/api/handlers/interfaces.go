@@ -93,6 +93,7 @@ type DiscoveryStore interface {
 type HostServicer interface {
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	HostCoverage(ctx context.Context, filters *db.HostFilters) (*db.HostCoverage, error)
+	HostCoverageDetails(ctx context.Context, ids []uuid.UUID) ([]db.HostCoverageDetail, error)
 	ListHostIDsByName(ctx context.Context, filters *db.HostFilters) ([]uuid.UUID, error)
 	ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)

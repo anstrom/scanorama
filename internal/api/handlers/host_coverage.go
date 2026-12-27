@@ -1,7 +1,11 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
+
+	"github.com/google/uuid"
 )
 
 // HostCoverageResponse counts the hosts matching a filter and what is missing
@@ -91,4 +95,84 @@ func (h *HostHandler) GetHostCoverage(w http.ResponseWriter, r *http.Request) {
 		},
 		AvgKnowledgeScore: c.Score.Average,
 	})
+}
+
+// maxCoverageDetailHosts is the largest page the host list shows.
+const maxCoverageDetailHosts = 100
+
+// HostCoverageDetailsResponse holds what the coverage view shows of hosts
+// beyond the host list.
+type HostCoverageDetailsResponse struct {
+	// Hosts has one entry for each requested host that exists, in no
+	// particular order.
+	Hosts []HostCoverageDetail `json:"hosts"`
+}
+
+// HostCoverageDetail is one host's ports and certificates.
+type HostCoverageDetail struct {
+	HostID string `json:"host_id"`
+	// OpenPorts counts the ports whose latest state is open.
+	OpenPorts int `json:"open_ports"`
+	// IdentifiedPorts counts open ports whose service was identified by version
+	// detection, a banner or SNMP.
+	IdentifiedPorts int `json:"identified_ports"`
+	// GuessedPorts counts open ports that only have a name from a port table.
+	GuessedPorts int `json:"guessed_ports"`
+	Certificates int `json:"certificates"`
+}
+
+// parseCoverageDetailIDs reads the comma-separated ids parameter.
+func parseCoverageDetailIDs(raw string) ([]uuid.UUID, error) {
+	if raw == "" {
+		return nil, fmt.Errorf("ids is required: comma-separated host IDs")
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) > maxCoverageDetailHosts {
+		return nil, fmt.Errorf("too many ids: maximum %d per request", maxCoverageDetailHosts)
+	}
+	ids := make([]uuid.UUID, len(parts))
+	for i, part := range parts {
+		id, err := uuid.Parse(part)
+		if err != nil {
+			return nil, fmt.Errorf("invalid host ID %q: %w", part, err)
+		}
+		ids[i] = id
+	}
+	return ids, nil
+}
+
+// GetHostCoverageDetails handles GET /api/v1/hosts/coverage/details.
+//
+//	@Summary	Get the coverage details of hosts
+//	@Description	Returns how many open ports each host has, how many of them have an identified or only a
+//	@Description	guessed service, and how many certificates are stored for it.
+//	@Tags	Hosts
+//	@Produce	json
+//	@Param	ids query string true "Comma-separated host UUIDs, at most 100"
+//	@Success	200 {object} HostCoverageDetailsResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/coverage/details [get]
+//	@ID	getHostCoverageDetails
+func (h *HostHandler) GetHostCoverageDetails(w http.ResponseWriter, r *http.Request) {
+	ids, err := parseCoverageDetailIDs(r.URL.Query().Get("ids"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	details, err := h.service.HostCoverageDetails(r.Context(), ids)
+	if err != nil {
+		handleDatabaseError(w, r, err, "read coverage of", entityTypeHosts, h.logger)
+		return
+	}
+	resp := HostCoverageDetailsResponse{Hosts: make([]HostCoverageDetail, len(details))}
+	for i, d := range details {
+		resp.Hosts[i] = HostCoverageDetail{
+			HostID: d.HostID.String(), OpenPorts: d.OpenPorts, IdentifiedPorts: d.IdentifiedPorts,
+			GuessedPorts: d.GuessedPorts, Certificates: d.Certificates,
+		}
+	}
+	writeJSON(w, r, http.StatusOK, resp)
 }

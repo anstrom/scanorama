@@ -52,6 +52,27 @@ func TestHostService_HostCoverage_Errors(t *testing.T) {
 	}
 }
 
+func TestHostService_HostCoverageDetails(t *testing.T) {
+	id := uuid.New()
+	want := []db.HostCoverageDetail{{HostID: id, OpenPorts: 2}}
+	failed := errors.New("connection lost")
+	repo := &mockHostRepo{}
+	repo.coverageDetailsFn = func(_ context.Context, ids []uuid.UUID) ([]db.HostCoverageDetail, error) {
+		if ids[0] != id {
+			return nil, failed
+		}
+		return want, nil
+	}
+	svc := NewHostService(repo, discardLogger())
+
+	got, err := svc.HostCoverageDetails(context.Background(), []uuid.UUID{id})
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	_, err = svc.HostCoverageDetails(context.Background(), []uuid.UUID{uuid.New()})
+	assert.ErrorIs(t, err, failed)
+}
+
 // Every service method that takes a host filter has to resolve a missing-name
 // condition: left alone, it matches nothing.
 func TestMissingNameFilterIsResolvedEverywhere(t *testing.T) {

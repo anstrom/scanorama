@@ -24,6 +24,7 @@ type mockHostRepo struct {
 	listHostsFn         func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	listHostNamesFn     func(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error)
 	hostCoverageFn      func(ctx context.Context, filters *db.HostFilters) (*db.HostCoverage, error)
+	coverageDetailsFn   func(ctx context.Context, ids []uuid.UUID) ([]db.HostCoverageDetail, error)
 	listHostsByIDFn     func(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
 	createHostFn        func(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	getHostFn           func(ctx context.Context, id uuid.UUID) (*db.Host, error)
@@ -111,6 +112,12 @@ func (m *mockHostRepo) ListHostNames(ctx context.Context, filters *db.HostFilter
 
 func (m *mockHostRepo) HostCoverage(ctx context.Context, filters *db.HostFilters) (*db.HostCoverage, error) {
 	return m.hostCoverageFn(ctx, filters)
+}
+
+func (m *mockHostRepo) HostCoverageDetails(
+	ctx context.Context, ids []uuid.UUID,
+) ([]db.HostCoverageDetail, error) {
+	return m.coverageDetailsFn(ctx, ids)
 }
 
 func (m *mockHostRepo) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error) {

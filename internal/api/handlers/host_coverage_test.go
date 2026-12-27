@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -85,4 +87,55 @@ func TestHostHandler_GetHostCoverage_Errors(t *testing.T) {
 			assert.Equal(t, tt.want, w.Code)
 		})
 	}
+}
+
+func TestHostHandler_GetHostCoverageDetails(t *testing.T) {
+	h, svc, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	first, second := uuid.New(), uuid.New()
+	svc.EXPECT().HostCoverageDetails(gomock.Any(), []uuid.UUID{first, second}).Return([]db.HostCoverageDetail{
+		{HostID: first, OpenPorts: 5, IdentifiedPorts: 3, GuessedPorts: 1, Certificates: 2},
+	}, nil)
+
+	w := httptest.NewRecorder()
+	h.GetHostCoverageDetails(w, httptest.NewRequest(http.MethodGet,
+		"/api/v1/hosts/coverage/details?ids="+first.String()+","+second.String(), nil))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, map[string]any{"hosts": []any{map[string]any{
+		"host_id": first.String(), "open_ports": 5.0, "identified_ports": 3.0,
+		"guessed_ports": 1.0, "certificates": 2.0,
+	}}}, raw)
+}
+
+func TestHostHandler_GetHostCoverageDetails_Errors(t *testing.T) {
+	get := func(h *HostHandler, query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.GetHostCoverageDetails(w,
+			httptest.NewRequest(http.MethodGet, "/api/v1/hosts/coverage/details"+query, nil))
+		return w
+	}
+	t.Run("bad ids", func(t *testing.T) {
+		h, _, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+		tooMany := strings.Repeat(uuid.NewString()+",", maxCoverageDetailHosts) + uuid.NewString()
+		for _, query := range []string{"", "?ids=", "?ids=nope", "?ids=" + uuid.NewString() + ",", "?ids=" + tooMany} {
+			assert.Equal(t, http.StatusBadRequest, get(h, query).Code, query)
+		}
+	})
+	t.Run("database error", func(t *testing.T) {
+		h, svc, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+		svc.EXPECT().HostCoverageDetails(gomock.Any(), gomock.Any()).Return(nil, stderrors.New("connection lost"))
+		assert.Equal(t, http.StatusInternalServerError, get(h, "?ids="+uuid.NewString()).Code)
+	})
+	t.Run("no such hosts", func(t *testing.T) {
+		h, svc, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+		svc.EXPECT().HostCoverageDetails(gomock.Any(), gomock.Any()).Return(nil, nil)
+		w := get(h, "?ids="+uuid.NewString())
+		assert.Equal(t, "{\"hosts\":[]}\n", w.Body.String())
+	})
 }
