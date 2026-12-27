@@ -158,7 +158,7 @@ type BulkHostOSResponse struct {
 //	@Param	os query string false "With all_matching: filter by OS family"
 //	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
 //	@Param	vendor query string false "With all_matching: filter by vendor"
-//	@Param	search query string false "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)"
+//	@Param	search query string false "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host"
 //	@Param	slow_scan_id query string false "With all_matching: select slow hosts among the targets of a stored scan" format(uuid)
 //	@Param	slow_targets query string false "With all_matching: select slow hosts among these comma-separated IPs, CIDRs, or inventory names"
 //	@Param	filter query string false "With all_matching: structured filter expression, JSON-encoded"

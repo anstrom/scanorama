@@ -3013,7 +3013,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Substring of a member's IP address, hostname, PTR name or DNS zone name",
+                        "description": "Substring of a member's IP address or of any name the host search matches: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names and certificate names that DNS resolves to the host",
                         "name": "search",
                         "in": "query"
                     }
@@ -3380,7 +3380,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "description": "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
                         "name": "search",
                         "in": "query"
                     },
@@ -3702,7 +3702,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "description": "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
                         "name": "search",
                         "in": "query"
                     },
@@ -3865,7 +3865,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "description": "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
                         "name": "search",
                         "in": "query"
                     },
@@ -4152,7 +4152,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "description": "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
                         "name": "search",
                         "in": "query"
                     },
@@ -4343,7 +4343,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "description": "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
                         "name": "search",
                         "in": "query"
                     },
@@ -4461,7 +4461,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "description": "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
                         "name": "search",
                         "in": "query"
                     },
@@ -10085,7 +10085,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Search across hosts (by IP address, hostname, PTR name or DNS zone name), networks (by name/CIDR),\nscans (by target), and profiles (by name) in a single request.\nq must be 2–100 characters. Results are grouped by entity type.",
+                "description": "Search across hosts (by IP address or any name they can be shown under), networks (by name/CIDR),\nscans (by target), and profiles (by name) in a single request.\nq must be 2–100 characters. Results are grouped by entity type.",
                 "produces": [
                     "application/json"
                 ],
@@ -11039,7 +11039,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "description": "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
                         "name": "search",
                         "in": "query"
                     },

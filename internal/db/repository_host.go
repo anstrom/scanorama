@@ -1537,10 +1537,10 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.id <> ALL($%d::uuid[])", len(args)))
 	}
 
-	// Search is an ILIKE across ip_address (without netmask), hostname, the names
-	// in the host's PTR records and the forward names (records and CNAME
-	// aliases) synced DNS zones give the host. It cannot be represented as a simple equality filterCondition, so
-	// we append it manually after the standard conditions have been built.
+	// Search is an ILIKE across the address and every name the host can be
+	// shown under (see hostSearchCondition). It cannot be represented as a
+	// simple equality filterCondition, so we append it manually after the
+	// standard conditions have been built.
 	if filters.Search != "" {
 		args = append(args, containsPattern(filters.Search))
 		whereClause = appendWhere(whereClause, hostSearchCondition(len(args)))
@@ -1577,21 +1577,38 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 const unicodeSpace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007" +
 	"\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
-// hostSearchCondition matches a host whose address, hostname, PTR name or DNS
-// zone name contains the pattern in placeholder $n. Zone names are those for the
-// address the host holds now. PTR names are trimmed like the display name, so
-// a blank record matches nothing. The address is compared without its netmask,
-// so "32" does not match every host.
+// hostSearchCondition matches a host whose address contains the pattern in
+// placeholder $n, or that has a name matching hostNameSearchCondition. The
+// address is compared without its netmask, so "32" does not match every host.
 func hostSearchCondition(n int) string {
 	return fmt.Sprintf("(host(h.ip_address) ILIKE $%d OR %s)", n, hostNameSearchCondition(n))
 }
 
-// hostNameSearchCondition is the part of hostSearchCondition about names: OR
-// terms, for the caller to put in parentheses.
+// hostNameSearchCondition matches a host by any name it can be shown under:
+// custom name, stored hostname, mDNS name, SNMP name, PTR names, DNS zone names
+// for the address the host holds now, and the certificate names DNS resolves to
+// the host. These are OR terms, for the caller to put in parentheses.
+//
+// Bulk changes select hosts by it, so it compares names as
+// services.ResolveDisplayName shows them: trimmed, an mDNS name without
+// .local, and no mDNS or SNMP name that is never shown. PTR and certificate
+// names match even when the display passes over them as generated.
+//
+// The first test of the mDNS and of the certificate term only saves time: it
+// passes every match, and spares most rows the exact test after it.
 func hostNameSearchCondition(n int) string {
 	return fmt.Sprintf(`h.hostname ILIKE $%[1]d
+		OR BTRIM(h.custom_name, '%[2]s') ILIKE $%[1]d
+		OR (h.mdns_name ILIKE $%[1]d AND BTRIM(h.mdns_name, '%[2]s') ILIKE '%%.local'
+			AND REGEXP_REPLACE(BTRIM(h.mdns_name, '%[2]s'), '^([^.]+)[.]local$', '\1', 'i') ILIKE $%[1]d)
+		OR EXISTS (SELECT 1 FROM host_snmp_data s
+			WHERE s.host_id = h.id AND BTRIM(s.sys_name, '%[2]s') ILIKE $%[1]d
+			  AND BTRIM(s.sys_name, '%[2]s') COLLATE "C" ~ '^[ -~]{1,253}$')
 		OR EXISTS (SELECT 1 FROM host_dns_records p
 			WHERE p.host_id = h.id AND p.record_type = 'PTR' AND BTRIM(p.value, '%[2]s') ILIKE $%[1]d)
+		OR EXISTS (SELECT 1 FROM certificates c
+			WHERE c.host_id = h.id AND ARRAY_TO_STRING(c.dns_names, ' ') ILIKE $%[1]d
+			  AND EXISTS (SELECT 1 FROM unnest(c.dns_names) AS cn(name) WHERE cn.name ILIKE $%[1]d))
 		OR EXISTS (SELECT 1 FROM dns_zone_records r JOIN dns_zones z ON z.id = r.zone_id
 			WHERE r.fqdn ILIKE $%[1]d AND `+dnsZoneRecordOwner+`)`, n, unicodeSpace)
 }

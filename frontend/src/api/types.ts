@@ -2757,7 +2757,7 @@ export interface paths {
         };
         /**
          * Unified cross-entity search
-         * @description Search across hosts (by IP address, hostname, PTR name or DNS zone name), networks (by name/CIDR),
+         * @description Search across hosts (by IP address or any name they can be shown under), networks (by name/CIDR),
          *     scans (by target), and profiles (by name) in a single request.
          *     q must be 2–100 characters. Results are grouped by entity type.
          */
@@ -8562,7 +8562,7 @@ export interface operations {
                 page?: number;
                 /** @description Items per page */
                 page_size?: number;
-                /** @description Substring of a member's IP address, hostname, PTR name or DNS zone name */
+                /** @description Substring of a member's IP address or of any name the host search matches: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names and certificate names that DNS resolves to the host */
                 search?: string;
             };
             header?: never;
@@ -8825,7 +8825,7 @@ export interface operations {
                 slow_targets?: string;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                /** @description Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
                 search?: string;
                 /** @description Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest */
                 sort_by?: "id" | "ip_address" | "display_name" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port" | "knowledge_score" | "last_port_scan";
@@ -9010,7 +9010,7 @@ export interface operations {
                 network?: string;
                 /** @description With all_matching: filter by vendor */
                 vendor?: string;
-                /** @description With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                /** @description With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
                 search?: string;
                 /** @description With all_matching: select slow hosts among the targets of a stored scan */
                 slow_scan_id?: string;
@@ -9085,7 +9085,7 @@ export interface operations {
                 network?: string;
                 /** @description With all_matching: filter by vendor */
                 vendor?: string;
-                /** @description With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                /** @description With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
                 search?: string;
                 /** @description With all_matching: select slow hosts among the targets of a stored scan */
                 slow_scan_id?: string;
@@ -9270,7 +9270,7 @@ export interface operations {
                 slow_targets?: string;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                /** @description Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
                 search?: string;
                 /** @description Structured filter expression, JSON-encoded */
                 filter?: string;
@@ -9386,7 +9386,7 @@ export interface operations {
                 network?: string;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                /** @description Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
                 search?: string;
                 /** @description Structured filter expression, JSON-encoded */
                 filter?: string;
@@ -9468,7 +9468,7 @@ export interface operations {
                 exclude_vacated?: boolean;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                /** @description Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
                 search?: string;
                 /** @description Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest */
                 sort_by?: "id" | "ip_address" | "display_name" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port" | "knowledge_score" | "last_port_scan";
@@ -14759,7 +14759,7 @@ export interface operations {
                 network?: string;
                 /** @description With all_matching: filter by vendor */
                 vendor?: string;
-                /** @description With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                /** @description With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
                 search?: string;
                 /** @description With all_matching: select slow hosts among the targets of a stored scan */
                 slow_scan_id?: string;
