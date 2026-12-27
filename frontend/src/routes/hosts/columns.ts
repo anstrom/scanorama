@@ -6,6 +6,7 @@ export const HOST_COLUMNS: ColumnDef[] = [
   { key: "hostname", label: "Name" },
   { key: "status", label: "Status", alwaysVisible: true },
   { key: "device_type", label: "Type" },
+  { key: "products", label: "Products" },
   { key: "confidence", label: "Confidence" },
   { key: "speed", label: "Avg RTT" },
   { key: "portTime", label: "Time/port", defaultVisible: false },

@@ -82,6 +82,7 @@ import { gapStage } from "./hosts/coverage-filter";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
 import { HostnameCell } from "./hosts/hostname-cell";
+import { ProductsCell } from "./hosts/products-cell";
 import { ToolbarToggle } from "./hosts/toolbar-toggle";
 import { useHostPermissions } from "./hosts/use-host-permissions";
 
@@ -214,7 +215,7 @@ export function HostsPage() {
   // this page, shows its details at once; certificate links can also target
   // hosts outside the current page.
   const selectedHost: HostResponse | null = search.hostId
-    ? (hosts.find((h) => h.id === search.hostId) ?? { id: search.hostId })
+    ? (hosts.find((h) => h.id === search.hostId) ?? { id: search.hostId, products: [] })
     : null;
   // Drop the docked scan once its host is no longer the open one (closed or
   // replaced), so reopening the host later doesn't bring it back.
@@ -663,6 +664,7 @@ export function HostsPage() {
                     onSort={handleSort}
                   />
                 )}
+                {colVis.products && <Th>Products</Th>}
                 {colVis.confidence && (
                   <SortTh
                     label="Confidence"
@@ -823,6 +825,7 @@ export function HostsPage() {
                             />
                           </Td>
                         )}
+                        {colVis.products && <ProductsCell products={host.products} />}
                         {colVis.confidence && (
                           <Td>
                             <ConfidenceCell host={host} />

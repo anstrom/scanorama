@@ -82,13 +82,17 @@ describe("identity writes", () => {
     const { result, queryClient } = renderHookWithQuery(() =>
       useDecideIdentity("one"),
     );
-    queryClient.setQueryDefaults(key, { gcTime: Infinity });
+    queryClient.setQueryDefaults(["hosts"], { gcTime: Infinity });
+    queryClient.setQueryData(["hosts", {}], {});
+    queryClient.setQueryData(["hosts", "one"], {});
     await act(() => result.current.mutateAsync(decision));
     expect(post).toHaveBeenCalledExactlyOnceWith(
       "/hosts/{id}/identities/decisions",
       { ...path, body: decision },
     );
     expect(queryClient.getQueryData(key)).toEqual(saved);
+    expect(queryClient.getQueryState(["hosts", {}])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["hosts", "one"])?.isInvalidated).toBe(true);
     expect(get).not.toHaveBeenCalled();
   });
 
@@ -97,7 +101,9 @@ describe("identity writes", () => {
     const { result, queryClient } = renderHookWithQuery(() =>
       useAddManualIdentity("one"),
     );
-    queryClient.setQueryDefaults(key, { gcTime: Infinity });
+    queryClient.setQueryDefaults(["hosts"], { gcTime: Infinity });
+    queryClient.setQueryData(["hosts", {}], {});
+    queryClient.setQueryData(["hosts", "one"], {});
     await act(() =>
       result.current.mutateAsync({ product: "gitlab", version: "17.8.2" }),
     );
@@ -106,6 +112,8 @@ describe("identity writes", () => {
       { ...path, body: { product: "gitlab", version: "17.8.2" } },
     );
     expect(queryClient.getQueryData(key)).toEqual(saved);
+    expect(queryClient.getQueryState(["hosts", {}])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["hosts", "one"])?.isInvalidated).toBe(true);
   });
 
   it("reports a refused write and refetches the host", async () => {

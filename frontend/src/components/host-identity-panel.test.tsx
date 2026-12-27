@@ -19,7 +19,7 @@ import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
 import { renderWithRouter } from "../test/utils";
 
 function renderPanel(ipVacated: boolean) {
-  const host = { id: "h1", ip_address: "192.0.2.10", ip_vacated: ipVacated };
+  const host = { id: "h1", ip_address: "192.0.2.10", ip_vacated: ipVacated, products: [] };
   render(<HostIdentityPanel host={host} mode="full" />);
 }
 
@@ -82,7 +82,7 @@ describe("HostIdentityPanel custom name length", () => {
 describe("HostIdentityPanel custom name draft and the global shortcuts", () => {
   function Page() {
     useKeyboardShortcuts();
-    const host = { id: "h1", ip_address: "192.0.2.10", custom_name: "router" };
+    const host = { id: "h1", ip_address: "192.0.2.10", custom_name: "router", products: [] };
     return <HostIdentityPanel host={host} mode="full" />;
   }
   const input = () => screen.getByRole("textbox", { name: "Custom name" });

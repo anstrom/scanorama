@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshHostProducts } from "./refresh-host-products";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
@@ -53,9 +54,10 @@ export function useSetHostProduct() {
     },
     // Returned so the mutation stays pending until the panel shows the answer.
     onSuccess: (_data, { hostId }) =>
-      queryClient.invalidateQueries({
-        queryKey: ["hosts", hostId, "products"],
-      }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["hosts", hostId, "products"] }),
+        refreshHostProducts(queryClient, hostId),
+      ]),
   });
 }
 
@@ -69,8 +71,9 @@ export function useClearHostProduct() {
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: (_data, hostId) =>
-      queryClient.invalidateQueries({
-        queryKey: ["hosts", hostId, "products"],
-      }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["hosts", hostId, "products"] }),
+        refreshHostProducts(queryClient, hostId),
+      ]),
   });
 }

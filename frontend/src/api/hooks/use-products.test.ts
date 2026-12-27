@@ -84,6 +84,25 @@ describe("host product answers", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
   });
 
+  it.each(["save", "clear"])("refreshes only lists and the relevant host after %s", async (action) => {
+    const { result, queryClient } = renderHookWithQuery(() => ({
+      set: useSetHostProduct(), clear: useClearHostProduct(),
+    }));
+    queryClient.setQueryDefaults(["hosts"], { gcTime: Infinity });
+    const keys = [["hosts", {}], ["hosts", { page: 3 }], ["hosts", "one"], key,
+      ["hosts", "two"], ["hosts", "one", "scans"], ["hosts", "one", "identities"]];
+    keys.forEach((k) => queryClient.setQueryData(k, {}));
+    if (action === "save") {
+      put.mockReturnValueOnce(ok(answer) as never);
+      await result.current.set.mutateAsync({ hostId: "one", answer });
+    } else {
+      del.mockReturnValueOnce(ok(undefined) as never);
+      await result.current.clear.mutateAsync("one");
+    }
+    expect(keys.map((k) => queryClient.getQueryState(k)?.isInvalidated))
+      .toEqual([true, true, true, true, false, false, false]);
+  });
+
   it("reports failures", async () => {
     put.mockReturnValueOnce(fail() as never);
     del.mockReturnValueOnce(fail() as never);

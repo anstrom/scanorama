@@ -46,6 +46,11 @@ export function SkeletonRows({
               <Skeleton className="h-4 w-20" />
             </Td>
           )}
+          {colVis.products && (
+            <Td>
+              <Skeleton className="h-3 w-28" />
+            </Td>
+          )}
           {colVis.confidence && (
             <Td>
               <Skeleton className="h-3 w-10" />

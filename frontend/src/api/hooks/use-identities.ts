@@ -4,6 +4,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { refreshHostProducts } from "./refresh-host-products";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
@@ -186,6 +187,7 @@ async function showSaved(
   // A request sent before the save would bring the old state back.
   await queryClient.cancelQueries({ queryKey });
   queryClient.setQueryData(queryKey, saved);
+  await refreshHostProducts(queryClient, hostId);
 }
 
 export function useDecideIdentity(hostId: string) {
