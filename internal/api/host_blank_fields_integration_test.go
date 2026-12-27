@@ -121,7 +121,8 @@ func TestHostOS_BlankValuesAreNotStored(t *testing.T) {
 			assert.Equal(t, []any{nil, nil, nil, nil}, a.stored(t, id, columns), "created")
 
 			path := "/" + id.String()
-			a.exec(t, `UPDATE hosts SET os_family = 'Linux', os_name = 'Linux 5.15', os_version = '5.X' WHERE id = $1`, id)
+			a.exec(t,
+				`UPDATE hosts SET os_family = 'Linux', os_name = 'Linux 5.15', os_version = '5.X' WHERE id = $1`, id)
 			detected := []any{"Linux", "Linux 5.15", "5.X", nil}
 			a.send(t, http.MethodPut, path,
 				map[string]any{"os": blank, "os_version": blank, "notes": "rack 3"}, http.StatusOK)
