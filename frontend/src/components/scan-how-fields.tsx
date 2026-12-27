@@ -294,10 +294,12 @@ interface SmartPanelProps {
   summary: SuggestionSummary | undefined;
   isLoading: boolean;
   error: Error | null;
+  /** Closes the dialog when a group's link is followed. */
+  onNavigate: () => void;
 }
 
 /** The Smart option's preview: what Smart scan would queue for scope. */
-export function SmartPanel({ scope, summary, isLoading, error }: SmartPanelProps) {
+export function SmartPanel({ scope, summary, isLoading, error, onNavigate }: SmartPanelProps) {
   if ("problem" in scope) {
     return <p className="text-xs text-text-muted">{scope.problem}</p>;
   }
@@ -328,7 +330,9 @@ export function SmartPanel({ scope, summary, isLoading, error }: SmartPanelProps
           <span className="font-mono">{scope.cidr}</span>.
         </span>
       </p>
-      {(summary.total_hosts ?? 0) > 0 && <SmartSuggestionList summary={summary} />}
+      {(summary.total_hosts ?? 0) > 0 && (
+        <SmartSuggestionList summary={summary} networkCidr={scope.cidr} onNavigate={onNavigate} />
+      )}
       {blocker ? (
         <p className="text-xs text-text-muted">{blocker}</p>
       ) : (

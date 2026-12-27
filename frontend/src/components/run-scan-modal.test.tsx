@@ -4,6 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { RunScanModal } from "./run-scan-modal";
 
+// The dialog is rendered without a router.
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => (
+    <button type="button" onClick={onClick}>{children}</button>
+  ),
+}));
+
 vi.mock("../api/hooks/use-slow-targets", () => ({ useSlowTargets: vi.fn() }));
 import { useSlowTargets } from "../api/hooks/use-slow-targets";
 

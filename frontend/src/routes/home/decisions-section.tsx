@@ -189,6 +189,7 @@ function RecommendationRow({ rec }: { rec: ProfileRecommendation }) {
   const family = rec.os_family ?? "";
   const count = rec.host_count ?? 0;
   const title = `${plural(count, family ? `${family} host` : "host")} ${count === 1 ? "lacks" : "lack"} a deeper scan`;
+  const hostIds = rec.host_ids ?? [];
 
   function queue() {
     triggerBatch.mutate(
@@ -211,14 +212,13 @@ function RecommendationRow({ rec }: { rec: ProfileRecommendation }) {
       detail={
         <>
           {rec.profile_name && `Profile: ${rec.profile_name}. `}
-          {/* The API cannot list just the hosts that lack the scan. */}
-          {family && (
+          {hostIds.length > 0 && (
             <Link
               to="/hosts"
-              search={{ status: "up", filter: hostsFilter({ field: "os_family", cmp: "is", value: family }) }}
+              search={{ filter: hostsFilter({ field: "host_id", cmp: "is", value: hostIds.join(",") }) }}
               className={textLink}
             >
-              {family} hosts that are up
+              Show {hostIds.length === 1 ? "the host" : `the ${hostIds.length} hosts`}
             </Link>
           )}
         </>

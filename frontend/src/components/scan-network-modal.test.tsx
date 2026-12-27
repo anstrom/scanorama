@@ -7,6 +7,14 @@ import { ScanNetworkModal } from "./scan-network-modal";
 
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
+// The dialog is rendered without a router.
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => (
+    <button type="button" onClick={onClick}>{children}</button>
+  ),
+}));
+
 vi.mock("./toast-provider", () => ({
   useToast: () => ({
     toast: { success: mockToastSuccess, error: mockToastError },

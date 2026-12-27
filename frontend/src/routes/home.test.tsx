@@ -740,18 +740,17 @@ describe("HomePage decisions", () => {
     beforeEach(() => {
       markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
       mockQuery(useProfileRecommendations, [
-        { os_family: "Linux", host_count: 3, profile_name: "Linux Server" },
+        { os_family: "Linux", host_count: 3, host_ids: ["a", "b", "c"], profile_name: "Linux Server" },
       ]);
     });
 
-    it("names the profile and links to all of the family's up hosts", async () => {
+    it("names the profile and links to the hosts it counts", async () => {
       await renderWithRouter(<HomePage />);
       expect(screen.getByText("3 Linux hosts lack a deeper scan")).toBeInTheDocument();
       expect(screen.getByText(/Profile: Linux Server\./)).toBeInTheDocument();
-      expect(linkTarget("Linux hosts that are up")).toMatchObject({
+      expect(linkTarget("Show the 3 hosts")).toMatchObject({
         path: "/hosts",
-        search: { status: "up" },
-        filter: and(is("os_family", "Linux")),
+        filter: and(is("host_id", "a,b,c")),
       });
     });
 
