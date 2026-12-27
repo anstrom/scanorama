@@ -5,7 +5,6 @@ import { HostSpeed } from "./hosts/host-speed";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
-  Search,
   ScanLine,
   SlidersHorizontal,
   RefreshCw,
@@ -50,12 +49,7 @@ import { useActiveFilter } from "./hosts/use-active-filter";
 import { useTags } from "../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../api/hooks/use-groups";
 import { DeviceTypeBadge } from "../components/device-type-badge";
-import {
-  DEVICE_TYPES,
-  DEVICE_TYPE_META,
-  isDeviceType,
-  type DeviceType,
-} from "../lib/device-types";
+import { isDeviceType, type DeviceType } from "../lib/device-types";
 import { ConfidenceCell, HostTags, OSCell, SkeletonRows } from "./hosts/list-parts";
 import {
   BulkDeleteDialog,
@@ -65,7 +59,6 @@ import {
 } from "./hosts/bulk-classify";
 import {
   CLASSIFICATION_FILTERS,
-  isClassificationFilter,
   osFamilyOptions,
   type ClassificationFilter,
 } from "./hosts/list-filters";
@@ -80,6 +73,7 @@ import {
 import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { BulkActionBar } from "./hosts/bulk-bar";
 import { FilterChip } from "./hosts/filter-chip";
+import { FilterControls } from "./hosts/filter-controls";
 import { HOST_COLUMNS } from "./hosts/columns";
 import { CoveragePanel } from "./hosts/coverage-panel";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
@@ -87,8 +81,6 @@ import { HostScanPanel } from "./hosts/host-scan-panel";
 import { HostnameCell } from "./hosts/hostname-cell";
 import { ToolbarToggle } from "./hosts/toolbar-toggle";
 import { useHostPermissions } from "./hosts/use-host-permissions";
-
-type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
 
 export function HostsPage() {
   // The list's filters, sort, page and the open host live in the URL (see
@@ -299,11 +291,6 @@ export function HostsPage() {
           onNext: hostIndex < hosts.length - 1 || page < totalPages ? () => stepHost(1) : undefined,
         };
 
-  const handleStatusChange = useCallback(
-    (value: HostStatus) => void updateSearch({ status: value === "all" ? undefined : value }),
-    [updateSearch],
-  );
-
   const handleSort = useCallback(
     (column: HostSortColumn) => {
       if (sortBy === column) {
@@ -438,93 +425,17 @@ export function HostsPage() {
       <div className="space-y-3">
         {/* Filter bar */}
         <div className={controlStyles.bar}>
-          {/* Search input */}
-          <div className="relative flex-1 min-w-40 max-w-sm">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search by IP or hostname…"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className={cn(controlStyles.field, "w-full pl-8")}
-              aria-label="Search hosts"
-            />
-          </div>
-
-          {/* Status select */}
-          <select
-            value={statusFilter}
-            onChange={(e) => handleStatusChange(e.target.value as HostStatus)}
-            className={controlStyles.field}
-            aria-label="Filter by status"
-          >
-            <option value="all">All statuses</option>
-            <option value="up">Up</option>
-            <option value="down">Down</option>
-            <option value="unknown">Unknown</option>
-            <option value="gone">Gone</option>
-          </select>
-
-          {/* OS family select */}
-          <select
-            value={osFilter}
-            onChange={(e) => void updateSearch({ os: e.target.value || undefined })}
-            className={controlStyles.field}
-            aria-label="Filter by OS"
-          >
-            <option value="">All OS</option>
-            {osFamilies.map((os) => (
-              <option key={os} value={os}>
-                {os}
-              </option>
-            ))}
-          </select>
-
-          {/* Device type select */}
-          <select
-            value={deviceTypeFilter}
-            onChange={(e) => {
-              const v = e.target.value;
-              void updateSearch({ type: isDeviceType(v) ? v : undefined });
-            }}
-            className={controlStyles.field}
-            aria-label="Filter by device type"
-          >
-            <option value="">All types</option>
-            {DEVICE_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {DEVICE_TYPE_META[t].label}
-              </option>
-            ))}
-          </select>
-
-          {/* Classification select */}
-          <select
-            value={classificationFilter}
-            onChange={(e) => {
-              const v = e.target.value;
-              void updateSearch({
-                class: isClassificationFilter(v) && v !== "" ? v : undefined,
-              });
-            }}
-            className={controlStyles.field}
-            aria-label="Filter by classification"
-          >
-            {Object.entries(CLASSIFICATION_FILTERS).map(([value, f]) => (
-              <option key={value} value={value}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-
-          {/* Vendor filter */}
-          <input
-            type="text"
-            placeholder="Filter by vendor…"
-            value={vendorInput}
-            onChange={(e) => setVendorInput(e.target.value)}
-            className={cn(controlStyles.field, "min-w-36")}
-            aria-label="Filter by vendor"
+          <FilterControls
+            search={searchInput}
+            onSearch={setSearchInput}
+            status={statusFilter}
+            os={osFilter}
+            osFamilies={osFamilies}
+            deviceType={deviceTypeFilter}
+            classification={classificationFilter}
+            vendor={vendorInput}
+            onVendor={setVendorInput}
+            onChange={(patch) => void updateSearch(patch)}
           />
 
           {/* Wraps, or the buttons widen the whole bar past the page on phones.
