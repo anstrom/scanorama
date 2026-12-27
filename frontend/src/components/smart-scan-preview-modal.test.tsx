@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { hostsFilter } from "../lib/filter-expr";
 import { renderWithRouter } from "../test/utils";
@@ -24,6 +24,40 @@ describe("HostSmartScanPreviewModal", () => {
     );
     expect(screen.getByText("Device Identification")).toBeInTheDocument();
     expect(screen.getByText(/probing identifying ports/)).toBeInTheDocument();
+  });
+
+  it("keeps the full port list and both actions reachable by keyboard", async () => {
+    const user = userEvent.setup();
+    const ports = `T:${Array.from({ length: 250 }, (_, i) => 10000 + i).join(",")},U:53,161`;
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <HostSmartScanPreviewModal
+        hostIp="192.0.2.10"
+        stage={{ stage: "port_expansion", scan_type: "syn", ports }}
+        isPending={false}
+        onConfirm={onConfirm}
+        onClose={onClose}
+      />,
+    );
+
+    const details = screen.getByRole("region", { name: "Scan details" });
+    expect(within(details).getByText("Ports")).toBeInTheDocument();
+    expect(within(details).getByText(ports)).toBeInTheDocument();
+
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    await user.tab();
+    expect(details).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Run Smart Scan" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await user.tab({ shift: true });
+    await user.keyboard("{Enter}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
