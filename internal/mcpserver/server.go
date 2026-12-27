@@ -65,10 +65,12 @@ func New(c *Client, opts Options) *mcp.Server {
 // tools holds the tool handlers.
 type tools struct {
 	c *Client
-	// notesMu serializes changes to notes, which read the current ones first.
+	// notesMu serializes this server's changes to notes, so that seenNotes
+	// follows them in the order they were stored.
 	notesMu sync.Mutex
-	// cutNotes holds the hosts whose notes get_host last returned cut.
-	cutNotes hostSet
+	// seenNotes holds the notes get_host last returned for each host, with this
+	// server's own changes to them since.
+	seenNotes hostNotes
 }
 
 // requireAuth refuses a write when the server does not authenticate.
