@@ -15,6 +15,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // notFoundErr returns a DatabaseError with CodeNotFound, matching what the
@@ -34,7 +35,8 @@ func newScanHandlerWithMock(t *testing.T) (*ScanHandler, *mocks.MockScanServicer
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	store := mocks.NewMockScanServicer(ctrl)
-	h := NewScanHandler(store, createTestLogger(), metrics.NewRegistry())
+	h := NewScanHandler(store, createTestLogger(), metrics.NewRegistry()).
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}, nil))
 	return h, store, ctrl
 }
 

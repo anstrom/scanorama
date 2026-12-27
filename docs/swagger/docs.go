@@ -15291,10 +15291,30 @@ const docTemplate = `{
                 "banner": {
                     "type": "string"
                 },
+                "display_name": {
+                    "description": "DisplayName is the winning name chosen by the identity resolver, as in\nthe host list. A host without a usable name has its IP address here.",
+                    "type": "string"
+                },
+                "display_name_source": {
+                    "description": "DisplayNameSource says where DisplayName came from; ip when the address\nstands in for a name.",
+                    "type": "string",
+                    "enum": [
+                        "custom",
+                        "manual",
+                        "mdns",
+                        "snmp",
+                        "dns_zone",
+                        "ptr",
+                        "cert",
+                        "hostname",
+                        "ip"
+                    ]
+                },
                 "host_ip": {
                     "type": "string"
                 },
                 "hostname": {
+                    "description": "Hostname repeats DisplayName and is left out for a host without a name.",
                     "type": "string"
                 },
                 "id": {
