@@ -283,6 +283,9 @@ type DiscoveryJob struct {
 	// Unprivileged is set when nmap ran without raw sockets, so the run sent
 	// TCP connect probes only and collected no MAC addresses.
 	Unprivileged bool `db:"unprivileged" json:"unprivileged"`
+	// Remote is set when another machine ran the sweep with its own nmap and
+	// sent the report here (scanorama discover --local).
+	Remote bool `db:"remote" json:"remote"`
 }
 
 // ScanProfile represents a scanning profile configuration.

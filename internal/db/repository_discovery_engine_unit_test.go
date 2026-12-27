@@ -17,9 +17,9 @@ import (
 // The statements the repository must send, pinned in full.
 const wantSaveDiscoveryJobSQL = `
 	INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
-	hosts_discovered, hosts_responsive, error_message, unprivileged)
+	hosts_discovered, hosts_responsive, error_message, unprivileged, remote)
 	VALUES ($1, COALESCE($2::uuid, (SELECT id FROM networks WHERE cidr = $3::cidr)),
-	$3, $4, $5, $6, $7, $8, $9, $10, $11)
+	$3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, completed_at = EXCLUDED.completed_at,
 	hosts_discovered = EXCLUDED.hosts_discovered, hosts_responsive = EXCLUDED.hosts_responsive,
 	error_message = EXCLUDED.error_message, unprivileged = EXCLUDED.unprivileged
@@ -67,7 +67,7 @@ func TestDiscoveryRepository_SaveDiscoveryJob(t *testing.T) {
 
 	mock.ExpectExec(exactSQL(wantSaveDiscoveryJobSQL)).
 		WithArgs(job.ID, job.NetworkID, "10.0.0.0/24", "ping", DiscoveryJobStatusRunning,
-			job.CreatedAt, job.CompletedAt, 7, 5, nil, false).
+			job.CreatedAt, job.CompletedAt, 7, 5, nil, false, false).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	require.NoError(t, repo.SaveDiscoveryJob(context.Background(), job))
 
@@ -76,16 +76,23 @@ func TestDiscoveryRepository_SaveDiscoveryJob(t *testing.T) {
 	job.ErrorMessage = &reason
 	mock.ExpectExec(exactSQL(wantSaveDiscoveryJobSQL)).
 		WithArgs(job.ID, job.NetworkID, "10.0.0.0/24", "ping", DiscoveryJobStatusFailed,
-			job.CreatedAt, job.CompletedAt, 7, 5, &reason, false).
+			job.CreatedAt, job.CompletedAt, 7, 5, &reason, false, false).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	require.NoError(t, repo.SaveDiscoveryJob(context.Background(), job), "a failed job stores its reason")
 
 	job.Unprivileged = true
 	mock.ExpectExec(exactSQL(wantSaveDiscoveryJobSQL)).
 		WithArgs(job.ID, job.NetworkID, "10.0.0.0/24", "ping", DiscoveryJobStatusFailed,
-			job.CreatedAt, job.CompletedAt, 7, 5, &reason, true).
+			job.CreatedAt, job.CompletedAt, 7, 5, &reason, true, false).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	require.NoError(t, repo.SaveDiscoveryJob(context.Background(), job), "an unprivileged run is recorded")
+
+	job.Remote = true
+	mock.ExpectExec(exactSQL(wantSaveDiscoveryJobSQL)).
+		WithArgs(job.ID, job.NetworkID, "10.0.0.0/24", "ping", DiscoveryJobStatusFailed,
+			job.CreatedAt, job.CompletedAt, 7, 5, &reason, true, true).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	require.NoError(t, repo.SaveDiscoveryJob(context.Background(), job), "a remote run is recorded")
 
 	mock.ExpectExec("INSERT INTO discovery_jobs").WillReturnError(dbErr)
 	require.ErrorIs(t, repo.SaveDiscoveryJob(context.Background(), job), dbErr)

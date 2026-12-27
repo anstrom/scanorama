@@ -63,16 +63,17 @@ const responseTimeStatsSQL = `response_time_ms = COALESCE($6::integer, response_
 // A job that already ended (a user stopped it) is left as it is, so the
 // run's final save cannot turn it back into "completed" or drop its reason.
 // Inserting a running job on a network that already has one returns a
-// conflict wrapping ErrDiscoveryAlreadyRunning. A job inserted without a
+// conflict wrapping ErrDiscoveryAlreadyRunning. Whether the job is remote is
+// stored when it is inserted and not changed after. A job inserted without a
 // network_id is linked, as CreateDiscoveryJob links it, to the saved network
 // whose CIDR it targets exactly, so the run stamps that network's last
 // discovery.
 func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *DiscoveryJob) error {
 	query := `
 		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
-			hosts_discovered, hosts_responsive, error_message, unprivileged)
+			hosts_discovered, hosts_responsive, error_message, unprivileged, remote)
 		VALUES ($1, COALESCE($2::uuid, (SELECT id FROM networks WHERE cidr = $3::cidr)),
-		        $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		        $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (id) DO UPDATE SET
 			status = EXCLUDED.status,
 			completed_at = EXCLUDED.completed_at,
@@ -94,6 +95,7 @@ func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *Discove
 		job.HostsResponsive,
 		job.ErrorMessage,
 		job.Unprivileged,
+		job.Remote,
 	)
 	if conflict := discoveryRunningConflict("save discovery job", err); conflict != nil {
 		return conflict

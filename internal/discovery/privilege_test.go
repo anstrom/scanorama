@@ -210,7 +210,7 @@ func TestRunDiscovery_RecordsUnprivilegedRun(t *testing.T) {
 	}
 	mock.ExpectExec(discoverJobInsert).
 		WithArgs(job.ID, nil, "10.0.1.0/30", methodPing, db.DiscoveryJobStatusCompleted,
-			sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, nil, true).
+			sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, nil, true, false).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	engine.runDiscovery(context.Background(), job, &Config{Method: methodPing})
