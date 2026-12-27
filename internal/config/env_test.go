@@ -151,23 +151,24 @@ func TestResolveEnv_ListOverriddenByJSON(t *testing.T) {
 
 // An unusable value stops the start instead of leaving, say, authentication
 // off; every bad variable is named.
-func TestLoad_InvalidVariable(t *testing.T) {
-	for name, value := range map[string]string{
-		"SCANORAMA_API_AUTH_ENABLED": "ture",
-		"SCANORAMA_API_PORT":         "http",
-		"SCANORAMA_API_READ_TIMEOUT": "10",
+func TestLoad_SecurityInvalidVariablesOmitValues(t *testing.T) {
+	for _, name := range []string{
+		"SCANORAMA_API_AUTH_ENABLED",
+		"SCANORAMA_API_PORT",
+		"SCANORAMA_API_READ_TIMEOUT",
 	} {
-		t.Setenv(name, value)
+		t.Setenv(name, configMarker)
 	}
 	_, err := Load(writeEnvTestConfig(t, "config.yaml", envTestDatabase))
 	require.Error(t, err)
 	for _, want := range []string{
-		`SCANORAMA_API_AUTH_ENABLED: invalid value "ture"`,
-		`SCANORAMA_API_PORT: invalid integer "http"`,
-		`SCANORAMA_API_READ_TIMEOUT: invalid duration "10"`,
+		"SCANORAMA_API_AUTH_ENABLED: invalid value, want true or false",
+		"SCANORAMA_API_PORT: invalid integer",
+		"SCANORAMA_API_READ_TIMEOUT: invalid duration, want a value such as 30s or 5m",
 	} {
 		assert.ErrorContains(t, err, want)
 	}
+	assert.NotContains(t, err.Error(), "ZXQ")
 }
 
 // A variable of the wrong type must not stop the start when the file sets the
@@ -212,8 +213,8 @@ func TestParseEnvValue_Float(t *testing.T) {
 	require.NoError(t, err)
 	assert.InDelta(t, 1.5, value.Float(), 0)
 
-	_, err = parseEnvValue("twice", reflect.TypeFor[float64]())
-	assert.EqualError(t, err, `invalid number "twice"`)
+	_, err = parseEnvValue(configMarker, reflect.TypeFor[float64]())
+	assert.EqualError(t, err, "invalid number")
 }
 
 // OIDCConfig has its own JSON decoder, which must not reset what the file

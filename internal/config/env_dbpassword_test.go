@@ -47,8 +47,8 @@ func TestLoad_DBPasswordFile(t *testing.T) {
 	}
 }
 
-func TestLoad_DBPasswordFileErrors(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "missing")
+func TestLoad_SecurityDBPasswordFileErrorsOmitVariableValue(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), configMarker)
 	// A directory cannot be read, also not by root.
 	unreadable := t.TempDir()
 	empty := writeDBPasswordFile(t, " \n")
@@ -61,9 +61,9 @@ func TestLoad_DBPasswordFileErrors(t *testing.T) {
 		wantErr []string
 		wantIs  error
 	}{
-		{"missing", missing, []string{dbPasswordFileEnv, missing}, fs.ErrNotExist},
-		{"unreadable", unreadable, []string{dbPasswordFileEnv, unreadable}, nil},
-		{"empty", empty, []string{dbPasswordFileEnv, empty, "is empty"}, nil},
+		{"missing", missing, []string{dbPasswordFileEnv, "read file"}, fs.ErrNotExist},
+		{"unreadable", unreadable, []string{dbPasswordFileEnv, "read file"}, nil},
+		{"empty", empty, []string{dbPasswordFileEnv, "is empty"}, nil},
 	}
 	for _, tt := range tests {
 		for _, body := range []string{dbWithoutPassword, withPassword} {
@@ -80,6 +80,8 @@ func TestLoad_DBPasswordFileErrors(t *testing.T) {
 					assert.ErrorIs(t, err, tt.wantIs)
 				}
 				assert.NotContains(t, err.Error(), "file-secret")
+				assert.NotContains(t, err.Error(), tt.path)
+				assert.NotContains(t, err.Error(), "ZXQ")
 			})
 		}
 	}
