@@ -1,4 +1,4 @@
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
 import { deserializeFilter, openPortHostsFilter } from "../lib/filter-expr";
@@ -91,6 +91,28 @@ describe("PortsPage", () => {
       ));
     }
     expect(screen.queryByText("Clear filters")).toBeNull();
+  });
+
+  it("keeps the list clear when a pending search would have fired", async () => {
+    await renderWithRouter(<PortsPage />);
+    vi.useFakeTimers();
+    try {
+      const input = screen.getByLabelText("Search ports");
+      fireEvent.change(input, { target: { value: "ssh" } });
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      fireEvent.click(screen.getByLabelText("Next page"));
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+
+      expect(input).toHaveValue("");
+      expect(screen.getByText("Page 2 of 4")).toBeVisible();
+      expect(mockUsePorts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "", page: 2 }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sorts supported columns in both directions and returns to page one", async () => {
