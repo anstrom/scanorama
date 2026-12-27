@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Search, X } from "lucide-react";
 import { usePorts, usePortCategories, usePortHostCounts } from "../api/hooks/use-ports";
@@ -191,9 +191,6 @@ export function PortsPage() {
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState<PortSort>("port");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
-  const [searchTimer, setSearchTimer] = useState<ReturnType<
-    typeof setTimeout
-  > | null>(null);
 
   const { data: categories } = usePortCategories();
   const { data: hostCountData } = usePortHostCounts();
@@ -216,15 +213,15 @@ export function PortsPage() {
     return map;
   }, [hostCountData]);
 
-  function handleSearchChange(value: string) {
-    setSearch(value);
-    if (searchTimer) clearTimeout(searchTimer);
-    const t = setTimeout(() => {
-      setDebouncedSearch(value.trim());
+  useEffect(() => {
+    const query = search.trim();
+    if (query === debouncedSearch) return;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(query);
       setPage(1);
     }, 300);
-    setSearchTimer(t);
-  }
+    return () => clearTimeout(timer);
+  }, [search, debouncedSearch]);
 
   function handleCategoryChange(value: string) {
     setCategory(value);
@@ -277,7 +274,7 @@ export function PortsPage() {
             type="text"
             placeholder="Search port or service…"
             value={search}
-            onChange={(e) => handleSearchChange(e.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
             className={cn(controlStyles.field, "w-full pl-8")}
             aria-label="Search ports"
           />
