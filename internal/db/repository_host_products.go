@@ -17,6 +17,7 @@ import (
 // HostProducts keeps an operator's answer separate from current inventory.
 // Reasons and recognition evidence never leave the repository on this path.
 type HostProducts struct {
+	Declined    bool // The operator answered none or unknown.
 	ConfirmedID string
 	Model       string
 	Current     []productcatalog.Product
@@ -110,9 +111,10 @@ func readProductAnswers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, out ma
 	decisions map[uuid.UUID][]identity.Decision, bases []string, err error,
 ) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT h.id, h.product_confirmation_id, h.product_confirmation_model, r.decisions
+		SELECT h.id, h.product_confirmation_id, h.product_confirmation_model, r.decisions,
+		       h.product_confirmation_status
 		FROM hosts h LEFT JOIN identity_reviews r ON h.id = r.host_id
-		WHERE h.id = ANY($1) AND (h.product_confirmation_status = 'confirmed' OR r.host_id IS NOT NULL)`,
+		WHERE h.id = ANY($1) AND (h.product_confirmation_status IS NOT NULL OR r.host_id IS NOT NULL)`,
 		pq.Array(ids))
 	if err != nil {
 		return nil, nil, err
@@ -121,13 +123,15 @@ func readProductAnswers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, out ma
 	decisions = make(map[uuid.UUID][]identity.Decision)
 	for rows.Next() {
 		var id uuid.UUID
-		var product, model sql.NullString
+		var product, model, status sql.NullString
 		var raw []byte
-		if err := rows.Scan(&id, &product, &model, &raw); err != nil {
+		if err := rows.Scan(&id, &product, &model, &raw, &status); err != nil {
 			return nil, nil, err
 		}
-		if product.Valid {
-			out[id] = HostProducts{ConfirmedID: product.String, Model: model.String}
+		if status.Valid {
+			out[id] = HostProducts{
+				ConfirmedID: product.String, Model: model.String, Declined: status.String != ProductConfirmed,
+			}
 		}
 		if raw == nil {
 			continue
