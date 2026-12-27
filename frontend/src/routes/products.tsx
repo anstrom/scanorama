@@ -1,8 +1,10 @@
-import { useState } from "react";
-import { useSearch } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { useCallback } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Search, X } from "lucide-react";
 import { useProducts } from "../api/hooks/use-products";
-import { Skeleton } from "../components";
+import { PaginationBar, Skeleton } from "../components";
+import { DetailDrawer } from "../components/detail-drawer";
+import { useUrlText } from "../lib/url-state";
 import {
   DataTable,
   TableCard,
@@ -31,16 +33,27 @@ function Badges({ items }: { items: string[] }) {
   );
 }
 
-export function ProductsPage() {
-  const { id } = useSearch({ strict: false });
-  return <Catalog key={id} initialSearch={id ?? ""} />;
-}
+const PAGE_SIZE = 50;
 
-function Catalog({ initialSearch }: { initialSearch: string }) {
+export function ProductsPage() {
   const { data, isLoading, isError } = useProducts();
-  const [search, setSearch] = useState(initialSearch);
-  const [kind, setKind] = useState("");
-  const [rulesOnly, setRulesOnly] = useState(false);
+  const params = useSearch({ from: "/products" });
+  const navigate = useNavigate({ from: "/products" });
+  const update = useCallback((patch: Partial<typeof params>, replace = false) => {
+    void navigate({
+      search: (prev) => ({ ...prev, ...patch }),
+      replace,
+      resetScroll: "page" in patch && !replace,
+    });
+  }, [navigate]);
+  const commitSearch = useCallback((q: string) => {
+    update({ q: q.trim() ? q : undefined, page: undefined }, true);
+  }, [update]);
+  const [search, setSearch] = useUrlText(params.q ?? "", commitSearch);
+  const kind = params.kind ?? "";
+  const rulesOnly = params.rules ?? false;
+  const selected = data?.products.find((p) => p.id === params.id);
+  const close = () => update({ id: undefined });
   // Entries without a recovery hint are notices, not problems.
   const rejected = data?.diagnostics.filter((d) => d.recovery) ?? [];
   const query = search.trim().toLowerCase();
@@ -53,6 +66,10 @@ function Catalog({ initialSearch }: { initialSearch: string }) {
           value.toLowerCase().includes(query),
         ),
     ) ?? [];
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const q = search.trim() ? search : undefined;
+  const page = q === params.q ? Math.min(params.page ?? 1, totalPages) : 1;
+  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <div className="space-y-3">
@@ -94,7 +111,10 @@ function Catalog({ initialSearch }: { initialSearch: string }) {
           aria-label="Kind"
           className={controlStyles.field}
           value={kind}
-          onChange={(e) => setKind(e.target.value)}
+          onChange={(e) => update({
+            kind: (e.target.value || undefined) as typeof params.kind,
+            page: undefined,
+          })}
         >
           <option value="">All kinds</option>
           <option value="product">Product</option>
@@ -105,7 +125,7 @@ function Catalog({ initialSearch }: { initialSearch: string }) {
           <input
             type="checkbox"
             checked={rulesOnly}
-            onChange={(event) => setRulesOnly(event.target.checked)}
+            onChange={(event) => update({ rules: event.target.checked || undefined, page: undefined })}
           />
           With matching rules
         </label>
@@ -119,7 +139,14 @@ function Catalog({ initialSearch }: { initialSearch: string }) {
           </div>
         )}
       </div>
-      <TableCard>
+      <TableCard footer={totalPages > 1 && (
+        <PaginationBar
+          page={page}
+          totalPages={totalPages}
+          onPrev={() => update({ q, page: page === 2 ? undefined : page - 1 })}
+          onNext={() => update({ q, page: page + 1 })}
+        />
+      )}>
         <DataTable aria-label="Supported products">
           <TableHead>
             <Th>Name / ID</Th>
@@ -147,10 +174,20 @@ function Catalog({ initialSearch }: { initialSearch: string }) {
                   : "The product catalog is empty."}
               </TableMessage>
             ) : (
-              rows.map((p) => (
-                <tr key={p.id} className={tableStyles.row}>
+              pageRows.map((p) => (
+                <tr
+                  key={p.id}
+                  className={cn(tableStyles.row, tableStyles.rowInteractive)}
+                  onClick={() => update({ id: p.id })}
+                >
                   <Td>
-                    <div className="font-medium">{p.name}</div>
+                    <button
+                      type="button"
+                      className="block text-left font-medium text-accent hover:underline"
+                      aria-haspopup="dialog"
+                    >
+                      {p.name}
+                    </button>
                     <code className="text-text-muted">{p.id}</code>
                   </Td>
                   <Td className="capitalize">{p.kind}</Td>
@@ -172,6 +209,35 @@ function Catalog({ initialSearch }: { initialSearch: string }) {
           </tbody>
         </DataTable>
       </TableCard>
+      {params.id && data && (
+        <DetailDrawer label={selected?.name ?? "Product details"} onClose={close}>
+          <div className="flex items-center justify-between gap-3 border-b border-border p-4">
+            <h2 className="font-semibold wrap-anywhere">{selected?.name ?? "Product details"}</h2>
+            <button type="button" onClick={close} aria-label="Close product details" className="p-2">
+              <X className="size-4" />
+            </button>
+          </div>
+          {selected ? (
+            <dl className="space-y-4 overflow-y-auto p-4 text-sm wrap-anywhere">
+              {([
+                ["ID", <code>{selected.id}</code>],
+                ["Kind", selected.kind],
+                ["Manufacturer", selected.manufacturer || "—"],
+                ["Aliases", selected.aliases.join(", ") || "—"],
+                ["Signals", selected.signals.length ? <Badges items={selected.signals} /> : "No matching rules"],
+                ["Capabilities", <Badges items={selected.capabilities} />],
+              ] as const).map(([label, value]) => (
+                <div key={label}>
+                  <dt className="mb-1 text-xs text-text-muted">{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="p-4 text-sm">This entry is no longer in the catalog.</p>
+          )}
+        </DetailDrawer>
+      )}
     </div>
   );
 }

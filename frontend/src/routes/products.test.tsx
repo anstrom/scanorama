@@ -1,5 +1,6 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "../test/utils";
@@ -75,6 +76,70 @@ function setupDefaultMocks() {
 }
 beforeEach(setupDefaultMocks);
 
+function CatalogLocation() {
+  const search = useLocation({ select: (location) => location.searchStr });
+  return <output>{search}</output>;
+}
+
+it("pages the catalog, resets on filters and keeps the view in the URL", async () => {
+  const { data } = catalog();
+  catalog.mockReturnValue({ data: {
+    ...data,
+    products: Array.from({ length: 51 }, (_, i) => ({
+      ...data.products[0], id: `item-${i}`, name: `Player ${i}`,
+    })),
+  } });
+  const user = userEvent.setup();
+  await renderWithRouter(<><ProductsPage /><CatalogLocation /></>, { path: "/products" });
+  expect(screen.getByText("Page 1 of 2")).toBeVisible();
+  expect(screen.queryByText("Player 50")).toBeNull();
+  await user.click(screen.getByLabelText("Next page"));
+  expect(screen.getByText("Player 50")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("page=2");
+  await user.selectOptions(screen.getByLabelText("Kind"), "product");
+  expect(screen.getByText("Page 1 of 2")).toBeVisible();
+  await user.click(screen.getByRole("checkbox"));
+  await user.type(screen.getByRole("searchbox"), "item-50");
+  expect(await screen.findByText(/q=item-50/)).toHaveTextContent("rules=true");
+  expect(screen.getByRole("status")).toHaveTextContent("kind=product");
+  expect(screen.getByRole("status")).not.toHaveTextContent("page=");
+  expect(screen.queryByText("Player 0")).toBeNull();
+});
+
+it("restores filters and opens product details by row, keyboard and link", async () => {
+  const user = userEvent.setup();
+  await renderWithRouter(<>
+    <ProductsPage />
+    <Link to="/products" search={{ q: "Stereo", kind: "product", rules: true }}>Filtered</Link>
+    <Link to="/products" search={{ id: "stack" }}>Shared entry</Link>
+    <CatalogLocation />
+  </>, { path: "/products" });
+  await user.click(screen.getByText("Filtered"));
+  expect(screen.getByRole("searchbox")).toHaveValue("Stereo");
+  expect(screen.getByLabelText("Kind")).toHaveValue("product");
+  expect(screen.getByRole("checkbox")).toBeChecked();
+  await user.click(screen.getByText("Acme"));
+  expect(screen.getByRole("dialog", { name: "Player" })).toHaveTextContent("http.title");
+  expect(screen.getByRole("status")).toHaveTextContent("id=model-1");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("searchbox")).toHaveValue("Stereo");
+  screen.getByRole("button", { name: "Player" }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(screen.getByLabelText("Close product details"));
+  await user.click(screen.getByText("Shared entry"));
+  expect(screen.getByRole("dialog", { name: "Stack" })).toBeVisible();
+});
+
+it("explains a shared entry that is no longer in the catalog", async () => {
+  await renderWithRouter(<>
+    <ProductsPage />
+    <Link to="/products" search={{ id: "retired" }}>Old entry</Link>
+  </>, { path: "/products" });
+  await userEvent.click(screen.getByText("Old entry"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("no longer in the catalog");
+});
+
 it("distinguishes device type hints from entries with matching rules", async () => {
   const user = userEvent.setup();
   const { data } = catalog();
@@ -93,7 +158,7 @@ it("distinguishes device type hints from entries with matching rules", async () 
       ],
     },
   });
-  await renderWithRouter(<ProductsPage />);
+  await renderWithRouter(<ProductsPage />, { path: "/products" });
   expect(screen.getByText(/device type hints only/)).toBeVisible();
   expect(screen.getByText("No matching rules")).toBeVisible();
   expect(screen.getByText("Example")).toBeVisible();
@@ -106,7 +171,7 @@ it("distinguishes device type hints from entries with matching rules", async () 
 
 it("filters by name, ID, alias, manufacturer and kind", async () => {
   const user = userEvent.setup();
-  await renderWithRouter(<ProductsPage />);
+  await renderWithRouter(<ProductsPage />, { path: "/products" });
   expect(screen.getByText(/3 of 3 entries · Schema 1/)).toBeVisible();
   expect(screen.getByText("abc123")).toBeVisible();
   expect(screen.getByText("http_title")).toBeVisible();
@@ -140,7 +205,7 @@ it("names rejected rules with their recovery, and leaves out notices", async () 
       ],
     },
   });
-  await renderWithRouter(<ProductsPage />);
+  await renderWithRouter(<ProductsPage />, { path: "/products" });
   const alert = screen.getByRole("alert");
   expect(alert).toHaveTextContent("The product catalog needs attention");
   expect(within(alert).getAllByRole("listitem")).toHaveLength(1);
@@ -151,7 +216,7 @@ it("names rejected rules with their recovery, and leaves out notices", async () 
 });
 
 it("shows no warning when every rule applies", async () => {
-  await renderWithRouter(<ProductsPage />);
+  await renderWithRouter(<ProductsPage />, { path: "/products" });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -169,6 +234,7 @@ it("handles an empty catalog and unresolved product", async () => {
       <ProductsPage />
       <ProductMatch hostId="one" />
     </>,
+    { path: "/products" },
   );
   expect(screen.getByText(/catalog is empty/)).toBeVisible();
   expect(screen.getByText("Product unresolved")).toBeVisible();
@@ -182,6 +248,7 @@ it("shows loading states", async () => {
       <ProductsPage />
       <ProductMatch hostId="one" />
     </>,
+    { path: "/products" },
   );
   expect(container.querySelectorAll(".animate-pulse")).toHaveLength(2);
 });
@@ -194,6 +261,7 @@ it("shows separate errors", async () => {
       <ProductsPage />
       <ProductMatch hostId="one" />
     </>,
+    { path: "/products" },
   );
   expect(screen.getByText(/Could not load the product catalog/)).toBeVisible();
   expect(screen.getByText(/Could not load product evidence/)).toBeVisible();
