@@ -52,6 +52,7 @@ const (
 //	@Param	sort_by     query  string  false  "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column returns 400; last_port_scan counts a host never scanned as the oldest" Enums(id,ip_address,display_name,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port,knowledge_score,last_port_scan) default(last_seen)
 //	@Param	sort_order  query  string  false  "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	ignore_scanning query bool false "Select paused (true) or active (false) hosts"
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"

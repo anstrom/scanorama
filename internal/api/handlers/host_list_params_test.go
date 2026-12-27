@@ -9,14 +9,73 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/services"
 )
+
+type scanningFilterService struct {
+	nilHostServicer
+	list func(*db.HostFilters, int, int) ([]*db.Host, int64, error)
+}
+
+func (s scanningFilterService) ListHosts(
+	_ context.Context, filters *db.HostFilters, offset, limit int,
+) ([]*db.Host, int64, error) {
+	return s.list(filters, offset, limit)
+}
+
+func TestListHosts_IgnoreScanning(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		code  int
+	}{
+		{"true", http.StatusOK},
+		{"false", http.StatusOK},
+		{"invalid", http.StatusBadRequest},
+		{"", http.StatusBadRequest},
+		{"true&ignore_scanning=false", http.StatusBadRequest},
+		{"true", http.StatusInternalServerError},
+	} {
+		t.Run(tc.query+" "+http.StatusText(tc.code), func(t *testing.T) {
+			svc := scanningFilterService{list: func(f *db.HostFilters, offset, limit int) ([]*db.Host, int64, error) {
+				require.NotEqual(t, http.StatusBadRequest, tc.code, "invalid filter reached the service")
+				require.NotNil(t, f.IgnoreScanning)
+				assert.Equal(t, tc.query == "true", *f.IgnoreScanning)
+				assert.Equal(t, 1, offset)
+				assert.Equal(t, 1, limit)
+				if tc.code == http.StatusInternalServerError {
+					return nil, 0, assert.AnError
+				}
+				host := makeHost(uuid.New(), "192.0.2.10")
+				host.IgnoreScanning = *f.IgnoreScanning
+				return []*db.Host{host}, 2, nil
+			}}
+			h := NewHostHandler(svc, createTestLogger(), metrics.NewRegistry())
+			router := mux.NewRouter()
+			router.HandleFunc("/hosts", h.ListHosts).Methods(http.MethodGet)
+			w := httptest.NewRecorder()
+			path := "/hosts?page=2&page_size=1&ignore_scanning=" + tc.query
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			require.Equal(t, tc.code, w.Code, w.Body.String())
+			var raw map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+			if tc.code != http.StatusOK {
+				assert.NotEmpty(t, raw["message"])
+				return
+			}
+			assert.EqualValues(t, 2, raw["pagination"].(map[string]any)["total_items"])
+			row := raw["data"].([]any)[0].(map[string]any)
+			assert.Equal(t, tc.query == "true", row["ignore_scanning"])
+		})
+	}
+}
 
 // hostListPaths are the two endpoints that read the host list filters.
 var hostListPaths = []string{"/api/v1/hosts", "/api/v1/hosts/export"}

@@ -575,6 +575,8 @@ type HostFilters struct {
 	// ExcludeVacated leaves out hosts whose last known address another host
 	// has taken over, so the list can serve as scan targets.
 	ExcludeVacated bool
+	// IgnoreScanning selects paused (true) or active (false) hosts. Nil includes both.
+	IgnoreScanning *bool
 	// ExcludeIDs leaves out these hosts.
 	ExcludeIDs []uuid.UUID
 	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
@@ -1599,8 +1601,7 @@ func osFamilyCondition(value string) filterCondition {
 	return filterCondition{filterColOSFamily, osfamily.Canonical(value)}
 }
 
-// buildHostFilters creates WHERE clause and args for host filtering.
-func buildHostFilters(filters *HostFilters) (whereClause string, args []interface{}) {
+func hostEqualityConditions(filters *HostFilters) []filterCondition {
 	var conditions []filterCondition
 
 	if filters.Status != "" {
@@ -1622,7 +1623,16 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	if filters.ExcludeVacated {
 		conditions = append(conditions, filterCondition{"h.ip_vacated", false})
 	}
-	whereClause, args = buildWhereClause(conditions)
+	if filters.IgnoreScanning != nil {
+		// The column is nullable. Host responses report NULL as false.
+		conditions = append(conditions, filterCondition{"COALESCE(h.ignore_scanning, false)", *filters.IgnoreScanning})
+	}
+	return conditions
+}
+
+// buildHostFilters creates WHERE clause and args for host filtering.
+func buildHostFilters(filters *HostFilters) (whereClause string, args []interface{}) {
+	whereClause, args = buildWhereClause(hostEqualityConditions(filters))
 
 	if filters.Network != "" {
 		args = append(args, filters.Network)

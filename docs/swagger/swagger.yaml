@@ -7161,6 +7161,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Select paused (true) or active (false) hosts
+        in: query
+        name: ignore_scanning
+        type: boolean
       - description: Filter by where the device type came from; unclassified selects
           hosts never classified
         enum:
@@ -8413,6 +8417,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: 'With all_matching: select paused (true) or active (false) hosts'
+        in: query
+        name: ignore_scanning
+        type: boolean
       - description: 'With all_matching: filter by device type source'
         enum:
         - inferred
@@ -8537,6 +8545,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: 'With all_matching: select paused (true) or active (false) hosts'
+        in: query
+        name: ignore_scanning
+        type: boolean
       - description: 'With all_matching: filter by device type source'
         enum:
         - inferred
@@ -8736,6 +8748,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Select paused (true) or active (false) hosts
+        in: query
+        name: ignore_scanning
+        type: boolean
       - description: Filter by where the device type came from; unclassified selects
           hosts never classified
         enum:
@@ -8896,6 +8912,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Select paused (true) or active (false) hosts
+        in: query
+        name: ignore_scanning
+        type: boolean
       - description: Filter by where the device type came from; unclassified selects
           hosts never classified
         enum:
@@ -9080,6 +9100,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Select paused (true) or active (false) hosts
+        in: query
+        name: ignore_scanning
+        type: boolean
       - description: Filter by where the device type came from; unclassified selects
           hosts never classified
         enum:
@@ -12510,6 +12534,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: 'With all_matching: select paused (true) or active (false) hosts'
+        in: query
+        name: ignore_scanning
+        type: boolean
       - description: 'With all_matching: filter by device type source'
         enum:
         - inferred

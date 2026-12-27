@@ -89,6 +89,7 @@ func TestHostHandler_UpdateHost_ActiveMapsToIgnoreScanning(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 			require.NotNil(t, svc.got.IgnoreScanning)
 			assert.Equal(t, tt.want, *svc.got.IgnoreScanning)
+			assert.Nil(t, svc.got.ExcludeScheduledScans)
 		})
 	}
 }
