@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -13,6 +14,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/google/uuid"
+
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/identity"
@@ -20,11 +23,19 @@ import (
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
+type productIdentityRepository interface {
+	Host(context.Context, uuid.UUID, *db.IdentityChange) (*db.IdentityReport, error)
+	Snapshot(context.Context) (lifecycle.Snapshot, error)
+	SaveSnapshot(context.Context, lifecycle.Snapshot) error
+}
+
 // ProductIdentityHandler exposes local inventory separately from schedule
 // administration. Only Refresh is allowed to contact the provider.
 type ProductIdentityHandler struct {
 	AuthEnabled bool
-	Repository  *db.IdentityRepository
+	Repository  productIdentityRepository
+
+	fetchLifecycle func(context.Context) (lifecycle.Snapshot, error)
 }
 
 type identityCatalogResponse struct {
@@ -360,7 +371,11 @@ func (h *ProductIdentityHandler) Refresh(w http.ResponseWriter, r *http.Request)
 		writePrivateCatalogParseError(w, r, err)
 		return
 	}
-	s, err := lifecycle.Fetch(r.Context())
+	fetch := h.fetchLifecycle
+	if fetch == nil {
+		fetch = lifecycle.Fetch
+	}
+	s, err := fetch(r.Context())
 	if err != nil {
 		writeError(w, r, http.StatusBadGateway, errors.New("lifecycle provider unavailable"))
 		return
