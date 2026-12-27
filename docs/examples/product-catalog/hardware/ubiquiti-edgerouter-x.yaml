@@ -1,0 +1,7 @@
+kind: hardware
+id: ubiquiti-edgerouter-x
+name: EdgeRouter X
+vendor: Ubiquiti
+source:
+  provider: recog
+  revision: f1191e24332c51d6a3d98457f64fba8dec340784

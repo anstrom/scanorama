@@ -1,0 +1,8 @@
+kind: os
+id: synology-dsm
+name: DSM
+vendor: Synology
+family: Linux
+source:
+  provider: recog
+  revision: f1191e24332c51d6a3d98457f64fba8dec340784

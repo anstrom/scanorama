@@ -1,0 +1,10 @@
+kind: os
+id: wave-os
+name: Wave OS
+vendor: Northstar
+family: Linux
+description: System firmware for the fictional Wave network speakers.
+relations:
+  runs_on: [northstar-wave-mini]
+source:
+  provider: example
