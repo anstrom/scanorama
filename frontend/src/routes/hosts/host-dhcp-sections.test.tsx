@@ -178,6 +178,55 @@ describe("DuplicatesSection", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    {
+      case: "the display name",
+      match: {
+        hostname: "old.example.test",
+        display_name: "new.example.test",
+        display_name_source: "ptr",
+      },
+      rowName: "new.example.test",
+      merged: "Merged new.example.test into this host.",
+    },
+    {
+      case: "only the address",
+      match: {
+        hostname: "unusable",
+        display_name: "192.0.2.99",
+        display_name_source: "ip",
+      },
+      rowName: undefined,
+      merged: "Merged 192.0.2.99 into this host.",
+    },
+  ])("shows $case in the row and merge message", async ({ match, rowName, merged }) => {
+    const user = userEvent.setup();
+    mockUseHostDuplicates.mockReturnValue({
+      data: [
+        {
+          host_id: "h2",
+          ip_address: "192.0.2.99",
+          signals: [{ kind: "name", values: ["shared.example.test"] }],
+          ...match,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    });
+    mockMergeHosts.mockResolvedValueOnce({});
+
+    render(<DuplicatesSection hostId="h1" />);
+    // Exactly one: the address is not repeated as a name.
+    expect(screen.getByText("192.0.2.99")).toBeInTheDocument();
+    if (rowName) expect(screen.getByText(rowName)).toBeInTheDocument();
+    expect(screen.queryByText(match.hostname)).not.toBeInTheDocument();
+    expect(screen.getByText("Name: shared.example.test")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /merge into this host/i }));
+    await user.click(screen.getByRole("button", { name: /confirm merge/i }));
+    expect(mockToastSuccess).toHaveBeenCalledWith(merged);
+  });
+
   it("shows IP vacated badge, multi-value signal count, and confirms merge/dismiss", async () => {
     const user = userEvent.setup();
     mockUseHostDuplicates.mockReturnValue({

@@ -11,6 +11,7 @@ import { Skeleton } from "../../components/skeleton";
 import { StatusBadge } from "../../components/status-badge";
 import { useToast } from "../../components/toast-provider";
 import { getErrorMessage } from "../../api/errors";
+import { hostDisplayName } from "../../lib/identity-sources";
 import { useCan } from "../../lib/permissions";
 import { formatRelativeTime } from "../../lib/utils";
 
@@ -98,8 +99,8 @@ export function DuplicatesSection({ hostId }: { hostId: string }) {
       <ul className="space-y-2">
         {duplicates.map((match) => {
           const otherId = match.host_id ?? "";
-          const label =
-            match.custom_name || match.hostname || match.ip_address || otherId;
+          const name = hostDisplayName(match);
+          const label = name || match.ip_address || otherId;
           const confirmingMerge =
             confirmAction?.id === otherId && confirmAction.kind === "merge";
           const confirmingDismiss =
@@ -119,10 +120,8 @@ export function DuplicatesSection({ hostId }: { hostId: string }) {
                   >
                     {match.ip_address}
                   </Link>
-                  {(match.custom_name || match.hostname) && (
-                    <span className="text-text-secondary truncate">
-                      {match.custom_name || match.hostname}
-                    </span>
+                  {name && (
+                    <span className="text-text-secondary truncate">{name}</span>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
