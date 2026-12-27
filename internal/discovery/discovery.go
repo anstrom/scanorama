@@ -19,6 +19,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	internaldns "github.com/anstrom/scanorama/internal/dns"
+	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/oui"
 )
@@ -427,7 +428,7 @@ type sweep struct {
 // actually begins, so a job's started_at does not include the time it waited.
 func (e *Engine) discoverHosts(
 	ctx context.Context, runID uuid.UUID, ipnet net.IPNet, maxHosts int, cfg *Config,
-) (sweep, error) {
+) (result sweep, err error) {
 	started, err := e.markJobStarted(ctx, runID)
 	if err != nil {
 		return sweep{}, fmt.Errorf("failed to record the start of the discovery: %w", err)
@@ -436,6 +437,13 @@ func (e *Engine) discoverHosts(
 		return sweep{}, ErrJobNotRunning
 	}
 
+	// Count one sweep, including any retry, only after the job has started.
+	start := time.Now()
+	stage := "exclusions"
+	defer func() {
+		recordSweep(ctx, cfg.Method, ipnet, time.Since(start), len(result.hosts), stage, err)
+	}()
+
 	// Fail closed: without the exclusions the sweep could probe hosts the
 	// user asked never to touch.
 	excluded, err := e.loadExclusions(ctx, ipnet)
@@ -443,14 +451,47 @@ func (e *Engine) discoverHosts(
 		return sweep{}, fmt.Errorf("failed to load exclusions: %w", err)
 	}
 
-	var result sweep
 	if cfg.Method == methodDNS {
+		stage = methodDNS
 		result.hosts, err = e.dnsScan(ctx, ipnet, maxHosts, excluded)
 	} else {
+		stage = "nmap"
 		result, err = e.nmapScan(ctx, ipnet, maxHosts, cfg, excluded)
 	}
 	result.excluded = excluded
 	return result, err
+}
+
+func recordSweep(
+	ctx context.Context, method string, ipnet net.IPNet, duration time.Duration, hosts int, stage string, err error,
+) {
+	// Bound both labels. Ad hoc ranges can include individual host addresses.
+	if _, ok := db.NormalizeDiscoveryMethod(method); !ok {
+		method = "unknown"
+	}
+	m := metrics.GetGlobalMetrics()
+	m.RecordDiscoveryDuration(method, duration)
+	// A DNS sweep can return partial results when its context ends.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		err = ctxErr
+	}
+	switch {
+	case stderrors.Is(err, context.Canceled):
+		m.IncrementDiscoveryTotal(method, "cancelled")
+	case err != nil:
+		if stderrors.Is(err, nmap.ErrScanTimeout) || stderrors.Is(err, context.DeadlineExceeded) {
+			stage = "timeout"
+		}
+		m.IncrementDiscoveryTotal(method, "error")
+		m.IncrementDiscoveryErrors(method, stage)
+	default:
+		network := "ipv6"
+		if ipnet.IP.To4() != nil {
+			network = "ipv4"
+		}
+		m.IncrementDiscoveryTotal(method, "success")
+		m.IncrementHostsDiscovered(method, network, hosts)
+	}
 }
 
 // dnsScan runs a DNS PTR sweep over ipnet and returns the discovered hosts. It
