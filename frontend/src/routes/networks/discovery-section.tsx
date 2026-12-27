@@ -93,7 +93,7 @@ export function DiscoverySection() {
               className="text-xs h-7 px-3"
             >
               <Plus className="h-3 w-3 mr-1" />
-              New discovery
+              New discovery job
             </Button>
           )}
         </div>

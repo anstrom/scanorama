@@ -119,7 +119,7 @@ export function CreateDiscoveryModal({
             id={`${id}-title`}
             className="text-sm font-semibold text-text-primary"
           >
-            New Discovery Job
+            New discovery job
           </h2>
           <button
             type="button"

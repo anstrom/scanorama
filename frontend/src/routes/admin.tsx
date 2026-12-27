@@ -45,13 +45,9 @@ export function AdminPage() {
 
   return (
     <div className="space-y-4 max-w-5xl">
-      {/* Page header */}
-      <div className="mb-2">
-        <h1 className="text-sm font-semibold text-text-primary">Admin</h1>
-        <p className="text-xs text-text-muted mt-0.5">
-          System health, worker pool status, and server configuration.
-        </p>
-      </div>
+      <p className="text-xs text-text-muted">
+        System health, worker pool status, and server configuration.
+      </p>
 
       {/* Section 1 — System Status */}
       <SystemStatusCard />

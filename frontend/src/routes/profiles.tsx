@@ -567,7 +567,7 @@ export function ProfilesPage() {
             className="text-xs h-7 px-3"
           >
             <Plus className="h-3 w-3 mr-1" />
-            Create Profile
+            Create profile
           </Button>
         )}
       </div>
