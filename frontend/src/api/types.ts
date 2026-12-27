@@ -4350,6 +4350,10 @@ export interface components {
             /** @description IsVIP disables MAC conflict alerts and MAC-based host matching. */
             is_vip?: boolean;
             knowledge_score?: number;
+            /** @description LastPortScanAt is when the host was last port-scanned, absent if never. */
+            last_port_scan_at?: string;
+            /** @description LastPortScanPorts is how many ports that scan probed, absent when unknown. */
+            last_port_scan_ports?: number;
             last_scan_id?: number;
             last_seen?: string;
             mac_address?: string;
@@ -8738,8 +8742,8 @@ export interface operations {
                 vendor?: string;
                 /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
-                /** @description Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen */
-                sort_by?: "id" | "ip_address" | "display_name" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
+                /** @description Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest */
+                sort_by?: "id" | "ip_address" | "display_name" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port" | "knowledge_score" | "last_port_scan";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Structured filter expression, JSON-encoded */
@@ -9331,8 +9335,8 @@ export interface operations {
                 vendor?: string;
                 /** @description Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
                 search?: string;
-                /** @description Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen */
-                sort_by?: "id" | "ip_address" | "display_name" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
+                /** @description Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest */
+                sort_by?: "id" | "ip_address" | "display_name" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port" | "knowledge_score" | "last_port_scan";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Filter by device type; unknown includes unclassified hosts */

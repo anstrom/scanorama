@@ -377,7 +377,8 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil, 0, // status_changed_at, previous_status, timeout_count
 				pq.StringArray{"prod", "web"}, // tags
 				0,                             // knowledge_score
-				nil, nil, nil, nil, nil,       // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
+				nil, nil,                      // last_port_scan_at, last_port_scan_ports
+				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 				nil, "", // device_type_evidence, vip_hint
@@ -424,7 +425,8 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{},
-				0,                       // knowledge_score
+				0,        // knowledge_score
+				nil, nil, // last_port_scan_at, last_port_scan_ports
 				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
@@ -489,7 +491,8 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{"staging"},
-				0,                                    // knowledge_score
+				0,        // knowledge_score
+				nil, nil, // last_port_scan_at, last_port_scan_ports
 				sql.NullInt64{Int64: 2, Valid: true}, // open_ports
 				int64(3),                             // total_ports_scanned
 				sql.NullInt64{Int64: 1, Valid: true}, // scan_count

@@ -722,7 +722,7 @@ var getHostColumns = []string{
 	"first_seen", "last_seen", "status",
 	"status_changed_at", "previous_status", "timeout_count",
 	"tags",
-	"knowledge_score",
+	"knowledge_score", "last_port_scan_at", "last_port_scan_ports",
 	"device_id", "mdns_name", "mdns_model", "mdns_osxvers", "device_name",
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence",
@@ -764,7 +764,8 @@ func TestGetHost_Success(t *testing.T) {
 			now, now, "up",
 			&now, &prevStatus, 3,
 			pq.StringArray{},
-			60,              // knowledge_score
+			60,         // knowledge_score
+			&now, 1000, // last_port_scan_at, last_port_scan_ports
 			nil,             // device_id
 			nil,             // mdns_name
 			"Mac14,2", "23", // mdns_model, mdns_osxvers

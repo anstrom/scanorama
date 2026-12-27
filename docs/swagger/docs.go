@@ -3402,11 +3402,13 @@ const docTemplate = `{
                             "response_time_ms",
                             "response_time_avg_ms",
                             "scan_duration_ms",
-                            "scan_ms_per_port"
+                            "scan_ms_per_port",
+                            "knowledge_score",
+                            "last_port_scan"
                         ],
                         "type": "string",
                         "default": "last_seen",
-                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen",
+                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest",
                         "name": "sort_by",
                         "in": "query"
                     },
@@ -4428,11 +4430,13 @@ const docTemplate = `{
                             "response_time_ms",
                             "response_time_avg_ms",
                             "scan_duration_ms",
-                            "scan_ms_per_port"
+                            "scan_ms_per_port",
+                            "knowledge_score",
+                            "last_port_scan"
                         ],
                         "type": "string",
                         "default": "last_seen",
-                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen",
+                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest",
                         "name": "sort_by",
                         "in": "query"
                     },
@@ -14384,6 +14388,14 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "knowledge_score": {
+                    "type": "integer"
+                },
+                "last_port_scan_at": {
+                    "description": "LastPortScanAt is when the host was last port-scanned, absent if never.",
+                    "type": "string"
+                },
+                "last_port_scan_ports": {
+                    "description": "LastPortScanPorts is how many ports that scan probed, absent when unknown.",
                     "type": "integer"
                 },
                 "last_scan_id": {
