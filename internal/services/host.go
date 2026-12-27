@@ -166,7 +166,7 @@ func updateInputIsEmpty(input db.UpdateHostInput) bool {
 	return input.Hostname == nil && input.Vendor == nil && input.OSFamily == nil && input.OSName == nil &&
 		input.OSVersion == nil && input.IgnoreScanning == nil && input.Status == nil && input.Tags == nil &&
 		input.Notes == nil && input.ExcludeScheduledScans == nil &&
-		input.IsVIP == nil && input.VIPReason == nil
+		input.IsVIP == nil && input.VIPReason == nil && input.HardwareOverride == nil
 }
 
 // AppendNotes adds text on a new line after a host's notes, keeping what other

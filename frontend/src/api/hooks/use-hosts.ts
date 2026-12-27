@@ -71,7 +71,7 @@ export function useUpdateHost() {
       hostId: string;
       body: Pick<
         components["schemas"]["handlers.HostUpdateRequest"],
-        "hostname" | "tags" | "notes" | "expected_notes" | "active" | "exclude_scheduled_scans" | "is_vip" | "vip_reason"
+        "hostname" | "tags" | "notes" | "expected_notes" | "active" | "exclude_scheduled_scans" | "is_vip" | "vip_reason" | "hardware"
       >;
     }) => {
       const { data, error, response } = await api.PUT("/hosts/{hostId}", {

@@ -25,6 +25,9 @@ type hostSummary struct {
 	Vendor               string     `json:"vendor,omitempty"`
 	Status               string     `json:"status"`
 	IPVacated            bool       `json:"ip_vacated"` // another host holds ip_address now; scans are refused
+	Hardware             string     `json:"hardware,omitempty"`
+	HardwareSource       string     `json:"hardware_source,omitempty"`
+	HardwareConfidence   *int       `json:"hardware_confidence,omitempty"`
 	DeviceType           string     `json:"device_type"`
 	DeviceTypeSource     string     `json:"device_type_source,omitempty"`
 	DeviceTypeConfidence *int       `json:"device_type_confidence,omitempty"`
@@ -122,6 +125,7 @@ type hostDetail struct {
 	FirstSeen          time.Time  `json:"first_seen"`
 	IgnoreScanning     bool       `json:"ignore_scanning"`
 	KnowledgeScore     int        `json:"knowledge_score"`
+	HardwareEvidence   []evidence `json:"hardware_evidence,omitempty"`
 	DeviceTypeEvidence []evidence `json:"device_type_evidence,omitempty"`
 	// OpenPortList lists the open ports with nmap's service name.
 	OpenPortList []string `json:"open_port_list"`
@@ -147,11 +151,23 @@ type untrustedEvidence struct {
 // generates itself. Add a source only when no part of its detail can come from
 // a device or a user; every other source is reported as untrusted.
 var generatedEvidence = map[devicetype.EvidenceSource]bool{
+	devicetype.EvidenceMACPrefix:    true, // normalized prefix from the built-in list
 	devicetype.EvidenceVendor:       true, // the registry's vendor for the MAC address
 	devicetype.EvidencePort:         true, // port number and protocol, a rule table key
 	devicetype.EvidencePortCategory: true, // a rule table key
 	devicetype.EvidenceClosedPort:   true, // a constant
 	devicetype.EvidenceOpenWrt:      true, // a constant
+}
+
+func evidenceViews(entries []handlers.DeviceTypeEvidenceResponse) []evidence {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]evidence, len(entries))
+	for i, e := range entries {
+		out[i] = evidenceView(e)
+	}
+	return out
 }
 
 // evidenceView places an evidence entry's detail by its source.
@@ -182,6 +198,9 @@ func summarize(h *handlers.HostResponse) hostSummary {
 		Vendor:               h.Vendor,
 		Status:               h.Status,
 		IPVacated:            h.IPVacated,
+		Hardware:             h.Hardware,
+		HardwareSource:       h.HardwareSource,
+		HardwareConfidence:   h.HardwareConfidence,
 		DeviceType:           h.DeviceType,
 		DeviceTypeSource:     h.DeviceTypeSource,
 		DeviceTypeConfidence: h.DeviceTypeConfidence,
@@ -214,13 +233,15 @@ func summarize(h *handlers.HostResponse) hostSummary {
 
 func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail {
 	d := hostDetail{
-		hostSummary:    summarize(h),
-		IsVIP:          h.IsVIP,
-		FirstSeen:      h.FirstSeen,
-		IgnoreScanning: h.IgnoreScanning,
-		KnowledgeScore: h.KnowledgeScore,
-		OpenPortList:   make([]string, 0, len(h.Ports)),
-		RecentScans:    make([]scanResult, 0, len(scans)),
+		hostSummary:        summarize(h),
+		HardwareEvidence:   evidenceViews(h.HardwareEvidence),
+		DeviceTypeEvidence: evidenceViews(h.DeviceTypeEvidence),
+		IsVIP:              h.IsVIP,
+		FirstSeen:          h.FirstSeen,
+		IgnoreScanning:     h.IgnoreScanning,
+		KnowledgeScore:     h.KnowledgeScore,
+		OpenPortList:       make([]string, 0, len(h.Ports)),
+		RecentScans:        make([]scanResult, 0, len(scans)),
 	}
 	us := d.UserSupplied
 	if us == nil {
@@ -238,9 +259,6 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 	}
 	if us.Notes != "" || len(us.Groups) > 0 || us.VIPReason != "" {
 		d.UserSupplied = us
-	}
-	for _, e := range h.DeviceTypeEvidence {
-		d.DeviceTypeEvidence = append(d.DeviceTypeEvidence, evidenceView(e))
 	}
 	for _, p := range h.Ports {
 		if p.State == "open" {

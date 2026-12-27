@@ -827,13 +827,16 @@ const listHostsBaseQuery = `
 			h.device_type,
 			h.device_type_source,
 			h.device_type_confidence,
+			h.hardware_override,
+			array_agg(ps.port::text || '/' || ps.protocol)
+				FILTER (WHERE ps.latest = 1 AND ps.state = 'open') AS open_port_keys,
 			h.os_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
 		FROM hosts h
 		-- Rank per host before aggregation. Keep historical jobs for scan_count
 		-- but count only the latest state of each pair, as in fetchHostPorts.
 		LEFT JOIN LATERAL (
-			SELECT id, job_id, state, ROW_NUMBER() OVER (
+			SELECT id, job_id, state, port, COALESCE(protocol, 'tcp') AS protocol, ROW_NUMBER() OVER (
 				PARTITION BY port, COALESCE(protocol, 'tcp') ORDER BY scanned_at DESC NULLS LAST, id DESC
 			) AS latest
 			FROM port_observations WHERE host_id = h.id
@@ -854,7 +857,7 @@ const listHostsGroupBy = `
 			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
 			h.last_port_scan_at, h.last_port_scan_ports,
 			h.device_id, h.mdns_name, h.mdns_model, h.mdns_osxvers, dv.name, h.custom_name, h.hostname_source, h.notes,
-			h.device_type, h.device_type_source, h.device_type_confidence, h.os_source,
+			h.device_type, h.device_type_source, h.device_type_confidence, h.hardware_override, h.os_source,
 			timing.duration_ms, timing.port_count, timing.slow, timing.ms_per_port
 	`
 
@@ -1085,6 +1088,7 @@ const getHostQuery = `
 			h.device_type,
 			h.device_type_source,
 			h.device_type_confidence,
+			h.hardware_override,
 			h.device_type_evidence,
 			` + vipHintSQL + ` AS vip_hint,
 			h.os_source,
@@ -1200,6 +1204,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.deviceType,
 		&vars.deviceTypeSource,
 		&vars.deviceTypeConfidence,
+		&host.HardwareOverride,
 		&vars.deviceTypeEvidence,
 		&host.VIPHint,
 		&vars.osSource,
@@ -1401,6 +1406,7 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 		addClearableStr("hostname_source", &source)
 	}
 	addClearableStr("notes", input.Notes)
+	addClearableStr("hardware_override", input.HardwareOverride)
 	addClearableStr("vip_reason", input.VIPReason)
 	if input.IsVIP != nil {
 		addArg("is_vip", *input.IsVIP)
@@ -1873,6 +1879,8 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.deviceType,
 		&vars.deviceTypeSource,
 		&vars.deviceTypeConfidence,
+		&host.HardwareOverride,
+		pq.Array(&host.OpenPortKeys),
 		&vars.osSource,
 		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
 	)

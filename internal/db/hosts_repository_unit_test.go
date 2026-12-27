@@ -725,7 +725,7 @@ var getHostColumns = []string{
 	"knowledge_score", "last_port_scan_at", "last_port_scan_ports",
 	"device_id", "mdns_name", "mdns_model", "mdns_osxvers", "device_name",
 	"custom_name", "hostname_source", "notes",
-	"device_type", "device_type_source", "device_type_confidence",
+	"device_type", "device_type_source", "device_type_confidence", "hardware_override",
 	"device_type_evidence", "vip_hint",
 	"os_source", "mac_source", "scan_duration_ms", "scan_port_count", "slow",
 }
@@ -769,11 +769,11 @@ func TestGetHost_Success(t *testing.T) {
 			nil,             // device_id
 			nil,             // mdns_name
 			"Mac14,2", "23", // mdns_model, mdns_osxvers
-			nil,                       // device_name
-			nil,                       // custom_name
-			nil,                       // hostname_source
-			&notes,                    // notes
-			"printer", "inferred", 85, // device_type, device_type_source, device_type_confidence
+			nil,                            // device_name
+			nil,                            // custom_name
+			nil,                            // hostname_source
+			&notes,                         // notes
+			"printer", "inferred", 85, nil, // device_type, device_type_source, device_type_confidence
 			[]byte(`[{"source":"port","detail":"9100/tcp","points":25}]`), // device_type_evidence
 			"", "manual", "arp_router", 42000, 100, true, // os_source, mac_source, scan timing
 		))

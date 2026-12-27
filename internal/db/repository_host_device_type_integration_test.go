@@ -311,3 +311,26 @@ func TestConfirmedDeviceTypeMigration(t *testing.T) {
 		assert.Equal(t, want.hasEvidence, hasEvidence)
 	}
 }
+
+func TestHardwareOverrideAndCurrentPorts(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	repo := NewHostRepository(f.db)
+	id := f.host("192.0.2.137")
+	f.port(f.job("completed", 2, "initial"), id, 22, "open", "")
+	f.port(f.job("completed", 1, "latest"), id, 22, "closed", "")
+	f.port(f.job("completed", 1, "database"), id, 5432, "open", "")
+	value := "physical"
+	host, err := repo.UpdateHost(f.ctx, id, UpdateHostInput{HardwareOverride: &value})
+	require.NoError(t, err)
+	require.Equal(t, &value, host.HardwareOverride)
+	require.NoError(t, repo.RefreshDeviceType(f.ctx, id))
+	rows, _, err := repo.ListHosts(f.ctx, &HostFilters{}, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, &value, rows[0].HardwareOverride)
+	assert.Equal(t, []string{"5432/tcp"}, rows[0].OpenPortKeys)
+	automatic := ""
+	host, err = repo.UpdateHost(f.ctx, id, UpdateHostInput{HardwareOverride: &automatic})
+	require.NoError(t, err)
+	assert.Nil(t, host.HardwareOverride)
+}

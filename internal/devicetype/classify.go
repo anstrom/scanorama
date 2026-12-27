@@ -107,6 +107,7 @@ const (
 	EvidenceOSGuess      EvidenceSource = "os_guess"
 	EvidenceOSManual     EvidenceSource = "os_manual"
 	EvidenceVendor       EvidenceSource = "vendor"
+	EvidenceMACPrefix    EvidenceSource = "mac_prefix"
 	EvidenceHostname     EvidenceSource = "hostname"
 	EvidencePort         EvidenceSource = "port"
 	EvidencePortCategory EvidenceSource = "port_category"
@@ -135,8 +136,9 @@ type Evidence struct {
 }
 
 type compiledRule struct {
-	re  *regexp.Regexp
-	add weights
+	re       *regexp.Regexp
+	add      weights
+	hardware string
 }
 
 var (
@@ -155,7 +157,7 @@ func compileKeywordRules(rules []productrules.KeywordRule) []compiledRule {
 			quoted[i] = regexp.QuoteMeta(k)
 		}
 		re := regexp.MustCompile(`(?i)(?:^|\W)(?:` + strings.Join(quoted, "|") + `)(?:\W|$)`)
-		out = append(out, compiledRule{re: re, add: r.Add})
+		out = append(out, compiledRule{re: re, add: r.Add, hardware: r.Hardware})
 	}
 	return out
 }
@@ -163,7 +165,7 @@ func compileKeywordRules(rules []productrules.KeywordRule) []compiledRule {
 func compilePatternRules(rules []productrules.PatternRule) []compiledRule {
 	out := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, compiledRule{re: regexp.MustCompile(`(?i)` + r.Pattern), add: r.Add})
+		out = append(out, compiledRule{re: regexp.MustCompile(`(?i)` + r.Pattern), add: r.Add, hardware: r.Hardware})
 	}
 	return out
 }
@@ -208,7 +210,7 @@ func (t *tally) addPoints(src EvidenceSource, detail string, typ Type, pts int) 
 func Classify(s Signals) Result {
 	t := newTally()
 	openWrt := hasOpenWrtEvidence(s)
-	scoreVendor(t, s.Vendor)
+	guest := scoreVendor(t, s.Vendor)
 	scoreOS(t, s, openWrt)
 	scoreText(t, EvidenceSNMPDescr, s.SNMPSysDescr, percent)
 	scoreBannersAndTitles(t, s.Banners, s.HTTPTitles, openWrt)
@@ -224,20 +226,27 @@ func Classify(s Signals) Result {
 	// These two read the other scores, so they run last, in this order: the
 	// VM guest rule caps a virtual address's Server score.
 	scoreKubernetesNode(t, s)
-	scoreVMGuest(t, s)
+	if guest {
+		scoreVMGuest(t, s)
+	}
 	return pick(t)
 }
 
-func scoreVendor(t *tally, vendor string) {
+// scoreVendor reports whether a virtual NIC carries a server hint. A
+// workstation hint (e.g. Parallels) does not trigger guest server scoring.
+func scoreVendor(t *tally, vendor string) bool {
+	guest := false
 	// The randomized-MAC label names no manufacturer: it is not evidence.
 	if vendor == "" || oui.IsPlaceholder(vendor) {
-		return
+		return false
 	}
 	for _, r := range compiledVendorRules {
 		if r.re.MatchString(vendor) {
 			t.add(EvidenceVendor, vendor, r.add, percent)
+			guest = guest || (r.hardware == Virtual && r.add[Server] > 0)
 		}
 	}
+	return guest
 }
 
 // OS guess weighting. nmap always names a best match, even for a TCP stack
@@ -348,7 +357,7 @@ func scoreOS(t *tally, s Signals, openWrt bool) {
 	}
 	fam := strings.ToLower(strings.TrimSpace(s.OSFamily))
 	// Cisco IOS, not Apple iOS; rules.Text already scored "cisco ios".
-	if fam != "ios" || !strings.Contains(strings.ToLower(s.OSName), "cisco") {
+	if skip := rules.OSFamilyExclude[fam]; skip == "" || !strings.Contains(strings.ToLower(s.OSName), skip) {
 		if w, ok := rules.OSFamily[fam]; ok {
 			raw.add(EvidenceOSGuess, "", w, percent)
 		}
@@ -578,7 +587,7 @@ func scoreMDNS(t *tally, services []string) {
 func scoreMDNSModel(t *tally, model string) {
 	model, _, _ = strings.Cut(strings.TrimSpace(model), "@")
 	if kind, ok := rules.MacModels[strings.ToLower(model)]; ok {
-		t.add(EvidenceMDNSModel, model, weights{kind: 90}, percent)
+		t.add(EvidenceMDNSModel, model, weights{kind: rules.MacModelPoints}, percent)
 		return
 	}
 	for _, r := range compiledModelRules {
@@ -645,16 +654,7 @@ func pick(t *tally) Result {
 	return res
 }
 
-// appleLockdownPort is lockdownd (iTunes Wi-Fi sync), which every iPhone,
-// iPad and Apple TV listens on and a Mac does not.
-const appleLockdownPort = "62078/tcp"
-
-// macWithoutLockdownPoints is what a closed lockdown port adds to Workstation
-// for a macOS guess. With the guess, capped at fuzzyOSCap, it clears
-// Threshold and outweighs the AirPlay ports a Mac's own receiver opens.
-const macWithoutLockdownPoints = 25
-
-var macOSName = regexp.MustCompile(`(?i)(?:^|\W)(?:macos|mac os x|os x)(?:\W|$)`)
+var macOSName = regexp.MustCompile("(?i)" + rules.MacOSPattern)
 
 // scoreMacWithoutLockdown tells a Mac from the iOS devices nmap often gives
 // the same fingerprint ("Apple macOS 10.13 - 10.15 or iOS 11.0 - 13.4").
@@ -668,21 +668,12 @@ func scoreMacWithoutLockdown(t *tally, s Signals) {
 		return
 	}
 	for _, p := range s.ClosedPorts {
-		if portKey(p) == appleLockdownPort {
-			t.addPoints(EvidenceClosedPort, appleLockdownPort, Workstation, macWithoutLockdownPoints)
+		if portKey(p) == rules.LockdownPort {
+			t.addPoints(EvidenceClosedPort, rules.LockdownPort, Workstation, rules.MacPoints)
 			return
 		}
 	}
 }
-
-// kubernetesNodePoints is what a Kubernetes port adds to Server on a Linux
-// host. With the ports' catalog category and SSH or a Linux guess, it clears
-// Threshold.
-const kubernetesNodePoints = 20
-
-// kubernetesNodePorts are the kubelet, API server and etcd ports, in the
-// order one of them is named as evidence.
-var kubernetesNodePorts = []string{"10250/tcp", "6443/tcp", "2379/tcp"}
 
 // scoreKubernetesNode raises Server for a Linux host with a Kubernetes port,
 // once per host. A host that already has another type keeps it: laptops, NAS
@@ -697,37 +688,25 @@ func scoreKubernetesNode(t *tally, s Signals) {
 			return
 		}
 	}
-	for _, key := range kubernetesNodePorts {
+	for _, key := range rules.NodePorts {
 		if hasPort(s.OpenPorts, key) {
-			t.addPoints(EvidencePort, key, Server, kubernetesNodePoints)
+			t.addPoints(EvidencePort, key, Server, rules.NodePoints)
 			return
 		}
 	}
 }
-
-// vmGuestPoints is what corroboration adds to Server for a VM guest. With the
-// virtual NIC's vendor points it reaches Threshold, and another type scoring
-// this much is a reason not to guess.
-const vmGuestPoints = 20
-
-const sshPort = "22/tcp"
-
-var (
-	vmGuestVendor = regexp.MustCompile(`(?i)(?:^|\W)(?:vmware|proxmox server solutions|xensource)(?:\W|$)`)
-	webServerName = regexp.MustCompile(`(?i)^(?:linux|nginx|apache)$`)
-)
 
 // scoreVMGuest tells server VM guests from what else answers with a virtual
 // NIC: appliances (a firewall, a NAS, a media server) and Kubernetes ingress
 // or load balancer VIPs, which borrow their node's MAC. Without a host service
 // (see isHostEvidence), Server stays below Threshold, as a VIP serves only its
 // apps. With SSH, a sign of a Linux or web server and no hint of another type,
-// a guest gets vmGuestPoints. Windows guests are left alone: they are servers
+// a guest gets a server bonus. Windows guests are left alone: they are servers
 // without SSH. Only a Linux or unrecorded OS family gets the points, as BSD
 // guests are often firewalls.
 func scoreVMGuest(t *tally, s Signals) {
 	family := strings.ToLower(strings.TrimSpace(s.OSFamily))
-	if !vmGuestVendor.MatchString(s.Vendor) || family == "windows" {
+	if family == "windows" {
 		return
 	}
 	if !slices.ContainsFunc(t.evidence[Server], isHostEvidence) {
@@ -736,36 +715,30 @@ func scoreVMGuest(t *tally, s Signals) {
 		}
 		return
 	}
-	if family != "" && family != "linux" || !hasPort(s.OpenPorts, sshPort) || !corroboratesServer(t, s, family) {
+	if family != "" && family != "linux" || !hasPort(s.OpenPorts, rules.Guest.SSH) ||
+		!corroboratesServer(t, s, family) {
 		return
 	}
 	for typ, pts := range t.scores {
-		if typ != Server && pts >= vmGuestPoints {
+		if typ != Server && pts >= rules.Guest.Points {
 			return
 		}
 	}
-	t.addPoints(EvidenceVendor, s.Vendor, Server, vmGuestPoints)
-}
-
-// hostServicePorts are the SSH, mail, directory and database ports that mark
-// a guest as a host of its own rather than a VIP.
-var hostServicePorts = map[string]bool{
-	sshPort: true, "25/tcp": true, "88/tcp": true, "389/tcp": true, "587/tcp": true, "636/tcp": true,
-	"993/tcp": true, "1433/tcp": true, "3306/tcp": true, "5432/tcp": true, "6379/tcp": true, "27017/tcp": true,
+	t.addPoints(EvidenceVendor, s.Vendor, Server, rules.Guest.Points)
 }
 
 // isHostEvidence reports Server evidence from a host service: one of
-// hostServicePorts, a database or mail port category, or a banner naming
+// the configured host ports, a database or mail port category, or a banner naming
 // more than a web server or Linux. Names, SNMP, OS guesses and page titles do
 // not count, as a VIP can have its own name and answer with its node's data.
 func isHostEvidence(e Evidence) bool {
 	switch e.Source {
 	case EvidencePort:
-		return hostServicePorts[e.Detail]
+		return slices.Contains(rules.Guest.HostPorts, e.Detail)
 	case EvidencePortCategory:
-		return e.Detail == "database" || e.Detail == "email"
+		return slices.Contains(rules.Guest.HostCategories, e.Detail)
 	case EvidenceBanner:
-		return !webServerName.MatchString(e.Detail)
+		return !slices.Contains(rules.Guest.WebBanners, strings.ToLower(e.Detail))
 	default:
 		return false
 	}
@@ -774,9 +747,10 @@ func isHostEvidence(e Evidence) bool {
 // corroboratesServer reports, for a guest with SSH open, a Linux OS family, a
 // web port or Server evidence besides SSH and the vendor.
 func corroboratesServer(t *tally, s Signals, family string) bool {
-	return family == "linux" || hasPort(s.OpenPorts, "80/tcp") || hasPort(s.OpenPorts, "443/tcp") ||
+	return family == "linux" ||
+		slices.ContainsFunc(rules.Guest.WebPorts, func(key string) bool { return hasPort(s.OpenPorts, key) }) ||
 		slices.ContainsFunc(t.evidence[Server], func(e Evidence) bool {
-			return e.Source != EvidenceVendor && e.Detail != sshPort
+			return e.Source != EvidenceVendor && e.Detail != rules.Guest.SSH
 		})
 }
 
@@ -784,12 +758,9 @@ func hasPort(ports []Port, key string) bool {
 	return slices.ContainsFunc(ports, func(p Port) bool { return portKey(p) == key })
 }
 
-// openWrtPoints is what OpenWrt evidence adds to router or access point.
-const openWrtPoints = 45
-
 var (
-	openWrtTitle = regexp.MustCompile(`(?i)(?:^|\W)(?:luci|openwrt)(?:\W|$)`)
-	openWrtOS    = regexp.MustCompile(`(?i)(?:^|\W)openwrt(?:\W|$)`)
+	openWrtTitle = regexp.MustCompile("(?i)" + rules.OpenWrt.Title)
+	openWrtOS    = regexp.MustCompile("(?i)" + rules.OpenWrt.OS)
 )
 
 // scoreOpenWrt tells OpenWrt routers from OpenWrt access points and mesh
@@ -804,10 +775,10 @@ var (
 // as a router.
 func scoreOpenWrt(t *tally, open []Port) {
 	if servesDNSOrDHCP(open) {
-		t.addPoints(EvidenceOpenWrt, "OpenWrt with DNS/DHCP", Router, openWrtPoints)
+		t.addPoints(EvidenceOpenWrt, "OpenWrt with DNS/DHCP", Router, rules.OpenWrt.Points)
 		return
 	}
-	t.addPoints(EvidenceOpenWrt, "OpenWrt without DNS/DHCP", AccessPoint, openWrtPoints)
+	t.addPoints(EvidenceOpenWrt, "OpenWrt without DNS/DHCP", AccessPoint, rules.OpenWrt.Points)
 }
 
 // withoutOpenWrt removes the word "OpenWrt" from text when drop is set.
@@ -832,7 +803,7 @@ func hasOpenWrtEvidence(s Signals) bool {
 		return false
 	}
 	for _, b := range s.Banners {
-		if strings.Contains(strings.ToLower(b), "dropbear") {
+		if strings.Contains(strings.ToLower(b), rules.OpenWrt.Banner) {
 			return true
 		}
 	}
@@ -842,8 +813,7 @@ func hasOpenWrtEvidence(s Signals) bool {
 // servesDNSOrDHCP reports whether 53/tcp, 53/udp or 67/udp is open.
 func servesDNSOrDHCP(ports []Port) bool {
 	for _, p := range ports {
-		switch portKey(p) {
-		case "53/tcp", "53/udp", "67/udp":
+		if slices.Contains(rules.OpenWrt.RouterPorts, portKey(p)) {
 			return true
 		}
 	}

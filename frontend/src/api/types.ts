@@ -4382,13 +4382,13 @@ export interface components {
              *     a port ("8291/tcp"), a vendor or a keyword found in a banner.
              */
             detail?: string;
-            /** @description Points is what the signal added to the type's score. */
+            /** @description Points is the signal weight before corroboration and conflict checks. */
             points?: number;
             /**
              * @description Source is the kind of signal.
              * @enum {string}
              */
-            source?: "os_guess" | "os_manual" | "vendor" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt";
+            source?: "os_guess" | "os_manual" | "vendor" | "mac_prefix" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt";
         };
         "handlers.DeviceTypeRequest": {
             /**
@@ -4726,6 +4726,15 @@ export interface components {
             exclude_scheduled_scans?: boolean;
             first_seen?: string;
             groups?: components["schemas"]["db.HostGroupSummary"][];
+            /**
+             * @description Hardware is independent of the functional device type.
+             * @enum {string}
+             */
+            hardware?: "physical" | "virtual" | "unknown";
+            hardware_confidence?: number;
+            hardware_evidence?: components["schemas"]["handlers.DeviceTypeEvidenceResponse"][];
+            /** @enum {string} */
+            hardware_source?: "inferred" | "manual";
             hostname?: string;
             /**
              * @description HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.
@@ -4837,6 +4846,11 @@ export interface components {
              *     omitted or null, the notes are replaced whatever they are.
              */
             expected_notes?: string;
+            /**
+             * @description Hardware sets a manual classification. Use automatic to resume inference.
+             * @enum {string}
+             */
+            hardware?: "automatic" | "physical" | "virtual" | "unknown";
             /**
              * @description Hostname sets the hostname, with surrounding whitespace removed; a string
              *     without a visible character clears it, as an empty one does.

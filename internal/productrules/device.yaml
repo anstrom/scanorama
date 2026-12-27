@@ -1,0 +1,900 @@
+# Built-in device classification. A keyword row contributes at most once per signal.
+version: 1
+
+vendor:
+  # Cameras.
+  - keywords: ['hikvision', 'dahua', 'axis communications', 'reolink', 'foscam', 'vivotek', 'mobotix']
+    add: {camera: 50}
+  - keywords: ['hanwha', 'amcrest', 'uniview', 'wyze']
+    add: {camera: 45}
+  # Printers.
+  - keywords: ['lexmark', 'xerox', 'kyocera']
+    add: {printer: 50}
+  - keywords: ['brother', 'ricoh', 'konica minolta', 'zebra technologies']
+    add: {printer: 45}
+  - keywords: ['seiko epson', 'epson']
+    add: {printer: 40}
+  - keywords: ['canon']
+    add: {printer: 35}
+  - keywords: ['hp inc', 'hewlett packard', 'hewlett-packard']
+    add: {printer: 20, server: 10, workstation: 10}
+  # NAS.
+  - keywords: ['synology', 'qnap', 'asustor']
+    add: {nas: 50}
+  - keywords: ['terramaster', 'drobo']
+    add: {nas: 45}
+  - keywords: ['buffalo']
+    add: {nas: 25, router: 10}
+  - keywords: ['western digital']
+    add: {nas: 20}
+  # Routers and gateways.
+  - keywords: ['mikrotik', 'routerboard', 'draytek', 'avm audiovisuelles']
+    add: {router: 45}
+  - keywords: ['arris', 'technicolor', 'sagemcom']
+    add: {router: 35}
+  - keywords: ['juniper']
+    add: {router: 30, switch: 10}
+  - keywords: ['netgear', 'zyxel']
+    add: {router: 25, switch: 10}
+  - keywords: ['tp-link']
+    add: {access_point: 10, router: 20, smart_home: 10}
+  - keywords: ['cisco']
+    add: {router: 20, switch: 20}
+  - keywords: ['asustek']
+    add: {router: 10, workstation: 15}
+  # Access points.
+  - keywords: ['ruckus']
+    add: {access_point: 45}
+  - keywords: ['aruba', 'cambium']
+    add: {access_point: 40}
+  - keywords: ['meraki', 'eero']
+    add: {access_point: 35, router: 15}
+  - keywords: ['ubiquiti']
+    add: {access_point: 30, router: 15, switch: 10}
+  # Firewalls.
+  - keywords: ['fortinet', 'palo alto', 'sonicwall', 'watchguard', 'netgate']
+    add: {firewall: 50}
+  - keywords: ['check point', 'sophos']
+    add: {firewall: 40}
+  # Guest NICs. Only rows with a server score participate in guest server scoring.
+  - keywords: ['vmware', 'proxmox server solutions']
+    hardware: virtual
+    add: {server: 25}
+  - keywords: ['xensource']
+    hardware: virtual
+    add: {server: 20}
+  - keywords: ['parallels']
+    hardware: virtual
+    add: {workstation: 15}
+  # A hardware hint alone does not imply a device type.
+  - keywords: ['hyper-v', 'qemu', 'virtualbox']
+    hardware: virtual
+  # Servers and PCs.
+  - keywords: ['super micro', 'supermicro']
+    add: {server: 35}
+  - keywords: ['dell']
+    add: {server: 10, workstation: 15}
+  - keywords: ['lenovo']
+    add: {laptop: 10, workstation: 20}
+  - keywords: ['intel corporate']
+    add: {laptop: 10, workstation: 15}
+  # Phones and tablets.
+  - keywords: ['oneplus', 'oppo', 'vivo mobile', 'motorola mobility']
+    add: {phone: 40}
+  - keywords: ['htc']
+    add: {phone: 30}
+  - keywords: ['xiaomi']
+    add: {phone: 25, smart_home: 15}
+  - keywords: ['samsung electronics']
+    add: {phone: 20, tablet: 10, tv_media: 15}
+  - keywords: ['huawei']
+    add: {phone: 15, router: 15}
+  - keywords: ['apple']
+    add: {laptop: 10, phone: 15, tablet: 10, workstation: 10}
+  - keywords: ['google']
+    add: {phone: 15, smart_home: 15, tv_media: 15}
+  # TV and media.
+  - keywords: ['sonos', 'roku']
+    add: {tv_media: 55}
+  - keywords: ['vizio']
+    add: {tv_media: 50}
+  - keywords: ['bose']
+    add: {tv_media: 45}
+  - keywords: ['devialet']
+    add: {tv_media: 50}
+  - keywords: ['hisense', 'denon', 'sound united']
+    add: {tv_media: 40}
+  - keywords: ['lg electronics', 'tcl']
+    add: {tv_media: 30}
+  - keywords: ['yamaha']
+    add: {tv_media: 25}
+  - keywords: ['nvidia']
+    add: {tv_media: 20, workstation: 10}
+  # Game consoles.
+  - keywords: ['nintendo', 'sony interactive']
+    add: {game_console: 55}
+  - keywords: ['valve']
+    add: {game_console: 40}
+  # Appliances. BSH (Bosch, Siemens, Gaggenau, Neff, Thermador) and Miele
+  # are brand defaults: 45 clears Threshold alone, but a product-specific
+  # rule or a distinctive port outweighs it. Bare "bosch" and "siemens"
+  # are left out: Bosch Security Systems makes cameras and Siemens makes
+  # industrial controllers.
+  - keywords: ['bsh hausgeräte', 'bsh hausgeraete', 'bsh home appliances', 'miele']
+    add: {appliance: 45}
+  - keywords: ['electrolux', 'whirlpool', 'irobot', 'roborock', 'ecovacs', 'dreame']
+    add: {appliance: 45}
+  # Climate.
+  - keywords: ['mill international', 'adax', 'glamox', 'nibe', 'daikin', 'tado', 'netatmo', 'ecobee']
+    add: {climate: 45}
+  - keywords: ['mitsubishi electric']
+    add: {climate: 30}
+  # Energy.
+  - keywords: ['easee', 'zaptec', 'fronius', 'sma solar', 'solaredge', 'victron', 'enphase']
+    add: {energy: 50}
+  - keywords: ['tesla']
+    add: {energy: 35}
+  # Smart home.
+  - keywords: ['signify', 'philips lighting', 'lifx', 'nest labs', 'allterco', 'shelly', 'athom']
+    add: {smart_home: 50}
+  - keywords: ['tuya', 'itead', 'lumi united', 'aqara']
+    add: {smart_home: 45}
+  - keywords: ['ikea']
+    add: {smart_home: 40}
+  - keywords: ['belkin']
+    add: {router: 10, smart_home: 25}
+  - keywords: ['amazon technologies']
+    add: {smart_home: 25, tv_media: 20}
+  # Generic IoT.
+  - keywords: ['espressif']
+    add: {iot: 40, smart_home: 10}
+  - keywords: ['american power conversion', 'schneider electric']
+    add: {iot: 35}
+  - keywords: ['texas instruments', 'silicon labs', 'silicon laboratories']
+    add: {iot: 25}
+  - keywords: ['murata']
+    add: {iot: 20}
+  - keywords: ['raspberry pi']
+    add: {iot: 20, server: 15}
+  # VoIP.
+  - keywords: ['polycom', 'yealink', 'grandstream', 'snom']
+    add: {voip: 55}
+  - keywords: ['fanvil']
+    add: {voip: 50}
+  - keywords: ['avaya', 'mitel', 'gigaset']
+    add: {voip: 45}
+
+text:
+  # Routers.
+  # MikroTik RouterOS, not a misspelling of "routers".
+  - keywords: ['routeros', 'openwrt', 'dd-wrt', 'edgerouter', 'fritz!os', 'fritz!box']
+    add: {router: 50}
+  - keywords: ['mikrotik', 'edgeos', 'vyos']
+    add: {router: 45}
+  - keywords: ['junos']
+    add: {router: 40}
+  - keywords: ['cisco ios']
+    add: {router: 30, switch: 25}
+  - keywords: ['dropbear']
+    add: {iot: 10, router: 10}
+  # Switches.
+  - keywords: ['catalyst', 'procurve']
+    add: {switch: 50}
+  - keywords: ['extremexos', 'comware']
+    add: {switch: 45}
+  - keywords: ['switch', 'nexus']
+    add: {switch: 35}
+  # Access points.
+  - keywords: ['aironet']
+    add: {access_point: 50}
+  - keywords: ['access point', 'wireless ap', 'unifi ap']
+    add: {access_point: 45}
+  - keywords: ['airos', 'unifi']
+    add: {access_point: 30}
+  # Firewalls.
+  - keywords: ['fortigate', 'fortios', 'pan-os', 'pfsense', 'opnsense', 'sonicwall']
+    add: {firewall: 60}
+  - keywords: ['cisco asa', 'cisco adaptive security', 'watchguard']
+    add: {firewall: 55}
+  - keywords: ['palo alto']
+    add: {firewall: 50}
+  - keywords: ['check point', 'checkpoint', 'sophos']
+    add: {firewall: 40}
+  # Hypervisors.
+  - keywords: ['esxi', 'vmware esx', 'vmware authentication daemon']
+    add: {hypervisor: 60}
+  - keywords: ['proxmox', 'pve-manager', 'pve-api-daemon']
+    add: {hypervisor: 55}
+  - keywords: ['xenserver', 'xcp-ng', 'citrix hypervisor']
+    add: {hypervisor: 50}
+  - keywords: ['hyper-v', 'oracle vm server']
+    add: {hypervisor: 45}
+  # NAS.
+  - keywords: ['synology', 'diskstation', 'qnap', 'truenas', 'freenas', 'readynas', 'asustor', 'terramaster']
+    add: {nas: 55}
+  - keywords: ['unraid', 'openmediavault']
+    add: {nas: 50}
+  - keywords: ['samba']
+    add: {nas: 10, server: 10}
+  # Printers.
+  - keywords: ['laserjet', 'officejet', 'jetdirect', 'bizhub', 'imagerunner']
+    add: {printer: 60}
+  - keywords: ['deskjet', 'pagewide']
+    add: {printer: 55}
+  - keywords: ['kyocera', 'lexmark', 'xerox']
+    add: {printer: 50}
+  - keywords: ['printer', 'ricoh', 'konica minolta']
+    add: {printer: 45}
+  - keywords: ['epson']
+    add: {printer: 35}
+  - keywords: ['brother']
+    add: {printer: 30}
+  - keywords: ['cups']
+    add: {printer: 20}
+  # Cameras.
+  - keywords: ['hikvision', 'ip camera', 'network camera']
+    add: {camera: 55}
+  - keywords: ['dahua', 'dnvrs-webs', 'reolink', 'amcrest', 'foscam']
+    add: {camera: 50}
+  - keywords: ['webcam', 'app-webs']
+    add: {camera: 45}
+  - keywords: ['camera']
+    add: {camera: 40}
+  - keywords: ['nvr', 'dvr']
+    add: {camera: 30}
+  - keywords: ['goahead']
+    add: {camera: 15, iot: 15}
+  # Phones and tablets.
+  - keywords: ['iphone']
+    add: {phone: 55}
+  - keywords: ['ipad', 'ipados']
+    add: {tablet: 55}
+  # There is no wearable type; a watch is a personal mobile device.
+  - keywords: ['watchos', 'apple watch']
+    add: {phone: 45}
+  - keywords: ['android']
+    add: {phone: 35, tablet: 10}
+  # TV and media.
+  - keywords: ['apple tv', 'tvos', 'chromecast', 'android tv', 'google tv', 'sonos']
+    add: {tv_media: 55}
+  - keywords: ['roku', 'bravia', 'fire tv', 'firetv']
+    add: {tv_media: 50}
+  - keywords: ['webos']
+    add: {tv_media: 40}
+  - keywords: ['tizen', 'kodi', 'roonserver', 'roon labs']
+    add: {tv_media: 35}
+  # Game consoles.
+  - keywords: ['playstation', 'xbox', 'nintendo']
+    add: {game_console: 60}
+  - keywords: ['steamos']
+    add: {game_console: 40}
+  # Smart home.
+  - keywords: ['philips hue', 'hue bridge', 'shelly', 'tasmota']
+    add: {smart_home: 55}
+  - keywords: ['home assistant', 'homeassistant', 'esphome', 'smartthings', 'sonoff']
+    add: {smart_home: 50}
+  - keywords: ['openhab', 'homey', 'tuya']
+    add: {smart_home: 45}
+  - keywords: ['zigbee2mqtt']
+    add: {smart_home: 40}
+  # Energy.
+  - keywords: ['fronius', 'solaredge', 'enphase', 'victron', 'sunny webbox', 'sunny boy']
+    add: {energy: 50}
+  # IoT.
+  - keywords: ['esp8266', 'esp32']
+    add: {iot: 50}
+  - keywords: ['espressif']
+    add: {iot: 45}
+  - keywords: ['contiki', 'network management card']
+    add: {iot: 40}
+  - keywords: ['freertos']
+    add: {iot: 35}
+  - keywords: ['lwip']
+    add: {iot: 25}
+  - keywords: ['embedded']
+    add: {iot: 15}
+  # VoIP.
+  - keywords: ['polycom', 'yealink', 'grandstream', 'cisco ip phone']
+    add: {voip: 55}
+  - keywords: ['snom', 'ip phone', 'sip phone']
+    add: {voip: 50}
+  - keywords: ['avaya', 'mitel']
+    add: {voip: 45}
+  - keywords: ['asterisk', 'freepbx', '3cx']
+    add: {voip: 40}
+  # Servers.
+  - keywords: ['windows server']
+    add: {server: 45}
+  - keywords: ['microsoft sql server']
+    add: {server: 25}
+  - keywords: ['microsoft-iis']
+    add: {server: 25}
+  - keywords: ['postgresql', 'mysql', 'mariadb']
+    add: {server: 15}
+  - keywords: ['freebsd', 'openbsd', 'netbsd', 'solaris']
+    add: {server: 15}
+  - keywords: ['linux', 'nginx', 'apache']
+    add: {server: 10}
+  # Workstations.
+  - keywords: ['windows']
+    add: {workstation: 30}
+  - keywords: ['mac os x', 'macos', 'os x']
+    add: {laptop: 10, workstation: 30}
+  - keywords: ['darwin']
+    add: {workstation: 15}
+
+title:
+  # Routers. LuCI/OpenWrt titles are not scored here: they are OpenWrt
+  # evidence for scoreOpenWrt, which tells routers from access points.
+  # MikroTik's page is "RouterOS router configuration page", not a misspelling.
+  - keywords: ['routeros', 'dd-wrt', 'fritz!box', 'edgeos', 'edgerouter', 'asuswrt', 'freshtomato']
+    add: {router: 50}
+  - keywords: ['router']
+    add: {router: 40}
+  # UniFi OS runs on UniFi gateways, but also on Cloud Keys and NVRs.
+  - keywords: ['unifi os']
+    add: {router: 25}
+  # Firewalls.
+  - keywords: ['pfsense', 'opnsense', 'fortigate', 'sonicwall']
+    add: {firewall: 55}
+  # Switches and access points.
+  # A bare "switch" also names smart plugs and relays ("Smart Switch"), so
+  # it needs a second signal; ProSAFE is Netgear's managed switch line.
+  - keywords: ['prosafe']
+    add: {switch: 40}
+  - keywords: ['switch']
+    add: {switch: 30}
+  - keywords: ['access point', 'airos']
+    add: {access_point: 45}
+  # NAS.
+  - keywords: ['synology', 'diskstation', 'qnap', 'qts', 'truenas', 'freenas', 'openmediavault', 'unraid', 'readynas', 'asustor', 'terramaster']
+    add: {nas: 55}
+  # Hypervisors.
+  - keywords: ['proxmox virtual environment', 'esxi', 'xcp-ng']
+    add: {hypervisor: 60}
+  # Printers: HP, Ricoh, Samsung, Toshiba, Kyocera, Canon and Brother web UIs.
+  - keywords: ['laserjet', 'officejet', 'deskjet', 'jetdirect', 'web image monitor', 'syncthru', 'topaccess', 'command center rx']
+    add: {printer: 55}
+  - keywords: ['printer', 'remote ui', 'brother']
+    add: {printer: 45}
+  # HP's printer UI calls itself the Embedded Web Server, but so do other
+  # devices' UIs: a hint only.
+  - keywords: ['embedded web server']
+    add: {printer: 30}
+  # Cameras. "NETSurveillance" is the Xiongmai DVR/camera web UI.
+  - keywords: ['ip camera', 'network camera', 'netsurveillance', 'hikvision', 'dahua', 'reolink', 'amcrest', 'foscam']
+    add: {camera: 55}
+  - keywords: ['camera', 'webcam']
+    add: {camera: 40}
+  # NVR and DVR software also runs on servers and NAS: a hint only.
+  - keywords: ['nvr', 'dvr']
+    add: {camera: 30}
+  # Smart home.
+  - keywords: ['home assistant', 'shelly', 'tasmota', 'philips hue', 'deconz', 'phoscon']
+    add: {smart_home: 55}
+  - keywords: ['esphome', 'openhab', 'homey', 'zigbee2mqtt', 'homebridge']
+    add: {smart_home: 50}
+  # Climate. Mill panel heaters serve their local API page on port 80.
+  - keywords: ['mill', 'adax', 'nibe', 'daikin', 'melcloud', 'netatmo', 'flexit']
+    add: {climate: 45}
+  # Energy. Venus OS is the Victron GX device's UI.
+  - keywords: ['easee', 'zaptec', 'tibber', 'fronius', 'solaredge', 'victron', 'venus os', 'enphase', 'sunny boy', 'sunny webbox', 'openwb', 'go-echarger', 'wallbox']
+    add: {energy: 50}
+  # Envoy is Enphase's gateway, but also the Envoy proxy's admin page.
+  - keywords: ['envoy']
+    add: {energy: 30}
+  # Appliances. Valetudo is open firmware for robot vacuums.
+  - keywords: ['miele', 'home connect']
+    add: {appliance: 45}
+  - keywords: ['roborock', 'valetudo']
+    add: {appliance: 50}
+  # TV and media. The Devialet Phantom's page is "Devialet Configuration".
+  - keywords: ['devialet', 'sonos', 'roku', 'chromecast', 'bravia', 'webos', 'kodi', 'volumio', 'moode', 'squeezebox', 'lyrion', 'denon', 'marantz']
+    add: {tv_media: 50}
+  # VoIP.
+  - keywords: ['grandstream', 'yealink', 'polycom', 'fanvil', 'snom', 'gigaset', 'cisco ip phone']
+    add: {voip: 55}
+  - keywords: ['freepbx', 'asterisk', '3cx']
+    add: {voip: 45}
+  # UPS management cards.
+  - keywords: ['network management card', 'powerchute']
+    add: {iot: 45}
+  # Server software with a web UI of its own.
+  - keywords: ['iis windows server']
+    add: {server: 40}
+  - keywords: ['pi-hole', 'adguard home', 'portainer', 'cockpit', 'webmin', 'grafana', 'nextcloud', 'gitlab', 'jenkins']
+    add: {server: 35}
+
+# Cisco IOS can be stored under the same family as Apple iOS.
+os_family_exclude:
+  ios: cisco
+os_family:
+  'ios': {phone: 30, tablet: 15}
+
+os_class:
+  'broadband router': {router: 30}
+  'firewall': {firewall: 30}
+  'game console': {game_console: 30}
+  'media device': {tv_media: 30}
+  'pbx': {voip: 25}
+  'phone': {phone: 30}
+  'power-device': {iot: 20}
+  'print server': {printer: 25}
+  'printer': {printer: 30}
+  'router': {router: 30}
+  'storage-misc': {nas: 30}
+  'switch': {switch: 30}
+  'voip adapter': {voip: 30}
+  'voip phone': {voip: 30}
+  'wap': {access_point: 30}
+  'webcam': {camera: 30}
+
+port:
+  # Printers. 9100 is JetDirect raw printing but also Prometheus
+  # node_exporter (the port catalog lists it as such), so on its own it
+  # stays below Threshold and needs a second printer signal.
+  '9100/tcp': {printer: 25}
+  '631/tcp': {printer: 25}
+  '515/tcp': {printer: 25}
+  '631/udp': {printer: 15}
+  # Cameras.
+  '37777/tcp': {camera: 40}
+  '34567/tcp': {camera: 35}
+  '554/tcp': {camera: 25}
+  '8554/tcp': {camera: 15}
+  # VoIP.
+  '5060/tcp': {voip: 35}
+  '5060/udp': {voip: 35}
+  '5061/tcp': {voip: 35}
+  # NAS and file service.
+  '3260/tcp': {nas: 25}
+  '548/tcp': {nas: 15, workstation: 5}
+  '2049/tcp': {nas: 15, server: 10}
+  '873/tcp': {nas: 10, server: 5}
+  # Hypervisors.
+  '8006/tcp': {hypervisor: 50}
+  '902/tcp': {hypervisor: 45}
+  # Windows hosts.
+  '3389/tcp': {server: 10, workstation: 20}
+  '445/tcp': {nas: 5, server: 5, workstation: 10}
+  '139/tcp': {workstation: 5}
+  '135/tcp': {workstation: 5}
+  '5900/tcp': {workstation: 10}
+  '5985/tcp': {server: 10}
+  # Servers.
+  '22/tcp': {server: 10}
+  '88/tcp': {server: 25}
+  '389/tcp': {server: 20}
+  '636/tcp': {server: 20}
+  '25/tcp': {server: 20}
+  '587/tcp': {server: 15}
+  '993/tcp': {server: 15}
+  # Database ports carry the catalog category "database" too; a port
+  # scores the higher of the two, so these rules hold the combined weight.
+  '3306/tcp': {server: 30}
+  '5432/tcp': {server: 30}
+  '1433/tcp': {server: 30}
+  '27017/tcp': {server: 30}
+  '6379/tcp': {server: 30}
+  '53/tcp': {router: 10, server: 10}
+  '53/udp': {router: 10, server: 10}
+  # Routers, switches and firewalls.
+  '8291/tcp': {router: 55}
+  '179/tcp': {router: 45}
+  '8728/tcp': {router: 40}
+  '8729/tcp': {router: 40}
+  '67/udp': {router: 15}
+  '23/tcp': {iot: 5, router: 10, switch: 10}
+  '1900/udp': {router: 10, tv_media: 5}
+  '161/udp': {printer: 5, router: 5, switch: 5}
+  '500/udp': {firewall: 20, router: 10}
+  '4500/udp': {firewall: 15, router: 5}
+  '1194/udp': {firewall: 15, router: 10}
+  # Ubiquiti discovery: UniFi and airMAX access points, switches and
+  # gateways all answer it, so it needs a second signal to pick one.
+  '10001/udp': {access_point: 30, router: 10, switch: 20}
+  # TV and media.
+  '8060/tcp': {tv_media: 45}
+  '1400/tcp': {tv_media: 40}
+  '8009/tcp': {tv_media: 35}
+  '8008/tcp': {tv_media: 30}
+  # Android TV remote protocol (v2 on 6466, pairing on 6467).
+  '6466/tcp': {tv_media: 40}
+  '6467/tcp': {tv_media: 40}
+  # AirPlay: 7000 is the receiver, 7100 screen mirroring. Together they
+  # clear Threshold and outweigh 62078, which Apple TVs open like iPhones;
+  # macOS opens 7000 for its own AirPlay receiver too.
+  '7000/tcp': {tv_media: 20}
+  '7100/tcp': {tv_media: 30}
+  # Weak media hints. 5000 is AirPlay on older Apple TVs, but also UPnP
+  # and Synology DSM; 49152 is the first port UPnP stacks and AirPlay bind
+  # (and Windows RPC); 4070 is Spotify Connect.
+  '5000/tcp': {nas: 10, tv_media: 10}
+  '49152/tcp': {tv_media: 10}
+  '4070/tcp': {tv_media: 15}
+  '3689/tcp': {tv_media: 15}
+  '32400/tcp': {nas: 5, server: 15, tv_media: 15}
+  # Smart home and IoT.
+  '8123/tcp': {smart_home: 45}
+  '6053/tcp': {smart_home: 45}
+  '6668/tcp': {smart_home: 40}
+  '51826/tcp': {smart_home: 35}
+  '21064/tcp': {smart_home: 30}
+  '5683/udp': {iot: 35}
+  '1883/tcp': {iot: 20, server: 5, smart_home: 10}
+  '8883/tcp': {iot: 20, server: 5, smart_home: 10}
+  # Energy. Modbus TCP is how inverters, batteries and meters are read,
+  # but industrial controllers use it too, so it needs a second signal.
+  '502/tcp': {energy: 30}
+  # Phones (Apple lockdownd / iTunes Wi-Fi sync).
+  '62078/tcp': {phone: 45, tablet: 20}
+  # Game consoles.
+  '3074/tcp': {game_console: 35}
+  '3074/udp': {game_console: 35}
+  '9295/tcp': {game_console: 30}
+
+category:
+  'camera': {camera: 25}
+  'cctv': {camera: 25}
+  'container': {server: 15}
+  'database': {server: 15}
+  'devops': {server: 10}
+  'email': {server: 15}
+  'file_sharing': {nas: 15}
+  'game': {game_console: 20}
+  'gaming': {game_console: 20}
+  'home_automation': {smart_home: 25}
+  'iot': {iot: 20}
+  'media': {tv_media: 20}
+  'monitoring': {server: 5}
+  'multimedia': {tv_media: 20}
+  'nas': {nas: 15}
+  'print': {printer: 25}
+  'printer': {printer: 25}
+  'printing': {printer: 25}
+  'routing': {router: 20}
+  'smart_home': {smart_home: 25}
+  'smarthome': {smart_home: 25}
+  'storage': {nas: 20}
+  'streaming': {tv_media: 20}
+  'surveillance': {camera: 25}
+  'telephony': {voip: 25}
+  'video': {camera: 15, tv_media: 10}
+  'virtualization': {hypervisor: 20}
+  'voip': {voip: 25}
+  'vpn': {firewall: 10, router: 5}
+  'windows': {server: 5, workstation: 5}
+
+mdns:
+  '_adisk._tcp': {nas: 30}
+  '_afpovertcp._tcp': {nas: 15, workstation: 5}
+  '_airplay._tcp': {tv_media: 40}
+  '_amzn-wplay._tcp': {tv_media: 35}
+  '_androidtvremote2._tcp': {tv_media: 50}
+  '_apple-mobdev2._tcp': {phone: 35, tablet: 15}
+  '_axis-video._tcp': {camera: 55}
+  '_companion-link._tcp': {phone: 20, tablet: 10}
+  '_esphomelib._tcp': {smart_home: 45}
+  '_googlecast._tcp': {tv_media: 45}
+  '_hap._tcp': {smart_home: 45}
+  '_hap._udp': {smart_home: 45}
+  '_home-assistant._tcp': {smart_home: 40}
+  '_homekit._tcp': {smart_home: 40}
+  '_hue._tcp': {smart_home: 45}
+  '_ipp._tcp': {printer: 50}
+  '_ipps._tcp': {printer: 50}
+  '_matter._tcp': {smart_home: 45}
+  '_matterc._udp': {smart_home: 45}
+  '_nvstream._tcp': {workstation: 15}
+  '_pdl-datastream._tcp': {printer: 50}
+  '_printer._tcp': {printer: 50}
+  '_raop._tcp': {tv_media: 30}
+  '_rdlink._tcp': {phone: 15}
+  '_rfb._tcp': {workstation: 15}
+  '_rtsp._tcp': {camera: 20}
+  '_scanner._tcp': {printer: 40}
+  '_sip._udp': {voip: 35}
+  '_smb._tcp': {nas: 15, workstation: 5}
+  '_sonos._tcp': {tv_media: 50}
+  '_spotify-connect._tcp': {tv_media: 25}
+  '_uscan._tcp': {printer: 40}
+  '_workstation._tcp': {workstation: 30}
+
+oid:
+  # Cisco
+  - prefix: '1.3.6.1.4.1.9'
+    add: {router: 25, switch: 25}
+  # MikroTik
+  - prefix: '1.3.6.1.4.1.14988'
+    add: {router: 55}
+  # Juniper
+  - prefix: '1.3.6.1.4.1.2636'
+    add: {router: 45}
+  # Ubiquiti
+  - prefix: '1.3.6.1.4.1.41112'
+    add: {access_point: 40}
+  # Aruba
+  - prefix: '1.3.6.1.4.1.14823'
+    add: {access_point: 45}
+  # Ruckus
+  - prefix: '1.3.6.1.4.1.25053'
+    add: {access_point: 50}
+  # Meraki
+  - prefix: '1.3.6.1.4.1.29671'
+    add: {access_point: 40}
+  # Broadcom FASTPATH (EdgeSwitch, ...)
+  - prefix: '1.3.6.1.4.1.4413'
+    add: {switch: 40}
+  # Netgear
+  - prefix: '1.3.6.1.4.1.4526'
+    add: {switch: 30}
+  # TP-Link
+  - prefix: '1.3.6.1.4.1.11863'
+    add: {router: 15, switch: 25}
+  # Zyxel
+  - prefix: '1.3.6.1.4.1.890'
+    add: {router: 20, switch: 25}
+  # Fortinet
+  - prefix: '1.3.6.1.4.1.12356'
+    add: {firewall: 60}
+  # Palo Alto
+  - prefix: '1.3.6.1.4.1.25461'
+    add: {firewall: 60}
+  # SonicWall
+  - prefix: '1.3.6.1.4.1.8741'
+    add: {firewall: 60}
+  # pfSense / bsnmpd
+  - prefix: '1.3.6.1.4.1.12325'
+    add: {firewall: 40}
+  # Synology
+  - prefix: '1.3.6.1.4.1.6574'
+    add: {nas: 60}
+  # QNAP
+  - prefix: '1.3.6.1.4.1.24681'
+    add: {nas: 60}
+  # VMware
+  - prefix: '1.3.6.1.4.1.6876'
+    add: {hypervisor: 55}
+  # HP printers
+  - prefix: '1.3.6.1.4.1.11.2.3.9'
+    add: {printer: 60}
+  # HP
+  - prefix: '1.3.6.1.4.1.11'
+    add: {printer: 15, switch: 15}
+  # Brother
+  - prefix: '1.3.6.1.4.1.2435'
+    add: {printer: 60}
+  # Canon
+  - prefix: '1.3.6.1.4.1.1602'
+    add: {printer: 60}
+  # Epson
+  - prefix: '1.3.6.1.4.1.1248'
+    add: {printer: 60}
+  # Xerox
+  - prefix: '1.3.6.1.4.1.253'
+    add: {printer: 60}
+  # Ricoh
+  - prefix: '1.3.6.1.4.1.367'
+    add: {printer: 60}
+  # Lexmark
+  - prefix: '1.3.6.1.4.1.641'
+    add: {printer: 60}
+  # Kyocera
+  - prefix: '1.3.6.1.4.1.1347'
+    add: {printer: 60}
+  # Hikvision
+  - prefix: '1.3.6.1.4.1.39165'
+    add: {camera: 60}
+  # Axis
+  - prefix: '1.3.6.1.4.1.368'
+    add: {camera: 60}
+  # APC (UPS management cards)
+  - prefix: '1.3.6.1.4.1.318'
+    add: {iot: 45}
+  # Microsoft
+  - prefix: '1.3.6.1.4.1.311'
+    add: {server: 20, workstation: 25}
+  # Dell
+  - prefix: '1.3.6.1.4.1.674'
+    add: {server: 25, switch: 10}
+  # Net-SNMP (Linux/BSD)
+  - prefix: '1.3.6.1.4.1.8072'
+    add: {server: 10}
+
+mac_models:
+  'mac13,1': workstation
+  'mac13,2': workstation
+  'mac14,10': laptop
+  'mac14,12': workstation
+  'mac14,13': workstation
+  'mac14,14': workstation
+  'mac14,15': laptop
+  'mac14,2': laptop
+  'mac14,3': workstation
+  'mac14,5': laptop
+  'mac14,6': laptop
+  'mac14,7': laptop
+  'mac14,8': workstation
+  'mac14,9': laptop
+  'mac15,10': laptop
+  'mac15,11': laptop
+  'mac15,12': laptop
+  'mac15,13': laptop
+  'mac15,14': workstation
+  'mac15,3': laptop
+  'mac15,4': workstation
+  'mac15,5': workstation
+  'mac15,6': laptop
+  'mac15,7': laptop
+  'mac15,8': laptop
+  'mac15,9': laptop
+  'mac16,1': laptop
+  'mac16,10': workstation
+  'mac16,11': workstation
+  'mac16,12': laptop
+  'mac16,13': laptop
+  'mac16,2': workstation
+  'mac16,3': workstation
+  'mac16,5': laptop
+  'mac16,6': laptop
+  'mac16,7': laptop
+  'mac16,8': laptop
+  'mac16,9': workstation
+
+mdns_model:
+  - pattern: '^MacBook(?:Air|Pro)?(?:[0-9]+,[0-9]+)?$'
+    hardware: physical
+    add: {laptop: 90}
+  - pattern: '^(?:iMac|Macmini|MacPro)[0-9]+,[0-9]+$'
+    hardware: physical
+    add: {workstation: 90}
+  # An unlisted Mac gives both types a hint below Threshold. A MacBook
+  # hostname or other evidence can still decide the form factor.
+  - pattern: '^Mac[0-9]+,[0-9]+$'
+    hardware: physical
+    add: {laptop: 20, workstation: 25}
+  - pattern: '^(?:AppleTV|AudioAccessory)[0-9]+,[0-9]+$'
+    hardware: physical
+    add: {tv_media: 90}
+  - pattern: '^iPhone[0-9]+,[0-9]+$'
+    hardware: physical
+    add: {phone: 90}
+  - pattern: '^iPad[0-9]+,[0-9]+$'
+    hardware: physical
+    add: {tablet: 90}
+  - pattern: '^Watch[0-9]+,[0-9]+$'
+    hardware: physical
+    add: {iot: 90}
+
+hostname:
+  - pattern: 'iphone'
+    add: {phone: 55}
+  - pattern: 'ipad'
+    add: {tablet: 55}
+  # "MBP" and "MBA" are short for MacBook Pro and Air. They must be a word
+  # of their own, with at most a screen size or number after them
+  # ("MBP16"), so a serial number such as "7MBP3K2" does not count.
+  - pattern: 'macbook|(?:^|[^\pL\pN])(?:mbp|mba)[0-9]{0,2}(?:[^\pL\pN]|$)'
+    add: {laptop: 55}
+  - pattern: '(?:^|[^a-z])(?:imac|mac-?mini|mac-?pro|mac-?studio)(?:[^a-z]|$)'
+    add: {workstation: 45}
+  # macOS's default name for a Mac it cannot name by model: "Mac",
+  # "Annas-Mac", "Mac-2" for a duplicate. Only at the end of the name, so
+  # names built from a MAC address ("mac-0a1b2c") and free text ("MAC
+  # filter AP") do not count, and a Mac mini scores once, above.
+  - pattern: '(?:^|[^a-z])mac(?:-\d+)?$'
+    add: {workstation: 45}
+  - pattern: '(?:^|[^a-z])laptop'
+    add: {laptop: 50}
+  - pattern: 'thinkpad|(?:^|[^a-z])xps(?:[^a-z]|$)|surface-?(?:pro|laptop|book)'
+    add: {laptop: 40}
+  - pattern: '(?:^|[^a-z])(?:desktop|workstation)(?:[^a-z]|$)'
+    add: {workstation: 45}
+  - pattern: '(?:^|[^a-z])pc(?:[^a-z]|$)'
+    add: {workstation: 35}
+  - pattern: '(?:^|[^a-z])(?:android|galaxy|pixel|oneplus|redmi)'
+    add: {phone: 40}
+  - pattern: '(?:^|[^a-z])(?:brw|npi)[0-9a-f]{6,}'
+    add: {printer: 50}
+  - pattern: 'laserjet|officejet|deskjet|(?:^|[^a-z])(?:printer|epson|canon|mfc)'
+    add: {printer: 45}
+  - pattern: '(?:^|[^a-z])(?:cam|ipcam|camera|nvr|dvr|doorbell)(?:[^a-z]|$)'
+    add: {camera: 45}
+  - pattern: 'diskstation|synology|(?:^|[^a-z])(?:nas|qnap|truenas|freenas)(?:[^a-z]|$)'
+    add: {nas: 50}
+  - pattern: '(?:^|[^a-z])ds[0-9]{3,4}'
+    add: {nas: 40}
+  - pattern: '(?:^|[^a-z])(?:fw|firewall|pfsense|opnsense|fortigate|sonicwall)(?:[^a-z]|$)'
+    add: {firewall: 45}
+  - pattern: '(?:^|[^a-z])(?:router|edgerouter|mikrotik|fritz)(?:[^a-z]|$)'
+    add: {router: 40}
+  # Smart-home hubs call themselves a gateway too ("gw-D8E7"), so this
+  # stays below Threshold: a router needs 15 more points, such as DHCP,
+  # both DNS ports or a router OS match.
+  - pattern: '(?:^|[^a-z])(?:gateway|gw)(?:[^a-z]|$)'
+    add: {router: 25}
+  # UniFi gateways: the console's default name "unifi", and the UDM, UCG
+  # and UXG models. UniFi access points and switches have their own
+  # prefixes (UAP, U6, USW).
+  - pattern: '^unifi$|(?:^|[^a-z])(?:udm|ucg|uxg)(?:[^a-z]|$)'
+    add: {router: 45}
+  - pattern: '(?:^|[^a-z])(?:ap|uap|wap|access-?point)(?:[^a-z]|$)'
+    add: {access_point: 35}
+  # "switch" and Ubiquiti's "usw" prefix (USW-Flex-2, Switch24PoE) say
+  # more than the "sw" abbreviation.
+  - pattern: '(?:^|[^a-z])(?:switch|usw)(?:[^a-z]|$)'
+    add: {switch: 45}
+  - pattern: '(?:^|[^a-z])sw(?:[^a-z]|$)'
+    add: {switch: 35}
+  - pattern: '(?:^|[^a-z])(?:esxi?|pve|proxmox|hyper-?v|xenserver|xcp-ng)(?:[^a-z]|$)'
+    add: {hypervisor: 45}
+  - pattern: '(?:^|[^a-z])(?:srv|server|db|sql|web|www|mail|smtp|ns|dc|ldap|k8s|kube|docker)(?:[^a-z]|$)'
+    add: {server: 30}
+  - pattern: 'playstation|nintendo|steamdeck|xbox|(?:^|[^a-z])(?:ps4|ps5)(?:[^a-z]|$)'
+    add: {game_console: 55}
+  - pattern: 'chromecast|appletv|apple-tv|firetv|fire-tv|lgwebos|bravia|(?:^|[^a-z])(?:roku|shield|sonos|webos|tv|plex|kodi|htpc|roon)(?:[^a-z]|$)'
+    add: {tv_media: 45}
+  # AV receivers: Denon-AVC-X4800H, Marantz-SR8015, AVR-X3700H.
+  - pattern: '(?:^|[^a-z])(?:denon|marantz|avc|avr)(?:[^a-z]|$)'
+    add: {tv_media: 45}
+  # Devialet speakers name themselves Phantom108dB-<serial>, Phantom-...
+  # or Devialet-....
+  - pattern: '(?:^|[^a-z])(?:devialet|phantom)(?:[^a-z]|$)'
+    add: {tv_media: 50}
+  # "Plejd-Gateway" is the default name of Plejd's lighting gateway.
+  - pattern: 'homeassistant|home-assistant|google-?home|shelly|tasmota|esphome|smartthings|(?:^|[^a-z])(?:echo|alexa|nest|hue|hass|tuya|sonoff|wemo|homey|plejd)(?:[^a-z]|$)'
+    add: {smart_home: 45}
+  # Appliances. Home Connect devices are named <BRAND>-<model>-<hex>
+  # ("GAGGENAU-RB472305-68A40E8C1865") and Miele devices Miele-<id>. Brand
+  # names are defaults at 45; the kind of appliance scores more.
+  - pattern: '^(?:bosch|siemens|gaggenau|neff|thermador|miele|electrolux|aeg|whirlpool)-|(?:^|[^a-z])(?:miele|gaggenau|thermador|electrolux|whirlpool)(?:[^a-z]|$)'
+    add: {appliance: 45}
+  - pattern: '(?:^|[^a-z])(?:dish-?washer|washer|washing-?machine|dryer|tumble-?dryer|oven|fridge|refrigerator|freezer|vacuum|roborock|roomba|irobot|ecovacs|deebot|dreame)(?:[^a-z]|$)'
+    add: {appliance: 50}
+  # Climate.
+  - pattern: '(?:^|[^a-z])(?:heater|heat-?pump|thermostat|air-?con|mill|adax|glamox|nibe|daikin|melcloud|panasonic-ac|tado|netatmo|ecobee|flexit)(?:[^a-z]|$)'
+    add: {climate: 45}
+  # Energy. The Tibber Pulse names itself Pulse<MAC>.
+  - pattern: '(?:^|[^a-z])(?:easee|zaptec|wallbox|tibber|fronius|sma|solaredge|victron|powerwall|envoy|inverter|charger|ev-?charger)(?:[^a-z]|$)|^pulse[0-9a-f]{6,}$'
+    add: {energy: 45}
+  # "espressif" is the default DHCP hostname of ESP-IDF firmware.
+  - pattern: '(?:^|[^a-z])espressif(?:[^a-z]|$)'
+    add: {iot: 45}
+  - pattern: '(?:^|[^a-z])(?:esp|iot|sensor|zigbee|mqtt)(?:[^a-z]|$)'
+    add: {iot: 35}
+  - pattern: '(?:^|[^a-z])(?:voip|sip|polycom|yealink|grandstream|snom|phone)(?:[^a-z]|$)'
+    add: {voip: 40}
+
+# Composite rules combine these signals in the Go classifier.
+mac_model_points: 90
+lockdown_port: 62078/tcp
+macos_pattern: '(?:^|\W)(?:macos|mac os x|os x)(?:\W|$)'
+mac_points: 25
+node_ports: [10250/tcp, 6443/tcp, 2379/tcp]
+node_points: 20
+openwrt:
+  title: '(?:^|\W)(?:luci|openwrt)(?:\W|$)'
+  os: '(?:^|\W)openwrt(?:\W|$)'
+  banner: dropbear
+  router_ports: [53/tcp, 53/udp, 67/udp]
+  points: 45
+
+guest:
+  points: 20
+  ssh: 22/tcp
+  web_ports: [80/tcp, 443/tcp]
+  host_ports: [22/tcp, 25/tcp, 88/tcp, 389/tcp, 587/tcp, 636/tcp, 993/tcp, 1433/tcp, 3306/tcp, 5432/tcp, 6379/tcp, 27017/tcp]
+  host_categories: [database, email]
+  web_banners: [linux, nginx, apache]
+  # Hyper-V, QEMU/KVM and VirtualBox. Their registry names can be generic.
+  virtual_prefixes: ['00:15:5d', '52:54:00', '08:00:27']
+  nic_points: 40
+  service_points: 25
+
+# Match only the first DNS label. Generic device type words are insufficient.
+physical_name_points: 55
+physical_names:
+  - '^iphone(?:[- ]?[0-9]{1,2}(?:[- ]?(?:pro|max|mini|plus)){0,2})?$'
+  - '^galaxy[-_ ]z[-_ ]flip3[-_ ]5g$'
+  - '^denon[-_ ]avc[-_ ]x4800h$'
+  - '^(?:hue-bridge|plejd-gateway|nest-audio)$'

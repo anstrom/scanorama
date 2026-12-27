@@ -2,34 +2,65 @@
 
 This package owns the built-in type scoring data and ordered service
 fingerprints. It has no dependency on the classifier, enrichment pipeline or
-[product evaluator](../products/README.md). Only reviewed Go definitions can
-supply numeric weights. A community rule has a named strength and can supply
+[product evaluator](../products/README.md). Only the embedded, reviewed YAML can supply numeric weights. A community rule has a named strength and can supply
 identity evidence independently. Never turn a product match into another
 contribution to a type score.
 
-## Migration inventory
+## Adding a rule
 
-Each entry in a keyword group is one scoring unit. Keep aliases and different
-brands that shared a row together. For example, Synology, QNAP and Asustor in
-one vendor string earn the NAS weight once. Separate matching rows can still
-accumulate. Order affects which keyword is reported and how equal-point
-evidence is displayed.
+Edit [device.yaml](device.yaml) for classification or [services.yaml](services.yaml)
+for ordered banner recognition. Both are embedded at build time. Rebuild to
+ship an edit. The Go loader checks the schema version, field names, scoring
+targets, weights, composite inputs and regular expressions. No external
+catalog can change the built-in weights.
 
-| Previous table | Trusted group | Interpretation |
-| --- | --- | --- |
-| vendorRules | [Vendor](keywords.go) | Whole words in MAC vendor names |
-| textRules | [Text](keywords.go) | OS name, SNMP description and service banners, with source-specific scaling |
-| titleRules | [Title](keywords.go) | HTTP titles after removing repeated titles from banners |
-| osFamilyRules | [OSFamily](network.go) | Normalized OS families |
-| osClassRules | [OSClass](network.go) | Generic nmap device classes |
-| portRules | [Port](network.go) | Service and product ports by number and protocol, also used by identification port selection |
-| categoryRules | [Category](network.go) | Generic port categories |
-| mdnsRules | [MDNS](network.go) | Normalized DNS-SD service types |
-| oidRules | [OID](network.go) | Longest matching enterprise or product OID prefix |
-| macModels | [MacModels](models.go) | Exact model identifiers before model patterns |
-| mdnsModelRules | [MDNSModel](models.go) | First matching model pattern |
-| hostnameRules | [Hostname](models.go) | One match per pattern across all host labels |
-| builtinFingerprints | [ServiceFingerprints](services.go) | First matching service and its version capture, after user overrides |
+Each keyword row scores once per signal, even if multiple aliases match.
+Separate rows can accumulate. Model patterns and service fingerprints use
+the first match. Preserve order when adding rules. Use single-quoted YAML
+strings for regexes so backslashes reach Go unchanged.
+
+| Group | Interpretation |
+| --- | --- |
+| `vendor`, `text`, `title` | Whole words in registry names, descriptive text and web titles |
+| `os_family`, `os_class` | Normalized OS family and device class |
+| `port`, `category`, `mdns` | Protocol-specific ports, categories and service types |
+| `oid` | Longest matching SNMP enterprise or product prefix |
+| `mac_models`, `mdns_model` | Exact Mac models followed by identifier patterns |
+| `hostname` | First DNS labels, once per pattern across all names |
+| `guest`, `openwrt`, node and Mac settings | Inputs to the composite checks |
+| `fingerprints` | Service and optional version capture after local overrides |
+
+## Hardware
+
+A virtual NIC signature can contribute both a hardware hint and a device
+type score. For example, the existing vendor group is defined as follows.
+
+```yaml
+- keywords: ['vmware', 'proxmox server solutions']
+  hardware: virtual
+  add: {server: 25}
+```
+
+A virtual vendor row with a server weight enables the existing guest server
+checks. Omit `add` for a hardware-only vendor hint. A workstation weight
+alone leaves guest server scoring off. The same vendor
+rows and the additional `guest.virtual_prefixes` feed independent hardware
+inference. A virtual interface needs an open host service in `guest.host_ports`
+to count as virtual hardware. A web endpoint alone may be a shared address.
+A known mDNS model or specific device name can support physical hardware.
+Missing, contradictory, floating or vacated observations resolve to `unknown`.
+The two classifiers never install a product claim on a guest.
+
+Host list and detail responses include `hardware`, `hardware_source`,
+`hardware_confidence` and supporting `hardware_evidence` when available.
+The score is a heuristic. A zero score can retain inconclusive evidence.
+Use `PUT /api/v1/hosts/{id}` with `{"hardware":"physical"}`,
+`{"hardware":"virtual"}` or `{"hardware":"unknown"}` to override hardware.
+The override survives refreshes and leaves the device type untouched.
+Use `{"hardware":"automatic"}` to restore inference from current observations.
+
+Run `go test ./internal/productrules ./internal/devicetype ./internal/enrichment`
+to check catalog coverage, classification parity and service matching.
 
 ## Catalog references
 

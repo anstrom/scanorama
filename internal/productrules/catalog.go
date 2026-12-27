@@ -1,7 +1,17 @@
 // Package productrules contains the trusted, weighted recognition catalog.
-// Only built-in Go definitions can supply points. Community definitions are
+// Only reviewed, embedded YAML definitions can supply points. Community definitions are
 // evaluated independently in products and cannot contribute a second score.
 package productrules
+
+import (
+	"bytes"
+	_ "embed"
+	"fmt"
+	"io"
+	"slices"
+
+	"gopkg.in/yaml.v3"
+)
 
 // Type is a host device type. The set is fixed and mirrored by the CHECK
 // constraint in migration 040_host_device_type.sql.
@@ -49,34 +59,111 @@ type Weights map[Type]int
 // Catalog groups rules by how the device classifier consumes them.
 // Slice order is significant for equal-point evidence and first matches.
 type Catalog struct {
-	Vendor    []KeywordRule
-	Text      []KeywordRule
-	Title     []KeywordRule
-	OSFamily  map[string]Weights
-	OSClass   map[string]Weights
-	Port      map[string]Weights
-	Category  map[string]Weights
-	MDNS      map[string]Weights
-	OID       []OIDRule
-	MacModels map[string]Type
-	MDNSModel []PatternRule
-	Hostname  []PatternRule
+	Version            int
+	PhysicalNamePoints int `yaml:"physical_name_points"`
+	Guest              GuestRules
+	PhysicalNames      []string `yaml:"physical_names"`
+	MacModelPoints     int      `yaml:"mac_model_points"`
+	NodePorts          []string `yaml:"node_ports"`
+	NodePoints         int      `yaml:"node_points"`
+	LockdownPort       string   `yaml:"lockdown_port"`
+	MacOSPattern       string   `yaml:"macos_pattern"`
+	MacPoints          int      `yaml:"mac_points"`
+	OpenWrt            OpenWrtRules
+	Vendor             []KeywordRule
+	Text               []KeywordRule
+	Title              []KeywordRule
+	OSFamilyExclude    map[string]string  `yaml:"os_family_exclude"`
+	OSFamily           map[string]Weights `yaml:"os_family"`
+	OSClass            map[string]Weights `yaml:"os_class"`
+	Port               map[string]Weights
+	Category           map[string]Weights
+	MDNS               map[string]Weights
+	OID                []OIDRule
+	MacModels          map[string]Type `yaml:"mac_models"`
+	MDNSModel          []PatternRule   `yaml:"mdns_model"`
+	Hostname           []PatternRule
 }
 
-// Builtin returns a fresh catalog. Callers cannot mutate another instance.
-func Builtin() Catalog {
-	return Catalog{
-		Vendor:    vendorRules(),
-		Text:      textRules(),
-		Title:     titleRules(),
-		OSFamily:  osFamilyRules(),
-		OSClass:   osClassRules(),
-		Port:      portRules(),
-		Category:  categoryRules(),
-		MDNS:      mdnsRules(),
-		OID:       oidRules(),
-		MacModels: macModels(),
-		MDNSModel: mdnsModelRules(),
-		Hostname:  hostnameRules(),
-	}
+// KeywordRule matches whole words in a single signal, case-insensitively.
+type KeywordRule struct {
+	Keywords []string
+	Add      Weights
+	Hardware string `json:",omitempty"`
 }
+
+// PatternRule is a case-insensitive expression for a model or hostname.
+type PatternRule struct {
+	Pattern  string
+	Add      Weights
+	Hardware string `json:",omitempty"`
+}
+
+// OIDRule matches a sysObjectID. Only the longest prefix applies.
+type OIDRule struct {
+	Prefix string
+	Add    Weights
+}
+
+// GuestRules describes the signals used to distinguish a guest from a VIP.
+type GuestRules struct {
+	Points          int
+	SSH             string
+	WebPorts        []string `yaml:"web_ports"`
+	HostPorts       []string `yaml:"host_ports"`
+	HostCategories  []string `yaml:"host_categories"`
+	WebBanners      []string `yaml:"web_banners"`
+	VirtualPrefixes []string `yaml:"virtual_prefixes"`
+	NICPoints       int      `yaml:"nic_points"`
+	ServicePoints   int      `yaml:"service_points"`
+}
+
+type OpenWrtRules struct {
+	Title       string
+	OS          string
+	Banner      string
+	RouterPorts []string `yaml:"router_ports"`
+	Points      int
+}
+
+//go:embed device.yaml
+var deviceRules []byte
+
+//go:embed services.yaml
+var serviceRules []byte
+
+// Builtin returns a fresh catalog. Bad embedded data is a build defect.
+func Builtin() Catalog {
+	var c Catalog
+	if err := decode(deviceRules, &c); err != nil {
+		panic(fmt.Errorf("device.yaml: %w", err))
+	}
+	if err := c.validate(); err != nil {
+		panic(fmt.Errorf("device.yaml: %w", err))
+	}
+	return c
+}
+
+func decode(data []byte, target any) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return fmt.Errorf("expected one YAML document")
+	}
+	return nil
+}
+
+// typeOrder lists every type in tie-break order: when two types score the same,
+// the one listed first wins. More specific kinds come before generic ones
+// (a NAS is also a server; a laptop is also a workstation).
+var typeOrder = []Type{
+	Printer, Camera, NAS, Hypervisor, Firewall, Router, AccessPoint, Switch,
+	VoIP, GameConsole, TVMedia, Appliance, Climate, Energy, SmartHome, IoT, Phone, Tablet, Laptop,
+	Workstation, Server, Unknown,
+}
+
+// TypeOrder returns the classifier tie-break order.
+func TypeOrder() []Type { return slices.Clone(typeOrder) }
