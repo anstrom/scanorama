@@ -2,6 +2,7 @@ package products
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -12,9 +13,9 @@ type ModelMatch struct {
 }
 
 // indexModels is rebuilt with each immutable catalog, including local overrides.
-// The zero value marks a spelling shared by multiple products or models.
-func indexModels(definitions []Definition) map[string]ModelMatch {
-	index := make(map[string]ModelMatch)
+// Keep every candidate so independent brand evidence can break a tie.
+func indexModels(definitions []Definition) map[string][]ModelMatch {
+	index := make(map[string][]ModelMatch)
 	for i := range definitions {
 		d := &definitions[i]
 		brand := modelKey(d.Manufacturer)
@@ -33,75 +34,95 @@ func indexModels(definitions []Definition) map[string]ModelMatch {
 	return index
 }
 
-func addModelKey(index map[string]ModelMatch, key string, match ModelMatch) {
-	if prior, found := index[key]; found && prior != match {
-		match = ModelMatch{}
+func addModelKey(index map[string][]ModelMatch, key string, match ModelMatch) {
+	if !slices.Contains(index[key], match) {
+		index[key] = append(index[key], match)
 	}
-	index[key] = match
 }
 
 // Keep meaningful variant markers such as the plus in DS923+.
 func modelKey(name string) string {
 	return strings.Map(func(r rune) rune {
-		switch r {
-		case ' ', '-', '_':
+		if modelSeparator(r) {
 			return -1
-		default:
-			return r
 		}
+		return r
 	}, strings.ToLower(name))
+}
+
+func modelSeparator(r rune) bool {
+	return r == ' ' || r == '-' || r == '_'
 }
 
 // Devices may append an instance number or a serial with at least one digit.
 var deviceSuffix = regexp.MustCompile(`(?i)[-_](\d+|[a-z0-9]{6,})$`)
 
-// MatchModelName looks only at the device label, never at its DNS domain.
+// ModelCandidates looks only at the device label, never at its DNS domain.
 // A full model takes precedence over treating its last token as an instance.
-func (c *Catalog) MatchModelName(name string) ModelMatch {
+func (c *Catalog) ModelCandidates(name string) []ModelMatch {
 	label, _, _ := strings.Cut(strings.TrimSpace(name), ".")
 	key := modelKey(label)
 	if match, found := c.models[key]; found {
-		return match
+		return slices.Clone(match)
 	}
+	var shorter string
 	if suffix := deviceSuffix.FindString(label); strings.ContainsAny(suffix, "0123456789") {
-		key = modelKey(strings.TrimSuffix(label, suffix))
-		if match, found := c.models[key]; found {
-			return match
+		shorter = strings.TrimSuffix(label, suffix)
+		if match, found := c.models[modelKey(shorter)]; found {
+			return slices.Clone(match)
 		}
 	}
-	return c.closeModel(key)
+	if matches := c.closeModel(label); len(matches) > 0 {
+		return matches
+	}
+	return c.closeModel(shorter)
 }
 
-// Permit one interior letter typo only in a long name. Do not edit model
-// numbers, generation letters beside digits, or the ends of the identifier.
-func (c *Catalog) closeModel(key string) ModelMatch {
+// Permit one interior letter typo only in a long name. Preserve token
+// boundaries from the catalog even if the reported name is compact.
+func (c *Catalog) closeModel(label string) []ModelMatch {
 	const minLength = 10
-	if len(key) < minLength {
-		return ModelMatch{}
+	length := len(modelKey(label))
+	if length < minLength {
+		return nil
 	}
-	var result ModelMatch
-	for spelling, match := range c.models {
-		if !oneLetterOff(key, spelling) {
+	var result []ModelMatch
+	for spelling, matches := range c.models {
+		if len(spelling) != length {
 			continue
 		}
-		if match.ProductID == "" || (result.ProductID != "" && result != match) {
-			return ModelMatch{}
+		for _, match := range matches {
+			brand := strings.TrimSuffix(spelling, modelKey(match.Model))
+			if oneLetterOff(label, brand+" "+match.Model) && !slices.Contains(result, match) {
+				result = append(result, match)
+			}
 		}
-		result = match
 	}
 	return result
 }
 
 func oneLetterOff(a, b string) bool {
-	if len(a) != len(b) {
+	left, right := modelKey(a), modelKey(b)
+	if len(left) != len(right) {
 		return false
 	}
 	letter := func(c byte) bool { return c >= 'a' && c <= 'z' }
-	for i := 0; i < len(a); i++ {
-		if a[i] != b[i] {
-			return i > 0 && i+1 < len(a) && letter(a[i-1]) && letter(a[i+1]) &&
-				letter(a[i]) && letter(b[i]) && a[i+1:] == b[i+1:]
+	for i := 0; i < len(left); i++ {
+		if left[i] != right[i] {
+			return i > 0 && i+1 < len(left) && letter(left[i-1]) && letter(left[i+1]) &&
+				letter(left[i]) && letter(right[i]) && left[i+1:] == right[i+1:] &&
+				tokenInterior(a, i) && tokenInterior(b, i)
 		}
+	}
+	return false
+}
+
+func tokenInterior(name string, offset int) bool {
+	for _, token := range strings.FieldsFunc(strings.ToLower(name), modelSeparator) {
+		if offset < len(token) {
+			return offset > 0 && offset+1 < len(token)
+		}
+		offset -= len(token)
 	}
 	return false
 }

@@ -14,7 +14,7 @@ Select **Choose model** beside a suggested brand or confirmed device. For
 Devialet, select a model from the list or type one. Then select **Save model**.
 You can also use **Add product** to search for Devialet or a model name.
 
-Scanorama checks mDNS names, reverse DNS (PTR) names and TLS certificate
+Scanorama checks mDNS names and advertised models, reverse DNS (PTR) names and TLS certificate
 names that resolve back to the host. It matches the first DNS label against
 the active catalog's model names. The host list and details show the source.
 
@@ -28,9 +28,15 @@ the active catalog's model names. The host list and details show the source.
   specific choice like **Phantom I 108 dB**.
 
 Matching ignores case and common separators. A name of at least ten characters
-can have one mistyped letter inside a word. Model numbers must match. Conflicting
-models or ambiguous matches require manual selection. A saved device model
-always takes priority over a detection.
+can have one mistyped letter inside a word. Model numbers must match.
+If several brands share a model name, a confirmed brand or a matching
+printer name can narrow the choices. The network adapter vendor can break a
+remaining tie if it matches exactly one manufacturer. Conflicting models or
+unresolved ties require manual selection. A saved model always takes priority.
+
+Weaker clues such as an unattributed hostname can suggest a brand and move
+likely models to the top of the picker. You can still choose another model
+or type one. These suggestions stay unsaved until you select **Save model**.
 
 Use **Edit model** to change the model. To remove just the model, empty the
 field and select **Clear model**. The device and its note stay confirmed.

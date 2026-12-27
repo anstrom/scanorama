@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMatchModelName(t *testing.T) {
+func TestModelCandidates(t *testing.T) {
 	catalog, err := LoadEmbedded()
 	require.NoError(t, err)
 	for _, tc := range []struct{ label, product, model string }{
@@ -18,6 +18,10 @@ func TestMatchModelName(t *testing.T) {
 		{"Phantom108dB-ABC123.local", "devialet", "Phantom 108 dB"},
 		{"Phantom-I-108dB", "devialet", "Phantom I 108 dB"},
 		{"Phantxm108dB", "devialet", "Phantom 108 dB"},
+		{"Phantxm-Reactor-600", "devialet", "Phantom Reactor 600"},
+		{"Phantxm-Reactor-600-ABC123", "devialet", "Phantom Reactor 600"},
+		{"PhantomVI98dB", "", ""},
+		{"Phantom-VI-98dB", "", ""},
 		{"Phantom109dB", "", ""},
 		{"Phantom-X-108dB", "", ""},
 		{"Phantom", "", ""},
@@ -28,7 +32,12 @@ func TestMatchModelName(t *testing.T) {
 		{"*.USW-Flex.local", "", ""},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
-			assert.Equal(t, ModelMatch{ProductID: tc.product, Model: tc.model}, catalog.MatchModelName(tc.label))
+			got := catalog.ModelCandidates(tc.label)
+			if tc.product == "" {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Equal(t, []ModelMatch{{ProductID: tc.product, Model: tc.model}}, got)
 		})
 	}
 }
@@ -54,12 +63,16 @@ provenance: Synthetic
 	require.NoError(t, err)
 	catalog, err := base.WithDefinition("products/beta.yaml", []byte(beta))
 	require.NoError(t, err)
-	assert.Equal(t, ModelMatch{"acme", "Box-One-2"}, catalog.MatchModelName("box-one-2"))
-	assert.Equal(t, ModelMatch{"acme", "Box-One-2"}, catalog.MatchModelName("box-one-2-3"))
-	assert.Equal(t, ModelMatch{"acme", "Reader-Plus"}, base.MatchModelName("readerplus"))
-	assert.Equal(t, ModelMatch{"beta", "ReaderPlus"}, catalog.MatchModelName("Beta-ReaderPlus"))
-	assert.Empty(t, catalog.MatchModelName("readerplus"))
-	assert.Empty(t, catalog.MatchModelName("SmartSpeoker"))
-	assert.Empty(t, catalog.MatchModelName("acme"))
-	assert.Empty(t, catalog.MatchModelName("123"))
+	assert.Equal(t, []ModelMatch{{"acme", "Box-One-2"}}, catalog.ModelCandidates("box-one-2"))
+	assert.Equal(t, []ModelMatch{{"acme", "Box-One-2"}}, catalog.ModelCandidates("box-one-2-3"))
+	assert.Equal(t, []ModelMatch{{"acme", "Reader-Plus"}}, base.ModelCandidates("readerplus"))
+	assert.Equal(t, []ModelMatch{{"beta", "ReaderPlus"}}, catalog.ModelCandidates("Beta-ReaderPlus"))
+	matches := catalog.ModelCandidates("readerplus")
+	assert.ElementsMatch(t, []ModelMatch{{"acme", "Reader-Plus"}, {"beta", "ReaderPlus"}}, matches)
+	matches[0] = ModelMatch{}
+	assert.NotEmpty(t, catalog.ModelCandidates("readerplus")[0])
+	assert.ElementsMatch(t, []ModelMatch{{"acme", "SmartSpeaker"}, {"beta", "SmartSpeeker"}},
+		catalog.ModelCandidates("SmartSpeoker"))
+	assert.Empty(t, catalog.ModelCandidates("acme"))
+	assert.Empty(t, catalog.ModelCandidates("123"))
 }
