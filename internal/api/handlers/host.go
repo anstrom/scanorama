@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -64,7 +65,8 @@ type HostHandler struct {
 	// reclassifier runs POST /hosts/device-type/reclassify; optional.
 	reclassifier DeviceTypeReclassifyStarter
 	// smartScan runs POST /smart-scan/trigger-filtered; optional.
-	smartScan SmartScanBatchQueuer
+	smartScan        SmartScanBatchQueuer
+	productSummaries *hostProductLoader
 }
 
 // WithBannerRepository sets an optional banner/certificate repository for
@@ -183,6 +185,8 @@ type HostResponse struct {
 	ID        string `json:"id"`
 	IPAddress string `json:"ip_address"`
 	Hostname  string `json:"hostname,omitempty"`
+	// Products lists the confirmed device and accepted current inventory.
+	Products []HostProductSummary `json:"products" validate:"required"`
 	// Deprecated: use OSFamily instead.
 	OS string `json:"os,omitempty"`
 	// Deprecated: use OSName / OSVersion instead.
@@ -372,6 +376,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rankOrder := h.ranking.Order(r.Context())
+	var summaries map[uuid.UUID][]HostProductSummary
 	listOp := &ListOperation[*db.Host, *db.HostFilters]{
 		EntityType: entityTypeHosts,
 		MetricName: "api_hosts_listed_total",
@@ -382,9 +387,16 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 			filters.NameRankOrder = rankOrder
 			return filters
 		},
-		ListFromDB: h.service.ListHosts,
+		ListFromDB: func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error) {
+			hosts, total, err := h.service.ListHosts(ctx, filters, offset, limit)
+			if err == nil {
+				summaries = h.loadHostProducts(ctx, hosts)
+			}
+			return hosts, total, err
+		},
 		ToResponse: func(host *db.Host) interface{} {
 			resp := h.hostToResponse(host)
+			resp.Products = append(resp.Products, summaries[host.ID]...)
 			setDisplayName(&resp, services.HostIdentityInputs(host), rankOrder)
 			return resp
 		},
@@ -482,7 +494,7 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 	crudOp.ExecuteGet(w, r, hostID,
 		h.service.GetHost,
 		func(host *db.Host) interface{} {
-			resp := h.hostToResponse(host)
+			resp := h.hostWithProducts(r.Context(), host)
 			if h.bannerRepo != nil {
 				if banners, bErr := h.bannerRepo.ListPortBanners(r.Context(), hostID); bErr == nil && banners != nil {
 					resp.Banners = banners
@@ -1577,6 +1589,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		CustomName:            host.CustomName,
 		HostnameSource:        host.HostnameSource,
 		NameCandidates:        []NameCandidateResponse{},
+		Products:              []HostProductSummary{},
 		DeviceName:            host.DeviceName,
 		MDNSModel:             host.MDNSModel,
 		MDNSOSXVersion:        host.MDNSOSXVersion,

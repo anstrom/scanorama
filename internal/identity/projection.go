@@ -63,6 +63,14 @@ const (
 	defaultMaxAge = 30 * 24 * time.Hour
 )
 
+// ObservationWindow is how long a report can contribute an accepted product.
+func (p Policy) ObservationWindow() time.Duration {
+	if p.ObservationMaxAge <= 0 {
+		return defaultMaxAge
+	}
+	return p.ObservationMaxAge
+}
+
 func slotFor(c Claim) slot {
 	return productSlot(c.Subject, c.Component, c.Product)
 }
@@ -92,9 +100,7 @@ func (closed closures) record(o Observation) {
 // is in publication order. Replacing an observation's run cannot refresh its
 // timestamp, and an empty replacement prevents older versions resurfacing.
 func Project(history []Record, decisions []Decision, now time.Time, policy Policy) []Current {
-	if policy.ObservationMaxAge <= 0 {
-		policy.ObservationMaxAge = defaultMaxAge
-	}
+	policy.ObservationMaxAge = policy.ObservationWindow()
 	published := observationsByID(history)
 	active := activeDecisions(published, decisions)
 	confirmed := make(map[slot][]Decision)

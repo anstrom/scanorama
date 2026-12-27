@@ -14,7 +14,7 @@ import (
 	"github.com/anstrom/scanorama/internal/services"
 )
 
-func (s *Server) setupPrivateCatalogRoutes(api *mux.Router) {
+func (s *Server) setupPrivateCatalogRoutes(api *mux.Router, hosts *apihandlers.HostHandler) {
 	// Capture the configured path at construction without creating directories
 	// or reading catalog files before the first authenticated request.
 	workDir := s.config.Daemon.WorkDir
@@ -43,7 +43,7 @@ func (s *Server) setupPrivateCatalogRoutes(api *mux.Router) {
 		service = services.NewPrivateCatalogService(store, s.deps.hostRepo, s.deps.bannerRepo)
 		return service, nil
 	}
-	s.setupProductRoutes(api, get)
+	s.setupProductRoutes(api, get, hosts)
 	private := func() (apihandlers.PrivateCatalogServicer, error) { return get() }
 	handler := apihandlers.NewPrivateCatalogHandler(private, s.config.API.AuthEnabled, s.config.API.AllowCatalogWrites)
 	api.HandleFunc("/private-catalog", handler.List).Methods(httpMethodGET)
@@ -52,7 +52,9 @@ func (s *Server) setupPrivateCatalogRoutes(api *mux.Router) {
 	api.HandleFunc("/private-catalog/confirm", handler.Confirm).Methods(httpMethodPOST)
 }
 
-func (s *Server) setupProductRoutes(api *mux.Router, get func() (*services.PrivateCatalogService, error)) {
+func (s *Server) setupProductRoutes(
+	api *mux.Router, get func() (*services.PrivateCatalogService, error), hosts *apihandlers.HostHandler,
+) {
 	h := &apihandlers.ProductsHandler{AuthEnabled: s.config.API.AuthEnabled,
 		Catalog: sync.OnceValues(products.LoadEmbedded),
 		Signals: func(ctx context.Context, id uuid.UUID) (products.Signals, error) {
@@ -79,6 +81,7 @@ func (s *Server) setupProductRoutes(api *mux.Router, get func() (*services.Priva
 	}
 	if s.database != nil && s.database.DB != nil {
 		h.Confirmations = s.deps.hostRepo
+		hosts.WithHostProducts(s.identityRepository(), h)
 	}
 	api.HandleFunc("/products", h.List).Methods(httpMethodGET)
 	api.HandleFunc("/hosts/"+uuidID+"/products", h.Host).Methods(httpMethodGET)

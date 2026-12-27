@@ -1,0 +1,110 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/anstrom/scanorama/internal/api/middleware"
+	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/productcatalog"
+	"github.com/anstrom/scanorama/internal/products"
+)
+
+type hostProductReadFunc func([]uuid.UUID) (map[uuid.UUID]db.HostProducts, error)
+
+func (f hostProductReadFunc) HostProducts(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]db.HostProducts, error) {
+	return f(ids)
+}
+
+func TestHostProductSummaries(t *testing.T) {
+	h, svc, _ := newHostHandlerWithMock(t)
+	host, other := makeHost(uuid.New(), "192.0.2.1"), makeHost(uuid.New(), "192.0.2.2")
+	private := "private note"
+	host.ProductConfirmationReason = &private
+	var calls [][]uuid.UUID
+	catalog := &ProductsHandler{AuthEnabled: true, Catalog: products.LoadEmbedded}
+	h.WithHostProducts(hostProductReadFunc(func(ids []uuid.UUID) (map[uuid.UUID]db.HostProducts, error) {
+		calls = append(calls, ids)
+		return map[uuid.UUID]db.HostProducts{
+			host.ID: {ConfirmedID: "devialet", Model: "Phantom I 108 dB", Current: []productcatalog.Product{
+				{ID: "gitlab", Name: "GitLab", Kind: productcatalog.Software, Vendor: "GitLab"},
+			}},
+		}, nil
+	}), catalog)
+	router := mux.NewRouter()
+	router.HandleFunc("/hosts", h.ListHosts)
+	router.HandleFunc("/hosts/{id}", h.GetHost)
+	session := &auth.SessionInfo{ID: "session", Role: auth.RoleReadonly}
+	ctx := context.WithValue(t.Context(), middleware.SessionInfoKey, session)
+	request := func(path string) map[string]any {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), private)
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(rec.Body).Decode(&raw))
+		return raw
+	}
+	want := []any{
+		map[string]any{"product_id": "devialet", "kind": "device", "name": "Devialet",
+			"manufacturer": "Devialet", "model": "Phantom I 108 dB"},
+		map[string]any{"product_id": "gitlab", "kind": "software", "name": "GitLab", "manufacturer": "GitLab"},
+	}
+	for _, sort := range []string{"display_name", "last_seen", "knowledge_score"} {
+		svc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 2, 2).Return([]*db.Host{host, other}, int64(50), nil)
+		rows := request("/hosts?page=2&page_size=2&sort_by=" + sort)["data"].([]any)
+		assert.Equal(t, want, rows[0].(map[string]any)["products"])
+		assert.Equal(t, []any{}, rows[1].(map[string]any)["products"])
+		assert.Equal(t, [][]uuid.UUID{{host.ID, other.ID}}, calls)
+		calls = nil
+	}
+	svc.EXPECT().GetHost(gomock.Any(), host.ID).Return(host, nil)
+	assert.Equal(t, want, request("/hosts/" + host.ID.String())["products"])
+	assert.Equal(t, [][]uuid.UUID{{host.ID}}, calls)
+}
+
+func TestHostProductSummariesUnavailable(t *testing.T) {
+	h, svc, _ := newHostHandlerWithMock(t)
+	host := makeHost(uuid.New(), "192.0.2.1")
+	svc.EXPECT().GetHost(gomock.Any(), host.ID).Return(host, nil).Times(3)
+	catalog := &ProductsHandler{AuthEnabled: true, Catalog: func() (*products.Catalog, error) {
+		return nil, assert.AnError
+	}}
+	calls := 0
+	h.WithHostProducts(hostProductReadFunc(func(_ []uuid.UUID) (map[uuid.UUID]db.HostProducts, error) {
+		calls++
+		if calls == 1 {
+			return nil, assert.AnError
+		}
+		return map[uuid.UUID]db.HostProducts{host.ID: {ConfirmedID: "local-device", Model: "Custom"}}, nil
+	}), catalog)
+	router := mux.NewRouter()
+	router.HandleFunc("/hosts/{id}", h.GetHost)
+	read := func() any {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hosts/"+host.ID.String(), nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(rec.Body).Decode(&raw))
+		return raw["products"]
+	}
+	assert.Equal(t, []any{}, read())
+	assert.Zero(t, calls, "an anonymous request must not load private product data")
+	catalog.AuthEnabled = false
+	assert.Equal(t, []any{}, read(), "a product query failure keeps the host readable")
+	assert.Equal(t, []any{map[string]any{
+		"kind": "device", "product_id": "local-device", "name": "local-device", "model": "Custom",
+	}}, read())
+}

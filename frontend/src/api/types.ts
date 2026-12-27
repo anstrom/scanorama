@@ -4602,6 +4602,8 @@ export interface components {
             version?: string;
         };
         "handlers.HostProductRequest": {
+            /** @description Model is optional with "confirmed". An empty or omitted model clears the saved model. */
+            model?: string;
             /**
              * @description ProductID is a product in the catalog. Required with "confirmed",
              *     not allowed otherwise.
@@ -4615,6 +4617,14 @@ export interface components {
              * @enum {string}
              */
             status: "confirmed" | "none" | "unknown";
+        };
+        "handlers.HostProductSummary": {
+            /** @enum {string} */
+            kind: "device" | "hardware" | "os" | "software";
+            manufacturer?: string;
+            model?: string;
+            name: string;
+            product_id: string;
         };
         "handlers.HostRequest": {
             /**
@@ -4783,6 +4793,8 @@ export interface components {
             os_version_detail?: string;
             ports?: components["schemas"]["db.PortInfo"][];
             previous_status?: string;
+            /** @description Products lists the confirmed device and accepted current inventory. */
+            products: components["schemas"]["handlers.HostProductSummary"][];
             response_time_avg_ms?: number;
             response_time_max_ms?: number;
             response_time_min_ms?: number;
@@ -6016,12 +6028,16 @@ export interface components {
             id: string;
             kind: string;
             manufacturer: string;
+            /** @description Models are suggestions for an operator confirming the product. */
+            models?: string[];
             name: string;
             signals: string[];
         };
         "products.UserProduct": {
             confirmed_at?: string;
             manufacturer: string;
+            /** @description Model is the model supplied by the user when confirming the product. */
+            model?: string;
             product_id: string;
             product_name: string;
             reason: string;
