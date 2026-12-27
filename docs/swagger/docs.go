@@ -3450,6 +3450,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
+                        "in": "query"
+                    },
+                    {
                         "enum": [
                             "inferred",
                             "confirmed",
@@ -3792,6 +3798,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "With all_matching: select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
+                        "in": "query"
+                    },
+                    {
                         "enum": [
                             "inferred",
                             "confirmed",
@@ -3952,6 +3964,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "With all_matching: filter by device type",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "With all_matching: select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
                         "in": "query"
                     },
                     {
@@ -4222,6 +4240,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
+                        "in": "query"
+                    },
+                    {
                         "enum": [
                             "inferred",
                             "confirmed",
@@ -4430,6 +4454,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
                         "in": "query"
                     },
                     {
@@ -4661,6 +4691,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
                         "in": "query"
                     },
                     {
@@ -11266,6 +11302,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "With all_matching: filter by device type",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "With all_matching: select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
                         "in": "query"
                     },
                     {

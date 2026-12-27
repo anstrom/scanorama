@@ -114,11 +114,14 @@ func TestHostHandler_BulkSetDeviceType_AllMatching(t *testing.T) {
 		DoAndReturn(func(_ context.Context, f *db.HostFilters, _ int) ([]uuid.UUID, error) {
 			assert.Equal(t, "camera", f.DeviceType)
 			assert.Equal(t, "heater", f.Search)
+			require.NotNil(t, f.IgnoreScanning)
+			assert.False(t, *f.IgnoreScanning)
 			return ids, nil
 		})
 	store.EXPECT().BulkSetDeviceType(gomock.Any(), ids, gomock.Any(), "").Return(int64(2), nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/device-type?device_type=camera&search=heater",
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/hosts/bulk/device-type?device_type=camera&search=heater&ignore_scanning=false",
 		bytes.NewReader([]byte(`{"all_matching":true,"device_type":"smart_home"}`)))
 	w := httptest.NewRecorder()
 	h.BulkSetDeviceType(w, req)
@@ -143,6 +146,9 @@ func TestHostHandler_BulkSetDeviceType_AllMatchingTooMany(t *testing.T) {
 
 func TestHostHandler_BulkSetDeviceType_AllMatchingBadRequest(t *testing.T) {
 	cases := map[string]*http.Request{
+		"invalid scanning state": httptest.NewRequest(http.MethodPost,
+			"/api/v1/hosts/bulk/device-type?ignore_scanning=x",
+			bytes.NewReader([]byte(`{"all_matching":true,"device_type":"nas"}`))),
 		"ids and all_matching": bulkDeviceTypeRequest(
 			fmt.Sprintf(`{"host_ids":[%q],"all_matching":true,"device_type":"nas"}`, uuid.New())),
 		"bad filter": httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/device-type?status=sideways",

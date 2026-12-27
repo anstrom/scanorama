@@ -9146,6 +9146,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Select paused (true) or active (false) hosts */
+                ignore_scanning?: boolean;
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
@@ -9337,6 +9339,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: select paused (true) or active (false) hosts */
+                ignore_scanning?: boolean;
                 /** @description With all_matching: filter by device type source */
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description With all_matching: inferred hosts at or below this confidence */
@@ -9412,6 +9416,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: select paused (true) or active (false) hosts */
+                ignore_scanning?: boolean;
                 /** @description With all_matching: filter by device type source */
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description With all_matching: inferred hosts at or below this confidence */
@@ -9591,6 +9597,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Select paused (true) or active (false) hosts */
+                ignore_scanning?: boolean;
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
@@ -9713,6 +9721,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Select paused (true) or active (false) hosts */
+                ignore_scanning?: boolean;
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
@@ -9813,6 +9823,8 @@ export interface operations {
                 sort_order?: "asc" | "desc";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Select paused (true) or active (false) hosts */
+                ignore_scanning?: boolean;
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
@@ -15211,6 +15223,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: select paused (true) or active (false) hosts */
+                ignore_scanning?: boolean;
                 /** @description With all_matching: filter by device type source */
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description With all_matching: inferred hosts at or below this confidence */

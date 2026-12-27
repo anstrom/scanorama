@@ -3443,6 +3443,12 @@
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
+                        "in": "query"
+                    },
+                    {
                         "enum": [
                             "inferred",
                             "confirmed",
@@ -3785,6 +3791,12 @@
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "With all_matching: select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
+                        "in": "query"
+                    },
+                    {
                         "enum": [
                             "inferred",
                             "confirmed",
@@ -3945,6 +3957,12 @@
                         "type": "string",
                         "description": "With all_matching: filter by device type",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "With all_matching: select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
                         "in": "query"
                     },
                     {
@@ -4215,6 +4233,12 @@
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
+                        "in": "query"
+                    },
+                    {
                         "enum": [
                             "inferred",
                             "confirmed",
@@ -4423,6 +4447,12 @@
                         "type": "string",
                         "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
                         "in": "query"
                     },
                     {
@@ -4654,6 +4684,12 @@
                         "type": "string",
                         "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
                         "in": "query"
                     },
                     {
@@ -11259,6 +11295,12 @@
                         "type": "string",
                         "description": "With all_matching: filter by device type",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "With all_matching: select paused (true) or active (false) hosts",
+                        "name": "ignore_scanning",
                         "in": "query"
                     },
                     {

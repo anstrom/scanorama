@@ -26,8 +26,9 @@ import (
 )
 
 const (
-	slowScanParam    = "slow_scan_id"
-	slowTargetsParam = "slow_targets"
+	slowScanParam       = "slow_scan_id"
+	slowTargetsParam    = "slow_targets"
+	ignoreScanningParam = "ignore_scanning"
 	// excludeVacatedParam leaves out hosts whose address another host holds.
 	excludeVacatedParam = "exclude_vacated"
 	entityTypeHost      = "host"
@@ -350,6 +351,7 @@ type NameCandidateResponse struct {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	ignore_scanning query bool false "Select paused (true) or active (false) hosts"
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
@@ -816,12 +818,24 @@ func validateSlowTargets(r *http.Request) error {
 	return nil
 }
 
-// validateHostFilterParams rejects an unknown ?status= or ?device_type= value, a
-// ?network= value that is neither an IP address nor a CIDR range (the query
-// casts it to inet, so a bad value would fail in the database as a 500), and
-// a ?filter= expression the parser rejects.
-// Shared by ListHosts and ExportHosts, which both read the params via
-// getHostFilters.
+// ignoreScanningFilter distinguishes an omitted filter from an explicit false.
+func ignoreScanningFilter(r *http.Request) (*bool, error) {
+	values, ok := r.URL.Query()[ignoreScanningParam]
+	if !ok {
+		return nil, nil
+	}
+	if len(values) != 1 {
+		return nil, fmt.Errorf("provide only one ignore_scanning value")
+	}
+	paused, err := strconv.ParseBool(values[0])
+	if err != nil {
+		return nil, fmt.Errorf("ignore_scanning %q must be true or false", values[0])
+	}
+	return &paused, nil
+}
+
+// validateHostFilterParams checks the filters shared by the list, counts,
+// export and bulk actions before getHostFilters reads them.
 func validateHostFilterParams(r *http.Request) error {
 	if column := r.URL.Query().Get("sort_by"); !db.ValidHostSortColumn(column) {
 		return fmt.Errorf("unknown sort_by %q", column)
@@ -857,7 +871,8 @@ func validateHostFilterParams(r *http.Request) error {
 			return fmt.Errorf("invalid filter: %w", err)
 		}
 	}
-	return nil
+	_, err := ignoreScanningFilter(r)
+	return err
 }
 
 // confirmDeviceType is SetDeviceType with "confirm": true; seen is the type the
@@ -1302,6 +1317,7 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 	}
 
 	// Callers validate these first with validateHostFilterParams.
+	filters.IgnoreScanning, _ = ignoreScanningFilter(r)
 	filters.ExcludeVacated, _ = strconv.ParseBool(r.URL.Query().Get(excludeVacatedParam))
 	filters.DeviceType = r.URL.Query().Get(deviceTypeKey)
 	filters.DeviceTypeSource = r.URL.Query().Get(deviceTypeSourceKey)
