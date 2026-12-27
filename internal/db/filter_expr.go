@@ -179,6 +179,22 @@ func validateGroupExpr(expr *FilterExpr, depth int) error {
 	return nil
 }
 
+// filterAggregateFields are the fields that are not a column and are checked
+// like one.
+var filterAggregateFields = map[string]bool{
+	filterFieldOpenPort:  true,
+	filterFieldScanCount: true,
+	filterFieldTags:      true,
+	filterFieldGroup:     true,
+}
+
+// filterOwnValidators are the fields that check their operator and value
+// themselves.
+var filterOwnValidators = map[string]func(*FilterExpr) error{
+	filterFieldMissing:     validateMissingExpr,
+	filterFieldPortScanAge: validatePortScanAgeExpr,
+}
+
 // validateLeafExpr validates a leaf (field/cmp/value) node.
 func validateLeafExpr(expr *FilterExpr) error {
 	if expr.Field == "" {
@@ -186,20 +202,16 @@ func validateLeafExpr(expr *FilterExpr) error {
 	}
 
 	_, isSimple := filterFieldSQL[expr.Field]
-	isAggregate := expr.Field == filterFieldOpenPort ||
-		expr.Field == filterFieldScanCount ||
-		expr.Field == filterFieldTags ||
-		expr.Field == filterFieldGroup ||
-		expr.Field == filterFieldMissing
-	if !isSimple && !isAggregate {
+	validateOwn, hasOwnRules := filterOwnValidators[expr.Field]
+	if !isSimple && !hasOwnRules && !filterAggregateFields[expr.Field] {
 		return fmt.Errorf("unknown filter field %q", expr.Field)
 	}
 
 	if expr.Value == "" {
 		return fmt.Errorf("filter leaf for field %q must have a non-empty value", expr.Field)
 	}
-	if expr.Field == filterFieldMissing {
-		return validateMissingExpr(expr)
+	if hasOwnRules {
+		return validateOwn(expr)
 	}
 	if expr.Field == filterFieldDeviceType && !devicetype.Valid(expr.Value) {
 		return fmt.Errorf("unknown device type %q", expr.Value)
@@ -333,6 +345,8 @@ func translateLeafExpr(
 		return translateGroupMembershipExpr(expr, startIdx)
 	case filterFieldMissing:
 		return translateMissingExpr(expr, startIdx)
+	case filterFieldPortScanAge:
+		return translatePortScanAgeExpr(expr, startIdx)
 	default:
 		return translateSimpleExpr(expr, startIdx)
 	}

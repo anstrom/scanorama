@@ -4038,7 +4038,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Counts all hosts matching the filters, how many of them lack a name, OS, device type or\nMAC address, and how many fall in each knowledge score band. Takes the filters of GET /hosts.",
+                "description": "Counts all hosts matching the filters, how many of them lack a name, OS, device type,\nMAC address, port scan or identified service, and how many fall in each knowledge score\nband. Takes the filters of GET /hosts.",
                 "produces": [
                     "application/json"
                 ],
@@ -14058,8 +14058,16 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "not_port_scanned_7d": {
+                    "description": "NotPortScanned7d counts the matching hosts not port-scanned in the last\n7 days, including those never scanned. The filter\n{\"field\":\"port_scan_age_days\",\"cmp\":\"gt\",\"value\":\"7\"} lists them.",
+                    "type": "integer"
+                },
                 "total": {
                     "description": "Total is the number of matching hosts.",
+                    "type": "integer"
+                },
+                "with_open_ports": {
+                    "description": "WithOpenPorts counts the matching hosts with an open port, the ones\nmissing.services is counted among.",
                     "type": "integer"
                 }
             }
@@ -14079,6 +14087,14 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "os": {
+                    "type": "integer"
+                },
+                "ports": {
+                    "description": "Ports counts hosts that were never port-scanned.",
+                    "type": "integer"
+                },
+                "services": {
+                    "description": "Services counts hosts with an open port whose service is not identified.",
                     "type": "integer"
                 }
             }

@@ -1,6 +1,9 @@
 package db
 
-import "context"
+import (
+	"context"
+	"strconv"
+)
 
 // HostCoverage counts the hosts a filter selects and, among them, those that
 // lack inventory data.
@@ -10,7 +13,14 @@ type HostCoverage struct {
 	MissingOS         int
 	MissingDeviceType int
 	MissingMAC        int
-	Score             KnowledgeScoreStats
+	MissingPorts      int // never port-scanned
+	MissingServices   int
+	// NotPortScannedRecently counts the hosts not port-scanned in the last
+	// PortScanPresetDays days, including those never scanned.
+	NotPortScannedRecently int
+	// WithOpenPorts is the hosts MissingServices is counted among.
+	WithOpenPorts int
+	Score         KnowledgeScoreStats
 }
 
 // HostCoverage counts every host matching filters, except MissingName, which
@@ -34,6 +44,10 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 			COUNT(*) FILTER (WHERE `+missingOSSQL+`),
 			COUNT(*) FILTER (WHERE `+missingDeviceTypeSQL+`),
 			COUNT(*) FILTER (WHERE `+missingMACSQL+`),
+			COUNT(*) FILTER (WHERE `+missingPortsSQL+`),
+			COUNT(*) FILTER (WHERE `+missingServicesSQL+`),
+			COUNT(*) FILTER (WHERE `+notPortScannedSQL(strconv.Itoa(PortScanPresetDays))+`),
+			COUNT(*) FILTER (WHERE `+hostHasOpenPortSQL+`),
 			COALESCE(AVG(h.knowledge_score), 0),
 			COUNT(*) FILTER (WHERE h.knowledge_score < 25),
 			COUNT(*) FILTER (WHERE h.knowledge_score >= 25 AND h.knowledge_score < 50),
@@ -41,6 +55,7 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 			COUNT(*) FILTER (WHERE h.knowledge_score >= 75)
 		FROM hosts h `+where, args...)
 	if err := row.Scan(&out.Total, &out.MissingOS, &out.MissingDeviceType, &out.MissingMAC,
+		&out.MissingPorts, &out.MissingServices, &out.NotPortScannedRecently, &out.WithOpenPorts,
 		&out.Score.Average, &out.Score.Band0to25, &out.Score.Band25to50,
 		&out.Score.Band50to75, &out.Score.Band75to100); err != nil {
 		return nil, sanitizeDBError("count host coverage", err)

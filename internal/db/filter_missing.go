@@ -15,9 +15,13 @@ const (
 	MissingOS         = "os"
 	MissingDeviceType = "device_type"
 	MissingMAC        = "mac"
+	MissingPorts      = "ports"    // never port-scanned
+	MissingServices   = "services" // an open port with no identified service
 )
 
-var missingValues = []string{MissingName, MissingOS, MissingDeviceType, MissingMAC}
+var missingValues = []string{
+	MissingName, MissingOS, MissingDeviceType, MissingMAC, MissingPorts, MissingServices,
+}
 
 // Conditions for hosts lacking a value. They are shared by the filter and the
 // coverage counts, so a count is the number of hosts its filter lists.
@@ -25,7 +29,23 @@ const (
 	missingOSSQL         = filterColOSFamilyOrUnknown + " = '" + OSFamilyUnknown + "'"
 	missingDeviceTypeSQL = filterColDeviceType + " = 'unknown'"
 	missingMACSQL        = "h.mac_address IS NULL"
+	missingPortsSQL      = "h.last_port_scan_at IS NULL"
+	// A scalar count, so that the planner reads one host's ports at a time.
+	missingServicesSQL = `(SELECT COUNT(*) FROM ` + currentPortScans + ` cps
+		LEFT JOIN port_banners pb
+			ON pb.host_id = cps.host_id AND pb.port = cps.port AND pb.protocol = cps.protocol
+		WHERE cps.host_id = h.id AND cps.state = 'open' AND NOT ` + identifiedPortSQL + `) > 0`
 )
+
+// identifiedPortSQL holds when something that answered on the port cps named
+// its service: nmap's version detection (a product), a banner in pb that is not
+// a port catalog guess, or SNMP on 161/udp. The scan's service name alone does
+// not count, because without version detection nmap takes it from its own port
+// table.
+const identifiedPortSQL = `(COALESCE(BTRIM(cps.service_product), '') <> ''
+	OR (NOT COALESCE(pb.service_guessed, FALSE) AND COALESCE(BTRIM(pb.service), '') <> '')
+	OR (cps.port = 161 AND cps.protocol = 'udp'
+		AND EXISTS (SELECT 1 FROM host_snmp_data snmp WHERE snmp.host_id = cps.host_id)))`
 
 func validateMissingExpr(expr *FilterExpr) error {
 	if !slices.Contains(missingValues, expr.Value) {
@@ -83,6 +103,10 @@ func translateMissingExpr(expr *FilterExpr, startIdx int) (sqlFrag string, args 
 		sqlFrag = missingDeviceTypeSQL
 	case MissingMAC:
 		sqlFrag = missingMACSQL
+	case MissingPorts:
+		sqlFrag = missingPortsSQL
+	case MissingServices:
+		sqlFrag = missingServicesSQL
 	default:
 		return "", nil, fmt.Errorf("unknown %s value %q", filterFieldMissing, expr.Value)
 	}
