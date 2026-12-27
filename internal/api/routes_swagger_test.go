@@ -143,6 +143,8 @@ func TestResponseFields(t *testing.T) {
 		schema       string
 		keep, absent []string
 	}{
+		{"HostResponse", []string{"notes", "discovery_method", "tags"},
+			[]string{"description", "metadata", "last_scan_id", "discovered_by"}},
 		{"ScanResponse", []string{"schedule_id", "nmap_version"}, []string{"created_by", "tags"}},
 		{"ScanResult", []string{"hostname", "service"}, []string{"version", "banner"}},
 	} {
