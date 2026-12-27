@@ -320,7 +320,11 @@ func TestScanDispatcher_EnqueueRunsScanThroughLifecycle(t *testing.T) {
 
 func TestScanDispatcher_AppliesProfileRunOptions(t *testing.T) {
 	d, repo, queue, spy := newTestDispatcher(1)
-	repo.runOptions = &db.ScanRunOptions{Timing: "polite", Scripts: []string{"banner"}, MaxRatePPS: 100}
+	profile := quickProfile()
+	profile.Timing = "polite"
+	profile.Options = db.JSONB(`{"max_rate_pps":100,"host_timeout":90500000000}`)
+	input := createWithProfile(t, profile, db.CreateScanInput{Name: "queued", Targets: []string{"192.0.2.1"}})
+	repo.runOptions = input.RunOptions
 	id := uuid.New()
 	repo.add(id)
 
@@ -333,6 +337,7 @@ func TestScanDispatcher_AppliesProfileRunOptions(t *testing.T) {
 	assert.Equal(t, "polite", cfg.Timing)
 	assert.Equal(t, []string{"banner"}, cfg.Scripts)
 	assert.Equal(t, 100, cfg.MaxRatePPS)
+	assert.Equal(t, 90500*time.Millisecond, cfg.HostTimeout)
 }
 
 func TestScanDispatcher_EnqueueOnFullQueueLeavesScanPending(t *testing.T) {

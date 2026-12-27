@@ -46,6 +46,33 @@ func TestConfigFromScan_ProfileRunOptionsReachNmapArgs(t *testing.T) {
 	assert.True(t, hasArg(args, "22,80"), "ports should be passed; args=%v", args)
 }
 
+func TestConfigFromScan_HostTimeout(t *testing.T) {
+	for _, tt := range []struct {
+		name, timing string
+		limit        time.Duration
+		want         string
+	}{
+		{"profile", "normal", 90500 * time.Millisecond, "90500ms"},
+		{"unset uses scan deadline", "normal", 0, "900000ms"},
+		{"shorter scan deadline", "insane", 30 * time.Minute, "300000ms"},
+		{"older profile above limit", "paranoid", time.Hour, "1800000ms"},
+		{"older profile below resolution", "normal", time.Microsecond, "1ms"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := ConfigFromScan(&db.Scan{
+				Targets: []string{"192.0.2.1"}, Ports: "80",
+				RunOptions: &db.ScanRunOptions{Timing: tt.timing, HostTimeout: tt.limit},
+			}, "")
+			args := scanArgs(t, buildScanOptions(cfg))
+			i := slices.Index(args, "--host-timeout")
+			require.NotEqual(t, -1, i)
+			require.Greater(t, len(args), i+1)
+			assert.Equal(t, tt.want, args[i+1])
+			assert.NotContains(t, args[i+1:], "--host-timeout")
+		})
+	}
+}
+
 func TestConfigFromScan_NoRunOptions(t *testing.T) {
 	scan := &db.Scan{ID: uuid.New(), Targets: []string{"10.0.0.1"}, Ports: "80"}
 

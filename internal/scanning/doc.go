@@ -113,7 +113,7 @@
 //   - Timeout: Maximum scan duration in seconds
 //   - Concurrency: Number of parallel scanning threads
 //   - Rate: Packets per second limit
-//   - HostTimeout: Per-host timeout in seconds
+//   - HostTimeout: Per-host timeout as a time.Duration
 //
 // # Scan Types
 //

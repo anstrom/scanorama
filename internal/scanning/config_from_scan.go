@@ -6,14 +6,17 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
+// MaxProfileHostTimeout also bounds profiles saved before validation.
+const MaxProfileHostTimeout = 30 * time.Minute
+
 // optionOSDetection is the scan Options key GetScan sets for OS detection.
 const optionOSDetection = "os_detection"
 
 // ConfigFromScan builds the nmap configuration for a stored scan: its
 // targets, ports, scan type and OS detection, plus the run options the scan
 // took from its profile (timing, scripts, service detection, retries, rate,
-// delay). fallbackScanType is used when the scan has no scan type; "connect"
-// is used when both are empty.
+// host timeout and delay). A missing scan type uses fallbackScanType,
+// or "connect" when both are empty.
 func ConfigFromScan(scan *db.Scan, fallbackScanType string) *ScanConfig {
 	scanType := scan.ScanType
 	if scanType == "" {
@@ -119,6 +122,11 @@ func applyRunOptions(cfg *ScanConfig, opts *db.ScanRunOptions) {
 	cfg.explicitIdentityRefresh = opts.ProbeIdentitySNMP && opts.ExplicitIdentityRefresh
 	cfg.MaxRetries = opts.MaxRetries
 	cfg.MaxRatePPS = opts.MaxRatePPS
+	if opts.HostTimeout > 0 {
+		// The nmap binding truncates to milliseconds. Never turn a positive
+		// timeout from an older profile into 0ms (no timeout).
+		cfg.HostTimeout = min(max(opts.HostTimeout, time.Millisecond), MaxProfileHostTimeout)
+	}
 	if d, err := time.ParseDuration(opts.ScanDelay); err == nil && d > 0 {
 		cfg.ScanDelay = d
 	}

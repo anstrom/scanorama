@@ -4742,6 +4742,10 @@ export interface components {
         };
         "handlers.NewProfileRequest": {
             description?: string;
+            /**
+             * @description HostTimeout limits each host to at most the scan deadline. Use a duration
+             *     string in whole milliseconds up to 30m, e.g. "1m30s". Zero uses the scan deadline.
+             */
             host_timeout?: string;
             max_host_group_size?: number;
             max_rate_pps?: number;
@@ -4759,6 +4763,7 @@ export interface components {
             /** @description OSFamily makes automatic scans use this profile for hosts of these families. */
             os_family?: ("Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other")[];
             ports?: string;
+            /** @description ScanDelay is the wait between probes, a duration string from 0s to 60s. */
             scan_delay?: string;
             /** @enum {string} */
             scan_type?: "connect" | "syn" | "ack" | "aggressive" | "comprehensive";
@@ -4807,6 +4812,10 @@ export interface components {
         };
         "handlers.ProfileRequest": {
             description?: string;
+            /**
+             * @description HostTimeout limits each host to at most the scan deadline. Use a duration
+             *     string in whole milliseconds up to 30m, e.g. "1m30s". Zero uses the scan deadline.
+             */
             host_timeout?: string;
             max_host_group_size?: number;
             max_rate_pps?: number;
@@ -4824,6 +4833,7 @@ export interface components {
             /** @description OSFamily makes automatic scans use this profile for hosts of these families. */
             os_family?: ("Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other")[];
             ports?: string;
+            /** @description ScanDelay is the wait between probes, a duration string from 0s to 60s. */
             scan_delay?: string;
             /** @enum {string} */
             scan_type?: "connect" | "syn" | "ack" | "aggressive" | "comprehensive";
@@ -4837,7 +4847,11 @@ export interface components {
             /** @description Default reports whether the profile is built in. It is read-only. */
             default?: boolean;
             description?: string;
-            host_timeout?: number;
+            /**
+             * @description HostTimeout limits each host to at most the scan deadline. Use a duration
+             *     string in whole milliseconds up to 30m, e.g. "1m30s". Zero uses the scan deadline.
+             */
+            host_timeout?: string;
             id?: string;
             last_used?: string;
             max_host_group_size?: number;
@@ -4855,7 +4869,8 @@ export interface components {
             ports?: string;
             /** @description Priority orders profiles that match the same host; higher wins. */
             priority?: number;
-            scan_delay?: number;
+            /** @description ScanDelay is the wait between probes, a duration string from 0s to 60s. */
+            scan_delay?: string;
             /** @enum {string} */
             scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
             script_scan?: boolean;

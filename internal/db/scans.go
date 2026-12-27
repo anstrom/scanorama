@@ -390,6 +390,8 @@ type ScanRunOptions struct {
 	MaxRatePPS int `json:"max_rate_pps,omitempty"`
 	// UDPScan adds -sU alongside the scan type (profile option udp_scan).
 	UDPScan bool `json:"udp_scan,omitempty"`
+	// HostTimeout limits each host independently of the scan deadline.
+	HostTimeout time.Duration `json:"host_timeout,omitempty"`
 	// ScanDelay is a Go duration string for --scan-delay; empty means none.
 	ScanDelay string `json:"scan_delay,omitempty"`
 	// ProbeIdentitySNMP queries SNMP directly for an identity scan's single IP.
@@ -401,8 +403,8 @@ type ScanRunOptions struct {
 // IsZero reports whether o carries no settings.
 func (o *ScanRunOptions) IsZero() bool {
 	return o.Timing == "" && len(o.Scripts) == 0 && !o.ServiceDetection && !o.DefaultScripts && !o.UDPScan &&
-		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == "" && len(o.ExcludedIPs) == 0 &&
-		!o.ProbeIdentitySNMP && !o.ExplicitIdentityRefresh
+		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == "" && o.HostTimeout == 0 &&
+		len(o.ExcludedIPs) == 0 && !o.ProbeIdentitySNMP && !o.ExplicitIdentityRefresh
 }
 
 // ScanFilters represents filters for listing scans.
