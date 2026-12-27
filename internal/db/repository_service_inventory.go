@@ -575,9 +575,12 @@ func (r *ServiceInventoryRepository) ListServiceHosts(
 // GetServiceSummary returns the inventory totals, the number of service
 // groups per signal and the products that run in more than one version.
 func (r *ServiceInventoryRepository) GetServiceSummary(
-	ctx context.Context, scope ServiceScope,
+	ctx context.Context, filters ServiceListFilters,
 ) (*ServiceSummary, error) {
+	scope := filters.ServiceScope
 	cte, args := serviceGroupQuery(scope)
+	// Each count predicts switching to that signal, regardless of the active one.
+	filters.Attention = ""
 	// The query text is assembled from fixed fragments, $N placeholders and
 	// whitelisted column names only; every filter value travels in args.
 	totalsQ := cte + // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
@@ -592,7 +595,7 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 			COUNT(*) FILTER (WHERE is_single_host),
 			COUNT(*) FILTER (WHERE is_new),
 			COUNT(*) FILTER (WHERE is_version_spread)
-		FROM flagged`
+		FROM flagged ` + serviceListWhere(&filters, args)
 
 	s := &ServiceSummary{}
 	err := r.db.QueryRowContext(ctx, totalsQ, args.values...).Scan(

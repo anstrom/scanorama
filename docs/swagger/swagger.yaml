@@ -12271,9 +12271,26 @@ paths:
       description: |-
         Returns the number of open ports, hosts, service names and products, the number
         of service groups per attention signal, and the products that run in more than
-        one version with their versions ordered oldest first.
+        one version with their versions ordered oldest first. Text filters narrow only
+        the attention counts. Totals and version spread retain the full network, port and protocol scope.
       operationId: getServiceSummary
       parameters:
+      - description: Exact service name for attention counts
+        in: query
+        name: service
+        type: string
+      - description: Product contains (attention counts)
+        in: query
+        name: product
+        type: string
+      - description: Version contains (attention counts)
+        in: query
+        name: version
+        type: string
+      - description: Service, product or version contains (attention counts)
+        in: query
+        name: search
+        type: string
       - description: Only this port
         in: query
         name: port
