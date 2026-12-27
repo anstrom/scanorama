@@ -7,10 +7,12 @@ import (
 	stderrors "errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/macidentity"
@@ -533,13 +535,21 @@ func (r *HostRepository) MergeHosts(
 		return nil, err
 	}
 
+	// Validate the exact union we will store while both rows are locked,
+	// before moving history or changing either host.
+	tags := NormalizeHostTags(slices.Concat(target.tags, source.tags))
+	if err := checkHostTagLimits(nil, tags, false); err != nil {
+		return nil, err
+	}
+	slices.Sort(tags)
+
 	if err := mergeHostHistoryAndMACs(ctx, tx, target, source); err != nil {
 		return nil, err
 	}
 	if err := mergeHostChildTables(ctx, tx, targetID, sourceID); err != nil {
 		return nil, err
 	}
-	if err := mergeHostScalarFields(ctx, tx, target, source); err != nil {
+	if err := mergeHostScalarFields(ctx, tx, target, source, tags); err != nil {
 		return nil, err
 	}
 
@@ -557,6 +567,7 @@ func (r *HostRepository) MergeHosts(
 }
 
 type mergeHostRow struct {
+	tags      pq.StringArray
 	id        uuid.UUID
 	ip        string
 	ipVacated bool
@@ -590,7 +601,7 @@ func lockMergePair(
 ) (target, source mergeHostRow, err error) {
 	low, high := orderedUUIDs(targetID, sourceID)
 	const query = `
-		SELECT id, host(ip_address), ip_vacated, mac_address::text, status, last_seen, is_vip
+		SELECT id, host(ip_address), ip_vacated, mac_address::text, status, last_seen, is_vip, tags
 		FROM hosts
 		WHERE id IN ($1, $2)
 		ORDER BY id
@@ -605,7 +616,7 @@ func lockMergePair(
 	for rows.Next() {
 		var row mergeHostRow
 		if err := rows.Scan(
-			&row.id, &row.ip, &row.ipVacated, &row.mac, &row.status, &row.lastSeen, &row.isVIP,
+			&row.id, &row.ip, &row.ipVacated, &row.mac, &row.status, &row.lastSeen, &row.isVIP, &row.tags,
 		); err != nil {
 			return target, source, fmt.Errorf("scan merge host: %w", err)
 		}
@@ -804,7 +815,7 @@ func releaseAdoptedAddress(
 
 // The status trigger records any transition on the kept host.
 func mergeHostScalarFields(
-	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow,
+	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow, tags []string,
 ) error {
 	adoptSourceIP, adoptSourceMAC, err := releaseAdoptedAddress(ctx, tx, target, source)
 	if err != nil {
@@ -835,10 +846,7 @@ func mergeHostScalarFields(
 				WHEN COALESCE(s.notes, '') = '' OR t.notes = s.notes THEN t.notes
 				ELSE t.notes || E'\n\n' || s.notes
 			END,
-			tags = COALESCE(
-				(SELECT array_agg(DISTINCT tag ORDER BY tag) FROM unnest(t.tags || s.tags) AS tag),
-				'{}'::text[]
-			),
+			tags = $6,
 			first_seen      = LEAST(t.first_seen, s.first_seen),
 			last_seen       = GREATEST(t.last_seen, s.last_seen),
 			` + mergedObservationSQL + `,
@@ -898,7 +906,7 @@ func mergeHostScalarFields(
 			WHERE src.id = $2
 		) s
 		WHERE t.id = $1`
-	args := []any{target.id, source.id, adoptSourceIP, adoptSourceMAC, visibleNamePattern}
+	args := []any{target.id, source.id, adoptSourceIP, adoptSourceMAC, visibleNamePattern, pq.Array(tags)}
 	if _, err := tx.ExecContext(ctx, mergeRow, args...); err != nil {
 		return sanitizeDBError("merge host metadata", err)
 	}
