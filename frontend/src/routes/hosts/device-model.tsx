@@ -6,7 +6,7 @@ import { LengthError } from "../../components/length-error";
 import { useToast } from "../../components/toast-provider";
 import { controlStyles } from "../../lib/table-styles";
 import { cn, overLimit } from "../../lib/utils";
-import { matchingModels, modelSourceLabel, type DeviceChoice } from "./model-choices";
+import { matchingModels, detectionSourceLabel, type DeviceChoice } from "./model-choices";
 
 const MODEL_LIMIT = 120;
 
@@ -30,7 +30,7 @@ export function DeviceModelForm({
   const same = previous?.product_id === device.id;
   const unavailable = same && previous.product_name === "";
   const existing = same ? previous.model : undefined;
-  const detected = existing ? undefined : modelSourceLabel(device.modelSource);
+  const detected = existing ? undefined : detectionSourceLabel(device.detectionSource);
   const inferred = detected ? device.model : undefined;
   const value = draft ?? existing ?? inferred ?? "";
   const query = draft === undefined ? inferred : choices?.includes(draft) ? "" : draft;
@@ -65,6 +65,7 @@ export function DeviceModelForm({
       onSubmit={(event) => { event.preventDefault(); void submit(); }}
     >
       <p className="break-words font-medium text-text-primary">{device.name}</p>
+      {detected && !inferred && <p className="text-text-muted">{detected}</p>}
       {isError ? (
         <p className="text-danger">Could not load the saved product.</p>
       ) : unavailable ? (

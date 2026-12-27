@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Td } from "../../components/data-table";
-import { modelSourceLabel } from "./model-choices";
+import { detectionSourceLabel } from "./model-choices";
 import { productLabel } from "./product-label";
 import type { HostResponse } from "./types";
 
@@ -11,7 +11,7 @@ export function ProductsCell({ products = [] }: { products?: HostResponse["produ
   if (!first) return <Td className="text-text-muted">—</Td>;
 
   const remaining = products.length - 1;
-  const detected = modelSourceLabel(first.model_source);
+  const detected = detectionSourceLabel(first.detection_source);
   return (
     <Td className="text-text-secondary">
       <div className="min-w-28 max-w-52 wrap-anywhere">

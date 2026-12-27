@@ -584,7 +584,8 @@ describe("HostsPage", () => {
     ["mdns", "mDNS", "devialet", "Devialet", "Phantom 108 dB"],
     ["ptr", "PTR", "devialet", "Devialet", "Phantom 108 dB"],
     ["cert", "TLS certificate", "ubiquiti", "Ubiquiti", "USW-Flex"],
-  ] as const)("shows the %s model source in the Products column", (source, label, id, name, model) => {
+    ["ptr", "PTR", "hp-printers", "HP", undefined],
+  ] as const)("shows the %s detection source in the Products column", (source, label, id, name, model) => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{
       ...mockHosts[0],
       products: [{
@@ -592,7 +593,7 @@ describe("HostsPage", () => {
         name,
         manufacturer: name,
         model,
-        model_source: source,
+        detection_source: source,
         kind: "device",
       }],
     }] } }));
@@ -600,7 +601,7 @@ describe("HostsPage", () => {
 
     const [, row] = screen.getAllByRole("row");
     const productsCell = within(within(row).getAllByRole("cell")[columnIndex("Products")]);
-    expect(productsCell.getByText(`${name} ${model}`)).toBeVisible();
+    expect(productsCell.getByText(model ? `${name} ${model}` : name)).toBeVisible();
     expect(productsCell.getByText(`Detected from ${label}`)).toBeVisible();
     expect(useHostProducts).not.toHaveBeenCalled();
   });
