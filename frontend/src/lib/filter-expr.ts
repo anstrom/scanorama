@@ -98,7 +98,9 @@ export type FilterFieldType =
   | "date"
   | "port"
   | "tag"
-  | "group";
+  | "group"
+  | "age"
+  | "hosts";
 
 export interface FilterFieldMeta {
   field: string;
@@ -111,7 +113,14 @@ export const FILTER_FIELDS: FilterFieldMeta[] = [
   { field: "status", label: "Status", type: "enum", values: ["up", "down", "unknown", "gone"] },
   { field: "os_family", label: "OS Family", type: "text" },
   { field: "device_type", label: "Device Type", type: "enum", values: DEVICE_TYPES },
-  { field: "missing", label: "Missing Data", type: "enum", values: ["name", "os", "device_type", "mac"] },
+  {
+    field: "missing",
+    label: "Missing Data",
+    type: "enum",
+    values: ["name", "os", "device_type", "mac", "ports", "services"],
+  },
+  { field: "port_scan_age_days", label: "Port Scan Age (days)", type: "age" },
+  { field: "smart_gap", label: "Smart Scan Gap", type: "enum", values: ["no_os_info", "no_ports", "no_services", "stale"] },
   { field: "knowledge_score", label: "Knowledge Score", type: "number" },
   { field: "vendor", label: "Vendor", type: "text" },
   { field: "hostname", label: "Hostname", type: "text" },
@@ -122,6 +131,7 @@ export const FILTER_FIELDS: FilterFieldMeta[] = [
   { field: "scan_count", label: "Scan Count", type: "number_count" },
   { field: "tags", label: "Tags", type: "tag" },
   { field: "group", label: "Group", type: "group" },
+  { field: "host_id", label: "Host IDs", type: "hosts" },
 ];
 
 export function getFieldMeta(field: string): FilterFieldMeta | undefined {
@@ -137,7 +147,9 @@ export function getOperatorsForType(type: FilterFieldType): FilterCmp[] {
     case "date":   return ["gt", "lt", "between"];
     case "port":   return ["is", "is_not"];
     case "tag":    return ["contains", "is_not"];
-    case "group":  return ["is", "is_not"];
+    case "group":
+    case "hosts":  return ["is", "is_not"];
+    case "age":    return ["gt", "lt"];
   }
 }
 
@@ -151,7 +163,7 @@ export const CMP_LABELS: Record<FilterCmp, string> = {
 };
 
 export function defaultOperatorForType(type: FilterFieldType): FilterCmp {
-  if (type === "date") return "gt";
+  if (type === "date" || type === "age") return "gt";
   if (type === "tag") return "contains";
   return "is";
 }
@@ -216,6 +228,8 @@ const FILTER_CMPS: readonly string[] = ["is", "is_not", "contains", "gt", "lt", 
 const MAX_FILTER_DEPTH = 3;
 const MAX_FILTER_CONDITIONS = 20;
 const MAX_FILTER_TEXT = 256;
+/** A host_id value lists up to 100 comma-separated UUIDs. */
+const MAX_HOST_IDS_TEXT = 3699;
 const MAX_ENCODED_FILTER = 8192;
 
 function isWellFormedExpr(expr: unknown, depth: number): boolean {
@@ -231,7 +245,8 @@ function isWellFormedExpr(expr: unknown, depth: number): boolean {
       e.conditions.every((c) => isWellFormedExpr(c, depth + 1))
     );
   }
-  const text = (v: unknown) => typeof v === "string" && v.length <= MAX_FILTER_TEXT;
+  const max = e.field === "host_id" ? MAX_HOST_IDS_TEXT : MAX_FILTER_TEXT;
+  const text = (v: unknown) => typeof v === "string" && v.length <= max;
   return (
     text(e.field) &&
     typeof e.cmp === "string" &&

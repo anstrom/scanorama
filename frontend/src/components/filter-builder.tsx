@@ -126,14 +126,14 @@ function ValueInput({ condition, onChange, tagSuggestions = [], groupOptions = [
     );
   }
 
-  if (type === "number" || type === "number_count" || type === "port") {
+  if (type === "number" || type === "number_count" || type === "port" || type === "age") {
     return (
       <div className="flex items-center gap-1">
         <input
           type="number"
           value={condition.value}
           onChange={(e) => onChange({ value: e.target.value })}
-          min={type === "port" ? 1 : 0}
+          min={type === "port" || type === "age" ? 1 : 0}
           max={type === "port" ? 65535 : undefined}
           placeholder={type === "port" ? "e.g. 80" : ""}
           className={cn(inputClass, "w-24")}
