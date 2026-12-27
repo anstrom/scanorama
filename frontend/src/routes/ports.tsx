@@ -6,6 +6,7 @@ import type { PortDefinition, PortHostCount } from "../api/hooks/use-ports";
 import { PaginationBar, Skeleton } from "../components";
 import {
   DataTable,
+  SortTh,
   TableCard,
   TableHead,
   TableMessage,
@@ -99,6 +100,12 @@ const categoryColors: Record<string, string> = {
   other: "bg-text-muted/15 text-text-muted",
 };
 
+function categoryLabel(category: string) {
+  if (category === "iot") return "IoT";
+  if (category === "voip") return "VoIP";
+  return category.charAt(0).toUpperCase() + category.slice(1);
+}
+
 function CategoryBadge({ category }: { category?: string }) {
   if (!category) return null;
   const cls =
@@ -107,11 +114,11 @@ function CategoryBadge({ category }: { category?: string }) {
   return (
     <span
       className={cn(
-        "inline-block rounded px-1.5 py-0.5 text-[11px] font-medium capitalize",
+        "inline-block rounded px-1.5 py-0.5 text-[11px] font-medium",
         cls,
       )}
     >
-      {category}
+      {categoryLabel(category)}
     </span>
   );
 }
@@ -174,6 +181,7 @@ function PortRow({ port, hostCount }: { port: PortDefinition; hostCount: number 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 const PAGE_SIZE = 50;
+type PortSort = "port" | "protocol" | "service" | "category";
 
 export function PortsPage() {
   const [search, setSearch] = useState("");
@@ -181,6 +189,8 @@ export function PortsPage() {
   const [category, setCategory] = useState("");
   const [protocol, setProtocol] = useState("");
   const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState<PortSort>("port");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [searchTimer, setSearchTimer] = useState<ReturnType<
     typeof setTimeout
   > | null>(null);
@@ -189,6 +199,8 @@ export function PortsPage() {
   const { data: hostCountData } = usePortHostCounts();
   const { data, isLoading, isError } = usePorts({
     search: debouncedSearch,
+    sort_by: sortBy,
+    sort_order: sortOrder,
     category,
     protocol,
     page,
@@ -208,7 +220,7 @@ export function PortsPage() {
     setSearch(value);
     if (searchTimer) clearTimeout(searchTimer);
     const t = setTimeout(() => {
-      setDebouncedSearch(value);
+      setDebouncedSearch(value.trim());
       setPage(1);
     }, 300);
     setSearchTimer(t);
@@ -232,7 +244,14 @@ export function PortsPage() {
     setPage(1);
   }
 
-  const hasFilters = search || category || protocol;
+  function onSort(column: PortSort) {
+    setSortOrder(column === sortBy && sortOrder === "asc" ? "desc" : "asc");
+    setSortBy(column);
+    setPage(1);
+  }
+
+  const sortProps = { sortBy, sortOrder, onSort };
+  const hasFilters = search.trim() || category || protocol;
   const ports = data?.ports ?? [];
   const total = data?.total ?? 0;
   const totalPages = data?.total_pages ?? 1;
@@ -274,7 +293,7 @@ export function PortsPage() {
           <option value="">All categories</option>
           {(categories ?? []).map((c) => (
             <option key={c} value={c}>
-              {c.charAt(0).toUpperCase() + c.slice(1)}
+              {categoryLabel(c)}
             </option>
           ))}
         </select>
@@ -325,11 +344,11 @@ export function PortsPage() {
       >
         <DataTable aria-label="Port definitions">
           <TableHead>
-            <Th className="w-20">Port</Th>
-            <Th className="w-16">Proto</Th>
-            <Th className="w-36">Service</Th>
+            <SortTh {...sortProps} column="port" label="Port" className="w-20" />
+            <SortTh {...sortProps} column="protocol" label="Proto" className="w-16" />
+            <SortTh {...sortProps} column="service" label="Service" className="w-36" />
             <Th>Description</Th>
-            <Th className="w-28">Category</Th>
+            <SortTh {...sortProps} column="category" label="Category" className="w-28" />
             <Th className="w-32">OS Families</Th>
             <Th className="w-28">In your network</Th>
           </TableHead>

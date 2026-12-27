@@ -1,4 +1,4 @@
-import { screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
 import { deserializeFilter, openPortHostsFilter } from "../lib/filter-expr";
@@ -79,6 +79,50 @@ describe("PortsPage", () => {
     expect(screen.getByText("dns")).toBeInTheDocument();
     expect(screen.getByText("5")).toBeInTheDocument();
     expect(screen.getByText("1,973 entries")).toBeInTheDocument();
+  });
+
+  it("trims the debounced search and treats whitespace as empty", async () => {
+    await renderWithRouter(<PortsPage />);
+    const input = screen.getByLabelText("Search ports");
+    for (const search of ["ssh", ""]) {
+      fireEvent.change(input, { target: { value: `  ${search}  ` } });
+      await waitFor(() => expect(mockUsePorts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search }),
+      ));
+    }
+    expect(screen.queryByText("Clear filters")).toBeNull();
+  });
+
+  it("sorts supported columns in both directions and returns to page one", async () => {
+    await renderWithRouter(<PortsPage />);
+    for (const [name, column] of [
+      ["Service", "service"], ["Category", "category"], ["Proto", "protocol"], ["Port", "port"],
+    ]) {
+      const header = screen.getByRole("columnheader", { name });
+      fireEvent.click(screen.getByLabelText("Next page"));
+      fireEvent.click(header);
+      expect(header).toHaveAttribute("aria-sort", "ascending");
+      expect(mockUsePorts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort_by: column, sort_order: "asc", page: 1 }),
+      );
+      fireEvent.keyDown(header, { key: "Enter" });
+      expect(header).toHaveAttribute("aria-sort", "descending");
+      expect(mockUsePorts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort_by: column, sort_order: "desc" }),
+      );
+    }
+    expect(screen.getByText("Description")).not.toHaveAttribute("aria-sort");
+  });
+
+  it("keeps acronym casing in category options and badges", async () => {
+    mockUsePortCategories.mockReturnValue({
+      data: ["iot", "voip"],
+    } as ReturnType<typeof usePortCategories>);
+    mockUsePorts.mockReturnValue(portsResult({ data: {
+      ports: PORTS.map((p, i) => ({ ...p, category: i ? "iot" : "voip" })),
+    } }));
+    await renderWithRouter(<PortsPage />);
+    for (const name of ["IoT", "VoIP"]) expect(screen.getAllByText(name)).toHaveLength(2);
   });
 
   it("renders all column headers", async () => {
