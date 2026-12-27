@@ -127,6 +127,8 @@ func (h *DiscoveryHandler) writeImportError(
 	w http.ResponseWriter, r *http.Request, req *DiscoveryImportRequest, err error,
 ) {
 	switch {
+	case stderrors.Is(err, discovery.ErrImportHostLookup):
+		writeError(w, r, http.StatusInternalServerError, discovery.ErrImportHostLookup)
 	case apierrors.IsCode(err, apierrors.CodeValidation):
 		writeError(w, r, http.StatusBadRequest, err)
 	case stderrors.Is(err, db.ErrDiscoveryAlreadyRunning):

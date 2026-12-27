@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	stderrors "errors"
+	"net"
 	"strconv"
 	"strings"
 	"testing"
@@ -85,6 +86,22 @@ func TestImportReport_StoresTheJobAndTellsTheObserver(t *testing.T) {
 	require.NoError(t, finished.err)
 	assert.Equal(t, db.DiscoveryJobStatusCompleted, finished.job.Status)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRecordResults_FailedHostLookupSkipsGonePass(t *testing.T) {
+	engine, mock, _ := importEngine(t)
+	mock.ExpectQuery(`SELECT host\(ip_address\) FROM hosts`).WillReturnError(stderrors.New("private database detail"))
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 1))
+	found := sweep{
+		hosts:  []Result{{IPAddress: net.ParseIP("192.0.2.1")}},
+		remote: true, started: time.Now().Add(-time.Minute),
+	}
+
+	err := engine.recordResults(t.Context(), mustParseCIDR("192.0.2.0/29"), methodARP, found, uuid.New())
+
+	require.ErrorIs(t, err, ErrImportHostLookup)
+	assert.NotContains(t, err.Error(), "private database detail")
+	assertGonePassSkipped(t, mock)
 }
 
 // The request ends when its client hangs up. A job that is saved by then is

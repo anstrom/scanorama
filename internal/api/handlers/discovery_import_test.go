@@ -184,6 +184,18 @@ func TestDiscoveryHandler_ImportDiscovery_StoreErrorIs500(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
+func TestDiscoveryHandler_ImportDiscovery_HostLookupError(t *testing.T) {
+	w := importDiscovery(t, func(context.Context, discovery.ImportInput) (*db.DiscoveryJob, error) {
+		return nil, fmt.Errorf("pq: internal detail: %w", discovery.ErrImportHostLookup)
+	}, discoveryImportBody)
+
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.NotContains(t, w.Body.String(), "pq:")
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "could not check for newer host state, so no hosts were saved", raw["message"])
+}
+
 func TestDiscoveryHandler_ImportDiscovery_ReportOverTheBodyLimitIs413(t *testing.T) {
 	body := `{"network":"10.0.5.0/24","method":"arp","nmap_xml":"` +
 		strings.Repeat("x", int(DefaultMaxRequestBodySize)) + `"}`

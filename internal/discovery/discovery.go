@@ -271,7 +271,7 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 		return summary, nil // no targets or no results
 	}
 
-	e.recordResults(ctx, *ipnet, cfg.Method, found, runID)
+	_ = e.recordResults(ctx, *ipnet, cfg.Method, found, runID) // Only remote sweeps need the host lookup.
 
 	slog.Info("discovery completed", "hosts_discovered", summary.HostsFound)
 	return summary, nil
@@ -284,13 +284,18 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 // addresses were never probed, so they are left alone. Every discovery path
 // (Discover and ScanNetwork) goes through here, so they agree on which hosts
 // are gone. It then fires the post-discovery hook for new hosts and the sweep
-// hook for the range. Errors are logged: the run itself succeeded.
+// hook for the range. A remote sweep must first check for newer state.
+// If that fails, nothing may be written or announced as stored.
 func (e *Engine) recordResults(
 	ctx context.Context, ipnet net.IPNet, method string, result sweep, runID uuid.UUID,
-) {
+) error {
 	found := result.hosts
 	if result.remote {
-		found = e.withoutHostsChangedSince(ctx, found, result.started)
+		var err error
+		found, err = e.withoutHostsChangedSince(ctx, found, result.started)
+		if err != nil {
+			return err
+		}
 	}
 	var newIPs []net.IP
 	if len(found) > 0 {
@@ -318,22 +323,23 @@ func (e *Engine) recordResults(
 		// hosts, and the gateway's ARP table. It may not reach the segment the
 		// sweep ran in, and where the same range is in use near it, its probes
 		// would reach other devices.
-		return
+		return nil
 	}
 	if ctx.Err() != nil {
-		return
+		return nil
 	}
 	dispatchPostDiscoveryHook(e.db, newIPs)
 	if ipnet.IP != nil {
 		dispatchSweepHook(ipnet.String())
 	}
+	return nil
 }
 
 // withoutHostsChangedSince drops from the hosts a remote sweep found those
 // that got a status other than up after the sweep began: the server found
 // them down or gone since, which is newer than the sweep. When that cannot be
 // read, nothing is stored.
-func (e *Engine) withoutHostsChangedSince(ctx context.Context, found []Result, since time.Time) []Result {
+func (e *Engine) withoutHostsChangedSince(ctx context.Context, found []Result, since time.Time) ([]Result, error) {
 	addresses := make([]string, 0, len(found))
 	for i := range found {
 		addresses = append(addresses, found[i].IPAddress.String())
@@ -341,15 +347,15 @@ func (e *Engine) withoutHostsChangedSince(ctx context.Context, found []Result, s
 	held, err := db.NewHostRepository(e.db).AddressesNotUpSince(ctx, addresses, since)
 	if err != nil {
 		slog.Warn("cannot tell which hosts changed since the sweep; storing none", "error", err)
-		return nil
+		return nil, ErrImportHostLookup
 	}
 	if len(held) == 0 {
-		return found
+		return found, nil
 	}
 	slog.Warn("leaving hosts that changed status after the sweep began", "hosts", held)
 	return slices.DeleteFunc(slices.Clone(found), func(h Result) bool {
 		return slices.Contains(held, h.IPAddress.String())
-	})
+	}), nil
 }
 
 func (e *Engine) markGoneHosts(
@@ -652,7 +658,7 @@ func (e *Engine) runDiscovery(run *run, job *db.DiscoveryJob, config *Config) {
 	run.record(func() {
 		job.HostsResponsive = len(found.hosts)
 		job.HostsDiscovered = len(found.hosts)
-		e.recordResults(ctx, job.Network.IPNet, config.Method, found, job.ID)
+		_ = e.recordResults(ctx, job.Network.IPNet, config.Method, found, job.ID)
 		slog.Info("discovery completed", "hosts_discovered", job.HostsDiscovered)
 	})
 }

@@ -414,6 +414,23 @@ func TestDiscoverLocal_ServerDoesNotTakeTheReport(t *testing.T) {
 	}
 }
 
+func TestDiscoverLocal_HostLookupFailure(t *testing.T) {
+	api, client := newFakeImportAPI(t)
+	const reason = "could not check for newer host state, so no hosts were saved"
+	api.overrides["POST /discovery/import"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeTestError(w, http.StatusInternalServerError, reason)
+	}
+
+	var out, errOut bytes.Buffer
+	opts := localOpts(newFakeSweep(), discoverOptions{CIDR: "192.0.2.0/29"})
+	err := discoverRun(client, &out, &errOut, opts, time.Millisecond)
+
+	require.Error(t, err)
+	assert.Contains(t, errOut.String(), reason)
+	assert.NotContains(t, out.String(), "Discovery complete")
+	assert.Equal(t, []string{"GET /exclusions/applicable", "POST /discovery/import"}, api.calls)
+}
+
 func TestDiscoverLocal_AFailedSweepDoesNotStopTheOtherNetworks(t *testing.T) {
 	api, client := newFakeDiscoveryAPI(t,
 		testNetwork("net-1", "office", "192.168.1.0/24", true),
