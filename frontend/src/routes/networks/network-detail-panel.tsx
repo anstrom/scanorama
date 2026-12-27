@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { DetailDrawer } from "../../components/detail-drawer";
-import { Network, Trash2, X, Pencil, Check, Ban, Play, Radar, Zap } from "lucide-react";
+import { Network, Trash2, X, Pencil, Check, Ban, Play, Radar, Zap, Loader2 } from "lucide-react";
 import { Button } from "../../components/button";
 import {
   useEnableNetwork,
@@ -12,13 +12,9 @@ import { EditNetworkModal } from "../../components/edit-network-modal";
 import { ScanNetworkModal } from "../../components/scan-network-modal";
 import { smartBatchMessage } from "../../components/scan-how";
 import { useToast } from "../../components/toast-provider";
-import {
-  useSmartScanSuggestions,
-  useTriggerSmartScanBatch,
-} from "../../api/hooks/use-smart-scan";
-import {
-  BatchSmartScanPreviewModal,
-} from "../../components/smart-scan-preview-modal";
+import { useTriggerSmartScanBatch } from "../../api/hooks/use-smart-scan";
+import { BatchSmartScanPreviewModal } from "../../components/smart-scan-preview-modal";
+import { useNetworkSmartScanPreview } from "../../hooks/use-smart-scan-preview";
 import { useCan } from "../../lib/permissions";
 import { formatRelativeTime, formatAbsoluteTime, cn } from "../../lib/utils";
 import { DISCOVERY_METHOD_LABELS, type NetworkResponse } from "./constants";
@@ -45,7 +41,6 @@ export function NetworkDetailPanel({
   const [actionError, setActionError] = useState<string | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showScanModal, setShowScanModal] = useState(false);
-  const [showSmartScanPreview, setShowSmartScanPreview] = useState(false);
 
   const { toast } = useToast();
 
@@ -57,15 +52,15 @@ export function NetworkDetailPanel({
     useDeleteNetwork();
   const { mutateAsync: discoverNetwork, isPending: isDiscovering } =
     useStartNetworkDiscovery();
-  const { data: smartScanSuggestions, isLoading: isSuggestionsLoading } =
-    useSmartScanSuggestions(showSmartScanPreview, initialNetwork.cidr ?? undefined);
+  const networkCidr = initialNetwork.cidr;
+  const smartScan = useNetworkSmartScanPreview(networkCidr);
   const { mutateAsync: triggerBatch, isPending: isBatchPending } =
     useTriggerSmartScanBatch();
 
   async function handleSmartScanBatch() {
     try {
-      const result = await triggerBatch({ network_cidr: n.cidr ?? undefined });
-      setShowSmartScanPreview(false);
+      const result = await triggerBatch({ network_cidr: networkCidr });
+      smartScan.closePreview();
       toast.success(smartBatchMessage(result));
     } catch (err) {
       toast.error(
@@ -233,8 +228,10 @@ export function NetworkDetailPanel({
           {canSmartScan && (
             <Button
               variant="secondary"
-              onClick={() => setShowSmartScanPreview(true)}
-              disabled={isSuggestionsLoading || !scanAllowed}
+              onClick={() => void smartScan.requestPreview()}
+              disabled={!scanAllowed || !networkCidr}
+              aria-busy={smartScan.isLoading}
+              aria-disabled={smartScan.isLoading || !scanAllowed || !networkCidr}
               title={
                 scanAllowed
                   ? "Queue the next recommended scan for all eligible hosts"
@@ -242,7 +239,9 @@ export function NetworkDetailPanel({
               }
               className="text-xs h-7 px-3"
             >
-              <Zap className="h-3 w-3 mr-1" />
+              {smartScan.isLoading
+                ? <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                : <Zap className="h-3 w-3 mr-1" />}
               Smart Scan
             </Button>
           )}
@@ -407,14 +406,14 @@ export function NetworkDetailPanel({
         <ScanNetworkModal network={n} onClose={() => setShowScanModal(false)} />
       )}
 
-      {showSmartScanPreview && smartScanSuggestions && (
+      {smartScan.preview && (
         <BatchSmartScanPreviewModal
           networkName={n.name ?? n.cidr ?? "Network"}
-          summary={smartScanSuggestions}
-          networkCidr={initialNetwork.cidr ?? undefined}
+          summary={smartScan.preview}
+          networkCidr={networkCidr}
           isPending={isBatchPending}
           onConfirm={() => void handleSmartScanBatch()}
-          onClose={() => setShowSmartScanPreview(false)}
+          onClose={smartScan.closePreview}
         />
       )}
     </>

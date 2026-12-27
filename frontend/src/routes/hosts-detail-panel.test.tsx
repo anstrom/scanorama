@@ -1,7 +1,7 @@
 import { clearUnsavedNotesForTests } from "./hosts/unsaved-notes";
 import { useState, type ReactNode } from "react";
 import { useHostScanRefresh } from "../hooks/use-host-scan-refresh";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -11,7 +11,7 @@ import { ApiError } from "../api/errors";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
 import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
-import { refetchable, renderWithRouter } from "../test/utils";
+import { deferred, refetchable, renderWithRouter } from "../test/utils";
 
 vi.mock("../api/hooks/use-products", () => ({
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -120,7 +120,7 @@ vi.mock("../api/hooks/use-groups", () => ({
 }));
 
 vi.mock("../api/hooks/use-smart-scan", () => ({
-  useSmartScanStage: vi.fn(() => ({ data: undefined, isLoading: false })),
+  useSmartScanStage: vi.fn(),
   useTriggerSmartScan: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
@@ -174,10 +174,17 @@ const mockUseDetachHost = vi.mocked(useDetachHost);
 import {
   useSmartScanStage,
   useTriggerSmartScan,
+  type ScanStage,
 } from "../api/hooks/use-smart-scan";
 
 const mockUseSmartScanStage = vi.mocked(useSmartScanStage);
 const mockUseTriggerSmartScan = vi.mocked(useTriggerSmartScan);
+
+function mockSmartScanStage(stage: ScanStage) {
+  mockUseSmartScanStage.mockReturnValue({
+    refetch: vi.fn().mockResolvedValue({ data: stage, isSuccess: true }),
+  } as unknown as ReturnType<typeof useSmartScanStage>);
+}
 
 const mockUseHosts = vi.mocked(useHosts);
 const mockUseSearch = vi.mocked(useSearch);
@@ -343,6 +350,9 @@ async function setupDefaultMocks() {
   ]);
   mockUseHost.mockReturnValue(makeUseHostResult());
   mockUseHostScans.mockReturnValue(makeUseHostScansResult());
+  mockUseSmartScanStage.mockReset().mockReturnValue({
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useSmartScanStage>);
   mockUseUpdateHost.mockReturnValue(makeMutationResult());
   mockUseSetDeviceType.mockReturnValue(
     makeMutationResult() as unknown as ReturnType<typeof useSetDeviceType>,
@@ -1158,22 +1168,87 @@ describe("HostsPage", () => {
     });
 
     it("opens the preview modal when Smart Scan is clicked and stage data is available", async () => {
-      mockUseSmartScanStage.mockReturnValue({
-        data: {
-          stage: "os_detection",
-          scan_type: "syn",
-          ports: "22,80,443",
-          os_detection: true,
-          reason: "no OS information",
-        },
-        isLoading: false,
-      } as unknown as ReturnType<typeof useSmartScanStage>);
+      mockSmartScanStage({
+        stage: "os_detection",
+        scan_type: "syn",
+        ports: "22,80,443",
+        os_detection: true,
+        reason: "no OS information",
+      });
 
       await openPanel();
       await userEvent.click(
         screen.getByRole("button", { name: /smart scan/i }),
       );
       expect(screen.getByTestId("smart-scan-preview-modal")).toBeInTheDocument();
+    });
+
+    it("shows one notification for a skipped host while keeping the panel and button focus", async () => {
+      const stage: ScanStage = { stage: "skip", reason: "host knowledge is sufficient" };
+      const request = deferred<{ data: ScanStage; isSuccess: boolean }>();
+      const refetch = vi.fn().mockReturnValue(request.promise);
+      const trigger = vi.fn();
+      mockUseSmartScanStage.mockReturnValue({ refetch } as unknown as ReturnType<typeof useSmartScanStage>);
+      mockUseTriggerSmartScan.mockReturnValue({
+        mutateAsync: trigger,
+        isPending: false,
+      } as unknown as ReturnType<typeof useTriggerSmartScan>);
+
+      const panel = await openPanel();
+      const button = within(panel).getByRole("button", { name: "Smart Scan" });
+      const user = userEvent.setup();
+      await user.click(button);
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute("aria-busy", "true");
+      await user.keyboard("{Enter}");
+      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(mockToastSuccess).not.toHaveBeenCalled();
+
+      await act(async () => request.resolve({ data: stage, isSuccess: true }));
+
+      expect(mockToastSuccess).toHaveBeenCalledExactlyOnceWith("No scan needed — host knowledge is sufficient.");
+      expect(panel).toBeInTheDocument();
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute("aria-busy", "false");
+      expect(screen.queryByTestId("smart-scan-preview-modal")).not.toBeInTheDocument();
+      expect(trigger).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed host preview and allows another request", async () => {
+      const refetch = vi.fn()
+        .mockRejectedValueOnce(new ApiError(500, { message: "Could not load host stage" }))
+        .mockResolvedValueOnce({ data: { stage: "os_detection" }, isSuccess: true });
+      mockUseSmartScanStage.mockReturnValue({ refetch } as unknown as ReturnType<typeof useSmartScanStage>);
+      const panel = await openPanel();
+      const button = within(panel).getByRole("button", { name: "Smart Scan" });
+      const user = userEvent.setup();
+
+      await user.click(button);
+      expect(mockToastError).toHaveBeenCalledExactlyOnceWith("Could not load host stage");
+      expect(mockToastSuccess).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("smart-scan-preview-modal")).not.toBeInTheDocument();
+      expect(button).toHaveAttribute("aria-busy", "false");
+      expect(button).toHaveFocus();
+
+      await user.click(button);
+      expect(screen.getByTestId("smart-scan-preview-modal")).toBeInTheDocument();
+    });
+
+    it("ignores a skipped host response after its panel has closed", async () => {
+      const request = deferred<{ data: ScanStage; isSuccess: boolean }>();
+      mockUseSmartScanStage.mockReturnValue({
+        refetch: vi.fn().mockReturnValue(request.promise),
+      } as unknown as ReturnType<typeof useSmartScanStage>);
+
+      const panel = await openPanel();
+      const user = userEvent.setup();
+      await user.click(within(panel).getByRole("button", { name: "Smart Scan" }));
+      await user.keyboard("{Escape}");
+      expect(panel).not.toBeInTheDocument();
+
+      await act(async () => request.resolve({ data: { stage: "skip" }, isSuccess: true }));
+      expect(mockToastSuccess).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("smart-scan-preview-modal")).not.toBeInTheDocument();
     });
 
     it("disables the Smart Scan button when a scan is already pending", async () => {
@@ -1199,10 +1274,7 @@ describe("HostsPage", () => {
         mutateAsync: mockTrigger,
         isPending: false,
       } as unknown as ReturnType<typeof useTriggerSmartScan>);
-      mockUseSmartScanStage.mockReturnValue({
-        data: { stage: "port_expansion", scan_type: "connect", ports: "1-1024", reason: "no ports" },
-        isLoading: false,
-      } as unknown as ReturnType<typeof useSmartScanStage>);
+      mockSmartScanStage({ stage: "port_expansion", scan_type: "connect", ports: "1-1024", reason: "no ports" });
 
       await openPanel();
       await userEvent.click(
@@ -1221,15 +1293,12 @@ describe("HostsPage", () => {
           .mockResolvedValue({ queued: true, scan_id: "scan-123" }),
         isPending: false,
       } as unknown as ReturnType<typeof useTriggerSmartScan>);
-      mockUseSmartScanStage.mockReturnValue({
-        data: {
-          stage: "port_expansion",
-          scan_type: "connect",
-          ports: "1-1024",
-          reason: "no ports",
-        },
-        isLoading: false,
-      } as unknown as ReturnType<typeof useSmartScanStage>);
+      mockSmartScanStage({
+        stage: "port_expansion",
+        scan_type: "connect",
+        ports: "1-1024",
+        reason: "no ports",
+      });
 
       await openPanel();
       await userEvent.click(
@@ -1255,15 +1324,12 @@ describe("HostsPage", () => {
           .mockResolvedValue({ queued: true, scan_id: "scan-123" }),
         isPending: false,
       } as unknown as ReturnType<typeof useTriggerSmartScan>);
-      mockUseSmartScanStage.mockReturnValue({
-        data: {
-          stage: "port_expansion",
-          scan_type: "connect",
-          ports: "1-1024",
-          reason: "no ports",
-        },
-        isLoading: false,
-      } as unknown as ReturnType<typeof useSmartScanStage>);
+      mockSmartScanStage({
+        stage: "port_expansion",
+        scan_type: "connect",
+        ports: "1-1024",
+        reason: "no ports",
+      });
 
       await openPanel();
       await userEvent.click(
@@ -1286,15 +1352,12 @@ describe("HostsPage", () => {
         mutateAsync: vi.fn().mockResolvedValue({ queued: false }),
         isPending: false,
       } as unknown as ReturnType<typeof useTriggerSmartScan>);
-      mockUseSmartScanStage.mockReturnValue({
-        data: {
-          stage: "port_expansion",
-          scan_type: "connect",
-          ports: "1-1024",
-          reason: "no ports",
-        },
-        isLoading: false,
-      } as unknown as ReturnType<typeof useSmartScanStage>);
+      mockSmartScanStage({
+        stage: "port_expansion",
+        scan_type: "connect",
+        ports: "1-1024",
+        reason: "no ports",
+      });
 
       await openPanel();
       await userEvent.click(

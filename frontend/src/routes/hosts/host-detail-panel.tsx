@@ -15,6 +15,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Loader2,
   Zap,
 } from "lucide-react";
 import { Button } from "../../components/button";
@@ -38,15 +39,10 @@ import { useCan } from "../../lib/permissions";
 import { TagInput } from "../../components/tag-input";
 import { useUpdateHostTags } from "../../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../../api/hooks/use-groups";
-import {
-  useSmartScanStage,
-  useTriggerSmartScan,
-  type TriggerHostResponse,
-} from "../../api/hooks/use-smart-scan";
-import {
-  HostSmartScanPreviewModal,
-} from "../../components/smart-scan-preview-modal";
+import { useTriggerSmartScan } from "../../api/hooks/use-smart-scan";
+import { HostSmartScanPreviewModal } from "../../components/smart-scan-preview-modal";
 import { useHostScanRefresh } from "../../hooks/use-host-scan-refresh";
+import { useHostSmartScanPreview } from "../../hooks/use-smart-scan-preview";
 import { InlineEditText } from "../../components/inline-edit-text";
 import { DeviceTypeEditor } from "../../components/device-type-editor";
 import { ProductMatch } from "./product-match";
@@ -224,9 +220,7 @@ export function HostDetailPanel({
   const { data: memberships } = useHostNetworks(host.id ?? "");
 
   // Smart Scan
-  const [showSmartScanPreview, setShowSmartScanPreview] = useState(false);
-  const { data: smartScanStage, isLoading: smartScanStageLoading } =
-    useSmartScanStage(showSmartScanPreview ? (h.id ?? "") : "");
+  const smartScan = useHostSmartScanPreview(h.id);
   const { mutateAsync: triggerSmartScan, isPending: isSmartScanPending } =
     useTriggerSmartScan();
 
@@ -244,13 +238,12 @@ export function HostDetailPanel({
   async function handleSmartScanConfirm() {
     try {
       const result = await triggerSmartScan(h.id ?? "");
-      setShowSmartScanPreview(false);
-      const typed = result as TriggerHostResponse;
-      if (!typed.queued) {
+      smartScan.closePreview();
+      if (!result.queued) {
         toast.success("No scan needed — host knowledge is sufficient.");
       } else {
         toast.success("Smart Scan queued.");
-        if (typed.scan_id) onScanStarted?.(typed.scan_id);
+        if (result.scan_id) onScanStarted?.(result.scan_id);
       }
     } catch (err) {
       toast.error(
@@ -1002,10 +995,13 @@ export function HostDetailPanel({
             </Button>}
             {canSmartScan && <Button
               variant="secondary"
-              icon={<Zap className="h-3.5 w-3.5" />}
-              onClick={() => setShowSmartScanPreview(true)}
+              icon={smartScan.isLoading
+                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                : <Zap className="h-3.5 w-3.5" />}
+              onClick={() => void smartScan.requestPreview()}
               disabled={hasPendingScan}
-              loading={showSmartScanPreview && smartScanStageLoading}
+              aria-busy={smartScan.isLoading}
+              aria-disabled={smartScan.isLoading || hasPendingScan}
               title={
                 hasPendingScan
                   ? "A scan is already pending for this host"
@@ -1056,13 +1052,13 @@ export function HostDetailPanel({
         </>}
       </div>
 
-      {showSmartScanPreview && smartScanStage && (
+      {smartScan.preview && (
         <HostSmartScanPreviewModal
           hostIp={h.ip_address ?? ""}
-          stage={smartScanStage}
+          stage={smartScan.preview}
           isPending={isSmartScanPending}
           onConfirm={() => void handleSmartScanConfirm()}
-          onClose={() => setShowSmartScanPreview(false)}
+          onClose={smartScan.closePreview}
         />
       )}
     </>

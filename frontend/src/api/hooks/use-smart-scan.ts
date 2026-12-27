@@ -10,7 +10,7 @@ export type SuggestionSummary =
   components["schemas"]["services.SuggestionSummary"];
 export type BatchResult = components["schemas"]["services.BatchResult"];
 
-export function useSmartScanStage(hostId: string) {
+export function useSmartScanStage(hostId: string, enabled = true) {
   return useQuery({
     queryKey: ["smart-scan", "stage", hostId],
     queryFn: async () => {
@@ -21,7 +21,7 @@ export function useSmartScanStage(hostId: string) {
       if (error) throw new ApiError(response.status, error);
       return data as ScanStage;
     },
-    enabled: !!hostId,
+    enabled: enabled && !!hostId,
     staleTime: 30_000,
   });
 }
