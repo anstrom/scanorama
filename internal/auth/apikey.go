@@ -237,6 +237,20 @@ func (k *APIKeyInfo) IsValid() bool {
 	return k.IsActive && !k.IsExpired()
 }
 
+// ValidateKeyNotes checks that PostgreSQL can store notes as the notes of an
+// API key. The error does not repeat them.
+func ValidateKeyNotes(notes string) error {
+	if !utf8.ValidString(notes) {
+		return fmt.Errorf("key notes are not valid UTF-8")
+	}
+
+	if strings.ContainsRune(notes, 0) {
+		return fmt.Errorf("key notes contain a NUL byte")
+	}
+
+	return nil
+}
+
 // ValidateKeyName checks that name is usable as the name of an API key.
 func ValidateKeyName(name string) error {
 	if name == "" {
