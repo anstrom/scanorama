@@ -1535,3 +1535,33 @@ func TestClean(t *testing.T) {
 	long := strings.Repeat("é", maxUntrustedRunes+5)
 	assert.Equal(t, strings.Repeat("é", maxUntrustedRunes)+truncatedMark, clean(long))
 }
+
+type scanTransport func(*http.Request) (*http.Response, error)
+
+func (f scanTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestStartHostScanIPv6(t *testing.T) {
+	for _, profile := range []string{"", "test"} {
+		transport := scanTransport(func(r *http.Request) (*http.Response, error) {
+			code, body := http.StatusOK, ""
+			switch r.URL.Path {
+			case apiPrefix + "/auth/session":
+				body = `{"auth_enabled":true}`
+			case apiPrefix + "/hosts/" + testHostID:
+				body = `{"ip_address":"2001:db8::1"}`
+			case apiPrefix + "/smart-scan/hosts/" + testHostID + "/trigger":
+				code = http.StatusBadRequest
+				body = `{"message":"IPv6 targets are not supported: \"2001:db8::1\""}`
+			default:
+				t.Fatalf("unexpected request %s", r.URL.Path)
+			}
+			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		client, err := NewClient("https://server.example", "test", "test", &http.Client{Transport: transport})
+		require.NoError(t, err)
+		in := StartHostScanInput{HostID: testHostID, ProfileID: profile}
+		_, _, err = (&tools{c: client}).startHostScan(t.Context(), nil, in)
+		require.ErrorContains(t, err, "IPv6 targets are not supported")
+		require.ErrorContains(t, err, "2001:db8::1")
+	}
+}

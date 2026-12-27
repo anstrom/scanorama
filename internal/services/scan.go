@@ -40,9 +40,7 @@ const AllTargetsExcludedMessage = "every target is covered by a network exclusio
 
 // MaxScanAddresses caps how many addresses one CIDR or octet range target, and
 // all targets of one scan together, may cover. It is 65,536: an IPv4 /16, the largest
-// network discovery accepts (maxNetworkSizeBits in internal/discovery), or
-// an IPv6 /112. The limit is counted in addresses rather than prefix bits
-// because discovery's /16 prefix applied to IPv6 would allow 2^112 addresses.
+// network discovery accepts (maxNetworkSizeBits in internal/discovery).
 // An IP address or hostname counts as one address.
 const MaxScanAddresses = 1 << 16
 
@@ -709,6 +707,9 @@ func validateScanNameAndTargets(name string, targets []string) error {
 			fmt.Sprintf("too many targets (max %d)", MaxTargetCount))
 	}
 
+	if err := scanning.ValidateTargetFamilies(targets...); err != nil {
+		return err
+	}
 	for i, target := range targets {
 		if target == "" {
 			return errors.NewScanError(errors.CodeValidation,
@@ -742,8 +743,8 @@ func ValidateTargetAddressCount(targets []string) error {
 			ones, bits := ipnet.Mask.Size()
 			hostBits := bits - ones
 			if hostBits > maxScanAddressBits {
-				return fmt.Errorf("target %d: %q is too large (max %d addresses: an IPv4 /%d or IPv6 /%d)",
-					i+1, target, MaxScanAddresses, ipv4Bits-maxScanAddressBits, ipv6Bits-maxScanAddressBits)
+				return fmt.Errorf("target %d: %q is too large (max %d addresses: an IPv4 /%d)",
+					i+1, target, MaxScanAddresses, ipv4Bits-maxScanAddressBits)
 			}
 			count = 1 << hostBits
 		} else if size, ok := octetRangeSize(target); ok {
@@ -760,16 +761,15 @@ func ValidateTargetAddressCount(targets []string) error {
 	return nil
 }
 
-// Address widths, in bits, of IPv4 and IPv6.
-const (
-	ipv4Bits = 32
-	ipv6Bits = 128
-)
+const ipv4Bits = 32
 
 // validateScanUpdate checks the fields an UpdateScanInput sets, with the
 // rules validateScanInput applies on create. Returns a *errors.ScanError with
 // CodeValidation on failure.
 func validateScanUpdate(input db.UpdateScanInput) error {
+	if err := scanning.ValidateTargetFamilies(input.Targets...); err != nil {
+		return err
+	}
 	if input.Name != nil {
 		if *input.Name == "" {
 			return errors.NewScanError(errors.CodeValidation, "scan name is required")

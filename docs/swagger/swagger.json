@@ -8712,7 +8712,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.\nReturns 400 when enabled network exclusions cover every target.\nReturns 400 when a CIDR or octet range target covers more than 65,536 addresses\n(an IPv4 /16 or IPv6 /112), or when all targets together do.",
+                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.\nReturns 400 when enabled network exclusions cover every target.\nReturns 400 when a CIDR or octet range target covers more than 65,536 addresses\n(an IPv4 /16), or when all targets together do.\nIPv6 targets return 400, including in a list with IPv4 targets.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9211,7 +9211,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Update an existing scan configuration. name, scan_type and ports are validated as on create\nwhen set; an invalid value returns 400. name and description can be changed at any time.\nOnce a scan has started (waiting for a worker, running or finished), a request that would\nchange its targets, ports, scan_type, profile_id, options or os_detection returns 409 and\nchanges nothing. Sending the value the scan already has, or an empty one, is not a change.\ntargets are compared in order. targets, options and os_detection are not stored by an update.",
+                "description": "Update an existing scan configuration. IPv6 targets return 400.\nname, scan_type and ports are validated as on create\nwhen set; an invalid value returns 400. name and description can be changed at any time.\nOnce a scan has started (waiting for a worker, running or finished), a request that would\nchange its targets, ports, scan_type, profile_id, options or os_detection returns 409 and\nchanges nothing. Sending the value the scan already has, or an empty one, is not a change.\ntargets are compared in order. targets, options and os_detection are not stored by an update.",
                 "consumes": [
                     "application/json"
                 ],

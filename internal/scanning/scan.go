@@ -274,7 +274,7 @@ func RunScanWithContext(
 	// Validate the configuration
 	if err := validateScanConfig(config); err != nil {
 		recordScanError(ctx, config, "config_invalid")
-		return nil, errors.WrapScanError(errors.CodeValidation, "invalid configuration", err)
+		return nil, err
 	}
 
 	if proceed, result, err := excludeTargets(ctx, database, config); !proceed {
@@ -912,7 +912,11 @@ func normalizePortState(state string) string {
 // validateScanConfig verifies that all scan parameters are valid.
 // It checks target specification, port ranges, and scan type.
 func validateScanConfig(config *ScanConfig) error {
-	return config.Validate()
+	err := config.Validate()
+	if err != nil && !errors.IsCode(err, errors.CodeValidation) {
+		return errors.WrapScanError(errors.CodeValidation, "invalid configuration", err)
+	}
+	return err
 }
 
 // PrintResults displays scan results in a human-readable format on stdout.

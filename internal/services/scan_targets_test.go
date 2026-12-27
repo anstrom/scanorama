@@ -128,7 +128,7 @@ func TestValidateTargetAddressCount_ManySmallTargets(t *testing.T) {
 }
 
 func TestValidateScanInput_RejectsOversizedTarget(t *testing.T) {
-	for _, target := range []string{"0.0.0.0/0", "10.0.0.0/8", "fd00::/64", "10.0-255.0-255.0-255"} {
+	for _, target := range []string{"0.0.0.0/0", "10.0.0.0/8", "10.0-255.0-255.0-255"} {
 		t.Run(target, func(t *testing.T) {
 			in := validCreateInput()
 			in.Targets = []string{target}
@@ -156,6 +156,8 @@ func TestScanService_UpdateScan_Validation(t *testing.T) {
 		input   db.UpdateScanInput
 		wantErr string
 	}{
+		{"mixed IPv6", db.UpdateScanInput{Targets: []string{"192.0.2.1", "[2001:db8::1]"}},
+			"IPv6 targets are not supported"},
 		{"ports with nmap flag", db.UpdateScanInput{Ports: str("22 --script=x")}, "whitespace"},
 		{"ports out of range", db.UpdateScanInput{Ports: str("0-99999")}, "between 1 and 65535"},
 		{"unknown scan type", db.UpdateScanInput{ScanType: str("stealth")}, "invalid scan type"},

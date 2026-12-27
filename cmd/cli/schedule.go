@@ -16,6 +16,8 @@ import (
 
 	"github.com/robfig/cron/v3"
 	"github.com/spf13/cobra"
+
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 const (
@@ -418,6 +420,11 @@ func scheduleAdd(client *APIClient, out io.Writer, spec *scheduleSpec) error {
 	network, err := resolveScheduleNetwork(client, spec.Network)
 	if err != nil {
 		return err
+	}
+	if spec.Type == scheduleTypeScan {
+		if err := scanning.ValidateTargetFamilies(network.CIDR); err != nil {
+			return err
+		}
 	}
 	// A profile that does not exist would make every run skip every host.
 	if spec.Type == scheduleTypeScan && spec.Profile != "" {

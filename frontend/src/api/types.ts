@@ -2446,7 +2446,8 @@ export interface paths {
          *     are optional overrides of the profile's values; without it, scan_type and ports are required.
          *     Returns 400 when enabled network exclusions cover every target.
          *     Returns 400 when a CIDR or octet range target covers more than 65,536 addresses
-         *     (an IPv4 /16 or IPv6 /112), or when all targets together do.
+         *     (an IPv4 /16), or when all targets together do.
+         *     IPv6 targets return 400, including in a list with IPv4 targets.
          */
         post: operations["createScan"];
         delete?: never;
@@ -2587,7 +2588,8 @@ export interface paths {
         get: operations["getScan"];
         /**
          * Update scan
-         * @description Update an existing scan configuration. name, scan_type and ports are validated as on create
+         * @description Update an existing scan configuration. IPv6 targets return 400.
+         *     name, scan_type and ports are validated as on create
          *     when set; an invalid value returns 400. name and description can be changed at any time.
          *     Once a scan has started (waiting for a worker, running or finished), a request that would
          *     change its targets, ports, scan_type, profile_id, options or os_detection returns 409 and

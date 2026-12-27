@@ -141,7 +141,7 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 		schedule := makeSchedule(id, "Weekly")
 
 		store.EXPECT().
-			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(nil)
 		store.EXPECT().
 			CreateSchedule(gomock.Any(), gomock.Any()).
@@ -163,7 +163,7 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 
 		var stored db.CreateScheduleInput
 		store.EXPECT().
-			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(nil)
 		store.EXPECT().
 			CreateSchedule(gomock.Any(), gomock.Any()).
@@ -210,7 +210,7 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 		h, store, ctrl := newScheduleHandlerWithMock(t)
 		defer ctrl.Finish()
 		store.EXPECT().
-			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(nil)
 		store.EXPECT().
 			CreateSchedule(gomock.Any(), gomock.Any()).
@@ -404,7 +404,7 @@ func TestScheduleHandler_UpdateSchedule_Mock(t *testing.T) {
 			GetSchedule(gomock.Any(), id).
 			Return(makeSchedule(id, "Stored"), nil)
 		store.EXPECT().
-			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(nil)
 		store.EXPECT().
 			UpdateSchedule(gomock.Any(), id, gomock.Any()).
@@ -447,7 +447,7 @@ func TestScheduleHandler_UpdateSchedule_Mock(t *testing.T) {
 			GetSchedule(gomock.Any(), id).
 			Return(makeSchedule(id, "Stored"), nil)
 		store.EXPECT().
-			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(nil)
 		store.EXPECT().
 			UpdateSchedule(gomock.Any(), id, gomock.Any()).
@@ -472,7 +472,7 @@ func TestScheduleHandler_UpdateSchedule_Mock(t *testing.T) {
 			GetSchedule(gomock.Any(), id).
 			Return(makeSchedule(id, "Stored"), nil)
 		store.EXPECT().
-			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(nil)
 		store.EXPECT().
 			UpdateSchedule(gomock.Any(), id, gomock.Any()).

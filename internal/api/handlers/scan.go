@@ -21,6 +21,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -220,7 +221,8 @@ func (h *ScanHandler) ListScans(w http.ResponseWriter, r *http.Request) {
 //	@Description	are optional overrides of the profile's values; without it, scan_type and ports are required.
 //	@Description	Returns 400 when enabled network exclusions cover every target.
 //	@Description	Returns 400 when a CIDR or octet range target covers more than 65,536 addresses
-//	@Description	(an IPv4 /16 or IPv6 /112), or when all targets together do.
+//	@Description	(an IPv4 /16), or when all targets together do.
+//	@Description	IPv6 targets return 400, including in a list with IPv4 targets.
 //	@Tags	Scans
 //	@Accept	json
 //	@Produce	json
@@ -315,7 +317,8 @@ func (h *ScanHandler) GetScan(w http.ResponseWriter, r *http.Request) {
 // UpdateScan handles PUT /api/v1/scans/{id} — update a scan.
 //
 //	@Summary	Update scan
-//	@Description	Update an existing scan configuration. name, scan_type and ports are validated as on create
+//	@Description	Update an existing scan configuration. IPv6 targets return 400.
+//	@Description	name, scan_type and ports are validated as on create
 //	@Description	when set; an invalid value returns 400. name and description can be changed at any time.
 //	@Description	Once a scan has started (waiting for a worker, running or finished), a request that would
 //	@Description	change its targets, ports, scan_type, profile_id, options or os_detection returns 409 and
@@ -635,6 +638,9 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 		return fmt.Errorf("invalid scan type: %s", req.ScanType)
 	}
 
+	if err := scanning.ValidateTargetFamilies(req.Targets...); err != nil {
+		return err
+	}
 	if err := validateRequestTargets(req.Targets); err != nil {
 		return err
 	}
@@ -652,6 +658,9 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 // validateScanUpdateRequest validates the fields of an update request that
 // requestToUpdateScan applies, with the rules used on create.
 func validateScanUpdateRequest(req *ScanUpdateRequest) error {
+	if err := scanning.ValidateTargetFamilies(req.Targets...); err != nil {
+		return err
+	}
 	if utf8.RuneCountInString(req.Name) > services.MaxScanNameLength {
 		return fmt.Errorf("scan name too long (max %d characters)", services.MaxScanNameLength)
 	}

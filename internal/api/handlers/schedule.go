@@ -19,6 +19,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -229,7 +230,7 @@ func (h *ScheduleHandler) CreateSchedule(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if !h.checkScheduleReferences(w, r, req.NetworkID, scanProfileID(&req)) {
+	if !h.checkScheduleReferences(w, r, req.NetworkID, scanProfileID(&req), req.Type == scheduleTypeKey) {
 		return
 	}
 	schedule, err := h.service.CreateSchedule(r.Context(), h.requestToCreateSchedule(&req))
@@ -721,6 +722,9 @@ func (h *ScheduleHandler) validateSmartScanScheduleRequest(req *SmartScanSchedul
 	if req.Limit > services.MaxBatchLimit {
 		return fmt.Errorf("limit too high (max %d)", services.MaxBatchLimit)
 	}
+	if err := scanning.ValidateTargetFamilies(req.NetworkCIDR); err != nil {
+		return err
+	}
 	if req.NetworkCIDR != "" {
 		if _, _, err := net.ParseCIDR(req.NetworkCIDR); err != nil {
 			return fmt.Errorf("network_cidr is not a valid CIDR: %w", err)
@@ -744,9 +748,9 @@ func scanProfileID(req *ScheduleRequest) string {
 // exist. uuid.Nil or an empty profileID skips that check. It writes the error
 // response and returns false when the request cannot go on.
 func (h *ScheduleHandler) checkScheduleReferences(
-	w http.ResponseWriter, r *http.Request, networkID uuid.UUID, profileID string,
+	w http.ResponseWriter, r *http.Request, networkID uuid.UUID, profileID string, scan bool,
 ) bool {
-	err := h.service.ValidateReferences(r.Context(), networkID, profileID)
+	err := h.service.ValidateReferences(r.Context(), networkID, profileID, scan)
 	if err == nil {
 		return true
 	}
@@ -758,10 +762,8 @@ func (h *ScheduleHandler) checkScheduleReferences(
 	return false
 }
 
-// checkChangedScheduleReferences checks the network and profile of an update
-// only where they differ from the stored schedule. An edit that leaves them
-// as they are must not fail because one was deleted since: the edit form
-// sends both back unchanged.
+// Check new references and recheck the address family of an existing scan
+// network. The edit form sends unchanged references even after deletion.
 func (h *ScheduleHandler) checkChangedScheduleReferences(
 	w http.ResponseWriter, r *http.Request, id uuid.UUID, req *ScheduleRequest,
 ) bool {
@@ -783,14 +785,15 @@ func (h *ScheduleHandler) checkChangedScheduleReferences(
 	applyJobConfigToScheduleResponse(existing.JobConfig, &stored)
 
 	networkID := req.NetworkID
-	if stored.NetworkID == networkID.String() {
+	checkFamily := req.Type == scheduleTypeKey && existing.NetworkName != ""
+	if stored.NetworkID == networkID.String() && !checkFamily {
 		networkID = uuid.Nil
 	}
 	profileID := scanProfileID(req)
 	if profileID == stored.ProfileID {
 		profileID = ""
 	}
-	return h.checkScheduleReferences(w, r, networkID, profileID)
+	return h.checkScheduleReferences(w, r, networkID, profileID, req.Type == scheduleTypeKey)
 }
 
 // validateScheduleRequest validates a schedule request.

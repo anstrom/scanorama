@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -30,7 +31,9 @@ func (m *mockBatchQueuer) QueueBatch(
 
 func triggerFiltered(h *HostHandler, query, body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	h.TriggerFilteredSmartScan(w, httptest.NewRequest(http.MethodPost,
+	router := mux.NewRouter()
+	router.HandleFunc("/api/v1/smart-scan/trigger-filtered", h.TriggerFilteredSmartScan).Methods(http.MethodPost)
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost,
 		"/api/v1/smart-scan/trigger-filtered"+query, strings.NewReader(body)))
 	return w
 }

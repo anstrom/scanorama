@@ -259,6 +259,9 @@ func (s *Scheduler) AddDiscoveryJob(ctx context.Context, name, cronExpr string, 
 
 // AddScanJob adds a new scheduled scan job.
 func (s *Scheduler) AddScanJob(ctx context.Context, name, cronExpr string, config *ScanJobConfig) error {
+	if err := s.validateScanNetworks(ctx, config); err != nil {
+		return err
+	}
 	job, err := s.createScheduledJob(ctx, name, cronExpr, db.ScheduledJobTypeScan, config)
 	if err != nil {
 		return err
@@ -267,6 +270,20 @@ func (s *Scheduler) AddScanJob(ctx context.Context, name, cronExpr string, confi
 	return s.addJobToCron(cronExpr, job, func() {
 		s.executeScanJob(job.ID, config)
 	})
+}
+
+func (s *Scheduler) validateScanNetworks(ctx context.Context, config *ScanJobConfig) error {
+	if config == nil {
+		return nil
+	}
+	if len(config.Networks) > 0 || config.NetworkID == "" {
+		return scanning.ValidateTargetFamilies(config.Networks...)
+	}
+	cidr, _, err := s.repo().NetworkScanTarget(ctx, config.NetworkID)
+	if err != nil {
+		return fmt.Errorf("look up scan network %s: %w", config.NetworkID, err)
+	}
+	return scanning.ValidateTargetFamilies(cidr)
 }
 
 // WithSmartScanService attaches a SmartScanService so the scheduler can execute
@@ -278,6 +295,9 @@ func (s *Scheduler) WithSmartScanService(svc smartScanBatcher) *Scheduler {
 
 // AddSmartScanJob adds a new recurring smart-scan job to the schedule.
 func (s *Scheduler) AddSmartScanJob(ctx context.Context, name, cronExpr string, config SmartScanJobConfig) error {
+	if err := scanning.ValidateTargetFamilies(config.NetworkCIDR); err != nil {
+		return err
+	}
 	job, err := s.createScheduledJob(ctx, name, cronExpr, db.ScheduledJobTypeSmartScan, config)
 	if err != nil {
 		return err
@@ -616,6 +636,10 @@ func (s *Scheduler) runScanJob(ctx context.Context, name string, config *ScanJob
 		runCfg.Networks = []string{cidr}
 	}
 
+	if err := scanning.ValidateTargetFamilies(runCfg.Networks...); err != nil {
+		return runFailed(err)
+	}
+
 	if runCfg.DiscoverFirst {
 		// The scheduler's own context, so stopping it ends the wait.
 		s.discoverBeforeScan(s.lifetimeContext(), &runCfg)
@@ -643,6 +667,9 @@ func (s *Scheduler) runScanJob(ctx context.Context, name string, config *ScanJob
 		return runSucceeded()
 	}
 
+	if err := services.ValidateScanHosts(hosts); err != nil {
+		return runFailed(err)
+	}
 	logging.Info("Scan job found hosts to scan", logSchedule, name, logHosts, len(hosts))
 
 	// Process hosts for scanning (bounded concurrency, results persisted by RunScanWithContext).
@@ -1349,6 +1376,9 @@ func (s *Scheduler) runSmartScanJob(jobID uuid.UUID, config SmartScanJobConfig) 
 	ctx, cancel := context.WithTimeout(s.ctx, smartScanJobTimeout)
 	defer cancel()
 
+	if err := scanning.ValidateTargetFamilies(config.NetworkCIDR); err != nil {
+		return runFailed(err)
+	}
 	if config.NetworkCIDR != "" {
 		allowed, err := s.cidrScanAllowed(ctx, config.NetworkCIDR)
 		if err != nil {

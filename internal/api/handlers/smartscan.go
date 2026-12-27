@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -134,6 +135,10 @@ func (h *SmartScanHandler) TriggerHost(w http.ResponseWriter, r *http.Request) {
 
 	scanID, err := h.service.QueueSmartScan(r.Context(), hostID)
 	if err != nil {
+		if errors.IsCode(err, errors.CodeValidation) {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, err)
 			return
@@ -196,6 +201,10 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 
 	scanID, err := h.service.QueueIdentityEnrichment(r.Context(), hostID)
 	if err != nil {
+		if errors.IsCode(err, errors.CodeValidation) {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, err)
 			return
@@ -240,6 +249,10 @@ func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if err := scanning.ValidateTargetFamilies(req.NetworkCIDR); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 	limit, err := batchLimit(req.Limit)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
@@ -265,6 +278,10 @@ func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) 
 		Limit:       limit,
 	})
 	if err != nil {
+		if errors.IsCode(err, errors.CodeValidation) {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
 		handleInternalError(w, r, h.logger, err, "failed to queue batch smart scan")
 		return
 	}

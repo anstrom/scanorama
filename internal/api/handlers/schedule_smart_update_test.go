@@ -166,3 +166,20 @@ func TestScheduleHandler_UpdateSchedule_RefusesSmartScan(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
 	assert.Equal(t, "a smart scan schedule is updated with PUT /schedules/{id}/smart-scan", raw["message"])
 }
+
+func TestSmartScanScheduleRejectsIPv6(t *testing.T) {
+	h, _, ctrl := newScheduleHandlerWithMock(t)
+	defer ctrl.Finish()
+	r := mux.NewRouter()
+	r.HandleFunc("/schedules/smart-scan", h.CreateSmartScanSchedule).Methods(http.MethodPost)
+	r.HandleFunc("/schedules/{id}/smart-scan", h.UpdateSmartScanSchedule).Methods(http.MethodPut)
+	for method, path := range map[string]string{
+		http.MethodPost: "/schedules/smart-scan", http.MethodPut: "/schedules/" + uuid.NewString() + "/smart-scan",
+	} {
+		body := `{"name":"test","cron_expr":"0 3 * * *","network_cidr":"2001:db8::/64"}`
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, bytes.NewBufferString(body)))
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, `IPv6 targets are not supported: "2001:db8::/64"`, decodeErrorBody(t, w))
+	}
+}

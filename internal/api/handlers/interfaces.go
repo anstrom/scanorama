@@ -62,7 +62,7 @@ type ScheduleServicer interface {
 	// ValidateReferences checks that the network and the scan profile a
 	// schedule names exist. uuid.Nil skips the network; an empty or "auto"
 	// profileID skips the profile.
-	ValidateReferences(ctx context.Context, networkID uuid.UUID, profileID string) error
+	ValidateReferences(ctx context.Context, networkID uuid.UUID, profileID string, scan bool) error
 	// RunSchedule starts one run of an enabled schedule now. A disabled or
 	// already running schedule is a conflict; services.ErrSchedulerUnavailable
 	// means no scheduler is running.

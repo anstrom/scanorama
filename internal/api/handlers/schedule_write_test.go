@@ -117,7 +117,15 @@ func TestScheduleWrite_RejectsUnknownReferences(t *testing.T) {
 		wantProfile string
 		serviceErr  error
 		wantMessage string
+		scan        bool
 	}{
+		{
+			name:        "IPv6 scan network",
+			scan:        true,
+			body:        `{"name":"n","cron_expr":"0 2 * * *","type":"scan","network_id":"` + unknownNetworkID + `"}`,
+			serviceErr:  errors.NewScanError(errors.CodeValidation, `IPv6 targets are not supported: "2001:db8::/64"`),
+			wantMessage: `IPv6 targets are not supported: "2001:db8::/64"`,
+		},
 		{
 			name: "unknown network",
 			body: `{"name":"n","cron_expr":"0 2 * * *","type":"discovery","network_id":"` +
@@ -128,6 +136,7 @@ func TestScheduleWrite_RejectsUnknownReferences(t *testing.T) {
 		},
 		{
 			name: "unknown profile",
+			scan: true,
 			body: `{"name":"n","cron_expr":"0 2 * * *","type":"scan","network_id":"` +
 				unknownNetworkID + `","profile_id":"no-such-profile"}`,
 			wantProfile: "no-such-profile",
@@ -142,7 +151,7 @@ func TestScheduleWrite_RejectsUnknownReferences(t *testing.T) {
 			t.Run(tt.name+"/"+c.name, func(t *testing.T) {
 				expectStoredSchedule(store, c)
 				store.EXPECT().
-					ValidateReferences(gomock.Any(), uuid.MustParse(unknownNetworkID), tt.wantProfile).
+					ValidateReferences(gomock.Any(), uuid.MustParse(unknownNetworkID), tt.wantProfile, tt.scan).
 					Return(tt.serviceErr)
 				// No CreateSchedule or UpdateSchedule: the request stops here.
 
@@ -163,7 +172,7 @@ func TestScheduleWrite_ProfileOnlyCheckedForScanSchedules(t *testing.T) {
 
 	// A discovery schedule does not store profile_id, so it is not looked up.
 	store.EXPECT().
-		ValidateReferences(gomock.Any(), uuid.MustParse(unknownNetworkID), "").
+		ValidateReferences(gomock.Any(), uuid.MustParse(unknownNetworkID), "", false).
 		Return(nil)
 	store.EXPECT().
 		CreateSchedule(gomock.Any(), gomock.Any()).
@@ -214,7 +223,7 @@ func TestUpdateSchedule_ChecksOnlyChangedReferences(t *testing.T) {
 			_, router := scheduleWriteCases(h)
 
 			store.EXPECT().GetSchedule(gomock.Any(), stored.ID).Return(stored, nil)
-			store.EXPECT().ValidateReferences(gomock.Any(), tt.wantNetwork, tt.wantProfile).Return(nil)
+			store.EXPECT().ValidateReferences(gomock.Any(), tt.wantNetwork, tt.wantProfile, true).Return(nil)
 			store.EXPECT().UpdateSchedule(gomock.Any(), stored.ID, gomock.Any()).Return(stored, nil)
 
 			w := sendScheduleWrite(router, http.MethodPut, "/api/v1/schedules/"+stored.ID.String(), tt.body)
@@ -262,7 +271,7 @@ func TestScheduleWrite_ReferenceLookupFails(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			expectStoredSchedule(store, c)
 			store.EXPECT().
-				ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+				ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 				Return(fmt.Errorf("connection refused"))
 
 			body := `{"name":"n","cron_expr":"0 2 * * *","type":"scan","network_id":"` + unknownNetworkID + `"}`
@@ -434,4 +443,24 @@ func TestScheduleToResponse_NeverRun(t *testing.T) {
 	assert.Equal(t, float64(0), m["run_count"])
 	assert.NotContains(t, m, "last_duration")
 	assert.NotContains(t, m, "last_error")
+}
+
+func TestUpdateScheduleRechecksScanNetwork(t *testing.T) {
+	for _, kind := range []string{db.ScheduledJobTypeDiscovery, db.ScheduledJobTypeScan} {
+		h, store, ctrl := newScheduleHandlerWithMock(t)
+		t.Cleanup(ctrl.Finish)
+		_, router := scheduleWriteCases(h)
+		saved := makeSchedule(uuid.New(), "saved")
+		saved.JobType = kind
+		saved.NetworkName = "test"
+		saved.JobConfig = map[string]any{"network_id": unknownNetworkID}
+		store.EXPECT().GetSchedule(gomock.Any(), saved.ID).Return(saved, nil)
+		const reason = `IPv6 targets are not supported: "2001:db8::/64"`
+		store.EXPECT().ValidateReferences(gomock.Any(), uuid.MustParse(unknownNetworkID), "", true).
+			Return(errors.NewScanError(errors.CodeValidation, reason))
+		body := `{"name":"n","cron_expr":"0 2 * * *","type":"scan","network_id":"` + unknownNetworkID + `"}`
+		w := sendScheduleWrite(router, http.MethodPut, "/api/v1/schedules/"+saved.ID.String(), body)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, reason, decodeErrorBody(t, w))
+	}
 }

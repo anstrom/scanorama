@@ -837,6 +837,9 @@ func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("failed to load host: %w", err)
 	}
+	if err := scanning.ValidateTargetFamilies(host.IPAddress.String()); err != nil {
+		return uuid.Nil, err
+	}
 
 	stage, err := s.EvaluateHost(ctx, host)
 	if err != nil {
@@ -864,6 +867,9 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("failed to load host: %w", err)
 	}
+	if err := scanning.ValidateTargetFamilies(host.IPAddress.String()); err != nil {
+		return uuid.Nil, err
+	}
 	excluded, err := s.loadExclusions(ctx, []*db.Host{host})
 	if err != nil {
 		return uuid.Nil, err
@@ -874,6 +880,32 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 	stage := s.stageIdentityEnrichment(ctx, host)
 	stage.runOptions.ExplicitIdentityRefresh = true
 	return s.createAndQueueScan(ctx, host, stage, db.ScanSourceAPI)
+}
+
+// ValidateScanHosts checks the full selection before the first job is queued.
+func ValidateScanHosts(hosts []*db.Host) error {
+	for _, host := range hosts {
+		if err := scanning.ValidateTargetFamilies(host.IPAddress.String()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *SmartScanService) batchTargets(
+	ctx context.Context, filter BatchFilter, result *BatchResult,
+) ([]*db.Host, error) {
+	if err := scanning.ValidateTargetFamilies(filter.NetworkCIDR); err != nil {
+		return nil, err
+	}
+	hosts, err := s.resolveHosts(ctx, filter, result)
+	if err != nil {
+		return nil, err
+	}
+	if err := ValidateScanHosts(hosts); err != nil {
+		return nil, err
+	}
+	return hosts, nil
 }
 
 // QueueBatch queues smart scans for all eligible hosts matching the filter.
@@ -893,7 +925,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	if filter.Selected && len(filter.HostIDs) == 0 {
 		return result, nil
 	}
-	hosts, err := s.resolveHosts(ctx, filter, result)
+	hosts, err := s.batchTargets(ctx, filter, result)
 	if err != nil {
 		return nil, err
 	}
@@ -1390,6 +1422,9 @@ func (s *SmartScanService) createAndQueueScan(
 	ctx context.Context, host *db.Host, stage *ScanStage, source string,
 ) (uuid.UUID, error) {
 	ip := host.IPAddress.String()
+	if err := scanning.ValidateTargetFamilies(ip); err != nil {
+		return uuid.Nil, err
+	}
 	scanName := smartScanName(ip, stage.Stage)
 	src := source
 

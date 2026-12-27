@@ -9,6 +9,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -126,6 +127,10 @@ func (h *ScanHandler) ImportScan(w http.ResponseWriter, r *http.Request) {
 
 	var req ScanImportRequest
 	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if err := scanning.ValidateTargetFamilies(req.Targets...); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}

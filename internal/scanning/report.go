@@ -29,7 +29,7 @@ var ErrRawSocketsRequired = stderrors.New("nmap needs raw-socket rights for this
 // PrepareImport. The nmap options are the ones a scan run by the server gets.
 func RunReport(ctx context.Context, config *ScanConfig) ([]byte, error) {
 	if err := validateScanConfig(config); err != nil {
-		return nil, errors.WrapScanError(errors.CodeValidation, "invalid configuration", err)
+		return nil, err
 	}
 
 	nmapCtx := ctx
@@ -246,7 +246,7 @@ func PrepareImport(
 	ctx context.Context, database *db.DB, config *ScanConfig, report []byte, snapshot string,
 ) (*Import, error) {
 	if err := validateScanConfig(config); err != nil {
-		return nil, errors.WrapScanError(errors.CodeValidation, "invalid configuration", err)
+		return nil, err
 	}
 	result, err := ParseReport(report)
 	if err != nil {

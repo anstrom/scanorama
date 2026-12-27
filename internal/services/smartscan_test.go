@@ -1386,3 +1386,41 @@ func TestCreateAndQueueScan_StoresPortsWithoutEmptyEntries(t *testing.T) {
 
 	assert.Equal(t, "22,1-1024", got.Ports)
 }
+
+func TestSmartScanRejectsIPv6BeforeCreatingAnyJob(t *testing.T) {
+	v4, v6 := hostUp("192.0.2.1"), hostUp("2001:db8::1")
+	s := newTestService(false, false)
+	s.hostRepo = &mockSmartHostRepo{
+		getHostFn: func(_ context.Context, id uuid.UUID) (*db.Host, error) {
+			if id == v4.ID {
+				return v4, nil
+			}
+			return v6, nil
+		},
+		listHostsFn: func(context.Context, *db.HostFilters, int, int) ([]*db.Host, int64, error) {
+			return []*db.Host{v4, v6}, 2, nil
+		},
+	}
+	s.scanRepo = &mockSmartScanRepo{createScanFn: func(context.Context, db.CreateScanInput) (*db.Scan, error) {
+		t.Fatal("must reject the entire selection before creating a scan")
+		return nil, nil
+	}}
+	const reason = "IPv6 targets are not supported"
+	for _, queue := range []func(context.Context, uuid.UUID) (uuid.UUID, error){
+		s.QueueSmartScan, s.QueueIdentityEnrichment,
+	} {
+		_, err := queue(t.Context(), v6.ID)
+		require.ErrorContains(t, err, reason)
+		require.ErrorContains(t, err, v6.IPAddress.String())
+	}
+	for _, filter := range []BatchFilter{
+		{NetworkCIDR: "2001:db8::/64"}, {HostIDs: []uuid.UUID{v4.ID, v6.ID}, Limit: 1},
+		{Selected: true, HostIDs: []uuid.UUID{v6.ID}}, {},
+	} {
+		_, err := s.QueueBatch(t.Context(), filter)
+		require.ErrorContains(t, err, reason)
+		require.ErrorContains(t, err, "2001:db8:")
+	}
+	_, err := s.createAndQueueScan(t.Context(), v6, &ScanStage{}, db.ScanSourceAuto)
+	require.ErrorContains(t, err, reason)
+}
