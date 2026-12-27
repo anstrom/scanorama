@@ -50,7 +50,7 @@ import { useTags } from "../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../api/hooks/use-groups";
 import { DeviceTypeBadge } from "../components/device-type-badge";
 import { isDeviceType, type DeviceType } from "../lib/device-types";
-import { ConfidenceCell, HostTags, OSCell, SkeletonRows } from "./hosts/list-parts";
+import { ConfidenceCell, HostTags, OSCell, PortScanCell, SkeletonRows } from "./hosts/list-parts";
 import {
   BulkDeleteDialog,
   BulkDeviceTypeDialog,
@@ -74,7 +74,7 @@ import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { BulkActionBar } from "./hosts/bulk-bar";
 import { FilterChip } from "./hosts/filter-chip";
 import { FilterControls } from "./hosts/filter-controls";
-import { HOST_COLUMNS } from "./hosts/columns";
+import { HOST_COLUMNS, SORTED_COLUMNS } from "./hosts/columns";
 import { CoveragePanel } from "./hosts/coverage-panel";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
@@ -142,7 +142,7 @@ export function HostsPage() {
     setAllMatchingKey(null);
     setBulkDialog((open) => (open === "delete" ? null : open));
   }, []);
-  const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
+  const [chosenColVis, setColVis] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
       HOST_COLUMNS.map((c) => [
         c.key,
@@ -152,6 +152,8 @@ export function HostsPage() {
       ]),
     ),
   );
+  const sortedColumn = SORTED_COLUMNS[sortBy];
+  const colVis = sortedColumn ? { ...chosenColVis, [sortedColumn]: true } : chosenColVis;
   const [showFilterBuilder, setShowFilterBuilder] = useState(activeFilter !== null);
   const { mutateAsync: bulkDeleteHosts, isPending: isBulkDeleting } =
     useBulkDeleteHosts();
@@ -704,6 +706,14 @@ export function HostsPage() {
                     onSort={handleSort}
                   />
                 )}
+                {colVis.score && (
+                  <SortTh label="Score" column="knowledge_score"
+                    sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                )}
+                {colVis.portScan && (
+                  <SortTh label="Port scanned" column="last_port_scan"
+                    sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                )}
                 <Th>
                   <span className="sr-only">Actions</span>
                 </Th>
@@ -851,6 +861,14 @@ export function HostsPage() {
                         {colVis.scans && (
                           <Td className="text-text-secondary tabular-nums">
                             {host.scan_count ?? "—"}
+                          </Td>
+                        )}
+                        {colVis.score && (
+                          <Td className="text-text-secondary tabular-nums">{host.knowledge_score ?? "—"}</Td>
+                        )}
+                        {colVis.portScan && (
+                          <Td className="text-text-muted whitespace-nowrap">
+                            <PortScanCell host={host} />
                           </Td>
                         )}
                         <Td>
