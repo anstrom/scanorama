@@ -2,6 +2,8 @@ package identity
 
 import (
 	"io/fs"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,8 +179,14 @@ func TestBundledRecognitionCoverage(t *testing.T) {
 	products := c.Products()
 	for i := range products {
 		p := &products[i]
-		if p.ID == "ubiquiti-usw-flex" {
-			continue // Deliberately manual-only.
+		if p.Kind == productcatalog.Hardware && !slices.ContainsFunc(c.rules, func(rule recognitionRule) bool {
+			return slices.ContainsFunc(rule.Outputs, func(o recognitionOutput) bool { return o.Product == p.ID })
+		}) {
+			// Name hints must never create confirmed claims from structured hardware reports.
+			hints, err := DefaultDeviceRecognition()
+			require.NoError(t, err)
+			require.Contains(t, slices.Collect(maps.Values(hints.targets)), p.ID)
+			continue
 		}
 		t.Run(p.ID, func(t *testing.T) {
 			for _, name := range append([]string{p.Name}, p.Aliases...) {

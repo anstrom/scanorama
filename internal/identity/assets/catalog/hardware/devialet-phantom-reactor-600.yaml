@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-phantom-reactor-600
+name: Phantom Reactor 600
+vendor: Devialet
+model: Phantom Reactor 600
+source:
+  provider: scanorama

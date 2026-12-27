@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-phantom-i-108-db
+name: Phantom I 108 dB
+vendor: Devialet
+model: Phantom I 108 dB
+source:
+  provider: scanorama

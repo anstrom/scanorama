@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-phantom-classic
+name: Phantom Classic
+vendor: Devialet
+model: Phantom Classic
+source:
+  provider: scanorama

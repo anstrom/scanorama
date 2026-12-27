@@ -1,0 +1,6 @@
+kind: hardware
+id: hp-printers
+name: HP Printers
+vendor: HP
+source:
+  provider: scanorama
