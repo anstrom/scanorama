@@ -152,6 +152,7 @@ func decodeObject(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 func TestProductsHandlerSetHostProduct(t *testing.T) {
 	id := uuid.New()
 	path := "/hosts/" + id.String() + "/product"
+	longModel := strings.Repeat("ø", maxHostProductModelLength)
 	for _, tc := range []struct {
 		name, body string
 		saved      db.HostProductConfirmation
@@ -165,7 +166,14 @@ func TestProductsHandlerSetHostProduct(t *testing.T) {
 				"manufacturer": "WiiM", "reason": "on the box", "confirmed_at": "2026-12-01T10:00:00Z"},
 		},
 		{
-			"none of these", `{"status":"none"}`,
+			"model at the Unicode length limit",
+			`{"status":"confirmed","product_id":"devialet","model":" \u2003` + longModel + `\u202f "}`,
+			db.HostProductConfirmation{Status: "confirmed", ProductID: "devialet", Model: longModel},
+			map[string]any{"status": "confirmed", "product_id": "devialet", "product_name": "Devialet",
+				"manufacturer": "Devialet", "model": longModel, "reason": "", "confirmed_at": "2026-12-01T10:00:00Z"},
+		},
+		{
+			"none of these with a blank model", `{"status":"none","model":" \u202f "}`,
 			db.HostProductConfirmation{Status: "none"},
 			map[string]any{"status": "none", "product_id": "", "product_name": "",
 				"manufacturer": "", "reason": "", "confirmed_at": "2026-12-01T10:00:00Z"},
@@ -213,6 +221,14 @@ func TestProductsHandlerSetHostProductRejectsBadInput(t *testing.T) {
 		"product with unsure": `{"status":"unknown","product_id":"wiim-pro"}`,
 		"long reason":         `{"status":"none","reason":"` + strings.Repeat("x", maxOverrideReasonLength+1) + `"}`,
 		"NUL in reason":       `{"status":"none","reason":"a\u0000b"}`,
+		"model with none":     `{"status":"none","model":"Phantom"}`,
+		"model with unknown":  `{"status":"unknown","model":"Phantom"}`,
+		"model is a number":   `{"status":"confirmed","product_id":"devialet","model":108}`,
+		"long model": `{"status":"confirmed","product_id":"devialet","model":"` +
+			strings.Repeat("ø", maxHostProductModelLength+1) + `"}`,
+		"NUL in model":         `{"status":"confirmed","product_id":"devialet","model":"a\u0000b"}`,
+		"Unicode control":      `{"status":"confirmed","product_id":"devialet","model":"a\u0085b"}`,
+		"control at model end": `{"status":"confirmed","product_id":"devialet","model":"Phantom\n"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := hostProductRequest(t, h, http.MethodPut, path, body)
@@ -318,16 +334,23 @@ func TestProductsHandlerHostKeepsAutomaticMatch(t *testing.T) {
 	assert.NotContains(t, automatic, "user_product")
 
 	for _, tc := range []struct {
-		productID, name, manufacturer string
+		productID, name, manufacturer, model string
 	}{
-		{"synology-dsm", "DiskStation Manager", "Synology"},
-		{"local-removed", "", ""},
+		{"synology-dsm", "DiskStation Manager", "Synology", ""},
+		{"devialet", "Devialet", "Devialet", "Phantom 108 dB"},
+		{"local-removed", "", "", "Local model"},
 	} {
-		stored = &db.HostProductConfirmation{Status: "confirmed", ProductID: tc.productID, ConfirmedAt: answeredAt}
+		stored = &db.HostProductConfirmation{
+			Status: "confirmed", ProductID: tc.productID, Model: tc.model, ConfirmedAt: answeredAt,
+		}
 		answered := get()
-		assert.Equal(t, map[string]any{"status": "confirmed", "product_id": tc.productID,
+		want := map[string]any{"status": "confirmed", "product_id": tc.productID,
 			"product_name": tc.name, "manufacturer": tc.manufacturer, "reason": "",
-			"confirmed_at": "2026-12-01T10:00:00Z"}, answered["user_product"])
+			"confirmed_at": "2026-12-01T10:00:00Z"}
+		if tc.model != "" {
+			want["model"] = tc.model
+		}
+		assert.Equal(t, want, answered["user_product"])
 		delete(answered, "user_product")
 		assert.Equal(t, automatic, answered)
 	}

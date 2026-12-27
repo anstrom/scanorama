@@ -873,6 +873,8 @@ func mergeHostScalarFields(
 			product_confirmation_status = COALESCE(t.product_confirmation_status, s.product_confirmation_status),
 			product_confirmation_id = CASE WHEN t.product_confirmation_status IS NULL
 				THEN s.product_confirmation_id ELSE t.product_confirmation_id END,
+			product_confirmation_model = CASE WHEN t.product_confirmation_status IS NULL
+				THEN s.product_confirmation_model ELSE t.product_confirmation_model END,
 			product_confirmation_reason = CASE WHEN t.product_confirmation_status IS NULL
 				THEN s.product_confirmation_reason ELSE t.product_confirmation_reason END,
 			product_confirmed_at = CASE WHEN t.product_confirmation_status IS NULL

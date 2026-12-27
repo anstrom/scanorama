@@ -73,6 +73,8 @@ type UserProduct struct {
 	Manufacturer string     `json:"manufacturer" validate:"required"`
 	Reason       string     `json:"reason" validate:"required"`
 	ConfirmedAt  *time.Time `json:"confirmed_at,omitempty"`
+	// Model is the model supplied by the user when confirming the product.
+	Model string `json:"model,omitempty" maxLength:"120"`
 }
 
 // ProductRef names a product that references a matched platform.

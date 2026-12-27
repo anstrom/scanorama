@@ -17,28 +17,31 @@ import (
 
 var productConfirmationColumns = []string{
 	"product_confirmation_status", "product_confirmation_id",
-	"product_confirmation_reason", "product_confirmed_at",
+	"product_confirmation_model", "product_confirmation_reason", "product_confirmed_at",
 }
 
 func TestGetHostProductConfirmation(t *testing.T) {
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name string
-		row  []any
+		row  [5]any
 		want *HostProductConfirmation
 	}{
-		{"confirmed", []any{"confirmed", "wiim-pro", "the box says so", at},
+		{"confirmed with model", [5]any{"confirmed", "devialet", "Phantom 108 dB", "the box says so", at},
+			&HostProductConfirmation{Status: ProductConfirmed, ProductID: "devialet", Model: "Phantom 108 dB",
+				Reason: "the box says so", ConfirmedAt: at}},
+		{"confirmed without model", [5]any{"confirmed", "wiim-pro", nil, "the box says so", at},
 			&HostProductConfirmation{Status: ProductConfirmed, ProductID: "wiim-pro",
 				Reason: "the box says so", ConfirmedAt: at}},
-		{"none without reason", []any{"none", nil, nil, at},
+		{"none without reason", [5]any{"none", nil, nil, nil, at},
 			&HostProductConfirmation{Status: ProductNone, ConfirmedAt: at}},
-		{"unset", []any{nil, nil, nil, nil}, nil},
+		{"unset", [5]any{}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database, mock := newMockDB(t)
 			id := uuid.New()
 			row := sqlmock.NewRows(productConfirmationColumns).
-				AddRow(tc.row[0], tc.row[1], tc.row[2], tc.row[3])
+				AddRow(tc.row[0], tc.row[1], tc.row[2], tc.row[3], tc.row[4])
 			mock.ExpectQuery(`SELECT product_confirmation_status`).WithArgs(id).WillReturnRows(row)
 
 			got, err := NewHostRepository(database).GetHostProductConfirmation(context.Background(), id)
@@ -77,14 +80,15 @@ func TestSetHostProductConfirmation(t *testing.T) {
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	mock.ExpectQuery(`UPDATE hosts\s+SET product_confirmation_status = \$2,.*`+
 		`product_confirmed_at = NOW\(\)\s+WHERE id = \$1\s+RETURNING product_confirmed_at`).
-		WithArgs(id, "confirmed", "wiim-pro", "label on the back").
+		WithArgs(id, "confirmed", "devialet", "label on the back", "Phantom 108 dB").
 		WillReturnRows(sqlmock.NewRows([]string{"product_confirmed_at"}).AddRow(at))
 
 	got, err := NewHostRepository(database).SetHostProductConfirmation(context.Background(), id,
-		HostProductConfirmation{Status: ProductConfirmed, ProductID: "wiim-pro", Reason: "label on the back"})
+		HostProductConfirmation{Status: ProductConfirmed, ProductID: "devialet",
+			Model: "Phantom 108 dB", Reason: "label on the back"})
 	require.NoError(t, err)
-	assert.Equal(t, &HostProductConfirmation{Status: ProductConfirmed, ProductID: "wiim-pro",
-		Reason: "label on the back", ConfirmedAt: at}, got)
+	assert.Equal(t, &HostProductConfirmation{Status: ProductConfirmed, ProductID: "devialet",
+		Model: "Phantom 108 dB", Reason: "label on the back", ConfirmedAt: at}, got)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

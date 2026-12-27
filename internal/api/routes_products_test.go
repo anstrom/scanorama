@@ -1,9 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +15,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/auth"
 )
 
 func TestProductsRouteIsolation(t *testing.T) {
@@ -69,12 +73,13 @@ func TestProductsRouteReportsRejectedRules(t *testing.T) {
 func TestHostProductRoutes(t *testing.T) {
 	id := uuid.New()
 	path := "/api/v1/hosts/" + id.String() + "/product"
-	body := map[string]any{"status": "none"}
+	body := map[string]any{"status": "confirmed", "product_id": "devialet", "model": "Phantom 108 dB"}
 	srv, _, mock := privateCatalogRouteServer(t, false, false)
-	mock.ExpectQuery(`UPDATE hosts`).WithArgs(id, "none", "", "").
+	mock.ExpectQuery(`UPDATE hosts`).WithArgs(id, "confirmed", "devialet", "", "Phantom 108 dB").
 		WillReturnRows(sqlmock.NewRows([]string{"product_confirmed_at"}).AddRow(time.Now()))
 	saved := catalogRouteRequest(t, srv, http.MethodPut, path, "", body)
 	assert.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
+	assert.Contains(t, saved.Body.String(), `"model":"Phantom 108 dB"`)
 	mock.ExpectExec(`SET product_confirmation_status = NULL`).WithArgs(id).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	cleared := catalogRouteRequest(t, srv, http.MethodDelete, path, "", nil)
@@ -87,4 +92,42 @@ func TestHostProductRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, denied.Code, method)
 	}
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHostProductRouteSessionPermissions(t *testing.T) {
+	const issuer = "https://idp.example/tenant"
+	const token = "product-test-session"
+	id := uuid.New()
+	path := "/api/v1/hosts/" + id.String() + "/product"
+	body := []byte(`{"status":"confirmed","product_id":"devialet","model":"Phantom 108 dB"}`)
+	srv, _, mock := privateCatalogRouteServer(t, true, false)
+	srv.authenticator.WithOIDCIssuer(issuer)
+	for _, tc := range []struct {
+		role   string
+		status int
+	}{
+		{auth.RoleReadonly, http.StatusForbidden},
+		{auth.RoleOperator, http.StatusForbidden},
+		{auth.RoleAdmin, http.StatusOK},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			now := time.Now()
+			mock.ExpectQuery(`FROM ui_sessions`).WithArgs(sqlmock.AnyArg(), auth.HashToken(token)).
+				WillReturnRows(sqlmock.NewRows([]string{"id", "api_key_id", "name", "config_key_hash", "oidc_issuer",
+					"oidc_subject", "display_name", "preferred_username", "role", "created_at", "expires_at"}).
+					AddRow(uuid.NewString(), nil, nil, nil, issuer, "test-user", "Test User", nil,
+						tc.role, now, now.Add(time.Hour)))
+			if tc.role == auth.RoleAdmin {
+				mock.ExpectQuery(`UPDATE hosts`).WithArgs(id, "confirmed", "devialet", "", "Phantom 108 dB").
+					WillReturnRows(sqlmock.NewRows([]string{"product_confirmed_at"}).AddRow(now))
+			}
+			req := httptest.NewRequest(http.MethodPut, path, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+			rec := httptest.NewRecorder()
+			srv.GetRouter().ServeHTTP(rec, req)
+			assert.Equal(t, tc.status, rec.Code, rec.Body.String())
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
