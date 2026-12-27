@@ -24,7 +24,6 @@ func TestStoreHostResults_LeavesDiscoveryCount(t *testing.T) {
 	}
 	ctx := context.Background()
 	const ip = "10.48.71.1"
-	cleanupHost(t, database, ip)
 	jobID := uuid.New()
 	createScanJobForTest(t, ctx, database, jobID, ip+"/32")
 
@@ -72,7 +71,6 @@ func TestStoreHostResults_OSDetectedAt(t *testing.T) {
 	}
 	ctx := context.Background()
 	const ip = "10.48.71.2"
-	cleanupHost(t, database, ip)
 	jobID := uuid.New()
 	createScanJobForTest(t, ctx, database, jobID, ip+"/32")
 	hostRepo := db.NewHostRepository(database)

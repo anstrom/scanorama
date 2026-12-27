@@ -23,8 +23,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// setupScratchScanDB isolates tests that reuse addresses across packages.
-func setupScratchScanDB(t *testing.T) *db.DB {
+// setupTestDB gives each test a private database. Scans discover networks by
+// address and may create jobs without results or network links, so deleting
+// fixtures by address can both miss jobs and remove another run's data.
+func setupTestDB(t *testing.T) *db.DB {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("Skipping database integration test in short mode")
@@ -37,35 +39,13 @@ func setupScratchScanDB(t *testing.T) *db.DB {
 	}
 	t.Cleanup(func() { _ = admin.Close() })
 
-	cfg.Database = fmt.Sprintf("scanorama_test_scan_%d", time.Now().UnixNano())
+	cfg.Database = "scanorama_test_scan_" + uuid.NewString()
 	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(cfg.Database)); err != nil {
-		t.Skipf("Could not create a scratch database: %v", err)
+		t.Fatalf("Could not create a scratch database: %v", err)
 	}
-	t.Cleanup(func() { helpers.DropScratchDatabase(admin, cfg.Database, t.Logf) })
+	t.Cleanup(func() { helpers.DropScratchDatabase(admin, cfg.Database, t.Errorf) })
 	database, err := db.ConnectAndMigrate(ctx, &cfg)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = database.Close() })
-	return database
-}
-
-// setupTestDB creates a test database connection for integration tests.
-func setupTestDB(t *testing.T) *db.DB {
-	t.Helper()
-
-	if testing.Short() {
-		t.Skip("Skipping database integration test in short mode")
-	}
-
-	cfg := getTestDatabaseConfig()
-
-	database, err := db.ConnectAndMigrate(context.Background(), &cfg)
-	if err != nil {
-		t.Skipf("Could not connect to test database (%s:%d/%s): %v",
-			cfg.Host, cfg.Port, cfg.Database, err)
-		return nil
-	}
-	// A t.Cleanup, not a defer in each test: cleanups run last-in first-out,
-	// so the row deletes that helpers register still have an open connection.
 	t.Cleanup(func() { _ = database.Close() })
 	return database
 }
@@ -113,7 +93,6 @@ func TestStoreScanResults_SuccessfulStorage(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	cleanupHost(t, database, "10.48.0.100")
 
 	// Create a scan configuration
 	config := &ScanConfig{
@@ -180,9 +159,6 @@ func TestStoreScanResults_MultipleHosts(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	cleanupHost(t, database, "10.48.1.1")
-	cleanupHost(t, database, "10.48.1.2")
-	cleanupHost(t, database, "10.48.1.3")
 
 	config := &ScanConfig{
 		Targets:  []string{"10.48.1.1", "10.48.1.2", "10.48.1.3"},
@@ -292,10 +268,6 @@ func TestAdhocScan_AttachesToContainingNetwork(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	// Prophylactic cleanup: remove any leftover rows from a prior failed run so
-	// the unique constraints networks_name_key / networks_cidr_key don't collide.
-	cleanupNetworksByName(t, database, "lab")
-	cleanupNetworksByCIDR(t, database, "10.0.0.0/24")
 	want := uuid.New()
 	_, err := database.ExecContext(ctx, `
 		INSERT INTO networks (id, name, cidr, scan_ports, scan_type,
@@ -303,10 +275,6 @@ func TestAdhocScan_AttachesToContainingNetwork(t *testing.T) {
 		VALUES ($1, 'lab', '10.0.0.0/24', '22,80', 'connect', true, true, 'tcp')
 	`, want)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, _ = database.ExecContext(context.Background(),
-			`DELETE FROM networks WHERE id = $1`, want)
-	})
 
 	got, err := findContainingNetwork(ctx, database, "10.0.0.5")
 	require.NoError(t, err)
@@ -322,12 +290,6 @@ func TestAdhocScan_LongestPrefixWins(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	// Prophylactic cleanup: remove any leftover rows from a prior failed run so
-	// the unique constraints networks_name_key / networks_cidr_key don't collide.
-	cleanupNetworksByName(t, database, "corp")
-	cleanupNetworksByName(t, database, "dmz")
-	cleanupNetworksByCIDR(t, database, "10.0.0.0/16")
-	cleanupNetworksByCIDR(t, database, "10.0.0.0/24")
 	slash16 := uuid.New()
 	slash24 := uuid.New()
 	_, err := database.ExecContext(ctx, `
@@ -338,10 +300,6 @@ func TestAdhocScan_LongestPrefixWins(t *testing.T) {
 		  ($2, 'dmz',  '10.0.0.0/24', '22,80', 'connect', true, true, 'tcp')
 	`, slash16, slash24)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, _ = database.ExecContext(context.Background(),
-			`DELETE FROM networks WHERE id IN ($1, $2)`, slash16, slash24)
-	})
 
 	got, err := findContainingNetwork(ctx, database, "10.0.0.5")
 	require.NoError(t, err)
@@ -370,7 +328,6 @@ func TestStoreHostResults_HostWithNoPorts(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	cleanupHost(t, database, "10.48.3.1")
 	jobID := uuid.New()
 
 	hosts := []Host{
@@ -400,7 +357,6 @@ func TestGetOrCreateHostSafely_NewHost(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	cleanupHost(t, database, "10.48.4.42")
 	hostRepo := db.NewHostRepository(database)
 
 	ipAddr := db.IPAddr{IP: net.ParseIP("10.48.4.42")}
@@ -422,8 +378,6 @@ func TestGetOrCreateHostSafely_ExistingHost(t *testing.T) {
 
 	ctx := context.Background()
 	hostRepo := db.NewHostRepository(database)
-
-	cleanupHost(t, database, "10.48.2.1")
 
 	// Create initial host
 	ipAddr := db.IPAddr{IP: net.ParseIP("10.48.2.1")}
@@ -449,7 +403,6 @@ func TestPersistOSData_KeepsHostnameChangedSinceUpsert(t *testing.T) {
 	ctx := context.Background()
 	hostRepo := db.NewHostRepository(database)
 	const ip = "2001:db8:1915::20"
-	cleanupHost(t, database, ip)
 
 	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
 	scanned := &Host{Address: ip, Status: "up", Hostname: "ptr.example.com", hostnameFromPTR: true}
@@ -497,7 +450,6 @@ func TestPersistOSData_KeepsMACChangedSinceUpsert(t *testing.T) {
 		macA = "bc:24:11:00:20:0a"
 		macB = "fc:ff:ff:00:20:0b"
 	)
-	cleanupHost(t, database, ip)
 
 	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
 	created, err := hostRepo.UpsertForScan(ctx, ipAddr, db.HostStatusUp, "", "", time.Time{})
@@ -544,7 +496,6 @@ func TestStoreHostResults_NewOSReplacesPreviousOne(t *testing.T) {
 	}
 	ctx := context.Background()
 	const ip = "10.48.2.21"
-	cleanupHost(t, database, ip)
 	jobID := uuid.New()
 	createScanJobForTest(t, ctx, database, jobID, ip+"/32")
 
@@ -616,10 +567,6 @@ func TestStoreHostResults_NewOSReplacesPreviousOne(t *testing.T) {
 func createScanJobForTest(t *testing.T, ctx context.Context, database *db.DB, scanID uuid.UUID, network string) {
 	t.Helper()
 
-	// The CIDR is unique, so a network an interrupted run left behind would
-	// block the insert. Its scan jobs stay, unlinked.
-	cleanupNetworksByCIDR(t, database, network)
-
 	networkID := uuid.New()
 	_, err := database.ExecContext(ctx, `
 		INSERT INTO networks
@@ -638,48 +585,6 @@ func createScanJobForTest(t *testing.T, ctx context.Context, database *db.DB, sc
 	require.NoError(t, err, "pre-create scan_job row for test")
 }
 
-// The scanning tests use host IPs in 10.48.0.0/16, which no other package's
-// tests use: cleanupHost deletes by IP while the packages run in parallel.
-
-// deleteNowAndAfter runs the deletes before the test, to clear what an
-// interrupted earlier run left behind, and again after it, in order.
-func deleteNowAndAfter(t *testing.T, database *db.DB, arg any, queries ...string) {
-	t.Helper()
-	run := func() {
-		for _, query := range queries {
-			_, _ = database.ExecContext(context.Background(), query, arg)
-		}
-	}
-	run()
-	t.Cleanup(run)
-}
-
-// cleanupHost removes a host row by IP address before and after the test,
-// together with the scan jobs that reported it. Deleting the host alone
-// would leave those jobs behind without results.
-func cleanupHost(t *testing.T, database *db.DB, ip string) {
-	t.Helper()
-	deleteNowAndAfter(t, database, ip,
-		`DELETE FROM scan_jobs WHERE id IN (
-			SELECT ps.job_id FROM port_scans ps JOIN hosts h ON h.id = ps.host_id
-			WHERE h.ip_address = $1::inet)`,
-		`DELETE FROM hosts WHERE ip_address = $1::inet`)
-}
-
-// cleanupNetworksByName removes network rows with the given name before and
-// after the test.
-func cleanupNetworksByName(t *testing.T, database *db.DB, name string) {
-	t.Helper()
-	deleteNowAndAfter(t, database, name, `DELETE FROM networks WHERE name = $1`)
-}
-
-// cleanupNetworksByCIDR removes network rows with the given CIDR before and
-// after the test.
-func cleanupNetworksByCIDR(t *testing.T, database *db.DB, cidr string) {
-	t.Helper()
-	deleteNowAndAfter(t, database, cidr, `DELETE FROM networks WHERE cidr = $1::cidr`)
-}
-
 func TestStoreScanResults_ScanIDRoundTrip(t *testing.T) {
 	database := setupTestDB(t)
 	if database == nil {
@@ -691,7 +596,6 @@ func TestStoreScanResults_ScanIDRoundTrip(t *testing.T) {
 	// Use a fixed scan ID — this simulates the UUID the API exposes to the client.
 	scanID := uuid.New()
 
-	cleanupHost(t, database, "10.48.42.1")
 	// Pre-create the scan_job row exactly as CreateScan/StartScan would, so
 	// storeScanResults (which now UPDATEs rather than INSERTs when a scanID is
 	// supplied) finds the row it expects.
@@ -755,7 +659,6 @@ func TestStoreScanResults_ExistingJobUpdatesStats(t *testing.T) {
 	ctx := context.Background()
 	scanID := uuid.New()
 
-	cleanupHost(t, database, "10.48.45.1")
 	createScanJobForTest(t, ctx, database, scanID, "10.48.45.1/32")
 
 	config := &ScanConfig{
@@ -823,7 +726,6 @@ func TestStoreScanResults_UpdatePath_DoesNotDuplicateJob(t *testing.T) {
 	ctx := context.Background()
 	scanID := uuid.New()
 
-	cleanupHost(t, database, "10.48.46.1")
 	createScanJobForTest(t, ctx, database, scanID, "10.48.46.1/32")
 
 	config := &ScanConfig{
@@ -865,7 +767,6 @@ func TestStoreScanResults_NilScanID_GeneratesFreshUUID(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	cleanupHost(t, database, "10.48.43.1")
 
 	config := &ScanConfig{
 		Targets:  []string{"10.48.43.1"},
@@ -875,9 +776,7 @@ func TestStoreScanResults_NilScanID_GeneratesFreshUUID(t *testing.T) {
 	}
 
 	result := &ScanResult{
-		// Backdated: a cleanup in another package's tests deletes the jobs
-		// created while its own test runs.
-		StartTime: time.Now().Add(-5 * time.Minute),
+		StartTime: time.Now(),
 		Duration:  2 * time.Second,
 		Stats:     HostStats{Up: 1, Down: 0, Total: 1},
 		Hosts: []Host{
@@ -913,7 +812,6 @@ func TestStoreScanResults_OSFieldsPersisted(t *testing.T) {
 	ctx := context.Background()
 	scanID := uuid.New()
 
-	cleanupHost(t, database, "10.48.44.1")
 	// Pre-create the scan_job row so the UPDATE path in storeScanResults finds it.
 	createScanJobForTest(t, ctx, database, scanID, "10.48.44.1/32")
 
@@ -1009,13 +907,9 @@ func TestAdhocScan_NestedNetworkUsesScheduledNetwork(t *testing.T) {
 	if database == nil {
 		return
 	}
-	// A cleanup, not a defer: the network cleanups below must run first.
-	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
 	addNetwork := func(name, cidr string) uuid.UUID {
-		cleanupNetworksByName(t, database, name)
-		cleanupNetworksByCIDR(t, database, cidr)
 		id := uuid.New()
 		_, err := database.ExecContext(ctx, `
 			INSERT INTO networks (id, name, cidr, scan_ports, scan_type,
@@ -1023,9 +917,6 @@ func TestAdhocScan_NestedNetworkUsesScheduledNetwork(t *testing.T) {
 			VALUES ($1, $2, $3, '22', 'connect', true, true, 'tcp')
 		`, id, name, cidr)
 		require.NoError(t, err)
-		t.Cleanup(func() {
-			_, _ = database.ExecContext(context.Background(), `DELETE FROM networks WHERE id = $1`, id)
-		})
 		return id
 	}
 	scheduled := addNetwork("sched-outer-1298", "192.0.2.0/24")
@@ -1083,7 +974,6 @@ func TestStoreScanResults_CallsPostScanHookAfterEnrichment(t *testing.T) {
 
 	ctx := context.Background()
 	const ip = "10.48.46.1"
-	cleanupHost(t, database, ip)
 
 	calls := make(chan []uuid.UUID, 16)
 	SetPostScanHook(func(_ *db.DB, hostIDs []uuid.UUID) {

@@ -29,9 +29,8 @@ import (
 const failureRecordIP = "203.0.113.201"
 
 // scheduledTestConfig is a scan config as the scheduler builds one: it has no
-// ScanID, and a name and source of its own. The name is unique, and the scan
-// jobs stored under it are deleted after the test.
-func scheduledTestConfig(t *testing.T, database *db.DB) *ScanConfig {
+// ScanID, and a name and source of its own. The name is unique.
+func scheduledTestConfig(t *testing.T) *ScanConfig {
 	t.Helper()
 	config := &ScanConfig{
 		Name:     "failure-record-" + uuid.NewString() + ": " + failureRecordIP,
@@ -40,7 +39,6 @@ func scheduledTestConfig(t *testing.T, database *db.DB) *ScanConfig {
 		ScanType: scanTypeConnect,
 		Source:   db.ScanSourceScheduled,
 	}
-	deleteNowAndAfter(t, database, config.Name, `DELETE FROM scan_jobs WHERE execution_details->>'name' = $1`)
 	return config
 }
 
@@ -49,7 +47,6 @@ func scheduledTestConfig(t *testing.T, database *db.DB) *ScanConfig {
 func addScheduledNetwork(t *testing.T, database *db.DB) uuid.UUID {
 	t.Helper()
 	const cidr = "203.0.113.200/29"
-	cleanupNetworksByCIDR(t, database, cidr)
 	id := uuid.New()
 	_, err := database.ExecContext(t.Context(), `
 		INSERT INTO networks (id, name, cidr, discovery_method, is_active, scan_enabled)
@@ -152,7 +149,7 @@ func requireOneFailedJob(t *testing.T, database *db.DB, name, message string) db
 func TestRunScanWithContext_FailedScheduledScanIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
 	ctx := t.Context()
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	networkID := addScheduledNetwork(t, database)
 	config.NetworkID = &networkID
 	nmapErr := stderrors.New("nmap exited with status 2")
@@ -183,7 +180,7 @@ func TestRunScanWithContext_FailedScheduledScanIsRecorded(t *testing.T) {
 // fails before nmap starts.
 func TestRunScanWithContext_InvalidScheduledScanIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	config.Ports = "70000"
 
 	_, scanErr := RunScanWithContext(t.Context(), config, database)
@@ -198,7 +195,7 @@ func TestRunScanWithContext_InvalidScheduledScanIsRecorded(t *testing.T) {
 // but scanned nothing. The record names the target once.
 func TestRunScanWithContext_RejectedScheduledScanIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	config.Targets = []string{"2001:db8::1"}
 	installFakeNmap(t, `echo '2001:db8::1 looks like an IPv6 target specification -- you have to use the -6 option.' >&2
 echo '<nmaprun><runstats><finished exit="success"/><hosts up="0" down="0" total="0"/></runstats></nmaprun>'
@@ -229,7 +226,7 @@ func TestRunScanWithContext_StoppedScheduledScanIsRecorded(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			config := scheduledTestConfig(t, database)
+			config := scheduledTestConfig(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			stop := cancel
@@ -250,7 +247,7 @@ func TestRunScanWithContext_StoppedScheduledScanIsRecorded(t *testing.T) {
 // that lands while the scan job for the results is being created.
 func TestRunScanWithContext_ScanCancelledWhileStoringIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	networkID := addScheduledNetwork(t, database)
 	config.NetworkID = &networkID
 	installFakeRun(t, &nmap.Run{}, nil, nil)
@@ -274,7 +271,7 @@ func TestRunScanWithContext_ScanCancelledWhileStoringIsRecorded(t *testing.T) {
 // containing the target, fails.
 func TestRunScanWithContext_StorageFailureBeforeJobIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	config.Targets = []string{"not/a-network"}
 	installFakeRun(t, &nmap.Run{}, nil, nil)
 
@@ -326,7 +323,7 @@ func TestRunScanWithContext_FailureRecordReusesJobID(t *testing.T) {
 // that fails validation because it has no target.
 func TestRunScanWithContext_ScheduledScanWithoutTargetsIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	config.Targets = nil
 
 	_, scanErr := RunScanWithContext(t.Context(), config, database)
@@ -345,7 +342,7 @@ func TestRunScanWithContext_ScheduledScanWithoutTargetsIsRecorded(t *testing.T) 
 // did not run because every target is excluded.
 func TestRunScanWithContext_ExcludedScheduledScanIsNotRecorded(t *testing.T) {
 	database := setupTestDB(t)
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	config.Exclusions = []string{failureRecordIP}
 	ranMarker := guardNmap(t)
 
@@ -362,10 +359,9 @@ func TestRunScanWithContext_ExcludedScheduledScanIsNotRecorded(t *testing.T) {
 func TestRunScanWithContext_FailedAPIScanGetsNoSecondRecord(t *testing.T) {
 	database := setupTestDB(t)
 	ctx := t.Context()
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	startedAt := time.Now()
 	job := &db.ScanJob{ID: uuid.New(), Status: db.ScanJobStatusRunning, StartedAt: &startedAt}
-	deleteNowAndAfter(t, database, job.ID, `DELETE FROM scan_jobs WHERE id = $1`)
 	require.NoError(t, db.NewScanJobRepository(database).Create(ctx, job))
 	config.ScanID = &job.ID
 	installFakeRun(t, nil, stderrors.New("nmap exited with status 2"), nil)
@@ -429,7 +425,7 @@ func TestRunScanWithContext_FailureRecordNotWritten(t *testing.T) {
 // queue worker, and with it a shutdown.
 func TestRunScanWithContext_FailureRecordTimesOut(t *testing.T) {
 	database := setupTestDB(t)
-	config := scheduledTestConfig(t, database)
+	config := scheduledTestConfig(t)
 	networkID := addScheduledNetwork(t, database)
 	config.NetworkID = &networkID
 	installFakeRun(t, nil, stderrors.New("nmap exited with status 2"), nil)

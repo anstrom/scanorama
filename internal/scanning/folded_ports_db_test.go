@@ -18,7 +18,6 @@ func TestStoreScanResults_FoldedPortsReplaceOpenState(t *testing.T) {
 	database := setupTestDB(t)
 	ctx := context.Background()
 	const address = "10.48.0.140"
-	cleanupHost(t, database, address)
 
 	const report = `<nmaprun><host><status state="up" reason="syn-ack"/>
 <address addr="%s" addrtype="ipv4"/><ports>%s

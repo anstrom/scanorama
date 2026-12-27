@@ -32,7 +32,6 @@ func TestStoreHostResults_RecordsPortScan(t *testing.T) {
 		{"nmap gave up before any port", "10.48.72.2", 0, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cleanupHost(t, database, tt.ip)
 			jobID := uuid.New()
 			createScanJobForTest(t, ctx, database, jobID, tt.ip+"/32")
 
