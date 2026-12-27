@@ -282,6 +282,13 @@ func TestHostTagLimits_CheckedAfterWaiting(t *testing.T) {
 			assert.Equal(t, during, storedHostTags(t, database, id))
 		}
 	}
+	source := createTaggedHost(t, database, "198.51.100.229", "new")
+	merge := func(target uuid.UUID, _ []string) error {
+		_, err := NewHostRepository(database).MergeHosts(ctx, target, source)
+		return err
+	}
+	t.Run("merge", run(merge, full[1:], full, nil))
+	assert.Equal(t, []string{"new"}, storedHostTags(t, database, source))
 	for name, write := range add {
 		t.Run(name, run(write, full[1:], full, []string{"new"}))
 	}
@@ -289,4 +296,39 @@ func TestHostTagLimits_CheckedAfterWaiting(t *testing.T) {
 	for name, write := range replace {
 		t.Run(name, run(write, over, over[2:], over[1:]))
 	}
+}
+
+func TestHostTagLimits_Merge(t *testing.T) {
+	f := newDuplicateFixture(t)
+	ctx := t.Context()
+	target := f.discover(dupIP1, "")
+	f.sight(dupIP1, "")
+	source := f.discover(dupIP2, "")
+	all := numberedTags(120)
+	storeHostTags(t, f.database, target, all[:60])
+	storeHostTags(t, f.database, source, all[60:])
+	f.sight(dupIP2, "")
+	f.assertPair(target, source, "name")
+
+	history, err := f.hosts.GetHostIPHistory(ctx, source)
+	require.NoError(t, err)
+	require.NotEmpty(t, history)
+	_, err = f.hosts.MergeHosts(ctx, target, source)
+	requireTagsRefused(t, err, "the host would have 120, maximum is 100")
+	assert.Equal(t, all[:60], storedHostTags(t, f.database, target))
+	assert.Equal(t, all[60:], storedHostTags(t, f.database, source))
+	after, err := f.hosts.GetHostIPHistory(ctx, source)
+	require.NoError(t, err)
+	assert.Equal(t, history, after)
+	f.assertPair(target, source, "name")
+
+	storeHostTags(t, f.database, source, []string{strings.Repeat("x", MaxHostTagLength+1)})
+	_, err = f.hosts.MergeHosts(ctx, target, source)
+	requireTagsRefused(t, err, "maximum length")
+
+	// At the limit after folding case, trimming and removing overlap.
+	storeHostTags(t, f.database, source, append([]string{" TAG000 ", " "}, all[40:100]...))
+	_, err = f.hosts.MergeHosts(ctx, target, source)
+	require.NoError(t, err)
+	assert.Equal(t, all[:100], storedHostTags(t, f.database, target))
 }
