@@ -135,7 +135,7 @@ func (s *Server) setupRoutes() {
 
 	s.setupSmartScanRoutes(api, smartScanHandler)
 	s.setupScanRoutes(api, scanHandler.WithHostNames(d.hostNames))
-	s.setupHostRoutes(api, hostHandler)
+	s.setupHostRoutes(api, hostHandler.WithSmartScanQueuer(smartScanSvc))
 	s.setupTagRoutes(api, hostHandler)
 	s.setupGroupRoutes(api, groupHandler)
 	s.setupDeviceRoutes(api, deviceHandler)
@@ -312,6 +312,7 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 		services.NewContributionService(s.deps.hostRepo, s.deps.bannerRepo), s.authenticator.Enabled())).Methods("POST")
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
 	api.HandleFunc("/hosts/export", h.ExportHosts).Methods("GET")
+	api.HandleFunc("/smart-scan/trigger-filtered", h.TriggerFilteredSmartScan).Methods("POST")
 	api.HandleFunc("/hosts/coverage", h.GetHostCoverage).Methods("GET")
 	api.HandleFunc("/hosts/coverage/details", h.GetHostCoverageDetails).Methods("GET")
 	api.HandleFunc("/hosts", h.ListHosts).Methods("GET")

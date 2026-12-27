@@ -86,6 +86,9 @@ type BatchFilter struct {
 	Source            string      // db.ScanSourceAPI / ScanSourceScheduled; defaults to ScanSourceAPI
 	ScoreThreshold    int         // 0 = no filter; >0 = only hosts with knowledge_score < threshold
 	MaxStalenessHours int         // 0 = no filter; >0 = only hosts not seen within N hours
+	// Selected makes the batch exactly HostIDs: an empty list queues nothing,
+	// and a Stage runs on each of them, not only where it is the next gap.
+	Selected bool
 }
 
 // ProfileRecommendation suggests a scan profile for a group of hosts sharing
@@ -110,8 +113,13 @@ type BatchResult struct {
 	Vacated int `json:"vacated"`
 	// InFlight counts the skipped hosts whose stage already has a scan
 	// pending or running.
-	InFlight int                `json:"in_flight"`
-	Details  []BatchDetailEntry `json:"details"`
+	InFlight int `json:"in_flight"`
+	// Unavailable counts the skipped hosts that are not up or are ignored by
+	// scanning. A batch over a network or OS family never considers them.
+	Unavailable int `json:"unavailable"`
+	// Failed counts the skipped hosts whose scan could not be queued.
+	Failed  int                `json:"failed"`
+	Details []BatchDetailEntry `json:"details"`
 }
 
 // BatchDetailEntry records what happened for a single host in a batch.
@@ -501,13 +509,9 @@ func (s *SmartScanService) evaluateHost(
 	case identify && !s.stageTriedRecently(ctx, host, stageDeviceIdentification):
 		return s.stageDeviceIdentification(ctx), nil
 	case time.Since(host.LastSeen) > staleThreshold:
-		ports := portListStr(ctx, s.portListResolver, stageRefresh, host, refreshPorts)
-		return &ScanStage{
-			Stage:    stageRefresh,
-			ScanType: scanTypeConnect,
-			Ports:    ports,
-			Reason:   fmt.Sprintf("last seen %s ago — refreshing scan", time.Since(host.LastSeen).Round(time.Hour)),
-		}, nil
+		refresh := s.stageRefresh(ctx, host)
+		refresh.Reason = fmt.Sprintf("last seen %s ago — refreshing scan", time.Since(host.LastSeen).Round(time.Hour))
+		return refresh, nil
 	default:
 		return &ScanStage{Stage: stageSkip, Reason: "host knowledge is sufficient"}, nil
 	}
@@ -741,6 +745,15 @@ func (s *SmartScanService) stageOSDetection(ctx context.Context, host *db.Host) 
 	}
 }
 
+// stageRefresh returns a ScanStage that scans the common ports again.
+func (s *SmartScanService) stageRefresh(ctx context.Context, host *db.Host) *ScanStage {
+	return &ScanStage{
+		Stage:    stageRefresh,
+		ScanType: scanTypeConnect,
+		Ports:    portListStr(ctx, s.portListResolver, stageRefresh, host, refreshPorts),
+	}
+}
+
 // portListStr calls the resolver and returns the result, or fallback on nil
 // resolver or empty result.
 func portListStr(ctx context.Context, r portListResolverIface, stage string, host *db.Host, fallback string) string {
@@ -877,6 +890,9 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	}
 
 	result := &BatchResult{Details: []BatchDetailEntry{}}
+	if filter.Selected && len(filter.HostIDs) == 0 {
+		return result, nil
+	}
 	hosts, err := s.resolveHosts(ctx, filter, result)
 	if err != nil {
 		return nil, err
@@ -896,6 +912,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			s.logger.Warn("Failed to evaluate host for batch smart scan",
 				"host_id", host.ID, "error", err)
 			result.Skipped++
+			result.Failed++
 			continue
 		}
 		if stage.Stage == stageSkip {
@@ -916,6 +933,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			result.InFlight++
 		default:
 			result.Skipped++
+			result.Failed++
 		}
 		result.Details = append(result.Details, entry)
 	}
@@ -937,6 +955,9 @@ func (r *BatchResult) addSkip(host *db.Host, stage *ScanStage) {
 		r.Excluded++
 	case stage.Reason == reasonHostVacated:
 		r.Vacated++
+	case stage.Reason == reasonHostNotUp || stage.Reason == reasonHostIgnored:
+		r.Unavailable++
+		return
 	default:
 		return
 	}
@@ -980,6 +1001,18 @@ func (s *SmartScanService) evaluateBatchHost(
 	}
 	if filter.ExcludeSlow && host.SlowScan {
 		return &ScanStage{Stage: stageSkip, Reason: reasonSlowSkip}, nil
+	}
+	// The user picked these hosts, so no query has left out the ones that are
+	// not up. Every stage skips them, "the next step" included.
+	if filter.Selected && host.Status != db.HostStatusUp {
+		reason := skipReason(host, excluded)
+		if reason == "" {
+			reason = reasonHostNotUp
+		}
+		return &ScanStage{Stage: stageSkip, Reason: reason}, nil
+	}
+	if filter.Selected && filter.Stage != "" {
+		return s.evaluateSelectedStage(ctx, host, excluded, filter.Stage), nil
 	}
 	if filter.Stage == stageDeviceIdentification {
 		return s.evaluateDeviceIdentification(ctx, host, excluded), nil
@@ -1245,7 +1278,9 @@ func (s *SmartScanService) resolveHosts(
 		for _, id := range filter.HostIDs {
 			h, err := s.hostRepo.GetHost(ctx, id)
 			if err != nil {
-				s.logger.Warn("Host not found in batch", "host_id", id)
+				s.logger.Warn("Could not load host for batch", "host_id", id, "error", err)
+				result.Skipped++
+				result.Failed++
 				continue
 			}
 			hosts = append(hosts, h)

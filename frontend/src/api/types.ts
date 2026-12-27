@@ -2996,6 +2996,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/smart-scan/trigger-filtered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Smart scan selected or filtered hosts
+         * @description Queues one smart scan for each listed host, or, with all_matching, for every host the
+         *     query parameters match. Never more than the hosts selected: none matching queues nothing.
+         *     Returns 400 when more than 500 hosts match.
+         */
+        post: operations["triggerSmartScanFiltered"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stats/summary": {
         parameters: {
             query?: never;
@@ -5398,6 +5420,19 @@ export interface components {
              */
             stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "device_identification" | "full_tcp" | "refresh";
         };
+        "handlers.triggerFilteredRequest": {
+            /** @description AllMatching selects every host the query parameters match, at most 500. */
+            all_matching?: boolean;
+            /** @description HostIDs lists the hosts, at most 500. Leave it out with all_matching. */
+            host_ids?: string[];
+            /**
+             * @description Stage is run on every one of the hosts that is up and may be scanned;
+             *     device_identification only on those whose type is unknown or uncertain.
+             *     Empty runs for each host the stage it needs next, if any.
+             * @enum {string}
+             */
+            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "device_identification" | "refresh";
+        };
         "handlers.triggerHostResponse": {
             host_id?: string;
             message?: string;
@@ -5559,6 +5594,8 @@ export interface components {
             details?: components["schemas"]["services.BatchDetailEntry"][];
             /** @description Excluded counts the skipped hosts covered by an exclusion. */
             excluded?: number;
+            /** @description Failed counts the skipped hosts whose scan could not be queued. */
+            failed?: number;
             /**
              * @description InFlight counts the skipped hosts whose stage already has a scan
              *     pending or running.
@@ -5566,6 +5603,11 @@ export interface components {
             in_flight?: number;
             queued?: number;
             skipped?: number;
+            /**
+             * @description Unavailable counts the skipped hosts that are not up or are ignored by
+             *     scanning. A batch over a network or OS family never considers them.
+             */
+            unavailable?: number;
             /** @description Vacated counts the skipped hosts whose address another host holds. */
             vacated?: number;
         };
@@ -14650,6 +14692,90 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["handlers.triggerBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.BatchResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    triggerSmartScanFiltered: {
+        parameters: {
+            query?: {
+                /** @description With all_matching: filter by status */
+                status?: "up" | "down" | "unknown" | "gone";
+                /** @description With all_matching: filter by device type */
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: filter by device type source */
+                device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
+                /** @description With all_matching: inferred hosts at or below this confidence */
+                max_confidence?: number;
+                /** @description With all_matching: filter by OS family */
+                os?: string;
+                /** @description With all_matching: filter by IP address or CIDR range */
+                network?: string;
+                /** @description With all_matching: filter by vendor */
+                vendor?: string;
+                /** @description With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases) */
+                search?: string;
+                /** @description With all_matching: select slow hosts among the targets of a stored scan */
+                slow_scan_id?: string;
+                /** @description With all_matching: select slow hosts among these comma-separated IPs, CIDRs, or inventory names */
+                slow_targets?: string;
+                /** @description With all_matching: structured filter expression, JSON-encoded */
+                filter?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Hosts and stage */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.triggerFilteredRequest"];
             };
         };
         responses: {
