@@ -376,7 +376,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rankOrder := h.ranking.Order(r.Context())
-	var summaries map[uuid.UUID][]HostProductSummary
+	var summaries *hostProductPage
 	listOp := &ListOperation[*db.Host, *db.HostFilters]{
 		EntityType: entityTypeHosts,
 		MetricName: "api_hosts_listed_total",
@@ -396,8 +396,9 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		},
 		ToResponse: func(host *db.Host) interface{} {
 			resp := h.hostToResponse(host)
-			resp.Products = append(resp.Products, summaries[host.ID]...)
-			setDisplayName(&resp, services.HostIdentityInputs(host), rankOrder)
+			inputs := services.HostIdentityInputs(host)
+			resp.Products = summaries.forHost(host.ID, &inputs)
+			setDisplayName(&resp, inputs, rankOrder)
 			return resp
 		},
 	}
@@ -494,13 +495,15 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 	crudOp.ExecuteGet(w, r, hostID,
 		h.service.GetHost,
 		func(host *db.Host) interface{} {
-			resp := h.hostWithProducts(r.Context(), host)
+			resp := h.hostToResponse(host)
 			if h.bannerRepo != nil {
 				if banners, bErr := h.bannerRepo.ListPortBanners(r.Context(), hostID); bErr == nil && banners != nil {
 					resp.Banners = banners
 				}
 			}
 			rel := h.loadIdentityRelations(r.Context(), hostID)
+			inputs := fullIdentityInputs(host, rel)
+			resp.Products = h.singleHostProducts(r.Context(), host, &inputs)
 			resp.DNSRecords = rel.dnsRecords
 			resp.DNSZoneRecords = rel.dnsZoneRecords
 			resp.SNMPData = rel.snmp
@@ -510,7 +513,7 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 			// Resolve display_name from the full candidate set now that the
 			// related-table data is loaded, and populate name_candidates for
 			// the Identity tab.
-			augmentWithFullIdentity(&resp, host, rel, h.ranking.Order(r.Context()))
+			augmentWithFullIdentity(&resp, inputs, h.ranking.Order(r.Context()))
 			return resp
 		},
 		"api_hosts_retrieved_total")

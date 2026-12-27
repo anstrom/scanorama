@@ -15437,6 +15437,15 @@ const docTemplate = `{
                 "model": {
                     "type": "string"
                 },
+                "model_source": {
+                    "description": "ModelSource is present only when the model was inferred from a name.",
+                    "type": "string",
+                    "enum": [
+                        "mdns",
+                        "ptr",
+                        "cert"
+                    ]
+                },
                 "name": {
                     "type": "string"
                 },
@@ -18994,7 +19003,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "models": {
-                    "description": "Models are suggestions for an operator confirming the product.",
+                    "description": "Models support name-based recognition and manual confirmation.",
                     "type": "array",
                     "items": {
                         "type": "string"
