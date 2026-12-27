@@ -39,7 +39,7 @@ export function FilterControls({
         <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
         <input
           type="text"
-          placeholder="Search by IP or hostname…"
+          placeholder="Search by IP or name…"
           value={search}
           onChange={(e) => onSearch(e.target.value)}
           className={cn(controlStyles.field, "w-full pl-8")}
