@@ -31,6 +31,22 @@ removing a trailing instance number or serial. Keep a generation-neutral
 model in the list if that is all a device announces. A model shared by two
 brands needs a distinguishing prefix.
 
+Products can also define `brand_hints` for a family that uses a distinctive
+device label without announcing an exact model. For example, HP printers can
+announce `HPI` followed by six hexadecimal digits.
+
+```yaml
+brand_hints:
+  - device_type: printer
+    pattern: 'HPI[0-9a-f]{6}'
+```
+
+Each hint requires a known device type and a Go regular expression. The
+expression matches the entire leftmost DNS label, ignoring case. A hint
+returns the product family only when the host has that device type and all
+matching hints refer to the same family. Use patterns for publicly documented
+or observed vendor formats and keep individual device names private.
+
 Rules name a signal, an operator, a pattern, and an evidence strength of
 `weak`, `moderate`, or `strong`. Use `exact`, `contains`, and `prefix` for
 literal patterns and `regex` for Go regular expressions. Generic packs require

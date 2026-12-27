@@ -17,6 +17,12 @@
       "items": {"type": "string", "minLength": 1, "maxLength": 120},
       "description": "Model names for device recognition and manual confirmation."
     },
+    "brand_hints": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/brand_hint"},
+      "description": "Product family hints for a device type and a matching device label."
+    },
     "provenance": {"$ref": "#/$defs/text", "description": "Public source or origin of the definition."},
     "documentation": {
       "type": "array",
@@ -36,7 +42,7 @@
     {
       "if": {"properties": {"kind": {"const": "product"}}},
       "then": {"required": ["manufacturer"]},
-      "else": {"not": {"anyOf": [{"required": ["platforms"]}, {"required": ["models"]}]}}
+      "else": {"not": {"anyOf": [{"required": ["platforms"]}, {"required": ["models"]}, {"required": ["brand_hints"]}]}}
     },
     {
       "if": {"properties": {"kind": {"const": "generic"}}},
@@ -46,6 +52,15 @@
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
     "text": {"type": "string", "pattern": "\\S"},
+    "brand_hint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device_type", "pattern"],
+      "properties": {
+        "device_type": {"$ref": "#/$defs/text"},
+        "pattern": {"$ref": "#/$defs/text", "description": "Go regular expression for the complete device label."}
+      }
+    },
     "rule": {
       "type": "object",
       "additionalProperties": false,

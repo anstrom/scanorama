@@ -102,5 +102,5 @@ func validateValues(definition *Definition) error {
 			return fmt.Errorf("models[%d]: expected model name without surrounding whitespace or control characters", i)
 		}
 	}
-	return nil
+	return validateBrandHints(definition.BrandHints)
 }
