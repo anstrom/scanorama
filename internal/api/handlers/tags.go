@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -117,7 +116,8 @@ func (h *HostHandler) applyTagsOp(
 //
 //	@Summary	Replace a host's tags
 //	@Description	Tags are stored in lowercase. A list that names a tag twice, also in different
-//	@Description	case, is refused.
+//	@Description	case, is refused. A host can have at most 100 tags of at most 50 characters; a list
+//	@Description	that breaks a limit is refused with 400 unless it adds no tag the host does not have.
 //	@Tags	Tags
 //	@Accept	json
 //	@Produce	json
@@ -140,7 +140,8 @@ func (h *HostHandler) ReplaceHostTags(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary	Add tags to a host
 //	@Description	Tags are stored in lowercase. A tag the host already has, or that is named twice, is
-//	@Description	added once.
+//	@Description	added once. Fails with 400, adding nothing, when a new tag would leave the host with
+//	@Description	more than 100 tags or with any tag longer than 50 characters, also one it already has.
 //	@Tags	Tags
 //	@Accept	json
 //	@Produce	json
@@ -208,7 +209,9 @@ func (h *HostHandler) DeleteHostTags(w http.ResponseWriter, r *http.Request) {
 //	@Summary	Change tags on several hosts
 //	@Description	Adds, removes or sets the given tags on every listed host, at most 500.
 //	@Description	"add" needs at least one tag. Tags are stored in lowercase and match without regard
-//	@Description	to case; "set" refuses a list that names a tag twice.
+//	@Description	to case; "set" refuses a list that names a tag twice. Fails with 400, changing no host,
+//	@Description	when it adds a new tag to any host and leaves that host with more than 100 tags or with any
+//	@Description	tag longer than 50 characters, also one it already has.
 //	@Tags	Tags
 //	@Accept	json
 //	@Produce	json
@@ -296,19 +299,12 @@ func requireTags(tags []string) error {
 	return nil
 }
 
-// validateTagList validates a normalised tag list against the same rules as
-// the host request validator (max count, max length, no duplicates).
+// validateTagList refuses repeated and automatic tags in a normalised list. The
+// limits on their number and length depend on the tags a host has, so the
+// repository checks those.
 func validateTagList(tags []string) error {
-	if len(tags) > maxHostTagCount {
-		return errors.NewScanError(errors.CodeValidation,
-			"too many tags: maximum is 100")
-	}
 	seen := make(map[string]struct{}, len(tags))
-	for i, tag := range tags {
-		if utf8.RuneCountInString(tag) > maxHostTagLength {
-			return errors.NewScanError(errors.CodeValidation,
-				fmt.Sprintf("tag %d exceeds maximum length of %d characters", i+1, maxHostTagLength))
-		}
+	for _, tag := range tags {
 		if _, dup := seen[tag]; dup {
 			return errors.NewScanError(errors.CodeValidation,
 				fmt.Sprintf("duplicate tag %q", tag))

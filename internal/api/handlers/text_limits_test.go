@@ -67,9 +67,6 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 		{"host update OS version", maxOSInfoLength, func(s string) error {
 			return validateHostUpdateRequest(&HostUpdateRequest{OSVersion: &s})
 		}},
-		{"tag list", maxHostTagLength, func(s string) error {
-			return validateTagList([]string{s})
-		}},
 		{"profile name", maxProfileIDLength, func(s string) error {
 			return profiles.validateBasicProfileFields(&ProfileRequest{Name: s, ScanType: "connect"})
 		}},

@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,14 +67,68 @@ func TestHostRepository_GetAllTags_DBError(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// expectHostTagCheck expects a tag write to lock the hosts and read the tags
+// they have.
+func expectHostTagCheck(mock sqlmock.Sqlmock, stored ...string) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT id, tags FROM hosts .* ORDER BY id FOR NO KEY UPDATE").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "tags"}).AddRow(uuid.New(), pq.StringArray(stored)))
+}
+
+// A write over a limit is rolled back before any UPDATE.
+func TestHostRepository_AddHostTags_OverLimit(t *testing.T) {
+	db, mock := newMockDB(t)
+	expectHostTagCheck(mock, numberedTags(MaxHostTagCount)...)
+	mock.ExpectRollback()
+
+	err := NewHostRepository(db).AddHostTags(context.Background(), uuid.New(), []string{"new-tag"})
+
+	require.ErrorContains(t, err, "too many tags: the host would have 101, maximum is 100")
+	assert.True(t, errors.IsCode(err, errors.CodeValidation))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHostRepository_AddHostTags_LockError(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT id, tags FROM hosts").WillReturnError(fmt.Errorf("connection lost"))
+	mock.ExpectRollback()
+
+	err := NewHostRepository(db).AddHostTags(context.Background(), uuid.New(), []string{"new-tag"})
+
+	require.Error(t, err)
+	assert.False(t, errors.IsCode(err, errors.CodeValidation))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHostRepository_CreateHost_TagLimits(t *testing.T) {
+	for name, tags := range map[string][]string{
+		"count":  numberedTags(MaxHostTagCount + 1),
+		"length": {strings.Repeat("é", MaxHostTagLength+1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+
+			_, err := NewHostRepository(db).CreateHost(context.Background(),
+				CreateHostInput{IPAddress: "192.0.2.1", Tags: tags})
+
+			require.Error(t, err)
+			assert.True(t, errors.IsCode(err, errors.CodeValidation))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 // ── UpdateHostTags ─────────────────────────────────────────────────────────
 
 func TestHostRepository_UpdateHostTags_Success(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts SET tags").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 
 	err := NewHostRepository(db).UpdateHostTags(context.Background(), id, []string{"prod", "web"})
 
@@ -86,8 +141,10 @@ func TestHostRepository_UpdateHostTags_ClearsAllTags(t *testing.T) {
 	id := uuid.New()
 
 	// Replacing with empty slice should still execute — it clears all tags.
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts SET tags").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 
 	err := NewHostRepository(db).UpdateHostTags(context.Background(), id, []string{})
 
@@ -98,8 +155,10 @@ func TestHostRepository_UpdateHostTags_ClearsAllTags(t *testing.T) {
 func TestHostRepository_UpdateHostTags_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts SET tags").
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 
 	err := NewHostRepository(db).UpdateHostTags(context.Background(), uuid.New(), []string{"prod"})
 
@@ -111,8 +170,10 @@ func TestHostRepository_UpdateHostTags_NotFound(t *testing.T) {
 func TestHostRepository_UpdateHostTags_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts SET tags").
 		WillReturnError(fmt.Errorf("connection lost"))
+	mock.ExpectRollback()
 
 	err := NewHostRepository(db).UpdateHostTags(context.Background(), uuid.New(), []string{"prod"})
 
@@ -126,8 +187,10 @@ func TestHostRepository_AddHostTags_Success(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 
 	err := NewHostRepository(db).AddHostTags(context.Background(), id, []string{"new-tag"})
 
@@ -138,8 +201,10 @@ func TestHostRepository_AddHostTags_Success(t *testing.T) {
 func TestHostRepository_AddHostTags_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 
 	err := NewHostRepository(db).AddHostTags(context.Background(), uuid.New(), []string{"tag"})
 
@@ -151,8 +216,10 @@ func TestHostRepository_AddHostTags_NotFound(t *testing.T) {
 func TestHostRepository_AddHostTags_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnError(fmt.Errorf("timeout"))
+	mock.ExpectRollback()
 
 	err := NewHostRepository(db).AddHostTags(context.Background(), uuid.New(), []string{"tag"})
 
@@ -233,8 +300,10 @@ func TestHostRepository_BulkUpdateTags_AddAction(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	// One of the two IDs matches no host.
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	n, err := NewHostRepository(db).BulkUpdateTags(
 		context.Background(),
@@ -269,8 +338,10 @@ func TestHostRepository_BulkUpdateTags_RemoveAction(t *testing.T) {
 func TestHostRepository_BulkUpdateTags_SetAction(t *testing.T) {
 	db, mock := newMockDB(t)
 
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 
 	n, err := NewHostRepository(db).BulkUpdateTags(
 		context.Background(),
@@ -287,8 +358,10 @@ func TestHostRepository_BulkUpdateTags_SetAction(t *testing.T) {
 func TestHostRepository_BulkUpdateTags_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 
+	expectHostTagCheck(mock)
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnError(fmt.Errorf("timeout"))
+	mock.ExpectRollback()
 
 	n, err := NewHostRepository(db).BulkUpdateTags(
 		context.Background(),

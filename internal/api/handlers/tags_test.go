@@ -17,6 +17,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/anstrom/scanorama/internal/api/handlers/mocks"
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
@@ -91,36 +92,6 @@ func TestValidateTagList(t *testing.T) {
 		{
 			name: "empty list is valid",
 			tags: []string{},
-		},
-		{
-			name: "exactly 100 tags – at limit",
-			tags: func() []string {
-				tags := make([]string, 100)
-				for i := range tags {
-					tags[i] = fmt.Sprintf("tag%03d", i)
-				}
-				return tags
-			}(),
-		},
-		{
-			name: "101 tags – over limit",
-			tags: func() []string {
-				tags := make([]string, 101)
-				for i := range tags {
-					tags[i] = fmt.Sprintf("tag%03d", i)
-				}
-				return tags
-			}(),
-			wantErr: "too many",
-		},
-		{
-			name: "tag of length 50 – at limit",
-			tags: []string{strings.Repeat("a", 50)},
-		},
-		{
-			name:    "tag of length 51 – over limit",
-			tags:    []string{strings.Repeat("a", 51)},
-			wantErr: "length",
 		},
 		{
 			name:    "duplicate tags rejected",
@@ -305,30 +276,67 @@ func TestReplaceHostTags_InvalidBody(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
-func TestReplaceHostTags_TooManyTags(t *testing.T) {
-	h, _, ctrl := newHostHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	// Build a body with 101 tags.
-	tags := make([]string, 101)
-	for i := range tags {
-		tags[i] = fmt.Sprintf(`"tag%03d"`, i)
-	}
-	body := fmt.Sprintf(`{"tags":[%s]}`, strings.Join(tags, ","))
-
+// The repository checks the tag limits, as they depend on the stored tags. The
+// handlers pass long lists on, so that an over-limit host can be sent a list
+// that only removes tags, and answer a refusal with 400.
+func TestHostWrites_TagLimitRefused(t *testing.T) {
 	id := uuid.New()
-	r := newTagsRouter(h)
-	req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/hosts/%s/tags", id),
-		bytes.NewBufferString(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	tags := make([]string, db.MaxHostTagCount+1)
+	for i := range tags {
+		tags[i] = fmt.Sprintf("tag%03d", i)
+	}
+	list, err := json.Marshal(tags)
+	require.NoError(t, err)
+	single := fmt.Sprintf("/hosts/%s", id)
+	refusal := errors.NewScanError(errors.CodeValidation, "too many tags: the host would have 101, maximum is 100")
+	bulk := func(action string) string {
+		return fmt.Sprintf(`{"host_ids":[%q],"tags":%s,"action":%q}`, id, list, action)
+	}
+	body := fmt.Sprintf(`{"tags":%s}`, list)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	tests := []struct {
+		name, method, path, body string
+		expect                   func(*mocks.MockHostServicer)
+	}{
+		{"create", http.MethodPost, "/hosts", fmt.Sprintf(`{"ip_address":"192.0.2.1","tags":%s}`, list),
+			func(svc *mocks.MockHostServicer) {
+				svc.EXPECT().CreateHost(gomock.Any(), gomock.Any()).Return(nil, refusal)
+			}},
+		{"update", http.MethodPut, single, body, func(svc *mocks.MockHostServicer) {
+			svc.EXPECT().UpdateHost(gomock.Any(), id, db.UpdateHostInput{Tags: &tags}).Return(nil, refusal)
+		}},
+		{"replace", http.MethodPut, single + "/tags", body, func(svc *mocks.MockHostServicer) {
+			svc.EXPECT().UpdateHostTags(gomock.Any(), id, tags).Return(refusal)
+		}},
+		{"add", http.MethodPost, single + "/tags", body, func(svc *mocks.MockHostServicer) {
+			svc.EXPECT().AddHostTags(gomock.Any(), id, tags).Return(refusal)
+		}},
+		{"bulk add", http.MethodPost, "/hosts/bulk/tags", bulk("add"), func(svc *mocks.MockHostServicer) {
+			svc.EXPECT().BulkUpdateTags(gomock.Any(), []uuid.UUID{id}, tags, "add").
+				Return(int64(0), fmt.Errorf("host %s: %w", id, refusal))
+		}},
+		{"bulk set", http.MethodPost, "/hosts/bulk/tags", bulk("set"), func(svc *mocks.MockHostServicer) {
+			svc.EXPECT().BulkUpdateTags(gomock.Any(), []uuid.UUID{id}, tags, "set").Return(int64(0), refusal)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, svc, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			tt.expect(svc)
+			router := newTagsRouter(h)
+			router.HandleFunc("/hosts", h.CreateHost).Methods(http.MethodPost)
+			router.HandleFunc("/hosts/{id}", h.UpdateHost).Methods(http.MethodPut)
+			w := httptest.NewRecorder()
 
-	var resp map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Contains(t, resp["message"], "too many")
+			router.ServeHTTP(w, httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body)))
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			assert.Contains(t, raw["message"], "too many tags")
+		})
+	}
 }
 
 func TestReplaceHostTags_DuplicateTags(t *testing.T) {
