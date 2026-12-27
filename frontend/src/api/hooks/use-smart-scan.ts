@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import { retryRateLimitedOnly } from "../query-client";
+import { bulkScope, type BulkHostScope } from "./use-hosts";
 import type { components } from "../types";
 
 export type ScanStage = components["schemas"]["services.ScanStage"];
@@ -108,6 +109,33 @@ export function useTriggerSmartScanBatch() {
     },
     onSuccess: () => {
       // Host scan history and the open host panel list scans too.
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      queryClient.invalidateQueries({ queryKey: ["scans"] });
+      queryClient.invalidateQueries({ queryKey: ["smart-scan"] });
+    },
+  });
+}
+
+/** Queues a smart scan of the listed hosts, or of every host the list filters match. */
+export function useTriggerSmartScanFiltered() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      scope,
+      stage,
+    }: {
+      scope: BulkHostScope;
+      stage?: components["schemas"]["handlers.triggerFilteredRequest"]["stage"];
+    }) => {
+      const { body, query } = bulkScope(scope);
+      const { data, error, response } = await api.POST("/smart-scan/trigger-filtered", {
+        params: { query },
+        body: { ...body, stage },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data as BatchResult;
+    },
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["scans"] });
       queryClient.invalidateQueries({ queryKey: ["smart-scan"] });

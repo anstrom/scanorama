@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Play, Plus, Trash2 } from "lucide-react";
+import { Play, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "../../components/button";
 
 /** The most hosts one bulk request may change (the API's cap). */
@@ -22,6 +22,7 @@ export function BulkActionBar({
   onDeviceType,
   onOS,
   onScan,
+  onSmartScan,
   onAddToGroup,
   onDelete,
   onClear,
@@ -40,13 +41,14 @@ export function BulkActionBar({
   onDeviceType?: () => void;
   onOS?: () => void;
   onScan?: () => void;
+  onSmartScan?: () => void;
   onAddToGroup?: (groupId: string) => void;
   onDelete?: () => void;
   onClear: () => void;
 }) {
   const [groupOpen, setGroupOpen] = useState(false);
-  // Only the classification actions act on every matching host.
-  const canClassify = onDeviceType !== undefined || onOS !== undefined;
+  // Only classification and smart scan act on every matching host.
+  const canActOnAll = onDeviceType !== undefined || onOS !== undefined || onSmartScan !== undefined;
 
   return (
     <div className="flex items-center gap-3 px-4 py-2 rounded-lg border border-border bg-surface-raised text-xs flex-wrap">
@@ -55,7 +57,7 @@ export function BulkActionBar({
           ? `All ${totalMatching} matching hosts selected`
           : `${selectedCount} selected`}
       </span>
-      {canClassify && pageSelected && totalMatching > pageCount &&
+      {canActOnAll && pageSelected && totalMatching > pageCount &&
         (totalMatching <= MAX_BULK_HOSTS ? (
           <button
             type="button"
@@ -89,6 +91,15 @@ export function BulkActionBar({
           className="text-xs h-7 px-2"
         >
           Scan selected
+        </Button>
+      )}
+      {onSmartScan && (
+        <Button
+          icon={<Sparkles className="h-3.5 w-3.5" />}
+          onClick={onSmartScan}
+          className="text-xs h-7 px-2"
+        >
+          Smart scan…
         </Button>
       )}
       {!allMatching && onAddToGroup && groups.length > 0 && (

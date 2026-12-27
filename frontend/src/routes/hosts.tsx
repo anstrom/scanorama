@@ -77,6 +77,8 @@ import { FilterControls } from "./hosts/filter-controls";
 import { HOST_COLUMNS, SORTED_COLUMNS } from "./hosts/columns";
 import { CoverageMatrix } from "./hosts/coverage-matrix";
 import { CoveragePanel } from "./hosts/coverage-panel";
+import { BulkSmartScanDialog } from "./hosts/bulk-smart-scan";
+import { gapStage } from "./hosts/coverage-filter";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
 import { HostnameCell } from "./hosts/hostname-cell";
@@ -131,17 +133,17 @@ export function HostsPage() {
   const [hostScan, setHostScan] = useState<{ hostId: string; scanId: string; owners?: Record<string, string> } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanHosts, setBulkScanHosts] = useState<Record<string, string> | null>(null);
-  const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "reclassify" | "delete" | null>(null);
+  const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "smart_scan" | "reclassify" | "delete" | null>(null);
   // The list filters (as a JSON key) for which the user chose "all matching
   // hosts" instead of the selected page; any filter change drops it.
   const [allMatchingKey, setAllMatchingKey] = useState<string | null>(null);
   // Clearing or replacing the selection also drops "all matching hosts",
   // so selecting the page again never widens the scope by itself. An open
-  // delete confirmation closes too: it was about the old selection.
+  // delete or smart scan dialog closes too: it was about the old selection.
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
     setAllMatchingKey(null);
-    setBulkDialog((open) => (open === "delete" ? null : open));
+    setBulkDialog((open) => (open === "delete" || open === "smart_scan" ? null : open));
   }, []);
   const [chosenColVis, setColVis] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
@@ -169,7 +171,7 @@ export function HostsPage() {
   const { toast } = useToast();
   const {
     canEditHosts, canBulkClassify, canBulkOS, canReclassify,
-    canBulkDelete, canAddToGroup, canScan, canSelect,
+    canBulkDelete, canAddToGroup, canScan, canSmartScan, canSelect,
   } = useHostPermissions();
   // The list filters, without paging and sorting: what the bulk actions and
   // Reclassify apply to when they act on every matching host.
@@ -554,6 +556,7 @@ export function HostsPage() {
             onOS={canBulkOS ? () => setBulkDialog("os") : undefined}
             onScan={canScan && scannableHosts.length > 0 ? handleScanSelected : undefined}
             onAddToGroup={canAddToGroup ? (groupId) => void handleBulkAddToGroup(groupId) : undefined}
+            onSmartScan={canSmartScan ? () => setBulkDialog("smart_scan") : undefined}
             onDelete={canBulkDelete ? () => setBulkDialog("delete") : undefined}
             onClear={clearSelection}
           />
@@ -942,6 +945,18 @@ export function HostsPage() {
         <BulkOSDialog
           scope={bulkScope}
           count={bulkCount}
+          onClose={() => setBulkDialog(null)}
+          onDone={() => {
+            setBulkDialog(null);
+            clearSelection();
+          }}
+        />
+      )}
+      {bulkDialog === "smart_scan" && (
+        <BulkSmartScanDialog
+          scope={bulkScope}
+          count={bulkCount}
+          defaultStage={gapStage(activeFilter)}
           onClose={() => setBulkDialog(null)}
           onDone={() => {
             setBulkDialog(null);

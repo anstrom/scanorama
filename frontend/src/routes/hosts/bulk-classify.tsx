@@ -17,17 +17,13 @@ import { MAX_OS_NAME, MAX_OS_VERSION, OS_FAMILIES, isOSFamily } from "../../lib/
 import { controlStyles } from "../../lib/table-styles";
 import { cn, overLimit } from "../../lib/utils";
 import { LengthError } from "../../components/length-error";
+import { hostCount } from "./host-count";
 
 /** Select value meaning "clear the overrides and detect automatically". */
 const AUTOMATIC = "automatic";
 
-/** "3 hosts", "1 host". */
-function hostCount(n: number): string {
-  return `${n} host${n === 1 ? "" : "s"}`;
-}
-
 /** A small dialog shell shared by the bulk action dialogs. */
-function Dialog({
+export function Dialog({
   title,
   onClose,
   children,
@@ -68,7 +64,7 @@ function Dialog({
 }
 
 /** Says which hosts a bulk change applies to. */
-function ScopeNote({ scope, count }: { scope: BulkHostScope; count: number }) {
+export function ScopeNote({ scope, count }: { scope: BulkHostScope; count: number }) {
   return (
     <p className="text-text-muted">
       Applies to {hostCount(count)}

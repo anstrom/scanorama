@@ -3,6 +3,7 @@ import type { FilterGroup } from "../../lib/filter-expr";
 import {
   MISSING_DATA,
   SCORE_BANDS,
+  gapStage,
   hasCondition,
   toggleCondition,
   toggleScoreBand,
@@ -43,5 +44,37 @@ describe("toggleScoreBand", () => {
     expect(toggleScoreBand(filter, high!)).toEqual({ op: "AND", conditions: [up, high] });
     expect(toggleScoreBand(filter, low!)).toEqual({ op: "AND", conditions: [up] });
     expect(withoutScoreBand({ op: "AND", conditions: [low!] })).toBeNull();
+  });
+});
+
+describe("gapStage", () => {
+  const is = (field: string, value: string) => ({ field, cmp: "is", value }) as const;
+  const and = (...conditions: FilterGroup["conditions"]): FilterGroup => ({ op: "AND", conditions });
+
+  it.each([
+    [is("missing", "name"), "identity_enrichment"],
+    [is("missing", "os"), "os_detection"],
+    [is("missing", "device_type"), "device_identification"],
+    [is("missing", "ports"), "refresh"],
+    [is("missing", "services"), "service_scan"],
+    [{ field: "port_scan_age_days", cmp: "gt", value: "7" } as const, "refresh"],
+    [is("smart_gap", "no_os_info"), "os_detection"],
+    [is("smart_gap", "no_ports"), "port_expansion"],
+    [is("smart_gap", "no_services"), "service_scan"],
+    [is("smart_gap", "stale"), "refresh"],
+  ])("fills %o with %s", (condition, stage) => {
+    expect(gapStage(and(up, condition))).toBe(stage);
+  });
+
+  it("names no stage when the filter has no one gap to fill", () => {
+    expect(gapStage(null)).toBeUndefined();
+    expect(gapStage(and(up, is("missing", "mac")))).toBeUndefined();
+    expect(gapStage(and({ field: "missing", cmp: "is_not", value: "os" }))).toBeUndefined();
+    expect(gapStage(and({ field: "port_scan_age_days", cmp: "lt", value: "7" }))).toBeUndefined();
+    expect(gapStage(and(is("missing", "os"), is("missing", "name")))).toBeUndefined();
+  });
+
+  it("finds the gap in a nested group", () => {
+    expect(gapStage(and(up, and(is("missing", "os"))))).toBe("os_detection");
   });
 });
