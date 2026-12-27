@@ -476,12 +476,57 @@ func (r *HostRepository) MarkGoneHosts(
 	discoveryRunID uuid.UUID,
 	minMisses int,
 ) (int, error) {
+	return r.markGoneHosts(ctx, networkCIDR, discoveredIPs, excludedCIDRs, discoveryRunID, minMisses, nil)
+}
+
+// MarkGoneHostsUnseenSince is MarkGoneHosts for a sweep another machine ran,
+// which began at since and is stored later. A host that was seen, observed or
+// changed status after since is left alone: what the server learned of it is
+// newer than the sweep that missed it.
+func (r *HostRepository) MarkGoneHostsUnseenSince(
+	ctx context.Context,
+	networkCIDR string,
+	discoveredIPs []string,
+	excludedCIDRs []string,
+	discoveryRunID uuid.UUID,
+	minMisses int,
+	since time.Time,
+) (int, error) {
+	return r.markGoneHosts(ctx, networkCIDR, discoveredIPs, excludedCIDRs, discoveryRunID, minMisses, &since)
+}
+
+func (r *HostRepository) markGoneHosts(
+	ctx context.Context,
+	networkCIDR string,
+	discoveredIPs []string,
+	excludedCIDRs []string,
+	discoveryRunID uuid.UUID,
+	minMisses int,
+	since *time.Time,
+) (int, error) {
 	// A NULL array would make the NOT ... ANY test NULL and skip every host.
 	if discoveredIPs == nil {
 		discoveredIPs = []string{}
 	}
 	if excludedCIDRs == nil {
 		excludedCIDRs = []string{}
+	}
+
+	args := []any{
+		HostStatusUp,
+		HostStatusGone,
+		networkCIDR,
+		pq.Array(discoveredIPs),
+		discoveryRunID,
+		pq.Array(excludedCIDRs),
+		minMisses,
+	}
+	// Only a sweep another machine ran has the condition and its argument.
+	unseenSince := ""
+	if since != nil {
+		unseenSince = `
+			   AND (GREATEST(last_seen, last_observed_at, status_changed_at) > $8::timestamptz) IS NOT TRUE`
+		args = append(args, *since)
 	}
 
 	// A single CTE atomically updates the hosts and inserts one timeout event
@@ -496,7 +541,7 @@ func (r *HostRepository) MarkGoneHosts(
 			   AND NOT ip_vacated
 			   AND status        IN ($1, $2)
 			   AND NOT (ip_address = ANY($4::inet[]))
-			   AND NOT (ip_address <<= ANY($6::cidr[]))
+			   AND NOT (ip_address <<= ANY($6::cidr[]))` + unseenSince + `
 			RETURNING id, status
 		)
 		INSERT INTO host_timeout_events (host_id, source, discovery_run_id)
@@ -504,15 +549,7 @@ func (r *HostRepository) MarkGoneHosts(
 		FROM updated
 		WHERE status = $2`
 
-	result, err := r.db.ExecContext(ctx, query,
-		HostStatusUp,
-		HostStatusGone,
-		networkCIDR,
-		pq.Array(discoveredIPs),
-		discoveryRunID,
-		pq.Array(excludedCIDRs),
-		minMisses,
-	)
+	result, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, sanitizeDBError("mark gone hosts", err)
 	}
@@ -523,6 +560,38 @@ func (r *HostRepository) MarkGoneHosts(
 	}
 
 	return int(n), nil
+}
+
+// AddressesNotUpSince returns those of addresses whose host got a status
+// other than up after since. A sweep that began at since and saw such a host
+// up is older than what is known of it.
+func (r *HostRepository) AddressesNotUpSince(
+	ctx context.Context, addresses []string, since time.Time,
+) ([]string, error) {
+	held := make([]string, 0)
+	if len(addresses) == 0 {
+		return held, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT host(ip_address) FROM hosts
+		WHERE ip_address = ANY($1::inet[]) AND NOT ip_vacated
+		  AND status <> $2 AND status_changed_at > $3`,
+		pq.Array(addresses), HostStatusUp, since)
+	if err != nil {
+		return nil, sanitizeDBError("list hosts changed since a sweep", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, sanitizeDBError("scan host changed since a sweep", err)
+		}
+		held = append(held, address)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("list hosts changed since a sweep", err)
+	}
+	return held, nil
 }
 
 // GetByIP retrieves a host by IP address.
