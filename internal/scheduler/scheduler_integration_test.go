@@ -194,8 +194,8 @@ const (
 	discoveryCleanupPoll = 100 * time.Millisecond
 )
 
-// insertHost inserts a minimal host row and registers cleanup. Returns the ID.
-func insertHost(t *testing.T, database *db.DB, ip string) uuid.UUID {
+// insertHost inserts a minimal host row and registers cleanup.
+func insertHost(t *testing.T, database *db.DB, ip string) {
 	t.Helper()
 	ctx := context.Background()
 	id := uuid.New()
@@ -210,7 +210,6 @@ func insertHost(t *testing.T, database *db.DB, ip string) uuid.UUID {
 		_, _ = database.ExecContext(context.Background(),
 			`DELETE FROM hosts WHERE id = $1`, id)
 	})
-	return id
 }
 
 // insertProfile inserts a minimal scan_profiles row and registers cleanup.
@@ -438,7 +437,7 @@ func TestIntegration_GetHostsToScan_ReturnsHosts(t *testing.T) {
 
 	var found bool
 	for _, h := range hosts {
-		if h.IPAddress.IP.Equal(net.ParseIP("127.10.0.1")) {
+		if h.IPAddress.Equal(net.ParseIP("127.10.0.1")) {
 			found = true
 		}
 	}
@@ -462,7 +461,7 @@ func TestIntegration_GetHostsToScan_PopulatesHost(t *testing.T) {
 
 	h := hosts[0]
 	assert.Equal(t, db.HostStatusUp, h.Status)
-	assert.True(t, h.IPAddress.IP.Equal(net.ParseIP("127.10.0.2")))
+	assert.True(t, h.IPAddress.Equal(net.ParseIP("127.10.0.2")))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -496,7 +495,7 @@ func TestIntegration_GetHostsToScan_NetworkContainsOrEqual(t *testing.T) {
 
 			var found bool
 			for _, h := range hosts {
-				if h.IPAddress.IP.Equal(net.ParseIP(tt.hostIP)) {
+				if h.IPAddress.Equal(net.ParseIP(tt.hostIP)) {
 					found = true
 				}
 			}
