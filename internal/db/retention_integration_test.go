@@ -304,8 +304,6 @@ func TestRetentionLaterScans(t *testing.T) {
 	assert.Equal(t, []string{"443/tcp"}, services[0].Ports)
 
 	require.NoError(t, NewScanRepository(f.db).DeleteScan(f.ctx, recent))
-	// Storing its ports had moved the host's last sighting.
-	f.exec(`UPDATE hosts SET last_seen = $2 WHERE id = $1`, host, retained.Hosts[host].LastSeen)
 	assert.Equal(t, retained, f.inventory())
 }
 

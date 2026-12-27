@@ -130,8 +130,7 @@ func (f *obsFixture) sight(ip, mac, method, status string) SightingOutcome {
 }
 
 // A host inserted without an observation gets the bound an observation has to
-// reach, whoever inserts it and also without last_seen. One inserted with an
-// observation has none.
+// reach, whoever inserts it. One inserted with an observation has none.
 func TestHostObservation_Insert(t *testing.T) {
 	f := newObsFixture(t)
 	ctx := context.Background()
@@ -140,14 +139,10 @@ func TestHostObservation_Insert(t *testing.T) {
 	assert.Equal(t, obsState{5, none, 20}, f.state(f.host(obsIP2, 5, none, 20)), "observed")
 	assert.Equal(t, obsState{5, none, 20}, f.state(f.host(obsIP3, 5, 5, 20)), "a bound the observation reaches")
 
-	var up, gone uuid.UUID
+	var up uuid.UUID
 	require.NoError(t, f.database.QueryRowContext(ctx, `
-		INSERT INTO hosts (ip_address, status, last_seen) VALUES ('198.18.200.64', 'up', NULL) RETURNING id`).Scan(&up))
-	assert.Equal(t, obsState{none, 0, none}, f.state(up), "without last_seen: until now")
-	require.NoError(t, f.database.QueryRowContext(ctx, `
-		INSERT INTO hosts (ip_address, status, last_seen, status_changed_at)
-		VALUES ('198.18.200.65', 'gone', NULL, NOW() - INTERVAL '40 minutes') RETURNING id`).Scan(&gone))
-	assert.Equal(t, obsState{none, 40, none}, f.state(gone), "without last_seen and gone: until it was gone")
+		INSERT INTO hosts (ip_address, status) VALUES ('192.0.2.64', 'up') RETURNING id`).Scan(&up))
+	assert.Equal(t, obsState{none, 0, 0}, f.state(up), "default last_seen")
 
 	created, err := f.hosts.CreateHost(ctx, CreateHostInput{IPAddress: "198.18.200.66"})
 	require.NoError(t, err)
@@ -326,7 +321,7 @@ func TestHostObservation_StorageWrites(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, NewPortScanRepository(f.database).CreateBatch(ctx,
 		[]*PortScan{{JobID: jobID, HostID: id, Port: 22, Protocol: "tcp", State: "open"}}))
-	assert.Equal(t, obsState{50, 20, 0}, f.state(id), "ports stored: only last_seen moves")
+	assert.Equal(t, obsState{50, 20, 20}, f.state(id), "ports stored")
 }
 
 // Merging keeps the later observation and the later bound, and drops a bound
@@ -480,8 +475,8 @@ func TestHostObservationMigration(t *testing.T) {
 	}
 	want := map[string]obsState{
 		"198.18.200.71": {none, 20, 20},
-		"198.18.200.72": {none, 0, none},
-		"198.18.200.73": {none, 40, none},
+		"198.18.200.72": {none, 0, 0},
+		"198.18.200.73": {none, 40, 40},
 		"198.18.200.74": {none, 50, 50},
 	}
 
@@ -505,4 +500,30 @@ func TestHostObservationMigration(t *testing.T) {
 	require.NoError(t, migrator.Up(ctx))
 	want["198.18.200.75"] = obsState{none, 0, 0}
 	assert.Equal(t, want, states())
+}
+
+func TestHostSeenTimesMigration(t *testing.T) {
+	ctx := t.Context()
+	database := migratedTestDB(t, "094", func(database *DB) {
+		_, err := database.ExecContext(ctx, `
+			INSERT INTO hosts (ip_address, first_seen, last_seen, last_observed_at, last_unobserved_seen_at) VALUES
+				('192.0.2.1', NULL, '2020-01-03', '2020-01-01', NULL),
+				('192.0.2.2', '2020-01-04', NULL, '2020-01-01', NULL),
+				('192.0.2.3', NULL, NULL, '2020-01-01', '2020-01-02'),
+				('192.0.2.4', '2020-01-04', '2020-01-03', NULL, NULL)`)
+		require.NoError(t, err)
+	})
+
+	var matches int
+	require.NoError(t, database.QueryRowContext(ctx, `
+		SELECT count(*) FROM hosts WHERE (host(ip_address), first_seen::date, last_seen::date) IN (
+			('192.0.2.1', DATE '2020-01-01', DATE '2020-01-03'),
+			('192.0.2.2', DATE '2020-01-04', DATE '2020-01-01'),
+			('192.0.2.3', DATE '2020-01-01', DATE '2020-01-02'),
+			('192.0.2.4', DATE '2020-01-04', DATE '2020-01-03'))`).Scan(&matches))
+	assert.Equal(t, 4, matches)
+	_, err := database.ExecContext(ctx, `UPDATE hosts SET first_seen = NULL`)
+	assert.ErrorContains(t, err, "first_seen")
+	_, err = database.ExecContext(ctx, `UPDATE hosts SET last_seen = NULL`)
+	assert.ErrorContains(t, err, "last_seen")
 }

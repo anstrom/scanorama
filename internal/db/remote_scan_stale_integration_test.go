@@ -198,18 +198,16 @@ func TestScanWrite_AScanRunHereIsNotHeldByNewerState(t *testing.T) {
 	assert.True(t, host.LastSeen.After(started), "last seen now, got %s", host.LastSeen)
 }
 
-// Storing the port rows of a report is not a sighting either: only the rows
-// of a scan run here move the host's last_seen (migration 092).
-func TestRemoteScanPorts_DoNotMoveLastSeen(t *testing.T) {
+// Writing ports is never a sighting, regardless of where the scan ran.
+func TestScanPorts_DoNotMoveLastSeen(t *testing.T) {
 	database := migratedTestDB(t, "", nil)
 	for _, tc := range []struct {
 		name   string
 		source any
-		moved  bool
 	}{
-		{"a report another machine sent", ScanSourceRemote, false},
-		{"a scan started through the API", ScanSourceAPI, true},
-		{"a scan without a source", nil, true},
+		{"a report another machine sent", ScanSourceRemote},
+		{"a scan started through the API", ScanSourceAPI},
+		{"a scan without a source", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -226,8 +224,8 @@ func TestRemoteScanPorts_DoNotMoveLastSeen(t *testing.T) {
 
 			var moved bool
 			require.NoError(t, database.QueryRowContext(ctx,
-				`SELECT last_seen > '2026-02-01' FROM hosts WHERE id = $1`, id).Scan(&moved))
-			assert.Equal(t, tc.moved, moved)
+				`SELECT last_seen <> '2026-02-01' FROM hosts WHERE id = $1`, id).Scan(&moved))
+			assert.False(t, moved)
 		})
 	}
 }

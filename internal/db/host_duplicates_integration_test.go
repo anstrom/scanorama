@@ -531,8 +531,12 @@ func TestHostDuplicates_MACChanged(t *testing.T) {
 	assert.True(t, matches[0].IPVacated)
 
 	jobID := f.startScan(20)
+	before, err := f.hosts.GetHost(ctx, oldHost)
+	require.NoError(t, err)
 	f.storeScan(jobID, oldHost, 22)
-	f.requireSeenAfter(oldHost, newHost)
+	after, err := f.hosts.GetHost(ctx, oldHost)
+	require.NoError(t, err)
+	assert.Equal(t, before.LastSeen, after.LastSeen, "late ports leave the former owner alone")
 	f.assertPair(oldHost, newHost, "name")
 
 	// Nothing is read from the scan: deleting it keeps the pair on offer.
@@ -696,9 +700,7 @@ func TestHostDuplicates_NotObservedYet(t *testing.T) {
 		f.assertPair(oldHost, newHost, "name")
 	})
 	t.Run("a gone record written to after it lost its address", func(t *testing.T) {
-		// The time a host was marked gone does not end its period. A record
-		// that lost its address is never observed again, so a write after the
-		// new record appeared hides the pair for good.
+		// Late ports cannot extend the period of a host that lost its address.
 		f := newDuplicateFixture(t)
 		oldHost := f.host(dupHost{
 			ip: dupIP1, mac: dupMAC1, firstDays: 30, lastDays: 2, vacated: true, unobserved: true,
@@ -708,8 +710,7 @@ func TestHostDuplicates_NotObservedYet(t *testing.T) {
 		f.assertPair(oldHost, newHost, "name")
 
 		f.storeScan(f.startScan(60), oldHost, 22)
-		f.requireSeenAfter(oldHost, newHost)
-		f.assertPair(oldHost, newHost)
+		f.assertPair(oldHost, newHost, "name")
 	})
 }
 
