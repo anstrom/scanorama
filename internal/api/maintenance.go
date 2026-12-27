@@ -38,6 +38,17 @@ func (s *Server) startMaintenance(ctx context.Context) {
 	s.maintenanceCancel = cancel
 	s.mu.Unlock()
 
+	if s.config != nil {
+		products := s.identityRepository()
+		online := s.config.API.Lifecycle.OnlineRefresh
+		s.maintenanceWG.Add(1)
+		go func() {
+			defer s.maintenanceWG.Done()
+			runPeriodic(mctx, s.logger, "product lifecycle", time.Hour, func(ctx context.Context) error {
+				return products.Reevaluate(ctx, online)
+			})
+		}()
+	}
 	keys := auth.NewAPIKeyRepository(s.database)
 	s.maintenanceWG.Add(1)
 	go func() {
@@ -128,4 +139,13 @@ func runPeriodic(
 		case <-ticker.C:
 		}
 	}
+}
+
+func (s *Server) identityRepository() *db.IdentityRepository {
+	repo := db.NewIdentityRepository(s.database)
+	cfg := s.config.API.Lifecycle
+	repo.Policy.ObservationMaxAge = cfg.ObservationMaxAge
+	repo.Policy.SnapshotMaxAge = cfg.SnapshotMaxAge
+	repo.Policy.ReportingInterval = cfg.ReportingInterval
+	return repo
 }

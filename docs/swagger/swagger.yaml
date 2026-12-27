@@ -800,6 +800,25 @@ definitions:
       sys_uptime_cs:
         type: integer
     type: object
+  db.IdentityReport:
+    properties:
+      current:
+        items:
+          $ref: '#/definitions/identity.Current'
+        type: array
+      decisions:
+        items:
+          $ref: '#/definitions/identity.Decision'
+        type: array
+      findings:
+        items:
+          $ref: '#/definitions/identity.Finding'
+        type: array
+      history:
+        items:
+          $ref: '#/definitions/identity.Record'
+        type: array
+    type: object
   db.MergeHostResult:
     properties:
       source_host_id:
@@ -3900,6 +3919,27 @@ definitions:
           type: string
         type: array
     type: object
+  handlers.identityCatalogResponse:
+    properties:
+      products:
+        items:
+          $ref: '#/definitions/productcatalog.Product'
+        type: array
+      revision:
+        type: string
+    required:
+    - products
+    - revision
+    type: object
+  handlers.identityManualRequest:
+    properties:
+      product:
+        type: string
+      version:
+        type: string
+    required:
+    - product
+    type: object
   handlers.networkScanRequest:
     properties:
       exclude_slow:
@@ -4327,6 +4367,260 @@ definitions:
       timestamp:
         type: string
     type: object
+  identity.Claim:
+    properties:
+      automatic:
+        type: string
+      build:
+        type: string
+      component:
+        type: string
+      edition:
+        type: string
+      evidence_index:
+        type: integer
+      id:
+        type: string
+      kind:
+        type: string
+      observation_id:
+        type: string
+      observed_at:
+        type: string
+      package_source:
+        type: string
+      product:
+        type: string
+      rule:
+        type: string
+      source:
+        type: string
+      subject:
+        $ref: '#/definitions/identity.Subject'
+      version:
+        type: string
+    type: object
+  identity.Current:
+    properties:
+      assessment:
+        $ref: '#/definitions/lifecycle.Result'
+      automatic:
+        type: string
+      build:
+        type: string
+      component:
+        type: string
+      decision_ids:
+        items:
+          type: string
+        type: array
+      edition:
+        type: string
+      evidence_index:
+        type: integer
+      id:
+        type: string
+      kind:
+        type: string
+      observation_id:
+        type: string
+      observed_at:
+        type: string
+      package_source:
+        type: string
+      product:
+        type: string
+      reason:
+        type: string
+      rule:
+        type: string
+      source:
+        type: string
+      state:
+        type: string
+      subject:
+        $ref: '#/definitions/identity.Subject'
+      version:
+        type: string
+    type: object
+  identity.Decision:
+    properties:
+      actor:
+        type: string
+      basis_observation:
+        type: string
+      component:
+        type: string
+      decided_at:
+        type: string
+      field:
+        type: string
+      id:
+        type: string
+      product:
+        type: string
+      supersedes:
+        type: string
+      value:
+        type: string
+      verdict:
+        type: string
+    type: object
+  identity.Evidence:
+    properties:
+      build:
+        type: string
+      edition:
+        type: string
+      name:
+        type: string
+      package_source:
+        type: string
+      signal:
+        type: string
+      version:
+        type: string
+    type: object
+  identity.Finding:
+    properties:
+      checked_at:
+        type: string
+      component:
+        type: string
+      events:
+        items:
+          $ref: '#/definitions/identity.FindingEvent'
+        type: array
+      id:
+        type: string
+      milestone:
+        type: string
+      product:
+        type: string
+      state:
+        type: string
+      subject:
+        $ref: '#/definitions/identity.Subject'
+    type: object
+  identity.FindingEvent:
+    properties:
+      assessment:
+        $ref: '#/definitions/lifecycle.Result'
+      at:
+        type: string
+      claim_id:
+        type: string
+      decision_ids:
+        items:
+          type: string
+        type: array
+      reason:
+        type: string
+      state:
+        type: string
+      version:
+        type: string
+    type: object
+  identity.Observation:
+    properties:
+      evidence:
+        items:
+          $ref: '#/definitions/identity.Evidence'
+        type: array
+      id:
+        type: string
+      observed_at:
+        type: string
+      source:
+        type: string
+      state:
+        type: string
+      subject:
+        $ref: '#/definitions/identity.Subject'
+    type: object
+  identity.Record:
+    properties:
+      claims:
+        items:
+          $ref: '#/definitions/identity.Claim'
+        type: array
+      observation:
+        $ref: '#/definitions/identity.Observation'
+      revision:
+        type: string
+    type: object
+  identity.Subject:
+    properties:
+      address:
+        type: string
+      host_id:
+        type: string
+      port:
+        type: integer
+      scope:
+        type: string
+      transport:
+        type: string
+      virtual_host:
+        type: string
+    type: object
+  lifecycle.Release:
+    properties:
+      cycle:
+        type: string
+      end_of_life:
+        type: string
+      is_eol:
+        type: boolean
+      product:
+        type: string
+    type: object
+  lifecycle.Result:
+    properties:
+      checked_at:
+        type: string
+      cycle:
+        type: string
+      end_of_life:
+        type: string
+      eval_date:
+        type: string
+      fetched_at:
+        type: string
+      mapping_revision:
+        type: string
+      milestone:
+        type: string
+      product:
+        type: string
+      provider:
+        type: string
+      provider_label:
+        type: string
+      provider_product:
+        type: string
+      reason:
+        type: string
+      snapshot_id:
+        type: string
+      stale:
+        type: boolean
+      status:
+        type: string
+    type: object
+  lifecycle.Snapshot:
+    properties:
+      fetched_at:
+        type: string
+      id:
+        type: string
+      notice:
+        type: string
+      releases:
+        items:
+          $ref: '#/definitions/lifecycle.Release'
+        type: array
+    type: object
   logging.LogEntry:
     properties:
       attrs:
@@ -4340,6 +4634,53 @@ definitions:
       message:
         type: string
       time:
+        type: string
+    type: object
+  productcatalog.Product:
+    properties:
+      aliases:
+        items:
+          type: string
+        type: array
+      description:
+        type: string
+      family:
+        type: string
+      id:
+        type: string
+      kind:
+        type: string
+      model:
+        type: string
+      name:
+        type: string
+      relations:
+        $ref: '#/definitions/productcatalog.Relations'
+      source:
+        $ref: '#/definitions/productcatalog.Source'
+      subtype:
+        type: string
+      vendor:
+        type: string
+    type: object
+  productcatalog.Relations:
+    properties:
+      parent:
+        type: string
+      runs_on:
+        items:
+          type: string
+        type: array
+      ships_with:
+        items:
+          type: string
+        type: array
+    type: object
+  productcatalog.Source:
+    properties:
+      provider:
+        type: string
+      revision:
         type: string
     type: object
   products.ContributionFile:
@@ -4916,6 +5257,186 @@ paths:
       summary: List recent activity
       tags:
       - Activity
+  /admin/identity/hosts/{id}/observations:
+    post:
+      consumes:
+      - application/json
+      description: Supply the current host address. The server assigns ID, source,
+        scope and host ID.
+      operationId: importIdentityObservation
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Import one trusted structured observation
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/identity.Observation'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.IdentityReport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Import one trusted structured observation
+      tags:
+      - Product identities
+  /admin/identity/refresh:
+    post:
+      description: Contacts endoflife.date for the fixed public schedule list.
+      operationId: refreshLifecycleSnapshot
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/lifecycle.Snapshot'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Fetch and save public lifecycle schedules
+      tags:
+      - Product identities
+  /admin/identity/snapshot:
+    get:
+      operationId: exportLifecycleSnapshot
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/lifecycle.Snapshot'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Export the active lifecycle snapshot
+      tags:
+      - Product identities
+    put:
+      consumes:
+      - application/json
+      description: Import preserves the original fetch time and returns the active
+        snapshot.
+      operationId: importLifecycleSnapshot
+      parameters:
+      - description: Import a trusted lifecycle snapshot for offline use
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/lifecycle.Snapshot'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/lifecycle.Snapshot'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Import a trusted lifecycle snapshot for offline use
+      tags:
+      - Product identities
   /admin/logs:
     get:
       description: Returns entries from the in-memory log buffer, newest first.
@@ -8078,6 +8599,165 @@ paths:
       summary: Dismiss a duplicate host suggestion
       tags:
       - Hosts
+  /hosts/{id}/identities:
+    get:
+      operationId: getHostIdentities
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.IdentityReport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Read current product identities, evidence history and lifecycle findings
+      tags:
+      - Product identities
+  /hosts/{id}/identities/decisions:
+    post:
+      consumes:
+      - application/json
+      description: The server assigns the decision ID, actor and timestamp.
+      operationId: recordIdentityDecision
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Review a claim from an observation of this host
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/identity.Decision'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.IdentityReport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Review a claim from an observation of this host
+      tags:
+      - Product identities
+  /hosts/{id}/identities/manual:
+    post:
+      consumes:
+      - application/json
+      operationId: addManualIdentity
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Record a host product and optional version
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.identityManualRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.IdentityReport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Record a host product and optional version
+      tags:
+      - Product identities
   /hosts/{id}/ip-history:
     get:
       description: Return current and historical IP addresses observed for a host
@@ -9208,6 +9888,29 @@ paths:
       summary: Export hosts as CSV or JSON
       tags:
       - Hosts
+  /identity/catalog:
+    get:
+      operationId: listIdentityCatalog
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.identityCatalogResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List hardware, operating systems and software
+      tags:
+      - Product identities
   /liveness:
     get:
       description: Returns simple liveness status without dependency checks
