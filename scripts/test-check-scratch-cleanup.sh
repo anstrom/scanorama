@@ -22,12 +22,17 @@ expect() { # expect pass|fail LOG_LINE
 drop="Warning: could not drop scratch database scanorama_test_1: pq: database is being accessed by other users"
 clean="Warning: Could not clean up test database scanorama_test_1: pq: database is being accessed by other users"
 
+scratch_connect="cannot drop scratch database scanorama_test_1: connection refused"
+migration_connect="Warning: Could not connect to drop test database scanorama_test_1: dial tcp failed (cause: connection refused)"
+
 # t.Logf, at the top level and in a subtest
 expect fail "    scratch.go:30: $drop"
 expect fail "        scratch.go:30: $drop"
 expect fail "    migration_test.go:360: $clean"
+expect fail "    migration_test.go:377: $migration_connect"
 # The e2e suite writes to stderr, without a file and line.
 expect fail "$drop"
+expect fail "$scratch_connect"
 
 expect pass "ok  	github.com/anstrom/scanorama/test/helpers	1.2s"
 expect pass "=== RUN   TestDropScratchDatabase_LogsFailure"
@@ -36,6 +41,8 @@ expect pass "    scratch_integration_test.go:90: [$drop]"
 expect pass "    x_test.go:12: logged \"$clean\""
 expect pass "        	            	\"$drop\" does not contain \"x\""
 expect pass '		logf("Warning: could not drop scratch database %s: %v", name, err)'
+expect pass "    x_test.go:12: [$migration_connect]"
+expect pass "    x_test.go:12: logged \"$scratch_connect\""
 
 # A log that cannot be read must not count as clean.
 if scripts/check-scratch-cleanup.sh "$log.missing" >/dev/null 2>&1; then
