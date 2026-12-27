@@ -167,6 +167,13 @@ func TestRunScanWithContext_CancelledRunIsNotAFailure(t *testing.T) {
 	assert.ErrorIs(t, err, nmap.ErrScanInterrupt)
 }
 
+func TestIPv6ValidationBoundsQuotedTarget(t *testing.T) {
+	target := "2001:db8::/" + strings.Repeat("1", 4096)
+	err := ValidateTargetFamilies(target)
+	require.ErrorContains(t, err, "IPv6 targets are not supported")
+	require.Less(t, len(err.Error()), 300)
+}
+
 func TestScanRejectsIPv6BeforeNmap(t *testing.T) {
 	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
 		t.Fatal("unexpected nmap call")
