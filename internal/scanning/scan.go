@@ -813,10 +813,10 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	if !start.IsZero() && !end.IsZero() && end.After(start) {
 		ms := int(end.Sub(start).Milliseconds())
 		host.ScanDurationMs = &ms
-		host.PortCount = len(h.Ports)
-		for _, extra := range h.ExtraPorts {
-			host.PortCount += extra.Count
-		}
+	}
+	host.PortCount = len(h.Ports)
+	for _, extra := range h.ExtraPorts {
+		host.PortCount += extra.Count
 	}
 
 	return host
@@ -1501,6 +1501,7 @@ func storeHostResults(
 			} else {
 				storedHosts = append(storedHosts, dbHost)
 				observations = append(observations, *host)
+				recordPortScan(ctx, hostRepo, dbHost.ID, host)
 			}
 		}
 		if hostErr != nil {
@@ -1523,6 +1524,18 @@ func storeHostResults(
 		storeErr = stderrors.Join(storeErr, fmt.Errorf("host result storage interrupted: %w", err))
 	}
 	return storedHosts, observations, storeErr
+}
+
+// recordPortScan notes a host's port scan, unless it probed no ports: nmap
+// then gave up on the host before it got to them. A failure does not fail the
+// scan, whose results are stored.
+func recordPortScan(ctx context.Context, hostRepo *db.HostRepository, hostID uuid.UUID, host *Host) {
+	if host.PortCount == 0 || ctx.Err() != nil {
+		return
+	}
+	if err := hostRepo.RecordPortScan(ctx, hostID, host.answeredAt, host.PortCount); err != nil {
+		logging.Warn("Could not record host port scan", "error", err, "host_id", hostID)
+	}
 }
 
 // runDNSEnrichment creates a short-lived DNS enricher and enriches the given

@@ -433,3 +433,17 @@ func TestConvertNmapHost_StoresOSPortEvidence(t *testing.T) {
 	assert.Equal(t, true, raw["open_and_closed_tcp"])
 	assert.Equal(t, "general purpose", raw["device_class"])
 }
+
+// #1394: nmap reports whole seconds, so a quick scan has no duration. The
+// number of ports it probed is still known.
+func TestConvertNmapHost_PortCountWithoutDuration(t *testing.T) {
+	host := convertNmapHost(&nmap.Host{
+		Addresses:  []nmap.Address{{Addr: "192.0.2.1", AddrType: "ipv4"}},
+		Ports:      []nmap.Port{{ID: 22, Protocol: "tcp"}},
+		ExtraPorts: []nmap.ExtraPort{{State: "closed", Count: 999}},
+	})
+
+	require.NotNil(t, host)
+	assert.Nil(t, host.ScanDurationMs)
+	assert.Equal(t, 1000, host.PortCount)
+}
