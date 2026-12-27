@@ -150,8 +150,9 @@ beforeEach(() => {
 });
 
 describe("AdminPage", () => {
-  it("renders the System Status section heading", () => {
-    render(<AdminPage />);
+  it("leaves the page heading to the top bar and shows System Status", async () => {
+    await renderWithRouter(<AdminPage />);
+    expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull();
     expect(screen.getByText("System Status")).toBeInTheDocument();
   });
 
@@ -376,7 +377,7 @@ describe("AdminPage", () => {
 
   it("explains webhook payloads and failure events in the add form", async () => {
     render(<AdminPage />);
-    await userEvent.click(screen.getAllByRole("button", { name: /add webhook/i })[0]);
+    await userEvent.click(screen.getAllByRole("button", { name: "Add webhook" })[0]);
     expect(screen.getByText(/signed JSON POST of \{type, payload, fired_at\}/)).toBeInTheDocument();
     expect(screen.getByText(/also fire when a job fails/)).toHaveTextContent(
       /scan_id is the queue job ID/,

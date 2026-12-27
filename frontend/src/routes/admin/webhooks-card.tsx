@@ -457,7 +457,7 @@ function AddWebhookForm({ onClose }: { onClose: () => void }) {
 
         <div className="flex items-center gap-2">
           <Button type="submit" loading={isPending} icon={<Plus className="h-3 w-3" />}>
-            Create Webhook
+            Create webhook
           </Button>
           {/* Closing while the request runs would drop the generated secret. */}
           <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>
@@ -495,7 +495,7 @@ export function WebhooksCard() {
             icon={<Plus className="h-3 w-3" />}
             className={cn("text-[10px] h-6 px-2", !isLoading && (webhooks as WebhookEndpoint[]).length > 0 ? "" : "ml-auto")}
           >
-            Add Webhook
+            Add webhook
           </Button>
         )}
       </div>
@@ -553,7 +553,7 @@ export function WebhooksCard() {
                       className="underline text-accent"
                       onClick={() => setShowAddForm(true)}
                     >
-                      Add Webhook
+                      Add webhook
                     </button>{" "}
                     to get started.
                   </td>

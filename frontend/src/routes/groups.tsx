@@ -99,7 +99,7 @@ function GroupFormModal({ group, onClose }: GroupFormModalProps) {
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-text-primary">
-            {group ? "Edit Group" : "Create Group"}
+            {group ? "Edit group" : "Create group"}
           </h2>
           <button
             type="button"

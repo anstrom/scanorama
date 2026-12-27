@@ -121,7 +121,7 @@ export function ProfileFormModal({
     }
   }
 
-  const title = mode === "create" ? "Create Profile" : "Edit Profile";
+  const title = mode === "create" ? "Create profile" : "Edit profile";
 
   return (
     <>
