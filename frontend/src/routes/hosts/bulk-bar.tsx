@@ -5,6 +5,27 @@ import { Button } from "../../components/button";
 /** The most hosts one bulk request may change (the API's cap). */
 const MAX_BULK_HOSTS = 500;
 
+/** The space a moved menu keeps to the right edge of the page, in pixels. */
+const MENU_EDGE_GAP = 8;
+
+/**
+ * Ref of a menu that hangs from its button's left edge: moves it left when it
+ * would pass the right edge of the page. The bar wraps, so where the button
+ * ends up is only known once it is laid out.
+ */
+function keepInPage(menu: HTMLDivElement | null) {
+  if (!menu) return;
+  const place = () => {
+    menu.style.left = "0px";
+    const room = document.documentElement.clientWidth - MENU_EDGE_GAP;
+    const past = Math.ceil(menu.getBoundingClientRect().right - room);
+    if (past > 0) menu.style.left = `${-past}px`;
+  };
+  place();
+  window.addEventListener("resize", place);
+  return () => window.removeEventListener("resize", place);
+}
+
 /**
  * The bar above the hosts table while hosts are selected. An action left
  * undefined (the session may not take it) is not shown.
@@ -113,7 +134,7 @@ export function BulkActionBar({
             Add to group
           </Button>
           {groupOpen && (
-            <div className="absolute left-0 top-full mt-1 z-30 w-44 bg-surface border border-border rounded-md shadow-lg py-1 max-h-48 overflow-y-auto">
+            <div ref={keepInPage} className="absolute left-0 top-full mt-1 z-30 w-44 bg-surface border border-border rounded-md shadow-lg py-1 max-h-48 overflow-y-auto">
               {groups.map((g) => (
                 <button
                   key={g.id}
