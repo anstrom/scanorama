@@ -193,6 +193,8 @@ var filterAggregateFields = map[string]bool{
 var filterOwnValidators = map[string]func(*FilterExpr) error{
 	filterFieldMissing:     validateMissingExpr,
 	filterFieldPortScanAge: validatePortScanAgeExpr,
+	filterFieldSmartGap:    validateSmartGapExpr,
+	filterFieldHostID:      validateHostIDExpr,
 }
 
 // validateLeafExpr validates a leaf (field/cmp/value) node.
@@ -347,6 +349,10 @@ func translateLeafExpr(
 		return translateMissingExpr(expr, startIdx)
 	case filterFieldPortScanAge:
 		return translatePortScanAgeExpr(expr, startIdx)
+	case filterFieldSmartGap:
+		return translateSmartGapExpr(expr)
+	case filterFieldHostID:
+		return translateHostIDExpr(expr, startIdx)
 	default:
 		return translateSimpleExpr(expr, startIdx)
 	}

@@ -35,31 +35,25 @@ func NewSmartScanRepository(db *DB) *SmartScanRepository {
 	return &SmartScanRepository{db: db}
 }
 
-// SuggestionCounts counts hosts per knowledge gap. Hosts last seen before
-// staleBefore count as stale. A non-empty networkCIDR restricts the counts to
-// hosts inside it; a bare IP matches only that host.
+// SuggestionCounts counts hosts per knowledge gap. A non-empty networkCIDR
+// restricts the counts to hosts inside it; a bare IP matches only that host.
 func (r *SmartScanRepository) SuggestionCounts(
-	ctx context.Context, staleBefore time.Time, networkCIDR string,
+	ctx context.Context, networkCIDR string,
 ) (SmartScanSuggestionCounts, error) {
 	var c SmartScanSuggestionCounts
+	// The conditions are compile-time constants and the network is bound.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	row := r.db.QueryRowContext(ctx, `
 		SELECT
-			COUNT(*) FILTER (WHERE status = 'up' AND COALESCE(NULLIF(os_family, ''), os_name, '') = '') AS no_os_info,
-			COUNT(*) FILTER (WHERE COALESCE(NULLIF(os_family, ''), os_name, '') != ''
-			                   AND NOT `+hostHasOpenPortSQL+`)                                     AS no_ports,
-			COUNT(*) FILTER (WHERE `+hostHasOpenPortSQL+`
-			                   AND NOT EXISTS (
-			                       SELECT 1 FROM port_banners pb
-			                       WHERE pb.host_id = h.id
-			                         AND pb.service IS NOT NULL
-			                         AND pb.service != ''
-			                         AND NOT pb.service_guessed))                         AS no_services,
-			COUNT(*) FILTER (WHERE last_seen < $1 AND status <> 'gone')                              AS stale,
-			COUNT(*) FILTER (WHERE knowledge_score >= 80)                                            AS well_known,
-			COUNT(*)                                                                                  AS total
+			COUNT(*) FILTER (WHERE `+smartNoOSInfoSQL+`)   AS no_os_info,
+			COUNT(*) FILTER (WHERE `+smartNoPortsSQL+`)    AS no_ports,
+			COUNT(*) FILTER (WHERE `+smartNoServicesSQL+`) AS no_services,
+			COUNT(*) FILTER (WHERE `+smartStaleSQL+`)      AS stale,
+			COUNT(*) FILTER (WHERE knowledge_score >= 80)  AS well_known,
+			COUNT(*)                                       AS total
 		FROM hosts h
-		WHERE NULLIF($2::text, '') IS NULL OR h.ip_address <<= NULLIF($2::text, '')::inet
-	`, staleBefore, networkCIDR)
+		WHERE NULLIF($1::text, '') IS NULL OR h.ip_address <<= NULLIF($1::text, '')::inet
+	`, networkCIDR)
 	if err := row.Scan(&c.NoOSInfo, &c.NoPorts, &c.NoServices, &c.Stale, &c.WellKnown, &c.Total); err != nil {
 		return SmartScanSuggestionCounts{}, fmt.Errorf("failed to query suggestion counts: %w", err)
 	}

@@ -116,7 +116,7 @@ func TestPortStateUsesLatestObservation(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, has)
 
-		counts, err := smart.SuggestionCounts(ctx, time.Now().Add(-24*time.Hour), ip)
+		counts, err := smart.SuggestionCounts(ctx, ip)
 		require.NoError(t, err)
 		assert.Equal(t, 1, counts.NoPorts)
 		assert.Equal(t, 0, counts.NoServices)
