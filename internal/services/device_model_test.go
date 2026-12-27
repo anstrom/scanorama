@@ -6,11 +6,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 func TestDetectDeviceModel(t *testing.T) {
-	catalog, err := products.LoadEmbedded()
+	catalog, err := identity.DefaultDeviceRecognition()
 	require.NoError(t, err)
 	const label = "Phantom108dB-ABC123.local"
 	for name, tc := range map[string]struct {
@@ -46,18 +46,18 @@ func TestDetectDeviceModel(t *testing.T) {
 				assert.Empty(t, match)
 				return
 			}
-			assert.Equal(t, "devialet", match.ProductID)
+			assert.Equal(t, "devialet", match.DeviceID)
 			assert.Equal(t, "Phantom 108 dB", match.Model)
 		})
 	}
 }
 
 func TestDetectDeviceBrand(t *testing.T) {
-	catalog, err := products.LoadEmbedded()
+	catalog, err := identity.DefaultDeviceRecognition()
 	require.NoError(t, err)
 	in := IdentityInputs{PTRRecords: ptrRecords("HPIABC123.lan")}
 	match, source := in.DetectDevice(catalog, DeviceHints{DeviceType: "printer"})
-	assert.Equal(t, products.ModelMatch{ProductID: "hp-printers"}, match)
+	assert.Equal(t, identity.ModelMatch{DeviceID: "hp-printers"}, match)
 	assert.Equal(t, SourcePTR, source)
 
 	in.MDNSName = strPtr("USW-Flex-2.local")
@@ -67,25 +67,16 @@ func TestDetectDeviceBrand(t *testing.T) {
 }
 
 func TestDetectDeviceCombinesHints(t *testing.T) {
-	catalog, err := products.Load(map[string][]byte{
-		"products/acme.yaml": []byte(`schema_version: 1
-kind: product
-id: acme
-name: Acme
-manufacturer: Acme
-models: [ReaderPlus, SmartSpeaker]
-brand_hints: [{device_type: printer, pattern: 'ACME[0-9]+'}]
-provenance: Synthetic
-`),
-		"products/beta.yaml": []byte(`schema_version: 1
-kind: product
-id: beta
-name: Beta
-manufacturer: Beta
-models: [ReaderPlus, SmartSpeeker]
-provenance: Synthetic
-`),
-	})
+	catalog, err := identity.LoadDeviceRecognition([]byte(`version: 1
+devices:
+  - device_id: acme
+    brand: Acme
+    model_hints: [{label: ReaderPlus, product: a1}, {label: SmartSpeaker, product: a2}]
+    brand_hints: [{product: a3, device_type: printer, pattern: 'ACME[0-9]+'}]
+  - device_id: beta
+    brand: Beta
+    model_hints: [{label: ReaderPlus, product: b1}, {label: SmartSpeeker, product: b2}]
+`))
 	require.NoError(t, err)
 	const reader = "ReaderPlus"
 	const acmeID = "acme"
@@ -93,32 +84,32 @@ provenance: Synthetic
 	for name, tc := range map[string]struct {
 		label string
 		hints DeviceHints
-		want  products.ModelMatch
+		want  identity.ModelMatch
 	}{
-		"ambiguous":        {reader, DeviceHints{}, products.ModelMatch{}},
-		"vendor alone":     {"", DeviceHints{Vendor: "Acme"}, products.ModelMatch{}},
-		"unrelated vendor": {reader, DeviceHints{Vendor: "Chipmaker"}, products.ModelMatch{}},
+		"ambiguous":        {reader, DeviceHints{}, identity.ModelMatch{}},
+		"vendor alone":     {"", DeviceHints{Vendor: "Acme"}, identity.ModelMatch{}},
+		"unrelated vendor": {reader, DeviceHints{Vendor: "Chipmaker"}, identity.ModelMatch{}},
 		"manufacturer": {
 			reader, DeviceHints{Vendor: " ACME "},
-			products.ModelMatch{ProductID: acmeID, Model: reader},
+			identity.ModelMatch{DeviceID: acmeID, Model: reader},
 		},
 		"confirmed over vendor": {
 			reader, DeviceHints{ConfirmedID: betaID, Vendor: "Acme"},
-			products.ModelMatch{ProductID: betaID, Model: reader},
+			identity.ModelMatch{DeviceID: betaID, Model: reader},
 		},
-		"fuzzy tie": {"SmartSpeoker", DeviceHints{}, products.ModelMatch{}},
+		"fuzzy tie": {"SmartSpeoker", DeviceHints{}, identity.ModelMatch{}},
 		"fuzzy with vendor": {
 			"SmartSpeoker", DeviceHints{Vendor: "Beta"},
-			products.ModelMatch{ProductID: betaID, Model: "SmartSpeeker"},
+			identity.ModelMatch{DeviceID: betaID, Model: "SmartSpeeker"},
 		},
 		"shared model with brand name": {
 			"ACME42", DeviceHints{DeviceType: "printer", MDNSModel: reader},
-			products.ModelMatch{ProductID: acmeID, Model: reader},
+			identity.ModelMatch{DeviceID: acmeID, Model: reader},
 		},
-		"two distinct models": {reader, DeviceHints{MDNSModel: "SmartSpeaker"}, products.ModelMatch{}},
+		"two distinct models": {reader, DeviceHints{MDNSModel: "SmartSpeaker"}, identity.ModelMatch{}},
 		"same model qualified": {
 			reader, DeviceHints{MDNSModel: "Beta-ReaderPlus"},
-			products.ModelMatch{ProductID: betaID, Model: reader},
+			identity.ModelMatch{DeviceID: betaID, Model: reader},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -126,7 +117,7 @@ provenance: Synthetic
 			match, source := in.DetectDevice(catalog, tc.hints)
 			assert.Equal(t, tc.want, match)
 			switch {
-			case tc.want.ProductID == "":
+			case tc.want.DeviceID == "":
 				assert.Empty(t, source)
 			case tc.hints.MDNSModel != "":
 				assert.Equal(t, SourceMDNS, source)

@@ -15431,6 +15431,10 @@ const docTemplate = `{
                         "cert"
                     ]
                 },
+                "hardware_product_id": {
+                    "description": "HardwareProductID references the descriptive hardware catalog for a name match.",
+                    "type": "string"
+                },
                 "kind": {
                     "type": "string",
                     "enum": [
@@ -19007,7 +19011,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "models": {
-                    "description": "Models support name-based recognition and manual confirmation.",
+                    "description": "Models are suggestions for an operator confirming the product.",
                     "type": "array",
                     "items": {
                         "type": "string"

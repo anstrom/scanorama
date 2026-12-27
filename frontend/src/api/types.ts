@@ -4624,6 +4624,8 @@ export interface components {
              * @enum {string}
              */
             detection_source?: "mdns" | "ptr" | "cert";
+            /** @description HardwareProductID references the descriptive hardware catalog for a name match. */
+            hardware_product_id?: string;
             /** @enum {string} */
             kind: "device" | "hardware" | "os" | "software";
             manufacturer?: string;
@@ -6035,7 +6037,7 @@ export interface components {
             id: string;
             kind: string;
             manufacturer: string;
-            /** @description Models support name-based recognition and manual confirmation. */
+            /** @description Models are suggestions for an operator confirming the product. */
             models?: string[];
             name: string;
             signals: string[];

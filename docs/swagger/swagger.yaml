@@ -2184,6 +2184,10 @@ definitions:
         - ptr
         - cert
         type: string
+      hardware_product_id:
+        description: HardwareProductID references the descriptive hardware catalog
+          for a name match.
+        type: string
       kind:
         enum:
         - device
@@ -4849,7 +4853,7 @@ definitions:
       manufacturer:
         type: string
       models:
-        description: Models support name-based recognition and manual confirmation.
+        description: Models are suggestions for an operator confirming the product.
         items:
           type: string
         type: array

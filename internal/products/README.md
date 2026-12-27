@@ -22,32 +22,7 @@ catalog uses paths relative to this directory.
 Use `schema_version: 1`, a display name, and a provenance note explaining where
 the definition comes from. For a product, include the manufacturer. Add aliases,
 public documentation links, and operator notes where relevant. A product's optional
-`models` list supplies both the manual picker and device recognition from
-mDNS, PTR and verified certificate names. Use the actual model spelling. For
-example, `models: ["USW-Flex", "UDM-Pro"]` lets `USW-Flex-2.local` identify
-Ubiquiti USW-Flex. The matcher accepts an optional manufacturer prefix and
-ignores case, spaces, hyphens and underscores. An exact label wins before
-removing a trailing instance number or serial. Keep a generation-neutral
-model in the list if that is all a device announces. A model shared by two
-brands needs a distinguishing prefix or independent evidence such as a
-confirmed product, a matching brand hint, or a unique manufacturer match
-from the network adapter vendor. The adapter vendor alone cannot identify a model.
-
-Products can also define `brand_hints` for a family that uses a distinctive
-device label without announcing an exact model. For example, HP printers can
-announce `HPI` followed by six hexadecimal digits.
-
-```yaml
-brand_hints:
-  - device_type: printer
-    pattern: 'HPI[0-9a-f]{6}'
-```
-
-Each hint requires a known device type and a Go regular expression. The
-expression matches the entire leftmost DNS label, ignoring case. A hint
-returns the product family only when the host has that device type and all
-matching hints refer to the same family. Use patterns for publicly documented
-or observed vendor formats and keep individual device names private.
+`models` list supplies suggestions when an operator confirms the product.
 
 Rules name a signal, an operator, a pattern, and an evidence strength of
 `weak`, `moderate`, or `strong`. Use `exact`, `contains`, and `prefix` for

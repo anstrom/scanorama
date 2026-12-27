@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/products"
 	"github.com/anstrom/scanorama/internal/services"
 )
@@ -18,6 +19,8 @@ type HostProductSummary struct {
 	Name         string `json:"name" validate:"required"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 	Model        string `json:"model,omitempty"`
+	// HardwareProductID references the descriptive hardware catalog for a name match.
+	HardwareProductID string `json:"hardware_product_id,omitempty"`
 	// DetectionSource identifies the observed name used to infer a brand or model.
 	DetectionSource string `json:"detection_source,omitempty" enums:"mdns,ptr,cert"`
 }
@@ -44,7 +47,7 @@ type hostProductPage struct {
 
 func (page *hostProductPage) apply(resp *HostResponse, host *db.Host, inputs *services.IdentityInputs) {
 	resp.Products = page.forHost(host, inputs)
-	resp.DeviceSuggestionsDisabled = page != nil && page.items[host.ID].Declined
+	resp.DeviceSuggestionsDisabled = page == nil || page.items[host.ID].Declined
 }
 
 func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) *hostProductPage {
@@ -87,9 +90,13 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 	if device.ProductID != "" {
 		out = append(out, device)
 	}
+	hardwareID := device.HardwareProductID
+	if len(item.Current) > 0 && hardwareID == "" && item.Model != "" {
+		hardwareID = page.confirmedHardwareID(item.ConfirmedID, item.Model)
+	}
 	for i := range item.Current {
 		p := &item.Current[i]
-		if p.ID == device.ProductID {
+		if p.ID == device.ProductID || p.ID == hardwareID {
 			continue
 		}
 		out = append(out, HostProductSummary{
@@ -97,6 +104,16 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 		})
 	}
 	return out
+}
+
+// Deduplicate a saved choice by exact ID and model only. Never fuzzy-match a manual value.
+func (page *hostProductPage) confirmedHardwareID(id, model string) string {
+	r, err := identity.DefaultDeviceRecognition()
+	c := page.catalog()
+	if err != nil || c == nil || !useDeviceHints(c, r, id) {
+		return ""
+	}
+	return r.HardwareID(identity.ModelMatch{DeviceID: id, Model: model})
 }
 
 // A specific operator model takes precedence. A brand-only answer can
@@ -107,26 +124,41 @@ func (page *hostProductPage) device(
 	if item.Declined {
 		return HostProductSummary{}
 	}
-	id, model := item.ConfirmedID, item.Model
-	var source services.Source
 	catalog := page.catalog()
-	if catalog != nil && model == "" {
-		match, from := inputs.DetectDevice(catalog, hints)
-		if id == "" || (id == match.ProductID && match.Model != "") {
-			id, model, source = match.ProductID, match.Model, from
+	if catalog != nil && item.Model == "" {
+		if inferred := detectHardware(catalog, inputs, hints); inferred.ProductID != "" {
+			return inferred
 		}
 	}
-	if id == "" {
+	if item.ConfirmedID == "" {
 		return HostProductSummary{}
 	}
-	device := HostProductSummary{ProductID: id, Kind: "device", Name: id, Model: model, DetectionSource: string(source)}
+	device := HostProductSummary{ProductID: item.ConfirmedID, Kind: "device", Name: item.ConfirmedID, Model: item.Model}
 	if catalog != nil {
-		if p, ok := catalog.FindProduct(id); ok {
+		if p, ok := catalog.FindProduct(item.ConfirmedID); ok {
 			device.Name, device.Manufacturer = p.Name, p.Manufacturer
-			if source != "" && model == "" {
-				device.Name = p.Manufacturer
-			}
 		}
 	}
 	return device
+}
+
+func detectHardware(
+	catalog *products.Catalog, inputs *services.IdentityInputs, hints services.DeviceHints,
+) HostProductSummary {
+	r, err := identity.DefaultDeviceRecognition()
+	if err != nil {
+		return HostProductSummary{}
+	}
+	match, from := inputs.DetectDevice(r, hints)
+	if !useDeviceHints(catalog, r, match.DeviceID) || (hints.ConfirmedID != "" && match.Model == "") {
+		return HostProductSummary{}
+	}
+	hardware, err := r.Resolve(match)
+	if err != nil {
+		return HostProductSummary{}
+	}
+	return HostProductSummary{
+		ProductID: match.DeviceID, HardwareProductID: hardware.ID, Kind: "device",
+		Name: hardware.Vendor, Manufacturer: hardware.Vendor, Model: hardware.Model, DetectionSource: string(from),
+	}
 }

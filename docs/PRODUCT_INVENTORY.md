@@ -16,7 +16,17 @@ You can also use **Add product** to search for Devialet or a model name.
 
 Scanorama checks mDNS names and advertised models, reverse DNS (PTR) names and TLS certificate
 names that resolve back to the host. It matches the first DNS label against
-the active catalog's model names. The host list and details show the source.
+the [device recognition hints](../internal/identity/assets/device_hints.yaml).
+The host list and details show the source.
+
+Each hint points to a stable [hardware ID](../internal/identity/assets/catalog/hardware).
+The matcher can return the ID without opening any product files. On a match,
+Scanorama reads and caches that entry for the manufacturer and model.
+For example, the label `USW-Flex` points to `ubiquiti-usw-flex`.
+The API returns this ID as `hardware_product_id`. The existing `product_id`
+remains the key for a saved device answer. An administrator or private
+replacement of that key keeps its own choices and skips the bundled hints.
+An inferred name match never writes an inventory claim or confirmation.
 
 - A printer named `HPIABC123` matches the HP printer naming pattern. The
   host shows **HP** and leaves the model blank. Select **Choose model** to
@@ -57,8 +67,7 @@ automatic match or lifecycle findings.
   and private rules remain available while the scoped catalog grows. The
   classifier's single match does not drive lifecycle findings.
 
-The [catalog](../internal/identity/assets/catalog) contains 26 reviewed
-products. [Recognition rules](../internal/identity/assets/rules.yaml) use
+The [catalog](../internal/identity/assets/catalog) contains hardware, operating systems and software. [Recognition rules](../internal/identity/assets/rules.yaml) use
 exact structured names and reviewed aliases. A host with no open ports can
 still have manually confirmed products. No additional probes run.
 
