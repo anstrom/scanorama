@@ -482,6 +482,7 @@ type Host struct {
 	// JSON so the annotation is served only with the product match.
 	ProductConfirmationStatus *string    `db:"product_confirmation_status" json:"-"`
 	ProductConfirmationID     *string    `db:"product_confirmation_id" json:"-"`
+	ProductConfirmationModel  *string    `db:"product_confirmation_model" json:"-"`
 	ProductConfirmationReason *string    `db:"product_confirmation_reason" json:"-"`
 	ProductConfirmedAt        *time.Time `db:"product_confirmed_at" json:"-"`
 	// When the host last answered a sweep or a scan, and the latest time it was

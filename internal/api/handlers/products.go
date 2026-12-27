@@ -3,8 +3,12 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -135,9 +139,13 @@ type HostProductRequest struct {
 	// ProductID is a product in the catalog. Required with "confirmed",
 	// not allowed otherwise.
 	ProductID string `json:"product_id,omitempty"`
+	// Model is optional with "confirmed". An empty or omitted model clears the saved model.
+	Model string `json:"model,omitempty" maxLength:"120"`
 	// Reason is the user's own note about the answer.
 	Reason string `json:"reason,omitempty" maxLength:"500"`
 }
+
+const maxHostProductModelLength = 120
 
 // SetHostProduct saves what a user says a host is. It is an annotation:
 // automatic matches, device type and public contributions do not change.
@@ -227,6 +235,13 @@ func parseHostProduct(r *http.Request, c *products.Catalog) (db.HostProductConfi
 	if err := parseJSON(r, &req); err != nil {
 		return answer, err
 	}
+	if strings.ContainsFunc(req.Model, unicode.IsControl) {
+		return answer, errors.New("model must not contain control characters")
+	}
+	model := strings.TrimSpace(req.Model)
+	if utf8.RuneCountInString(model) > maxHostProductModelLength {
+		return answer, fmt.Errorf("model must be at most %d characters", maxHostProductModelLength)
+	}
 	switch req.Status {
 	case db.ProductConfirmed:
 		if _, ok := c.FindProduct(req.ProductID); !ok {
@@ -236,6 +251,9 @@ func parseHostProduct(r *http.Request, c *products.Catalog) (db.HostProductConfi
 		if req.ProductID != "" {
 			return answer, errors.New(`product_id is only allowed with status "confirmed"`)
 		}
+		if model != "" {
+			return answer, errors.New(`model is only allowed with status "confirmed"`)
+		}
 	default:
 		return answer, errors.New(`status must be "confirmed", "none" or "unknown"`)
 	}
@@ -243,12 +261,14 @@ func parseHostProduct(r *http.Request, c *products.Catalog) (db.HostProductConfi
 	if err != nil {
 		return answer, err
 	}
-	return db.HostProductConfirmation{Status: req.Status, ProductID: req.ProductID, Reason: reason}, nil
+	return db.HostProductConfirmation{Status: req.Status, ProductID: req.ProductID, Model: model, Reason: reason}, nil
 }
 
 // userProduct renders a stored answer, naming the product from the catalog.
 func userProduct(c *products.Catalog, stored *db.HostProductConfirmation) *products.UserProduct {
-	out := &products.UserProduct{Status: stored.Status, ProductID: stored.ProductID, Reason: stored.Reason}
+	out := &products.UserProduct{
+		Status: stored.Status, ProductID: stored.ProductID, Model: stored.Model, Reason: stored.Reason,
+	}
 	if !stored.ConfirmedAt.IsZero() {
 		at := stored.ConfirmedAt.UTC()
 		out.ConfirmedAt = &at

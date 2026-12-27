@@ -29,6 +29,8 @@ type HostProductConfirmation struct {
 	Status string
 	// ProductID is set only with ProductConfirmed.
 	ProductID string
+	// Model is optional and set only with ProductConfirmed.
+	Model string
 	// Reason is the user's own note, "" without one.
 	Reason string
 	// ConfirmedAt is when the answer was saved; the database sets it.
@@ -40,13 +42,13 @@ type HostProductConfirmation struct {
 func (r *HostRepository) GetHostProductConfirmation(
 	ctx context.Context, hostID uuid.UUID,
 ) (*HostProductConfirmation, error) {
-	var status, productID, reason sql.NullString
+	var status, productID, model, reason sql.NullString
 	var confirmedAt sql.NullTime
 	err := r.db.QueryRowContext(ctx, `
 		SELECT product_confirmation_status, product_confirmation_id,
-		       product_confirmation_reason, product_confirmed_at
+		       product_confirmation_model, product_confirmation_reason, product_confirmed_at
 		FROM hosts
-		WHERE id = $1`, hostID).Scan(&status, &productID, &reason, &confirmedAt)
+		WHERE id = $1`, hostID).Scan(&status, &productID, &model, &reason, &confirmedAt)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, errors.ErrNotFoundWithID("host", hostID.String())
 	}
@@ -57,7 +59,7 @@ func (r *HostRepository) GetHostProductConfirmation(
 		return nil, nil
 	}
 	return &HostProductConfirmation{
-		Status: status.String, ProductID: productID.String,
+		Status: status.String, ProductID: productID.String, Model: model.String,
 		Reason: reason.String, ConfirmedAt: confirmedAt.Time,
 	}, nil
 }
@@ -72,10 +74,11 @@ func (r *HostRepository) SetHostProductConfirmation(
 		SET product_confirmation_status = $2,
 		    product_confirmation_id = NULLIF($3, ''),
 		    product_confirmation_reason = NULLIF($4, ''),
+		    product_confirmation_model = NULLIF($5, ''),
 		    product_confirmed_at = NOW()
 		WHERE id = $1
 		RETURNING product_confirmed_at`,
-		hostID, confirmation.Status, confirmation.ProductID, confirmation.Reason,
+		hostID, confirmation.Status, confirmation.ProductID, confirmation.Reason, confirmation.Model,
 	).Scan(&confirmation.ConfirmedAt)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, errors.ErrNotFoundWithID("host", hostID.String())
@@ -92,7 +95,7 @@ func (r *HostRepository) ClearHostProductConfirmation(ctx context.Context, hostI
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE hosts
 		SET product_confirmation_status = NULL, product_confirmation_id = NULL,
-		    product_confirmation_reason = NULL, product_confirmed_at = NULL
+		    product_confirmation_model = NULL, product_confirmation_reason = NULL, product_confirmed_at = NULL
 		WHERE id = $1`, hostID)
 	if err != nil {
 		return sanitizeDBError("clear host product confirmation", err)
