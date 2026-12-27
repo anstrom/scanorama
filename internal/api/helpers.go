@@ -2,7 +2,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
@@ -25,16 +24,14 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, statusCode i
 	apihandlers.WriteError(w, r, statusCode, err)
 }
 
-// WriteJSON writes a JSON response.
+// WriteJSON writes a JSON response. Data that cannot be encoded is answered
+// with a 500, see apihandlers.SendJSON.
 func (s *Server) WriteJSON(w http.ResponseWriter, r *http.Request, statusCode int, data interface{}) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-
-	if err := json.NewEncoder(w).Encode(data); err != nil {
-		s.logger.Error("Failed to encode JSON response",
+	if err := apihandlers.SendJSON(w, r, statusCode, data); err != nil {
+		s.logger.Error("Failed to write JSON response",
+			"request_id", requestid.FromContext(r.Context()),
 			"error", err,
 			"path", r.URL.Path,
 			"method", r.Method)
-		// Don't try to write another error response here as headers are already sent
 	}
 }

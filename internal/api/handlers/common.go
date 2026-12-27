@@ -200,18 +200,52 @@ func getPaginationParams(r *http.Request) (PaginationParams, error) {
 
 // Response utilities
 
-// writeJSON writes a JSON response with the given status code.
+// writeJSON writes a JSON response with the given status code. See SendJSON
+// for what the client gets when data cannot be encoded.
 func writeJSON(w http.ResponseWriter, r *http.Request, statusCode int, data interface{}) {
+	if err := SendJSON(w, r, statusCode, data); err != nil {
+		slog.Error("Failed to write JSON response",
+			"request_id", getRequestIDFromContext(r.Context()),
+			"method", r.Method,
+			"path", r.URL.Path,
+			"error", err)
+	}
+}
+
+// errResponseNotEncodable is all a client is told about a response that could
+// not be encoded; the cause is for the log.
+var errResponseNotEncodable = stderrors.New("the response could not be encoded")
+
+// SendJSON encodes data before it commits the status, so that a response which
+// cannot be encoded is answered with a 500 and the standard error body instead
+// of statusCode and an empty one. The returned error, an encode or a write
+// failure, is for the caller to log: a response has been committed by then and
+// nothing more may be written.
+func SendJSON(w http.ResponseWriter, r *http.Request, statusCode int, data interface{}) error {
+	var body bytes.Buffer
+	encodeErr := json.NewEncoder(&body).Encode(data)
+	if encodeErr != nil {
+		encodeErr = fmt.Errorf("encode response: %w", encodeErr)
+		statusCode = http.StatusInternalServerError
+		body.Reset()
+		// ErrorResponse holds only strings and a current time, which always encode.
+		if err := json.NewEncoder(&body).Encode(ErrorResponse{
+			Error:     http.StatusText(statusCode),
+			Message:   errResponseNotEncodable.Error(),
+			Timestamp: time.Now().UTC(),
+			RequestID: getRequestIDFromContext(r.Context()),
+		}); err != nil {
+			return stderrors.Join(encodeErr, err)
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 
-	if err := json.NewEncoder(w).Encode(data); err != nil {
-		// Log error but don't try to write another response
-		requestID := getRequestIDFromContext(r.Context())
-		slog.Error("Failed to encode JSON response",
-			"request_id", requestID,
-			"error", err)
+	if _, err := w.Write(body.Bytes()); err != nil {
+		return stderrors.Join(encodeErr, fmt.Errorf("write response: %w", err))
 	}
+	return encodeErr
 }
 
 // writeError writes an error response. An error that wraps
