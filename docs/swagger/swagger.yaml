@@ -1809,6 +1809,36 @@ definitions:
     required:
     - device_type
     type: object
+  handlers.DiscoveryImportRequest:
+    properties:
+      method:
+        description: |-
+          Method is the discovery method nmap ran. tcp_connect is accepted as an
+          alias for tcp.
+        enum:
+        - ping
+        - tcp
+        - arp
+        - icmp
+        type: string
+      network:
+        description: Network is the network that was swept, as a CIDR.
+        example: 10.0.5.0/24
+        type: string
+      nmap_xml:
+        description: NmapXML is nmap's XML report (the output of -oX).
+        type: string
+      partial:
+        description: |-
+          Partial says that the sweep did not probe every address of the network
+          that is not excluded. Hosts it did not find are then not marked gone.
+        type: boolean
+      unprivileged:
+        description: |-
+          Unprivileged says that nmap ran without raw sockets: it sent TCP connect
+          probes only and reported no MAC addresses.
+        type: boolean
+    type: object
   handlers.DiscoveryRequest:
     properties:
       method:
@@ -1881,6 +1911,11 @@ definitions:
         type: array
       progress:
         type: number
+      remote:
+        description: |-
+          Remote is true when another machine ran the sweep with its own nmap
+          and sent its report (scanorama discover --local).
+        type: boolean
       started_at:
         type: string
       status:
@@ -6256,6 +6291,68 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Compare two discovery runs
+      tags:
+      - Discovery
+  /discovery/import:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Store a host-discovery sweep that another machine ran with its own nmap, from nmap's XML
+        report (scanorama discover --local sends it). The hosts are stored as after a discovery run
+        by the server, with the MAC addresses and vendors nmap reported, and the finished job is
+        returned with remote set. Hosts of the network that did not answer are marked gone unless
+        the sweep was unprivileged with the ping, icmp or arp method, found no host, or was partial:
+        partial is set, the network has more than 10000 addresses, or the report counts fewer hosts
+        than the network has addresses that are not excluded.
+        Hosts that an enabled exclusion covers are left out. The request body, report included, may be
+        at most the server's api.max_request_size (10 MB unless configured).
+        Returns 400 when the report is not nmap XML, nmap ended it with an error, or it has hosts
+        outside the network, and 409 when a discovery of the network is running, the network is a
+        registered one with discovery disabled, or the job was stopped before its results were stored.
+      operationId: importDiscovery
+      parameters:
+      - description: What was swept, and nmap's report
+        in: body
+        name: discovery
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.DiscoveryImportRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.DiscoveryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: A discovery of the network is running, or its discovery is
+            disabled
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: The request body is over the server's limit
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Discoveries cannot be imported on this server
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Import a remote discovery
       tags:
       - Discovery
   /dns-zones:

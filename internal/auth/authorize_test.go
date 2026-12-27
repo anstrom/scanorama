@@ -25,6 +25,8 @@ func TestRoleAllows(t *testing.T) {
 		{"operator triggers smart scan", RoleOperator, http.MethodPost, "/smart-scan/trigger-batch", true},
 		{"operator edits a schedule", RoleOperator, http.MethodPut, "/schedules/1", true},
 		{"operator starts discovery", RoleOperator, http.MethodPost, "/discovery/1/start", true},
+		{"operator imports a remote discovery", RoleOperator, http.MethodPost, "/discovery/import", true},
+		{"reader cannot import a remote discovery", RoleReadonly, http.MethodPost, "/discovery/import", false},
 		{"operator discovers a network", RoleOperator, http.MethodPost, "/networks/1/discover", true},
 		{"operator scans a network", RoleOperator, http.MethodPost, "/networks/1/scan", true},
 		{"operator writes profiles", RoleOperator, http.MethodPost, "/profiles", true},

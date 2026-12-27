@@ -1198,6 +1198,7 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 		LastError:  stringValue(job.ErrorMessage),
 
 		Unprivileged: job.Unprivileged,
+		Remote:       job.Remote,
 	}
 	switch job.Status {
 	case db.DiscoveryJobStatusCompleted:

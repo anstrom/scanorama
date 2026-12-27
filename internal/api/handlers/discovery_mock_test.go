@@ -427,3 +427,17 @@ func TestDiscoveryJobToResponse_Unprivileged(t *testing.T) {
 	job.Unprivileged = true
 	assert.True(t, discoveryJobToResponse(job).Unprivileged)
 }
+
+// A network's discovery history says which runs another machine sent in.
+func TestDiscoveryJobToResponse_Remote(t *testing.T) {
+	job := buildDiscoveryJob(uuid.New(), db.DiscoveryJobStatusCompleted, time.Now().UTC())
+	for _, remote := range []bool{false, true} {
+		job.Remote = remote
+		body, err := json.Marshal(discoveryJobToResponse(job))
+		require.NoError(t, err)
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(body, &raw))
+		assert.Equal(t, remote, raw["remote"])
+	}
+}
