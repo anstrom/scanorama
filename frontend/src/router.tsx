@@ -8,7 +8,7 @@ import {
 import { z } from "./lib/zod";
 import { RootLayout } from "./components/layout/root-layout";
 import { MAIN_SCROLL_ID } from "./lib/scroll";
-import { textParam } from "./lib/url-state";
+import { enumParam, positiveIntParam, textParam } from "./lib/url-state";
 import { HomePage } from "./routes/home";
 import { ScansPage } from "./routes/scans";
 import { HostsPage } from "./routes/hosts";
@@ -135,8 +135,13 @@ const groupsRoute = createRoute({
 const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/products",
-  validateSearch: (search): { id?: string } =>
-    typeof search.id === "string" ? { id: search.id } : {},
+  validateSearch: z.object({
+    id: textParam,
+    q: textParam,
+    kind: enumParam(["product", "platform", "generic"]),
+    rules: z.boolean().optional().catch(undefined),
+    page: positiveIntParam,
+  }),
   component: ProductsPage,
 });
 
