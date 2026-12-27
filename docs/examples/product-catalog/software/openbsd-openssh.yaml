@@ -1,0 +1,9 @@
+kind: software
+id: openbsd-openssh
+name: OpenSSH
+vendor: OpenBSD
+family: OpenSSH
+subtype: daemon
+source:
+  provider: recog
+  revision: f1191e24332c51d6a3d98457f64fba8dec340784

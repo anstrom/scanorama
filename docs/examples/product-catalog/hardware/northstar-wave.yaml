@@ -1,0 +1,7 @@
+kind: hardware
+id: northstar-wave
+name: Wave
+vendor: Northstar
+description: Fictional network speaker family.
+source:
+  provider: example

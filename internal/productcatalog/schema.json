@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scanorama product identity",
+  "description": "One reusable product identity. Recognition rules and observations are separate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "id", "name", "vendor", "source"],
+  "properties": {
+    "kind": {"enum": ["hardware", "os", "software"]},
+    "id": {"$ref": "#/$defs/id", "description": "Permanent, globally unique Scanorama ID."},
+    "name": {"$ref": "#/$defs/text"},
+    "vendor": {"$ref": "#/$defs/text"},
+    "family": {"$ref": "#/$defs/text", "description": "A grouping label, not a catalog ID."},
+    "model": {"$ref": "#/$defs/text"},
+    "subtype": {"$ref": "#/$defs/id", "examples": ["application", "daemon", "runtime", "firmware"]},
+    "aliases": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+    "description": {"$ref": "#/$defs/text"},
+    "relations": {"$ref": "#/$defs/relations"},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider"],
+      "properties": {
+        "provider": {"$ref": "#/$defs/id"},
+        "revision": {"$ref": "#/$defs/text", "description": "Revision of the metadata source."}
+      }
+    }
+  },
+  "if": {"properties": {"kind": {"const": "software"}}},
+  "then": {"properties": {"model": false}},
+  "else": {"properties": {"subtype": false}},
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "text": {"type": "string", "pattern": "\\S"},
+    "targets": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "relations": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "parent": {"$ref": "#/$defs/id", "description": "Broader identity of the same kind."},
+        "ships_with": {"$ref": "#/$defs/targets", "description": "Bundled products."},
+        "runs_on": {"$ref": "#/$defs/targets", "description": "Compatible execution environments."}
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+kind: hardware
+id: northstar-wave-mini
+name: Wave Mini
+vendor: Northstar
+family: Wave
+model: WM-1
+relations:
+  parent: northstar-wave
+  ships_with: [wave-os]
+source:
+  provider: example

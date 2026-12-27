@@ -1,0 +1,9 @@
+kind: software
+id: radio-player
+name: Radio Player
+vendor: Example Audio
+subtype: application
+relations:
+  runs_on: [wave-os]
+source:
+  provider: example
