@@ -74,6 +74,39 @@ func TestScanAddressChange(t *testing.T) {
 	}
 }
 
+// A later miss changes the status, but the same owner keeps the port results.
+func TestScanOwnership_LateAnswerKeepsPorts(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	const ip = "192.0.2.22"
+	job, id := uuid.New(), uuid.New()
+	createScanJobForTest(t, ctx, database, job, ip+"/32")
+	_, err := database.ExecContext(ctx, `
+		INSERT INTO hosts (id, ip_address, status, last_seen)
+		VALUES ($1, $2, 'up', NOW() - INTERVAL '1 day')`, id, ip)
+	require.NoError(t, err)
+	snapshot, err := db.NewHostRepository(database).ScanSnapshot(ctx)
+	require.NoError(t, err)
+	answer := time.Now().Add(-time.Hour).Truncate(time.Second)
+	_, err = database.ExecContext(ctx, `
+		UPDATE hosts SET status = 'gone', timeout_count = 3, last_timeout_at = NOW() WHERE id = $1`, id)
+	require.NoError(t, err)
+
+	stored, _, err := storeHostResults(ctx, database, job, []Host{{
+		Address: ip, Status: db.HostStatusUp, answeredAt: answer, ownershipSnapshot: snapshot,
+		PortCount: 1, Ports: []Port{{Number: 22, Protocol: "tcp", State: portStateOpen}},
+	}})
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	require.Equal(t, id, stored[0].ID)
+	var matches int
+	require.NoError(t, database.GetContext(ctx, &matches, `
+		SELECT count(*) FROM hosts h JOIN port_scans p ON p.host_id = h.id
+		WHERE h.id = $1 AND p.job_id = $2 AND p.port = 22 AND h.status = 'gone' AND h.timeout_count = 3
+		  AND h.last_seen = $3 AND h.last_observed_at = $3 AND h.last_port_scan_at = $3`, id, job, answer))
+	require.Equal(t, 1, matches)
+}
+
 // Delayed storage keeps observations and NSE output paired with the hosts
 // that passed the ownership check, even when another host was dropped.
 func TestScanOwnershipBatch(t *testing.T) {

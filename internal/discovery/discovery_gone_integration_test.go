@@ -165,9 +165,17 @@ func TestScanNetwork_SilentNetworkGoesGone_Integration(t *testing.T) {
 		requireHost(db.HostStatusUp, miss)
 	}
 
-	_, err = db.NewHostRepository(database).UpsertForScan(
-		ctx, db.IPAddr{IP: net.ParseIP(ip)}, db.HostStatusUp, "", "", time.Time{})
-	require.NoError(t, err)
+	// Only an answer after the last miss restarts the count. Use the same
+	// clock as the sweep so the order does not depend on clock skew.
+	answer := func() {
+		t.Helper()
+		var at time.Time
+		require.NoError(t, database.GetContext(ctx, &at, "SELECT NOW()"))
+		_, err := db.NewHostRepository(database).UpsertForScan(
+			ctx, db.IPAddr{IP: net.ParseIP(ip)}, db.HostStatusUp, "", "", at)
+		require.NoError(t, err)
+	}
+	answer()
 	requireHost(db.HostStatusUp, 0)
 	for miss := 1; miss < silentSweepsBeforeGone; miss++ {
 		assert.Zero(t, silentRun())
@@ -177,9 +185,7 @@ func TestScanNetwork_SilentNetworkGoesGone_Integration(t *testing.T) {
 	requireHost(db.HostStatusGone, silentSweepsBeforeGone)
 
 	// A host back up after a scan is not gone again after one silent sweep.
-	_, err = db.NewHostRepository(database).UpsertForScan(
-		ctx, db.IPAddr{IP: net.ParseIP(ip)}, db.HostStatusUp, "", "", time.Time{})
-	require.NoError(t, err)
+	answer()
 	assert.Zero(t, silentRun())
 	requireHost(db.HostStatusUp, 1)
 }

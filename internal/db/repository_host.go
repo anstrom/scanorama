@@ -206,10 +206,8 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 	return held, nil
 }
 
-// UpsertForScan atomically inserts a new host by IP address, or — if a host
-// with that address already exists — updates its status, last_seen timestamp
-// and hostname and resets timeout_count. It returns the complete host row so callers can link scan
-// results without a separate SELECT.
+// UpsertForScan atomically inserts or updates the host at an address. It
+// returns the host so callers can link port results without another SELECT.
 //
 // seenMAC is the MAC that answered the scan, empty when the scan saw none. A
 // host with a pending MAC conflict is updated only when seenMAC is its own or a
@@ -218,8 +216,10 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 // conflict discovery commits while this write waits for the host counts too.
 //
 // observedAt is when the scan got the host's answer (see host_observation.go).
-// A local scan raises last_seen to that time. Without a time it leaves an
-// existing sighting alone. A new host then defaults to its creation time.
+// A local scan raises last_seen to that time. A later status change or miss
+// preserves the stored status, and a later miss keeps the miss count. Without
+// a time the scan leaves all three alone on an existing host. A new host then
+// defaults to its creation time. ForRemoteScan also checks report age.
 //
 // The hostname is stored without a source; UpsertForScanWithPTR is for a name
 // from a PTR record. Both leave a hostname with another known source alone.
@@ -260,10 +260,14 @@ const upsertForScanSQL = `
 		FROM eligible
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
-			status    = EXCLUDED.status,
+			-- A late local result can still supply ports. Keep newer state
+			-- here so the status trigger records only genuine transitions.
+			status = CASE WHEN $10::timestamptz IS NULL
+				OR GREATEST(hosts.status_changed_at, hosts.last_timeout_at) > $10::timestamptz
+				THEN hosts.status ELSE EXCLUDED.status END,
 			-- Use the answer directly. EXCLUDED.last_seen defaults to now for an untimed insert.
 			last_seen = GREATEST(hosts.last_seen, $10::timestamptz),
-			timeout_count = CASE WHEN $9 AND (hosts.last_timeout_at > $10::timestamptz) IS TRUE
+			timeout_count = CASE WHEN $10::timestamptz IS NULL OR hosts.last_timeout_at > $10::timestamptz
 				THEN hosts.timeout_count ELSE 0 END,
 			last_observed_at = GREATEST(hosts.last_observed_at, $6::timestamptz),
 			last_unobserved_seen_at = CASE
