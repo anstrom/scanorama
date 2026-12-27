@@ -2,6 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderWithRouter } from "../test/utils";
 import { AdminPage } from "./admin";
 import { ApiError } from "../api/errors";
 import { ToastProvider } from "../components/toast-provider";
@@ -395,6 +396,19 @@ describe("AdminPage", () => {
 
     beforeEach(() => {
       mockUseWebhooks.mockReturnValue({ data: [endpoint], isLoading: false, isError: false } as any);
+    });
+
+    it("asks before deleting a webhook and lets the user cancel", async () => {
+      const mutateAsync = vi.fn().mockResolvedValue(undefined);
+      mockUseDeleteWebhook.mockReturnValue({ mutateAsync, isPending: false } as any);
+      await renderWithRouter(<AdminPage />);
+      await userEvent.click(screen.getByText("Delete"));
+      expect(screen.getByText(`Delete webhook for ${endpoint.url}?`)).toBeVisible();
+      await userEvent.click(screen.getByText("Cancel"));
+      expect(mutateAsync).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByText("Delete"));
+      await userEvent.click(screen.getByText("Confirm"));
+      expect(mutateAsync).toHaveBeenCalledWith(endpoint.id);
     });
 
     it("keeps the row and Cancel buttons readable: none has the primary fill", async () => {

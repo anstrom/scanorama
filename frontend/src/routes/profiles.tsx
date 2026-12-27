@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { Plus, Pencil, Trash2, X, SlidersHorizontal, Copy } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
+import { ConfirmAction } from "../components/confirm-action";
 import { Button } from "../components/button";
 import { DetailDrawer } from "../components/detail-drawer";
 import { useProfile, useProfiles, useDeleteProfile, useCloneProfile, useProfileStats } from "../api/hooks/use-profiles";
@@ -302,26 +303,12 @@ function ProfileDetailPanel({
 
             {!p.default && canDelete && (
               showDeleteConfirm ? (
-                <div className="flex items-center gap-2 ml-auto">
-                  <span className="text-xs text-text-muted">
-                    Delete this profile?
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="text-xs text-text-muted hover:text-text-secondary"
-                  >
-                    Cancel
-                  </button>
-                  <Button
-                    variant="danger"
-                    onClick={() => void handleDelete()}
-                    loading={isDeleting}
-                    className="text-xs h-7 px-3"
-                  >
-                    Delete
-                  </Button>
-                </div>
+                <ConfirmAction
+                  question="Delete this profile?"
+                  pending={isDeleting}
+                  onCancel={() => setShowDeleteConfirm(false)}
+                  onConfirm={() => void handleDelete()}
+                />
               ) : (
                 <button
                   type="button"

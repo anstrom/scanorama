@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { ShieldOff, Plus, Trash2 } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
+import { ConfirmAction } from "../components/confirm-action";
 import { Button } from "../components/button";
 import {
   useGlobalExclusions,
@@ -210,29 +211,18 @@ export function ExclusionsPage() {
                   {/* Delete action */}
                   <td className="px-4 py-2.5 text-right whitespace-nowrap">
                     {confirmDeleteId === excl.id ? (
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="text-[11px] text-text-muted hover:text-text-secondary"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(excl.id ?? "")}
-                          disabled={isDeleting}
-                          className="text-[11px] text-danger hover:text-danger/80 font-medium"
-                        >
-                          Confirm
-                        </button>
-                      </div>
+                      <ConfirmAction
+                        question={`Delete exclusion ${excl.excluded_cidr}?`}
+                        pending={isDeleting}
+                        onCancel={() => setConfirmDeleteId(null)}
+                        onConfirm={() => void handleDelete(excl.id ?? "")}
+                      />
                     ) : canDelete ? (
                       <button
                         type="button"
                         onClick={() => handleDelete(excl.id ?? "")}
                         aria-label={`Delete exclusion ${excl.excluded_cidr}`}
-                        className="p-1 rounded text-text-muted opacity-0 group-hover:opacity-100 hover:text-danger transition-all"
+                        className="p-1 rounded text-text-muted hover:text-danger focus-visible:text-danger transition-all"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

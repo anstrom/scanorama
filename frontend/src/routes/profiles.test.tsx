@@ -894,7 +894,7 @@ it("leaves focus on the table after a delete from the drawer", async () => {
   const drawer = screen.getByRole("dialog", { name: /profile details/i });
   await user.click(within(drawer).getByRole("button", { name: /delete/i }));
 
-  await user.click(within(drawer).getByRole("button", { name: "Delete" }));
+  await user.click(within(drawer).getByRole("button", { name: "Confirm" }));
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   list.arrive();
