@@ -49,10 +49,7 @@ type PrometheusMetrics struct {
 	activeDiscovery   prometheus.Gauge
 
 	// Database metrics
-	dbQueries       *prometheus.CounterVec
-	dbQueryDuration *prometheus.HistogramVec
-	dbConnections   prometheus.Gauge
-	dbErrors        *prometheus.CounterVec
+	dbConnections prometheus.Gauge
 
 	// API metrics
 	httpRequests *prometheus.CounterVec
@@ -63,7 +60,6 @@ type PrometheusMetrics struct {
 	memoryUsage prometheus.Gauge
 	goroutines  prometheus.Gauge
 	uptime      prometheus.Gauge
-	cpuUsage    prometheus.Gauge
 
 	// Performance tracking
 	startTime  time.Time
@@ -250,27 +246,6 @@ func (pm *PrometheusMetrics) initDiscoveryMetrics() {
 
 // initDatabaseMetrics initializes database-related metrics
 func (pm *PrometheusMetrics) initDatabaseMetrics() {
-	pm.dbQueries = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Namespace: namespace,
-			Subsystem: subsystemDatabase,
-			Name:      "queries_total",
-			Help:      "Total number of database queries by operation and status",
-		},
-		[]string{LabelOperation, LabelStatus},
-	)
-
-	pm.dbQueryDuration = prometheus.NewHistogramVec(
-		prometheus.HistogramOpts{
-			Namespace: namespace,
-			Subsystem: subsystemDatabase,
-			Name:      "query_duration_seconds",
-			Help:      "Duration of database queries in seconds",
-			Buckets:   []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0},
-		},
-		[]string{LabelOperation},
-	)
-
 	pm.dbConnections = prometheus.NewGauge(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
@@ -278,16 +253,6 @@ func (pm *PrometheusMetrics) initDatabaseMetrics() {
 			Name:      "connections_active",
 			Help:      "Number of active database connections",
 		},
-	)
-
-	pm.dbErrors = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Namespace: namespace,
-			Subsystem: subsystemDatabase,
-			Name:      metricErrTotal,
-			Help:      "Total number of database errors by operation and error type",
-		},
-		[]string{LabelOperation, labelErrorType},
 	)
 }
 
@@ -353,15 +318,6 @@ func (pm *PrometheusMetrics) initSystemMetrics() {
 			Help:      "Application uptime in seconds",
 		},
 	)
-
-	pm.cpuUsage = prometheus.NewGauge(
-		prometheus.GaugeOpts{
-			Namespace: namespace,
-			Subsystem: subsystemSystem,
-			Name:      "cpu_usage_percent",
-			Help:      "Current CPU usage percentage",
-		},
-	)
 }
 
 // registerMetrics registers all metrics with the Prometheus registry
@@ -385,10 +341,7 @@ func (pm *PrometheusMetrics) registerMetrics() {
 	pm.registry.MustRegister(pm.activeDiscovery)
 
 	// Database metrics
-	pm.registry.MustRegister(pm.dbQueries)
-	pm.registry.MustRegister(pm.dbQueryDuration)
 	pm.registry.MustRegister(pm.dbConnections)
-	pm.registry.MustRegister(pm.dbErrors)
 
 	// API metrics
 	pm.registry.MustRegister(pm.httpRequests)
@@ -399,7 +352,6 @@ func (pm *PrometheusMetrics) registerMetrics() {
 	pm.registry.MustRegister(pm.memoryUsage)
 	pm.registry.MustRegister(pm.goroutines)
 	pm.registry.MustRegister(pm.uptime)
-	pm.registry.MustRegister(pm.cpuUsage)
 }
 
 // GetRegistry returns the Prometheus registry for HTTP handler
@@ -483,24 +435,9 @@ func (pm *PrometheusMetrics) SetActiveDiscovery(count int) {
 
 // Database Metrics Methods
 
-// IncrementDatabaseQueries increments database query counter
-func (pm *PrometheusMetrics) IncrementDatabaseQueries(operation, status string) {
-	pm.dbQueries.WithLabelValues(operation, status).Inc()
-}
-
-// RecordDatabaseQueryDuration records database query duration
-func (pm *PrometheusMetrics) RecordDatabaseQueryDuration(operation string, duration time.Duration) {
-	pm.dbQueryDuration.WithLabelValues(operation).Observe(duration.Seconds())
-}
-
 // SetActiveConnections sets the number of active database connections
 func (pm *PrometheusMetrics) SetActiveConnections(count int) {
 	pm.dbConnections.Set(float64(count))
-}
-
-// IncrementDatabaseErrors increments database error counter
-func (pm *PrometheusMetrics) IncrementDatabaseErrors(operation, errorType string) {
-	pm.dbErrors.WithLabelValues(operation, errorType).Inc()
 }
 
 // API Metrics Methods
@@ -579,11 +516,6 @@ func (pm *PrometheusMetrics) updateSourceGauges() {
 	}
 }
 
-// SetCPUUsage sets the CPU usage percentage
-func (pm *PrometheusMetrics) SetCPUUsage(percent float64) {
-	pm.cpuUsage.Set(percent)
-}
-
 // Utility Methods
 
 // GetUptime returns the application uptime
@@ -653,17 +585,6 @@ func RecordDiscoveryDurationPrometheus(method string, duration time.Duration) {
 // IncrementHostsDiscoveredPrometheus increments hosts discovered using global metrics
 func IncrementHostsDiscoveredPrometheus(method, network string, count int) {
 	GetGlobalMetrics().IncrementHostsDiscovered(method, network, count)
-}
-
-// RecordDatabaseQueryPrometheus records database query metrics using global metrics
-func RecordDatabaseQueryPrometheus(operation string, duration time.Duration, success bool) {
-	metrics := GetGlobalMetrics()
-	status := "success"
-	if !success {
-		status = "error"
-	}
-	metrics.IncrementDatabaseQueries(operation, status)
-	metrics.RecordDatabaseQueryDuration(operation, duration)
 }
 
 // SetActiveConnectionsPrometheus sets active database connections using global metrics

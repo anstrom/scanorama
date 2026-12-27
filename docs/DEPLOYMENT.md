@@ -733,7 +733,9 @@ scrape_configs:
     metrics_path: /metrics
 ```
 
-Key metric families include scan durations, job counts, worker pool utilization, and database query counts.
+Key metric families include scan and discovery durations, job counts, worker pool utilization, and active database connections.
+Scan host and port counters group results by state, including ports summarized by the scanner.
+The discovery host counter groups results by method and network family (`ipv4` or `ipv6`) to keep target addresses out of metrics.
 
 ### Logging
 
