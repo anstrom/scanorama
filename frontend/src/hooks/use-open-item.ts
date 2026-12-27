@@ -34,7 +34,9 @@ export function useOpenItem(page: keyof typeof PARAMS) {
     if (id === openId || current.current !== openId) return false;
     void navigate({
       to: page,
-      search: id ? { [param]: id } : {},
+      search: page === "/scans"
+        ? (prev) => ({ ...prev, scan: id })
+        : id ? { [param]: id } : {},
       resetScroll: false,
     });
     return true;
