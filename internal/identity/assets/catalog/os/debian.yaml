@@ -1,0 +1,7 @@
+kind: os
+id: debian
+name: Debian
+vendor: Debian Project
+aliases: [Debian GNU/Linux]
+source:
+  provider: scanorama

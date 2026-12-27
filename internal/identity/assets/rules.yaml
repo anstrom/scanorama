@@ -1,0 +1,577 @@
+# Each match is exact after trimming and case folding. Only the selected
+# record can supply the product’s version, edition and build.
+
+- id: apple-iphone-host-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: iPhone}
+  outputs: &apple-iphone
+    - product: apple-iphone
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: apple-iphone-host-hardware-alias-1
+  scope: host
+  signal: hardware
+  match: {field: name, exact: Apple iPhone}
+  outputs: *apple-iphone
+
+- id: apple-iphone-6-host-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: iPhone 6}
+  outputs: &apple-iphone-6
+    - product: apple-iphone-6
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: apple-iphone-6-host-hardware-alias-1
+  scope: host
+  signal: hardware
+  match: {field: name, exact: Apple iPhone 6}
+  outputs: *apple-iphone-6
+
+- id: apple-iphone-13-host-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: iPhone 13}
+  outputs: &apple-iphone-13
+    - product: apple-iphone-13
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: apple-iphone-13-host-hardware-alias-1
+  scope: host
+  signal: hardware
+  match: {field: name, exact: Apple iPhone 13}
+  outputs: *apple-iphone-13
+
+- id: apple-iphone-15-host-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: iPhone 15}
+  outputs: &apple-iphone-15
+    - product: apple-iphone-15
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: apple-iphone-15-host-hardware-alias-1
+  scope: host
+  signal: hardware
+  match: {field: name, exact: Apple iPhone 15}
+  outputs: *apple-iphone-15
+
+- id: synology-diskstation-host-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: DiskStation}
+  outputs: &synology-diskstation
+    - product: synology-diskstation
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: synology-diskstation-host-hardware-alias-1
+  scope: host
+  signal: hardware
+  match: {field: name, exact: Synology DiskStation}
+  outputs: *synology-diskstation
+
+- id: synology-ds923-plus-host-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: DiskStation DS923+}
+  outputs: &synology-ds923-plus
+    - product: synology-ds923-plus
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: synology-ds923-plus-host-hardware-alias-1
+  scope: host
+  signal: hardware
+  match: {field: name, exact: Synology DS923+}
+  outputs: *synology-ds923-plus
+- id: synology-ds923-plus-host-hardware-alias-2
+  scope: host
+  signal: hardware
+  match: {field: name, exact: DS923+}
+  outputs: *synology-ds923-plus
+
+- id: ubiquiti-udm-pro-host-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: Dream Machine Pro}
+  outputs: &ubiquiti-udm-pro
+    - product: ubiquiti-udm-pro
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: ubiquiti-udm-pro-host-hardware-alias-1
+  scope: host
+  signal: hardware
+  match: {field: name, exact: UDM-Pro}
+  outputs: *ubiquiti-udm-pro
+- id: ubiquiti-udm-pro-host-hardware-alias-2
+  scope: host
+  signal: hardware
+  match: {field: name, exact: UniFi Dream Machine Pro}
+  outputs: *ubiquiti-udm-pro
+
+- id: wiim-pro-host-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: WiiM Pro}
+  outputs: &wiim-pro
+    - product: wiim-pro
+      version_from: version
+      edition_from: edition
+      build_from: build
+
+- id: unifi-os-host-os
+  scope: host
+  signal: os
+  match: {field: name, exact: UniFi OS}
+  outputs: &unifi-os
+    - product: unifi-os
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: unifi-os-host-os-alias-1
+  scope: host
+  signal: os
+  match: {field: name, exact: Ubiquiti UniFi OS}
+  outputs: *unifi-os
+
+- id: synology-dsm-host-os
+  scope: host
+  signal: os
+  match: {field: name, exact: DSM}
+  outputs: &synology-dsm
+    - product: synology-dsm
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: synology-dsm-host-os-alias-1
+  scope: host
+  signal: os
+  match: {field: name, exact: Synology DSM}
+  outputs: *synology-dsm
+- id: synology-dsm-host-os-alias-2
+  scope: host
+  signal: os
+  match: {field: name, exact: DiskStation Manager}
+  outputs: *synology-dsm
+- id: synology-dsm-host-os-alias-3
+  scope: host
+  signal: os
+  match: {field: name, exact: Synology DiskStation Manager}
+  outputs: *synology-dsm
+
+- id: ubuntu-host-os
+  scope: host
+  signal: os
+  match: {field: name, exact: Ubuntu}
+  outputs: &ubuntu
+    - product: ubuntu
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: ubuntu-host-os-alias-1
+  scope: host
+  signal: os
+  match: {field: name, exact: Ubuntu Linux}
+  outputs: *ubuntu
+
+- id: debian-host-os
+  scope: host
+  signal: os
+  match: {field: name, exact: Debian}
+  outputs: &debian
+    - product: debian
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: debian-host-os-alias-1
+  scope: host
+  signal: os
+  match: {field: name, exact: Debian GNU/Linux}
+  outputs: *debian
+
+- id: routeros-host-os
+  scope: host
+  signal: os
+  match: {field: name, exact: RouterOS}
+  outputs: &routeros
+    - product: routeros
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: routeros-host-os-alias-1
+  scope: host
+  signal: os
+  match: {field: name, exact: MikroTik RouterOS}
+  outputs: *routeros
+
+- id: gitlab-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: GitLab}
+  outputs: &gitlab
+    - product: gitlab
+      component: application
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: gitlab-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: GitLab}
+  outputs: *gitlab
+- id: gitlab-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: GitLab}
+  outputs: *gitlab
+- id: gitlab-import
+  scope: endpoint
+  signal: imported-application
+  match: {field: name, exact: GitLab}
+  outputs: *gitlab
+
+- id: gitlab-runner-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: GitLab Runner}
+  outputs: &gitlab-runner
+    - product: gitlab-runner
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: gitlab-runner-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: GitLab Runner}
+  outputs: *gitlab-runner
+- id: gitlab-runner-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: GitLab Runner}
+  outputs: *gitlab-runner
+
+- id: nginx-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: NGINX}
+  outputs: &nginx
+    - product: nginx
+      component: web-server
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: nginx-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: NGINX}
+  outputs: *nginx
+- id: nginx-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: NGINX}
+  outputs: *nginx
+- id: nginx-import
+  scope: endpoint
+  signal: imported-server
+  match: {field: name, exact: NGINX}
+  outputs: *nginx
+- id: nginx-endpoint-service-alias-1
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: nginx httpd}
+  outputs: *nginx
+- id: nginx-host-software-alias-1
+  scope: host
+  signal: software
+  match: {field: name, exact: nginx httpd}
+  outputs: *nginx
+- id: nginx-endpoint-software-alias-1
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: nginx httpd}
+  outputs: *nginx
+- id: nginx-import-alias-1
+  scope: endpoint
+  signal: imported-server
+  match: {field: name, exact: nginx httpd}
+  outputs: *nginx
+
+- id: apache-http-server-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Apache HTTP Server}
+  outputs: &apache-http-server
+    - product: apache-http-server
+      component: web-server
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: apache-http-server-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: Apache HTTP Server}
+  outputs: *apache-http-server
+- id: apache-http-server-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Apache HTTP Server}
+  outputs: *apache-http-server
+- id: apache-http-server-endpoint-service-alias-1
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Apache httpd}
+  outputs: *apache-http-server
+- id: apache-http-server-host-software-alias-1
+  scope: host
+  signal: software
+  match: {field: name, exact: Apache httpd}
+  outputs: *apache-http-server
+- id: apache-http-server-endpoint-software-alias-1
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Apache httpd}
+  outputs: *apache-http-server
+
+- id: openbsd-openssh-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: OpenSSH}
+  outputs: &openbsd-openssh
+    - product: openbsd-openssh
+      component: ssh-server
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: openbsd-openssh-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: OpenSSH}
+  outputs: *openbsd-openssh
+- id: openbsd-openssh-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: OpenSSH}
+  outputs: *openbsd-openssh
+
+- id: dropbear-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Dropbear}
+  outputs: &dropbear
+    - product: dropbear
+      component: ssh-server
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: dropbear-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: Dropbear}
+  outputs: *dropbear
+- id: dropbear-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Dropbear}
+  outputs: *dropbear
+- id: dropbear-endpoint-service-alias-1
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Dropbear sshd}
+  outputs: *dropbear
+- id: dropbear-host-software-alias-1
+  scope: host
+  signal: software
+  match: {field: name, exact: Dropbear sshd}
+  outputs: *dropbear
+- id: dropbear-endpoint-software-alias-1
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Dropbear sshd}
+  outputs: *dropbear
+
+- id: docker-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Docker}
+  outputs: &docker
+    - product: docker
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: docker-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: Docker}
+  outputs: *docker
+- id: docker-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Docker}
+  outputs: *docker
+- id: docker-endpoint-service-alias-1
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Docker Engine}
+  outputs: *docker
+- id: docker-host-software-alias-1
+  scope: host
+  signal: software
+  match: {field: name, exact: Docker Engine}
+  outputs: *docker
+- id: docker-endpoint-software-alias-1
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Docker Engine}
+  outputs: *docker
+- id: docker-endpoint-service-alias-2
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Docker Remote API}
+  outputs: *docker
+- id: docker-host-software-alias-2
+  scope: host
+  signal: software
+  match: {field: name, exact: Docker Remote API}
+  outputs: *docker
+- id: docker-endpoint-software-alias-2
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Docker Remote API}
+  outputs: *docker
+
+- id: postgresql-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: PostgreSQL}
+  outputs: &postgresql
+    - product: postgresql
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: postgresql-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: PostgreSQL}
+  outputs: *postgresql
+- id: postgresql-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: PostgreSQL}
+  outputs: *postgresql
+- id: postgresql-endpoint-service-alias-1
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: PostgreSQL DB}
+  outputs: *postgresql
+- id: postgresql-host-software-alias-1
+  scope: host
+  signal: software
+  match: {field: name, exact: PostgreSQL DB}
+  outputs: *postgresql
+- id: postgresql-endpoint-software-alias-1
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: PostgreSQL DB}
+  outputs: *postgresql
+
+- id: mysql-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: MySQL}
+  outputs: &mysql
+    - product: mysql
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: mysql-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: MySQL}
+  outputs: *mysql
+- id: mysql-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: MySQL}
+  outputs: *mysql
+
+- id: mariadb-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: MariaDB}
+  outputs: &mariadb
+    - product: mariadb
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: mariadb-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: MariaDB}
+  outputs: *mariadb
+- id: mariadb-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: MariaDB}
+  outputs: *mariadb
+
+- id: redis-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Redis}
+  outputs: &redis
+    - product: redis
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: redis-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: Redis}
+  outputs: *redis
+- id: redis-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Redis}
+  outputs: *redis
+- id: redis-endpoint-service-alias-1
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Redis key-value store}
+  outputs: *redis
+- id: redis-host-software-alias-1
+  scope: host
+  signal: software
+  match: {field: name, exact: Redis key-value store}
+  outputs: *redis
+- id: redis-endpoint-software-alias-1
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Redis key-value store}
+  outputs: *redis
+
+- id: plex-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Plex Media Server}
+  outputs: &plex
+    - product: plex
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: plex-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: Plex Media Server}
+  outputs: *plex
+- id: plex-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Plex Media Server}
+  outputs: *plex

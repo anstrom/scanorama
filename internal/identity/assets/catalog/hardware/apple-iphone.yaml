@@ -1,0 +1,7 @@
+kind: hardware
+id: apple-iphone
+name: iPhone
+vendor: Apple
+aliases: [Apple iPhone]
+source:
+  provider: scanorama

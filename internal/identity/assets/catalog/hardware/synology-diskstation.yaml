@@ -1,0 +1,7 @@
+kind: hardware
+id: synology-diskstation
+name: DiskStation
+vendor: Synology
+aliases: [Synology DiskStation]
+source:
+  provider: scanorama

@@ -1,0 +1,8 @@
+kind: software
+id: postgresql
+name: PostgreSQL
+vendor: PostgreSQL Global Development Group
+aliases: [PostgreSQL DB]
+subtype: database
+source:
+  provider: scanorama

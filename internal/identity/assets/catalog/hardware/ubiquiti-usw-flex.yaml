@@ -1,0 +1,7 @@
+kind: hardware
+id: ubiquiti-usw-flex
+name: Switch Flex
+vendor: Ubiquiti
+model: USW-Flex
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: os
+id: synology-dsm
+name: DSM
+vendor: Synology
+aliases: [Synology DSM, DiskStation Manager, Synology DiskStation Manager]
+source:
+  provider: scanorama

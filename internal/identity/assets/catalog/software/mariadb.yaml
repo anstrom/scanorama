@@ -1,0 +1,7 @@
+kind: software
+id: mariadb
+name: MariaDB
+vendor: MariaDB
+subtype: database
+source:
+  provider: scanorama

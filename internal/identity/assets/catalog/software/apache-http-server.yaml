@@ -1,0 +1,8 @@
+kind: software
+id: apache-http-server
+name: Apache HTTP Server
+vendor: Apache Software Foundation
+aliases: [Apache httpd]
+subtype: daemon
+source:
+  provider: scanorama

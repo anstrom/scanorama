@@ -1,0 +1,7 @@
+kind: software
+id: plex
+name: Plex Media Server
+vendor: Plex
+subtype: application
+source:
+  provider: scanorama

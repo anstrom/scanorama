@@ -1,0 +1,8 @@
+kind: software
+id: redis
+name: Redis
+vendor: Redis
+aliases: [Redis key-value store]
+subtype: database
+source:
+  provider: scanorama
