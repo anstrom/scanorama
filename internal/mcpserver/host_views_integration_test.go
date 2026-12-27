@@ -54,8 +54,10 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 	exec(`INSERT INTO scan_jobs (id, status, started_at, completed_at) VALUES ($1, 'completed', NOW(), NOW())`, scan)
 	runA, runB := uuid.New(), uuid.New()
 	exec(`INSERT INTO discovery_jobs (id, network, method, status, created_at, started_at, completed_at) VALUES
-		($1, '192.0.2.0/24', 'tcp', 'completed', NOW() - INTERVAL '3 hours', NOW() - INTERVAL '3 hours', NOW() - INTERVAL '2 hours'),
-		($2, '192.0.2.0/24', 'tcp', 'completed', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 hour')`,
+		($1, '192.0.2.0/24', 'tcp', 'completed',
+		 NOW() - INTERVAL '3 hours', NOW() - INTERVAL '3 hours', NOW() - INTERVAL '2 hours'),
+		($2, '192.0.2.0/24', 'tcp', 'completed',
+		 NOW() - INTERVAL '1 hour', NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 hour')`,
 		runA, runB)
 
 	zone := uuid.New()
@@ -84,7 +86,8 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 	for _, h := range hosts {
 		id := uuid.New()
 		want[h.ip] = h.want
-		exec(`INSERT INTO hosts (id, ip_address, status, hostname, custom_name, mdns_name, device_id, first_seen, last_seen)
+		exec(`INSERT INTO hosts
+			(id, ip_address, status, hostname, custom_name, mdns_name, device_id, first_seen, last_seen)
 			VALUES ($1, $2, 'up', NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), $6, NOW(), NOW())`,
 			id, h.ip, h.hostname, h.custom, h.mdns, device)
 		if h.ptr != "" {
