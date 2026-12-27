@@ -37,14 +37,13 @@ const (
 
 // Validation constants for host fields.
 const (
-	maxHostnameLength   = 255
-	maxHostNotesLength  = db.MaxHostNotesLength
-	maxOSInfoLength     = 100
-	maxOSNameLength     = 255 // a manual OS name; the width of hosts.os_name
-	maxOSVersionLength  = 100
-	maxServicesLength   = 100
-	maxHostTagLength    = db.MaxHostTagLength
-	maxHostMetadataKeys = 50
+	maxHostnameLength  = 255
+	maxHostNotesLength = db.MaxHostNotesLength
+	maxOSInfoLength    = 100
+	maxOSNameLength    = 255 // a manual OS name; the width of hosts.os_name
+	maxOSVersionLength = 100
+	maxServicesLength  = 100
+	maxHostTagLength   = db.MaxHostTagLength
 )
 
 // HostHandler handles host-related API endpoints.
@@ -181,10 +180,9 @@ type HostUpdateRequest struct {
 
 // HostResponse represents a host response.
 type HostResponse struct {
-	ID          string `json:"id"`
-	IPAddress   string `json:"ip_address"`
-	Hostname    string `json:"hostname,omitempty"`
-	Description string `json:"description,omitempty"`
+	ID        string `json:"id"`
+	IPAddress string `json:"ip_address"`
+	Hostname  string `json:"hostname,omitempty"`
 	// Deprecated: use OSFamily instead.
 	OS string `json:"os,omitempty"`
 	// Deprecated: use OSName / OSVersion instead.
@@ -211,24 +209,21 @@ type HostResponse struct {
 	// Tags are the user-defined tags, in lowercase.
 	Tags       []string              `json:"tags,omitempty"`
 	Groups     []db.HostGroupSummary `json:"groups,omitempty"`
-	Metadata   map[string]string     `json:"metadata,omitempty"`
 	Status     string                `json:"status" enums:"up,down,unknown,gone"`
 	MACAddress string                `json:"mac_address,omitempty"`
 	// MACSource says how the MAC was learned: arp on the scanner's segment,
 	// arp_router from a gateway's ARP table; omitted when unrecorded.
-	MACSource  string        `json:"mac_source,omitempty" enums:"arp,arp_router"`
-	Ports      []db.PortInfo `json:"ports,omitempty"`
-	FirstSeen  time.Time     `json:"first_seen"`
-	LastSeen   *time.Time    `json:"last_seen,omitempty"`
-	LastScanID *int64        `json:"last_scan_id,omitempty"`
-	ScanCount  int           `json:"scan_count"`
+	MACSource string        `json:"mac_source,omitempty" enums:"arp,arp_router"`
+	Ports     []db.PortInfo `json:"ports,omitempty"`
+	FirstSeen time.Time     `json:"first_seen"`
+	LastSeen  *time.Time    `json:"last_seen,omitempty"`
+	ScanCount int           `json:"scan_count"`
 	// OpenPorts counts the ports whose latest state is open.
 	OpenPorts int `json:"open_ports"`
 	// ObservedPorts counts every port ever observed, whatever its latest state.
 	ObservedPorts     int        `json:"observed_ports"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
-	DiscoveredBy      string     `json:"discovered_by,omitempty"`
 	StatusChangedAt   *time.Time `json:"status_changed_at,omitempty"`
 	PreviousStatus    string     `json:"previous_status,omitempty"`
 	Vendor            string     `json:"vendor,omitempty"`
@@ -1638,7 +1633,6 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		response.Tags = []string{}
 	}
 	response.Groups = host.Groups
-	response.Metadata = map[string]string{}
 
 	if host.StatusChangedAt != nil {
 		response.StatusChangedAt = host.StatusChangedAt

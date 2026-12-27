@@ -14876,9 +14876,6 @@ const docTemplate = `{
                     "description": "CustomName is the user-defined override (nil when unset).",
                     "type": "string"
                 },
-                "description": {
-                    "type": "string"
-                },
                 "device_id": {
                     "description": "DeviceID and DeviceName identify the device the host is attached to.",
                     "type": "string"
@@ -14937,9 +14934,6 @@ const docTemplate = `{
                         "confirmed",
                         "manual"
                     ]
-                },
-                "discovered_by": {
-                    "type": "string"
                 },
                 "discovery_method": {
                     "description": "DiscoveryMethod is how the host was first found.",
@@ -15033,9 +15027,6 @@ const docTemplate = `{
                     "description": "LastPortScanPorts is how many ports that scan probed, absent when unknown.",
                     "type": "integer"
                 },
-                "last_scan_id": {
-                    "type": "integer"
-                },
                 "last_seen": {
                     "type": "string"
                 },
@@ -15055,12 +15046,6 @@ const docTemplate = `{
                 },
                 "mdns_osxvers": {
                     "type": "string"
-                },
-                "metadata": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
                 },
                 "name_candidates": {
                     "description": "NameCandidates is every automatic name candidate (usable or not) observed\nfor this host. Always present — make([]..., 0) rather than nil so it\nserializes as [] not null. Empty on list responses (computed only on\nGET /hosts/{id} where the related tables are joined).",

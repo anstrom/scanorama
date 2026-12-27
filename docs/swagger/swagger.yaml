@@ -2193,8 +2193,6 @@ definitions:
       custom_name:
         description: CustomName is the user-defined override (nil when unset).
         type: string
-      description:
-        type: string
       device_id:
         description: DeviceID and DeviceName identify the device the host is attached
           to.
@@ -2256,8 +2254,6 @@ definitions:
         - inferred
         - confirmed
         - manual
-        type: string
-      discovered_by:
         type: string
       discovery_method:
         description: DiscoveryMethod is how the host was first found.
@@ -2341,8 +2337,6 @@ definitions:
         description: LastPortScanPorts is how many ports that scan probed, absent
           when unknown.
         type: integer
-      last_scan_id:
-        type: integer
       last_seen:
         type: string
       mac_address:
@@ -2359,10 +2353,6 @@ definitions:
         type: string
       mdns_osxvers:
         type: string
-      metadata:
-        additionalProperties:
-          type: string
-        type: object
       name_candidates:
         description: |-
           NameCandidates is every automatic name candidate (usable or not) observed

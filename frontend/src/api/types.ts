@@ -4505,7 +4505,6 @@ export interface components {
             created_at?: string;
             /** @description CustomName is the user-defined override (nil when unset). */
             custom_name?: string;
-            description?: string;
             /** @description DeviceID and DeviceName identify the device the host is attached to. */
             device_id?: string;
             device_name?: string;
@@ -4538,7 +4537,6 @@ export interface components {
              * @enum {string}
              */
             device_type_source?: "inferred" | "confirmed" | "manual";
-            discovered_by?: string;
             /** @description DiscoveryMethod is how the host was first found. */
             discovery_method?: string;
             /**
@@ -4583,7 +4581,6 @@ export interface components {
             last_port_scan_at?: string;
             /** @description LastPortScanPorts is how many ports that scan probed, absent when unknown. */
             last_port_scan_ports?: number;
-            last_scan_id?: number;
             last_seen?: string;
             mac_address?: string;
             /**
@@ -4594,9 +4591,6 @@ export interface components {
             mac_source?: "arp" | "arp_router";
             mdns_model?: string;
             mdns_osxvers?: string;
-            metadata?: {
-                [key: string]: string;
-            };
             /**
              * @description NameCandidates is every automatic name candidate (usable or not) observed
              *     for this host. Always present — make([]..., 0) rather than nil so it

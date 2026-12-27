@@ -306,6 +306,8 @@ from different networks returns `422`.
 
 The API returns 400 for unknown fields in JSON request bodies.
 
+- **Hosts** — Set `notes` on update and use `tags` for labels. Omit `description` and `metadata`.
+  Read `discovery_method` for how Scanorama found a host and `/hosts/{id}/scans` for its scan history.
 - **Scans** — Omit `tags` and `schedule_id` on create and update. Omit `options` on create.
   On update, `targets`, `options` and `os_detection` only check for conflicts with a started
   scan. They do not change its configuration. The list and export endpoints ignore `?tag=`.
