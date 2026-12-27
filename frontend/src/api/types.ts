@@ -988,6 +988,8 @@ export interface paths {
          * Update host
          * @description Partially update a host. Only fields present in the body are changed; send an empty hostname or
          *     notes to clear it. Scans and DNS enrichment keep a hostname set here until it is cleared.
+         *     Send expected_notes with notes to get a 409, and no change, when the notes changed since they
+         *     were read.
          */
         put: operations["updateHost"];
         post?: never;
@@ -1015,6 +1017,27 @@ export interface paths {
         get: operations["getHostNetworks"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{hostId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Append to a host's notes
+         * @description Add text on a new line after the host's notes. Appends made at the same time are all kept.
+         *     Fails with 400, adding nothing, when the notes would be longer than 10,000 characters.
+         */
+        post: operations["appendHostNotes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3891,6 +3914,10 @@ export interface components {
         "handlers.AlertRuleListResponse": {
             alert_rules?: components["schemas"]["db.AlertRule"][];
         };
+        "handlers.AppendNotesRequest": {
+            /** @description Append is added on a new line after the current notes, as given. */
+            append: string;
+        };
         "handlers.AuthSessionResponse": {
             /** @description AuthEnabled is false when the server does not require authentication. */
             auth_enabled?: boolean;
@@ -4395,6 +4422,13 @@ export interface components {
             description?: string;
             /** @description ExcludeScheduledScans skips scheduled scans and scheduled Smart scans only. */
             exclude_scheduled_scans?: boolean;
+            /**
+             * @description ExpectedNotes is the notes the client started from, exactly as read, or
+             *     an empty string for a host without notes. When the stored notes differ,
+             *     the request fails with 409 and changes nothing. Only with notes; when
+             *     omitted or null, the notes are replaced whatever they are.
+             */
+            expected_notes?: string;
             /**
              * @description Hostname sets the hostname, with surrounding whitespace removed; an empty
              *     or whitespace-only string clears it.
@@ -9433,6 +9467,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -9520,6 +9563,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["db.Network"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    appendHostNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Text to add */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.AppendNotesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostResponse"];
                 };
             };
             /** @description Bad Request */

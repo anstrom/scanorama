@@ -1424,6 +1424,16 @@ definitions:
           $ref: '#/definitions/db.AlertRule'
         type: array
     type: object
+  handlers.AppendNotesRequest:
+    properties:
+      append:
+        description: Append is added on a new line after the current notes, as given.
+        maxLength: 10000
+        minLength: 1
+        type: string
+    required:
+    - append
+    type: object
   handlers.AuthSessionResponse:
     properties:
       auth_enabled:
@@ -2351,6 +2361,13 @@ definitions:
         description: ExcludeScheduledScans skips scheduled scans and scheduled Smart
           scans only.
         type: boolean
+      expected_notes:
+        description: |-
+          ExpectedNotes is the notes the client started from, exactly as read, or
+          an empty string for a host without notes. When the stored notes differ,
+          the request fails with 409 and changes nothing. Only with notes; when
+          omitted or null, the notes are replaced whatever they are.
+        type: string
       hostname:
         description: |-
           Hostname sets the hostname, with surrounding whitespace removed; an empty
@@ -7137,6 +7154,8 @@ paths:
       description: |-
         Partially update a host. Only fields present in the body are changed; send an empty hostname or
         notes to clear it. Scans and DNS enrichment keep a hostname set here until it is cleared.
+        Send expected_notes with notes to get a 409, and no change, when the notes changed since they
+        were read.
       operationId: updateHost
       parameters:
       - description: Host ID
@@ -7168,6 +7187,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -7219,6 +7242,55 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List networks a host is a member of
+      tags:
+      - Hosts
+  /hosts/{hostId}/notes:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Add text on a new line after the host's notes. Appends made at the same time are all kept.
+        Fails with 400, adding nothing, when the notes would be longer than 10,000 characters.
+      operationId: appendHostNotes
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - description: Text to add
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.AppendNotesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Append to a host's notes
       tags:
       - Hosts
   /hosts/{hostId}/scans:

@@ -28,6 +28,7 @@ type mockHostRepo struct {
 	createHostFn        func(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	getHostFn           func(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	updateHostFn        func(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
+	appendNotesFn       func(ctx context.Context, id uuid.UUID, text string) (*db.Host, error)
 	updateCustomNameFn  func(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	setDeviceTypeFn     func(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
 	reclassifyFn        func(ctx context.Context, id uuid.UUID) error
@@ -164,6 +165,10 @@ func (m *mockHostRepo) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.Ma
 
 func (m *mockHostRepo) ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error) {
 	return m.listHostIDsFn(ctx, filters, limit)
+}
+
+func (m *mockHostRepo) AppendNotes(ctx context.Context, id uuid.UUID, text string) (*db.Host, error) {
+	return m.appendNotesFn(ctx, id, text)
 }
 
 func (m *mockHostRepo) UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error) {
@@ -1095,4 +1100,35 @@ func TestHostService_ConfirmDeviceType(t *testing.T) {
 	host, err := NewHostService(repo, slog.Default()).ConfirmDeviceType(context.Background(), id, devicetype.NAS)
 	require.NoError(t, err)
 	assert.Same(t, want, host)
+}
+
+func TestHostService_AppendNotes(t *testing.T) {
+	id := uuid.New()
+	for _, want := range []error{nil, errors.ErrNotFoundWithID("host", id.String())} {
+		repo := &mockHostRepo{appendNotesFn: func(_ context.Context, got uuid.UUID, text string) (*db.Host, error) {
+			assert.Equal(t, id, got)
+			assert.Equal(t, "b", text)
+			return &db.Host{ID: id}, want
+		}}
+		_, err := NewHostService(repo, slog.Default()).AppendNotes(context.Background(), id, "b")
+		assert.Equal(t, want, err)
+	}
+}
+
+// A notes conflict must stop the update before its OS is set.
+func TestHostService_UpdateHost_NotesConflictKeepsTheOS(t *testing.T) {
+	repo := &mockHostRepo{
+		updateHostFn: func(_ context.Context, _ uuid.UUID, in db.UpdateHostInput) (*db.Host, error) {
+			require.NotNil(t, in.ExpectedNotes)
+			return nil, errors.ErrConflictWithReason("host", "its notes have changed")
+		},
+		setOSFn: func(context.Context, uuid.UUID, *db.ManualOS) (*db.Host, error) {
+			t.Error("the OS was set")
+			return nil, nil
+		},
+	}
+	family, notes, expected := "Linux", "b", "a"
+	_, err := NewHostService(repo, slog.Default()).UpdateHost(context.Background(), uuid.New(),
+		db.UpdateHostInput{OSFamily: &family, Notes: &notes, ExpectedNotes: &expected})
+	assert.True(t, errors.IsConflict(err))
 }

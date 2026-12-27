@@ -38,7 +38,7 @@ const (
 const (
 	maxHostnameLength        = 255
 	maxHostDescriptionLength = 1000
-	maxHostNotesLength       = 10000
+	maxHostNotesLength       = db.MaxHostNotesLength
 	maxOSInfoLength          = 100
 	maxOSNameLength          = 255 // a manual OS name; the width of hosts.os_name
 	maxOSVersionLength       = 100
@@ -156,6 +156,11 @@ type HostUpdateRequest struct {
 	VIPReason *string `json:"vip_reason,omitempty" maxLength:"10000"`
 	// Notes sets the free-form host notes; an empty string clears them.
 	Notes *string `json:"notes,omitempty" maxLength:"10000"`
+	// ExpectedNotes is the notes the client started from, exactly as read, or
+	// an empty string for a host without notes. When the stored notes differ,
+	// the request fails with 409 and changes nothing. Only with notes; when
+	// omitted or null, the notes are replaced whatever they are.
+	ExpectedNotes *string `json:"expected_notes,omitempty"`
 
 	// Accepted for compatibility with clients that send the full HostRequest
 	// shape; hosts have no stored description (notes replace it) and the IP
@@ -495,6 +500,8 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 //	@Summary	Update host
 //	@Description	Partially update a host. Only fields present in the body are changed; send an empty hostname or
 //	@Description	notes to clear it. Scans and DNS enrichment keep a hostname set here until it is cleared.
+//	@Description	Send expected_notes with notes to get a 409, and no change, when the notes changed since they
+//	@Description	were read.
 //	@Tags	Hosts
 //	@Accept	json
 //	@Produce	json
@@ -504,6 +511,7 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId} [put]
@@ -536,6 +544,58 @@ func (h *HostHandler) UpdateHost(w http.ResponseWriter, r *http.Request) {
 			return h.singleHostResponse(r.Context(), host)
 		},
 		"api_hosts_updated_total")
+}
+
+// AppendNotesRequest is the body of POST /hosts/{id}/notes.
+type AppendNotesRequest struct {
+	// Append is added on a new line after the current notes, as given.
+	Append string `json:"append" validate:"required" minLength:"1" maxLength:"10000"`
+}
+
+// AppendHostNotes handles POST /api/v1/hosts/{id}/notes.
+//
+//	@Summary	Append to a host's notes
+//	@Description	Add text on a new line after the host's notes. Appends made at the same time are all kept.
+//	@Description	Fails with 400, adding nothing, when the notes would be longer than 10,000 characters.
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Param	body body AppendNotesRequest true "Text to add"
+//	@Success	200 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId}/notes [post]
+//	@ID	appendHostNotes
+func (h *HostHandler) AppendHostNotes(w http.ResponseWriter, r *http.Request) {
+	hostID, err := extractUUIDFromPath(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	var req AppendNotesRequest
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(req.Append) == "" {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("append is required"))
+		return
+	}
+	if utf8.RuneCountInString(req.Append) > maxHostNotesLength {
+		writeError(w, r, http.StatusBadRequest,
+			fmt.Errorf("append too long (max %d characters)", maxHostNotesLength))
+		return
+	}
+	host, err := h.service.AppendNotes(r.Context(), hostID, req.Append)
+	if err != nil {
+		handleDatabaseError(w, r, err, "append to the notes of", entityTypeHost, h.logger.With("host_id", hostID))
+		return
+	}
+	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
 }
 
 // CustomNameRequest is the body of PATCH /hosts/{id}/custom-name.
@@ -1333,6 +1393,9 @@ func validateHostUpdateRequest(req *HostUpdateRequest) error {
 	if req.Notes != nil && utf8.RuneCountInString(*req.Notes) > maxHostNotesLength {
 		return fmt.Errorf("notes too long (max %d characters)", maxHostNotesLength)
 	}
+	if req.ExpectedNotes != nil && req.Notes == nil {
+		return fmt.Errorf("expected_notes needs notes")
+	}
 	if req.Tags != nil {
 		return validateManualTags(*req.Tags)
 	}
@@ -1346,6 +1409,7 @@ func (h *HostHandler) requestToUpdateHost(req *HostUpdateRequest) db.UpdateHostI
 		Hostname:              req.Hostname,
 		Tags:                  req.Tags,
 		Notes:                 req.Notes,
+		ExpectedNotes:         req.ExpectedNotes,
 		ExcludeScheduledScans: req.ExcludeScheduledScans,
 		IsVIP:                 req.IsVIP,
 		VIPReason:             req.VIPReason,

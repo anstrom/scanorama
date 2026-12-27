@@ -98,6 +98,7 @@ type HostServicer interface {
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
+	AppendNotes(ctx context.Context, id uuid.UUID, text string) (*db.Host, error)
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	SetDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
 	ConfirmDeviceType(ctx context.Context, id uuid.UUID, seen devicetype.Type) (*db.Host, error)
