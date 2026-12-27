@@ -561,9 +561,28 @@ describe("HomePage scans", () => {
     expect(scans.getByText("Running, started 4m ago")).toBeInTheDocument();
     expect(scans.getByText("Waiting to start")).toBeInTheDocument();
     expect(scans.getByText("1 host up · 6 open · 41.0 s")).toBeInTheDocument();
-    expect(scans.getByText("2h ago")).toBeInTheDocument();
+    expect(scans.getByText("Finished 2h ago")).toBeVisible();
     expect(scans.getByText("Failed: timed out")).toBeInTheDocument();
+    expect(scans.getByText("Finished just now")).toBeVisible();
+    expect(scans.getByText("Created just now")).toBeVisible();
     expect(scans.getByRole("link", { name: "All scans" })).toHaveAttribute("href", "/scans");
+  });
+
+  it("labels the timestamp it has when a finished scan lacks a completion time", async () => {
+    const started = ago(10 * 60_000);
+    const created = ago(12 * 60_000);
+    mockQuery(useRecentScans, {
+      data: [
+        { id: "one", status: "completed", started_at: started, created_at: created },
+        { id: "two", status: "failed", created_at: created },
+        { id: "three", status: "completed" },
+      ],
+    });
+    await renderWithRouter(<HomePage />);
+    const scans = section("Scans");
+    expect(scans.getByText("Started 10m ago")).toHaveAttribute("datetime", started);
+    expect(scans.getByText("Created 12m ago")).toHaveAttribute("datetime", created);
+    expect(scans.queryByText(/^Finished /)).toBeNull();
   });
 
   it("shows the scan's current state in the panel, not that of the row", async () => {

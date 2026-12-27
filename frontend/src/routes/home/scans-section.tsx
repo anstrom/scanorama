@@ -43,7 +43,11 @@ export function ScansSection({ onOpen }: { onOpen: (scan: ScanResponse) => void 
       ) : (
         <Rows>
           {scans.map((scan) => {
-            const at = scan.completed_at ?? scan.started_at ?? scan.created_at;
+            const [label, at] = scan.completed_at
+              ? ["Finished", scan.completed_at]
+              : scan.started_at
+                ? ["Started", scan.started_at]
+                : ["Created", scan.created_at];
             return (
               <Row
                 key={scan.id}
@@ -62,7 +66,7 @@ export function ScansSection({ onOpen }: { onOpen: (scan: ScanResponse) => void 
                 end={
                   scan.status !== "running" && at ? (
                     <time dateTime={at} title={formatAbsoluteTime(at)}>
-                      {formatRelativeTime(at)}
+                      {label} {formatRelativeTime(at)}
                     </time>
                   ) : null
                 }
