@@ -70,7 +70,8 @@ func stubBackgroundRun(t *testing.T, mock sqlmock.Sqlmock) (wait func()) {
 	expectRunStart(mock)
 	mock.ExpectExec(discoverJobInsert).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
-			db.DiscoveryJobStatusFailed, sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, sqlmock.AnyArg(), sqlmock.AnyArg()).
+			db.DiscoveryJobStatusFailed, sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, sqlmock.AnyArg(), sqlmock.AnyArg(),
+			false).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	return func() {
 		t.Helper()
@@ -167,11 +168,11 @@ func TestDiscover_BackgroundRunDoesNotChangeReturnedJob(t *testing.T) {
 
 	mock.ExpectExec(discoverJobInsert).
 		WithArgs(sqlmock.AnyArg(), nil, "192.168.1.0/30", "tcp", db.DiscoveryJobStatusRunning,
-			sqlmock.AnyArg(), nil, 0, 0, nil, false).
+			sqlmock.AnyArg(), nil, 0, 0, nil, false, false).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(discoverJobInsert).
 		WithArgs(sqlmock.AnyArg(), nil, "192.168.1.0/30", "tcp", db.DiscoveryJobStatusFailed,
-			sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, sqlmock.AnyArg(), sqlmock.AnyArg()).
+			sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, sqlmock.AnyArg(), sqlmock.AnyArg(), false).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	job, err := engine.Discover(context.Background(), &Config{Network: "192.168.1.0/30", Method: "tcp"})
@@ -390,6 +391,7 @@ func TestSaveDiscoveryJob_WithNetworkID(t *testing.T) {
 			sqlmock.AnyArg(), // $9 hosts_responsive
 			sqlmock.AnyArg(), // $10 error_message
 			sqlmock.AnyArg(), // $11 unprivileged
+			false,            // $12 remote
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -426,6 +428,7 @@ func TestSaveDiscoveryJob_NilNetworkID(t *testing.T) {
 			sqlmock.AnyArg(),  // $9 hosts_responsive
 			sqlmock.AnyArg(),  // $10 error_message
 			sqlmock.AnyArg(),  // $11 unprivileged
+			false,             // $12 remote
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 

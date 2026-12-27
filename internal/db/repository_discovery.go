@@ -55,7 +55,7 @@ func discoveryRunningConflict(operation string, err error) error {
 // discoveryJobColumns is the column list every discovery job query returns,
 // in the order scanDiscoveryJob reads it.
 const discoveryJobColumns = `id, network_id, network, method, started_at, completed_at,
-	hosts_discovered, hosts_responsive, status, created_at, updated_at, error_message, unprivileged`
+	hosts_discovered, hosts_responsive, status, created_at, updated_at, error_message, unprivileged, remote`
 
 // scanDiscoveryJob reads one row of discoveryJobColumns.
 func scanDiscoveryJob(row interface{ Scan(dest ...any) error }) (*DiscoveryJob, error) {
@@ -74,6 +74,7 @@ func scanDiscoveryJob(row interface{ Scan(dest ...any) error }) (*DiscoveryJob, 
 		&job.UpdatedAt,
 		&job.ErrorMessage,
 		&job.Unprivileged,
+		&job.Remote,
 	)
 	return job, err
 }
