@@ -5,13 +5,17 @@ Public drafts include only the definition and its fixtures. After accepting a
 contribution, maintainers run `make product-docs` and commit the refreshed
 reference separately.
 
+This directory contains the recognition definitions. The separate
+[product catalog](../../docs/PRODUCT_MODEL.md) describes hardware, operating
+systems and software. Keep its entries outside these embedded directories.
+
 Each file contains one YAML document conforming to [schema.json](schema.json).
 Use a stable, globally unique lowercase ID with hyphens between words. The
 catalog uses paths relative to this directory.
 
 | Kind | File path | Example |
 | --- | --- | --- |
-| Product line | `products/<id>.yaml` | [Synology DSM](products/synology-dsm.yaml) |
+| Product identity | `products/<id>.yaml` | [Synology DSM](products/synology-dsm.yaml) |
 | Shared platform | `platforms/<id>.yaml` | [ESP-IDF](platforms/esp-idf.yaml) |
 | Generic rule pack | `generic/<id>.yaml` | [Network services](generic/network-services.yaml) |
 
