@@ -6,6 +6,7 @@ import { parseFilterParam, serializeFilter, type FilterGroup } from "../../lib/f
 import { cn } from "../../lib/utils";
 import {
   MISSING_DATA,
+  SCAN_GAPS,
   SCORE_BANDS,
   hasCondition,
   toggleCondition,
@@ -77,6 +78,19 @@ export function CoveragePanel({ filters, activeFilter, enabled, onFilter }: Cove
           />
         ))}
       </CoverageGroup>
+      <CoverageGroup title="Scans and services" note="A scan that got no reply from the host does not count as a port scan.">
+        {SCAN_GAPS.map(({ label, name, condition, count }) => (
+          <CountButton
+            key={name}
+            label={label}
+            name={name}
+            count={(coverage.data && count(coverage.data)) ?? 0}
+            total={total}
+            pressed={hasCondition(activeFilter, condition)}
+            onClick={() => apply(toggleCondition(activeFilter, condition))}
+          />
+        ))}
+      </CoverageGroup>
       <CoverageGroup title="Knowledge score">
         {SCORE_BANDS.map(({ key, label, condition }) => (
           <CountButton
@@ -94,11 +108,12 @@ export function CoveragePanel({ filters, activeFilter, enabled, onFilter }: Cove
   );
 }
 
-function CoverageGroup({ title, children }: { title: string; children: ReactNode }) {
+function CoverageGroup({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <div role="group" aria-label={title}>
       <h2 className="mb-2 text-xs text-text-muted">{title}</h2>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{children}</div>
+      {note && <p className="mt-2 text-xs text-text-muted">{note}</p>}
     </div>
   );
 }
