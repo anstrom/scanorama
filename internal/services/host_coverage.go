@@ -35,6 +35,14 @@ func (s *HostService) HostCoverage(ctx context.Context, filters *db.HostFilters)
 	return coverage, nil
 }
 
+// HostCoverageDetails returns the port and certificate details of the hosts in
+// ids.
+func (s *HostService) HostCoverageDetails(
+	ctx context.Context, ids []uuid.UUID,
+) ([]db.HostCoverageDetail, error) {
+	return s.repo.HostCoverageDetails(ctx, ids)
+}
+
 // namelessHosts returns the IDs of the hosts shown by their address. The saved
 // rank order only picks between the names of a host, so any order holding every
 // source finds the same hosts.

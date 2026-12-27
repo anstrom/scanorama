@@ -925,6 +925,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/coverage/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the coverage details of hosts
+         * @description Returns how many open ports each host has, how many of them have an identified or only a
+         *     guessed service, and how many certificates are stored for it.
+         */
+        get: operations["getHostCoverageDetails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/device-type/reclassify": {
         parameters: {
             query?: never;
@@ -4159,6 +4180,26 @@ export interface components {
             color?: string;
             description?: string;
             name?: string;
+        };
+        "handlers.HostCoverageDetail": {
+            certificates?: number;
+            /** @description GuessedPorts counts open ports that only have a name from a port table. */
+            guessed_ports?: number;
+            host_id?: string;
+            /**
+             * @description IdentifiedPorts counts open ports whose service was identified by version
+             *     detection, a banner or SNMP.
+             */
+            identified_ports?: number;
+            /** @description OpenPorts counts the ports whose latest state is open. */
+            open_ports?: number;
+        };
+        "handlers.HostCoverageDetailsResponse": {
+            /**
+             * @description Hosts has one entry for each requested host that exists, in no
+             *     particular order.
+             */
+            hosts?: components["schemas"]["handlers.HostCoverageDetail"][];
         };
         "handlers.HostCoverageResponse": {
             /** @description AvgKnowledgeScore is 0 when no host matches. */
@@ -9203,6 +9244,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.HostCoverageResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHostCoverageDetails: {
+        parameters: {
+            query: {
+                /** @description Comma-separated host UUIDs, at most 100 */
+                ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostCoverageDetailsResponse"];
                 };
             };
             /** @description Bad Request */

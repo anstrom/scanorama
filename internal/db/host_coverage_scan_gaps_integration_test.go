@@ -129,3 +129,36 @@ func TestListHosts_SortByScoreAndLastPortScan(t *testing.T) {
 	assert.Equal(t, 1000, *host.LastPortScanPorts)
 	assert.NotNil(t, host.LastPortScanAt)
 }
+
+func TestHostCoverageDetails_CountsPortsAndCertificates(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	repo := NewHostRepository(f.db)
+	host, bare, other := f.host("198.18.59.1"), f.host("198.18.59.2"), f.host("198.18.59.3")
+	job := f.job("completed", 1, "scan")
+	for _, p := range []struct {
+		host          uuid.UUID
+		number        int
+		name, product string
+		state         string
+	}{
+		{host, 22, "ssh", "OpenSSH", "open"},
+		{host, 80, "http", "", "open"}, // only a name
+		{host, 81, "unknown", "", "open"},
+		{host, 82, "", "", "open"},
+		{host, 443, "https", "nginx", "closed"},
+		{other, 22, "ssh", "OpenSSH", "open"},
+	} {
+		f.exec(`
+			INSERT INTO port_scans (job_id, host_id, port, state, service_name, service_product, scanned_at)
+			SELECT id, $2, $3, $4, $5, NULLIF($6, ''), started_at FROM scan_jobs WHERE id = $1`,
+			job, p.host, p.number, p.state, p.name, p.product)
+	}
+	f.exec(`INSERT INTO certificates (host_id, port) VALUES ($1, 443), ($1, 8443)`, host)
+
+	got, err := repo.HostCoverageDetails(f.ctx, []uuid.UUID{host, bare, uuid.New()})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []HostCoverageDetail{
+		{HostID: host, OpenPorts: 4, IdentifiedPorts: 1, GuessedPorts: 1, Certificates: 2},
+		{HostID: bare},
+	}, got)
+}

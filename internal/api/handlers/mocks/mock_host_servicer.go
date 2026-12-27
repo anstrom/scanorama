@@ -782,6 +782,45 @@ func (c *MockHostServicerHostCoverageCall) DoAndReturn(f func(context.Context, *
 	return c
 }
 
+// HostCoverageDetails mocks base method.
+func (m *MockHostServicer) HostCoverageDetails(ctx context.Context, ids []uuid.UUID) ([]db.HostCoverageDetail, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HostCoverageDetails", ctx, ids)
+	ret0, _ := ret[0].([]db.HostCoverageDetail)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HostCoverageDetails indicates an expected call of HostCoverageDetails.
+func (mr *MockHostServicerMockRecorder) HostCoverageDetails(ctx, ids any) *MockHostServicerHostCoverageDetailsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HostCoverageDetails", reflect.TypeOf((*MockHostServicer)(nil).HostCoverageDetails), ctx, ids)
+	return &MockHostServicerHostCoverageDetailsCall{Call: call}
+}
+
+// MockHostServicerHostCoverageDetailsCall wrap *gomock.Call
+type MockHostServicerHostCoverageDetailsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerHostCoverageDetailsCall) Return(arg0 []db.HostCoverageDetail, arg1 error) *MockHostServicerHostCoverageDetailsCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerHostCoverageDetailsCall) Do(f func(context.Context, []uuid.UUID) ([]db.HostCoverageDetail, error)) *MockHostServicerHostCoverageDetailsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerHostCoverageDetailsCall) DoAndReturn(f func(context.Context, []uuid.UUID) ([]db.HostCoverageDetail, error)) *MockHostServicerHostCoverageDetailsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // ListHostIDs mocks base method.
 func (m *MockHostServicer) ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()

@@ -1921,6 +1921,35 @@ definitions:
         maxLength: 100
         type: string
     type: object
+  handlers.HostCoverageDetail:
+    properties:
+      certificates:
+        type: integer
+      guessed_ports:
+        description: GuessedPorts counts open ports that only have a name from a port
+          table.
+        type: integer
+      host_id:
+        type: string
+      identified_ports:
+        description: |-
+          IdentifiedPorts counts open ports whose service was identified by version
+          detection, a banner or SNMP.
+        type: integer
+      open_ports:
+        description: OpenPorts counts the ports whose latest state is open.
+        type: integer
+    type: object
+  handlers.HostCoverageDetailsResponse:
+    properties:
+      hosts:
+        description: |-
+          Hosts has one entry for each requested host that exists, in no
+          particular order.
+        items:
+          $ref: '#/definitions/handlers.HostCoverageDetail'
+        type: array
+    type: object
   handlers.HostCoverageResponse:
     properties:
       avg_knowledge_score:
@@ -8594,6 +8623,42 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Get host coverage
+      tags:
+      - Hosts
+  /hosts/coverage/details:
+    get:
+      description: |-
+        Returns how many open ports each host has, how many of them have an identified or only a
+        guessed service, and how many certificates are stored for it.
+      operationId: getHostCoverageDetails
+      parameters:
+      - description: Comma-separated host UUIDs, at most 100
+        in: query
+        name: ids
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostCoverageDetailsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get the coverage details of hosts
       tags:
       - Hosts
   /hosts/device-type/reclassify:

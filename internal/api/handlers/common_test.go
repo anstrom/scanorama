@@ -208,6 +208,9 @@ func (nilHostServicer) ListHostIDs(_ context.Context, _ *db.HostFilters, _ int) 
 func (nilHostServicer) HostCoverage(_ context.Context, _ *db.HostFilters) (*db.HostCoverage, error) {
 	panic("nilHostServicer: HostCoverage called unexpectedly")
 }
+func (nilHostServicer) HostCoverageDetails(_ context.Context, _ []uuid.UUID) ([]db.HostCoverageDetail, error) {
+	panic("nilHostServicer: HostCoverageDetails called unexpectedly")
+}
 func (nilHostServicer) ListHostIDsByName(_ context.Context, _ *db.HostFilters) ([]uuid.UUID, error) {
 	panic("nilHostServicer: ListHostIDsByName called unexpectedly")
 }

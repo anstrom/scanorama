@@ -4191,6 +4191,59 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/coverage/details": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns how many open ports each host has, how many of them have an identified or only a\nguessed service, and how many certificates are stored for it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Get the coverage details of hosts",
+                "operationId": "getHostCoverageDetails",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Comma-separated host UUIDs, at most 100",
+                        "name": "ids",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostCoverageDetailsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/device-type/reclassify": {
             "post": {
                 "security": [
@@ -14036,6 +14089,41 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 100
+                }
+            }
+        },
+        "handlers.HostCoverageDetail": {
+            "type": "object",
+            "properties": {
+                "certificates": {
+                    "type": "integer"
+                },
+                "guessed_ports": {
+                    "description": "GuessedPorts counts open ports that only have a name from a port table.",
+                    "type": "integer"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "identified_ports": {
+                    "description": "IdentifiedPorts counts open ports whose service was identified by version\ndetection, a banner or SNMP.",
+                    "type": "integer"
+                },
+                "open_ports": {
+                    "description": "OpenPorts counts the ports whose latest state is open.",
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.HostCoverageDetailsResponse": {
+            "type": "object",
+            "properties": {
+                "hosts": {
+                    "description": "Hosts has one entry for each requested host that exists, in no\nparticular order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.HostCoverageDetail"
+                    }
                 }
             }
         },
