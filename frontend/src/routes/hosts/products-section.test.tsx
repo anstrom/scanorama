@@ -149,6 +149,7 @@ describe("states", () => {
     const status = screen.getByRole("status", { name: "Loading products" });
     expect(status.querySelector(".animate-pulse")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add product" })).not.toBeInTheDocument();
+    expect(catalog).toHaveBeenCalledWith(false);
   });
 
   it("reports a failed load", async () => {
@@ -163,13 +164,18 @@ describe("states", () => {
     await render();
     expect(row(/^GitLab/)).toBeInTheDocument();
     expect(screen.getByText(/Could not refresh/)).toBeInTheDocument();
+    expect(catalog).toHaveBeenCalledWith(true);
   });
 
   it("says when there is no evidence, and still takes a manual product", async () => {
     show({});
     await render();
     expect(screen.getByText(/No product evidence yet/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add product" })).toBeInTheDocument();
+    expect(catalog).toHaveBeenCalledWith(false);
+    expect(catalog).not.toHaveBeenCalledWith(true);
+    expect(catalog).not.toHaveBeenCalledWith();
+    await userEvent.click(screen.getByRole("button", { name: "Add product" }));
+    expect(catalog).toHaveBeenCalledWith();
   });
 
   it("falls back to IDs without a catalog", async () => {
@@ -595,6 +601,7 @@ describe("device models", () => {
     expect(screen.getByText("Detected from mDNS")).toBeVisible();
     expect(screen.queryByText("Confirmed device")).not.toBeInTheDocument();
     expect(legacy).not.toHaveBeenCalled();
+    expect(catalog).toHaveBeenCalledWith(false);
 
     await user.click(button("Override model"));
     expect(field()).toHaveValue(model);

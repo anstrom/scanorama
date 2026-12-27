@@ -61,6 +61,12 @@ describe("identity queries", () => {
     expect(get).toHaveBeenCalledWith("/identity/catalog");
   });
 
+  it("does not fetch the identity catalog when disabled", () => {
+    const { result } = renderHookWithQuery(() => useIdentityCatalog(false));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it("reports failures", async () => {
     get.mockImplementation(() => fail());
     const host = renderHookWithQuery(() => useHostIdentities("one"));

@@ -165,9 +165,10 @@ export function useHostIdentities(hostId: string) {
   });
 }
 
-export function useIdentityCatalog() {
+export function useIdentityCatalog(enabled = true) {
   return useQuery({
     queryKey: ["identity-catalog"],
+    enabled,
     staleTime: CATALOG_STALE_MS,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/identity/catalog");
