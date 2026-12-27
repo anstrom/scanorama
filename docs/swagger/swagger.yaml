@@ -2102,8 +2102,8 @@ definitions:
         type: string
       hostname:
         description: |-
-          Hostname sets the hostname, with surrounding whitespace removed; an empty
-          or whitespace-only string is ignored.
+          Hostname sets the hostname, with surrounding whitespace removed; a string
+          without a visible character is ignored, as an empty one is.
         type: string
       ip_address:
         type: string
@@ -2448,8 +2448,8 @@ definitions:
         type: string
       hostname:
         description: |-
-          Hostname sets the hostname, with surrounding whitespace removed; an empty
-          or whitespace-only string clears it.
+          Hostname sets the hostname, with surrounding whitespace removed; a string
+          without a visible character clears it, as an empty one does.
         type: string
       ip_address:
         description: |-
@@ -7681,8 +7681,9 @@ paths:
     patch:
       consumes:
       - application/json
-      description: 'PATCH the user-defined display-name override. Pass {"custom_name":
-        null} or empty string to clear.'
+      description: |-
+        PATCH the user-defined display-name override. Pass {"custom_name": null}, an empty string
+        or one without a visible character to clear.
       operationId: updateHostCustomName
       parameters:
       - description: Host UUID

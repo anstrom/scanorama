@@ -120,8 +120,8 @@ func (h *HostHandler) WithHostNames(names *services.HostNamer) *HostHandler {
 // HostRequest represents a host creation/update request.
 type HostRequest struct {
 	IP string `json:"ip_address" validate:"required,ip"`
-	// Hostname sets the hostname, with surrounding whitespace removed; an empty
-	// or whitespace-only string is ignored.
+	// Hostname sets the hostname, with surrounding whitespace removed; a string
+	// without a visible character is ignored, as an empty one is.
 	Hostname    string `json:"hostname,omitempty"`
 	Description string `json:"description,omitempty"`
 	// OS is the OS family. Known names are normalized as scan results are
@@ -142,8 +142,8 @@ type HostRequest struct {
 // an omitted or null field leaves the stored value unchanged, so clients can
 // send partial updates such as {"hostname": "web-01"}.
 type HostUpdateRequest struct {
-	// Hostname sets the hostname, with surrounding whitespace removed; an empty
-	// or whitespace-only string clears it.
+	// Hostname sets the hostname, with surrounding whitespace removed; a string
+	// without a visible character clears it, as an empty one does.
 	Hostname *string `json:"hostname,omitempty"`
 	// OS is the OS family, normalized like HostRequest.OS; empty leaves it
 	// unchanged. Setting os or os_version makes the OS a manual override,
@@ -624,10 +624,11 @@ const maxCustomNameLength = 255
 
 // UpdateCustomName handles PATCH /api/v1/hosts/{id}/custom-name.
 // Sets or clears the user-defined display-name override for a host.
-// Pass null or an empty/whitespace-only string to clear.
+// Pass null or a string without a visible character to clear.
 //
 //	@Summary	Set or clear a host's custom display name
-//	@Description	PATCH the user-defined display-name override. Pass {"custom_name": null} or empty string to clear.
+//	@Description	PATCH the user-defined display-name override. Pass {"custom_name": null}, an empty string
+//	@Description	or one without a visible character to clear.
 //	@Tags	Hosts
 //	@Accept	json
 //	@Produce	json
@@ -654,10 +655,10 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Normalize: whitespace-only = clear. Over-length = 400.
+	// Normalize: no visible character = clear. Over-length = 400.
 	var name *string
 	if req.CustomName != nil {
-		trimmed := strings.TrimSpace(*req.CustomName)
+		trimmed := db.NormalizeHostName(*req.CustomName)
 		switch {
 		case trimmed == "":
 			name = nil
@@ -1243,7 +1244,7 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 	// IPv4 host instead of creating a second inet row of family 6.
 	req.IP = ip.String()
 
-	req.Hostname = strings.TrimSpace(req.Hostname)
+	req.Hostname = db.NormalizeHostName(req.Hostname)
 	if utf8.RuneCountInString(req.Hostname) > maxHostnameLength {
 		return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
 	}
@@ -1390,8 +1391,8 @@ func hostUpdateIsEmpty(input *db.UpdateHostInput) bool {
 // on the fields that are present, and trims a hostname before checking it.
 func validateHostUpdateRequest(req *HostUpdateRequest) error {
 	if req.Hostname != nil {
-		// Only spaces becomes "", which clears the hostname.
-		hostname := strings.TrimSpace(*req.Hostname)
+		// No visible character becomes "", which clears the hostname.
+		hostname := db.NormalizeHostName(*req.Hostname)
 		req.Hostname = &hostname
 		if utf8.RuneCountInString(hostname) > maxHostnameLength {
 			return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)

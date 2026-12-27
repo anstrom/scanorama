@@ -130,6 +130,9 @@ func TestHostHandler_UpdateHost_TrimsHostname(t *testing.T) {
 	}{
 		{"only spaces clears", "   ", ""},
 		{"only other whitespace clears", "\t\r\n\u00a0\u3000", ""},
+		{"only invisible characters clears", " \u200b\u2060\ufeff", ""},
+		{"only joiners clears", "\u200c\u200d", ""},
+		{"a joiner in a name is kept", "می\u200cخواهم", "می\u200cخواهم"},
 		{"surrounding spaces", "  web-01  ", "web-01"},
 		{"within the limit once trimmed", " " + longest + " ", longest},
 	}
