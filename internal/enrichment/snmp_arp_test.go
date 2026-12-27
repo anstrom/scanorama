@@ -1,8 +1,10 @@
 package enrichment
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"sync"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gosnmp/gosnmp"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -301,6 +304,10 @@ func (s *stubGatewayNetworks) ListGatewayNetworks(_ context.Context, cidr string
 	return s.networks, s.err
 }
 
+func (*stubGatewayNetworks) ApplicableExclusions(context.Context, []string) (db.ExclusionList, error) {
+	return db.ExclusionList{}, nil
+}
+
 type stubCommunity struct {
 	community string
 	err       error
@@ -524,6 +531,69 @@ func TestRouterARPEnricher_NoEntriesSkipsHostQuery(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, RouterARPResult{}, res)
 	require.NoError(t, mock.ExpectationsWereMet(), "no host query without entries")
+}
+
+func TestRouterARPEnricher_SecurityFix_CheckGatewayExclusionsBeforeSNMP(t *testing.T) {
+	// The gateway can be outside the network whose hosts it serves.
+	network := db.GatewayNetwork{ID: uuid.New(), CIDR: "192.0.2.128/25", GatewayIP: "192.0.2.1"}
+	lookupErr := errors.New("exclusion lookup failed")
+	for _, tc := range []struct {
+		name      string
+		exclusion string
+		err       error
+		excluded  bool
+	}{
+		{name: "allowed", exclusion: "192.0.2.128/25"},
+		{name: "network exclusion", exclusion: "192.0.2.0/28", excluded: true},
+		{name: "global exclusion", exclusion: "192.0.2.1/32", excluded: true},
+		{name: "lookup error", err: lookupErr},
+	} {
+		for _, path := range []string{"direct", "sweep"} {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				database, mock := newRouterARPMockDB(t)
+				if path == "sweep" {
+					mock.ExpectQuery("FROM networks").WithArgs(network.CIDR).
+						WillReturnRows(sqlmock.NewRows([]string{"id", "cidr", "host"}).
+							AddRow(network.ID, network.CIDR, network.GatewayIP))
+				}
+				query := mock.ExpectQuery(`e\.network_id IS NULL OR n\.cidr && ANY`).
+					WithArgs(pq.Array([]string{network.CIDR, network.GatewayIP + "/32"}), false)
+				if tc.err != nil {
+					query.WillReturnError(tc.err)
+				} else {
+					query.WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}).AddRow(tc.exclusion))
+				}
+
+				var logs bytes.Buffer
+				var target, community string
+				creds := &stubCommunity{community: "test-community"}
+				e := newRouterARPEnricher(db.NewNetworkRepository(database), nil, creds,
+					dialStub(&stubWalker{}, &target, &community), slog.New(slog.NewTextHandler(&logs, nil)))
+				if path == "sweep" {
+					e.OnSweep(network.CIDR)
+					if tc.err != nil {
+						assert.Contains(t, logs.String(), "enrichment failed")
+					} else if tc.excluded {
+						assert.Contains(t, logs.String(), "skipping excluded gateway")
+						assert.NotContains(t, logs.String(), "enriched network")
+					}
+				} else {
+					res, err := e.EnrichNetwork(t.Context(), network)
+					assert.ErrorIs(t, err, tc.err)
+					assert.Equal(t, tc.excluded, res.GatewayExcluded)
+				}
+
+				if tc.excluded || tc.err != nil {
+					assert.Empty(t, target)
+					assert.Nil(t, creds.network)
+				} else {
+					assert.Equal(t, network.GatewayIP, target)
+					assert.Equal(t, &network.ID, creds.network)
+				}
+				require.NoError(t, mock.ExpectationsWereMet())
+			})
+		}
+	}
 }
 
 func TestRouterARPEnricher_Errors(t *testing.T) {

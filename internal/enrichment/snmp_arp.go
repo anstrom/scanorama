@@ -225,10 +225,11 @@ func hostMAC(value any) net.HardwareAddr {
 	return mac
 }
 
-// routerARPNetworkStore lists the networks with a gateway.
+// routerARPNetworkStore lists gateway networks and their applicable exclusions.
 // *db.NetworkRepository is one.
 type routerARPNetworkStore interface {
 	ListGatewayNetworks(ctx context.Context, cidr string) ([]db.GatewayNetwork, error)
+	ApplicableExclusions(ctx context.Context, targets []string) (db.ExclusionList, error)
 }
 
 // routerARPHostStore reads and updates the hosts a gateway's ARP table may
@@ -249,11 +250,12 @@ type communityResolver interface {
 // SNMPDialer opens an SNMP session to target. The returned function closes it.
 type SNMPDialer func(ctx context.Context, target, community string) (SNMPWalker, func(), error)
 
-// RouterARPResult counts what one gateway's ARP table did for its network.
+// RouterARPResult reports the outcome of enrichment for one network.
 type RouterARPResult struct {
-	Entries   int // usable neighbors in the gateway's table
-	Updated   int // hosts given a MAC
-	Conflicts int // hosts whose router MAC changed, recorded for review
+	GatewayExcluded bool // the gateway was skipped because it is excluded
+	Entries         int  // usable neighbors in the gateway's table
+	Updated         int  // hosts given a MAC
+	Conflicts       int  // hosts whose router MAC changed, recorded for review
 }
 
 // RouterARPEnricher fills MAC addresses, and through the OUI table vendors,
@@ -348,6 +350,10 @@ func (e *RouterARPEnricher) EnrichOverlapping(ctx context.Context, cidr string) 
 				"network", n.CIDR, "gateway", n.GatewayIP, "error", err)
 			continue
 		}
+		if res.GatewayExcluded {
+			e.logger.Info("router arp: skipping excluded gateway", "network", n.CIDR, "gateway", n.GatewayIP)
+			continue
+		}
 		e.logger.Info("router arp: enriched network", "network", n.CIDR, "gateway", n.GatewayIP,
 			"entries", res.Entries, "updated", res.Updated, "conflicts", res.Conflicts)
 	}
@@ -370,6 +376,15 @@ func (e *RouterARPEnricher) EnrichNetwork(ctx context.Context, n db.GatewayNetwo
 	_, ipNet, err := net.ParseCIDR(n.CIDR)
 	if err != nil {
 		return RouterARPResult{}, fmt.Errorf("parse network cidr: %w", err)
+	}
+	// Security fix: check exclusions before resolving the SNMP community or dialing.
+	// Include the network's own exclusions even when its gateway is outside its CIDR.
+	excluded, err := e.networks.ApplicableExclusions(ctx, []string{n.CIDR, n.GatewayIP})
+	if err != nil {
+		return RouterARPResult{}, fmt.Errorf("load gateway exclusions: %w", err)
+	}
+	if excluded.CoversTarget(n.GatewayIP) {
+		return RouterARPResult{GatewayExcluded: true}, nil
 	}
 	networkID := n.ID
 	community, err := e.creds.GetEffectiveCommunity(ctx, &networkID)
