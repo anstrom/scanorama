@@ -257,7 +257,7 @@ func (h *GroupHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 //	@Param	groupId path string true "Group ID" format(uuid)
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
-//	@Param	search query string false "Substring of a member's IP address, hostname, PTR name or DNS zone name"
+//	@Param	search query string false "Substring of a member's IP address or of any name the host search matches: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names and certificate names that DNS resolves to the host"
 //	@Success	200 {object} PaginatedResponse{data=[]groupMemberResponse}
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse

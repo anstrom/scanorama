@@ -46,7 +46,7 @@ type ListHostsInput struct {
 	OS               string `json:"os,omitempty" jsonschema:"OS family, e.g. Linux; Unknown selects hosts without one"`
 	Network          string `json:"network,omitempty" jsonschema:"IP address or CIDR range"`
 	Vendor           string `json:"vendor,omitempty" jsonschema:"MAC vendor contains this text"`
-	Search           string `json:"search,omitempty" jsonschema:"IP address or host name contains this text"`
+	Search           string `json:"search,omitempty" jsonschema:"IP address or any name of the host contains this text"`
 	SortBy           string `json:"sort_by,omitempty" jsonschema:"sort column (default last_seen)"`
 	SortOrder        string `json:"sort_order,omitempty" jsonschema:"asc or desc (default desc)"`
 	Page             int    `json:"page,omitempty" jsonschema:"page number, from 1"`

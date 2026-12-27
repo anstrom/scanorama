@@ -62,7 +62,7 @@ type HostMissingCounts struct {
 //	@Param	slow_scan_id query string false "Count slow hosts among the targets of a stored scan" format(uuid)
 //	@Param	slow_targets query string false "Count slow hosts among these comma-separated IPs, CIDRs or inventory names"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
-//	@Param	search query string false "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)"
+//	@Param	search query string false "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host"
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	200 {object} HostCoverageResponse
 //	@Failure	400 {object} ErrorResponse
