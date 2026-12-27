@@ -769,6 +769,13 @@ const mergedResponseTimesSQL = `response_time_ms = CASE WHEN s.last_seen > t.las
 					/ (t.response_time_count + s.response_time_count))
 				ELSE COALESCE(t.response_time_avg_ms, s.response_time_avg_ms) END`
 
+// mergedPortScanSQL is the part of the merge that keeps the later port scan of
+// the target t and the source s. GREATEST ignores NULL.
+const mergedPortScanSQL = `last_port_scan_ports = CASE
+				WHEN t.last_port_scan_at IS NULL OR s.last_port_scan_at > t.last_port_scan_at
+				THEN s.last_port_scan_ports ELSE t.last_port_scan_ports END,
+			last_port_scan_at = GREATEST(t.last_port_scan_at, s.last_port_scan_at)`
+
 // mergedHostnameSQL is the part of the merge that picks the hostname, together
 // with its source, of the target t or the source s. When neither host has a
 // hostname, both columns become NULL.
@@ -810,7 +817,7 @@ func mergeHostScalarFields(
 			vip_reason  = CASE WHEN $3 THEN s.vip_reason ELSE t.vip_reason END,
 			timeout_count   = CASE WHEN $3 THEN s.timeout_count ELSE t.timeout_count END,
 			last_timeout_at = CASE WHEN $3 THEN s.last_timeout_at ELSE t.last_timeout_at END,
-			` + mergedHostnameSQL + `,
+			` + mergedHostnameSQL + `, ` + mergedPortScanSQL + `,
 			custom_name = COALESCE(NULLIF(t.custom_name, ''), s.custom_name),
 			mdns_name   = COALESCE(NULLIF(t.mdns_name, ''), s.mdns_name),
 			mdns_model = COALESCE(NULLIF(t.mdns_model, ''), s.mdns_model),

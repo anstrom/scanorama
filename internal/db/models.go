@@ -486,6 +486,10 @@ type Host struct {
 	// list: the fields let SELECT * scan a hosts row and stay out of host JSON.
 	LastObservedAt       *time.Time `db:"last_observed_at" json:"-"`
 	LastUnobservedSeenAt *time.Time `db:"last_unobserved_seen_at" json:"-"`
+	// When a scan last stored port results for the host, and how many ports
+	// it probed (nil when not recorded). See RecordPortScan.
+	LastPortScanAt    *time.Time `db:"last_port_scan_at" json:"-"`
+	LastPortScanPorts *int       `db:"last_port_scan_ports" json:"-"`
 }
 
 // GetOSFingerprint returns the OS fingerprint information, or nil when the
