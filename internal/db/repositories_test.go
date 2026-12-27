@@ -262,6 +262,40 @@ func TestScanRepository_CompleteScanStampsNetworkLastScan(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, repo.CompleteScan(ctx, newJob(`["127.0.9.5"]`, ScanSourceScheduled)))
 	assert.NotNil(t, lastScan())
+
+	// A scan another machine ran ended before its report was stored: the scan
+	// is completed then, and a network scanned since keeps the later time.
+	since := *lastScan()
+	started := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	ended := started.Add(10 * time.Minute)
+	remoteJob := func() uuid.UUID {
+		id := newJob(`["127.0.9.0/24"]`, ScanSourceRemote)
+		_, err := db.ExecContext(ctx, "UPDATE scan_jobs SET started_at = $2 WHERE id = $1", id, started)
+		require.NoError(t, err)
+		return id
+	}
+	completedAt := func(id uuid.UUID) (at time.Time) {
+		require.NoError(t, db.QueryRowContext(ctx,
+			"SELECT completed_at FROM scan_jobs WHERE id = $1 AND status = 'completed'", id).Scan(&at))
+		return at
+	}
+	late := remoteJob()
+	require.NoError(t, repo.CompleteScanAt(ctx, late, ended))
+	assert.True(t, completedAt(late).Equal(ended), "completed when the scan ended, got %s", completedAt(late))
+	assert.True(t, lastScan().Equal(since), "the network was scanned since, got %s", lastScan())
+
+	_, err = db.ExecContext(ctx, "UPDATE networks SET last_scan = NULL WHERE id = $1", networkID)
+	require.NoError(t, err)
+	require.NoError(t, repo.CompleteScanAt(ctx, remoteJob(), ended))
+	require.NotNil(t, lastScan())
+	assert.True(t, lastScan().Equal(ended), "last scanned when the scan ended, got %s", lastScan())
+
+	// An end the scanner's clock puts in the future, or before the start, is brought within.
+	ahead, before := remoteJob(), remoteJob()
+	require.NoError(t, repo.CompleteScanAt(ctx, ahead, time.Now().Add(time.Hour)))
+	assert.False(t, completedAt(ahead).After(time.Now().Add(time.Minute)), "got %s", completedAt(ahead))
+	require.NoError(t, repo.CompleteScanAt(ctx, before, started.Add(-time.Hour)))
+	assert.True(t, completedAt(before).Equal(started), "got %s", completedAt(before))
 }
 
 func TestScanJobRepository_StampNetworkLastScan(t *testing.T) {
