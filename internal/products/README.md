@@ -29,7 +29,9 @@ Ubiquiti USW-Flex. The matcher accepts an optional manufacturer prefix and
 ignores case, spaces, hyphens and underscores. An exact label wins before
 removing a trailing instance number or serial. Keep a generation-neutral
 model in the list if that is all a device announces. A model shared by two
-brands needs a distinguishing prefix.
+brands needs a distinguishing prefix or independent evidence such as a
+confirmed product, a matching brand hint, or a unique manufacturer match
+from the network adapter vendor. The adapter vendor alone cannot identify a model.
 
 Products can also define `brand_hints` for a family that uses a distinctive
 device label without announcing an exact model. For example, HP printers can

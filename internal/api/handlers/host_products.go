@@ -82,12 +82,11 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 		return []HostProductSummary{}
 	}
 	item := page.items[host.ID]
-	var deviceType string
-	if host.DeviceType != nil {
-		deviceType = *host.DeviceType
-	}
 	out := make([]HostProductSummary, 0, len(item.Current)+1)
-	device := page.device(item, inputs, deviceType)
+	device := page.device(item, inputs, services.DeviceHints{
+		DeviceType: stringValue(host.DeviceType), Vendor: stringValue(host.Vendor),
+		MDNSModel: stringValue(host.MDNSModel), ConfirmedID: item.ConfirmedID,
+	})
 	if device.ProductID != "" {
 		out = append(out, device)
 	}
@@ -106,7 +105,7 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 // A specific operator model takes precedence. A brand-only answer can
 // still be refined from the current names without changing the saved answer.
 func (page *hostProductPage) device(
-	item db.HostProducts, inputs *services.IdentityInputs, deviceType string,
+	item db.HostProducts, inputs *services.IdentityInputs, hints services.DeviceHints,
 ) HostProductSummary {
 	if item.Declined {
 		return HostProductSummary{}
@@ -115,7 +114,7 @@ func (page *hostProductPage) device(
 	var source services.Source
 	catalog := page.catalog()
 	if catalog != nil && model == "" {
-		match, from := inputs.DetectDevice(catalog, deviceType)
+		match, from := inputs.DetectDevice(catalog, hints)
 		if id == "" || (id == match.ProductID && match.Model != "") {
 			id, model, source = match.ProductID, match.Model, from
 		}

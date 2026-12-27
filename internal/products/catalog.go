@@ -20,7 +20,7 @@ type Catalog struct {
 	definitions []Definition
 	rulesHash   string
 	matchers    []compiledDefinition
-	models      map[string]ModelMatch
+	models      map[string][]ModelMatch
 	brandHints  map[string][]compiledBrandHint
 	sources     map[string]Source
 }

@@ -141,10 +141,14 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 	}
 	cases := []struct {
 		name, ip, mdns, hostname, hostnameSource, dnsType, dnsName string
-		deviceType                                                 string
+		deviceType, mdnsModel                                      string
 		cert                                                       *certificateNames
 		want                                                       []any
 	}{
+		{
+			name: "advertised mDNS model", ip: "192.0.2.52", mdnsModel: "USW-Flex",
+			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "USW-Flex", "mdns"),
+		},
 		{
 			name: "mDNS name", ip: "192.0.2.30", mdns: "Phantom108dB-TEST456.local",
 			want: devialetSummaries(inferredPhantomModel, "mdns"),
@@ -225,8 +229,8 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		hosts[i] = a.addHost(t, tc.ip)
 		a.exec(t, `UPDATE hosts
 			SET mdns_name = NULLIF($2, ''), hostname = NULLIF($3, ''), hostname_source = NULLIF($4, ''),
-			    device_type = NULLIF($5, '')
-			WHERE id = $1`, hosts[i], tc.mdns, tc.hostname, tc.hostnameSource, tc.deviceType)
+			    device_type = NULLIF($5, ''), mdns_model = NULLIF($6, '')
+			WHERE id = $1`, hosts[i], tc.mdns, tc.hostname, tc.hostnameSource, tc.deviceType, tc.mdnsModel)
 		if tc.dnsType != "" {
 			a.exec(t, `INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, $2, $3)`,
 				hosts[i], tc.dnsType, tc.dnsName)
