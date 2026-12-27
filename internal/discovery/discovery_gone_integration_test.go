@@ -60,7 +60,7 @@ func TestScanNetwork_APIRunMarksMissingHostGone_Integration(t *testing.T) {
 	ctx := context.Background()
 
 	// A /29 in the benchmarking range nobody else's test uses.
-	cidr := fmt.Sprintf("198.18.%d.%d/29", rand.IntN(256), rand.IntN(32)*8) //nolint:gosec // test data
+	cidr := fmt.Sprintf("198.18.%d.%d/29", rand.IntN(256), rand.IntN(32)*8)
 	ipnet := mustParseCIDR(cidr)
 	base := ipnet.IP.To4()
 	present := fmt.Sprintf("%d.%d.%d.%d", base[0], base[1], base[2], base[3]+1)
@@ -116,7 +116,7 @@ func TestScanNetwork_APIRunMarksMissingHostGone_Integration(t *testing.T) {
 func TestScanNetwork_SilentNetworkGoesGone_Integration(t *testing.T) {
 	database := connectIntegrationDB(t)
 	ctx := context.Background()
-	ip := fmt.Sprintf("198.18.%d.%d", rand.IntN(256), 1+rand.IntN(254)) //nolint:gosec // test data
+	ip := fmt.Sprintf("198.18.%d.%d", rand.IntN(256), 1+rand.IntN(254))
 	cidr := ip + "/32"
 	_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1`, ip)
 	require.NoError(t, err)
@@ -134,7 +134,8 @@ func TestScanNetwork_SilentNetworkGoesGone_Integration(t *testing.T) {
 	// lists as gone.
 	silentRun := func() int {
 		t.Helper()
-		job, err := repo.CreateDiscoveryJob(ctx, db.CreateDiscoveryJobInput{Networks: []string{cidr}, Method: methodPing})
+		job, err := repo.CreateDiscoveryJob(ctx,
+			db.CreateDiscoveryJobInput{Networks: []string{cidr}, Method: methodPing})
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			_, _ = database.ExecContext(context.Background(), `DELETE FROM discovery_jobs WHERE id = $1`, job.ID)
