@@ -135,6 +135,124 @@ func TestProfilesList_Empty(t *testing.T) {
 	assert.Contains(t, out.String(), "No scan profiles found")
 }
 
+func TestProfilesOutputSecurity_KeepFieldsOnOneLine(t *testing.T) {
+	nmap := useFakeNmap(t)
+	const controls = "\x1b[\r\n\x00\a"
+	p := testProfile()
+	p.Name = "Løk" + controls + "Nord"
+	p.Description = "Start" + controls + "end"
+	p.ScanType, p.OSFamily = "sy\nn", []string{"Lin\tux"}
+	p.Ports, p.Timing.Template = "22,\r80", "nor\x00mal"
+	api, client := newFakeProfilesAPI(t, p)
+	api.scanStatuses = []apiScan{{Status: "completed"}}
+	api.results.Results = []apiScanResult{{
+		HostIP: "host\n1", Port: 22, Protocol: "t\rcp", State: "op\aen", Service: "s\x00sh",
+	}}
+
+	var list, live bytes.Buffer
+	require.NoError(t, profilesList(client, &list))
+	require.NoError(t, profilesTest(client, &live, p.ID, "192.0.2.10", false, fastScanWait))
+	assert.Empty(t, nmap.runs)
+	for _, output := range []string{list.String(), live.String()} {
+		assert.False(t, strings.ContainsAny(output, "\x1b\r\x00\a\t"))
+	}
+	const name = "Løk [    Nord"
+	assert.Contains(t, list.String(), name+"        sy n         Lin ux          Start [    end")
+	assert.Contains(t, live.String(), "Testing profile '"+name+"' against target '192.0.2.10'")
+	assert.Contains(t, live.String(), "Scan type: sy n\n  Ports: 22, 80\n  Timing: nor mal")
+	assert.Contains(t, live.String(), "host 1           22/t cp    op en      s sh")
+	assert.Contains(t, live.String(), "Profile '"+name+"' test completed")
+}
+
+func TestProfilesOutputSecurity_PreservePrintableNames(t *testing.T) {
+	useFakeNmap(t)
+	for _, name := range []string{"Linux Server", "Büro Øst 東京"} {
+		p := testProfile()
+		p.Name = name
+		api, client := newFakeProfilesAPI(t, p)
+		api.scanStatuses = []apiScan{{Status: "completed"}}
+		var list, live bytes.Buffer
+		require.NoError(t, profilesList(client, &list))
+		require.NoError(t, profilesTest(client, &live, p.ID, "192.0.2.10", false, fastScanWait))
+		assert.Contains(t, list.String(), name)
+		assert.Contains(t, live.String(), "Testing profile '"+name+"'")
+		assert.Contains(t, live.String(), "Profile '"+name+"' test completed")
+	}
+}
+
+func TestProfilesOutputSecurity_TruncateFormattedColumns(t *testing.T) {
+	p := testProfile()
+	p.OSFamily = []string{strings.Repeat("ø", 10) + "\u202eåmore"}
+	p.Description = strings.Repeat("a", 35) + "\nβmore"
+	_, client := newFakeProfilesAPI(t, p)
+	var list bytes.Buffer
+	require.NoError(t, profilesList(client, &list))
+	assert.Contains(t, list.String(), strings.Repeat("ø", 10)+" å... "+strings.Repeat("a", 35)+" β... Yes")
+}
+
+func TestProfilesOutputSecurity_FormatErrors(t *testing.T) {
+	useFakeNmap(t)
+	p := testProfile()
+	p.Name = "North\nWest"
+	other := p
+	other.ID = "other\rid"
+	api, client := newFakeProfilesAPI(t, p, other)
+	_, err := findProfile(client, "South\aWest")
+	assert.EqualError(t, err, "profile 'South West' not found")
+	_, err = findProfile(client, p.Name)
+	assert.EqualError(t, err, "2 profiles are named 'North West'; use an ID: linux-server, other id")
+
+	var out bytes.Buffer
+	err = profilesTest(client, &out, p.ID, "192.0.2.x\nx", false, fastScanWait)
+	assert.EqualError(t, err, "invalid target IP '192.0.2.x x': invalid IP octet: x x")
+	reason := "bad\rport"
+	api.scanStatuses = []apiScan{{Status: "failed", ErrorMessage: &reason}}
+	err = profilesTest(client, &out, p.ID, "192.0.2.10", false, fastScanWait)
+	assert.EqualError(t, err, "scan scan-1 failed: bad port")
+}
+
+func TestProfilesOutputSecurity_ScanIDAndStatus(t *testing.T) {
+	useFakeNmap(t)
+	api, client := newFakeProfilesAPI(t, testProfile())
+	api.overrides["POST /scans"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(w, http.StatusCreated, apiScan{ID: "scan\n2"})
+	}
+	api.overrides["POST /scans/scan\n2/start"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(w, http.StatusAccepted, apiScan{Status: "running"})
+	}
+	api.overrides["GET /scans/scan\n2"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(w, http.StatusOK, apiScan{Status: "in\nprogress"})
+	}
+	var out bytes.Buffer
+	err := profilesTest(client, &out, "linux-server", "192.0.2.10", false, scanWait{})
+	assert.Contains(t, out.String(), "Scan scan 2 started")
+	assert.ErrorContains(t, err, "scan scan 2 is still in progress")
+
+	api.overrides["POST /scans/scan\n2/start"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeTestError(w, http.StatusConflict, "already\nrunning")
+	}
+	err = profilesTest(client, &out, "linux-server", "192.0.2.10", false, fastScanWait)
+	require.Error(t, err)
+	reported := printableProfileError(err)
+	assert.ErrorContains(t, reported, "scan scan 2 was created but could not be started")
+	var apiErr *APIError
+	require.ErrorAs(t, reported, &apiErr)
+	assert.Equal(t, "already running", apiErr.Message)
+	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+}
+
+func TestProfilesOutputSecurity_APIErrorKeepsStatusHint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(w, http.StatusForbidden, map[string]string{"message": "access\nrefused", "request_id": "a\tb"})
+	}))
+	t.Cleanup(server.Close)
+	got := runCLI(t, t.TempDir(), server.URL, "profiles", "list")
+	assert.NotZero(t, got.code)
+	assert.Contains(t, got.stderr, "Insufficient permissions for list profiles: access refused\n")
+	assert.Contains(t, got.stderr, "Your API key does not have the required permissions.")
+	assert.Contains(t, got.stderr, "Request ID: a b\n")
+}
+
 func TestProfilesShow_ByIDAndByName(t *testing.T) {
 	for _, arg := range []string{"linux-server", "Linux Server"} {
 		t.Run(arg, func(t *testing.T) {
