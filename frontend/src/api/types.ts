@@ -5085,7 +5085,6 @@ export interface components {
             live_hosts_only?: boolean;
             max_age_hours?: number;
             max_retries?: number;
-            max_run_time?: number;
             /**
              * @description Method and DetectOS apply to discovery schedules. An empty method uses
              *     the network's own discovery method.
@@ -5101,18 +5100,14 @@ export interface components {
             };
             os_family?: string[];
             profile_id?: string;
-            retry_delay?: number;
             retry_on_error?: boolean;
             tags?: string[];
             /** @enum {string} */
             type: "scan" | "discovery";
         };
         "handlers.ScheduleResponse": {
-            avg_duration?: number;
             created_at?: string;
-            created_by?: string;
             cron_expr?: string;
-            description?: string;
             detect_os?: boolean;
             discover_first?: boolean;
             enabled?: boolean;
@@ -5135,7 +5130,6 @@ export interface components {
             live_hosts_only?: boolean;
             max_age_hours?: number;
             max_retries?: number;
-            max_run_time?: number;
             max_staleness_hours?: number;
             /**
              * @description Method and DetectOS apply to discovery schedules. An empty method uses
@@ -5155,7 +5149,6 @@ export interface components {
             };
             os_family?: string[];
             profile_id?: string;
-            retry_delay?: number;
             retry_on_error?: boolean;
             /**
              * @description RunCount counts the schedule's runs, including skipped ones (its network

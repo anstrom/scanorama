@@ -45,7 +45,6 @@ func scanScheduleRow(row interface {
 	s := &Schedule{}
 	var jobType string
 	var configRaw []byte
-	var description string // throwaway — not in DB
 
 	if err := row.Scan(
 		&s.ID,
@@ -68,7 +67,6 @@ func scanScheduleRow(row interface {
 		return nil, err
 	}
 
-	_ = description // never stored in DB
 	s.JobType = jobType
 
 	if len(configRaw) > 0 {

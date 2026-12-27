@@ -145,6 +145,9 @@ func TestResponseFields(t *testing.T) {
 	}{
 		{"HostResponse", []string{"notes", "discovery_method", "tags"},
 			[]string{"description", "metadata", "last_scan_id", "discovered_by"}},
+		{"ScheduleResponse", []string{"enabled", "network_name", "run_count", "success_count", "error_count",
+			"last_error", "last_duration"},
+			[]string{"description", "max_run_time", "retry_delay", "avg_duration", "created_by"}},
 		{"ScanResponse", []string{"schedule_id", "nmap_version"}, []string{"created_by", "tags"}},
 		{"ScanResult", []string{"hostname", "service"}, []string{"version", "banner"}},
 	} {

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -63,6 +64,50 @@ func decodeErrorMessage(t *testing.T, w *httptest.ResponseRecorder) string {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
 	msg, _ := raw["message"].(string)
 	return msg
+}
+
+type scheduleReadMock struct {
+	nilScheduleServicer
+	getFn func(context.Context, uuid.UUID) (*db.Schedule, error)
+}
+
+func (m *scheduleReadMock) GetSchedule(ctx context.Context, id uuid.UUID) (*db.Schedule, error) {
+	return m.getFn(ctx, id)
+}
+
+func TestScheduleRead_OmitsUnusedSettingsFromOldJobs(t *testing.T) {
+	svc := &scheduleReadMock{getFn: func(_ context.Context, id uuid.UUID) (*db.Schedule, error) {
+		return &db.Schedule{ID: id, JobConfig: map[string]any{
+			"max_run_time": "1h", "retry_delay": "5m", "max_retries": float64(2),
+		}}, nil
+	}}
+	router := mux.NewRouter()
+	router.HandleFunc("/schedules/{id}", NewScheduleHandler(svc, createTestLogger(), nil).GetSchedule)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/schedules/"+uuid.NewString(), http.NoBody))
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, float64(2), raw["max_retries"])
+	assert.NotContains(t, raw, "max_run_time")
+	assert.NotContains(t, raw, "retry_delay")
+}
+
+func TestScheduleWrite_RejectsUnusedFields(t *testing.T) {
+	// Decoding must stop before the handler looks up a network or writes a job.
+	h := NewScheduleHandler(&scheduleReadMock{}, createTestLogger(), nil)
+	cases, router := scheduleWriteCases(h)
+	for _, field := range []string{"max_run_time", "retry_delay", "description"} {
+		for _, c := range cases {
+			t.Run(c.name+"/"+field, func(t *testing.T) {
+				body := fmt.Sprintf(`{"name":"n","cron_expr":"0 2 * * *","type":"discovery","network_id":%q,%q:null}`,
+					unknownNetworkID, field)
+				w := sendScheduleWrite(router, c.method, c.path, body)
+				require.Equal(t, http.StatusBadRequest, w.Code)
+				assert.Contains(t, decodeErrorMessage(t, w), `unknown field "`+field+`"`)
+			})
+		}
+	}
 }
 
 func TestScheduleWrite_RejectsUnknownReferences(t *testing.T) {
