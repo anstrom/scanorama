@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +18,86 @@ import (
 )
 
 const redirectURL = "https://scanorama.test/api/v1/auth/oidc/callback"
+
+type discoveryLog chan string
+
+func (l discoveryLog) Write(p []byte) (int, error) {
+	l <- string(p)
+	return len(p), nil
+}
+
+func TestOIDCSecurity_DiscoveryDiagnosticsOmitProviderText(t *testing.T) {
+	const marker = "discovery-response-marker"
+	for _, tc := range []struct {
+		name, diagnostic string
+		status           int
+	}{
+		{"wrong URL", "HTTP 404", http.StatusNotFound},
+		{"outage", "HTTP 503", http.StatusServiceUnavailable},
+		{"wrong issuer", "issuer mismatch", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := oidctest.New(t)
+			p.DiscoveryIssuer = "https://example.com/" + marker
+			if tc.status != http.StatusOK {
+				p.Responses = map[string]http.HandlerFunc{
+					oidctest.DiscoveryPath: func(w http.ResponseWriter, _ *http.Request) {
+						http.Error(w, marker, tc.status)
+					},
+				}
+			}
+			logs := make(discoveryLog, 2)
+			o, err := auth.NewOIDC(auth.OIDCSettings{
+				Issuer: p.Issuer(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
+				RedirectURL: redirectURL,
+			}, slog.New(slog.NewTextHandler(logs, nil)))
+			require.NoError(t, err)
+			err = o.Discover(t.Context())
+			require.ErrorContains(t, err, "discovery")
+			assert.Contains(t, err.Error(), tc.diagnostic)
+			assert.NotContains(t, err.Error(), marker)
+
+			_, _, err = o.BeginLogin(t.Context(), false)
+			require.ErrorIs(t, err, auth.ErrOIDCNotReady)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			o.StartDiscovery(ctx)
+			for _, message := range []string{"OIDC provider unavailable", "OIDC discovery failed; retrying"} {
+				select {
+				case line := <-logs:
+					assert.Contains(t, line, message)
+					assert.Contains(t, line, p.Issuer())
+					assert.Contains(t, line, tc.diagnostic)
+					assert.NotContains(t, line, marker)
+				case <-time.After(3 * time.Second):
+					t.Fatal("missing log", message)
+				}
+			}
+		})
+	}
+}
+
+func TestOIDCSecurity_VerificationErrorsOmitTokenAndKeyData(t *testing.T) {
+	const marker = "verification-response-marker"
+	p := oidctest.New(t)
+	o := newOIDC(t, p)
+	_, err := login(t, p, o, oidctest.TokenOptions{Claims: map[string]any{"aud": marker}})
+	require.ErrorIs(t, err, auth.ErrOIDCInvalidToken)
+	assert.Contains(t, err.Error(), "verification")
+	assert.NotContains(t, err.Error(), marker)
+
+	p = oidctest.New(t)
+	p.Responses = map[string]http.HandlerFunc{
+		oidctest.KeysPath: func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, marker, http.StatusBadGateway)
+		},
+	}
+	_, err = login(t, p, newOIDC(t, p), oidctest.TokenOptions{})
+	require.ErrorIs(t, err, auth.ErrOIDCInvalidToken)
+	assert.Contains(t, err.Error(), "key fetch")
+	assert.Contains(t, err.Error(), "502")
+	assert.NotContains(t, err.Error(), marker)
+}
 
 func newOIDC(t *testing.T, p *oidctest.Provider, mutate ...func(*auth.OIDCSettings)) *auth.OIDC {
 	t.Helper()

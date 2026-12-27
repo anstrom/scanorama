@@ -181,9 +181,15 @@ func (o *OIDC) clientContext(ctx context.Context) context.Context {
 // Discover fetches the provider's discovery document once. The issuer it
 // reports must equal the configured one exactly.
 func (o *OIDC) Discover(ctx context.Context) error {
-	provider, err := oidc.NewProvider(o.clientContext(ctx), o.settings.Issuer)
+	discoveryCtx, response := o.statusContext(ctx)
+	provider, err := oidc.NewProvider(discoveryCtx, o.settings.Issuer)
 	if err != nil {
-		return fmt.Errorf("oidc discovery: %w", err)
+		d := &oidcDiagnostic{step: "oidc discovery", status: response.status}
+		var mismatch *oidc.IssuerMismatchError
+		if errors.As(err, &mismatch) {
+			d.step += ": issuer mismatch"
+		}
+		return d
 	}
 	verifier := provider.VerifierContext(o.clientContext(context.WithoutCancel(ctx)), &oidc.Config{
 		ClientID:             o.settings.ClientID,
@@ -295,14 +301,14 @@ func (o *OIDC) FinishLogin(ctx context.Context, stateCookie, state, code string)
 		return nil, ErrOIDCBadState
 	}
 	if code == "" {
-		return nil, fmt.Errorf("%w: no authorization code", ErrOIDCInvalidToken)
+		return nil, invalidToken("token exchange: no authorization code")
 	}
 	idToken, err := o.fetchIDToken(ctx, code, st.Verifier)
 	if err != nil {
 		return nil, err
 	}
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(st.Nonce)) != 1 {
-		return nil, fmt.Errorf("%w: nonce mismatch", ErrOIDCInvalidToken)
+		return nil, invalidToken("verification: nonce mismatch")
 	}
 	identity, err := o.identity(idToken)
 	if err != nil {
@@ -320,23 +326,29 @@ func (o *OIDC) fetchIDToken(ctx context.Context, code, pkceVerifier string) (*oi
 	if err != nil {
 		return nil, err
 	}
-	tok, err := cfg.Exchange(o.clientContext(ctx), code, oauth2.VerifierOption(pkceVerifier))
+	exchangeCtx, response := o.statusContext(ctx)
+	tok, err := cfg.Exchange(exchangeCtx, code, oauth2.VerifierOption(pkceVerifier))
 	if err != nil && ctx.Err() != nil {
-		return nil, o.noAnswer("code exchange", ctx.Err())
+		return nil, o.noAnswer("token exchange", ctx.Err())
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: code exchange: %w", ErrOIDCInvalidToken, sanitizeExchangeError(err))
+		d := sanitizeExchangeError(err)
+		if d.status == 0 {
+			d.status = response.status
+		}
+		return nil, fmt.Errorf("%w: %w", ErrOIDCInvalidToken, d)
 	}
 	rawIDToken, ok := tok.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		return nil, fmt.Errorf("%w: no id_token in the token response", ErrOIDCInvalidToken)
+		d := &oidcDiagnostic{step: "token exchange: missing id_token", status: response.status}
+		return nil, fmt.Errorf("%w: %w", ErrOIDCInvalidToken, d)
 	}
 	idToken, err := verifier.Verify(o.clientContext(ctx), rawIDToken)
 	if err != nil && ctx.Err() != nil {
-		return nil, o.noAnswer("signing keys", ctx.Err())
+		return nil, o.noAnswer("key fetch", ctx.Err())
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrOIDCInvalidToken, err)
+		return nil, fmt.Errorf("%w: %w", ErrOIDCInvalidToken, verificationDiagnostic(err))
 	}
 	return idToken, nil
 }
@@ -349,18 +361,8 @@ func (o *OIDC) noAnswer(request string, err error) error {
 	return ErrOIDCNotReady
 }
 
-// sanitizeExchangeError keeps the provider's error code but drops the
-// response body, which could echo request parameters.
-func sanitizeExchangeError(err error) error {
-	var re *oauth2.RetrieveError
-	if errors.As(err, &re) {
-		status := 0
-		if re.Response != nil {
-			status = re.Response.StatusCode
-		}
-		return fmt.Errorf("token endpoint returned %d %s", status, re.ErrorCode)
-	}
-	return err
+func invalidToken(step string) error {
+	return fmt.Errorf("%w: %w", ErrOIDCInvalidToken, &oidcDiagnostic{step: step})
 }
 
 // idClaims are the ID token claims kept besides the role claim.
@@ -376,15 +378,15 @@ func (o *OIDC) identity(idToken *oidc.IDToken) (OIDCIdentity, error) {
 	var c idClaims
 	var all map[string]any
 	if err := idToken.Claims(&c); err != nil {
-		return OIDCIdentity{}, fmt.Errorf("%w: claims: %w", ErrOIDCInvalidToken, err)
+		return OIDCIdentity{}, invalidToken("claims")
 	}
 	if err := idToken.Claims(&all); err != nil {
-		return OIDCIdentity{}, fmt.Errorf("%w: claims: %w", ErrOIDCInvalidToken, err)
+		return OIDCIdentity{}, invalidToken("claims")
 	}
 	// With several audiences the token must name us as the party it was
 	// issued to (OpenID Connect Core 3.1.3.7).
 	if len(idToken.Audience) > 1 && c.AZP != o.settings.ClientID {
-		return OIDCIdentity{}, fmt.Errorf("%w: azp does not name this client", ErrOIDCInvalidToken)
+		return OIDCIdentity{}, invalidToken("claims: azp does not name this client")
 	}
 	role := o.mapRole(all[o.settings.RoleClaim])
 	if role == "" {
@@ -397,7 +399,7 @@ func (o *OIDC) identity(idToken *oidc.IDToken) (OIDCIdentity, error) {
 		subject = idToken.Subject
 	}
 	if subject == "" {
-		return OIDCIdentity{}, fmt.Errorf("%w: no subject", ErrOIDCInvalidToken)
+		return OIDCIdentity{}, invalidToken("claims: no subject")
 	}
 	display := firstNonEmpty(c.Name, c.PreferredUsername, c.Email, subject)
 	return OIDCIdentity{

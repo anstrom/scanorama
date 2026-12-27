@@ -72,6 +72,9 @@ type Provider struct {
 	// claims instead of the provider's URL.
 	DiscoveryIssuer string
 
+	// Responses lets security tests serve marked bodies at selected endpoints.
+	Responses map[string]http.HandlerFunc
+
 	// Hang lists endpoint paths, such as TokenPath, that accept a request and
 	// answer nothing until the client gives up. Set it before the request.
 	Hang map[string]bool
@@ -96,6 +99,10 @@ func New(t testing.TB) *Provider {
 	mux.HandleFunc(TokenPath, p.token)
 	done := make(chan struct{})
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if respond := p.Responses[r.URL.Path]; respond != nil {
+			respond(w, r)
+			return
+		}
 		if p.Hang[r.URL.Path] {
 			_, _ = io.Copy(io.Discard, r.Body) // the server notices a client leaving only once the body is read
 			select {
