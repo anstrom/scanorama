@@ -470,7 +470,7 @@ func executeCreateAPIKey() error {
 
 	keyInfo, err := storeAPIKey(database, generatedKey)
 	if err != nil {
-		return fmt.Errorf("failed to store API key: %w", err)
+		return err // the repository names the failed step
 	}
 
 	printCreatedAPIKey(keyInfo, generatedKey.Key)
@@ -591,7 +591,7 @@ func executeUpdateAPIKey(keyIdentifier string, nameSet bool) error {
 
 	updatedKey, err := updateAPIKey(database, keyInfo.ID, updates)
 	if err != nil {
-		return fmt.Errorf("failed to update API key: %w", err)
+		return err // the repository names the failed step
 	}
 
 	fmt.Println("✅ API Key Updated Successfully")
