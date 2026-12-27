@@ -80,7 +80,8 @@ func (f *fakeProfilesAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func newFakeProfilesAPI(t *testing.T, profiles ...apiProfile) (*fakeProfilesAPI, *APIClient) {
 	t.Helper()
 	api := &fakeProfilesAPI{
-		profiles: profiles, bodies: map[string]map[string]any{}, overrides: map[string]http.HandlerFunc{},
+		profiles: append([]apiProfile{}, profiles...), results: apiScanResults{Results: []apiScanResult{}},
+		bodies: map[string]map[string]any{}, overrides: map[string]http.HandlerFunc{},
 	}
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
@@ -419,4 +420,18 @@ func TestProfileOutputHasNoControlCharacters(t *testing.T) {
 		assert.NotContains(t, out.String(), r)
 	}
 	assert.NotContains(t, out.String(), "x [2K\n", "a newline in a field does not start a line")
+}
+
+func TestFetchScanResultsRequiresListAndCounts(t *testing.T) {
+	for _, body := range []string{
+		`{}`, `{"total_hosts":0,"open_ports":0}`, `{"results":[],"open_ports":0}`, `{"results":[],"total_hosts":0}`,
+	} {
+		api, client := newFakeProfilesAPI(t)
+		api.overrides["GET /scans/scan-1/results"] = func(w http.ResponseWriter, _ *http.Request) {
+			writeTestBody(w, http.StatusOK, body)
+		}
+		results, err := fetchScanResults(client, "scan-1")
+		require.ErrorContains(t, err, "failed to decode API response")
+		assert.Nil(t, results)
+	}
 }

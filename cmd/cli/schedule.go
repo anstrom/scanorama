@@ -347,19 +347,14 @@ func fetchScheduledJobs(client *APIClient) ([]ScheduledJob, error) {
 		if err != nil {
 			return nil, err
 		}
-		var body struct {
-			Data       []apiSchedule `json:"data"`
-			Pagination struct {
-				TotalPages int `json:"total_pages"`
-			} `json:"pagination"`
-		}
-		if err := decodeBody(resp, &body); err != nil {
+		items, totalPages, err := decodePage[apiSchedule](resp)
+		if err != nil {
 			return nil, err
 		}
-		for i := range body.Data {
-			jobs = append(jobs, body.Data[i].toScheduledJob())
+		for i := range items {
+			jobs = append(jobs, items[i].toScheduledJob())
 		}
-		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+		if page >= totalPages || len(items) == 0 {
 			return jobs, nil
 		}
 	}

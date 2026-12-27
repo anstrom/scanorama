@@ -320,7 +320,7 @@ func readBody(method string, resp *http.Response) ([]byte, error) {
 	case err == nil:
 		return data, nil
 	case resp.StatusCode >= StatusBadRequest:
-		return nil, fmt.Errorf("failed to read response body: %w", err)
+		return nil, fmt.Errorf("failed to read response body (HTTP status %d): %w", resp.StatusCode, err)
 	default:
 		return nil, &responseError{fmt.Errorf("failed to read response body (HTTP status %d)%s: %w",
 			resp.StatusCode, unknownEffect(method), err)}
@@ -549,3 +549,27 @@ func WithAPIClient(operation string, fn func(*APIClient) error) error {
 }
 
 // printAPIKeyUsageHelp prints help text for API key configuration
+
+// decodePage checks the fields list commands need before returning any rows.
+// An empty array ends pagination even when the server omits the page count.
+func decodePage[T any](resp *APIResponse) (items []T, totalPages int, err error) {
+	var body struct {
+		Data       []T `json:"data"`
+		Pagination struct {
+			TotalPages *int `json:"total_pages"`
+		} `json:"pagination"`
+	}
+	if err := json.Unmarshal(resp.Raw, &body); err != nil {
+		return nil, 0, resp.unusable("is not a list page", err)
+	}
+	if body.Data == nil {
+		return nil, 0, resp.unusable("has no \"data\" value", nil)
+	}
+	if len(body.Data) == 0 {
+		return body.Data, 0, nil
+	}
+	if body.Pagination.TotalPages == nil {
+		return nil, 0, resp.unusable("has no \"pagination.total_pages\" value", nil)
+	}
+	return body.Data, *body.Pagination.TotalPages, nil
+}

@@ -246,3 +246,32 @@ func TestCommands_EmptyAnswerIsStillASuccess(t *testing.T) {
 		})
 	}
 }
+
+func TestCommands_ListPages(t *testing.T) {
+	for _, args := range [][]string{
+		{"hosts"}, {"networks", "list"}, {"groups", "members", "g1"}, {"profiles", "list"}, {"schedule", "list"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			for _, body := range []string{`{}`, `{"data":null}`, `{"data":[{}],"pagination":{}}`} {
+				got := runCLIAgainstBody(t, http.StatusOK, body, args...)
+				assert.Equal(t, 1, got.code)
+				assert.Contains(t, got.stderr, "failed to decode API response")
+				assert.Empty(t, got.stdout)
+			}
+			got := runCLIAgainstBody(t, http.StatusOK, `{"data":[],"pagination":{"total_pages":0}}`, args...)
+			assert.Equal(t, 0, got.code, got.stderr)
+		})
+	}
+}
+
+func TestCommands_CutOffErrorStatus(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
+		server := newCutOffServer(t, status)
+		got := runCLI(t, t.TempDir(), server.URL, "hosts")
+		assert.Equal(t, 1, got.code)
+		assert.Contains(t, got.stderr, "HTTP status "+strconv.Itoa(status))
+		assert.Contains(t, got.stderr, "unexpected EOF")
+		assert.NotContains(t, got.stderr, "added")
+		assert.Empty(t, got.stdout)
+	}
+}

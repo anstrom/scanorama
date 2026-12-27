@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 const (
@@ -31,9 +32,6 @@ const (
 	hostStatusDown    = db.HostStatusDown
 	hostStatusGone    = db.HostStatusGone
 	hostStatusUnknown = db.HostStatusUnknown
-	osFamilyWindows   = "windows"
-	osFamilyLinux     = "linux"
-	osFamilyMacOS     = "macos"
 	osFamilyUnknown   = "unknown"
 
 	hostsEndpoint = "/hosts"
@@ -96,14 +94,13 @@ func init() {
 
 	// Define flags for the main hosts command
 	hostsCmd.Flags().StringVar(&hostsStatus, "status", "", "Filter by host status")
-	hostsCmd.Flags().StringVar(&hostsOSFamily, "os", "", "Filter by OS family: windows, linux, macos, unknown")
+	hostsCmd.Flags().StringVar(&hostsOSFamily, "os", "", "Filter by OS family: "+hostOSChoices())
 	hostsCmd.Flags().StringVar(&hostsLastSeen, "last-seen", "", "Filter by last seen time (e.g., 1h, 24h, 7d)")
 	hostsCmd.Flags().BoolVar(&hostsShowIgnored, "show-ignored", false, "Include ignored hosts in results")
 
 	// Add detailed flag descriptions
 	hostsCmd.Flags().Lookup("status").Usage = "Show only hosts with this status: " +
 		strings.Join(db.HostStatuses, ", ") + " (gone = was up and stopped answering discovery)"
-	hostsCmd.Flags().Lookup("os").Usage = "Filter by detected operating system family"
 	hostsCmd.Flags().Lookup("last-seen").Usage = "Show hosts seen within time period (1h, 6h, 24h, 7d, 30d)"
 	hostsCmd.Flags().Lookup("show-ignored").Usage = "Include hosts marked as ignored in the results"
 }
@@ -162,6 +159,10 @@ type hostRecord struct {
 	DiscoveryMethod string     `json:"discovery_method"`
 }
 
+func hostOSChoices() string {
+	return strings.ToLower(strings.Join(append(osfamily.Families(), osFamilyUnknown), ", "))
+}
+
 // buildHostsFilters validates the list flags and turns them into filters.
 func buildHostsFilters() (HostFilters, error) {
 	filters := HostFilters{Status: hostsStatus, OSFamily: hostsOSFamily, ShowIgnored: hostsShowIgnored}
@@ -170,11 +171,12 @@ func buildHostsFilters() (HostFilters, error) {
 		return filters, fmt.Errorf("invalid status '%s'. Valid statuses: %s",
 			hostsStatus, strings.Join(db.HostStatuses, ", "))
 	}
-	switch hostsOSFamily {
-	case "", osFamilyWindows, osFamilyLinux, osFamilyMacOS, osFamilyUnknown:
-	default:
-		return filters, fmt.Errorf("invalid OS family '%s'. Valid families: windows, linux, macos, unknown",
-			hostsOSFamily)
+	if hostsOSFamily != "" && !strings.EqualFold(hostsOSFamily, osFamilyUnknown) {
+		family, known := osfamily.Known(hostsOSFamily)
+		if !known {
+			return filters, fmt.Errorf("invalid OS family '%s'. Valid families: %s", hostsOSFamily, hostOSChoices())
+		}
+		filters.OSFamily = strings.ToLower(family)
 	}
 	if hostsLastSeen != "" {
 		dur, err := parseDuration(hostsLastSeen)
@@ -196,7 +198,7 @@ func hostsList(client *APIClient, out io.Writer, filters HostFilters, now time.T
 	return nil
 }
 
-// fetchHosts returns every host matching the status filter, most recently
+// fetchHosts returns every host matching the status and OS filters, most recently
 // seen first, following the API's pagination. The other filters are applied
 // by filterHosts.
 func fetchHosts(client *APIClient, filters HostFilters) ([]hostRecord, error) {
@@ -212,21 +214,19 @@ func fetchHosts(client *APIClient, filters HostFilters) ([]hostRecord, error) {
 			query.Set("status", filters.Status)
 		}
 
+		if filters.OSFamily != "" {
+			query.Set("os", filters.OSFamily)
+		}
 		resp, err := client.Get(hostsEndpoint + "?" + query.Encode())
 		if err != nil {
 			return nil, err
 		}
-		var body struct {
-			Data       []hostRecord `json:"data"`
-			Pagination struct {
-				TotalPages int `json:"total_pages"`
-			} `json:"pagination"`
-		}
-		if err := decodeBody(resp, &body); err != nil {
+		items, totalPages, err := decodePage[hostRecord](resp)
+		if err != nil {
 			return nil, err
 		}
-		hosts = append(hosts, body.Data...)
-		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+		hosts = append(hosts, items...)
+		if page >= totalPages || len(items) == 0 {
 			sortHostsByLastSeen(hosts)
 			return hosts, nil
 		}
@@ -354,15 +354,13 @@ func findHostByIP(client *APIClient, ip string) (*hostRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		Data []hostRecord `json:"data"`
-	}
-	if err := decodeBody(resp, &body); err != nil {
+	items, _, err := decodePage[hostRecord](resp)
+	if err != nil {
 		return nil, err
 	}
-	for i := range body.Data {
-		if body.Data[i].IP == ip {
-			return &body.Data[i], nil
+	for i := range items {
+		if items[i].IP == ip {
+			return &items[i], nil
 		}
 	}
 	return nil, fmt.Errorf("host %s not found", ip)
