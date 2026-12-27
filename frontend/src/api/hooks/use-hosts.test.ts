@@ -412,6 +412,30 @@ describe("useUpdateHost", () => {
   });
 });
 
+describe("useUpdateHost on a failure", () => {
+  it.each([
+    [409, 1],
+    [400, 0],
+  ])("with status %s reloads the hosts %s time(s)", async (status, reloads) => {
+    mockPut.mockResolvedValue({
+      ...failPut("host conflict"),
+      response: new Response(null, { status }),
+    } as Awaited<ReturnType<typeof mockPut>>);
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useUpdateHost());
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    await expect(
+      actHook(async () => {
+        await result.current.mutateAsync({
+          hostId: "host-1",
+          body: { notes: "b", expected_notes: "a" },
+        });
+      }),
+    ).rejects.toMatchObject({ status });
+    expect(invalidateSpy).toHaveBeenCalledTimes(reloads);
+  });
+});
+
 // ── useDeleteHost ─────────────────────────────────────────────────────────────
 
 describe("useDeleteHost", () => {

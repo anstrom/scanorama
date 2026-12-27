@@ -1,6 +1,18 @@
 import { useState, useRef } from "react";
 import { Pencil, Check, X } from "lucide-react";
+import { isConflict } from "../api/errors";
 import { cn } from "../lib/utils";
+
+/** Text that was not saved, to carry on editing with after the editor is gone. */
+export interface InlineEditDraft {
+  text: string;
+  /** The value editing started from. */
+  startValue: string;
+  /** Why saving failed; null when the value had changed. */
+  error: string | null;
+  /** The value had changed since editing started. */
+  conflict: boolean;
+}
 
 export interface InlineEditTextProps {
   value: string;
@@ -12,7 +24,16 @@ export interface InlineEditTextProps {
   title?: string;
   placeholder?: string;
   multiline?: boolean;
-  onSave: (newValue: string) => Promise<void>;
+  /**
+   * Saves newValue. seenValue is the value the user knows to be replacing: the
+   * one editing started from or, after a conflict, the current one shown.
+   * Reject with a 409 ApiError when the stored value is another by now.
+   */
+  onSave: (newValue: string, seenValue: string) => Promise<void>;
+  /** Opens the editor with this text; read on mount only. */
+  initialDraft?: InlineEditDraft;
+  /** Gets the text left unsaved after a failure, and null when the user discards a change. */
+  onDraftChange?: (draft: InlineEditDraft | null) => void;
   disabled?: boolean;
   className?: string;
 }
@@ -23,7 +44,9 @@ export interface InlineEditTextProps {
  * Escape cancels. Leaving the editor (the field and its buttons) saves changed
  * multiline text and cancels a single-line edit; switching to another window
  * does neither. On save error the component stays in edit mode and reports the
- * error via a small message below the input.
+ * error via a small message below the input. When the value changed meanwhile
+ * (a 409), the current one is shown next to the user's text, and only an
+ * explicit save replaces it: leaving the editor does not.
  */
 export function InlineEditText({
   value,
@@ -33,42 +56,62 @@ export function InlineEditText({
   placeholder = "—",
   multiline = false,
   onSave,
+  initialDraft,
+  onDraftChange,
   disabled = false,
   className,
 }: InlineEditTextProps) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [inputValue, setInputValue] = useState(value);
+  const [isEditing, setIsEditing] = useState(!!initialDraft);
+  const [inputValue, setInputValue] = useState(initialDraft?.text ?? value);
   // What editing started from: value itself can change meanwhile.
-  const [startValue, setStartValue] = useState(value);
+  const [startValue, setStartValue] = useState(initialDraft?.startValue ?? value);
   const [isSaving, setIsSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(initialDraft?.error ?? null);
+  const [hasConflict, setHasConflict] = useState(initialDraft?.conflict ?? false);
+  // A restored draft must not take the focus from where the user is.
+  const [focusEditor, setFocusEditor] = useState(!initialDraft);
 
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+
+  // Set when the user cancels while a save runs: its failure leaves no draft.
+  const cancelledRef = useRef(false);
 
   function startEditing() {
     if (disabled) return;
     setInputValue(value);
     setStartValue(value);
     setSaveError(null);
+    setHasConflict(false);
+    setFocusEditor(true);
     setIsEditing(true);
   }
 
   function cancelEditing() {
+    cancelledRef.current = true;
     setIsEditing(false);
     setInputValue(value);
     setSaveError(null);
+    setHasConflict(false);
+    if (hasConflict || saveError || inputValue.trim() !== startValue.trim()) onDraftChange?.(null);
   }
 
   async function commitSave() {
     if (isSaving) return;
     const trimmed = inputValue.trim();
+    cancelledRef.current = false;
     setSaveError(null);
     setIsSaving(true);
     try {
-      await onSave(trimmed);
+      await onSave(trimmed, hasConflict ? value : startValue);
       setIsEditing(false);
+      setHasConflict(false);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Save failed.");
+      const conflict = isConflict(err);
+      const error = conflict ? null : err instanceof Error ? err.message : "Save failed.";
+      setSaveError(error);
+      setHasConflict(hasConflict || conflict);
+      if (cancelledRef.current) return;
+      onDraftChange?.({ text: inputValue, startValue, error, conflict: hasConflict || conflict });
     } finally {
       setIsSaving(false);
     }
@@ -80,6 +123,10 @@ export function InlineEditText({
     // when only the window lost focus.
     if (editor.contains(e.relatedTarget) || editor.contains(document.activeElement)) return;
     if (isSaving) return;
+    if (hasConflict) {
+      onDraftChange?.({ text: inputValue, startValue, error: saveError, conflict: true });
+      return;
+    }
     // Saving trims the text, so compare it that way.
     if (multiline && inputValue.trim() !== startValue.trim()) {
       void commitSave();
@@ -116,7 +163,7 @@ export function InlineEditText({
     return (
       <div
         className={cn("space-y-1", className)}
-        data-unsaved-draft={inputValue.trim() !== startValue.trim() || undefined}
+        data-unsaved-draft={hasConflict || inputValue.trim() !== startValue.trim() || undefined}
         onBlur={handleBlur}
         onKeyDown={handleEscape}
       >
@@ -128,7 +175,7 @@ export function InlineEditText({
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
               readOnly={isSaving}
-              autoFocus
+              autoFocus={focusEditor}
               aria-label="Edit notes"
               rows={3}
               className={cn(sharedInputClass, "resize-y")}
@@ -141,7 +188,7 @@ export function InlineEditText({
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
               readOnly={isSaving}
-              autoFocus
+              autoFocus={focusEditor}
               aria-label={editLabel ?? "Edit value"}
               className={sharedInputClass}
             />
@@ -166,6 +213,23 @@ export function InlineEditText({
             <X className="h-3 w-3" />
           </button>
         </div>
+        {hasConflict && (
+          <div className="space-y-1 text-[11px]">
+            <p role="alert" className="text-danger">
+              {value === startValue
+                ? "Not saved: this changed since you started editing, and the current text could not be loaded."
+                : "Not saved: this changed since you started editing. Save replaces the current text with yours, Cancel keeps it."}
+            </p>
+            {value !== startValue && (
+              <div role="group" aria-label="Current text">
+                <p className="text-text-muted">Current text</p>
+                <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded border border-border px-2 py-0.5 text-xs text-text-secondary">
+                  {value || <span className="italic text-text-muted">Empty</span>}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
         {saveError && (
           <p className="text-[11px] text-danger">{saveError}</p>
         )}
@@ -174,7 +238,7 @@ export function InlineEditText({
         )}
         {multiline && (
           <p className="text-[11px] text-text-muted">
-            Ctrl+Enter or leaving the field saves · Esc cancels
+            {hasConflict ? "Ctrl+Enter saves" : "Ctrl+Enter or leaving the field saves"} · Esc cancels
           </p>
         )}
       </div>
