@@ -394,8 +394,11 @@ type apiDiscoveryJob struct {
 // the returned error reports how many failed.
 func discoverRun(client *APIClient, out, errOut io.Writer, opts *discoverOptions, poll time.Duration) error {
 	// Refuse before --add registers a network for a sweep that cannot run.
-	if opts.Local != nil && opts.Method == db.DiscoveryMethodDNS {
-		return fmt.Errorf("the dns method only runs on the server: use ping, tcp, arp or icmp with --local")
+	if opts.Local != nil {
+		if opts.Method == db.DiscoveryMethodDNS {
+			return fmt.Errorf("the dns method only runs on the server: use ping, tcp, arp or icmp with --local")
+		}
+		client = client.forLocalProbe("network lookup, exclusions and report storage")
 	}
 	targets, err := discoveryTargets(client, out, opts)
 	if err != nil {

@@ -75,6 +75,7 @@ type localRun struct {
 // nmap is not run: that file is the report of a scan this command made
 // earlier and saved.
 func scanLocalRun(ctx context.Context, client *APIClient, out io.Writer, opts *scanOptions, run localRun) error {
+	client = client.forLocalProbe("the inventory snapshot, exclusions and report storage")
 	targets, err := resolveScanTargets(client, out, opts)
 	if err != nil || len(targets) == 0 {
 		return err
