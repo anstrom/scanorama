@@ -431,6 +431,33 @@ func TestDiscoverLocal_HostLookupFailure(t *testing.T) {
 	assert.Equal(t, []string{"GET /exclusions/applicable", "POST /discovery/import"}, api.calls)
 }
 
+func TestDiscoverLocal_ShowsImportCounts(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		saved int
+		want  string
+	}{
+		{"mixed", 1, "2 reported, 1 saved, 1 skipped"},
+		{"all skipped", 0, "2 reported, 0 saved, 2 skipped"},
+		{"none skipped", 2, "2 reported, 2 saved, 0 skipped"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api, client := newFakeImportAPI(t)
+			api.overrides["POST /discovery/import"] = func(w http.ResponseWriter, _ *http.Request) {
+				writeTestJSON(w, http.StatusCreated, map[string]any{
+					"id": "job-1", "status": "completed", "hosts_found": tc.saved,
+					"hosts_reported": 2, "hosts_skipped": 2 - tc.saved,
+				})
+			}
+			var out bytes.Buffer
+			opts := localOpts(newFakeSweep(), discoverOptions{CIDR: "192.0.2.0/29"})
+			require.NoError(t, discoverRun(client, &out, &out, opts, time.Millisecond))
+			assert.Contains(t, out.String(), tc.want+" because the server has newer state")
+			assert.Contains(t, out.String(), "Discovery complete!")
+		})
+	}
+}
+
 func TestDiscoverLocal_AFailedSweepDoesNotStopTheOtherNetworks(t *testing.T) {
 	api, client := newFakeDiscoveryAPI(t,
 		testNetwork("net-1", "office", "192.168.1.0/24", true),

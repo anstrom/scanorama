@@ -1883,6 +1883,16 @@ definitions:
       enabled:
         type: boolean
       hosts_found:
+        description: HostsFound counts saved sightings for remote imports and answers
+          for server runs.
+        type: integer
+      hosts_reported:
+        description: HostsReported counts answers after server exclusions for a completed
+          remote import.
+        type: integer
+      hosts_skipped:
+        description: HostsSkipped counts reported hosts skipped because the server
+          had newer state.
         type: integer
       id:
         type: string

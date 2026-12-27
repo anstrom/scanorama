@@ -785,8 +785,9 @@ func TestSaveDiscoveredHostsInNetwork_SharedMACSkipsMove(t *testing.T) {
 		{IPAddress: net.ParseIP("192.168.1.10"), Status: "up", Method: "arp", MACAddress: sharedMAC},
 		{IPAddress: net.ParseIP("192.168.1.11"), Status: "up", Method: "arp", MACAddress: sharedMAC},
 	}
-	newIPs, err := engine.saveDiscoveredHostsInNetwork(ctx, "192.168.1.0/24", results)
+	newIPs, saved, err := engine.saveDiscoveredHostsInNetwork(ctx, "192.168.1.0/24", results)
 	require.NoError(t, err)
+	assert.Equal(t, len(results), saved)
 	assert.Len(t, newIPs, 2)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -797,15 +798,29 @@ func TestSaveDiscoveredHostsInNetwork_SharedMACSkipsMove(t *testing.T) {
 // reconciled and inserted once A moves away instead of being lost.
 func TestSaveDiscoveredHostsInNetwork_ReconcilesDisplacedReplacement(t *testing.T) {
 	engine, mock := newEngine(t)
-	ctx := context.Background()
+	results := expectDisplacedReplacement(mock, nil)
+	newIPs, saved, err := engine.saveDiscoveredHostsInNetwork(t.Context(), "192.0.2.0/24", results)
+	require.NoError(t, err)
+	assert.Equal(t, len(results), saved)
+	// Only the replacement is new. The replay does not add a third sighting.
+	require.Len(t, newIPs, 1)
+	assert.Equal(t, results[0].IPAddress, newIPs[0])
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func expectDisplacedReplacement(mock sqlmock.Sqlmock, replayErr error) []Result {
 	hostAID := uuid.New()
 	hostBID := uuid.New()
 	const (
-		ipOld = "192.168.1.10"
-		ipNew = "192.168.1.50"
-		macA  = "bc:24:11:00:00:0a"
-		macB  = "bc:24:11:00:00:0b"
+		ipOld = "192.0.2.10"
+		ipNew = "192.0.2.50"
+		macA  = "00:00:5e:00:53:0a"
+		macB  = "00:00:5e:00:53:0b"
 	)
+	results := []Result{
+		{IPAddress: net.ParseIP(ipOld), Status: "up", Method: "arp", MACAddress: macB},
+		{IPAddress: net.ParseIP(ipNew), Status: "up", Method: "arp", MACAddress: macA},
+	}
 
 	// 1. Sighting (ipOld, macB): occupied by host A (macA), macB unknown -> records conflict.
 	mock.ExpectBegin()
@@ -845,30 +860,26 @@ func TestSaveDiscoveredHostsInNetwork_ReconcilesDisplacedReplacement(t *testing.
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
-	// 3. Reconciliation replays (ipOld, macB): ipOld is now free -> inserts replacement host B!
+	// 3. Reconciliation replays (ipOld, macB) now that ipOld is free.
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).WithArgs(ipOld).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}))
 	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
-	mock.ExpectQuery(`INSERT INTO hosts`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(hostBID))
+	insert := mock.ExpectQuery(`INSERT INTO hosts`)
+	if replayErr != nil {
+		insert.WillReturnError(replayErr)
+		mock.ExpectRollback()
+		return results
+	}
+	insert.WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(hostBID))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(hostBID, ipOld, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostBID, macB).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
-	results := []Result{
-		{IPAddress: net.ParseIP(ipOld), Status: "up", Method: "arp", MACAddress: macB},
-		{IPAddress: net.ParseIP(ipNew), Status: "up", Method: "arp", MACAddress: macA},
-	}
-	newIPs, err := engine.saveDiscoveredHostsInNetwork(ctx, "192.168.1.0/24", results)
-	require.NoError(t, err)
-	// Only the newly created replacement host at ipOld is returned as new; the DHCP move at ipNew is not.
-	require.Len(t, newIPs, 1)
-	assert.Equal(t, ipOld, newIPs[0].String())
-	assert.NoError(t, mock.ExpectationsWereMet())
+	return results
 }
 
 func TestSaveDiscoveredHosts_InsertError_ReturnsError(t *testing.T) {

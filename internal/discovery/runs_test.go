@@ -143,14 +143,18 @@ func TestDiscover_StopDuringBatch(t *testing.T) {
 		require.NoError(t, engine.runs.Stop(id, func() error { return nil }))
 
 		found := []Result{{IPAddress: net.ParseIP("192.0.2.1")}, {IPAddress: net.ParseIP("192.0.2.2")}}
-		_, err := engine.saveDiscoveredHostsInNetwork(run.ctx, "192.0.2.0/30", found)
+		_, saved, err := engine.saveDiscoveredHostsInNetwork(run.ctx, "192.0.2.0/30", found)
+		assert.Zero(t, saved)
 		assert.ErrorIs(t, err, context.Canceled, "abort the batch instead of collecting per-host errors")
 
 		called := false
+		stored := false
+		engine.SetResultsStoredHook(func() { stored = true })
 		SetSweepHook(func(string) { called = true })
 		defer SetSweepHook(nil)
 		engine.recordResults(run.ctx, mustParseCIDR("192.0.2.0/30"), methodPing, sweep{hosts: found}, id)
 		synctest.Wait()
+		assert.False(t, stored, "a stopped batch should not announce stored results")
 		assert.False(t, called, "a stopped sweep should not trigger enrichment")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})

@@ -65,3 +65,72 @@ func TestImportReport_FailedHostLookup(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+func TestImportReport_CountsHostsWithNewerState(t *testing.T) {
+	database := connectIntegrationDB(t)
+	repo := db.NewDiscoveryRepository(database)
+	for _, tc := range []struct {
+		name  string
+		saved int
+	}{
+		{"mixed", 1},
+		{"all skipped", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			cidr, host := importNetwork(t, database)
+			for _, n := range []int{1, 2} {
+				require.NoError(t, repo.InsertDiscoveredHost(ctx,
+					&db.DiscoveredHost{IPAddress: host(n), Status: db.HostStatusUp, Method: methodPing}))
+			}
+			lastKnownBefore(t, database, cidr, 2*time.Minute)
+			_, err := database.ExecContext(ctx, `UPDATE hosts SET status = 'gone' WHERE ip_address = $1`, host(1))
+			require.NoError(t, err)
+			protectedRow := func() string {
+				var row string
+				require.NoError(t, database.QueryRowContext(ctx,
+					`SELECT to_jsonb(h)::text FROM hosts h WHERE ip_address = $1`, host(1)).Scan(&row))
+				return row
+			}
+			before := protectedRow()
+			reported := []string{host(1)}
+			if tc.saved != 0 {
+				reported = append(reported, host(3))
+			}
+			engine := NewEngine(database)
+			engine.exclusions = staticExclusions(host(4) + "/32")
+			observer := newRecordingObserver()
+			engine.SetJobObserver(observer)
+			job, err := engine.ImportReport(ctx, ImportInput{
+				Network: cidr, Method: methodARP,
+				Report: sweepXML(time.Now().Add(-time.Minute), append(reported, host(4))...),
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, before, protectedRow())
+			require.Len(t, observer.started, 1)
+			assert.Equal(t, job.ID, observer.started[0].ID)
+			finished := observer.waitFinished(t)
+			require.NoError(t, finished.err)
+			stored, err := repo.GetDiscoveryJob(ctx, job.ID)
+			require.NoError(t, err)
+			for _, result := range []*db.DiscoveryJob{job, stored, &finished.job} {
+				assert.Equal(t, job.ID, result.ID)
+				assert.Equal(t, db.DiscoveryJobStatusCompleted, result.Status)
+				assert.Equal(t, len(reported), result.HostsResponsive)
+				assert.Equal(t, tc.saved, result.HostsDiscovered)
+				assert.Nil(t, result.ErrorMessage)
+			}
+			if tc.saved != 0 {
+				status, _, _, _ := hostRow(t, database, host(3))
+				assert.Equal(t, db.HostStatusUp, status)
+			}
+			// The report had answers even if none may overwrite the inventory.
+			diff, err := repo.GetDiscoveryDiff(ctx, job.ID)
+			require.NoError(t, err)
+			require.Len(t, diff.GoneHosts, 1)
+			assert.Equal(t, host(2), diff.GoneHosts[0].IPAddress)
+			assert.Empty(t, diff.ChangedHosts)
+		})
+	}
+}

@@ -120,7 +120,14 @@ func discoverOneLocal(client *APIClient, out io.Writer, target *discoveryTarget,
 	if job.Status != scanStatusCompleted {
 		return fmt.Errorf("the server took the sweep but its job %s is %s: %s", job.ID, job.Status, job.LastError)
 	}
-	outf(out, "Discovery of %s stored (job ID: %s): %d host(s) found\n", target.CIDR, job.ID, job.HostsFound)
+	outf(out, "Discovery of %s stored (job ID: %s): ", target.CIDR, job.ID)
+	if job.HostsReported != nil && job.HostsSkipped != nil {
+		outf(out, "%d reported, %d saved, %d skipped because the server has newer state\n",
+			*job.HostsReported, job.HostsFound, *job.HostsSkipped)
+	} else {
+		// Older servers do not say which sightings they saved.
+		outf(out, "%d host(s) found\n", job.HostsFound)
+	}
 	showDiscoveryChanges(client, out, job.ID)
 	return nil
 }
