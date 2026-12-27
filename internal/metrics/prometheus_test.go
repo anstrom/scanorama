@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
@@ -58,6 +59,23 @@ func TestPrometheusMetrics_HTTPHandlerServes(t *testing.T) {
 	if !contains(body, "scanorama_system_uptime_seconds") {
 		end := minInt(200, len(body))
 		t.Fatalf("expected uptime metric in output, got: %s", body[:end])
+	}
+}
+
+func TestPrometheusMetrics_UnsupportedCollectorsUnregistered(t *testing.T) {
+	registry := NewPrometheusMetrics().GetRegistry()
+	// An unused vector is absent from a scrape even while registered. Check
+	// that the registry accepts a new collector under each retired name.
+	for _, name := range []string{
+		"scanorama_database_queries_total",
+		"scanorama_database_query_duration_seconds",
+		"scanorama_database_errors_total",
+		"scanorama_system_cpu_usage_percent",
+	} {
+		t.Run(name, func(t *testing.T) {
+			probe := prometheus.NewGauge(prometheus.GaugeOpts{Name: name, Help: "Registration probe"})
+			require.NoError(t, registry.Register(probe))
+		})
 	}
 }
 
@@ -175,40 +193,13 @@ func TestPrometheusMetrics_DiscoveryMetrics(t *testing.T) {
 func TestPrometheusMetrics_DatabaseMetrics(t *testing.T) {
 	pm := NewPrometheusMetrics()
 
-	// Test IncrementDatabaseQueries
-	pm.IncrementDatabaseQueries("select", "success")
-	pm.IncrementDatabaseQueries("insert", "error")
-
-	count := testutil.CollectAndCount(pm.dbQueries)
-	if count != 2 {
-		t.Errorf("expected 2 query types, got %d", count)
-	}
-
-	// Test RecordDatabaseQueryDuration
-	pm.RecordDatabaseQueryDuration("select", 10*time.Millisecond)
-	pm.RecordDatabaseQueryDuration("insert", 5*time.Millisecond)
-
-	count = testutil.CollectAndCount(pm.dbQueryDuration)
-	if count != 2 {
-		t.Errorf("expected 2 operation types, got %d", count)
-	}
-
 	// Test SetActiveConnections
 	pm.SetActiveConnections(10)
 	pm.SetActiveConnections(8)
 
-	count = testutil.CollectAndCount(pm.dbConnections)
+	count := testutil.CollectAndCount(pm.dbConnections)
 	if count != 1 {
 		t.Errorf("expected 1 gauge metric, got %d", count)
-	}
-
-	// Test IncrementDatabaseErrors
-	pm.IncrementDatabaseErrors("select", "timeout")
-	pm.IncrementDatabaseErrors("insert", "constraint_violation")
-
-	count = testutil.CollectAndCount(pm.dbErrors)
-	if count != 2 {
-		t.Errorf("expected 2 error types, got %d", count)
 	}
 }
 
@@ -264,15 +255,6 @@ func TestPrometheusMetrics_SystemMetrics(t *testing.T) {
 	count = testutil.CollectAndCount(pm.uptime)
 	if count != 1 {
 		t.Errorf("expected 1 uptime metric, got %d", count)
-	}
-
-	// Test SetCPUUsage
-	pm.SetCPUUsage(45.5)
-	pm.SetCPUUsage(50.0)
-
-	count = testutil.CollectAndCount(pm.cpuUsage)
-	if count != 1 {
-		t.Errorf("expected 1 CPU metric, got %d", count)
 	}
 
 	// Test GetLastUpdate
@@ -358,20 +340,6 @@ func TestPrometheusMetrics_GlobalConvenienceFunctions(t *testing.T) {
 	count = testutil.CollectAndCount(gm.hostsDiscovered)
 	if count == 0 {
 		t.Error("IncrementHostsDiscoveredPrometheus did not record metric")
-	}
-
-	// Test RecordDatabaseQueryPrometheus with success
-	RecordDatabaseQueryPrometheus("select", 10*time.Millisecond, true)
-	count = testutil.CollectAndCount(gm.dbQueries)
-	if count == 0 {
-		t.Error("RecordDatabaseQueryPrometheus (success) did not record metric")
-	}
-
-	// Test RecordDatabaseQueryPrometheus with error
-	RecordDatabaseQueryPrometheus("insert", 5*time.Millisecond, false)
-	count = testutil.CollectAndCount(gm.dbQueryDuration)
-	if count == 0 {
-		t.Error("RecordDatabaseQueryPrometheus (error) did not record metric")
 	}
 
 	// Test SetActiveConnectionsPrometheus
