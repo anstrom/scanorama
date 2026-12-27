@@ -1,6 +1,8 @@
 version: "2"
 
 run:
+  build-tags:
+    - integration
   tests: true
   modules-download-mode: readonly
   allow-parallel-runners: true
