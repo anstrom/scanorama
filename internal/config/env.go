@@ -183,11 +183,16 @@ func addDBPasswordFile(cfg *Config, settings []envSetting) ([]envSetting, error)
 	}
 	data, err := os.ReadFile(path) //nolint:gosec // the operator chooses the path
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", dbPasswordFileEnv, err)
+		message := "cannot read file"
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			message += ": " + pathErr.Err.Error()
+		}
+		return nil, fmt.Errorf("%s: %w", dbPasswordFileEnv, &configError{message, err})
 	}
 	password := strings.TrimRightFunc(string(data), unicode.IsSpace)
 	if password == "" {
-		return nil, fmt.Errorf("%s: file %s is empty", dbPasswordFileEnv, path)
+		return nil, fmt.Errorf("%s: file is empty", dbPasswordFileEnv)
 	}
 	return append(settings, envSetting{
 		key:   key,
@@ -303,7 +308,7 @@ func parseEnvValue(raw string, t reflect.Type) (reflect.Value, error) {
 	if t == durationType {
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return value, fmt.Errorf("invalid duration %q, want a value such as 30s or 5m", raw)
+			return value, errors.New("invalid duration, want a value such as 30s or 5m")
 		}
 		value.SetInt(int64(d))
 		return value, nil
@@ -314,19 +319,19 @@ func parseEnvValue(raw string, t reflect.Type) (reflect.Value, error) {
 	case reflect.Bool:
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return value, fmt.Errorf("invalid value %q, want true or false", raw)
+			return value, errors.New("invalid value, want true or false")
 		}
 		value.SetBool(b)
 	case reflect.Int, reflect.Int64:
 		n, err := strconv.ParseInt(raw, 10, t.Bits())
 		if err != nil {
-			return value, fmt.Errorf("invalid integer %q", raw)
+			return value, errors.New("invalid integer")
 		}
 		value.SetInt(n)
 	case reflect.Float64:
 		f, err := strconv.ParseFloat(raw, t.Bits())
 		if err != nil {
-			return value, fmt.Errorf("invalid number %q", raw)
+			return value, errors.New("invalid number")
 		}
 		value.SetFloat(f)
 	case reflect.Slice:

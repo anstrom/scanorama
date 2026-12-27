@@ -237,7 +237,7 @@ func (c *OIDCConfig) UnmarshalJSON(data []byte) error {
 	decoder.DisallowUnknownFields()
 	decoder.UseNumber()
 	if err := decoder.Decode(&in); err != nil {
-		return err
+		return jsonConfigError(data, err, "api.oidc")
 	}
 	*c = OIDCConfig(in.plain)
 	c.ClientSecret = in.ClientSecret
@@ -688,8 +688,12 @@ func safeYAMLUnmarshal(data []byte, dest interface{}) error {
 	// Note: KnownFields(true) is disabled to allow field name flexibility
 	// Security is maintained through content validation and size limits
 
-	if err := decoder.Decode(dest); err != nil {
-		return fmt.Errorf("YAML decode error: %w", err)
+	var doc yaml.Node
+	if err := decoder.Decode(&doc); err != nil {
+		return fmt.Errorf("YAML decode error: %w", yamlConfigError(&doc, err))
+	}
+	if err := doc.Decode(dest); err != nil {
+		return fmt.Errorf("YAML decode error: %w", yamlConfigError(&doc, err))
 	}
 
 	return nil
@@ -743,7 +747,7 @@ func unknownYAMLKeys(data []byte) []string {
 	}
 	unknown := make([]string, 0, len(typeErr.Errors))
 	for _, msg := range typeErr.Errors {
-		if strings.Contains(msg, " not found in type ") {
+		if unknownYAMLField.MatchString(msg) {
 			unknown = append(unknown, msg)
 		}
 	}
@@ -757,7 +761,7 @@ func safeJSONUnmarshal(data []byte, dest interface{}) error {
 	decoder.UseNumber() // Prevent float precision issues
 
 	if err := decoder.Decode(dest); err != nil {
-		return fmt.Errorf("JSON decode error: %w", err)
+		return fmt.Errorf("JSON decode error: %w", jsonConfigError(data, err, ""))
 	}
 
 	return nil

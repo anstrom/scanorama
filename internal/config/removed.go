@@ -221,8 +221,11 @@ func filterJSONObject(
 		return nil, false
 	}
 	var out bytes.Buffer
-	out.WriteByte('{')
+	out.Write(data[:decoder.InputOffset()])
+	haveMember := false
+	prev := decoder.InputOffset()
 	for decoder.More() {
+		start := prev
 		token, err := decoder.Token()
 		name, isName := token.(string)
 		if err != nil || !isName {
@@ -232,13 +235,21 @@ func filterJSONObject(
 		if err := decoder.Decode(&value); err != nil {
 			return nil, false
 		}
+		// Preserve line numbers for errors from the config decoder. A
+		// removed member can itself span several lines.
+		end := decoder.InputOffset()
+		prev = end
+		valueStart := end - int64(len(value))
 		value, keepIt := keep(name, value)
 		if !keepIt {
+			out.WriteString(strings.Repeat("\n", bytes.Count(data[start:end], []byte("\n"))))
 			continue
 		}
-		if out.Len() > 1 {
+		if haveMember {
 			out.WriteByte(',')
 		}
+		haveMember = true
+		out.WriteString(strings.Repeat("\n", bytes.Count(data[start:valueStart], []byte("\n"))))
 		quoted, err := json.Marshal(name)
 		if err != nil {
 			return nil, false
@@ -250,6 +261,6 @@ func filterJSONObject(
 	if _, err := decoder.Token(); err != nil {
 		return nil, false
 	}
-	out.WriteByte('}')
+	out.Write(data[prev:decoder.InputOffset()])
 	return out.Bytes(), true
 }
