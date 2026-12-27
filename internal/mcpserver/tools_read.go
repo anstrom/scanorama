@@ -226,7 +226,7 @@ func (t *tools) getHost(ctx context.Context, _ *mcp.CallToolRequest, in HostIDIn
 	if err := t.c.get(ctx, "/hosts/"+in.HostID+"/scans", q, &scans); err != nil {
 		return nil, nil, err
 	}
-	t.cutNotes.set(in.HostID, notesCutOnRead(h.Notes))
+	t.seenNotes.set(in.HostID, h.Notes)
 	return result(detail(h, scans.Data), true)
 }
 

@@ -6,11 +6,15 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -182,4 +186,69 @@ func TestNetworkSummary_OSCountsAgree(t *testing.T) {
 	assert.EqualValues(t, len(families), one["total_hosts"])
 	assert.Equal(t, want, distribution(whole["hosts_by_os_family"], "family"))
 	assert.Equal(t, want, distribution(one["by_os_family"], "value"))
+}
+
+// Two MCP servers on one Scanorama server, the case #1883 reports.
+func TestNotes_TwoServers(t *testing.T) {
+	const calls = 20
+	database, handler := liveAPI(t)
+	ctx := context.Background()
+	id := uuid.New()
+	_, err := database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address) VALUES ($1, $2)`, id, "192.0.2.12")
+	require.NoError(t, err)
+	stored := func() (notes string) {
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT COALESCE(notes, '') FROM hosts WHERE id = $1`, id).Scan(&notes))
+		return notes
+	}
+	opts := Options{AllowWrites: true}
+	servers := []*mcp.ClientSession{connect(t, handler, opts), connect(t, handler, opts)}
+
+	var wg sync.WaitGroup
+	want := make([]string, calls)
+	for i := range calls {
+		want[i] = fmt.Sprintf("line %d", i)
+		wg.Go(func() {
+			res, err := servers[i%2].CallTool(ctx, &mcp.CallToolParams{
+				Name: "append_notes", Arguments: map[string]any{"host_id": id.String(), "text": want[i]},
+			})
+			if assert.NoError(t, err) {
+				assert.False(t, res.IsError)
+			}
+		})
+	}
+	wg.Wait()
+	assert.ElementsMatch(t, want, strings.Split(stored(), "\n"))
+
+	hostID := map[string]any{"host_id": id.String()}
+	decode(t, call(t, servers[0], "get_host", hostID))
+	decode(t, call(t, servers[1], "append_notes", map[string]any{"host_id": id.String(), "text": "last"}))
+	before := stored()
+	replace := map[string]any{"host_id": id.String(), "notes": "new"}
+	res := call(t, servers[0], "set_notes", replace)
+	require.True(t, res.IsError)
+	assert.Equal(t, before, stored())
+	decode(t, call(t, servers[0], "get_host", hostID))
+	decode(t, call(t, servers[0], "set_notes", replace))
+	assert.Equal(t, "new", stored())
+
+	// A client that does not send expected_notes replaces as before, and one
+	// that sends a stale one gets a 409.
+	put := func(body string) (int, string) {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/hosts/"+id.String(), strings.NewReader(body))
+		req.Header.Set("X-API-Key", testKey)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w.Code, w.Body.String()
+	}
+	status, body := put(`{"notes":"old client"}`)
+	assert.Equal(t, http.StatusOK, status, body)
+	status, body = put(`{"notes":"x","expected_notes":"new","os":"Linux","hostname":"web-01"}`)
+	assert.Equal(t, http.StatusConflict, status, body)
+	assert.Equal(t, "old client", stored())
+	var untouched bool
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT hostname IS NULL AND os_family IS NULL FROM hosts WHERE id = $1`, id).Scan(&untouched))
+	assert.True(t, untouched, "a conflict changes no field")
 }

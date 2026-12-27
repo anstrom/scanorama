@@ -1048,8 +1048,12 @@ func TestSmallWriteTools(t *testing.T) {
 			`{"custom_name":null}`},
 		{"add_tags", map[string]any{"tags": []any{"audio", " "}}, http.MethodPost, base + "/tags",
 			`{"tags":["audio"]}`},
-		{"set_notes", map[string]any{"notes": "living room"}, http.MethodPut, base, `{"notes":"living room"}`},
-		{"set_notes", map[string]any{"notes": ""}, http.MethodPut, base, `{"notes":""}`},
+		{"set_notes", map[string]any{"notes": "living room"}, http.MethodPut, base,
+			`{"notes":"living room","expected_notes":""}`},
+		{"append_notes", map[string]any{"text": " fan: ok\n"}, http.MethodPost, base + "/notes",
+			`{"append":" fan: ok\n"}`},
+		{"set_notes", map[string]any{"notes": ""}, http.MethodPut, base,
+			`{"notes":"","expected_notes":""}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool+" "+tc.body, func(t *testing.T) {
@@ -1395,7 +1399,7 @@ func TestWriteTools_Redirects(t *testing.T) {
 			decode(t, call(t, cs, "set_notes", notes))
 			req := api.find(http.MethodPut, hostPath)
 			require.NotNil(t, req)
-			assert.JSONEq(t, `{"notes":"living room"}`, req.Body)
+			assert.JSONEq(t, `{"notes":"living room","expected_notes":""}`, req.Body)
 		})
 	}
 

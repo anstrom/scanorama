@@ -26,7 +26,7 @@ const (
 	maxReasonRunes     = 450
 	maxReclassifyHosts = 25
 	maxTagsPerCall     = 20
-	maxNotesRunes      = 10000
+	maxNotesRunes      = db.MaxHostNotesLength
 	maxCustomNameRunes = 255
 	// automatic is the device_type and OS value that hands a host back to
 	// detection.
@@ -154,7 +154,8 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 		Name: "set_notes",
 		Description: "Replace a host's free-form notes, or clear them with empty notes. To add to notes use " +
 			"append_notes: get_host shows notes without their line breaks and cuts long ones, so writing them " +
-			"back loses text. Replacing notes too long for get_host is refused. Ask the user first.",
+			"back loses text. Replacing notes too long for get_host, or changed since get_host returned them, " +
+			"is refused. Ask the user first.",
 		Annotations: overwrite("Set notes"),
 		InputSchema: schemaFor[SetNotesInput](func(p map[string]*jsonschema.Schema) {
 			hostIDSchema(p)
@@ -380,28 +381,41 @@ func (t *tools) removeTags(ctx context.Context, _ *mcp.CallToolRequest, in TagsI
 	}{summarize(h), done}, true)
 }
 
+// errNotesChanged refuses to replace notes the assistant has not seen.
+var errNotesChanged = errors.New("refusing to replace these notes: they have changed since get_host last " +
+	"returned them. Read the host again with get_host first")
+
 func (t *tools) setNotes(ctx context.Context, _ *mcp.CallToolRequest, in SetNotesInput) (
 	*mcp.CallToolResult, any, error,
 ) {
-	res, out, err := t.changeNotes(ctx, in.HostID, func(current string) (string, error) {
-		// Clearing is never a cut copy written back, so it is allowed.
-		if in.Notes == "" {
-			return "", nil
-		}
-		if notesCutOnRead(current) {
-			return "", fmt.Errorf("refusing to replace these notes: they are longer than the %d characters "+
-				"get_host shows, so the rest would be lost. Use append_notes to add to them, or let the user "+
-				"edit them in Scanorama", maxNotesOutputRunes)
-		}
-		// Someone shortened the notes since: a cut copy would undo that.
-		if t.cutNotes.has(in.HostID) {
-			return "", errors.New("refusing to replace these notes: get_host last returned them cut, and they " +
-				"have changed since. Read the host again with get_host first")
-		}
-		return in.Notes, nil
-	})
-	if err == nil && in.Notes == "" {
-		t.cutNotes.set(in.HostID, false)
+	if err := validHostID(in.HostID); err != nil {
+		return nil, nil, err
+	}
+	if err := t.requireAuth(ctx); err != nil {
+		return nil, nil, err
+	}
+	t.notesMu.Lock()
+	defer t.notesMu.Unlock()
+	h, err := t.fetchHost(ctx, in.HostID)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Clearing is never a cut copy written back, so it is allowed.
+	if in.Notes != "" && notesCutOnRead(h.Notes) {
+		return nil, nil, fmt.Errorf("refusing to replace these notes: they are longer than the %d characters "+
+			"get_host shows, so the rest would be lost. Use append_notes to add to them, or let the user "+
+			"edit them in Scanorama", maxNotesOutputRunes)
+	}
+	if seen, ok := t.seenNotes.get(in.HostID); ok && seen != h.Notes {
+		return nil, nil, errNotesChanged
+	}
+	res, out, err := t.write(ctx, http.MethodPut, in.HostID, "",
+		handlers.HostUpdateRequest{Notes: &in.Notes, ExpectedNotes: &h.Notes})
+	if isStatus(err, http.StatusConflict) {
+		return nil, nil, errNotesChanged
+	}
+	if err == nil {
+		t.seenNotes.set(in.HostID, in.Notes)
 	}
 	return res, out, err
 }
@@ -412,42 +426,21 @@ func (t *tools) appendNotes(ctx context.Context, _ *mcp.CallToolRequest, in Appe
 	if strings.TrimSpace(in.Text) == "" {
 		return nil, nil, errors.New("text is required")
 	}
-	return t.changeNotes(ctx, in.HostID, func(current string) (string, error) {
-		notes := current
-		if notes != "" && !strings.HasSuffix(notes, "\n") {
-			notes += "\n"
-		}
-		notes += in.Text
-		if n := utf8.RuneCountInString(notes); n > maxNotesRunes {
-			return "", fmt.Errorf("the notes would be %d characters long (max %d); nothing was added", n, maxNotesRunes)
-		}
-		return notes, nil
-	})
-}
-
-// changeNotes replaces a host's notes with what change makes of the stored
-// ones. Clients may run tools at the same time, so note changes take turns:
-// otherwise two of them could read the same notes and one would be lost.
-func (t *tools) changeNotes(
-	ctx context.Context, hostID string, change func(current string) (string, error),
-) (*mcp.CallToolResult, any, error) {
-	if err := validHostID(hostID); err != nil {
-		return nil, nil, err
-	}
-	if err := t.requireAuth(ctx); err != nil {
-		return nil, nil, err
-	}
 	t.notesMu.Lock()
 	defer t.notesMu.Unlock()
-	h, err := t.fetchHost(ctx, hostID)
+	res, out, err := t.put(ctx, http.MethodPost, in.HostID, "/notes", handlers.AppendNotesRequest{Append: in.Text})
 	if err != nil {
 		return nil, nil, err
 	}
-	notes, err := change(h.Notes)
-	if err != nil {
-		return nil, nil, err
+	// Add the text to what the assistant saw, not to what is stored: notes
+	// someone else changed in between stay unseen.
+	if seen, ok := t.seenNotes.get(in.HostID); ok {
+		if seen != "" && !strings.HasSuffix(seen, "\n") {
+			seen += "\n"
+		}
+		t.seenNotes.set(in.HostID, seen+in.Text)
 	}
-	return t.write(ctx, http.MethodPut, hostID, "", handlers.HostUpdateRequest{Notes: &notes})
+	return res, out, nil
 }
 
 // reclassifyOutcome is one host's result in reclassify.

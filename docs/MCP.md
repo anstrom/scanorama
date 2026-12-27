@@ -147,10 +147,10 @@ for backups and conflicts with administrator rules.
   manual override and shown as `"Set by an assistant: ..."`.
 - **Notes are not cut by accident:** `get_host` shows notes on one line and at most 2,000 characters
   of them. `append_notes` adds to the stored notes and leaves them as they are; `set_notes` refuses to
-  replace notes longer than `get_host` shows, or notes that `get_host` last returned cut, but can
-  still clear them. The API cannot tell that notes changed between the read and the write of
-  `append_notes`, so a change that anyone else makes at the same moment can be lost, for example in the
-  web UI or through a second MCP server.
+  replace notes longer than `get_host` shows, but can still clear them.
+- **Notes others write are kept:** `append_notes` adds to whatever is stored when it arrives, so
+  changes made at the same moment are kept, for example in the web UI or through a second MCP server.
+  `set_notes` refuses to replace or clear notes that changed since `get_host` last returned them.
 - **Tags are matched as shown:** `add_tags` stores a tag in lowercase and without surrounding
   whitespace, and otherwise as it is given. Tool results show a tag on one line, with single spaces
   and without invisible characters. `remove_tags` takes tags as shown, in any case, and removes every

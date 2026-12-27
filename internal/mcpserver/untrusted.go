@@ -77,31 +77,28 @@ func notesCutOnRead(notes string) bool {
 	return utf8.RuneCountInString(cleanN(notes, math.MaxInt)) > maxNotesOutputRunes
 }
 
-// hostSet is a set of host IDs, safe for concurrent use.
-type hostSet struct {
-	mu  sync.Mutex
-	ids map[uuid.UUID]bool
+// hostNotes holds hosts' notes by host ID, safe for concurrent use.
+type hostNotes struct {
+	mu    sync.Mutex
+	notes map[uuid.UUID]string
 }
 
-// set adds the host to the set or removes it. id must be a valid UUID.
-func (s *hostSet) set(id string, in bool) {
+// set stores the host's notes. id must be a valid UUID.
+func (s *hostNotes) set(id, notes string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !in {
-		delete(s.ids, uuid.MustParse(id))
-		return
+	if s.notes == nil {
+		s.notes = map[uuid.UUID]string{}
 	}
-	if s.ids == nil {
-		s.ids = map[uuid.UUID]bool{}
-	}
-	s.ids[uuid.MustParse(id)] = true
+	s.notes[uuid.MustParse(id)] = notes
 }
 
-// has reports whether the host is in the set. id must be a valid UUID.
-func (s *hostSet) has(id string) bool {
+// get returns the host's notes, if any were set. id must be a valid UUID.
+func (s *hostNotes) get(id string) (notes string, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.ids[uuid.MustParse(id)]
+	notes, ok = s.notes[uuid.MustParse(id)]
+	return notes, ok
 }
 
 // cleanPtr is clean for an optional value.
