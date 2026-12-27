@@ -116,15 +116,16 @@ func TestBannerGrabber_StoresBinaryBanners(t *testing.T) {
 			rows, err := repo.ListPortBanners(ctx, target.HostID)
 			require.NoError(t, err)
 			for _, row := range rows {
-				if row.Port == tc.port {
-					require.NotNil(t, row.RawBanner)
-					assert.True(t, utf8.ValidString(*row.RawBanner))
-					assert.NotContains(t, *row.RawBanner, "\x00")
-					assert.Contains(t, *row.RawBanner, tc.readable)
-					require.NotNil(t, row.Service)
-					assert.Equal(t, tc.service, *row.Service)
-					return
+				if row.Port != tc.port {
+					continue
 				}
+				require.NotNil(t, row.RawBanner)
+				assert.True(t, utf8.ValidString(*row.RawBanner))
+				assert.NotContains(t, *row.RawBanner, "\x00")
+				assert.Contains(t, *row.RawBanner, tc.readable)
+				require.NotNil(t, row.Service)
+				assert.Equal(t, tc.service, *row.Service)
+				return
 			}
 			t.Fatalf("no stored banner for port %d", tc.port)
 		})
