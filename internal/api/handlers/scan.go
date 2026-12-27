@@ -36,6 +36,7 @@ const (
 // ScanHandler handles scan-related API endpoints.
 type ScanHandler struct {
 	service    ScanServicer
+	names      *services.HostNamer
 	logger     *slog.Logger
 	metrics    *metrics.Registry
 	dispatcher ScanEnqueuer
@@ -143,18 +144,20 @@ type ScanResult struct {
 	ScanDurationMs *int      `json:"scan_duration_ms,omitempty"`
 	ID             uuid.UUID `json:"id"`
 	HostIP         string    `json:"host_ip"`
-	Hostname       string    `json:"hostname,omitempty"`
-	Port           int       `json:"port"`
-	Protocol       string    `json:"protocol"`
-	State          string    `json:"state"`
-	Service        string    `json:"service,omitempty"`
-	Version        string    `json:"version,omitempty"`
-	Banner         string    `json:"banner,omitempty"`
-	ScanTime       time.Time `json:"scan_time"`
-	OSName         string    `json:"os_name,omitempty"`
-	OSFamily       string    `json:"os_family,omitempty"`
-	OSVersion      string    `json:"os_version,omitempty"`
-	OSConfidence   *int      `json:"os_confidence,omitempty"`
+	db.HostName
+	// Hostname repeats DisplayName and is left out for a host without a name.
+	Hostname     string    `json:"hostname,omitempty"`
+	Port         int       `json:"port"`
+	Protocol     string    `json:"protocol"`
+	State        string    `json:"state"`
+	Service      string    `json:"service,omitempty"`
+	Version      string    `json:"version,omitempty"`
+	Banner       string    `json:"banner,omitempty"`
+	ScanTime     time.Time `json:"scan_time"`
+	OSName       string    `json:"os_name,omitempty"`
+	OSFamily     string    `json:"os_family,omitempty"`
+	OSVersion    string    `json:"os_version,omitempty"`
+	OSConfidence *int      `json:"os_confidence,omitempty"`
 }
 
 // ListScans handles GET /api/v1/scans - list scans with filtering and pagination.
@@ -467,6 +470,12 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 	scanResults := make([]ScanResult, len(results))
 	for i, result := range results {
 		scanResults[i] = h.resultToResponse(result)
+	}
+	if err := h.nameResults(r.Context(), scanResults, results); err != nil {
+		h.logger.Error("Failed to name scan result hosts", "request_id", requestID, "scan_id", scanID, "error", err)
+		writeError(w, r, http.StatusInternalServerError,
+			fmt.Errorf("failed to retrieve scan results: %w", err))
+		return
 	}
 
 	response := ScanResultsResponse{

@@ -134,7 +134,7 @@ func (s *Server) setupRoutes() {
 	)
 
 	s.setupSmartScanRoutes(api, smartScanHandler)
-	s.setupScanRoutes(api, scanHandler)
+	s.setupScanRoutes(api, scanHandler.WithHostNames(d.hostNames))
 	s.setupHostRoutes(api, hostHandler)
 	s.setupTagRoutes(api, hostHandler)
 	s.setupGroupRoutes(api, groupHandler)

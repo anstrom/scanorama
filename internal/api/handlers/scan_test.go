@@ -957,7 +957,9 @@ func setupScanHandlerTest(t *testing.T) (*ScanHandler, *db.DB, func()) {
 
 	logger := createTestLogger()
 	metricsRegistry := metrics.NewRegistry()
-	handler := NewScanHandler(services.NewScanService(db.NewScanRepository(database), logger), logger, metricsRegistry)
+	ranking := services.NewIdentityRanking(db.NewSettingsRepository(database), logger)
+	handler := NewScanHandler(services.NewScanService(db.NewScanRepository(database), logger), logger, metricsRegistry).
+		WithHostNames(services.NewHostNamer(db.NewHostRepository(database), ranking))
 
 	// Clean up any leftover test data from previous runs, then again after
 	// the test. Scans keep their name in execution_details and are not linked
