@@ -129,6 +129,15 @@ describe("smartBatchMessage", () => {
     );
   });
 
+  it("says which hosts were not up and which could not be queued", () => {
+    expect(smartBatchMessage({ queued: 0, skipped: 2, unavailable: 2, details: [] })).toBe(
+      "Skipped 2 hosts not up or ignored by scanning.",
+    );
+    expect(smartBatchMessage({ queued: 0, skipped: 1, failed: 1, details: [] })).toBe(
+      "Could not queue a scan for 1 host.",
+    );
+  });
+
   it("names the hosts whose address another host holds", () => {
     expect(
       smartBatchMessage({ queued: 0, skipped: 1, excluded: 0, vacated: 1, details: [] }),

@@ -49,6 +49,38 @@ export const SCAN_GAPS: readonly {
   },
 ];
 
+export type SmartStage = NonNullable<components["schemas"]["handlers.triggerFilteredRequest"]["stage"]>;
+
+const MISSING_STAGES: Record<string, SmartStage> = {
+  name: "identity_enrichment",
+  os: "os_detection",
+  device_type: "device_identification",
+  ports: "refresh",
+  services: "service_scan",
+};
+
+const SMART_GAP_STAGES: Record<string, SmartStage> = {
+  no_os_info: "os_detection",
+  no_ports: "port_expansion",
+  no_services: "service_scan",
+  stale: "refresh",
+};
+
+function stagesIn(expr: FilterExpr): (SmartStage | undefined)[] {
+  if (isFilterGroup(expr)) return expr.conditions.flatMap(stagesIn);
+  if (expr.field === "port_scan_age_days") return expr.cmp === "gt" ? ["refresh"] : [];
+  if (expr.cmp !== "is") return [];
+  if (expr.field === "missing") return [MISSING_STAGES[expr.value]];
+  if (expr.field === "smart_gap") return [SMART_GAP_STAGES[expr.value]];
+  return [];
+}
+
+/** The smart scan stage that fills the gap the filter selects hosts by, if it names one. */
+export function gapStage(filter: FilterGroup | null): SmartStage | undefined {
+  const stages = new Set((filter ? stagesIn(filter) : []).filter((s) => s !== undefined));
+  return stages.size === 1 ? [...stages][0] : undefined;
+}
+
 /** The bands of the API's score distribution; scores are whole numbers. */
 export const SCORE_BANDS = [
   { key: "0_25", label: "0–24", condition: { field: "knowledge_score", cmp: "lt", value: "25" } },

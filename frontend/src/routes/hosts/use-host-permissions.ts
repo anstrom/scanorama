@@ -7,6 +7,7 @@ export function useHostPermissions() {
   const canBulkDelete = useCan("DELETE", "/hosts");
   const canAddToGroup = useCan("POST", "/groups/x/hosts");
   const canScan = useCan("POST", "/scans");
+  const canSmartScan = useCan("POST", "/smart-scan/trigger-filtered");
   return {
     canEditHosts: useCan("PUT", "/hosts/x"),
     canReclassify: useCan("POST", "/hosts/device-type/reclassify"),
@@ -15,8 +16,9 @@ export function useHostPermissions() {
     canBulkDelete,
     canAddToGroup,
     canScan,
+    canSmartScan,
     // Selecting hosts only feeds the bulk actions; without any, hide it.
     canSelect:
-      canBulkClassify || canBulkOS || canBulkDelete || canAddToGroup || canScan,
+      canBulkClassify || canBulkOS || canBulkDelete || canAddToGroup || canScan || canSmartScan,
   };
 }

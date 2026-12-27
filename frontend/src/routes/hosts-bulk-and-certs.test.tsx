@@ -117,9 +117,11 @@ vi.mock("../api/hooks/use-groups", () => ({
   useAddHostsToGroup: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
+const mockSmartScanFiltered = vi.fn();
 vi.mock("../api/hooks/use-smart-scan", () => ({
   useSmartScanStage: vi.fn(() => ({ data: undefined, isLoading: false })),
   useTriggerSmartScan: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useTriggerSmartScanFiltered: vi.fn(() => ({ mutateAsync: mockSmartScanFiltered, isPending: false })),
 }));
 
 const mockOnSmartScanConfirm = vi.fn();
@@ -717,6 +719,76 @@ describe("HostsPage", () => {
       await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
       expect(screen.queryByRole("button", { name: /select all 501/i })).not.toBeInTheDocument();
       expect(screen.getByText(/501 hosts match; narrow the filter to 500 or fewer/)).toBeInTheDocument();
+    });
+
+    const missingOS: FilterGroup = { op: "AND", conditions: [{ field: "missing", cmp: "is", value: "os" }] };
+
+    it("smart scans every matching host, preselecting the stage for the filtered gap", async () => {
+      await setupBulkMocks();
+      manyMatches(60);
+      urlState.reset({ filter: serializeFilter(missingOS) });
+      mockSmartScanFiltered.mockResolvedValue({ queued: 60 });
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
+      await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching hosts" }));
+      await userEvent.click(screen.getByRole("button", { name: "Smart scan…" }));
+      const dialog = screen.getByRole("dialog", { name: "Smart scan" });
+      expect(within(dialog).getByRole("combobox")).toHaveValue("os_detection");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Queue scans for 60 hosts" }));
+      expect(mockSmartScanFiltered).toHaveBeenCalledExactlyOnceWith({
+        scope: { filters: { filter: JSON.stringify(missingOS) } },
+        stage: "os_detection",
+      });
+      expect(mockToastSuccess).toHaveBeenCalledWith("Smart scan queued for 60 hosts.");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.queryByText(/matching hosts selected/)).not.toBeInTheDocument();
+    });
+
+    it("smart scans only the selected hosts, and keeps the dialog when that fails", async () => {
+      await setupBulkMocks();
+      manyMatches(60);
+      mockSmartScanFiltered.mockRejectedValue(new Error("queue is full"));
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      await userEvent.click(screen.getByRole("button", { name: "Smart scan…" }));
+      const dialog = screen.getByRole("dialog", { name: "Smart scan" });
+      expect(within(dialog).getByRole("combobox")).toHaveValue("");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Queue scans for 1 host" }));
+      expect(mockSmartScanFiltered).toHaveBeenCalledExactlyOnceWith({
+        scope: { hostIds: ["host-1"] },
+        stage: undefined,
+      });
+      expect(mockToastError).toHaveBeenCalledWith("queue is full");
+      expect(screen.getByRole("dialog", { name: "Smart scan" })).toBeInTheDocument();
+    });
+
+    it.each([
+      ["nothing was queued and a host failed", { queued: 0, failed: 1 }, mockToastError],
+      ["some hosts were queued and one failed", { queued: 1, failed: 1 }, mockToastSuccess],
+    ])("picks the toast when %s", async (_, result, toast) => {
+      await setupBulkMocks();
+      manyMatches(60);
+      mockToastError.mockClear();
+      mockToastSuccess.mockClear();
+      mockSmartScanFiltered.mockResolvedValue(result);
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      await userEvent.click(screen.getByRole("button", { name: "Smart scan…" }));
+      const dialog = screen.getByRole("dialog", { name: "Smart scan" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Queue scans for 1 host" }));
+      expect(toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Could not queue a scan for 1 host."));
+      expect(mockToastError.mock.calls.length + mockToastSuccess.mock.calls.length).toBe(1);
+    });
+
+    it("closes the smart scan dialog when the list changes under it", async () => {
+      await setupBulkMocks();
+      manyMatches(60);
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      await userEvent.click(screen.getByRole("button", { name: "Smart scan…" }));
+      act(() => urlState.reset({ page: 2 }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mockSmartScanFiltered).not.toHaveBeenCalled();
     });
 
     it("reclassifies every host matching the filter", async () => {

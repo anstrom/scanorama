@@ -6,6 +6,7 @@ import {
   useTriggerSmartScan,
   useSmartScanSuggestions,
   useTriggerSmartScanBatch,
+  useTriggerSmartScanFiltered,
 } from "./use-smart-scan";
 
 vi.mock("../client", () => ({
@@ -150,6 +151,42 @@ describe("useTriggerSmartScanBatch", () => {
       await expect(
         result.current.mutateAsync({ network_cidr: "10.0.0.0/24" }),
       ).rejects.toThrow();
+    });
+  });
+});
+
+describe("useTriggerSmartScanFiltered", () => {
+  const reply = () => ok({ queued: 1 }) as unknown as ReturnType<typeof mockPost>;
+
+  it("posts the listed hosts without the list filters", async () => {
+    mockPost.mockReturnValue(reply());
+    const { result, actHook } = renderHookWithQuery(() => useTriggerSmartScanFiltered());
+    await actHook(async () => {
+      await result.current.mutateAsync({ scope: { hostIds: ["a", "b"] } });
+    });
+    expect(mockPost).toHaveBeenLastCalledWith("/smart-scan/trigger-filtered", {
+      params: { query: {} },
+      body: { host_ids: ["a", "b"], stage: undefined },
+    });
+  });
+
+  it("posts the list filters for every matching host", async () => {
+    mockPost.mockReturnValue(reply());
+    const { result, actHook } = renderHookWithQuery(() => useTriggerSmartScanFiltered());
+    await actHook(async () => {
+      await result.current.mutateAsync({ scope: { filters: { status: "up" } }, stage: "refresh" });
+    });
+    expect(mockPost).toHaveBeenLastCalledWith("/smart-scan/trigger-filtered", {
+      params: { query: { status: "up" } },
+      body: { all_matching: true, stage: "refresh" },
+    });
+  });
+
+  it("throws on an API error", async () => {
+    mockPost.mockReturnValue(fail("too many hosts") as unknown as ReturnType<typeof mockPost>);
+    const { result, actHook } = renderHookWithQuery(() => useTriggerSmartScanFiltered());
+    await actHook(async () => {
+      await expect(result.current.mutateAsync({ scope: { hostIds: ["a"] } })).rejects.toThrow("too many hosts");
     });
   });
 });

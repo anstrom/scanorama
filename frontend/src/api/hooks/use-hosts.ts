@@ -261,7 +261,7 @@ export type HostListFilters = Omit<
 >;
 
 /** The body and query string a bulk request sends for scope. */
-function bulkScope(scope: BulkHostScope): {
+export function bulkScope(scope: BulkHostScope): {
   body: { host_ids?: string[]; all_matching?: boolean };
   query: HostListFilters;
 } {
