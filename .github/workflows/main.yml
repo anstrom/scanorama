@@ -148,6 +148,9 @@ jobs:
       - name: Test git hooks
         run: scripts/test-hooks.sh
 
+      - name: Test the scratch database cleanup check
+        run: scripts/test-check-scratch-cleanup.sh
+
       - name: Run linter
         uses: golangci/golangci-lint-action@v10.0.0
         with:
@@ -491,6 +494,10 @@ jobs:
             done <<<"$unexpected"
             exit 1
           fi
+
+      # A test that cannot drop its scratch database only logs a warning.
+      - name: Fail on leftover scratch databases
+        run: scripts/check-scratch-cleanup.sh integration.log
 
       # Codecov availability must never block a merge.
       - name: Upload integration test coverage to Codecov
