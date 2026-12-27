@@ -1,3 +1,4 @@
+import { clearUnsavedNotesForTests } from "./hosts/unsaved-notes";
 import { useState, type ReactNode } from "react";
 import { useHostScanRefresh } from "../hooks/use-host-scan-refresh";
 import { render, screen, within } from "@testing-library/react";
@@ -369,6 +370,8 @@ beforeEach(async () => {
 
 describe("HostsPage", () => {
   describe("HostDetailPanel", () => {
+    beforeEach(clearUnsavedNotesForTests);
+
     async function openPanel() {
       render(<HostsPage />);
       const rows = screen.getAllByRole("row");
@@ -1624,7 +1627,7 @@ describe("HostsPage", () => {
 
       expect(mutateAsync).toHaveBeenCalledWith({
         hostId: mockFullHost.id,
-        body: { notes: "New notes." },
+        body: { notes: "New notes.", expected_notes: "Old notes." },
       });
       expect(mockToastSuccess).toHaveBeenCalledWith("Notes updated.");
     });
@@ -1647,7 +1650,7 @@ describe("HostsPage", () => {
 
       expect(mutateAsync).toHaveBeenCalledWith({
         hostId: mockFullHost.id,
-        body: { notes: "" },
+        body: { notes: "", expected_notes: "Old notes." },
       });
     });
 
@@ -1690,7 +1693,7 @@ describe("HostsPage", () => {
       await userEvent.click(within(panel).getByLabelText("Exclude from scheduled scans"));
 
       expect(mutateAsync.mock.calls).toEqual([
-        [{ hostId: mockFullHost.id, body: { notes: "rack 4" } }],
+        [{ hostId: mockFullHost.id, body: { notes: "rack 4", expected_notes: "" } }],
         [{ hostId: mockFullHost.id, body: { exclude_scheduled_scans: true } }],
       ]);
     });
@@ -1708,7 +1711,7 @@ describe("HostsPage", () => {
       expect(panel).not.toBeInTheDocument();
       expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({
         hostId: mockFullHost.id,
-        body: { notes: "rack 4" },
+        body: { notes: "rack 4", expected_notes: "" },
       });
       expect(mockToastError).toHaveBeenCalledWith("Notes were not saved.");
     });

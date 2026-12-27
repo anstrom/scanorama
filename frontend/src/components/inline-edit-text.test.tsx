@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { ApiError } from "../api/errors";
 import { InlineEditText } from "./inline-edit-text";
 import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
 import { renderWithRouter } from "../test/utils";
@@ -55,7 +56,7 @@ describe("InlineEditText", () => {
     await userEvent.clear(input);
     await userEvent.type(input, "  new-hostname  ");
     await userEvent.keyboard("{Enter}");
-    expect(onSave).toHaveBeenCalledWith("new-hostname");
+    expect(onSave).toHaveBeenCalledWith("new-hostname", "old");
   });
 
   it("calls onSave when the Save (check) button is clicked", async () => {
@@ -65,7 +66,7 @@ describe("InlineEditText", () => {
     await userEvent.clear(screen.getByRole("textbox"));
     await userEvent.type(screen.getByRole("textbox"), "saved");
     await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
-    expect(onSave).toHaveBeenCalledWith("saved");
+    expect(onSave).toHaveBeenCalledWith("saved", "old");
   });
 
   it("exits edit mode after a successful save", async () => {
@@ -127,7 +128,7 @@ describe("InlineEditText", () => {
     await userEvent.clear(textarea);
     await userEvent.type(textarea, "updated notes");
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    expect(onSave).toHaveBeenCalledWith("updated notes");
+    expect(onSave).toHaveBeenCalledWith("updated notes", "initial");
   });
 
   it("does not save on plain Enter in multiline mode", async () => {
@@ -183,7 +184,7 @@ describe("InlineEditText", () => {
 
     await userEvent.click(document.body);
 
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4, shelf 2");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4, shelf 2", "rack 4");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
@@ -215,7 +216,7 @@ describe("InlineEditText", () => {
 
     await userEvent.click(document.body);
 
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("", "rack 4");
   });
 
   /** Renders an edited note with a control after the editor. */
@@ -254,7 +255,7 @@ describe("InlineEditText", () => {
     await userEvent.tab();
 
     expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4!");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4!", "rack 4");
   });
 
   it("saves on a click outside while a button of the editor has the focus", async () => {
@@ -264,7 +265,7 @@ describe("InlineEditText", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
 
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4!");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("rack 4!", "rack 4");
   });
 
   it("cancels on Escape from a button, without passing it on", async () => {
@@ -426,5 +427,109 @@ describe("InlineEditText with a draft and the global shortcuts", () => {
     expect(search).toHaveBeenCalledTimes(1);
     await user.keyboard("{Control>}k{/Control}");
     expect(search).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("InlineEditText when the value changed since editing started", () => {
+  const conflict = () => new ApiError(409, { message: "host conflict" });
+
+  /** Edits "rack 4" to "rack 4!" and has the first save refused; the value is "rack 5" by then. */
+  async function refuseSave(onSave = vi.fn()) {
+    onSave.mockRejectedValueOnce(conflict()).mockResolvedValue(undefined);
+    const onDraftChange = vi.fn();
+    const editor = (value: string) => (
+      <InlineEditText value={value} multiline onSave={onSave} onDraftChange={onDraftChange} />
+    );
+    const { rerender } = render(editor("rack 4"));
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByRole("textbox"), "!");
+    await userEvent.click(document.body);
+    rerender(editor("rack 5"));
+    return { onSave, onDraftChange, show: (value: string) => rerender(editor(value)) };
+  }
+
+  it("keeps the text and shows the current value beside it", async () => {
+    await refuseSave();
+    expect(screen.getByRole("textbox")).toHaveValue("rack 4!");
+    expect(screen.getByRole("alert")).toHaveTextContent("changed since you started editing");
+    expect(screen.getByRole("group", { name: "Current text" })).toHaveTextContent("rack 5");
+  });
+
+  it("does not replace the current value on leaving the field, and keeps what was typed", async () => {
+    const { onSave, onDraftChange } = await refuseSave();
+    await userEvent.type(screen.getByRole("textbox"), "?");
+    await userEvent.click(document.body);
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("textbox")).toHaveValue("rack 4!?");
+    expect(onDraftChange).toHaveBeenLastCalledWith(
+      { text: "rack 4!?", startValue: "rack 4", error: null, conflict: true },
+    );
+  });
+
+  it("replaces the value shown on an explicit save", async () => {
+    const { onSave } = await refuseSave();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).toHaveBeenLastCalledWith("rack 4!", "rack 5");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("keeps the current value on Cancel", async () => {
+    const { onSave, onDraftChange } = await refuseSave();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onDraftChange).toHaveBeenLastCalledWith(null);
+    expect(screen.getByText("rack 5")).toBeInTheDocument();
+  });
+
+  it("says so when the value was cleared", async () => {
+    const { show } = await refuseSave();
+    show("");
+    expect(screen.getByRole("group", { name: "Current text" })).toHaveTextContent("Empty");
+  });
+
+  it("does not present the old value as the current one when that did not load", async () => {
+    const { show } = await refuseSave();
+    show("rack 4");
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be loaded");
+    expect(screen.queryByRole("group", { name: "Current text" })).not.toBeInTheDocument();
+  });
+
+  it("stays in conflict when the next save fails for another reason", async () => {
+    const { onSave } = await refuseSave();
+    onSave.mockReset().mockRejectedValue(new Error("Network error"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("Network error")).toBeInTheDocument();
+
+    await userEvent.click(document.body);
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves no draft of a save the user cancelled while it ran", async () => {
+    let refuse!: (err: Error) => void;
+    const onDraftChange = vi.fn();
+    render(
+      <InlineEditText
+        value="rack 4"
+        multiline
+        onSave={() => new Promise((_, reject) => { refuse = reject; })}
+        onDraftChange={onDraftChange}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByRole("textbox"), "!{Control>}{Enter}{/Control}");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => refuse(conflict()));
+    expect(onDraftChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("does not report a discard when nothing was changed", async () => {
+    const onDraftChange = vi.fn();
+    render(<InlineEditText value="rack 4" multiline onSave={vi.fn()} onDraftChange={onDraftChange} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.keyboard("{Escape}");
+    expect(onDraftChange).not.toHaveBeenCalled();
   });
 });

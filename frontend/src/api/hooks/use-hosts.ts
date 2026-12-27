@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
-import { ApiError } from "../errors";
+import { ApiError, isConflict } from "../errors";
 import type { components, operations } from "../types";
 import type { DeviceType } from "../../lib/device-types";
 
@@ -71,7 +71,7 @@ export function useUpdateHost() {
       hostId: string;
       body: Pick<
         components["schemas"]["handlers.HostUpdateRequest"],
-        "hostname" | "tags" | "notes" | "exclude_scheduled_scans" | "is_vip" | "vip_reason"
+        "hostname" | "tags" | "notes" | "expected_notes" | "exclude_scheduled_scans" | "is_vip" | "vip_reason"
       >;
     }) => {
       const { data, error, response } = await api.PUT("/hosts/{hostId}", {
@@ -82,6 +82,10 @@ export function useUpdateHost() {
       return data;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+    // On a conflict the host shown is out of date: load it before the caller
+    // hears of the error, so that it can show what changed.
+    onError: (error) =>
+      isConflict(error) ? queryClient.invalidateQueries({ queryKey: ["hosts"] }) : undefined,
   });
 }
 
