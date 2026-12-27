@@ -1297,6 +1297,7 @@ func newAdhocScanJob(config *ScanConfig, result *ScanResult, networkID uuid.UUID
 		Ports:       config.Ports,
 		ScanType:    config.ScanType,
 		OSDetection: config.OSDetection,
+		RunOptions:  db.ScanRunOptions{ServiceDetection: config.ServiceDetection},
 	}.JSON()
 	if err != nil {
 		return nil, err
