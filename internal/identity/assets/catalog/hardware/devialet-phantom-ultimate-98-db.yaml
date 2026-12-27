@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-phantom-ultimate-98-db
+name: Phantom Ultimate 98 dB
+vendor: Devialet
+model: Phantom Ultimate 98 dB
+source:
+  provider: scanorama

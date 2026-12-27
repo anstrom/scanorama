@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-phantom-ii-95-db
+name: Phantom II 95 dB
+vendor: Devialet
+model: Phantom II 95 dB
+source:
+  provider: scanorama

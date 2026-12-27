@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-dione
+name: Dione
+vendor: Devialet
+model: Dione
+source:
+  provider: scanorama

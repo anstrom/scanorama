@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-phantom-silver
+name: Phantom Silver
+vendor: Devialet
+model: Phantom Silver
+source:
+  provider: scanorama

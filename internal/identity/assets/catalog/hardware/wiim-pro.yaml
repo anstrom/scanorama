@@ -2,5 +2,6 @@ kind: hardware
 id: wiim-pro
 name: WiiM Pro
 vendor: WiiM
+model: WiiM Pro
 source:
   provider: scanorama

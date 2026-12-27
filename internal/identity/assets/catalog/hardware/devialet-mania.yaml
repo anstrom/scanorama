@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-mania
+name: Mania
+vendor: Devialet
+model: Mania
+source:
+  provider: scanorama

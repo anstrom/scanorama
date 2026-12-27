@@ -1,0 +1,36 @@
+# Recognition targets are stable hardware catalog IDs. device_id is the key
+# used by the existing host confirmation API. Order sets the picker defaults.
+version: 1
+devices:
+  - device_id: devialet
+    brand: Devialet
+    model_hints:
+      - {label: Phantom I 108 dB, product: devialet-phantom-i-108-db}
+      - {label: Phantom Ultimate 108 dB, product: devialet-phantom-ultimate-108-db}
+      - {label: Phantom I 103 dB, product: devialet-phantom-i-103-db}
+      - {label: Phantom II 95 dB, product: devialet-phantom-ii-95-db}
+      - {label: Phantom II 98 dB, product: devialet-phantom-ii-98-db}
+      - {label: Phantom Ultimate 98 dB, product: devialet-phantom-ultimate-98-db}
+      - {label: Phantom Reactor 600, product: devialet-phantom-reactor-600}
+      - {label: Phantom Reactor 900, product: devialet-phantom-reactor-900}
+      - {label: Phantom Gold, product: devialet-phantom-gold}
+      - {label: Phantom Silver, product: devialet-phantom-silver}
+      - {label: Phantom Classic, product: devialet-phantom-classic}
+      - {label: Dione, product: devialet-dione}
+      - {label: Mania, product: devialet-mania}
+      - {label: Phantom 108 dB, product: devialet-phantom-108-db}
+  - device_id: ubiquiti
+    brand: Ubiquiti
+    model_hints:
+      - {label: USW-Flex, product: ubiquiti-usw-flex}
+      - {label: UDM-Pro, product: ubiquiti-udm-pro}
+  - device_id: wiim-pro
+    brand: WiiM
+    model_hints:
+      - {label: WiiM Pro, product: wiim-pro}
+  - device_id: hp-printers
+    brand: HP
+    brand_hints:
+      - product: hp-printers
+        device_type: printer
+        pattern: 'HPI[0-9a-f]{6}'

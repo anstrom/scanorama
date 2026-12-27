@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-phantom-gold
+name: Phantom Gold
+vendor: Devialet
+model: Phantom Gold
+source:
+  provider: scanorama

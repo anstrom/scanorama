@@ -1,0 +1,7 @@
+kind: hardware
+id: devialet-phantom-reactor-900
+name: Phantom Reactor 900
+vendor: Devialet
+model: Phantom Reactor 900
+source:
+  provider: scanorama
