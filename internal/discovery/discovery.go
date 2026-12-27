@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -283,6 +284,9 @@ func (e *Engine) recordResults(
 	ctx context.Context, ipnet net.IPNet, method string, result sweep, runID uuid.UUID,
 ) {
 	found := result.hosts
+	if result.remote {
+		found = e.withoutHostsChangedSince(ctx, found, result.started)
+	}
 	var newIPs []net.IP
 	if len(found) > 0 {
 		sweepCIDR := ""
@@ -304,10 +308,40 @@ func (e *Engine) recordResults(
 		go e.onResultsStored()
 	}
 
+	if result.remote {
+		// The hooks probe from this server: enrichment and scans of the new
+		// hosts, and the gateway's ARP table. It may not reach the segment the
+		// sweep ran in, and where the same range is in use near it, its probes
+		// would reach other devices.
+		return
+	}
 	dispatchPostDiscoveryHook(e.db, newIPs)
 	if ipnet.IP != nil {
 		dispatchSweepHook(ipnet.String())
 	}
+}
+
+// withoutHostsChangedSince drops from the hosts a remote sweep found those
+// that got a status other than up after the sweep began: the server found
+// them down or gone since, which is newer than the sweep. When that cannot be
+// read, nothing is stored.
+func (e *Engine) withoutHostsChangedSince(ctx context.Context, found []Result, since time.Time) []Result {
+	addresses := make([]string, 0, len(found))
+	for i := range found {
+		addresses = append(addresses, found[i].IPAddress.String())
+	}
+	held, err := db.NewHostRepository(e.db).AddressesNotUpSince(ctx, addresses, since)
+	if err != nil {
+		slog.Warn("cannot tell which hosts changed since the sweep; storing none", "error", err)
+		return nil
+	}
+	if len(held) == 0 {
+		return found
+	}
+	slog.Warn("leaving hosts that changed status after the sweep began", "hosts", held)
+	return slices.DeleteFunc(slices.Clone(found), func(h Result) bool {
+		return slices.Contains(held, h.IPAddress.String())
+	})
 }
 
 func (e *Engine) markGoneHosts(
@@ -332,8 +366,15 @@ func (e *Engine) markGoneHosts(
 		slog.Warn("no host answered; hosts go gone after consecutive silent sweeps",
 			"network", network, "sweeps_needed", minMisses)
 	}
-	goneCount, err := db.NewHostRepository(e.db).MarkGoneHosts(
-		ctx, network, foundIPs, result.excluded.Strings(), runID, minMisses)
+	hosts := db.NewHostRepository(e.db)
+	var goneCount int
+	var err error
+	if result.remote {
+		goneCount, err = hosts.MarkGoneHostsUnseenSince(
+			ctx, network, foundIPs, result.excluded.Strings(), runID, minMisses, result.started)
+	} else {
+		goneCount, err = hosts.MarkGoneHosts(ctx, network, foundIPs, result.excluded.Strings(), runID, minMisses)
+	}
 	if err != nil {
 		slog.Warn("failed to mark gone hosts", "network", network, "error", err)
 	} else if goneCount > 0 {
@@ -416,9 +457,17 @@ type sweep struct {
 	// truncated is set when the network has more addresses than the sweep
 	// probed (the max-hosts limit).
 	truncated bool
+	// remote is set for a sweep another machine ran and sent here as a
+	// report (ImportReport), which began at started and is stored later. What
+	// this server learned of a host after started stays, and nothing that
+	// follows reaches out to the hosts from here.
+	remote  bool
+	started time.Time
 	// silent is set when nmap finished normally and could probe every target,
 	// and none of them answered. Without it, a sweep with no hosts has failed.
 	silent bool
+	// run is nmap's own result, when nmap ran; SweepReport takes its report.
+	run *nmap.Run
 }
 
 // discoverHosts is the run of discovery job runID: it records that the run has
@@ -744,6 +793,7 @@ func (e *Engine) runNmapDiscovery(ctx context.Context, targets []string, config 
 		slog.Warn("discovery scan completed with warnings", "warnings", warnings)
 	}
 
+	found.run = result
 	found.hosts = e.convertNmapResultsToDiscovery(result, config.Method)
 	found.silent = probedInSilence(result, warnings, len(targets))
 	if found.silent && !privileged {
