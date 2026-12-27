@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import type { HostListFilters } from "../../api/hooks/use-hosts";
 import { useHostCoverage } from "../../api/hooks/use-host-coverage";
-import { useToast } from "../../components/toast-provider";
-import { parseFilterParam, serializeFilter, type FilterGroup } from "../../lib/filter-expr";
+import type { FilterGroup } from "../../lib/filter-expr";
 import { cn } from "../../lib/utils";
 import {
   MISSING_DATA,
@@ -13,6 +12,7 @@ import {
   toggleScoreBand,
   withoutScoreBand,
 } from "./coverage-filter";
+import { useApplyFilter } from "./use-apply-filter";
 
 interface CoveragePanelProps {
   /** The list's filters, activeFilter included. */
@@ -37,15 +37,7 @@ export function CoveragePanel({ filters, activeFilter, enabled, onFilter }: Cove
     enabled,
   );
 
-  const { toast } = useToast();
-  function apply(filter: FilterGroup | null) {
-    // The URL drops a filter over the size limits, which would list every host.
-    if (filter && !parseFilterParam(serializeFilter(filter))) {
-      toast.error("The advanced filter is too large to add another condition.");
-      return;
-    }
-    onFilter(filter);
-  }
+  const apply = useApplyFilter(onFilter);
 
   if (coverage.isError || scores.isError) {
     return (

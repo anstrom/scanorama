@@ -75,6 +75,7 @@ import { BulkActionBar } from "./hosts/bulk-bar";
 import { FilterChip } from "./hosts/filter-chip";
 import { FilterControls } from "./hosts/filter-controls";
 import { HOST_COLUMNS, SORTED_COLUMNS } from "./hosts/columns";
+import { CoverageMatrix } from "./hosts/coverage-matrix";
 import { CoveragePanel } from "./hosts/coverage-panel";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
@@ -490,11 +491,9 @@ export function HostsPage() {
               basePath="/api/v1/hosts/export"
               params={{ sort_by: sortBy, sort_order: sortOrder, ...filterParams }}
             />
-            <ColumnToggle
-              columns={HOST_COLUMNS}
-              visibility={colVis}
-              onToggle={toggleCol}
-            />
+            {!showCoverage && (
+              <ColumnToggle columns={HOST_COLUMNS} visibility={colVis} onToggle={toggleCol} />
+            )}
           </div>
         </div>
 
@@ -585,6 +584,31 @@ export function HostsPage() {
             className={tableStyles.region}
             aria-label="Hosts table"
           >
+            {showCoverage ? (
+              <CoverageMatrix
+                hosts={hosts}
+                isLoading={isLoading}
+                isError={isError}
+                filters={filterParams}
+                activeFilter={activeFilter}
+                enabled={!awaitingGroupId}
+                onFilter={handleApplyFilter}
+                sortBy={sortBy}
+                sortOrder={sortOrder}
+                onSort={handleSort}
+                canSelect={canSelect}
+                selectedIds={selectedIds}
+                pageSelected={pageSelected}
+                onToggleAll={toggleSelectAll}
+                onToggle={toggleSelect}
+                isFocused={isFocused}
+                rowProps={rowProps}
+                onOpen={(host, index) => {
+                  openHost(host);
+                  setFocusedIndex(index);
+                }}
+              />
+            ) : (
             <DataTable>
               <TableHead>
                 <Th className={tableStyles.checkCell}>
@@ -898,6 +922,7 @@ export function HostsPage() {
                   )}
                 </tbody>
             </DataTable>
+            )}
           </div>
         </TableCard>
       </div>

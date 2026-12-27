@@ -22,3 +22,18 @@ export function useHostCoverage(filters: HostListFilters, enabled = true) {
     placeholderData: keepPreviousData,
   });
 }
+
+/** Open ports, identified services and certificates of the hosts in ids (at most 100). */
+export function useHostCoverageDetails(ids: string[]) {
+  return useQuery({
+    enabled: ids.length > 0,
+    queryKey: ["hosts", "coverage-details", ids],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/hosts/coverage/details", {
+        params: { query: { ids: ids.join(",") } },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+  });
+}
