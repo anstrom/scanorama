@@ -77,9 +77,6 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 		{"profile update description", maxProfileDescLength, func(s string) error {
 			return profiles.validateProfileUpdateRequest(&ProfileRequest{Description: s})
 		}},
-		{"profile tag", maxProfileTagLength, func(s string) error {
-			return profiles.validateProfileTags([]string{s})
-		}},
 		{"schedule name", maxScheduleNameLength, func(s string) error {
 			return schedules.validateBasicScheduleFields(&ScheduleRequest{Name: s})
 		}},

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/gorilla/mux"
@@ -256,44 +255,6 @@ func TestValidateProfileRequest_SubValidators(t *testing.T) {
 		req := baseReq()
 		req.MinHostGroupSize = 10
 		req.MaxHostGroupSize = 0
-		assert.NoError(t, h.validateProfileRequest(req))
-	})
-
-	t.Run("empty tag rejected", func(t *testing.T) {
-		req := baseReq()
-		req.Tags = []string{"valid-tag", ""}
-		err := h.validateProfileRequest(req)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "tag 2 is empty")
-	})
-
-	t.Run("tag too long rejected", func(t *testing.T) {
-		req := baseReq()
-		req.Tags = []string{strings.Repeat("a", maxProfileTagLength+1)}
-		err := h.validateProfileRequest(req)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "tag 1 too long")
-	})
-
-	t.Run("valid tags accepted", func(t *testing.T) {
-		req := baseReq()
-		req.Tags = []string{"prod", "web", "external"}
-		assert.NoError(t, h.validateProfileRequest(req))
-	})
-
-	t.Run("min RTT greater than max RTT rejected when max > 0", func(t *testing.T) {
-		req := baseReq()
-		req.Timing.MinRTTTimeout = Duration(200 * 1e6) // 200ms in nanoseconds
-		req.Timing.MaxRTTTimeout = Duration(100 * 1e6) // 100ms in nanoseconds
-		err := h.validateProfileRequest(req)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "min RTT timeout cannot be greater than max RTT timeout")
-	})
-
-	t.Run("min RTT greater than max RTT allowed when max is zero", func(t *testing.T) {
-		req := baseReq()
-		req.Timing.MinRTTTimeout = Duration(200 * 1e6)
-		req.Timing.MaxRTTTimeout = Duration(0)
 		assert.NoError(t, h.validateProfileRequest(req))
 	})
 }

@@ -311,6 +311,10 @@ The API returns 400 for unknown fields in JSON request bodies.
 - **Schedules** — Omit `description`, `max_run_time` and `retry_delay`. Use `?enabled=true` or
   `?enabled=false` to filter schedules. The response includes the run counts and, when recorded,
   `last_duration` in nanoseconds.
+- **Profiles** — Omit `tags` and `default` on create and update. In responses, `default` means
+  the profile is built in. Read `scripts` for the list of scripts. The older `tags` key repeats it.
+  Only `template` belongs inside `timing`. Send `max_retries`, `host_timeout` and `scan_delay` at
+  the top level. The API rejects other nested timing fields, including RTT limits and `max_scan_delay`.
 - **Scans** — Omit `tags` and `schedule_id` on create and update. Omit `options` on create.
   On update, `targets`, `options` and `os_detection` only check for conflicts with a started
   scan. They do not change its configuration. The list and export endpoints ignore `?tag=`.

@@ -2601,8 +2601,6 @@ definitions:
     type: object
   handlers.NewProfileRequest:
     properties:
-      default:
-        type: boolean
       description:
         type: string
       host_timeout:
@@ -2659,10 +2657,6 @@ definitions:
         type: boolean
       service_detection:
         type: boolean
-      tags:
-        items:
-          type: string
-        type: array
       timing:
         $ref: '#/definitions/handlers.TimingProfile'
       udp_scan:
@@ -2740,8 +2734,6 @@ definitions:
     type: object
   handlers.ProfileRequest:
     properties:
-      default:
-        type: boolean
       description:
         type: string
       host_timeout:
@@ -2798,10 +2790,6 @@ definitions:
         type: boolean
       service_detection:
         type: boolean
-      tags:
-        items:
-          type: string
-        type: array
       timing:
         $ref: '#/definitions/handlers.TimingProfile'
       udp_scan:
@@ -2811,9 +2799,8 @@ definitions:
     properties:
       created_at:
         type: string
-      created_by:
-        type: string
       default:
+        description: Default reports whether the profile is built in. It is read-only.
         type: boolean
       description:
         type: string
@@ -2875,6 +2862,8 @@ definitions:
       service_detection:
         type: boolean
       tags:
+        description: 'Deprecated: Tags repeats Scripts for older clients. Use scripts
+          instead.'
         items:
           type: string
         type: array
@@ -3569,20 +3558,6 @@ definitions:
     type: object
   handlers.TimingProfile:
     properties:
-      host_timeout:
-        type: string
-      initial_rtt_timeout:
-        type: string
-      max_retries:
-        type: integer
-      max_rtt_timeout:
-        type: string
-      max_scan_delay:
-        type: string
-      min_rtt_timeout:
-        type: string
-      scan_delay:
-        type: string
       template:
         description: Template is the nmap timing template.
         enum:

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -62,16 +63,41 @@ func sendProfile(t *testing.T, svc ProfileServicer, method, id string, body map[
 	require.NoError(t, err)
 	path := "/api/v1/profiles"
 	if id != "" {
-		path += "/" + id
+		path += "/" + url.PathEscape(id)
 	}
 	req := httptest.NewRequest(method, path, bytes.NewReader(raw))
 	w := httptest.NewRecorder()
-	if method == http.MethodPost {
-		handler.CreateProfile(w, req)
-	} else {
-		handler.UpdateProfile(w, mux.SetURLVars(req, map[string]string{"id": id}))
-	}
+	router := mux.NewRouter()
+	router.HandleFunc("/api/v1/profiles", handler.CreateProfile).Methods(http.MethodPost)
+	router.HandleFunc("/api/v1/profiles/{id}", handler.UpdateProfile).Methods(http.MethodPut)
+	router.ServeHTTP(w, req)
 	return w
+}
+
+func TestProfileWrite_RejectsUnusedFields(t *testing.T) {
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		id := ""
+		if method == http.MethodPut {
+			id = "custom"
+		}
+		for _, key := range []string{
+			"tags", "default", "timing.min_rtt_timeout", "timing.max_rtt_timeout", "timing.initial_rtt_timeout",
+			"timing.max_retries", "timing.host_timeout", "timing.scan_delay", "timing.max_scan_delay",
+		} {
+			t.Run(method+"/"+key, func(t *testing.T) {
+				body := map[string]any{"name": "p", "scan_type": "connect"}
+				field, nested := strings.CutPrefix(key, "timing.")
+				if nested {
+					body["timing"] = map[string]any{"template": "normal", field: nil}
+				} else {
+					body[field] = nil
+				}
+				w := sendProfile(t, &mockProfileWriteServicer{}, method, id, body)
+				require.Equal(t, http.StatusBadRequest, w.Code)
+				assert.Contains(t, decodeErrorBody(t, w), `unknown field "`+field+`"`)
+			})
+		}
+	}
 }
 
 // invalidProfileFields are values both create and update must reject.
