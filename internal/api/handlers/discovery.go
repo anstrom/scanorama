@@ -70,6 +70,7 @@ type DiscoveryHandler struct {
 	logger    *slog.Logger
 	metrics   *metrics.Registry
 	engine    *discovery.Engine
+	importer  DiscoveryImporter
 	scanQueue *scanning.ScanQueue
 	runs      *DiscoveryRuns
 }
@@ -95,9 +96,13 @@ func (h *DiscoveryHandler) Runs() *DiscoveryRuns {
 
 // WithEngine sets the discovery engine used to actually execute nmap scans when
 // a job is started via the API. Without an engine, StartDiscovery only flips
-// the DB status row and no scan is performed.
+// the DB status row and no scan is performed. The engine also stores the
+// sweeps other machines send, unless WithImporter has set what does.
 func (h *DiscoveryHandler) WithEngine(e *discovery.Engine) *DiscoveryHandler {
 	h.engine = e
+	if e != nil && h.importer == nil {
+		h.importer = e
+	}
 	return h
 }
 
@@ -260,9 +265,12 @@ type DiscoveryResponse struct {
 	LastError string `json:"last_error,omitempty"`
 	// Unprivileged is true when nmap ran without raw sockets: the run sent
 	// TCP connect probes only, no ICMP or ARP, and collected no MAC addresses.
-	Unprivileged bool      `json:"unprivileged"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	Unprivileged bool `json:"unprivileged"`
+	// Remote is true when another machine ran the sweep with its own nmap
+	// and sent its report (scanorama discover --local).
+	Remote    bool      `json:"remote"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // ListDiscoveryJobs handles GET /api/v1/discovery - list discovery jobs with filtering and pagination.
@@ -829,6 +837,7 @@ func (h *DiscoveryHandler) discoveryToResponse(job *db.DiscoveryJob) DiscoveryRe
 		UpdatedAt:    job.UpdatedAt,
 		LastError:    stringValue(job.ErrorMessage),
 		Unprivileged: job.Unprivileged,
+		Remote:       job.Remote,
 	}
 
 	// Compute progress from status

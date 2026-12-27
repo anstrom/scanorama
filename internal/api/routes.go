@@ -350,6 +350,7 @@ func (s *Server) setupDiscoveryRoutes(api *mux.Router, h *apihandlers.DiscoveryH
 	api.HandleFunc("/discovery", h.ListDiscoveryJobs).Methods("GET")
 	api.HandleFunc("/discovery", h.CreateDiscoveryJob).Methods("POST")
 	api.HandleFunc("/discovery/compare", h.GetDiscoveryCompare).Methods("GET")
+	api.HandleFunc("/discovery/import", h.ImportDiscovery).Methods("POST")
 	api.HandleFunc("/discovery/"+uuidID, h.GetDiscoveryJob).Methods("GET")
 	api.HandleFunc("/discovery/"+uuidID+"/diff", h.GetDiscoveryDiff).Methods("GET")
 	api.HandleFunc("/discovery/"+uuidID+"/start", h.StartDiscovery).Methods("POST")

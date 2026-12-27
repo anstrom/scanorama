@@ -472,6 +472,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/discovery/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a remote discovery
+         * @description Store a host-discovery sweep that another machine ran with its own nmap, from nmap's XML
+         *     report (scanorama discover --local sends it). The hosts are stored as after a discovery run
+         *     by the server, with the MAC addresses and vendors nmap reported, and the finished job is
+         *     returned with remote set. Hosts of the network that did not answer are marked gone unless
+         *     the sweep was unprivileged with the ping, icmp or arp method, found no host, or was partial:
+         *     partial is set, the network has more than 10000 addresses, or the report counts fewer hosts
+         *     than the network has addresses that are not excluded.
+         *     Hosts that an enabled exclusion covers are left out. The request body, report included, may be
+         *     at most the server's api.max_request_size (10 MB unless configured).
+         *     Returns 400 when the report is not nmap XML, nmap ended it with an error, or it has hosts
+         *     outside the network, and 409 when a discovery of the network is running, the network is a
+         *     registered one with discovery disabled, or the job was stopped before its results were stored.
+         */
+        post: operations["importDiscovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/discovery/{discoveryId}": {
         parameters: {
             query?: never;
@@ -4233,6 +4264,31 @@ export interface components {
              */
             reason?: string;
         };
+        "handlers.DiscoveryImportRequest": {
+            /**
+             * @description Method is the discovery method nmap ran. tcp_connect is accepted as an
+             *     alias for tcp.
+             * @enum {string}
+             */
+            method?: "ping" | "tcp" | "arp" | "icmp";
+            /**
+             * @description Network is the network that was swept, as a CIDR.
+             * @example 10.0.5.0/24
+             */
+            network?: string;
+            /** @description NmapXML is nmap's XML report (the output of -oX). */
+            nmap_xml?: string;
+            /**
+             * @description Partial says that the sweep did not probe every address of the network
+             *     that is not excluded. Hosts it did not find are then not marked gone.
+             */
+            partial?: boolean;
+            /**
+             * @description Unprivileged says that nmap ran without raw sockets: it sent TCP connect
+             *     probes only and reported no MAC addresses.
+             */
+            unprivileged?: boolean;
+        };
         "handlers.DiscoveryRequest": {
             /**
              * @description Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
@@ -4269,6 +4325,11 @@ export interface components {
             network_id?: string;
             networks?: string[];
             progress?: number;
+            /**
+             * @description Remote is true when another machine ran the sweep with its own nmap
+             *     and sent its report (scanorama discover --local).
+             */
+            remote?: boolean;
             started_at?: string;
             /** @enum {string} */
             status?: "pending" | "running" | "completed" | "failed";
@@ -7614,6 +7675,85 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    importDiscovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What was swept, and nmap's report */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.DiscoveryImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DiscoveryResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description A discovery of the network is running, or its discovery is disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description The request body is over the server's limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Discoveries cannot be imported on this server */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
