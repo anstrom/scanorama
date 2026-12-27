@@ -1,8 +1,8 @@
 package db
 
 // A host has two times next to last_seen that say when it really answered
-// (migration 085). last_seen itself is moved by every write that concerns the
-// host, also by a scan that stores its results long after the answer.
+// (migration 085). last_seen also includes sightings without an answer,
+// such as a DNS sweep that found a PTR record.
 //
 //   - last_observed_at is the latest time one of our own probes got an answer
 //     from the host. It is only ever raised.

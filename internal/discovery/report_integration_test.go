@@ -104,6 +104,17 @@ func TestImportReport_StoresTheSweepAsARemoteDiscovery_Integration(t *testing.T)
 	_, _, mac, _ = hostRow(t, database, host(2))
 	assert.False(t, mac.Valid, "a host that showed no MAC address has none")
 
+	for _, ip := range []string{host(1), host(2)} {
+		var first, last, observed time.Time
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT first_seen, last_seen, last_observed_at FROM hosts WHERE ip_address = $1`, ip).
+			Scan(&first, &last, &observed))
+		assert.True(t, first.After(started), "the report created the inventory record")
+		assert.Equal(t, first, last, "remote discovery records the sighting at import")
+		assert.Equal(t, observed, last)
+		assert.False(t, job.CompletedAt.Before(last), "the job ends after storing the hosts")
+	}
+
 	diff, err := db.NewDiscoveryRepository(database).GetDiscoveryDiff(ctx, job.ID)
 	require.NoError(t, err)
 	assert.Len(t, diff.NewHosts, 2)
@@ -297,18 +308,50 @@ func TestImportReport_LeavesWhatTheServerLearnedSinceTheSweep_Integration(t *tes
 	assert.Equal(t, db.HostStatusUp, status)
 }
 
-// The hosts of an old sweep would be stored as seen now, so its report is refused.
+// A scan stored just before import can have probed a host before or after the
+// remote sweep began. Only the latter protects a missed host from going gone.
+func TestImportReport_MissedHostsWithDelayedScanResults(t *testing.T) {
+	database := connectIntegrationDB(t)
+	ctx := t.Context()
+	cidr, host := importNetwork(t, database)
+	discovery := db.NewDiscoveryRepository(database)
+	for _, n := range []int{1, 2} {
+		require.NoError(t, discovery.InsertDiscoveredHost(ctx,
+			&db.DiscoveredHost{IPAddress: host(n), Status: db.HostStatusUp, Method: methodARP}))
+	}
+	lastKnownBefore(t, database, cidr, time.Hour)
+	started := time.Now().Add(-10 * time.Minute).Truncate(time.Second)
+	hosts := db.NewHostRepository(database)
+	for n, at := range map[int]time.Time{1: started.Add(-time.Minute), 2: started.Add(time.Minute)} {
+		_, err := hosts.UpsertForScan(ctx, db.IPAddr{IP: net.ParseIP(host(n))}, db.HostStatusUp, "", "", at)
+		require.NoError(t, err)
+	}
+
+	_, err := NewEngine(database).ImportReport(ctx, ImportInput{
+		Network: cidr, Method: methodARP, Report: sweepXML(started, host(3)),
+	})
+	require.NoError(t, err)
+	status, _, _, _ := hostRow(t, database, host(1))
+	assert.Equal(t, db.HostStatusGone, status, "only the storage was later")
+	status, _, _, _ = hostRow(t, database, host(2))
+	assert.Equal(t, db.HostStatusUp, status, "the host answered after the sweep began")
+}
+
+// A sweep without a recent start must leave no job or host behind.
 func TestImportReport_RefusesAnOldSweepWithoutCreatingAJob_Integration(t *testing.T) {
 	database := connectIntegrationDB(t)
 	ctx := context.Background()
 	cidr, host := importNetwork(t, database)
 
-	_, err := NewEngine(database).ImportReport(ctx, ImportInput{
-		Network: cidr, Method: methodARP, Report: sweepXML(time.Now().Add(-2*time.Hour), host(1)),
-	})
-
-	require.Error(t, err)
-	assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)
+	old := sweepXML(time.Now().Add(-2*time.Hour), host(1))
+	missing := bytes.Replace(sweepXML(time.Unix(0, 0), host(1)), []byte(` start="0"`), nil, 1)
+	for _, report := range [][]byte{old, missing} {
+		_, err := NewEngine(database).ImportReport(ctx, ImportInput{
+			Network: cidr, Method: methodARP, Report: report,
+		})
+		require.Error(t, err)
+		assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)
+	}
 	var jobs, hosts int
 	require.NoError(t, database.QueryRowContext(ctx,
 		`SELECT (SELECT COUNT(*) FROM discovery_jobs WHERE network = $1::cidr),

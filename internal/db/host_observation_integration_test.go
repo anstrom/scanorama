@@ -250,24 +250,24 @@ func TestHostObservation_ScanUpsert(t *testing.T) {
 		scan                 minutes
 		want                 obsState
 	}{
-		{name: "a new host", scan: 30, want: obsState{30, none, 0}},
+		{name: "a new host", scan: 30, want: obsState{30, none, 30}},
 		{name: "a new host, no time from the scan", scan: none, want: obsState{none, 0, 0}},
 		{name: "not observed yet, the scan is older than the bound", exists: true,
-			observed: none, unobserved: 20, scan: 30, want: obsState{30, 20, 0}},
+			observed: none, unobserved: 20, scan: 30, want: obsState{30, 20, 20}},
 		{name: "not observed yet, the scan reaches the bound", exists: true,
-			observed: none, unobserved: 20, scan: 10, want: obsState{10, none, 0}},
+			observed: none, unobserved: 20, scan: 10, want: obsState{10, none, 10}},
 		{name: "not observed yet, no time from the scan", exists: true,
-			observed: none, unobserved: 20, scan: none, want: obsState{none, 20, 0}},
+			observed: none, unobserved: 20, scan: none, want: obsState{none, 20, 20}},
 		{name: "observed, a later scan", exists: true,
-			observed: 20, unobserved: none, scan: 10, want: obsState{10, none, 0}},
+			observed: 20, unobserved: none, scan: 10, want: obsState{10, none, 10}},
 		{name: "observed, a scan that started before", exists: true,
-			observed: 20, unobserved: none, scan: 90, want: obsState{20, none, 0}},
+			observed: 20, unobserved: none, scan: 90, want: obsState{20, none, 20}},
 		{name: "observed, the same scan again", exists: true,
-			observed: 20, unobserved: none, scan: 20, want: obsState{20, none, 0}},
+			observed: 20, unobserved: none, scan: 20, want: obsState{20, none, 20}},
 		{name: "observed, no time from the scan", exists: true,
-			observed: 20, unobserved: none, scan: none, want: obsState{20, none, 0}},
+			observed: 20, unobserved: none, scan: none, want: obsState{20, none, 20}},
 		{name: "observed with an older bound open, a scan between them", exists: true,
-			observed: 50, unobserved: 20, scan: 30, want: obsState{30, 20, 0}},
+			observed: 50, unobserved: 20, scan: 30, want: obsState{30, 20, 20}},
 	}
 	for _, withPTR := range []bool{false, true} {
 		for _, tc := range tests {
@@ -291,6 +291,25 @@ func TestHostObservation_ScanUpsert(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("answers before inventory creation", func(t *testing.T) {
+		f := newObsFixture(t)
+		ip := IPAddr{IP: net.ParseIP("192.0.2.1")}
+		older, newer := f.at(90), f.at(30)
+		before := f.at(0)
+		created, err := f.hosts.UpsertForScan(t.Context(), ip, HostStatusUp, "", "", older)
+		require.NoError(t, err)
+		assert.False(t, created.FirstSeen.Before(before))
+		assert.False(t, created.FirstSeen.After(f.at(0)))
+		assert.True(t, created.LastSeen.Equal(older))
+
+		for _, answer := range []time.Time{newer, older} {
+			host, err := f.hosts.UpsertForScan(t.Context(), ip, HostStatusUp, "", "", answer)
+			require.NoError(t, err)
+			assert.Equal(t, created.FirstSeen, host.FirstSeen)
+			assert.True(t, host.LastSeen.Equal(newer), "last seen %s, expected %s", host.LastSeen, newer)
+		}
+	})
 
 	t.Run("a host held by a MAC conflict", func(t *testing.T) {
 		f := newObsFixture(t)
@@ -410,7 +429,7 @@ func TestHostObservation_Merge(t *testing.T) {
 				HostStatusUp, "", "", f.at(100))
 			require.NoError(t, err)
 			f.merge(x, second)
-			assert.Equal(t, obsState{100, 60, 0}, f.state(x), order)
+			assert.Equal(t, obsState{100, 60, 60}, f.state(x), order)
 		}
 	})
 }

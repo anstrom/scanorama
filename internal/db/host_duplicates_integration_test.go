@@ -183,13 +183,25 @@ func (f *duplicateFixture) storeTiming(jobID, hostID uuid.UUID) {
 		context.Background(), jobID, hostID, 1000, 100))
 }
 
-func (f *duplicateFixture) requireSeenAfter(id, firstSeenOf uuid.UUID) {
+func (f *duplicateFixture) hostTimes(id uuid.UUID) (first, last time.Time) {
 	f.t.Helper()
 	host, err := f.hosts.GetHost(context.Background(), id)
 	require.NoError(f.t, err)
-	other, err := f.hosts.GetHost(context.Background(), firstSeenOf)
-	require.NoError(f.t, err)
-	require.True(f.t, host.LastSeen.After(other.FirstSeen), "storing a scan moves last_seen")
+	return host.FirstSeen, host.LastSeen
+}
+
+func (f *duplicateFixture) requireSeenBefore(id, firstSeenOf uuid.UUID) {
+	f.t.Helper()
+	_, last := f.hostTimes(id)
+	first, _ := f.hostTimes(firstSeenOf)
+	require.True(f.t, last.Before(first), "last seen %s, other host first seen %s", last, first)
+}
+
+func (f *duplicateFixture) requireSeenAfter(id, firstSeenOf uuid.UUID) {
+	f.t.Helper()
+	_, last := f.hostTimes(id)
+	first, _ := f.hostTimes(firstSeenOf)
+	require.True(f.t, last.After(first), "last seen %s, other host first seen %s", last, first)
 }
 
 // duplicates returns the signal kinds of each host offered for id.
@@ -531,12 +543,10 @@ func TestHostDuplicates_MACChanged(t *testing.T) {
 	assert.True(t, matches[0].IPVacated)
 
 	jobID := f.startScan(20)
-	before, err := f.hosts.GetHost(ctx, oldHost)
-	require.NoError(t, err)
+	_, before := f.hostTimes(oldHost)
 	f.storeScan(jobID, oldHost, 22)
-	after, err := f.hosts.GetHost(ctx, oldHost)
-	require.NoError(t, err)
-	assert.Equal(t, before.LastSeen, after.LastSeen, "late ports leave the former owner alone")
+	_, after := f.hostTimes(oldHost)
+	assert.Equal(t, before, after, "late ports leave the former owner alone")
 	f.assertPair(oldHost, newHost, "name")
 
 	// Nothing is read from the scan: deleting it keeps the pair on offer.
@@ -560,7 +570,7 @@ func TestHostDuplicates_MACAndAddressChanged(t *testing.T) {
 	// A scan that was running when the device changed stores the old record
 	// afterwards. The last sweep that saw it still ends its period.
 	f.storeScan(f.startScan(60), oldHost, 22)
-	f.requireSeenAfter(oldHost, newHost)
+	f.requireSeenBefore(oldHost, newHost)
 	f.assertPair(oldHost, newHost, "name")
 
 	runID := newDiscoveryRun(ctx, t, f.database)
@@ -574,9 +584,7 @@ func TestHostDuplicates_MACAndAddressChanged(t *testing.T) {
 	f.assertPair(oldHost, newHost, "name")
 }
 
-// A scan stores its results when it ends. One that was running when a device
-// changed its MAC and address moves last_seen of the old record past the first
-// sighting of the new one, but the device answered it before that.
+// A delayed scan preserves the answer time across a change of MAC and address.
 func TestHostDuplicates_ScanStoredAfterChange(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -600,7 +608,7 @@ func TestHostDuplicates_ScanStoredAfterChange(t *testing.T) {
 			if tc.timing {
 				f.storeTiming(jobID, oldHost)
 			}
-			f.requireSeenAfter(oldHost, newHost)
+			f.requireSeenBefore(oldHost, newHost)
 			f.assertPair(oldHost, newHost, "name")
 			require.NoError(t, NewScanRepository(f.database).CompleteScan(ctx, jobID))
 			f.assertPair(oldHost, newHost, "name")
@@ -654,8 +662,8 @@ func TestHostDuplicates_NotObservedYet(t *testing.T) {
 		f.assertPair(a, b, "name")
 	})
 	t.Run("an observed host written to since, and a record created in between", func(t *testing.T) {
-		// The known host was observed a day ago, and a scan that left no
-		// results moved its last_seen to now. The other record comes from a
+		// The known host was observed a day ago, and a PTR lookup
+		// moved its last_seen to now. The other record comes from a
 		// resolved MAC conflict ten minutes ago. By their observations they
 		// were never up together, but the new record has none.
 		f := newDuplicateFixture(t)
@@ -667,14 +675,12 @@ func TestHostDuplicates_NotObservedYet(t *testing.T) {
 		f.assertPair(known, created)
 
 		// Once a sweep has seen the new record, both are read by what was
-		// observed, and the write that left no results no longer counts.
+		// observed, and the PTR lookup no longer counts.
 		f.sight(dupIP2, dupMAC2)
 		f.assertPair(known, created, "name")
 	})
 	t.Run("an old record a scan from before its last sighting stores late", func(t *testing.T) {
-		// The scan started before the time the record was last recorded as
-		// seen, so its answer does not account for that time. last_seen moves
-		// past the new record's first sighting, and the pair stays hidden.
+		// Even the later unobserved sighting precedes the new record.
 		f := newDuplicateFixture(t)
 		oldHost := f.host(dupHost{ip: dupIP1, mac: dupMAC1, firstDays: 30, unobserved: true})
 		f.exec(`UPDATE hosts SET last_seen = NOW() - INTERVAL '15 minutes',
@@ -684,8 +690,8 @@ func TestHostDuplicates_NotObservedYet(t *testing.T) {
 		f.assertPair(oldHost, newHost, "name")
 
 		f.storeScan(f.startScan(20), oldHost, 22)
-		f.requireSeenAfter(oldHost, newHost)
-		f.assertPair(oldHost, newHost)
+		f.requireSeenBefore(oldHost, newHost)
+		f.assertPair(oldHost, newHost, "name")
 	})
 	t.Run("an old record a later scan stores late", func(t *testing.T) {
 		// The scan started after the record was last recorded as seen, so its
@@ -696,7 +702,7 @@ func TestHostDuplicates_NotObservedYet(t *testing.T) {
 		f.exec(`UPDATE hosts SET first_seen = NOW() - INTERVAL '10 minutes' WHERE id = $1`, newHost)
 
 		f.storeScan(f.startScan(20), oldHost, 22)
-		f.requireSeenAfter(oldHost, newHost)
+		f.requireSeenBefore(oldHost, newHost)
 		f.assertPair(oldHost, newHost, "name")
 	})
 	t.Run("a gone record written to after it lost its address", func(t *testing.T) {
@@ -743,7 +749,7 @@ func TestHostDuplicates_ScanStoredAfterStop(t *testing.T) {
 	jobID := f.startScan(20)
 	require.NoError(t, NewScanRepository(f.database).StopScan(context.Background(), jobID))
 	f.storeScan(jobID, oldHost, 22)
-	f.requireSeenAfter(oldHost, newHost)
+	f.requireSeenBefore(oldHost, newHost)
 	f.assertPair(oldHost, newHost, "name")
 }
 
@@ -778,14 +784,11 @@ func TestHostDuplicates_ScanWithoutEndStoresLate(t *testing.T) {
 
 	const twoDays = 2 * 24 * 60
 	f.storeScan(f.startScan(twoDays), oldHost, 22)
-	f.requireSeenAfter(oldHost, newHost)
+	f.requireSeenBefore(oldHost, newHost)
 	f.assertPair(oldHost, newHost, "name")
 }
 
-// #1968: a merge keeps the later last_seen of the two records, but of two port
-// rows for the same scan, port and protocol it keeps the target's. The scan
-// that stored last_seen is then found by its results for the host, not by the
-// time of one row.
+// A merge preserves the answer time even when port rows collide.
 func TestHostDuplicates_ScanStoredBeforeMerge(t *testing.T) {
 	f := newDuplicateFixture(t)
 	ctx := context.Background()
@@ -801,18 +804,12 @@ func TestHostDuplicates_ScanStoredBeforeMerge(t *testing.T) {
 	_, err := f.hosts.MergeHosts(ctx, oldHost, oldAlias)
 	require.NoError(t, err)
 
-	var seenAfterStoredRows bool
-	require.NoError(t, f.database.QueryRowContext(ctx, `
-		SELECT h.last_seen > MAX(p.scanned_at)
-		FROM hosts h JOIN port_scans p ON p.host_id = h.id
-		WHERE h.id = $1 GROUP BY h.id`, oldHost).Scan(&seenAfterStoredRows))
-	require.True(t, seenAfterStoredRows, "the merge keeps last_seen of the row it drops")
-	f.requireSeenAfter(oldHost, newHost)
+	_, last := f.hostTimes(oldHost)
+	require.True(t, last.Equal(f.scanStart(jobID)))
 	f.assertPair(oldHost, newHost, "name")
 }
 
-// #1968: storing a batch again updates its rows without moving last_seen to
-// their time, as only an inserted row does that.
+// Replaying a batch updates the ports without changing the host sighting.
 func TestHostDuplicates_ScanStoredTwice(t *testing.T) {
 	f := newDuplicateFixture(t)
 	ctx := context.Background()
@@ -837,8 +834,8 @@ func TestHostDuplicates_ScanStoredTwice(t *testing.T) {
 		SELECT h.last_seen < MIN(p.scanned_at)
 		FROM hosts h JOIN port_scans p ON p.host_id = h.id
 		WHERE h.id = $1 GROUP BY h.id`, oldHost).Scan(&rowsStoredAfterSeen))
-	require.True(t, rowsStoredAfterSeen, "the second batch moves the time of its rows")
-	f.requireSeenAfter(oldHost, newHost)
+	require.True(t, rowsStoredAfterSeen, "the port rows were stored after the answer")
+	f.requireSeenBefore(oldHost, newHost)
 	f.assertPair(oldHost, newHost, "name")
 }
 
