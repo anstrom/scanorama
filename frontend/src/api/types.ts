@@ -912,8 +912,9 @@ export interface paths {
         };
         /**
          * Get host coverage
-         * @description Counts all hosts matching the filters, how many of them lack a name, OS, device type or
-         *     MAC address, and how many fall in each knowledge score band. Takes the filters of GET /hosts.
+         * @description Counts all hosts matching the filters, how many of them lack a name, OS, device type,
+         *     MAC address, port scan or identified service, and how many fall in each knowledge score
+         *     band. Takes the filters of GET /hosts.
          */
         get: operations["getHostCoverage"];
         put?: never;
@@ -4172,8 +4173,19 @@ export interface components {
              *     {"field":"missing","cmp":"is","value":"<key>"} lists the hosts of a count.
              */
             missing?: components["schemas"]["handlers.HostMissingCounts"];
+            /**
+             * @description NotPortScanned7d counts the matching hosts not port-scanned in the last
+             *     7 days, including those never scanned. The filter
+             *     {"field":"port_scan_age_days","cmp":"gt","value":"7"} lists them.
+             */
+            not_port_scanned_7d?: number;
             /** @description Total is the number of matching hosts. */
             total?: number;
+            /**
+             * @description WithOpenPorts counts the matching hosts with an open port, the ones
+             *     missing.services is counted among.
+             */
+            with_open_ports?: number;
         };
         "handlers.HostMissingCounts": {
             /** @description DeviceType counts hosts that are unclassified or of type unknown. */
@@ -4182,6 +4194,10 @@ export interface components {
             /** @description Name counts hosts shown by their address because no usable name is known. */
             name?: number;
             os?: number;
+            /** @description Ports counts hosts that were never port-scanned. */
+            ports?: number;
+            /** @description Services counts hosts with an open port whose service is not identified. */
+            services?: number;
         };
         "handlers.HostOSRequest": {
             /**

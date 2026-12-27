@@ -12,6 +12,13 @@ type HostCoverageResponse struct {
 	// Missing counts the matching hosts that lack each kind of data. The filter
 	// {"field":"missing","cmp":"is","value":"<key>"} lists the hosts of a count.
 	Missing HostMissingCounts `json:"missing"`
+	// NotPortScanned7d counts the matching hosts not port-scanned in the last
+	// 7 days, including those never scanned. The filter
+	// {"field":"port_scan_age_days","cmp":"gt","value":"7"} lists them.
+	NotPortScanned7d int `json:"not_port_scanned_7d"`
+	// WithOpenPorts counts the matching hosts with an open port, the ones
+	// missing.services is counted among.
+	WithOpenPorts int `json:"with_open_ports"`
 	// KnowledgeScore counts the matching hosts in each score band; the upper
 	// bound belongs to the next band, except 100.
 	KnowledgeScore KnowledgeScoreDistribution `json:"knowledge_score"`
@@ -27,13 +34,18 @@ type HostMissingCounts struct {
 	// DeviceType counts hosts that are unclassified or of type unknown.
 	DeviceType int `json:"device_type"`
 	MAC        int `json:"mac"`
+	// Ports counts hosts that were never port-scanned.
+	Ports int `json:"ports"`
+	// Services counts hosts with an open port whose service is not identified.
+	Services int `json:"services"`
 }
 
 // GetHostCoverage handles GET /api/v1/hosts/coverage.
 //
 //	@Summary	Get host coverage
-//	@Description	Counts all hosts matching the filters, how many of them lack a name, OS, device type or
-//	@Description	MAC address, and how many fall in each knowledge score band. Takes the filters of GET /hosts.
+//	@Description	Counts all hosts matching the filters, how many of them lack a name, OS, device type,
+//	@Description	MAC address, port scan or identified service, and how many fall in each knowledge score
+//	@Description	band. Takes the filters of GET /hosts.
 //	@Tags	Hosts
 //	@Produce	json
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
@@ -69,7 +81,10 @@ func (h *HostHandler) GetHostCoverage(w http.ResponseWriter, r *http.Request) {
 		Total: c.Total,
 		Missing: HostMissingCounts{
 			Name: c.MissingName, OS: c.MissingOS, DeviceType: c.MissingDeviceType, MAC: c.MissingMAC,
+			Ports: c.MissingPorts, Services: c.MissingServices,
 		},
+		NotPortScanned7d: c.NotPortScannedRecently,
+		WithOpenPorts:    c.WithOpenPorts,
 		KnowledgeScore: KnowledgeScoreDistribution{
 			Band0to25: c.Score.Band0to25, Band25to50: c.Score.Band25to50,
 			Band50to75: c.Score.Band50to75, Band75to100: c.Score.Band75to100,

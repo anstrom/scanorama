@@ -17,6 +17,8 @@ func TestFilterExpr_Missing(t *testing.T) {
 		"os":          "COALESCE(NULLIF(h.os_family, ''), 'Unknown') = 'Unknown'",
 		"device_type": "COALESCE(h.device_type, 'unknown') = 'unknown'",
 		"mac":         "h.mac_address IS NULL",
+		"ports":       "h.last_port_scan_at IS NULL",
+		"services":    missingServicesSQL,
 		"name":        "FALSE", // until WithNameless
 	} {
 		expr, err := ParseFilterExpr([]byte(`{"field":"missing","cmp":"is","value":"` + value + `"}`))
@@ -37,6 +39,27 @@ func TestFilterExpr_MissingRejected(t *testing.T) {
 		`{"field":"missing","cmp":"is","value":"vendor"}`:     `unknown missing value "vendor"`,
 		`{"field":"missing","cmp":"contains","value":"name"}`: "use is or is_not",
 		`{"field":"missing","value":"name"}`:                  "use is or is_not",
+	} {
+		_, err := ParseFilterExpr([]byte(data))
+		assert.ErrorContains(t, err, want)
+	}
+}
+
+func TestFilterExpr_PortScanAge(t *testing.T) {
+	const older = "(h.last_port_scan_at IS NULL OR h.last_port_scan_at < NOW() - make_interval(days => $2::int))"
+	for cmp, want := range map[string]string{"gt": older, "lt": "NOT " + older} {
+		expr, err := ParseFilterExpr([]byte(`{"field":"port_scan_age_days","cmp":"` + cmp + `","value":"7"}`))
+		require.NoError(t, err)
+		sql, args, err := TranslateFilterExpr(expr, 2)
+		require.NoError(t, err)
+		assert.Equal(t, want, sql)
+		assert.Equal(t, []any{7}, args)
+	}
+	for data, want := range map[string]string{
+		`{"field":"port_scan_age_days","cmp":"is","value":"7"}`:     "use gt or lt",
+		`{"field":"port_scan_age_days","cmp":"gt","value":"0"}`:     "a number of days",
+		`{"field":"port_scan_age_days","cmp":"gt","value":"36501"}`: "a number of days",
+		`{"field":"port_scan_age_days","cmp":"gt","value":"week"}`:  "a number of days",
 	} {
 		_, err := ParseFilterExpr([]byte(data))
 		assert.ErrorContains(t, err, want)
@@ -78,13 +101,15 @@ func TestFilterExpr_WithNameless(t *testing.T) {
 	assert.NotContains(t, sql, "FALSE")
 }
 
-var coverageColumns = []string{"total", "os", "type", "mac", "avg", "b0", "b25", "b50", "b75"}
+var coverageColumns = []string{
+	"total", "os", "type", "mac", "ports", "services", "stale", "open", "avg", "b0", "b25", "b50", "b75",
+}
 
 func TestHostCoverage(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectQuery(`SELECT COUNT\(\*\).+FROM hosts h WHERE h.status = \$1 AND \(h.mac_address IS NULL\)$`).
 		WithArgs("up").
-		WillReturnRows(sqlmock.NewRows(coverageColumns).AddRow(120, 30, 40, 120, 41.5, 50, 40, 20, 10))
+		WillReturnRows(sqlmock.NewRows(coverageColumns).AddRow(120, 30, 40, 120, 5, 6, 7, 80, 41.5, 50, 40, 20, 10))
 
 	got, err := NewHostRepository(database).HostCoverage(context.Background(), &HostFilters{
 		Status: "up", Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: "mac"},
@@ -92,6 +117,7 @@ func TestHostCoverage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &HostCoverage{
 		Total: 120, MissingOS: 30, MissingDeviceType: 40, MissingMAC: 120,
+		MissingPorts: 5, MissingServices: 6, NotPortScannedRecently: 7, WithOpenPorts: 80,
 		Score: KnowledgeScoreStats{Average: 41.5, Band0to25: 50, Band25to50: 40, Band50to75: 20, Band75to100: 10},
 	}, got)
 	require.NoError(t, mock.ExpectationsWereMet())

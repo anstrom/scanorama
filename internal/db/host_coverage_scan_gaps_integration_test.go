@@ -1,0 +1,93 @@
+//go:build integration
+
+package db
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestHostCoverage_ScanAndServiceGaps checks the port-scan and service counts
+// against hosts with each kind of history, and against their filters.
+func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	repo := NewHostRepository(f.db)
+
+	scanned := func(ip string, age time.Duration) uuid.UUID {
+		id := f.host(ip)
+		require.NoError(t, repo.RecordPortScan(f.ctx, id, time.Now().Add(-age), 100))
+		return id
+	}
+	day := 24 * time.Hour
+	job := f.job("completed", 2, "earlier")
+	later := f.job("completed", 1, "later")
+	port := func(job, host uuid.UUID, number int, protocol, state, product string) {
+		f.exec(`
+			INSERT INTO port_scans (job_id, host_id, port, protocol, state, service_name, service_product, scanned_at)
+			SELECT id, $2, $3, $4, $5, 'from-table', NULLIF($6, ''), started_at FROM scan_jobs WHERE id = $1`,
+			job, host, number, protocol, state, product)
+	}
+	banner := func(host uuid.UUID, number int, guessed bool) {
+		f.exec(`INSERT INTO port_banners (host_id, port, service, service_guessed) VALUES ($1, $2, 'http', $3)`,
+			host, number, guessed)
+	}
+
+	f.host("198.18.57.1") // never port-scanned
+	scanned("198.18.57.2", 10*day)
+
+	product := scanned("198.18.57.3", 0)
+	port(job, product, 22, "tcp", "open", "OpenSSH")
+
+	guessed := scanned("198.18.57.4", 0)
+	port(job, guessed, 80, "tcp", "open", "")
+	banner(guessed, 80, true)
+
+	bannered := scanned("198.18.57.5", 0)
+	port(job, bannered, 80, "tcp", "open", "")
+	banner(bannered, 80, false)
+
+	snmp := scanned("198.18.57.6", 0)
+	port(job, snmp, 161, "udp", "open", "")
+	f.exec(`INSERT INTO host_snmp_data (host_id) VALUES ($1)`, snmp)
+
+	closedSince := scanned("198.18.57.7", 0)
+	port(job, closedSince, 80, "tcp", "open", "")
+	port(later, closedSince, 80, "tcp", "closed", "")
+
+	retained := scanned("198.18.57.8", 0)
+	f.exec(`INSERT INTO retained_port_states (host_id, port, protocol, id, state, scanned_at)
+		VALUES ($1, 8080, 'tcp', gen_random_uuid(), 'open', NOW())`, retained)
+
+	partly := scanned("198.18.57.9", 0)
+	port(job, partly, 22, "tcp", "open", "OpenSSH")
+	port(job, partly, 9000, "tcp", "open", "")
+
+	c, err := repo.HostCoverage(f.ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 9, c.Total)
+
+	for _, tt := range []struct {
+		name        string
+		expr        FilterExpr
+		count, want int
+	}{
+		{"never scanned", FilterExpr{Field: "missing", Cmp: "is", Value: "ports"}, c.MissingPorts, 1},
+		{"ever scanned", FilterExpr{Field: "missing", Cmp: "is_not", Value: "ports"}, c.Total - c.MissingPorts, 8},
+		{"unidentified", FilterExpr{Field: "missing", Cmp: "is", Value: "services"}, c.MissingServices, 3},
+		{"not in 7 days", FilterExpr{Field: "port_scan_age_days", Cmp: "gt", Value: "7"}, c.NotPortScannedRecently, 2},
+		{"in 7 days", FilterExpr{Field: "port_scan_age_days", Cmp: "lt", Value: "7"}, c.Total - c.NotPortScannedRecently, 7},
+		{"not in 30 days", FilterExpr{Field: "port_scan_age_days", Cmp: "gt", Value: "30"}, 1, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.count)
+			_, total, err := repo.ListHosts(f.ctx, &HostFilters{Expr: &tt.expr}, 0, 1)
+			require.NoError(t, err)
+			assert.EqualValues(t, tt.want, total)
+		})
+	}
+	assert.Equal(t, 6, c.WithOpenPorts)
+}
