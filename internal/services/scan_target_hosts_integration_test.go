@@ -82,8 +82,8 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 	// With real nmap, verify which hosts reached enrichment and let it finish
 	// before removing the test hosts and closing the database.
 	enriched := make(chan []uuid.UUID, 1)
-	real := os.Getenv(nmapexec.RealNmapEnv) == "1"
-	if real {
+	useRealNmap := os.Getenv(nmapexec.RealNmapEnv) == "1"
+	if useRealNmap {
 		scanning.SetPostScanHook(func(source *db.DB, hosts []uuid.UUID) {
 			if source == database {
 				enriched <- hosts
@@ -96,7 +96,7 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 		})
 	}
 	require.NoError(t, mixedJob.Execute(ctx))
-	if real {
+	if useRealNmap {
 		select {
 		case hosts := <-enriched:
 			require.ElementsMatch(t, []uuid.UUID{held, plain, cidr}, hosts)
@@ -114,7 +114,9 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 		require.Contains(t, target.Reason, "selected host")
 	}
 	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-		return nil, nil, &nmapexec.NoTargetsError{Skipped: nmapexec.SkippedTargets([]string{`Failed to resolve "missing.invalid".`})}
+		return nil, nil, &nmapexec.NoTargetsError{
+			Skipped: nmapexec.SkippedTargets([]string{`Failed to resolve "missing.invalid".`}),
+		}
 	})
 	var noTargets *nmapexec.NoTargetsError
 	require.ErrorAs(t, d.buildJob(rejected).Execute(ctx), &noTargets)
