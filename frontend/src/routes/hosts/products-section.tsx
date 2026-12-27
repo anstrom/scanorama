@@ -469,7 +469,7 @@ export function ProductsSection({ hostId, host }: ProductsProps) {
 
 function HostProducts({ hostId, host }: ProductsProps) {
   const { data, isLoading, isError } = useHostIdentities(hostId);
-  const { data: catalog } = useIdentityCatalog();
+  const { data: catalog } = useIdentityCatalog(!!(data?.current.length || data?.findings.length));
   const canAdd = useCan("POST", `/hosts/${hostId}/identities/manual`);
   const canSetDevice = useCan("PUT", `/hosts/${hostId}/product`);
   const summary = host?.products?.find((p) => p.kind === "device");
