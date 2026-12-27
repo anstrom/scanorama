@@ -4741,7 +4741,6 @@ export interface components {
             usable?: boolean;
         };
         "handlers.NewProfileRequest": {
-            default?: boolean;
             description?: string;
             host_timeout?: string;
             max_host_group_size?: number;
@@ -4765,7 +4764,6 @@ export interface components {
             scan_type?: "connect" | "syn" | "ack" | "aggressive" | "comprehensive";
             script_scan?: boolean;
             service_detection?: boolean;
-            tags?: string[];
             timing?: components["schemas"]["handlers.TimingProfile"];
             udp_scan?: boolean;
         };
@@ -4808,7 +4806,6 @@ export interface components {
             total_pages?: number;
         };
         "handlers.ProfileRequest": {
-            default?: boolean;
             description?: string;
             host_timeout?: string;
             max_host_group_size?: number;
@@ -4832,13 +4829,12 @@ export interface components {
             scan_type?: "connect" | "syn" | "ack" | "aggressive" | "comprehensive";
             script_scan?: boolean;
             service_detection?: boolean;
-            tags?: string[];
             timing?: components["schemas"]["handlers.TimingProfile"];
             udp_scan?: boolean;
         };
         "handlers.ProfileResponse": {
             created_at?: string;
-            created_by?: string;
+            /** @description Default reports whether the profile is built in. It is read-only. */
             default?: boolean;
             description?: string;
             host_timeout?: number;
@@ -4866,6 +4862,7 @@ export interface components {
             /** @description Scripts are the NSE scripts the profile runs. */
             scripts?: string[];
             service_detection?: boolean;
+            /** @description Deprecated: Tags repeats Scripts for older clients. Use scripts instead. */
             tags?: string[];
             timing?: components["schemas"]["handlers.TimingProfile"];
             udp_scan?: boolean;
@@ -5247,13 +5244,6 @@ export interface components {
             tags?: string[];
         };
         "handlers.TimingProfile": {
-            host_timeout?: string;
-            initial_rtt_timeout?: string;
-            max_retries?: number;
-            max_rtt_timeout?: string;
-            max_scan_delay?: string;
-            min_rtt_timeout?: string;
-            scan_delay?: string;
             /**
              * @description Template is the nmap timing template.
              * @enum {string}

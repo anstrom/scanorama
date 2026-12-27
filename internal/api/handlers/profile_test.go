@@ -277,7 +277,6 @@ func TestProfileHandler_RequestToDBProfile(t *testing.T) {
 		MinHostGroupSize: 10,
 		MaxHostGroupSize: 100,
 		Options:          map[string]string{"version-intensity": "9"},
-		Tags:             []string{"comprehensive", "slow"},
 	}
 
 	result := handler.requestToCreateProfile(request)
@@ -307,7 +306,6 @@ func TestProfileHandler_RequestToDBProfile(t *testing.T) {
 	assert.Equal(t, request.MaxRatePPS, options["max_rate_pps"])
 	assert.Equal(t, request.MaxHostGroupSize, options["max_host_group_size"])
 	assert.Equal(t, request.MinHostGroupSize, options["min_host_group_size"])
-	assert.Equal(t, request.Default, options["default"])
 }
 
 func TestProfileHandler_ProfileToResponse(t *testing.T) {
@@ -737,7 +735,6 @@ func TestProfileHandler_EdgeCases(t *testing.T) {
 			MinHostGroupSize: 5,
 			MaxHostGroupSize: 50,
 			Options:          map[string]string{"version-intensity": "9", "script-timeout": "30"},
-			Tags:             []string{"comprehensive", "production"},
 		}
 		err := handler.validateProfileRequest(req)
 		assert.NoError(t, err)
@@ -764,7 +761,6 @@ func TestProfileHandler_RequestValidation_Comprehensive(t *testing.T) {
 			MinHostGroupSize: 1,
 			MaxHostGroupSize: 1000,
 			Options:          map[string]string{"key1": "value1", "key2": "value2"},
-			Tags:             []string{"tag1", "tag2", "tag3"},
 		}
 
 		err := handler.validateProfileRequest(req)
@@ -813,7 +809,6 @@ func BenchmarkProfileHandler_ValidateProfileRequest(b *testing.B) {
 		MinHostGroupSize: 10,
 		MaxHostGroupSize: 100,
 		Options:          map[string]string{"version-intensity": "9"},
-		Tags:             []string{"benchmark", "test"},
 	}
 
 	b.ResetTimer()
@@ -1019,7 +1014,6 @@ func TestProfileHandler_CreateProfile_Integration(t *testing.T) {
 		},
 		ServiceDetection: true,
 		OSDetection:      false,
-		Tags:             []string{"integration", "test"},
 	}
 
 	body, err := json.Marshal(profileRequest)
@@ -1112,14 +1106,7 @@ func TestProfileHandler_CreateProfile_WithComplexOptions_Integration(t *testing.
 		ScanType:    "syn",
 		Ports:       "1-65535",
 		Timing: TimingProfile{
-			Template:          "aggressive",
-			MinRTTTimeout:     NewDuration(100 * time.Millisecond),
-			MaxRTTTimeout:     NewDuration(1 * time.Second),
-			InitialRTTTimeout: NewDuration(500 * time.Millisecond),
-			MaxRetries:        3,
-			HostTimeout:       NewDuration(30 * time.Minute),
-			ScanDelay:         NewDuration(0),
-			MaxScanDelay:      NewDuration(0),
+			Template: "aggressive",
 		},
 		ServiceDetection: true,
 		OSDetection:      true,
@@ -1131,8 +1118,6 @@ func TestProfileHandler_CreateProfile_WithComplexOptions_Integration(t *testing.
 		MaxRatePPS:       1000,
 		MaxHostGroupSize: 100,
 		MinHostGroupSize: 10,
-		Tags:             []string{"aggressive", "full-scan"},
-		Default:          false,
 	}
 
 	body, err := json.Marshal(profileRequest)

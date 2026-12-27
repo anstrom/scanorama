@@ -71,7 +71,6 @@ const (
 	maxProfileScanDelay   = 60 * time.Second
 	maxProfileRetries     = 10
 	maxProfileRatePPS     = 10000
-	maxProfileTagLength   = 50
 
 	scanTypeComprehensive = "comprehensive"
 	scanTypeAggressive    = "aggressive"
@@ -132,8 +131,6 @@ type ProfileRequest struct {
 	MaxRatePPS       int               `json:"max_rate_pps,omitempty"`
 	MaxHostGroupSize int               `json:"max_host_group_size,omitempty"`
 	MinHostGroupSize int               `json:"min_host_group_size,omitempty"`
-	Tags             []string          `json:"tags,omitempty"`
-	Default          bool              `json:"default"`
 	// OSFamily makes automatic scans use this profile for hosts of these families.
 	OSFamily []string `json:"os_family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
 }
@@ -141,14 +138,7 @@ type ProfileRequest struct {
 // TimingProfile represents timing configuration for scans.
 type TimingProfile struct {
 	// Template is the nmap timing template.
-	Template          string   `json:"template,omitempty" enums:"paranoid,sneaky,polite,normal,aggressive,insane"`
-	MinRTTTimeout     Duration `json:"min_rtt_timeout,omitempty"`
-	MaxRTTTimeout     Duration `json:"max_rtt_timeout,omitempty"`
-	InitialRTTTimeout Duration `json:"initial_rtt_timeout,omitempty"`
-	MaxRetries        int      `json:"max_retries,omitempty"`
-	HostTimeout       Duration `json:"host_timeout,omitempty"`
-	ScanDelay         Duration `json:"scan_delay,omitempty"`
-	MaxScanDelay      Duration `json:"max_scan_delay,omitempty"`
+	Template string `json:"template,omitempty" enums:"paranoid,sneaky,polite,normal,aggressive,insane"`
 }
 
 // ProfileResponse represents a profile response.
@@ -170,20 +160,21 @@ type ProfileResponse struct {
 	MaxRatePPS       int               `json:"max_rate_pps,omitempty"`
 	MaxHostGroupSize int               `json:"max_host_group_size,omitempty"`
 	MinHostGroupSize int               `json:"min_host_group_size,omitempty"`
-	Tags             []string          `json:"tags,omitempty"`
+	// Deprecated: Tags repeats Scripts for older clients. Use scripts instead.
+	Tags []string `json:"tags,omitempty"`
 	// OSFamily and OSPattern say which hosts the profile suits; empty means any.
 	OSFamily  []string `json:"os_family"`
 	OSPattern []string `json:"os_pattern,omitempty"`
 	// Priority orders profiles that match the same host; higher wins.
 	Priority int `json:"priority"`
 	// Scripts are the NSE scripts the profile runs.
-	Scripts    []string   `json:"scripts"`
+	Scripts []string `json:"scripts"`
+	// Default reports whether the profile is built in. It is read-only.
 	Default    bool       `json:"default"`
 	UsageCount int        `json:"usage_count"`
 	LastUsed   *time.Time `json:"last_used,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
-	CreatedBy  string     `json:"created_by,omitempty"`
 }
 
 // ListProfiles handles GET /api/v1/profiles - list all profiles with pagination.
@@ -653,7 +644,7 @@ func canonicalOSFamilies(families []string) []string {
 }
 
 // validateProfileSettings checks the fields that create and update validate
-// alike: ports, timing, rate limits, host group sizes and tags. Empty ports
+// alike: ports, timing, rate limits and host group sizes. Empty ports
 // are allowed and run nmap's default port set.
 func (h *ProfileHandler) validateProfileSettings(req *ProfileRequest) error {
 	if req.Ports != "" {
@@ -673,10 +664,7 @@ func (h *ProfileHandler) validateProfileSettings(req *ProfileRequest) error {
 	if err := h.validateProfileRateLimiting(req); err != nil {
 		return err
 	}
-	if err := h.validateHostGroupSizes(req); err != nil {
-		return err
-	}
-	return h.validateProfileTags(req.Tags)
+	return h.validateHostGroupSizes(req)
 }
 
 // validateNewProfileName checks the name of a profile that is created or
@@ -748,19 +736,6 @@ func (h *ProfileHandler) validateProfileTimeouts(req *ProfileRequest) error {
 	if scanDelay > maxProfileScanDelay {
 		return fmt.Errorf("scan delay too large (max %s)", maxProfileScanDelay)
 	}
-
-	// Validate timing profile durations
-	if req.Timing.MinRTTTimeout.ToDuration() < 0 {
-		return fmt.Errorf("min RTT timeout cannot be negative")
-	}
-	if req.Timing.MaxRTTTimeout.ToDuration() < 0 {
-		return fmt.Errorf("max RTT timeout cannot be negative")
-	}
-	minRTT := req.Timing.MinRTTTimeout.ToDuration()
-	maxRTT := req.Timing.MaxRTTTimeout.ToDuration()
-	if minRTT > maxRTT && maxRTT > 0 {
-		return fmt.Errorf("min RTT timeout cannot be greater than max RTT timeout")
-	}
 	return nil
 }
 
@@ -789,18 +764,6 @@ func (h *ProfileHandler) validateHostGroupSizes(req *ProfileRequest) error {
 	}
 	if req.MinHostGroupSize > req.MaxHostGroupSize && req.MaxHostGroupSize > 0 {
 		return errMinAboveMaxHostGroup
-	}
-	return nil
-}
-
-func (h *ProfileHandler) validateProfileTags(tags []string) error {
-	for i, tag := range tags {
-		if tag == "" {
-			return fmt.Errorf("tag %d is empty", i+1)
-		}
-		if utf8.RuneCountInString(tag) > maxProfileTagLength {
-			return fmt.Errorf("tag %d too long (max %d characters)", i+1, maxProfileTagLength)
-		}
 	}
 	return nil
 }
@@ -841,7 +804,6 @@ func buildProfileOptions(req *ProfileRequest) map[string]interface{} {
 	options["max_rate_pps"] = req.MaxRatePPS
 	options["max_host_group_size"] = req.MaxHostGroupSize
 	options["min_host_group_size"] = req.MinHostGroupSize
-	options["default"] = req.Default
 	return options
 }
 
@@ -859,7 +821,7 @@ var errMinAboveMaxHostGroup = stderrors.New("min host group size cannot be great
 var profileOptionKeys = []string{
 	"service_detection", "os_detection", "script_scan", "udp_scan",
 	"max_retries", "host_timeout", "scan_delay", "max_rate_pps",
-	optMaxHostGroupSize, optMinHostGroupSize, "default",
+	optMaxHostGroupSize, optMinHostGroupSize,
 }
 
 // buildProfileUpdateOptions returns the options an update changes: the
@@ -1038,8 +1000,7 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 	response.MinHostGroupSize = storedInt(parsedOptions[optMinHostGroupSize])
 	response.MaxHostGroupSize = storedInt(parsedOptions[optMaxHostGroupSize])
 
-	// Convert scripts array to tags (as placeholder)
-	response.Tags = []string(profile.Scripts)
+	response.Tags = response.Scripts
 
 	response.UsageCount = profile.UsageCount
 	response.LastUsed = profile.LastUsed

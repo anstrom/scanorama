@@ -15353,9 +15353,6 @@ const docTemplate = `{
                 "name"
             ],
             "properties": {
-                "default": {
-                    "type": "boolean"
-                },
                 "description": {
                     "type": "string"
                 },
@@ -15427,12 +15424,6 @@ const docTemplate = `{
                 },
                 "service_detection": {
                     "type": "boolean"
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
                 },
                 "timing": {
                     "$ref": "#/definitions/handlers.TimingProfile"
@@ -15548,9 +15539,6 @@ const docTemplate = `{
         "handlers.ProfileRequest": {
             "type": "object",
             "properties": {
-                "default": {
-                    "type": "boolean"
-                },
                 "description": {
                     "type": "string"
                 },
@@ -15623,12 +15611,6 @@ const docTemplate = `{
                 "service_detection": {
                     "type": "boolean"
                 },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
                 "timing": {
                     "$ref": "#/definitions/handlers.TimingProfile"
                 },
@@ -15643,10 +15625,8 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
-                "created_by": {
-                    "type": "string"
-                },
                 "default": {
+                    "description": "Default reports whether the profile is built in. It is read-only.",
                     "type": "boolean"
                 },
                 "description": {
@@ -15733,6 +15713,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "tags": {
+                    "description": "Deprecated: Tags repeats Scripts for older clients. Use scripts instead.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -16665,27 +16646,6 @@ const docTemplate = `{
         "handlers.TimingProfile": {
             "type": "object",
             "properties": {
-                "host_timeout": {
-                    "type": "string"
-                },
-                "initial_rtt_timeout": {
-                    "type": "string"
-                },
-                "max_retries": {
-                    "type": "integer"
-                },
-                "max_rtt_timeout": {
-                    "type": "string"
-                },
-                "max_scan_delay": {
-                    "type": "string"
-                },
-                "min_rtt_timeout": {
-                    "type": "string"
-                },
-                "scan_delay": {
-                    "type": "string"
-                },
                 "template": {
                     "description": "Template is the nmap timing template.",
                     "type": "string",

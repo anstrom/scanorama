@@ -148,6 +148,8 @@ func TestResponseFields(t *testing.T) {
 		{"ScheduleResponse", []string{"enabled", "network_name", "run_count", "success_count", "error_count",
 			"last_error", "last_duration"},
 			[]string{"description", "max_run_time", "retry_delay", "avg_duration", "created_by"}},
+		{"ProfileResponse", []string{"usage_count", "last_used", "max_host_group_size", "min_host_group_size",
+			"default", "scripts"}, []string{"created_by"}},
 		{"ScanResponse", []string{"schedule_id", "nmap_version"}, []string{"created_by", "tags"}},
 		{"ScanResult", []string{"hostname", "service"}, []string{"version", "banner"}},
 	} {
