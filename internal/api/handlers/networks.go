@@ -28,7 +28,7 @@ type NetworkHandler struct {
 	discoveryStore DiscoveryStore
 	engine         *discovery.Engine
 	scanQueue      *scanning.ScanQueue
-	runs           *DiscoveryRuns
+	runs           *discovery.Runs
 	hostService    HostServicer
 	scanService    ScanServicer
 }
@@ -40,7 +40,7 @@ func NewNetworkHandler(
 	return &NetworkHandler{
 		BaseHandler: NewBaseHandler(logger, metricsRegistry),
 		service:     service,
-		runs:        NewDiscoveryRuns(),
+		runs:        &discovery.Runs{},
 	}
 }
 
@@ -54,7 +54,7 @@ func (h *NetworkHandler) WithDiscovery(store DiscoveryStore, engine *discovery.E
 
 // WithDiscoveryRuns shares the DiscoveryHandler's run registry, so
 // POST /discovery/{id}/stop can cancel a run started from a network.
-func (h *NetworkHandler) WithDiscoveryRuns(runs *DiscoveryRuns) *NetworkHandler {
+func (h *NetworkHandler) WithDiscoveryRuns(runs *discovery.Runs) *NetworkHandler {
 	h.runs = runs
 	return h
 }
@@ -1075,7 +1075,7 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 
 	// If an engine is wired up, run the actual nmap scan in the background.
 	if h.engine != nil {
-		ctx, cancel, done := h.runs.start(job.ID)
+		ctx, done := h.runs.Register(job.ID)
 		djob := &discoveryJob{
 			id:        job.ID.String(),
 			jobID:     job.ID,
@@ -1089,7 +1089,6 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 		}
 
 		if err := h.submitDiscoveryJob(r.Context(), djob); err != nil {
-			cancel()
 			done()
 			h.logger.Error("Failed to submit network discovery job to queue",
 				"request_id", requestID, "job_id", job.ID, "error", err)

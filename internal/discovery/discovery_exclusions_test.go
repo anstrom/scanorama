@@ -132,7 +132,7 @@ func TestRunDiscovery_KeepsExcludedHostsFromGoingGone(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`INSERT INTO discovery_jobs`).WillReturnResult(sqlmock.NewResult(1, 1))
 
-	engine.runDiscovery(context.Background(), job, &Config{Method: methodPing})
+	engine.runDiscovery(engine.runs.start(context.Background(), job.ID), job, &Config{Method: methodPing})
 
 	assert.Equal(t, db.DiscoveryJobStatusCompleted, job.Status)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -197,7 +197,7 @@ func TestDiscoveryRun_JobNoLongerRunning(t *testing.T) {
 			Method: methodPing, Status: db.DiscoveryJobStatusRunning,
 		}
 
-		engine.runDiscovery(context.Background(), job, &Config{Method: methodPing})
+		engine.runDiscovery(engine.runs.start(context.Background(), job.ID), job, &Config{Method: methodPing})
 
 		call := obs.waitFinished(t)
 		assert.ErrorIs(t, call.err, ErrJobNotRunning)

@@ -80,6 +80,7 @@ var ErrJobNotRunning = stderrors.New("discovery job is no longer running")
 // Engine handles network discovery operations.
 type Engine struct {
 	db              *db.DB
+	runs            Runs
 	concurrency     int
 	timeout         time.Duration
 	dnsResolver     *internaldns.Resolver
@@ -201,8 +202,11 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 		UpdatedAt: now,
 	}
 
-	// Save initial job state
+	// Both scheduled discoveries and discover-before-scan runs come through
+	// here. Register before the running row becomes visible to StopDiscovery.
+	run := e.runs.start(ctx, job.ID)
 	if err := e.saveDiscoveryJob(ctx, job); err != nil {
+		run.finish()
 		return nil, fmt.Errorf("failed to save discovery job: %w", err)
 	}
 
@@ -213,7 +217,7 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 	// Start discovery in background. It updates its own copy of the job, so
 	// the caller can read the returned one while the discovery runs.
 	running := *job
-	go e.runDiscovery(ctx, &running, config)
+	go e.runDiscovery(run, &running, config)
 
 	return job, nil
 }
@@ -314,6 +318,9 @@ func (e *Engine) recordResults(
 		// hosts, and the gateway's ARP table. It may not reach the segment the
 		// sweep ran in, and where the same range is in use near it, its probes
 		// would reach other devices.
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	dispatchPostDiscoveryHook(e.db, newIPs)
@@ -593,7 +600,8 @@ func (e *Engine) nmapScan(
 }
 
 // runDiscovery executes the actual discovery process using nmap.
-func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config *Config) {
+func (e *Engine) runDiscovery(run *run, job *db.DiscoveryJob, config *Config) {
+	ctx := run.ctx
 	var runErr error
 	defer func() {
 		if runErr != nil {
@@ -604,6 +612,11 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		// restore a deleted one.
 		if !stderrors.Is(runErr, ErrJobNotRunning) {
 			e.finalizeDiscoveryJob(ctx, job)
+		}
+		if run.finish() {
+			runErr = errStoppedByUser
+			msg := runErr.Error()
+			job.Status, job.ErrorMessage = db.DiscoveryJobStatusFailed, &msg
 		}
 		if e.observer != nil {
 			e.observer.DiscoveryFinished(job, runErr)
@@ -636,11 +649,12 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		return // no targets — finalizeDiscoveryJob will set status to Completed
 	}
 
-	job.HostsResponsive = len(found.hosts)
-	job.HostsDiscovered = len(found.hosts)
-	e.recordResults(ctx, job.Network.IPNet, config.Method, found, job.ID)
-
-	slog.Info("discovery completed", "hosts_discovered", job.HostsDiscovered)
+	run.record(func() {
+		job.HostsResponsive = len(found.hosts)
+		job.HostsDiscovered = len(found.hosts)
+		e.recordResults(ctx, job.Network.IPNet, config.Method, found, job.ID)
+		slog.Info("discovery completed", "hosts_discovered", job.HostsDiscovered)
+	})
 }
 
 // logRunError logs why a background run did not complete.
@@ -1124,6 +1138,9 @@ const ouiBaseBits = 24
 func (e *Engine) classifyDiscoveredHosts(ctx context.Context, results []Result) {
 	repo := db.NewHostRepository(e.db)
 	for i := range results {
+		if context.Cause(ctx) == errStoppedByUser {
+			return
+		}
 		if results[i].Vendor == "" {
 			continue
 		}
@@ -1161,6 +1178,16 @@ func responseTimeMS(d time.Duration) int {
 	return max(1, int(d.Milliseconds()))
 }
 
+func sweepIPsWithoutMAC(results []Result) []string {
+	ips := make([]string, 0)
+	for i := range results {
+		if results[i].IPAddress != nil && normalizeSweepMAC(results[i].MACAddress) == "" {
+			ips = append(ips, results[i].IPAddress.String())
+		}
+	}
+	return ips
+}
+
 // saveDiscoveredHostsInNetwork persists discovery results for a swept subnet,
 // computing sweep-wide MAC counts once so proxy-ARP/shared MACs never trigger
 // automatic DHCP host moves, and returns IPs of genuinely new hosts.
@@ -1172,12 +1199,7 @@ func (e *Engine) saveDiscoveredHostsInNetwork(
 	}
 
 	macCounts := countSweepMACs(results)
-	ambiguousIPs := make([]string, 0)
-	for i := range results {
-		if results[i].IPAddress != nil && normalizeSweepMAC(results[i].MACAddress) == "" {
-			ambiguousIPs = append(ambiguousIPs, results[i].IPAddress.String())
-		}
-	}
+	ambiguousIPs := sweepIPsWithoutMAC(results)
 
 	var saveErrors []string
 	var newIPs []net.IP
@@ -1188,6 +1210,9 @@ func (e *Engine) saveDiscoveredHostsInNetwork(
 	repo := db.NewDiscoveryRepository(e.db)
 
 	for i := range results {
+		if context.Cause(ctx) == errStoppedByUser {
+			return newIPs, ctx.Err()
+		}
 		result := results[i]
 		host := &db.DiscoveredHost{
 			IPAddress:      result.IPAddress.String(),
@@ -1261,6 +1286,9 @@ func reconcileDisplacedSightings(
 	conflictedByIP map[string]conflictedSighting,
 ) (newIPs []net.IP, vacatedIDs []uuid.UUID, errs []string) {
 	for _, oldIP := range movedFromIPs {
+		if context.Cause(ctx) == errStoppedByUser {
+			break
+		}
 		sighting, ok := conflictedByIP[oldIP]
 		if !ok {
 			continue

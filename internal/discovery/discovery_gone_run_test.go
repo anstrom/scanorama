@@ -99,7 +99,7 @@ func TestRunDiscovery_MarksMissingHostsGone(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(discoverJobInsert).WillReturnResult(sqlmock.NewResult(1, 1))
 
-	engine.runDiscovery(context.Background(), job, &Config{Method: methodPing})
+	engine.runDiscovery(engine.runs.start(context.Background(), job.ID), job, &Config{Method: methodPing})
 
 	assert.Equal(t, db.DiscoveryJobStatusCompleted, job.Status)
 	assert.Equal(t, 1, job.HostsDiscovered)

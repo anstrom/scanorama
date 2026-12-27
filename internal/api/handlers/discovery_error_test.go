@@ -145,8 +145,7 @@ func TestDiscoveryHandler_StopDiscovery_EndsRowBeforeCancelling(t *testing.T) {
 		defer ctrl.Finish()
 
 		jobID := uuid.New()
-		runCtx, cancel, done := h.runs.start(jobID)
-		defer cancel()
+		runCtx, done := h.runs.Register(jobID)
 		defer done()
 
 		store.EXPECT().
@@ -161,7 +160,7 @@ func TestDiscoveryHandler_StopDiscovery_EndsRowBeforeCancelling(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, w.Code)
 		assert.ErrorIs(t, runCtx.Err(), context.Canceled)
-		assert.False(t, h.runs.running(jobID), "a stopped run is unregistered")
+		assert.False(t, h.runs.Running(jobID), "a stopped run is unregistered")
 	})
 
 	t.Run("keeps the run when the row cannot be stopped", func(t *testing.T) {
@@ -169,8 +168,7 @@ func TestDiscoveryHandler_StopDiscovery_EndsRowBeforeCancelling(t *testing.T) {
 		defer ctrl.Finish()
 
 		jobID := uuid.New()
-		runCtx, cancel, done := h.runs.start(jobID)
-		defer cancel()
+		runCtx, done := h.runs.Register(jobID)
 		defer done()
 
 		store.EXPECT().

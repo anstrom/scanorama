@@ -196,6 +196,11 @@ func TestDiscover_DBFailure_ReturnsError(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, job)
 	assert.Contains(t, err.Error(), "failed to save discovery job")
+	engine.runs.active.Range(func(id, _ any) bool {
+		t.Errorf("failed insert leaked run %v", id)
+		return true
+	})
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestDiscover_SingleHostNetwork_Accepted(t *testing.T) {
