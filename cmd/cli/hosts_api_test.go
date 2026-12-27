@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -315,4 +316,24 @@ func TestDisplayHosts_SummaryCountsEachStatus(t *testing.T) {
 	out.Reset()
 	displayHosts(&out, hosts[:1], now)
 	assert.Contains(t, out.String(), "Summary: 1 up, 0 down\n")
+}
+
+func TestHostsOSFlag(t *testing.T) {
+	old := hostsOSFamily
+	t.Cleanup(func() { hostsOSFamily = old })
+	families := []string{"Linux", "Windows", "macOS", "iOS", "Android", "BSD", "Embedded", "Other", "unknown"}
+	for _, family := range families {
+		hostsOSFamily = family
+		filters, err := buildHostsFilters()
+		require.NoError(t, err)
+		api, client := newFakeHostsAPI(t, hostRecord{}, hostRecord{})
+		api.pageSize = 1
+		_, err = fetchHosts(client, filters)
+		require.NoError(t, err)
+		require.Len(t, api.queries, 2)
+		for _, query := range api.queries {
+			assert.Contains(t, query, "os="+strings.ToLower(family))
+		}
+		assert.Contains(t, hostsCmd.Flags().Lookup("os").Usage, strings.ToLower(family))
+	}
 }

@@ -285,6 +285,9 @@ func fetchScanResults(client *APIClient, scanID string) (*apiScanResults, error)
 		if err != nil {
 			return nil, err
 		}
+		if err := requireFields(resp, "results", "total_hosts", "open_ports"); err != nil {
+			return nil, err
+		}
 		var body apiScanResults
 		if err := decodeBody(resp, &body); err != nil {
 			return nil, err
@@ -344,17 +347,12 @@ func fetchProfiles(client *APIClient) ([]apiProfile, error) {
 		if err != nil {
 			return nil, err
 		}
-		var body struct {
-			Data       []apiProfile `json:"data"`
-			Pagination struct {
-				TotalPages int `json:"total_pages"`
-			} `json:"pagination"`
-		}
-		if err := decodeBody(resp, &body); err != nil {
+		items, totalPages, err := decodePage[apiProfile](resp)
+		if err != nil {
 			return nil, err
 		}
-		profiles = append(profiles, body.Data...)
-		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+		profiles = append(profiles, items...)
+		if page >= totalPages || len(items) == 0 {
 			return profiles, nil
 		}
 	}

@@ -442,27 +442,22 @@ func fetchGroupMembers(client *APIClient, groupID string) ([]groupMember, error)
 		if err != nil {
 			return nil, err
 		}
-		var body struct {
-			Data       []groupMember `json:"data"`
-			Pagination struct {
-				TotalPages int `json:"total_pages"`
-			} `json:"pagination"`
-		}
-		if err := decodeBody(resp, &body); err != nil {
+		items, totalPages, err := decodePage[groupMember](resp)
+		if err != nil {
 			return nil, err
 		}
 		listed := len(members)
-		for i := range body.Data {
-			if !seen[body.Data[i].ID] {
-				seen[body.Data[i].ID] = true
-				members = append(members, body.Data[i])
+		for i := range items {
+			if !seen[items[i].ID] {
+				seen[items[i].ID] = true
+				members = append(members, items[i])
 			}
 		}
-		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+		if page >= totalPages || len(items) == 0 {
 			return members, nil
 		}
 		if page == 1 {
-			firstTotalPages = body.Pagination.TotalPages
+			firstTotalPages = totalPages
 		}
 		if len(members) == listed {
 			repeatPages++

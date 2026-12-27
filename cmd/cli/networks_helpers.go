@@ -87,17 +87,12 @@ func fetchNetworks(client *APIClient, showInactive bool, nameFilter string) ([]a
 		if err != nil {
 			return nil, err
 		}
-		var body struct {
-			Data       []apiNetwork `json:"data"`
-			Pagination struct {
-				TotalPages int `json:"total_pages"`
-			} `json:"pagination"`
-		}
-		if err := decodeBody(resp, &body); err != nil {
+		items, totalPages, err := decodePage[apiNetwork](resp)
+		if err != nil {
 			return nil, err
 		}
-		networks = append(networks, body.Data...)
-		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+		networks = append(networks, items...)
+		if page >= totalPages || len(items) == 0 {
 			return networks, nil
 		}
 	}
