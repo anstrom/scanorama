@@ -834,7 +834,6 @@ func TestScanHandler_RequestToDBScan_Unit(t *testing.T) {
 	handler := NewScanHandler(nil, logger, nil)
 
 	profileID := "linux-server"
-	scheduleID := uuid.New()
 
 	req := &ScanRequest{
 		Name:        "Test Scan",
@@ -843,9 +842,6 @@ func TestScanHandler_RequestToDBScan_Unit(t *testing.T) {
 		ScanType:    "connect",
 		Ports:       "22,80,443",
 		ProfileID:   &profileID,
-		ScheduleID:  &scheduleID,
-		Options:     map[string]string{"speed": "fast"},
-		Tags:        []string{"production", "critical"},
 	}
 
 	result := handler.requestToCreateScan(req)
@@ -1100,15 +1096,20 @@ func TestScanHandler_ListScans_WithComplexFilters(t *testing.T) {
 	}
 }
 
-// TestScanRequest_ScheduleIDIsUUID checks that a client can send back the
-// schedule_id a scan response gave it.
-func TestScanRequest_ScheduleIDIsUUID(t *testing.T) {
-	scheduleID := uuid.New()
-	body := fmt.Sprintf(`{"name":"Echo","targets":["10.0.0.1"],"schedule_id":%q}`, scheduleID)
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/scans", strings.NewReader(body))
-
-	var req ScanRequest
-	require.NoError(t, parseJSON(r, &req))
-	require.NotNil(t, req.ScheduleID)
-	assert.Equal(t, scheduleID, *req.ScheduleID)
+func TestRejectUnusedRequestFields(t *testing.T) {
+	for _, tt := range []struct {
+		dest  any
+		field string
+	}{
+		{&HostRequest{}, "description"}, {&HostRequest{}, "metadata"},
+		{&HostUpdateRequest{}, "description"}, {&HostUpdateRequest{}, "metadata"},
+		{&ScheduleRequest{}, "description"},
+		{&ScanRequest{}, "schedule_id"}, {&ScanRequest{}, "options"}, {&ScanRequest{}, "tags"},
+		{&ScanUpdateRequest{}, "tags"}, {&ScanUpdateRequest{}, "schedule_id"},
+		{&ScanUpdateRequest{}, "target_host_ids"}, {&ScanUpdateRequest{}, "exclude_slow"},
+	} {
+		body := fmt.Sprintf(`{%q:null}`, tt.field)
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		require.ErrorContains(t, parseJSON(r, tt.dest), tt.field)
+	}
 }

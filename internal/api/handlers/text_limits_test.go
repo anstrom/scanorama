@@ -46,9 +46,6 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 		{"host hostname", maxHostnameLength, func(s string) error {
 			return hosts.validateHostRequest(&HostRequest{IP: ip, Hostname: s})
 		}},
-		{"host description", maxHostDescriptionLength, func(s string) error {
-			return hosts.validateHostRequest(&HostRequest{IP: ip, Description: s})
-		}},
 		{"host OS", maxOSInfoLength, func(s string) error {
 			return hosts.validateHostRequest(&HostRequest{IP: ip, OS: s})
 		}},
@@ -86,9 +83,6 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 		{"schedule name", maxScheduleNameLength, func(s string) error {
 			return schedules.validateBasicScheduleFields(&ScheduleRequest{Name: s})
 		}},
-		{"schedule description", maxScheduleDescLength, func(s string) error {
-			return schedules.validateBasicScheduleFields(&ScheduleRequest{Name: "s", Description: s})
-		}},
 		{"smart scan schedule name", maxScheduleNameLength, func(s string) error {
 			return schedules.validateSmartScanScheduleRequest(
 				&SmartScanScheduleRequest{Name: s, CronExpr: cron})
@@ -121,7 +115,7 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 				&ScanRequest{Name: s, Targets: []string{ip}, ScanType: "connect", Ports: "22"})
 		}},
 		{"scan update name", services.MaxScanNameLength, func(s string) error {
-			return validateScanUpdateRequest(&ScanRequest{Name: s})
+			return validateScanUpdateRequest(&ScanUpdateRequest{Name: s})
 		}},
 	}
 

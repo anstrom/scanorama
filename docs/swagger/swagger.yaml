@@ -1775,6 +1775,7 @@ definitions:
         type: boolean
       device_type:
         enum:
+        - automatic
         - router
         - switch
         - access_point
@@ -1798,12 +1799,15 @@ definitions:
         - voip
         - unknown
         type: string
+        x-nullable: true
       reason:
         description: |-
           Reason says why the type was chosen; it is kept with the manual type
           and returned as device_type_reason. Only with a device type.
         maxLength: 500
         type: string
+    required:
+    - device_type
     type: object
   handlers.DiscoveryRequest:
     properties:
@@ -2108,8 +2112,6 @@ definitions:
           Active controls scanning (ignore_scanning = !active). Omitted or null
           means active: a created host is scanned unless the client opts out.
         type: boolean
-      description:
-        type: string
       hostname:
         description: |-
           Hostname sets the hostname, with surrounding whitespace removed; a string
@@ -2117,10 +2119,6 @@ definitions:
         type: string
       ip_address:
         type: string
-      metadata:
-        additionalProperties:
-          type: string
-        type: object
       os:
         description: |-
           OS is the OS family. Known names are normalized as scan results are
@@ -2445,8 +2443,6 @@ definitions:
       active:
         description: Active toggles scanning (ignore_scanning = !active).
         type: boolean
-      description:
-        type: string
       exclude_scheduled_scans:
         description: ExcludeScheduledScans skips scheduled scans and scheduled Smart
           scans only.
@@ -2464,19 +2460,13 @@ definitions:
           without a visible character clears it, as an empty one does.
         type: string
       ip_address:
-        description: |-
-          Accepted for compatibility with clients that send the full HostRequest
-          shape; hosts have no stored description (notes replace it) and the IP
-          is immutable.
+        description: Accepted for compatibility with clients sending HostRequest.
+          The IP is immutable.
         type: string
       is_vip:
         description: IsVIP marks a floating address whose backing MAC may change during
           failover.
         type: boolean
-      metadata:
-        additionalProperties:
-          type: string
-        type: object
       notes:
         description: Notes sets the free-form host notes; an empty string clears them.
         maxLength: 10000
@@ -2976,14 +2966,10 @@ definitions:
         description: ExcludeSlow omits known slow targets for this scan only, on creation.
         type: boolean
       name:
-        description: Name and Targets are required on create; an update may omit them.
+        description: Name and Targets are required on create.
         maxLength: 255
         minLength: 1
         type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
       os_detection:
         type: boolean
       ports:
@@ -2999,12 +2985,6 @@ definitions:
         - aggressive
         - comprehensive
         type: string
-      schedule_id:
-        type: string
-      tags:
-        items:
-          type: string
-        type: array
       target_host_ids:
         additionalProperties:
           type: string
@@ -3017,6 +2997,9 @@ definitions:
           type: string
         minItems: 1
         type: array
+    required:
+    - name
+    - targets
     type: object
   handlers.ScanResponse:
     properties:
@@ -3196,6 +3179,37 @@ definitions:
       total_ports:
         type: integer
     type: object
+  handlers.ScanUpdateRequest:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      os_detection:
+        type: boolean
+      ports:
+        type: string
+      profile_id:
+        type: string
+      scan_type:
+        enum:
+        - connect
+        - syn
+        - ack
+        - udp
+        - aggressive
+        - comprehensive
+        type: string
+      targets:
+        description: Only checked for conflicts, never stored by an update.
+        items:
+          type: string
+        type: array
+    type: object
   handlers.ScheduleNextRunResponse:
     properties:
       next_run:
@@ -3224,8 +3238,6 @@ definitions:
   handlers.ScheduleRequest:
     properties:
       cron_expr:
-        type: string
-      description:
         type: string
       detect_os:
         type: boolean
@@ -7202,7 +7214,7 @@ paths:
         type: string
       - default: last_seen
         description: Sort column; display_name sorts by the name shown, hosts without
-          one last; hostname by the stored hostname; an unknown column sorts by last_seen;
+          one last; hostname by the stored hostname; an unknown column returns 400;
           last_port_scan counts a host never scanned as the oldest
         enum:
         - id
@@ -7835,7 +7847,7 @@ paths:
         Set a manual device type, which automatic classification never overwrites.
         Pass "confirm": true with the inferred type to confirm it instead: classification then
         keeps it too, and device_type_source is "confirmed".
-        Pass {"device_type": null} to clear either and re-run classification.
+        Set device_type to null or "automatic" to clear the override and re-run classification.
       operationId: setHostDeviceType
       parameters:
       - description: Host UUID
@@ -9008,7 +9020,7 @@ paths:
         type: string
       - default: last_seen
         description: Sort column; display_name sorts by the name shown, hosts without
-          one last; hostname by the stored hostname; an unknown column sorts by last_seen;
+          one last; hostname by the stored hostname; an unknown column returns 400;
           last_port_scan counts a host never scanned as the oldest
         enum:
         - id
@@ -10865,7 +10877,7 @@ paths:
         name: scan
         required: true
         schema:
-          $ref: '#/definitions/handlers.ScanRequest'
+          $ref: '#/definitions/handlers.ScanUpdateRequest'
       produces:
       - application/json
       responses:

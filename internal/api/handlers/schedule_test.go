@@ -55,16 +55,14 @@ func TestScheduleHandler_validateBasicScheduleFields(t *testing.T) {
 		{
 			name: "valid basic fields",
 			request: &ScheduleRequest{
-				Name:        "test-schedule",
-				Description: "test description",
+				Name: "test-schedule",
 			},
 			expectError: false,
 		},
 		{
 			name: "empty name",
 			request: &ScheduleRequest{
-				Name:        "",
-				Description: "test description",
+				Name: "",
 			},
 			expectError: true,
 			errorMsg:    "schedule name is required",
@@ -72,26 +70,15 @@ func TestScheduleHandler_validateBasicScheduleFields(t *testing.T) {
 		{
 			name: "name too long",
 			request: &ScheduleRequest{
-				Name:        string(make([]byte, maxScheduleNameLength+1)),
-				Description: "test description",
+				Name: string(make([]byte, maxScheduleNameLength+1)),
 			},
 			expectError: true,
 			errorMsg:    "schedule name too long",
 		},
 		{
-			name: "description too long",
-			request: &ScheduleRequest{
-				Name:        "test-schedule",
-				Description: string(make([]byte, maxScheduleDescLength+1)),
-			},
-			expectError: true,
-			errorMsg:    "description too long",
-		},
-		{
 			name: "maximum valid length fields",
 			request: &ScheduleRequest{
-				Name:        string(make([]byte, maxScheduleNameLength)),
-				Description: string(make([]byte, maxScheduleDescLength)),
+				Name: string(make([]byte, maxScheduleNameLength)),
 			},
 			expectError: false,
 		},
@@ -557,7 +544,6 @@ func TestScheduleHandler_validateScheduleRequest(t *testing.T) {
 			name: "valid complete request",
 			request: &ScheduleRequest{
 				Name:         "test-schedule",
-				Description:  "test description",
 				CronExpr:     "0 * * * *",
 				Type:         "scan",
 				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
@@ -750,7 +736,6 @@ func TestScheduleHandler_requestToDBSchedule(t *testing.T) {
 
 	req := &ScheduleRequest{
 		Name:         "test-schedule",
-		Description:  "test description",
 		CronExpr:     "0 * * * *",
 		Type:         "scan",
 		NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
@@ -1169,7 +1154,6 @@ func TestScheduleHandler_CreateSmartScanSchedule(t *testing.T) {
 func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 	req := &ScheduleRequest{
 		Name:         "test-schedule",
-		Description:  "test description",
 		CronExpr:     "0 * * * *",
 		Type:         "scan",
 		NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
@@ -1192,7 +1176,6 @@ func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, req.Name, decoded.Name)
-	assert.Equal(t, req.Description, decoded.Description)
 	assert.Equal(t, req.CronExpr, decoded.CronExpr)
 	assert.Equal(t, req.Type, decoded.Type)
 	assert.Equal(t, req.NetworkID, decoded.NetworkID)

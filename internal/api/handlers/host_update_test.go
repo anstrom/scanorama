@@ -198,7 +198,7 @@ func TestHostHandler_UpdateHost_TrimsOS(t *testing.T) {
 }
 
 func TestHostHandler_UpdateHost_NoUpdatableFields(t *testing.T) {
-	for _, body := range []string{`{}`, `{"description":"notes"}`, `{"hostname":null}`, `{"notes":null}`,
+	for _, body := range []string{`{}`, `{"hostname":null}`, `{"notes":null}`,
 		`{"os":"","os_version":""}`, `{"os":"  "}`, `{"os_version":" \u00a0\t"}`} {
 		t.Run(body, func(t *testing.T) {
 			w := putHost(t, &captureUpdateHostServicer{}, body)

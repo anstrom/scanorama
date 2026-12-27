@@ -284,6 +284,14 @@ type DiscoveryResponse struct {
 //	@Router	/discovery [get]
 //	@ID	listDiscoveryJobs
 func (h *DiscoveryHandler) ListDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
+	switch status := r.URL.Query().Get("status"); status {
+	case "", db.DiscoveryJobStatusPending, db.DiscoveryJobStatusRunning,
+		db.DiscoveryJobStatusCompleted, db.DiscoveryJobStatusFailed:
+	default:
+		writeError(w, r, http.StatusBadRequest,
+			fmt.Errorf("unknown status %q: must be one of pending, running, completed, failed", status))
+		return
+	}
 	if err := validateBoolParam(r, "unresolved"); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return

@@ -761,3 +761,11 @@ func TestDiscoveryJobToResponse_NetworkIDAndCompletedAtKeys(t *testing.T) {
 	assert.NotContains(t, running, "network_id")
 	assert.NotContains(t, running, "completed_at")
 }
+
+func TestDiscoveryListRejectsUnknownStatus(t *testing.T) {
+	w := httptest.NewRecorder()
+	h := &DiscoveryHandler{}
+	h.ListDiscoveryJobs(w, httptest.NewRequest(http.MethodGet, "/discovery?status=bogus", nil))
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "status")
+}

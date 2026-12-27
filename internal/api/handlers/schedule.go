@@ -25,7 +25,6 @@ import (
 // Schedule validation constants.
 const (
 	maxScheduleNameLength  = 255
-	maxScheduleDescLength  = 1000
 	maxScheduleTagLength   = 50
 	maxScheduleRetries     = 10
 	scheduleStatusActive   = "active"
@@ -77,7 +76,6 @@ func NewScheduleHandler(
 // ScheduleRequest represents a schedule creation/update request.
 type ScheduleRequest struct {
 	Name         string            `json:"name" validate:"required,min=1,max=255"`
-	Description  string            `json:"description,omitempty"`
 	CronExpr     string            `json:"cron_expr" validate:"required"`
 	Type         string            `json:"type" validate:"required,oneof=scan discovery"`
 	NetworkID    uuid.UUID         `json:"network_id" validate:"required"`
@@ -828,9 +826,6 @@ func (h *ScheduleHandler) validateBasicScheduleFields(req *ScheduleRequest) erro
 	}
 	if utf8.RuneCountInString(req.Name) > maxScheduleNameLength {
 		return fmt.Errorf("schedule name too long (max %d characters)", maxScheduleNameLength)
-	}
-	if utf8.RuneCountInString(req.Description) > maxScheduleDescLength {
-		return fmt.Errorf("description too long (max %d characters)", maxScheduleDescLength)
 	}
 	return nil
 }

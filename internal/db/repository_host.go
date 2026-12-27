@@ -663,6 +663,12 @@ var validHostSortColumns = map[string]string{
 	"scan_ms_per_port":        "timing.ms_per_port",
 }
 
+// ValidHostSortColumn accepts the default (empty) and display_name, which uses a separate query.
+func ValidHostSortColumn(column string) bool {
+	_, ok := validHostSortColumns[column]
+	return ok || column == "" || column == SortHostsByDisplayName
+}
+
 func hostOrderClause(sortBy, sortOrder string) string {
 	column, ok := validHostSortColumns[sortBy]
 	if !ok {

@@ -147,16 +147,6 @@ func TestHostHandler_ValidateHostRequest(t *testing.T) {
 			errorMsg:    "hostname too long",
 		},
 		{
-			name: "description too long",
-			request: &HostRequest{
-				IP:          "192.168.1.1",
-				Hostname:    "test-host",
-				Description: strings.Repeat("a", 1001),
-			},
-			expectError: true,
-			errorMsg:    "description too long",
-		},
-		{
 			name: "valid IPv6",
 			request: &HostRequest{
 				IP:       "2001:db8::1",
@@ -169,15 +159,6 @@ func TestHostHandler_ValidateHostRequest(t *testing.T) {
 			request: &HostRequest{
 				IP:       "192.168.1.1",
 				Hostname: strings.Repeat("a", 255),
-			},
-			expectError: false,
-		},
-		{
-			name: "maximum valid description length",
-			request: &HostRequest{
-				IP:          "192.168.1.1",
-				Hostname:    "test-host",
-				Description: strings.Repeat("a", 1000),
 			},
 			expectError: false,
 		},
@@ -313,13 +294,11 @@ func TestHostHandler_RequestToDBHost(t *testing.T) {
 	handler := NewHostHandler(nilHostServicer{}, logger, metrics.NewRegistry())
 
 	request := &HostRequest{
-		IP:          "192.168.1.100",
-		Hostname:    "test-server",
-		Description: "Test server description",
-		OS:          "linux",
-		OSVersion:   "20.04",
-		Tags:        []string{"production", "web"},
-		Metadata:    map[string]string{"env": "test"},
+		IP:        "192.168.1.100",
+		Hostname:  "test-server",
+		OS:        "linux",
+		OSVersion: "20.04",
+		Tags:      []string{"production", "web"},
 	}
 
 	result := handler.requestToCreateHost(request)
@@ -553,12 +532,11 @@ func TestHostHandler_RequestValidation_Comprehensive(t *testing.T) {
 
 	t.Run("maximum valid host request", func(t *testing.T) {
 		req := &HostRequest{
-			IP:          "192.168.1.200",
-			Hostname:    strings.Repeat("a", 255),  // max length
-			Description: strings.Repeat("b", 1000), // max length
-			OS:          "linux",
-			OSVersion:   "22.04",
-			Tags:        []string{"tag1", "tag2", "tag3"},
+			IP:        "192.168.1.200",
+			Hostname:  strings.Repeat("a", 255), // max length
+			OS:        "linux",
+			OSVersion: "22.04",
+			Tags:      []string{"tag1", "tag2", "tag3"},
 		}
 
 		err := handler.validateHostRequest(req)
@@ -568,21 +546,14 @@ func TestHostHandler_RequestValidation_Comprehensive(t *testing.T) {
 	t.Run("boundary conditions", func(t *testing.T) {
 		// Test exactly at the boundary
 		req := &HostRequest{
-			IP:          "10.0.0.1",
-			Hostname:    strings.Repeat("a", 255),  // exactly max length
-			Description: strings.Repeat("b", 1000), // exactly max length
+			IP:       "10.0.0.1",
+			Hostname: strings.Repeat("a", 255), // exactly max length
 		}
 		err := handler.validateHostRequest(req)
 		assert.NoError(t, err)
 
 		// Test just over the boundary
 		req.Hostname = strings.Repeat("a", 256) // one over max length
-		err = handler.validateHostRequest(req)
-		assert.Error(t, err)
-
-		// Reset hostname and test description boundary
-		req.Hostname = "valid-host"
-		req.Description = strings.Repeat("b", 1001) // one over max length
 		err = handler.validateHostRequest(req)
 		assert.Error(t, err)
 	})
@@ -593,12 +564,11 @@ func BenchmarkHostHandler_ValidateHostRequest(b *testing.B) {
 	handler := NewHostHandler(nilHostServicer{}, logger, metrics.NewRegistry())
 
 	request := &HostRequest{
-		IP:          "192.168.1.100",
-		Hostname:    "benchmark-host",
-		Description: "Benchmark host description",
-		OS:          "linux",
-		OSVersion:   "20.04",
-		Tags:        []string{"benchmark", "test"},
+		IP:        "192.168.1.100",
+		Hostname:  "benchmark-host",
+		OS:        "linux",
+		OSVersion: "20.04",
+		Tags:      []string{"benchmark", "test"},
 	}
 
 	b.ResetTimer()
@@ -743,11 +713,10 @@ func TestHostHandler_CreateHost_Integration(t *testing.T) {
 
 	hostName := generateUniqueHostname()
 	hostRequest := HostRequest{
-		IP:          "192.168.1.150",
-		Hostname:    hostName,
-		Description: "Integration test host",
-		OS:          "linux",
-		OSVersion:   "Ubuntu 20.04",
+		IP:        "192.168.1.150",
+		Hostname:  hostName,
+		OS:        "linux",
+		OSVersion: "Ubuntu 20.04",
 	}
 
 	body, err := json.Marshal(hostRequest)
@@ -828,10 +797,9 @@ func TestHostHandler_UpdateHost_Integration(t *testing.T) {
 
 	// Update the host
 	updateRequest := HostRequest{
-		IP:          "192.168.1.210",
-		Hostname:    hostName + "_updated",
-		Description: "Updated description",
-		OS:          "linux",
+		IP:       "192.168.1.210",
+		Hostname: hostName + "_updated",
+		OS:       "linux",
 	}
 
 	body, err := json.Marshal(updateRequest)

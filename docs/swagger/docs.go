@@ -3461,7 +3461,7 @@ const docTemplate = `{
                         ],
                         "type": "string",
                         "default": "last_seen",
-                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest",
+                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column returns 400; last_port_scan counts a host never scanned as the oldest",
                         "name": "sort_by",
                         "in": "query"
                     },
@@ -4542,7 +4542,7 @@ const docTemplate = `{
                         ],
                         "type": "string",
                         "default": "last_seen",
-                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest",
+                        "description": "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column returns 400; last_port_scan counts a host never scanned as the oldest",
                         "name": "sort_by",
                         "in": "query"
                     },
@@ -5418,7 +5418,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Set a manual device type, which automatic classification never overwrites.\nPass \"confirm\": true with the inferred type to confirm it instead: classification then\nkeeps it too, and device_type_source is \"confirmed\".\nPass {\"device_type\": null} to clear either and re-run classification.",
+                "description": "Set a manual device type, which automatic classification never overwrites.\nPass \"confirm\": true with the inferred type to confirm it instead: classification then\nkeeps it too, and device_type_source is \"confirmed\".\nSet device_type to null or \"automatic\" to clear the override and re-run classification.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9133,7 +9133,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.ScanRequest"
+                            "$ref": "#/definitions/handlers.ScanUpdateRequest"
                         }
                     }
                 ],
@@ -14228,6 +14228,9 @@ const docTemplate = `{
         },
         "handlers.DeviceTypeRequest": {
             "type": "object",
+            "required": [
+                "device_type"
+            ],
             "properties": {
                 "confirm": {
                     "description": "Confirm marks the inferred type as confirmed by the user, instead of\nsetting one. Send it with the device_type the user saw; a 409 means\nthe classifier has changed it since. Not with a reason.",
@@ -14236,6 +14239,7 @@ const docTemplate = `{
                 "device_type": {
                     "type": "string",
                     "enum": [
+                        "automatic",
                         "router",
                         "switch",
                         "access_point",
@@ -14258,7 +14262,8 @@ const docTemplate = `{
                         "game_console",
                         "voip",
                         "unknown"
-                    ]
+                    ],
+                    "x-nullable": true
                 },
                 "reason": {
                     "description": "Reason says why the type was chosen; it is kept with the manual type\nand returned as device_type_reason. Only with a device type.",
@@ -14642,21 +14647,12 @@ const docTemplate = `{
                     "description": "Active controls scanning (ignore_scanning = !active). Omitted or null\nmeans active: a created host is scanned unless the client opts out.",
                     "type": "boolean"
                 },
-                "description": {
-                    "type": "string"
-                },
                 "hostname": {
                     "description": "Hostname sets the hostname, with surrounding whitespace removed; a string\nwithout a visible character is ignored, as an empty one is.",
                     "type": "string"
                 },
                 "ip_address": {
                     "type": "string"
-                },
-                "metadata": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
                 },
                 "os": {
                     "description": "OS is the OS family. Known names are normalized as scan results are\n(\"FreeBSD\" → \"BSD\", \"Mac OS X\" → \"macOS\"); others are refused.\nAn OS given here is a manual override, which scans keep.\nSurrounding whitespace is removed from os and os_version, and an empty\nstring is ignored.",
@@ -15029,9 +15025,6 @@ const docTemplate = `{
                     "description": "Active toggles scanning (ignore_scanning = !active).",
                     "type": "boolean"
                 },
-                "description": {
-                    "type": "string"
-                },
                 "exclude_scheduled_scans": {
                     "description": "ExcludeScheduledScans skips scheduled scans and scheduled Smart scans only.",
                     "type": "boolean"
@@ -15045,18 +15038,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ip_address": {
-                    "description": "Accepted for compatibility with clients that send the full HostRequest\nshape; hosts have no stored description (notes replace it) and the IP\nis immutable.",
+                    "description": "Accepted for compatibility with clients sending HostRequest. The IP is immutable.",
                     "type": "string"
                 },
                 "is_vip": {
                     "description": "IsVIP marks a floating address whose backing MAC may change during failover.",
                     "type": "boolean"
-                },
-                "metadata": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
                 },
                 "notes": {
                     "description": "Notes sets the free-form host notes; an empty string clears them.",
@@ -15736,6 +15723,10 @@ const docTemplate = `{
         },
         "handlers.ScanRequest": {
             "type": "object",
+            "required": [
+                "name",
+                "targets"
+            ],
             "properties": {
                 "description": {
                     "type": "string"
@@ -15745,16 +15736,10 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "name": {
-                    "description": "Name and Targets are required on create; an update may omit them.",
+                    "description": "Name and Targets are required on create.",
                     "type": "string",
                     "maxLength": 255,
                     "minLength": 1
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
                 },
                 "os_detection": {
                     "type": "boolean"
@@ -15775,15 +15760,6 @@ const docTemplate = `{
                         "aggressive",
                         "comprehensive"
                     ]
-                },
-                "schedule_id": {
-                    "type": "string"
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
                 },
                 "target_host_ids": {
                     "description": "TargetHostIDs maps selected target IPs to host IDs on creation. The worker\nskips an IP if that host no longer holds it when the scan starts.",
@@ -16036,6 +16012,50 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ScanUpdateRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "os_detection": {
+                    "type": "boolean"
+                },
+                "ports": {
+                    "type": "string"
+                },
+                "profile_id": {
+                    "type": "string"
+                },
+                "scan_type": {
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "udp",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                },
+                "targets": {
+                    "description": "Only checked for conflicts, never stored by an update.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.ScheduleNextRunResponse": {
             "type": "object",
             "properties": {
@@ -16082,9 +16102,6 @@ const docTemplate = `{
             ],
             "properties": {
                 "cron_expr": {
-                    "type": "string"
-                },
-                "description": {
                     "type": "string"
                 },
                 "detect_os": {
