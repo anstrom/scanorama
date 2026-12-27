@@ -164,7 +164,8 @@ var purgeHostStatements = []struct{ name, query string }{
 		`SELECT job_id, scanned_at, id FROM port_scans WHERE host_id = $1 AND job_id = ANY($2::uuid[])`,
 		`SELECT s.job_id, j.completed_at, s.duration_ms, s.port_count
 		FROM host_scan_timings s JOIN scan_jobs j ON j.id = s.job_id
-		WHERE s.host_id = $1 AND s.job_id = ANY($2::uuid[]) AND j.status = 'completed'`)},
+		WHERE s.host_id = $1 AND s.job_id = ANY($2::uuid[]) AND j.status = 'completed'
+		  AND NOT scan_uses_service_detection(j.execution_details)`)},
 	{"purge port scans", `DELETE FROM port_scans WHERE host_id = $1 AND job_id = ANY($2::uuid[])`},
 	{"purge scan timings", `DELETE FROM host_scan_timings WHERE host_id = $1 AND job_id = ANY($2::uuid[])`},
 }
