@@ -34,7 +34,7 @@ func TestHostProductsReadOnlyPage(t *testing.T) {
 		FROM unnest(ARRAY[80,443]) p`, device)
 	page, err := NewIdentityRepository(f.db).HostProducts(f.ctx, []uuid.UUID{empty, device})
 	require.NoError(t, err)
-	assert.NotContains(t, page, empty)
+	assert.Equal(t, HostProducts{Declined: true}, page[empty])
 	assert.NotContains(t, page, omitted)
 	item := page[device]
 	assert.Equal(t, "devialet", item.ConfirmedID)

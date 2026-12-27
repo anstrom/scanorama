@@ -20,15 +20,16 @@ func TestHostProductsBatch(t *testing.T) {
 	ids := []uuid.UUID{uuid.New(), uuid.New()}
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").WithArgs(pq.Array(ids)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions"}).
-			AddRow(ids[0], "devialet", nil, nil))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}).
+			AddRow(ids[0], "devialet", nil, nil, ProductConfirmed).
+			AddRow(ids[1], nil, nil, nil, ProductNone))
 	mock.ExpectQuery("FROM identity_observations").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectCommit()
 	page, err = repo.HostProducts(t.Context(), ids)
 	require.NoError(t, err)
 	assert.Equal(t, HostProducts{ConfirmedID: "devialet"}, page[ids[0]])
-	assert.NotContains(t, page, ids[1])
+	assert.True(t, page[ids[1]].Declined)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -36,7 +37,7 @@ func TestHostProductsQueryFailure(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}))
 	mock.ExpectQuery("FROM identity_observations").WillReturnError(assert.AnError)
 	mock.ExpectRollback()
 	_, err := NewIdentityRepository(database).HostProducts(t.Context(), []uuid.UUID{uuid.New()})
