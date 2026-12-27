@@ -16,24 +16,65 @@ function modelWords(text: string) {
   return text.normalize("NFKC").toLowerCase().match(/\p{L}+|\p{N}+/gu) ?? [];
 }
 
+function startsWithWords(signal: string[], words: string[]) {
+  return words.length > 0 && words.every((word, index) => signal[index] === word);
+}
+
+export function modelHintSignals(host: HostWithDetails) {
+  return [host.hostname, host.mdns_model, ...(host.device_type_evidence ?? [])
+    .filter((e) => e.source === "hostname" || e.source === "http_title")
+    .map((e) => e.detail)].map((text) => modelWords(text ?? "")).filter((words) => words.length > 0);
+}
+
 export function deviceSuggestion(
   host: HostWithDetails,
   products: SupportedProduct[] = [],
 ): DeviceChoice | undefined {
-  const signals = [host.vendor, host.hostname, host.mdns_model, ...(host.device_type_evidence ?? [])
-    .filter((e) => e.source === "vendor" || e.source === "hostname" || e.source === "http_title")
-    .map((e) => e.detail)].map((text) => modelWords(text ?? ""));
-  const matches = products.filter((product) =>
-    product.kind === "product" && product.models?.length &&
-    product.name.trim().toLowerCase() === product.manufacturer.trim().toLowerCase() &&
-    [product.name, ...product.aliases].map(modelWords).some((alias) =>
-      alias.length > 0 && signals.some((signal) => alias.every((word, index) => signal[index] === word)),
-    ),
-  );
+  const modelSignals = modelHintSignals(host);
+  const vendors = [host.vendor, ...(host.device_type_evidence ?? [])
+    .filter((e) => e.source === "vendor")
+    .map((e) => e.detail)];
+  const brandSignals = [...modelSignals, ...vendors.map((vendor) => modelWords(vendor ?? ""))];
+  const matches = products.filter((product) => {
+    if (product.kind !== "product" || !product.models?.length) return false;
+    const brandRow = product.name.trim().toLowerCase() === product.manufacturer.trim().toLowerCase();
+    return (brandRow && [product.name, ...product.aliases].map(modelWords).some((alias) =>
+      brandSignals.some((signal) => startsWithWords(signal, alias)),
+    )) || product.models.map(modelWords).some((model) =>
+      model.length > 1 && modelSignals.some((signal) => startsWithWords(signal, model)),
+    );
+  });
   if (matches.length === 1) {
-    const [{ id, name }] = matches;
-    return { id, name };
+    const [{ id, name, manufacturer }] = matches;
+    return { id, name: manufacturer || name };
   }
+}
+
+function abbreviatedModelHint(signal: string[], model: string[]) {
+  // Only skip descriptive words inside the model name. Numeric tokens
+  // are exact so a hint for one model number cannot lift another.
+  let next = 0;
+  return model.some((word) => /^\p{N}/u.test(word)) && model.every((word, index) => {
+    if (signal[next] === word) {
+      next += 1;
+      return true;
+    }
+    return index > 0 && index < model.length - 1 && /^\p{L}/u.test(word);
+  });
+}
+
+export function prioritizeModels(models: string[], signals: string[][], brand: string) {
+  if (!signals.length) return models;
+  const brandWords = modelWords(brand);
+  const hints = signals.flatMap((signal) =>
+    startsWithWords(signal, brandWords) ? [signal, signal.slice(brandWords.length)] : [signal],
+  );
+  return models.map((model) => {
+    const words = modelWords(model);
+    const rank = hints.some((hint) => startsWithWords(hint, words)) ? words.length + 1
+      : hints.some((hint) => abbreviatedModelHint(hint, words)) ? 1 : 0;
+    return { model, rank };
+  }).sort((a, b) => b.rank - a.rank).map(({ model }) => model);
 }
 
 export function matchingModels(models: string[] | undefined, term: string) {

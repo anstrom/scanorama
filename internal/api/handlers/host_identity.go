@@ -201,7 +201,7 @@ func (h *HostHandler) loadIdentityRelations(ctx context.Context, hostID uuid.UUI
 func (h *HostHandler) singleHostResponse(ctx context.Context, host *db.Host) HostResponse {
 	inputs := fullIdentityInputs(host, h.loadIdentityRelations(ctx, host.ID))
 	resp := h.hostToResponse(host)
-	resp.Products = h.singleHostProducts(ctx, host, &inputs)
+	h.loadHostProducts(ctx, []*db.Host{host}).apply(&resp, host, &inputs)
 	setDisplayName(&resp, inputs, h.ranking.Order(ctx))
 	return resp
 }

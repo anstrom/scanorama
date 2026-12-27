@@ -317,10 +317,13 @@ func TestHostProductInferredModelRespectsOperatorAnswer(t *testing.T) {
 			override := saveAnswer(t, map[string]string{"status": status})
 			assertSummary(t, []any{})
 			assertAnswer(t, override)
+			detail := a.requestProductJSON(t, http.MethodGet, path, nil)
+			assert.Equal(t, true, detail["device_suggestions_disabled"])
 		})
 	}
 	w := a.serve(http.MethodDelete, path+"/product", identityTestKey, nil)
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	assertSummary(t, inferred)
+	assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path, nil), "device_suggestions_disabled")
 	assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
 }

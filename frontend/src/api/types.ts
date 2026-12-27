@@ -4668,6 +4668,8 @@ export interface components {
             /** @description DeviceID and DeviceName identify the device the host is attached to. */
             device_id?: string;
             device_name?: string;
+            /** @description DeviceSuggestionsDisabled suppresses weak hints after an explicit none or unknown answer. */
+            device_suggestions_disabled?: boolean;
             /**
              * @description DeviceType is the kind of device. Always set; "unknown" when the host
              *     has not been classified or no type scored high enough.
@@ -4798,7 +4800,7 @@ export interface components {
             os_version_detail?: string;
             ports?: components["schemas"]["db.PortInfo"][];
             previous_status?: string;
-            /** @description Products lists the confirmed device and accepted current inventory. */
+            /** @description Products lists detected or confirmed devices and accepted current inventory. */
             products: components["schemas"]["handlers.HostProductSummary"][];
             response_time_avg_ms?: number;
             response_time_max_ms?: number;

@@ -33,7 +33,7 @@ import {
   type LifecycleView,
 } from "./identity-view";
 import { DeviceModelForm } from "./device-model";
-import { deviceSuggestion, detectionSourceLabel, type DeviceChoice } from "./model-choices";
+import { deviceSuggestion, detectionSourceLabel, modelHintSignals, type DeviceChoice } from "./model-choices";
 import { productLabel } from "./product-label";
 import type { HostWithDetails } from "./types";
 import { ManualProductForm } from "./manual-product-form";
@@ -473,10 +473,12 @@ function HostProducts({ hostId, host }: ProductsProps) {
   const canAdd = useCan("POST", `/hosts/${hostId}/identities/manual`);
   const canSetDevice = useCan("PUT", `/hosts/${hostId}/product`);
   const summary = host?.products?.find((p) => p.kind === "device");
-  const { data: deviceCatalog } = useProducts(!!host && !summary);
+  const suggestionHost = host?.device_suggestions_disabled ? undefined : host;
+  const { data: deviceCatalog } = useProducts(!!suggestionHost && !summary);
   const device = summary
     ? { id: summary.product_id, name: summary.name, model: summary.model, detectionSource: summary.detection_source }
-    : host && deviceSuggestion(host, deviceCatalog?.products);
+    : suggestionHost && deviceSuggestion(suggestionHost, deviceCatalog?.products);
+  const modelHints = suggestionHost && modelHintSignals(suggestionHost);
   const detected = detectionSourceLabel(device?.detectionSource);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<DeviceChoice>();
@@ -528,6 +530,7 @@ function HostProducts({ hostId, host }: ProductsProps) {
         <DeviceModelForm
           hostId={hostId}
           device={editing}
+          modelHints={modelHints}
           onDone={() => {
             setEditing(undefined);
             heading.current?.focus({ preventScroll: true });
@@ -568,7 +571,7 @@ function HostProducts({ hostId, host }: ProductsProps) {
       )}
       {!editing && (
         <Disclosure label="Device product match">
-          <ProductMatch hostId={hostId} detectedDevice={detected ? device : undefined} />
+          <ProductMatch hostId={hostId} detectedDevice={detected ? device : undefined} modelHints={modelHints} />
         </Disclosure>
       )}
     </section>
