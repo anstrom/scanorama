@@ -693,7 +693,8 @@ func (s *SmartScanService) stageIdentityEnrichment(ctx context.Context, host *db
 // Truthy sources:
 //   - custom_name non-empty (user override)
 //   - mdns_name ending in .local
-//   - hostname non-empty AND passing enrichment.DNSNameIsUsable
+//   - hostname non-empty AND either typed by a user (hostname_source manual)
+//     or passing enrichment.DNSNameIsUsable
 //
 // Cert subjects and PTR records are intentionally NOT consulted: certs need
 // forward-resolution to validate, and PTR records live in host_dns_records
@@ -712,7 +713,8 @@ func hasUsableHostName(host *db.Host) bool {
 	}
 	if host.Hostname != nil {
 		name := strings.TrimSpace(*host.Hostname)
-		if name != "" && enrichment.DNSNameIsUsable(name) {
+		manual := host.HostnameSource != nil && *host.HostnameSource == db.HostnameSourceManual
+		if name != "" && (manual || enrichment.DNSNameIsUsable(name)) {
 			return true
 		}
 	}
