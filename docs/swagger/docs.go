@@ -15964,9 +15964,6 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
-                "created_by": {
-                    "type": "string"
-                },
                 "description": {
                     "type": "string"
                 },
@@ -16067,12 +16064,6 @@ const docTemplate = `{
                         "failed"
                     ]
                 },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
                 "targets": {
                     "type": "array",
                     "items": {
@@ -16087,9 +16078,6 @@ const docTemplate = `{
         "handlers.ScanResult": {
             "type": "object",
             "properties": {
-                "banner": {
-                    "type": "string"
-                },
                 "display_name": {
                     "description": "DisplayName is the winning name chosen by the identity resolver, as in\nthe host list. A host without a usable name has its IP address here.",
                     "type": "string"
@@ -16148,9 +16136,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "state": {
-                    "type": "string"
-                },
-                "version": {
                     "type": "string"
                 }
             }

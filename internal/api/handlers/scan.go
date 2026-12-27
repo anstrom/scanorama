@@ -104,7 +104,6 @@ type ScanResponse struct {
 	ProfileID    *string           `json:"profile_id,omitempty"`
 	Options      map[string]string `json:"options,omitempty"`
 	ScheduleID   *uuid.UUID        `json:"schedule_id,omitempty"`
-	Tags         []string          `json:"tags,omitempty"`
 	Status       string            `json:"status" enums:"pending,running,completed,failed"`
 	Progress     float64           `json:"progress"`
 	StartTime    *time.Time        `json:"started_at,omitempty"`
@@ -112,7 +111,6 @@ type ScanResponse struct {
 	DurationMs   *int64            `json:"duration_ms,omitempty"`
 	CreatedAt    time.Time         `json:"created_at"`
 	UpdatedAt    time.Time         `json:"updated_at"`
-	CreatedBy    string            `json:"created_by,omitempty"`
 	ErrorMessage *string           `json:"error_message,omitempty"`
 	PortsScanned *string           `json:"ports_scanned,omitempty"`
 	// Measurements for the selected host in host scan history.
@@ -163,8 +161,6 @@ type ScanResult struct {
 	Protocol     string    `json:"protocol"`
 	State        string    `json:"state"`
 	Service      string    `json:"service,omitempty"`
-	Version      string    `json:"version,omitempty"`
-	Banner       string    `json:"banner,omitempty"`
 	ScanTime     time.Time `json:"scan_time"`
 	OSName       string    `json:"os_name,omitempty"`
 	OSFamily     string    `json:"os_family,omitempty"`
@@ -839,7 +835,6 @@ func scanToScanResponse(scan *db.Scan) ScanResponse {
 		Ports:       scan.Ports,
 		ProfileID:   scan.ProfileID,
 		ScheduleID:  scan.ScheduleID,
-		Tags:        scan.Tags,
 		Status:      scan.Status,
 		StartTime:   scan.StartedAt,
 		EndTime:     scan.CompletedAt,
