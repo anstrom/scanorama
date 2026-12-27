@@ -19,10 +19,11 @@ vi.mock("../../api/client", () => ({
 vi.mock("../theme-toggle", () => ({ ThemeToggle: () => null }));
 
 import { api, apiFetch } from "../../api/client";
-import { SESSION_CHECK_RETRY_MS } from "../../api/session";
+import { SESSION_CHECK_RETRY_MS, signIn, signOut } from "../../api/session";
 import { createQueryClient } from "../../api/query-client";
 import { useGroups } from "../../api/hooks/use-groups";
-import { markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
+import { getAuthState, markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
+import { useCan } from "../../lib/permissions";
 import { RootLayout } from "./root-layout";
 
 const mockGet = vi.mocked(api.GET);
@@ -93,7 +94,13 @@ function protectedRequests(): string[] {
 // A page that queries as soon as it mounts, like the home page does.
 function Probe() {
   useGroups();
-  return <p>probe page</p>;
+  const canScan = useCan("POST", "/scans");
+  return (
+    <>
+      <p>probe page</p>
+      {canScan && <button>Start scan</button>}
+    </>
+  );
 }
 
 function renderLayout() {
@@ -158,6 +165,77 @@ describe("RootLayout authentication gate", () => {
     await screen.findByRole("dialog");
     expect(screen.getByText("Sign-in required")).toBeInTheDocument();
     expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+  });
+
+  it("security fix: shows only the current API key name in the top bar", async () => {
+    stubApi({ auth_enabled: true, authenticated: false });
+    vi.mocked(api.POST).mockResolvedValue({ response: new Response() } as never);
+    vi.mocked(api.DELETE).mockResolvedValue({ response: new Response() } as never);
+    renderLayout();
+    await screen.findByRole("dialog");
+
+    const session = (name: string) => ({
+      data: { auth_enabled: true, authenticated: true, user: { display_name: name, auth_method: "api_key" } },
+      response: new Response(),
+    });
+    let answerA!: (value: unknown) => void;
+    mockGet.mockReturnValueOnce(new Promise((r) => (answerA = r)) as never);
+    await act(async () => { await signIn("test-key-a", false); });
+    await act(async () => { await signOut(); });
+    expect(screen.getByText("Sign-in required")).toBeInTheDocument();
+
+    mockGet.mockResolvedValueOnce(session("test-b") as never);
+    await act(async () => { await signIn("test-key-b", false); });
+    expect(screen.getByText("test-b")).toBeInTheDocument();
+    await act(async () => answerA(session("test-a")));
+    expect(screen.queryByText("test-a")).not.toBeInTheDocument();
+    expect(screen.getByText("test-b")).toBeInTheDocument();
+
+    let finish!: (value: unknown) => void;
+    vi.mocked(api.DELETE).mockReturnValueOnce(new Promise((r) => (finish = r)) as never);
+    let pending!: ReturnType<typeof signOut>;
+    act(() => { pending = signOut(); });
+    expect(screen.queryByText("test-b")).not.toBeInTheDocument();
+    await act(async () => {
+      finish({ response: new Response(null, { status: 204 }) });
+      await pending;
+    });
+    expect(screen.queryByText("test-b")).not.toBeInTheDocument();
+    expect(screen.getByText("Sign-in required")).toBeInTheDocument();
+  });
+
+  it("security fix: keeps a role returned during sign-out if DELETE cannot reach the server", async () => {
+    stubApi({ auth_enabled: true, authenticated: false });
+    vi.mocked(api.POST).mockResolvedValueOnce({ response: new Response() } as never);
+    renderLayout();
+    await screen.findByRole("dialog");
+
+    let answer!: (value: unknown) => void;
+    mockGet.mockReturnValueOnce(new Promise((r) => (answer = r)) as never);
+    await act(async () => { await signIn("test-key-a", false); });
+    expect(screen.getByText("Start scan")).toBeInTheDocument();
+
+    let fail!: (error: Error) => void;
+    vi.mocked(api.DELETE).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)) as never);
+    let pending!: ReturnType<typeof signOut>;
+    act(() => { pending = signOut(); });
+    const user = { display_name: "test-reader", auth_method: "oidc", role: "readonly" };
+    await act(async () => answer({
+      data: { auth_enabled: true, authenticated: true, user },
+      response: new Response(),
+    }));
+    expect(getAuthState().user).toBeUndefined();
+    expect(screen.queryByText("test-reader")).not.toBeInTheDocument();
+    expect(screen.queryByText("Start scan")).not.toBeInTheDocument();
+
+    await act(async () => {
+      fail(new TypeError("unreachable"));
+      expect(await pending).toMatchObject({ ok: false, signedOut: false });
+    });
+    expect(getAuthState()).toMatchObject({ signedIn: true, authRequired: false, user });
+    expect(screen.getByText("test-reader")).toBeInTheDocument();
+    expect(screen.getByText("Reader")).toBeInTheDocument();
+    expect(screen.queryByText("Start scan")).not.toBeInTheDocument();
   });
 
   it("runs the page's queries once the user is signed in", async () => {

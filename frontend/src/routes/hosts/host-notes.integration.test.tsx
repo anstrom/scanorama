@@ -4,13 +4,16 @@ import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createQueryWrapper, renderWithRouter } from "../../test/utils";
 import { markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
+import { signOut } from "../../api/session";
 import { HostDetailPanel } from "./host-detail-panel";
 import { clearUnsavedNotesForTests, unsavedNotes } from "./unsaved-notes";
 
 // Real hooks and query cache over a stubbed client that refuses a stale
 // expected_notes as the API does.
-const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
-vi.mock("../../api/client", () => ({ api: { GET: get, PUT: put }, apiFetch: vi.fn() }));
+const { get, put, del } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), del: vi.fn() }));
+vi.mock("../../api/client", () => ({
+  API_BASE_URL: "/api/v1", api: { GET: get, PUT: put, DELETE: del }, apiFetch: vi.fn(),
+}));
 vi.mock("../../lib/permissions", () => ({ useCan: () => true }));
 
 const HOST_ID = "00000000-0000-4000-8000-000000000001";
@@ -140,6 +143,28 @@ async function reopen(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByTestId("notes-section");
   await section().findByRole("button", { name: "Edit" });
 }
+
+it.each(["before", "during"])("security fix: keeps notes refused %s an unreachable sign-out", async (when) => {
+  const user = await editWhileChanged("shelf 2", undefined);
+  const answer = holdSave();
+  await close(user);
+  if (when === "before") await answer(409);
+
+  let fail!: (error: Error) => void;
+  del.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+  let pending!: ReturnType<typeof signOut>;
+  act(() => { pending = signOut(); });
+  if (when === "during") await answer(409);
+  await act(async () => {
+    fail(new TypeError("unreachable"));
+    expect(await pending).toMatchObject({ ok: false, signedOut: false });
+  });
+
+  expect(unsavedNotes(HOST_ID)?.text).toBe("rack 4\nshelf 2");
+  await user.click(screen.getByRole("button", { name: "Reopen host" }));
+  await screen.findByTestId("notes-section");
+  expect(await section().findByRole("textbox")).toHaveValue("rack 4\nshelf 2");
+});
 
 it("drops a failed draft when someone else signs in", async () => {
   const user = await editWhileChanged("private", undefined);

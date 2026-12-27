@@ -10,19 +10,29 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 
-vi.mock("../../api/session", () => ({ signOut: vi.fn() }));
+vi.mock("../../api/client", () => ({
+  API_BASE_URL: "/api/v1",
+  api: { DELETE: vi.fn() },
+}));
 
 const mockToastError = vi.fn();
 vi.mock("../toast-provider", () => ({
   useToast: () => ({ toast: { success: vi.fn(), error: mockToastError } }),
 }));
 
-import { signOut } from "../../api/session";
+import { api } from "../../api/client";
 import { Sidebar } from "./sidebar";
-import { markSignedIn, resetAuthForTests } from "../../lib/auth";
+import { authGeneration, getAuthState, markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
 import { createTestQueryClient } from "../../test/utils";
 
-const mockSignOut = vi.mocked(signOut);
+const mockDelete = vi.mocked(api.DELETE);
+const reply = (status: number) => ({ response: new Response(null, { status }) }) as never;
+
+function holdDelete() {
+  let finish!: (value: unknown) => void;
+  mockDelete.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)) as never);
+  return () => act(async () => finish(reply(204)));
+}
 
 // The sidebar reads the router's location, so it renders inside a memory
 // router with stub routes for the pages it links to.
@@ -53,13 +63,13 @@ async function renderSidebar(url = "/") {
   );
   // The router mounts asynchronously; wait for the sidebar.
   await screen.findByText("Hosts");
-  return { clear, router };
+  return { clear, router, queryClient };
 }
 
 describe("Sidebar sign-out", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSignOut.mockResolvedValue({ ok: true });
+    mockDelete.mockResolvedValue(reply(204));
     resetAuthForTests();
   });
 
@@ -73,25 +83,53 @@ describe("Sidebar sign-out", () => {
     const { clear } = await renderSidebar();
     fireEvent.click(screen.getByText("Sign out"));
     await waitFor(() => expect(clear).toHaveBeenCalled());
-    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(mockDelete).toHaveBeenCalledWith("/auth/session");
   });
 
   it("warns and still clears data when the server could not end the session", async () => {
-    mockSignOut.mockResolvedValue({ ok: false, signedOut: true, message: "server kept it" });
+    mockDelete.mockResolvedValue(reply(500));
     act(() => markSignedIn());
     const { clear } = await renderSidebar();
     fireEvent.click(screen.getByText("Sign out"));
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("server kept it"));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining("Signed out")));
     expect(clear).toHaveBeenCalled();
   });
 
   it("warns and keeps data when the server is unreachable", async () => {
-    mockSignOut.mockResolvedValue({ ok: false, signedOut: false, message: "unreachable" });
+    mockDelete.mockRejectedValue(new TypeError("unreachable"));
     act(() => markSignedIn());
     const { clear } = await renderSidebar();
     fireEvent.click(screen.getByText("Sign out"));
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("unreachable"));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining("still signed in")));
     expect(clear).not.toHaveBeenCalled();
+  });
+
+  it("security fix: clears the cache when a poll gets 401 before DELETE finishes", async () => {
+    const finish = holdDelete();
+    markSignedIn();
+    const { queryClient, clear } = await renderSidebar();
+    queryClient.setQueryData(["hosts"], ["test-a"]);
+    fireEvent.click(screen.getByText("Sign out"));
+    act(() => markAuthRequired(authGeneration()));
+    expect(getAuthState().authRequired).toBe(true);
+    expect(queryClient.getQueryData(["hosts"])).toBeUndefined();
+    act(() => markSignedIn({ display_name: "test-b" }));
+    queryClient.setQueryData(["hosts"], ["test-b"]);
+    await finish();
+    expect(queryClient.getQueryData(["hosts"])).toEqual(["test-b"]);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it("security fix: keeps the new session's cache when an earlier sign-out finishes", async () => {
+    const finish = holdDelete();
+    markSignedIn();
+    const { clear } = await renderSidebar();
+    fireEvent.click(screen.getByText("Sign out"));
+    act(() => markSignedIn({ display_name: "test-b" }));
+    await finish();
+    expect(clear).not.toHaveBeenCalled();
+    expect(mockToastError).not.toHaveBeenCalled();
   });
 });
 

@@ -18,7 +18,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "../../lib/auth";
+import { authGeneration, getAuthState, subscribe, useAuth } from "../../lib/auth";
 import { signOut } from "../../api/session";
 import { useToast } from "../toast-provider";
 
@@ -78,15 +78,25 @@ export function Sidebar() {
   // (navigate(), links) updates the URL with history.pushState, which fires
   // no hashchange event, so a hash listener left the old page highlighted.
   const currentPath = useRouterState({ select: (st) => st.location.pathname });
-  const { signedIn } = useAuth();
+  const { signedIn, signingOut } = useAuth();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
   async function handleSignOut() {
-    const result = await signOut();
-    if (!result.ok) toast.error(result.message);
-    // Drop cached data so nothing from the signed-in session stays on screen.
-    if (result.ok || result.signedOut) queryClient.clear();
+    // Security fix: a polling 401 can confirm logout before DELETE finishes.
+    // Clear the cache at that transition, before another user can sign in.
+    const gen = authGeneration();
+    const unsubscribe = subscribe(() => {
+      if (authGeneration() === gen) return;
+      unsubscribe();
+      if (getAuthState().authRequired) queryClient.clear();
+    });
+    try {
+      const result = await signOut();
+      if (result && !result.ok) toast.error(result.message);
+    } finally {
+      unsubscribe();
+    }
   }
 
   function renderNavItems(items: NavItem[]) {
@@ -140,6 +150,7 @@ export function Sidebar() {
         {signedIn && (
           <button
             onClick={() => void handleSignOut()}
+            disabled={!!signingOut}
             title="Sign out"
             className="flex items-center gap-2.5 px-2 py-1.5 rounded text-sm text-text-muted hover:text-text-secondary transition-colors w-full"
           >

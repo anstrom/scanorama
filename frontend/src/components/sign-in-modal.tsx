@@ -3,7 +3,7 @@ import { KeyRound } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "./button";
 import { checkSession, oidcLoginURL, signIn } from "../api/session";
-import { useAuth } from "../lib/auth";
+import { authGeneration, canApplySession, useAuth } from "../lib/auth";
 import { cn } from "../lib/utils";
 
 /**
@@ -41,6 +41,7 @@ function SignInForm({ oidcLabel }: { oidcLabel?: string }) {
     setPending(true);
     const result = await signIn(trimmed, remember);
     setPending(false);
+    if (!result) return;
     if (!result.ok) {
       setError(result.message);
       return;
@@ -48,7 +49,9 @@ function SignInForm({ oidcLabel }: { oidcLabel?: string }) {
     // A request sent before the session expired may still be in flight.
     // invalidateQueries() would reuse it, and its 401 would leave the query
     // in error with no retry, so abort those first and refetch from scratch.
+    const gen = authGeneration();
     await queryClient.cancelQueries();
+    if (!canApplySession(gen)) return;
     void queryClient.invalidateQueries();
   }
 
