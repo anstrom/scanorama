@@ -4650,7 +4650,7 @@ export interface components {
             response_time_min_ms?: number;
             response_time_ms?: number;
             scan_count?: number;
-            /** @description Latest measured duration for this host in a completed scan. */
+            /** @description Latest measured duration for this host in a completed scan without service detection. */
             scan_duration_ms?: number;
             scan_port_count?: number;
             snmp_data?: components["schemas"]["db.HostSNMPData"];
