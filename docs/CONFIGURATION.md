@@ -250,6 +250,30 @@ REST API server settings including bind address, timeouts, TLS, authentication, 
 | Max Header Bytes | `max_header_bytes` | int | `1048576` (1 MB) | Maximum size of request headers in bytes. |
 | Max Request Size | `max_request_size` | int | `10485760` (10 MB) | Maximum size of a request body in bytes. A larger one is refused with `413`. `0` means the default. |
 
+#### Product lifecycle
+
+The [product inventory](PRODUCT_INVENTORY.md) works offline by default.
+Set the following keys under `api` to override the defaults.
+
+```yaml
+api:
+  lifecycle:
+    online_refresh: false
+    observation_max_age: 720h
+    snapshot_max_age: 168h
+    reporting_interval: 0s
+```
+
+With `online_refresh` enabled, hourly maintenance checks for schedules at
+least a day old and fetches the public GitLab and iPhone schedules from
+endoflife.date. The request list is fixed regardless of local observations.
+An administrator can also refresh explicitly. No inventory data is sent.
+
+A zero maximum age selects the default of 30 days for observations or
+7 days for schedules. After either limit new automatic findings are
+suppressed. Set `reporting_interval` to compare independent sources within
+that duration of the latest report. Zero compares all unexpired reports.
+
 #### TLS Settings
 
 Nested under `api.tls`.
