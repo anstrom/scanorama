@@ -110,7 +110,7 @@ func namedDeviceSummary(id, brand, model, source string) []any {
 		product["model"] = model
 	}
 	if source != "" {
-		product["model_source"] = source
+		product["detection_source"] = source
 	}
 	return []any{product}
 }
@@ -133,6 +133,7 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		speaker    = "pHaNtOm108dB-TEST123.example.test."
 		router     = "Ubiquiti-UDM-Pro.example.test"
 		switchName = "USW-Flex.example.test"
+		hpHostname = "HPIABC123"
 	)
 	type certificateNames struct {
 		commonName     string
@@ -140,6 +141,7 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 	}
 	cases := []struct {
 		name, ip, mdns, hostname, hostnameSource, dnsType, dnsName string
+		deviceType                                                 string
 		cert                                                       *certificateNames
 		want                                                       []any
 	}{
@@ -199,13 +201,32 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 			name: "numbered Ubiquiti switch name", ip: "192.0.2.47", mdns: "USW-Flex-2.local",
 			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "USW-Flex", "mdns"),
 		},
+		{
+			name: "HP printer from PTR hostname", ip: "192.0.2.48", deviceType: "printer",
+			hostname: hpHostname, hostnameSource: "ptr",
+			cert: &certificateNames{commonName: hpHostname, verified: []string{}},
+			want: namedDeviceSummary("hp-printers", "HP", "", "ptr"),
+		},
+		{
+			name: "HP name on a workstation", ip: "192.0.2.49", deviceType: "workstation",
+			hostname: hpHostname, hostnameSource: "ptr",
+		},
+		{
+			name: "HP name without a device type", ip: "192.0.2.50",
+			hostname: hpHostname, hostnameSource: "ptr",
+		},
+		{
+			name: "printer with unverified HP certificate name alone", ip: "192.0.2.51", deviceType: "printer",
+			cert: &certificateNames{commonName: hpHostname, verified: []string{}},
+		},
 	}
 	hosts := make([]uuid.UUID, len(cases))
 	for i, tc := range cases {
 		hosts[i] = a.addHost(t, tc.ip)
 		a.exec(t, `UPDATE hosts
-			SET mdns_name = NULLIF($2, ''), hostname = NULLIF($3, ''), hostname_source = NULLIF($4, '')
-			WHERE id = $1`, hosts[i], tc.mdns, tc.hostname, tc.hostnameSource)
+			SET mdns_name = NULLIF($2, ''), hostname = NULLIF($3, ''), hostname_source = NULLIF($4, ''),
+			    device_type = NULLIF($5, '')
+			WHERE id = $1`, hosts[i], tc.mdns, tc.hostname, tc.hostnameSource, tc.deviceType)
 		if tc.dnsType != "" {
 			a.exec(t, `INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, $2, $3)`,
 				hosts[i], tc.dnsType, tc.dnsName)

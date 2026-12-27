@@ -15422,6 +15422,15 @@ const docTemplate = `{
                 "product_id"
             ],
             "properties": {
+                "detection_source": {
+                    "description": "DetectionSource identifies the observed name used to infer a brand or model.",
+                    "type": "string",
+                    "enum": [
+                        "mdns",
+                        "ptr",
+                        "cert"
+                    ]
+                },
                 "kind": {
                     "type": "string",
                     "enum": [
@@ -15436,15 +15445,6 @@ const docTemplate = `{
                 },
                 "model": {
                     "type": "string"
-                },
-                "model_source": {
-                    "description": "ModelSource is present only when the model was inferred from a name.",
-                    "type": "string",
-                    "enum": [
-                        "mdns",
-                        "ptr",
-                        "cert"
-                    ]
                 },
                 "name": {
                     "type": "string"

@@ -2176,6 +2176,14 @@ definitions:
     type: object
   handlers.HostProductSummary:
     properties:
+      detection_source:
+        description: DetectionSource identifies the observed name used to infer a
+          brand or model.
+        enum:
+        - mdns
+        - ptr
+        - cert
+        type: string
       kind:
         enum:
         - device
@@ -2186,14 +2194,6 @@ definitions:
       manufacturer:
         type: string
       model:
-        type: string
-      model_source:
-        description: ModelSource is present only when the model was inferred from
-          a name.
-        enum:
-        - mdns
-        - ptr
-        - cert
         type: string
       name:
         type: string

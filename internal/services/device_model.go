@@ -2,9 +2,9 @@ package services
 
 import "github.com/anstrom/scanorama/internal/products"
 
-// DetectDeviceModel considers observed names independently of the display name.
+// DetectDevice considers observed names independently of the display name.
 // Multiple sources may agree on a device. Conflicting matches require an operator.
-func (in *IdentityInputs) DetectDeviceModel(catalog *products.Catalog) (products.ModelMatch, Source) {
+func (in *IdentityInputs) DetectDevice(catalog *products.Catalog, deviceType string) (products.ModelMatch, Source) {
 	var match products.ModelMatch
 	var source Source
 	for _, from := range []Source{SourceMDNS, SourcePTR, SourceCert} {
@@ -15,11 +15,19 @@ func (in *IdentityInputs) DetectDeviceModel(catalog *products.Catalog) (products
 				continue
 			}
 			next := catalog.MatchModelName(candidate.Name)
+			if next.ProductID == "" && deviceType != "" {
+				next.ProductID = catalog.MatchBrandName(deviceType, candidate.Name)
+			}
 			if next.ProductID == "" || next == match {
 				continue
 			}
 			if match.ProductID != "" {
-				return products.ModelMatch{}, ""
+				if match.ProductID != next.ProductID || (match.Model != "" && next.Model != "") {
+					return products.ModelMatch{}, ""
+				}
+				if next.Model == "" {
+					continue
+				}
 			}
 			match, source = next, from
 		}

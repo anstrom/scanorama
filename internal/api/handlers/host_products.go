@@ -18,8 +18,8 @@ type HostProductSummary struct {
 	Name         string `json:"name" validate:"required"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 	Model        string `json:"model,omitempty"`
-	// ModelSource is present only when the model was inferred from a name.
-	ModelSource string `json:"model_source,omitempty" enums:"mdns,ptr,cert"`
+	// DetectionSource identifies the observed name used to infer a brand or model.
+	DetectionSource string `json:"detection_source,omitempty" enums:"mdns,ptr,cert"`
 }
 
 type hostProductReader interface {
@@ -47,7 +47,7 @@ func (h *HostHandler) singleHostProducts(
 	ctx context.Context, host *db.Host, inputs *services.IdentityInputs,
 ) []HostProductSummary {
 	summaries := h.loadHostProducts(ctx, []*db.Host{host})
-	return summaries.forHost(host.ID, inputs)
+	return summaries.forHost(host, inputs)
 }
 
 func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) *hostProductPage {
@@ -77,13 +77,17 @@ func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) *h
 	})}
 }
 
-func (page *hostProductPage) forHost(id uuid.UUID, inputs *services.IdentityInputs) []HostProductSummary {
+func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInputs) []HostProductSummary {
 	if page == nil {
 		return []HostProductSummary{}
 	}
-	item := page.items[id]
+	item := page.items[host.ID]
+	var deviceType string
+	if host.DeviceType != nil {
+		deviceType = *host.DeviceType
+	}
 	out := make([]HostProductSummary, 0, len(item.Current)+1)
-	device := page.device(item, inputs)
+	device := page.device(item, inputs, deviceType)
 	if device.ProductID != "" {
 		out = append(out, device)
 	}
@@ -101,7 +105,9 @@ func (page *hostProductPage) forHost(id uuid.UUID, inputs *services.IdentityInpu
 
 // A specific operator model takes precedence. A brand-only answer can
 // still be refined from the current names without changing the saved answer.
-func (page *hostProductPage) device(item db.HostProducts, inputs *services.IdentityInputs) HostProductSummary {
+func (page *hostProductPage) device(
+	item db.HostProducts, inputs *services.IdentityInputs, deviceType string,
+) HostProductSummary {
 	if item.Declined {
 		return HostProductSummary{}
 	}
@@ -109,18 +115,21 @@ func (page *hostProductPage) device(item db.HostProducts, inputs *services.Ident
 	var source services.Source
 	catalog := page.catalog()
 	if catalog != nil && model == "" {
-		match, from := inputs.DetectDeviceModel(catalog)
-		if id == "" || id == match.ProductID {
+		match, from := inputs.DetectDevice(catalog, deviceType)
+		if id == "" || (id == match.ProductID && match.Model != "") {
 			id, model, source = match.ProductID, match.Model, from
 		}
 	}
 	if id == "" {
 		return HostProductSummary{}
 	}
-	device := HostProductSummary{ProductID: id, Kind: "device", Name: id, Model: model, ModelSource: string(source)}
+	device := HostProductSummary{ProductID: id, Kind: "device", Name: id, Model: model, DetectionSource: string(source)}
 	if catalog != nil {
 		if p, ok := catalog.FindProduct(id); ok {
 			device.Name, device.Manufacturer = p.Name, p.Manufacturer
+			if source != "" && model == "" {
+				device.Name = p.Manufacturer
+			}
 		}
 	}
 	return device
