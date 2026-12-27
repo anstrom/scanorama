@@ -461,6 +461,38 @@ func TestEvaluateHost_IdentityFiresWhenHostnameIsJunkPTR(t *testing.T) {
 	assert.Equal(t, stageIdentityEnrichment, stage.Stage)
 }
 
+// A generated-looking name is a name when a user typed it, and only then.
+func TestEvaluateHost_IdentityByHostnameSource(t *testing.T) {
+	tests := []struct {
+		name     string
+		hostname string
+		source   *string
+		want     string
+	}{
+		{"manual", "host-12", strPtr(db.HostnameSourceManual), stagePortExpansion},
+		{"manual with embedded address", "client-10-0-0-25", strPtr(db.HostnameSourceManual), stagePortExpansion},
+		{"manual blank", "   ", strPtr(db.HostnameSourceManual), stageIdentityEnrichment},
+		{"ptr", "host-12", strPtr(db.HostnameSourcePTR), stageIdentityEnrichment},
+		{"mdns", "host-12", strPtr("mdns"), stageIdentityEnrichment},
+		{"snmp", "host-12", strPtr("snmp"), stageIdentityEnrichment},
+		{"cert", "host-12", strPtr("cert"), stageIdentityEnrichment},
+		{"unknown source", "host-12", nil, stageIdentityEnrichment},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newTestService(false, false)
+			host := hostUp("10.0.0.27")
+			host.OSFamily = strPtr("linux")
+			host.Hostname = &tc.hostname
+			host.HostnameSource = tc.source
+
+			stage, err := svc.EvaluateHost(context.Background(), host)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, stage.Stage)
+		})
+	}
+}
+
 func TestEvaluateHost_IdentitySkippedWhenHostIsDown(t *testing.T) {
 	// A down host with no name should not trigger identity enrichment —
 	// we can't probe it.
