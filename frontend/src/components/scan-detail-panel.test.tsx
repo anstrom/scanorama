@@ -371,3 +371,20 @@ describe("ScanDetailPanel keyboard", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("ScanDetailPanel result host names", () => {
+  it("shows the display name, and a dash for a host without one", () => {
+    mockResults({
+      data: {
+        results: [
+          { id: "r1", host_ip: "10.0.0.1", port: 22, display_name: "Front desk", display_name_source: "custom" },
+          { id: "r2", host_ip: "10.0.0.2", port: 22, display_name: "10.0.0.2", display_name_source: "ip" },
+        ],
+      },
+    });
+    renderScan();
+    expect(screen.getByRole("row", { name: /10\.0\.0\.1/ })).toHaveTextContent("Front desk");
+    const unnamed = screen.getByRole("row", { name: /10\.0\.0\.2/ });
+    expect(unnamed.querySelectorAll("td")[1]).toHaveTextContent("—");
+  });
+});

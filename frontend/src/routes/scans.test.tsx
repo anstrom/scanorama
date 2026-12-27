@@ -179,6 +179,8 @@ const mockResultsData = {
       id: "r-1",
       host_ip: "192.168.1.1",
       hostname: "router.local",
+      display_name: "router.local",
+      display_name_source: "hostname",
       port: 80,
       protocol: "tcp",
       state: "open",
