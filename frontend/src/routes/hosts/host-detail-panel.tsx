@@ -59,6 +59,7 @@ import { IPHistorySection } from "./ip-history-section";
 import { MACConflictsSection } from "./mac-conflicts-section";
 import { VIPSection } from "./vip-section";
 import { ScheduledExclusionSection } from "./scheduled-exclusion-section";
+import { AutomaticScanningSection } from "./automatic-scanning-section";
 import { HostNotesSection } from "./host-notes-section";
 import { MetaRow } from "./meta-row";
 import { PortsAndServicesSection } from "./services-section";
@@ -169,6 +170,15 @@ export function HostDetailPanel({
     }
   }
 
+  async function setScanningPaused(paused: boolean) {
+    try {
+      await updateHost({ hostId: h.id ?? "", body: { active: !paused } });
+      toast.success(paused ? "Automatic scanning paused." : "Automatic scanning resumed.");
+    } catch {
+      toast.error("Failed to update automatic scanning.");
+    }
+  }
+
   async function setScheduledExclusion(excluded: boolean) {
     try {
       await updateHost({
@@ -190,6 +200,7 @@ export function HostDetailPanel({
   const { toast } = useToast();
   const { mutateAsync: updateHost, isPending: isUpdatingHost } =
     useUpdateHost();
+  const hostEditProps = { canEdit: canEditHost, disabled: isUpdatingHost };
   const { mutateAsync: deleteHost, isPending: isDeletingHost } =
     useDeleteHost();
   const {
@@ -635,21 +646,15 @@ export function HostDetailPanel({
           </section>
 
           {!isLoading && (
-            <VIPSection
-              host={h}
-              canEdit={canEditHost}
-              disabled={isUpdatingHost}
-              onChange={(isVIP) => void setVIP(isVIP)}
-            />
-          )}
-
-          {!isLoading && (
-            <ScheduledExclusionSection
-              host={h}
-              canEdit={canEditHost}
-              disabled={isUpdatingHost}
-              onChange={(excluded) => void setScheduledExclusion(excluded)}
-            />
+            <>
+              <VIPSection host={h} {...hostEditProps} onChange={setVIP} />
+              <AutomaticScanningSection
+                paused={h.ignore_scanning ?? false}
+                {...hostEditProps}
+                onChange={setScanningPaused}
+              />
+              <ScheduledExclusionSection host={h} {...hostEditProps} onChange={setScheduledExclusion} />
+            </>
           )}
 
           <HostNotesSection host={h} canEdit={canEditHost} isLoading={isLoading} />

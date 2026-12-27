@@ -376,6 +376,24 @@ describe("useUpdateHost", () => {
     );
   });
 
+  it("reloads the scanning flags from GET after changing active", async () => {
+    const host = { id: "host-1", ignore_scanning: false, exclude_scheduled_scans: true };
+    mockGet.mockResolvedValueOnce(ok(host)).mockResolvedValueOnce(ok({ ...host, ignore_scanning: true }));
+    mockPut.mockResolvedValue(okPut({ id: host.id }));
+    const { result, actHook } = renderHookWithQuery(() => ({
+      detail: useHost(host.id), update: useUpdateHost(),
+    }));
+    await waitFor(() => expect(result.current.detail.data).toEqual(host));
+    await actHook(async () => {
+      await result.current.update.mutateAsync({ hostId: host.id, body: { active: false } });
+    });
+    expect(mockPut).toHaveBeenCalledExactlyOnceWith("/hosts/{hostId}", {
+      params: { path: { hostId: host.id } }, body: { active: false },
+    });
+    await waitFor(() => expect(result.current.detail.data).toEqual({ ...host, ignore_scanning: true }));
+    expect(mockGet).toHaveBeenCalledTimes(2);
+  });
+
   it("invalidates ['hosts'] queries on success", async () => {
     mockPut.mockResolvedValue(okPut(mockHost));
 

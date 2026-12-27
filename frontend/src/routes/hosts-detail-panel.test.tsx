@@ -8,10 +8,10 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { createUrlState } from "../test/url-state";
 import { HostsPage } from "./hosts";
 import { ApiError } from "../api/errors";
-import { markSessionKnown, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
 import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
-import { refetchable } from "../test/utils";
+import { refetchable, renderWithRouter } from "../test/utils";
 
 vi.mock("../api/hooks/use-products", () => ({
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -192,6 +192,7 @@ const mockUseBulkDeleteHosts = vi.mocked(useBulkDeleteHosts);
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
 vi.mock("../components/toast-provider", () => ({
+  ToastProvider: ({ children }: { children: ReactNode }) => children,
   useToast: () => ({
     toast: { success: mockToastSuccess, error: mockToastError },
   }),
@@ -327,7 +328,7 @@ import {
   makeBulkDeleteMutationResult,
 } from "./hosts-test-fixtures";
 
-beforeEach(async () => {
+async function setupDefaultMocks() {
   vi.clearAllMocks();
   resetAuthForTests();
   markSessionKnown();
@@ -366,7 +367,9 @@ beforeEach(async () => {
     isSuccess: true,
     fetchStatus: "idle",
   } as unknown as ReturnType<typeof useHostNetworks>);
-});
+}
+
+beforeEach(setupDefaultMocks);
 
 describe("HostsPage", () => {
   describe("HostDetailPanel", () => {
@@ -1533,21 +1536,55 @@ describe("HostsPage", () => {
       expect(mockToastError).toHaveBeenCalledWith("Failed to update the VIP flag.");
     });
 
-    it.each([true, false])("changes only scheduled exclusion from %s", async (excluded) => {
+    const pauseLabel = "Pause automatic scanning";
+    const excludeLabel = "Exclude from scheduled scans";
+
+    it.each([
+      { label: pauseLabel, paused: false, excluded: true, body: { active: false } },
+      { label: pauseLabel, paused: true, excluded: true, body: { active: true } },
+      { label: excludeLabel, paused: true, excluded: false, body: { exclude_scheduled_scans: true } },
+      { label: excludeLabel, paused: true, excluded: true, body: { exclude_scheduled_scans: false } },
+    ])("changes only $label with paused=$paused and excluded=$excluded", async ({ label, paused, excluded, body }) => {
       const mutateAsync = vi.fn().mockResolvedValue({});
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      urlState.reset({ hostId: mockFullHost.id });
       mockUseHost.mockReturnValue(makeUseHostResult({
-        data: { ...mockFullHost, exclude_scheduled_scans: excluded },
+        data: { ...mockFullHost, ignore_scanning: paused, exclude_scheduled_scans: excluded },
       }));
-      const panel = await openPanel();
-      const checkbox = within(panel).getByLabelText("Exclude from scheduled scans");
-      if (excluded) expect(checkbox).toBeChecked();
-      else expect(checkbox).not.toBeChecked();
-      await userEvent.click(checkbox);
-      expect(mutateAsync).toHaveBeenCalledWith({
-        hostId: mockFullHost.id,
-        body: { exclude_scheduled_scans: !excluded },
-      });
+      const page = await renderWithRouter(<HostsPage />, { path: "/hosts" });
+      expect(screen.getByRole("checkbox", { name: pauseLabel, checked: paused })).toBeEnabled();
+      expect(screen.getByRole("checkbox", { name: excludeLabel, checked: excluded })).toBeEnabled();
+      await userEvent.click(screen.getByLabelText(label));
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({ hostId: mockFullHost.id, body });
+
+      page.unmount();
+      const afterPause = label === pauseLabel ? !paused : paused;
+      const afterExclude = label === excludeLabel ? !excluded : excluded;
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, ignore_scanning: afterPause, exclude_scheduled_scans: afterExclude },
+      }));
+      await renderWithRouter(<HostsPage />, { path: "/hosts" });
+      expect(screen.getByRole("checkbox", { name: pauseLabel, checked: afterPause })).toBeEnabled();
+      expect(screen.getByRole("checkbox", { name: excludeLabel, checked: afterExclude })).toBeEnabled();
+    });
+
+    it("keeps scanning paused when resuming fails", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({ data: { ...mockFullHost, ignore_scanning: true } }));
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync: vi.fn().mockRejectedValue(new Error()) }));
+      urlState.reset({ hostId: mockFullHost.id });
+      await renderWithRouter(<HostsPage />, { path: "/hosts" });
+      await userEvent.click(screen.getByLabelText(pauseLabel));
+      expect(screen.getByLabelText(pauseLabel)).toBeChecked();
+      expect(mockToastError).toHaveBeenCalledWith("Failed to update automatic scanning.");
+    });
+
+    it("shows the scanning state without a pause control to readers", async () => {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+      mockUseHost.mockReturnValue(makeUseHostResult({ data: { ...mockFullHost, ignore_scanning: true } }));
+      urlState.reset({ hostId: mockFullHost.id });
+      await renderWithRouter(<HostsPage />, { path: "/hosts" });
+      expect(screen.getByText("Automatic scanning paused")).toBeInTheDocument();
+      expect(screen.queryByLabelText(pauseLabel)).not.toBeInTheDocument();
     });
 
     it("keeps the existing scheduled exclusion on update failure", async () => {
