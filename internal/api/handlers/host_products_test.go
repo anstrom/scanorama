@@ -125,15 +125,15 @@ func TestHostProductInferredSummary(t *testing.T) {
 	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "Phantom108dB-ABC123.lan"}}}
 	want := HostProductSummary{
 		ProductID: "devialet", Kind: "device", Name: "Devialet", Manufacturer: "Devialet",
-		Model: "Phantom 108 dB", ModelSource: "ptr",
+		Model: "Phantom 108 dB", DetectionSource: "ptr",
 	}
-	assert.Equal(t, []HostProductSummary{want}, page.forHost(automatic, &in))
-	assert.Equal(t, []HostProductSummary{want}, page.forHost(brand, &in))
-	assert.Equal(t, []HostProductSummary{}, page.forHost(declined, &in))
-	want.Model, want.ModelSource = "Phantom Ultimate 108 dB", ""
-	assert.Equal(t, []HostProductSummary{want}, page.forHost(exact, &in))
+	assert.Equal(t, []HostProductSummary{want}, page.forHost(&db.Host{ID: automatic}, &in))
+	assert.Equal(t, []HostProductSummary{want}, page.forHost(&db.Host{ID: brand}, &in))
+	assert.Equal(t, []HostProductSummary{}, page.forHost(&db.Host{ID: declined}, &in))
+	want.Model, want.DetectionSource = "Phantom Ultimate 108 dB", ""
+	assert.Equal(t, []HostProductSummary{want}, page.forHost(&db.Host{ID: exact}, &in))
 	page.catalog = func() *products.Catalog { return nil }
-	assert.Equal(t, []HostProductSummary{}, page.forHost(automatic, &in))
+	assert.Equal(t, []HostProductSummary{}, page.forHost(&db.Host{ID: automatic}, &in))
 	assert.Equal(t, []HostProductSummary{{ProductID: "devialet", Kind: "device", Name: "devialet"}},
-		page.forHost(brand, &in))
+		page.forHost(&db.Host{ID: brand}, &in))
 }

@@ -4619,15 +4619,15 @@ export interface components {
             status: "confirmed" | "none" | "unknown";
         };
         "handlers.HostProductSummary": {
+            /**
+             * @description DetectionSource identifies the observed name used to infer a brand or model.
+             * @enum {string}
+             */
+            detection_source?: "mdns" | "ptr" | "cert";
             /** @enum {string} */
             kind: "device" | "hardware" | "os" | "software";
             manufacturer?: string;
             model?: string;
-            /**
-             * @description ModelSource is present only when the model was inferred from a name.
-             * @enum {string}
-             */
-            model_source?: "mdns" | "ptr" | "cert";
             name: string;
             product_id: string;
         };

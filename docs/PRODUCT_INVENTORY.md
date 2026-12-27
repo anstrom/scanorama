@@ -18,6 +18,9 @@ Scanorama checks mDNS names, reverse DNS (PTR) names and TLS certificate
 names that resolve back to the host. It matches the first DNS label against
 the active catalog's model names. The host list and details show the source.
 
+- A printer named `HPIABC123` matches the HP printer naming pattern. The
+  host shows **HP** and leaves the model blank. Select **Choose model** to
+  supply it. The same name on an unrelated device type is insufficient.
 - `USW-Flex-2` identifies **Ubiquiti USW-Flex**. A complete model name takes
   priority over interpreting a trailing number as a device number.
 - `Phantom108dB-ABC123.local` identifies **Devialet Phantom 108 dB**. The

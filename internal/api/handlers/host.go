@@ -397,7 +397,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		ToResponse: func(host *db.Host) interface{} {
 			resp := h.hostToResponse(host)
 			inputs := services.HostIdentityInputs(host)
-			resp.Products = summaries.forHost(host.ID, &inputs)
+			resp.Products = summaries.forHost(host, &inputs)
 			setDisplayName(&resp, inputs, rankOrder)
 			return resp
 		},

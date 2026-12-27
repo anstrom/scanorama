@@ -40,7 +40,7 @@ func TestDetectDeviceModel(t *testing.T) {
 		"missing names":       {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			match, source := tc.in.DetectDeviceModel(catalog)
+			match, source := tc.in.DetectDevice(catalog, "")
 			assert.Equal(t, tc.want, source)
 			if tc.want == "" {
 				assert.Empty(t, match)
@@ -50,4 +50,18 @@ func TestDetectDeviceModel(t *testing.T) {
 			assert.Equal(t, "Phantom 108 dB", match.Model)
 		})
 	}
+}
+
+func TestDetectDeviceBrand(t *testing.T) {
+	catalog, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	in := IdentityInputs{PTRRecords: ptrRecords("HPIABC123.lan")}
+	match, source := in.DetectDevice(catalog, "printer")
+	assert.Equal(t, products.ModelMatch{ProductID: "hp-printers"}, match)
+	assert.Equal(t, SourcePTR, source)
+
+	in.MDNSName = strPtr("USW-Flex-2.local")
+	match, source = in.DetectDevice(catalog, "printer")
+	assert.Empty(t, match)
+	assert.Empty(t, source)
 }
