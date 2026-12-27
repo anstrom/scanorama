@@ -16,6 +16,7 @@ id: example-product
 name: Example Product
 manufacturer: Example
 aliases: [Example Alias]
+models: [Model A, Model B]
 provenance: Synthetic fixture.
 documentation: [https://example.com/product]
 platforms: [example-platform]
@@ -55,7 +56,31 @@ func TestValidateDefinition(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, SchemaVersion, definition.SchemaVersion)
 	assert.Equal(t, []string{"example-platform"}, definition.Platforms)
+	assert.Equal(t, []string{"Model A", "Model B"}, definition.Models)
 	assert.Equal(t, StrengthStrong, definition.Rules[0].Strength)
+}
+
+func TestValidateDefinitionModels(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, yaml string
+	}{
+		{"empty", productPath, strings.Replace(productYAML, "[Model A, Model B]", `[""]`, 1)},
+		{"duplicate", productPath, strings.Replace(productYAML, "[Model A, Model B]", "[Model A, Model A]", 1)},
+		{"untrimmed", productPath, strings.Replace(productYAML, "[Model A, Model B]", `["\u202fModel A"]`, 1)},
+		{"control", productPath, strings.Replace(productYAML, "[Model A, Model B]", `["Model\u0085A"]`, 1)},
+		{"over limit", productPath, strings.Replace(productYAML, "Model A", strings.Repeat("ø", 121), 1)},
+		{"platform", platformPath, platformYAML + "models: [Model A]\n"},
+		{"generic pack", "generic/example-platform.yaml",
+			strings.Replace(platformYAML, "kind: platform", "kind: generic", 1) + "models: [Model A]\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ValidateDefinition(tc.path, []byte(tc.yaml))
+			require.Error(t, err)
+			if tc.path == productPath {
+				require.ErrorContains(t, err, "models")
+			}
+		})
+	}
 }
 
 func TestValidateDefinitionRejectsInvalidDocuments(t *testing.T) {
@@ -138,6 +163,7 @@ func TestRulesHash(t *testing.T) {
 	reorderedYAML := strings.Join([]string{reordered[0], strings.TrimSpace(reordered[2]), reordered[1]}, "\n  - ")
 	assert.Equal(t, baseline.RulesHash(), load(reorderedYAML, true).RulesHash())
 	metadata := strings.Replace(productYAML, "Example Alias", "Another Alias", 1)
+	metadata = strings.Replace(metadata, "Model A", "Another Model", 1)
 	assert.Equal(t, baseline.RulesHash(), load("# comment\n"+metadata, true).RulesHash())
 	for _, change := range [][2]string{
 		{"pattern: Example", "pattern: Another"},
@@ -163,6 +189,7 @@ func TestCatalogDefinitionsAreIndependent(t *testing.T) {
 	copyOfDefinitions := catalog.Definitions()
 	copyOfDefinitions[1].ID = "changed"
 	copyOfDefinitions[1].Aliases[0] = "changed"
+	copyOfDefinitions[1].Models[0] = "changed"
 	copyOfDefinitions[1].Documentation[0] = "changed"
 	copyOfDefinitions[1].Platforms[0] = "changed"
 	copyOfDefinitions[1].Rules[0].Pattern = "changed"

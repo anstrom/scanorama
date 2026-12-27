@@ -21,7 +21,8 @@ catalog uses paths relative to this directory.
 
 Use `schema_version: 1`, a display name, and a provenance note explaining where
 the definition comes from. For a product, include the manufacturer. Add aliases,
-public documentation links, and operator notes where relevant.
+public documentation links, and operator notes where relevant. A product's optional
+`models` list supplies suggestions when an operator confirms the product.
 
 Rules name a signal, an operator, a pattern, and an evidence strength of
 `weak`, `moderate`, or `strong`. Use `exact`, `contains`, and `prefix` for

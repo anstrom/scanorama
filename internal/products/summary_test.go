@@ -1,10 +1,33 @@
 package products
 
 import (
+	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestEmbeddedModelSuggestions(t *testing.T) {
+	catalog, err := LoadEmbedded()
+	require.NoError(t, err)
+	rows := catalog.Summary().Products
+	index := slices.IndexFunc(rows, func(row SupportedProduct) bool { return row.ID == "devialet" })
+	require.NotEqual(t, -1, index)
+	row := &rows[index]
+	want := []string{"Phantom I 108 dB", "Phantom Ultimate 108 dB", "Phantom I 103 dB", "Phantom II 95 dB",
+		"Phantom II 98 dB", "Phantom Ultimate 98 dB", "Phantom Reactor 600", "Phantom Reactor 900", "Phantom Gold",
+		"Phantom Silver", "Phantom Classic", "Dione", "Mania"}
+	require.Equal(t, want, row.Models)
+	wire, err := json.Marshal(row)
+	require.NoError(t, err)
+	require.Contains(t, string(wire), `"models":["Phantom I 108 dB","Phantom Ultimate 108 dB",`)
+	row.Models[0] = "changed"
+	require.Equal(t, want, catalog.Summary().Products[index].Models)
+	match := catalog.MatchSummary(Signals{"hostname": {"devialet"}, "mac_vendor": {"Devialet"}})
+	require.Empty(t, match.ProductID)
+	require.Empty(t, match.Candidates)
+}
 
 func TestSummarySignalsAndCapabilities(t *testing.T) {
 	catalog, err := Load(map[string][]byte{"products/example.yaml": []byte(`schema_version: 1
@@ -22,6 +45,9 @@ rules:
 	require.Equal(t, []string{"http_title"}, row.Signals)
 	require.Equal(t, []string{"http.title"}, row.Capabilities)
 	require.Equal(t, []string{}, row.Aliases)
+	wire, err := json.Marshal(row)
+	require.NoError(t, err)
+	require.NotContains(t, string(wire), `"models"`)
 }
 
 func platformCandidateCatalog(t *testing.T) *Catalog {
