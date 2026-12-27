@@ -67,7 +67,8 @@ func TestRetentionPurge_SavedSettings(t *testing.T) {
 	require.NotEmpty(t, before)
 
 	host := uuid.New()
-	_, err := database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address, status) VALUES ($1, '127.42.0.1', 'up')`, host)
+	_, err := database.ExecContext(ctx,
+		`INSERT INTO hosts (id, ip_address, status) VALUES ($1, '127.42.0.1', 'up')`, host)
 	require.NoError(t, err)
 	for _, days := range []int{40, 20, 10, 5} {
 		job := uuid.New()

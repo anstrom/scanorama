@@ -24,7 +24,7 @@ import (
 // rule for the host, and the events it delivers for that host.
 func newHostAlertService(
 	t *testing.T, database *db.DB, hostID uuid.UUID, trigger string,
-) (*AlertService, <-chan WebhookEvent) {
+) (service *AlertService, events <-chan WebhookEvent) {
 	t.Helper()
 	repo := db.NewAlertRepository(database)
 	// The rule is deleted with its host.
@@ -137,21 +137,26 @@ func TestDiscoveryEvaluatesOfflineAlertsAfterPersistingGoneHost(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM hosts WHERE ip_address <<= $1::cidr)`, cidr).Scan(&occupied))
 	require.False(t, occupied, "test range already contains fixture data")
-	_, err = database.ExecContext(ctx, `INSERT INTO discovery_jobs (id, network, method, status) VALUES ($1, $2, 'tcp', 'running')`, runID, cidr)
+	_, err = database.ExecContext(ctx,
+		`INSERT INTO discovery_jobs (id, network, method, status) VALUES ($1, $2, 'tcp', 'running')`, runID, cidr)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		bg := context.Background()
-		_, err := database.ExecContext(bg, `DELETE FROM hosts WHERE id = $1 OR ip_address = $2::inet`, hostID, responding)
+		_, err := database.ExecContext(bg,
+			`DELETE FROM hosts WHERE id = $1 OR ip_address = $2::inet`, hostID, responding)
 		assert.NoError(t, err)
-		_, err = database.ExecContext(bg, `DELETE FROM discovery_jobs WHERE id = $1`, runID)
+		_, err = database.ExecContext(bg,
+			`DELETE FROM discovery_jobs WHERE id = $1`, runID)
 		assert.NoError(t, err)
 	})
-	_, err = database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, 'up')`, hostID, missing)
+	_, err = database.ExecContext(ctx,
+		`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, 'up')`, hostID, missing)
 	require.NoError(t, err)
 	svc, delivered := newHostAlertService(t, database, hostID, db.AlertTriggerOffline)
 	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
 		return &nmap.Run{Hosts: []nmap.Host{{
-			Status: nmap.Status{State: "up", Reason: "syn-ack"}, Addresses: []nmap.Address{{Addr: responding, AddrType: "ipv4"}},
+			Status:    nmap.Status{State: "up", Reason: "syn-ack"},
+			Addresses: []nmap.Address{{Addr: responding, AddrType: "ipv4"}},
 		}}}, nil, nil
 	})
 	engine := discovery.NewEngine(database)
