@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/google/uuid"
 
@@ -176,7 +177,7 @@ func (h *HostHandler) resolveBulkHostIDs(
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("send host_ids or all_matching, not both"))
 		return nil, false
 	}
-	if err := validateHostFilterParams(r); err != nil {
+	if err := validateBulkFilterParams(r); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return nil, false
 	}
@@ -192,6 +193,16 @@ func (h *HostHandler) resolveBulkHostIDs(
 		return nil, false
 	}
 	return ids, true
+}
+
+// validateBulkFilterParams is validateHostFilterParams for a request that acts
+// on every matching host. URL.Query leaves out a pair it cannot parse, which
+// would widen the selection, so such a query is refused.
+func validateBulkFilterParams(r *http.Request) error {
+	if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+		return fmt.Errorf("invalid query string: %w", err)
+	}
+	return validateHostFilterParams(r)
 }
 
 // parseBulkHostIDs checks a bulk request's host_ids: at least one, at most
@@ -253,7 +264,7 @@ func (h *HostHandler) ReclassifyAllDeviceTypes(w http.ResponseWriter, r *http.Re
 		writeError(w, r, http.StatusServiceUnavailable, fmt.Errorf("device type reclassification is not available"))
 		return
 	}
-	if err := validateHostFilterParams(r); err != nil {
+	if err := validateBulkFilterParams(r); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
