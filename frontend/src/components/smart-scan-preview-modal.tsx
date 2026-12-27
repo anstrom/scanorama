@@ -49,8 +49,8 @@ export function HostSmartScanPreviewModal({
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-sm bg-surface border border-border rounded-lg shadow-xl flex flex-col gap-4 p-5">
-        <div className="flex items-center justify-between">
+      <div className="relative z-10 w-full max-w-sm max-h-full bg-surface border border-border rounded-lg shadow-xl flex flex-col gap-[min(1rem,4dvh)] p-[min(1.25rem,4dvh)]">
+        <div className="flex shrink-0 items-center justify-between">
           <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2">
             <Zap className="h-4 w-4 text-accent" />
             Smart Scan Preview
@@ -65,44 +65,51 @@ export function HostSmartScanPreviewModal({
           </button>
         </div>
 
-        <div className="text-xs text-text-muted font-mono">{hostIp}</div>
-
         <div
-          className={cn(
-            "rounded-md border px-4 py-3 space-y-2",
-            isSkip
-              ? "border-border bg-surface-raised"
-              : "border-accent/30 bg-accent/5",
-          )}
+          role="region"
+          aria-label="Scan details"
+          tabIndex={0}
+          className="min-h-0 space-y-4 overflow-y-auto overscroll-contain focus-visible:outline-accent"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-text-primary">
-              {STAGE_LABELS[stage.stage ?? ""] ?? stage.stage}
-            </span>
-            {!isSkip && stage.scan_type && (
-              <span className="text-[11px] text-text-muted font-mono bg-surface-raised px-1.5 py-0.5 rounded">
-                {stage.scan_type}
+          <div className="text-xs text-text-muted font-mono">{hostIp}</div>
+
+          <div
+            className={cn(
+              "rounded-md border px-4 py-3 space-y-2",
+              isSkip
+                ? "border-border bg-surface-raised"
+                : "border-accent/30 bg-accent/5",
+            )}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-text-primary">
+                {STAGE_LABELS[stage.stage ?? ""] ?? stage.stage}
               </span>
+              {!isSkip && stage.scan_type && (
+                <span className="text-[11px] text-text-muted font-mono bg-surface-raised px-1.5 py-0.5 rounded">
+                  {stage.scan_type}
+                </span>
+              )}
+            </div>
+            {stage.reason && (
+              <p className="text-xs text-text-secondary">{stage.reason}</p>
+            )}
+            {!isSkip && stage.ports && (
+              <div className="flex gap-2 text-xs">
+                <span className="text-text-muted w-16 shrink-0">Ports</span>
+                <span className="min-w-0 wrap-anywhere font-mono text-text-secondary">{stage.ports}</span>
+              </div>
+            )}
+            {!isSkip && stage.os_detection && (
+              <div className="flex gap-2 text-xs">
+                <span className="text-text-muted w-16 shrink-0">OS detect</span>
+                <span className="text-text-secondary">enabled</span>
+              </div>
             )}
           </div>
-          {stage.reason && (
-            <p className="text-xs text-text-secondary">{stage.reason}</p>
-          )}
-          {!isSkip && stage.ports && (
-            <div className="flex gap-2 text-xs">
-              <span className="text-text-muted w-16 shrink-0">Ports</span>
-              <span className="font-mono text-text-secondary">{stage.ports}</span>
-            </div>
-          )}
-          {!isSkip && stage.os_detection && (
-            <div className="flex gap-2 text-xs">
-              <span className="text-text-muted w-16 shrink-0">OS detect</span>
-              <span className="text-text-secondary">enabled</span>
-            </div>
-          )}
         </div>
 
-        <div className="flex gap-2 justify-end">
+        <div className="flex shrink-0 flex-wrap gap-2 justify-end">
           <Button variant="secondary" onClick={onClose} className="text-xs h-7 px-3">
             Cancel
           </Button>
