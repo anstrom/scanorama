@@ -446,7 +446,7 @@ export function HostDetailPanel({
             )}
           </section>
 
-          {h.id && <ProductsSection hostId={h.id} />}
+          {h.id && <ProductsSection hostId={h.id} host={h} />}
 
           {/* Operating system */}
           <section>

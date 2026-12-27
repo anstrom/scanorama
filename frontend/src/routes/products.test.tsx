@@ -406,6 +406,43 @@ describe("the user's answer about a host's product", () => {
     expect(setProduct).toHaveBeenCalledWith(sent("confirmed", "model-1"));
   });
 
+  it("can attach a model directly to an automatic match", async () => {
+    const user = await show(resolved);
+    await user.click(button("Choose model"));
+    await user.type(screen.getByRole("textbox", { name: "Model" }), "Series 2");
+    await user.click(button("Save model"));
+    expect(setProduct).toHaveBeenCalledWith({
+      hostId: "one",
+      answer: { status: "confirmed", product_id: "model-1", model: "Series 2" },
+    });
+  });
+
+  it("shows the saved model and retains the reason on edit", async () => {
+    const user = await show({ ...empty, user_product: { ...answered, model: "Series 1" } });
+    expect(screen.getByText("Model: Series 1")).toBeVisible();
+    await user.click(button("Edit model"));
+    const field = screen.getByRole("textbox", { name: "Model" });
+    expect(field).toHaveValue("Series 1");
+    await user.clear(field);
+    await user.type(field, "Series 3");
+    await user.click(button("Save model"));
+    expect(setProduct).toHaveBeenCalledWith({
+      hostId: "one",
+      answer: { status: "confirmed", product_id: "model-2", model: "Series 3", reason: answered.reason },
+    });
+  });
+
+  it("preserves a model when reconfirming the same product from the catalog", async () => {
+    const user = await show({ ...empty, user_product: { ...answered, product_id: "model-1", model: "Series 1" } });
+    await user.click(button("Change"));
+    await user.type(screen.getByRole("searchbox"), "Player");
+    await user.click(button("Confirm Player"));
+    expect(setProduct).toHaveBeenCalledWith({
+      hostId: "one",
+      answer: { status: "confirmed", product_id: "model-1", model: "Series 1", reason: answered.reason },
+    });
+  });
+
   it("offers the other answers after rejecting a match", async () => {
     const user = await show(resolved);
     await user.click(button("Not this"));

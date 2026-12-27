@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -7,9 +7,10 @@ import type {
   LifecycleFinding,
 } from "../../api/hooks/use-identities";
 import { createQueryWrapper, renderWithRouter } from "../../test/utils";
+import type { HostWithDetails } from "./types";
 import { ProductsSection } from "./products-section";
 
-const { identities, catalog, decide, decideHook, add, can, toast, legacy } =
+const { identities, catalog, decide, decideHook, add, can, toast, legacy, saveDevice, deviceCatalog } =
   vi.hoisted(() => ({
     identities: vi.fn(),
     catalog: vi.fn(),
@@ -19,6 +20,8 @@ const { identities, catalog, decide, decideHook, add, can, toast, legacy } =
     can: vi.fn(),
     toast: { success: vi.fn(), error: vi.fn() },
     legacy: vi.fn(),
+    saveDevice: vi.fn(),
+    deviceCatalog: vi.fn(),
   }));
 vi.mock("../../api/hooks/use-identities", () => ({
   useHostIdentities: identities,
@@ -27,9 +30,9 @@ vi.mock("../../api/hooks/use-identities", () => ({
   useAddManualIdentity: () => ({ mutateAsync: add, isPending: false }),
 }));
 vi.mock("../../api/hooks/use-products", () => ({
-  useProducts: () => ({ data: undefined }),
+  useProducts: deviceCatalog,
   useHostProducts: legacy,
-  useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useSetHostProduct: () => ({ mutateAsync: saveDevice, isPending: false }),
   useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("../../lib/permissions", () => ({ useCan: can }));
@@ -110,15 +113,19 @@ function show(data: Partial<HostIdentities>) {
     isError: false,
   });
 }
-const render = () => {
+const render = (host?: HostWithDetails) => {
   const { Wrapper } = createQueryWrapper();
-  return renderWithRouter(<Wrapper><ProductsSection hostId="one" /></Wrapper>);
+  return renderWithRouter(<Wrapper><ProductsSection hostId="one" host={host} /></Wrapper>);
 };
 const row = (name: RegExp) => screen.getByRole("listitem", { name });
 
 beforeEach(() => {
   vi.clearAllMocks();
   can.mockReturnValue(true);
+  deviceCatalog.mockReturnValue({ data: { products: [{
+    kind: "product", id: "devialet", name: "Devialet", manufacturer: "Devialet",
+    aliases: ["Phantom"], models: ["Phantom I 108 dB", "Phantom Ultimate 108 dB", "Mania"],
+  }] } });
   decide.mockResolvedValue({});
   add.mockResolvedValue({});
   decideHook.mockReturnValue({ mutateAsync: decide, isPending: false });
@@ -453,4 +460,129 @@ it("keeps the device match available, loaded only when opened", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Device product match" }));
   expect(legacy).toHaveBeenCalledWith("one");
   expect(screen.getByRole("heading", { name: "Product match" })).toBeInTheDocument();
+});
+
+describe("device models", () => {
+  const brand = { kind: "device" as const, product_id: "devialet", name: "Devialet", manufacturer: "Devialet" };
+  const answer = { status: "confirmed", product_id: "devialet", reason: "From the label" };
+  const button = (name: string | RegExp) => screen.getByRole("button", { name });
+  const field = () => screen.getByRole("textbox", { name: "Model" });
+
+  beforeEach(() => {
+    show({});
+    legacy.mockReturnValue({ data: {} });
+    saveDevice.mockResolvedValue({});
+  });
+
+  it("offers both 108 dB models without guessing the generation or saving on selection", async () => {
+    await render({ hostname: "Phantom108dB-123.local", products: [] });
+    expect(screen.getByText("Suggested brand")).toBeVisible();
+    expect(screen.getByText("Devialet")).toBeVisible();
+    expect(screen.queryByText(/No product evidence/)).toBeNull();
+    await userEvent.click(button("Choose model"));
+    expect(field()).toHaveValue("");
+    expect(button("Save model")).toBeDisabled();
+    await userEvent.type(field(), "Phantom108dB");
+    expect(button("Phantom I 108 dB")).toBeVisible();
+    expect(screen.queryByText("Mania")).toBeNull();
+    await userEvent.click(button("Phantom Ultimate 108 dB"));
+    expect(field()).toHaveValue("Phantom Ultimate 108 dB");
+    expect(saveDevice).not.toHaveBeenCalled();
+    await userEvent.click(button("Save model"));
+    expect(saveDevice).toHaveBeenCalledWith({
+      hostId: "one", answer: { ...answer, model: "Phantom Ultimate 108 dB", reason: undefined },
+    });
+  });
+
+  it("accepts a custom model on a confirmed brand and preserves the note on retry", async () => {
+    legacy.mockReturnValue({ data: { user_product: answer } });
+    saveDevice.mockRejectedValueOnce(new Error("Server unavailable"));
+    await render({ products: [brand] });
+    expect(screen.getByText("Devialet")).toBeVisible();
+    await userEvent.click(button("Choose model"));
+    fireEvent.change(field(), { target: { value: "x".repeat(121) } });
+    expect(screen.getByRole("alert")).toHaveTextContent("121 of 120");
+    expect(button("Save model")).toBeDisabled();
+    fireEvent.change(field(), { target: { value: "  My model " } });
+    await userEvent.click(button("Save model"));
+    expect(toast.error).toHaveBeenCalledWith("Server unavailable");
+    expect(field()).toHaveValue("  My model ");
+    await userEvent.click(button("Save model"));
+    expect(saveDevice).toHaveBeenLastCalledWith({ hostId: "one", answer: { ...answer, model: "My model" } });
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("displays the model and clears only the model", async () => {
+    const model = "Phantom I 108 dB";
+    legacy.mockReturnValue({ data: { user_product: { ...answer, model } } });
+    await render({ products: [{ ...brand, model }] });
+    expect(screen.getByText("Devialet Phantom I 108 dB")).toBeVisible();
+    await userEvent.click(button("Edit model"));
+    expect(field()).toHaveValue(model);
+    await userEvent.clear(field());
+    await userEvent.click(button("Clear model"));
+    expect(saveDevice).toHaveBeenCalledWith({ hostId: "one", answer: { ...answer, model: undefined } });
+  });
+
+  it.each(["devialet", "phantom108db", "mania"])("finds the picker via Add product for %s", async (query) => {
+    await render();
+    await userEvent.click(button("Add product"));
+    await userEvent.type(screen.getByRole("searchbox"), query);
+    await userEvent.click(button(/Devialet · Choose model/));
+    expect(button("Phantom I 108 dB")).toBeVisible();
+    await userEvent.click(button("Cancel"));
+    expect(add).not.toHaveBeenCalled();
+    expect(saveDevice).not.toHaveBeenCalled();
+  });
+
+  it("preserves a removed private product and explains how to replace it", async () => {
+    const product_id = "retired-speaker";
+    const model = "Custom 1";
+    legacy.mockReturnValue({ data: { user_product: { ...answer, product_name: "", product_id, model } } });
+    await render({ products: [{ kind: "device", product_id, name: product_id, model }] });
+    await userEvent.click(button("Edit model"));
+    expect(screen.getByText(/no longer in the catalog/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save model" })).toBeNull();
+    await userEvent.click(button("Cancel"));
+    expect(screen.getByText("retired-speaker Custom 1")).toBeVisible();
+    expect(saveDevice).not.toHaveBeenCalled();
+  });
+
+  it("keeps custom entry available when model suggestions fail", async () => {
+    const refetch = vi.fn();
+    deviceCatalog.mockReturnValue({ isError: true, refetch });
+    await render({ vendor: "Devialet", products: [] });
+    await userEvent.click(button("Choose model"));
+    expect(screen.getByRole("status")).toHaveTextContent("Could not load model suggestions");
+    await userEvent.click(button("retry"));
+    expect(refetch).toHaveBeenCalledOnce();
+    await userEvent.type(field(), "Custom");
+    await userEvent.click(button("Save model"));
+    expect(saveDevice).toHaveBeenCalledWith({
+      hostId: "one", answer: { status: "confirmed", product_id: "devialet", model: "Custom" },
+    });
+  });
+
+  it("indicates when suggestions are loading", async () => {
+    deviceCatalog.mockReturnValue({ isLoading: true });
+    await render({ vendor: "Devialet", products: [] });
+    await userEvent.click(button("Choose model"));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading model suggestions");
+    expect(field()).toBeEnabled();
+  });
+
+  it("blocks edits if the existing answer cannot be loaded", async () => {
+    legacy.mockReturnValue({ isError: true });
+    await render({ vendor: "Devialet", products: [] });
+    await userEvent.click(button("Choose model"));
+    expect(screen.getByText("Could not load the saved product.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save model" })).toBeNull();
+  });
+
+  it("shows saved models to read-only users without edit controls", async () => {
+    can.mockReturnValue(false);
+    await render({ products: [{ ...brand, model: "Mania" }] });
+    expect(screen.getByText("Devialet Mania")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /model/i })).toBeNull();
+  });
 });

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useHostProducts } from "../../api/hooks/use-products";
 import type { components } from "../../api/types";
 import { Button, Skeleton } from "../../components";
+import { DeviceModelForm } from "./device-model";
 import { AnswerChoices, ConfirmButton, UserAnswer } from "./product-answer";
 import { useProductAnswer } from "./use-product-answer";
 
@@ -78,6 +79,16 @@ function HostProductMatch({ hostId }: { hostId: string }) {
   const resolved = data?.candidates.find((m) => m.id === data.product_id);
   const others = data?.candidates.filter((m) => m !== resolved) ?? [];
   const answer = data?.user_product;
+  if (state.editing && state.canSet) {
+    return (
+      <DeviceModelForm
+        hostId={hostId}
+        device={state.editing}
+        reason={answer && !state.changing ? answer.reason : state.reason}
+        onDone={state.cancel}
+      />
+    );
+  }
   // Candidates take a click until the user has answered, and again on Change.
   const open = state.canSet && (!answer || state.changing);
   const confirm = (id: string, name: string) =>
@@ -103,7 +114,18 @@ function HostProductMatch({ hostId }: { hostId: string }) {
             <Evidence
               match={resolved}
               action={
-                <div className="flex shrink-0 gap-1">
+                <div className="flex flex-wrap justify-end gap-1">
+                  {open && !state.changing && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="px-2 py-0.5 text-[11px]"
+                      disabled={state.cannotSave}
+                      onClick={() => state.setEditing({ id: resolved.id, name: resolved.name })}
+                    >
+                      Choose model
+                    </Button>
+                  )}
                   {confirm(resolved.id, resolved.name)}
                   {open && !state.changing && (
                     <Button
@@ -147,7 +169,7 @@ function HostProductMatch({ hostId }: { hostId: string }) {
             />
           )}
           {data && open && (state.changing || !resolved) && (
-            <AnswerChoices state={state} />
+            <AnswerChoices state={state} answer={answer} />
           )}
         </>
       )}
