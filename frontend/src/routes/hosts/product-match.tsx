@@ -4,6 +4,7 @@ import { useHostProducts } from "../../api/hooks/use-products";
 import type { components } from "../../api/types";
 import { Button, Skeleton } from "../../components";
 import { DeviceModelForm } from "./device-model";
+import type { DeviceChoice } from "./model-choices";
 import { AnswerChoices, ConfirmButton, UserAnswer } from "./product-answer";
 import { useProductAnswer } from "./use-product-answer";
 
@@ -68,12 +69,14 @@ function PlatformCandidates({
   );
 }
 
-export function ProductMatch({ hostId }: { hostId: string }) {
+type ProductMatchProps = { hostId: string; detectedDevice?: DeviceChoice };
+
+export function ProductMatch({ hostId, detectedDevice }: ProductMatchProps) {
   // Keyed so a typed reason or an open choice never carries to another host.
-  return <HostProductMatch key={hostId} hostId={hostId} />;
+  return <HostProductMatch key={hostId} hostId={hostId} detectedDevice={detectedDevice} />;
 }
 
-function HostProductMatch({ hostId }: { hostId: string }) {
+function HostProductMatch({ hostId, detectedDevice }: ProductMatchProps) {
   const { data, isLoading, isError } = useHostProducts(hostId);
   const state = useProductAnswer(hostId);
   const resolved = data?.candidates.find((m) => m.id === data.product_id);
@@ -83,7 +86,7 @@ function HostProductMatch({ hostId }: { hostId: string }) {
     return (
       <DeviceModelForm
         hostId={hostId}
-        device={state.editing}
+        device={state.editing.id === detectedDevice?.id ? detectedDevice : state.editing}
         reason={answer && !state.changing ? answer.reason : state.reason}
         onDone={state.cancel}
       />
@@ -142,7 +145,7 @@ function HostProductMatch({ hostId }: { hostId: string }) {
               }
             />
           ) : (
-            <p>Product unresolved</p>
+            <p>{detectedDevice ? "No definitive catalog match" : "Product unresolved"}</p>
           )}
           {others.length > 0 && (
             <div className="space-y-1">

@@ -17,6 +17,7 @@ vi.mock("../api/hooks/use-identities", () => ({
 }));
 
 vi.mock("../api/hooks/use-products", () => ({
+  useProducts: () => ({ data: undefined }),
   useHostProducts: vi.fn(() => ({ data: undefined, isLoading: false, isError: false })),
   useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -562,6 +563,7 @@ describe("HostsPage", () => {
     const [, first, second, third] = screen.getAllByRole("row");
     const productsCell = within(within(first).getAllByRole("cell")[productsIndex]);
     expect(productsCell.getByText("Devialet Phantom I 108 dB")).toBeInTheDocument();
+    expect(productsCell.queryByText(/Detected from/)).not.toBeInTheDocument();
     expect(within(second).getAllByRole("cell")[productsIndex]).toHaveTextContent("Network Switch");
     expect(within(third).getAllByRole("cell")[productsIndex]).toHaveTextContent("—");
     expect(productsCell.queryByText("nginx")).not.toBeInTheDocument();
@@ -575,6 +577,31 @@ describe("HostsPage", () => {
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
     expect(productsCell.queryByRole("list")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
+    expect(useHostProducts).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["mdns", "mDNS", "devialet", "Devialet", "Phantom 108 dB"],
+    ["ptr", "PTR", "devialet", "Devialet", "Phantom 108 dB"],
+    ["cert", "TLS certificate", "ubiquiti", "Ubiquiti", "USW-Flex"],
+  ] as const)("shows the %s model source in the Products column", (source, label, id, name, model) => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{
+      ...mockHosts[0],
+      products: [{
+        product_id: id,
+        name,
+        manufacturer: name,
+        model,
+        model_source: source,
+        kind: "device",
+      }],
+    }] } }));
+    render(<HostsPage />);
+
+    const [, row] = screen.getAllByRole("row");
+    const productsCell = within(within(row).getAllByRole("cell")[columnIndex("Products")]);
+    expect(productsCell.getByText(`${name} ${model}`)).toBeVisible();
+    expect(productsCell.getByText(`Detected from ${label}`)).toBeVisible();
     expect(useHostProducts).not.toHaveBeenCalled();
   });
 

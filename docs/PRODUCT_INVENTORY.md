@@ -1,6 +1,6 @@
 # Product inventory
 
-The **Products** column on **Hosts** shows the confirmed device and accepted
+The **Products** column on **Hosts** shows the detected or confirmed device and accepted
 inventory products. Select the count next to the first product to see the rest.
 Open a host and go to **Products** to see details. Each inventory row describes
 either the host or one address, transport, port and optional virtual host.
@@ -13,11 +13,25 @@ trigger a new support warning.
 Select **Choose model** beside a suggested brand or confirmed device. For
 Devialet, select a model from the list or type one. Then select **Save model**.
 You can also use **Add product** to search for Devialet or a model name.
-A hostname such as `Phantom108dB` can suggest the brand without identifying
-the generation. Scanorama leaves that choice to you.
+
+Scanorama checks mDNS names, reverse DNS (PTR) names and TLS certificate
+names that resolve back to the host. It matches the first DNS label against
+the active catalog's model names. The host list and details show the source.
+
+- `USW-Flex-2` identifies **Ubiquiti USW-Flex**. A complete model name takes
+  priority over interpreting a trailing number as a device number.
+- `Phantom108dB-ABC123.local` identifies **Devialet Phantom 108 dB**. The
+  name leaves the generation open. Use **Override model** to save a more
+  specific choice like **Phantom I 108 dB**.
+
+Matching ignores case and common separators. A name of at least ten characters
+can have one mistyped letter inside a word. Model numbers must match. Conflicting
+models or ambiguous matches require manual selection. A saved device model
+always takes priority over a detection.
 
 Use **Edit model** to change the model. To remove just the model, empty the
 field and select **Clear model**. The device and its note stay confirmed.
+If the name still identifies the model, the detected value reappears.
 The model belongs to this host and survives rescans. It does not change the
 automatic match or lifecycle findings.
 
