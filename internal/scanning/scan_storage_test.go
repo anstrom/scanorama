@@ -22,10 +22,8 @@ func TestRunScanWithContext_StoresServiceTextAfterNmapDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	const ip = "10.48.51.1"
-	cleanupHost(t, database, ip)
 
 	job := &db.ScanJob{ID: uuid.New(), Status: db.ScanJobStatusPending}
-	deleteNowAndAfter(t, database, job.ID, `DELETE FROM scan_jobs WHERE id = $1`)
 	require.NoError(t, db.NewScanJobRepository(database).Create(ctx, job))
 
 	name := strings.Repeat("é", 100)
@@ -67,9 +65,6 @@ func TestRunScanWithContext_PortWriteFailureKeepsOtherHosts(t *testing.T) {
 		goodIP  = "10.48.51.3"
 		jobName = "port-storage-failure-test"
 	)
-	cleanupHost(t, database, badIP)
-	cleanupHost(t, database, goodIP)
-	deleteNowAndAfter(t, database, jobName, `DELETE FROM scan_jobs WHERE execution_details->>'name' = $1`)
 
 	calls := make(chan []uuid.UUID, 1)
 	SetPostScanHook(func(gotDB *db.DB, ids []uuid.UUID) {
@@ -150,9 +145,7 @@ func TestRunScanWithContext_StoresSkippedTargets(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
-			cleanupHost(t, database, tc.ip)
 			jobName := "skipped-targets-test-" + name
-			deleteNowAndAfter(t, database, jobName, `DELETE FROM scan_jobs WHERE execution_details->>'name' = $1`)
 			installFakeNmap(t, `echo 'Failed to resolve "nosuch.example".' >&2`+"\n"+fakeReport(1, tc.ip))
 
 			targets := []string{tc.ip, "nosuch.example"}

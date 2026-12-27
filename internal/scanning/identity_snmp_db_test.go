@@ -180,7 +180,7 @@ func TestSNMPIdentityProbe_PendingMACConflict(t *testing.T) {
 
 func setupIdentitySNMPTestDB(t *testing.T) *db.DB {
 	t.Helper()
-	database := setupScratchScanDB(t)
+	database := setupTestDB(t)
 	settings := db.NewSettingsRepository(database)
 	ports, err := settings.GetStringSetting(t.Context(), "smartscan.identity_enrichment.ports")
 	require.NoError(t, err)

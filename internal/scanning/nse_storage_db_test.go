@@ -109,7 +109,7 @@ func TestStoreHostNSE_FailedWriteIsNotADrop(t *testing.T) {
 
 // The address changes hands after the port batch commits but before NSE storage runs.
 func TestRunNSEDataStorage_AddressTakenOver(t *testing.T) {
-	database := setupScratchScanDB(t)
+	database := setupTestDB(t)
 	ctx := t.Context()
 	const ip = "192.0.2.207"
 	jobID := uuid.New()

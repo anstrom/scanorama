@@ -34,9 +34,7 @@ func TestScanAddressChange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			database := setupTestDB(t)
 			ctx := t.Context()
-			cleanupHost(t, database, ip)
 			job := uuid.New()
-			deleteNowAndAfter(t, database, job, `DELETE FROM scan_jobs WHERE id=$1`)
 			createScanJobForTest(t, ctx, database, job, "10.48.206.0/28")
 			a, b := uuid.New(), uuid.New()
 			exec := func(query string, args ...any) {
@@ -88,11 +86,8 @@ func TestScanOwnershipBatch(t *testing.T) {
 		mismatched = "10.48.206.5"
 		vacant     = "10.48.206.7"
 	)
-	for _, ip := range []string{stable, moved, fresh, mismatched, vacant} {
-		cleanupHost(t, database, ip)
-	}
+
 	job := uuid.New()
-	deleteNowAndAfter(t, database, job, `DELETE FROM scan_jobs WHERE id=$1`)
 	createScanJobForTest(t, ctx, database, job, "10.48.206.0/28")
 	id := uuid.New()
 	_, err := database.ExecContext(ctx, `INSERT INTO hosts(id,ip_address,status) VALUES
@@ -157,7 +152,6 @@ func TestScanOwnershipConcurrentChange(t *testing.T) {
 			database := setupTestDB(t)
 			ctx := t.Context()
 			const ip = "10.48.206.6"
-			cleanupHost(t, database, ip)
 			const insert = `INSERT INTO hosts(ip_address,status) VALUES ($1,'down')`
 			if occupied {
 				_, err := database.ExecContext(ctx, insert, ip)

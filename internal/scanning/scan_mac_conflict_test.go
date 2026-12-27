@@ -51,7 +51,6 @@ func TestStoreHostResults_PendingMACConflict(t *testing.T) {
 				return
 			}
 			ctx := context.Background()
-			cleanupHost(t, database, c.ip)
 
 			hostID := uuid.New()
 			_, err := database.ExecContext(ctx, `
@@ -69,9 +68,7 @@ func TestStoreHostResults_PendingMACConflict(t *testing.T) {
 			}
 
 			jobID := uuid.New()
-			// The job outlives its network, and a held host gets no port scans
-			// for cleanupHost to find it by.
-			deleteNowAndAfter(t, database, jobID, `DELETE FROM scan_jobs WHERE id = $1`)
+
 			createScanJobForTest(t, ctx, database, jobID, c.ip+"/32")
 
 			scanned := Host{Address: c.ip, Status: c.status, MACAddress: c.scanMAC}

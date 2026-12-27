@@ -40,7 +40,6 @@ func TestPersistOSData_KeepsFieldsChangedSinceUpsert(t *testing.T) {
 	ctx := context.Background()
 	hostRepo := db.NewHostRepository(database)
 	const ip = "198.51.100.41"
-	cleanupHost(t, database, ip)
 	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
 	detected := time.Now().Add(-time.Hour).Truncate(time.Second)
 	scanA := osScanResult(t, ip, "Linux", "Linux 6.1", detected)
@@ -83,12 +82,7 @@ func TestPersistOSData_KeepsFieldsChangedSinceUpsert(t *testing.T) {
 // when nmap was done with the host. On a host whose OS a user set or confirmed,
 // that is the detection in os_details, and the user's OS stays.
 func TestStoreHostResults_LaterOSDetectionWins(t *testing.T) {
-	database := setupTestDB(t)
-	if database == nil {
-		return
-	}
 	ctx := context.Background()
-	hostRepo := db.NewHostRepository(database)
 	const ip = "198.51.100.42"
 	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
 	first := time.Now().Add(-time.Hour).Truncate(time.Second)
@@ -110,13 +104,10 @@ func TestStoreHostResults_LaterOSDetectionWins(t *testing.T) {
 		{"confirmed, out of order", first.Add(-time.Second), "confirmed", "Windows 10", "Windows 10"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cleanupHost(t, database, ip)
+			database := setupTestDB(t)
+			hostRepo := db.NewHostRepository(database)
 			jobID := uuid.New()
 			createScanJobForTest(t, ctx, database, jobID, ip+"/32")
-			// Tests that look up the newest scan job must not find this one.
-			t.Cleanup(func() {
-				_, _ = database.ExecContext(context.Background(), `DELETE FROM scan_jobs WHERE id = $1`, jobID)
-			})
 			store := func(host *Host) *db.Host {
 				t.Helper()
 				_, _, err := storeHostResults(ctx, database, jobID, []Host{*host})
@@ -171,7 +162,6 @@ func TestPersistOSData_HostChangedSinceUpsert(t *testing.T) {
 	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
 
 	t.Run("deleted", func(t *testing.T) {
-		cleanupHost(t, database, ip)
 		scan := osScanResult(t, ip, "Linux", "Linux 6.1", time.Now())
 		read, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, scan)
 		require.NoError(t, err)
@@ -187,7 +177,6 @@ func TestPersistOSData_HostChangedSinceUpsert(t *testing.T) {
 	})
 
 	t.Run("address taken over", func(t *testing.T) {
-		cleanupHost(t, database, ip)
 		scan := osScanResult(t, ip, "Linux", "Linux 6.1", time.Now())
 		read, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, scan)
 		require.NoError(t, err)
