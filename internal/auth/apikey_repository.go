@@ -71,6 +71,10 @@ func NewAPIKeyRepository(database *db.DB) *APIKeyRepository {
 
 // CreateAPIKey stores a new API key in the database
 func (r *APIKeyRepository) CreateAPIKey(generatedKey *GeneratedAPIKey) (*APIKeyInfo, error) {
+	if err := ValidateKeyNotes(generatedKey.KeyInfo.Notes); err != nil {
+		return nil, fmt.Errorf("invalid key notes: %w", err)
+	}
+
 	// Hash the key for secure storage
 	keyHash, err := HashAPIKey(generatedKey.Key)
 	if err != nil {
@@ -290,6 +294,28 @@ func (r *APIKeyRepository) resolveAPIKeyID(identifier string) (string, error) {
 	return key.ID, nil
 }
 
+// apiKeySetClauses returns the assignments and arguments of an update, numbered
+// from $1.
+func apiKeySetClauses(updates map[string]interface{}) (setParts []string, args []interface{}, err error) {
+	for field, value := range updates {
+		switch field {
+		case updateFieldName, updateFieldExpiresAt:
+		case updateFieldNotes:
+			if notes, ok := value.(string); ok {
+				if err := ValidateKeyNotes(notes); err != nil {
+					return nil, nil, fmt.Errorf("invalid key notes: %w", err)
+				}
+			}
+		default:
+			return nil, nil, fmt.Errorf("unsupported update field: %s", field)
+		}
+		args = append(args, value)
+		// The field names above are the column names.
+		setParts = append(setParts, fmt.Sprintf("%s = $%d", field, len(args)))
+	}
+	return setParts, args, nil
+}
+
 // UpdateAPIKey updates an API key's metadata. If updates has an expiration and
 // the key has expired or been revoked, nothing changes and the error is
 // ErrAPIKeyEnded.
@@ -298,29 +324,11 @@ func (r *APIKeyRepository) UpdateAPIKey(identifier string, updates map[string]in
 		return r.FindAPIKeyByIdentifier(identifier)
 	}
 
-	// Build dynamic update query
-	setParts := []string{}
-	args := []interface{}{}
-	argIndex := 1
-
-	for field, value := range updates {
-		switch field {
-		case updateFieldName:
-			setParts = append(setParts, fmt.Sprintf("name = $%d", argIndex))
-			args = append(args, value)
-			argIndex++
-		case updateFieldNotes:
-			setParts = append(setParts, fmt.Sprintf("notes = $%d", argIndex))
-			args = append(args, value)
-			argIndex++
-		case updateFieldExpiresAt:
-			setParts = append(setParts, fmt.Sprintf("expires_at = $%d", argIndex))
-			args = append(args, value)
-			argIndex++
-		default:
-			return nil, fmt.Errorf("unsupported update field: %s", field)
-		}
+	setParts, args, err := apiKeySetClauses(updates)
+	if err != nil {
+		return nil, err
 	}
+	argIndex := len(args) + 1
 
 	// Always update the updated_at timestamp
 	setParts = append(setParts, fmt.Sprintf("updated_at = $%d", argIndex))

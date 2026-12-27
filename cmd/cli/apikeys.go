@@ -439,6 +439,9 @@ func executeCreateAPIKey() error {
 	if apiKeyName == "" {
 		return fmt.Errorf("API key name is required")
 	}
+	if err := auth.ValidateKeyNotes(apiKeyNotes); err != nil {
+		return fmt.Errorf("invalid key notes: %w", err)
+	}
 
 	generatedKey, err := auth.GenerateAPIKey(apiKeyName)
 	if err != nil {
@@ -545,6 +548,9 @@ func apiKeyUpdates(nameSet bool) (map[string]interface{}, error) {
 		updates["name"] = apiKeyName
 	}
 	if apiKeyNotes != "" {
+		if err := auth.ValidateKeyNotes(apiKeyNotes); err != nil {
+			return nil, fmt.Errorf("invalid key notes: %w", err)
+		}
 		updates["notes"] = apiKeyNotes
 	}
 	if apiKeyExpiresIn != "" {
