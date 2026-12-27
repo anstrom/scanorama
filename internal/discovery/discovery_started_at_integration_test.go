@@ -20,7 +20,7 @@ import (
 // in it, and removes the network's hosts and jobs when the test ends.
 func startedAtTestNetwork(t *testing.T, database *db.DB) (cidr, host string) {
 	t.Helper()
-	second, third, block := 18+rand.IntN(2), rand.IntN(256), rand.IntN(32)*8 //nolint:gosec // test data
+	second, third, block := 18+rand.IntN(2), rand.IntN(256), rand.IntN(32)*8
 	cidr = fmt.Sprintf("198.%d.%d.%d/29", second, third, block)
 	t.Cleanup(func() {
 		ctx := context.Background()

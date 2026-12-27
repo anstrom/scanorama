@@ -25,7 +25,7 @@ import (
 // are deleted after the test.
 func importNetwork(t *testing.T, database *db.DB) (cidr string, host func(n int) string) {
 	t.Helper()
-	ipnet := mustParseCIDR(fmt.Sprintf("198.18.%d.%d/29", rand.IntN(256), rand.IntN(32)*8)) //nolint:gosec // test data
+	ipnet := mustParseCIDR(fmt.Sprintf("198.18.%d.%d/29", rand.IntN(256), rand.IntN(32)*8))
 	cidr = ipnet.String()
 	base := ipnet.IP.To4()
 	t.Cleanup(func() {
@@ -194,13 +194,15 @@ func TestImportReport_RefusedWhileADiscoveryOfTheNetworkRuns_Integration(t *test
 	cidr, host := importNetwork(t, database)
 	networkID := uuid.New()
 	_, err := database.ExecContext(ctx,
-		`INSERT INTO networks (id, name, cidr) VALUES ($1, $2, $3::cidr)`, networkID, "import-"+networkID.String(), cidr)
+		`INSERT INTO networks (id, name, cidr) VALUES ($1, $2, $3::cidr)`,
+		networkID, "import-"+networkID.String(), cidr)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = database.ExecContext(context.Background(), `DELETE FROM networks WHERE id = $1`, networkID)
 	})
 	repo := db.NewDiscoveryRepository(database)
-	running, err := repo.CreateDiscoveryJob(ctx, db.CreateDiscoveryJobInput{Networks: []string{cidr}, Method: methodPing})
+	running, err := repo.CreateDiscoveryJob(ctx,
+		db.CreateDiscoveryJobInput{Networks: []string{cidr}, Method: methodPing})
 	require.NoError(t, err)
 	require.NoError(t, repo.StartDiscoveryJob(ctx, running.ID))
 
