@@ -26,6 +26,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/identity/hosts/{id}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import one trusted structured observation
+         * @description Supply the current host address. The server assigns ID, source, scope and host ID.
+         */
+        post: operations["importIdentityObservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/identity/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch and save public lifecycle schedules
+         * @description Contacts endoflife.date for the fixed public schedule list.
+         */
+        post: operations["refreshLifecycleSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/identity/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export the active lifecycle snapshot */
+        get: operations["exportLifecycleSnapshot"];
+        /**
+         * Import a trusted lifecycle snapshot for offline use
+         * @description Import preserves the original fetch time and returns the active snapshot.
+         */
+        put: operations["importLifecycleSnapshot"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/logs": {
         parameters: {
             query?: never;
@@ -1399,6 +1460,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{id}/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read current product identities, evidence history and lifecycle findings */
+        get: operations["getHostIdentities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/identities/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review a claim from an observation of this host
+         * @description The server assigns the decision ID, actor and timestamp.
+         */
+        post: operations["recordIdentityDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/identities/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a host product and optional version */
+        post: operations["addManualIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{id}/ip-history": {
         parameters: {
             query?: never;
@@ -1754,6 +1869,23 @@ export interface paths {
          * @description user_product holds what a user says the host is, when they have answered. The matches never use it.
          */
         get: operations["hostProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List hardware, operating systems and software */
+        get: operations["listIdentityCatalog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3745,6 +3877,12 @@ export interface components {
             sys_object_id?: string;
             sys_uptime_cs?: number;
         };
+        "db.IdentityReport": {
+            current?: components["schemas"]["identity.Current"][];
+            decisions?: components["schemas"]["identity.Decision"][];
+            findings?: components["schemas"]["identity.Finding"][];
+            history?: components["schemas"]["identity.Record"][];
+        };
         "db.MergeHostResult": {
             source_host_id?: string;
             target_host_id?: string;
@@ -5440,6 +5578,14 @@ export interface components {
             status?: string;
             tags?: string[];
         };
+        "handlers.identityCatalogResponse": {
+            products: components["schemas"]["productcatalog.Product"][];
+            revision: string;
+        };
+        "handlers.identityManualRequest": {
+            product: string;
+            version?: string;
+        };
         "handlers.networkScanRequest": {
             /** @description ExcludeSlow leaves slow hosts out of this run's active host selection. */
             exclude_slow?: boolean;
@@ -5661,6 +5807,133 @@ export interface components {
             status_code?: number;
             timestamp?: string;
         };
+        "identity.Claim": {
+            automatic?: string;
+            build?: string;
+            component?: string;
+            edition?: string;
+            evidence_index?: number;
+            id?: string;
+            kind?: string;
+            observation_id?: string;
+            observed_at?: string;
+            package_source?: string;
+            product?: string;
+            rule?: string;
+            source?: string;
+            subject?: components["schemas"]["identity.Subject"];
+            version?: string;
+        };
+        "identity.Current": {
+            assessment?: components["schemas"]["lifecycle.Result"];
+            automatic?: string;
+            build?: string;
+            component?: string;
+            decision_ids?: string[];
+            edition?: string;
+            evidence_index?: number;
+            id?: string;
+            kind?: string;
+            observation_id?: string;
+            observed_at?: string;
+            package_source?: string;
+            product?: string;
+            reason?: string;
+            rule?: string;
+            source?: string;
+            state?: string;
+            subject?: components["schemas"]["identity.Subject"];
+            version?: string;
+        };
+        "identity.Decision": {
+            actor?: string;
+            basis_observation?: string;
+            component?: string;
+            decided_at?: string;
+            field?: string;
+            id?: string;
+            product?: string;
+            supersedes?: string;
+            value?: string;
+            verdict?: string;
+        };
+        "identity.Evidence": {
+            build?: string;
+            edition?: string;
+            name?: string;
+            package_source?: string;
+            signal?: string;
+            version?: string;
+        };
+        "identity.Finding": {
+            checked_at?: string;
+            component?: string;
+            events?: components["schemas"]["identity.FindingEvent"][];
+            id?: string;
+            milestone?: string;
+            product?: string;
+            state?: string;
+            subject?: components["schemas"]["identity.Subject"];
+        };
+        "identity.FindingEvent": {
+            assessment?: components["schemas"]["lifecycle.Result"];
+            at?: string;
+            claim_id?: string;
+            decision_ids?: string[];
+            reason?: string;
+            state?: string;
+            version?: string;
+        };
+        "identity.Observation": {
+            evidence?: components["schemas"]["identity.Evidence"][];
+            id?: string;
+            observed_at?: string;
+            source?: string;
+            state?: string;
+            subject?: components["schemas"]["identity.Subject"];
+        };
+        "identity.Record": {
+            claims?: components["schemas"]["identity.Claim"][];
+            observation?: components["schemas"]["identity.Observation"];
+            revision?: string;
+        };
+        "identity.Subject": {
+            address?: string;
+            host_id?: string;
+            port?: number;
+            scope?: string;
+            transport?: string;
+            virtual_host?: string;
+        };
+        "lifecycle.Release": {
+            cycle?: string;
+            end_of_life?: string;
+            is_eol?: boolean;
+            product?: string;
+        };
+        "lifecycle.Result": {
+            checked_at?: string;
+            cycle?: string;
+            end_of_life?: string;
+            eval_date?: string;
+            fetched_at?: string;
+            mapping_revision?: string;
+            milestone?: string;
+            product?: string;
+            provider?: string;
+            provider_label?: string;
+            provider_product?: string;
+            reason?: string;
+            snapshot_id?: string;
+            stale?: boolean;
+            status?: string;
+        };
+        "lifecycle.Snapshot": {
+            fetched_at?: string;
+            id?: string;
+            notice?: string;
+            releases?: components["schemas"]["lifecycle.Release"][];
+        };
         "logging.LogEntry": {
             attrs?: {
                 [key: string]: string;
@@ -5669,6 +5942,28 @@ export interface components {
             level?: string;
             message?: string;
             time?: string;
+        };
+        "productcatalog.Product": {
+            aliases?: string[];
+            description?: string;
+            family?: string;
+            id?: string;
+            kind?: string;
+            model?: string;
+            name?: string;
+            relations?: components["schemas"]["productcatalog.Relations"];
+            source?: components["schemas"]["productcatalog.Source"];
+            subtype?: string;
+            vendor?: string;
+        };
+        "productcatalog.Relations": {
+            parent?: string;
+            runs_on?: string[];
+            ships_with?: string[];
+        };
+        "productcatalog.Source": {
+            provider?: string;
+            revision?: string;
         };
         "products.ContributionFile": {
             content?: string;
@@ -6006,6 +6301,306 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    importIdentityObservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Import one trusted structured observation */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["identity.Observation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.IdentityReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    refreshLifecycleSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["lifecycle.Snapshot"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportLifecycleSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["lifecycle.Snapshot"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    importLifecycleSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Import a trusted lifecycle snapshot for offline use */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["lifecycle.Snapshot"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["lifecycle.Snapshot"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10676,6 +11271,256 @@ export interface operations {
             };
         };
     };
+    getHostIdentities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.IdentityReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordIdentityDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Review a claim from an observation of this host */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["identity.Decision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.IdentityReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    addManualIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Record a host product and optional version */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.identityManualRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.IdentityReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     setHostOS: {
         parameters: {
             query?: never;
@@ -10956,6 +11801,44 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listIdentityCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.identityCatalogResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

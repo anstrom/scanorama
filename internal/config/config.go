@@ -137,6 +137,14 @@ func (c *ScanningConfig) NmapMinimum() string {
 	return nmapexec.RecommendedMinVersion
 }
 
+// LifecycleConfig controls local evaluations and optional public data refresh.
+type LifecycleConfig struct {
+	OnlineRefresh     bool          `yaml:"online_refresh" json:"online_refresh"`
+	ObservationMaxAge time.Duration `yaml:"observation_max_age" json:"observation_max_age"`
+	SnapshotMaxAge    time.Duration `yaml:"snapshot_max_age" json:"snapshot_max_age"`
+	ReportingInterval time.Duration `yaml:"reporting_interval" json:"reporting_interval"`
+}
+
 // APIConfig holds API server settings.
 type APIConfig struct {
 	// Enable API server
@@ -162,6 +170,8 @@ type APIConfig struct {
 	// Authentication settings
 	AuthEnabled bool     `yaml:"auth_enabled" json:"auth_enabled"`
 	APIKeys     []string `yaml:"api_keys" json:"api_keys"`
+
+	Lifecycle LifecycleConfig `yaml:"lifecycle" json:"lifecycle"`
 
 	// AllowCatalogWrites permits authenticated private catalog confirmations.
 	AllowCatalogWrites bool `yaml:"allow_catalog_writes" json:"allow_catalog_writes"`
