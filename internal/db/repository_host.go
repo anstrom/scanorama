@@ -142,7 +142,9 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 var ErrHostHeld = stderrors.New("scan cannot establish address ownership")
 
 // noMACConflictSQL holds for a stored host that is not held by a MAC conflict.
-// A floating address changes MAC by design and is never held.
+// A floating address changes MAC by design and is never held. It reads the
+// statement's snapshot; a write that can wait for the host needs a check after
+// the lock instead (enrichment_host, scan_write_owner).
 const noMACConflictSQL = `hosts.is_vip
 		OR NOT EXISTS (SELECT 1 FROM host_mac_conflicts c WHERE c.host_id = hosts.id)`
 
@@ -165,7 +167,9 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 //
 // seenMAC is the MAC that answered the scan, empty when the scan saw none. A
 // host with a pending MAC conflict is updated only when seenMAC is its own or a
-// known one; otherwise nothing is written and ErrHostHeld is returned.
+// known one; otherwise nothing is written and ErrHostHeld is returned. That is
+// checked once the host is locked (scan_write_owner, migration 090), so a
+// conflict discovery commits while this write waits for the host counts too.
 //
 // observedAt is when the scan got the host's answer, and is stored as an
 // observation of the host (see host_observation.go). It is never the time of
@@ -201,7 +205,8 @@ func (r *HostRepository) upsertForScan(
 ) (*Host, error) {
 	const query = `
 		WITH eligible AS MATERIALIZED (
-			SELECT owner FROM scan_address_owner($1::inet, NULLIF($7, '')::pg_snapshot, $8)
+			SELECT owner FROM scan_write_owner(
+				$1::inet, NULLIF($7, '')::pg_snapshot, $8, NULLIF($4, '')::macaddr)
 		)
 		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at)
 		SELECT $1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz
@@ -223,10 +228,6 @@ func (r *HostRepository) upsertForScan(
 				ELSE EXCLUDED.hostname_source END
 		-- An insert racing a first discovery must never update its winner.
 		WHERE hosts.id = (SELECT owner FROM eligible)
-			AND (` + noMACConflictSQL + `
-			OR hosts.mac_address = NULLIF($4, '')::macaddr
-			OR EXISTS (SELECT 1 FROM host_known_macs m
-				WHERE m.host_id = hosts.id AND m.mac_address = NULLIF($4, '')::macaddr))
 		RETURNING
 			id, ip_address, hostname, mac_address, vendor,
 			os_family, os_name, os_version, os_confidence,
@@ -352,11 +353,11 @@ func (r *HostRepository) UpdateDetectedOS(ctx context.Context, host *Host) (bool
 // not a host. last_seen and every other column are left alone, since a down
 // host was not seen. A host that is already down is not updated again, so the
 // hosts update triggers do not fire for it. A host with a pending MAC conflict
-// is left alone too: an address that does not answer shows no MAC.
+// is left alone too, checked as in UpsertForScan: an address that does not
+// answer shows no MAC.
 func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) error {
 	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND NOT ip_vacated AND status IS DISTINCT FROM $2
-		AND (` + noMACConflictSQL + `)
-		AND id = (SELECT owner FROM scan_address_owner($1::inet, NULLIF($3, '')::pg_snapshot, $4))`
+		AND id = (SELECT owner FROM scan_write_owner($1::inet, NULLIF($3, '')::pg_snapshot, $4, NULL))`
 
 	_, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown, r.scanSnapshot, r.selectedHost)
 	if err != nil {
