@@ -1214,6 +1214,16 @@ describe("HostsPage", () => {
     ).toHaveClass("flex-wrap", "justify-end");
   });
 
+  it("caps the width of the OS filter", () => {
+    render(<HostsPage />);
+    // The select lists the URL's os value, however long, and below sm the
+    // widest control sets the width of the whole bar. jsdom has no layout.
+    expect(screen.getByRole("combobox", { name: "Filter by OS" })).toHaveClass(
+      "max-w-full",
+      "sm:max-w-48",
+    );
+  });
+
   it("shows FilterBuilder when the Advanced filter button is clicked", async () => {
     const user = userEvent.setup();
     render(<HostsPage />);

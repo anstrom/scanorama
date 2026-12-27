@@ -66,7 +66,8 @@ export function FilterControls({
       <select
         value={os}
         onChange={(e) => onChange({ os: e.target.value || undefined })}
-        className={controlStyles.field}
+        // As wide as its longest option, and the URL's os value is one of them.
+        className={cn(controlStyles.field, "max-w-full sm:max-w-48")}
         aria-label="Filter by OS"
       >
         <option value="">All OS</option>
