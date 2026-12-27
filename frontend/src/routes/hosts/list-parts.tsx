@@ -8,6 +8,14 @@ import { cn, formatRelativeTime } from "../../lib/utils";
 import { LOW_CONFIDENCE } from "./list-filters";
 import type { HostResponse } from "./types";
 
+export function ScanningPausedBadge() {
+  return (
+    <span className="block w-fit mt-1 rounded-full bg-warning/10 text-warning border border-warning/20 px-1.5 py-0.25 font-sans text-[10px]">
+      Scanning paused
+    </span>
+  );
+}
+
 export function SkeletonRows({
   count,
   colVis,

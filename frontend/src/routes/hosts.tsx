@@ -50,7 +50,7 @@ import { useTags } from "../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../api/hooks/use-groups";
 import { DeviceTypeBadge } from "../components/device-type-badge";
 import { isDeviceType, type DeviceType } from "../lib/device-types";
-import { ConfidenceCell, HostTags, OSCell, PortScanCell, SkeletonRows } from "./hosts/list-parts";
+import { ConfidenceCell, HostTags, OSCell, PortScanCell, ScanningPausedBadge, SkeletonRows } from "./hosts/list-parts";
 import {
   BulkDeleteDialog,
   BulkDeviceTypeDialog,
@@ -177,6 +177,7 @@ export function HostsPage() {
   // Reclassify apply to when they act on every matching host.
   const filterParams: HostListFilters = {
     ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+    ...(search.scanning ? { ignore_scanning: search.scanning === "paused" } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(osFilter ? { os: osFilter } : {}),
     ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
@@ -351,6 +352,7 @@ export function HostsPage() {
     page,
     pageSize,
     statusFilter,
+    search.scanning,
     debouncedSearch,
     sortBy,
     sortOrder,
@@ -434,6 +436,7 @@ export function HostsPage() {
             search={searchInput}
             onSearch={setSearchInput}
             status={statusFilter}
+            scanning={search.scanning}
             os={osFilter}
             osFamilies={osFamilies}
             deviceType={deviceTypeFilter}
@@ -799,6 +802,7 @@ export function HostsPage() {
                               </span>
                             )}
                           </span>
+                          {host.ignore_scanning && <ScanningPausedBadge />}
                         </Td>
                         {colVis.hostname && (
                           <Td
