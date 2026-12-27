@@ -124,7 +124,7 @@ beforeEach(() => {
   can.mockReturnValue(true);
   deviceCatalog.mockReturnValue({ data: { products: [{
     kind: "product", id: "devialet", name: "Devialet", manufacturer: "Devialet",
-    aliases: ["Phantom"], models: ["Phantom I 108 dB", "Phantom Ultimate 108 dB", "Mania"],
+    aliases: ["Phantom"], models: ["Phantom 108 dB", "Phantom I 108 dB", "Phantom Ultimate 108 dB", "Phantom I 103 dB", "Mania"],
   }] } });
   decide.mockResolvedValue({});
   add.mockResolvedValue({});
@@ -474,6 +474,27 @@ describe("device models", () => {
     saveDevice.mockResolvedValue({});
   });
 
+  it.each([
+    [{ hostname: "usw-flex-2.local" }, "Ubiquiti"],
+    [{ hostname: "uswboard.local" }, undefined],
+    [{ hostname: "phantom108db.local", vendor: "Ubiquiti" }, undefined],
+  ])("shows a brand hint only if the catalog identifies a single brand for %j", async (host, expected) => {
+    const { data } = deviceCatalog();
+    deviceCatalog.mockReturnValue({ data: { products: [...data.products, {
+      kind: "product", id: "ubiquiti", name: "Ubiquiti", manufacturer: "Ubiquiti",
+      aliases: ["USW"], models: ["USW-Flex"],
+    }] } });
+    await render({ ...host, products: [] });
+
+    if (expected) {
+      expect(screen.getByText("Suggested brand")).toBeVisible();
+      expect(screen.getByText(expected)).toBeVisible();
+    } else {
+      expect(screen.queryByText("Suggested brand")).not.toBeInTheDocument();
+    }
+    expect(saveDevice).not.toHaveBeenCalled();
+  });
+
   it("offers both 108 dB models without guessing the generation or saving on selection", async () => {
     await render({ hostname: "Phantom108dB-123.local", products: [] });
     expect(screen.getByText("Suggested brand")).toBeVisible();
@@ -484,6 +505,7 @@ describe("device models", () => {
     expect(button("Save model")).toBeDisabled();
     await userEvent.type(field(), "Phantom108dB");
     expect(button("Phantom I 108 dB")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Phantom I 103 dB" })).not.toBeInTheDocument();
     expect(screen.queryByText("Mania")).toBeNull();
     await userEvent.click(button("Phantom Ultimate 108 dB"));
     expect(field()).toHaveValue("Phantom Ultimate 108 dB");
@@ -491,6 +513,89 @@ describe("device models", () => {
     await userEvent.click(button("Save model"));
     expect(saveDevice).toHaveBeenCalledWith({
       hostId: "one", answer: { ...answer, model: "Phantom Ultimate 108 dB", reason: undefined },
+    });
+  });
+
+  it("shows the detected model and opens a prefilled override without saving", async () => {
+    const model = "Phantom 108 dB";
+    const user = userEvent.setup();
+    await render({ products: [{ ...brand, model, model_source: "mdns" }] });
+    expect(screen.getByText("Devialet Phantom 108 dB")).toBeVisible();
+    expect(screen.getByText("Detected from mDNS")).toBeVisible();
+    expect(screen.queryByText("Confirmed device")).not.toBeInTheDocument();
+    expect(legacy).not.toHaveBeenCalled();
+
+    await user.click(button("Override model"));
+    expect(field()).toHaveValue(model);
+    expect(field()).toHaveAccessibleDescription("Phantom 108 dB · Detected from mDNS");
+    expect(screen.getByRole("list", { name: "Suggested models" })).toHaveTextContent("Phantom I 108 dB");
+    expect(button("Phantom 108 dB")).toBeVisible();
+    expect(button("Phantom Ultimate 108 dB")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Mania" })).not.toBeInTheDocument();
+    await user.click(button("Phantom I 108 dB"));
+    expect(field()).toHaveValue("Phantom I 108 dB");
+    await user.click(button("Cancel"));
+    expect(screen.getByText("Devialet Phantom 108 dB")).toBeVisible();
+    expect(saveDevice).not.toHaveBeenCalled();
+  });
+
+  it("prefills a Ubiquiti model reported by a TLS certificate and searches other models", async () => {
+    const user = userEvent.setup();
+    const product = {
+      kind: "device" as const, product_id: "ubiquiti", name: "Ubiquiti", manufacturer: "Ubiquiti",
+      model: "USW-Flex", model_source: "cert" as const,
+    };
+    deviceCatalog.mockReturnValue({ data: { products: [{
+      kind: "product", id: product.product_id, name: product.name, manufacturer: product.manufacturer,
+      aliases: [], models: ["USW-Flex", "USW-Flex-Mini", "USW-Lite-8-PoE", "UDM-Pro"],
+    }] } });
+    await render({ products: [product] });
+    expect(screen.getByText("Ubiquiti USW-Flex")).toBeVisible();
+    expect(screen.getByText("Detected from TLS certificate")).toBeVisible();
+    expect(legacy).not.toHaveBeenCalled();
+
+    await user.click(button("Override model"));
+    expect(field()).toHaveValue("USW-Flex");
+    expect(button("USW-Flex-Mini")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "UDM-Pro" })).not.toBeInTheDocument();
+    await user.clear(field());
+    await user.type(field(), "usw mini");
+    expect(button("USW-Flex-Mini")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "USW-Flex" })).not.toBeInTheDocument();
+    await user.click(button("USW-Flex-Mini"));
+    expect(saveDevice).not.toHaveBeenCalled();
+    await user.click(button("Save model"));
+    expect(saveDevice).toHaveBeenCalledWith({
+      hostId: "one", answer: { status: "confirmed", product_id: product.product_id, model: "USW-Flex-Mini" },
+    });
+  });
+
+  it("preserves a brand confirmation's note when overriding a PTR model", async () => {
+    const model = "Phantom 108 dB";
+    const user = userEvent.setup();
+    legacy.mockReturnValue({ data: {
+      candidates: [], platforms: [], platform_candidates: [],
+      user_product: { ...answer, product_name: "Devialet" },
+    } });
+    await render({ products: [{ ...brand, model, model_source: "ptr" }] });
+    expect(screen.getByText("Detected from PTR")).toBeVisible();
+
+    await user.click(button("Device product match"));
+    const savedAnswer = screen.getByRole("group", { name: "Your answer" });
+    expect(savedAnswer).toHaveTextContent(answer.reason);
+    expect(savedAnswer).not.toHaveTextContent(model);
+    expect(screen.getByText("No definitive catalog match")).toBeVisible();
+    await user.click(within(savedAnswer).getByRole("button", { name: "Choose model" }));
+    expect(field()).toHaveValue(model);
+    await user.clear(field());
+    expect(button("Save model")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Clear model" })).not.toBeInTheDocument();
+    await user.click(button("Phantom Ultimate 108 dB"));
+    expect(saveDevice).not.toHaveBeenCalled();
+    await user.click(button("Save model"));
+    expect(saveDevice).toHaveBeenCalledOnce();
+    expect(saveDevice).toHaveBeenCalledWith({
+      hostId: "one", answer: { ...answer, model: "Phantom Ultimate 108 dB" },
     });
   });
 
@@ -517,6 +622,7 @@ describe("device models", () => {
     legacy.mockReturnValue({ data: { user_product: { ...answer, model } } });
     await render({ products: [{ ...brand, model }] });
     expect(screen.getByText("Devialet Phantom I 108 dB")).toBeVisible();
+    expect(screen.getByText("Confirmed device")).toBeVisible();
     await userEvent.click(button("Edit model"));
     expect(field()).toHaveValue(model);
     await userEvent.clear(field());
@@ -551,7 +657,7 @@ describe("device models", () => {
   it("keeps custom entry available when model suggestions fail", async () => {
     const refetch = vi.fn();
     deviceCatalog.mockReturnValue({ isError: true, refetch });
-    await render({ vendor: "Devialet", products: [] });
+    await render({ products: [brand] });
     await userEvent.click(button("Choose model"));
     expect(screen.getByRole("status")).toHaveTextContent("Could not load model suggestions");
     await userEvent.click(button("retry"));
@@ -565,7 +671,7 @@ describe("device models", () => {
 
   it("indicates when suggestions are loading", async () => {
     deviceCatalog.mockReturnValue({ isLoading: true });
-    await render({ vendor: "Devialet", products: [] });
+    await render({ products: [brand] });
     await userEvent.click(button("Choose model"));
     expect(screen.getByRole("status")).toHaveTextContent("Loading model suggestions");
     expect(field()).toBeEnabled();

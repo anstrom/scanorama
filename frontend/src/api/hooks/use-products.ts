@@ -8,9 +8,10 @@ import type { components } from "../types";
 export type HostProductAnswer =
   components["schemas"]["handlers.HostProductRequest"];
 
-export function useProducts() {
+export function useProducts(enabled = true) {
   return useQuery({
     queryKey: ["products"],
+    enabled,
     gcTime: 0,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/products");

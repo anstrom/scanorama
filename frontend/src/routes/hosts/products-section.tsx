@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { getErrorMessage } from "../../api/errors";
+import { useProducts } from "../../api/hooks/use-products";
 import {
   useDecideIdentity,
   useHostIdentities,
@@ -32,7 +33,7 @@ import {
   type LifecycleView,
 } from "./identity-view";
 import { DeviceModelForm } from "./device-model";
-import { deviceSuggestion, type DeviceChoice } from "./model-choices";
+import { deviceSuggestion, modelSourceLabel, type DeviceChoice } from "./model-choices";
 import { productLabel } from "./product-label";
 import type { HostWithDetails } from "./types";
 import { ManualProductForm } from "./manual-product-form";
@@ -471,10 +472,12 @@ function HostProducts({ hostId, host }: ProductsProps) {
   const { data: catalog } = useIdentityCatalog();
   const canAdd = useCan("POST", `/hosts/${hostId}/identities/manual`);
   const canSetDevice = useCan("PUT", `/hosts/${hostId}/product`);
-  const confirmed = host?.products?.find((p) => p.kind === "device");
-  const device = confirmed
-    ? { id: confirmed.product_id, name: confirmed.name, model: confirmed.model }
-    : host && deviceSuggestion(host);
+  const summary = host?.products?.find((p) => p.kind === "device");
+  const { data: deviceCatalog } = useProducts(!!host && !summary);
+  const device = summary
+    ? { id: summary.product_id, name: summary.name, model: summary.model, modelSource: summary.model_source }
+    : host && deviceSuggestion(host, deviceCatalog?.products);
+  const detected = modelSourceLabel(device?.modelSource);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<DeviceChoice>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -511,12 +514,12 @@ function HostProducts({ hostId, host }: ProductsProps) {
       {device && !editing && (
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 wrap-anywhere">
-            <p className="text-[11px] text-text-muted">{confirmed ? "Confirmed device" : "Suggested brand"}</p>
-            <p className="font-medium text-text-primary">{confirmed ? productLabel(confirmed) : device.name}</p>
+            <p className="text-[11px] text-text-muted">{detected ?? (summary ? "Confirmed device" : "Suggested brand")}</p>
+            <p className="font-medium text-text-primary">{summary ? productLabel(summary) : device.name}</p>
           </div>
           {canSetDevice && !adding && (
             <Button type="button" variant="secondary" className={SMALL_BUTTON} onClick={() => setEditing(device)}>
-              {device.model ? "Edit model" : "Choose model"}
+              {detected ? "Override model" : device.model ? "Edit model" : "Choose model"}
             </Button>
           )}
         </div>
@@ -534,9 +537,9 @@ function HostProducts({ hostId, host }: ProductsProps) {
       {adding && (
         <ManualProductForm
           hostId={hostId}
-          onChooseDevice={canSetDevice ? (device) => {
+          onChooseDevice={canSetDevice ? (picked) => {
             setAdding(false);
-            setEditing(device);
+            setEditing(detected && picked.id === device?.id ? device : picked);
           } : undefined}
           onDone={() => {
             setAdding(false);
@@ -565,7 +568,7 @@ function HostProducts({ hostId, host }: ProductsProps) {
       )}
       {!editing && (
         <Disclosure label="Device product match">
-          <ProductMatch hostId={hostId} />
+          <ProductMatch hostId={hostId} detectedDevice={detected ? device : undefined} />
         </Disclosure>
       )}
     </section>

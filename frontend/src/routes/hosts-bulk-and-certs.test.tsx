@@ -19,6 +19,7 @@ vi.mock("../api/hooks/use-identities", () => ({
 }));
 
 vi.mock("../api/hooks/use-products", () => ({
+  useProducts: () => ({ data: undefined }),
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
   useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),

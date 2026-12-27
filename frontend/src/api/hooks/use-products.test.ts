@@ -25,6 +25,13 @@ const fail = () =>
   });
 
 describe("product queries", () => {
+  it("skips the catalog request when host details already identify a device", () => {
+    get.mockClear();
+    const { result } = renderHookWithQuery(() => useProducts(false));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it("loads the catalog", async () => {
     get.mockReturnValueOnce(ok({ products: [], schema_version: 1 }));
     const { result } = renderHookWithQuery(useProducts);

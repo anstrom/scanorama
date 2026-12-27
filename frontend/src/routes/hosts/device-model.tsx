@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { getErrorMessage } from "../../api/errors";
 import { useHostProducts, useProducts, useSetHostProduct } from "../../api/hooks/use-products";
 import { Button, Skeleton } from "../../components";
@@ -6,7 +6,7 @@ import { LengthError } from "../../components/length-error";
 import { useToast } from "../../components/toast-provider";
 import { controlStyles } from "../../lib/table-styles";
 import { cn, overLimit } from "../../lib/utils";
-import { matchingModels, type DeviceChoice } from "./model-choices";
+import { matchingModels, modelSourceLabel, type DeviceChoice } from "./model-choices";
 
 const MODEL_LIMIT = 120;
 
@@ -24,13 +24,17 @@ export function DeviceModelForm({
   const choices = catalog.data?.products.find((p) => p.id === device.id)?.models;
   const { toast } = useToast();
   const save = useSetHostProduct();
+  const detectedId = useId();
   const [draft, setDraft] = useState<string>();
   const previous = data?.user_product;
   const same = previous?.product_id === device.id;
   const unavailable = same && previous.product_name === "";
   const existing = same ? previous.model : undefined;
-  const value = draft ?? existing ?? "";
-  const models = matchingModels(choices, choices?.includes(value) ? "" : draft ?? "");
+  const detected = existing ? undefined : modelSourceLabel(device.modelSource);
+  const inferred = detected ? device.model : undefined;
+  const value = draft ?? existing ?? inferred ?? "";
+  const query = draft === undefined ? inferred : choices?.includes(draft) ? "" : draft;
+  const models = matchingModels(choices, query ?? "");
   const note = reason === undefined ? (same ? previous.reason : undefined) : reason.trim() || undefined;
   const clearing = !!existing && !value.trim();
 
@@ -81,6 +85,7 @@ export function DeviceModelForm({
             <input
               autoFocus
               autoComplete="off"
+              aria-describedby={inferred ? detectedId : undefined}
               value={value}
               onChange={(event) => setDraft(event.target.value)}
               disabled={save.isPending}
@@ -88,6 +93,7 @@ export function DeviceModelForm({
               className={cn(controlStyles.field, "w-full")}
             />
           </label>
+          {inferred && <p id={detectedId} className="text-text-muted">{inferred} · {detected}</p>}
           <LengthError label="Model" value={value} max={MODEL_LIMIT} />
           {catalog.isLoading && <p role="status">Loading model suggestions…</p>}
           {catalog.isError && (
