@@ -301,7 +301,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 			now, now, "up",
 			nil, nil, 0,
 			pq.StringArray{},
-			0,
+			0, nil, nil, // knowledge_score and the last port scan
 			nil, nil, nil, nil, nil,
 			nil, nil, nil,
 			deviceType, source, confidence,

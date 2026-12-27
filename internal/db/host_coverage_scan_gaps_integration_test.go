@@ -91,3 +91,41 @@ func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
 	}
 	assert.Equal(t, 6, c.WithOpenPorts)
 }
+
+// TestListHosts_SortByScoreAndLastPortScan checks both orders against the
+// database, with a host never port-scanned at the old end.
+func TestListHosts_SortByScoreAndLastPortScan(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	repo := NewHostRepository(f.db)
+
+	never, old, fresh := f.host("198.18.58.1"), f.host("198.18.58.2"), f.host("198.18.58.3")
+	require.NoError(t, repo.RecordPortScan(f.ctx, old, time.Now().Add(-48*time.Hour), 10))
+	require.NoError(t, repo.RecordPortScan(f.ctx, fresh, time.Now(), 1000))
+	for id, score := range map[uuid.UUID]int{never: 50, old: 90, fresh: 10} {
+		f.exec(`UPDATE hosts SET knowledge_score = $2 WHERE id = $1`, id, score)
+	}
+
+	for _, tt := range []struct {
+		sortBy, order string
+		want          []uuid.UUID
+	}{
+		{"last_port_scan", "asc", []uuid.UUID{never, old, fresh}},
+		{"last_port_scan", "desc", []uuid.UUID{fresh, old, never}},
+		{"knowledge_score", "asc", []uuid.UUID{fresh, never, old}},
+		{"knowledge_score", "desc", []uuid.UUID{old, never, fresh}},
+	} {
+		hosts, _, err := repo.ListHosts(f.ctx, &HostFilters{SortBy: tt.sortBy, SortOrder: tt.order}, 0, 10)
+		require.NoError(t, err)
+		got := make([]uuid.UUID, len(hosts))
+		for i, h := range hosts {
+			got[i] = h.ID
+		}
+		assert.Equal(t, tt.want, got, "%s %s", tt.sortBy, tt.order)
+	}
+
+	host, err := repo.GetHost(f.ctx, fresh)
+	require.NoError(t, err)
+	require.NotNil(t, host.LastPortScanPorts)
+	assert.Equal(t, 1000, *host.LastPortScanPorts)
+	assert.NotNil(t, host.LastPortScanAt)
+}

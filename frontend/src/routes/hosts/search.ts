@@ -31,6 +31,8 @@ export const HOST_SORT_COLUMNS = [
   "response_time_avg_ms",
   "scan_duration_ms",
   "scan_ms_per_port",
+  "knowledge_score",
+  "last_port_scan",
 ] as const satisfies readonly HostSortColumn[];
 
 export const DEFAULT_HOST_SORT: HostSortColumn = "last_seen";

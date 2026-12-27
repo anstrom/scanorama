@@ -525,6 +525,7 @@ const (
 	filterColResponseTimeAvgMS = "h.response_time_avg_ms"
 	sortColIgnoreScanning      = "ignore_scanning"
 	sortColDeviceTypeConf      = "device_type_confidence"
+	sortColLastPortScan        = "last_port_scan"
 )
 
 // HostFilters.DeviceTypeSource values.
@@ -565,16 +566,18 @@ func appendDeviceTypeFilters(
 
 // validHostSortColumns is the allowlist of columns that may be used in ORDER BY.
 var validHostSortColumns = map[string]string{
-	sortColHostID:         "h.id",
-	sortColIPAddress:      "h.ip_address",
-	filterFieldHostname:   filterColHostname,
-	filterFieldOSFamily:   filterColOSFamily,
-	filterFieldStatus:     filterColStatus,
-	filterFieldLastSeen:   filterColLastSeen,
-	filterFieldFirstSeen:  filterColFirstSeen,
-	filterFieldVendor:     filterColVendor,
-	filterFieldDeviceType: filterColDeviceType,
-	sortColDeviceTypeConf: "h.device_type_confidence",
+	sortColHostID:             "h.id",
+	sortColIPAddress:          "h.ip_address",
+	filterFieldHostname:       filterColHostname,
+	filterFieldOSFamily:       filterColOSFamily,
+	filterFieldStatus:         filterColStatus,
+	filterFieldLastSeen:       filterColLastSeen,
+	filterFieldFirstSeen:      filterColFirstSeen,
+	filterFieldVendor:         filterColVendor,
+	filterFieldDeviceType:     filterColDeviceType,
+	sortColDeviceTypeConf:     "h.device_type_confidence",
+	filterFieldKnowledgeScore: "h.knowledge_score",
+	sortColLastPortScan:       "h.last_port_scan_at",
 	// Aggregate aliases from the SELECT clause — valid in PostgreSQL ORDER BY.
 	// These return NULL for unscanned hosts (see CASE WHEN below), so NULLS LAST
 	// naturally pushes them to the bottom without any workaround.
@@ -595,7 +598,12 @@ func hostOrderClause(sortBy, sortOrder string) string {
 	if strings.EqualFold(sortOrder, sortOrderASC) {
 		direction = sortOrderASC
 	}
-	clause := fmt.Sprintf(" ORDER BY %s %s NULLS LAST", column, direction)
+	nulls := "LAST"
+	// A host never port-scanned was scanned longer ago than any other.
+	if sortBy == sortColLastPortScan && direction == sortOrderASC {
+		nulls = "FIRST"
+	}
+	clause := fmt.Sprintf(" ORDER BY %s %s NULLS %s", column, direction, nulls)
 	if sortBy != sortColHostID {
 		// Use the unique host ID to break ties in non-unique sort columns.
 		clause += ", h.id"
@@ -633,6 +641,7 @@ const listHostsBaseQuery = `
 			h.timeout_count,
 			h.tags,
 			h.knowledge_score,
+			h.last_port_scan_at, h.last_port_scan_ports,
 			CASE WHEN COUNT(ps.id) = 0 THEN NULL
 			     ELSE COUNT(ps.id) FILTER (WHERE ps.latest = 1 AND ps.state = 'open')
 			END AS open_ports,
@@ -674,6 +683,7 @@ const listHostsGroupBy = `
 			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated, h.is_vip, h.vip_reason,
 			h.first_seen, h.last_seen, h.status,
 			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
+			h.last_port_scan_at, h.last_port_scan_ports,
 			h.device_id, h.mdns_name, h.mdns_model, h.mdns_osxvers, dv.name, h.custom_name, h.hostname_source, h.notes,
 			h.device_type, h.device_type_source, h.device_type_confidence, h.os_source,
 			timing.duration_ms, timing.port_count, timing.slow, timing.ms_per_port
@@ -892,6 +902,7 @@ const getHostQuery = `
 			h.timeout_count,
 			h.tags,
 			h.knowledge_score,
+			h.last_port_scan_at, h.last_port_scan_ports,
 			h.device_id,
 			h.mdns_name, h.mdns_model, h.mdns_osxvers,
 			dv.name AS device_name,
@@ -1006,6 +1017,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.timeoutCount,
 		&host.Tags,
 		&host.KnowledgeScore,
+		&host.LastPortScanAt, &host.LastPortScanPorts,
 		&host.DeviceID,
 		&host.MDNSName, &host.MDNSModel, &host.MDNSOSXVersion,
 		&host.DeviceName,
@@ -1637,6 +1649,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.timeoutCount,
 		&host.Tags,
 		&host.KnowledgeScore,
+		&host.LastPortScanAt, &host.LastPortScanPorts,
 		&openPorts,
 		&totalPortsScanned,
 		&scanCount,

@@ -259,6 +259,10 @@ type HostResponse struct {
 	Certificates   []*db.Certificate `json:"certificates"`
 	SNMPData       *db.HostSNMPData  `json:"snmp_data"`
 	KnowledgeScore int               `json:"knowledge_score"`
+	// LastPortScanAt is when the host was last port-scanned, absent if never.
+	LastPortScanAt *time.Time `json:"last_port_scan_at,omitempty"`
+	// LastPortScanPorts is how many ports that scan probed, absent when unknown.
+	LastPortScanPorts *int `json:"last_port_scan_ports,omitempty"`
 	// DisplayName is the winning name chosen by the identity resolver.
 	// Always set — falls back to IPAddress when no source produced a usable name.
 	DisplayName string `json:"display_name"`
@@ -347,7 +351,7 @@ type NameCandidateResponse struct {
 //	@Param	slow_targets query string false "Show slow hosts among these comma-separated IPs, CIDRs or inventory names"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)"
-//	@Param	sort_by query string false "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen" Enums(id,ip_address,display_name,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
+//	@Param	sort_by query string false "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column sorts by last_seen; last_port_scan counts a host never scanned as the oldest" Enums(id,ip_address,display_name,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port,knowledge_score,last_port_scan) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	200 {object} PaginatedResponse{data=[]HostResponse}
@@ -1614,6 +1618,8 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	populateResponseTimeFields(&response, host)
 
 	response.KnowledgeScore = host.KnowledgeScore
+	response.LastPortScanAt = host.LastPortScanAt
+	response.LastPortScanPorts = host.LastPortScanPorts
 
 	return response
 }
