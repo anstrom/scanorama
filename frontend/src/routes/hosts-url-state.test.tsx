@@ -10,7 +10,7 @@ import { hostsFilter, serializeFilter, type FilterExpr } from "../lib/filter-exp
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useHostAlertRules } from "../api/hooks/use-alerts";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
-import { expectHighlighted, tabTo } from "../test/utils";
+import { expectHighlighted, renderWithRouter, tabTo } from "../test/utils";
 
 vi.mock("../api/hooks/use-products", () => ({
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -163,6 +163,7 @@ import {
   useSetDeviceType,
   useDeleteHost,
   useBulkDeleteHosts,
+  useBulkSetDeviceType,
 } from "../api/hooks/use-hosts";
 
 import { useStatsSummary } from "../api/hooks/use-dashboard";
@@ -191,6 +192,7 @@ const mockUseBulkDeleteHosts = vi.mocked(useBulkDeleteHosts);
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
 vi.mock("../components/toast-provider", () => ({
+  ToastProvider: ({ children }: { children: ReactNode }) => children,
   useToast: () => ({
     toast: { success: mockToastSuccess, error: mockToastError },
   }),
@@ -326,7 +328,7 @@ import {
   makeBulkDeleteMutationResult,
 } from "./hosts-test-fixtures";
 
-beforeEach(async () => {
+async function setupDefaultMocks() {
   vi.clearAllMocks();
   resetAuthForTests();
   markSessionKnown();
@@ -365,7 +367,9 @@ beforeEach(async () => {
     isSuccess: true,
     fetchStatus: "idle",
   } as unknown as ReturnType<typeof useHostNetworks>);
-});
+}
+
+beforeEach(setupDefaultMocks);
 
 describe("HostsPage URL state", () => {
   const HOST_UUID = "10000000-0000-4000-8000-000000000001";
@@ -379,6 +383,64 @@ describe("HostsPage URL state", () => {
         },
       }),
     );
+
+  it("marks only paused hosts in the list and coverage view", async () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: { data: [
+        { id: "a", ip_address: "192.0.2.1", ignore_scanning: true },
+        { id: "b", ip_address: "192.0.2.2", ignore_scanning: false, exclude_scheduled_scans: true },
+      ] },
+    }));
+    await renderWithRouter(<HostsPage />, { path: "/hosts" });
+    function checkRows() {
+      expect(screen.getByRole("row", { name: /192\.0\.2\.1/ })).toHaveTextContent("Scanning paused");
+      expect(screen.getByRole("row", { name: /192\.0\.2\.2/ })).not.toHaveTextContent("Scanning paused");
+    }
+    checkRows();
+    await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
+    checkRows();
+  });
+
+  it("keeps the scanning filter across pages and counts, and clears it", async () => {
+    urlState.reset({ page: 3, status: "up" });
+    manyPages();
+    mockUseStatsSummary.mockReturnValue({
+      data: { hosts_by_status: { up: 80, down: 20 } },
+    } as unknown as ReturnType<typeof useStatsSummary>);
+    await renderWithRouter(<HostsPage />, { path: "/hosts" });
+    const select = screen.getByRole("combobox", { name: "Filter by scanning state" });
+    await userEvent.selectOptions(select, "paused");
+    expect(urlState.search).toEqual({ scanning: "paused", status: "up" });
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, ignore_scanning: true }));
+    expect(screen.getByText(/58 of 100 hosts/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, ignore_scanning: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
+    expect(useHostCoverage).toHaveBeenCalledWith({ status: "up", ignore_scanning: true }, true);
+    await userEvent.selectOptions(select, "active");
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, ignore_scanning: false }));
+    await userEvent.selectOptions(select, "");
+    expect(urlState.search).toEqual({ status: "up", view: "coverage" });
+    expect(mockUseHosts.mock.lastCall?.[0]).not.toHaveProperty("ignore_scanning");
+  });
+
+  it("uses the scanning state from the URL for all matching hosts", async () => {
+    urlState.reset({ scanning: "active", status: "up" });
+    manyPages();
+    const mutateAsync = vi.fn().mockResolvedValue({ updated: 58 });
+    vi.mocked(useBulkSetDeviceType).mockReturnValue({
+      mutateAsync, isPending: false,
+    } as unknown as ReturnType<typeof useBulkSetDeviceType>);
+    await renderWithRouter(<HostsPage />, { path: "/hosts" });
+    expect(screen.getByLabelText("Filter by scanning state")).toHaveValue("active");
+    await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 58 matching hosts" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set device type…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Apply to 58 hosts" }));
+    expect(mutateAsync).toHaveBeenCalledWith({
+      scope: { filters: { status: "up", ignore_scanning: false } }, deviceType: "automatic",
+    });
+  });
 
   it("reads the list view from the URL", () => {
     urlState.reset({

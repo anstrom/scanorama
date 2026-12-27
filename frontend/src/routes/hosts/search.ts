@@ -41,7 +41,7 @@ export const DEFAULT_HOST_PAGE_SIZE = HOST_PAGE_SIZES[0];
 
 /**
  * Search params of /hosts. Short keys, and only non-default values appear:
- * q (search text), status, os, type (device type), vendor, class
+ * q (search text), status, scanning, os, type (device type), vendor, class
  * (classification), net (IP address or network in CIDR notation), sort, order,
  * page, size, filter (advanced expression), view ("coverage" shows the coverage
  * panel), hostId (open host) and certPort.
@@ -55,6 +55,7 @@ export const hostsSearchSchema = z.object({
   view: enumParam(["coverage"] as const),
   q: textParam,
   status: enumParam(HOST_STATUSES),
+  scanning: enumParam(["active", "paused"] as const),
   os: textParam,
   type: z.string().refine(isDeviceType).optional().catch(undefined),
   vendor: textParam,
@@ -77,6 +78,7 @@ export type HostsSearch = z.infer<typeof hostsSearchSchema>;
 export const HOST_FILTER_KEYS = [
   "q",
   "status",
+  "scanning",
   "os",
   "type",
   "vendor",

@@ -21,6 +21,7 @@ import {
   ServicesCell,
 } from "./coverage-cells";
 import { MISSING_DATA, SCAN_GAPS, hasCondition, toggleCondition } from "./coverage-filter";
+import { ScanningPausedBadge } from "./list-parts";
 import type { HostResponse } from "./types";
 import { useApplyFilter } from "./use-apply-filter";
 
@@ -159,7 +160,10 @@ export function CoverageMatrix(props: CoverageMatrixProps) {
                       />
                     )}
                   </Td>
-                  <Td className="font-mono text-text-primary whitespace-nowrap">{host.ip_address ?? "—"}</Td>
+                  <Td className="font-mono text-text-primary whitespace-nowrap">
+                    <span>{host.ip_address ?? "—"}</span>
+                    {host.ignore_scanning && <ScanningPausedBadge />}
+                  </Td>
                   <Td>
                     <NameCell host={host} />
                   </Td>

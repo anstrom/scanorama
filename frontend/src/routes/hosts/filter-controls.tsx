@@ -11,6 +11,7 @@ interface FilterControlsProps {
   search: string;
   onSearch: (text: string) => void;
   status: HostStatus | "all";
+  scanning: HostsSearch["scanning"];
   os: string;
   osFamilies: string[];
   deviceType: DeviceType | "";
@@ -25,6 +26,7 @@ export function FilterControls({
   search,
   onSearch,
   status,
+  scanning,
   os,
   osFamilies,
   deviceType,
@@ -61,6 +63,20 @@ export function FilterControls({
         <option value="down">Down</option>
         <option value="unknown">Unknown</option>
         <option value="gone">Gone</option>
+      </select>
+
+      <select
+        value={scanning ?? ""}
+        onChange={(e) => {
+          const value = e.target.value;
+          onChange({ scanning: value === "active" || value === "paused" ? value : undefined });
+        }}
+        className={controlStyles.field}
+        aria-label="Filter by scanning state"
+      >
+        <option value="">All scanning states</option>
+        <option value="active">Active</option>
+        <option value="paused">Paused</option>
       </select>
 
       <select
