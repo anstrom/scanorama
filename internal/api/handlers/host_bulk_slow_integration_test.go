@@ -70,7 +70,8 @@ func TestBulkSlowFiltersMatchHostList(t *testing.T) {
 				{"device-type", `{"all_matching":true,"device_type":"nas"}`, h.BulkSetDeviceType},
 			} {
 				w := httptest.NewRecorder()
-				op.handle(w, httptest.NewRequest(http.MethodPost, "/hosts/bulk/"+op.path+query, strings.NewReader(op.body)))
+				req := httptest.NewRequest(http.MethodPost, "/hosts/bulk/"+op.path+query, strings.NewReader(op.body))
+				op.handle(w, req)
 				assert.Equal(t, list.Code, w.Code, "%s: %s", op.path, w.Body.String())
 				if w.Code == http.StatusOK {
 					var result struct {
@@ -97,11 +98,13 @@ func TestBulkSlowFiltersMatchHostList(t *testing.T) {
 	}
 }
 
-func bulkSlowHosts(t *testing.T, database *db.DB) (string, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) {
+func bulkSlowHosts(t *testing.T, database *db.DB) (
+	name string, scanID, slow, fast, down uuid.UUID,
+) {
 	t.Helper()
 	ctx := context.Background()
 	// Keep even a bulk request that ignores the slow filter inside this fixture.
-	name := uuid.NewString()
+	name = uuid.NewString()
 	slow, fast, down, job := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	_, err := database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address, status, hostname) VALUES
 		($1, '192.0.2.193', 'up', $4), ($2, '192.0.2.194', 'up', $4), ($3, '192.0.2.195', 'down', $4)`,
