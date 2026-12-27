@@ -2939,7 +2939,8 @@ export interface paths {
          * Summarize the service inventory
          * @description Returns the number of open ports, hosts, service names and products, the number
          *     of service groups per attention signal, and the products that run in more than
-         *     one version with their versions ordered oldest first.
+         *     one version with their versions ordered oldest first. Text filters narrow only
+         *     the attention counts. Totals and version spread retain the full network, port and protocol scope.
          */
         get: operations["getServiceSummary"];
         put?: never;
@@ -14658,6 +14659,14 @@ export interface operations {
     getServiceSummary: {
         parameters: {
             query?: {
+                /** @description Exact service name for attention counts */
+                service?: string;
+                /** @description Product contains (attention counts) */
+                product?: string;
+                /** @description Version contains (attention counts) */
+                version?: string;
+                /** @description Service, product or version contains (attention counts) */
+                search?: string;
                 /** @description Only this port */
                 port?: number;
                 /** @description Only this protocol */

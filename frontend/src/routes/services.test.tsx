@@ -9,6 +9,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { ToastProvider } from "../components/toast-provider";
+import { renderWithRouter } from "../test/utils";
 import { ServicesPage } from "./services";
 import { servicesSearchSchema } from "./services/search";
 import { hostsSearchSchema } from "./hosts/search";
@@ -317,6 +318,30 @@ describe("ServicesPage", () => {
       page: 1,
       page_size: 50,
     });
+  });
+
+  it("counts attention matches within the same text filters as the list", async () => {
+    vi.useFakeTimers();
+    mockUseServiceSummary.mockImplementation((params) =>
+      summaryResult({ data: {
+        ...SUMMARY,
+        attention: { ...SUMMARY.attention, database: params?.search === "ssh" ? 0 : 2 },
+      } }),
+    );
+    await renderWithRouter(<ServicesPage />, { path: "/services" });
+    for (const [label, value] of [
+      ["Search services", " ssh "],
+      ["Filter by service name", "ssh"],
+      ["Filter by product", "OpenSSH"],
+      ["Filter by version", "9.6"],
+    ] as const) {
+      await change(screen.getByLabelText(label), { target: { value } });
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    await click(screen.getByRole("button", { name: "Databases 0" }));
+    const filters = { search: "ssh", service: "ssh", product: "OpenSSH", version: "9.6" };
+    expect(mockUseServiceSummary.mock.calls.at(-1)?.[0]).toEqual(filters);
+    expect(lastListParams()).toMatchObject({ ...filters, attention: "database" });
   });
 
   it("toggles an attention filter", async () => {

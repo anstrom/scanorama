@@ -314,7 +314,7 @@ func TestServiceInventoryDB_GetServiceSummary(t *testing.T) {
 	repo := NewServiceInventoryRepository(f.db)
 	ctx := context.Background()
 
-	s, err := repo.GetServiceSummary(ctx, ServiceScope{})
+	s, err := repo.GetServiceSummary(ctx, ServiceListFilters{})
 	require.NoError(t, err)
 	assert.Equal(t, 8, s.OpenPorts, "the closed port 80 on h1 is not counted")
 	assert.Equal(t, 4, s.Hosts)
@@ -333,8 +333,20 @@ func TestServiceInventoryDB_GetServiceSummary(t *testing.T) {
 		{Version: "7.4p1", HostCount: 1}, {Version: "9.6p1", HostCount: 1}, {Version: "10.2p1", HostCount: 1},
 	}, spread.Versions, "versions are ordered oldest first")
 
+	// Text filters narrow the counted groups without changing their signals.
+	filters := ServiceListFilters{Service: "ssh", Product: "Open", Version: "9.6", Search: "ssh"}
+	s, err = repo.GetServiceSummary(ctx, filters)
+	require.NoError(t, err)
+	assert.Equal(t, 8, s.OpenPorts)
+	assert.Equal(t, 0, s.Attention.Cleartext)
+	assert.Equal(t, 1, s.Attention.VersionSpread)
+	filters.Attention = ServiceSignalVersionSpread
+	_, total, err := repo.ListServices(ctx, &filters, 0, 50)
+	require.NoError(t, err)
+	assert.Equal(t, int64(s.Attention.VersionSpread), total)
+
 	// Network B holds one OpenSSH version: no spread, and no telnet.
-	s, err = repo.GetServiceSummary(ctx, ServiceScope{NetworkID: &f.netB})
+	s, err = repo.GetServiceSummary(ctx, ServiceListFilters{ServiceScope: ServiceScope{NetworkID: &f.netB}})
 	require.NoError(t, err)
 	assert.Equal(t, 5, s.OpenPorts)
 	assert.Equal(t, 2, s.Hosts)
@@ -414,7 +426,7 @@ func TestServiceInventoryDB_EmptyDatabase(t *testing.T) {
 	assert.Equal(t, int64(0), total)
 	assert.NotNil(t, hosts)
 
-	s, err := repo.GetServiceSummary(ctx, ServiceScope{})
+	s, err := repo.GetServiceSummary(ctx, ServiceListFilters{})
 	require.NoError(t, err)
 	assert.Equal(t, 0, s.OpenPorts)
 	assert.NotNil(t, s.VersionSpread)

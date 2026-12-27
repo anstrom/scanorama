@@ -434,12 +434,15 @@ export function ServicesPage() {
     port,
     protocol: protocol || undefined,
   };
-  const listFilters = {
+  const summaryFilters = {
     ...scope,
     search: (search.q ?? "").trim() || undefined,
     service: (search.service ?? "").trim() || undefined,
     product: (search.product ?? "").trim() || undefined,
     version: (search.version ?? "").trim() || undefined,
+  };
+  const listFilters = {
+    ...summaryFilters,
     attention: attention || undefined,
     sort_by: sortBy,
     sort_order: sortOrder,
@@ -459,7 +462,7 @@ export function ServicesPage() {
   // The selected network stays selectable while another page is listed.
   const selectedOffPage =
     networkId !== "" && !networks.some((n) => n.id === networkId);
-  const summary = useServiceSummary(scope, !portInvalid);
+  const summary = useServiceSummary(summaryFilters, !portInvalid);
   const list = useServices({ ...listFilters, page, page_size: PAGE_SIZE }, !portInvalid);
   const { isLoading, isError } = list;
   // While the port is invalid nothing from the (unfiltered) cache is shown.

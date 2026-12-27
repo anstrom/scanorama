@@ -10681,7 +10681,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the number of open ports, hosts, service names and products, the number\nof service groups per attention signal, and the products that run in more than\none version with their versions ordered oldest first.",
+                "description": "Returns the number of open ports, hosts, service names and products, the number\nof service groups per attention signal, and the products that run in more than\none version with their versions ordered oldest first. Text filters narrow only\nthe attention counts. Totals and version spread retain the full network, port and protocol scope.",
                 "produces": [
                     "application/json"
                 ],
@@ -10691,6 +10691,30 @@ const docTemplate = `{
                 "summary": "Summarize the service inventory",
                 "operationId": "getServiceSummary",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exact service name for attention counts",
+                        "name": "service",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Product contains (attention counts)",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version contains (attention counts)",
+                        "name": "version",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Service, product or version contains (attention counts)",
+                        "name": "search",
+                        "in": "query"
+                    },
                     {
                         "type": "integer",
                         "description": "Only this port",

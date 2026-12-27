@@ -34,7 +34,7 @@ type ServiceInventoryStore interface {
 	ListServiceHosts(
 		ctx context.Context, filters *db.ServiceHostFilters, offset, limit int,
 	) ([]db.ServiceHost, int64, error)
-	GetServiceSummary(ctx context.Context, scope db.ServiceScope) (*db.ServiceSummary, error)
+	GetServiceSummary(ctx context.Context, filters db.ServiceListFilters) (*db.ServiceSummary, error)
 }
 
 // ServiceInventoryHandler handles the service inventory endpoints.
@@ -103,23 +103,32 @@ func parseServiceScope(r *http.Request) (db.ServiceScope, error) {
 	return scope, nil
 }
 
-// parseServiceListFilters reads and validates the query of GET /services.
-func parseServiceListFilters(r *http.Request) (*db.ServiceListFilters, error) {
+// parseServiceGroupFilters selects groups for both the list and its attention counts.
+func parseServiceGroupFilters(r *http.Request) (*db.ServiceListFilters, error) {
 	scope, err := parseServiceScope(r)
 	if err != nil {
 		return nil, err
 	}
 	q := r.URL.Query()
-	filters := &db.ServiceListFilters{
+	return &db.ServiceListFilters{
 		ServiceScope: scope,
 		Service:      strings.TrimSpace(q.Get("service")),
 		Product:      strings.TrimSpace(q.Get("product")),
 		Version:      strings.TrimSpace(q.Get("version")),
 		Search:       strings.TrimSpace(q.Get("search")),
-		Attention:    q.Get("attention"),
-		SortBy:       q.Get("sort_by"),
-		SortOrder:    strings.ToLower(q.Get("sort_order")),
+	}, nil
+}
+
+// parseServiceListFilters reads and validates the query of GET /services.
+func parseServiceListFilters(r *http.Request) (*db.ServiceListFilters, error) {
+	filters, err := parseServiceGroupFilters(r)
+	if err != nil {
+		return nil, err
 	}
+	q := r.URL.Query()
+	filters.Attention = q.Get("attention")
+	filters.SortBy = q.Get("sort_by")
+	filters.SortOrder = strings.ToLower(q.Get("sort_order"))
 	if filters.Attention != "" && !slices.Contains(db.ServiceSignals, filters.Attention) {
 		return nil, fmt.Errorf("invalid attention %q: must be one of %s",
 			filters.Attention, strings.Join(db.ServiceSignals, ", "))
@@ -269,9 +278,14 @@ func (h *ServiceInventoryHandler) ListServiceHosts(w http.ResponseWriter, r *htt
 // GetServiceSummary handles GET /api/v1/services/summary.
 //
 //	@Summary	Summarize the service inventory
+//	@Param	service     query  string  false  "Exact service name for attention counts"
+//	@Param	product     query  string  false  "Product contains (attention counts)"
+//	@Param	version     query  string  false  "Version contains (attention counts)"
+//	@Param	search      query  string  false  "Service, product or version contains (attention counts)"
 //	@Description	Returns the number of open ports, hosts, service names and products, the number
 //	@Description	of service groups per attention signal, and the products that run in more than
-//	@Description	one version with their versions ordered oldest first.
+//	@Description	one version with their versions ordered oldest first. Text filters narrow only
+//	@Description	the attention counts. Totals and version spread retain the full network, port and protocol scope.
 //	@Tags	services
 //	@Produce	json
 //	@Param	port        query  int     false  "Only this port"
@@ -285,13 +299,13 @@ func (h *ServiceInventoryHandler) ListServiceHosts(w http.ResponseWriter, r *htt
 //	@Router	/services/summary [get]
 //	@ID	getServiceSummary
 func (h *ServiceInventoryHandler) GetServiceSummary(w http.ResponseWriter, r *http.Request) {
-	scope, err := parseServiceScope(r)
+	filters, err := parseServiceGroupFilters(r)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
 
-	summary, err := h.store.GetServiceSummary(r.Context(), scope)
+	summary, err := h.store.GetServiceSummary(r.Context(), *filters)
 	if err != nil {
 		handleInternalError(w, r, h.logger, err, "failed to summarize services")
 		return

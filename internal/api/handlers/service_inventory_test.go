@@ -26,7 +26,7 @@ type mockServiceInventoryStore struct {
 	listServiceHostsFn func(
 		ctx context.Context, filters *db.ServiceHostFilters, offset, limit int,
 	) ([]db.ServiceHost, int64, error)
-	getServiceSummaryFn func(ctx context.Context, scope db.ServiceScope) (*db.ServiceSummary, error)
+	getServiceSummaryFn func(ctx context.Context, filters db.ServiceListFilters) (*db.ServiceSummary, error)
 }
 
 func (m *mockServiceInventoryStore) ListServices(
@@ -42,9 +42,9 @@ func (m *mockServiceInventoryStore) ListServiceHosts(
 }
 
 func (m *mockServiceInventoryStore) GetServiceSummary(
-	ctx context.Context, scope db.ServiceScope,
+	ctx context.Context, filters db.ServiceListFilters,
 ) (*db.ServiceSummary, error) {
-	return m.getServiceSummaryFn(ctx, scope)
+	return m.getServiceSummaryFn(ctx, filters)
 }
 
 // serveServices routes url through a router that mirrors setupServiceRoutes.
@@ -322,8 +322,11 @@ func TestServiceInventory_ListServiceHosts_StoreError(t *testing.T) {
 func TestServiceInventory_GetServiceSummary_OK(t *testing.T) {
 	networkID := uuid.New()
 	store := &mockServiceInventoryStore{
-		getServiceSummaryFn: func(_ context.Context, scope db.ServiceScope) (*db.ServiceSummary, error) {
-			assert.Equal(t, db.ServiceScope{NetworkID: &networkID, NewDays: 14}, scope)
+		getServiceSummaryFn: func(_ context.Context, filters db.ServiceListFilters) (*db.ServiceSummary, error) {
+			assert.Equal(t, db.ServiceListFilters{
+				ServiceScope: db.ServiceScope{NetworkID: &networkID, NewDays: 14},
+				Service:      "ssh", Product: "Open", Version: "9", Search: "shell",
+			}, filters)
 			return &db.ServiceSummary{
 				OpenPorts: 80, Hosts: 36, Services: 15, Products: 9,
 				Attention: db.ServiceAttentionCounts{
@@ -337,7 +340,8 @@ func TestServiceInventory_GetServiceSummary_OK(t *testing.T) {
 		},
 	}
 
-	w := serveServices(store, "/api/v1/services/summary?new_days=14&network_id="+networkID.String())
+	w := serveServices(store, "/api/v1/services/summary?new_days=14&network_id="+networkID.String()+
+		"&service=ssh&product=Open&version=9&search=+shell+&attention=new")
 
 	require.Equal(t, http.StatusOK, w.Code)
 	raw := decodeRaw(t, w)
@@ -359,7 +363,7 @@ func TestServiceInventory_GetServiceSummary_OK(t *testing.T) {
 
 func TestServiceInventory_GetServiceSummary_EmptySpreadIsArray(t *testing.T) {
 	store := &mockServiceInventoryStore{
-		getServiceSummaryFn: func(context.Context, db.ServiceScope) (*db.ServiceSummary, error) {
+		getServiceSummaryFn: func(context.Context, db.ServiceListFilters) (*db.ServiceSummary, error) {
 			return &db.ServiceSummary{}, nil
 		},
 	}
@@ -388,7 +392,7 @@ func TestServiceInventory_GetServiceSummary_BadRequest(t *testing.T) {
 
 func TestServiceInventory_GetServiceSummary_StoreError(t *testing.T) {
 	store := &mockServiceInventoryStore{
-		getServiceSummaryFn: func(context.Context, db.ServiceScope) (*db.ServiceSummary, error) {
+		getServiceSummaryFn: func(context.Context, db.ServiceListFilters) (*db.ServiceSummary, error) {
 			return nil, fmt.Errorf("connection refused")
 		},
 	}

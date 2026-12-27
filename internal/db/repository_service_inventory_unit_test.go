@@ -303,8 +303,9 @@ func TestServiceInventory_GetServiceSummary(t *testing.T) {
 	db, mock := newMockDB(t)
 	networkID := uuid.New()
 
-	mock.ExpectQuery(`COUNT\(\*\) FILTER \(WHERE is_cleartext\)(?s:.*)FROM flagged`).
-		WithArgs(14, networkID, sqlmock.AnyArg()).
+	mock.ExpectQuery(`COUNT\(\*\) FILTER \(WHERE is_cleartext\)(?s:.*)FROM flagged WHERE service = \$4 `+
+		`AND product ILIKE \$5 AND version ILIKE \$6 AND \(service ILIKE \$7`).
+		WithArgs(14, networkID, sqlmock.AnyArg(), "ssh", "%Open%", "%9%", "%shell%").
 		WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(80, 36, 15, 9, 1, 2, 4, 3, 5))
 	// A product row (NULL version) precedes its version rows.
 	mock.ExpectQuery(`GROUP BY GROUPING SETS`).
@@ -321,7 +322,10 @@ func TestServiceInventory_GetServiceSummary(t *testing.T) {
 			AddRow("ssh", "dropbear", "2025.89", 4))
 
 	s, err := NewServiceInventoryRepository(db).
-		GetServiceSummary(context.Background(), ServiceScope{NetworkID: &networkID, NewDays: 14})
+		GetServiceSummary(context.Background(), ServiceListFilters{
+			ServiceScope: ServiceScope{NetworkID: &networkID, NewDays: 14},
+			Service:      "SSH", Product: "Open", Version: "9", Search: "shell",
+		})
 
 	require.NoError(t, err)
 	assert.Equal(t, 80, s.OpenPorts)
@@ -349,7 +353,7 @@ func TestServiceInventory_GetServiceSummary_EmptySpreadIsNotNil(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0))
 	mock.ExpectQuery("GROUPING SETS").WillReturnRows(sqlmock.NewRows(serviceSpreadCols))
 
-	s, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceScope{})
+	s, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceListFilters{})
 
 	require.NoError(t, err)
 	assert.NotNil(t, s.VersionSpread)
@@ -360,7 +364,7 @@ func TestServiceInventory_GetServiceSummary_Errors(t *testing.T) {
 	t.Run("totals query fails", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery("FROM flagged").WillReturnError(fmt.Errorf("connection refused"))
-		_, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceScope{})
+		_, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceListFilters{})
 		require.Error(t, err)
 	})
 
@@ -369,7 +373,7 @@ func TestServiceInventory_GetServiceSummary_Errors(t *testing.T) {
 		mock.ExpectQuery("FROM flagged").
 			WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(1, 1, 1, 1, 0, 0, 0, 0, 0))
 		mock.ExpectQuery("GROUPING SETS").WillReturnError(fmt.Errorf("connection refused"))
-		_, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceScope{})
+		_, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceListFilters{})
 		require.Error(t, err)
 	})
 
@@ -379,7 +383,7 @@ func TestServiceInventory_GetServiceSummary_Errors(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(1, 1, 1, 1, 0, 0, 0, 0, 0))
 		mock.ExpectQuery("GROUPING SETS").
 			WillReturnRows(sqlmock.NewRows(serviceSpreadCols).AddRow("ssh", "OpenSSH", nil, "many"))
-		_, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceScope{})
+		_, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceListFilters{})
 		require.ErrorContains(t, err, "failed to scan service version row")
 	})
 }
@@ -461,7 +465,7 @@ func TestServiceInventory_FilterValuesAreBoundArguments(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows(serviceSpreadCols))
 
 		_, err := NewServiceInventoryRepository(db).
-			GetServiceSummary(context.Background(), ServiceScope{Protocol: hostile})
+			GetServiceSummary(context.Background(), ServiceListFilters{ServiceScope: ServiceScope{Protocol: hostile}})
 
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
