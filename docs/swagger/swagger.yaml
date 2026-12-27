@@ -3042,8 +3042,6 @@ definitions:
         type: string
       created_at:
         type: string
-      created_by:
-        type: string
       description:
         type: string
       duration_ms:
@@ -3124,10 +3122,6 @@ definitions:
         - completed
         - failed
         type: string
-      tags:
-        items:
-          type: string
-        type: array
       targets:
         items:
           type: string
@@ -3137,8 +3131,6 @@ definitions:
     type: object
   handlers.ScanResult:
     properties:
-      banner:
-        type: string
       display_name:
         description: |-
           DisplayName is the winning name chosen by the identity resolver, as in
@@ -3187,8 +3179,6 @@ definitions:
       service:
         type: string
       state:
-        type: string
-      version:
         type: string
     type: object
   handlers.ScanResultsResponse:

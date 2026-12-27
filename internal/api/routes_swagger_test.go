@@ -129,3 +129,31 @@ func TestRoutes_AllDocumentedInSwagger(t *testing.T) {
 	}
 	require.True(t, seen[http.MethodPost+" /api/v1/profiles/{id}/fork"], "router walk missed the API routes")
 }
+
+// TestResponseFields checks the generated contract. A field with omitempty
+// can be absent from every HTTP response and still appear in client types.
+func TestResponseFields(t *testing.T) {
+	var spec struct {
+		Definitions map[string]struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"definitions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(swagger.SwaggerInfo.ReadDoc()), &spec))
+	for _, tt := range []struct {
+		schema       string
+		keep, absent []string
+	}{
+		{"ScanResponse", []string{"schedule_id", "nmap_version"}, []string{"created_by", "tags"}},
+		{"ScanResult", []string{"hostname", "service"}, []string{"version", "banner"}},
+	} {
+		t.Run(tt.schema, func(t *testing.T) {
+			fields := spec.Definitions["handlers."+tt.schema].Properties
+			for _, key := range tt.keep {
+				require.Contains(t, fields, key)
+			}
+			for _, key := range tt.absent {
+				require.NotContains(t, fields, key)
+			}
+		})
+	}
+}

@@ -4964,7 +4964,6 @@ export interface components {
         "handlers.ScanResponse": {
             completed_at?: string;
             created_at?: string;
-            created_by?: string;
             description?: string;
             duration_ms?: number;
             error_message?: string;
@@ -5009,12 +5008,10 @@ export interface components {
             started_at?: string;
             /** @enum {string} */
             status?: "pending" | "running" | "completed" | "failed";
-            tags?: string[];
             targets?: string[];
             updated_at?: string;
         };
         "handlers.ScanResult": {
-            banner?: string;
             /**
              * @description DisplayName is the winning name chosen by the identity resolver, as in
              *     the host list. A host without a usable name has its IP address here.
@@ -5041,7 +5038,6 @@ export interface components {
             scan_time?: string;
             service?: string;
             state?: string;
-            version?: string;
         };
         "handlers.ScanResultsResponse": {
             closed_ports?: number;

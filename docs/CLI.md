@@ -302,6 +302,16 @@ API keys have no REST endpoint. Manage them on the server host with
 `unchanged_count`. Comparing a run with itself short-circuits to all-unchanged; comparing runs
 from different networks returns `422`.
 
+### Request and response fields
+
+The API returns 400 for unknown fields in JSON request bodies.
+
+- **Scans** — Omit `tags` and `schedule_id` on create and update. Omit `options` on create.
+  On update, `targets`, `options` and `os_detection` only check for conflicts with a started
+  scan. They do not change its configuration. The list and export endpoints ignore `?tag=`.
+  Scan results include `hostname` when a display name is available. For service versions and
+  banners, use the host's service details.
+
 ### Example: Submit a Scan and Fetch Results
 
 ```bash
