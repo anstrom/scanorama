@@ -25,7 +25,7 @@ GOBUILD := $(GO) build
 
 # Packages to test and vet. `./...` also matches Go sources that some npm
 # packages ship under frontend/node_modules, which CI (no node_modules) never sees.
-GO_PKGS = $(shell $(GO) list ./... | grep -v /frontend/node_modules/)
+GO_PKGS = $(shell $(GO) list $(GO_TAGS) ./... | grep -v /frontend/node_modules/)
 
 # golangci-lint version pinned in CI (Renovate bumps it there); `dev-setup` installs the same one
 GOLANGCI_LINT_VERSION := $(shell sed -n '/golangci-lint-action/,/version:/s/^ *version: *\(v[0-9.]*\).*/\1/p' \
@@ -342,8 +342,9 @@ fmt: ## Format Go code
 	@echo "✓ Formatted"
 
 .PHONY: vet
-vet: ## Run go vet
-	@$(GO) vet $(GO_PKGS)
+vet: GO_TAGS := -tags=integration
+vet: ## Run go vet including integration tests
+	@$(GO) vet $(GO_TAGS) $(GO_PKGS)
 	@echo "✓ Vet passed"
 
 .PHONY: lint
