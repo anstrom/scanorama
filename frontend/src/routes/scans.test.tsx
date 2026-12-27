@@ -594,18 +594,14 @@ describe("ScansPage", () => {
   });
 
   it("clears ?scan= when the detail panel closes", async () => {
-    url.reset({ scan: "scan-1" });
+    url.reset({ scan: "scan-1", status: "completed" });
     try {
       render(<ScansPage />);
       const dialog = screen.getByRole("dialog", { name: /scan details/i });
       await userEvent.click(
         within(dialog).getByRole("button", { name: /close/i }),
       );
-      expect(mockNavigate).toHaveBeenCalledWith({
-        to: "/scans",
-        search: {},
-        resetScroll: false,
-      });
+      expect(url.search).toEqual({ status: "completed" });
       expect(screen.queryByRole("dialog", { name: /scan details/i })).toBeNull();
     } finally {
       url.reset();
@@ -624,6 +620,41 @@ describe("ScansPage", () => {
     expect(details().textContent).not.toBe(first);
     // The first scan's delete confirmation does not carry over.
     expect(within(details()).queryByRole("button", confirm)).toBeNull();
+  });
+
+  it("restores status, page and panel on reload and through history", async () => {
+    mockUseScans.mockReturnValue(makeUseScansResult({
+      data: { data: mockScans, pagination: { total_items: 39, total_pages: 2 } },
+    }));
+    const view = render(<ScansPage />);
+    await userEvent.selectOptions(screen.getByLabelText("Filter by status"), "completed");
+    await userEvent.click(screen.getByLabelText("Next page"));
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    expect(url.search).toEqual({ status: "completed", page: 2, scan: "scan-1" });
+    view.unmount();
+    render(<ScansPage />);
+    expect(screen.getByRole("dialog", { name: /scan details/i })).toBeVisible();
+    act(() => url.back());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Page 2 of 2")).toBeVisible();
+    expect(mockUseScans).toHaveBeenLastCalledWith(expect.objectContaining({
+      status: "completed", page: 2,
+    }));
+    act(() => url.back());
+    expect(screen.getByText("Page 1 of 2")).toBeVisible();
+    act(() => url.forward());
+    await userEvent.selectOptions(screen.getByLabelText("Filter by status"), "all");
+    expect(url.search).toEqual({});
+  });
+
+  it("shows matching and overall totals even on a single page", () => {
+    mockUseScans.mockImplementation((params) => makeUseScansResult({
+      data: { data: mockScans, pagination: {
+        total_items: params?.page_size === 1 ? 58 : 12, total_pages: 1,
+      } },
+    }));
+    render(<ScansPage />);
+    expect(screen.getByText("12 of 58 scans")).toBeVisible();
   });
 
   it("writes a clicked scan to the URL, and Back closes it", async () => {
@@ -1098,6 +1129,7 @@ describe("ScansPage", () => {
       }),
     );
     render(<ScansPage />);
+    expect(screen.getByText("0 scans")).toBeVisible();
     expect(screen.queryByText(/Page \d+ of \d+/)).not.toBeInTheDocument();
   });
 

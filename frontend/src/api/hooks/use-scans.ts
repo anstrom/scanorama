@@ -18,10 +18,11 @@ type ScanListParams = NonNullable<
 /** A column GET /scans can sort by. */
 export type ScanSortColumn = NonNullable<ScanListParams["sort_by"]>;
 
-export function useScans(params: ScanListParams = {}) {
+export function useScans(params: ScanListParams = {}, enabled = true) {
   const paused = usePollingPaused();
   return useQuery({
     queryKey: ["scans", "list", params],
+    enabled,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/scans", {
         params: { query: params },

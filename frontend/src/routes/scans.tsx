@@ -3,7 +3,7 @@ import { useOpenItem } from "../hooks/use-open-item";
 import { isBadRequest } from "../api/errors";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { ScanLine, GitCompare, Search } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { SortOrder } from "../components/sort-header";
 import {
   DataTable,
@@ -29,7 +29,7 @@ import {
   PaginationBar,
   RunScanModal,
 } from "../components";
-import { formatDuration, formatRelativeTime } from "../lib/utils";
+import { countSummary, formatDuration, formatRelativeTime } from "../lib/utils";
 import { cn, formatTargets } from "../lib/utils";
 import {
   SCAN_ORIGIN_LABELS,
@@ -139,9 +139,18 @@ function ResultCell({
 const MAX_COMPARE = 2;
 
 export function ScansPage() {
-  const navigate = useNavigate();
-  const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<ScanStatus>("all");
+  const navigate = useNavigate({ from: "/scans" });
+  const search = useSearch({ from: "/scans" });
+  const page = search.page ?? 1;
+  const statusFilter = search.status ?? "all";
+  const setPage = useCallback((next: number, replace = false) => {
+    void navigate({
+      to: "/scans",
+      search: (prev) => ({ ...prev, page: next > 1 ? next : undefined }),
+      replace,
+      resetScroll: !replace,
+    });
+  }, [navigate]);
   // Most scans on a busy instance are queued by smart scan or a schedule, so
   // the list starts with only the ones an operator started.
   const [hideAutomatic, setHideAutomatic] = useState(true);
@@ -174,18 +183,26 @@ export function ScansPage() {
   }, []);
 
   const handleStatusChange = useCallback((value: ScanStatus) => {
-    setStatusFilter(value);
-    setPage(1);
-  }, []);
+    void navigate({
+      to: "/scans",
+      search: (prev) => ({
+        ...prev,
+        status: value === "all" ? undefined : value,
+        page: undefined,
+      }),
+      resetScroll: false,
+    });
+  }, [navigate]);
 
   // Debounce the search box so each keystroke is not a request.
   useEffect(() => {
+    if (searchInput.trim() === nameSearch) return;
     const timer = setTimeout(() => {
       setNameSearch(searchInput.trim());
       setPage(1);
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, nameSearch, setPage]);
 
   const handleSort = useCallback(
     (column: ScanSortColumn) => {
@@ -197,7 +214,7 @@ export function ScansPage() {
       }
       setPage(1);
     },
-    [sortBy],
+    [sortBy, setPage],
   );
 
   const toggleCompare = useCallback((id: string) => {
@@ -233,6 +250,9 @@ export function ScansPage() {
     ...(nameSearch ? { search: nameSearch } : {}),
   };
 
+  const filtered = hideAutomatic || statusFilter !== "all" || !!nameSearch;
+  // The summary endpoint has no scan count. Request only one unfiltered row.
+  const { data: overall } = useScans({ page_size: 1 }, filtered);
   const { data, isLoading, isError } = useScans(queryParams);
 
   const scans = data?.data ?? [];
@@ -249,6 +269,12 @@ export function ScansPage() {
   const tooManyTargets = selectedTargets.length > MAX_SCAN_TARGETS;
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 0;
+
+  const summary = countSummary(
+    pagination?.total_items ?? scans.length,
+    filtered ? overall?.pagination?.total_items : undefined,
+    "scan",
+  );
 
   // A scan opened by ?scan=<id> may not be on the current page; fetch it.
   const pageScan = selectedScanId
@@ -273,16 +299,12 @@ export function ScansPage() {
     setFocusedIndex(-1);
   }, [page, statusFilter, hideAutomatic, nameSearch, sortBy, sortOrder, setFocusedIndex]);
 
-  // Clamp page back when a filter change reduces total_pages below current page.
-  // Must be in useEffect — calling setPage during render causes an infinite loop.
+  // Replace out-of-range links so Back skips the invalid page.
   useEffect(() => {
-    if (!isLoading && totalPages > 0 && page > totalPages) {
-      // Reacts to server-reported total_pages shrinking (e.g. after deletes);
-      // a render-time setPage loops while the query result is unchanged.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPage(totalPages);
+    if (!isLoading && pagination && page > Math.max(1, totalPages)) {
+      setPage(Math.max(1, totalPages), true);
     }
-  }, [isLoading, page, totalPages, setPage]);
+  }, [isLoading, page, pagination, totalPages, setPage]);
 
   // Open the new-scan modal when the keyboard shortcut `n` fires on this
   // page, unless the session may not start scans.
@@ -418,16 +440,18 @@ export function ScansPage() {
         <TableCard
           footer={
             !isLoading &&
-            scans.length > 0 &&
-            totalPages > 1 && (
+            pagination && (totalPages <= 1 ? (
+              <p className="border-t border-border pt-2 text-xs text-text-muted">{summary}</p>
+            ) : (
               <PaginationBar
                 page={page}
                 totalPages={totalPages}
-                onPrev={() => setPage((p) => Math.max(1, p - 1))}
-                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+                summary={summary}
+                onPrev={() => setPage(page - 1)}
+                onNext={() => setPage(page + 1)}
                 className="pt-2"
               />
-            )
+            ))
           }
         >
           {/* Keyboard-navigable container */}
