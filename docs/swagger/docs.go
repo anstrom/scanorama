@@ -5293,7 +5293,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "PATCH the user-defined display-name override. Pass {\"custom_name\": null} or empty string to clear.",
+                "description": "PATCH the user-defined display-name override. Pass {\"custom_name\": null}, an empty string\nor one without a visible character to clear.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14462,7 +14462,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "hostname": {
-                    "description": "Hostname sets the hostname, with surrounding whitespace removed; an empty\nor whitespace-only string is ignored.",
+                    "description": "Hostname sets the hostname, with surrounding whitespace removed; a string\nwithout a visible character is ignored, as an empty one is.",
                     "type": "string"
                 },
                 "ip_address": {
@@ -14857,7 +14857,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "hostname": {
-                    "description": "Hostname sets the hostname, with surrounding whitespace removed; an empty\nor whitespace-only string clears it.",
+                    "description": "Hostname sets the hostname, with surrounding whitespace removed; a string\nwithout a visible character clears it, as an empty one does.",
                     "type": "string"
                 },
                 "ip_address": {

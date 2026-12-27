@@ -1432,6 +1432,8 @@ func TestHostHandler_CreateHost_TrimsHostname(t *testing.T) {
 		want string
 	}{
 		{"only spaces", `{"ip_address":"192.0.2.10","hostname":"   "}`, ""},
+		{"only invisible characters", `{"ip_address":"192.0.2.10","hostname":" \u200b\u2060\ufeff"}`, ""},
+		{"a joiner in a name", `{"ip_address":"192.0.2.10","hostname":"می\u200cخواهم"}`, "می\u200cخواهم"},
 		{"surrounding spaces", `{"ip_address":"192.0.2.10","hostname":"  web-01  "}`, "web-01"},
 		{"within the limit once trimmed", `{"ip_address":"192.0.2.10","hostname":" ` + longest + ` "}`, longest},
 		{"not sent", `{"ip_address":"192.0.2.10"}`, ""},
@@ -1583,26 +1585,32 @@ func TestHostHandler_UpdateCustomName_Success(t *testing.T) {
 }
 
 func TestHostHandler_UpdateCustomName_ClearsOverride(t *testing.T) {
-	// {"custom_name": "  "} and {"custom_name": null} both clear — verify the
-	// handler normalizes whitespace to nil before calling the service.
-	h, store, ctrl := newHostHandlerWithMock(t)
-	defer ctrl.Finish()
+	// A name without a visible character clears like {"custom_name": null} —
+	// verify the handler normalizes it to nil before calling the service.
+	for _, body := range []string{
+		`{"custom_name": null}`, `{"custom_name": ""}`, `{"custom_name": "   "}`,
+		`{"custom_name": " \u200b\u2060\ufeff"}`, `{"custom_name": "\u200c\u200d"}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
 
-	hostID := uuid.New()
-	store.EXPECT().
-		UpdateCustomName(gomock.Any(), hostID, gomock.Nil()).
-		Return(&db.Host{ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.10")}}, nil)
+			hostID := uuid.New()
+			store.EXPECT().
+				UpdateCustomName(gomock.Any(), hostID, gomock.Nil()).
+				Return(&db.Host{ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.10")}}, nil)
 
-	body := []byte(`{"custom_name": "   "}`)
-	req := httptest.NewRequest(http.MethodPatch,
-		"/api/v1/hosts/"+hostID.String()+"/custom-name", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req = mux.SetURLVars(req, map[string]string{"id": hostID.String()})
-	w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPatch,
+				"/api/v1/hosts/"+hostID.String()+"/custom-name", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req = mux.SetURLVars(req, map[string]string{"id": hostID.String()})
+			w := httptest.NewRecorder()
 
-	h.UpdateCustomName(w, req)
+			h.UpdateCustomName(w, req)
 
-	assert.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, http.StatusOK, w.Code)
+		})
+	}
 }
 
 func TestHostHandler_UpdateCustomName_TooLong_Returns400(t *testing.T) {

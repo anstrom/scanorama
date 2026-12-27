@@ -1155,7 +1155,8 @@ export interface paths {
         head?: never;
         /**
          * Set or clear a host's custom display name
-         * @description PATCH the user-defined display-name override. Pass {"custom_name": null} or empty string to clear.
+         * @description PATCH the user-defined display-name override. Pass {"custom_name": null}, an empty string
+         *     or one without a visible character to clear.
          */
         patch: operations["updateHostCustomName"];
         trace?: never;
@@ -4331,8 +4332,8 @@ export interface components {
             active?: boolean;
             description?: string;
             /**
-             * @description Hostname sets the hostname, with surrounding whitespace removed; an empty
-             *     or whitespace-only string is ignored.
+             * @description Hostname sets the hostname, with surrounding whitespace removed; a string
+             *     without a visible character is ignored, as an empty one is.
              */
             hostname?: string;
             ip_address: string;
@@ -4533,8 +4534,8 @@ export interface components {
              */
             expected_notes?: string;
             /**
-             * @description Hostname sets the hostname, with surrounding whitespace removed; an empty
-             *     or whitespace-only string clears it.
+             * @description Hostname sets the hostname, with surrounding whitespace removed; a string
+             *     without a visible character clears it, as an empty one does.
              */
             hostname?: string;
             /**
