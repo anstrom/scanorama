@@ -6,17 +6,18 @@ import { LengthError } from "../../components/length-error";
 import { useToast } from "../../components/toast-provider";
 import { controlStyles } from "../../lib/table-styles";
 import { cn, overLimit } from "../../lib/utils";
-import { matchingModels, detectionSourceLabel, type DeviceChoice } from "./model-choices";
+import { matchingModels, detectionSourceLabel, prioritizeModels, type DeviceChoice } from "./model-choices";
 
 const MODEL_LIMIT = 120;
 
 /** Load the saved answer before editing so model changes preserve its reason. */
 export function DeviceModelForm({
-  hostId, device, reason, onDone,
+  hostId, device, reason, modelHints = [], onDone,
 }: {
   hostId: string;
   device: DeviceChoice;
   reason?: string;
+  modelHints?: string[][];
   onDone: () => void;
 }) {
   const { data, isError, isFetching } = useHostProducts(hostId);
@@ -34,7 +35,8 @@ export function DeviceModelForm({
   const inferred = detected ? device.model : undefined;
   const value = draft ?? existing ?? inferred ?? "";
   const query = draft === undefined ? inferred : choices?.includes(draft) ? "" : draft;
-  const models = matchingModels(choices, query ?? "");
+  const matching = matchingModels(choices, query ?? "");
+  const models = existing || inferred ? matching : prioritizeModels(matching, modelHints, device.name);
   const note = reason === undefined ? (same ? previous.reason : undefined) : reason.trim() || undefined;
   const clearing = !!existing && !value.trim();
 

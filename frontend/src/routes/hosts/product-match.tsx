@@ -69,14 +69,14 @@ function PlatformCandidates({
   );
 }
 
-type ProductMatchProps = { hostId: string; detectedDevice?: DeviceChoice };
+type ProductMatchProps = { hostId: string; detectedDevice?: DeviceChoice; modelHints?: string[][] };
 
-export function ProductMatch({ hostId, detectedDevice }: ProductMatchProps) {
+export function ProductMatch(props: ProductMatchProps) {
   // Keyed so a typed reason or an open choice never carries to another host.
-  return <HostProductMatch key={hostId} hostId={hostId} detectedDevice={detectedDevice} />;
+  return <HostProductMatch key={props.hostId} {...props} />;
 }
 
-function HostProductMatch({ hostId, detectedDevice }: ProductMatchProps) {
+function HostProductMatch({ hostId, detectedDevice, modelHints }: ProductMatchProps) {
   const { data, isLoading, isError } = useHostProducts(hostId);
   const state = useProductAnswer(hostId);
   const resolved = data?.candidates.find((m) => m.id === data.product_id);
@@ -87,6 +87,7 @@ function HostProductMatch({ hostId, detectedDevice }: ProductMatchProps) {
       <DeviceModelForm
         hostId={hostId}
         device={state.editing.id === detectedDevice?.id ? detectedDevice : state.editing}
+        modelHints={modelHints}
         reason={answer && !state.changing ? answer.reason : state.reason}
         onDone={state.cancel}
       />

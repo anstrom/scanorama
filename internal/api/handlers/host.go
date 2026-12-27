@@ -185,7 +185,9 @@ type HostResponse struct {
 	ID        string `json:"id"`
 	IPAddress string `json:"ip_address"`
 	Hostname  string `json:"hostname,omitempty"`
-	// Products lists the confirmed device and accepted current inventory.
+	// DeviceSuggestionsDisabled suppresses weak hints after an explicit none or unknown answer.
+	DeviceSuggestionsDisabled bool `json:"device_suggestions_disabled,omitempty"`
+	// Products lists detected or confirmed devices and accepted current inventory.
 	Products []HostProductSummary `json:"products" validate:"required"`
 	// Deprecated: use OSFamily instead.
 	OS string `json:"os,omitempty"`
@@ -397,7 +399,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		ToResponse: func(host *db.Host) interface{} {
 			resp := h.hostToResponse(host)
 			inputs := services.HostIdentityInputs(host)
-			resp.Products = summaries.forHost(host, &inputs)
+			summaries.apply(&resp, host, &inputs)
 			setDisplayName(&resp, inputs, rankOrder)
 			return resp
 		},
@@ -503,7 +505,7 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 			}
 			rel := h.loadIdentityRelations(r.Context(), hostID)
 			inputs := fullIdentityInputs(host, rel)
-			resp.Products = h.singleHostProducts(r.Context(), host, &inputs)
+			h.loadHostProducts(r.Context(), []*db.Host{host}).apply(&resp, host, &inputs)
 			resp.DNSRecords = rel.dnsRecords
 			resp.DNSZoneRecords = rel.dnsZoneRecords
 			resp.SNMPData = rel.snmp

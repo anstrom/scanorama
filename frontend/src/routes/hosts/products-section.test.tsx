@@ -476,13 +476,18 @@ describe("device models", () => {
 
   it.each([
     [{ hostname: "usw-flex-2.local" }, "Ubiquiti"],
+    [{ hostname: "wiim-pro-24.local" }, "WiiM"],
     [{ hostname: "uswboard.local" }, undefined],
     [{ hostname: "phantom108db.local", vendor: "Ubiquiti" }, undefined],
+    [{ hostname: "wiim-pro.local", vendor: "Ubiquiti" }, undefined],
   ])("shows a brand hint only if the catalog identifies a single brand for %j", async (host, expected) => {
     const { data } = deviceCatalog();
     deviceCatalog.mockReturnValue({ data: { products: [...data.products, {
       kind: "product", id: "ubiquiti", name: "Ubiquiti", manufacturer: "Ubiquiti",
       aliases: ["USW"], models: ["USW-Flex"],
+    }, {
+      kind: "product", id: "wiim-pro", name: "WiiM Pro", manufacturer: "WiiM",
+      aliases: [], models: ["WiiM Pro"],
     }] } });
     await render({ ...host, products: [] });
 
@@ -514,6 +519,72 @@ describe("device models", () => {
     expect(saveDevice).toHaveBeenCalledWith({
       hostId: "one", answer: { ...answer, model: "Phantom Ultimate 108 dB", reason: undefined },
     });
+  });
+
+  it.each([
+    ["Phantom108dB-123.local", ["Phantom 108 dB", "Phantom I 108 dB", "Phantom Ultimate 108 dB"]],
+    ["Phantom1080dB-123.local", ["Mania", "Phantom I 103 dB", "Phantom I 108 dB"]],
+  ] as const)("uses %s only to order related catalog models", async (hostname, firstModels) => {
+    const { data } = deviceCatalog();
+    deviceCatalog.mockReturnValue({ data: { products: [{
+      ...data.products[0],
+      models: ["Mania", "Phantom I 103 dB", "Phantom I 108 dB", "Phantom Ultimate 108 dB", "Phantom 108 dB"],
+    }] } });
+    await render({ hostname, products: [brand] });
+    await userEvent.click(button("Choose model"));
+
+    const suggestions = within(screen.getByRole("list", { name: "Suggested models" }));
+    expect(suggestions.getAllByRole("button").map(({ textContent }) => textContent).slice(0, 3)).toEqual(firstModels);
+    expect(suggestions.getByRole("button", { name: "Mania" })).toBeVisible();
+    expect(field()).toHaveValue("");
+    expect(button("Save model")).toBeDisabled();
+    expect(saveDevice).not.toHaveBeenCalled();
+  });
+
+  it.each(["none", "unknown"])("ignores weak brand and model hints after a saved %s answer", async (status) => {
+    const user = userEvent.setup();
+    const { data } = deviceCatalog();
+    deviceCatalog.mockReturnValue({ data: { products: [{
+      ...data.products[0], models: ["Mania", "Phantom 108 dB"],
+    }] } });
+    legacy.mockReturnValue({ data: {
+      candidates: [], platforms: [], platform_candidates: [],
+      user_product: { status },
+    } });
+    await render({ hostname: "Phantom108dB-123.local", products: [], device_suggestions_disabled: true });
+    expect(screen.queryByText("Suggested brand")).not.toBeInTheDocument();
+    expect(deviceCatalog).toHaveBeenCalledWith(false);
+    expect(deviceCatalog).not.toHaveBeenCalledWith(true);
+
+    await user.click(button("Device product match"));
+    await user.click(button("Change"));
+    await user.type(screen.getByRole("searchbox", { name: "Search the product catalog" }), "devialet");
+    await user.click(button("Choose model"));
+    const suggestions = within(screen.getByRole("list", { name: "Suggested models" }));
+    expect(suggestions.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Mania", "Phantom 108 dB"]);
+    expect(field()).toHaveValue("");
+    expect(saveDevice).not.toHaveBeenCalled();
+  });
+
+  it("prioritizes the same weak model hints in the device product match picker", async () => {
+    const user = userEvent.setup();
+    const { data } = deviceCatalog();
+    deviceCatalog.mockReturnValue({ data: { products: [{
+      ...data.products[0], models: ["Mania", "Phantom 108 dB"],
+    }] } });
+    legacy.mockReturnValue({ data: {
+      candidates: [], platforms: [], platform_candidates: [],
+      user_product: { ...answer, product_name: "Devialet" },
+    } });
+    await render({ hostname: "Phantom108dB-123.local", products: [brand] });
+    await user.click(button("Device product match"));
+    const savedAnswer = screen.getByRole("group", { name: "Your answer" });
+    await user.click(within(savedAnswer).getByRole("button", { name: "Choose model" }));
+
+    const suggestions = within(screen.getByRole("list", { name: "Suggested models" }));
+    expect(suggestions.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Phantom 108 dB", "Mania"]);
+    expect(field()).toHaveValue("");
+    expect(saveDevice).not.toHaveBeenCalled();
   });
 
   it("shows the detected model and opens a prefilled override without saving", async () => {

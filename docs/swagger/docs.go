@@ -15525,6 +15525,10 @@ const docTemplate = `{
                 "device_name": {
                     "type": "string"
                 },
+                "device_suggestions_disabled": {
+                    "description": "DeviceSuggestionsDisabled suppresses weak hints after an explicit none or unknown answer.",
+                    "type": "boolean"
+                },
                 "device_type": {
                     "description": "DeviceType is the kind of device. Always set; \"unknown\" when the host\nhas not been classified or no type scored high enough.",
                     "type": "string",
@@ -15762,7 +15766,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "products": {
-                    "description": "Products lists the confirmed device and accepted current inventory.",
+                    "description": "Products lists detected or confirmed devices and accepted current inventory.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.HostProductSummary"

@@ -42,12 +42,9 @@ type hostProductPage struct {
 	catalog func() *products.Catalog
 }
 
-// singleHostProducts keeps single-host reads and mutation responses consistent.
-func (h *HostHandler) singleHostProducts(
-	ctx context.Context, host *db.Host, inputs *services.IdentityInputs,
-) []HostProductSummary {
-	summaries := h.loadHostProducts(ctx, []*db.Host{host})
-	return summaries.forHost(host, inputs)
+func (page *hostProductPage) apply(resp *HostResponse, host *db.Host, inputs *services.IdentityInputs) {
+	resp.Products = page.forHost(host, inputs)
+	resp.DeviceSuggestionsDisabled = page != nil && page.items[host.ID].Declined
 }
 
 func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) *hostProductPage {

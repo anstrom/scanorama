@@ -2263,6 +2263,10 @@ definitions:
         type: string
       device_name:
         type: string
+      device_suggestions_disabled:
+        description: DeviceSuggestionsDisabled suppresses weak hints after an explicit
+          none or unknown answer.
+        type: boolean
       device_type:
         description: |-
           DeviceType is the kind of device. Always set; "unknown" when the host
@@ -2485,7 +2489,8 @@ definitions:
       previous_status:
         type: string
       products:
-        description: Products lists the confirmed device and accepted current inventory.
+        description: Products lists detected or confirmed devices and accepted current
+          inventory.
         items:
           $ref: '#/definitions/handlers.HostProductSummary'
         type: array
