@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,10 +45,29 @@ const missingAPIKeyMessage = "no API key configured. Set SCANORAMA_API_KEY or SC
 
 // APIClient provides HTTP client functionality for CLI commands.
 type APIClient struct {
-	baseURL    string
-	apiKey     string
-	httpClient *http.Client
-	userAgent  string
+	baseURL     string
+	apiKey      string
+	httpClient  *http.Client
+	userAgent   string
+	localAPIUse string
+}
+
+// forLocalProbe adds connection guidance only to this command's requests.
+func (c *APIClient) forLocalProbe(apiUse string) *APIClient {
+	local := *c
+	local.localAPIUse = apiUse
+	return &local
+}
+
+func (c *APIClient) requestError(err error) error {
+	var op *net.OpError
+	if c.localAPIUse != "" && errors.As(err, &op) && op.Op == "dial" {
+		return fmt.Errorf("HTTP request failed: %w\n"+
+			"--local runs the probe on this machine but still needs the Scanorama API server for %s. "+
+			"Check that the server is running at the address set by %s or, if unset, "+
+			"the configured API address", err, c.localAPIUse, serverURLEnv)
+	}
+	return fmt.Errorf("HTTP request failed: %w", explainVerifyError(err))
 }
 
 // APIResponse represents a standard API response structure
@@ -293,7 +313,7 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	// Perform request
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("HTTP request failed: %w", explainVerifyError(err))
+		return nil, c.requestError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
