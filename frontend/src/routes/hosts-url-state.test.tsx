@@ -54,6 +54,7 @@ vi.mock("../api/hooks/use-hosts", () => ({
 }));
 
 vi.mock("../api/hooks/use-host-coverage", () => ({
+  useHostCoverageDetails: vi.fn(() => ({ data: undefined, isError: false })),
   useHostCoverage: vi.fn(() => ({
     isError: false,
     data: { total: 58, missing: { name: 24, os: 9, device_type: 30, mac: 5 }, knowledge_score: {} },
@@ -1023,6 +1024,13 @@ describe("HostsPage coverage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /^Missing OS/ }));
     expect(urlState.search).toEqual({ view: "coverage", status: "up" });
+  });
+
+  it("shows the matrix in place of the host table, without the column menu", () => {
+    urlState.reset({ view: "coverage" });
+    render(<HostsPage />);
+    expect(screen.getByRole("table", { name: "Host coverage matrix" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /toggle columns/i })).not.toBeInTheDocument();
   });
 
   it("keeps the filter when it has no room for another condition", async () => {
