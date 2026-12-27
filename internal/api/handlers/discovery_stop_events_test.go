@@ -212,8 +212,7 @@ func TestDiscoveryStop_EventsAgreeWithRow(t *testing.T) {
 }
 
 // The update follows the job's row for whatever ended it, and a deleted job is
-// not announced at all. This covers a scheduled discovery, which a stop does
-// not cancel: its run ends normally while the row says it was stopped.
+// not announced at all. The row can change before a run sees its cancellation.
 func TestActivityPublisher_DiscoveryFollowsRow(t *testing.T) {
 	reason := db.DiscoveryStoppedByUser
 	tests := []struct {

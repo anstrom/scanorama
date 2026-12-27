@@ -69,6 +69,7 @@ func discoverWithFakeNmap(t *testing.T, body string) (*recordingObserver, *db.Di
 	job, err := engine.Discover(context.Background(), &Config{Network: "10.9.8.0/30", Method: methodPing})
 	require.NoError(t, err)
 	call := obs.waitFinished(t)
+	assert.False(t, engine.Runs().Running(job.ID), "completed and failed runs must both unregister")
 	assert.NoError(t, mock.ExpectationsWereMet(), "the final state is saved before DiscoveryFinished")
 	return obs, job, call
 }
@@ -107,7 +108,7 @@ func TestRunDiscovery_CancelledContextReportsError(t *testing.T) {
 	cancel()
 
 	job := &db.DiscoveryJob{Network: db.NetworkAddr{IPNet: mustParseCIDR("10.9.8.0/30")}, Status: "running"}
-	engine.runDiscovery(ctx, job, &Config{Method: methodPing})
+	engine.runDiscovery(engine.runs.start(ctx, job.ID), job, &Config{Method: methodPing})
 
 	call := obs.waitFinished(t)
 	assert.ErrorIs(t, call.err, context.Canceled)

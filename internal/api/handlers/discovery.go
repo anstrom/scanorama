@@ -72,7 +72,7 @@ type DiscoveryHandler struct {
 	engine    *discovery.Engine
 	importer  DiscoveryImporter
 	scanQueue *scanning.ScanQueue
-	runs      *DiscoveryRuns
+	runs      *discovery.Runs
 }
 
 // NewDiscoveryHandler creates a new discovery handler.
@@ -83,14 +83,14 @@ func NewDiscoveryHandler(
 		database: database,
 		logger:   logger.With("handler", "discovery"),
 		metrics:  metricsManager,
-		runs:     NewDiscoveryRuns(),
+		runs:     &discovery.Runs{},
 	}
 }
 
 // Runs returns the registry of discovery runs this handler can stop. Share
 // it with the NetworkHandler (WithDiscoveryRuns) so runs started from a
 // network can be stopped too.
-func (h *DiscoveryHandler) Runs() *DiscoveryRuns {
+func (h *DiscoveryHandler) Runs() *discovery.Runs {
 	return h.runs
 }
 
@@ -100,6 +100,9 @@ func (h *DiscoveryHandler) Runs() *DiscoveryRuns {
 // sweeps other machines send, unless WithImporter has set what does.
 func (h *DiscoveryHandler) WithEngine(e *discovery.Engine) *DiscoveryHandler {
 	h.engine = e
+	if e != nil {
+		h.runs = e.Runs()
+	}
 	if e != nil && h.importer == nil {
 		h.importer = e
 	}
@@ -588,7 +591,7 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 
 	// If an engine is configured, launch the nmap scan in a goroutine.
 	if h.engine != nil {
-		ctx, cancel, done := h.runs.start(jobID)
+		ctx, done := h.runs.Register(jobID)
 
 		djob := &discoveryJob{
 			id:        jobID.String(),
@@ -605,7 +608,6 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 		if err := h.submitDiscoveryJob(r.Context(), djob); err != nil {
 			h.logger.Error("Failed to submit discovery job to queue",
 				"request_id", requestID, "job_id", jobID, "error", err)
-			cancel()
 			done()
 			writeError(w, r, http.StatusServiceUnavailable, err)
 			return
@@ -684,7 +686,10 @@ func (h *DiscoveryHandler) StopDiscovery(w http.ResponseWriter, r *http.Request)
 	// leaves the row alone, so the recorded reason is always "stopped by
 	// user". The row is updated whether or not a run is found here, since
 	// the job may have been started by a previous process.
-	if err := h.database.StopDiscoveryJob(r.Context(), jobID, discoveryStoppedByUser); err != nil {
+	err = h.runs.Stop(jobID, func() error {
+		return h.database.StopDiscoveryJob(r.Context(), jobID, discoveryStoppedByUser)
+	})
+	if err != nil {
 		if apierrors.IsNotFound(err) {
 			h.writeStopNotRunning(w, r, jobID)
 			return
@@ -692,8 +697,6 @@ func (h *DiscoveryHandler) StopDiscovery(w http.ResponseWriter, r *http.Request)
 		handleDatabaseError(w, r, err, "stop", "discovery job", h.logger)
 		return
 	}
-
-	h.runs.cancel(jobID)
 
 	response := JobStoppedResponse{
 		ID:        jobID,

@@ -152,11 +152,11 @@ func TestNetworkDiscoveryRun_StoppableThroughDiscoveryHandler(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("POST", "/networks/"+networkID.String()+"/discover", nil))
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-	require.True(t, dh.Runs().running(jobID), "the network's run is visible to the stop endpoint")
+	require.True(t, dh.Runs().Running(jobID), "the network's run is visible to the stop endpoint")
 
 	store.EXPECT().StopDiscoveryJob(gomock.Any(), jobID, "stopped by user").Return(nil)
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/stop", nil))
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.False(t, dh.Runs().running(jobID), "the stop canceled and unregistered the run")
+	assert.False(t, dh.Runs().Running(jobID), "the stop canceled and unregistered the run")
 }

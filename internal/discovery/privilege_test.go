@@ -213,7 +213,7 @@ func TestRunDiscovery_RecordsUnprivilegedRun(t *testing.T) {
 			sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, nil, true, false).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	engine.runDiscovery(context.Background(), job, &Config{Method: methodPing})
+	engine.runDiscovery(engine.runs.start(context.Background(), job.ID), job, &Config{Method: methodPing})
 
 	assert.True(t, job.Unprivileged)
 	require.NoError(t, mock.ExpectationsWereMet())
