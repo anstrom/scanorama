@@ -20,6 +20,7 @@ vi.mock("../api/session", () => ({
 import { checkSession, signIn } from "../api/session";
 import { SignInModal } from "./sign-in-modal";
 import {
+  beginSignOut,
   markAuthRequired,
   markSignedIn,
   resetAuthForTests,
@@ -38,7 +39,7 @@ function renderModal() {
       <SignInModal />
     </QueryClientProvider>,
   );
-  return { invalidate };
+  return { invalidate, queryClient };
 }
 
 function submitKey(key: string) {
@@ -113,6 +114,28 @@ describe("SignInModal", () => {
     await waitFor(() =>
       expect(mockSignIn).toHaveBeenCalledWith("sk_good", true),
     );
+  });
+
+  it.each([
+    ["starts", beginSignOut],
+    ["finishes", markAuthRequired],
+  ] as const)("security fix: skips the refetch when sign-out %s during cancellation", async (when, change) => {
+    mockSignIn.mockImplementation(async () => {
+      markSignedIn();
+      return { ok: true };
+    });
+    markAuthRequired();
+    const { invalidate, queryClient } = renderModal();
+    let finish!: () => void;
+    vi.spyOn(queryClient, "cancelQueries").mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    submitKey("test-key-a");
+    await waitFor(() => expect(finish).toBeDefined());
+    act(() => change());
+    await act(async () => finish());
+    expect(invalidate).not.toHaveBeenCalled();
+    if (when === "finishes") expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("has no OIDC button when the server does not offer it", () => {

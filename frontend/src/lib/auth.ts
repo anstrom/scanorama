@@ -29,6 +29,7 @@ export interface AuthState {
   authRequired: boolean;
   signedIn: boolean;
   user?: SessionUser;
+  signingOut?: { user?: SessionUser };
   oidcLabel?: string;
   sessionKnown?: boolean;
   sessionCheckFailed?: boolean;
@@ -54,6 +55,24 @@ export function authGeneration(): number {
   return generation;
 }
 
+/** Security fix: pause session updates during sign-out without discarding drafts. */
+export function canApplySession(startedIn: number): boolean {
+  return generation === startedIn && !state.signingOut;
+}
+
+/**
+ * Security fix: hide the name immediately but keep the role and the current
+ * generation (including its drafts) until DELETE or a 401 confirms sign-out.
+ */
+export function beginSignOut(): void {
+  setState({ ...state, user: undefined, signingOut: { user: state.user } });
+}
+
+export function cancelSignOut(): void {
+  if (!state.signingOut) return;
+  setState({ ...state, user: state.signingOut.user, signingOut: undefined });
+}
+
 /**
  * A request got 401 or the session check found none: open the prompt.
  * Pass the generation the request started in; 401s from before the latest
@@ -61,7 +80,7 @@ export function authGeneration(): number {
  */
 export function markAuthRequired(startedIn?: number): void {
   if (startedIn !== undefined && startedIn !== generation) return;
-  if (state.authRequired) return;
+  if (state.authRequired && !state.signingOut) return;
   generation++;
   setState({
     authRequired: true,
@@ -98,9 +117,16 @@ export function markSessionCheckFailed(): void {
   setState({ ...state, sessionCheckFailed: true });
 }
 
-/** Records who is signed in, without starting a new sign-in generation. */
+/**
+ * Security fix: a lookup during sign-out still supplies the current role.
+ * Keep the name hidden unless sign-out fails and the session continues.
+ */
 export function setSessionUser(user: SessionUser | undefined): void {
   if (!state.signedIn) return;
+  if (state.signingOut) {
+    if (user) setState({ ...state, signingOut: { user } });
+    return;
+  }
   setState({ ...state, user });
 }
 

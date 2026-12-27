@@ -115,8 +115,9 @@ export function roleAllows(
  * admin page directly does not fetch it before the role is known.
  */
 export function useCan(method: Method, path: string): boolean {
-  const { user, sessionKnown } = useAuth();
+  const { user, signingOut, sessionKnown } = useAuth();
   if (isAdminOnlyPath(path) && !sessionKnown) return false;
-  if (!user?.role) return true;
-  return roleAllows(user.role, method, path);
+  const role = user?.role ?? signingOut?.user?.role;
+  if (!role) return true;
+  return roleAllows(role, method, path);
 }

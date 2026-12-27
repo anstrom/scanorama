@@ -2,6 +2,10 @@ import { API_BASE_URL, api } from "./client";
 import { RATE_LIMIT_RETRY_MS } from "./query-client";
 import {
   authGeneration,
+  beginSignOut,
+  canApplySession,
+  cancelSignOut,
+  getAuthState,
   markAuthRequired,
   markSessionCheckFailed,
   markSessionKnown,
@@ -55,18 +59,20 @@ export async function checkSession(
   timeoutMs: number = SESSION_CHECK_TIMEOUT_MS,
 ): Promise<void> {
   const gen = authGeneration();
+  if (getAuthState().signingOut) return;
   let session;
   try {
     session = await fetchSession(timeoutMs);
     while (session.status === HTTP_TOO_MANY_REQUESTS) {
       await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_RETRY_MS));
-      if (authGeneration() !== gen) return; // signed in or out meanwhile
+      if (!canApplySession(gen)) return;
       session = await fetchSession(timeoutMs);
     }
   } catch {
-    markSessionCheckFailed();
+    if (canApplySession(gen)) markSessionCheckFailed();
     return;
   }
+  if (!canApplySession(gen)) return;
   const { data, status } = session;
   if (status === HTTP_UNAUTHORIZED) {
     markAuthRequired(gen);
@@ -85,7 +91,6 @@ export async function checkSession(
       ? (data.oidc_button_label ?? "single sign-on")
       : undefined,
   );
-  if (authGeneration() !== gen) return; // signed in or out meanwhile
   if (data.authenticated) markSignedIn(data.user);
   else markAuthRequired(gen);
 }
@@ -95,8 +100,11 @@ export async function checkSession(
  * session works without it; only the name in the top bar is missing.
  */
 async function refreshUser(): Promise<void> {
+  const gen = authGeneration();
   try {
     const { data } = await api.GET("/auth/session");
+    // Security fix: a previous session's response must not set or clear this user's name.
+    if (authGeneration() !== gen) return;
     if (data?.authenticated) setSessionUser(data.user);
   } catch {
     // Keep the session; the user display stays empty.
@@ -111,11 +119,16 @@ export function oidcLoginURL(remember: boolean): string {
   return `${API_BASE_URL}/auth/oidc/login?remember=${remember ? "true" : "false"}`;
 }
 
-/** Exchanges an API key for a session cookie. */
+/**
+ * Exchanges an API key for a session cookie. Security fix: return no result
+ * for a superseded sign-in so the form skips its error and query updates.
+ */
 export async function signIn(
   apiKey: string,
   remember: boolean,
-): Promise<SignInResult> {
+): Promise<SignInResult | undefined> {
+  const gen = authGeneration();
+  if (getAuthState().signingOut) return;
   let status: number;
   try {
     const { response } = await api.POST("/auth/session", {
@@ -123,8 +136,10 @@ export async function signIn(
     });
     status = response.status;
   } catch {
+    if (!canApplySession(gen)) return;
     return { ok: false, message: "Could not reach the server." };
   }
+  if (!canApplySession(gen)) return;
   if (status === HTTP_UNAUTHORIZED) {
     return { ok: false, message: "Invalid API key." };
   }
@@ -150,19 +165,27 @@ export type SignOutResult =
  * Ends the server session and reopens the prompt. The server clears the
  * cookie even when it fails to delete the session, so any HTTP answer means
  * this browser is signed out; only an unreachable server leaves it signed in.
+ * Security fix: a superseded sign-out cannot restore the previous user or
+ * open the prompt in a later session.
  */
-export async function signOut(): Promise<SignOutResult> {
+export async function signOut(): Promise<SignOutResult | undefined> {
+  if (getAuthState().signingOut) return;
+  const gen = authGeneration();
+  beginSignOut();
   let response: Response;
   try {
     ({ response } = await api.DELETE("/auth/session"));
   } catch {
+    if (authGeneration() !== gen) return;
+    cancelSignOut();
     return {
       ok: false,
       signedOut: false,
       message: "Could not reach the server. You are still signed in.",
     };
   }
-  markAuthRequired();
+  if (authGeneration() !== gen) return;
+  markAuthRequired(gen);
   if (!response.ok) {
     return {
       ok: false,

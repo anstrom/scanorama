@@ -15,7 +15,7 @@ import {
   signOut,
 } from "./session";
 import { RATE_LIMIT_RETRY_MS } from "./query-client";
-import { getAuthState, markSignedIn, resetAuthForTests } from "../lib/auth";
+import { getAuthState, markAuthRequired, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
@@ -215,6 +215,188 @@ describe("checkSession", () => {
       await pending;
       expect(getAuthState().sessionCheckFailed).toBe(true);
     });
+  });
+});
+
+describe("security fix: apply session responses only to the current sign-in", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    resetAuthForTests();
+    mockPost.mockReturnValue(res(undefined, 204));
+    mockDelete.mockReturnValue(res(undefined, 204));
+  });
+
+  function deferResponse(method: typeof mockGet | typeof mockPost | typeof mockDelete) {
+    let resolve!: (value: unknown) => void;
+    const pending = new Promise((r) => (resolve = r));
+    method.mockReturnValueOnce(pending as never);
+    return async (data?: unknown) => {
+      resolve({ data, response: new Response() });
+      await pending;
+    };
+  }
+
+  const session = (name?: string) => ({
+    auth_enabled: true,
+    authenticated: true,
+    user: name ? { display_name: name, auth_method: "api_key" } : undefined,
+  });
+
+  it("leaves the sign-in prompt and user unchanged after sign-out", async () => {
+    const answer = deferResponse(mockGet);
+    await signIn("test-key-a", false);
+    await signOut();
+    const signedOut = getAuthState();
+    expect(signedOut).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
+    await answer(session("test-a"));
+    expect(getAuthState()).toBe(signedOut);
+  });
+
+  it.each(["first", "last"])("keeps the current user when the previous refresh finishes %s", async (order) => {
+    const answerA = deferResponse(mockGet);
+    const answerB = deferResponse(mockGet);
+    await signIn("test-key-a", false);
+    await signOut();
+    await signIn("test-key-b", false);
+    if (order === "first") {
+      await answerA(session("test-a"));
+      expect(getAuthState().user).toBeUndefined();
+    }
+    await answerB(session("test-b"));
+    expect(getAuthState().user?.display_name).toBe("test-b");
+    if (order === "last") await answerA(session("test-a"));
+    expect(getAuthState()).toMatchObject({
+      authRequired: false, signedIn: true, user: { display_name: "test-b" },
+    });
+  });
+
+  it("keeps the current name when an earlier refresh has no user", async () => {
+    const answer = deferResponse(mockGet);
+    await signIn("test-key-a", false);
+    await signOut();
+    mockGet.mockReturnValueOnce(res(session("test-b")));
+    await signIn("test-key-b", false);
+    await answer(session());
+    expect(getAuthState().user?.display_name).toBe("test-b");
+  });
+
+  it("clears the name as soon as sign-out starts", async () => {
+    markSignedIn({ display_name: "test-a" });
+    const finish = deferResponse(mockDelete);
+    const pending = signOut();
+    expect(getAuthState().user).toBeUndefined();
+    await finish();
+    await pending;
+    expect(getAuthState().user).toBeUndefined();
+  });
+
+  it("keeps the name hidden when a refresh arrives during a successful sign-out", async () => {
+    const answer = deferResponse(mockGet);
+    await signIn("test-key-a", false);
+    const finish = deferResponse(mockDelete);
+    const pending = signOut();
+    await answer(session("test-a"));
+    expect(getAuthState().user).toBeUndefined();
+    await finish();
+    await pending;
+    expect(getAuthState().authRequired).toBe(true);
+    expect(getAuthState().user).toBeUndefined();
+    expect(getAuthState().signingOut).toBeUndefined();
+  });
+
+  it("restores only the current key's name after two refreshes during a failed sign-out", async () => {
+    const answerA = deferResponse(mockGet);
+    const answerB = deferResponse(mockGet);
+    await signIn("test-key-a", false);
+    await signOut();
+    await signIn("test-key-b", false);
+
+    let fail!: (error: Error) => void;
+    mockDelete.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)) as never);
+    const pending = signOut();
+    await answerB(session("test-b"));
+    await answerA(session("test-a"));
+    expect(getAuthState().user).toBeUndefined();
+    fail(new TypeError("unreachable"));
+    expect(await pending).toMatchObject({ ok: false, signedOut: false });
+    expect(getAuthState().user?.display_name).toBe("test-b");
+  });
+
+  it("ignores a sign-in response after sign-out even with the prompt already open", async () => {
+    markAuthRequired();
+    const answer = deferResponse(mockPost);
+    const pending = signIn("test-key-a", false);
+    await signOut();
+    await answer();
+    expect(await pending).toBeUndefined();
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
+  });
+
+  it("keeps the current user when a previous sign-in succeeds late", async () => {
+    const answer = deferResponse(mockPost);
+    const pending = signIn("test-key-a", false);
+    mockGet.mockReturnValueOnce(res(session("test-b")));
+    await signIn("test-key-b", false);
+    await answer();
+    expect(await pending).toBeUndefined();
+    expect(getAuthState().user?.display_name).toBe("test-b");
+  });
+
+  it("keeps a later sign-in when sign-out finishes", async () => {
+    markSignedIn({ display_name: "test-a" });
+    const finish = deferResponse(mockDelete);
+    const pending = signOut();
+    markSignedIn({ display_name: "test-b" });
+    await finish();
+    expect(await pending).toBeUndefined();
+    expect(getAuthState()).toMatchObject({
+      authRequired: false, signedIn: true, user: { display_name: "test-b" },
+    });
+  });
+
+  it("ignores a network error from an earlier sign-out", async () => {
+    markSignedIn({ display_name: "test-a" });
+    let fail!: (reason: Error) => void;
+    mockDelete.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)) as never);
+    const pending = signOut();
+    markSignedIn({ display_name: "test-b" });
+    fail(new TypeError("Failed to fetch"));
+    expect(await pending).toBeUndefined();
+    expect(getAuthState().user?.display_name).toBe("test-b");
+  });
+
+  it("restores the signed-in user when sign-out cannot reach the server", async () => {
+    markSignedIn({ display_name: "test-a", auth_method: "oidc", role: "readonly" });
+    mockDelete.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await signOut();
+    expect(getAuthState()).toMatchObject({
+      authRequired: false, signedIn: true, user: { display_name: "test-a", role: "readonly" },
+    });
+  });
+
+  it("ignores an earlier session check's OIDC label after sign-out", async () => {
+    markSignedIn();
+    const answer = deferResponse(mockGet);
+    const pending = checkSession();
+    await signOut();
+    await answer({ ...session("test-a"), oidc_enabled: true, oidc_button_label: "Test SSO" });
+    await pending;
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
+  });
+
+  it("ignores an earlier OIDC session answer while DELETE is pending", async () => {
+    markSignedIn({ display_name: "test-a", role: "readonly" });
+    const answer = deferResponse(mockGet);
+    const check = checkSession();
+    const finish = deferResponse(mockDelete);
+    const pending = signOut();
+    await answer({ ...session("test-a"), oidc_enabled: true, oidc_button_label: "Test SSO" });
+    await check;
+    expect(getAuthState().user).toBeUndefined();
+    expect(getAuthState().oidcLabel).toBeUndefined();
+    await finish();
+    await pending;
+    expect(getAuthState().authRequired).toBe(true);
   });
 });
 
