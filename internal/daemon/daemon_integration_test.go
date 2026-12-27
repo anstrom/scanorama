@@ -177,7 +177,7 @@ func TestIntegration_PerformHealthCheck_DBConnected(t *testing.T) {
 
 // TestIntegration_PerformHealthCheck_DBPingFails covers the non-nil DB whose
 // Ping returns an error, triggering reconnectDatabase. We simulate a failed
-// Ping by cancelling the daemon's context so PingContext sees ctx.Err() and
+// Ping by canceling the daemon's context so PingContext sees ctx.Err() and
 // returns immediately. The subsequent reconnect attempt also fails (ctx is
 // cancelled), so the whole health check completes quickly without hanging.
 func TestIntegration_PerformHealthCheck_DBPingFails(t *testing.T) {
@@ -337,7 +337,7 @@ func TestIntegration_Daemon_StartStop(t *testing.T) {
 
 	// Start writes d.database on its own goroutine; read it only after Start
 	// has returned so the channel receive orders the two accesses.
-	assert.NotNil(t, d.database, "database should be initialised")
+	assert.NotNil(t, d.database, "database should be initialized")
 
 	// PID file should have been cleaned up.
 	_, statErr := os.Stat(cfg.Daemon.PIDFile)
@@ -350,7 +350,7 @@ func TestIntegration_Daemon_ContextCanceledAfterStop(t *testing.T) {
 
 	d := silentIntegrationDaemon(t)
 
-	// Directly initialise the database so we can test cleanup without going
+	// Directly initialize the database so we can test cleanup without going
 	// through the full Start path (avoids the blocking run loop).
 	require.NoError(t, d.initDatabase())
 	t.Cleanup(func() { _ = d.Stop() })
