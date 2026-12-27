@@ -12,6 +12,13 @@ import { useHostAlertRules } from "../api/hooks/use-alerts";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
 import { expectHighlighted, renderWithRouter, tabTo } from "../test/utils";
 
+vi.mock("../api/hooks/use-identities", () => ({
+  useHostIdentities: () => ({ data: undefined, isLoading: false, isError: false }),
+  useIdentityCatalog: () => ({ data: undefined, isLoading: false, isError: false }),
+  useDecideIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAddManualIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
 vi.mock("../api/hooks/use-products", () => ({
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
   useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
