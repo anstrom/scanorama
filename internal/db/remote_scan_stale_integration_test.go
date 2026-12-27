@@ -178,8 +178,7 @@ func TestRemoteScanWrite_HoldsAKnownHostWhenTheScanHasNoTime(t *testing.T) {
 	assert.JSONEq(t, before, hostRow(t, database, upID), "a host is not marked down by a scan without a time")
 }
 
-// A scan run here is stored when it ends: the host was seen now, whatever
-// the server has learned in the meantime.
+// A scan run here still updates status while keeping a later sighting.
 func TestScanWrite_AScanRunHereIsNotHeldByNewerState(t *testing.T) {
 	database := migratedTestDB(t, "", nil)
 	ctx := t.Context()
@@ -188,14 +187,13 @@ func TestScanWrite_AScanRunHereIsNotHeldByNewerState(t *testing.T) {
 	repo := NewHostRepository(database)
 	snapshot, err := repo.ScanSnapshot(ctx)
 	require.NoError(t, err)
-	started := time.Now().Add(-time.Second)
 
 	host, err := repo.ForScan(snapshot, uuid.Nil).UpsertForScan(ctx, ip, HostStatusUp, "", "", remoteSeenAt)
 
 	require.NoError(t, err)
 	assert.Equal(t, id, host.ID)
 	assert.Equal(t, HostStatusUp, host.Status)
-	assert.True(t, host.LastSeen.After(started), "last seen now, got %s", host.LastSeen)
+	assert.True(t, host.LastSeen.Equal(time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)), "last seen %s", host.LastSeen)
 }
 
 // Writing ports is never a sighting, regardless of where the scan ran.

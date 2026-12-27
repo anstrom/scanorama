@@ -217,9 +217,9 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 // checked once the host is locked (scan_write_owner, migration 090), so a
 // conflict discovery commits while this write waits for the host counts too.
 //
-// observedAt is when the scan got the host's answer, and is stored as an
-// observation of the host (see host_observation.go). It is never the time of
-// this write. A zero time stores no observation.
+// observedAt is when the scan got the host's answer (see host_observation.go).
+// A local scan raises last_seen to that time. Without a time it leaves an
+// existing sighting alone. A new host then defaults to its creation time.
 //
 // The hostname is stored without a source; UpsertForScanWithPTR is for a name
 // from a PTR record. Both leave a hostname with another known source alone.
@@ -246,10 +246,9 @@ func (r *HostRepository) UpsertForScanWithPTR(
 const keepHostnameSQL = `EXCLUDED.hostname IS NULL
 				OR (COALESCE(hosts.hostname, '') <> '' AND COALESCE(hosts.hostname_source, 'ptr') <> 'ptr')`
 
-// upsertForScanSQL is the statement of upsertForScan. $9 says that another
-// machine ran the scan and $10 when that scan had the host's answer
-// (ForRemoteScan). A host such a scan adds was last seen then, but first seen
-// now: first_seen is when the inventory got the host.
+// $9 says that another machine ran the scan. $10 is the sighting time for
+// either kind of scan. Leave first_seen at inventory creation even when the
+// answer predates it.
 const upsertForScanSQL = `
 		WITH eligible AS MATERIALIZED (
 			SELECT owner FROM scan_write_owner(
@@ -257,14 +256,13 @@ const upsertForScanSQL = `
 		)
 		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at, last_seen)
 		SELECT $1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz,
-			CASE WHEN $9 THEN COALESCE($10::timestamptz, NOW()) ELSE NOW() END
+			COALESCE($10::timestamptz, NOW())
 		FROM eligible
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
 			status    = EXCLUDED.status,
-			-- Now. A remote scan's report is no sighting: the host was seen when
-			-- that scan saw it, and a miss counted since then stands.
-			last_seen  = CASE WHEN $9 THEN GREATEST(hosts.last_seen, $10::timestamptz) ELSE NOW() END,
+			-- Use the answer directly. EXCLUDED.last_seen defaults to now for an untimed insert.
+			last_seen = GREATEST(hosts.last_seen, $10::timestamptz),
 			timeout_count = CASE WHEN $9 AND (hosts.last_timeout_at > $10::timestamptz) IS TRUE
 				THEN hosts.timeout_count ELSE 0 END,
 			last_observed_at = GREATEST(hosts.last_observed_at, $6::timestamptz),
@@ -317,10 +315,14 @@ func (r *HostRepository) upsertForScan(
 	if !observedAt.IsZero() {
 		observed = &observedAt
 	}
+	seen := observed
+	if r.remoteScan {
+		seen = r.remoteSeenAtArg()
+	}
 
 	err := r.db.QueryRowContext(ctx, upsertForScanSQL,
 		ipAddr.String(), status, hostname, seenMAC, hostnameSource, observed, r.scanSnapshot, r.selectedHost,
-		r.remoteScan, r.remoteSeenAtArg(),
+		r.remoteScan, seen,
 	).Scan(
 		&host.ID,
 		&ipAddrStr,

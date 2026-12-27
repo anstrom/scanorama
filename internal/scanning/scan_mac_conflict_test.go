@@ -5,6 +5,7 @@ package scanning
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Ullaakut/nmap/v3"
 	"github.com/anstrom/scanorama/internal/db"
@@ -53,10 +54,11 @@ func TestStoreHostResults_PendingMACConflict(t *testing.T) {
 			ctx := context.Background()
 
 			hostID := uuid.New()
+			previous := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
 			_, err := database.ExecContext(ctx, `
 				INSERT INTO hosts (id, ip_address, status, hostname, mac_address, is_vip, last_seen)
-				VALUES ($1, $2, 'up', 'old.test', $3, $4, NOW() - INTERVAL '1 day')`,
-				hostID, c.ip, ownMAC, c.vip)
+				VALUES ($1, $2, 'up', 'old.test', $3, $4, $5)`,
+				hostID, c.ip, ownMAC, c.vip, previous)
 			require.NoError(t, err)
 			_, err = database.ExecContext(ctx,
 				`INSERT INTO host_known_macs (host_id, mac_address) VALUES ($1, $2)`, hostID, knownMAC)
@@ -73,6 +75,7 @@ func TestStoreHostResults_PendingMACConflict(t *testing.T) {
 
 			scanned := Host{Address: c.ip, Status: c.status, MACAddress: c.scanMAC}
 			if c.status == db.HostStatusUp {
+				scanned.answeredAt = time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 				scanned.Hostname = "new.test"
 				scanned.OSName, scanned.OSFamily = "Linux 6.1", "Linux"
 				scanned.Ports = []Port{{Number: 22, Protocol: "tcp", State: portStateOpen}}
@@ -81,16 +84,17 @@ func TestStoreHostResults_PendingMACConflict(t *testing.T) {
 			require.NoError(t, err)
 
 			var status, hostname, osName string
-			var seenNow bool
+			var lastSeen time.Time
 			var ports int
 			require.NoError(t, database.QueryRowContext(ctx, `
-				SELECT status, hostname, COALESCE(os_name, ''), last_seen > NOW() - INTERVAL '1 hour',
+				SELECT status, hostname, COALESCE(os_name, ''), last_seen,
 				       (SELECT COUNT(*) FROM port_scans WHERE host_id = hosts.id)
-				FROM hosts WHERE id = $1`, hostID).Scan(&status, &hostname, &osName, &seenNow, &ports))
+				FROM hosts WHERE id = $1`, hostID).Scan(&status, &hostname, &osName, &lastSeen, &ports))
 
-			updated := c.changed && c.status == db.HostStatusUp
+			wantSeen := previous
 			wantStatus, wantHostname, wantOS, wantPorts := db.HostStatusUp, "old.test", "", 0
-			if updated {
+			if c.changed && c.status == db.HostStatusUp {
+				wantSeen = scanned.answeredAt
 				wantHostname, wantOS, wantPorts = "new.test", "Linux 6.1", 1
 			}
 			if c.changed && c.status == db.HostStatusDown {
@@ -99,7 +103,7 @@ func TestStoreHostResults_PendingMACConflict(t *testing.T) {
 			assert.Equal(t, wantStatus, status, "status")
 			assert.Equal(t, wantHostname, hostname, "hostname")
 			assert.Equal(t, wantOS, osName, "OS")
-			assert.Equal(t, updated, seenNow, "last seen")
+			assert.True(t, lastSeen.Equal(wantSeen), "last seen %s, expected %s", lastSeen, wantSeen)
 			assert.Equal(t, wantPorts, ports, "port scans")
 			// A held host is not handed on to enrichment.
 			assert.Len(t, stored, wantPorts)

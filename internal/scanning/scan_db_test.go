@@ -103,6 +103,7 @@ func TestStoreScanResults_SuccessfulStorage(t *testing.T) {
 
 	// Create scan results
 	startTime := time.Now().Add(-5 * time.Minute)
+	answered := startTime.Add(time.Minute).Truncate(time.Second)
 	result := &ScanResult{
 		StartTime: startTime,
 		Duration:  5 * time.Minute,
@@ -113,8 +114,9 @@ func TestStoreScanResults_SuccessfulStorage(t *testing.T) {
 		},
 		Hosts: []Host{
 			{
-				Address: "10.48.0.100",
-				Status:  "up",
+				Address:    config.Targets[0],
+				Status:     db.HostStatusUp,
+				observedAt: answered,
 				Ports: []Port{
 					{
 						Number:   80,
@@ -148,6 +150,8 @@ func TestStoreScanResults_SuccessfulStorage(t *testing.T) {
 	ipAddr := db.IPAddr{IP: net.ParseIP("10.48.0.100")}
 	host, err := hostRepo.GetByIP(ctx, ipAddr)
 	require.NoError(t, err, "should find stored host")
+	assert.True(t, host.LastSeen.Equal(answered), "last seen %s, expected %s", host.LastSeen, answered)
+	assert.True(t, host.FirstSeen.After(answered), "the inventory record was created after the answer")
 	assert.Equal(t, "10.48.0.100", host.IPAddress.String())
 }
 
