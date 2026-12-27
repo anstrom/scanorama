@@ -63,6 +63,8 @@ type HostHandler struct {
 	ranking *services.IdentityRanking
 	// reclassifier runs POST /hosts/device-type/reclassify; optional.
 	reclassifier DeviceTypeReclassifyStarter
+	// smartScan runs POST /smart-scan/trigger-filtered; optional.
+	smartScan SmartScanBatchQueuer
 }
 
 // WithBannerRepository sets an optional banner/certificate repository for

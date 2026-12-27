@@ -10921,6 +10921,175 @@
                 }
             }
         },
+        "/smart-scan/trigger-filtered": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Queues one smart scan for each listed host, or, with all_matching, for every host the\nquery parameters match. Never more than the hosts selected: none matching queues nothing.\nReturns 400 when more than 500 hosts match.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Smart Scan"
+                ],
+                "summary": "Smart scan selected or filtered hosts",
+                "operationId": "triggerSmartScanFiltered",
+                "parameters": [
+                    {
+                        "description": "Hosts and stage",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.triggerFilteredRequest"
+                        }
+                    },
+                    {
+                        "enum": [
+                            "up",
+                            "down",
+                            "unknown",
+                            "gone"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "router",
+                            "switch",
+                            "access_point",
+                            "firewall",
+                            "server",
+                            "workstation",
+                            "laptop",
+                            "hypervisor",
+                            "nas",
+                            "printer",
+                            "camera",
+                            "phone",
+                            "tablet",
+                            "tv_media",
+                            "appliance",
+                            "climate",
+                            "energy",
+                            "iot",
+                            "smart_home",
+                            "game_console",
+                            "voip",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by device type",
+                        "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "inferred",
+                            "confirmed",
+                            "manual",
+                            "unclassified"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by device type source",
+                        "name": "device_type_source",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "With all_matching: inferred hosts at or below this confidence",
+                        "name": "max_confidence",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by OS family",
+                        "name": "os",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by IP address or CIDR range",
+                        "name": "network",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by vendor",
+                        "name": "vendor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: search IP address, hostname, PTR names and DNS zone names (records and CNAME aliases)",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "With all_matching: select slow hosts among the targets of a stored scan",
+                        "name": "slow_scan_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: select slow hosts among these comma-separated IPs, CIDRs, or inventory names",
+                        "name": "slow_targets",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: structured filter expression, JSON-encoded",
+                        "name": "filter",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/services.BatchResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/stats/summary": {
             "get": {
                 "security": [
@@ -17005,6 +17174,34 @@
                 }
             }
         },
+        "handlers.triggerFilteredRequest": {
+            "type": "object",
+            "properties": {
+                "all_matching": {
+                    "description": "AllMatching selects every host the query parameters match, at most 500.",
+                    "type": "boolean"
+                },
+                "host_ids": {
+                    "description": "HostIDs lists the hosts, at most 500. Leave it out with all_matching.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "stage": {
+                    "description": "Stage is run on every one of the hosts that is up and may be scanned;\ndevice_identification only on those whose type is unknown or uncertain.\nEmpty runs for each host the stage it needs next, if any.",
+                    "type": "string",
+                    "enum": [
+                        "os_detection",
+                        "port_expansion",
+                        "service_scan",
+                        "identity_enrichment",
+                        "device_identification",
+                        "refresh"
+                    ]
+                }
+            }
+        },
         "handlers.triggerHostResponse": {
             "type": "object",
             "properties": {
@@ -17487,6 +17684,10 @@
                     "description": "Excluded counts the skipped hosts covered by an exclusion.",
                     "type": "integer"
                 },
+                "failed": {
+                    "description": "Failed counts the skipped hosts whose scan could not be queued.",
+                    "type": "integer"
+                },
                 "in_flight": {
                     "description": "InFlight counts the skipped hosts whose stage already has a scan\npending or running.",
                     "type": "integer"
@@ -17495,6 +17696,10 @@
                     "type": "integer"
                 },
                 "skipped": {
+                    "type": "integer"
+                },
+                "unavailable": {
+                    "description": "Unavailable counts the skipped hosts that are not up or are ignored by\nscanning. A batch over a network or OS family never considers them.",
                     "type": "integer"
                 },
                 "vacated": {
