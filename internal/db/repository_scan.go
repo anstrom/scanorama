@@ -1142,18 +1142,33 @@ func (r *ScanRepository) CountQueuedScans(ctx context.Context) (int, error) {
 // was stopped while it ran is already failed and stays so: the call returns a
 // conflict.
 func (r *ScanRepository) CompleteScan(ctx context.Context, id uuid.UUID) error {
+	return r.completeScan(ctx, id, nil)
+}
+
+// CompleteScanAt is CompleteScan for a scan another machine ran, which ended
+// at endedAt, before its report was stored. The scan is completed then, not
+// now, and its network was last scanned then unless it has been scanned
+// since. A time after now, or before the scan started, is brought within.
+func (r *ScanRepository) CompleteScanAt(ctx context.Context, id uuid.UUID, endedAt time.Time) error {
+	return r.completeScan(ctx, id, &endedAt)
+}
+
+func (r *ScanRepository) completeScan(ctx context.Context, id uuid.UUID, endedAt *time.Time) error {
 	// The CTE stamps the scanned network's last_scan in the same statement,
-	// when the scan targeted the network itself.
+	// when the scan targeted the network itself. $2 is when a remote scan
+	// ended, and NULL for a scan that ends now.
 	result, err := r.db.ExecContext(ctx, `
 		WITH stamp AS (
-			UPDATE networks SET last_scan = NOW()
+			UPDATE networks SET last_scan = CASE WHEN $2::timestamptz IS NULL THEN NOW()
+				ELSE GREATEST(last_scan, LEAST($2::timestamptz, NOW())) END
 			WHERE `+networkTargetedByJobSQL+`
 			  AND EXISTS (SELECT 1 FROM scan_jobs WHERE id = $1 AND status = 'running')
 		)
 		UPDATE scan_jobs
-		SET status = 'completed', completed_at = NOW()
+		SET status = 'completed', completed_at = CASE WHEN $2::timestamptz IS NULL THEN NOW()
+			ELSE GREATEST(LEAST($2::timestamptz, NOW()), started_at) END
 		WHERE id = $1 AND status = 'running'
-	`, id)
+	`, id, endedAt)
 	if err != nil {
 		return sanitizeDBError("complete scan", err)
 	}
