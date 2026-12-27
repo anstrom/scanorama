@@ -343,6 +343,42 @@ func TestNetworkHandler_StartNetworkDiscovery(t *testing.T) {
 func TestNetworkHandler_ListNetworkDiscoveryJobs(t *testing.T) {
 	now := time.Now().UTC()
 
+	t.Run("only completed imports show reported and skipped counts", func(t *testing.T) {
+		h, _, store, ctrl := newNetworkHandlerWithDiscovery(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		jobs := []*db.DiscoveryJob{
+			{Remote: true, Status: "completed", HostsResponsive: 3, HostsDiscovered: 2},
+			{Remote: true, Status: "completed", HostsResponsive: 2},
+			{Remote: true, Status: "failed", HostsResponsive: 2, HostsDiscovered: 1},
+			{Status: "completed", HostsResponsive: 1, HostsDiscovered: 1},
+		}
+		store.EXPECT().ListDiscoveryJobsByNetwork(gomock.Any(), networkID, 0, 50).
+			Return(jobs, int64(len(jobs)), nil)
+		r := mux.NewRouter()
+		r.HandleFunc("/networks/{id}/discovery", h.ListNetworkDiscoveryJobs).Methods("GET")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/networks/"+networkID.String()+"/discovery", nil))
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp struct {
+			Data []map[string]any `json:"data"`
+		}
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		require.Len(t, resp.Data, len(jobs))
+		assert.Equal(t, float64(3), resp.Data[0]["hosts_reported"])
+		assert.Equal(t, float64(2), resp.Data[0]["hosts_found"])
+		assert.Equal(t, float64(1), resp.Data[0]["hosts_skipped"])
+		assert.Equal(t, float64(2), resp.Data[1]["hosts_reported"])
+		assert.Equal(t, float64(0), resp.Data[1]["hosts_found"])
+		assert.Equal(t, float64(2), resp.Data[1]["hosts_skipped"])
+		for _, item := range resp.Data[2:] {
+			assert.NotContains(t, item, "hosts_reported")
+			assert.NotContains(t, item, "hosts_skipped")
+		}
+	})
+
 	t.Run("returns 503 when discovery store is not configured", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()

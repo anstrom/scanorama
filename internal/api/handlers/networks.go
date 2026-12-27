@@ -1202,6 +1202,11 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 	switch job.Status {
 	case db.DiscoveryJobStatusCompleted:
 		resp.Progress = 100.0
+		if job.Remote {
+			skipped := job.HostsResponsive - job.HostsDiscovered
+			resp.HostsReported = &job.HostsResponsive
+			resp.HostsSkipped = &skipped
+		}
 	case db.DiscoveryJobStatusRunning:
 		resp.Progress = 5.0 // minimal progress indicator; real progress is in DiscoveryHandler
 	}

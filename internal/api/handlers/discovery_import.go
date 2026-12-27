@@ -122,13 +122,15 @@ func (h *DiscoveryHandler) ImportDiscovery(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// writeImportError answers a discovery import that stored nothing.
+// writeImportError answers a failed discovery import.
 func (h *DiscoveryHandler) writeImportError(
 	w http.ResponseWriter, r *http.Request, req *DiscoveryImportRequest, err error,
 ) {
 	switch {
 	case stderrors.Is(err, discovery.ErrImportHostLookup):
 		writeError(w, r, http.StatusInternalServerError, discovery.ErrImportHostLookup)
+	case stderrors.Is(err, discovery.ErrImportHostWrite):
+		writeError(w, r, http.StatusInternalServerError, discovery.ErrImportHostWrite)
 	case apierrors.IsCode(err, apierrors.CodeValidation):
 		writeError(w, r, http.StatusBadRequest, err)
 	case stderrors.Is(err, db.ErrDiscoveryAlreadyRunning):
@@ -145,6 +147,6 @@ func (h *DiscoveryHandler) writeImportError(
 	default:
 		h.logger.Error("Failed to import discovery",
 			"request_id", getRequestIDFromContext(r.Context()), "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to import discovery: %w", err))
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to import discovery"))
 	}
 }

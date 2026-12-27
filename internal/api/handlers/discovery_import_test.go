@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -76,7 +77,7 @@ func TestDiscoveryHandler_ImportDiscovery_ReturnsTheStoredRemoteJob(t *testing.T
 		return &db.DiscoveryJob{
 			ID: jobID, NetworkID: &networkID, Network: db.NetworkAddr{IPNet: *ipnet}, Method: "arp",
 			Status: db.DiscoveryJobStatusCompleted, HostsDiscovered: 7, StartedAt: &started, CompletedAt: &completed,
-			Unprivileged: true, Remote: true,
+			Unprivileged: true, Remote: true, HostsResponsive: 9,
 		}, nil
 	}, discoveryImportBody)
 
@@ -95,6 +96,8 @@ func TestDiscoveryHandler_ImportDiscovery_ReturnsTheStoredRemoteJob(t *testing.T
 	assert.Equal(t, true, raw["remote"])
 	assert.Equal(t, true, raw["unprivileged"])
 	assert.InDelta(t, 7, raw["hosts_found"], 0)
+	assert.Equal(t, float64(9), raw["hosts_reported"])
+	assert.Equal(t, float64(2), raw["hosts_skipped"])
 	assert.InDelta(t, 100, raw["progress"], 0)
 	assert.Contains(t, raw, "started_at")
 	assert.Contains(t, raw, "completed_at")
@@ -111,6 +114,25 @@ func TestDiscoveryHandler_DiscoveryResponse_SaysWhenAJobIsNotRemote(t *testing.T
 	var raw map[string]any
 	require.NoError(t, json.Unmarshal(body, &raw))
 	assert.Equal(t, false, raw["remote"])
+	assert.NotContains(t, raw, "hosts_reported")
+	assert.NotContains(t, raw, "hosts_skipped")
+}
+
+func TestDiscoveryHandler_ImportDiscovery_ZeroCounts(t *testing.T) {
+	for _, reported := range []int{0, 2} {
+		w := importDiscovery(t, func(context.Context, discovery.ImportInput) (*db.DiscoveryJob, error) {
+			return &db.DiscoveryJob{
+				Remote: true, Status: db.DiscoveryJobStatusCompleted, HostsResponsive: reported,
+			}, nil
+		}, discoveryImportBody)
+
+		require.Equal(t, http.StatusCreated, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		assert.Equal(t, float64(reported), raw["hosts_reported"])
+		assert.Equal(t, float64(0), raw["hosts_found"])
+		assert.Equal(t, float64(reported), raw["hosts_skipped"])
+	}
 }
 
 func TestDiscoveryHandler_ImportDiscovery_BadInput(t *testing.T) {
@@ -182,18 +204,21 @@ func TestDiscoveryHandler_ImportDiscovery_StoreErrorIs500(t *testing.T) {
 	}, discoveryImportBody)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.NotContains(t, w.Body.String(), "connection refused")
 }
 
-func TestDiscoveryHandler_ImportDiscovery_HostLookupError(t *testing.T) {
-	w := importDiscovery(t, func(context.Context, discovery.ImportInput) (*db.DiscoveryJob, error) {
-		return nil, fmt.Errorf("pq: internal detail: %w", discovery.ErrImportHostLookup)
-	}, discoveryImportBody)
+func TestDiscoveryHandler_ImportDiscovery_HostErrors(t *testing.T) {
+	for _, reason := range []error{discovery.ErrImportHostLookup, discovery.ErrImportHostWrite} {
+		w := importDiscovery(t, func(context.Context, discovery.ImportInput) (*db.DiscoveryJob, error) {
+			return nil, stderrors.Join(reason, stderrors.New("pq: private outcome detail"))
+		}, discoveryImportBody)
 
-	require.Equal(t, http.StatusInternalServerError, w.Code)
-	assert.NotContains(t, w.Body.String(), "pq:")
-	var raw map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
-	assert.Equal(t, "could not check for newer host state, so no hosts were saved", raw["message"])
+		require.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.NotContains(t, w.Body.String(), "pq:")
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		assert.Equal(t, reason.Error(), raw["message"])
+	}
 }
 
 func TestDiscoveryHandler_ImportDiscovery_ReportOverTheBodyLimitIs413(t *testing.T) {

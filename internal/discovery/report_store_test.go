@@ -97,11 +97,72 @@ func TestRecordResults_FailedHostLookupSkipsGonePass(t *testing.T) {
 		remote: true, started: time.Now().Add(-time.Minute),
 	}
 
-	err := engine.recordResults(t.Context(), mustParseCIDR("192.0.2.0/29"), methodARP, found, uuid.New())
+	_, err := engine.recordResults(t.Context(), mustParseCIDR("192.0.2.0/29"), methodARP, found, uuid.New())
 
 	require.ErrorIs(t, err, ErrImportHostLookup)
 	assert.NotContains(t, err.Error(), "private database detail")
 	assertGonePassSkipped(t, mock)
+}
+
+// A failed host write cannot count as either a save or a newer-state skip.
+func TestStoreImport_FailedWriteCountsOnlySavedHosts(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		replay, outcomeFailed bool
+	}{
+		{name: "host write"},
+		{name: "displaced sighting", replay: true},
+		{name: "host write and job outcome", outcomeFailed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFailedImportWrite(t, tc.replay, tc.outcomeFailed)
+		})
+	}
+}
+
+func checkFailedImportWrite(t *testing.T, replay, outcomeFailed bool) {
+	t.Helper()
+	engine, mock, observer := importEngine(t)
+	job := &db.DiscoveryJob{
+		ID: uuid.New(), Network: db.NetworkAddr{IPNet: mustParseCIDR("192.0.2.0/24")}, Method: methodARP,
+		Status: db.DiscoveryJobStatusRunning, Remote: true,
+	}
+	expectRunStart(mock)
+	mock.ExpectQuery(`SELECT host\(ip_address\) FROM hosts`).WillReturnRows(sqlmock.NewRows([]string{"host"}))
+	writeErr := stderrors.New("private database detail")
+	found := sweep{remote: true, truncated: true, started: time.Now()}
+	if replay {
+		found.hosts = expectDisplacedReplacement(mock, writeErr)
+	} else {
+		expectKnownHostSeen(mock, "192.0.2.1")
+		mock.ExpectBegin().WillReturnError(writeErr)
+		found.hosts = []Result{{IPAddress: net.ParseIP("192.0.2.1")}, {IPAddress: net.ParseIP("192.0.2.2")}}
+	}
+	const reason = "could not save all reported hosts"
+	outcome := mock.ExpectExec(discoverJobInsert).
+		WithArgs(job.ID, nil, job.Network.String(), methodARP, db.DiscoveryJobStatusFailed, sqlmock.AnyArg(),
+			sqlmock.AnyArg(), 1, 2, reason, false, true)
+	outcomeErr := stderrors.New("private outcome detail")
+	if outcomeFailed {
+		outcome.WillReturnError(outcomeErr)
+	} else {
+		outcome.WillReturnResult(sqlmock.NewResult(1, 1))
+	}
+
+	_, err := engine.storeImport(t.Context(), job, found.started, found)
+
+	require.ErrorContains(t, err, reason)
+	if outcomeFailed {
+		assert.ErrorIs(t, err, outcomeErr)
+	}
+	assert.NotContains(t, err.Error(), "private")
+	finished := observer.waitFinished(t)
+	require.ErrorContains(t, finished.err, reason)
+	assert.NotContains(t, finished.err.Error(), "private")
+	assert.Equal(t, db.DiscoveryJobStatusFailed, finished.job.Status)
+	assert.Equal(t, 1, finished.job.HostsDiscovered)
+	assert.Equal(t, 2, finished.job.HostsResponsive)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 // The request ends when its client hangs up. A job that is saved by then is

@@ -254,13 +254,18 @@ type DiscoveryResponse struct {
 	Name     string    `json:"name"`
 	Networks []string  `json:"networks"`
 	// NetworkID is the saved network the job belongs to; omitted when none.
-	NetworkID  *uuid.UUID `json:"network_id,omitempty"`
-	Method     string     `json:"method" enums:"ping,tcp,arp,icmp,dns"`
-	Enabled    bool       `json:"enabled"`
-	Status     string     `json:"status" enums:"pending,running,completed,failed"`
-	Progress   float64    `json:"progress"`
-	HostsFound int        `json:"hosts_found"`
-	StartedAt  *time.Time `json:"started_at,omitempty"`
+	NetworkID *uuid.UUID `json:"network_id,omitempty"`
+	Method    string     `json:"method" enums:"ping,tcp,arp,icmp,dns"`
+	Enabled   bool       `json:"enabled"`
+	Status    string     `json:"status" enums:"pending,running,completed,failed"`
+	Progress  float64    `json:"progress"`
+	// HostsFound counts saved sightings for remote imports and answers for server runs.
+	HostsFound int `json:"hosts_found"`
+	// HostsReported counts answers after server exclusions for a completed remote import.
+	HostsReported *int `json:"hosts_reported,omitempty"`
+	// HostsSkipped counts reported hosts skipped because the server had newer state.
+	HostsSkipped *int       `json:"hosts_skipped,omitempty"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
 	// CompletedAt is when the job finished; omitted while it runs.
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	// LastError says why a failed job failed: the run's error, "stopped by
@@ -828,34 +833,11 @@ func (h *DiscoveryHandler) requestToCreateDiscovery(req *DiscoveryRequest) db.Cr
 
 // discoveryToResponse converts a database discovery job to response format.
 func (h *DiscoveryHandler) discoveryToResponse(job *db.DiscoveryJob) DiscoveryResponse {
-	resp := DiscoveryResponse{
-		ID:           job.ID,
-		Networks:     []string{job.Network.String()},
-		NetworkID:    job.NetworkID,
-		Method:       job.Method,
-		Enabled:      job.Status != db.DiscoveryJobStatusFailed,
-		Status:       job.Status,
-		HostsFound:   job.HostsDiscovered,
-		CreatedAt:    job.CreatedAt,
-		UpdatedAt:    job.UpdatedAt,
-		LastError:    stringValue(job.ErrorMessage),
-		Unprivileged: job.Unprivileged,
-		Remote:       job.Remote,
-	}
-
-	// Compute progress from status
-	switch job.Status {
-	case db.DiscoveryJobStatusCompleted:
-		resp.Progress = 100.0
-	case db.DiscoveryJobStatusRunning:
+	resp := discoveryJobToResponse(job)
+	resp.UpdatedAt = job.UpdatedAt
+	if job.Status == db.DiscoveryJobStatusRunning {
 		resp.Progress = estimateDiscoveryProgress(job)
-	default:
-		resp.Progress = 0.0
 	}
-
-	resp.StartedAt = job.StartedAt
-	resp.CompletedAt = job.CompletedAt
-
 	return resp
 }
 

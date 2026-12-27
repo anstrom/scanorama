@@ -49,6 +49,9 @@ var ErrImportUnavailable = stderrors.New("discovery import is not available")
 // ErrImportHostLookup is safe to store on the job and report to clients.
 var ErrImportHostLookup = stderrors.New("could not check for newer host state, so no hosts were saved")
 
+// ErrImportHostWrite means the server could save only part or none of the report.
+var ErrImportHostWrite = stderrors.New("could not save all reported hosts")
+
 // ErrNetworkDiscoveryDisabled is wrapped by the error ImportReport returns
 // for a sweep of a registered network that has discovery disabled.
 var ErrNetworkDiscoveryDisabled = stderrors.New("the network has discovery disabled")
@@ -293,11 +296,11 @@ func (e *Engine) storeImport(
 		e.observer.DiscoveryStarted(job)
 	}
 
+	// Exclusions have already been applied. On success the difference
+	// between reported and saved is the number skipped for newer state.
 	job.HostsResponsive = len(found.hosts)
-	storeErr := e.recordResults(ctx, job.Network.IPNet, job.Method, found, job.ID)
-	if storeErr == nil {
-		job.HostsDiscovered = len(found.hosts)
-	}
+	var storeErr error
+	job.HostsDiscovered, storeErr = e.recordResults(ctx, job.Network.IPNet, job.Method, found, job.ID)
 	if storeErr == nil && ctx.Err() != nil {
 		storeErr = fmt.Errorf("storing the sweep took longer than %s; its results are partly stored: %w",
 			ImportStoreTimeout, ctx.Err())
@@ -335,7 +338,7 @@ func (e *Engine) saveImportOutcome(ctx context.Context, job *db.DiscoveryJob, st
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), importFinishTimeout)
 	defer cancel()
 	if err := e.saveDiscoveryJob(saveCtx, job); err != nil {
-		return fmt.Errorf("failed to save the outcome of the discovery: %w", err)
+		return errors.WrapDatabaseError(errors.CodeDatabaseQuery, "failed to save the outcome of the discovery", err)
 	}
 	return nil
 }

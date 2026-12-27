@@ -87,6 +87,8 @@ func TestDiscover_ReportsStartAndCompletion(t *testing.T) {
 	assert.Equal(t, job.ID, call.job.ID)
 	assert.Equal(t, db.DiscoveryJobStatusCompleted, call.job.Status)
 	assert.Equal(t, 1, call.job.HostsDiscovered)
+	assert.Equal(t, 1, call.job.HostsResponsive)
+	assert.False(t, call.job.Remote)
 }
 
 func TestDiscover_ReportsFailure(t *testing.T) {

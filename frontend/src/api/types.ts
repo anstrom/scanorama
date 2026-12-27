@@ -4312,7 +4312,12 @@ export interface components {
             completed_at?: string;
             created_at?: string;
             enabled?: boolean;
+            /** @description HostsFound counts saved sightings for remote imports and answers for server runs. */
             hosts_found?: number;
+            /** @description HostsReported counts answers after server exclusions for a completed remote import. */
+            hosts_reported?: number;
+            /** @description HostsSkipped counts reported hosts skipped because the server had newer state. */
+            hosts_skipped?: number;
             id?: string;
             /**
              * @description LastError says why a failed job failed: the run's error, "stopped by

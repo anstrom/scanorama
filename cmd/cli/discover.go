@@ -378,11 +378,13 @@ func registeredTarget(network *apiNetwork) discoveryTarget {
 
 // apiDiscoveryJob is the part of a discovery job the command reads.
 type apiDiscoveryJob struct {
-	ID         string  `json:"id"`
-	Status     string  `json:"status"`
-	Progress   float64 `json:"progress"`
-	HostsFound int     `json:"hosts_found"`
-	LastError  string  `json:"last_error"`
+	ID            string  `json:"id"`
+	Status        string  `json:"status"`
+	Progress      float64 `json:"progress"`
+	HostsFound    int     `json:"hosts_found"`
+	HostsReported *int    `json:"hosts_reported,omitempty"`
+	HostsSkipped  *int    `json:"hosts_skipped,omitempty"`
+	LastError     string  `json:"last_error"`
 }
 
 // discoverRun starts a discovery job on the server for each target network,
