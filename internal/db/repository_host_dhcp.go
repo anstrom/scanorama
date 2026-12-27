@@ -549,6 +549,9 @@ func (r *HostRepository) MergeHosts(
 	if err := mergeHostChildTables(ctx, tx, targetID, sourceID); err != nil {
 		return nil, err
 	}
+	if err := mergeHostIdentity(ctx, tx, target, source); err != nil {
+		return nil, err
+	}
 	if err := mergeHostScalarFields(ctx, tx, target, source, tags); err != nil {
 		return nil, err
 	}
