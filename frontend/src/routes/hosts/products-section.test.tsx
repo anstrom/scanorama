@@ -519,7 +519,7 @@ describe("device models", () => {
   it("shows the detected model and opens a prefilled override without saving", async () => {
     const model = "Phantom 108 dB";
     const user = userEvent.setup();
-    await render({ products: [{ ...brand, model, model_source: "mdns" }] });
+    await render({ products: [{ ...brand, model, detection_source: "mdns" }] });
     expect(screen.getByText("Devialet Phantom 108 dB")).toBeVisible();
     expect(screen.getByText("Detected from mDNS")).toBeVisible();
     expect(screen.queryByText("Confirmed device")).not.toBeInTheDocument();
@@ -543,7 +543,7 @@ describe("device models", () => {
     const user = userEvent.setup();
     const product = {
       kind: "device" as const, product_id: "ubiquiti", name: "Ubiquiti", manufacturer: "Ubiquiti",
-      model: "USW-Flex", model_source: "cert" as const,
+      model: "USW-Flex", detection_source: "cert" as const,
     };
     deviceCatalog.mockReturnValue({ data: { products: [{
       kind: "product", id: product.product_id, name: product.name, manufacturer: product.manufacturer,
@@ -577,7 +577,7 @@ describe("device models", () => {
       candidates: [], platforms: [], platform_candidates: [],
       user_product: { ...answer, product_name: "Devialet" },
     } });
-    await render({ products: [{ ...brand, model, model_source: "ptr" }] });
+    await render({ products: [{ ...brand, model, detection_source: "ptr" }] });
     expect(screen.getByText("Detected from PTR")).toBeVisible();
 
     await user.click(button("Device product match"));
@@ -596,6 +596,29 @@ describe("device models", () => {
     expect(saveDevice).toHaveBeenCalledOnce();
     expect(saveDevice).toHaveBeenCalledWith({
       hostId: "one", answer: { ...answer, model: "Phantom Ultimate 108 dB" },
+    });
+  });
+
+  it("shows a detected HP brand with an empty custom model field", async () => {
+    const user = userEvent.setup();
+    await render({ products: [{
+      kind: "device", product_id: "hp-printers", name: "HP", manufacturer: "HP", detection_source: "ptr",
+    }] });
+    expect(screen.getByText("HP")).toBeVisible();
+    expect(screen.getByText("Detected from PTR")).toBeVisible();
+    expect(screen.queryByText("Confirmed device")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Override model" })).not.toBeInTheDocument();
+
+    await user.click(button("Choose model"));
+    expect(screen.getByText("Detected from PTR")).toBeVisible();
+    expect(field()).toHaveValue("");
+    expect(button("Save model")).toBeDisabled();
+    expect(screen.queryByRole("list", { name: "Suggested models" })).not.toBeInTheDocument();
+    await user.type(field(), "LaserJet M404dn");
+    expect(saveDevice).not.toHaveBeenCalled();
+    await user.click(button("Save model"));
+    expect(saveDevice).toHaveBeenCalledWith({
+      hostId: "one", answer: { status: "confirmed", product_id: "hp-printers", model: "LaserJet M404dn" },
     });
   });
 

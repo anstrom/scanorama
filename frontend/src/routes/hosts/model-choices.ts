@@ -1,12 +1,12 @@
 import type { components } from "../../api/types";
 import type { HostWithDetails } from "./types";
 
-type ModelSource = components["schemas"]["handlers.HostProductSummary"]["model_source"];
+type DetectionSource = components["schemas"]["handlers.HostProductSummary"]["detection_source"];
 type SupportedProduct = components["schemas"]["products.SupportedProduct"];
 
-export type DeviceChoice = { id: string; name: string; model?: string; modelSource?: ModelSource };
+export type DeviceChoice = { id: string; name: string; model?: string; detectionSource?: DetectionSource };
 
-export function modelSourceLabel(source: ModelSource): string | undefined {
+export function detectionSourceLabel(source: DetectionSource): string | undefined {
   if (source === "mdns") return "Detected from mDNS";
   if (source === "ptr") return "Detected from PTR";
   if (source === "cert") return "Detected from TLS certificate";

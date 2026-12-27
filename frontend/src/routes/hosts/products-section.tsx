@@ -33,7 +33,7 @@ import {
   type LifecycleView,
 } from "./identity-view";
 import { DeviceModelForm } from "./device-model";
-import { deviceSuggestion, modelSourceLabel, type DeviceChoice } from "./model-choices";
+import { deviceSuggestion, detectionSourceLabel, type DeviceChoice } from "./model-choices";
 import { productLabel } from "./product-label";
 import type { HostWithDetails } from "./types";
 import { ManualProductForm } from "./manual-product-form";
@@ -475,9 +475,9 @@ function HostProducts({ hostId, host }: ProductsProps) {
   const summary = host?.products?.find((p) => p.kind === "device");
   const { data: deviceCatalog } = useProducts(!!host && !summary);
   const device = summary
-    ? { id: summary.product_id, name: summary.name, model: summary.model, modelSource: summary.model_source }
+    ? { id: summary.product_id, name: summary.name, model: summary.model, detectionSource: summary.detection_source }
     : host && deviceSuggestion(host, deviceCatalog?.products);
-  const detected = modelSourceLabel(device?.modelSource);
+  const detected = detectionSourceLabel(device?.detectionSource);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<DeviceChoice>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -519,7 +519,7 @@ function HostProducts({ hostId, host }: ProductsProps) {
           </div>
           {canSetDevice && !adding && (
             <Button type="button" variant="secondary" className={SMALL_BUTTON} onClick={() => setEditing(device)}>
-              {detected ? "Override model" : device.model ? "Edit model" : "Choose model"}
+              {!device.model ? "Choose model" : detected ? "Override model" : "Edit model"}
             </Button>
           )}
         </div>
