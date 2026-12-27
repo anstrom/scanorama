@@ -22,6 +22,7 @@ import {
   TARGETS_SHOWN,
   cn,
 } from "../lib/utils";
+import { hostDisplayName } from "../lib/identity-sources";
 import { useCan } from "../lib/permissions";
 import { SCAN_ORIGIN_LABELS, scanOrigin } from "../lib/scan-origin";
 import type { components } from "../api/types";
@@ -652,7 +653,7 @@ export function ScanDetailPanel({
                           {r.host_ip ?? "—"}
                         </td>
                         <td className="py-2 pr-3 text-text-secondary">
-                          {r.hostname ?? "—"}
+                          {hostDisplayName(r) ?? "—"}
                         </td>
                         <td className="py-2 pr-3 font-mono text-text-secondary tabular-nums">
                           {r.port ?? "—"}
