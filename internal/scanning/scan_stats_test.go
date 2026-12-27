@@ -28,6 +28,30 @@ func TestConvertNmapResults_NmapVersion(t *testing.T) {
 	assert.Equal(t, "7.94SVN", res.NmapVersion)
 }
 
+func TestNewAdhocScanJobServiceDetection(t *testing.T) {
+	for _, tc := range []struct {
+		scanType string
+		detect   bool
+	}{
+		{scanTypeSYN, true},
+		{scanTypeSYN, false},
+		{scanTypeComprehensive, false},
+	} {
+		config := &ScanConfig{ScanType: tc.scanType, ServiceDetection: tc.detect}
+		job, err := newAdhocScanJob(config, &ScanResult{}, uuid.Nil)
+		require.NoError(t, err)
+
+		var details map[string]any
+		require.NoError(t, json.Unmarshal(job.ExecutionDetails, &details))
+		assert.Equal(t, tc.scanType, details["scan_type"])
+		if tc.detect {
+			assert.Equal(t, map[string]any{"service_detection": true}, details["run_options"])
+		} else {
+			assert.NotContains(t, details, "run_options")
+		}
+	}
+}
+
 func TestScanStatsJSON(t *testing.T) {
 	t.Run("with nmap version", func(t *testing.T) {
 		out, err := scanStatsJSON(&ScanResult{

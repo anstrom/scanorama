@@ -366,17 +366,22 @@ type RunDetails struct {
 	Ports       string
 	ScanType    string
 	OSDetection bool
+	RunOptions  ScanRunOptions
 }
 
 // JSON returns the execution_details value for d.
 func (d RunDetails) JSON() (JSONB, error) {
-	b, err := json.Marshal(map[string]interface{}{
+	details := map[string]interface{}{
 		colOSDetection: d.OSDetection,
 		"name":         d.Name,
 		"ports":        d.Ports,
 		colScanType:    d.ScanType,
 		"scan_targets": d.Targets,
-	})
+	}
+	if !d.RunOptions.IsZero() {
+		details[detailsRunOptions] = d.RunOptions
+	}
+	b, err := json.Marshal(details)
 	if err != nil {
 		return nil, fmt.Errorf("marshal execution details: %w", err)
 	}
