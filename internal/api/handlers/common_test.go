@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -544,6 +545,67 @@ func TestWriteJSON(t *testing.T) {
 				err := json.Unmarshal(w.Body.Bytes(), &result)
 				assert.NoError(t, err)
 			}
+		})
+	}
+}
+
+// failingWriter is a connection that breaks while the body is written.
+type failingWriter struct {
+	*httptest.ResponseRecorder
+	statuses []int
+	writes   int
+}
+
+func (f *failingWriter) WriteHeader(code int) {
+	f.statuses = append(f.statuses, code)
+	f.ResponseRecorder.WriteHeader(code)
+}
+
+func (f *failingWriter) Write([]byte) (int, error) {
+	f.writes++
+	return 0, io.ErrClosedPipe
+}
+
+func TestSendJSON_EncodeFailure(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusCreated, http.StatusAccepted, http.StatusBadRequest} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/test", http.NoBody)
+
+		// The first field encodes, so a streaming encoder could have sent it.
+		err := SendJSON(w, req, status, map[string]any{"a": "secret", "b": make(chan int)})
+
+		var unsupported *json.UnsupportedTypeError
+		require.ErrorAs(t, err, &unsupported)
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, "Internal Server Error", raw["error"])
+		assert.Equal(t, "the response could not be encoded", raw["message"])
+		assert.Contains(t, raw, "timestamp")
+		assert.NotContains(t, w.Body.String(), "secret")
+		assert.NotContains(t, w.Body.String(), "chan")
+	}
+}
+
+func TestSendJSON_WriteFailure(t *testing.T) {
+	for name, tc := range map[string]struct {
+		data   any
+		status int
+	}{
+		"encodable":     {data: map[string]string{"a": "b"}, status: http.StatusCreated},
+		"not encodable": {data: make(chan int), status: http.StatusInternalServerError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &failingWriter{ResponseRecorder: httptest.NewRecorder()}
+			req := httptest.NewRequest(http.MethodGet, "/test", http.NoBody)
+
+			err := SendJSON(w, req, http.StatusCreated, tc.data)
+
+			require.ErrorIs(t, err, io.ErrClosedPipe)
+			assert.Equal(t, []int{tc.status}, w.statuses)
+			assert.Equal(t, 1, w.writes)
 		})
 	}
 }

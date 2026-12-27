@@ -36,6 +36,20 @@ func TestServerHelperMethods(t *testing.T) {
 		assert.Equal(t, "test", response["message"])
 		assert.Equal(t, float64(42), response["value"]) // JSON numbers are float64
 	})
+
+	t.Run("WriteJSON answers 500 when the data cannot be encoded", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/test", http.NoBody)
+		rec := httptest.NewRecorder()
+
+		server.WriteJSON(rec, req, http.StatusOK, make(chan int))
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+		assert.Equal(t, "Internal Server Error", raw["error"])
+		assert.Equal(t, "the response could not be encoded", raw["message"])
+	})
 }
 
 func TestErrorHandling(t *testing.T) {
