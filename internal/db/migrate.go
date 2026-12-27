@@ -91,6 +91,21 @@ func (m *Migrator) getAppliedMigrations(ctx context.Context, conn migrationConn)
 		applied[migration.Name] = migration
 	}
 
+	// The preview shipped as 095 before service scan timing took that number.
+	// Treat the identical migration as applied without replaying its backfill.
+	const current = "096_product_identity"
+	_, recorded := applied[current]
+	if preview, ok := applied["095_product_identity"]; ok && !recorded {
+		content, err := migrationFiles.ReadFile(current + ".sql")
+		if err != nil {
+			return nil, fmt.Errorf("read product identity migration: %w", err)
+		}
+		if preview.Checksum == m.calculateChecksum(string(content)) {
+			preview.Name = current
+			applied[current] = preview
+		}
+	}
+
 	return applied, nil
 }
 
