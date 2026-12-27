@@ -26,6 +26,8 @@ type HostRepository struct {
 	db           *DB
 	scanSnapshot string
 	selectedHost uuid.UUID
+	// remoteScan holds a host whose MAC contradicts the scan's (ForRemoteScan).
+	remoteScan bool
 }
 
 // NewHostRepository creates a new host repository.
@@ -47,6 +49,18 @@ func (r *HostRepository) ScanSnapshot(ctx context.Context) (string, error) {
 // nmap ran. A selected host must also still own the address.
 func (r HostRepository) ForScan(snapshot string, selected uuid.UUID) *HostRepository {
 	r.scanSnapshot, r.selectedHost = snapshot, selected
+	return &r
+}
+
+// ForRemoteScan is ForScan for a scan another machine ran, with the snapshot
+// from before that scan. Such a scan may have reached another device than
+// the one known here at the address: a segment elsewhere can use the same
+// address range. So an up write also leaves the host alone, with
+// ErrHostHeld, when the MAC that answered the scan is neither the host's own
+// nor a known one. A host without a MAC, a scan that saw none and a floating
+// address say nothing either way and are not held.
+func (r HostRepository) ForRemoteScan(snapshot string) *HostRepository {
+	r.scanSnapshot, r.selectedHost, r.remoteScan = snapshot, uuid.Nil, true
 	return &r
 }
 
@@ -200,10 +214,9 @@ func (r *HostRepository) UpsertForScanWithPTR(
 const keepHostnameSQL = `EXCLUDED.hostname IS NULL
 				OR (COALESCE(hosts.hostname, '') <> '' AND COALESCE(hosts.hostname_source, 'ptr') <> 'ptr')`
 
-func (r *HostRepository) upsertForScan(
-	ctx context.Context, ipAddr IPAddr, status, hostname, hostnameSource, seenMAC string, observedAt time.Time,
-) (*Host, error) {
-	const query = `
+// upsertForScanSQL is the statement of upsertForScan. $9 says that another
+// machine ran the scan (ForRemoteScan).
+const upsertForScanSQL = `
 		WITH eligible AS MATERIALIZED (
 			SELECT owner FROM scan_write_owner(
 				$1::inet, NULLIF($7, '')::pg_snapshot, $8, NULLIF($4, '')::macaddr)
@@ -228,6 +241,12 @@ func (r *HostRepository) upsertForScan(
 				ELSE EXCLUDED.hostname_source END
 		-- An insert racing a first discovery must never update its winner.
 		WHERE hosts.id = (SELECT owner FROM eligible)
+			-- A scan another machine ran ($9) that saw another MAC than the host's
+			-- saw another device. This reads the locked row, not the snapshot.
+			AND NOT ($9 AND NOT hosts.is_vip
+				AND (hosts.mac_address <> NULLIF($4, '')::macaddr) IS TRUE
+				AND NOT EXISTS (SELECT 1 FROM host_known_macs m
+					WHERE m.host_id = hosts.id AND m.mac_address = NULLIF($4, '')::macaddr))
 		RETURNING
 			id, ip_address, hostname, mac_address, vendor,
 			os_family, os_name, os_version, os_confidence,
@@ -236,6 +255,9 @@ func (r *HostRepository) upsertForScan(
 			first_seen, last_seen, status, hostname_source
 	`
 
+func (r *HostRepository) upsertForScan(
+	ctx context.Context, ipAddr IPAddr, status, hostname, hostnameSource, seenMAC string, observedAt time.Time,
+) (*Host, error) {
 	host := &Host{}
 	var ipAddrStr string
 	var hostnameVal, hostnameSourceVal, macAddrStr, vendor, osFamily, osName, osVersion, osMethod *string
@@ -251,8 +273,9 @@ func (r *HostRepository) upsertForScan(
 		observed = &observedAt
 	}
 
-	err := r.db.QueryRowContext(ctx, query,
+	err := r.db.QueryRowContext(ctx, upsertForScanSQL,
 		ipAddr.String(), status, hostname, seenMAC, hostnameSource, observed, r.scanSnapshot, r.selectedHost,
+		r.remoteScan,
 	).Scan(
 		&host.ID,
 		&ipAddrStr,
@@ -274,7 +297,8 @@ func (r *HostRepository) upsertForScan(
 		&host.Status,
 		&hostnameSourceVal,
 	)
-	// No eligible owner, a racing insert or a pending MAC conflict.
+	// No eligible owner, a racing insert, a pending MAC conflict, or a remote
+	// scan that saw another MAC.
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, ErrHostHeld
 	}
