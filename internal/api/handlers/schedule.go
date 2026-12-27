@@ -80,10 +80,8 @@ type ScheduleRequest struct {
 	Type         string            `json:"type" validate:"required,oneof=scan discovery"`
 	NetworkID    uuid.UUID         `json:"network_id" validate:"required"`
 	Enabled      bool              `json:"enabled"`
-	MaxRunTime   time.Duration     `json:"max_run_time,omitempty"`
 	RetryOnError bool              `json:"retry_on_error"`
 	MaxRetries   int               `json:"max_retries,omitempty"`
-	RetryDelay   time.Duration     `json:"retry_delay,omitempty"`
 	Options      map[string]string `json:"options,omitempty"`
 	Tags         []string          `json:"tags,omitempty"`
 	NotifyOnFail bool              `json:"notify_on_fail"`
@@ -107,16 +105,13 @@ type ScheduleRequest struct {
 type ScheduleResponse struct {
 	ID           uuid.UUID         `json:"id"`
 	Name         string            `json:"name"`
-	Description  string            `json:"description,omitempty"`
 	CronExpr     string            `json:"cron_expr"`
 	Type         string            `json:"type" enums:"scan,discovery,smart_scan"`
 	NetworkID    string            `json:"network_id,omitempty"`
 	NetworkName  string            `json:"network_name,omitempty"`
 	Enabled      bool              `json:"enabled"`
-	MaxRunTime   time.Duration     `json:"max_run_time,omitempty"`
 	RetryOnError bool              `json:"retry_on_error"`
 	MaxRetries   int               `json:"max_retries,omitempty"`
-	RetryDelay   time.Duration     `json:"retry_delay,omitempty"`
 	Options      map[string]string `json:"options,omitempty"`
 	Tags         []string          `json:"tags,omitempty"`
 	NotifyOnFail bool              `json:"notify_on_fail"`
@@ -157,10 +152,8 @@ type ScheduleResponse struct {
 	// LastDuration is how long the last run took, in nanoseconds: for a
 	// smart scan run, until its batch was queued.
 	LastDuration *time.Duration `json:"last_duration,omitempty"`
-	AvgDuration  *time.Duration `json:"avg_duration,omitempty"`
 	CreatedAt    time.Time      `json:"created_at"`
 	UpdatedAt    time.Time      `json:"updated_at"`
-	CreatedBy    string         `json:"created_by,omitempty"`
 }
 
 // ListSchedules handles GET /api/v1/schedules - list all schedules with pagination.
@@ -865,27 +858,12 @@ func (h *ScheduleHandler) validateScheduleOptions(req *ScheduleRequest) error {
 		return fmt.Errorf("network_id is required")
 	}
 
-	// Validate timeouts
-	if req.MaxRunTime < 0 {
-		return fmt.Errorf("max run time cannot be negative")
-	}
-	if req.MaxRunTime > 24*time.Hour {
-		return fmt.Errorf("max run time too long (max 24 hours)")
-	}
-
 	// Validate retries
 	if req.MaxRetries < 0 {
 		return fmt.Errorf("max retries cannot be negative")
 	}
 	if req.MaxRetries > maxScheduleRetries {
 		return fmt.Errorf("max retries too high (max %d)", maxScheduleRetries)
-	}
-
-	if req.RetryDelay < 0 {
-		return fmt.Errorf("retry delay cannot be negative")
-	}
-	if req.RetryDelay > time.Hour {
-		return fmt.Errorf("retry delay too long (max 1 hour)")
 	}
 
 	// Validate notification emails
@@ -945,10 +923,8 @@ func (h *ScheduleHandler) getScheduleFilters(r *http.Request) db.ScheduleFilters
 func buildScheduleJobConfig(req *ScheduleRequest) map[string]interface{} {
 	jobConfig := map[string]interface{}{
 		scheduleJobConfigNetID:    req.NetworkID.String(),
-		"max_run_time":            req.MaxRunTime.String(),
 		scheduleJobConfigRetry:    req.RetryOnError,
 		scheduleJobConfigMaxRetry: req.MaxRetries,
-		"retry_delay":             req.RetryDelay.String(),
 		scheduleJobConfigNotify:   req.NotifyOnFail,
 		scheduleJobConfigEmails:   req.NotifyEmails,
 		scheduleJobConfigTags:     req.Tags,
@@ -1046,7 +1022,6 @@ func (h *ScheduleHandler) scheduleToResponse(schedule *db.Schedule) ScheduleResp
 	resp := ScheduleResponse{
 		ID:          schedule.ID,
 		Name:        schedule.Name,
-		Description: schedule.Description,
 		CronExpr:    schedule.CronExpression,
 		Type:        schedule.JobType,
 		Enabled:     schedule.Enabled,

@@ -11,7 +11,6 @@ import (
 type Schedule struct {
 	ID             uuid.UUID              `json:"id" db:"id"`
 	Name           string                 `json:"name" db:"name"`
-	Description    string                 `json:"description" db:"description"`
 	CronExpression string                 `json:"cron_expression" db:"cron_expression"`
 	JobType        string                 `json:"job_type" db:"job_type"`
 	JobConfig      map[string]interface{} `json:"job_config" db:"job_config"`

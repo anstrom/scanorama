@@ -308,6 +308,9 @@ The API returns 400 for unknown fields in JSON request bodies.
 
 - **Hosts** — Set `notes` on update and use `tags` for labels. Omit `description` and `metadata`.
   Read `discovery_method` for how Scanorama found a host and `/hosts/{id}/scans` for its scan history.
+- **Schedules** — Omit `description`, `max_run_time` and `retry_delay`. Use `?enabled=true` or
+  `?enabled=false` to filter schedules. The response includes the run counts and, when recorded,
+  `last_duration` in nanoseconds.
 - **Scans** — Omit `tags` and `schedule_id` on create and update. Omit `options` on create.
   On update, `targets`, `options` and `os_detection` only check for conflicts with a started
   scan. They do not change its configuration. The list and export endpoints ignore `?tag=`.

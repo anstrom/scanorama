@@ -16272,9 +16272,6 @@ const docTemplate = `{
                 "max_retries": {
                     "type": "integer"
                 },
-                "max_run_time": {
-                    "type": "integer"
-                },
                 "method": {
                     "description": "Method and DetectOS apply to discovery schedules. An empty method uses\nthe network's own discovery method.",
                     "type": "string",
@@ -16318,9 +16315,6 @@ const docTemplate = `{
                 "profile_id": {
                     "type": "string"
                 },
-                "retry_delay": {
-                    "type": "integer"
-                },
                 "retry_on_error": {
                     "type": "boolean"
                 },
@@ -16342,19 +16336,10 @@ const docTemplate = `{
         "handlers.ScheduleResponse": {
             "type": "object",
             "properties": {
-                "avg_duration": {
-                    "type": "integer"
-                },
                 "created_at": {
                     "type": "string"
                 },
-                "created_by": {
-                    "type": "string"
-                },
                 "cron_expr": {
-                    "type": "string"
-                },
-                "description": {
                     "type": "string"
                 },
                 "detect_os": {
@@ -16395,9 +16380,6 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "max_retries": {
-                    "type": "integer"
-                },
-                "max_run_time": {
                     "type": "integer"
                 },
                 "max_staleness_hours": {
@@ -16452,9 +16434,6 @@ const docTemplate = `{
                 },
                 "profile_id": {
                     "type": "string"
-                },
-                "retry_delay": {
-                    "type": "integer"
                 },
                 "retry_on_error": {
                     "type": "boolean"

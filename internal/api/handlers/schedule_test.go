@@ -236,9 +236,7 @@ func TestScheduleHandler_validateScheduleOptions(t *testing.T) {
 			name: "valid options",
 			request: &ScheduleRequest{
 				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				MaxRunTime:   30 * time.Minute,
 				MaxRetries:   3,
-				RetryDelay:   5 * time.Minute,
 				NotifyEmails: []string{"test@example.com"},
 			},
 			expectError: false,
@@ -260,24 +258,6 @@ func TestScheduleHandler_validateScheduleOptions(t *testing.T) {
 			errorMsg:    "network_id is required",
 		},
 		{
-			name: "negative max run time",
-			request: &ScheduleRequest{
-				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				MaxRunTime: -1 * time.Second,
-			},
-			expectError: true,
-			errorMsg:    "max run time cannot be negative",
-		},
-		{
-			name: "max run time too long",
-			request: &ScheduleRequest{
-				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				MaxRunTime: 25 * time.Hour,
-			},
-			expectError: true,
-			errorMsg:    "max run time too long",
-		},
-		{
 			name: "negative max retries",
 			request: &ScheduleRequest{
 				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
@@ -294,24 +274,6 @@ func TestScheduleHandler_validateScheduleOptions(t *testing.T) {
 			},
 			expectError: true,
 			errorMsg:    "max retries too high",
-		},
-		{
-			name: "negative retry delay",
-			request: &ScheduleRequest{
-				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				RetryDelay: -1 * time.Second,
-			},
-			expectError: true,
-			errorMsg:    "retry delay cannot be negative",
-		},
-		{
-			name: "retry delay too long",
-			request: &ScheduleRequest{
-				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				RetryDelay: 2 * time.Hour,
-			},
-			expectError: true,
-			errorMsg:    "retry delay too long",
 		},
 		{
 			name: "empty notification email",
@@ -370,9 +332,7 @@ func TestScheduleHandler_validateScheduleOptions(t *testing.T) {
 			name: "boundary values - max allowed",
 			request: &ScheduleRequest{
 				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				MaxRunTime: 24 * time.Hour,
 				MaxRetries: maxScheduleRetries,
-				RetryDelay: time.Hour,
 			},
 			expectError: false,
 		},
@@ -548,10 +508,8 @@ func TestScheduleHandler_validateScheduleRequest(t *testing.T) {
 				Type:         "scan",
 				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
 				Enabled:      true,
-				MaxRunTime:   30 * time.Minute,
 				RetryOnError: true,
 				MaxRetries:   3,
-				RetryDelay:   5 * time.Minute,
 				Options:      map[string]string{"opt1": "val1"},
 				Tags:         []string{"production"},
 				NotifyOnFail: true,
@@ -740,10 +698,8 @@ func TestScheduleHandler_requestToDBSchedule(t *testing.T) {
 		Type:         "scan",
 		NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
 		Enabled:      true,
-		MaxRunTime:   30 * time.Minute,
 		RetryOnError: true,
 		MaxRetries:   3,
-		RetryDelay:   5 * time.Minute,
 		Options:      map[string]string{"key": "value"},
 		Tags:         []string{"tag1", "tag2"},
 		NotifyOnFail: true,
@@ -763,10 +719,8 @@ func TestScheduleHandler_requestToDBSchedule(t *testing.T) {
 	require.NotNil(t, jobConfig, "JobConfig should not be nil")
 
 	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", jobConfig["network_id"])
-	assert.Equal(t, req.MaxRunTime.String(), jobConfig["max_run_time"])
 	assert.Equal(t, req.RetryOnError, jobConfig["retry_on_error"])
 	assert.Equal(t, req.MaxRetries, jobConfig["max_retries"])
-	assert.Equal(t, req.RetryDelay.String(), jobConfig["retry_delay"])
 	assert.Equal(t, req.Options, jobConfig["options"])
 	assert.Equal(t, req.Tags, jobConfig["tags"])
 	assert.Equal(t, req.NotifyOnFail, jobConfig["notify_on_fail"])
@@ -784,7 +738,6 @@ func TestScheduleHandler_scheduleToResponse(t *testing.T) {
 	schedule := &db.Schedule{
 		ID:             scheduleID,
 		Name:           "test-schedule",
-		Description:    "test description",
 		CronExpression: "0 * * * *",
 		JobType:        "scan",
 		JobConfig: map[string]interface{}{
@@ -807,7 +760,6 @@ func TestScheduleHandler_scheduleToResponse(t *testing.T) {
 
 	assert.Equal(t, scheduleID, result.ID)
 	assert.Equal(t, "test-schedule", result.Name)
-	assert.Equal(t, "test description", result.Description)
 	assert.Equal(t, "0 * * * *", result.CronExpr)
 	assert.Equal(t, "scan", result.Type)
 	assert.Equal(t, true, result.Enabled)
@@ -1158,10 +1110,8 @@ func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 		Type:         "scan",
 		NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
 		Enabled:      true,
-		MaxRunTime:   30 * time.Minute,
 		RetryOnError: true,
 		MaxRetries:   3,
-		RetryDelay:   5 * time.Minute,
 		Options:      map[string]string{"key": "value"},
 		Tags:         []string{"tag1"},
 		NotifyOnFail: true,
@@ -1180,10 +1130,8 @@ func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 	assert.Equal(t, req.Type, decoded.Type)
 	assert.Equal(t, req.NetworkID, decoded.NetworkID)
 	assert.Equal(t, req.Enabled, decoded.Enabled)
-	assert.Equal(t, req.MaxRunTime, decoded.MaxRunTime)
 	assert.Equal(t, req.RetryOnError, decoded.RetryOnError)
 	assert.Equal(t, req.MaxRetries, decoded.MaxRetries)
-	assert.Equal(t, req.RetryDelay, decoded.RetryDelay)
 	assert.Equal(t, req.NotifyOnFail, decoded.NotifyOnFail)
 }
 
