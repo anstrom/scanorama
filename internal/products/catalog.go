@@ -21,6 +21,7 @@ type Catalog struct {
 	rulesHash   string
 	matchers    []compiledDefinition
 	models      map[string]ModelMatch
+	brandHints  map[string][]compiledBrandHint
 	sources     map[string]Source
 }
 
@@ -102,7 +103,7 @@ func buildCatalog(definitions []Definition, sources map[string]Source) (*Catalog
 	}
 	return &Catalog{
 		definitions: definitions, rulesHash: hash, matchers: compileDefinitions(definitions), sources: sources,
-		models: indexModels(definitions),
+		models: indexModels(definitions), brandHints: indexBrandHints(definitions),
 	}, nil
 }
 
@@ -128,6 +129,7 @@ func (c *Catalog) Definitions() []Definition {
 		definition := c.definitions[i]
 		definition.Aliases = slices.Clone(definition.Aliases)
 		definition.Models = slices.Clone(definition.Models)
+		definition.BrandHints = slices.Clone(definition.BrandHints)
 		definition.Documentation = slices.Clone(definition.Documentation)
 		definition.Platforms = slices.Clone(definition.Platforms)
 		definition.Rules = slices.Clone(definition.Rules)
