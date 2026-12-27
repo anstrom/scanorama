@@ -1210,7 +1210,8 @@ export interface paths {
         };
         /**
          * List possible duplicate hosts
-         * @description Return other hosts sharing strong identity signals (MAC, mDNS/PTR, SSH key, TLS certificate)
+         * @description Return other hosts sharing strong identity signals (MAC, mDNS/PTR, SSH key, TLS certificate).
+         *     display_name is the host's name as in the host list, hostname its stored hostname.
          */
         get: {
             parameters: {
@@ -3556,8 +3557,20 @@ export interface components {
         };
         "db.HostDuplicateMatch": {
             custom_name?: string;
+            /**
+             * @description DisplayName is the winning name chosen by the identity resolver, as in
+             *     the host list. A host without a usable name has its IP address here.
+             */
+            display_name?: string;
+            /**
+             * @description DisplayNameSource says where DisplayName came from; ip when the address
+             *     stands in for a name.
+             * @enum {string}
+             */
+            display_name_source?: "custom" | "manual" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "hostname" | "ip";
             first_seen?: string;
             host_id?: string;
+            /** @description Hostname is the stored hostname, which may not be the display name. */
             hostname?: string;
             ip_address?: string;
             ip_vacated?: boolean;

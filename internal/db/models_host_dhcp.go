@@ -46,9 +46,11 @@ type HostDuplicateSignal struct {
 
 // HostDuplicateMatch represents another host that shares strong identity signals.
 type HostDuplicateMatch struct {
-	HostID     uuid.UUID             `json:"host_id"`
-	IPAddress  string                `json:"ip_address"`
-	IPVacated  bool                  `json:"ip_vacated,omitempty"`
+	HostID    uuid.UUID `json:"host_id"`
+	IPAddress string    `json:"ip_address"`
+	HostName
+	IPVacated bool `json:"ip_vacated,omitempty"`
+	// Hostname is the stored hostname, which may not be the display name.
 	Hostname   *string               `json:"hostname,omitempty"`
 	CustomName *string               `json:"custom_name,omitempty"`
 	MACAddress *string               `json:"mac_address,omitempty"`

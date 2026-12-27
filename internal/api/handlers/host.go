@@ -61,6 +61,8 @@ type HostHandler struct {
 	dnsZoneRepo HostDNSZoneRecordLister
 	// ranking gives the saved order of name sources; nil = the default order.
 	ranking *services.IdentityRanking
+	// names resolves the display names of possible duplicates.
+	names *services.HostNamer
 	// reclassifier runs POST /hosts/device-type/reclassify; optional.
 	reclassifier DeviceTypeReclassifyStarter
 	// smartScan runs POST /smart-scan/trigger-filtered; optional.
@@ -107,6 +109,12 @@ func (h *HostHandler) WithDNSZoneRepository(repo HostDNSZoneRecordLister) *HostH
 // names are resolved with. Without it, the default order applies.
 func (h *HostHandler) WithIdentityRanking(ranking *services.IdentityRanking) *HostHandler {
 	h.ranking = ranking
+	return h
+}
+
+// WithHostNames sets what resolves the display names of possible duplicates.
+func (h *HostHandler) WithHostNames(names *services.HostNamer) *HostHandler {
+	h.names = names
 	return h
 }
 
