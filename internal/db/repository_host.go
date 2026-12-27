@@ -112,6 +112,13 @@ const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason'
 // others have changed since. A scan stores what it found through UpsertForScan
 // and UpdateDetectedOS instead.
 func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
+	// UPDATE OF os_details tells the product trigger that a detection was
+	// supplied, even when it is identical to the previous one.
+	updateDetails := ""
+	if host.OSDetails != nil {
+		updateDetails = `os_details = EXCLUDED.os_details || jsonb_strip_nulls(jsonb_build_object(
+				'manual_reason', hosts.os_details->'manual_reason')),`
+	}
 	query := `
 		INSERT INTO hosts (
 			id, ip_address, hostname, mac_address, vendor,
@@ -150,9 +157,7 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			-- When a scan last detected an OS (the one in os_details), also under a manual or confirmed OS.
 			os_detected_at = COALESCE(EXCLUDED.os_detected_at, hosts.os_detected_at),
 			os_method = COALESCE(EXCLUDED.os_method, hosts.os_method),
-			-- A manual OS keeps the reason it was set with (os_details.manual_reason).
-			os_details = COALESCE(EXCLUDED.os_details || jsonb_strip_nulls(jsonb_build_object(
-				'manual_reason', hosts.os_details->'manual_reason')), hosts.os_details),
+			` + updateDetails + `
 			status = EXCLUDED.status,
 			discovery_method = EXCLUDED.discovery_method,
 			response_time_ms = EXCLUDED.response_time_ms,
@@ -398,7 +403,16 @@ func (r *HostRepository) UpdateDetectedOS(ctx context.Context, host *Host) (bool
 	if host.OSDetectedAt == nil {
 		return false, stderrors.New("update detected os: no detection time")
 	}
-	const query = `
+	// As in CreateOrUpdate, omit os_details from the SET list when absent.
+	args := []any{host.ID, host.OSFamily, host.OSName, host.OSVersion,
+		host.OSConfidence, host.OSMethod, host.OSDetectedAt}
+	updateDetails := ""
+	if host.OSDetails != nil {
+		updateDetails = `os_details = $8::jsonb || jsonb_strip_nulls(jsonb_build_object(
+				'manual_reason', os_details->'manual_reason')),`
+		args = append(args, host.OSDetails)
+	}
+	query := `
 		UPDATE hosts SET
 			os_family = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_family ELSE NULLIF($2, '') END,
 			os_name = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_name ELSE NULLIF($3, '') END,
@@ -406,13 +420,11 @@ func (r *HostRepository) UpdateDetectedOS(ctx context.Context, host *Host) (bool
 			os_confidence = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_confidence
 				ELSE COALESCE($5, os_confidence) END,
 			os_method = COALESCE($6, os_method),
-			os_details = COALESCE($7::jsonb || jsonb_strip_nulls(jsonb_build_object(
-				'manual_reason', os_details->'manual_reason')), os_details),
-			os_detected_at = LEAST($8, clock_timestamp())
-		WHERE id = $1 AND (os_detected_at IS NULL OR os_detected_at <= $8 OR os_detected_at > clock_timestamp())`
+			` + updateDetails + `
+			os_detected_at = LEAST($7, clock_timestamp())
+		WHERE id = $1 AND (os_detected_at IS NULL OR os_detected_at <= $7 OR os_detected_at > clock_timestamp())`
 
-	result, err := r.db.ExecContext(ctx, query, host.ID, host.OSFamily, host.OSName, host.OSVersion,
-		host.OSConfidence, host.OSMethod, host.OSDetails, host.OSDetectedAt)
+	result, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, sanitizeDBError("update detected os", err)
 	}
