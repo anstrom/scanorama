@@ -56,7 +56,10 @@ func hostnameRules() []PatternRule {
 	return []PatternRule{
 		{`iphone`, Weights{Phone: 55}},
 		{`ipad`, Weights{Tablet: 55}},
-		{`macbook`, Weights{Laptop: 55}},
+		// "MBP" and "MBA" are short for MacBook Pro and Air. They must be a word
+		// of their own, with at most a screen size or number after them
+		// ("MBP16"), so a serial number such as "7MBP3K2" does not count.
+		{`macbook|(?:^|[^\pL\pN])(?:mbp|mba)[0-9]{0,2}(?:[^\pL\pN]|$)`, Weights{Laptop: 55}},
 		{b + `(?:imac|mac-?mini|mac-?pro|mac-?studio)` + e, Weights{Workstation: 45}},
 		// macOS's default name for a Mac it cannot name by model: "Mac",
 		// "Annas-Mac", "Mac-2" for a duplicate. Only at the end of the name, so

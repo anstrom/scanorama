@@ -347,6 +347,55 @@ func TestClassify_HostnameBoundaries(t *testing.T) {
 	assert.Zero(t, Classify(Signals{Hostnames: names("MAC filter AP")}).Scores[Workstation], "MAC in free text")
 }
 
+// The AirPlay receiver of a Mac opens the same ports as a media device, so a
+// Mac with no OS match was tv_media unless its name said otherwise (#2028).
+func TestClassify_ShortMacBookNames(t *testing.T) {
+	airPlay := ports(cat(7000, "media"), cat(5000, "media"), tcp(49152))
+	tests := []struct {
+		name  string
+		hosts []string
+		want  Type
+	}{
+		{"no name", nil, TVMedia},
+		{"MacBook Pro", names("office-MBP"), Laptop},
+		{"MacBook Air", names("lab-MBA"), Laptop},
+		{"lower case in a DNS name", names("office-mbp.example.com"), Laptop},
+		{"first word", names("MBA-lab"), Laptop},
+		{"word in free text", names("Office MBP"), Laptop},
+		{"underscore", names("lab_mba"), Laptop},
+		{"screen size", names("office-MBP16"), Laptop},
+		{"duplicate name", names("lab-MBA-2"), Laptop},
+		{"domain only", names("speaker.mbp.example.com"), TVMedia},
+		{"start of a word", names("mbarrier"), TVMedia},
+		{"end of a word", names("thumba"), TVMedia},
+		{"inside a word", names("bombay"), TVMedia},
+		{"beside another letter", names("åmba"), TVMedia},
+		{"in a serial number", names("speaker-7MBP3K2"), TVMedia},
+		{"Apple TV", names("lab-AppleTV"), TVMedia},
+		{"television", names("office-tv"), TVMedia},
+		{"AV receiver", names("Denon-AVC-X4800H"), TVMedia},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(Signals{OpenPorts: airPlay, Hostnames: tt.hosts})
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+			assert.GreaterOrEqual(t, got.Scores[TVMedia], 50, "the AirPlay ports keep their points")
+			if tt.want != Laptop {
+				assert.Zero(t, got.Scores[Laptop])
+				return
+			}
+			assert.Equal(t, 55, got.Confidence)
+			want := []Evidence{{Source: EvidenceHostname, Detail: hostLabel(tt.hosts[0]), Points: 55}}
+			assert.Equal(t, want, got.Evidence)
+		})
+	}
+
+	assert.Equal(t, 55, Classify(Signals{Hostnames: names("office-MBP", "Office-MacBook-Pro")}).Scores[Laptop],
+		"the short and the long name count once")
+	assert.Equal(t, Workstation, Classify(Signals{Hostnames: names("DESKTOP-7MBP3K2")}).Type)
+	assert.Equal(t, TVMedia, Classify(Signals{OpenPorts: airPlay, MDNSModel: "AppleTV11,1"}).Type)
+}
+
 func TestValid(t *testing.T) {
 	for _, typ := range All() {
 		assert.True(t, Valid(string(typ)), typ)
