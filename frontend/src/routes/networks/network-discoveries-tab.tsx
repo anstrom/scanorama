@@ -9,6 +9,7 @@ import { useRerunDiscovery } from "../../api/hooks/use-discovery";
 import { Skeleton, PaginationBar, StatusBadge } from "../../components";
 import { useToast } from "../../components/toast-provider";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
+import { DiscoveryRemoteNote } from "../../components/discovery-remote-note";
 import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
 import { useCan } from "../../lib/permissions";
 import { formatRelativeTime, shownPageCount } from "../../lib/utils";
@@ -143,7 +144,11 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
                         ? (DISCOVERY_METHOD_LABELS[job.method] ?? job.method)
                         : "—"}
                     </span>
-                    <DiscoveryUnprivilegedNote unprivileged={job.unprivileged} />
+                    <DiscoveryRemoteNote remote={job.remote} />
+                    <DiscoveryUnprivilegedNote
+                      unprivileged={job.unprivileged}
+                      remote={job.remote}
+                    />
                     {job.hosts_found != null && (
                       <span className="text-[11px] text-text-secondary">
                         <span className="font-medium text-text-primary">
