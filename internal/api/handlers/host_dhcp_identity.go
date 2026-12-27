@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // ResolveMACConflictRequest is the request body for
@@ -128,10 +130,21 @@ func (h *HostHandler) ResolveHostMACConflict(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, r, http.StatusOK, res)
 }
 
+// nameDuplicates sets the display name of each possible duplicate.
+func (h *HostHandler) nameDuplicates(ctx context.Context, matches []db.HostDuplicateMatch) error {
+	named := make([]services.NamedHost, len(matches))
+	for i := range matches {
+		m := &matches[i]
+		named[i] = services.NamedHost{ID: m.HostID, IPAddress: m.IPAddress, Name: &m.HostName}
+	}
+	return h.names.SetNames(ctx, named)
+}
+
 // GetHostDuplicates handles GET /api/v1/hosts/{id}/duplicates.
 //
 //	@Summary		List possible duplicate hosts
-//	@Description	Return other hosts sharing strong identity signals (MAC, mDNS/PTR, SSH key, TLS certificate)
+//	@Description	Return other hosts sharing strong identity signals (MAC, mDNS/PTR, SSH key, TLS certificate).
+//	@Description	display_name is the host's name as in the host list, hostname its stored hostname.
 //	@Tags			Hosts
 //	@Produce		json
 //	@Param			id	path		string	true	"Host UUID"
@@ -154,6 +167,10 @@ func (h *HostHandler) GetHostDuplicates(w http.ResponseWriter, r *http.Request) 
 	}
 	if matches == nil {
 		matches = make([]db.HostDuplicateMatch, 0)
+	}
+	if err := h.nameDuplicates(r.Context(), matches); err != nil {
+		handleDatabaseError(w, r, err, "name host duplicates", entityTypeHost, h.logger)
+		return
 	}
 	writeJSON(w, r, http.StatusOK, matches)
 }

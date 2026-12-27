@@ -5504,7 +5504,7 @@ const docTemplate = `{
         },
         "/hosts/{id}/duplicates": {
             "get": {
-                "description": "Return other hosts sharing strong identity signals (MAC, mDNS/PTR, SSH key, TLS certificate)",
+                "description": "Return other hosts sharing strong identity signals (MAC, mDNS/PTR, SSH key, TLS certificate).\ndisplay_name is the host's name as in the host list, hostname its stored hostname.",
                 "produces": [
                     "application/json"
                 ],
@@ -12508,6 +12508,25 @@ const docTemplate = `{
                 "custom_name": {
                     "type": "string"
                 },
+                "display_name": {
+                    "description": "DisplayName is the winning name chosen by the identity resolver, as in\nthe host list. A host without a usable name has its IP address here.",
+                    "type": "string"
+                },
+                "display_name_source": {
+                    "description": "DisplayNameSource says where DisplayName came from; ip when the address\nstands in for a name.",
+                    "type": "string",
+                    "enum": [
+                        "custom",
+                        "manual",
+                        "mdns",
+                        "snmp",
+                        "dns_zone",
+                        "ptr",
+                        "cert",
+                        "hostname",
+                        "ip"
+                    ]
+                },
                 "first_seen": {
                     "type": "string"
                 },
@@ -12515,6 +12534,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "hostname": {
+                    "description": "Hostname is the stored hostname, which may not be the display name.",
                     "type": "string"
                 },
                 "ip_address": {

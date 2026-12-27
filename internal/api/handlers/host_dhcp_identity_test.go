@@ -18,6 +18,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 type stubHostDHCPServicer struct {
@@ -68,7 +69,8 @@ func (s *stubHostDHCPServicer) DismissHostDuplicate(
 }
 
 func newTestHostDHCPHandler(svc HostServicer) *HostHandler {
-	return NewHostHandler(svc, slog.Default(), metrics.NewRegistry())
+	return NewHostHandler(svc, slog.Default(), metrics.NewRegistry()).
+		WithHostNames(services.NewHostNamer(stubHostIdentities{}, nil))
 }
 
 func TestHostHandler_GetHostIPHistory(t *testing.T) {
@@ -249,6 +251,49 @@ func TestHostHandler_MACConflicts(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ResolveHostMACConflict(w, r)
 		assert.Equal(t, http.StatusConflict, w.Code)
+	})
+}
+
+func TestHostHandler_GetHostDuplicates_DisplayName(t *testing.T) {
+	hostID, namedID, unnamedID := uuid.New(), uuid.New(), uuid.New()
+	storedHostname := "old.example.test"
+	serve := func(names stubHostIdentities) *httptest.ResponseRecorder {
+		h := newTestHostDHCPHandler(&stubHostDHCPServicer{
+			duplicatesFn: func(_ context.Context, id uuid.UUID) ([]db.HostDuplicateMatch, error) {
+				assert.Equal(t, hostID, id)
+				return []db.HostDuplicateMatch{
+					{
+						HostID: namedID, IPAddress: "192.0.2.10", Hostname: &storedHostname,
+						Signals: []db.HostDuplicateSignal{{Kind: "name", Values: []string{"shared.example.test"}}},
+					},
+					{HostID: unnamedID, IPAddress: "192.0.2.11", Signals: []db.HostDuplicateSignal{}},
+				}, nil
+			},
+		}).WithHostNames(services.NewHostNamer(names, nil))
+		r := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/hosts/"+hostID.String()+"/duplicates", http.NoBody),
+			map[string]string{"id": hostID.String()})
+		w := httptest.NewRecorder()
+		h.GetHostDuplicates(w, r)
+		return w
+	}
+
+	t.Run("resolved name and IP fallback", func(t *testing.T) {
+		w := serve(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(namedID), {ID: unnamedID}}})
+		require.Equal(t, http.StatusOK, w.Code)
+		var raw []map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		require.Len(t, raw, 2)
+		assertPTRNamed(t, raw[0])
+		assert.Equal(t, []any{
+			map[string]any{"kind": "name", "values": []any{"shared.example.test"}},
+		}, raw[0]["signals"])
+		assert.Equal(t, "192.0.2.11", raw[1]["display_name"])
+		assert.Equal(t, "ip", raw[1]["display_name_source"])
+	})
+
+	t.Run("name lookup fails", func(t *testing.T) {
+		w := serve(stubHostIdentities{err: assert.AnError})
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
 	})
 }
 

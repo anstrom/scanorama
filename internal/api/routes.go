@@ -204,6 +204,7 @@ func (s *Server) newHostHandler() *apihandlers.HostHandler {
 	h := apihandlers.NewHostHandler(s.deps.hostSvc, s.logger, s.metrics).
 		WithBannerRepository(s.deps.bannerRepo).
 		WithIdentityRanking(s.deps.ranking).
+		WithHostNames(s.deps.hostNames).
 		WithSNMPRepository(db.NewSNMPRepository(s.database)).
 		WithDNSRepository(db.NewDNSRepository(s.database)).
 		WithDNSZoneRepository(db.NewDNSZoneRepository(s.database))
