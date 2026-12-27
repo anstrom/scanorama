@@ -4651,6 +4651,12 @@ definitions:
       host_count:
         description: eligible hosts, capped at DefaultBatchLimit
         type: integer
+      host_ids:
+        description: HostIDs is the hosts counted; the host_id filter field lists
+          them.
+        items:
+          type: string
+        type: array
       os_family:
         type: string
       profile_id:

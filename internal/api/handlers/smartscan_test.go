@@ -392,7 +392,7 @@ func TestSmartScan_GetProfileRecommendations_ReturnsRecommendations(t *testing.T
 		getProfileRecommendationsFn: func(_ context.Context) ([]services.ProfileRecommendation, error) {
 			return []services.ProfileRecommendation{
 				{OSFamily: "Linux", HostCount: 5, ProfileID: "p1", ProfileName: "Linux Standard",
-					Action: "port_expansion"},
+					Action: "port_expansion", HostIDs: []string{"00000000-0000-0000-0000-000000000001"}},
 				{OSFamily: "Windows", HostCount: 3, ProfileID: "p2", ProfileName: "Windows Standard",
 					Action: "port_expansion"},
 			}, nil
@@ -402,6 +402,7 @@ func TestSmartScan_GetProfileRecommendations_ReturnsRecommendations(t *testing.T
 	w := routeSmartScan(newSmartScanHandler(svc), "GET", "/api/v1/smart-scan/profile-recommendations", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 
+	assert.Contains(t, w.Body.String(), `"host_ids":["00000000-0000-0000-0000-000000000001"]`)
 	var body []services.ProfileRecommendation
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
 	require.Len(t, body, 2)

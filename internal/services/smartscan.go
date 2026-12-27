@@ -26,7 +26,7 @@ import (
 const smartScanQueryTimeout = 5 * time.Second
 
 // staleThreshold is how old last_seen must be before a host is considered stale.
-const staleThreshold = 30 * 24 * time.Hour
+const staleThreshold = db.SmartStaleDays * 24 * time.Hour
 
 // failUnqueuedTimeout caps the update that marks an unqueued smart scan failed.
 const failUnqueuedTimeout = 5 * time.Second
@@ -91,11 +91,13 @@ type BatchFilter struct {
 // ProfileRecommendation suggests a scan profile for a group of hosts sharing
 // the same detected OS family.
 type ProfileRecommendation struct {
-	OSFamily    string `json:"os_family"`
-	HostCount   int    `json:"host_count"` // eligible hosts, capped at DefaultBatchLimit
-	ProfileID   string `json:"profile_id"`
-	ProfileName string `json:"profile_name"`
-	Action      string `json:"action"` // the ScanStage.Stage value to use
+	OSFamily  string `json:"os_family"`
+	HostCount int    `json:"host_count"` // eligible hosts, capped at DefaultBatchLimit
+	// HostIDs is the hosts counted; the host_id filter field lists them.
+	HostIDs     []string `json:"host_ids"`
+	ProfileID   string   `json:"profile_id"`
+	ProfileName string   `json:"profile_name"`
+	Action      string   `json:"action"` // the ScanStage.Stage value to use
 }
 
 // BatchResult summarizes the outcome of a QueueBatch call.
@@ -338,9 +340,7 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 	ctx, cancel := context.WithTimeout(ctx, smartScanQueryTimeout)
 	defer cancel()
 
-	staleTime := time.Now().Add(-staleThreshold)
-
-	counts, err := s.smartRepo.SuggestionCounts(ctx, staleTime, networkCIDR)
+	counts, err := s.smartRepo.SuggestionCounts(ctx, networkCIDR)
 	if err != nil {
 		return nil, err
 	}
@@ -397,12 +397,12 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 		return nil, err
 	}
 
-	families := s.portExpansionCounts(ctx, hosts, excluded)
+	families := s.portExpansionHosts(ctx, hosts, excluded)
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("failed to evaluate hosts for profile recommendations: %w", err)
 	}
 	recs := make([]ProfileRecommendation, 0)
-	for key, count := range families {
+	for key, ids := range families {
 		family := osfamily.Canonical(key)
 		// The same rule a scan of such a host uses to pick its profile.
 		p, err := s.profileManager.SelectBestProfile(ctx, &db.Host{OSFamily: &family})
@@ -416,7 +416,8 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 		}
 		recs = append(recs, ProfileRecommendation{
 			OSFamily:    family,
-			HostCount:   count,
+			HostCount:   len(ids),
+			HostIDs:     ids,
 			ProfileID:   p.ID,
 			ProfileName: p.Name,
 			Action:      stagePortExpansion,
@@ -431,10 +432,12 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 	return recs, nil
 }
 
-func (s *SmartScanService) portExpansionCounts(
+// portExpansionHosts returns, per OS family, the hosts whose next scan stage is
+// port expansion.
+func (s *SmartScanService) portExpansionHosts(
 	ctx context.Context, hosts []*db.Host, excluded db.ExclusionList,
-) map[string]int {
-	counts := make(map[string]int)
+) map[string][]string {
+	byFamily := make(map[string][]string)
 	for _, host := range hosts {
 		if ctx.Err() != nil {
 			break
@@ -443,15 +446,15 @@ func (s *SmartScanService) portExpansionCounts(
 			continue
 		}
 		family := strings.ToLower(osfamily.Canonical(*host.OSFamily))
-		if family == "" || counts[family] >= DefaultBatchLimit {
+		if family == "" || len(byFamily[family]) >= DefaultBatchLimit {
 			continue
 		}
 		if s.nextGapStage(ctx, host, needsDeviceIdentification(host)) == stagePortExpansion &&
 			!s.stageInFlight(ctx, host, stagePortExpansion) {
-			counts[family]++
+			byFamily[family] = append(byFamily[family], host.ID.String())
 		}
 	}
-	return counts
+	return byFamily
 }
 
 // EvaluateHostByID is a convenience wrapper that loads the host then calls EvaluateHost.

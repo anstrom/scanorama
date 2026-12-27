@@ -17739,6 +17739,13 @@ const docTemplate = `{
                     "description": "eligible hosts, capped at DefaultBatchLimit",
                     "type": "integer"
                 },
+                "host_ids": {
+                    "description": "HostIDs is the hosts counted; the host_id filter field lists them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "os_family": {
                     "type": "string"
                 },

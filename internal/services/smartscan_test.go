@@ -932,8 +932,8 @@ func TestGetSuggestions_PassesNetworkCIDRFilter(t *testing.T) {
 	for _, cidr := range []string{"", "192.168.1.0/24"} {
 		t.Run("cidr="+cidr, func(t *testing.T) {
 			database, mock := newSmartScanMockDB(t)
-			mock.ExpectQuery(`FROM hosts h\s+WHERE NULLIF\(\$2::text, ''\) IS NULL OR h.ip_address <<=`).
-				WithArgs(sqlmock.AnyArg(), cidr).
+			mock.ExpectQuery(`FROM hosts h\s+WHERE NULLIF\(\$1::text, ''\) IS NULL OR h.ip_address <<=`).
+				WithArgs(cidr).
 				WillReturnRows(sqlmock.NewRows(
 					[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
 				).AddRow(1, 2, 3, 4, 5, 15))
@@ -1152,19 +1152,21 @@ func TestGetProfileRecommendations_CountsOnlyQueueableHosts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []ProfileRecommendation{{
 		OSFamily: "macOS", HostCount: 2, ProfileID: "macos", ProfileName: "macOS Profile", Action: stagePortExpansion,
+		HostIDs: []string{eligible.ID.String(), legacy.ID.String()},
 	}}, recs)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestPortExpansionCounts_RespectsDefaultBatchLimit(t *testing.T) {
+func TestPortExpansionHosts_RespectsDefaultBatchLimit(t *testing.T) {
 	svc := newTestService(false, false)
 	hosts := make([]*db.Host, DefaultBatchLimit+1)
 	for i := range hosts {
 		hosts[i] = hostUp(fmt.Sprintf("192.0.2.%d", i+1))
 		hosts[i].OSFamily = strPtr("linux")
 	}
-	counts := svc.portExpansionCounts(context.Background(), hosts, nil)
-	assert.Equal(t, map[string]int{"linux": DefaultBatchLimit}, counts)
+	byFamily := svc.portExpansionHosts(context.Background(), hosts, nil)
+	require.Len(t, byFamily, 1)
+	assert.Len(t, byFamily["linux"], DefaultBatchLimit)
 }
 
 // ── PortListResolver integration ─────────────────────────────────────────────

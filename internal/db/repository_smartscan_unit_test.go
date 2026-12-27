@@ -13,16 +13,14 @@ import (
 )
 
 // The statements the repository must send, pinned in full.
-const wantSuggestionCountsSQL = `
-	SELECT COUNT(*) FILTER (WHERE status = 'up' AND COALESCE(NULLIF(os_family, ''), os_name, '') = '') AS
-	no_os_info, COUNT(*) FILTER (WHERE COALESCE(NULLIF(os_family, ''), os_name, '') != '' AND NOT ` +
-	hostHasOpenPortSQL + `) AS no_ports, COUNT(*) FILTER
-	(WHERE ` + hostHasOpenPortSQL + ` AND NOT
-	EXISTS ( SELECT 1 FROM port_banners pb WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND
-	pb.service != '' AND NOT pb.service_guessed)) AS no_services, COUNT(*) FILTER (WHERE last_seen < $1
-	AND status <> 'gone') AS stale, COUNT(*) FILTER (WHERE knowledge_score >= 80) AS well_known,
-	COUNT(*) AS total FROM hosts h WHERE NULLIF($2::text, '') IS NULL OR h.ip_address <<=
-	NULLIF($2::text, '')::inet`
+var wantSuggestionCountsSQL = `
+	SELECT COUNT(*) FILTER (WHERE ` + smartNoOSInfoSQL + `) AS no_os_info,
+	COUNT(*) FILTER (WHERE ` + smartNoPortsSQL + `) AS no_ports,
+	COUNT(*) FILTER (WHERE ` + smartNoServicesSQL + `) AS no_services,
+	COUNT(*) FILTER (WHERE ` + smartStaleSQL + `) AS stale,
+	COUNT(*) FILTER (WHERE knowledge_score >= 80) AS well_known,
+	COUNT(*) AS total FROM hosts h WHERE NULLIF($1::text, '') IS NULL OR h.ip_address <<=
+	NULLIF($1::text, '')::inet`
 
 const wantUpHostsByOSFamilySQL = `
 	SELECT os_family, COUNT(*) AS host_count FROM hosts WHERE os_family IS NOT NULL AND os_family != ''
@@ -34,14 +32,13 @@ const wantAutoQueuedCountSQL = `
 
 func TestSmartScanRepository_SuggestionCounts(t *testing.T) {
 	database, mock := newMockDB(t)
-	staleBefore := time.Now().Add(-30 * 24 * time.Hour)
 	mock.ExpectQuery(exactSQL(wantSuggestionCountsSQL)).
-		WithArgs(staleBefore, "10.0.0.0/24").
+		WithArgs("10.0.0.0/24").
 		WillReturnRows(sqlmock.NewRows(
 			[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
 		).AddRow(4, 3, 2, 1, 6, 20))
 
-	got, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), staleBefore, "10.0.0.0/24")
+	got, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), "10.0.0.0/24")
 
 	require.NoError(t, err)
 	assert.Equal(t, SmartScanSuggestionCounts{
@@ -55,7 +52,7 @@ func TestSmartScanRepository_SuggestionCounts_Error(t *testing.T) {
 	dbErr := errors.New("connection reset")
 	mock.ExpectQuery("FROM hosts h").WillReturnError(dbErr)
 
-	_, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), time.Now(), "")
+	_, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), "")
 
 	require.ErrorIs(t, err, dbErr)
 	assert.Contains(t, err.Error(), "failed to query suggestion counts")

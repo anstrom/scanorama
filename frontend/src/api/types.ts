@@ -5649,6 +5649,8 @@ export interface components {
             action?: string;
             /** @description eligible hosts, capped at DefaultBatchLimit */
             host_count?: number;
+            /** @description HostIDs is the hosts counted; the host_id filter field lists them. */
+            host_ids?: string[];
             os_family?: string;
             profile_id?: string;
             profile_name?: string;

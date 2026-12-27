@@ -162,3 +162,62 @@ func TestHostCoverageDetails_CountsPortsAndCertificates(t *testing.T) {
 		{HostID: bare},
 	}, got)
 }
+
+// TestSmartGapFilter_MatchesSuggestionCounts checks that each suggestion count
+// is the number of hosts its smart_gap filter lists, with and without a network.
+func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	repo := NewHostRepository(f.db)
+	job := f.job("completed", 1, "scan")
+	host := func(ip, osFamily, osName string, seenDaysAgo int, status string) uuid.UUID {
+		id := f.host(ip)
+		f.exec(`UPDATE hosts SET os_family = NULLIF($2, ''), os_name = NULLIF($3, ''),
+			last_seen = NOW() - make_interval(days => $4::int), status = $5 WHERE id = $1`,
+			id, osFamily, osName, seenDaysAgo, status)
+		return id
+	}
+
+	host("198.18.60.1", "", "", 0, "up")              // no OS info
+	host("198.18.60.2", "", "", 0, "down")            // not up, so not counted
+	host("198.18.60.3", "", "RouterOS", 0, "up")      // an OS name is enough; no ports
+	host("198.18.60.4", "Linux", "", 45, "up")        // no ports, stale
+	host("198.18.60.5", "Linux", "", 45, "gone")      // no ports; gone is not stale
+	open := host("198.18.60.6", "Linux", "", 0, "up") // open port, no banner
+	named := host("198.18.60.7", "Linux", "", 0, "up")
+	guessed := host("198.18.60.8", "Linux", "", 0, "up")
+	for _, id := range []uuid.UUID{open, named, guessed} {
+		f.port(job, id, 22, "open", "")
+	}
+	f.exec(`INSERT INTO port_banners (host_id, port, service, service_guessed)
+		VALUES ($1, 22, 'ssh', FALSE), ($2, 22, 'ssh', TRUE)`, named, guessed)
+	host("198.18.61.1", "", "", 90, "up") // outside the network
+
+	smart := NewSmartScanRepository(f.db)
+	for _, network := range []string{"", "198.18.60.0/24"} {
+		counts, err := smart.SuggestionCounts(f.ctx, network)
+		require.NoError(t, err)
+		for gap, count := range map[string]int{
+			SmartGapNoOSInfo: counts.NoOSInfo, SmartGapNoPorts: counts.NoPorts,
+			SmartGapNoServices: counts.NoServices, SmartGapStale: counts.Stale,
+		} {
+			expr := &FilterExpr{Field: "smart_gap", Cmp: "is", Value: gap}
+			_, total, err := repo.ListHosts(f.ctx, &HostFilters{Network: network, Expr: expr}, 0, 1)
+			require.NoError(t, err)
+			assert.EqualValues(t, count, total, "%s in %q", gap, network)
+			expr.Cmp = "is_not"
+			_, others, err := repo.ListHosts(f.ctx, &HostFilters{Network: network, Expr: expr}, 0, 1)
+			require.NoError(t, err)
+			assert.EqualValues(t, counts.Total, total+others, "%s in %q", gap, network)
+		}
+		if network != "" {
+			assert.Equal(t, SmartScanSuggestionCounts{
+				NoOSInfo: 1, NoPorts: 3, NoServices: 2, Stale: 1, Total: 8,
+			}, counts)
+		}
+	}
+
+	expr := &FilterExpr{Field: "host_id", Cmp: "is", Value: open.String() + "," + named.String()}
+	ids, err := repo.ListHostIDs(f.ctx, &HostFilters{Expr: expr}, 0)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{open, named}, ids)
+}
