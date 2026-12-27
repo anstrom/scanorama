@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
@@ -298,14 +298,56 @@ describe("AdminPage", () => {
     expect(screen.queryByText(/failed to load/i)).not.toBeInTheDocument();
   });
 
-  it("shows worker data when loaded", () => {
+  it("updates task start time and the shared queue count when worker data refreshes", () => {
+    const now = new Date("2026-12-27T12:00:00Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+    const withTask = (start_time: string, queue_size: number) =>
+      mockUseWorkers.mockReturnValue({
+        data: {
+          queue_size,
+          workers: [
+            {
+              id: "worker-1",
+              status: "active",
+              start_time: "2026-12-27T08:00:00Z",
+              current_job: { type: "scan", start_time },
+            },
+            { id: "worker-2", status: "idle", current_job: null },
+          ],
+        },
+        isLoading: false,
+        isError: false,
+      } as any);
+
+    try {
+      withTask("2026-12-27T11:55:00Z", 7);
+      const { rerender } = render(<AdminPage />);
+      expect(screen.getByRole("columnheader", { name: "Task started" })).toBeInTheDocument();
+      const row = screen.getByRole("row", { name: /worker-1/ });
+      expect(within(row).getByRole("cell", { name: "5m ago" })).toBeInTheDocument();
+      expect(screen.getByText("2 workers · 7 queued")).toBeInTheDocument();
+
+      withTask("2026-12-27T11:59:30Z", 0);
+      rerender(<AdminPage />);
+      expect(within(row).getByRole("cell", { name: "just now" })).toBeInTheDocument();
+      expect(screen.getByText("2 workers · 0 queued")).toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each([
+    ["idle", null],
+    ["active", { type: "scan" }],
+    ["active", { type: "scan", start_time: "invalid" }],
+  ])("shows a dash for a %s worker without a task start time (%j)", (status, current_job) => {
     mockUseWorkers.mockReturnValue({
       data: {
         workers: [
           {
             id: "w1",
-            status: "idle",
-            current_job: null,
+            status,
+            current_job,
             start_time: new Date().toISOString(),
           },
         ],
@@ -314,7 +356,8 @@ describe("AdminPage", () => {
       isError: false,
     } as any);
     render(<AdminPage />);
-    expect(screen.getByText("w1")).toBeInTheDocument();
+    const row = screen.getByRole("row", { name: /w1/ });
+    expect(within(row).getAllByRole("cell")[3]).toHaveTextContent(/^—$/);
   });
 
   it("shows the average job duration when jobs have run", () => {
@@ -356,12 +399,13 @@ describe("AdminPage", () => {
 
   it("shows empty state when no workers are running", () => {
     mockUseWorkers.mockReturnValue({
-      data: { workers: [] },
+      data: { workers: [], queue_size: 0 },
       isLoading: false,
       isError: false,
     } as any);
     render(<AdminPage />);
     expect(screen.getByText(/no workers running/i)).toBeInTheDocument();
+    expect(screen.getByText("0 workers · 0 queued")).toBeInTheDocument();
   });
 
   it("shows error state when webhooks fail to load", () => {
