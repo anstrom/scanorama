@@ -131,7 +131,7 @@ function SlowTargetChoice({
               </p>
             )}
             <p className="text-text-secondary">
-              {data.total} slow {data.total === 1 ? "target" : "targets"} · latest measured scan
+              {data.total} slow {data.total === 1 ? "target" : "targets"} · latest measured scan without service detection
             </p>
             <ul className="space-y-1 text-text-muted">
               {data.hosts.map((host) => (

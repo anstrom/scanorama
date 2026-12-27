@@ -788,6 +788,7 @@ describe("HostsPage", () => {
       }));
       const panel = within(await openPanel());
       expect(panel.getByText("12.0 s · 120 ms/port")).toBeInTheDocument();
+      expect(panel.getByText(/latest measured scan without service detection/)).toBeInTheDocument();
       expect(panel.getByText("Host time 9.0 s · 30 ms/port")).toBeInTheDocument();
       expect(panel.getByText("slow-scan")).toBeInTheDocument();
     });

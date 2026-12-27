@@ -140,10 +140,16 @@ function TimeoutTargets({ scanId }: { scanId: string }) {
       ) : isError ? (
         <p>Could not load target timings.</p>
       ) : !data?.total ? (
-        <p>No matching hosts have a slow scan on record. This run may have timed out before it saved measurements.</p>
+        <p>
+          No matching hosts are flagged as slow. Scans with service detection do not count toward this flag.
+          This run may have timed out before it saved measurements.
+        </p>
       ) : (
         <>
-          <p>These targets were slow in their latest measured scan. That alone cannot establish the cause of this timeout.</p>
+          <p>
+            These targets were slow in their latest measured scan without service detection.
+            That alone cannot establish the cause of this timeout.
+          </p>
           <ul className="space-y-1">
             {data.hosts.map((h) => (
               <li key={h.id} className="flex flex-wrap justify-between gap-1">

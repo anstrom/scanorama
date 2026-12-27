@@ -155,6 +155,7 @@ describe("Timeout review", () => {
     expect(useSlowTargets).toHaveBeenCalledWith([], false, "scan-1");
     expect(screen.getByRole("link", {name: "192.0.2.8"})).toHaveAttribute("href", "/hosts?hostId=h1");
     expect(screen.getByText("16.0 s · 160 ms/port")).toBeInTheDocument();
+    expect(screen.getByText(/latest measured scan without service detection/)).toBeInTheDocument();
     expect(screen.getByText(/cannot establish/)).toBeInTheDocument();
     expect(screen.getByText(/Exclude slow targets/)).toBeInTheDocument();
   });
@@ -177,7 +178,7 @@ describe("Timeout review", () => {
     expect(screen.getByText(/Could not load target timings/)).toBeInTheDocument();
     mock.mockReturnValue({data: {hosts: [], total: 0}, isLoading: false, isError: false});
     rerender(<ScanDetailPanel scan={scan} onClose={vi.fn()} />);
-    expect(screen.getByText(/No matching hosts/)).toBeInTheDocument();
+    expect(screen.getByText(/No matching hosts/)).toHaveTextContent("Scans with service detection do not count");
     rerender(<ScanDetailPanel scan={makeScan({status: "failed", error_message: "stopped"})} onClose={vi.fn()} />);
     expect(screen.queryByText("Timeout review")).not.toBeInTheDocument();
   });

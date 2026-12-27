@@ -746,8 +746,11 @@ export function HostDetailPanel({
                   }
                 />
                 <MetaRow label="Scan count" value={h.scan_count} />
-                <MetaRow label="Last measured" value={formatScanTime(h.scan_duration_ms, h.scan_port_count)} />
+                <MetaRow label="Scan time" value={formatScanTime(h.scan_duration_ms, h.scan_port_count)} />
                 {h.scan_port_count != null && <MetaRow label="Ports scanned" value={h.scan_port_count} />}
+                <p className="text-xs text-text-muted">
+                  Scan time and port count use the latest measured scan without service detection.
+                </p>
               </div>
             )}
           </section>

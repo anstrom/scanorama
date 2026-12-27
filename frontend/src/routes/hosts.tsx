@@ -838,8 +838,9 @@ export function HostsPage() {
                             <span
                               title={
                                 host.scan_duration_ms && host.scan_port_count
-                                  ? `${formatDuration(host.scan_duration_ms)} across ${host.scan_port_count.toLocaleString()} ${host.scan_port_count === 1 ? "port" : "ports"}`
-                                  : undefined
+                                  ? `${formatDuration(host.scan_duration_ms)} across ${host.scan_port_count.toLocaleString()} ` +
+                                    `${host.scan_port_count === 1 ? "port" : "ports"} · latest measured scan without service detection`
+                                  : "No time per port from a scan without service detection"
                               }
                             >
                               {formatPortTime(host.scan_duration_ms, host.scan_port_count)}
