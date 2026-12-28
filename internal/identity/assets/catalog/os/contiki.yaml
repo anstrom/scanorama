@@ -1,0 +1,7 @@
+kind: os
+id: contiki
+name: Contiki
+vendor: Contiki
+source:
+  provider: contiki
+  revision: https://github.com/contiki-os/contiki

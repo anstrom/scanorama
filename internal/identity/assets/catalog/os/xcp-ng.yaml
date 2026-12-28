@@ -1,0 +1,7 @@
+kind: os
+id: xcp-ng
+name: XCP-ng
+vendor: Vates
+source:
+  provider: xcp-ng
+  revision: https://xcp-ng.org/

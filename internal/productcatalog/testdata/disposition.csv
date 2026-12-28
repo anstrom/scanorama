@@ -1,0 +1,216 @@
+definition,rules,disposition,kind,target,vendor,omitted_aliases,reason
+generic/network-services.yaml,1,generic,,,,,The shared SSH banner prefix identifies a protocol only.
+platforms/android-tv.yaml,0,port,os,android-tv,Google,,Android TV is the television OS family.
+platforms/android.yaml,0,port,os,android,Android Open Source Project,,Android is a device operating system.
+platforms/asterisk.yaml,0,port,software,asterisk,Asterisk,,Asterisk is the communications software underlying PBX applications.
+platforms/comware.yaml,0,port,os,comware,H3C,,Comware is the network OS used on H3C equipment.
+platforms/contiki.yaml,0,port,os,contiki,Contiki,,Contiki is an embedded operating system.
+platforms/dd-wrt.yaml,0,port,os,dd-wrt,DD-WRT,,DD-WRT is router system firmware.
+platforms/deconz.yaml,0,port,software,deconz,dresden elektronik,Phoscon,deCONZ is Zigbee control software. Phoscon is a separate interface. #2173 tracks the separate product review.
+platforms/esp-idf.yaml,2,platform,,,,ESP-IDF,The HTTP error and server token are shared SDK evidence across firmware builds.
+platforms/esphome.yaml,0,port,software,esphome,ESPHome,,ESPHome provides tools to configure and build device firmware.
+platforms/freepbx.yaml,0,port,software,freepbx,Sangoma,,FreePBX is PBX management software distinct from Asterisk.
+platforms/freertos.yaml,0,port,os,freertos,FreeRTOS,,FreeRTOS is an embedded real-time OS.
+platforms/freshtomato.yaml,0,port,os,freshtomato,FreshTomato,,FreshTomato is router system firmware.
+platforms/home-assistant.yaml,0,port,software,home-assistant,Home Assistant,,The home automation application is distinct from its optional OS.
+platforms/homebridge.yaml,0,port,software,homebridge,Homebridge,,Homebridge is a server application for HomeKit integration.
+platforms/kodi.yaml,0,port,software,kodi,Kodi Foundation,,Kodi is a media center application.
+platforms/linkplay.yaml,2,platform,,,,,The shared audio platform and issuer cannot establish the player brand or model.
+platforms/lwip.yaml,0,platform,,,,,The embedded TCP/IP stack is shared across firmware images and operating systems.
+platforms/lyrion.yaml,0,port,software,lyrion,Lyrion,Squeezebox,Lyrion Music Server is software. Squeezebox can refer to player hardware. #2173 tracks the separate product review.
+platforms/matter.yaml,0,platform,,,,,The discovery records advertise a connectivity standard implemented by many devices.
+platforms/moode.yaml,0,port,software,moode,moOde,,moOde is the audio player application.
+platforms/openhab.yaml,0,port,software,openhab,openHAB,,openHAB is home automation software.
+platforms/openmediavault.yaml,0,port,software,openmediavault,openmediavault,,The NAS software runs on Debian.
+platforms/openwrt.yaml,0,port,os,openwrt,OpenWrt,LuCI,OpenWrt is a Linux distribution. LuCI is its optional web interface. #2173 tracks the separate product review.
+platforms/opnsense.yaml,0,port,os,opnsense,Deciso,,OPNsense is a firewall and routing distribution.
+platforms/tasmota.yaml,0,port,os,tasmota,Tasmota,,Tasmota is device system firmware.
+platforms/truenas.yaml,0,port,os,truenas,TrueNAS,,TrueNAS is a storage operating system.
+platforms/unraid.yaml,0,port,os,unraid,Unraid,,Unraid is a storage and virtualization OS.
+platforms/valetudo.yaml,0,port,software,valetudo,Valetudo,,Valetudo replaces the cloud connection on supported vacuums.
+platforms/volumio.yaml,0,port,os,volumio,Volumio,,Volumio is a Linux distribution for audio playback.
+platforms/vyos.yaml,0,port,os,vyos,VyOS,,VyOS is a network operating system.
+platforms/xcp-ng.yaml,0,port,os,xcp-ng,Vates,,XCP-ng is installed as the virtualization host system.
+platforms/xenserver.yaml,0,port,os,xenserver,XenServer,XenSource,XenServer is a hypervisor host system. XenSource names a company.
+platforms/zigbee2mqtt.yaml,0,port,software,zigbee2mqtt,Zigbee2MQTT,,Zigbee2MQTT is bridge software.
+products/3cx.yaml,0,role,,,,,The vendor keyword alone cannot distinguish the company from a software installation.
+products/adax.yaml,0,role,,,,,The Adax vendor hint does not select a product line.
+products/amazon-fire-tv.yaml,0,port,hardware,amazon-fire-tv,Amazon,,The inventory names a distinct equipment family (Amazon Fire TV).
+products/amazon.yaml,0,role,,,,Amazon Technologies / Echo / Alexa,Amazon Technologies names the company. #2173 tracks Echo and Alexa separately from the vendor.
+products/amcrest.yaml,0,role,,,,,The Amcrest vendor hint does not select a product line.
+products/apc-network-management-card.yaml,0,port,hardware,apc-network-management-card,APC,American Power Conversion / Schneider Electric / PowerChute,The inventory names a distinct equipment family (APC Network Management Card). Exclude company names and the separate PowerChute software. #2173 tracks the separate product review.
+products/apple-airplay.yaml,0,platform,,,,,The streaming protocol is implemented by third-party receivers and emulators.
+products/apple-homekit.yaml,0,platform,,,,,Accessory services identify participation in an ecosystem across vendors.
+products/apple-ipad.yaml,0,port,hardware,apple-ipad,Apple,iPadOS,The inventory names a distinct equipment family (Apple iPad). #2173 tracks the OS separately from the hardware.
+products/apple-iphone.yaml,0,existing,hardware,apple-iphone,Apple,iOS,Keep the iPhone family. #2173 tracks the OS separately from the hardware.
+products/apple-mac.yaml,0,port,hardware,apple-mac,Apple,macOS / Mac OS X / OS X,The inventory names a distinct equipment family (Apple Mac). #2173 tracks the OS separately from the hardware.
+products/apple-tv.yaml,0,existing,hardware,apple-tv,Apple,tvOS,Keep the Apple TV family. #2173 tracks the OS separately from the hardware.
+products/apple-watch.yaml,0,port,hardware,apple-watch,Apple,watchOS,The inventory names a distinct equipment family (Apple Watch). #2173 tracks the OS separately from the hardware.
+products/apple.yaml,0,role,,,,,The Apple vendor hint does not select a product line.
+products/aqara.yaml,0,role,,,,Lumi United,Lumi United is a company or brand name only.
+products/arris.yaml,0,role,,,,,The ARRIS vendor hint does not select a product line.
+products/aruba.yaml,0,role,,,,,The Aruba vendor hint does not select a product line.
+products/asus.yaml,0,role,,,,ASUSTeK / Asuswrt,ASUSTeK names the company. #2173 tracks Asuswrt as firmware.
+products/asustor.yaml,0,role,,,,,The ASUSTOR vendor hint does not select a product line.
+products/athom-homey.yaml,0,existing,hardware,athom-homey,Athom,,Homey is the hardware family identified by the reviewed name pattern.
+products/avaya.yaml,0,role,,,,,The Avaya vendor hint does not select a product line.
+products/avm-fritz-box.yaml,0,port,hardware,avm-fritz-box,AVM,FRITZ!OS / AVM Audiovisuelles,AVM Audiovisuelles names the company. #2173 tracks FRITZ!OS separately from the router family.
+products/axis-communications.yaml,0,role,,,,Axis,Axis is a company or brand name only.
+products/belkin.yaml,0,role,,,,WeMo,#2173 tracks WeMo as a product line distinct from the Belkin brand.
+products/bose.yaml,0,role,,,,,The Bose vendor hint does not select a product line.
+products/broadcom-fastpath.yaml,0,port,software,broadcom-fastpath,Broadcom,,FASTPATH is networking software that runs on several operating systems.
+products/brother.yaml,0,role,,,,MFC,#2173 tracks MFC as a printer line distinct from the Brother brand.
+products/bsh-home-connect.yaml,0,platform,,,,BSH Hausgeräte / BSH Hausgeraete / BSH Home Appliances / Bosch / Siemens / Gaggenau / Neff / Thermador,The shared appliance integration spans brands and cannot distinguish the app from the appliance.
+products/buffalo.yaml,0,role,,,,,The Buffalo vendor hint does not select a product line.
+products/cambium.yaml,0,role,,,,,The Cambium vendor hint does not select a product line.
+products/canon.yaml,0,role,,,,imageRUNNER / Remote UI,Remote UI names an interface. #2173 tracks the imageRUNNER family separately from Canon.
+products/check-point.yaml,0,role,,,,Checkpoint,Checkpoint is a company or brand name only.
+products/cisco-aironet.yaml,0,port,hardware,cisco-aironet,Cisco,,The inventory names a distinct equipment family (Cisco Aironet).
+products/cisco-asa.yaml,0,port,hardware,cisco-asa,Cisco,,The inventory names a distinct equipment family (Cisco ASA).
+products/cisco-catalyst.yaml,0,port,hardware,cisco-catalyst,Cisco,,The inventory names a distinct equipment family (Cisco Catalyst).
+products/cisco-ip-phone.yaml,0,port,hardware,cisco-ip-phone,Cisco,,The inventory names a distinct equipment family (Cisco IP Phone).
+products/cisco-nexus.yaml,0,port,hardware,cisco-nexus,Cisco,,The inventory names a distinct equipment family (Cisco Nexus).
+products/cisco.yaml,0,role,,,,Cisco IOS,#2173 tracks Cisco IOS separately from the Cisco vendor hint.
+products/dahua.yaml,0,role,,,,,The Dahua vendor hint does not select a product line.
+products/daikin.yaml,0,role,,,,,The Daikin vendor hint does not select a product line.
+products/dell.yaml,0,role,,,,XPS,#2173 tracks XPS separately from the Dell vendor hint.
+products/denon.yaml,0,existing,hardware,denon,Denon,,Keep the hardware grouping for Denon models. An issuer cannot identify a receiver.
+products/devialet.yaml,0,unlisted,,Devialet,,Phantom,Keep Devialet as an unlisted brand. Exact speakers have their own IDs. #2173 tracks the Phantom family name.
+products/draytek.yaml,0,role,,,,,The DrayTek vendor hint does not select a product line.
+products/dreame.yaml,0,role,,,,,The Dreame vendor hint does not select a product line.
+products/drobo.yaml,0,role,,,,,The Drobo vendor hint does not select a product line.
+products/easee.yaml,0,role,,,,,The Easee vendor hint does not select a product line.
+products/ecobee.yaml,0,role,,,,,The ecobee vendor hint does not select a product line.
+products/ecovacs.yaml,0,role,,,,Deebot,#2173 tracks Deebot separately from the Ecovacs vendor hint.
+products/eero.yaml,0,role,,,,,The eero vendor hint does not select a product line.
+products/electrolux.yaml,0,role,,,,AEG,AEG is a company or brand name only.
+products/enphase.yaml,0,role,,,,Envoy,#2173 tracks Envoy separately from the Enphase vendor hint.
+products/epson.yaml,0,role,,,,Seiko Epson,Seiko Epson is a company or brand name only.
+products/espressif.yaml,0,role,,,,ESP32 / ESP8266,#2173 tracks the ESP32 and ESP8266 chip families independently of the device vendor.
+products/extreme-networks-extremexos.yaml,0,port,os,extreme-networks-extremexos,Extreme Networks,,The inventory names a distinct operating system (Extreme Networks ExtremeXOS).
+products/fanvil.yaml,0,role,,,,,The Fanvil vendor hint does not select a product line.
+products/flexit.yaml,0,role,,,,,The Flexit vendor hint does not select a product line.
+products/fortinet.yaml,0,role,,,,FortiGate / FortiOS,#2173 tracks FortiGate hardware and FortiOS separately from the Fortinet vendor hint.
+products/foscam.yaml,0,role,,,,,The Foscam vendor hint does not select a product line.
+products/fronius.yaml,0,role,,,,,The Fronius vendor hint does not select a product line.
+products/gigaset.yaml,0,role,,,,,The Gigaset vendor hint does not select a product line.
+products/glamox.yaml,0,role,,,,,The Glamox vendor hint does not select a product line.
+products/go-echarger.yaml,0,port,hardware,go-echarger,go-e,,The inventory names a distinct equipment family (go-eCharger).
+products/google-chromecast.yaml,0,port,hardware,google-chromecast,Google,,The inventory names a distinct equipment family (Google Chromecast).
+products/google-tv.yaml,0,platform,,,,,The name can refer to the TV interface or the mobile app.
+products/google.yaml,0,role,,,,Pixel / Google Home,#2173 tracks Pixel and Google Home separately from the Google vendor hint.
+products/grandstream.yaml,0,role,,,,,The Grandstream vendor hint does not select a product line.
+products/hanwha.yaml,0,role,,,,,The Hanwha vendor hint does not select a product line.
+products/hikvision.yaml,0,role,,,,,The Hikvision vendor hint does not select a product line.
+products/hisense.yaml,0,role,,,,,The Hisense vendor hint does not select a product line.
+products/hp-printers.yaml,0,existing,hardware,hp-printers,HP,HP Inc / Hewlett Packard / Hewlett-Packard / JetDirect,Keep the four printer lines. HP Inc and Hewlett Packard variants name the company. JetDirect is a print server.
+products/hp-procurve.yaml,0,port,hardware,hp-procurve,HP,,The inventory names a distinct equipment family (HP ProCurve).
+products/htc.yaml,0,role,,,,,The HTC vendor hint does not select a product line.
+products/huawei.yaml,0,role,,,,,The Huawei vendor hint does not select a product line.
+products/ikea.yaml,0,role,,,,,The IKEA vendor hint does not select a product line.
+products/intel.yaml,0,role,,,,Intel Corporate,Intel Corporate is a company or brand name only.
+products/irobot.yaml,0,role,,,,Roomba,#2173 tracks the Roomba family separately from the iRobot vendor hint.
+products/juniper.yaml,0,role,,,,Junos,#2173 tracks Junos separately from the Juniper vendor hint.
+products/konica-minolta.yaml,0,role,,,,bizhub,#2173 tracks bizhub separately from the Konica Minolta vendor hint.
+products/kyocera.yaml,0,role,,,,Command Center RX,Command Center RX names the management interface. #2173 tracks its separate review.
+products/lenovo.yaml,0,role,,,,ThinkPad,#2173 tracks ThinkPad separately from the Lenovo vendor hint.
+products/lexmark.yaml,0,role,,,,,The Lexmark vendor hint does not select a product line.
+products/lg.yaml,0,role,,,,LG Electronics / webOS,LG Electronics names the company. The TV pattern targets lg-webos-tv. #2173 tracks webOS separately.
+products/lifx.yaml,0,role,,,,,The LIFX vendor hint does not select a product line.
+products/marantz.yaml,0,existing,hardware,marantz,Marantz,,Keep the hardware grouping. Sound United cannot distinguish its brands.
+products/meraki.yaml,0,role,,,,,The Meraki vendor hint does not select a product line.
+products/microsoft-hyper-v.yaml,0,port,software,microsoft-hyper-v,Microsoft,,The inventory names a distinct software product (Microsoft Hyper-V).
+products/microsoft-xbox.yaml,0,port,hardware,microsoft-xbox,Microsoft,,The inventory names a distinct equipment family (Microsoft Xbox).
+products/microsoft.yaml,0,role,,,,Surface,#2173 tracks Surface separately from the Microsoft vendor hint.
+products/miele.yaml,0,role,,,,,The Miele vendor hint does not select a product line.
+products/mikrotik-routeros.yaml,0,alias,os,routeros,MikroTik,RouterBOARD,MikroTik RouterOS is already an OS alias. RouterBOARD is hardware. #2173 tracks the separate product review.
+products/mill-heaters.yaml,0,port,hardware,mill-heaters,Mill,,The curated heater family and local API note apply across models.
+products/mitel.yaml,0,role,,,,,The Mitel vendor hint does not select a product line.
+products/mitsubishi-electric.yaml,0,role,,,,MELCloud,#2173 tracks MELCloud separately from the Mitsubishi Electric vendor hint.
+products/mobotix.yaml,0,role,,,,,The Mobotix vendor hint does not select a product line.
+products/motorola.yaml,0,role,,,,Motorola Mobility,Motorola Mobility is a company or brand name only.
+products/murata.yaml,0,role,,,,,The Murata vendor hint does not select a product line.
+products/nest.yaml,0,role,,,,Nest Labs,Nest Labs is a company or brand name only.
+products/netatmo.yaml,0,role,,,,,The Netatmo vendor hint does not select a product line.
+products/netgate.yaml,0,role,,,,pfSense,#2173 tracks pfSense separately from the Netgate vendor hint.
+products/netgear-readynas.yaml,0,port,hardware,netgear-readynas,NETGEAR,,The inventory names a distinct equipment family (NETGEAR ReadyNAS).
+products/netgear.yaml,0,role,,,,ProSAFE,#2173 tracks ProSAFE separately from the NETGEAR vendor hint.
+products/nibe.yaml,0,role,,,,,The NIBE vendor hint does not select a product line.
+products/nintendo.yaml,0,role,,,,,The Nintendo vendor hint does not select a product line.
+products/nvidia.yaml,0,role,,,,SHIELD,#2173 tracks SHIELD separately from the NVIDIA vendor hint.
+products/oneplus.yaml,0,role,,,,,The OnePlus vendor hint does not select a product line.
+products/openwb.yaml,0,role,,,,,The openWB vendor hint does not select a product line.
+products/oppo.yaml,0,role,,,,,The OPPO vendor hint does not select a product line.
+products/oracle-vm-server.yaml,0,port,os,oracle-vm-server,Oracle,,Oracle VM Server runs directly on the host as a bare-metal hypervisor.
+products/palo-alto.yaml,0,role,,,,PAN-OS,#2173 tracks PAN-OS separately from the Palo Alto vendor hint.
+products/panasonic-air-conditioners.yaml,0,port,hardware,panasonic-air-conditioners,Panasonic,,The inventory names a distinct equipment family (Panasonic Air conditioners).
+products/parallels.yaml,0,role,,,,,The Parallels vendor hint does not select a product line.
+products/plejd-gateway.yaml,0,port,hardware,plejd-gateway,Plejd,,The manufacturer identifies Gateway as GWY-01.
+products/plex.yaml,0,existing,software,plex,Plex,,Plex Media Server is software independent of the device running it.
+products/polycom.yaml,0,role,,,,,The Polycom vendor hint does not select a product line.
+products/proxmox-virtual-environment.yaml,0,port,software,proxmox-virtual-environment,Proxmox,Proxmox Server Solutions / pve-manager / pve-api-daemon,The inventory names a distinct software product (Proxmox Virtual Environment). Exclude the company and component processes.
+products/qnap.yaml,0,role,,,,QTS,#2173 tracks QTS separately from the QNAP vendor hint.
+products/raspberry-pi.yaml,0,port,hardware,raspberry-pi,Raspberry Pi,,The inventory names a distinct equipment family (Raspberry Pi).
+products/reolink.yaml,0,role,,,,,The Reolink vendor hint does not select a product line.
+products/ricoh.yaml,0,role,,,,Web Image Monitor,Web Image Monitor names a management interface. #2173 tracks its separate review.
+products/roborock.yaml,0,existing,hardware,roborock,Roborock,,Only the vacuum pattern supports the robot vacuum family.
+products/roku.yaml,0,role,,,,,The Roku vendor hint does not select a product line.
+products/roon.yaml,0,role,,,,RoonServer / Roon Labs,Roon Labs names the company. #2173 tracks RoonServer separately from the brand.
+products/ruckus.yaml,0,role,,,,,The Ruckus vendor hint does not select a product line.
+products/sagemcom.yaml,0,role,,,,,The Sagemcom vendor hint does not select a product line.
+products/samsung-smartthings.yaml,0,platform,,,,,"The ecosystem name covers the app, hubs and compatible devices."
+products/samsung-syncthru.yaml,0,port,software,samsung-syncthru,Samsung,,The inventory names a distinct software product (Samsung SyncThru).
+products/samsung-tizen.yaml,0,port,os,samsung-tizen,Samsung,,The inventory names a distinct operating system (Samsung Tizen).
+products/samsung.yaml,0,role,,,,Samsung Electronics / Galaxy,Samsung Electronics names the company. Galaxy evidence targets samsung-galaxy. #2173 tracks the search alias.
+products/shelly.yaml,0,role,,,,Allterco,Allterco is a company or brand name only.
+products/signify-philips-hue.yaml,0,port,hardware,signify-philips-hue,Signify,Philips Lighting,The inventory names a distinct equipment family (Signify Philips Hue). Exclude the company name.
+products/silicon-labs.yaml,0,role,,,,Silicon Laboratories,Silicon Laboratories is a company or brand name only.
+products/sma-solar.yaml,0,role,,,,Sunny WebBox / Sunny Boy,#2173 tracks Sunny WebBox and Sunny Boy separately from the SMA Solar vendor hint.
+products/snom.yaml,0,role,,,,,The Snom vendor hint does not select a product line.
+products/solaredge.yaml,0,role,,,,,The SolarEdge vendor hint does not select a product line.
+products/sonicwall.yaml,0,role,,,,,The SonicWall vendor hint does not select a product line.
+products/sonoff.yaml,0,role,,,,ITEAD,ITEAD is a company or brand name only.
+products/sonos.yaml,0,role,,,,,The Sonos vendor hint does not select a product line.
+products/sony-bravia.yaml,0,port,hardware,sony-bravia,Sony,,The inventory names a distinct equipment family (Sony BRAVIA).
+products/sony-playstation.yaml,0,port,hardware,sony-playstation,Sony,Sony Interactive,The inventory names a distinct equipment family (Sony PlayStation). Exclude the company name.
+products/sophos.yaml,0,role,,,,,The Sophos vendor hint does not select a product line.
+products/sound-united.yaml,0,role,,,,,A corporate portfolio cannot select one hardware brand.
+products/spotify-connect.yaml,0,platform,,,,,The playback service can be embedded in unrelated receiver products.
+products/supermicro.yaml,0,role,,,,Super Micro,Super Micro is a company or brand name only.
+products/synology-dsm.yaml,1,existing,os,synology-dsm,Synology,,The OS text rule belongs to DSM. DiskStation hardware has separate IDs.
+products/tado.yaml,0,role,,,,,The tado vendor hint does not select a product line.
+products/tcl.yaml,0,role,,,,,The TCL vendor hint does not select a product line.
+products/technicolor.yaml,0,role,,,,,The Technicolor vendor hint does not select a product line.
+products/terramaster.yaml,0,role,,,,,The TerraMaster vendor hint does not select a product line.
+products/tesla.yaml,0,role,,,,Powerwall,#2173 tracks Powerwall separately from the Tesla vendor hint.
+products/texas-instruments.yaml,0,role,,,,,The Texas Instruments vendor hint does not select a product line.
+products/tibber.yaml,0,role,,,,Pulse,#2173 tracks Pulse separately from the Tibber vendor hint.
+products/toshiba-topaccess.yaml,0,port,software,toshiba-topaccess,Toshiba,,The inventory names a distinct software product (Toshiba TopAccess).
+products/tp-link.yaml,0,role,,,,,The TP-Link vendor hint does not select a product line.
+products/tuya.yaml,0,role,,,,,The Tuya vendor hint does not select a product line.
+products/ubiquiti-airos.yaml,0,port,os,ubiquiti-airos,Ubiquiti,,The inventory names a distinct operating system (Ubiquiti airOS).
+products/ubiquiti-edgeos.yaml,0,port,os,ubiquiti-edgeos,Ubiquiti,EdgeRouter,The inventory names a distinct operating system (Ubiquiti EdgeOS). EdgeRouter is hardware. #2173 tracks the separate product review.
+products/ubiquiti-unifi.yaml,0,port,hardware,ubiquiti-unifi,Ubiquiti,UniFi OS,The equipment family is distinct from UniFi OS and individual models. #2173 tracks the OS separately from the hardware.
+products/ubiquiti.yaml,0,existing,hardware,ubiquiti,Ubiquiti,,Keep the hardware grouping. A vendor or port cannot distinguish its models.
+products/uniview.yaml,0,role,,,,,The Uniview vendor hint does not select a product line.
+products/valve.yaml,0,role,,,,SteamOS / Steam Deck,#2173 tracks SteamOS and Steam Deck separately from the Valve vendor hint.
+products/victron.yaml,0,role,,,,Venus OS,#2173 tracks Venus OS separately from the Victron vendor hint.
+products/vivo.yaml,0,role,,,,vivo Mobile,vivo Mobile is a company or brand name only.
+products/vivotek.yaml,0,role,,,,,The Vivotek vendor hint does not select a product line.
+products/vizio.yaml,0,role,,,,,The Vizio vendor hint does not select a product line.
+products/vmware-esxi.yaml,0,port,os,vmware-esxi,VMware,VMware ESX / VMware Authentication Daemon,The inventory names a distinct operating system (VMware ESXi). ESX is a different hypervisor and the daemon is a component. #2173 tracks the separate product review.
+products/wallbox.yaml,0,role,,,,,The Wallbox vendor hint does not select a product line.
+products/watchguard.yaml,0,role,,,,,The WatchGuard vendor hint does not select a product line.
+products/western-digital.yaml,0,role,,,,,The Western Digital vendor hint does not select a product line.
+products/whirlpool.yaml,0,role,,,,,The Whirlpool vendor hint does not select a product line.
+products/wiim-pro.yaml,2,existing,hardware,wiim-pro,WiiM,,Exact TLS and HTTP tokens target the model. Linkplay alone is insufficient.
+products/wiim.yaml,0,existing,hardware,wiim,WiiM,,Keep the hardware grouping. The issuer cannot distinguish models.
+products/wyze.yaml,0,role,,,,,The Wyze vendor hint does not select a product line.
+products/xerox.yaml,0,role,,,,,The Xerox vendor hint does not select a product line.
+products/xiaomi.yaml,0,role,,,,Redmi,#2173 tracks Redmi separately from the Xiaomi vendor hint.
+products/xiongmai-netsurveillance.yaml,0,port,software,xiongmai-netsurveillance,Xiongmai,,The inventory names a distinct software product (Xiongmai NETSurveillance).
+products/yamaha.yaml,0,role,,,,,The Yamaha vendor hint does not select a product line.
+products/yealink.yaml,0,role,,,,,The Yealink vendor hint does not select a product line.
+products/zaptec.yaml,0,role,,,,,The Zaptec vendor hint does not select a product line.
+products/zebra-technologies.yaml,0,role,,,,,The Zebra Technologies vendor hint does not select a product line.
+products/zyxel.yaml,0,role,,,,,The Zyxel vendor hint does not select a product line.

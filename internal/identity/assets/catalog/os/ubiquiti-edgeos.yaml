@@ -1,0 +1,7 @@
+kind: os
+id: ubiquiti-edgeos
+name: Ubiquiti EdgeOS
+vendor: Ubiquiti
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

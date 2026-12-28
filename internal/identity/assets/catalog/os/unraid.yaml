@@ -1,0 +1,7 @@
+kind: os
+id: unraid
+name: Unraid
+vendor: Unraid
+source:
+  provider: unraid
+  revision: https://unraid.net/

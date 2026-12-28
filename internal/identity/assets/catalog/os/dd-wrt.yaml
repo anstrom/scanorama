@@ -1,0 +1,7 @@
+kind: os
+id: dd-wrt
+name: DD-WRT
+vendor: DD-WRT
+source:
+  provider: dd-wrt
+  revision: https://dd-wrt.com/

@@ -1,0 +1,7 @@
+kind: os
+id: freshtomato
+name: FreshTomato
+vendor: FreshTomato
+source:
+  provider: freshtomato
+  revision: https://freshtomato.org/

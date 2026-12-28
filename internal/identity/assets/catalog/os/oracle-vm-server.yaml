@@ -1,0 +1,7 @@
+kind: os
+id: oracle-vm-server
+name: Oracle VM Server
+vendor: Oracle
+source:
+  provider: oracle
+  revision: https://docs.oracle.com/cd/E73172_01/E73174/html/ovmserver-intro.html

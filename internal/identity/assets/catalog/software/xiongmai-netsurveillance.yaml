@@ -1,0 +1,7 @@
+kind: software
+id: xiongmai-netsurveillance
+name: Xiongmai NETSurveillance
+vendor: Xiongmai
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

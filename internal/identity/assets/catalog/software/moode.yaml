@@ -1,0 +1,7 @@
+kind: software
+id: moode
+name: moOde
+vendor: moOde
+source:
+  provider: moode
+  revision: https://github.com/moode-player/moode

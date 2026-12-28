@@ -1,0 +1,7 @@
+kind: os
+id: openwrt
+name: OpenWrt
+vendor: OpenWrt
+source:
+  provider: openwrt
+  revision: https://github.com/openwrt/openwrt

@@ -1,0 +1,8 @@
+kind: hardware
+id: sony-playstation
+name: Sony PlayStation
+vendor: Sony
+aliases: [PS4, PS5]
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

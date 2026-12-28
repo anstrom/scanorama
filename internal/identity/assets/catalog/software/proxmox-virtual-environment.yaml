@@ -1,0 +1,9 @@
+kind: software
+id: proxmox-virtual-environment
+name: Proxmox Virtual Environment
+vendor: Proxmox
+aliases:
+- PVE
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

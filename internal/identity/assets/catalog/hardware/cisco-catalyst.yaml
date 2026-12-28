@@ -1,0 +1,7 @@
+kind: hardware
+id: cisco-catalyst
+name: Cisco Catalyst
+vendor: Cisco
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

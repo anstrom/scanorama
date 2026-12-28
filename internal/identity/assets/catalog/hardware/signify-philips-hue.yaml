@@ -1,0 +1,8 @@
+kind: hardware
+id: signify-philips-hue
+name: Signify Philips Hue
+vendor: Signify
+aliases: [Hue Bridge]
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

@@ -1,0 +1,8 @@
+kind: hardware
+id: ubiquiti-unifi
+name: Ubiquiti UniFi
+vendor: Ubiquiti
+aliases: [UniFi AP, UAP, USW, UDM, UCG, UXG]
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

@@ -1,0 +1,8 @@
+kind: os
+id: truenas
+name: TrueNAS
+vendor: TrueNAS
+aliases: [FreeNAS]
+source:
+  provider: truenas
+  revision: https://www.truenas.com/

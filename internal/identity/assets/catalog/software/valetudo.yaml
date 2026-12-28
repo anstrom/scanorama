@@ -1,0 +1,7 @@
+kind: software
+id: valetudo
+name: Valetudo
+vendor: Valetudo
+source:
+  provider: valetudo
+  revision: https://valetudo.cloud/

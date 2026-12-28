@@ -1,0 +1,7 @@
+kind: os
+id: opnsense
+name: OPNsense
+vendor: Deciso
+source:
+  provider: opnsense
+  revision: https://opnsense.org/

@@ -1,0 +1,7 @@
+kind: software
+id: openmediavault
+name: OpenMediaVault
+vendor: openmediavault
+source:
+  provider: openmediavault
+  revision: https://docs.openmediavault.org/en/stable/prerequisites.html

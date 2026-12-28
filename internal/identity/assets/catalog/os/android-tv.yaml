@@ -1,0 +1,7 @@
+kind: os
+id: android-tv
+name: Android TV
+vendor: Google
+source:
+  provider: android-tv
+  revision: https://www.android.com/tv/

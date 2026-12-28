@@ -12,7 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/anstrom/scanorama/internal/productrules"
-	"github.com/anstrom/scanorama/internal/products"
 )
 
 type references struct {
@@ -28,23 +27,8 @@ func TestInventoryCoverage(t *testing.T) {
 	decoder := yaml.NewDecoder(file)
 	decoder.KnownFields(true)
 	require.NoError(t, decoder.Decode(&inventory))
-	catalog, err := products.LoadEmbedded()
-	require.NoError(t, err)
-	defs := make(map[string]products.Definition)
-	for _, d := range catalog.Definitions() {
-		defs[d.ID] = d
-		if d.Provenance == "Scanorama device type inventory (#1532)." {
-			assert.Contains(t, inventory, d.ID)
-			assert.Empty(t, d.Rules, d.ID)
-			assert.Contains(t, d.Notes, "Type hint only", d.ID)
-		}
-	}
 	var covered references
 	for id, r := range inventory {
-		if id != "generic" {
-			require.Contains(t, defs, id)
-			assert.NotEqual(t, products.KindGeneric, defs[id].Kind, id)
-		}
 		assert.NotEqual(t, references{}, r, id)
 		covered.Keywords = append(covered.Keywords, r.Keywords...)
 		covered.Ports = append(covered.Ports, r.Ports...)

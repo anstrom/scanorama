@@ -1,0 +1,7 @@
+kind: os
+id: volumio
+name: Volumio
+vendor: Volumio
+source:
+  provider: volumio
+  revision: https://volumio.com/get-started/

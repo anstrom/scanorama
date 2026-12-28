@@ -1,0 +1,7 @@
+kind: software
+id: deconz
+name: deCONZ
+vendor: dresden elektronik
+source:
+  provider: deconz
+  revision: https://phoscon.de/en/conbee2/software
