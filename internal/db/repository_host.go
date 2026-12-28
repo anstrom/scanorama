@@ -2139,11 +2139,11 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 }
 
 // CanProbeHost checks current ownership and applicable exclusions in the
-// same snapshot, after the plugin has waited for its slot. The writer must
-// independently guard changes that happen while the request is in flight.
-func (r *HostRepository) CanProbeHost(ctx context.Context, id uuid.UUID, address, mac string) (bool, error) {
-	const query = `SELECT EXISTS (
-		SELECT 1 FROM hosts
+// same snapshot, after the plugin has waited for its slot. An empty snapshot
+// denies the exchange. The writer checks the returned snapshot for address
+// changes that happened while the request was in flight.
+func (r *HostRepository) CanProbeHost(ctx context.Context, id uuid.UUID, address, mac string) (string, error) {
+	const query = `SELECT pg_current_snapshot()::text FROM hosts
 		WHERE id = $1 AND ip_address = $2::inet AND status = $4
 		  AND NOT ip_vacated AND ignore_scanning IS NOT TRUE
 		  AND (mac_address IS NULL OR mac_address = NULLIF($3, '')::macaddr)
@@ -2153,13 +2153,16 @@ func (r *HostRepository) CanProbeHost(ctx context.Context, id uuid.UUID, address
 			LEFT JOIN networks n ON n.id = e.network_id
 			WHERE e.enabled AND e.excluded_cidr >>= $2::inet
 			  AND (e.network_id IS NULL OR n.cidr >>= $2::inet)
-		  )
-	)`
-	var allowed bool
-	if err := r.db.GetContext(ctx, &allowed, query, id, address, mac, HostStatusUp); err != nil {
-		return false, sanitizeDBError("check host probe policy", err)
+		  )`
+	var snapshot string
+	err := r.db.GetContext(ctx, &snapshot, query, id, address, mac, HostStatusUp)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return allowed, nil
+	if err != nil {
+		return "", sanitizeDBError("check host probe policy", err)
+	}
+	return snapshot, nil
 }
 
 // CurrentHostAddresses returns the addresses still held by selected hosts.

@@ -31,17 +31,19 @@ const (
 )
 
 // Policy must recheck the host and exclusions after any queueing delay.
-// It is called immediately before each exchange and fails closed on error.
-type Policy func(ctx context.Context, id uuid.UUID, address, mac string) (bool, error)
+// It returns an opaque ownership snapshot immediately before each exchange.
+// An empty snapshot or an error denies the request.
+type Policy func(ctx context.Context, id uuid.UUID, address, mac string) (snapshot string, err error)
 
 // Host is constructed from a successfully stored local scan result. UDPState
 // reads the actual report, including summarized ranges, without expanding it.
 type Host struct {
-	ID       uuid.UUID
-	Address  netip.Addr
-	MAC      string
-	UDPState func(uint16) State
-	CanProbe Policy
+	NetworkID uuid.UUID
+	ID        uuid.UUID
+	Address   netip.Addr
+	MAC       string
+	UDPState  func(uint16) State
+	CanProbe  Policy
 }
 
 // Target contains no handles to mutable inventory or network configuration.
@@ -74,6 +76,9 @@ type Plugin struct {
 // Observation is exactly one reply. ObservedAt is the receive time, never
 // the time at which a potentially slow writer completed.
 type Observation struct {
+	// Snapshot authorizes only this exchange. Never persist it as evidence.
+	Snapshot   string
+	NetworkID  uuid.UUID
 	HostID     uuid.UUID
 	Target     Target
 	Source     string
@@ -209,8 +214,9 @@ schedule:
 
 type job struct {
 	*registered
-	target   Target
-	canProbe Policy
+	target    Target
+	canProbe  Policy
+	networkID uuid.UUID
 }
 
 // Resolve port evidence before waiting for a slot. A TCP-only scan should
@@ -231,7 +237,7 @@ func (e *Engine) jobs(ctx context.Context, h Host) []job {
 		}
 		t := Target{Endpoint: netip.AddrPortFrom(h.Address, p.UDPPort), MAC: h.MAC, State: state}
 		if p.accepts(ctx, t) {
-			jobs = append(jobs, job{p, t, h.CanProbe})
+			jobs = append(jobs, job{registered: p, target: t, canProbe: h.CanProbe, networkID: h.NetworkID})
 		}
 	}
 	return jobs
@@ -291,12 +297,12 @@ func (p job) collect(ctx context.Context, id uuid.UUID, timeout time.Duration) (
 	if err != nil || ctx.Err() != nil {
 		return Observation{}, false
 	}
-	allowed, err := p.canProbe(ctx, id, t.Endpoint.Addr().String(), t.MAC)
+	snapshot, err := p.canProbe(ctx, id, t.Endpoint.Addr().String(), t.MAC)
 	if err != nil {
 		slog.WarnContext(ctx, "identification policy unavailable", "host_id", id, "error", err)
 		return Observation{}, false
 	}
-	if !allowed {
+	if snapshot == "" {
 		return Observation{}, false
 	}
 	reply, err := exchangeUDP(ctx, t.Endpoint, request)
@@ -308,18 +314,51 @@ func (p job) collect(ctx context.Context, id uuid.UUID, timeout time.Duration) (
 	if err != nil || len(values) == 0 || ctx.Err() != nil {
 		return Observation{}, false
 	}
-	o := Observation{HostID: id, Target: t, Source: p.ID, ObservedAt: received}
-	remaining := maxDatagram
+	o := Observation{
+		HostID: id, Target: t, Source: p.ID, ObservedAt: received,
+		NetworkID: p.networkID, Snapshot: snapshot,
+	}
 	for _, v := range values {
 		capability, ok := p.outputs[v.Capability]
-		if !ok || len(v.Text) > remaining || !utf8.ValidString(v.Text) || strings.ContainsRune(v.Text, 0) ||
-			strings.TrimSpace(v.Text) == "" {
+		if !ok {
 			return Observation{}, false
 		}
-		remaining -= len(v.Text)
 		o.Facts = append(o.Facts, products.StoredFact{
 			Source: v.Capability, ParserRef: capability.ParserRef, Value: v.Text,
 		})
 	}
-	return o, true
+	return o, o.Valid()
+}
+
+// Valid verifies a complete reply against the currently reviewed parsers.
+// A zero port denotes a host assertion with no listener state.
+func (o Observation) Valid() bool {
+	if o.HostID == uuid.Nil || !pluginID.MatchString(o.Source) || o.ObservedAt.IsZero() ||
+		!o.Target.Endpoint.Addr().Is4() || len(o.Facts) == 0 {
+		return false
+	}
+	if !o.Target.validState() {
+		return false
+	}
+	return o.validFacts()
+}
+
+func (t Target) validState() bool {
+	if t.Endpoint.Port() == 0 {
+		return t.State == Ineligible
+	}
+	return t.State == Open || t.State == OpenOrFiltered
+}
+
+func (o Observation) validFacts() bool {
+	remaining := maxDatagram
+	for _, f := range o.Facts {
+		c, ok := products.LookupCapability(f.Source)
+		if !ok || c.ParserRef != f.ParserRef || len(f.Value) > remaining ||
+			!utf8.ValidString(f.Value) || strings.ContainsRune(f.Value, 0) || strings.TrimSpace(f.Value) == "" {
+			return false
+		}
+		remaining -= len(f.Value)
+	}
+	return true
 }

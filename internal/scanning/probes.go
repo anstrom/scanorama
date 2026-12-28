@@ -53,6 +53,10 @@ func runPluginEnrichment(ctx context.Context, database *db.DB, cfg *ScanConfig,
 // Only use the exact host/address pairs accepted by storeHostResults.
 // Never resolve a hostname again or follow an address from a plugin reply.
 func pluginHosts(cfg *ScanConfig, stored []*db.Host, observations []Host) []probe.Host {
+	var networkID uuid.UUID
+	if cfg.NetworkID != nil {
+		networkID = *cfg.NetworkID
+	}
 	excluded := db.ParseExclusionList(cfg.Exclusions)
 	inScope := probeScope(cfg.Targets)
 	hosts := make([]probe.Host, 0, len(stored))
@@ -69,16 +73,25 @@ func pluginHosts(cfg *ScanConfig, stored []*db.Host, observations []Host) []prob
 		if !inScope(ip, obs.targetName) {
 			continue
 		}
-		mac := obs.MACAddress
-		if h.MACAddress != nil {
-			if mac != "" && !strings.EqualFold(mac, h.MACAddress.String()) {
-				continue
-			}
-			mac = h.MACAddress.String()
+		mac, ok := probeMAC(h, obs.MACAddress)
+		if !ok {
+			continue
 		}
-		hosts = append(hosts, probe.Host{ID: h.ID, Address: ip, MAC: mac, UDPState: obs.probeUDPState})
+		hosts = append(hosts, probe.Host{
+			ID: h.ID, Address: ip, MAC: mac, UDPState: obs.probeUDPState, NetworkID: networkID,
+		})
 	}
 	return hosts
+}
+
+// Use the stored address when nmap sees no MAC on a routed network.
+// Contradictory addresses leave ownership ambiguous.
+func probeMAC(h *db.Host, observed string) (string, bool) {
+	if h.MACAddress == nil {
+		return observed, true
+	}
+	stored := h.MACAddress.String()
+	return stored, observed == "" || strings.EqualFold(observed, stored)
 }
 
 // A hostname target must be the name supplied to nmap. A PTR record, or

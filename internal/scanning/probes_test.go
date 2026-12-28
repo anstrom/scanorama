@@ -52,6 +52,10 @@ func TestPluginHosts(t *testing.T) {
 	got := get()
 	require.Len(t, got, 1)
 	assert.Equal(t, stored.ID, got[0].ID)
+	assert.Equal(t, uuid.Nil, got[0].NetworkID)
+	networkID := uuid.New()
+	cfg.NetworkID = &networkID
+	assert.Equal(t, networkID, get()[0].NetworkID)
 	assert.Equal(t, stored.MACAddress.String(), got[0].MAC)
 
 	for _, status := range []string{db.HostStatusDown, db.HostStatusUnknown} {
