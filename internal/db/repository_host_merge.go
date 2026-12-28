@@ -304,14 +304,12 @@ var mergeColumns = []struct {
 // and numeric rounding stay exact, and no copy of them has to agree with other
 // statements that maintain the same columns. For the same reason the rows of
 // other tables move in set statements: which ones collide is up to their unique
-// keys. The device is a choice too, target's unless it has none; it is not in the
-// plan because #2165 removes it.
+// keys.
 var mergeHostSQL = func() string {
 	const combined = `
 		UPDATE hosts t SET
 			ip_vacated  = t.ip_vacated AND NOT $4::boolean,
 			` + mergedPortScanSQL + `,
-			device_id   = COALESCE(t.device_id, s.device_id),
 			ignore_scanning         = (t.ignore_scanning OR s.ignore_scanning),
 			exclude_scheduled_scans = (t.exclude_scheduled_scans OR s.exclude_scheduled_scans),
 			notes       = CASE

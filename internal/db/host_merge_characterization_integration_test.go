@@ -25,7 +25,7 @@ const (
 	combined    = "combined"
 )
 
-// mergedColumns has every column of hosts: one added later fails the test below
+// mergedColumns has every active column of hosts: one added later fails the test below
 // until its merge rule is decided.
 var mergedColumns = map[string]string{
 	"id": fromTarget, "discovery_method": fromTarget, "knowledge_score": fromTarget,
@@ -34,7 +34,7 @@ var mergedColumns = map[string]string{
 	"status_changed_at": fromStatus, "previous_status": fromStatus,
 	"mac_address": fromTarget, "mac_source": fromTarget, "vendor": fromTarget,
 	"hostname": fromTarget, "hostname_source": fromTarget, "custom_name": fromTarget,
-	"mdns_name": fromTarget, "mdns_model": fromTarget, "mdns_osxvers": fromTarget, "device_id": fromTarget,
+	"mdns_name": fromTarget, "mdns_model": fromTarget, "mdns_osxvers": fromTarget,
 	"os_family": fromTarget, "os_name": fromTarget, "os_version": fromTarget, "os_confidence": fromTarget,
 	"os_detected_at": fromTarget, "os_method": fromTarget, "os_details": fromTarget, "os_source": fromTarget,
 	"hardware_override": fromTarget, "device_type": fromTarget, "device_type_source": fromTarget,
@@ -90,7 +90,6 @@ const (
 
 func TestMergeHosts_EveryColumn(t *testing.T) {
 	f := newMergeFixture(t)
-	devices := f.texts(t, `INSERT INTO devices (name) VALUES ('A'), ('B') RETURNING id::text`)
 	// A target that is gone is older than the live source, so then the source
 	// was seen last. Otherwise record A was.
 	const gone = `status = 'gone', last_seen = '2026-02-28T00:00:00Z', last_observed_at = '2026-02-27T00:00:00Z',
@@ -99,13 +98,11 @@ func TestMergeHosts_EveryColumn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f.mergeDirections(t, mergeRecordA, mergeRecordB, func(t *testing.T, m mergePair) {
 				target, source := m.target, m.source
-				for i, id := range []uuid.UUID{target, source} {
-					f.set(id, `device_id = '`+devices[i]+`'`)
-				}
 				if adopts {
 					f.set(target, gone)
 				}
 				from, to := f.row(t, source), f.row(t, target)
+				delete(to, "device_id") // Unused until #748 omits it from the baseline.
 				require.Equal(t, sortedKeys(mergedColumns), sortedKeys(to), "each column needs a merge rule")
 				f.merge(t, target, source)
 				got := f.row(t, target)
@@ -195,10 +192,8 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 			"product_confirmation_reason", "product_confirmed_at"},
 		"vendor":    {"vendor"},
 		"mDNS name": {"mdns_name"}, "mDNS model": {"mdns_model"}, "macOS version": {"mdns_osxvers"},
-		"MAC":    {"mac_address", "mac_source"},
-		"device": {"device_id"},
+		"MAC": {"mac_address", "mac_source"},
 	}
-	f.exec(`INSERT INTO devices (name) VALUES ('A'), ('B')`)
 	for _, tc := range []struct {
 		group, name, a, b string
 		intoA, intoB      string // whose value b into a and a into b leave
@@ -269,10 +264,6 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 			`mac_address = '02:00:00:00:00:b1', mac_source = 'arp_router'`, a, b},
 		{"MAC", "one", `mac_address = '02:00:00:00:00:a1', mac_source = 'arp'`, `mac_source = 'arp_router'`, a, a},
 		{"MAC", "a source without a MAC", `mac_source = 'arp'`, `mac_source = 'arp_router'`, b, a},
-
-		{"device", "both", `device_id = (SELECT id FROM devices WHERE name = 'A')`,
-			`device_id = (SELECT id FROM devices WHERE name = 'B')`, a, b},
-		{"device", "one", `device_id = (SELECT id FROM devices WHERE name = 'A')`, ``, a, a},
 	} {
 		t.Run(tc.group+"/"+tc.name, func(t *testing.T) {
 			for _, address := range []struct{ name, target string }{
@@ -498,7 +489,6 @@ func TestMergeHosts_PreservesHistory(t *testing.T) {
 // What a merge does not carry over: it goes with the source.
 func TestMergeHosts_DropsSourceLinks(t *testing.T) {
 	f := newMergeFixture(t)
-	device := f.texts(t, `INSERT INTO devices (name) VALUES ('Suggested') RETURNING id::text`)[0]
 	zone := f.texts(t, `INSERT INTO dns_zones (name, zone_name, provider) VALUES ('z', 'example', 'axfr')
 		RETURNING id::text`)[0]
 	other := f.record(t, "192.0.2.30", "")
@@ -508,8 +498,6 @@ func TestMergeHosts_DropsSourceLinks(t *testing.T) {
 				target, source := m.target, m.source
 				f.set(target, role)
 				require.NoError(t, f.hosts.DismissHostDuplicate(f.ctx, source, other))
-				f.exec(`INSERT INTO device_suggestions (host_id, device_id, confidence_score)
-					VALUES ($1, $2, 50)`, source, device)
 				f.exec(`DELETE FROM dns_zone_records`)
 				f.exec(`INSERT INTO dns_zone_records (zone_id, fqdn, record_type, value, resolved_ip, host_id)
 					SELECT $1, 'www.example', 'A', host(ip_address), ip_address, id
@@ -518,7 +506,6 @@ func TestMergeHosts_DropsSourceLinks(t *testing.T) {
 				f.merge(t, target, source)
 
 				assert.Zero(t, f.count(`SELECT count(*) FROM host_dismissed_duplicates`))
-				assert.Zero(t, f.count(`SELECT count(*) FROM device_suggestions`))
 				// The next zone sync finds the owner of the address again.
 				assert.Equal(t, 1, f.count(`SELECT count(*) FROM dns_zone_records WHERE host_id IS NULL`))
 			})

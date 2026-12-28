@@ -615,8 +615,18 @@ func (r *HostRepository) AddressesNotUpSince(
 // GetByIP retrieves a host by IP address.
 func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) {
 	var host Host
-	query := `
-		SELECT *
+	const query = `
+		SELECT id, ip_address, hostname, hostname_source, custom_name, mac_address, mac_source, vendor,
+			os_family, os_name, os_version, os_confidence, os_detected_at, os_method, os_details, os_source,
+			discovery_method, discovery_count, ignore_scanning, exclude_scheduled_scans,
+			first_seen, last_seen, last_observed_at, last_unobserved_seen_at, last_port_scan_at, last_port_scan_ports,
+			status, status_changed_at, previous_status, timeout_count, last_timeout_at,
+			response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
+			response_time_count, response_time_sum_ms, tags, notes, knowledge_score, ip_vacated, is_vip, vip_reason,
+			mdns_name, mdns_model, mdns_osxvers, hardware_override,
+			device_type, device_type_source, device_type_confidence, device_type_evidence,
+			product_confirmation_status, product_confirmation_id, product_confirmation_model,
+			product_confirmation_reason, product_confirmed_at
 		FROM hosts
 		WHERE ip_address = $1 AND NOT ip_vacated`
 
@@ -818,9 +828,7 @@ const listHostsBaseQuery = `
 			CASE WHEN COUNT(ps.id) = 0 THEN NULL
 			     ELSE COUNT(DISTINCT sj2.id) FILTER (WHERE sj2.status = 'completed')
 			END AS scan_count,
-			h.device_id,
 			h.mdns_name, h.mdns_model, h.mdns_osxvers,
-			dv.name AS device_name,
 			h.custom_name,
 			h.hostname_source,
 			h.notes,
@@ -843,7 +851,6 @@ const listHostsBaseQuery = `
 			FROM port_observations WHERE host_id = h.id
 		) ps ON true
 		LEFT JOIN scan_jobs sj2 ON sj2.id = ps.job_id
-		LEFT JOIN devices dv ON dv.id = h.device_id
 		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
 	`
 
@@ -857,7 +864,7 @@ const listHostsGroupBy = `
 			h.first_seen, h.last_seen, h.status,
 			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
 			h.last_port_scan_at, h.last_port_scan_ports,
-			h.device_id, h.mdns_name, h.mdns_model, h.mdns_osxvers, dv.name, h.custom_name, h.hostname_source, h.notes,
+			h.mdns_name, h.mdns_model, h.mdns_osxvers, h.custom_name, h.hostname_source, h.notes,
 			h.device_type, h.device_type_source, h.device_type_confidence, h.hardware_override, h.os_source,
 			timing.duration_ms, timing.port_count, timing.slow, timing.ms_per_port
 	`
@@ -1080,9 +1087,7 @@ const getHostQuery = `
 			h.tags,
 			h.knowledge_score,
 			h.last_port_scan_at, h.last_port_scan_ports,
-			h.device_id,
 			h.mdns_name, h.mdns_model, h.mdns_osxvers,
-			dv.name AS device_name,
 			h.custom_name,
 			h.hostname_source,
 			h.notes,
@@ -1097,7 +1102,6 @@ const getHostQuery = `
 			h.mac_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
 		FROM hosts h
-		LEFT JOIN devices dv ON dv.id = h.device_id
 		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
 		WHERE h.id = $1
 	`
@@ -1197,9 +1201,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&host.Tags,
 		&host.KnowledgeScore,
 		&host.LastPortScanAt, &host.LastPortScanPorts,
-		&host.DeviceID,
 		&host.MDNSName, &host.MDNSModel, &host.MDNSOSXVersion,
-		&host.DeviceName,
 		&vars.customName,
 		&vars.hostnameSource,
 		&vars.notes,
@@ -1873,9 +1875,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&openPorts,
 		&totalPortsScanned,
 		&scanCount,
-		&host.DeviceID,
 		&host.MDNSName, &host.MDNSModel, &host.MDNSOSXVersion,
-		&host.DeviceName,
 		&vars.customName,
 		&vars.hostnameSource,
 		&vars.notes,

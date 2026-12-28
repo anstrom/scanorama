@@ -723,7 +723,7 @@ var getHostColumns = []string{
 	"status_changed_at", "previous_status", "timeout_count",
 	"tags",
 	"knowledge_score", "last_port_scan_at", "last_port_scan_ports",
-	"device_id", "mdns_name", "mdns_model", "mdns_osxvers", "device_name",
+	"mdns_name", "mdns_model", "mdns_osxvers",
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence", "hardware_override", "shared_mac",
 	"device_type_evidence", "vip_hint",
@@ -752,7 +752,7 @@ func TestGetHost_Success(t *testing.T) {
 
 	db, mock := newMockDB(t)
 
-	// Main SELECT — one fully-populated row (includes tags and device columns).
+	// Main SELECT — one fully-populated row (includes tags and mDNS columns).
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(getHostColumns).AddRow(
 			id, "10.0.0.1", &hostname, nil, &vendor,
@@ -766,10 +766,8 @@ func TestGetHost_Success(t *testing.T) {
 			pq.StringArray{},
 			60,         // knowledge_score
 			&now, 1000, // last_port_scan_at, last_port_scan_ports
-			nil,             // device_id
 			nil,             // mdns_name
 			"Mac14,2", "23", // mdns_model, mdns_osxvers
-			nil,                                   // device_name
 			nil,                                   // custom_name
 			nil,                                   // hostname_source
 			&notes,                                // notes

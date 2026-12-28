@@ -135,15 +135,15 @@ func TestMigratorStatus_WritesTableToStdout(t *testing.T) {
 	assert.Empty(t, logged)
 }
 
-func TestDeviceRepository_ListDevices_LogsRowsCloseError(t *testing.T) {
+func TestGroupRepository_ListGroups_LogsRowsCloseError(t *testing.T) {
 	database, mock := newMockDB(t)
 	// A row that does not scan leaves the rows open, so the deferred Close
 	// is the one that reports the driver's error.
-	mock.ExpectQuery("FROM devices").WillReturnRows(
+	mock.ExpectQuery("FROM host_groups").WillReturnRows(
 		sqlmock.NewRows([]string{"id"}).AddRow("not enough columns").CloseError(errors.New("close failed")))
 
 	logged, stdout := captureLogAndStdout(t, func() {
-		_, err := NewDeviceRepository(database).ListDevices(context.Background())
+		_, err := NewGroupRepository(database).ListGroups(context.Background())
 		require.Error(t, err)
 	})
 
