@@ -11,7 +11,7 @@ package docs
 // @description REST API for Scanorama, a self-hosted network scanning and asset inventory service.
 // @description
 // @description It covers host discovery, port scanning with nmap, scan profiles and schedules, networks
-// @description and exclusions, devices, alerts and webhooks. Live scan and discovery progress is
+// @description and exclusions, alerts and webhooks. Live scan and discovery progress is
 // @description delivered over WebSocket. The version above is the API version served under `/api/v1`;
 // @description `GET /version` reports the version of the running build.
 // @description

@@ -149,83 +149,6 @@ definitions:
       updated_at:
         type: string
     type: object
-  db.AttachedHostSummary:
-    properties:
-      device_type:
-        description: DeviceType is the host's device type; "unknown" when unclassified.
-        enum:
-        - router
-        - switch
-        - access_point
-        - firewall
-        - server
-        - workstation
-        - laptop
-        - hypervisor
-        - nas
-        - printer
-        - camera
-        - phone
-        - tablet
-        - tv_media
-        - appliance
-        - climate
-        - energy
-        - iot
-        - smart_home
-        - game_console
-        - voip
-        - unknown
-        type: string
-      device_type_source:
-        description: DeviceTypeSource is "inferred", "confirmed" or "manual"; omitted
-          when unclassified.
-        enum:
-        - inferred
-        - confirmed
-        - manual
-        type: string
-      display_name:
-        description: |-
-          DisplayName is the winning name chosen by the identity resolver, as in
-          the host list. A host without a usable name has its IP address here.
-        type: string
-      display_name_source:
-        description: |-
-          DisplayNameSource says where DisplayName came from; ip when the address
-          stands in for a name.
-        enum:
-        - custom
-        - manual
-        - mdns
-        - snmp
-        - dns_zone
-        - ptr
-        - cert
-        - hostname
-        - ip
-        type: string
-      first_seen:
-        type: string
-      hostname:
-        description: Hostname is the stored hostname, which may not be the display
-          name.
-        type: string
-      id:
-        type: string
-      ip_address:
-        type: string
-      last_seen:
-        type: string
-      mac_address:
-        type: string
-      os_family:
-        type: string
-      status:
-        type: string
-      vendor:
-        type: string
-    type: object
   db.Certificate:
     properties:
       cipher_suite:
@@ -267,13 +190,6 @@ definitions:
       subject_cn:
         type: string
       tls_version:
-        type: string
-    type: object
-  db.CreateDeviceInput:
-    properties:
-      name:
-        type: string
-      notes:
         type: string
     type: object
   db.DNSRecord:
@@ -404,89 +320,6 @@ definitions:
       value:
         type: string
       zone_id:
-        type: string
-    type: object
-  db.Device:
-    properties:
-      created_at:
-        type: string
-      id:
-        type: string
-      name:
-        type: string
-      notes:
-        type: string
-      updated_at:
-        type: string
-    type: object
-  db.DeviceDetail:
-    properties:
-      created_at:
-        type: string
-      hosts:
-        items:
-          $ref: '#/definitions/db.AttachedHostSummary'
-        type: array
-      id:
-        type: string
-      known_macs:
-        items:
-          $ref: '#/definitions/db.DeviceKnownMAC'
-        type: array
-      known_names:
-        items:
-          $ref: '#/definitions/db.DeviceKnownName'
-        type: array
-      name:
-        type: string
-      notes:
-        type: string
-      updated_at:
-        type: string
-    type: object
-  db.DeviceKnownMAC:
-    properties:
-      device_id:
-        type: string
-      first_seen:
-        type: string
-      id:
-        type: string
-      last_seen:
-        type: string
-      mac_address:
-        type: string
-    type: object
-  db.DeviceKnownName:
-    properties:
-      device_id:
-        type: string
-      first_seen:
-        type: string
-      id:
-        type: string
-      last_seen:
-        type: string
-      name:
-        type: string
-      source:
-        enum:
-        - mdns
-        - dns
-        - snmp
-        - netbios
-        - user
-        type: string
-    type: object
-  db.DeviceSummary:
-    properties:
-      host_count:
-        type: integer
-      id:
-        type: string
-      mac_count:
-        type: integer
-      name:
         type: string
     type: object
   db.DiffHost:
@@ -1320,13 +1153,6 @@ definitions:
         example: nosuch.example
         type: string
     type: object
-  db.UpdateDeviceInput:
-    properties:
-      name:
-        type: string
-      notes:
-        type: string
-    type: object
   db.WebhookCreateResponse:
     properties:
       created_at:
@@ -1803,13 +1629,6 @@ definitions:
         type: string
       name:
         type: string
-    type: object
-  handlers.DeviceListResponse:
-    properties:
-      devices:
-        items:
-          $ref: '#/definitions/db.DeviceSummary'
-        type: array
     type: object
   handlers.DeviceTypeCount:
     properties:
@@ -2334,12 +2153,6 @@ definitions:
         type: string
       custom_name:
         description: CustomName is the user-defined override (nil when unset).
-        type: string
-      device_id:
-        description: DeviceID and DeviceName identify the device the host is attached
-          to.
-        type: string
-      device_name:
         type: string
       device_suggestions_disabled:
         description: DeviceSuggestionsDisabled suppresses weak hints after a declined
@@ -5381,7 +5194,7 @@ info:
     REST API for Scanorama, a self-hosted network scanning and asset inventory service.
 
     It covers host discovery, port scanning with nmap, scan profiles and schedules, networks
-    and exclusions, devices, alerts and webhooks. Live scan and discovery progress is
+    and exclusions, alerts and webhooks. Live scan and discovery progress is
     delivered over WebSocket. The version above is the API version served under `/api/v1`;
     `GET /version` reports the version of the running build.
 
@@ -6365,267 +6178,6 @@ paths:
       summary: List expiring TLS certificates
       tags:
       - certificates
-  /devices:
-    get:
-      description: Returns all known devices with MAC and host counts.
-      operationId: listDevices
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handlers.DeviceListResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: List devices
-      tags:
-      - Devices
-    post:
-      consumes:
-      - application/json
-      description: Creates a new stable device identity record.
-      operationId: createDevice
-      parameters:
-      - description: Device name and optional notes
-        in: body
-        name: device
-        required: true
-        schema:
-          $ref: '#/definitions/db.CreateDeviceInput'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/db.Device'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Create device
-      tags:
-      - Devices
-  /devices/{id}:
-    delete:
-      description: Removes a device. Attached hosts have their device_id set to NULL.
-      operationId: deleteDevice
-      parameters:
-      - description: Device ID
-        format: uuid
-        in: path
-        name: id
-        required: true
-        type: string
-      responses:
-        "204":
-          description: Successfully deleted
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Delete device
-      tags:
-      - Devices
-    get:
-      description: Returns the full device view including known MACs, known names,
-        and attached hosts.
-      operationId: getDevice
-      parameters:
-      - description: Device ID
-        format: uuid
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/db.DeviceDetail'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Get device
-      tags:
-      - Devices
-    put:
-      consumes:
-      - application/json
-      description: Updates a device name and/or notes. Omitted fields are left unchanged.
-      operationId: updateDevice
-      parameters:
-      - description: Device ID
-        format: uuid
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Fields to update
-        in: body
-        name: device
-        required: true
-        schema:
-          $ref: '#/definitions/db.UpdateDeviceInput'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/db.Device'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Update device
-      tags:
-      - Devices
-  /devices/{id}/hosts/{host_id}:
-    delete:
-      description: Removes the association between a host and its device.
-      operationId: detachHost
-      parameters:
-      - description: Device ID
-        format: uuid
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Host ID
-        format: uuid
-        in: path
-        name: host_id
-        required: true
-        type: string
-      responses:
-        "204":
-          description: Successfully detached
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Detach host from device
-      tags:
-      - Devices
-    post:
-      description: Associates a host with a device by setting hosts.device_id.
-      operationId: attachHost
-      parameters:
-      - description: Device ID
-        format: uuid
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Host ID
-        format: uuid
-        in: path
-        name: host_id
-        required: true
-        type: string
-      responses:
-        "204":
-          description: Successfully attached
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Attach host to device
-      tags:
-      - Devices
   /discovery:
     get:
       description: Get paginated list of discovery jobs

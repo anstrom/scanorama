@@ -105,15 +105,11 @@ func TestHostHandler_ListHosts_Mock(t *testing.T) {
 		}, resp["pagination"])
 	})
 
-	t.Run("includes the attached device", func(t *testing.T) {
+	t.Run("includes the discovery method and scan exclusion", func(t *testing.T) {
 		h, store, ctrl := newHostHandlerWithMock(t)
 		defer ctrl.Finish()
 
 		host := makeHost(uuid.New(), "192.168.1.100")
-		deviceID := uuid.New()
-		deviceName := "Core switch"
-		host.DeviceID = &deviceID
-		host.DeviceName = &deviceName
 		method := "arp"
 		host.DiscoveryMethod = &method
 		host.IgnoreScanning = true
@@ -128,8 +124,8 @@ func TestHostHandler_ListHosts_Mock(t *testing.T) {
 		var resp map[string]any
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		row := resp["data"].([]any)[0].(map[string]any)
-		assert.Equal(t, deviceID.String(), row["device_id"])
-		assert.Equal(t, "Core switch", row["device_name"])
+		assert.NotContains(t, row, "device_id")
+		assert.NotContains(t, row, "device_name")
 		assert.Equal(t, "arp", row["discovery_method"])
 		assert.Equal(t, true, row["ignore_scanning"])
 	})
