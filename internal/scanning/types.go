@@ -269,6 +269,9 @@ type ScanResult struct {
 	Stats HostStats
 	// StartTime is when the scan started
 	StartTime time.Time
+	// timeUnknown says that an imported report did not tell when nmap ran.
+	// StartTime then only serves the scan job.
+	timeUnknown bool
 	// EndTime is when the scan completed
 	EndTime time.Time
 	// Duration is how long the scan took

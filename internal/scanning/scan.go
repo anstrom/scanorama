@@ -1061,7 +1061,11 @@ func storeResults(
 
 	// Store host and port scan results.
 	logging.Debug("Storing host results", "host_count", len(result.Hosts))
-	markAnswerTimes(result.Hosts, result.StartTime, time.Now())
+	started := result.StartTime
+	if result.timeUnknown {
+		started = time.Time{}
+	}
+	markAnswerTimes(result.Hosts, started, time.Now())
 	bindScanOwners(result, config.TargetHostIDs)
 	pluginPorts := config.Probes.UDPPorts()
 	for i := range result.Hosts {

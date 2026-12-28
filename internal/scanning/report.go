@@ -69,8 +69,8 @@ func NeedsRawSockets(config *ScanConfig) bool {
 }
 
 // ParseReport reads an nmap XML report into a ScanResult that carries the
-// run's own start time and duration. A report that is not nmap XML, or that
-// nmap ended with an error, gives a validation error.
+// run's own start time and duration, or marks its time as unknown. A report that is
+// not nmap XML, or that nmap ended with an error, gives a validation error.
 func ParseReport(report []byte) (*ScanResult, error) {
 	return parseReportAt(report, time.Now())
 }
@@ -88,11 +88,13 @@ func parseReportAt(report []byte, now time.Time) (*ScanResult, error) {
 	result := &ScanResult{}
 	convertNmapResults(run, result)
 
-	// The scanner's clock may be ahead of this one; a start in the future
-	// would give the scan a negative duration.
+	// The scanner's clock may be a little ahead of this one; a start in the
+	// future would give the scan a negative duration. Without a plausible start
+	// nothing tells when the ports were read.
 	elapsed := max(time.Duration(float64(run.Stats.Finished.Elapsed)*float64(time.Second)), 0)
 	start := time.Time(run.Start)
-	if start.IsZero() || start.After(now) {
+	result.timeUnknown = start.Unix() <= 0 || start.After(now.Add(db.MaxClockSkew))
+	if result.timeUnknown || start.After(now) {
 		start = now.Add(-elapsed)
 	}
 	result.StartTime = start
