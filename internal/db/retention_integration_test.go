@@ -326,7 +326,7 @@ func TestRetentionLaterScans(t *testing.T) {
 	// state of the listeners.
 	after := f.inventory()
 	known, kept := after.Hosts[host], retained.Hosts[host]
-	assert.Equal(t, []string{"22/tcp", "443/tcp"}, known.OpenPortKeys)
+	assert.Equal(t, []string{"443/tcp"}, known.OpenPortKeys)
 	assert.Equal(t, append(retained.OpenPorts[host], KnownPort{Port: 443, Protocol: "tcp"}), after.OpenPorts[host])
 	known.OpenPortKeys = kept.OpenPortKeys
 	after.Hosts[host], after.OpenPorts[host] = known, retained.OpenPorts[host]

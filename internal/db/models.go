@@ -470,7 +470,8 @@ type Host struct {
 	// SharedMAC indicates another active, non-VIP host uses the same network interface.
 	SharedMAC bool `db:"-" json:"-"`
 	// OpenPortKeys holds the port/protocol pairs that are open now (current_ports in
-	// migration 102), for what is inferred from them. Ports is the history.
+	// migration 102) and were found so in the observation window, for what is inferred
+	// from them. Ports is the history.
 	OpenPortKeys []string `db:"-" json:"-"`
 	// CurrentMDNSName is the mDNS name that may identify the host now (see
 	// HostProducts.MDNSName). MDNSName is for display.

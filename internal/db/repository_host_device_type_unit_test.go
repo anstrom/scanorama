@@ -335,7 +335,7 @@ func TestBuildHostFilters_DeviceType(t *testing.T) {
 func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confidence any) {
 	now := time.Now().UTC()
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN latest_host_scan_timing timing`).
-		WithArgs(id).
+		WithArgs(id, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(getHostColumns).AddRow(
 			id, "10.0.0.9", nil, nil, nil,
 			nil, nil, nil, nil,
