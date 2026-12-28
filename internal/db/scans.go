@@ -279,6 +279,26 @@ func (r *PortScanRepository) OpenPorts(ctx context.Context, hostID uuid.UUID) ([
 	return ports, nil
 }
 
+// CollectedUDPPorts returns UDP endpoints with a plugin reply at the host's
+// current address. These still need closure records if a plugin is disabled
+// or nmap has never reported the port as open.
+func (r *PortScanRepository) CollectedUDPPorts(ctx context.Context, hostID uuid.UUID) ([]int, error) {
+	const query = `SELECT DISTINCT o.port FROM identity_observations o
+		JOIN hosts h ON h.id = o.host_id AND h.ip_address = o.address AND NOT h.ip_vacated
+		WHERE o.host_id = $1 AND o.transport = 'udp' AND o.port > 0 AND o.state = 'collected'
+		AND NOT EXISTS (SELECT 1 FROM identity_observations retired
+			WHERE retired.host_id = o.host_id AND retired.address = o.address
+			AND retired.state = 'retired' AND retired.observed_at >= o.observed_at)
+		AND NOT EXISTS (SELECT 1 FROM identity_port_closures c
+			WHERE c.host_id = o.host_id AND c.address = o.address AND c.transport = o.transport
+			AND c.port = o.port AND c.observed_at >= o.observed_at)`
+	var ports []int
+	if err := r.db.SelectContext(ctx, &ports, query, hostID); err != nil {
+		return nil, sanitizeDBError("get collected UDP ports", err)
+	}
+	return ports, nil
+}
+
 // GetByHost retrieves all port scans for a host.
 func (r *PortScanRepository) GetByHost(ctx context.Context, hostID uuid.UUID) ([]*PortScan, error) {
 	var scans []*PortScan
