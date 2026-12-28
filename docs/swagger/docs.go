@@ -15423,16 +15423,17 @@ const docTemplate = `{
             ],
             "properties": {
                 "detection_source": {
-                    "description": "DetectionSource identifies the observed name used to infer a brand or model.",
+                    "description": "DetectionSource identifies the observation used to infer a brand or model.",
                     "type": "string",
                     "enum": [
                         "mdns",
                         "ptr",
-                        "cert"
+                        "cert",
+                        "ubiquiti"
                     ]
                 },
                 "hardware_product_id": {
-                    "description": "HardwareProductID references the descriptive hardware catalog for a name match.",
+                    "description": "HardwareProductID references the descriptive hardware catalog for a detected model.",
                     "type": "string"
                 },
                 "kind": {

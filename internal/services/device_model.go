@@ -11,6 +11,7 @@ import (
 type DeviceHints struct {
 	DeviceType  string
 	MDNSModel   string
+	UniFiBoard  string
 	ConfirmedID string
 	Vendor      string
 }
@@ -27,8 +28,11 @@ func (in *IdentityInputs) DetectDevice(
 	catalog *identity.DeviceRecognition, hints DeviceHints,
 ) (identity.ModelMatch, Source) {
 	evidence := deviceEvidence{brandID: hints.ConfirmedID}
-	if hints.MDNSModel != "" {
-		evidence.addModels(catalog.ModelCandidates(hints.MDNSModel), SourceMDNS)
+	if board, ok := catalog.UniFiBoard(hints.UniFiBoard); ok {
+		evidence.addModels([]identity.ModelMatch{board}, "ubiquiti")
+	}
+	if hints.MDNSModel != "" && !evidence.addModels(catalog.ModelCandidates(hints.MDNSModel), SourceMDNS) {
+		return identity.ModelMatch{}, ""
 	}
 	for _, from := range []Source{SourceMDNS, SourcePTR, SourceCert} {
 		for _, candidate := range candidatesFrom(*in, from) {

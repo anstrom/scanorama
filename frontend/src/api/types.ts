@@ -4620,11 +4620,11 @@ export interface components {
         };
         "handlers.HostProductSummary": {
             /**
-             * @description DetectionSource identifies the observed name used to infer a brand or model.
+             * @description DetectionSource identifies the observation used to infer a brand or model.
              * @enum {string}
              */
-            detection_source?: "mdns" | "ptr" | "cert";
-            /** @description HardwareProductID references the descriptive hardware catalog for a name match. */
+            detection_source?: "mdns" | "ptr" | "cert" | "ubiquiti";
+            /** @description HardwareProductID references the descriptive hardware catalog for a detected model. */
             hardware_product_id?: string;
             /** @enum {string} */
             kind: "device" | "hardware" | "os" | "software";

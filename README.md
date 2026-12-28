@@ -50,6 +50,11 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
 ### Host Inventory
 - **Host enrichment** — embedded IEEE OUI vendor lookup, banner grabbing, HTTP titles, TLS
   certificate inspection with expiry warnings, DNS, mDNS, and SNMP interface data
+- **Ubiquiti discovery** — when a local scan finds UDP 10001 open or open|filtered on a live
+  IPv4 host, Scanorama sends one unicast discovery request. The port banner holds the reported
+  interface MAC, name, platform, board, firmware and uptime when available. The UniFi Protect
+  bridge reports its own firmware. A matching platform, chipset and board can suggest a U6-LR
+  in the Products column. Confirm or override the suggestion in host details.
 - **Automatic classification** — rule-based device-type classifier (hypervisor, switch, router,
   NAS, server, camera, printer, IoT, etc.) with confidence scores and manual overrides
 - **Product recognition** — see which stored observations identify a product or a shared

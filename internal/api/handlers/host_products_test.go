@@ -191,3 +191,38 @@ provenance: Synthetic
 	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "USW-Flex-2"}}}
 	assert.Empty(t, detectHardware(preview.Catalog(), &in, services.DeviceHints{}))
 }
+
+func TestUniFiBoardHint(t *testing.T) {
+	c, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	host := &db.Host{ID: uuid.New()}
+	page := hostProductPage{
+		items:   make(map[uuid.UUID]db.HostProducts),
+		catalog: func() *products.Catalog { return c },
+	}
+	const board = "UFP-UAP-B.MT7622_SOC.a620"
+	detected := func(item db.HostProducts, in services.IdentityInputs) []HostProductSummary {
+		page.items[host.ID] = item
+		return page.forHost(host, &in)
+	}
+	item := db.HostProducts{UniFiBoard: board}
+	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "Office"}}}
+	got := detected(item, in)
+	require.Len(t, got, 1)
+	assert.Equal(t, HostProductSummary{
+		ProductID: "ubiquiti", HardwareProductID: "ubiquiti-u6-lr", Manufacturer: "Ubiquiti",
+		Kind: "device", Name: "Ubiquiti", Model: "U6-LR", DetectionSource: "ubiquiti",
+	}, got[0])
+	assert.Empty(t, detected(db.HostProducts{UniFiBoard: "UFP-UAP-B.MT7622_SOC.ffff"}, in))
+	assert.Empty(t, detected(db.HostProducts{UniFiBoard: board, Declined: true}, in))
+	assert.Empty(t, detected(item, services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "UDM-Pro"}}}))
+	other := "USW-Flex"
+	host.MDNSModel = &other
+	assert.Empty(t, detected(item, in))
+	host.MDNSModel = nil
+	item.ConfirmedID, item.Model = "ubiquiti", "Custom"
+	got = detected(item, in)
+	require.Len(t, got, 1)
+	assert.Equal(t, "Custom", got[0].Model)
+	assert.Empty(t, got[0].DetectionSource)
+}

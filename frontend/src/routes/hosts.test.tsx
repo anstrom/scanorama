@@ -584,6 +584,7 @@ describe("HostsPage", () => {
     ["mdns", "mDNS", "devialet", "Devialet", "Phantom 108 dB"],
     ["ptr", "PTR", "devialet", "Devialet", "Phantom 108 dB"],
     ["cert", "TLS certificate", "ubiquiti", "Ubiquiti", "USW-Flex"],
+    ["ubiquiti", "Ubiquiti discovery", "ubiquiti", "Ubiquiti", "U6-LR"],
     ["ptr", "PTR", "hp-printers", "HP", undefined],
   ] as const)("shows the %s detection source in the Products column", (source, label, id, name, model) => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{

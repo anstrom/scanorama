@@ -2177,16 +2177,17 @@ definitions:
   handlers.HostProductSummary:
     properties:
       detection_source:
-        description: DetectionSource identifies the observed name used to infer a
-          brand or model.
+        description: DetectionSource identifies the observation used to infer a brand
+          or model.
         enum:
         - mdns
         - ptr
         - cert
+        - ubiquiti
         type: string
       hardware_product_id:
         description: HardwareProductID references the descriptive hardware catalog
-          for a name match.
+          for a detected model.
         type: string
       kind:
         enum:

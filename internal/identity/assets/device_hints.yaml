@@ -24,6 +24,9 @@ devices:
     model_hints:
       - {label: USW-Flex, product: ubiquiti-usw-flex}
       - {label: UDM-Pro, product: ubiquiti-udm-pro}
+      # A U6-LR boot log reports MT7622 board a620. Treat this as a suggestion.
+      # https://community.ui.com/questions/U6-LR-Dead-after-Firmware-Update-Uboot-not-responding-to-Keyboard/5034e308-abe7-448b-8967-7710d5a57516
+      - {label: U6-LR, product: ubiquiti-u6-lr, unifi_board: UFP-UAP-B.MT7622_SOC.a620}
   - device_id: wiim-pro
     brand: WiiM
     model_hints:

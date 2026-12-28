@@ -19,10 +19,10 @@ type HostProductSummary struct {
 	Name         string `json:"name" validate:"required"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 	Model        string `json:"model,omitempty"`
-	// HardwareProductID references the descriptive hardware catalog for a name match.
+	// HardwareProductID references the descriptive hardware catalog for a detected model.
 	HardwareProductID string `json:"hardware_product_id,omitempty"`
-	// DetectionSource identifies the observed name used to infer a brand or model.
-	DetectionSource string `json:"detection_source,omitempty" enums:"mdns,ptr,cert"`
+	// DetectionSource identifies the observation used to infer a brand or model.
+	DetectionSource string `json:"detection_source,omitempty" enums:"mdns,ptr,cert,ubiquiti"`
 }
 
 type hostProductReader interface {
@@ -85,7 +85,7 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 	out := make([]HostProductSummary, 0, len(item.Current)+1)
 	device := page.device(item, inputs, services.DeviceHints{
 		DeviceType: stringValue(host.DeviceType), Vendor: stringValue(host.Vendor),
-		MDNSModel: stringValue(host.MDNSModel), ConfirmedID: item.ConfirmedID,
+		MDNSModel: stringValue(host.MDNSModel), ConfirmedID: item.ConfirmedID, UniFiBoard: item.UniFiBoard,
 	})
 	if device.ProductID != "" {
 		out = append(out, device)

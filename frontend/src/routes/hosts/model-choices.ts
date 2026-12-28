@@ -9,6 +9,7 @@ export type DeviceChoice = { id: string; name: string; model?: string; detection
 export function detectionSourceLabel(source: DetectionSource): string | undefined {
   if (source === "mdns") return "Detected from mDNS";
   if (source === "ptr") return "Detected from PTR";
+  if (source === "ubiquiti") return "Detected from Ubiquiti discovery";
   if (source === "cert") return "Detected from TLS certificate";
 }
 

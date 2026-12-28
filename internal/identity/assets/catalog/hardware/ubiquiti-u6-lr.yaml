@@ -1,0 +1,7 @@
+kind: hardware
+id: ubiquiti-u6-lr
+name: UniFi U6 Long-Range
+vendor: Ubiquiti
+model: U6-LR
+source:
+  provider: scanorama

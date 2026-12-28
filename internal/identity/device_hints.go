@@ -24,8 +24,9 @@ type deviceRule struct {
 	DeviceID   string `yaml:"device_id"`
 	Brand      string `yaml:"brand"`
 	ModelHints []struct {
-		Label   string `yaml:"label"`
-		Product string `yaml:"product"`
+		Label      string `yaml:"label"`
+		UniFiBoard string `yaml:"unifi_board"`
+		Product    string `yaml:"product"`
 	} `yaml:"model_hints"`
 	BrandHints []struct {
 		Product    string `yaml:"product"`
@@ -44,6 +45,7 @@ type brandHint struct {
 type DeviceRecognition struct {
 	readFile func(string) ([]byte, error)
 	models   map[string][]ModelMatch
+	boards   map[string]ModelMatch
 	brands   map[string][]brandHint
 	targets  map[ModelMatch]string
 	lookup   map[string]func() (Hardware, error)
@@ -81,6 +83,7 @@ func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*Dev
 	}
 	r := &DeviceRecognition{
 		readFile: read, lookup: make(map[string]func() (Hardware, error)),
+		boards: make(map[string]ModelMatch),
 		models: make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
 		targets: make(map[ModelMatch]string), choices: make(map[string][]string), vendors: make(map[string]string),
 	}
@@ -109,6 +112,12 @@ func (r *DeviceRecognition) addRule(rule deviceRule) error {
 		}
 		r.choices[id] = append(r.choices[id], hint.Label)
 		r.indexModel(match, rule.Brand)
+		if hint.UniFiBoard != "" {
+			if _, exists := r.boards[hint.UniFiBoard]; exists || id != "ubiquiti" {
+				return fmt.Errorf("duplicate or misplaced UniFi board %q", hint.UniFiBoard)
+			}
+			r.boards[hint.UniFiBoard] = match
+		}
 	}
 	for _, hint := range rule.BrandHints {
 		if err := r.bind(ModelMatch{DeviceID: id}, hint.Product); err != nil {
@@ -199,4 +208,10 @@ func (r *DeviceRecognition) MatchBrandName(deviceType, name string) string {
 		id = hint.deviceID
 	}
 	return id
+}
+
+// UniFiBoard matches the exact discovery platform, chipset and board identifier.
+func (r *DeviceRecognition) UniFiBoard(key string) (ModelMatch, bool) {
+	match, ok := r.boards[key]
+	return match, ok
 }
