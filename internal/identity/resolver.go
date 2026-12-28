@@ -107,7 +107,8 @@ type Report struct {
 }
 
 // PortState is when a port was last found open and closed. The zero time means
-// never. Reports from a port count as finding it open without being listed here.
+// never. Reports from a port count as finding it open without being listed here,
+// except those about a virtual host, which is no listener.
 type PortState struct {
 	Endpoint
 	Period             int64 // of the address
@@ -235,7 +236,7 @@ func (v *view) addReports(reports []Report) {
 		if !report.Strength.known() || !v.current(report.Endpoint, report.Period) || report.ObservedAt.After(v.at) {
 			continue
 		}
-		if report.Port != 0 {
+		if report.Port != 0 && report.VirtualHost == "" {
 			v.addPort(PortState{Endpoint: report.Endpoint, OpenedAt: report.ObservedAt})
 		}
 		current = append(current, &report)

@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -366,6 +367,28 @@ func TestLaterPortStatesDoNotCount(t *testing.T) {
 	in.Ports = []PortState{{Endpoint: report.Endpoint, Period: testPeriod, ClosedAt: resolvedAt.Add(time.Hour)}}
 	assert.Len(t, r.Resolve(in, resolvedAt).Identity.Software, 1)
 	assert.Empty(t, r.Resolve(in, resolvedAt.Add(time.Hour)).Identity.Software)
+}
+
+// A virtual host is no listener: what an import says about one does not open the port.
+func TestVirtualHostReportOpensNoListener(t *testing.T) {
+	r, _ := testResolver(t)
+	report := softwareReport(testNginx, "import", Release{})
+	choice := OperatorDecision{ID: "d1", Action: ActionSelect, Kind: productcatalog.Software,
+		Scope: EndpointScope(report.Endpoint), Target: Target{ProductID: "plex"},
+		DecidedAt: resolvedAt.Add(-3 * time.Hour)}
+	for host, want := range map[string]DecisionState{"": DecisionLive, "www.example.test": DecisionInactive} {
+		later := report
+		later.VirtualHost = host
+		in := testInput(later)
+		in.Decisions = []OperatorDecision{choice}
+		closed := resolvedAt.Add(-2 * time.Hour)
+		in.Ports = []PortState{{Endpoint: report.Endpoint, Period: testPeriod, ClosedAt: closed}}
+		got := r.Resolve(in, resolvedAt)
+		assert.Equal(t, want, got.States["d1"], host)
+		assert.True(t, slices.ContainsFunc(got.Identity.Software, func(a SoftwareAnswer) bool {
+			return *a.ProductID == testNginx && a.Scope.VirtualHost == host
+		}), "the report itself counts")
+	}
 }
 
 // The brand behind a company is the last guess. It neither renews a choice nor stands
