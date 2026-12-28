@@ -145,5 +145,5 @@ func Validate(entries []Product) error {
 	if err := checkReferences(entries, byID); err != nil {
 		return err
 	}
-	return checkAliases(entries, byID)
+	return checkNames(entries)
 }
