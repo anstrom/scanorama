@@ -18,20 +18,27 @@ type HostOSRequest struct {
 	// "Mac OS X" are accepted and normalized.
 	Family string `json:"family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
 	// Name is the full OS name, e.g. "Apple tvOS".
-	Name string `json:"name,omitempty" maxLength:"255"`
+	Name string `json:"name,omitempty" maxLength:"120"`
 	// Version is the OS version, e.g. "17.4".
 	Version string `json:"version,omitempty" maxLength:"100"`
 	// Confirm marks the detected OS as confirmed by the user. Send the
 	// family, name and version the user saw (os_family, os_name and
-	// os_version_detail); a 409 means a scan has changed them since. Not
+	// os_version_detail); a 409 means no single current detection matches. Not
 	// with automatic or a reason.
 	Confirm bool `json:"confirm,omitempty"`
-	// Automatic clears a manual or confirmed OS; the last detected values
-	// come back.
+	// Automatic clears a manual or confirmed OS and restores the eligible
+	// detection, if any.
 	Automatic bool `json:"automatic,omitempty"`
 	// Reason says why the OS was chosen; it is kept with the manual OS and
 	// returned as os_reason. Not with automatic.
 	Reason string `json:"reason,omitempty" maxLength:"500"`
+}
+
+func validateOSName(name string) error {
+	if utf8.RuneCountInString(name) > maxOSNameLength {
+		return fmt.Errorf("OS name must be at most %d characters", maxOSNameLength)
+	}
+	return nil
 }
 
 // toManualOS validates the request and returns the manual OS it sets, or
@@ -47,14 +54,15 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 	if family == "" {
 		return nil, fmt.Errorf(`family is required (or send {"automatic": true})`)
 	}
+	req.Name = strings.TrimSpace(req.Name)
+	if err := validateOSName(req.Name); err != nil {
+		return nil, err
+	}
 	if req.Confirm {
 		if req.Reason != "" {
 			return nil, fmt.Errorf("confirm takes no reason")
 		}
 		return nil, nil
-	}
-	if utf8.RuneCountInString(req.Name) > maxOSNameLength {
-		return nil, fmt.Errorf("name too long (max %d characters)", maxOSNameLength)
 	}
 	if utf8.RuneCountInString(req.Version) > maxOSVersionLength {
 		return nil, fmt.Errorf("version too long (max %d characters)", maxOSVersionLength)
@@ -72,8 +80,8 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 //	@Description	Set the OS family, name and version by hand. Scans keep a manual OS (they still record
 //	@Description	nmap's match in os_details), and the device type classifier trusts it. Send
 //	@Description	"confirm": true with the detected family, name and version to confirm them instead: scans
-//	@Description	keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the last
-//	@Description	detected OS. The device type is reclassified.
+//	@Description	keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the
+//	@Description	current eligible detection, if any. The device type is reclassified.
 //	@Tags	Hosts
 //	@Accept	json
 //	@Produce	json
@@ -128,7 +136,7 @@ type BulkHostOSRequest struct {
 	AllMatching bool `json:"all_matching,omitempty"`
 	// Family, Name, Version and Automatic are as in PUT /hosts/{id}/os.
 	Family    string `json:"family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
-	Name      string `json:"name,omitempty" maxLength:"255"`
+	Name      string `json:"name,omitempty" maxLength:"120"`
 	Version   string `json:"version,omitempty" maxLength:"100"`
 	Automatic bool   `json:"automatic,omitempty"`
 	// Reason is as in PUT /hosts/{id}/os: kept with the manual OS of every

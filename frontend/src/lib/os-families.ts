@@ -21,5 +21,5 @@ export function isOSFamily(value: string | null | undefined): value is OSFamily 
 }
 
 /** The longest manual OS name and version the API accepts. */
-export const MAX_OS_NAME = 255;
+export const MAX_OS_NAME = 120;
 export const MAX_OS_VERSION = 100;

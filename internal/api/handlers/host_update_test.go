@@ -164,7 +164,7 @@ func TestHostHandler_UpdateHost_OmittedHostnameIsUnchanged(t *testing.T) {
 }
 
 func TestHostHandler_UpdateHost_TrimsOS(t *testing.T) {
-	longest := strings.Repeat("a", maxOSInfoLength)
+	longest := strings.Repeat("a", maxOSNameLength)
 	tests := []struct {
 		name         string
 		body         string

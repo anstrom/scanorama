@@ -323,21 +323,39 @@ func TestHostHandler_BulkSetHostOS_AllMatching(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
-// The manual name may be as long as the os_name column, so a detected name
-// can be edited and saved (#1657).
-func TestHostHandler_SetHostOS_NameAsLongAsTheColumn(t *testing.T) {
-	h, store, ctrl := newHostHandlerWithMock(t)
-	defer ctrl.Finish()
-	hostID := uuid.New()
-	name := strings.Repeat("ø", 255)
-	store.EXPECT().SetOS(gomock.Any(), hostID, &db.ManualOS{Family: "Linux", Name: name}).
-		Return(&db.Host{ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.44")}, OSName: &name}, nil)
-
-	w := httptest.NewRecorder()
-	h.SetHostOS(w, hostOSRequest(hostID.String(), `{"family":"Linux","name":"`+name+`"}`))
-
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var raw map[string]any
-	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
-	assert.Equal(t, name, raw["os_name"])
+func TestHostHandler_OSNameLimit(t *testing.T) {
+	for _, mode := range []string{"manual", "confirm", "bulk"} {
+		t.Run(mode, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			id := uuid.New()
+			name := strings.Repeat("ø", 120)
+			host := &db.Host{ID: id, IPAddress: db.IPAddr{IP: net.ParseIP("192.0.2.44")}}
+			os := &db.ManualOS{Family: "Linux", Name: name}
+			switch mode {
+			case "manual":
+				store.EXPECT().SetOS(gomock.Any(), id, os).Return(host, nil)
+			case "confirm":
+				store.EXPECT().ConfirmOS(gomock.Any(), id, db.SeenOS{Family: "Linux", Name: name}).Return(host, nil)
+			case "bulk":
+				store.EXPECT().BulkSetOS(gomock.Any(), []uuid.UUID{id}, os).Return(int64(1), nil)
+			}
+			send := func(label string) *httptest.ResponseRecorder {
+				w := httptest.NewRecorder()
+				if mode == "bulk" {
+					h.BulkSetHostOS(w, bulkOSRequest(fmt.Sprintf(
+						`{"host_ids":[%q],"family":"Linux","name":" %s "}`, id, label)))
+				} else {
+					h.SetHostOS(w, hostOSRequest(id.String(), fmt.Sprintf(
+						`{"family":"Linux","name":" %s ","confirm":%t}`, label, mode == "confirm")))
+				}
+				return w
+			}
+			w := send(name)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			w = send(name + "ø")
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "OS name must be at most 120 characters")
+		})
+	}
 }

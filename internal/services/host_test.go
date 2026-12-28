@@ -1063,8 +1063,25 @@ func TestHostService_CreateHost_ValidatesOSFamily(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "macOS", got.OSFamily)
 
-	_, err = svc.CreateHost(context.Background(), db.CreateHostInput{IPAddress: "10.0.0.5", OSFamily: "Plan 9"})
-	assert.True(t, errors.IsCode(err, errors.CodeValidation))
+	_, err = svc.CreateHost(context.Background(), db.CreateHostInput{
+		IPAddress: "10.0.0.5", OSFamily: " freebsd ", OSName: " FreeBSD ", OSVersion: " 14 "})
+	require.NoError(t, err)
+	assert.Equal(t, db.CreateHostInput{
+		IPAddress: "10.0.0.5", OSFamily: "BSD", OSName: "FreeBSD", OSVersion: "14"}, got)
+
+	for name, in := range map[string]db.CreateHostInput{
+		"unknown family":           {OSFamily: "Plan 9"},
+		"name without a family":    {OSName: "Debian"},
+		"version without a family": {OSVersion: "12"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in.IPAddress = "10.0.0.5"
+			got = db.CreateHostInput{}
+			_, err := svc.CreateHost(context.Background(), in)
+			assert.True(t, errors.IsCode(err, errors.CodeValidation))
+			assert.Empty(t, got, "nothing is stored")
+		})
+	}
 }
 
 func TestHostService_ListHostIDs(t *testing.T) {
@@ -1092,6 +1109,14 @@ func TestHostService_ConfirmOS(t *testing.T) {
 	host, err := NewHostService(repo, slog.Default()).ConfirmOS(context.Background(), id, seen)
 	require.NoError(t, err)
 	assert.Same(t, want, host)
+
+	_, err = NewHostService(repo, slog.Default()).ConfirmOS(context.Background(), id,
+		db.SeenOS{Family: " linux ", Name: " Linux 5.4 ", Version: " 5.4 "})
+	require.NoError(t, err)
+
+	_, err = NewHostService(&mockHostRepo{}, slog.Default()).ConfirmOS(context.Background(), id,
+		db.SeenOS{Family: "Plan 9", Name: "Plan 9"})
+	assert.True(t, errors.IsCode(err, errors.CodeValidation))
 }
 
 func TestHostService_ConfirmDeviceType(t *testing.T) {

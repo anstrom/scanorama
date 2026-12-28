@@ -73,7 +73,7 @@ describe("OSEditor", () => {
   });
 
   it.each([
-    ["Name", 255],
+    ["Name", 120],
     ["Version", 100],
   ])("blocks saving a %s over %i characters and keeps what was typed", async (label, max) => {
     setup();
@@ -322,7 +322,7 @@ describe("OSEditor with a draft over its limit and the global shortcuts", () => 
 
   // Saving is blocked, so the text is still unsaved and must not be lost.
   it.each([
-    ["Name", 255],
+    ["Name", 120],
     ["Version", 100],
   ])("keeps the draft and holds the shortcuts back (%s over %i)", async (label, max) => {
     const mutateAsync = setup();

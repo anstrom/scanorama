@@ -1262,16 +1262,16 @@ func TestHostHandler_ValidateHostRequest_NewBranches(t *testing.T) {
 			name: "OSVersion field too long",
 			request: &HostRequest{
 				IP:        "192.168.1.1",
-				OSVersion: strings.Repeat("b", maxOSVersionLength+1),
+				OSVersion: strings.Repeat("b", maxOSNameLength+1),
 			},
 			expectError: true,
-			errorMsg:    "OS version field too long",
+			errorMsg:    "OS name must be at most 120 characters",
 		},
 		{
 			name: "OSVersion field at max length is valid",
 			request: &HostRequest{
 				IP:        "192.168.1.1",
-				OSVersion: strings.Repeat("b", maxOSVersionLength),
+				OSVersion: strings.Repeat("b", maxOSNameLength),
 			},
 			expectError: false,
 		},
@@ -1428,7 +1428,7 @@ func TestHostHandler_CreateHost_TrimsHostname(t *testing.T) {
 }
 
 func TestHostHandler_CreateHost_TrimsOS(t *testing.T) {
-	longest := strings.Repeat("a", maxOSVersionLength)
+	longest := strings.Repeat("a", maxOSNameLength)
 	tests := []struct {
 		name         string
 		fields       string
