@@ -16,16 +16,35 @@ ID, observed address and port, plugin ID, receive time and reviewed parser
 references. A decoder can only emit declared capabilities. An invalid value
 rejects the whole reply. The combined text limit is 4096 bytes.
 
-A writer must recheck address ownership and MAC conflicts atomically with
-the write. It returns true only for committed changes and must keep errors
-safe to log. A timeout or rejected reply cannot renew earlier evidence.
-After the initial score calculation and all collectors finish, Scanorama
-refreshes knowledge and device type for changed hosts before running the
-Smart Scan hook. Recognition and operator choices remain separate.
+The [inventory writer](../internal/db/plugin_observations.go) records each
+reply in `identity_observations` with state `collected`. The row retains
+the scan network ID if that network contains the address at collection.
+Later network deletion leaves that provenance intact.
+A host assertion has port zero and an empty transport. A UDP observation
+belongs to a single listener. These records are separate from service
+banners, product claims and operator decisions.
 
-The current implementation exercises this contract with test writers.
-Persistent history, expiration and invalidation are tracked in
-[#2134](https://github.com/anstrom/scanorama/issues/2134).
+Immediately before each exchange, the runner captures an ownership snapshot.
+The writer locks the host and rejects a reply if the address changed hands
+since that snapshot, even if the original owner has it again. An unresolved
+MAC conflict also blocks a write, except on a floating address. The scan's
+MAC alone cannot vouch for a subsequent reply.
+
+`CurrentPluginObservations` reads a batch of hosts in one database query.
+It selects the newest complete reply per host, address, source and
+endpoint within the inventory observation window (30 days by default).
+Retiring an address invalidates earlier observations there. A listener
+closure invalidates earlier replies on that transport and port, including
+those collected after an `open|filtered` result. Summarized closures cover
+registered ports and previously collected endpoints. An explicit result
+takes precedence. A later valid reply can establish new evidence.
+
+A late reply can remain in history without becoming current. Timeouts,
+missing coverage, filtered ports, unrelated banner updates and offline
+recognition never renew prior evidence. The writer reports only committed
+changes to current evidence. After the initial score calculation and all
+collectors finish, Scanorama refreshes knowledge and device type for changed
+hosts before running the Smart Scan hook.
 
 ## Choose a device model
 

@@ -2,6 +2,7 @@ package scanning
 
 import (
 	"net"
+	"net/netip"
 	"testing"
 
 	"github.com/Ullaakut/nmap/v3"
@@ -95,4 +96,17 @@ func TestPluginHosts(t *testing.T) {
 <address addr="192.0.2.7" addrtype="ipv4"/><hostnames><hostname name="device.local" type="user"/></hostnames></host>`))
 	assert.Equal(t, "device", obs.Hostname)
 	assert.Len(t, get(), 1)
+}
+
+func TestValidateProbeNetworks(t *testing.T) {
+	id := uuid.New()
+	_, cidr, err := net.ParseCIDR("192.0.2.0/24")
+	require.NoError(t, err)
+	hosts := []probe.Host{
+		{Address: netip.MustParseAddr("192.0.2.1"), NetworkID: id},
+		{Address: netip.MustParseAddr("198.51.100.1"), NetworkID: id},
+	}
+	validateProbeNetworks(hosts, []*db.Network{{ID: id, CIDR: db.NetworkAddr{IPNet: *cidr}}})
+	assert.Equal(t, id, hosts[0].NetworkID)
+	assert.Equal(t, uuid.Nil, hosts[1].NetworkID)
 }

@@ -322,6 +322,9 @@ type Host struct {
 	Ports []Port
 	// folded holds the ports nmap summarized instead of listing in Ports.
 	folded []foldedPorts
+	// pluginPorts marks UDP endpoints whose summarized closures matter
+	// even before the first plugin observation has been written.
+	pluginPorts []uint16
 	// OSName is the detected operating system name, if available
 	OSName string
 	// OSFamily is the normalized operating system family, one of the

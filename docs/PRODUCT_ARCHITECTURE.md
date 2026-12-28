@@ -121,9 +121,8 @@ collectors still run independently. A catalog edit cannot start a probe.
    application startup and share it through `scanning.ScanConfig.Probes`
    across local scans. Registration order determines priority when the
    attempt budget runs out. Invalid or duplicate registrations fail startup.
-   The production writer and startup wiring are follow-up work in
-   [#2134](https://github.com/anstrom/scanorama/issues/2134) and
-   [#2136](https://github.com/anstrom/scanorama/issues/2136).
+   Use `db.NewIdentityRepository(database)` as the writer. Production registration
+   comes with the first plugin in [#2136](https://github.com/anstrom/scanorama/issues/2136).
 4. Exercise the decoder with saved synthetic replies and malformed input.
    See [the two-plugin loopback tests](../internal/enrichment/probe/engine_test.go)
    for a fake writer, timeouts, concurrent scans and failure isolation.

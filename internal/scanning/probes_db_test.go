@@ -25,10 +25,16 @@ type probeRecorder struct {
 	requests   atomic.Int32
 	beforeSend func()
 	writes     atomic.Int32
+	last       atomic.Pointer[probe.Observation]
+	store      probe.Writer
 }
 
-func (r *probeRecorder) WriteObservation(_ context.Context, _ probe.Observation) (bool, error) {
+func (r *probeRecorder) WriteObservation(ctx context.Context, o probe.Observation) (bool, error) {
+	r.last.Store(&o)
 	r.writes.Add(1)
+	if r.store != nil {
+		return r.store.WriteObservation(ctx, o)
+	}
 	return true, nil
 }
 
@@ -91,16 +97,29 @@ func TestPluginImportAndLocalPolicy(t *testing.T) {
 	// import check had a reachable endpoint and an eligible plugin.
 	result, err := ParseReport([]byte(xml))
 	require.NoError(t, err)
+	networkID := uuid.New()
+	_, err = database.ExecContext(ctx, `INSERT INTO networks (id,name,cidr,scan_ports,scan_type,discovery_method)
+		VALUES ($1,'loopback','127.0.0.0/8','22','connect','tcp')`, networkID)
+	require.NoError(t, err)
+	recorder.store = db.NewIdentityRepository(database)
 	result.StartTime = time.Now()
 	follow, err = storeResults(ctx, database, cfg, result, nil)
 	require.NoError(t, err)
 	follow()
 	require.EqualValues(t, 1, recorder.requests.Load())
 	require.EqualValues(t, 1, recorder.writes.Load())
+	saved := recorder.last.Load()
+	require.NotNil(t, saved)
+	assert.Equal(t, networkID, saved.NetworkID)
+	require.NoError(t, db.NewHostRepository(database).CheckScanSnapshot(ctx, saved.Snapshot))
 
 	var id uuid.UUID
 	require.NoError(t, database.QueryRowContext(ctx,
 		`SELECT id FROM hosts WHERE ip_address = '127.0.0.1'`).Scan(&id))
+	current, err := db.NewIdentityRepository(database).CurrentPluginObservations(ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	require.Len(t, current[id], 1)
+	assert.Equal(t, networkID, current[id][0].NetworkID)
 	h, err := db.NewHostRepository(database).GetHost(ctx, id)
 	require.NoError(t, err)
 	stored := []*db.Host{h}

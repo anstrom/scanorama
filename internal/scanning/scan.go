@@ -1055,6 +1055,10 @@ func storeResults(
 	logging.Debug("Storing host results", "host_count", len(result.Hosts))
 	markAnswerTimes(result.Hosts, result.StartTime, time.Now())
 	bindScanOwners(result, config.TargetHostIDs)
+	pluginPorts := config.Probes.UDPPorts()
+	for i := range result.Hosts {
+		result.Hosts[i].pluginPorts = pluginPorts
+	}
 	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
 	err = stderrors.Join(statsErr, err)
 	if scanID == nil && err == nil {
@@ -1066,7 +1070,19 @@ func storeResults(
 		logging.Debug("Successfully stored all scan results")
 	}
 	// Hosts whose results were stored are followed up even after a partial failure.
-	return func() { followStoredResults(database, config, storedHosts, observations) }, err
+	followConfig := *config
+	if config.Probes.Enabled() && config.Source != db.ScanSourceRemote && config.NetworkID == nil {
+		// Ad hoc jobs infer their network while storing the job. Use the
+		// saved scope instead of inferring it again during enrichment.
+		job, lookupErr := jobRepo.GetByID(ctx, jobID)
+		if lookupErr != nil {
+			logging.Warn("skipping plugins without scan scope", "error", lookupErr)
+			followConfig.Probes = nil
+		} else {
+			followConfig.NetworkID = job.NetworkID
+		}
+	}
+	return func() { followStoredResults(database, &followConfig, storedHosts, observations) }, err
 }
 
 // adhocRecordTimeout bounds the write of a failed scan's record: the queue
@@ -1493,36 +1509,70 @@ func portServiceText(value string, limit int) *string {
 	return &value
 }
 
-// foldedPortScans returns a row for each port stored as open that this scan
-// found otherwise but nmap summarized instead of listing. Without it the old
-// row stays the latest one. Summarized ports that were not open get no row: a
-// full TCP scan summarizes tens of thousands.
+// foldedPortScans updates previously open ports and records closures of
+// plugin endpoints without expanding a scan's entire summarized range.
 func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UUID,
 	host *Host) ([]*db.PortScan, error) {
 	if len(host.folded) == 0 {
 		return nil, nil
 	}
-	open, err := db.NewPortScanRepository(database).OpenPorts(ctx, hostID)
+	repo := db.NewPortScanRepository(database)
+	open, err := repo.OpenPorts(ctx, hostID)
 	if err != nil {
 		return nil, err
 	}
-	portScans := []*db.PortScan{}
-	for _, port := range open {
-		state, found := foldedState(host.folded, port.Protocol, port.Port)
-		if !found || state == portStateOpen || state == portStateUnknown {
-			continue
+	// Explicit results take precedence, and a port can be both open and
+	// observed by one or more plugins. Store only one row per endpoint.
+	seen := make(map[db.OpenPort]bool, len(host.Ports))
+	for _, p := range host.Ports {
+		seen[db.OpenPort{Port: int(p.Number), Protocol: p.Protocol}] = true
+	}
+	var scans []*db.PortScan
+	record := func(port db.OpenPort, closedOnly bool) {
+		if seen[port] {
+			return
 		}
-		portScans = append(portScans, &db.PortScan{
-			ID:             uuid.New(),
-			JobID:          jobID,
-			HostID:         hostID,
-			Port:           port.Port,
-			Protocol:       port.Protocol,
-			State:          state,
-			ScanDurationMs: host.ScanDurationMs,
+		seen[port] = true
+		state, found := foldedState(host.folded, port.Protocol, port.Port)
+		if !found || state == portStateOpen || state == portStateUnknown || (closedOnly && state != portStateClosed) {
+			return
+		}
+		scans = append(scans, &db.PortScan{
+			ID: uuid.New(), JobID: jobID, HostID: hostID, Port: port.Port, Protocol: port.Protocol,
+			State: state, ScanDurationMs: host.ScanDurationMs,
 		})
 	}
-	return portScans, nil
+	for _, port := range open {
+		record(port, false)
+	}
+	udpPorts, err := foldedPluginPorts(ctx, repo, hostID, host)
+	if err != nil {
+		return nil, err
+	}
+	for _, port := range udpPorts {
+		record(db.OpenPort{Port: port, Protocol: scanTypeUDP}, true)
+	}
+	return scans, nil
+}
+
+// Include plugins whose first reply could still be in flight, and stored
+// observations from plugins no longer registered. A filtered result alone
+// cannot invalidate a reply.
+func foldedPluginPorts(ctx context.Context, repo *db.PortScanRepository, hostID uuid.UUID, host *Host) ([]int, error) {
+	for _, f := range host.folded {
+		if f.Protocol != scanTypeUDP || f.State != portStateClosed {
+			continue
+		}
+		ports, err := repo.CollectedUDPPorts(ctx, hostID)
+		if err != nil {
+			return nil, err
+		}
+		for _, port := range host.pluginPorts {
+			ports = append(ports, int(port))
+		}
+		return ports, nil
+	}
+	return nil, nil
 }
 
 // persistOSData stores the OS a scan detected on the host it read as dbHost.

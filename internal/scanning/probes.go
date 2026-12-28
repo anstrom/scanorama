@@ -38,7 +38,7 @@ func runPluginEnrichment(ctx context.Context, database *db.DB, cfg *ScanConfig,
 	if len(hosts) == 0 {
 		return nil
 	}
-	prefixes, err := probePrefixes(ctx, networks, cfg.Targets)
+	prefixes, err := probePrefixes(ctx, networks, cfg.Targets, hosts)
 	if err != nil {
 		logging.Warn("skipping identification plugins: network boundaries unavailable", "error", err)
 		return nil
@@ -152,11 +152,13 @@ func probeState(state string, openOrFiltered bool) probe.State {
 	return probe.Ineligible
 }
 
-func probePrefixes(ctx context.Context, networks *db.NetworkRepository, targets []string) ([]netip.Prefix, error) {
+func probePrefixes(ctx context.Context, networks *db.NetworkRepository,
+	targets []string, hosts []probe.Host) ([]netip.Prefix, error) {
 	registered, err := networks.ListNetworks(ctx, db.NetworkFilters{})
 	if err != nil {
 		return nil, err
 	}
+	validateProbeNetworks(hosts, registered)
 	local, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil, err
@@ -177,4 +179,19 @@ func probePrefixes(ctx context.Context, networks *db.NetworkRepository, targets 
 		add(strings.TrimSpace(target))
 	}
 	return prefixes, nil
+}
+
+// A multi-target job may inherit the network of its first target.
+// Keep that provenance only for addresses inside the recorded network.
+func validateProbeNetworks(hosts []probe.Host, registered []*db.Network) {
+	byID := make(map[uuid.UUID]*db.Network, len(registered))
+	for _, network := range registered {
+		byID[network.ID] = network
+	}
+	for i := range hosts {
+		h := &hosts[i]
+		if n := byID[h.NetworkID]; n == nil || !n.CIDR.Contains(h.Address.AsSlice()) {
+			h.NetworkID = uuid.Nil
+		}
+	}
 }
