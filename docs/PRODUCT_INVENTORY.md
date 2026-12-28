@@ -93,6 +93,52 @@ The **U6-LR** model suggestion requires platform `UFP-UAP-B`, chipset
 `MT7622_SOC` and board `a620` together. An unknown board leaves the model
 unresolved. Look for **Detected from ubiquiti.discovery** in **Products**.
 
+## Which evidence counts
+
+One rule decides whether a structured reply, service banner, HTTP title or
+header, or certificate can identify a host. Host summaries, device type
+scoring, product matches, local rule previews and the products and versions
+in the service inventory all use it. A value counts when all of these hold:
+
+- It was read within the inventory observation window (30 days by default).
+- It came from the address the host holds now, and the address has not changed
+  hands since, not even to return to the same host.
+- It came from the same device. No MAC conflict is pending, and the host's MAC
+  has not been replaced since. A floating address can change MAC.
+- Its port was not found closed at that address since. This does not apply
+  to replies that describe the whole host, such as mDNS.
+
+A filtered port or a scan that misses the port does not end evidence. Neither
+does retiring another address of the host. Evidence that no longer counts
+stays visible on the host, and its port counts again once it is read again.
+
+One read is one record. Its values share the address, the MAC and the time at
+which the read began, and are stored or refused together. The next read by the
+same source replaces all of them, so a page that no longer has a title loses
+it. The banner grabber and nmap's scripts are separate sources. Only another
+read of the very same certificate, by fingerprint, adds to a stored one.
+
+A read is refused when its address changed hands while it ran. What another
+address or port returns after a redirect is left out, since it says nothing
+about the scanned port. An imported report closes a port at the
+time of the scan, not of the import. A value whose time is missing, or more
+than five minutes in the future, never counts. Neither do banners and
+certificates stored before migration 102 until a scan reads them again.
+
+A name from an old certificate can still be the host's display name while DNS
+resolves it to the host. It no longer suggests a model.
+
+An mDNS model counts as the host's own only from a reviewed service such as
+AirPlay. A shared printer's model stays with its service and does not conflict
+with the host's model. Two different models from reviewed services leave the
+model open, also when they come from a direct lookup of the host.
+
+The rule applies to IPv4 and IPv6 addresses. Only IPv4 hosts have structured
+replies: the UDP collectors, mDNS import and nmap targets do not support IPv6.
+
+A saved device type does not change at the moment its evidence expires. It
+changes the next time Scanorama scores the host, for example after a scan.
+
 ## Certificate evidence
 
 A certificate can provide separate clues about the host name, manufacturer
