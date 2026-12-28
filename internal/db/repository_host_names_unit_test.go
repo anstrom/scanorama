@@ -26,7 +26,7 @@ func TestAttachPTRNames(t *testing.T) {
 				AddRow(h2.ID, "c.example.com").
 				AddRow(uuid.New(), "stray.example.com"))
 
-		require.NoError(t, NewHostRepository(db).attachPTRNames(context.Background(), indexHosts([]*Host{h1, h2, h3})))
+		require.NoError(t, attachPTRNames(context.Background(), db, indexHosts([]*Host{h1, h2, h3})))
 
 		assert.Equal(t, []string{"a.example.com", "b.example.com"}, h1.PTRNames)
 		assert.Equal(t, []string{"c.example.com"}, h2.PTRNames)
@@ -36,7 +36,7 @@ func TestAttachPTRNames(t *testing.T) {
 
 	t.Run("no hosts runs no query", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		require.NoError(t, NewHostRepository(db).attachNames(context.Background(), nil))
+		require.NoError(t, attachNames(context.Background(), db, nil))
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
@@ -44,7 +44,7 @@ func TestAttachPTRNames(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(lookup).WillReturnError(fmt.Errorf("boom"))
 
-		err := NewHostRepository(db).attachPTRNames(context.Background(), indexHosts([]*Host{{ID: uuid.New()}}))
+		err := attachPTRNames(context.Background(), db, indexHosts([]*Host{{ID: uuid.New()}}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "host ptr names lookup")

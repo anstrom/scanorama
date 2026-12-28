@@ -12,8 +12,8 @@ import (
 // resolves to each host (Certificate.DNSNames) and sets them on the hosts,
 // so the host list ranks them like the host detail does without a query per
 // host. A name served on several ports is listed once.
-func (r *HostRepository) attachCertDNSNames(ctx context.Context, hosts hostIndex) error {
-	rows, err := r.db.QueryContext(ctx, `
+func attachCertDNSNames(ctx context.Context, q rowsQueryer, hosts hostIndex) error {
+	rows, err := q.QueryContext(ctx, `
 		SELECT c.host_id, n.name
 		FROM certificates c
 		CROSS JOIN LATERAL unnest(c.dns_names) WITH ORDINALITY AS n(name, ord)

@@ -949,7 +949,7 @@ func (r *HostRepository) ListHosts(
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := r.attachNames(ctx, hosts); err != nil {
+	if err := attachNames(ctx, r.db, hosts); err != nil {
 		return nil, 0, err
 	}
 

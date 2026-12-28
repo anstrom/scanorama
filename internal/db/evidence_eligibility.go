@@ -177,9 +177,8 @@ type HostEvidence struct {
 func (r *HostRepository) HostEvidence(
 	ctx context.Context, ids []uuid.UUID, at time.Time,
 ) (map[uuid.UUID]*HostEvidence, error) {
-	out := make(map[uuid.UUID]*HostEvidence, len(ids))
 	if len(ids) == 0 {
-		return out, nil
+		return make(map[uuid.UUID]*HostEvidence), nil
 	}
 	window := r.db.evidenceWindow(at)
 	tx, err := r.db.beginSnapshot(ctx)
@@ -187,14 +186,21 @@ func (r *HostRepository) HostEvidence(
 		return nil, sanitizeDBError("begin host evidence read", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	signals, err := readDeviceTypeSignals(ctx, tx, ids, window)
+	return readHostEvidence(ctx, tx, ids, window)
+}
+
+func readHostEvidence(
+	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+) (map[uuid.UUID]*HostEvidence, error) {
+	signals, err := readDeviceTypeSignals(ctx, q, ids, window)
 	if err != nil {
 		return nil, err
 	}
+	out := make(map[uuid.UUID]*HostEvidence, len(signals))
 	for id, host := range signals {
 		out[id] = &HostEvidence{HostSignals: *host}
 	}
-	err = readCurrentCertificates(ctx, tx, ids, window, func(id uuid.UUID, _ bool, cert *CurrentCertificate) {
+	err = readCurrentCertificates(ctx, q, ids, window, func(id uuid.UUID, _ bool, cert *CurrentCertificate) {
 		if item := out[id]; item != nil {
 			item.Certificates = append(item.Certificates, cert)
 		}

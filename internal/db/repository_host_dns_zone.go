@@ -28,8 +28,8 @@ func indexHosts(hosts []*Host) hostIndex {
 // give each host (A, AAAA and CNAME records for the address it holds now)
 // and sets them on the hosts, so the host list resolves display names from
 // them without a query per host.
-func (r *HostRepository) attachDNSZoneNames(ctx context.Context, hosts hostIndex) error {
-	rows, err := r.db.QueryContext(ctx, `
+func attachDNSZoneNames(ctx context.Context, q rowsQueryer, hosts hostIndex) error {
+	rows, err := q.QueryContext(ctx, `
 		SELECT h.id, r.fqdn, r.record_type, z.zone_name, r.last_seen
 		FROM `+dnsZoneRecordTables+`
 		WHERE h.id = ANY($1::uuid[])

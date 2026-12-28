@@ -28,7 +28,7 @@ func TestAttachCertDNSNames(t *testing.T) {
 				AddRow(h1.ID, "Web.Example.com"). // the same name on another port
 				AddRow(uuid.New(), "stray.example.com"))
 
-		require.NoError(t, NewHostRepository(db).attachCertDNSNames(context.Background(), indexHosts([]*Host{h1, h2})))
+		require.NoError(t, attachCertDNSNames(context.Background(), db, indexHosts([]*Host{h1, h2})))
 
 		assert.Equal(t, []string{"web.example.com", "www.example.com"}, h1.CertDNSNames)
 		assert.Empty(t, h2.CertDNSNames)
@@ -39,7 +39,7 @@ func TestAttachCertDNSNames(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery("FROM certificates").WillReturnError(fmt.Errorf("boom"))
 
-		err := NewHostRepository(db).attachCertDNSNames(context.Background(), indexHosts([]*Host{{ID: uuid.New()}}))
+		err := attachCertDNSNames(context.Background(), db, indexHosts([]*Host{{ID: uuid.New()}}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "host certificate dns names lookup")
