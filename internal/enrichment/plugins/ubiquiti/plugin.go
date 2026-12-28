@@ -1,0 +1,59 @@
+package ubiquiti
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
+)
+
+const source = "ubiquiti.discovery"
+
+// Plugin describes a single v1 discovery exchange. Scan scope, port state,
+// socket policy and all I/O belong to the probe engine.
+func Plugin() probe.Plugin {
+	return probe.Plugin{
+		ID: source, UDPPort: 10001, AllowOpenFiltered: true,
+		Capabilities: []string{
+			source + ".name", source + ".mac", source + ".platform", source + ".chipset",
+			source + ".board", source + ".description", source + ".component_firmware", source + ".uptime_seconds",
+		},
+		Request: request,
+		Decode:  decode,
+	}
+}
+
+func request(ctx context.Context, _ probe.Target) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return []byte{1, 0, 0, 0}, nil
+}
+
+func decode(ctx context.Context, target probe.Target, packet []byte) ([]probe.Value, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	d, ok := decodeV1(packet, target.Endpoint.Addr())
+	if !ok || (target.MAC != "" && !strings.EqualFold(target.MAC, d.mac)) {
+		return nil, nil
+	}
+	var values []probe.Value
+	add := func(field, value string) {
+		if strings.TrimSpace(value) != "" {
+			values = append(values, probe.Value{Capability: source + "." + field, Text: value})
+		}
+	}
+	add("name", d.name)
+	add("mac", d.mac)
+	add("platform", d.platform)
+	add("chipset", d.chipset())
+	add("board", d.board)
+	add("description", d.description)
+	add("component_firmware", d.firmware)
+	if d.uptime != nil {
+		add("uptime_seconds", strconv.FormatUint(uint64(*d.uptime), 10))
+	}
+	return values, nil
+}
