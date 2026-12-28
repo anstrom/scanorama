@@ -119,9 +119,10 @@ period counts, in whatever order results are stored. If the times are equal, clo
 wins over open, and open over filtered. Scans, closures that nmap summarizes and
 imported observations all count. A port of a virtual host is not a listener of its
 own, so an imported one says nothing about the port. Device type scoring and
-platform hints use only these states. The port list of a host is its history, so it
-can also show ports of an earlier period. Deleting a scan changes the history, not
-the state it found.
+platform hints use only these states. A state has no age limit, but scoring uses it
+only within the observation window, like other evidence. The port list of a host is
+its history, so it can also show ports of an earlier period. Deleting a scan changes
+the history, not the state it found.
 
 A filtered port or a scan that misses the port does not end evidence. Neither
 does retiring another address of the host. Evidence that no longer counts
@@ -357,8 +358,8 @@ A host that answers and a record that is written are different events.
 
 Identity observations and certificates count for less than 30 days from when they
 were collected. `observation_max_age` changes this limit, also for banners and page
-titles. The device type also reads SNMP data and port states, which have no such
-limit.
+titles, and for the ports the device type is scored by. The device type also reads
+SNMP data, which has no such limit.
 
 ### Agreed rules for operator decisions
 

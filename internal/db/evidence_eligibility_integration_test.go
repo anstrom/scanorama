@@ -323,6 +323,32 @@ func TestEvidenceEvaluationTime(t *testing.T) {
 	assert.Empty(t, evidence[id].Certificates)
 }
 
+// A port says what a host is only as long as other evidence does, and not before it
+// was found. Its state has no age.
+func TestClassifierPortsHaveTheWindow(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	id := f.host("192.0.2.19")
+	seen := time.Now().AddDate(0, 0, -40).Truncate(time.Microsecond)
+	f.listener(id, 8060, "open", seen)
+	f.listener(id, 62078, "closed", seen)
+	const window = 30 * 24 * time.Hour
+	for _, tc := range []struct {
+		name string
+		at   time.Time
+		want int
+	}{
+		{"just before", seen.Add(-time.Microsecond), 0}, {"when found", seen, 1},
+		{"last moment", seen.Add(window - time.Microsecond), 1}, {"expired", seen.Add(window), 0},
+		{"now", time.Now(), 0},
+	} {
+		sig, err := NewHostRepository(f.db).DeviceTypeSignals(f.ctx, []uuid.UUID{id}, tc.at)
+		require.NoError(t, err)
+		assert.Len(t, sig[id].OpenPorts, tc.want, tc.name)
+		assert.Len(t, sig[id].ClosedPorts, tc.want, tc.name)
+	}
+	assert.Equal(t, 1, f.count(`SELECT COUNT(*) FROM current_ports WHERE host_id = $1 AND state = 'open'`, id))
+}
+
 // Banners and certificates count at IPv6 addresses. Structured replies do not:
 // their collectors and probe.Observation accept only IPv4.
 func TestEvidenceAddressFamilies(t *testing.T) {
