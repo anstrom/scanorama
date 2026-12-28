@@ -101,7 +101,7 @@ var probeWrites = map[string]probeWrite{
 	},
 	"extended probe mark": {
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
-			return NewBannerRepository(database).MarkExtendedProbeDone(ctx, id, ip, 9000)
+			return NewBannerRepository(database).MarkExtendedProbeDone(ctx, id, ip, 9000, EvidenceRead{})
 		},
 		`SELECT EXISTS (SELECT 1 FROM port_banners WHERE host_id = $1 AND extended_probe_done)`,
 	},

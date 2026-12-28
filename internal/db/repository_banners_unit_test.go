@@ -649,10 +649,10 @@ func TestBannerRepository_MarkExtendedProbeDone_OK(t *testing.T) {
 
 	hostID := uuid.New()
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(sqlmock.AnyArg(), hostID, 9999, ProtocolTCP, sqlmock.AnyArg(), probedIP).
+		WithArgs(hostID, probedIP, nil, nil, nil, sqlmock.AnyArg(), 9999, ProtocolTCP, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	_, err := repo.MarkExtendedProbeDone(context.Background(), hostID, probedIP, 9999)
+	_, err := repo.MarkExtendedProbeDone(context.Background(), hostID, probedIP, 9999, EvidenceRead{})
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -665,7 +665,7 @@ func TestBannerRepository_MarkExtendedProbeDone_DBError(t *testing.T) {
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnError(fmt.Errorf("disk full"))
 
-	_, err := repo.MarkExtendedProbeDone(context.Background(), hostID, probedIP, 9999)
+	_, err := repo.MarkExtendedProbeDone(context.Background(), hostID, probedIP, 9999, EvidenceRead{})
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

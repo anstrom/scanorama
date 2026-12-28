@@ -288,7 +288,7 @@ func (g *BannerGrabber) probeUnknown(ctx context.Context, t BannerTarget, port i
 // markProbeDone calls MarkExtendedProbeDone and logs a warning on failure.
 // Probe results are already stored; this is best-effort bookkeeping.
 func (g *BannerGrabber) markProbeDone(ctx context.Context, t BannerTarget, port int) {
-	held, err := g.repo.MarkExtendedProbeDone(ctx, t.HostID, t.IP, port)
+	held, err := g.repo.MarkExtendedProbeDone(ctx, t.HostID, t.IP, port, t.read)
 	g.logStored(t, port, "failed to mark extended probe done", held, err)
 }
 

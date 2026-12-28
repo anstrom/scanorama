@@ -584,16 +584,18 @@ func (r *BannerRepository) IsExtendedProbeDone(ctx context.Context, hostID uuid.
 }
 
 // MarkExtendedProbeDone records that extended protocol probing has been
-// attempted for the given host/port pair at ip. Inserts a minimal row if none
-// exists; otherwise sets extended_probe_done = true on the existing row.
+// attempted for the given host/port pair at ip, by read. Inserts a minimal row if
+// none exists; otherwise sets extended_probe_done = true on the existing row. A new
+// period of the address clears it (migration 102).
 func (r *BannerRepository) MarkExtendedProbeDone(
-	ctx context.Context, hostID uuid.UUID, ip string, port int,
+	ctx context.Context, hostID uuid.UUID, ip string, port int, read EvidenceRead,
 ) (bool, error) {
-	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$6")+`
+	now := time.Now().UTC()
+	result, err := r.db.ExecContext(ctx, withEvidence+`
 		INSERT INTO port_banners (id, host_id, port, protocol, extended_probe_done, scanned_at)
-		SELECT $1, held.id, $3, $4, true, $5 FROM held
+		SELECT $6, held.id, $7, $8, true, $9 FROM held
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			extended_probe_done = true`,
-		uuid.New(), hostID, port, ProtocolTCP, time.Now().UTC(), ip)
+		evidenceArgs(hostID, ip, read, now, uuid.New(), port, ProtocolTCP, now)...)
 	return anyRows(result, err, "mark extended probe done")
 }

@@ -304,7 +304,7 @@ func TestGrabOne_PlainHTTPReplacesTLSData(t *testing.T) {
 			}
 			h.storeOldTLSData(t, port)
 			if tc.probeDone {
-				requireHeld(t)(h.repo.MarkExtendedProbeDone(ctx, h.target.HostID, h.target.IP, port))
+				requireHeld(t)(h.repo.MarkExtendedProbeDone(ctx, h.target.HostID, h.target.IP, port, db.EvidenceRead{}))
 			}
 
 			h.grab(PortInfo{Number: port, Service: tc.service, AllowExtendedProbe: tc.extended})
