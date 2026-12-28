@@ -129,5 +129,8 @@ func Load(root fs.FS) ([]Product, error) {
 	if err := checkReferences(entries, byID); err != nil {
 		return nil, err
 	}
+	if err := checkAliases(entries, byID); err != nil {
+		return nil, err
+	}
 	return entries, nil
 }
