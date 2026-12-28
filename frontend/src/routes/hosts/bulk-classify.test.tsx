@@ -71,11 +71,11 @@ describe("BulkOSDialog", () => {
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Family" }), "Embedded");
     const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
     const apply = screen.getByRole("button", { name: "Apply to 2 hosts" });
-    fireEvent.change(name, { target: { value: "😀".repeat(256) } });
-    expect(name.value).toBe("😀".repeat(256));
-    expect(screen.getByRole("alert")).toHaveTextContent("256 of 255 characters");
+    fireEvent.change(name, { target: { value: "😀".repeat(121) } });
+    expect(name.value).toBe("😀".repeat(121));
+    expect(screen.getByRole("alert")).toHaveTextContent("121 of 120 characters");
     expect(apply).toBeDisabled();
-    fireEvent.change(name, { target: { value: "😀".repeat(255) } });
+    fireEvent.change(name, { target: { value: "😀".repeat(120) } });
     expect(apply).toBeEnabled();
     await userEvent.clear(name);
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Shelly ");

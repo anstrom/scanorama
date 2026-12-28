@@ -6386,7 +6386,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Set the OS family, name and version by hand. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n\"confirm\": true with the detected family, name and version to confirm them instead: scans\nkeep the OS, and os_source is \"confirmed\". Send {\"automatic\": true} to restore the last\ndetected OS. The device type is reclassified.",
+                "description": "Set the OS family, name and version by hand. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n\"confirm\": true with the detected family, name and version to confirm them instead: scans\nkeep the OS, and os_source is \"confirmed\". Send {\"automatic\": true} to restore the\ncurrent eligible detection, if any. The device type is reclassified.",
                 "consumes": [
                     "application/json"
                 ],
@@ -15040,7 +15040,7 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string",
-                    "maxLength": 255
+                    "maxLength": 120
                 },
                 "reason": {
                     "description": "Reason is as in PUT /hosts/{id}/os: kept with the manual OS of every\nhost, not allowed with automatic.",
@@ -15676,11 +15676,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "automatic": {
-                    "description": "Automatic clears a manual or confirmed OS; the last detected values\ncome back.",
+                    "description": "Automatic clears a manual or confirmed OS and restores the eligible\ndetection, if any.",
                     "type": "boolean"
                 },
                 "confirm": {
-                    "description": "Confirm marks the detected OS as confirmed by the user. Send the\nfamily, name and version the user saw (os_family, os_name and\nos_version_detail); a 409 means a scan has changed them since. Not\nwith automatic or a reason.",
+                    "description": "Confirm marks the detected OS as confirmed by the user. Send the\nfamily, name and version the user saw (os_family, os_name and\nos_version_detail); a 409 means no single current detection matches. Not\nwith automatic or a reason.",
                     "type": "boolean"
                 },
                 "family": {
@@ -15700,7 +15700,7 @@ const docTemplate = `{
                 "name": {
                     "description": "Name is the full OS name, e.g. \"Apple tvOS\".",
                     "type": "string",
-                    "maxLength": 255
+                    "maxLength": 120
                 },
                 "reason": {
                     "description": "Reason says why the OS was chosen; it is kept with the manual OS and\nreturned as os_reason. Not with automatic.",

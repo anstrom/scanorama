@@ -49,7 +49,7 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 		{"host OS", maxOSInfoLength, func(s string) error {
 			return hosts.validateHostRequest(&HostRequest{IP: ip, OS: s})
 		}},
-		{"host OS version", maxOSVersionLength, func(s string) error {
+		{"host OS name", maxOSNameLength, func(s string) error {
 			return hosts.validateHostRequest(&HostRequest{IP: ip, OSVersion: s})
 		}},
 		{"host tag", maxHostTagLength, func(s string) error {
@@ -61,7 +61,7 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 		{"host update OS", maxOSInfoLength, func(s string) error {
 			return validateHostUpdateRequest(&HostUpdateRequest{OS: &s})
 		}},
-		{"host update OS version", maxOSInfoLength, func(s string) error {
+		{"host update OS name", maxOSNameLength, func(s string) error {
 			return validateHostUpdateRequest(&HostUpdateRequest{OSVersion: &s})
 		}},
 		{"profile name", maxProfileIDLength, func(s string) error {
@@ -121,7 +121,11 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 			assert.NoError(t, tc.check(strings.Repeat(cjk, tc.limit)), "%d characters", tc.limit)
 			err := tc.check(strings.Repeat(cjk, tc.limit+1))
 			require.Error(t, err, "%d characters", tc.limit+1)
-			assert.Contains(t, err.Error(), "max")
+			if tc.name == "host OS name" || tc.name == "host update OS name" {
+				assert.EqualError(t, err, "OS name must be at most 120 characters")
+			} else {
+				assert.Contains(t, err.Error(), "max")
+			}
 		})
 	}
 }

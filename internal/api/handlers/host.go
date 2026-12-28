@@ -41,7 +41,7 @@ const (
 	maxHostnameLength  = 255
 	maxHostNotesLength = db.MaxHostNotesLength
 	maxOSInfoLength    = 100
-	maxOSNameLength    = 255 // a manual OS name; the width of hosts.os_name
+	maxOSNameLength    = 120 // the label limit for OS decisions
 	maxOSVersionLength = 100
 	maxServicesLength  = 100
 	maxHostTagLength   = db.MaxHostTagLength
@@ -1283,8 +1283,8 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 	}
 
 	req.OSVersion = strings.TrimSpace(req.OSVersion)
-	if utf8.RuneCountInString(req.OSVersion) > maxOSVersionLength {
-		return fmt.Errorf("OS version field too long (max %d characters)", maxOSVersionLength)
+	if err := validateOSName(req.OSVersion); err != nil {
+		return err
 	}
 
 	// Validate tags
@@ -1463,8 +1463,8 @@ func trimHostUpdateOS(req *HostUpdateRequest) error {
 	if req.OSVersion != nil {
 		version := strings.TrimSpace(*req.OSVersion)
 		req.OSVersion = &version
-		if utf8.RuneCountInString(version) > maxOSInfoLength {
-			return fmt.Errorf("OS version too long (max %d characters)", maxOSInfoLength)
+		if err := validateOSName(version); err != nil {
+			return err
 		}
 	}
 	return nil

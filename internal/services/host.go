@@ -90,15 +90,14 @@ func (s *HostService) CreateHost(ctx context.Context, input db.CreateHostInput) 
 	if input.IPAddress == "" {
 		return nil, errors.NewScanError(errors.CodeValidation, "host IP is required")
 	}
-	if input.OSFamily != "" {
+	if input.OSFamily != "" || input.OSName != "" || input.OSVersion != "" {
 		// An OS given at creation is a manual override; hold it to the
-		// same families as SetOS.
-		fam, ok := osfamily.Known(input.OSFamily)
-		if !ok {
-			return nil, errors.NewScanError(errors.CodeValidation, fmt.Sprintf(
-				"unknown OS family %q: must be one of %s", input.OSFamily, strings.Join(osfamily.Families(), ", ")))
+		// same rules as SetOS.
+		os := db.ManualOS{Family: input.OSFamily, Name: input.OSName, Version: input.OSVersion}
+		if err := normalizeManualOS(&os); err != nil {
+			return nil, err
 		}
-		input.OSFamily = fam
+		input.OSFamily, input.OSName, input.OSVersion = os.Family, os.Name, os.Version
 	}
 
 	return s.repo.CreateHost(ctx, input)
@@ -244,7 +243,11 @@ func (s *HostService) SetOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) 
 // ConfirmOS marks a host's detected OS as confirmed by a user; scans keep it.
 // It is a conflict when the OS is no longer seen.
 func (s *HostService) ConfirmOS(ctx context.Context, id uuid.UUID, seen db.SeenOS) (*db.Host, error) {
-	return s.repo.ConfirmOS(ctx, id, seen)
+	os := db.ManualOS{Family: seen.Family, Name: seen.Name, Version: seen.Version}
+	if err := normalizeManualOS(&os); err != nil {
+		return nil, err
+	}
+	return s.repo.ConfirmOS(ctx, id, db.SeenOS{Family: os.Family, Name: os.Name, Version: os.Version})
 }
 
 // BulkSetOS is SetOS for many hosts; it returns how many of them exist.

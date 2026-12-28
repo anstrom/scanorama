@@ -1825,8 +1825,8 @@ export interface paths {
          * @description Set the OS family, name and version by hand. Scans keep a manual OS (they still record
          *     nmap's match in os_details), and the device type classifier trusts it. Send
          *     "confirm": true with the detected family, name and version to confirm them instead: scans
-         *     keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the last
-         *     detected OS. The device type is reclassified.
+         *     keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the
+         *     current eligible detection, if any. The device type is reclassified.
          */
         put: operations["setHostOS"];
         post?: never;
@@ -4711,14 +4711,14 @@ export interface components {
         };
         "handlers.HostOSRequest": {
             /**
-             * @description Automatic clears a manual or confirmed OS; the last detected values
-             *     come back.
+             * @description Automatic clears a manual or confirmed OS and restores the eligible
+             *     detection, if any.
              */
             automatic?: boolean;
             /**
              * @description Confirm marks the detected OS as confirmed by the user. Send the
              *     family, name and version the user saw (os_family, os_name and
-             *     os_version_detail); a 409 means a scan has changed them since. Not
+             *     os_version_detail); a 409 means no single current detection matches. Not
              *     with automatic or a reason.
              */
             confirm?: boolean;
