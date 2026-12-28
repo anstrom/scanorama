@@ -250,7 +250,7 @@ func (g *BannerGrabber) replaceTLSData(
 	case err != nil:
 		log.Warn("failed to replace the TLS data of a port without TLS", "error", err)
 	case outcome == db.TLSDataNewer:
-		log.Info("kept a certificate stored while the port was grabbed")
+		log.Info("kept a certificate read while the port was grabbed")
 	case outcome == db.TLSHostMoved:
 		g.logMoved(p.target)
 	default:

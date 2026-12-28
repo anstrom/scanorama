@@ -328,19 +328,9 @@ func TestGrabZGrabHTTP_RedirectToOtherIP(t *testing.T) {
 	sc := int16(http.StatusFound)
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			port,             // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service
-			sqlmock.AnyArg(), // version
-			&sc,              // http_status_code: 302
-			&otherURL,        // http_redirect: the refused target
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			sqlmock.AnyArg(), port, "tcp", sqlmock.AnyArg(), &svc, false, sqlmock.AnyArg(),
+			&sc, &otherURL, sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
@@ -378,19 +368,9 @@ func TestGrabZGrabHTTP_RedirectToSameIP(t *testing.T) {
 	final := "http://" + net.JoinHostPort(host, portStr) + "/login"
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			port,             // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service
-			sqlmock.AnyArg(), // version
-			&sc,              // http_status_code: 200 from the followed redirect
-			&final,           // http_redirect: the final URL
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			sqlmock.AnyArg(), port, "tcp", sqlmock.AnyArg(), &svc, false, sqlmock.AnyArg(),
+			&sc, &final, sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
@@ -413,8 +393,11 @@ func TestGrabZGrabHTTP_RedirectToHTTPSPort(t *testing.T) {
 	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
 	anyArg := sqlmock.AnyArg()
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(anyArg, anyArg, port, "tcp", "HTTP 200 http", "http", "TestHTTPSD/1.0",
-			http.StatusOK, "https://"+tlsAddr+"/", anyArg, anyArg, anyArg, anyArg).
+		WithArgs(
+			anyArg, anyArg, anyArg, anyArg, anyArg, // the read
+			anyArg, port, "tcp", "HTTP 200 http", "http", false, "TestHTTPSD/1.0",
+			http.StatusOK, "https://"+tlsAddr+"/", anyArg, anyArg, nil, anyArg, anyArg, false,
+		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	require.NoError(t, g.grabZGrabHTTP(context.Background(), BannerTarget{HostID: uuid.New(), IP: host}, port))
@@ -440,19 +423,9 @@ func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
 	redirect := "http://localhost:" + portStr + "/next"
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			port,             // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service
-			&version,         // version: Server header
-			&sc,              // http_status_code: 302
-			&redirect,        // http_redirect: the Location target
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			sqlmock.AnyArg(), port, "tcp", sqlmock.AnyArg(), &svc, false, &version,
+			&sc, &redirect, sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
@@ -691,7 +664,7 @@ func TestGrabOne_TLSPort_TriesHTTPS(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	// No other DB calls expected — both HTTPS and TLS fallback fail before storing.
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
@@ -715,7 +688,7 @@ func TestGrabOne_SSHService_TriesSSH(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	// SSH grab succeeds → banner INSERT.
 	mock.ExpectExec("INSERT INTO port_banners").
@@ -739,7 +712,7 @@ func TestGrabOne_HTTPService_TriesHTTP(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	// HTTP grab succeeds → banner INSERT.
 	mock.ExpectExec("INSERT INTO port_banners").
@@ -765,7 +738,7 @@ func TestGrabOne_SSHService_FallsBackToPlain(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	// grabPlain stores the banner received from the TCP server.
 	mock.ExpectExec("INSERT INTO port_banners").
@@ -791,7 +764,7 @@ func TestGrabOne_HTTPService_FallsBackToPlain(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	// grabPlain may or may not store a banner depending on parse result.
 	// Allow the call but don't require it.
@@ -851,7 +824,7 @@ func TestGrabOne_UnknownService_AllowedAndNotDone(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	// IsExtendedProbeDone returns false (no row) → probeUnknown runs.
 	mock.ExpectQuery("SELECT extended_probe_done FROM port_banners").
@@ -882,7 +855,7 @@ func TestGrabOne_UnknownService_AlreadyDone(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	// IsExtendedProbeDone returns true → skip probeUnknown, go to grabPlain.
 	mock.ExpectQuery("SELECT extended_probe_done FROM port_banners").
@@ -911,7 +884,7 @@ func TestGrabOne_UnknownService_CapExceeded(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	// No probe-status query expected — cap exceeded, probeUnknown skipped entirely.
 	mock.ExpectExec("INSERT INTO port_banners").
@@ -937,7 +910,7 @@ func TestEnrichHosts_WithTCPTarget(t *testing.T) {
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
-	expectTLSDataLookup(mock, false, false)
+	expectGrabStart(mock, false, false)
 
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -977,9 +950,9 @@ func TestGrabOne_FailedReplacementStoresNoBanner(t *testing.T) {
 			database, mock := newBannerMockDB(t)
 			var logs bytes.Buffer
 			g := NewBannerGrabber(db.NewBannerRepository(database), slog.New(slog.NewTextHandler(&logs, nil)), "")
-			expectTLSDataLookup(mock, true, true)
+			expectGrabStart(mock, true, true)
 			mock.ExpectBegin()
-			mock.ExpectQuery("FROM enrichment_host").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
+			mock.ExpectQuery("FROM evidence_owner").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
 			tc.fail(mock)
 			mock.ExpectRollback()
 

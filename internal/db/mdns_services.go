@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -76,10 +77,10 @@ func projectMDNS(replies []structured.Reply) []structured.Reply {
 		if claim == "" {
 			continue
 		}
-		if model != "" && model != claim {
+		if model != "" && !devicetype.SameMDNSHardware(model, claim) {
 			return slices.DeleteFunc(replies, func(r structured.Reply) bool { return r.Source == mdnsDeviceSource })
 		}
-		model = claim
+		model = cmp.Or(model, claim)
 		device = device || replies[i].Source == mdnsDeviceSource
 	}
 	if model != "" && !device {
@@ -116,7 +117,7 @@ func (r *HostRepository) SaveMDNSServices(ctx context.Context, ip, snapshot stri
 	}
 	defer func() { _ = tx.Rollback() }()
 	var id uuid.UUID
-	err = tx.QueryRowContext(ctx, `SELECT owner FROM scan_write_owner($1,$2,$3,NULL) WHERE owner IS NOT NULL`,
+	err = tx.QueryRowContext(ctx, `SELECT owner FROM evidence_owner($1,$2,$3,NULL)`,
 		ip, snapshot, uuid.Nil).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

@@ -23,11 +23,15 @@ import (
 type HostProducts struct {
 	PlatformCertificates []devicetype.PlatformCertificate `json:"-"`
 	CertIssuers          []string                         `json:"-"`
-	Declined             bool                             // The operator answered none or unknown.
-	ConfirmedID          string
-	Model                string
-	Current              []productcatalog.Product
-	Structured           []structured.Reply `json:"-"`
+	// CertDNSNames are the names of the host's current certificates that DNS
+	// resolves to it. Names of other stored certificates may name the host, but
+	// do not identify its product.
+	CertDNSNames []string `json:"-"`
+	Declined     bool     // The operator answered none or unknown.
+	ConfirmedID  string
+	Model        string
+	Current      []productcatalog.Product
+	Structured   []structured.Reply `json:"-"`
 }
 
 // HostProducts reads one page at a consistent point in time. Unlike Host it
@@ -43,7 +47,7 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 	if len(ids) == 0 {
 		return out, nil
 	}
-	tx, err := r.database.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	tx, err := r.database.beginSnapshot(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin host product read: %w", err)
 	}
@@ -52,9 +56,9 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 	if err != nil {
 		return nil, fmt.Errorf("read host product answers: %w", err)
 	}
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	window := newEvidenceWindow(time.Now(), r.Policy)
 	rows, err := tx.QueryContext(ctx, hostProductHistory, pq.Array(ids),
-		now.Add(-r.Policy.ObservationWindow()), now, pq.Array(bases))
+		window.since, window.until, pq.Array(bases))
 	if err != nil {
 		return nil, fmt.Errorf("read product history: %w", err)
 	}
@@ -67,7 +71,7 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 		err = readHostHistories(rows, catalog.Revision(), func(host uuid.UUID, history []identity.Record) {
 			report := IdentityReport{History: history}
 			report.recognize(catalog)
-			current := identity.Project(report.History, decisions[host], now, r.Policy)
+			current := identity.Project(report.History, decisions[host], window.until, r.Policy)
 			item := out[host]
 			item.Current = acceptedProducts(current, catalog)
 			out[host] = item
@@ -78,7 +82,7 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 	if err != nil {
 		return nil, fmt.Errorf("read host product observations: %w", err)
 	}
-	observations, err := r.currentPluginObservations(ctx, tx, ids, now)
+	observations, err := currentPluginObservations(ctx, tx, ids, window)
 	if err != nil {
 		return nil, err
 	}
@@ -87,8 +91,8 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 		item.Structured = structuredReplies(batch)
 		out[id] = item
 	}
-	if err := readCertificateEvidence(ctx, tx, ids, now.Add(-r.Policy.ObservationWindow()), now, out); err != nil {
-		return nil, fmt.Errorf("read certificate issuers: %w", err)
+	if err := readCertificateEvidence(ctx, tx, ids, window, out); err != nil {
+		return nil, fmt.Errorf("read certificate evidence: %w", err)
 	}
 	return out, tx.Commit()
 }
@@ -223,39 +227,17 @@ func acceptedProducts(current []identity.Current, catalog *identity.Catalog) []p
 }
 
 // VIPs can expose platform services but do not inherit issuer brands.
-// Ignore certificates preceding a host retirement or listener closure.
-func readCertificateEvidence(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, since, now time.Time,
+func readCertificateEvidence(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, window evidenceWindow,
 	out map[uuid.UUID]HostProducts) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT cert.host_id, COALESCE(cert.issuer,''), cert.port,
- COALESCE(cert.subject_cn,''), cert.sans, hosts.is_vip
- FROM certificates cert JOIN hosts ON hosts.id=cert.host_id
- WHERE cert.host_id=ANY($1::uuid[]) AND cert.scanned_at > $2 AND cert.scanned_at <= $3
- AND NOT hosts.ip_vacated AND (`+noMACConflictSQL+`)
- AND NOT EXISTS (SELECT 1 FROM identity_observations o WHERE o.host_id=cert.host_id
- AND o.observed_at>=cert.scanned_at AND (o.state='retired' OR
- (o.state='closed' AND o.virtual_host='' AND o.transport='tcp' AND o.port=cert.port)))
- AND NOT EXISTS (SELECT 1 FROM identity_port_closures pc WHERE pc.host_id=cert.host_id
- AND pc.transport='tcp' AND pc.port=cert.port AND pc.observed_at>=cert.scanned_at)`, pq.Array(ids), since, now)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var id uuid.UUID
-		var issuer string
-		var cert devicetype.PlatformCertificate
-		var port int
-		var vip bool
-		if err := rows.Scan(&id, &issuer, &port, &cert.Subject, pq.Array(&cert.SANs), &vip); err != nil {
-			return err
-		}
+	return readCurrentCertificates(ctx, tx, ids, window, func(id uuid.UUID, vip bool, cert *CurrentCertificate) {
 		item := out[id]
-		cert.Port = strconv.Itoa(port) + "/tcp"
-		item.PlatformCertificates = append(item.PlatformCertificates, cert)
-		if !vip && issuer != "" && !slices.Contains(item.CertIssuers, issuer) {
-			item.CertIssuers = append(item.CertIssuers, issuer)
+		item.PlatformCertificates = append(item.PlatformCertificates, devicetype.PlatformCertificate{
+			Port: strconv.Itoa(cert.Port) + "/tcp", Subject: cert.SubjectCN, SANs: cert.SANs,
+		})
+		item.CertDNSNames = append(item.CertDNSNames, cert.DNSNames...)
+		if !vip && cert.Issuer != "" && !slices.Contains(item.CertIssuers, cert.Issuer) {
+			item.CertIssuers = append(item.CertIssuers, cert.Issuer)
 		}
 		out[id] = item
-	}
-	return rows.Err()
+	})
 }

@@ -4,15 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 // hosts.os_source for an OS a user decided on, which scans keep: set by hand,
@@ -29,10 +30,11 @@ const maxBannerChars = 512
 // maxTitleChars bounds each HTTP page title fed to the classifier.
 const maxTitleChars = 200
 
-// deviceTypeHostQuery loads the per-host scalar signals. The current
+// deviceTypeHostQuery loads the scalar signals of each host. The current
 // device_type_source comes back too so callers can skip manual hosts.
 const deviceTypeHostQuery = `
 	SELECT
+		h.id,
 		COALESCE(h.vendor, ''),
 		COALESCE(h.os_family, ''),
 		COALESCE(h.os_name, ''),
@@ -40,6 +42,7 @@ const deviceTypeHostQuery = `
 		COALESCE(h.os_details->>'device_class', ''),
 		COALESCE(h.os_details->>'open_and_closed_tcp', ''),
 		COALESCE(h.os_source, ''),
+		COALESCE(h.device_type, ''),
 		COALESCE(h.device_type_source, ''),
 		COALESCE(h.hostname, ''),
 		COALESCE(h.mdns_name, ''),
@@ -49,7 +52,7 @@ const deviceTypeHostQuery = `
 		COALESCE(sd.sys_name, '')
 	FROM hosts h
 	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id
-	WHERE h.id = $1`
+	WHERE h.id = ANY($1::uuid[])`
 
 // deviceTypePortsQuery returns ports whose latest observation is open or
 // closed, with their port catalog category when the catalog knows the port
@@ -61,93 +64,135 @@ const deviceTypeHostQuery = `
 //
 // The service is the latest scan's service name unless nmap left it empty
 // or "unknown", else the banner enrichment's service unless that is only a
-// port catalog guess (service_guessed). The scan's name is not always an
+// port catalog guess (service_guessed) or its banner is no longer eligible. The scan's name is not always an
 // identification either: without version detection, or when it fails, nmap
 // names an open port after its own port table (7000/tcp is
 // "afs3-fileserver"), and port_scans does not keep nmap's method that would
 // tell the two apart (#1435).
-const deviceTypePortsQuery = `
-	SELECT cps.port, cps.protocol, cps.state, COALESCE(pd.category, ''),
+var deviceTypePortsQuery = `
+	SELECT cps.host_id, cps.port, cps.protocol, cps.state, COALESCE(pd.category, ''),
 	       COALESCE(
 	           NULLIF(NULLIF(LOWER(BTRIM(cps.service_name)), 'unknown'), ''),
 	           CASE WHEN NOT COALESCE(pb.service_guessed, false) THEN NULLIF(BTRIM(pb.service), '') END,
 	           '')
 	FROM ` + currentPortScans + ` cps
+	JOIN hosts ON hosts.id = cps.host_id
 	LEFT JOIN port_definitions pd
 		ON pd.port = cps.port AND pd.protocol = cps.protocol
 	LEFT JOIN port_banners pb
 		ON pb.host_id = cps.host_id AND pb.port = cps.port AND pb.protocol = cps.protocol
-	WHERE cps.host_id = $1
-	  AND cps.state IN ('open', 'closed')`
-
-const deviceTypeBannersQuery = `
-	SELECT concat_ws(' ', service, version, LEFT(raw_banner, $2))
-	FROM port_banners
-	WHERE host_id = $1`
-
-// deviceTypeTitlesQuery returns the host's distinct HTTP page titles.
-const deviceTypeTitlesQuery = `
-	SELECT DISTINCT LEFT(BTRIM(http_title), $2)
-	FROM port_banners
-	WHERE host_id = $1 AND BTRIM(COALESCE(http_title, '')) <> ''
-	ORDER BY 1`
+		AND ` + originAt("pb.origin", "pb.protocol", "pb.port").eligible() + `
+	WHERE cps.host_id = ANY($1::uuid[])
+	  AND cps.state IN ('open', 'closed')
+	ORDER BY cps.host_id, cps.port, cps.protocol`
 
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and
 // returns them with the host's current device_type_source ("" when unset).
-//
-// mDNS service types are not collected yet (#1207), so that Signals field
-// stays empty.
 func (r *HostRepository) LoadDeviceTypeSignals(
 	ctx context.Context, hostID uuid.UUID,
 ) (sig devicetype.Signals, currentSource string, err error) {
-	var hostname, mdnsName, customName, sysName, portEvidence, osSource string
-	err = r.db.QueryRowContext(ctx, deviceTypeHostQuery, hostID).Scan(
-		&sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
-		&osSource, &currentSource,
-		&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
-	)
+	signals, err := r.DeviceTypeSignals(ctx, []uuid.UUID{hostID}, time.Now())
 	if err != nil {
-		if stderrors.Is(err, sql.ErrNoRows) {
-			return sig, "", errors.ErrNotFoundWithID("host", hostID.String())
-		}
-		return sig, "", sanitizeDBError("load device type signals", err)
+		return sig, "", err
 	}
-	sig.OSPortEvidence = osPortEvidenceFromDetails(portEvidence)
-	if osSource == osSourceManual || osSource == osSourceConfirmed {
-		// A user set or confirmed the OS: it is reliable, and nmap's accuracy
-		// and device class may describe a different, later guess.
-		sig.OSManual = true
-		sig.OSAccuracy = 0
-		sig.OSDeviceClass = ""
+	host := signals[hostID]
+	if host == nil {
+		return sig, "", errors.ErrNotFoundWithID("host", hostID.String())
 	}
-	for _, n := range []string{hostname, mdnsName, customName, sysName} {
-		if n != "" {
-			sig.Hostnames = append(sig.Hostnames, n)
-		}
-	}
+	return host.Signals, host.Source, nil
+}
 
-	if sig.OpenPorts, sig.ClosedPorts, err = r.loadPortsWithCategory(ctx, hostID); err != nil {
-		return sig, "", err
+// DeviceTypeSignals gathers the classifier inputs of any number of hosts in four
+// queries. Banners, titles and structured replies count only when they are
+// eligible at the given time (see evidenceAt.eligible). A host that does not
+// exist is left out.
+func (r *HostRepository) DeviceTypeSignals(
+	ctx context.Context, ids []uuid.UUID, at time.Time,
+) (map[uuid.UUID]*HostSignals, error) {
+	if len(ids) == 0 {
+		return map[uuid.UUID]*HostSignals{}, nil
 	}
-	sig.HasClosedPort = hasTCP(sig.ClosedPorts)
-	if sig.Banners, err = r.loadTexts(ctx, "banners", deviceTypeBannersQuery, hostID, maxBannerChars); err != nil {
-		return sig, "", err
-	}
-	if sig.HTTPTitles, err = r.loadTexts(ctx, "HTTP titles", deviceTypeTitlesQuery, hostID, maxTitleChars); err != nil {
-		return sig, "", err
-	}
-	observations, err := NewIdentityRepository(r.db).CurrentPluginObservations(ctx, []uuid.UUID{hostID})
+	window := r.db.evidenceWindow(at)
+	tx, err := r.db.beginSnapshot(ctx)
 	if err != nil {
-		return sig, "", err
+		return nil, sanitizeDBError("begin device type signals read", err)
 	}
-	sig.Structured = structuredReplies(observations[hostID])
-	sig.MDNSModel = CurrentMDNSModel(sig.Structured)
-	for _, reply := range sig.Structured {
-		if reply.Source == mdnsServiceSource {
-			sig.MDNSServices = append(sig.MDNSServices, reply.Fields["type"])
+	defer func() { _ = tx.Rollback() }()
+	return readDeviceTypeSignals(ctx, tx, ids, window)
+}
+
+func readDeviceTypeSignals(ctx context.Context, tx rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+) (map[uuid.UUID]*HostSignals, error) {
+	out, err := readHostSignals(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	if err := readPortSignals(ctx, tx, ids, window, out); err != nil {
+		return nil, err
+	}
+	if err := readCurrentBanners(ctx, tx, ids, window, out); err != nil {
+		return nil, err
+	}
+	observations, err := currentPluginObservations(ctx, tx, ids, window)
+	if err != nil {
+		return nil, err
+	}
+	for id, batch := range observations {
+		if sig := out[id]; sig != nil {
+			sig.addStructured(structuredReplies(batch))
 		}
 	}
-	return sig, currentSource, nil
+	return out, nil
+}
+
+func (s *HostSignals) addStructured(replies []structured.Reply) {
+	s.Structured = replies
+	s.MDNSModel = CurrentMDNSModel(replies)
+	for _, reply := range replies {
+		if reply.Source == mdnsServiceSource {
+			s.MDNSServices = append(s.MDNSServices, reply.Fields["type"])
+		}
+	}
+}
+
+// readHostSignals reads the signals stored on the hosts themselves.
+func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID) (map[uuid.UUID]*HostSignals, error) {
+	rows, err := q.QueryContext(ctx, deviceTypeHostQuery, pq.Array(ids))
+	if err != nil {
+		return nil, sanitizeDBError("load device type signals", err)
+	}
+	defer closeRows(rows)
+	out := make(map[uuid.UUID]*HostSignals, len(ids))
+	for rows.Next() {
+		var id uuid.UUID
+		var hostname, mdnsName, customName, sysName, portEvidence, osSource string
+		sig := &HostSignals{}
+		if err := rows.Scan(
+			&id, &sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
+			&osSource, &sig.Type, &sig.Source,
+			&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
+		); err != nil {
+			return nil, fmt.Errorf("scan device type signals: %w", err)
+		}
+		sig.OSPortEvidence = osPortEvidenceFromDetails(portEvidence)
+		if osSource == osSourceManual || osSource == osSourceConfirmed {
+			// A user set or confirmed the OS: it is reliable, and nmap's accuracy
+			// and device class may describe a different, later guess.
+			sig.OSManual = true
+			sig.OSAccuracy = 0
+			sig.OSDeviceClass = ""
+		}
+		for _, n := range []string{hostname, mdnsName, customName, sysName} {
+			if n != "" {
+				sig.Hostnames = append(sig.Hostnames, n)
+			}
+		}
+		out[id] = sig
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate device type signals: %w", err)
+	}
+	return out, nil
 }
 
 // osPortEvidenceFromDetails reads os_details.open_and_closed_tcp, which the
@@ -163,71 +208,37 @@ func osPortEvidenceFromDetails(v string) devicetype.OSPortEvidence {
 	}
 }
 
-// loadPortsWithCategory returns the host's ports whose latest state is open
-// and those whose latest state is closed.
-func (r *HostRepository) loadPortsWithCategory(
-	ctx context.Context, hostID uuid.UUID,
-) (open, closed []devicetype.Port, err error) {
-	rows, err := r.db.QueryContext(ctx, deviceTypePortsQuery, hostID)
+// readPortSignals adds the ports whose latest state is open or closed.
+func readPortSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+	out map[uuid.UUID]*HostSignals,
+) error {
+	rows, err := q.QueryContext(ctx, deviceTypePortsQuery, pq.Array(ids), window.since, window.until)
 	if err != nil {
-		return nil, nil, sanitizeDBError("load ports for device type", err)
+		return sanitizeDBError("load ports for device type", err)
 	}
 	defer closeRows(rows)
-
 	for rows.Next() {
+		var id uuid.UUID
 		var p devicetype.Port
 		var state string
-		if err := rows.Scan(&p.Number, &p.Protocol, &state, &p.Category, &p.Service); err != nil {
-			return nil, nil, fmt.Errorf("scan port row: %w", err)
+		if err := rows.Scan(&id, &p.Number, &p.Protocol, &state, &p.Category, &p.Service); err != nil {
+			return fmt.Errorf("scan port row: %w", err)
+		}
+		sig := out[id]
+		if sig == nil {
+			continue
 		}
 		if state == PortStateOpen {
-			open = append(open, p)
-		} else {
-			closed = append(closed, p) // the query returns only open and closed
+			sig.OpenPorts = append(sig.OpenPorts, p)
+			continue
 		}
+		sig.ClosedPorts = append(sig.ClosedPorts, p) // the query returns only open and closed
+		sig.HasClosedPort = sig.HasClosedPort || p.Protocol == ProtocolTCP
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("iterate port rows: %w", err)
+		return fmt.Errorf("iterate port rows: %w", err)
 	}
-	return open, closed, nil
-}
-
-// hasTCP reports whether ports holds a TCP port.
-func hasTCP(ports []devicetype.Port) bool {
-	for _, p := range ports {
-		if p.Protocol == ProtocolTCP {
-			return true
-		}
-	}
-	return false
-}
-
-// loadTexts runs a one-column text query for the host, with maxChars as its
-// second argument, and returns the non-empty values. what names the values
-// in errors.
-func (r *HostRepository) loadTexts(
-	ctx context.Context, what, query string, hostID uuid.UUID, maxChars int,
-) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, query, hostID, maxChars)
-	if err != nil {
-		return nil, sanitizeDBError("load "+what+" for device type", err)
-	}
-	defer closeRows(rows)
-
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, fmt.Errorf("scan %s row: %w", what, err)
-		}
-		if s != "" {
-			out = append(out, s)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate %s rows: %w", what, err)
-	}
-	return out, nil
+	return nil
 }
 
 func closeRows(rows *sql.Rows) {

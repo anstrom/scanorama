@@ -37,7 +37,7 @@ func storeTLSData(t *testing.T, repo *BannerRepository, hostID uuid.UUID, ip str
 	ctx := context.Background()
 	cn, https, title, redirect, status := "web.example.com", "https", "TLS page", "https://192.0.2.1/", int16(200)
 	requireHeld(t)(repo.UpsertCertificate(ctx, ip, &Certificate{HostID: hostID, Port: port, SubjectCN: &cn}))
-	requireHeld(t)(repo.UpsertHTTPPortData(ctx, ip, &PortBanner{
+	requireHeld(t)(repo.UpsertPortBanner(ctx, ip, &PortBanner{
 		HostID: hostID, Port: port, Protocol: ProtocolTCP, Service: &https, HTTPTitle: &title,
 		HTTPRedirect: &redirect, HTTPStatusCode: &status, HTTPResponseHeaders: JSONB(`{"Server":"old"}`),
 	}))
@@ -271,7 +271,7 @@ func TestReplaceTLSData_WithOtherEnrichment(t *testing.T) {
 			return held(repo.UpsertCertificate(ctx, ip, &Certificate{HostID: hostID, Port: port, SubjectCN: &cn}))
 		},
 		"https banner": func(ctx context.Context) error {
-			return held(repo.UpsertHTTPPortData(ctx, ip, plainBanner(hostID, port, https)))
+			return held(repo.UpsertPortBanner(ctx, ip, plainBanner(hostID, port, https)))
 		},
 		"script output": func(ctx context.Context) error {
 			return held(repo.UpsertNSEPortData(ctx, ip, &PortBanner{

@@ -76,7 +76,7 @@ func TestBannerRepository_StoresSSHAndHTTPFieldsWithBinaryBytes(t *testing.T) {
 		SSHKeyFingerprint: &fingerprint,
 	}))
 	redirect, title, status := "http://192.0.2.1/?q=\xe9", "Example", int16(302)
-	requireHeld(t)(repo.UpsertHTTPPortData(ctx, target.IP, &db.PortBanner{
+	requireHeld(t)(repo.UpsertPortBanner(ctx, target.IP, &db.PortBanner{
 		HostID: target.HostID, Port: 80, Protocol: db.ProtocolTCP, HTTPRedirect: &redirect,
 		HTTPTitle: &title, HTTPStatusCode: &status,
 	}))

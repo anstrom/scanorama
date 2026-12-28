@@ -7,8 +7,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -103,6 +105,10 @@ type BannerTarget struct {
 	HostID uuid.UUID
 	IP     string
 	Ports  []PortInfo
+
+	// read is the grab of the current port. Everything stored from it carries the
+	// time it began and who held the address then.
+	read db.EvidenceRead
 }
 
 // ServiceCatalog names the service conventionally found on a port. It backs the
@@ -199,14 +205,20 @@ func (g *BannerGrabber) EnrichHosts(ctx context.Context, targets []BannerTarget)
 // grabService). A port of a service that upgrades to TLS is not: its certificate
 // can come from the upgrade.
 func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo) {
-	started := time.Now()
+	read, err := g.repo.BeginRead(ctx)
+	if err != nil {
+		g.logger.Warn("skipped a banner grab, its results could not be attributed to the host",
+			"host_id", t.HostID, "host", t.IP, "port", pi.Number, "error", err)
+		return
+	}
+	t.read = read
 	addr := net.JoinHostPort(t.IP, strconv.Itoa(pi.Number))
 	if certificatePorts[pi.Number] && g.grabTLS(ctx, t, pi.Number, addr) != tlsNotSpoken {
 		return
 	}
 	stored := g.storedTLSData(ctx, t, pi.Number)
 	if tlsPorts[pi.Number] || (stored.any() && !upgradeServices[strings.ToLower(pi.Service)]) {
-		g.grabTLSPort(ctx, &plainGrab{target: t, port: pi, addr: addr, started: started, stored: stored})
+		g.grabTLSPort(ctx, &plainGrab{target: t, port: pi, addr: addr, started: read.ObservedAt, stored: stored})
 		return
 	}
 	g.grabService(ctx, t, pi, addr, stored)
@@ -372,6 +384,7 @@ func (g *BannerGrabber) storePlainBanner(ctx context.Context, t BannerTarget, ba
 	}
 	banner.HostID = t.HostID
 	banner.Protocol = db.ProtocolTCP
+	banner.Read = t.read
 	held, err := g.repo.UpsertPortBanner(ctx, t.IP, banner)
 	g.logStored(t, banner.Port, "failed to store port banner", held, err)
 }
@@ -418,6 +431,7 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 	cert := &db.Certificate{
 		HostID: t.HostID,
 		Port:   port,
+		Read:   t.read,
 	}
 
 	if leaf.Subject.CommonName != "" {
@@ -425,6 +439,7 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 		cert.SubjectCN = &cn
 	}
 	cert.SANs = leaf.DNSNames
+	cert.Fingerprint = certificateFingerprint(leaf.Raw)
 
 	if leaf.Issuer.CommonName != "" {
 		issuer := leaf.Issuer.CommonName
@@ -466,6 +481,8 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 		Protocol:  db.ProtocolTCP,
 		Service:   &svc,
 		RawBanner: &serviceSummary,
+
+		Read: t.read,
 	}
 	held, err = g.repo.UpsertPortBanner(ctx, t.IP, banner)
 	g.logStored(t, port, "failed to store TLS banner", held, err)
@@ -751,6 +768,8 @@ func (g *BannerGrabber) scanSSH(
 		Protocol:  db.ProtocolTCP,
 		RawBanner: &raw,
 		Service:   &svc,
+
+		Read: t.read,
 	}
 	if serverVersion != "" {
 		banner.Version = &serverVersion
@@ -813,6 +832,15 @@ func findTLSLog(results *zgrabhttp.Results) *zgrab2.TLSLog {
 	return nil
 }
 
+// certificateFingerprint is the SHA-256 of a DER certificate in hex, "" for none.
+func certificateFingerprint(der []byte) string {
+	if len(der) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])
+}
+
 // populateCertFromParsed fills in leaf-certificate fields on cert from a
 // parsed zcrypto x509 certificate. It is a no-op when parsed is nil.
 func populateCertFromParsed(cert *db.Certificate, parsed *zcrypto_x509.Certificate) {
@@ -846,6 +874,7 @@ func (g *BannerGrabber) storeZGrabCert(ctx context.Context, t BannerTarget, port
 	cert := &db.Certificate{
 		HostID: t.HostID,
 		Port:   port,
+		Read:   t.read,
 	}
 
 	// Cipher suite and negotiated TLS version from ServerHello.
@@ -862,6 +891,7 @@ func (g *BannerGrabber) storeZGrabCert(ctx context.Context, t BannerTarget, port
 	// Leaf certificate from ServerCertificates.
 	if hs.ServerCertificates != nil {
 		populateCertFromParsed(cert, hs.ServerCertificates.Certificate.Parsed)
+		cert.Fingerprint = certificateFingerprint(hs.ServerCertificates.Certificate.Raw)
 	}
 
 	summary := buildTLSSummary(cert)
@@ -884,7 +914,7 @@ func (g *BannerGrabber) storeZGrabHTTPBanner(
 
 // storeHTTPBanner stores a banner from zgrabHTTPBanner.
 func (g *BannerGrabber) storeHTTPBanner(ctx context.Context, t BannerTarget, banner *db.PortBanner) {
-	held, err := g.repo.UpsertHTTPPortData(ctx, t.IP, banner)
+	held, err := g.repo.UpsertPortBanner(ctx, t.IP, banner)
 	g.logStored(t, banner.Port, "failed to store HTTP banner", held, err)
 }
 
@@ -897,6 +927,7 @@ func zgrabHTTPBanner(t BannerTarget, port int, results *zgrabhttp.Results) *db.P
 		HostID:   t.HostID,
 		Port:     port,
 		Protocol: db.ProtocolTCP,
+		Read:     t.read,
 	}
 
 	// HTTP status code.

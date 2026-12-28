@@ -11,6 +11,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql/driver"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -231,6 +232,53 @@ func TestGrabPlain_UnreachableHost(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// timeArg matches any time and keeps it.
+type timeArg struct{ at time.Time }
+
+func (a *timeArg) Match(v driver.Value) bool {
+	at, ok := v.(time.Time)
+	a.at = at
+	return ok
+}
+
+// A banner counts from when its grab began: the port may be found closed, or the
+// host may move, while the grab still waits for an answer.
+func TestGrabOne_ObservedWhenTheGrabBegan(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	accepted := make(chan time.Time, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		accepted <- time.Now()
+		_, _ = conn.Write([]byte("220 mail.example ESMTP\r\n"))
+		_ = conn.Close()
+	}()
+	host, port := splitAddr(t, ln.Addr().String())
+	database, mock := newBannerMockDB(t)
+	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
+	anyArg, observed := sqlmock.AnyArg(), &timeArg{}
+	expectGrabStart(mock, false, false)
+	mock.ExpectExec("INSERT INTO port_banners").
+		WithArgs(
+			anyArg, host, "1:1:", anyArg, observed, // the read
+			anyArg, port, "tcp", anyArg, anyArg, anyArg, anyArg,
+			nil, nil, nil, nil, nil, anyArg, anyArg, false,
+		).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	before := time.Now().Truncate(time.Microsecond)
+	g.EnrichHosts(t.Context(), []BannerTarget{
+		{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "smtp"}}},
+	})
+	require.NoError(t, mock.ExpectationsWereMet())
+	assert.False(t, observed.at.Before(before))
+	assert.False(t, observed.at.After(<-accepted), "not when the answer was stored")
+}
+
 // ── grabTLS ──────────────────────────────────────────────────────────────────
 
 func TestGrabTLS_StoresCertificate(t *testing.T) {
@@ -249,8 +297,11 @@ func TestGrabTLS_StoresCertificate(t *testing.T) {
 	mock.ExpectExec("INSERT INTO certificates").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(sqlmock.AnyArg(), hostID, port, "tcp", tlsVersion13, serviceHTTPS, false,
-			sqlmock.AnyArg(), sqlmock.AnyArg(), host).
+		WithArgs(
+			hostID, host, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			sqlmock.AnyArg(), port, "tcp", tlsVersion13, serviceHTTPS, false, sqlmock.AnyArg(),
+			nil, nil, nil, nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
+		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: hostID, IP: host, Ports: []PortInfo{{Number: port}}}
@@ -404,7 +455,7 @@ func TestGrabOne_NoHandshakeForUpgradeServices(t *testing.T) {
 			host, port := splitAddr(t, ln.Addr().String())
 			database, mock := newBannerMockDB(t)
 			g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
-			expectTLSDataLookup(mock, true, false)
+			expectGrabStart(mock, true, false)
 			mock.ExpectExec("INSERT INTO port_banners").WillReturnResult(sqlmock.NewResult(1, 1))
 			ctx, cancel := context.WithTimeout(context.Background(), bannerReadTimeout)
 			defer cancel()

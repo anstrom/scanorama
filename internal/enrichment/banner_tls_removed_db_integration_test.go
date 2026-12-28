@@ -206,7 +206,7 @@ func (h *tlsHost) storeOldTLSData(t *testing.T, port int) {
 	t.Helper()
 	h.storeCertificate(t, port, oldCertCN)
 	banner, service, title, redirect, status := oldTLSBanner, serviceHTTPS, oldTLSTitle, oldRedirect, int16(200)
-	requireHeld(t)(h.repo.UpsertHTTPPortData(context.Background(), h.target.IP, &db.PortBanner{
+	requireHeld(t)(h.repo.UpsertPortBanner(context.Background(), h.target.IP, &db.PortBanner{
 		HostID: h.target.HostID, Port: port, Protocol: db.ProtocolTCP, RawBanner: &banner, Service: &service,
 		HTTPTitle: &title, HTTPRedirect: &redirect, HTTPStatusCode: &status,
 	}))

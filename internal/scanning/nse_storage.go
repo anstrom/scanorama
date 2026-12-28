@@ -51,7 +51,7 @@ func storeHostNSE(ctx context.Context, bannerRepo *db.BannerRepository, hostID u
 		if p.NSE == nil {
 			continue
 		}
-		if !storePortNSE(ctx, bannerRepo, hostID, h.Address, p) {
+		if !storePortNSE(ctx, bannerRepo, hostID, h, p) {
 			slog.Default().Info("nse storage: script output dropped, the host moved or has a pending MAC conflict",
 				"host_id", hostID, "ip", h.Address)
 			return
@@ -73,18 +73,21 @@ func hasNSEData(h *Host) bool {
 // It returns false if the host lost the address or has a pending MAC conflict.
 // Write failures are logged separately.
 func storePortNSE(
-	ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, ip string, p *Port,
+	ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, h *Host, p *Port,
 ) bool {
-	nse := p.NSE
+	nse, ip := p.NSE, h.Address
+	// The scan's snapshot was taken before nmap ran, by this server or by the
+	// remote scanner, so a device that came or went since is noticed.
+	read := db.EvidenceRead{Snapshot: h.ownershipSnapshot, MAC: h.MACAddress, ObservedAt: h.readAt}
 
 	// Persist http_title, ssh_key_fingerprint, and raw banner into port_banners.
-	// UpsertNSEPortData uses COALESCE so that ZGrab2 raw banners are never
-	// overwritten by the (typically shorter) NSE banner output.
 	if nse.Banner != "" || nse.HTTPTitle != "" || nse.SSHKeyFingerprint != "" {
 		b := &db.PortBanner{
 			HostID:   hostID,
 			Port:     int(p.Number),
 			Protocol: p.Protocol,
+
+			Read: read,
 		}
 		if nse.Banner != "" {
 			b.RawBanner = &nse.Banner
@@ -104,6 +107,7 @@ func storePortNSE(
 	// Persist ssl-cert data into the certificates table.
 	if nse.SSLCert != nil {
 		cert := nseToDBCert(hostID, int(p.Number), nse.SSLCert)
+		cert.Read = read
 		held, err := bannerRepo.UpsertCertificate(ctx, ip, cert)
 		return nseHostHeld(held, err, "certificate", cert.HostID, cert.Port)
 	}
@@ -127,6 +131,8 @@ func nseToDBCert(hostID uuid.UUID, port int, c *NSECertData) *db.Certificate {
 		HostID: hostID,
 		Port:   port,
 		SANs:   c.SANs,
+
+		Fingerprint: c.Fingerprint,
 	}
 	if c.SubjectCN != "" {
 		cert.SubjectCN = &c.SubjectCN

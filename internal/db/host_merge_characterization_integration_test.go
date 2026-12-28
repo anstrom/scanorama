@@ -567,7 +567,7 @@ func TestMergeHosts_PortCollision(t *testing.T) {
 // belongs to #2160.
 
 // The certificate at the address the merged host has is dropped for one from the
-// address it left, and that one then counts as evidence about the host.
+// address it left. That one no longer counts (#2156), so none does.
 func TestMergeHosts_KnownCertificateOfLeftAddress(t *testing.T) {
 	f := newMergeFixture(t)
 	identities := NewIdentityRepository(f.db)
@@ -581,21 +581,24 @@ func TestMergeHosts_KnownCertificateOfLeftAddress(t *testing.T) {
 	// Vacated long before either certificate was read.
 	f.exec(`UPDATE hosts SET ip_vacated = TRUE, status = 'gone' WHERE id = $1`, target)
 	f.exec(`UPDATE identity_observations SET observed_at = now() - interval '9 days' WHERE host_id = $1`, target)
-	f.exec(`INSERT INTO certificates (host_id, port, subject_cn, issuer, scanned_at)
-		VALUES ($1, 443, 'left', 'Left Address', now() - interval '2 hours'),
-		       ($2, 443, 'printer', 'HP Inc', now() - interval '1 hour')`, target, source)
+	f.exec(`INSERT INTO certificates (host_id, port, subject_cn, issuer, scanned_at, origin)
+		VALUES ($1, 443, 'left', 'Left Address', now() - interval '2 hours',
+		        ROW($3::inet, NULL, now())::evidence_origin),
+		       ($2, 443, 'printer', 'HP Inc', now() - interval '1 hour',
+		        ROW($4::inet, NULL, now())::evidence_origin)`, target, source, mergeIPA, mergeIPB)
 	require.Equal(t, []string{"HP Inc"}, issuers(t, source))
 
 	f.merge(t, target, source)
 
 	assert.Equal(t, mergeIPB, f.address(t, target).IP)
-	assert.Equal(t, []string{"Left Address"}, issuers(t, target))
+	assert.Empty(t, issuers(t, target))
+	assert.Equal(t, 1, f.count(`SELECT count(*) FROM certificates WHERE host_id = $1 AND subject_cn = 'left'`, target))
 	assert.Zero(t, f.count(`SELECT count(*) FROM certificates WHERE subject_cn = 'printer'`))
 }
 
-// Retiring one address hides every older certificate of the host, also one read
-// at the address it still has. Merging a duplicate does that in each direction.
-func TestMergeHosts_KnownRetirementHidesCertificate(t *testing.T) {
+// Retiring one address leaves a certificate read at the address the host still has
+// (#2156). Merging a duplicate retires one in each direction.
+func TestMergeHosts_RetirementKeepsCertificate(t *testing.T) {
 	f := newMergeFixture(t)
 	identities := NewIdentityRepository(f.db)
 	evidence := func(t *testing.T, id uuid.UUID) HostProducts {
@@ -607,8 +610,9 @@ func TestMergeHosts_KnownRetirementHidesCertificate(t *testing.T) {
 	for name, printerIsTarget := range map[string]bool{"address kept": true, "address adopted": false} {
 		t.Run(name, func(t *testing.T) {
 			printer, duplicate := f.record(t, mergeIPA, mergeRoleUp), f.record(t, mergeIPB, mergeRoleStale)
-			f.exec(`INSERT INTO certificates (host_id, port, subject_cn, sans, issuer, scanned_at)
-				VALUES ($1, 443, 'printer', '{printer.example}', 'HP Inc', now() - interval '1 hour')`, printer)
+			f.exec(`INSERT INTO certificates (host_id, port, subject_cn, sans, issuer, scanned_at, origin)
+				VALUES ($1, 443, 'printer', '{printer.example}', 'HP Inc', now() - interval '1 hour',
+				        ROW($2::inet, NULL, now())::evidence_origin)`, printer, mergeIPA)
 			require.Equal(t, []string{"HP Inc"}, evidence(t, printer).CertIssuers)
 			require.Len(t, evidence(t, printer).PlatformCertificates, 1)
 
@@ -623,12 +627,8 @@ func TestMergeHosts_KnownRetirementHidesCertificate(t *testing.T) {
 			require.Equal(t, mergeIPA, got.IP, "the printer's address survives")
 			require.Equal(t, []string{mergeIPB}, got.Retired)
 			assert.Equal(t, 1, f.count(`SELECT count(*) FROM certificates WHERE host_id = $1`, target))
-			assert.Empty(t, evidence(t, target).CertIssuers)
-			assert.Empty(t, evidence(t, target).PlatformCertificates)
-
-			// It is the other address's retirement that hides it.
-			f.exec(`DELETE FROM identity_observations WHERE host_id = $1 AND address = $2`, target, mergeIPB)
 			assert.Equal(t, []string{"HP Inc"}, evidence(t, target).CertIssuers)
+			assert.Len(t, evidence(t, target).PlatformCertificates, 1)
 		})
 	}
 }

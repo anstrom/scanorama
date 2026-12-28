@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -247,9 +246,9 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 				hosts[i], tc.dnsType, tc.dnsName)
 		}
 		if tc.cert != nil {
-			a.exec(t, `INSERT INTO certificates (host_id, port, subject_cn, sans, dns_names, dns_checked_at, not_after)
-				VALUES ($1, 443, $2, $3, $4, NOW(), NOW() + INTERVAL '1 day')`,
-				hosts[i], tc.cert.commonName, pq.Array(tc.cert.sans), pq.Array(tc.cert.verified))
+			a.observeCertificate(t, tc.ip, &db.Certificate{
+				HostID: hosts[i], Port: 443, SubjectCN: &tc.cert.commonName, SANs: tc.cert.sans,
+			}, tc.cert.verified...)
 		}
 	}
 
@@ -344,7 +343,8 @@ func TestHostProductCorporation(t *testing.T) {
 	id := a.addHost(t, "192.0.2.72")
 	path := "/hosts/" + id.String()
 	a.exec(t, `UPDATE hosts SET device_type='tv_media' WHERE id=$1`, id)
-	a.exec(t, `INSERT INTO certificates(host_id,port,issuer) VALUES($1,443,'www.linkplay.com')`, id)
+	issuer := "www.linkplay.com"
+	a.observeCertificate(t, "192.0.2.72", &db.Certificate{HostID: id, Port: 443, Issuer: &issuer})
 	detail := a.requestProductJSON(t, http.MethodGet, path, nil)
 	assert.Equal(t, "Linkplay", detail["issuer_organization"])
 	assert.Equal(t, []any{"WiiM"}, detail["related_brands"])
@@ -372,8 +372,8 @@ func TestHostProductIssuer(t *testing.T) {
 	id := a.addHost(t, "192.0.2.211")
 	path := "/hosts/" + id.String()
 	a.exec(t, `UPDATE hosts SET device_type='printer' WHERE id=$1`, id)
-	a.exec(t, `INSERT INTO certificates(host_id,port,subject_cn,issuer,not_after)
- VALUES($1,443,'HPI123ABC','HPI123ABC',NOW()+INTERVAL '1 day')`, id)
+	name := "HPI123ABC"
+	a.observeCertificate(t, "192.0.2.211", &db.Certificate{HostID: id, Port: 443, SubjectCN: &name, Issuer: &name})
 	check := func(want []any) {
 		t.Helper()
 		assert.Equal(t, want, a.listedHostProducts(t)[id.String()])
@@ -392,11 +392,30 @@ func TestHostProductIssuer(t *testing.T) {
 	check(namedDeviceSummary("hp-printers", "HP", "", "cert_issuer"))
 	a.exec(t, `UPDATE certificates SET issuer='Public Web CA' WHERE host_id=$1`, id)
 	check([]any{})
-	a.exec(t, `UPDATE certificates SET issuer='HPI123ABC',scanned_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
+	a.exec(t, `UPDATE certificates SET issuer='HPI123ABC',origin.observed_at=NOW()-INTERVAL '365 days'
+ WHERE host_id=$1`, id)
 	check([]any{})
-	a.exec(t, `UPDATE certificates SET scanned_at=NOW() WHERE host_id=$1`, id)
+	a.exec(t, `UPDATE certificates SET origin.observed_at=NOW() WHERE host_id=$1`, id)
 	a.requestProductJSON(t, http.MethodPut, path+"/product", map[string]string{"status": "none"})
 	check([]any{})
+}
+
+// observeCertificate stores a certificate read from the host at ip, and which of
+// its names DNS resolved to that address.
+func (a *identityAPI) observeCertificate(t *testing.T, ip string, cert *db.Certificate, verified ...string) {
+	t.Helper()
+	expires := time.Now().Add(24 * time.Hour)
+	cert.NotAfter = &expires
+	banners := db.NewBannerRepository(a.database)
+	read, err := banners.BeginRead(t.Context())
+	require.NoError(t, err)
+	cert.Read = read
+	saved, err := banners.UpsertCertificate(t.Context(), ip, cert)
+	require.NoError(t, err)
+	require.True(t, saved)
+	saved, err = banners.SetCertificateDNSNames(t.Context(), ip, cert, verified)
+	require.NoError(t, err)
+	require.True(t, saved)
 }
 
 func (a *identityAPI) observeMDNSInfo(t *testing.T, id uuid.UUID, ip string, info db.MDNSInfo) {
@@ -479,8 +498,10 @@ func TestHostProductFamilyFallback(t *testing.T) {
 func TestHostPlatformCertificate(t *testing.T) {
 	a := newHostProductAPI(t)
 	id := a.addHost(t, "192.0.2.90")
-	a.exec(t, `INSERT INTO certificates(host_id,port,subject_cn,sans,not_after)
- VALUES($1,50000,'node-1',ARRAY['talos','talos.default'],NOW()+INTERVAL '1 day')`, id)
+	name := "node-1"
+	a.observeCertificate(t, "192.0.2.90", &db.Certificate{
+		HostID: id, Port: 50000, SubjectCN: &name, SANs: []string{"talos", "talos.default"},
+	})
 	path := "/hosts/" + id.String()
 	read := func() any { return a.requestProductJSON(t, http.MethodGet, path, nil)["platform_hints"] }
 	require.Nil(t, read())
@@ -492,6 +513,6 @@ func TestHostPlatformCertificate(t *testing.T) {
 	require.Equal(t, []any{map[string]any{"name": "Talos Linux", "evidence": []any{
 		"50000/tcp", "TLS SAN talos", "TLS SAN talos.default",
 	}}}, read())
-	a.exec(t, `UPDATE certificates SET scanned_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
+	a.exec(t, `UPDATE certificates SET origin.observed_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
 	require.Nil(t, read())
 }

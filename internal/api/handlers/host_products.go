@@ -211,7 +211,7 @@ func (page *hostProductPage) device(
 	}
 	catalog := page.catalog()
 	if catalog != nil && item.Model == "" {
-		if inferred := page.detectHardware(catalog, inputs, hints); inferred.ProductID != "" {
+		if inferred := page.detectHardware(catalog, item.CertDNSNames, inputs, hints); inferred.ProductID != "" {
 			return inferred
 		}
 	}
@@ -228,14 +228,26 @@ func (page *hostProductPage) device(
 	return device
 }
 
+// currentCertSubjects keeps the names of certificates that may still identify
+// the host. The others remain names of the host, but say nothing about what
+// answers there now.
+func currentCertSubjects(subjects []services.CertSubject, current []string) []services.CertSubject {
+	return slices.DeleteFunc(slices.Clone(subjects), func(subject services.CertSubject) bool {
+		key := certNameKey(subject.Name)
+		return !slices.ContainsFunc(current, func(name string) bool { return certNameKey(name) == key })
+	})
+}
+
 func (page *hostProductPage) detectHardware(
-	catalog *products.Catalog, inputs *services.IdentityInputs, hints services.DeviceHints,
+	catalog *products.Catalog, certNames []string, inputs *services.IdentityInputs, hints services.DeviceHints,
 ) HostProductSummary {
 	r, err := page.deviceRules()
 	if err != nil {
 		return HostProductSummary{}
 	}
-	match, from := inputs.DetectDevice(r, hints)
+	current := *inputs
+	current.CertSubjects = currentCertSubjects(inputs.CertSubjects, certNames)
+	match, from := current.DetectDevice(r, hints)
 	if !useDeviceHints(catalog, r, match.DeviceID) || (hints.ConfirmedID != "" && match.Model == "") {
 		return HostProductSummary{}
 	}

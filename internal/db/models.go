@@ -576,6 +576,9 @@ type PortScan struct {
 	Banner         *string   `db:"banner" json:"banner,omitempty"`
 	ScannedAt      time.Time `db:"scanned_at" json:"scanned_at"`
 	ScanDurationMs *int      `db:"scan_duration_ms" json:"scan_duration_ms,omitempty"`
+	// ObservedAt is when the scan saw the port in this state; nil when unknown.
+	// ScannedAt is when the result was stored.
+	ObservedAt *time.Time `db:"observed_at" json:"-"`
 }
 
 // Service represents detailed service detection.
@@ -867,6 +870,11 @@ type Certificate struct {
 	CipherSuite *string    `db:"cipher_suite" json:"cipher_suite,omitempty"`
 	RawBanner   *string    `db:"raw_banner"   json:"raw_banner,omitempty"`
 	ScannedAt   time.Time  `db:"scanned_at"   json:"scanned_at"`
+	// Fingerprint is the SHA-256 of the certificate in hex, "" when the reader
+	// did not see the certificate itself. Queries leave it empty.
+	Fingerprint string `db:"-" json:"-"`
+	// Read says where and when a write's values were read. Queries leave it empty.
+	Read EvidenceRead `db:"-" json:"-"`
 	// DNSNames are the CN and SANs that resolve to the host's address,
 	// direct names before CNAME aliases. Empty until DNSCheckedAt is set.
 	DNSNames []string `db:"dns_names" json:"dns_names,omitempty"`
@@ -894,6 +902,8 @@ type PortBanner struct {
 	HTTPResponseHeaders JSONB     `db:"http_response_headers"  json:"http_response_headers,omitempty" swaggertype:"object"`
 	ScannedAt           time.Time `db:"scanned_at"             json:"scanned_at"`
 	ExtendedProbeDone   bool      `db:"extended_probe_done"    json:"-"`
+	// Read says where and when a write's values were read. Queries leave it empty.
+	Read EvidenceRead `db:"-" json:"-"`
 }
 
 // SNMPInterface describes a single network interface collected via SNMP.

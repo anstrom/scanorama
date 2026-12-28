@@ -66,7 +66,7 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 		name   string
 		upsert func(*PortBanner) (bool, error)
 	}{
-		{"http", func(b *PortBanner) (bool, error) { return banners.UpsertHTTPPortData(ctx, ip, b) }},
+		{"http", func(b *PortBanner) (bool, error) { return banners.UpsertPortBanner(ctx, ip, b) }},
 		{"ssh", func(b *PortBanner) (bool, error) { return banners.UpsertSSHPortData(ctx, ip, b) }},
 	} {
 		t.Run("guess then "+write.name, func(t *testing.T) {

@@ -2,6 +2,10 @@
 package scanning
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/pem"
+	"strings"
 	"testing"
 	"time"
 
@@ -311,4 +315,28 @@ func TestParseSSLCertDNSOnly(t *testing.T) {
 	require.NotNil(t, got)
 	assert.Equal(t, []string{"talos", "talos.default"}, got.SANs)
 	assert.Empty(t, got.SubjectCN)
+}
+
+// Two reads are of one certificate only when its fingerprint says so.
+func TestScriptFingerprint(t *testing.T) {
+	der := []byte("certificate")
+	sum := sha256.Sum256(der)
+	want := hex.EncodeToString(sum[:])
+	encoded := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	for name, tc := range map[string]struct {
+		elements []nmap.Element
+		want     string
+	}{
+		"certificate":            {[]nmap.Element{{Key: "pem", Value: encoded}, {Key: "sha256", Value: "other"}}, want},
+		"SHA-256 only":           {[]nmap.Element{{Key: "sha256", Value: strings.ToUpper(want)}}, want},
+		"SHA-1 only":             {[]nmap.Element{{Key: "sha1", Value: "aa"}}, ""},
+		"unreadable certificate": {[]nmap.Element{{Key: "pem", Value: "garbage"}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			script := &nmap.Script{Elements: tc.elements, Tables: []nmap.Table{
+				{Key: "subject", Elements: []nmap.Element{{Key: "commonName", Value: "web.example.com"}}},
+			}}
+			assert.Equal(t, tc.want, parseSSLCert(script).Fingerprint)
+		})
+	}
 }

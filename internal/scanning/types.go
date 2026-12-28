@@ -352,7 +352,11 @@ type Host struct {
 	observedAt time.Time
 	// answeredAt is the time stored as the observation of a host the scan
 	// found up, set by markAnswerTimes; zero stores none.
-	answeredAt        time.Time
+	answeredAt time.Time
+	// startedAt is when nmap started with this host, in whole seconds; zero when
+	// nmap did not report it. readAt is the time stored with what its scripts
+	// read, set by markAnswerTimes: they read it no earlier.
+	startedAt, readAt time.Time
 	ownershipSnapshot string
 	selectedHost      uuid.UUID
 	// remote says another machine ran the scan, copied from the ScanResult.
@@ -377,6 +381,8 @@ type NSECertData struct {
 	NotBefore time.Time
 	NotAfter  time.Time
 	KeyType   string
+	// Fingerprint is the SHA-256 of the certificate in hex, "" when unknown.
+	Fingerprint string
 }
 
 // NSEData holds parsed output from NSE scripts for a single port.

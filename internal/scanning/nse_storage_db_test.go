@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -146,4 +147,34 @@ func TestRunNSEDataStorage_AddressTakenOver(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, certs)
 	}
+}
+
+// scriptHost adds a host at ip and returns a scan result of it, of which nmap read
+// the scripts at read.
+func scriptHost(t *testing.T, database *db.DB, ip string, read time.Time, ports ...Port) (uuid.UUID, *Host) {
+	t.Helper()
+	id := uuid.New()
+	_, err := database.ExecContext(t.Context(),
+		`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, 'up')`, id, ip)
+	require.NoError(t, err)
+	snapshot, err := db.NewHostRepository(database).ScanSnapshot(t.Context())
+	require.NoError(t, err)
+	return id, &Host{Address: ip, Status: "up", ownershipSnapshot: snapshot, readAt: read, Ports: ports}
+}
+
+// nmap's script output is stored after the scan, but was read during it (#2156).
+func TestStoreHostNSE_KeepsTheReadTime(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	read := time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
+	id, host := scriptHost(t, database, "2001:db8:2156::10", read, Port{
+		Number: 443, Protocol: "tcp", State: "open",
+		NSE: &NSEData{HTTPTitle: "Example", SSLCert: &NSECertData{SubjectCN: "web.example.com"}},
+	})
+	storeHostNSE(ctx, db.NewBannerRepository(database), id, host)
+	var title, cert time.Time
+	require.NoError(t, database.QueryRowContext(ctx, `SELECT (b.script_origin).observed_at, (c.origin).observed_at
+		FROM port_banners b JOIN certificates c USING (host_id, port) WHERE host_id = $1`, id).Scan(&title, &cert))
+	assert.Equal(t, read, title.UTC())
+	assert.Equal(t, read, cert.UTC())
 }

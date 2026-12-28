@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"testing"
 	"time"
@@ -42,6 +43,17 @@ func TestBannerRepository_New(t *testing.T) {
 // probedIP is the address the stored answers came from.
 const probedIP = "192.0.2.7"
 
+// grabArgs are the arguments of an upsert of b, read at an unknown time.
+func grabArgs(b *PortBanner, readsSSHKey bool) []driver.Value {
+	id := driver.Value(sqlmock.AnyArg())
+	if b.ID != uuid.Nil {
+		id = b.ID
+	}
+	return []driver.Value{b.HostID, probedIP, nil, nil, nil, id, b.Port, b.Protocol,
+		b.RawBanner, b.Service, b.ServiceGuessed, b.Version, b.HTTPStatusCode, b.HTTPRedirect,
+		b.HTTPResponseHeaders, b.HTTPTitle, b.SSHKeyFingerprint, sqlmock.AnyArg(), sqlmock.AnyArg(), readsSSHKey}
+}
+
 // ── UpsertPortBanner ────────────────────────────────────────────────────────
 
 func TestBannerRepository_UpsertPortBanner_OK(t *testing.T) {
@@ -61,8 +73,7 @@ func TestBannerRepository_UpsertPortBanner_OK(t *testing.T) {
 	}
 
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, false, b.Version,
-			sqlmock.AnyArg(), probedIP).
+		WithArgs(grabArgs(b, false)...).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	_, err := repo.UpsertPortBanner(context.Background(), probedIP, b)
@@ -79,8 +90,7 @@ func TestBannerRepository_UpsertPortBanner_StoresGuessedFlag(t *testing.T) {
 		Service: &svc, ServiceGuessed: true}
 
 	mock.ExpectExec(`INSERT INTO port_banners.*service_guessed = EXCLUDED.service_guessed`).
-		WithArgs(b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, true, b.Version,
-			sqlmock.AnyArg(), probedIP).
+		WithArgs(grabArgs(b, false)...).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	_, err := repo.UpsertPortBanner(context.Background(), probedIP, b)
@@ -101,8 +111,7 @@ func TestBannerRepository_UpsertPortBanner_AssignsID(t *testing.T) {
 	assert.Equal(t, uuid.Nil, b.ID)
 
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(sqlmock.AnyArg(), b.HostID, b.Port, b.Protocol,
-			b.RawBanner, b.Service, false, b.Version, sqlmock.AnyArg(), probedIP).
+		WithArgs(grabArgs(b, false)...).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	_, err := repo.UpsertPortBanner(context.Background(), probedIP, b)
@@ -149,8 +158,8 @@ func TestBannerRepository_UpsertNSEPortData_OK(t *testing.T) {
 	}
 
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(sqlmock.AnyArg(), hostID, 443, ProtocolTCP,
-			b.RawBanner, &title, &fingerprint, sqlmock.AnyArg(), probedIP).
+		WithArgs(hostID, probedIP, nil, nil, nil, sqlmock.AnyArg(), 443, ProtocolTCP,
+			nil, title, fingerprint, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	held, err := repo.UpsertNSEPortData(context.Background(), probedIP, b)
@@ -260,12 +269,9 @@ func TestBannerRepository_UpsertCertificate_OK(t *testing.T) {
 
 	mock.ExpectExec("INSERT INTO certificates").
 		WithArgs(
-			c.ID, c.HostID, c.Port, c.SubjectCN,
-			sqlmock.AnyArg(),
-			c.Issuer, c.NotBefore, c.NotAfter,
-			c.KeyType, c.TLSVersion, c.CipherSuite, c.RawBanner,
-			sqlmock.AnyArg(),
-			probedIP,
+			c.HostID, probedIP, nil, nil, nil,
+			c.ID, c.Port, c.SubjectCN, sqlmock.AnyArg(), c.Issuer, c.NotBefore, c.NotAfter,
+			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -287,11 +293,10 @@ func TestBannerRepository_UpsertCertificate_CleansText(t *testing.T) {
 	}
 	mock.ExpectExec("INSERT INTO certificates").
 		WithArgs(
-			sqlmock.AnyArg(), c.HostID, c.Port, "ab",
+			c.HostID, probedIP, nil, nil, nil, sqlmock.AnyArg(), c.Port, "ab",
 			pq.Array([]string{"www.example.com", "caf\uFFFD.example.com"}),
-			"Caf\uFFFD CA", nil, nil, "RSA", "TLS 1.2", "CIPHER", "TLS TLS 1.2 CN=ab",
+			"Caf\uFFFD CA", nil, nil, "RSA", "", "TLS 1.2", "CIPHER", "TLS TLS 1.2 CN=ab",
 			sqlmock.AnyArg(),
-			probedIP,
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -313,13 +318,9 @@ func TestBannerRepository_UpsertCertificate_AssignsID(t *testing.T) {
 
 	mock.ExpectExec("INSERT INTO certificates").
 		WithArgs(
-			sqlmock.AnyArg(), c.HostID, c.Port,
-			c.SubjectCN,
-			sqlmock.AnyArg(),
-			c.Issuer, c.NotBefore, c.NotAfter,
-			c.KeyType, c.TLSVersion, c.CipherSuite, c.RawBanner,
-			sqlmock.AnyArg(),
-			probedIP,
+			c.HostID, probedIP, nil, nil, nil,
+			sqlmock.AnyArg(), c.Port, c.SubjectCN, sqlmock.AnyArg(), c.Issuer, c.NotBefore, c.NotAfter,
+			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -479,9 +480,7 @@ func TestBannerRepository_ListExpiringCertificatesWithHosts_QueryError(t *testin
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── UpsertHTTPPortData ───────────────────────────────────────────────────────
-
-func TestBannerRepository_UpsertHTTPPortData_OK(t *testing.T) {
+func TestBannerRepository_UpsertPortBanner_HTTP(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewBannerRepository(database)
 
@@ -504,61 +503,11 @@ func TestBannerRepository_UpsertHTTPPortData_OK(t *testing.T) {
 	}
 
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			b.ID, b.HostID, b.Port, b.Protocol,
-			b.RawBanner, b.Service, b.Version,
-			b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders, b.HTTPTitle,
-			sqlmock.AnyArg(),
-			probedIP,
-		).
+		WithArgs(grabArgs(b, false)...).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	_, err := repo.UpsertHTTPPortData(context.Background(), probedIP, b)
+	_, err := repo.UpsertPortBanner(context.Background(), probedIP, b)
 	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestBannerRepository_UpsertHTTPPortData_AssignsID(t *testing.T) {
-	database, mock := newMockDB(t)
-	repo := NewBannerRepository(database)
-
-	b := &PortBanner{
-		HostID:   uuid.New(),
-		Port:     80,
-		Protocol: ProtocolTCP,
-	}
-	assert.Equal(t, uuid.Nil, b.ID)
-
-	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			sqlmock.AnyArg(), b.HostID, b.Port, b.Protocol,
-			b.RawBanner, b.Service, b.Version,
-			b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders, b.HTTPTitle,
-			sqlmock.AnyArg(),
-			probedIP,
-		).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	_, err := repo.UpsertHTTPPortData(context.Background(), probedIP, b)
-	require.NoError(t, err)
-	assert.NotEqual(t, uuid.Nil, b.ID, "UpsertHTTPPortData should assign a UUID")
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestBannerRepository_UpsertHTTPPortData_DBError(t *testing.T) {
-	database, mock := newMockDB(t)
-	repo := NewBannerRepository(database)
-
-	mock.ExpectExec("INSERT INTO port_banners").
-		WillReturnError(fmt.Errorf("deadlock"))
-
-	_, err := repo.UpsertHTTPPortData(context.Background(), probedIP, &PortBanner{
-		ID:       uuid.New(),
-		HostID:   uuid.New(),
-		Port:     80,
-		Protocol: ProtocolTCP,
-	})
-	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -585,12 +534,7 @@ func TestBannerRepository_UpsertSSHPortData_OK(t *testing.T) {
 	}
 
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			b.ID, b.HostID, b.Port, b.Protocol,
-			b.RawBanner, b.Service, b.Version, b.SSHKeyFingerprint,
-			sqlmock.AnyArg(),
-			probedIP,
-		).
+		WithArgs(grabArgs(b, true)...).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	_, err := repo.UpsertSSHPortData(context.Background(), probedIP, b)
@@ -610,12 +554,7 @@ func TestBannerRepository_UpsertSSHPortData_AssignsID(t *testing.T) {
 	assert.Equal(t, uuid.Nil, b.ID)
 
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			sqlmock.AnyArg(), b.HostID, b.Port, b.Protocol,
-			b.RawBanner, b.Service, b.Version, b.SSHKeyFingerprint,
-			sqlmock.AnyArg(),
-			probedIP,
-		).
+		WithArgs(grabArgs(b, true)...).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	_, err := repo.UpsertSSHPortData(context.Background(), probedIP, b)
@@ -779,29 +718,6 @@ func TestBannerRepository_SetCertificateDNSNames_Error(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// A certificate whose names change loses the lookup result for the old ones;
-// empty new SANs (nmap's ssl-cert) neither count as a change nor replace the
-// stored SANs, unless the CN changed.
-func TestBannerRepository_UpsertCertificate_NewNamesResetDNSCheck(t *testing.T) {
-	db, mock := newMockDB(t)
-	mock.ExpectExec(`sans\s+= CASE WHEN certificates\.subject_cn IS DISTINCT FROM EXCLUDED\.subject_cn ` +
-		`OR cardinality\(EXCLUDED\.sans\) > 0\s+THEN EXCLUDED\.sans ELSE certificates\.sans END,` +
-		`(?s).*dns_names = CASE WHEN \(certificates\.subject_cn IS DISTINCT FROM EXCLUDED\.subject_cn\s+` +
-		`OR \(cardinality\(EXCLUDED\.sans\) > 0 ` +
-		`AND NOT \(COALESCE\(certificates\.sans, '\{\}'\) @> EXCLUDED\.sans\s+` +
-		`AND COALESCE\(certificates\.sans, '\{\}'\) <@ EXCLUDED\.sans\)\)\) ` +
-		`THEN '\{\}' ELSE certificates\.dns_names END,\s+` +
-		`dns_checked_at = CASE WHEN .+ THEN NULL ELSE certificates\.dns_checked_at END`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	cn := "web.example.com"
-	_, err := NewBannerRepository(db).UpsertCertificate(context.Background(), probedIP,
-		&Certificate{HostID: uuid.New(), Port: 443, SubjectCN: &cn})
-
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 // ── TLSDataStored, ReplaceTLSWithHTTP, ReplaceTLSWithSSH ───────────────────
 
 func TestBannerRepository_TLSDataStored(t *testing.T) {
@@ -834,8 +750,8 @@ func TestBannerRepository_ReplaceTLSData_DBErrors(t *testing.T) {
 	}{
 		{"begin", func(m sqlmock.Sqlmock) { m.ExpectBegin() },
 			func(m sqlmock.Sqlmock) { m.ExpectBegin().WillReturnError(lost) }},
-		{"host lock", func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM enrichment_host").WillReturnRows(one(1)) },
-			func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM enrichment_host").WillReturnError(lost) }},
+		{"host lock", func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM evidence_owner").WillReturnRows(one(1)) },
+			func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM evidence_owner").WillReturnError(lost) }},
 		{"certificate delete",
 			func(m sqlmock.Sqlmock) { m.ExpectExec("DELETE FROM certificates").WillReturnResult(done) },
 			func(m sqlmock.Sqlmock) { m.ExpectExec("DELETE FROM certificates").WillReturnError(lost) }},
@@ -867,4 +783,14 @@ func TestBannerRepository_ReplaceTLSData_DBErrors(t *testing.T) {
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
+}
+
+func TestObservationTime(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 1999, time.UTC)
+	stored := now.Truncate(time.Microsecond)
+	assert.Nil(t, observationTime(time.Time{}, now), "not given")
+	assert.Equal(t, &stored, observationTime(now.Add(5*time.Minute), now), "a clock ahead of this one")
+	assert.Nil(t, observationTime(now.Add(5*time.Minute+1), now), "too far in the future")
+	earlier := stored.Add(-time.Minute)
+	assert.Equal(t, &earlier, observationTime(earlier, now))
 }

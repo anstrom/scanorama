@@ -34,7 +34,7 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 	cn := "web.example.com"
 	cert := func() *Certificate {
 		return &Certificate{
-			HostID: hostID, Port: 443, SubjectCN: &cn,
+			HostID: hostID, Port: 443, SubjectCN: &cn, Fingerprint: "aa",
 			SANs: []string{"web.example.com", "www.example.com"},
 		}
 	}
@@ -68,7 +68,9 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 
 	// So does nmap's ssl-cert write of the same certificate without SANs,
 	// which keeps the stored SANs; SANs in another order are the same set.
-	requireHeld(t)(repo.UpsertCertificate(ctx, ip, &Certificate{HostID: hostID, Port: 443, SubjectCN: &cn}))
+	requireHeld(t)(repo.UpsertCertificate(ctx, ip, &Certificate{
+		HostID: hostID, Port: 443, SubjectCN: &cn, Fingerprint: "aa",
+	}))
 	reordered := cert()
 	reordered.SANs = []string{"www.example.com", "web.example.com"}
 	requireHeld(t)(repo.UpsertCertificate(ctx, ip, reordered))
@@ -80,7 +82,7 @@ func TestCertificateDNSNames_RoundTrip(t *testing.T) {
 
 	// A certificate with other names has not been looked up.
 	renewed := cert()
-	renewed.SANs = []string{"web.example.com"}
+	renewed.SANs, renewed.Fingerprint = []string{"web.example.com"}, "bb"
 	requireHeld(t)(repo.UpsertCertificate(ctx, ip, renewed))
 	certs, err = repo.ListCertificates(ctx, hostID)
 	require.NoError(t, err)
