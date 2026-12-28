@@ -33,6 +33,8 @@ type RuleEvidenceReader interface {
 // HostRuleEvidence is what rules may use of one host.
 type HostRuleEvidence struct {
 	Observations []evidencerules.Observation
+	// Period is the one of the host's address that the observations are from.
+	Period int64
 	// Names are all names and addresses of the host: host names, DNS names, the
 	// custom name and every address. They only keep private names out of drafts.
 	Names []string
