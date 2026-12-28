@@ -48,12 +48,14 @@ platform references, and records without rules do not participate in the hash.
 
 ## Reviewed enrichment capabilities
 
-The [Go registry](capabilities.go) lists reviewed sources independently of
+The [Go registry](../capability/registry.go) lists reviewed sources independently of
 catalog definitions. Use `SupportedCapabilityIDs()` for the global list in
 the API and generated docs (#1606). For each ID, `LookupCapability(id)`
-returns the parser reference and output signal. A definition with a rule for
-that signal can use the result. This association grants no collection rights
-and says nothing about observations on any host.
+returns the parser reference and optional output signal. Structured fields
+have no flat signal. Pass the facts from one reply to
+[structured.FromFacts](../structured/match.go) to preserve their association.
+Registering a capability grants no collection rights and says nothing
+about observations on any host.
 
 For example, the existing [HTTP title parser](../enrichment/http_title.go)
 produces a title stored in `port_banners.http_title`. A trusted provider can

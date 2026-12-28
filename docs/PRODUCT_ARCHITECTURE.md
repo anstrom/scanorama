@@ -109,9 +109,12 @@ collectors still run independently. A catalog edit cannot start a probe.
 ### Register a plugin
 
 1. Review the output IDs and parser references in the
-   [capability registry](../internal/products/capabilities.go). Each output
+   [capability registry](../internal/capability/registry.go). Each output
    describes a reported value. Keep guesses about a product or model in
-   offline recognition rules.
+   [offline recognition rules](PRODUCT_INVENTORY.md#recognize-a-device-from-a-reply).
+   Use the plugin ID as the source and append a dot and field name to form
+   each capability ID. Grant hardware eligibility only when the protocol
+   identifies the device itself.
 2. Define a `probe.Plugin` with a stable lowercase ID, one UDP port, the
    capability IDs, a request builder and a decoder. Both callbacks receive a
    read-only target value. Keep them concurrency safe and honor cancellation.
