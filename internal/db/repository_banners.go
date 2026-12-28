@@ -434,8 +434,9 @@ func (r *BannerRepository) replaceTLSData(
 	grabStarted = grabStarted.UTC().Truncate(time.Microsecond)
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM certificates WHERE host_id = $1 AND port = $2
-		 AND COALESCE((origin).observed_at, scanned_at) < $3`,
-		b.HostID, b.Port, grabStarted); err != nil {
+		 AND (`+endedPeriod("origin", "$4::inet", "address_period($4::inet)")+`
+		 	OR COALESCE((origin).observed_at, scanned_at) < $3)`,
+		b.HostID, b.Port, grabStarted, ip); err != nil {
 		return 0, sanitizeDBError("delete certificate", err)
 	}
 	var newer bool
@@ -448,7 +449,7 @@ func (r *BannerRepository) replaceTLSData(
 		return TLSDataNewer, nil
 	}
 
-	if err := clearHTTPSBanner(ctx, tx, b, grabStarted); err != nil {
+	if err := clearHTTPSBanner(ctx, tx, ip, b, grabStarted); err != nil {
 		return 0, err
 	}
 	// The lock above answers for the address here too.
@@ -463,8 +464,9 @@ func (r *BannerRepository) replaceTLSData(
 
 // clearHTTPSBanner empties what the upsert of b keeps from an https port: nmap's
 // record and the SSH key, unless they were read or stored since grabStarted.
-func clearHTTPSBanner(ctx context.Context, ex execer, b *PortBanner, grabStarted time.Time) error {
-	const scriptsCurrent = `COALESCE((script_origin).observed_at, scanned_at) >= $5`
+func clearHTTPSBanner(ctx context.Context, ex execer, ip string, b *PortBanner, grabStarted time.Time) error {
+	scriptsCurrent := `(COALESCE((script_origin).observed_at, scanned_at) >= $5 AND ` +
+		endedPeriod("script_origin", "$6::inet", "address_period($6::inet)") + ` IS NOT TRUE)`
 	_, err := ex.ExecContext(ctx, `
 		UPDATE port_banners SET
 			script_banner       = CASE WHEN `+scriptsCurrent+` THEN script_banner END,
@@ -472,7 +474,7 @@ func clearHTTPSBanner(ctx context.Context, ex execer, b *PortBanner, grabStarted
 			script_origin       = CASE WHEN `+scriptsCurrent+` THEN script_origin END,
 			ssh_key_fingerprint = CASE WHEN scanned_at >= $5 THEN ssh_key_fingerprint END
 		WHERE host_id = $1 AND port = $2 AND protocol = $3 AND service = $4`,
-		b.HostID, b.Port, ProtocolTCP, serviceNameHTTPS, grabStarted)
+		b.HostID, b.Port, ProtocolTCP, serviceNameHTTPS, grabStarted, ip)
 	if err != nil {
 		return sanitizeDBError("clear https banner", err)
 	}

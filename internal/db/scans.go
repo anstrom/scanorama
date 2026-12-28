@@ -2,11 +2,14 @@
 package db
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -194,6 +197,15 @@ func NewPortScanRepository(db *DB) *PortScanRepository {
 	return &PortScanRepository{db: db}
 }
 
+// inPortOrder sorts a batch, so that two scans of the same addresses lock the rows
+// of address_ports (migration 102) in one order.
+func inPortOrder(scans []*PortScan) []*PortScan {
+	return slices.SortedStableFunc(slices.Values(scans), func(a, b *PortScan) int {
+		return cmp.Or(bytes.Compare(a.HostID[:], b.HostID[:]), cmp.Compare(a.Port, b.Port),
+			cmp.Compare(a.Protocol, b.Protocol))
+	})
+}
+
 // CreateBatch creates multiple port scan results in a transaction.
 func (r *PortScanRepository) CreateBatch(ctx context.Context, scans []*PortScan) error {
 	if len(scans) == 0 {
@@ -246,9 +258,17 @@ func (r *PortScanRepository) CreateBatch(ctx context.Context, scans []*PortScan)
 			observed_at = EXCLUDED.observed_at,
 			scanned_at = NOW()`
 
-	for _, scan := range scans {
+	snapshot := ""
+	for _, scan := range inPortOrder(scans) {
 		if scan.ID == uuid.Nil {
 			scan.ID = uuid.New()
+		}
+		if scan.Snapshot != snapshot {
+			snapshot = scan.Snapshot
+			_, err := tx.ExecContext(ctx, `SELECT set_config('scanorama.scan_snapshot', $1, true)`, snapshot)
+			if err != nil {
+				return sanitizeDBError("set scan snapshot", err)
+			}
 		}
 
 		_, err := tx.NamedExecContext(ctx, query, scan)
@@ -284,15 +304,11 @@ func (r *PortScanRepository) OpenPorts(ctx context.Context, hostID uuid.UUID) ([
 // current address. These still need closure records if a plugin is disabled
 // or nmap has never reported the port as open.
 func (r *PortScanRepository) CollectedUDPPorts(ctx context.Context, hostID uuid.UUID) ([]int, error) {
-	const query = `SELECT DISTINCT o.port FROM identity_observations o
+	query := `SELECT DISTINCT o.port FROM identity_observations o
 		JOIN hosts h ON h.id = o.host_id AND h.ip_address = o.address AND NOT h.ip_vacated
 		WHERE o.host_id = $1 AND o.transport = 'udp' AND o.port > 0 AND o.state = 'collected'
-		AND NOT EXISTS (SELECT 1 FROM identity_observations retired
-			WHERE retired.host_id = o.host_id AND retired.address = o.address
-			AND retired.state = 'retired' AND retired.observed_at >= o.observed_at)
-		AND NOT EXISTS (SELECT 1 FROM identity_port_closures c
-			WHERE c.host_id = o.host_id AND c.address = o.address AND c.transport = o.transport
-			AND c.port = o.port AND c.observed_at >= o.observed_at)`
+		AND ` + evidenceAt{address: "o.address", observed: "o.observed_at", period: "o.period",
+		transport: "o.transport", port: "o.port"}.current()
 	var ports []int
 	if err := r.db.SelectContext(ctx, &ports, query, hostID); err != nil {
 		return nil, sanitizeDBError("get collected UDP ports", err)

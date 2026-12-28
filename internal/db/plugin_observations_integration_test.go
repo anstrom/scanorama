@@ -215,8 +215,8 @@ func TestPluginObservationHostAndEndpointIsolation(t *testing.T) {
 	host.Target.State = probe.Ineligible
 	f.storeReply(host, true)
 	require.Len(t, f.currentReplies(id)[id], 2)
-	f.exec(`INSERT INTO identity_port_closures(host_id,address,port,transport,observed_at)
-		VALUES ($1,$2,$3,'udp',clock_timestamp())`, id, ip, pluginTestPort)
+	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at)
+		VALUES ($1,$2,$3,'udp','closed',clock_timestamp())`, f.job("completed", 0, ""), id, pluginTestPort)
 	current := f.currentReplies(id)[id]
 	require.Len(t, current, 1)
 	assert.Zero(t, current[0].Target.Endpoint.Port())

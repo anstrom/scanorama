@@ -145,7 +145,8 @@ func TestHostRepository_LoadDeviceTypeSignals_PortServices(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO port_banners (host_id, port, protocol, service, service_guessed, origin)
-		SELECT $1, port, 'tcp', service, guessed, ROW($2::inet, NULL, NOW())::evidence_origin
+		SELECT $1, port, 'tcp', service, guessed,
+		       ROW($2::inet, NULL, NOW(), address_period($2::inet))::evidence_origin
 		FROM (VALUES (40001, 'http', false), (40002, 'dahua', true), (40003, 'rtsp', false), (40004, '', false))
 			AS seen(port, service, guessed)`, hostID, ipStr)
 	require.NoError(t, err)
@@ -190,7 +191,8 @@ func TestHostRepository_LoadDeviceTypeSignals_HTTPTitles(t *testing.T) {
 			(8080, NULL, '   '),
 			(8443, NULL, NULL),
 			(9000, NULL, repeat('x', 300))) AS seen(port, banner, title),
-			(SELECT ROW($2::inet, NULL, NOW())::evidence_origin AS origin) o`, hostID, ipStr)
+			(SELECT
+			       ROW($2::inet, NULL, NOW(), address_period($2::inet))::evidence_origin AS origin) o`, hostID, ipStr)
 	require.NoError(t, err)
 
 	sig, _, err := repo.LoadDeviceTypeSignals(ctx, hostID)

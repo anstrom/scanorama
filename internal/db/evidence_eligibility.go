@@ -18,16 +18,18 @@ import (
 )
 
 // evidenceAt names the SQL expressions for one observed value: the endpoint it
-// was read from, the MAC its host had then (NULL when unknown), and the time.
+// was read from, the period of that address (see address_periods in migration 102),
+// the MAC its host had then (NULL when unknown), and the time.
 type evidenceAt struct {
-	address, mac, observed, transport, port string
+	address, mac, observed, period, transport, port string
 }
 
 // originAt is the evidence whose origin (migration 102) is in column.
 func originAt(column, transport, port string) evidenceAt {
 	return evidenceAt{
 		address: "(" + column + ").address", mac: "(" + column + ").mac",
-		observed: "(" + column + ").observed_at", transport: transport, port: port,
+		observed: "(" + column + ").observed_at", period: "(" + column + ").period",
+		transport: transport, port: port,
 	}
 }
 
@@ -37,13 +39,13 @@ func originAt(column, transport, port string) evidenceAt {
 //   - was observed after the window opens and not after it ends;
 //   - comes from the address the host holds now, and from the same device: no MAC
 //     conflict is pending and the MAC did not change (a floating address may);
-//   - was read after the last time that address changed hands or was retired from
-//     the host, even if the host or its MAC came back, and after the last time
-//     its port was found closed there.
+//   - was read in the current period of that address, which ends when the address
+//     changes hands or is retired, even if the host or its MAC comes back;
+//   - was read after the last time its port was found closed in that period.
 //
 // A filtered port, a scan that missed the port and events at the host's other
-// addresses change nothing. An unknown origin is never eligible. What is not
-// eligible stays stored.
+// addresses change nothing. An unknown origin or period is never eligible. What is
+// not eligible stays stored.
 //
 // Queries that use it take the host IDs as $1 and the evidenceWindow as $2 and $3.
 func (e evidenceAt) eligible() string {
@@ -52,24 +54,26 @@ func (e evidenceAt) eligible() string {
 
 // eligibleWithin is eligible for a window given by two SQL expressions.
 func (e evidenceAt) eligibleWithin(since, until string) string {
-	return strings.NewReplacer(
-		"@address", e.address, "@mac", e.mac, "@observed", e.observed,
-		"@transport", e.transport, "@port", e.port, "@since", since, "@until", until,
-	).Replace(`(@observed > @since AND @observed <= @until
+	return e.sql(`(@observed > ` + since + ` AND @observed <= ` + until + `
 	AND hosts.ip_address = @address AND NOT hosts.ip_vacated AND (` + noMACConflictSQL + `)
 	AND (hosts.is_vip OR @mac IS NULL OR hosts.mac_address IS NULL OR @mac = hosts.mac_address)
-	AND NOT EXISTS (SELECT 1 FROM address_device_changes changed
-		WHERE changed.ip_address = @address AND changed.changed_at >= @observed)
-	AND NOT EXISTS (SELECT 1 FROM identity_observations retired
-		WHERE retired.host_id = hosts.id AND retired.address = @address
-		AND retired.state = 'retired' AND retired.observed_at >= @observed)
-	AND NOT EXISTS (SELECT 1 FROM identity_observations closed
-		WHERE closed.host_id = hosts.id AND closed.address = @address AND closed.port = @port
-		AND closed.transport = @transport AND closed.state = 'closed' AND closed.virtual_host = ''
-		AND closed.observed_at >= @observed)
-	AND NOT EXISTS (SELECT 1 FROM identity_port_closures closure
-		WHERE closure.host_id = hosts.id AND closure.address = @address AND closure.port = @port
-		AND closure.transport = @transport AND closure.observed_at >= @observed))`)
+	AND ` + e.current() + `)`)
+}
+
+// current is true for a value of the current period of its address whose port was
+// not found closed in it since.
+func (e evidenceAt) current() string {
+	return e.sql(`@period = address_period(@address)
+	AND NOT EXISTS (SELECT 1 FROM address_ports closed
+		WHERE closed.ip_address = @address AND closed.port = @port AND closed.transport = @transport
+		AND closed.period = @period AND closed.closed_at >= @observed)`)
+}
+
+func (e evidenceAt) sql(template string) string {
+	return strings.NewReplacer(
+		"@address", e.address, "@mac", e.mac, "@observed", e.observed, "@period", e.period,
+		"@transport", e.transport, "@port", e.port,
+	).Replace(template)
 }
 
 // evidenceWindow bounds what a read may use. Every query of one read, and every

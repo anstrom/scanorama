@@ -65,7 +65,7 @@ const lockEvidenceOwner = "SELECT 1 FROM evidence_owner($2, $3::pg_snapshot, $1,
 // the origin is unknown.
 const withEvidence = `WITH held AS (
 		SELECT o.owner AS id, CASE WHEN $3::pg_snapshot IS NOT NULL AND $5::timestamptz IS NOT NULL
-			THEN ROW($2::inet, o.mac, $5::timestamptz)::evidence_origin END AS origin
+			THEN ROW($2::inet, o.mac, $5::timestamptz, o.period)::evidence_origin END AS origin
 		FROM evidence_owner($2, $3::pg_snapshot, $1, $4::macaddr) o
 	)`
 
@@ -88,11 +88,20 @@ func evidenceArgs(host uuid.UUID, ip string, read EvidenceRead, now time.Time, v
 }
 
 // notOlder is true in a conflict update when the new record in the origin column
-// was not read before the stored one. A record of unknown origin replaces only
-// another one.
+// was not read before the stored one. One of another period of the address is older
+// whatever its time, since only the current period is written. A record of unknown
+// origin replaces only another one.
 func notOlder(table, column string) string {
-	return "((" + table + "." + column + ").observed_at IS NULL OR COALESCE((EXCLUDED." + column +
-		").observed_at >= (" + table + "." + column + ").observed_at, false))"
+	stored, written := "("+table+"."+column+")", "(EXCLUDED."+column+")"
+	return "(" + stored + ".observed_at IS NULL OR COALESCE(" +
+		endedPeriod(table+"."+column, written+".address", written+".period") +
+		" OR " + written + ".observed_at >= " + stored + ".observed_at, false))"
+}
+
+// endedPeriod is true when the origin in column is of another period than the given
+// current one of its host's address, and NULL when the origin is unknown.
+func endedPeriod(column, address, period string) string {
+	return "(((" + column + ").address, (" + column + ").period) <> (" + address + ", " + period + "))"
 }
 
 // evidenceWritten reports whether the read was dealt with: written, or older than

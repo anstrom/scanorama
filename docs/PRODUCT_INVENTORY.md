@@ -101,12 +101,19 @@ scoring, product matches, local rule previews and the products and versions
 in the service inventory all use it. A value counts when all of these hold:
 
 - It was read within the inventory observation window (30 days by default).
-- It came from the address the host holds now, and the address has not changed
-  hands since, not even to return to the same host.
+- It came from the address the host holds now, in the current period of that
+  address.
 - It came from the same device. No MAC conflict is pending, and the host's MAC
   has not been replaced since. A floating address can change MAC.
-- Its port was not found closed at that address since. This does not apply
+- Its port was not found closed since in the same period. This does not apply
   to replies that describe the whole host, such as mDNS.
+
+An address begins a new period when it is retired, when another host takes it
+over and when its host's MAC is replaced. Evidence and port states belong to the
+period they were read in. Getting the address back does not bring them back,
+whatever their times say. Merging two host records does not end the period of the
+address that survives. Device type scoring also uses only the ports found open or
+closed in the current period.
 
 A filtered port or a scan that misses the port does not end evidence. Neither
 does retiring another address of the host. Evidence that no longer counts
@@ -122,8 +129,9 @@ A read is refused when its address changed hands while it ran. What another
 address or port returns after a redirect is left out, since it says nothing
 about the scanned port. An imported report closes a port at the
 time of the scan, not of the import. A value whose time is missing, or more
-than five minutes in the future, never counts. Neither do banners and
-certificates stored before migration 102 until a scan reads them again.
+than five minutes in the future, never counts. Neither do replies, banners,
+certificates and port states stored before migration 102 until they are read
+again.
 
 A name from an old certificate can still be the host's display name while DNS
 resolves it to the host. It no longer suggests a model.

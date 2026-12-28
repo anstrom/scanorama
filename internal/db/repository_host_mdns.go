@@ -60,13 +60,13 @@ func (r *HostRepository) UpdateMDNSInfo(
 	// One statement locks the owner, appends host-scoped evidence and updates
 	// the display cache atomically. No device MAC is proven by a TXT record.
 	result, err := r.db.ExecContext(ctx, `WITH held AS (
-		SELECT owner FROM evidence_owner($2, NULLIF($6,'')::pg_snapshot, $1, NULL)
+		SELECT owner, period FROM evidence_owner($2, NULLIF($6,'')::pg_snapshot, $1, NULL)
 	), observed AS (
 		INSERT INTO identity_observations
-			(host_id,address,observed_at,state,source,evidence,observed_mac,probe_state)
-		SELECT id,ip_address,$7::timestamptz,'collected','`+mdnsDeviceSource+`',claim,mac_address,0
-		FROM hosts CROSS JOIN jsonb_array_elements($8::jsonb) claim
-		WHERE id = (SELECT owner FROM held) AND $7::timestamptz IS NOT NULL AND family(ip_address) = 4
+			(host_id,address,observed_at,state,source,evidence,observed_mac,probe_state,period)
+		SELECT id,ip_address,$7::timestamptz,'collected','`+mdnsDeviceSource+`',claim,mac_address,0,held.period
+		FROM hosts JOIN held ON held.owner = hosts.id CROSS JOIN jsonb_array_elements($8::jsonb) claim
+		WHERE $7::timestamptz IS NOT NULL AND family(ip_address) = 4
 	)
 	UPDATE hosts SET
 		mdns_name = COALESCE(NULLIF($3, ''), mdns_name),

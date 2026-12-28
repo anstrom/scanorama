@@ -59,7 +59,8 @@ func (f *serviceFixture) banner(host uuid.UUID, port int, service, version, raw 
 	f.t.Helper()
 	_, err := f.db.ExecContext(context.Background(), `
 		INSERT INTO port_banners (host_id, port, protocol, service, version, raw_banner, origin)
-		SELECT id, $2, 'tcp', $3, NULLIF($4, ''), $5, ROW(ip_address, mac_address, NOW())::evidence_origin
+		SELECT id, $2, 'tcp', $3, NULLIF($4, ''), $5,
+		       ROW(ip_address, mac_address, NOW(), address_period(ip_address))::evidence_origin
 		FROM hosts WHERE id = $1`, host, port, service, version, raw)
 	require.NoError(f.t, err)
 }
@@ -394,7 +395,8 @@ func TestServiceInventoryDB_BannerDerivation(t *testing.T) {
 		f.portScan(f.jobOld, host, c.port, "open", c.name, "", "")
 		_, err := database.ExecContext(ctx, `
 			INSERT INTO port_banners (host_id, port, protocol, service, version, service_guessed, origin)
-			SELECT id, $2, 'tcp', $3, NULLIF($4, ''), $5, ROW(ip_address, mac_address, NOW())::evidence_origin
+			SELECT id, $2, 'tcp', $3, NULLIF($4, ''), $5,
+			       ROW(ip_address, mac_address, NOW(), address_period(ip_address))::evidence_origin
 			FROM hosts WHERE id = $1`,
 			host, c.port, c.bannerService, c.bannerVersion, c.guessed)
 		require.NoError(t, err)
