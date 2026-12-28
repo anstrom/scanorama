@@ -34,7 +34,23 @@ var standalone = map[string]Output{
 	"http.title": {ParserRef: "enrichment.extractHTTPTitle", Signal: "http_title"},
 }
 
-var sources = map[string]source{}
+const discoveryV1 = "ubiquiti.discovery.v1"
+
+var sources = map[string]source{
+	"ubiquiti.discovery": {
+		hardware: true,
+		fields: map[string]Output{
+			"name":               {ParserRef: discoveryV1},
+			"mac":                {ParserRef: discoveryV1},
+			"platform":           {ParserRef: discoveryV1},
+			"chipset":            {ParserRef: discoveryV1},
+			"board":              {ParserRef: discoveryV1},
+			"description":        {ParserRef: discoveryV1},
+			"component_firmware": {ParserRef: discoveryV1},
+			"uptime_seconds":     {ParserRef: discoveryV1},
+		},
+	},
+}
 
 // IDs lists public capabilities only, independently of test fixtures.
 func IDs() []string {
