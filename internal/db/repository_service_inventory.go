@@ -199,8 +199,12 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 // marks the ports it adds. Both facts survive the deletion of old scans: the
 // retention task keeps them in retained_port_states and retained_host_history.
 //
-// Placeholders: $1 new-signal window in days, then the scope arguments. The
-// single %s takes extra AND conditions.
+// What a banner says counts only while it is eligible (see evidenceAt.eligible):
+// a port that closed and opened again does not get the service it had before.
+//
+// Placeholders: $1 new-signal window in days, $2 and $3 the evidenceWindow, then
+// the scope arguments. The %s take the eligibility of the banner grabber's and of
+// nmap's record, and extra AND conditions.
 const serviceObsCTE = `
 	WITH scans AS (
 		SELECT ps.*, COALESCE(ps.protocol, 'tcp') AS proto,
@@ -226,8 +230,8 @@ const serviceObsCTE = `
 	),
 	obs AS (
 		SELECT r.host_id, r.port, r.protocol, r.first_seen, r.scanned_at AS last_seen,
-			h.ip_address, h.status,
-			COALESCE(h.hostname, '') AS hostname,
+			hosts.ip_address, hosts.status,
+			COALESCE(hosts.hostname, '') AS hostname,
 			COALESCE(
 				NULLIF(LOWER(BTRIM(r.service_name)), ''),
 				CASE WHEN NOT COALESCE(b.service_guessed, false) THEN NULLIF(LOWER(BTRIM(b.service)), '') END,
@@ -249,15 +253,18 @@ const serviceObsCTE = `
 				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded THEN SUBSTRING(bv.text FROM '^[^ ,;()]+')
 				ELSE ''
 			END AS version,
-			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(r.banner, ''), '') AS banner,
+			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(r.banner, ''), '') AS banner,
 			COALESCE(pd.category, '') AS category,
 			COALESCE(
 				NOT r.open_in_first_job AND r.first_seen >= NOW() - MAKE_INTERVAL(days => $1::int),
 				false
 			) AS is_new
 		FROM ranked r
-		JOIN hosts h ON h.id = r.host_id
+		JOIN hosts ON hosts.id = r.host_id
 		LEFT JOIN port_banners b ON b.host_id = r.host_id AND b.port = r.port AND b.protocol = r.protocol
+			AND %s
+		LEFT JOIN port_banners sb ON sb.host_id = r.host_id AND sb.port = r.port AND sb.protocol = r.protocol
+			AND %s
 		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
 		LEFT JOIN LATERAL (
 			SELECT REGEXP_REPLACE(BTRIM(b.version), '^[0-9]{3}[- ]+\(?', '') AS text,
@@ -340,18 +347,19 @@ func (a *sqlArgs) add(v any) string {
 
 // serviceObsQuery renders serviceObsCTE for scope and returns the arguments
 // it consumed.
-func serviceObsQuery(scope ServiceScope) (string, *sqlArgs) {
+func serviceObsQuery(scope ServiceScope, window evidenceWindow) (string, *sqlArgs) {
 	args := &sqlArgs{}
 	days := scope.NewDays
 	if days <= 0 {
 		days = DefaultServiceNewDays
 	}
 	args.add(days)
+	since, until := args.add(window.since), args.add(window.until)
 
 	var conds []string
 	if scope.NetworkID != nil {
 		conds = append(conds,
-			"AND h.ip_address <<= (SELECT n.cidr FROM networks n WHERE n.id = "+args.add(*scope.NetworkID)+")")
+			"AND hosts.ip_address <<= (SELECT n.cidr FROM networks n WHERE n.id = "+args.add(*scope.NetworkID)+")")
 	}
 	if scope.Port > 0 {
 		conds = append(conds, "AND r.port = "+args.add(scope.Port))
@@ -359,12 +367,15 @@ func serviceObsQuery(scope ServiceScope) (string, *sqlArgs) {
 	if scope.Protocol != "" {
 		conds = append(conds, "AND r.protocol = "+args.add(scope.Protocol))
 	}
-	return fmt.Sprintf(serviceObsCTE, strings.Join(conds, " ")), args
+	return fmt.Sprintf(serviceObsCTE,
+		originAt("b.origin", "b.protocol", "b.port").eligibleWithin(since, until),
+		originAt("sb.script_origin", "sb.protocol", "sb.port").eligibleWithin(since, until),
+		strings.Join(conds, " ")), args
 }
 
 // serviceGroupQuery renders the CTE chain up to the flagged service groups.
-func serviceGroupQuery(scope ServiceScope) (string, *sqlArgs) {
-	obs, args := serviceObsQuery(scope)
+func serviceGroupQuery(scope ServiceScope, window evidenceWindow) (string, *sqlArgs) {
+	obs, args := serviceObsQuery(scope, window)
 	args.add(pq.Array(cleartextServices))
 	return obs + fmt.Sprintf(serviceGroupCTEs, len(args.values), ServiceVersionSpreadThreshold), args
 }
@@ -413,7 +424,7 @@ func serviceListOrder(f *ServiceListFilters) string {
 func (r *ServiceInventoryRepository) ListServices(
 	ctx context.Context, filters *ServiceListFilters, offset, limit int,
 ) ([]ServiceGroup, int64, error) {
-	cte, args := serviceGroupQuery(filters.ServiceScope)
+	cte, args := serviceGroupQuery(filters.ServiceScope, r.db.evidenceWindow(time.Now()))
 	where := serviceListWhere(filters, args)
 
 	// The query text is assembled from fixed fragments, $N placeholders and
@@ -518,7 +529,7 @@ func sortPortLabels(labels []string) []string {
 func (r *ServiceInventoryRepository) ListServiceHosts(
 	ctx context.Context, filters *ServiceHostFilters, offset, limit int,
 ) ([]ServiceHost, int64, error) {
-	cte, args := serviceObsQuery(filters.ServiceScope)
+	cte, args := serviceObsQuery(filters.ServiceScope, r.db.evidenceWindow(time.Now()))
 	where := "WHERE service = " + args.add(strings.ToLower(filters.Service))
 	if filters.Product != nil {
 		where += " AND product = " + args.add(*filters.Product)
@@ -578,7 +589,8 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 	ctx context.Context, filters ServiceListFilters,
 ) (*ServiceSummary, error) {
 	scope := filters.ServiceScope
-	cte, args := serviceGroupQuery(scope)
+	window := r.db.evidenceWindow(time.Now())
+	cte, args := serviceGroupQuery(scope, window)
 	// Each count predicts switching to that signal, regardless of the active one.
 	filters.Attention = ""
 	// The query text is assembled from fixed fragments, $N placeholders and
@@ -607,7 +619,7 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 		return nil, sanitizeDBError("summarize services", err)
 	}
 
-	s.VersionSpread, err = r.versionSpread(ctx, scope)
+	s.VersionSpread, err = r.versionSpread(ctx, scope, window)
 	if err != nil {
 		return nil, err
 	}
@@ -617,9 +629,9 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 // versionSpread returns the products seen in at least minSpreadVersions
 // versions, the widest spread first, each with its versions oldest first.
 func (r *ServiceInventoryRepository) versionSpread(
-	ctx context.Context, scope ServiceScope,
+	ctx context.Context, scope ServiceScope, window evidenceWindow,
 ) ([]ServiceVersionSpread, error) {
-	cte, args := serviceObsQuery(scope)
+	cte, args := serviceObsQuery(scope, window)
 	// The (service, product) grouping set carries the distinct host count of
 	// the product; its version column is NULL.
 	query := cte + `
