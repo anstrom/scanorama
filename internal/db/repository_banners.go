@@ -241,12 +241,13 @@ const (
 			THEN certificates.sans ELSE EXCLUDED.sans END`
 
 	// certNamesKept is true when the DNS lookup of the stored names still holds:
-	// the names after the update are the same, and so is the address.
+	// the names after the update are the same, and so are the address and its period.
 	certNamesKept = `((CASE WHEN ` + sameCertificate + ` THEN COALESCE(EXCLUDED.subject_cn, certificates.subject_cn)
 				ELSE EXCLUDED.subject_cn END) IS NOT DISTINCT FROM certificates.subject_cn
 			AND COALESCE(` + newCertSANs + `, '{}') @> COALESCE(certificates.sans, '{}')
 			AND COALESCE(` + newCertSANs + `, '{}') <@ COALESCE(certificates.sans, '{}')
-			AND (certificates.origin).address IS NOT DISTINCT FROM (EXCLUDED.origin).address)`
+			AND ((certificates.origin).address, (certificates.origin).period)
+				IS NOT DISTINCT FROM ((EXCLUDED.origin).address, (EXCLUDED.origin).period))`
 )
 
 var upsertCertificateSQL = withEvidence + `
@@ -274,7 +275,7 @@ var upsertCertificateSQL = withEvidence + `
 // UpsertCertificate stores the certificate a TLS port presented. It replaces the
 // stored one as a whole. Only a read of the very same certificate, by fingerprint,
 // keeps the certificate's fields it did not return itself. A certificate whose
-// names or address change loses its DNS lookup result. The text comes from the
+// names, address or period change loses its DNS lookup result. The text comes from the
 // network, so it is stored without NUL and other control characters, and with
 // invalid UTF-8 replaced. A certificate that was read later stays, which counts as written.
 func (r *BannerRepository) UpsertCertificate(ctx context.Context, ip string, c *Certificate) (bool, error) {

@@ -144,8 +144,10 @@ time is missing, or more than five minutes in the future, never counts. Neither 
 replies, banners, certificates and port states stored before migration 102 until
 they are read again.
 
-A name from an old certificate can still be the host's display name while DNS
-resolves it to the host. It no longer suggests a model.
+A certificate name counts as resolved by DNS only in the period of its certificate,
+and for the observation window from the lookup. A name from an old certificate can
+still be the host's display name while DNS resolves it to the host. It no longer
+suggests a model.
 
 An mDNS model counts as the host's own only from a reviewed service such as
 AirPlay. A shared printer's model stays with its service and does not conflict
