@@ -22,6 +22,7 @@ import (
 
 const (
 	schemeHTTPS      = "https"
+	defaultHTTPPort  = 80
 	defaultHTTPSPort = 443
 	sshIDPrefix      = "SSH-"
 

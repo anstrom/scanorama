@@ -16,6 +16,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql/driver"
 	"encoding/pem"
 	"errors"
 	"log/slog"
@@ -380,28 +381,58 @@ func TestGrabZGrabHTTP_RedirectToSameIP(t *testing.T) {
 	assert.NotContains(t, logs.String(), "zgrab scan ended early")
 }
 
-// TestGrabZGrabHTTP_RedirectToHTTPSPort verifies that a plain port which
-// redirects to HTTPS on another port of the host is stored as http: the banner
-// belongs to the port, not to where it points.
-func TestGrabZGrabHTTP_RedirectToHTTPSPort(t *testing.T) {
-	tlsAddr := startHTTPSServer(t)
-	srv := httptest.NewServer(http.RedirectHandler("https://"+tlsAddr+"/", http.StatusFound))
-	t.Cleanup(srv.Close)
-	host, port := splitAddr(t, srv.Listener.Addr().String())
+// A redirect to another port of the host leads to another endpoint. The banner
+// keeps what the scanned port itself sent, and where it points.
+func TestGrabZGrabHTTP_RedirectToOtherPort(t *testing.T) {
+	other := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Server", "nas")
+		_, _ = w.Write([]byte("<title>Synology DiskStation</title>"))
+	})
+	plain, secure := httptest.NewServer(other), httptest.NewTLSServer(other)
+	t.Cleanup(plain.Close)
+	t.Cleanup(secure.Close)
+	for _, tc := range []struct{ name, location string }{
+		{"HTTP", plain.URL + "/"},
+		{"HTTPS", secure.URL + "/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Server", "front/1.0")
+				http.Redirect(w, r, tc.location, http.StatusFound)
+			}))
+			t.Cleanup(srv.Close)
+			host, port := splitAddr(t, srv.Listener.Addr().String())
+			database, mock := newBannerMockDB(t)
+			g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
+			anyArg, headers := sqlmock.AnyArg(), &jsonArg{}
+			mock.ExpectExec("INSERT INTO port_banners").
+				WithArgs(
+					anyArg, anyArg, anyArg, anyArg, anyArg, // the read
+					anyArg, port, "tcp", "HTTP 302 http", "http", false, "front/1.0",
+					http.StatusFound, tc.location, headers, nil, nil, anyArg, anyArg, false,
+				).
+				WillReturnResult(sqlmock.NewResult(1, 1))
 
-	database, mock := newBannerMockDB(t)
-	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
-	anyArg := sqlmock.AnyArg()
-	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(
-			anyArg, anyArg, anyArg, anyArg, anyArg, // the read
-			anyArg, port, "tcp", "HTTP 200 http", "http", false, "TestHTTPSD/1.0",
-			http.StatusOK, "https://"+tlsAddr+"/", anyArg, anyArg, nil, anyArg, anyArg, false,
-		).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+			target := BannerTarget{HostID: uuid.New(), IP: host}
+			require.NoError(t, g.grabZGrabHTTP(context.Background(), target, port))
+			require.NoError(t, mock.ExpectationsWereMet())
+			assert.Contains(t, headers.text, "front/1.0")
+			assert.NotContains(t, headers.text, "nas")
+		})
+	}
+}
 
-	require.NoError(t, g.grabZGrabHTTP(context.Background(), BannerTarget{HostID: uuid.New(), IP: host}, port))
-	require.NoError(t, mock.ExpectationsWereMet())
+// jsonArg matches any JSON value and keeps its text.
+type jsonArg struct{ text string }
+
+func (a *jsonArg) Match(v driver.Value) bool {
+	switch v := v.(type) {
+	case []byte:
+		a.text = string(v)
+	case string:
+		a.text = v
+	}
+	return a.text != ""
 }
 
 func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {

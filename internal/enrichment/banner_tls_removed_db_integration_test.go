@@ -344,7 +344,7 @@ func TestGrabOne_PlainProtocolReplacesTLSData(t *testing.T) {
 		want, wantRaw string
 	}{
 		{"HTTP 200", serviceHTTP, startPlainHTTP(servePage), serviceHTTP, "HTTP 200 http - New page"},
-		{"HTTP 301 to another port", serviceHTTP, startPlainHTTP(redirectToOtherPort), serviceHTTP, "HTTP 200 http"},
+		{"HTTP 301 to another port", serviceHTTP, startPlainHTTP(redirectToOtherPort), serviceHTTP, "HTTP 301 http"},
 		{"HTTP 401", serviceHTTP, startPlainHTTP(serveStatus(http.StatusUnauthorized)), serviceHTTP, "HTTP 401 http"},
 		{"HTTP 404", serviceHTTP, startPlainHTTP(serveStatus(http.StatusNotFound)), serviceHTTP, "HTTP 404 http"},
 		{"HTTP that offers HTTP/2", serviceHTTP, startPlainHTTP(serveUpgrade(http.StatusOK, "h2,h2c")),

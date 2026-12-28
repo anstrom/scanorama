@@ -222,3 +222,46 @@ func TestKeyTypeFromPublicKey_Formats(t *testing.T) {
 	assert.Equal(t, "ECDSA", keyTypeFromPublicKey(&ecdsa.PublicKey{}))
 	assert.Equal(t, "", keyTypeFromPublicKey(nil))
 }
+
+// Evidence of an endpoint ends where a redirect leaves it, even if a later one
+// comes back.
+func TestOwnResponses(t *testing.T) {
+	results := func(urls ...string) *zgrabhttp.Results {
+		out := &zgrabhttp.Results{}
+		for _, raw := range urls {
+			u, err := url.Parse(raw)
+			require.NoError(t, err)
+			out.Response = &zgrabhttp_lib.Response{Request: &zgrabhttp_lib.Request{URL: u}}
+			out.RedirectResponseChain = append(out.RedirectResponseChain, out.Response)
+		}
+		out.RedirectResponseChain = out.RedirectResponseChain[:len(urls)-1]
+		return out
+	}
+	for name, tc := range map[string]struct {
+		ip   string
+		port int
+		urls []string
+		want string
+	}{
+		"no redirect": {"192.0.2.1", 80, []string{"http://192.0.2.1/"}, "http://192.0.2.1/"},
+		"same endpoint": {"192.0.2.1", 80,
+			[]string{"http://192.0.2.1/", "http://192.0.2.1:80/a"}, "http://192.0.2.1:80/a"},
+		"IPv6": {"2001:db8::1", 443,
+			[]string{"https://[2001:db8::1]/", "https://[2001:db8:0::1]:443/a"}, "https://[2001:db8:0::1]:443/a"},
+		"default port":     {"192.0.2.1", 80, []string{"http://192.0.2.1/", "https://192.0.2.1/"}, "http://192.0.2.1/"},
+		"another address":  {"192.0.2.1", 80, []string{"http://192.0.2.1/", "http://192.0.2.2/"}, "http://192.0.2.1/"},
+		"another hostname": {"192.0.2.1", 80, []string{"http://192.0.2.1/", "http://nas.test/"}, "http://192.0.2.1/"},
+		"later in the chain": {"192.0.2.1", 80,
+			[]string{"http://192.0.2.1/", "http://192.0.2.1/a", "http://192.0.2.1:81/b"}, "http://192.0.2.1/a"},
+		"away and back": {"192.0.2.1", 80,
+			[]string{"http://192.0.2.1/", "http://192.0.2.1:81/", "http://192.0.2.1/b"}, "http://192.0.2.1/"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ownResponses(results(tc.urls...), tc.ip, tc.port)
+			assert.Equal(t, tc.want, got.Response.Request.URL.String())
+			for _, resp := range got.RedirectResponseChain {
+				assert.True(t, sentBy(resp, tc.ip, tc.port))
+			}
+		})
+	}
+}
