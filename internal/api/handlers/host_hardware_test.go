@@ -1,8 +1,13 @@
 package handlers
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,12 +23,17 @@ func TestHostHardware(t *testing.T) {
 	assert.Equal(t, "inferred", list.HardwareSource)
 	assert.Equal(t, "firewall", list.DeviceType)
 	host.OpenPortKeys = nil
+	// Shared MAC hints are detail-only and cannot establish a floating IP.
+	host.VIPHint = "MAC shared with another active IP with a different hostname"
 	host.Ports = []db.PortInfo{{Port: 22, Protocol: "tcp", State: "open"}}
 	detail := h.hostToResponse(host)
 	assert.Equal(t, list.Hardware, detail.Hardware)
 	assert.Equal(t, list.HardwareEvidence, detail.HardwareEvidence)
 	host.Ports[0].State = "closed"
-	assert.Equal(t, "unknown", h.hostToResponse(host).Hardware)
+	unconfirmed := h.hostToResponse(host)
+	assert.Equal(t, "unknown", unconfirmed.Hardware)
+	require.NotNil(t, unconfirmed.HardwareConfidence)
+	assert.Zero(t, *unconfirmed.HardwareConfidence)
 	for _, value := range []string{"physical", "virtual", "unknown", "automatic"} {
 		req := &HostUpdateRequest{Hardware: &value}
 		require.NoError(t, validateHostUpdateRequest(req))
@@ -44,5 +54,62 @@ func TestHostHardware(t *testing.T) {
 	}
 	for _, bad := range []string{"", "server", "container"} {
 		require.Error(t, validateHostUpdateRequest(&HostUpdateRequest{Hardware: &bad}))
+	}
+}
+
+func TestHostHardwareRoundTrip(t *testing.T) {
+	h, database, cleanup := setupHostHandlerTest(t)
+	defer cleanup()
+	name := generateUniqueHostname()
+	host, err := db.NewHostRepository(database).CreateHost(t.Context(), db.CreateHostInput{
+		IPAddress: "192.0.2.176", Hostname: name, Status: "up",
+	})
+	require.NoError(t, err)
+	_, err = database.Exec("UPDATE hosts SET mdns_name = 'iPhone 15 Pro.local.' WHERE id = $1", host.ID)
+	require.NoError(t, err)
+
+	const hosts = "/api/v1/hosts"
+	detail := hosts + "/" + host.ID.String()
+	router := mux.NewRouter()
+	router.HandleFunc(hosts, h.ListHosts).Methods(http.MethodGet)
+	router.HandleFunc(hosts+"/{id}", h.GetHost).Methods(http.MethodGet)
+	router.HandleFunc(hosts+"/{id}", h.UpdateHost).Methods(http.MethodPut)
+	request := func(method, path, body string, status int, dst any) {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		require.Equal(t, status, w.Code, w.Body.String())
+		if dst != nil {
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), dst))
+		}
+	}
+
+	request(http.MethodPut, detail, `{"hardware":"server"}`, http.StatusBadRequest, nil)
+	for _, value := range []string{"physical", "virtual", "unknown", "automatic"} {
+		var updated, fetched HostResponse
+		var list struct {
+			Data []HostResponse `json:"data"`
+		}
+		request(http.MethodPut, detail, `{"hardware":"`+value+`"}`, http.StatusOK, &updated)
+		request(http.MethodGet, detail, "", http.StatusOK, &fetched)
+		request(http.MethodGet, hosts+"?search="+name, "", http.StatusOK, &list)
+		require.Len(t, list.Data, 1)
+		for _, got := range []HostResponse{updated, fetched, list.Data[0]} {
+			require.Equal(t, host.ID.String(), got.ID)
+			if value == "automatic" {
+				assert.Equal(t, "physical", got.Hardware)
+				assert.Equal(t, "inferred", got.HardwareSource)
+				require.NotNil(t, got.HardwareConfidence)
+				assert.Positive(t, *got.HardwareConfidence)
+				assert.NotEmpty(t, got.HardwareEvidence)
+			} else {
+				assert.Equal(t, value, got.Hardware)
+				assert.Equal(t, "manual", got.HardwareSource)
+				assert.Nil(t, got.HardwareConfidence)
+				assert.Empty(t, got.HardwareEvidence)
+			}
+		}
 	}
 }

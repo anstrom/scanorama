@@ -1763,8 +1763,8 @@ definitions:
           a port ("8291/tcp"), a vendor or a keyword found in a banner.
         type: string
       points:
-        description: Points is the signal weight before corroboration and conflict
-          checks.
+        description: Points is the adjusted device type contribution or the hardware
+          signal weight before conflict checks.
         type: integer
       source:
         description: Source is the kind of signal.

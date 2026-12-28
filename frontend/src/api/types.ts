@@ -4382,7 +4382,7 @@ export interface components {
              *     a port ("8291/tcp"), a vendor or a keyword found in a banner.
              */
             detail?: string;
-            /** @description Points is the signal weight before corroboration and conflict checks. */
+            /** @description Points is the adjusted device type contribution or the hardware signal weight before conflict checks. */
             points?: number;
             /**
              * @description Source is the kind of signal.

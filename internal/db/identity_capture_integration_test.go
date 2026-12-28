@@ -241,21 +241,24 @@ func TestIdentityCaptureResetAfterPreview(t *testing.T) {
 	at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 	old, preview := f.host("192.0.2.23"), f.host("192.0.2.24")
 	repo := NewHostRepository(f.db)
-	setOverride := func(id uuid.UUID) {
+	// Seed the historical schema without SetManualOS's read of the current
+	// host columns. Exercise that read after the upgrade below.
+	setOverride := func(id uuid.UUID, os ManualOS) {
 		t.Helper()
-		_, err := repo.SetManualOS(f.ctx, id, &ManualOS{Family: "Linux", Name: "Ubuntu", Version: "22.04"})
+		n, err := repo.BulkSetOS(f.ctx, []uuid.UUID{id}, &os)
 		require.NoError(t, err)
+		require.EqualValues(t, 1, n)
 	}
+	ubuntu := ManualOS{Family: "Linux", Name: "Ubuntu", Version: "22.04"}
 	f.exec(`UPDATE hosts SET os_family='Linux', os_name='Debian', os_version='12', os_detected_at=$1,
 		os_details='{"name":"Debian","generation":"12","os_family":"Linux"}' WHERE id IN ($2,$3)`, at, old, preview)
-	setOverride(old)
+	setOverride(old, ubuntu)
 	require.NoError(t, migrator.executeMigration(f.ctx, f.db.DB, "096_product_identity.sql"))
 	require.Zero(t, f.count(`SELECT COUNT(*) FROM identity_observations WHERE host_id=$1`, old))
-	setOverride(preview)
+	setOverride(preview, ubuntu)
 	// Preview users may have changed their selection more than once.
 	// Clearing the last one must not bring back an earlier selection.
-	_, err := repo.SetManualOS(f.ctx, preview, &ManualOS{Family: "Linux", Name: "RouterOS", Version: "7"})
-	require.NoError(t, err)
+	setOverride(preview, ManualOS{Family: "Linux", Name: "RouterOS", Version: "7"})
 	require.Equal(t, 1, f.count(`SELECT COUNT(*) FROM identity_observations
 		WHERE host_id=$1 AND state='' AND evidence->0->>'name'='Ubuntu'`, preview))
 	f.exec(`INSERT INTO identity_runs(observation_id,revision,claims)

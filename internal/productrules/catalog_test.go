@@ -13,15 +13,22 @@ func TestRejectInvalidCatalog(t *testing.T) {
 		require.Error(t, decode([]byte(raw), &Catalog{}))
 	}
 	for name, change := range map[string]func(*Catalog){
-		"unsupported version": func(c *Catalog) { c.Version++ },
-		"unknown type":        func(c *Catalog) { c.Vendor[0].Add["invalid"] = 50 },
-		"zero weight":         func(c *Catalog) { c.Vendor[0].Add[Camera] = 0 },
-		"empty keyword":       func(c *Catalog) { c.Vendor[0].Keywords = []string{" "} },
-		"bad prefix":          func(c *Catalog) { c.Guest.VirtualPrefixes = []string{"ab:cd"} },
-		"bad composite port":  func(c *Catalog) { c.Guest.WebPorts = []string{"65536/tcp"} },
-		"bad pattern":         func(c *Catalog) { c.Hostname[0].Pattern = "[" },
-		"empty match":         func(c *Catalog) { c.MDNSModel[0].Pattern = ".*" },
-		"unsupported output":  func(c *Catalog) { c.Text[0].Hardware = "virtual" },
+		"missing physical names":  func(c *Catalog) { c.PhysicalNames = nil },
+		"uppercase key":           func(c *Catalog) { c.OSFamily["Linux"] = Weights{Server: 10} },
+		"empty composite keyword": func(c *Catalog) { c.Guest.WebBanners = []string{" "} },
+		"invalid OID":             func(c *Catalog) { c.OID[0].Prefix = "1..3" },
+		"duplicate OID":           func(c *Catalog) { c.OID[0].Prefix = c.OID[1].Prefix },
+		"invalid model hardware":  func(c *Catalog) { c.MDNSModel[0].Hardware = "virtual" },
+		"empty vendor score":      func(c *Catalog) { c.Vendor[0].Hardware = "virtual"; c.Vendor[0].Add = Weights{} },
+		"unsupported version":     func(c *Catalog) { c.Version++ },
+		"unknown type":            func(c *Catalog) { c.Vendor[0].Add["invalid"] = 50 },
+		"zero weight":             func(c *Catalog) { c.Vendor[0].Add[Camera] = 0 },
+		"empty keyword":           func(c *Catalog) { c.Vendor[0].Keywords = []string{" "} },
+		"bad prefix":              func(c *Catalog) { c.Guest.VirtualPrefixes = []string{"ab:cd"} },
+		"bad composite port":      func(c *Catalog) { c.Guest.WebPorts = []string{"65536/tcp"} },
+		"bad pattern":             func(c *Catalog) { c.Hostname[0].Pattern = "[" },
+		"empty match":             func(c *Catalog) { c.MDNSModel[0].Pattern = ".*" },
+		"unsupported output":      func(c *Catalog) { c.Text[0].Hardware = "virtual" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := Builtin()
@@ -33,6 +40,8 @@ func TestRejectInvalidCatalog(t *testing.T) {
 
 func TestServiceCatalogValidation(t *testing.T) {
 	for _, f := range []Fingerprint{
+		{Service: "ssh", Port: 22, Protocol: "tcp"}, {Service: "  ", Port: 22},
+		{Service: "ssh", Port: -1}, {Service: "ssh", Port: 65536},
 		{Service: "any"}, {Service: "invalid", Pattern: "["},
 		{Service: "invalid", Port: 80, VersionPattern: "no capture"},
 	} {

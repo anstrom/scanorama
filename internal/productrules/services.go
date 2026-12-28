@@ -11,7 +11,7 @@ import (
 type Fingerprint struct {
 	// Port restricts this rule to a specific port (0 = any port).
 	Port int `json:"port,omitempty"`
-	// Protocol restricts this rule to "tcp" or "udp" (empty = any).
+	// Built-in rules must leave Protocol empty. The matcher only checks port and banner.
 	Protocol string `json:"protocol,omitempty"`
 	// Pattern is a regular expression matched against the raw banner text.
 	// An empty pattern matches any banner (port-only rule).
@@ -45,8 +45,11 @@ func (c serviceCatalog) validate() error {
 		return fmt.Errorf("unsupported or empty service catalog")
 	}
 	for i, f := range c.Fingerprints {
+		if f.Protocol != "" {
+			return fmt.Errorf("service rule %d: protocol matching is unsupported", i+1)
+		}
 		if strings.TrimSpace(f.Service) == "" || f.Port < 0 || f.Port > 65535 ||
-			(f.Port == 0 && f.Pattern == "") || f.Protocol != "" {
+			(f.Port == 0 && f.Pattern == "") {
 			return fmt.Errorf("invalid service rule %d", i+1)
 		}
 		if _, err := regexp.Compile(f.Pattern); err != nil {

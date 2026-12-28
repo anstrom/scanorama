@@ -1569,9 +1569,48 @@ describe("HostsPage", () => {
       }));
       const panel = within(await openPanel());
       expect(panel.getByText("Inferred · 65/100")).toBeInTheDocument();
-      expect(panel.getByText("vendor · VMware")).toBeInTheDocument();
+      expect(panel.getByText("MAC vendor · VMware")).toBeInTheDocument();
       await userEvent.selectOptions(panel.getByLabelText("Hardware classification"), "physical");
       expect(mutateAsync).toHaveBeenCalledWith({ hostId: mockFullHost.id, body: { hardware: "physical" } });
+    });
+
+    it.each([
+      [{ ip_vacated: true }, "Vacated address"],
+      [{ is_vip: true }, "Floating address"],
+      [{ hardware_evidence: [{ source: "vendor", detail: "VMware" }] }, "Virtual interface only"],
+      [{ hardware_evidence: [{ source: "vendor", detail: "VMware" }, { source: "port", detail: "902/tcp" }] }, "Conflicting evidence"],
+    ] as const)("explains unknown hardware for %o", async (signals, explanation) => {
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, hardware: "unknown", hardware_source: "inferred", hardware_confidence: 0, ...signals },
+      }));
+      const panel = within(await openPanel());
+      expect(within(panel.getByRole("region", { name: "Hardware" })).getByText(explanation)).toBeInTheDocument();
+    });
+
+    it("restores automatic hardware detection from an explicit unknown override", async () => {
+      const mutateAsync = vi.fn().mockResolvedValue({});
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, hardware: "unknown", hardware_source: "manual" },
+      }));
+      const panel = within(await openPanel());
+      const select = panel.getByLabelText("Hardware classification");
+      expect(select).toHaveValue("unknown");
+      await userEvent.selectOptions(select, "automatic");
+      expect(mutateAsync).toHaveBeenCalledWith({ hostId: mockFullHost.id, body: { hardware: "automatic" } });
+    });
+
+    it("keeps the hardware selection and explains a failed update", async () => {
+      const mutateAsync = vi.fn().mockRejectedValue(new Error("Permission denied"));
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, hardware: "virtual", hardware_source: "manual" },
+      }));
+      const panel = within(await openPanel());
+      const select = panel.getByLabelText("Hardware classification");
+      await userEvent.selectOptions(select, "physical");
+      expect(mockToastError).toHaveBeenCalledWith("Failed to update hardware: Permission denied");
+      expect(select).toHaveValue("virtual");
     });
 
     it.each([true, false])("toggles the VIP flag from %s without changing other fields", async (isVIP) => {

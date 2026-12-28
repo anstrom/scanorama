@@ -333,7 +333,7 @@ type DeviceTypeEvidenceResponse struct {
 	// Detail is the matched value: an OS match with its accuracy, a hostname,
 	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
 	Detail string `json:"detail"`
-	// Points is the signal weight before corroboration and conflict checks.
+	// Points is the adjusted device type contribution or the hardware signal weight before conflict checks.
 	Points int `json:"points"`
 }
 

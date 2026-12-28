@@ -9,6 +9,7 @@ import { controlStyles } from "../lib/table-styles";
 import {
   DEVICE_TYPES,
   DEVICE_TYPE_META,
+  EVIDENCE_LABELS,
   deviceTypeProvenance,
   isDeviceType,
   toDeviceType,
@@ -24,26 +25,6 @@ const AUTOMATIC = "";
 
 /** One signal behind an inferred device type, as the API returns it. */
 type DeviceTypeEvidence = components["schemas"]["handlers.DeviceTypeEvidenceResponse"];
-type EvidenceSource = NonNullable<DeviceTypeEvidence["source"]>;
-
-/** How each evidence source reads in the panel ("from OS guess: ..."). */
-const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
-  os_guess: "OS guess",
-  os_manual: "OS set or confirmed",
-  vendor: "MAC vendor",
-  mac_prefix: "MAC prefix",
-  hostname: "hostname",
-  port: "open port",
-  port_category: "port category",
-  closed_port: "closed port",
-  mdns: "mDNS service",
-  mdns_model: "mDNS model",
-  banner: "banner",
-  snmp_sysdescr: "SNMP description",
-  snmp_sysobjectid: "SNMP object ID",
-  http_title: "web page title",
-  openwrt: "OpenWrt",
-};
 
 interface DeviceTypeEditorProps {
   hostId: string;

@@ -1,6 +1,8 @@
+import { getErrorMessage } from "../../api/errors";
 import { useUpdateHost } from "../../api/hooks/use-hosts";
 import { Skeleton } from "../../components";
 import { useToast } from "../../components/toast-provider";
+import { EVIDENCE_LABELS } from "../../lib/device-types";
 import { controlStyles } from "../../lib/table-styles";
 import type { HostResponse } from "./types";
 
@@ -22,8 +24,8 @@ export function HardwareSection({ host, loading, canEdit }: {
     try {
       await mutateAsync({ hostId: host.id, body: { hardware } });
       toast.success(hardware === "automatic" ? "Automatic hardware detection restored." : "Hardware updated.");
-    } catch {
-      toast.error("Failed to update hardware.");
+    } catch (err) {
+      toast.error(`Failed to update hardware: ${getErrorMessage(err)}`);
     }
   }
 
@@ -32,6 +34,7 @@ export function HardwareSection({ host, loading, canEdit }: {
     if (host.hardware_confidence) return `Inferred · ${host.hardware_confidence}/100`;
     if (evidence.length > 1) return "Conflicting evidence";
     if (evidence.length === 1) return "Virtual interface only";
+    if (host.ip_vacated) return "Vacated address";
     if (host.is_vip) return "Floating address";
     return "Insufficient evidence";
   }
@@ -48,7 +51,7 @@ export function HardwareSection({ host, loading, canEdit }: {
               aria-label="Hardware classification"
               className={controlStyles.field}
               disabled={isPending}
-              value={manual ? host.hardware : "automatic"}
+              value={manual ? (host.hardware ?? "unknown") : "automatic"}
               onChange={(event) => void setHardware(event.target.value)}
             >
               {choices.map(choice => (
@@ -58,7 +61,7 @@ export function HardwareSection({ host, loading, canEdit }: {
           )}
           {evidence.length > 0 && (
             <p className="w-full break-all text-text-muted">
-              {evidence.map(e => `${e.source?.replaceAll("_", " ")} · ${e.detail}`).join(" / ")}
+              {evidence.map(e => `${e.source ? EVIDENCE_LABELS[e.source] : "signal"} · ${e.detail}`).join(" / ")}
             </p>
           )}
         </div>
