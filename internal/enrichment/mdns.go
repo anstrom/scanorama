@@ -28,7 +28,7 @@ const (
 )
 
 // MDNSWriter persists mDNS names and DNS-SD metadata for hosts.
-// *db.DeviceRepository satisfies this interface.
+// *db.HostRepository satisfies this interface.
 type MDNSWriter interface {
 	// MDNSSnapshot pins address ownership before starting a batch of lookups.
 	MDNSSnapshot(context.Context) (string, error)

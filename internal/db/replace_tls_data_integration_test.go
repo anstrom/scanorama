@@ -241,7 +241,7 @@ func TestReplaceTLSData_WithOtherEnrichment(t *testing.T) {
 	database := connectTestDB(t)
 	t.Cleanup(func() { _ = database.Close() })
 	repo, dnsRepo := NewBannerRepository(database), NewDNSRepository(database)
-	hostRepo, deviceRepo := NewHostRepository(database), NewDeviceRepository(database)
+	hostRepo := NewHostRepository(database)
 	hostID, ip := tlsDataHost(t, database)
 	addr := IPAddr{IP: net.ParseIP(ip)}
 	cn, https, title, notes := "web.example.com", "https", "Page", "edited"
@@ -293,7 +293,7 @@ func TestReplaceTLSData_WithOtherEnrichment(t *testing.T) {
 			return err
 		},
 		"mDNS name": func(ctx context.Context) error {
-			return held(deviceRepo.UpdateMDNSInfo(ctx, hostID, addr, MDNSInfo{Name: "web"}))
+			return held(hostRepo.UpdateMDNSInfo(ctx, hostID, addr, MDNSInfo{Name: "web"}))
 		},
 		"host edit": func(ctx context.Context) error {
 			_, err := hostRepo.UpdateHost(ctx, hostID, UpdateHostInput{Notes: &notes})

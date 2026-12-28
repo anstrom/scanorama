@@ -1785,13 +1785,8 @@ func runMDNSEnrichment(database *db.DB, hosts []*db.Host) {
 	ctx, cancel := context.WithTimeout(context.Background(), mdnsEnrichmentTimeout)
 	defer cancel()
 
-	enrichHostsMDNS(
-		ctx,
-		hosts,
-		enrichment.NewMDNSEnricher(),
-		db.NewDeviceRepository(database),
-		db.NewHostRepository(database),
-	)
+	hostRepo := db.NewHostRepository(database)
+	enrichHostsMDNS(ctx, hosts, enrichment.NewMDNSEnricher(), hostRepo, hostRepo)
 }
 
 func enrichHostsMDNS(

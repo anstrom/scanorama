@@ -89,7 +89,7 @@ func CurrentMDNSModel(replies []structured.Reply) string {
 // SaveMDNSServices attaches validated observations to the address owner from
 // before browsing. No missing reply changes availability or clears evidence.
 // A true result with an error means the evidence committed but refresh failed.
-func (r *DeviceRepository) SaveMDNSServices(ctx context.Context, ip, snapshot string, observedAt time.Time,
+func (r *HostRepository) SaveMDNSServices(ctx context.Context, ip, snapshot string, observedAt time.Time,
 	services []MDNSService) (bool, error) {
 	if len(services) == 0 || !wellFormedSnapshot(snapshot) || observedAt.IsZero() || observedAt.After(time.Now()) {
 		return false, ErrInvalidIdentity
@@ -134,5 +134,5 @@ func (r *DeviceRepository) SaveMDNSServices(ctx context.Context, ip, snapshot st
 		return false, sanitizeDBError("commit mDNS services", err)
 	}
 	// A retry after a failed refresh must reclassify even if all rows already exist.
-	return saved, NewHostRepository(r.db).RefreshDeviceType(ctx, id)
+	return saved, r.RefreshDeviceType(ctx, id)
 }

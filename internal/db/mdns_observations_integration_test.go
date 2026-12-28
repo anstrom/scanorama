@@ -19,14 +19,14 @@ func TestMDNSModelObservation(t *testing.T) {
 	const ip = "192.0.2.36"
 	id := f.host(ip)
 	addr := IPAddr{IP: net.ParseIP(ip)}
-	devices := NewDeviceRepository(f.db)
+	hosts := NewHostRepository(f.db)
 	inventory := NewIdentityRepository(f.db)
-	snapshot, err := devices.MDNSSnapshot(f.ctx)
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
 	require.NoError(t, err)
 	write := func(info MDNSInfo, expected bool) {
 		t.Helper()
 		info.Snapshot = snapshot
-		saved, writeErr := devices.UpdateMDNSInfo(f.ctx, id, addr, info)
+		saved, writeErr := hosts.UpdateMDNSInfo(f.ctx, id, addr, info)
 		require.NoError(t, writeErr)
 		require.Equal(t, expected, saved)
 	}
@@ -70,9 +70,8 @@ func TestMDNSServiceImport(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	const ip = "192.0.2.46"
 	id := f.host(ip)
-	devices := NewDeviceRepository(f.db)
 	hosts := NewHostRepository(f.db)
-	snapshot, err := devices.MDNSSnapshot(f.ctx)
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
 	require.NoError(t, err)
 	services := make([]MDNSService, 2, 3)
 	services[0] = MDNSService{Type: "_ipp._tcp", Port: 631, Model: "Printer A"}
@@ -80,7 +79,7 @@ func TestMDNSServiceImport(t *testing.T) {
 	at := time.Now().Add(-time.Minute)
 	save := func(addr string, want bool) {
 		t.Helper()
-		saved, saveErr := devices.SaveMDNSServices(f.ctx, addr, snapshot, at, services)
+		saved, saveErr := hosts.SaveMDNSServices(f.ctx, addr, snapshot, at, services)
 		require.NoError(t, saveErr)
 		require.Equal(t, want, saved)
 	}
@@ -117,13 +116,12 @@ func TestMDNSCurrentHardware(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	const ip = "192.0.2.49"
 	id := f.host(ip)
-	devices := NewDeviceRepository(f.db)
 	hosts := NewHostRepository(f.db)
-	snapshot, err := devices.MDNSSnapshot(f.ctx)
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
 	require.NoError(t, err)
 	save := func(service string, model string) {
 		t.Helper()
-		saved, err := devices.SaveMDNSServices(f.ctx, ip, snapshot, time.Now(),
+		saved, err := hosts.SaveMDNSServices(f.ctx, ip, snapshot, time.Now(),
 			[]MDNSService{{Type: service, Port: 7000, Model: model}})
 		require.NoError(t, err)
 		require.True(t, saved)
