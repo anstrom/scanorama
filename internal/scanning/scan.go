@@ -823,6 +823,7 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	// Prefer "user" so the name the operator typed is preserved over reverse DNS.
 	for _, hn := range h.Hostnames {
 		if hn.Type == hostnameTypeUser {
+			host.targetName = hn.Name
 			host.Hostname, host.hostnameFromPTR = hn.Name, false
 			break
 		}
@@ -1207,8 +1208,11 @@ func followStoredResults(database *db.DB, config *ScanConfig, stored []*db.Host,
 
 	// Scores and device types reflect the scan at once. The post-scan
 	// hook waits for enrichment (see enrichThenReEvaluate).
-	wg.Go(func() { runKnowledgeScoreUpdate(database, hostIDs) })
 	enrichThenReEvaluate(database, hostIDs,
+		func() []uuid.UUID {
+			return runPluginEnrichment(context.Background(), database, config, stored, observations)
+		},
+		func() { runKnowledgeScoreUpdate(database, hostIDs) },
 		func() { runBannerEnrichment(database, observations) },
 		func() { runSNMPEnrichment(database, observations, config) },
 		func() { runNSEDataStorage(database, stored, observations) },
@@ -1223,12 +1227,18 @@ func followStoredResults(database *db.DB, config *ScanConfig, stored []*db.Host,
 // stored: run alongside it, it judged a host on the scan alone, so after an
 // identity scan the name DNS enrichment found was not there yet, and nothing
 // evaluated the host again until some other scan touched it (#1292).
-func enrichThenReEvaluate(database *db.DB, hostIDs []uuid.UUID, tasks ...func()) {
+func enrichThenReEvaluate(database *db.DB, hostIDs []uuid.UUID, identify func() []uuid.UUID, tasks ...func()) {
 	var wg sync.WaitGroup
 	for _, task := range tasks {
 		wg.Go(task)
 	}
+	changed := identify()
 	wg.Wait()
+	// A scan-time score update or another collector can finish last with a
+	// pre-plugin snapshot. Refresh committed changes with a fresh time budget.
+	if len(changed) > 0 {
+		runKnowledgeScoreUpdate(database, changed)
+	}
 	if len(hostIDs) > 0 {
 		callPostScanHook(database, hostIDs)
 	}

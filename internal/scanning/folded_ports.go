@@ -15,9 +15,10 @@ import (
 // foldedPorts is a set of ports nmap summarized in <extraports> instead of
 // listing: all of them had State.
 type foldedPorts struct {
-	Protocol string
-	State    string
-	ranges   [][2]int
+	Protocol       string
+	openOrFiltered bool
+	State          string
+	ranges         [][2]int
 }
 
 func (f foldedPorts) contains(protocol string, port int) bool {
@@ -69,9 +70,10 @@ func foldedPortsByAddress(result *nmap.Run) map[string][]foldedPorts {
 		for _, extra := range host.ExtraPorts {
 			for _, reason := range extra.Reasons {
 				folded = append(folded, foldedPorts{
-					Protocol: reason.Protocol,
-					State:    normalizePortState(extra.State),
-					ranges:   parsePortRanges(reason.Ports),
+					Protocol:       reason.Protocol,
+					openOrFiltered: extra.State == portStateOpenOrFiltered,
+					State:          normalizePortState(extra.State),
+					ranges:         parsePortRanges(reason.Ports),
 				})
 			}
 		}
