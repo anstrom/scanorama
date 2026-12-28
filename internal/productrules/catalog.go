@@ -61,32 +61,33 @@ type Weights map[Type]int
 // Catalog groups rules by how the device classifier consumes them.
 // Slice order is significant for equal-point evidence and first matches.
 type Catalog struct {
-	Version            int
-	PhysicalNamePoints int `yaml:"physical_name_points"`
-	Guest              GuestRules
-	PhysicalNames      []string `yaml:"physical_names"`
-	MacModelPoints     int      `yaml:"mac_model_points"`
-	NodePorts          []string `yaml:"node_ports"`
-	NodePoints         int      `yaml:"node_points"`
-	LockdownPort       string   `yaml:"lockdown_port"`
-	MacOSPattern       string   `yaml:"macos_pattern"`
-	MacPoints          int      `yaml:"mac_points"`
-	OpenWrt            OpenWrtRules
-	Vendor             []KeywordRule
-	Text               []KeywordRule
-	Title              []KeywordRule
-	Structured         []StructuredRule
-	OSFamilyExclude    map[string]string  `yaml:"os_family_exclude"`
-	OSFamily           map[string]Weights `yaml:"os_family"`
-	OSClass            map[string]Weights `yaml:"os_class"`
-	Port               map[string]Weights
-	Category           map[string]Weights
-	MDNS               map[string]Weights
-	MDNSModelKeys      map[string][]string `yaml:"mdns_model_keys"`
-	OID                []OIDRule
-	MacModels          map[string]Type `yaml:"mac_models"`
-	MDNSModel          []PatternRule   `yaml:"mdns_model"`
-	Hostname           []PatternRule
+	Version              int
+	PhysicalNamePoints   int `yaml:"physical_name_points"`
+	Guest                GuestRules
+	PhysicalNames        []string `yaml:"physical_names"`
+	MacModelPoints       int      `yaml:"mac_model_points"`
+	NodePorts            []string `yaml:"node_ports"`
+	NodePoints           int      `yaml:"node_points"`
+	LockdownPort         string   `yaml:"lockdown_port"`
+	MacOSPattern         string   `yaml:"macos_pattern"`
+	MacPoints            int      `yaml:"mac_points"`
+	OpenWrt              OpenWrtRules
+	Vendor               []KeywordRule
+	Text                 []KeywordRule
+	Title                []KeywordRule
+	Structured           []StructuredRule
+	OSFamilyExclude      map[string]string  `yaml:"os_family_exclude"`
+	OSFamily             map[string]Weights `yaml:"os_family"`
+	OSClass              map[string]Weights `yaml:"os_class"`
+	Port                 map[string]Weights
+	Category             map[string]Weights
+	MDNS                 map[string]Weights
+	MDNSHardwareServices []string            `yaml:"mdns_hardware_services"`
+	MDNSModelKeys        map[string][]string `yaml:"mdns_model_keys"`
+	OID                  []OIDRule
+	MacModels            map[string]Type `yaml:"mac_models"`
+	MDNSModel            []PatternRule   `yaml:"mdns_model"`
+	Hostname             []PatternRule
 }
 
 // StructuredID is a trusted identifier. YAML must supply a string explicitly.

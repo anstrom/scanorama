@@ -86,18 +86,20 @@ func TestMDNSServiceImport(t *testing.T) {
 	}
 	save("192.0.2.47", false)
 	save(ip, true)
+	// Simulate a lost classification update after the observation committed.
+	f.exec(`UPDATE hosts SET device_type='unknown' WHERE id=$1`, id)
 	save(ip, false)
 	require.Equal(t, 1, f.count(`SELECT count(*) FROM hosts WHERE id=$1 AND status='up'
- AND device_type='printer' AND mdns_model='Printer A'`, id))
+ AND device_type='printer' AND mdns_model IS NULL`, id))
 	sig, _, err := hosts.LoadDeviceTypeSignals(f.ctx, id)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"_ipp._tcp", "_ipps._tcp"}, sig.MDNSServices)
-	require.Len(t, sig.Structured, 3)
+	require.Len(t, sig.Structured, 2)
 	services = append(services, MDNSService{Type: "_ipp._tcp", Port: 631, Model: "Printer B"})
 	at = time.Now()
 	save(ip, true)
-	require.Len(t, f.currentReplies(id)[id], 4)
-	require.Equal(t, 1, f.count(`SELECT count(*) FROM identity_observations
+	require.Len(t, f.currentReplies(id)[id], 3)
+	require.Equal(t, 0, f.count(`SELECT count(*) FROM identity_observations
  WHERE host_id=$1 AND source='mdns.device'`, id))
 	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days' WHERE host_id=$1`, id)
 	sig, _, err = hosts.LoadDeviceTypeSignals(f.ctx, id)
@@ -109,4 +111,36 @@ func TestMDNSServiceImport(t *testing.T) {
 	f.exec(`UPDATE hosts SET ip_address='192.0.2.48' WHERE id=$1`, id)
 	f.exec(`UPDATE hosts SET ip_address=$2 WHERE id=$1`, id, ip)
 	save(ip, false)
+}
+
+func TestMDNSCurrentHardware(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.49"
+	id := f.host(ip)
+	devices := NewDeviceRepository(f.db)
+	hosts := NewHostRepository(f.db)
+	snapshot, err := devices.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	save := func(service string, model string) {
+		t.Helper()
+		saved, err := devices.SaveMDNSServices(f.ctx, ip, snapshot, time.Now(),
+			[]MDNSService{{Type: service, Port: 7000, Model: model}})
+		require.NoError(t, err)
+		require.True(t, saved)
+	}
+	check := func(want string) {
+		t.Helper()
+		sig, _, err := hosts.LoadDeviceTypeSignals(f.ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, want, sig.MDNSModel)
+	}
+	save("_airplay._tcp", "AppleTV6,2")
+	check("AppleTV6,2")
+	save("_raop._tcp", "AppleTV18,1")
+	check("")
+	save("_airplay._tcp", "AppleTV18,1")
+	check("AppleTV18,1")
+	f.exec(`UPDATE hosts SET mdns_model='AppleTV6,2' WHERE id=$1`, id)
+	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days' WHERE host_id=$1`, id)
+	check("")
 }
