@@ -34,3 +34,9 @@ devices:
       - product: hp-printers
         device_type: printer
         pattern: 'HPI[0-9a-f]{6}'
+  - device_id: lg
+    brand: LG
+    brand_hints:
+      - product: lg-webos-tv
+        device_type: tv_media
+        pattern: 'LG[-_ ]?webOS[-_ ]?TV'

@@ -1,0 +1,6 @@
+kind: hardware
+id: lg-webos-tv
+name: LG webOS TV
+vendor: LG
+source:
+  provider: scanorama

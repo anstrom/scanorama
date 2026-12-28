@@ -141,6 +141,20 @@ func TestHostProductInferredSummary(t *testing.T) {
 		page.forHost(&db.Host{ID: brand}, &in))
 }
 
+func TestHostProductLGWebOSTV(t *testing.T) {
+	catalog, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	page := hostProductPage{catalog: func() *products.Catalog { return catalog }}
+	deviceType, osName := "tv_media", "Amazon Fire TV"
+	host := &db.Host{ID: uuid.New(), DeviceType: &deviceType, OSName: &osName}
+	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "LGwebOSTV"}}}
+
+	assert.Equal(t, []HostProductSummary{{
+		ProductID: "lg", Kind: "device", Name: "LG", Manufacturer: "LG",
+		HardwareProductID: "lg-webos-tv", DetectionSource: "ptr",
+	}}, page.forHost(host, &in))
+}
+
 func TestSavedModelAndInventoryShareHardwareTarget(t *testing.T) {
 	c, err := products.LoadEmbedded()
 	require.NoError(t, err)
