@@ -76,7 +76,19 @@ var deviceTypeHostQuery = `
 // names an open port after its own port table (7000/tcp is
 // "afs3-fileserver"), and port_scans does not keep nmap's method that would
 // tell the two apart (#1435).
+//
+// current_ports here is the view of that name for just these hosts. Without statistics
+// PostgreSQL expects one row of the view, and compares each port with the whole list
+// of hosts.
 var deviceTypePortsQuery = `
+	WITH selected AS MATERIALIZED (
+		SELECT id, ip_address FROM hosts
+		WHERE id = ANY($1::uuid[]) AND NOT ip_vacated AND (` + noMACConflictSQL + `)
+	), current_ports AS (
+		SELECT h.id AS host_id, p.port, p.transport, p.state, p.service, p.observed_at FROM selected h
+		JOIN address_periods held ON held.ip_address = h.ip_address
+		JOIN address_ports p ON p.ip_address = h.ip_address AND p.period = held.period
+	)
 	SELECT cp.host_id, cp.port, cp.transport, cp.state, COALESCE(pd.category, ''),
 	       COALESCE(
 	           NULLIF(NULLIF(LOWER(BTRIM(cp.service)), 'unknown'), ''),
