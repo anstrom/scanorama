@@ -330,10 +330,10 @@ func TestKnownPortsHaveEvidence(t *testing.T) {
 		require.NoError(t, err)
 		return ports
 	}
-	assert.Equal(t, []KnownPort{
+	want := []KnownPort{
 		{Port: webPort, Protocol: "tcp"}, {Port: 8080, Protocol: "tcp"}, {Port: udp, Protocol: "udp"},
-	}, known())
+	}
+	assert.Equal(t, want, known())
 	f.scanned(id, ip, f.read(time.Now()), 8080, "closed")
-	assert.Equal(t, []KnownPort{{Port: webPort, Protocol: "tcp"}, {Port: udp, Protocol: "udp"}}, known(),
-		"nothing is left for another closure to end")
+	assert.Equal(t, want, known(), "a closed port stays known")
 }

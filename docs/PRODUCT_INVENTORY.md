@@ -151,7 +151,9 @@ another device answered. This holds for port results, a detected OS, banners,
 certificates and replies alike. What another address or port returns after a
 redirect is left out. A title that nmap read after a redirect to a DNS name is left
 out too, since the report doesn't say which address answered. An imported report
-opens and closes ports at the time of the scan, not of the import. A value whose
+opens and closes ports at the time of the scan, not of the import. When the host's
+status or ports became known more recently than that, the report changes nothing
+about the host itself, but its ports still take their place by time. A value whose
 time is missing, or more than five minutes in the future, never counts. Neither do
 replies, banners, certificates and port states stored before migration 102, and SNMP
 data, mDNS names and services of a port scan stored before migration 103, until

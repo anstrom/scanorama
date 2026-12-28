@@ -69,9 +69,8 @@ func (r HostRepository) ForScan(snapshot string, selected uuid.UUID) *HostReposi
 //
 //   - A host that got another status than the scan's after seenAt is held,
 //     and so is one that has another status and missed a discovery run after
-//     seenAt: the miss confirms that status. One whose ports a later scan has
-//     stored (last_port_scan_at) is held too: the report's ports would count
-//     as the current ones.
+//     seenAt: the miss confirms that status. One that a later scan probed the
+//     ports of (last_port_scan_at) is held too.
 //   - A host the scan found down is held when it was seen, observed or changed
 //     after seenAt.
 //   - A host found up is last seen at seenAt, or when it was seen since, never
@@ -83,6 +82,10 @@ func (r HostRepository) ForScan(snapshot string, selected uuid.UUID) *HostReposi
 // the report would otherwise lose most of every report, and a report can be
 // stored again after a failed attempt. Without seenAt nothing says how old the
 // result is, and a known host is held.
+//
+// All this is about the host. The ports of a late report are stored all the same when
+// it is certain whose they are (see EvidenceOwner), and take their place by the time
+// at which they were found.
 func (r HostRepository) ForRemoteScan(snapshot string, seenAt time.Time) *HostRepository {
 	r.scanSnapshot, r.selectedHost, r.remoteScan, r.remoteSeenAt = snapshot, uuid.Nil, true, seenAt
 	return &r
@@ -295,8 +298,8 @@ const upsertForScanSQL = `
 				THEN COALESCE(EXCLUDED.vendor, hosts.vendor) ELSE hosts.vendor END
 		-- An insert racing a first discovery must never update its winner.
 		WHERE hosts.id = (SELECT owner FROM eligible)
-			-- The report of a scan another machine ran ($9) replaces no status or ports
-			-- stored since the scan.
+			-- The report of a scan another machine ran ($9) replaces no status or summary
+			-- stored since the scan. Its ports have an order of their own.
 			AND NOT ($9 AND ($10::timestamptz IS NULL
 				OR (hosts.last_port_scan_at > $10::timestamptz) IS TRUE
 				OR (hosts.status IS DISTINCT FROM EXCLUDED.status

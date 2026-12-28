@@ -15,13 +15,16 @@ import (
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
+// reportMAC is the MAC that answered in reportXML.
+const reportMAC = "AA:BB:CC:00:11:22"
+
 // reportXML is a privileged scan of two addresses on the scanner's own
 // subnet: one answered ARP and has an open port, the other did not answer.
 // start is 2026-01-01T00:00:00Z.
 const reportXML = `<?xml version="1.0"?>
 <nmaprun scanner="nmap" args="nmap -sS -Pn -p 22,80 10.48.60.1-2" start="1767225600" version="7.95">
 <host starttime="1767225600" endtime="1767225603"><status state="up" reason="arp-response" reason_ttl="0"/>
-<address addr="10.48.60.1" addrtype="ipv4"/><address addr="AA:BB:CC:00:11:22" addrtype="mac"/><ports>
+<address addr="10.48.60.1" addrtype="ipv4"/><address addr="` + reportMAC + `" addrtype="mac"/><ports>
 <port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="64"/>
 <service name="ssh" product="OpenSSH" version="9.6"/></port>
 <port protocol="tcp" portid="80"><state state="closed" reason="reset" reason_ttl="64"/></port>
@@ -47,7 +50,7 @@ func TestParseReport_ReadsHostsAndRunTimes(t *testing.T) {
 	up := result.Hosts[0]
 	assert.Equal(t, "10.48.60.1", up.Address)
 	assert.Equal(t, db.HostStatusUp, up.Status)
-	assert.Equal(t, "AA:BB:CC:00:11:22", up.MACAddress)
+	assert.Equal(t, reportMAC, up.MACAddress)
 	require.Len(t, up.Ports, 2)
 	assert.Equal(t, Port{Number: 22, Protocol: "tcp", State: "open", Service: "ssh", Version: "9.6",
 		ServiceInfo: "OpenSSH"}, up.Ports[0])
@@ -142,7 +145,7 @@ func TestCheckReportHosts_RejectsAHostWithoutAnIPAddress(t *testing.T) {
 		"a host name":     {"printer.lan"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := checkReportHosts(reportHosts("AA:BB:CC:00:11:22"), targets)
+			err := checkReportHosts(reportHosts(reportMAC), targets)
 
 			require.Error(t, err)
 			assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)

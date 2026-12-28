@@ -109,13 +109,12 @@ func requireRoot(t *testing.T) {
 // The 127.0.0.1 host row is intentionally NOT deleted: it is shared across
 // all scan tests (CreateOrUpdate is idempotent on ip_address) and removing it
 // would cascade-delete port_scans belonging to other parallel tests.
-// Port scans are cleaned up directly by scanned_at timestamp instead.
+// Port scans go with their scan job. Their own time is when the target answered, which
+// nmap reports in whole seconds, so it can be before startTime.
 func cleanupRows(t *testing.T, database *db.DB, startTime time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	queries := []string{
-		// Remove port scans directly by time — avoids touching the shared host row.
-		"DELETE FROM port_scans WHERE scanned_at >= $1",
 		"DELETE FROM scan_jobs WHERE created_at >= $1",
 		"DELETE FROM discovery_jobs WHERE created_at >= $1",
 		// Only delete hosts that are NOT the shared localhost target.
@@ -279,7 +278,7 @@ func TestBasicScanFunctionality(t *testing.T) {
 	var portScanCount int
 	err := database.QueryRowContext(t.Context(), `
 		SELECT COUNT(*) FROM port_scans WHERE job_id = $1 AND host_id = $2
-		  AND port = 22 AND protocol = 'tcp' AND scanned_at >= $3`, jobID, hostID, testStartTime).Scan(&portScanCount)
+		  AND port = 22 AND protocol = 'tcp'`, jobID, hostID).Scan(&portScanCount)
 	require.NoError(t, err)
 	assert.Equal(t, 1, portScanCount, "Should have stored the requested port for this job and host")
 }
@@ -338,24 +337,11 @@ func TestScanDiscoveredHost(t *testing.T) {
 		uuid.New(), testLocalhostIP, "up", "tcp", time.Now())
 	require.NoError(t, err, "Should be able to upsert test host record")
 
-	scanConfig := &scanning.ScanConfig{
-		Targets:     []string{testLocalhostIP},
-		Ports:       "8080,8022,8379",
-		ScanType:    "connect",
-		TimeoutSec:  10,
-		Concurrency: 1,
-	}
-
-	result, err := scanning.RunScanWithContext(ctx, scanConfig, database)
-	require.NoError(t, err, "Scan should succeed")
-	require.NotEmpty(t, result.Hosts, "Scan should return hosts")
+	jobID, hostID := runLocalhostScan(t, database, "8080,8022,8379")
 
 	var scanCount int
 	err = database.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM port_scans ps
-		 JOIN hosts h ON ps.host_id = h.id
-		 WHERE h.ip_address = $2 AND ps.scanned_at >= $1`,
-		testStartTime, testLocalhostIP).Scan(&scanCount)
+		`SELECT COUNT(*) FROM port_scans WHERE job_id = $1 AND host_id = $2`, jobID, hostID).Scan(&scanCount)
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, scanCount, 1, "Should have stored scan results")
 

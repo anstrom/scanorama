@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -495,23 +496,27 @@ func TestPrepareImport_LeavesAHostWhoseMACTheReportContradicts(t *testing.T) {
 
 // A report can be stored long after its scan (reportXML ran on 2026-01-01).
 // What the server has learned of a host since then stays, and a host the
-// report does update was last seen when the scan saw it, not at the import.
+// report does update was last seen when the scan saw it, not at the import. The
+// report's ports are stored either way, and the state found last counts.
 func TestPrepareImport_LeavesWhatTheServerLearnedAfterTheScan(t *testing.T) {
+	report := []byte(strings.Replace(reportXML, "</ports>", `</ports><os><osmatch name="Linux 5.3" accuracy="98">
+<osclass type="general purpose" vendor="Linux" osfamily="Linux" osgen="5.X" accuracy="98"/></osmatch></os>`, 1))
 	const upIP, downIP = "10.48.60.1", "10.48.60.2" // the report's up and down host
 	for _, tc := range []struct {
 		name       string
 		ip, status string
 		changes    string // SET clause: what is known of the host
 		stored     bool
+		port22     string // the state that counts after the import
 	}{
 		{"up, last known before the scan", upIP, db.HostStatusDown,
-			`status_changed_at = '2025-06-01', last_seen = '2025-06-01'`, true},
+			`status_changed_at = '2025-06-01', last_seen = '2025-06-01'`, true, "open"},
 		{"up, found down after the scan", upIP, db.HostStatusDown,
-			`status_changed_at = '2026-06-01', last_seen = '2025-06-01'`, false},
+			`status_changed_at = '2026-06-01', last_seen = '2025-06-01'`, false, "open"},
 		{"up, ports scanned after the scan", upIP, db.HostStatusUp,
-			`last_port_scan_at = '2026-06-01', last_port_scan_ports = 2, last_seen = '2026-06-01'`, false},
-		{"down, last seen before the scan", downIP, db.HostStatusUp, `last_seen = '2025-06-01'`, true},
-		{"down, seen after the scan", downIP, db.HostStatusUp, `last_seen = '2026-06-01'`, false},
+			`last_port_scan_at = '2026-06-01', last_port_scan_ports = 2, last_seen = '2026-06-01'`, false, "closed"},
+		{"down, last seen before the scan", downIP, db.HostStatusUp, `last_seen = '2025-06-01'`, true, ""},
+		{"down, seen after the scan", downIP, db.HostStatusUp, `last_seen = '2026-06-01'`, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := setupTestDB(t)
@@ -521,19 +526,28 @@ func TestPrepareImport_LeavesWhatTheServerLearnedAfterTheScan(t *testing.T) {
 			ctx := context.Background()
 			id := uuid.New()
 			_, err := database.ExecContext(ctx,
-				`INSERT INTO hosts(id,ip_address,status,hostname) VALUES ($1,$2,$3,'unchanged')`, id, tc.ip, tc.status)
+				`INSERT INTO hosts(id,ip_address,status,hostname,mac_address) VALUES ($1,$2,$3,'unchanged',$4)`,
+				id, tc.ip, tc.status, reportMAC)
 			require.NoError(t, err)
 			_, err = database.ExecContext(ctx, `UPDATE hosts SET `+tc.changes+` WHERE id = $1`, id)
 			require.NoError(t, err)
+			if tc.port22 == "closed" {
+				_, err = database.ExecContext(ctx, `INSERT INTO address_ports
+					(ip_address, port, transport, period, state, observed_at, report_id, closed_at)
+					VALUES ($1, 22, 'tcp', address_period($1), 'closed', '2026-06-01', gen_random_uuid(), '2026-06-01'),
+						($1, 80, 'tcp', address_period($1), 'open', '2025-06-01', gen_random_uuid(), NULL)`, tc.ip)
+				require.NoError(t, err)
+			}
+			// What is computed from the ports may change.
 			row := func() (text string) {
-				require.NoError(t, database.QueryRowContext(ctx,
-					`SELECT to_jsonb(h)::text FROM hosts h WHERE id = $1`, id).Scan(&text))
+				require.NoError(t, database.QueryRowContext(ctx, `SELECT (to_jsonb(h) - 'knowledge_score'
+					- 'device_type' - 'device_type_source' - 'device_type_confidence' - 'device_type_evidence')::text
+					FROM hosts h WHERE id = $1`, id).Scan(&text))
 				return text
 			}
 			before := row()
 
-			imported, err := PrepareImport(ctx, database, remoteScanConfig(), []byte(reportXML),
-				scanSnapshot(t, database))
+			imported, err := PrepareImport(ctx, database, remoteScanConfig(), report, scanSnapshot(t, database))
 			require.NoError(t, err)
 			deleteImportedJob(t, database, imported)
 			followUp, err := imported.store(ctx)
@@ -548,17 +562,73 @@ func TestPrepareImport_LeavesWhatTheServerLearnedAfterTheScan(t *testing.T) {
 				FROM hosts WHERE id = $1`, id).Scan(&status, &lastSeen, &ports))
 			if !tc.stored {
 				assert.JSONEq(t, before, row(), "the host is left as it was")
-				assert.Zero(t, ports, "the report's ports are not stored either")
-				return
 			}
 			if tc.ip == downIP {
-				assert.Equal(t, db.HostStatusDown, status)
+				assert.Equal(t, tc.stored, status == db.HostStatusDown)
+				return
+			}
+			assert.Equal(t, 2, ports, "the report's ports are stored")
+			var state22, state80 string
+			require.NoError(t, database.QueryRowContext(ctx, `SELECT
+				(SELECT state FROM current_ports WHERE host_id = $1 AND port = 22),
+				(SELECT state FROM current_ports WHERE host_id = $1 AND port = 80)`, id).Scan(&state22, &state80))
+			assert.Equal(t, tc.port22, state22)
+			assert.Equal(t, "closed", state80)
+			if !tc.stored {
 				return
 			}
 			assert.Equal(t, db.HostStatusUp, status)
-			assert.Positive(t, ports)
+			assert.Contains(t, row(), `"os_name": "Linux 5.3"`)
 			sawHost := reportStart.Add(3 * time.Second) // the host's endtime in the report
 			assert.True(t, lastSeen.Equal(sawHost), "last seen when the scan saw the host, got %s", lastSeen)
+		})
+	}
+}
+
+// The ports of a late report are stored only when it is certain whose they are. Here the
+// report names the MAC of the host, or neither is known.
+func TestPrepareImport_DropsALateReportOfAnUncertainOwner(t *testing.T) {
+	const ip = "10.48.60.1"
+	nobody := strings.Replace(reportXML, `<address addr="`+reportMAC+`" addrtype="mac"/>`, "", 1)
+	require.NotEqual(t, reportXML, nobody)
+	for name, tc := range map[string]struct{ report, change string }{
+		"another device at the address": {reportXML,
+			`UPDATE hosts SET mac_address = '02:00:00:00:60:01' WHERE id = $1`},
+		"a pending MAC conflict": {nobody, `WITH unknown AS (UPDATE hosts SET mac_address = NULL WHERE id = $1)
+			INSERT INTO host_mac_conflicts(host_id, reported_mac) VALUES ($1, '02:00:00:00:60:01')`},
+		"the address changed hands since": {reportXML, `UPDATE hosts SET ip_vacated = NOT ip_vacated WHERE id = $1`},
+	} {
+		change := tc.change
+		t.Run(name, func(t *testing.T) {
+			database := setupTestDB(t)
+			if database == nil {
+				return
+			}
+			ctx := context.Background()
+			id := uuid.New()
+			_, err := database.ExecContext(ctx,
+				`INSERT INTO hosts(id, ip_address, status, last_port_scan_at, mac_address)
+				VALUES ($1, $2, 'up', '2026-06-01', $3)`, id, ip, reportMAC)
+			require.NoError(t, err)
+			snapshot := scanSnapshot(t, database)
+			_, err = database.ExecContext(ctx, change, id)
+			require.NoError(t, err)
+			if strings.Contains(change, "ip_vacated") {
+				_, err = database.ExecContext(ctx, change, id)
+				require.NoError(t, err)
+			}
+
+			imported, err := PrepareImport(ctx, database, remoteScanConfig(), []byte(tc.report), snapshot)
+			require.NoError(t, err)
+			deleteImportedJob(t, database, imported)
+			followUp, err := imported.store(ctx)
+			require.NoError(t, err)
+			followUp()
+
+			var ports int
+			require.NoError(t, database.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM port_scans WHERE host_id = $1`, id).Scan(&ports))
+			assert.Zero(t, ports)
 		})
 	}
 }

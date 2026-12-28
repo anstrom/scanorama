@@ -245,11 +245,16 @@ scanorama scan --local --live-hosts
 - A host's status and last-seen time count from when the scan ran, not from when the report arrives. A
   host the report found up is last seen at the time nmap had its answer, and one the server has seen
   since keeps the later time. What the server learned after the scan stays: a host that got another
-  status since, that discovery missed again since, or whose ports a later scan stored, is left out, and
-  a host found down is left as it is when it was seen since. The scan itself is listed as completed when
-  nmap ended. The port, banner and certificate rows of a report carry the time they were stored.
+  status since, that discovery missed again since, or whose ports a later scan probed, is left as it is,
+  and so is a host found down that was seen since. The ports of the report are stored all the same when
+  they are certain to be the host's: the state found last counts, whichever report arrives first. The
+  scan itself is listed as completed when nmap ended. The port rows of a report carry the time of the
+  scan, its banner and certificate rows the time they were stored.
+- The ports of such a late report are stored only when the address did not change hands and the MAC in
+  the report is the host's, or neither is known. A scan through a router sees no MAC, so its late
+  report changes nothing for a host whose MAC the server knows. Send those reports soon after the scan.
 - The times in a report are those of the scanning machine's clock. If that clock is behind, a fresh
-  report looks old and hosts the server learned something about in that span are left out; if it is
+  report looks old and hosts the server learned something about in that span are left as they are; if it is
   ahead, a late report can replace what the server learned in that span. Keep the clock set right.
 - Send a saved report to the server that gave its mark. Another server, or the same one after its
   database was rebuilt, cannot tell which addresses changed hands since the scan.
