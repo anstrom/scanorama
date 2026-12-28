@@ -1,0 +1,186 @@
+//go:build integration
+
+package db
+
+import (
+	"net"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// An mDNS lookup does not replace what a later one stored while it waited for the host.
+func TestWaitingMDNSLookupKeepsTheDisplay(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	f.db.SetMaxOpenConns(3) // the lock, the lookup that waits for it, and the check that it does
+	const ip = "192.0.2.154"
+	id, hosts := f.host(ip), NewHostRepository(f.db)
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	now := time.Now()
+
+	tx, err := f.db.BeginTxx(f.ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, origin, held, err := lockEvidenceOwner(f.ctx, tx, id, ip, EvidenceRead{Snapshot: snapshot, ObservedAt: now})
+	require.NoError(t, err)
+	require.True(t, held)
+	older := make(chan error, 1)
+	go func() {
+		_, err := hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)},
+			MDNSInfo{Name: "old.local", Snapshot: snapshot, ObservedAt: now.Add(-time.Hour)})
+		older <- err
+	}()
+	require.Eventually(t, func() bool {
+		return f.count(`SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`) > 0
+	}, 10*time.Second, 10*time.Millisecond, "the older lookup waits")
+	_, err = tx.ExecContext(f.ctx, `INSERT INTO identity_observations
+			(host_id, address, observed_at, state, source, evidence, probe_state, period)
+		SELECT $1, (o).address, (o).observed_at, 'collected', $3, $4, 0, (o).period
+		FROM (SELECT $2::evidence_origin AS o) r`,
+		id, origin, mdnsNameSource, `[{"Source":"mdns.name","ParserRef":"","Value":"new.local"}]`)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(f.ctx, `UPDATE hosts SET mdns_name = 'new.local' WHERE id = $1`, id)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	require.NoError(t, <-older)
+	host, err := hosts.GetHost(f.ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, "new.local", *host.MDNSName)
+}
+
+// The stored hostname can come from an mDNS or SNMP answer that no longer counts, so
+// only the answers themselves are inputs of the classifier.
+func TestHostnameOfAnAnswerDoesNotClassify(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	id := f.host("192.0.2.155")
+	for source, counts := range map[string]bool{"mdns": false, "snmp": false, "ptr": true, "manual": true, "": true} {
+		f.exec(`UPDATE hosts SET hostname = 'officejet-printer', hostname_source = NULLIF($2, '')
+			WHERE id = $1`, id, source)
+		assert.Equal(t, counts, len(f.signals(id).Hostnames) > 0, "source %q", source)
+	}
+}
+
+// SNMP data comes from UDP 161. Only that port ends it.
+func TestSNMPDataEndsWithItsPort(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.90"
+	id := f.host(ip)
+	now := time.Now().Truncate(time.Microsecond)
+	closed := func(port int, transport string, at time.Time) {
+		t.Helper()
+		requireHeld(t)(NewPortScanRepository(f.db).CreateBatch(f.ctx, id, ip, f.read(at), []*PortScan{
+			{JobID: f.job("completed", 0, ""), Port: port, Protocol: transport, State: PortStateClosed}}))
+	}
+	counts := func() bool { return f.signals(id).SNMPSysDescr != "" }
+
+	f.snmp(id, ip, now.Add(-time.Hour))
+	closed(161, ProtocolTCP, now)
+	closed(162, ProtocolUDP, now)
+	closed(161, ProtocolUDP, now.Add(-2*time.Hour))
+	assert.True(t, counts())
+	closed(161, ProtocolUDP, now.Add(-time.Minute))
+	assert.False(t, counts())
+	f.snmp(id, ip, now)
+	assert.True(t, counts(), "a later answer")
+}
+
+// Data without a known origin is kept and shown, but does not count. An answer
+// that is stored late does not replace a newer one.
+func TestSNMPDataOrigin(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.91"
+	id := f.host(ip)
+	repo := NewSNMPRepository(f.db)
+	now := time.Now().Truncate(time.Microsecond)
+	store := func(name string, read EvidenceRead) bool {
+		t.Helper()
+		saved, err := repo.UpsertSNMPData(f.ctx, ip,
+			&HostSNMPData{HostID: id, SysName: &name, SysDescr: &name, Read: read})
+		require.NoError(t, err)
+		return saved
+	}
+	stored := func() string {
+		t.Helper()
+		data, err := repo.GetSNMPData(f.ctx, id)
+		require.NoError(t, err)
+		return *data.SysName
+	}
+
+	require.True(t, store("unknown", EvidenceRead{}))
+	assert.Equal(t, "unknown", stored())
+	assert.Empty(t, f.signals(id).SNMPSysDescr)
+
+	require.True(t, store("known", f.read(now)))
+	assert.Equal(t, "known", f.signals(id).SNMPSysDescr)
+	assert.True(t, store("late", f.read(now.Add(-time.Hour))), "the answer is the host's")
+	assert.True(t, store("unknown", EvidenceRead{}))
+	assert.Equal(t, "known", stored())
+
+	before := f.read(now.Add(time.Second))
+	f.reclaim(id)
+	assert.False(t, store("another device", before))
+	assert.Equal(t, "known", stored())
+	assert.Empty(t, f.signals(id).SNMPSysDescr)
+}
+
+// The latest mDNS name counts, at the time it was read. A lookup without a name,
+// and one of unknown time, renew nothing.
+func TestMDNSNameIsAnObservation(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.92"
+	id := f.host(ip)
+	hosts := NewHostRepository(f.db)
+	now := time.Now().Truncate(time.Microsecond)
+	store := func(info MDNSInfo) {
+		t.Helper()
+		snapshot, err := hosts.MDNSSnapshot(f.ctx)
+		require.NoError(t, err)
+		info.Snapshot = snapshot
+		requireHeld(t)(hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)}, info))
+	}
+	names := func(at time.Time) []string {
+		t.Helper()
+		sig, err := hosts.DeviceTypeSignals(f.ctx, []uuid.UUID{id}, at)
+		require.NoError(t, err)
+		return sig[id].Hostnames
+	}
+
+	store(MDNSInfo{Name: "undated.local"})
+	assert.Empty(t, names(now))
+	store(MDNSInfo{Name: "new.local", ObservedAt: now.Add(-time.Hour)})
+	store(MDNSInfo{Name: "old.local", ObservedAt: now.Add(-2 * time.Hour)})
+	store(MDNSInfo{Model: macBookCode, ObservedAt: now})
+	assert.Equal(t, []string{"new.local"}, names(now))
+	assert.Equal(t, []string{"old.local"}, names(now.Add(-90*time.Minute)), "at that time")
+	assert.Empty(t, names(now.Add(-time.Hour).Add(30*24*time.Hour)), "the window began with the name, not the model")
+	assert.Empty(t, f.currentReplies(id)[id][1:], "the name is no reply")
+}
+
+// A name moves with its host record, and counts only at the address it was read at.
+func TestMergeKeepsTheOriginOfNames(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		retire bool // the target left its address, so the merged host continues at the source's
+	}{{"the target's address stays", false}, {"the source's address stays", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRetentionFixture(t).migrate()
+			const targetIP, sourceIP = "192.0.2.93", "192.0.2.94"
+			target, source := f.host(targetIP), f.host(sourceIP)
+			at := time.Now().Add(-time.Hour)
+			f.observeWeb(source, sourceIP, at)
+			if tc.retire {
+				f.exec(`UPDATE hosts SET ip_vacated = true, status = 'gone' WHERE id = $1`, target)
+			}
+			_, err := NewHostRepository(f.db).MergeHosts(f.ctx, target, source)
+			require.NoError(t, err)
+			snmp, name := f.hostInputs(target)
+			assert.Equal(t, tc.retire, snmp)
+			assert.Equal(t, tc.retire, name)
+		})
+	}
+}

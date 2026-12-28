@@ -1274,7 +1274,7 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 	mock.ExpectQuery(`SELECT id, ip_address, .* FROM hosts WHERE ip_address = \$1 AND NOT ip_vacated`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 	mock.ExpectBegin()
-	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
+	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
 			"os_source", "device_type", "device_type_source", "hostname", "mdns_name", "custom_name",

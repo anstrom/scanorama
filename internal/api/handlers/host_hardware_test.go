@@ -6,12 +6,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/products"
 )
 
 func TestHostHardware(t *testing.T) {
@@ -64,8 +66,14 @@ func TestHostHardwareRoundTrip(t *testing.T) {
 		IPAddress: "192.0.2.176", Hostname: name, Status: "up",
 	})
 	require.NoError(t, err)
-	_, err = database.Exec("UPDATE hosts SET mdns_name = 'iPhone 15 Pro.local.' WHERE id = $1", host.ID)
+	hostRepo := db.NewHostRepository(database)
+	snapshot, err := hostRepo.MDNSSnapshot(t.Context())
 	require.NoError(t, err)
+	saved, err := hostRepo.UpdateMDNSInfo(t.Context(), host.ID, host.IPAddress,
+		db.MDNSInfo{Name: "iPhone 15 Pro.local.", Snapshot: snapshot, ObservedAt: time.Now()})
+	require.NoError(t, err)
+	require.True(t, saved)
+	h.WithHostProducts(db.NewIdentityRepository(database), &ProductsHandler{Catalog: products.LoadEmbedded})
 
 	const hosts = "/api/v1/hosts"
 	detail := hosts + "/" + host.ID.String()

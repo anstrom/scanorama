@@ -31,7 +31,8 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 		at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 		since := at.Add(-30 * 24 * time.Hour)
 		mock.ExpectBegin()
-		mock.ExpectQuery(`FROM hosts h`).WithArgs(pq.Array(ids)).WillReturnRows(hosts)
+		mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WithArgs(pq.Array(ids), since, at).
+			WillReturnRows(hosts)
 		mock.ExpectQuery(`FROM current_ports`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 		mock.ExpectQuery(`FROM port_banners`).WithArgs(pq.Array(ids), since, at, maxBannerChars, maxTitleChars).
@@ -61,7 +62,7 @@ func expectSignalsOf(mock sqlmock.Sqlmock, ids []uuid.UUID) {
 	for _, id := range ids {
 		hosts.AddRow(id, "", "", "", 0, "", "", "", "printer", "manual", "", "", "", "", "", "", 7)
 	}
-	mock.ExpectQuery(`FROM hosts h`).WillReturnRows(hosts)
+	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnRows(hosts)
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery(`FROM identity_observations`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
@@ -116,7 +117,7 @@ func TestHostEvidence_Errors(t *testing.T) {
 		"begin": func(m sqlmock.Sqlmock) { m.ExpectBegin().WillReturnError(sql.ErrConnDone) },
 		"signals": func(m sqlmock.Sqlmock) {
 			m.ExpectBegin()
-			m.ExpectQuery(`FROM hosts h`).WillReturnError(sql.ErrConnDone)
+			m.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
 			m.ExpectRollback()
 		},
 		"certificates": func(m sqlmock.Sqlmock) {

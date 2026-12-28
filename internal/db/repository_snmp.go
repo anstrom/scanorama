@@ -24,22 +24,29 @@ func NewSNMPRepository(db *DB) *SNMPRepository {
 	return &SNMPRepository{db: db}
 }
 
+// BeginRead marks the start of a read. Take it before connecting.
+func (r *SNMPRepository) BeginRead(ctx context.Context) (EvidenceRead, error) {
+	return r.db.beginRead(ctx)
+}
+
 // UpsertSNMPData inserts or replaces the SNMP data read from ip for a host. Nil
-// Interfaces mean they could not be read: the stored ones are kept.
+// Interfaces mean they could not be read: the stored ones are kept if the same device
+// gave them in the same period of the address. All of a newer answer is kept.
 //
-// It returns false, and writes nothing, when the host has left ip or a pending
-// MAC conflict makes the answer unreliable.
+// It returns false, and writes nothing, when the answer may not be the host's (see
+// evidenceOwner).
 func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, ip string, d *HostSNMPData) (bool, error) {
 	if d.HostID == uuid.Nil {
 		return false, fmt.Errorf("host ID is required")
 	}
-	d.CollectedAt = time.Now().UTC()
+	now := time.Now()
+	d.CollectedAt = now.UTC()
 
-	result, err := r.db.ExecContext(ctx, withHeldHost("$1", "$12")+`
+	result, err := r.db.ExecContext(ctx, withEvidence+`
 		INSERT INTO host_snmp_data
 			(host_id, sys_name, sys_descr, sys_location, sys_contact,
-			 sys_uptime, if_count, interfaces, community, collected_at, sys_object_id)
-		SELECT held.id,$2,$3,$4,$5,$6,$7,COALESCE($8::jsonb, '[]'::jsonb),$9,$10,$11 FROM held
+			 sys_uptime, if_count, interfaces, community, collected_at, sys_object_id, origin)
+		SELECT held.id,$6,$7,$8,$9,$10,$11,COALESCE($12::jsonb, '[]'::jsonb),$13,$14,$15,held.origin FROM held
 		ON CONFLICT (host_id) DO UPDATE SET
 			sys_name     = EXCLUDED.sys_name,
 			sys_descr    = EXCLUDED.sys_descr,
@@ -48,12 +55,18 @@ func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, ip string, d *HostS
 			sys_contact  = EXCLUDED.sys_contact,
 			sys_uptime   = EXCLUDED.sys_uptime,
 			if_count     = EXCLUDED.if_count,
-			interfaces   = COALESCE($8::jsonb, host_snmp_data.interfaces),
+			interfaces   = CASE WHEN $12::jsonb IS NULL
+				AND (host_snmp_data.origin).address = (EXCLUDED.origin).address
+				AND (host_snmp_data.origin).period = (EXCLUDED.origin).period
+				AND ((host_snmp_data.origin).mac <> (EXCLUDED.origin).mac) IS NOT TRUE
+				THEN host_snmp_data.interfaces ELSE EXCLUDED.interfaces END,
 			community    = EXCLUDED.community,
-			collected_at = EXCLUDED.collected_at`,
-		d.HostID, d.SysName, d.SysDescr, d.SysLocation, d.SysContact,
-		d.SysUptime, d.IfCount, d.Interfaces, d.Community, d.CollectedAt, d.SysObjectID, ip)
-	return anyRows(result, err, "upsert SNMP data")
+			collected_at = EXCLUDED.collected_at,
+			origin       = EXCLUDED.origin
+		WHERE `+notOlder("host_snmp_data", "origin"),
+		evidenceArgs(d.HostID, ip, d.Read, now, d.SysName, d.SysDescr, d.SysLocation, d.SysContact,
+			d.SysUptime, d.IfCount, d.Interfaces, d.Community, d.CollectedAt, d.SysObjectID)...)
+	return evidenceWritten(ctx, r.db, result, err, "upsert SNMP data", d.HostID, ip, d.Read)
 }
 
 // GetSNMPData returns SNMP data for a host, or nil if none collected.

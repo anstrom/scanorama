@@ -96,9 +96,10 @@ unresolved. Look for **Detected from ubiquiti.discovery** in **Products**.
 ## Which evidence counts
 
 One rule decides whether a structured reply, service banner, HTTP title or
-header, or certificate can identify a host. Host summaries, device type
-scoring, product matches, local rule previews and the products and versions
-in the service inventory all use it. A value counts when all of these hold:
+header, certificate, SNMP answer or mDNS name can identify a host. Host
+summaries, device type scoring, product matches, local rule previews and the
+banners in the service inventory all use it. A value counts when all of these
+hold:
 
 - It was read within the inventory observation window (30 days by default).
 - It came from the address the host holds now, in the current period of that
@@ -106,7 +107,11 @@ in the service inventory all use it. A value counts when all of these hold:
 - It came from the same device. No MAC conflict is pending, and the host's MAC
   has not been replaced since. A floating address can change MAC.
 - Its port was not found closed since in the same period. This does not apply
-  to replies that describe the whole host, such as mDNS.
+  to replies that describe the whole host, such as mDNS. The port of SNMP is
+  UDP 161.
+
+A host can be shown under a hostname that was taken from an mDNS or SNMP answer. That
+name stays on display, but only the answer itself can identify the host.
 
 An address begins a new period when it is retired, when another host takes it
 over and when its host's MAC is replaced. It also does when a host without a MAC
@@ -148,8 +153,9 @@ redirect is left out. A title that nmap read after a redirect to a DNS name is l
 out too, since the report doesn't say which address answered. An imported report
 opens and closes ports at the time of the scan, not of the import. A value whose
 time is missing, or more than five minutes in the future, never counts. Neither do
-replies, banners, certificates and port states stored before migration 102 until
-they are read again.
+replies, banners, certificates and port states stored before migration 102, and SNMP
+data, mDNS names and services of a port scan stored before migration 103, until
+they are read again. SNMP data and mDNS names stay on display.
 
 A certificate name counts as resolved by DNS only in the period of its certificate,
 and for the observation window from the lookup. A name from an old certificate can
@@ -361,14 +367,14 @@ A host that answers and a record that is written are different events.
 | `last_unobserved_seen_at` | The record was seen without an answer, set when it is created or merged. An answer clears it only if it is at least as new. Internal. |
 | `os_detected_at` | The scan detected the OS. An older detection that arrives later is ignored. |
 | `product_confirmed_at` | The operator saved the device product |
-| `observed_at` of a name candidate | SNMP and DNS zone names have their own times: when the data was collected and when the zone record was last seen. The hostname and the mDNS name have none, so `last_seen` stands in, and that is no proof that the name is that recent. PTR and certificate names have their own times in the host details only. |
+| `observed_at` of a name candidate | SNMP and DNS zone names have their own times: when the data was collected and when the zone record was last seen. The hostname has none, and that of the mDNS name is not used here, so `last_seen` stands in, and that is no proof that the name is that recent. PTR and certificate names have their own times in the host details only. |
 | `observed_at` of an observation | The evidence was collected. Importing, merging, reviewing and recognizing it again keep this time. |
 | `decided_at` of a decision | The operator decided |
 
 Identity observations and certificates count for less than 30 days from when they
 were collected. `observation_max_age` changes this limit, also for banners and page
-titles, and for the ports the device type is scored by. The device type also reads
-SNMP data, which has no such limit.
+titles, SNMP data and mDNS names, and for the ports that the device type is scored by
+and platform hints use.
 
 ### Agreed rules for operator decisions
 

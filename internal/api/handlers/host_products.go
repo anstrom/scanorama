@@ -87,17 +87,16 @@ func (page *hostProductPage) deviceRules() (*identity.DeviceRecognition, error) 
 // currentHost supplies the same live evidence to hardware inference,
 // model matching and display. Never mutate the repository's display cache.
 func (page *hostProductPage) currentHost(host *db.Host) *db.Host {
-	var current string
+	var item db.HostProducts
 	if page != nil {
-		current = db.CurrentMDNSModel(page.items[host.ID].Structured)
+		item = page.items[host.ID]
 	}
-	if current == "" && host.MDNSModel == nil && (page == nil || len(page.items[host.ID].PlatformCertificates) == 0) {
+	current := db.CurrentMDNSModel(item.Structured)
+	if current == "" && host.MDNSModel == nil && item.MDNSName == "" && len(item.PlatformCertificates) == 0 {
 		return host
 	}
 	copyHost := *host
-	if page != nil {
-		copyHost.PlatformCertificates = page.items[host.ID].PlatformCertificates
-	}
+	copyHost.PlatformCertificates, copyHost.CurrentMDNSName = item.PlatformCertificates, item.MDNSName
 	copyHost.MDNSModel = nil
 	if current != "" {
 		copyHost.MDNSModel = &current
@@ -211,7 +210,7 @@ func (page *hostProductPage) device(
 	}
 	catalog := page.catalog()
 	if catalog != nil && item.Model == "" {
-		if inferred := page.detectHardware(catalog, item.CertDNSNames, inputs, hints); inferred.ProductID != "" {
+		if inferred := page.detectHardware(catalog, &item, inputs, hints); inferred.ProductID != "" {
 			return inferred
 		}
 	}
@@ -238,15 +237,25 @@ func currentCertSubjects(subjects []services.CertSubject, current []string) []se
 	})
 }
 
+// detectHardware uses the names in inputs that may still identify the host. The mDNS
+// name and the certificate names there are the last ones known, for display, and so is
+// a hostname that came from mDNS.
 func (page *hostProductPage) detectHardware(
-	catalog *products.Catalog, certNames []string, inputs *services.IdentityInputs, hints services.DeviceHints,
+	catalog *products.Catalog, item *db.HostProducts, inputs *services.IdentityInputs, hints services.DeviceHints,
 ) HostProductSummary {
 	r, err := page.deviceRules()
 	if err != nil {
 		return HostProductSummary{}
 	}
 	current := *inputs
-	current.CertSubjects = currentCertSubjects(inputs.CertSubjects, certNames)
+	current.CertSubjects = currentCertSubjects(inputs.CertSubjects, item.CertDNSNames)
+	if current.HostnameSource == services.SourceMDNS {
+		current.Hostname = nil
+	}
+	current.MDNSName = nil
+	if item.MDNSName != "" {
+		current.MDNSName = &item.MDNSName
+	}
 	match, from := current.DetectDevice(r, hints)
 	if !useDeviceHints(catalog, r, match.DeviceID) || (hints.ConfirmedID != "" && match.Model == "") {
 		return HostProductSummary{}

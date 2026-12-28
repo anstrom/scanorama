@@ -5,6 +5,7 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,6 +17,9 @@ func TestSNMPRepository_KeepsInterfacesNotRead(t *testing.T) {
 	ctx := context.Background()
 	host := setupDNSZoneFixture(t, database).inNetHost
 	repo := NewSNMPRepository(database)
+	var snapshot string
+	require.NoError(t, database.GetContext(ctx, &snapshot, `SELECT pg_current_snapshot()::text`))
+	read := EvidenceRead{Snapshot: snapshot, ObservedAt: time.Now()}
 
 	for _, step := range []struct {
 		name         string
@@ -26,7 +30,8 @@ func TestSNMPRepository_KeepsInterfacesNotRead(t *testing.T) {
 		{"not read", nil, JSONB(`[{"name": "eth0"}]`)},
 		{"none left", JSONB(`[]`), JSONB(`[]`)},
 	} {
-		requireHeld(t)(repo.UpsertSNMPData(ctx, "127.77.1.10", &HostSNMPData{HostID: host, Interfaces: step.stored}))
+		requireHeld(t)(repo.UpsertSNMPData(ctx, "127.77.1.10",
+			&HostSNMPData{HostID: host, Interfaces: step.stored, Read: read}))
 		got, err := repo.GetSNMPData(ctx, host)
 		require.NoError(t, err)
 		assert.JSONEq(t, string(step.want), string(got.Interfaces), step.name)

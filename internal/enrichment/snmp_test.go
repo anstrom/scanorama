@@ -63,8 +63,10 @@ func TestSNMPEnricher_StoresSysNameFromUDPReply(t *testing.T) {
 	t.Cleanup(func() { _ = rawDB.Close() })
 	database := &db.DB{DB: sqlx.NewDb(rawDB, "sqlmock")}
 	id := uuid.New()
-	mock.ExpectExec(`INSERT INTO host_snmp_data`).WithArgs(id, "lab-switch", nil, nil, nil,
-		nil, nil, "[]", nil, sqlmock.AnyArg(), nil, "127.0.0.1").WillReturnResult(sqlmock.NewResult(0, 1))
+	expectSNMPRead(mock)
+	mock.ExpectExec(`INSERT INTO host_snmp_data`).WithArgs(id, "127.0.0.1", "1:1:", nil, sqlmock.AnyArg(),
+		"lab-switch", nil, nil, nil, nil, nil, "[]", nil, sqlmock.AnyArg(), nil).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	target := SNMPTarget{
@@ -186,11 +188,12 @@ func enrichedInterfaces(t *testing.T, agent snmpAgent) (ifaces []db.SNMPInterfac
 	port := agent.start(t)
 	mockDB, mock := newNetworkMockDB(t)
 	var stored capturedJSON
-	args := make([]driver.Value, 12)
+	args := make([]driver.Value, 15)
 	for i := range args {
 		args[i] = sqlmock.AnyArg()
 	}
-	args[7] = &stored // interfaces
+	args[11] = &stored // interfaces
+	expectSNMPRead(mock)
 	mock.ExpectExec(`INSERT INTO host_snmp_data`).WithArgs(args...).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 

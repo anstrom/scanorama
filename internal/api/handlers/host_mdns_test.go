@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/services"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -49,4 +51,53 @@ func TestHardwareUsesOnlyCurrentMDNS(t *testing.T) {
 	fresh := h.hostToResponse(page.currentHost(host))
 	require.Equal(t, "physical", fresh.Hardware)
 	require.Equal(t, "AppleTV18,1", *fresh.MDNSModel)
+}
+
+// The name on display can be older than the evidence that counts.
+func TestHardwareUsesOnlyCurrentMDNSName(t *testing.T) {
+	name := "Galaxy-Z-Flip3-5G.local"
+	host := &db.Host{ID: uuid.New(), MDNSName: &name}
+	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts)}
+	h := new(HostHandler)
+	require.Equal(t, "unknown", h.hostToResponse(page.currentHost(host)).Hardware)
+	page.items[host.ID] = db.HostProducts{MDNSName: name}
+	require.Equal(t, "physical", h.hostToResponse(page.currentHost(host)).Hardware)
+	require.Equal(t, "unknown", h.hostToResponse((*hostProductPage)(nil).currentHost(host)).Hardware)
+}
+
+func TestHardwareUsesNoHostnameOfAnAnswer(t *testing.T) {
+	name := "Galaxy-Z-Flip3-5G"
+	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts)}
+	for source, hardware := range map[string]string{
+		"mdns": "unknown", "snmp": "unknown", "ptr": "physical", "manual": "physical",
+	} {
+		host := &db.Host{ID: uuid.New(), Hostname: &name, HostnameSource: &source}
+		response := new(HostHandler).hostToResponse(page.currentHost(host))
+		require.Equal(t, hardware, response.Hardware, source)
+		require.Equal(t, name, response.Hostname, "stays on display")
+	}
+}
+
+// The name on display can also identify a product, but only while it counts.
+func TestProductsUseOnlyCurrentMDNSName(t *testing.T) {
+	catalog, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	name := "Phantom 108 dB.local"
+	host := &db.Host{ID: uuid.New(), MDNSName: &name}
+	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts),
+		catalog: func() *products.Catalog { return catalog }}
+	summary := func() []HostProductSummary {
+		current := page.currentHost(host)
+		inputs := services.HostIdentityInputs(current)
+		var resp HostResponse
+		page.apply(&resp, current, &inputs)
+		require.Equal(t, name, *inputs.MDNSName, "stays the name on display")
+		return resp.Products
+	}
+	require.Empty(t, summary())
+	page.items[host.ID] = db.HostProducts{MDNSName: name}
+	require.Len(t, summary(), 1)
+	require.Equal(t, "devialet", summary()[0].ProductID)
+	page.items[host.ID] = db.HostProducts{MDNSName: "printer.local"}
+	require.Empty(t, summary())
 }

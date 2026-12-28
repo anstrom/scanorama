@@ -142,7 +142,8 @@ func currentPluginObservations(ctx context.Context, q rowsQueryer,
 		if err = json.Unmarshal(data, &o.Facts); err != nil {
 			return nil, ErrInvalidIdentity
 		}
-		// A parser revision removed from the registry remains audit data only.
+		// A parser revision removed from the registry remains audit data only, and a
+		// device's mDNS name (mdnsNameSource) is read by currentMDNSName.
 		if o.Valid() {
 			out[o.HostID] = append(out[o.HostID], o)
 		}
