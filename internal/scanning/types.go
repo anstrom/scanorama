@@ -391,6 +391,8 @@ type NSEData struct {
 	Banner string
 	// HTTPTitle is the page title from the `http-title` NSE script.
 	HTTPTitle string
+	// titleURL is where nmap found HTTPTitle after a redirect, "" without one.
+	titleURL string
 	// SSHKeyFingerprint is the key fingerprint from the `ssh-hostkey` NSE script.
 	SSHKeyFingerprint string
 	// SSLCert holds structured TLS certificate data from the `ssl-cert` NSE script.
