@@ -164,10 +164,11 @@ func (v *view) acceptChoice(a *answered, k *knowledge) {
 	}
 }
 
-// renewsNothing is true for a private rule that matches a catalog product.
+// renewsNothing is true for a private rule that matches a catalog product, and for
+// the guess from a company.
 func (v *view) renewsNothing(r *Report) bool {
 	p := v.product(r.Target)
-	return r.Strength == StrengthPrivate && p.Name != "" && !p.Private
+	return r.Strength == StrengthCompany || r.Strength == StrengthPrivate && p.Name != "" && !p.Private
 }
 
 // observedRelease is what the newest reports of a product say about its release.
@@ -232,13 +233,17 @@ func (v *view) accept(
 
 // addObserved accepts what the observations agree on, if the operator has no
 // answer, and suggests what the strongest of the other reports agree on. Reports
-// that conflict end the search: weaker ones are not used in their place.
+// that conflict end the search: weaker ones are not used in their place. The company
+// behind a certificate is only for a host without any other answer.
 func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 	var chosen []Target
 	for _, d := range k.answers {
 		chosen = append(chosen, d.Target)
 	}
-	for _, strength := range []Strength{StrengthObserved, StrengthHint, StrengthPrivate} {
+	for _, strength := range []Strength{StrengthObserved, StrengthHint, StrengthPrivate, StrengthCompany} {
+		if strength == StrengthCompany && a.State != AnswerUnidentified {
+			return
+		}
 		found := v.unsettled(k.reports, strength, chosen, rejected)
 		if len(found) == 0 {
 			continue
@@ -260,6 +265,9 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 			a.State = AnswerSuggested
 		}
 		a.SuggestionState = SuggestionsAvailable
+		if strength == StrengthCompany {
+			strength = StrengthHint
+		}
 		a.Suggestions = append(a.Suggestions, Suggestion{
 			ProductID: nullable(target.ProductID), Label: v.label(target), Source: strength, Evidence: evidence,
 			Refines: a.State == AnswerAccepted && v.inFamily(target, chosen[0]),

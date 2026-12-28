@@ -53,6 +53,7 @@ type DeviceRecognition struct {
 	models       map[string][]ModelMatch
 	brands       map[string][]brandHint
 	issuers      map[string][]brandHint
+	adapters     map[string][]brandHint
 	corporations map[string]Corporation
 	targets      map[ModelMatch]string
 	choices      map[string][]string
@@ -111,7 +112,7 @@ func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product)
 		brandIDs: make(map[string]string),
 		byID:     byID,
 		models:   make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
-		issuers: make(map[string][]brandHint),
+		issuers: make(map[string][]brandHint), adapters: make(map[string][]brandHint),
 		targets: make(map[ModelMatch]string), choices: make(map[string][]string), vendors: make(map[string]string),
 	}
 	for i := range config.Devices {
@@ -191,6 +192,8 @@ func (r *DeviceRecognition) addBrandHints(rule *deviceRule) error {
 		case "", "hostname":
 		case "cert_issuer":
 			index = r.issuers
+		case "adapter_vendor":
+			index = r.adapters
 		default:
 			return fmt.Errorf("invalid brand source %q", hint.Source)
 		}
