@@ -20,6 +20,7 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/macidentity"
 	"github.com/anstrom/scanorama/internal/osfamily"
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 // HostRepository handles host operations.
@@ -59,10 +60,8 @@ func (r HostRepository) ForScan(snapshot string, selected uuid.UUID) *HostReposi
 // ForRemoteScan is ForScan for a scan another machine ran, with the snapshot
 // from before that scan. Such a scan may have reached another device than
 // the one known here at the address: a segment elsewhere can use the same
-// address range. So an up write also leaves the host alone, with
-// ErrHostHeld, when the MAC that answered the scan is neither the host's own
-// nor a known one. A host without a MAC, a scan that saw none and a floating
-// address say nothing either way and are not held.
+// address range. So a MAC that is neither the host's own nor a known one raises
+// no MAC conflict. The host is left alone all the same (see UpsertForScan).
 //
 // Its report can also arrive long after the scan. seenAt is when the scan had
 // its answer about the host, and what is known of the host more recently than
@@ -215,11 +214,13 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 // UpsertForScan atomically inserts or updates the host at an address. It
 // returns the host so callers can link port results without another SELECT.
 //
-// seenMAC is the MAC that answered the scan, empty when the scan saw none. A
-// host with a pending MAC conflict is updated only when seenMAC is its own or a
-// known one; otherwise nothing is written and ErrHostHeld is returned. That is
-// checked once the host is locked (scan_write_owner, migration 090), so a
-// conflict discovery commits while this write waits for the host counts too.
+// seenMAC is the MAC that answered the scan, empty when the scan saw none. It
+// decides as in discovery (scan_sighting_owner, migration 102). A host without a MAC
+// learns it. One that is neither the host's own nor a known one is another device's:
+// nothing is written to the host, ErrHostHeld is returned, and a local scan raises a
+// MAC conflict for the operator. A host with a pending MAC conflict is updated only
+// when seenMAC is its own or a known one. All that is checked once the host is
+// locked, so what discovery commits while this write waits for the host counts too.
 //
 // observedAt is when the scan got the host's answer (see host_observation.go).
 // A local scan raises last_seen to that time. A later status change or miss
@@ -257,12 +258,13 @@ const keepHostnameSQL = `EXCLUDED.hostname IS NULL
 // answer predates it.
 const upsertForScanSQL = `
 		WITH eligible AS MATERIALIZED (
-			SELECT owner FROM scan_write_owner(
-				$1::inet, NULLIF($7, '')::pg_snapshot, $8, NULLIF($4, '')::macaddr)
-		)
-		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at, last_seen)
+			SELECT owner FROM scan_sighting_owner(
+				$1::inet, NULLIF($7, '')::pg_snapshot, $8, $4::macaddr, $11, $10, $9)
+		), stored AS (
+		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at, last_seen,
+			mac_address, mac_source, vendor)
 		SELECT $1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz,
-			COALESCE($10::timestamptz, NOW())
+			COALESCE($10::timestamptz, NOW()), $4::macaddr, CASE WHEN $4 IS NOT NULL THEN 'arp' END, $11
 		FROM eligible
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
@@ -284,18 +286,17 @@ const upsertForScanSQL = `
 			hostname_source = CASE WHEN ` + keepHostnameSQL + ` THEN hosts.hostname_source
 				WHEN EXCLUDED.hostname = hosts.hostname
 				THEN COALESCE(EXCLUDED.hostname_source, hosts.hostname_source)
-				ELSE EXCLUDED.hostname_source END
+				ELSE EXCLUDED.hostname_source END,
+			-- Only a host without a MAC learns the one that answered.
+			mac_address = COALESCE(hosts.mac_address, EXCLUDED.mac_address),
+			mac_source = CASE WHEN hosts.mac_address IS NULL AND EXCLUDED.mac_address IS NOT NULL
+				THEN EXCLUDED.mac_source ELSE hosts.mac_source END,
+			vendor = CASE WHEN hosts.mac_address IS NULL
+				THEN COALESCE(EXCLUDED.vendor, hosts.vendor) ELSE hosts.vendor END
 		-- An insert racing a first discovery must never update its winner.
 		WHERE hosts.id = (SELECT owner FROM eligible)
-			-- A scan another machine ran ($9) that saw another MAC than the host's
-			-- saw another device. The host's own MAC is read from the locked row;
-			-- its known MACs are those of the statement's snapshot, so one stored
-			-- while this write waits still holds the host.
-			AND NOT ($9 AND NOT hosts.is_vip
-				AND (hosts.mac_address <> NULLIF($4, '')::macaddr) IS TRUE
-				AND NOT EXISTS (SELECT 1 FROM host_known_macs m
-					WHERE m.host_id = hosts.id AND m.mac_address = NULLIF($4, '')::macaddr))
-			-- Nor does its report replace a status or ports stored since the scan.
+			-- The report of a scan another machine ran ($9) replaces no status or ports
+			-- stored since the scan.
 			AND NOT ($9 AND ($10::timestamptz IS NULL
 				OR (hosts.last_port_scan_at > $10::timestamptz) IS TRUE
 				OR (hosts.status IS DISTINCT FROM EXCLUDED.status
@@ -305,7 +306,19 @@ const upsertForScanSQL = `
 			os_family, os_name, os_version, os_confidence,
 			os_detected_at, os_method, os_details,
 			discovery_method, response_time_ms, ignore_scanning,
+			first_seen, last_seen, status, hostname_source, is_vip
+		), known AS (
+			INSERT INTO host_known_macs (host_id, mac_address)
+			-- The MAC of a floating address is that of its current node.
+			SELECT id, mac_address FROM stored WHERE mac_address = $4::macaddr AND NOT is_vip
+			ON CONFLICT DO NOTHING
+		)
+		SELECT id, ip_address, hostname, mac_address, vendor,
+			os_family, os_name, os_version, os_confidence,
+			os_detected_at, os_method, os_details,
+			discovery_method, response_time_ms, ignore_scanning,
 			first_seen, last_seen, status, hostname_source
+		FROM stored
 	`
 
 func (r *HostRepository) upsertForScan(
@@ -330,9 +343,17 @@ func (r *HostRepository) upsertForScan(
 		seen = r.remoteSeenAtArg()
 	}
 
+	var mac, macVendor *string
+	if parsed, err := normalizeMACParam(seenMAC); err == nil {
+		mac = &parsed
+		if name := oui.VendorFor(parsed); name != "" {
+			macVendor = &name
+		}
+	}
+
 	err := r.db.QueryRowContext(ctx, upsertForScanSQL,
-		ipAddr.String(), status, hostname, seenMAC, hostnameSource, observed, r.scanSnapshot, r.selectedHost,
-		r.remoteScan, seen,
+		ipAddr.String(), status, hostname, mac, hostnameSource, observed, r.scanSnapshot, r.selectedHost,
+		r.remoteScan, seen, macVendor,
 	).Scan(
 		&host.ID,
 		&ipAddrStr,
@@ -354,8 +375,8 @@ func (r *HostRepository) upsertForScan(
 		&host.Status,
 		&hostnameSourceVal,
 	)
-	// No eligible owner, a racing insert, a pending MAC conflict, or a remote
-	// scan that saw another MAC or is older than what is known of the host.
+	// No eligible owner, a racing insert, a pending MAC conflict, another device's
+	// MAC, or a remote scan that is older than what is known of the host.
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, ErrHostHeld
 	}

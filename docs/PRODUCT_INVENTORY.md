@@ -134,6 +134,12 @@ same source replaces all of them, so a page that no longer has a title loses
 it. The banner grabber and nmap's scripts are separate sources. Only another
 read of the very same certificate, by fingerprint, adds to a stored one.
 
+A scan that sees the MAC of a host without one stores it, as discovery does. When
+another MAC answers a scan that this server ran, the host stays as it is and gets
+the MAC conflict that discovery would raise, so an operator can tell whether the
+device has a new network card. A remote scan raises none, since it may have reached
+another segment with the same addresses.
+
 A read is refused when its address changed hands while it ran, or when a MAC of
 another device answered. This holds for port results, a detected OS, banners,
 certificates and replies alike. What another address or port returns after a
