@@ -80,3 +80,42 @@ func TestStructuredTitleOverlap(t *testing.T) {
 		{Source: EvidenceHTTPTitle, Detail: "AIROS", Points: 15},
 	}, got.Evidence)
 }
+
+func TestUniFiDiscoveryRole(t *testing.T) {
+	const source = "ubiquiti.discovery"
+	const description = "Unifi-Protect-UAP-Bridge"
+	reply := structured.Reply{Source: source, Fields: map[string]string{
+		"platform": "UFP-UAP-B", "description": description, "board": "ffff", "name": "HP LaserJet",
+	}}
+	signals := Signals{
+		Structured: []structured.Reply{reply, reply},
+		HTTPTitles: []string{description}, Banners: []string{"HTTP 200 " + description},
+	}
+	got := Classify(signals)
+	require.Equal(t, AccessPoint, got.Type)
+	require.Equal(t, map[Type]int{AccessPoint: 70}, got.Scores)
+	require.Equal(t, []Evidence{
+		{Source: EvidenceStructured, Detail: "ubiquiti.discovery (unifi-ap)", Points: 70},
+	}, got.Evidence)
+
+	for _, tc := range []struct {
+		platform, description, hostname string
+		want                            Type
+	}{
+		{"USW-Flex", "UniFi Switch", "USW-Flex", Switch},
+		{"UDM-Pro", "UniFi Gateway", "UDM-Pro", Router},
+		{"USW-Flex", description, "USW-Flex", Switch},
+		{"UFP-UAP-B", "UniFi Gateway", "UDM-Pro", Router},
+	} {
+		in := Signals{Vendor: "Ubiquiti Inc", OpenPorts: ports(udp(10001)),
+			Structured: []structured.Reply{{Source: source, Fields: map[string]string{
+				"platform": tc.platform, "description": tc.description,
+			}}},
+		}
+		result := Classify(in)
+		require.Equal(t, Unknown, result.Type, tc)
+		require.Equal(t, map[Type]int{AccessPoint: 35, Router: 25, Switch: 30}, result.Scores, tc)
+		in.Hostnames = []string{tc.hostname}
+		require.Equal(t, tc.want, Classify(in).Type, tc)
+	}
+}
