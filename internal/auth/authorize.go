@@ -118,7 +118,7 @@ func resourceForPath(path string) string {
 		return ResourceDiscovery
 	case "profiles":
 		return ResourceProfiles
-	case "hosts", "tags", "devices", "groups":
+	case "hosts", "tags", "groups":
 		return ResourceHosts
 	case "exclusions":
 		return ResourceNetworks

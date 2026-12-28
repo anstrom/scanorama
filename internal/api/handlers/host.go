@@ -265,17 +265,14 @@ type HostResponse struct {
 	// IPVacated is true when another host took over this host's last known IP.
 	IPVacated bool `json:"ip_vacated"`
 	// DiscoveryMethod is how the host was first found.
-	DiscoveryMethod string `json:"discovery_method,omitempty"`
-	// DeviceID and DeviceName identify the device the host is attached to.
-	DeviceID       *string           `json:"device_id,omitempty"`
-	DeviceName     *string           `json:"device_name,omitempty"`
-	MDNSServices   []HostMDNSService `json:"mdns_services,omitempty"`
-	MDNSModel      *string           `json:"mdns_model,omitempty"`
-	MDNSOSXVersion *string           `json:"mdns_osxvers,omitempty"`
-	Banners        []*db.PortBanner  `json:"banners"`
-	Certificates   []*db.Certificate `json:"certificates"`
-	SNMPData       *db.HostSNMPData  `json:"snmp_data"`
-	KnowledgeScore int               `json:"knowledge_score"`
+	DiscoveryMethod string            `json:"discovery_method,omitempty"`
+	MDNSServices    []HostMDNSService `json:"mdns_services,omitempty"`
+	MDNSModel       *string           `json:"mdns_model,omitempty"`
+	MDNSOSXVersion  *string           `json:"mdns_osxvers,omitempty"`
+	Banners         []*db.PortBanner  `json:"banners"`
+	Certificates    []*db.Certificate `json:"certificates"`
+	SNMPData        *db.HostSNMPData  `json:"snmp_data"`
+	KnowledgeScore  int               `json:"knowledge_score"`
 	// LastPortScanAt is when the host was last port-scanned, absent if never.
 	LastPortScanAt *time.Time `json:"last_port_scan_at,omitempty"`
 	// LastPortScanPorts is how many ports that scan probed, absent when unknown.
@@ -1623,7 +1620,6 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		HostnameSource:        host.HostnameSource,
 		NameCandidates:        []NameCandidateResponse{},
 		Products:              []HostProductSummary{},
-		DeviceName:            host.DeviceName,
 		MDNSModel:             host.MDNSModel,
 		MDNSOSXVersion:        host.MDNSOSXVersion,
 		IgnoreScanning:        host.IgnoreScanning,
@@ -1634,10 +1630,6 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		IPVacated:             host.IPVacated,
 		Banners:               []*db.PortBanner{},
 		Certificates:          []*db.Certificate{},
-	}
-	if host.DeviceID != nil {
-		deviceID := host.DeviceID.String()
-		response.DeviceID = &deviceID
 	}
 	if host.DiscoveryMethod != nil {
 		response.DiscoveryMethod = *host.DiscoveryMethod

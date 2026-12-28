@@ -138,6 +138,13 @@ func TestRouter_UILeavesAPIStatusCodesAlone(t *testing.T) {
 	}{
 		{http.MethodPost, "/api/v1/does-not-exist", http.StatusNotFound},
 		{http.MethodGet, "/api/v1/does-not-exist", http.StatusNotFound},
+		{http.MethodGet, "/api/v1/devices", http.StatusNotFound},
+		{http.MethodPost, "/api/v1/devices", http.StatusNotFound},
+		{http.MethodGet, "/api/v1/devices/42", http.StatusNotFound},
+		{http.MethodPut, "/api/v1/devices/42", http.StatusNotFound},
+		{http.MethodDelete, "/api/v1/devices/42", http.StatusNotFound},
+		{http.MethodPost, "/api/v1/devices/42/hosts/7", http.StatusNotFound},
+		{http.MethodDelete, "/api/v1/devices/42/hosts/7", http.StatusNotFound},
 		{http.MethodPatch, "/api/v1/hosts", http.StatusMethodNotAllowed},
 		{http.MethodHead, "/api/v1/hosts", http.StatusMethodNotAllowed},
 		{http.MethodPost, "/metrics", http.StatusMethodNotAllowed},
