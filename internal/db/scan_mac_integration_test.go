@@ -157,3 +157,34 @@ func TestRemoteScanWrite_RaisesNoConflict(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, conflicts)
 }
+
+// Learning the first MAC keeps the evidence of the period, unless a device with
+// another MAC gave some of it: then nothing tells what is whose.
+func TestFirstMACThatDisagreesBeginsAPeriod(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const mac = "02:00:00:00:00:0a"
+	for i, tc := range []struct {
+		name, seen string
+		kept       bool
+	}{{"unknown", "", true}, {"the same", mac, true}, {"another", "02:00:00:00:00:0b", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := *f
+			g.t = t
+			ip := IPAddr{IP: []byte{192, 0, 2, byte(120 + i)}}
+			id := g.host(ip.String())
+			read := g.read(time.Now())
+			read.MAC = tc.seen
+			require.True(t, g.scanned(id, ip.String(), read, 9100, "open"))
+			_, err := NewDiscoveryRepository(g.db).RecordDiscoveredHost(g.ctx, &DiscoveredHost{
+				IPAddress: ip.String(), Status: HostStatusUp, Method: "arp", MACAddress: mac}, "", nil, false)
+			require.NoError(t, err)
+			open, _ := g.openAndClosed(id)
+			assert.Equal(t, tc.kept, len(open) == 1)
+			read = g.read(time.Now())
+			read.MAC = mac
+			require.True(t, g.scanned(id, ip.String(), read, 9100, "open"))
+			open, _ = g.openAndClosed(id)
+			assert.Len(t, open, 1, "seen again")
+		})
+	}
+}
