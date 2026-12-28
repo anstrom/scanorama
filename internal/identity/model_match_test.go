@@ -49,6 +49,11 @@ func TestMatchBrandNameEmbedded(t *testing.T) {
 	for _, test := range []struct {
 		name, deviceType, label, want string
 	}{
+		{"LG TV with separators", "tv_media", "lg-webos-tv.local", "lg"},
+		{"LG TV on unrelated device", "server", "LGwebOSTV", ""},
+		{"webOS without LG", "tv_media", "webOSTV", ""},
+		{"LG TV proxy", "tv_media", "LGwebOSTV-proxy", ""},
+		{"Fire TV", "tv_media", "FireTV", ""},
 		{"matches case-insensitively", "printer", " hPiA0b1C2.office.example. ", "hp-printers"},
 		{"accepts bare label", "printer", "HPI001234", "hp-printers"},
 		{"wrong device type", "server", "HPIA0B1C2.local", ""},
