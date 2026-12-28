@@ -30,6 +30,10 @@ const (
 	OpenOrFiltered
 )
 
+// Policy must recheck the host and exclusions after any queueing delay.
+// It is called immediately before each exchange and fails closed on error.
+type Policy func(ctx context.Context, id uuid.UUID, address, mac string) (bool, error)
+
 // Host is constructed from a successfully stored local scan result. UDPState
 // reads the actual report, including summarized ranges, without expanding it.
 type Host struct {
@@ -37,6 +41,7 @@ type Host struct {
 	Address  netip.Addr
 	MAC      string
 	UDPState func(uint16) State
+	CanProbe Policy
 }
 
 // Target contains no handles to mutable inventory or network configuration.
@@ -169,7 +174,8 @@ schedule:
 			break
 		}
 		remaining--
-		if h.ID == uuid.Nil || seen[h.ID] || h.UDPState == nil || !unicastIPv4(h.Address, prefixes) {
+		if h.ID == uuid.Nil || seen[h.ID] || h.UDPState == nil || h.CanProbe == nil ||
+			!unicastIPv4(h.Address, prefixes) {
 			continue
 		}
 		jobs := e.jobs(ctx, h)
@@ -188,11 +194,10 @@ schedule:
 			changed[i] = e.runHost(ctx, h.ID, jobs)
 		})
 	}
-	if remaining > 0 {
-		slog.WarnContext(ctx, "identification stopped before scheduling all hosts",
-			"remaining", remaining, "error", ctx.Err())
-	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		slog.WarnContext(ctx, "identification batch interrupted", "unscheduled", remaining, "error", err)
+	}
 	var ids []uuid.UUID
 	for i, ok := range changed {
 		if ok {
@@ -203,8 +208,9 @@ schedule:
 }
 
 type job struct {
-	plugin *registered
-	target Target
+	*registered
+	target   Target
+	canProbe Policy
 }
 
 // Resolve port evidence before waiting for a slot. A TCP-only scan should
@@ -219,13 +225,25 @@ func (e *Engine) jobs(ctx context.Context, h Host) []job {
 	for i := range e.plugins {
 		p := &e.plugins[i]
 		state := h.UDPState(p.UDPPort)
-		if state == Open || (p.AllowOpenFiltered && state == OpenOrFiltered) {
-			jobs = append(jobs, job{p, Target{
-				Endpoint: netip.AddrPortFrom(h.Address, p.UDPPort), MAC: h.MAC, State: state,
-			}})
+		eligible := state == Open || (p.AllowOpenFiltered && state == OpenOrFiltered)
+		if !eligible {
+			continue
+		}
+		t := Target{Endpoint: netip.AddrPortFrom(h.Address, p.UDPPort), MAC: h.MAC, State: state}
+		if p.accepts(ctx, t) {
+			jobs = append(jobs, job{p, t, h.CanProbe})
 		}
 	}
 	return jobs
+}
+
+func (p *registered) accepts(ctx context.Context, t Target) bool {
+	defer func() {
+		if recover() != nil {
+			slog.WarnContext(ctx, "identification eligibility check panicked", "plugin", p.ID)
+		}
+	}()
+	return p.Eligible == nil || p.Eligible(t)
 }
 
 func (e *Engine) runHost(ctx context.Context, id uuid.UUID, jobs []job) bool {
@@ -237,44 +255,48 @@ func (e *Engine) runHost(ctx context.Context, id uuid.UUID, jobs []job) bool {
 		if remaining == 0 || ctx.Err() != nil {
 			break
 		}
-		attempted, wrote := e.attempt(ctx, id, j.plugin, j.target)
-		if attempted {
-			remaining--
+		remaining--
+		if e.attempt(ctx, id, j) {
+			changed = true
 		}
-		changed = changed || wrote
 	}
 	return changed
 }
 
-func (e *Engine) attempt(ctx context.Context, id uuid.UUID, p *registered, t Target) (attempted, changed bool) {
+func (e *Engine) attempt(ctx context.Context, id uuid.UUID, j job) bool {
 	// A failing collector must not prevent later plugins from running. Never
 	// log raw replies, plugin error text or panic values from network input.
 	defer func() {
 		if recover() != nil {
-			slog.WarnContext(ctx, "identification plugin panicked", "plugin", p.ID, "host_id", id)
+			slog.WarnContext(ctx, "identification plugin panicked", "plugin", j.ID, "host_id", id)
 		}
 	}()
-	if p.Eligible != nil && !p.Eligible(t) {
-		return false, false
-	}
-	attempted = true
-	observation, ok := p.collect(ctx, id, t, e.limits.ProbeTimeout)
+	observation, ok := j.collect(ctx, id, e.limits.ProbeTimeout)
 	if !ok || ctx.Err() != nil {
-		return true, false
+		return false
 	}
 	changed, err := e.writer.WriteObservation(ctx, observation)
 	if err != nil {
-		slog.WarnContext(ctx, "identification write failed", "plugin", p.ID, "host_id", id, "error", err)
-		return true, false
+		slog.WarnContext(ctx, "identification write failed", "plugin", j.ID, "host_id", id, "error", err)
+		return false
 	}
-	return true, changed
+	return changed
 }
 
-func (p *registered) collect(ctx context.Context, id uuid.UUID, t Target, timeout time.Duration) (Observation, bool) {
+func (p job) collect(ctx context.Context, id uuid.UUID, timeout time.Duration) (Observation, bool) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	t := p.target
 	request, err := p.Request(ctx, t)
 	if err != nil || ctx.Err() != nil {
+		return Observation{}, false
+	}
+	allowed, err := p.canProbe(ctx, id, t.Endpoint.Addr().String(), t.MAC)
+	if err != nil {
+		slog.WarnContext(ctx, "identification policy unavailable", "host_id", id, "error", err)
+		return Observation{}, false
+	}
+	if !allowed {
 		return Observation{}, false
 	}
 	reply, err := exchangeUDP(ctx, t.Endpoint, request)

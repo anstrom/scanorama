@@ -132,8 +132,9 @@ collectors still run independently. A catalog edit cannot start a probe.
 
 The [scan adapter](../internal/scanning/probes.go) pairs stored hosts with
 their original local results. It checks the scanned IP, CIDR or nmap user
-hostname, host status, current ownership, and both initial and refreshed
-exclusions. It skips imported results and fails closed on policy lookup errors.
+hostname and the original exclusions. After queueing and request preparation,
+the runner checks the address, host status, MAC conflicts and current exclusions
+again before each send. It skips imports and fails closed on policy lookup errors.
 Only an observed open UDP port qualifies by default. A plugin may opt in to
 `open|filtered` with `AllowOpenFiltered`. Explicit results take precedence
 over summarized port ranges. A plain filtered port never qualifies.

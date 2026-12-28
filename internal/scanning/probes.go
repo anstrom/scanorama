@@ -38,34 +38,16 @@ func runPluginEnrichment(ctx context.Context, database *db.DB, cfg *ScanConfig,
 	if len(hosts) == 0 {
 		return nil
 	}
-	ids := make([]uuid.UUID, len(hosts))
-	addresses := make([]string, len(hosts))
-	for i, h := range hosts {
-		ids[i], addresses[i] = h.ID, h.Address.String()
-	}
-	excluded, err := networks.ApplicableExclusions(ctx, addresses)
-	if err != nil {
-		logging.Warn("skipping identification plugins: exclusions unavailable", "error", err)
-		return nil
-	}
 	prefixes, err := probePrefixes(ctx, networks, cfg.Targets)
 	if err != nil {
 		logging.Warn("skipping identification plugins: network boundaries unavailable", "error", err)
 		return nil
 	}
-	current, err := db.NewHostRepository(database).CurrentHostAddresses(ctx, ids)
-	if err != nil {
-		logging.Warn("skipping identification plugins: host addresses unavailable", "error", err)
-		return nil
+	repo := db.NewHostRepository(database)
+	for i := range hosts {
+		hosts[i].CanProbe = repo.CanProbeHost
 	}
-	allowed := hosts[:0]
-	for _, h := range hosts {
-		ip := net.IP(h.Address.AsSlice())
-		if current[h.ID].Equal(ip) && !excluded.Contains(ip) {
-			allowed = append(allowed, h)
-		}
-	}
-	return cfg.Probes.Run(ctx, allowed, prefixes)
+	return cfg.Probes.Run(ctx, hosts, prefixes)
 }
 
 // Only use the exact host/address pairs accepted by storeHostResults.

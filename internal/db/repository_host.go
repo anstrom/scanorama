@@ -2138,6 +2138,30 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 	return nil
 }
 
+// CanProbeHost checks current ownership and applicable exclusions in the
+// same snapshot, after the plugin has waited for its slot. The writer must
+// independently guard changes that happen while the request is in flight.
+func (r *HostRepository) CanProbeHost(ctx context.Context, id uuid.UUID, address, mac string) (bool, error) {
+	const query = `SELECT EXISTS (
+		SELECT 1 FROM hosts
+		WHERE id = $1 AND ip_address = $2::inet AND status = $4
+		  AND NOT ip_vacated AND ignore_scanning IS NOT TRUE
+		  AND (mac_address IS NULL OR mac_address = NULLIF($3, '')::macaddr)
+		  AND (` + noMACConflictSQL + `)
+		  AND NOT EXISTS (
+			SELECT 1 FROM network_exclusions e
+			LEFT JOIN networks n ON n.id = e.network_id
+			WHERE e.enabled AND e.excluded_cidr >>= $2::inet
+			  AND (e.network_id IS NULL OR n.cidr >>= $2::inet)
+		  )
+	)`
+	var allowed bool
+	if err := r.db.GetContext(ctx, &allowed, query, id, address, mac, HostStatusUp); err != nil {
+		return false, sanitizeDBError("check host probe policy", err)
+	}
+	return allowed, nil
+}
+
 // CurrentHostAddresses returns the addresses still held by selected hosts.
 // Missing, gone and vacated hosts have no current address.
 func (r *HostRepository) CurrentHostAddresses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]net.IP, error) {

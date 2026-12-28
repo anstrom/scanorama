@@ -21,8 +21,10 @@ import (
 )
 
 type probeRecorder struct {
-	requests atomic.Int32
-	writes   atomic.Int32
+	built      atomic.Int32
+	requests   atomic.Int32
+	beforeSend func()
+	writes     atomic.Int32
 }
 
 func (r *probeRecorder) WriteObservation(_ context.Context, _ probe.Observation) (bool, error) {
@@ -43,6 +45,7 @@ func (r *probeRecorder) config(t *testing.T) *ScanConfig {
 			if err != nil {
 				return
 			}
+			r.requests.Add(1)
 			if _, err = conn.WriteToUDP(b[:n], peer); err != nil {
 				return
 			}
@@ -51,7 +54,10 @@ func (r *probeRecorder) config(t *testing.T) *ScanConfig {
 	plugin := probe.Plugin{
 		ID: "test.echo", UDPPort: port, Capabilities: []string{"http.title"},
 		Request: func(context.Context, probe.Target) ([]byte, error) {
-			r.requests.Add(1)
+			r.built.Add(1)
+			if r.beforeSend != nil {
+				r.beforeSend()
+			}
 			return []byte("x"), nil
 		},
 		Decode: func(_ context.Context, _ probe.Target, b []byte) ([]probe.Value, error) {
@@ -79,7 +85,7 @@ func TestPluginImportAndLocalPolicy(t *testing.T) {
 	follow, err := imported.store(ctx)
 	require.NoError(t, err)
 	follow()
-	require.Zero(t, recorder.requests.Load(), "an import must never invoke the request builder")
+	require.Zero(t, recorder.built.Load(), "an import must never invoke the request builder")
 
 	// Replay the same fixture as a local result. A real response proves the
 	// import check had a reachable endpoint and an eligible plugin.
@@ -105,9 +111,13 @@ func TestPluginImportAndLocalPolicy(t *testing.T) {
 	cfg.Exclusions = []string{"127.0.0.1"}
 	run()
 	cfg.Exclusions = nil
-	_, err = db.NewNetworkRepository(database).InsertExclusion(ctx, nil, "127.0.0.1/32", "added during scan")
-	require.NoError(t, err)
+	recorder.beforeSend = func() {
+		_, insertErr := db.NewNetworkRepository(database).InsertExclusion(
+			ctx, nil, "127.0.0.1/32", "added while queued")
+		assert.NoError(t, insertErr)
+	}
 	run()
+	assert.EqualValues(t, 2, recorder.built.Load(), "the second request was prepared before policy changed")
 	assert.EqualValues(t, 1, recorder.requests.Load())
 }
 
@@ -131,12 +141,13 @@ func TestPluginBroadcastAndMovedHost(t *testing.T) {
 		VALUES ('lab','127.0.0.0/30','22','connect','tcp')`)
 	require.NoError(t, err)
 	run()
-	assert.Zero(t, recorder.requests.Load(), "registered broadcast")
+	assert.Zero(t, recorder.built.Load(), "registered broadcast")
 	_, err = database.ExecContext(ctx, `DELETE FROM networks WHERE name='lab'`)
 	require.NoError(t, err)
 	_, err = database.ExecContext(ctx, `UPDATE hosts SET ip_address='127.0.0.4' WHERE id=$1`, h.ID)
 	require.NoError(t, err)
 	run()
+	assert.EqualValues(t, 1, recorder.built.Load(), "the moved host reached the live policy check")
 	assert.Zero(t, recorder.requests.Load(), "moved host")
 }
 
