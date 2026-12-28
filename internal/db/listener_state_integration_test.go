@@ -337,3 +337,58 @@ func TestKnownPortsHaveEvidence(t *testing.T) {
 	f.scanned(id, ip, f.read(time.Now()), 8080, "closed")
 	assert.Equal(t, want, known(), "a closed port stays known")
 }
+
+// When a port was last found open stays known when it is only filtered later, and
+// when the scans are deleted. A choice of software on the port depends on it.
+func TestListenerKeepsItsLastOpening(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	hour := func(n int) time.Time { return now.Add(time.Duration(n-10) * time.Hour) }
+	type result struct {
+		state string
+		at    time.Time
+	}
+	for i, tc := range []struct {
+		name           string
+		results        []result
+		opened, closed time.Time
+	}{
+		{"closed, open, filtered", []result{
+			{"closed", hour(1)}, {"open", hour(2)}, {"filtered", hour(3)},
+		}, hour(2), hour(1)},
+		{"closed, filtered", []result{{"closed", hour(1)}, {"filtered", hour(2)}}, time.Time{}, hour(1)},
+		{"stored late", []result{{"open", hour(3)}, {"open", hour(1)}, {"closed", hour(2)}}, hour(3), hour(2)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := *f
+			g.t = t
+			ip := []string{"192.0.2.50", "192.0.2.51", "192.0.2.52"}[i]
+			id := g.host(ip)
+			for _, r := range tc.results {
+				require.True(t, g.scanned(id, ip, g.read(r.at), webPort, r.state))
+			}
+			g.exec(`DELETE FROM port_scans WHERE host_id = $1`, id)
+			times := func() (opened, closed time.Time) {
+				var o, c *time.Time
+				require.NoError(t, g.db.QueryRowContext(g.ctx,
+					`SELECT opened_at, closed_at FROM address_ports WHERE ip_address = $1::inet`, ip).Scan(&o, &c))
+				if o != nil {
+					opened = o.UTC()
+				}
+				if c != nil {
+					closed = c.UTC()
+				}
+				return opened, closed
+			}
+			opened, closed := times()
+			assert.Equal(t, tc.opened, opened, "opened")
+			assert.Equal(t, tc.closed, closed, "closed")
+
+			g.reclaim(id)
+			require.True(t, g.scanned(id, ip, g.read(now), webPort, "filtered"))
+			opened, closed = times()
+			assert.Zero(t, opened, "a new period")
+			assert.Zero(t, closed, "a new period")
+		})
+	}
+}
