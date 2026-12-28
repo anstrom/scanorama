@@ -198,3 +198,38 @@ func TestStoreHostNSE_CertificateOfUDPPort(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, banners, 3, "what can be told apart is stored")
 }
+
+// A report that is stored late closed its ports when nmap saw them closed: what was
+// read later stays evidence, and what was read before does not (#2156).
+func TestStoreHostResults_LateReportClosesPortsAtItsTime(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	const ip = "192.0.2.62"
+	scanned := time.Now().Add(-10 * 24 * time.Hour)
+	id, before := scriptHost(t, database, ip, time.Time{})
+	repo, hosts := db.NewBannerRepository(database), db.NewHostRepository(database)
+	for port, read := range map[int]time.Time{443: scanned.Add(time.Hour), 8443: scanned.Add(-time.Hour)} {
+		name := "web.example.com"
+		held, err := repo.UpsertCertificate(ctx, ip, &db.Certificate{
+			HostID: id, Port: port, SubjectCN: &name,
+			Read: db.EvidenceRead{Snapshot: before.ownershipSnapshot, ObservedAt: read},
+		})
+		require.NoError(t, err)
+		require.True(t, held)
+	}
+	jobID := uuid.New()
+	createScanJobForTest(t, ctx, database, jobID, ip+"/32")
+	report := []Host{{Address: ip, Status: "up", observedAt: scanned, startedAt: scanned.Add(-time.Minute),
+		Ports: []Port{
+			{Number: 443, Protocol: "tcp", State: portStateClosed},
+			{Number: 8443, Protocol: "tcp", State: portStateClosed},
+		}}}
+	markAnswerTimes(report, scanned.Add(-time.Hour), time.Now())
+	_, _, err := storeHostResults(ctx, database, jobID, report)
+	require.NoError(t, err)
+
+	evidence, err := hosts.HostEvidence(ctx, []uuid.UUID{id}, time.Now())
+	require.NoError(t, err)
+	require.Len(t, evidence[id].Certificates, 1)
+	assert.Equal(t, 443, evidence[id].Certificates[0].Port)
+}

@@ -228,12 +228,12 @@ func (r *PortScanRepository) CreateBatch(ctx context.Context, scans []*PortScan)
 		INSERT INTO port_scans (
 			id, job_id, host_id, port, protocol, state,
 			service_name, service_version, service_product, banner,
-			scan_duration_ms
+			scan_duration_ms, observed_at
 		)
 		VALUES (
 			:id, :job_id, :host_id, :port, :protocol, :state,
 			:service_name, :service_version, :service_product, :banner,
-			:scan_duration_ms
+			:scan_duration_ms, :observed_at
 		)
 		ON CONFLICT (job_id, host_id, port, protocol)
 		DO UPDATE SET
@@ -243,6 +243,7 @@ func (r *PortScanRepository) CreateBatch(ctx context.Context, scans []*PortScan)
 			service_product = EXCLUDED.service_product,
 			banner = EXCLUDED.banner,
 			scan_duration_ms = EXCLUDED.scan_duration_ms,
+			observed_at = EXCLUDED.observed_at,
 			scanned_at = NOW()`
 
 	for _, scan := range scans {
