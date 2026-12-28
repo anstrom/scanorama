@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -96,11 +97,12 @@ func (db *DB) beginSnapshot(ctx context.Context) (*sql.Tx, error) {
 }
 
 // The sources of an EvidenceEndpoint. A stored certificate does not tell which of
-// the other two read it.
+// the first two read it.
 const (
 	SourceBannerGrab  = "banner-grab"
 	SourceNmapScript  = "nmap-script"
 	SourceCertificate = "certificate"
+	SourcePortScan    = "port-scan"
 )
 
 // EvidenceEndpoint says where, when and by what one eligible read was made. The
@@ -203,14 +205,24 @@ func (r *HostRepository) HostEvidence(
 	return out, nil
 }
 
-// HostSignals are the classifier inputs of a host. Reads and Replies are the
-// eligible observations behind them, each with the endpoint it came from.
+// HostSignals are the classifier inputs of a host. Listeners, Reads and Replies
+// are the eligible observations behind them, each with the endpoint it came from.
 type HostSignals struct {
 	devicetype.Signals
-	Reads   []PortRead
-	Replies []probe.Observation
-	Type    devicetype.Type // the current device_type, "" when unset
-	Source  string          // the current device_type_source, "" when unset
+	// Period is the current one of the host's address. All eligible evidence is of
+	// this period.
+	Period    int64
+	Listeners []Listener
+	Reads     []PortRead
+	Replies   []probe.Observation
+	Type      devicetype.Type // the current device_type, "" when unset
+	Source    string          // the current device_type_source, "" when unset
+}
+
+// Listener is a port that is open now and was found so in the window.
+type Listener struct {
+	EvidenceEndpoint
+	Category string // of the port in the port catalog, "" when unknown
 }
 
 // PortRead is what one eligible read of a port returned, together.
@@ -274,8 +286,14 @@ func readCurrentReads(ctx context.Context, q rowsQueryer, ids []uuid.UUID, windo
 	return nil
 }
 
-// text is what the classifier matches of a read.
-func (r *PortRead) text() string {
+// BannerCut is true when Banner may be only the start of the stored one.
+func (r *PortRead) BannerCut() bool { return utf8.RuneCountInString(r.Banner) == maxBannerChars }
+
+// TitleCut is BannerCut for HTTPTitle.
+func (r *PortRead) TitleCut() bool { return utf8.RuneCountInString(r.HTTPTitle) == maxTitleChars }
+
+// Text is what the classifier matches of a read.
+func (r *PortRead) Text() string {
 	parts := slices.DeleteFunc([]string{r.Service, r.Version, r.Banner}, func(s string) bool { return s == "" })
 	return strings.Join(parts, " ")
 }
@@ -296,7 +314,7 @@ func (s *HostSignals) addReads() {
 		first := &s.Reads[i]
 		for ; i < len(s.Reads) && s.Reads[i].samePort(first); i++ {
 			read := &s.Reads[i]
-			banner = cmp.Or(banner, read.text())
+			banner = cmp.Or(banner, read.Text())
 			if read.HTTPTitle != "" && (title == "" || read.ObservedAt.After(titleAt)) {
 				title, titleAt = read.HTTPTitle, read.ObservedAt
 			}

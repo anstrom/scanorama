@@ -21,16 +21,20 @@ import (
 var deviceTypeHostCols = []string{
 	"id", "vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
 	"os_source", "device_type", "device_type_source",
-	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name",
+	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name", "period",
 }
 
 var (
-	deviceTypePortCols   = []string{"host_id", "port", "protocol", "state", "category", "service"}
+	deviceTypePortCols = []string{
+		"host_id", "port", "protocol", "state", "category", "service", "address", "observed_at",
+	}
 	deviceTypeBannerCols = []string{
 		"host_id", "source", "address", "protocol", "port", "observed_at",
 		"service", "guessed", "version", "banner", "title", "headers",
 	}
 )
+
+var portsFoundAt = time.Date(2026, 5, 1, 11, 0, 0, 0, time.UTC)
 
 // expectSignals queues the four signal queries for one host.
 func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
@@ -40,16 +44,16 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			id, "HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", "", source,
 			"npi1a2b3c", "", "Office printer",
-			"HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "",
+			"HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "", 3,
 		))
 	mock.ExpectQuery(`FROM current_ports`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(deviceTypePortCols).
-			AddRow(id, 9100, "tcp", "open", "", "jetdirect").
-			AddRow(id, 631, "tcp", "open", "printing", "ipp").
-			AddRow(id, 161, "udp", "closed", "network", "snmp").
-			AddRow(id, 22, "tcp", "closed", "remote", "ssh").
-			AddRow(id, 37777, "tcp", "open", "camera", ""))
+			AddRow(id, 9100, "tcp", "open", "", "jetdirect", "192.0.2.1", portsFoundAt).
+			AddRow(id, 631, "tcp", "open", "printing", "ipp", "192.0.2.1", portsFoundAt).
+			AddRow(id, 161, "udp", "closed", "network", "snmp", "192.0.2.1", portsFoundAt).
+			AddRow(id, 22, "tcp", "closed", "remote", "ssh", "192.0.2.1", portsFoundAt).
+			AddRow(id, 37777, "tcp", "open", "camera", "", "192.0.2.1", portsFoundAt))
 	mock.ExpectQuery(`FROM port_banners`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg(), maxBannerChars, maxTitleChars).
 		WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols).
@@ -96,13 +100,31 @@ func TestLoadDeviceTypeSignals_Success(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// The listeners behind the open ports say where and when each was found.
+func TestDeviceTypeSignals_Listeners(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "inferred")
+	hosts, err := NewHostRepository(db).DeviceTypeSignals(t.Context(), []uuid.UUID{id}, time.Now())
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, hosts[id].Period)
+	listener := func(port int, category string) Listener {
+		return Listener{Category: category, EvidenceEndpoint: EvidenceEndpoint{
+			Source: SourcePortScan, Address: "192.0.2.1", Transport: "tcp", Port: port, ObservedAt: portsFoundAt,
+		}}
+	}
+	assert.Equal(t, []Listener{listener(9100, ""), listener(631, "printing"), listener(37777, "camera")},
+		hosts[id].Listeners, "closed ports are not listed")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestLoadDeviceTypeSignals_BannerQueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts h`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
-			AddRow(id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""))
+			AddRow(id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", 0))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
@@ -135,7 +157,7 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts h`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
-			AddRow(id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""))
+			AddRow(id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", 0))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
 
@@ -500,7 +522,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			id, "Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "", "inferred",
-			"stua", "", "", "", "", "",
+			"stua", "", "", "", "", "", 0,
 		))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
