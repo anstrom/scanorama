@@ -351,3 +351,14 @@ func TestDisplayHostMDNS(t *testing.T) {
 	require.Contains(t, out.String(), "_ipp._tcp:631  Example Model")
 	require.NotContains(t, out.String(), "192.0.2.6")
 }
+
+func TestPlatformHintsOutput(t *testing.T) {
+	var hosts []hostRecord
+	require.NoError(t, json.Unmarshal([]byte(`[{"ip_address":"192.0.2.1","platform_hints":[
+ {"name":"Kubernetes","role":"API server","shared_address":true,
+ "evidence":["TLS SAN kubernetes.default"]}]}]`), &hosts))
+	var out bytes.Buffer
+	displayPlatforms(&out, hosts)
+	require.Contains(t, out.String(),
+		"Possible Kubernetes (API server) [VIP or shared MAC]  TLS SAN kubernetes.default")
+}

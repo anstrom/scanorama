@@ -45,7 +45,7 @@ func routeCertExpiring(h *CertificateHandler, url string) *httptest.ResponseReco
 }
 
 var expiringCertCols = []string{
-	"host_id", "ip_address", "hostname", "port", "subject_cn", "not_after", "scanned_at",
+	"host_id", "ip_address", "hostname", "port", "subject_cn", "sans", "not_after", "scanned_at",
 }
 
 // ── GetExpiringCertificates ───────────────────────────────────────────────────
@@ -55,7 +55,7 @@ func TestCertHandler_GetExpiring_DisplayName(t *testing.T) {
 	serve := func(names stubHostIdentities) *httptest.ResponseRecorder {
 		h, mock := newCertHandlerWithMock(t)
 		mock.ExpectQuery("SELECT").WithArgs(30).WillReturnRows(sqlmock.NewRows(expiringCertCols).
-			AddRow(hostID.String(), "192.0.2.10", "old.example.test", 443, "", time.Now(), time.Now()))
+			AddRow(hostID.String(), "192.0.2.10", "old.example.test", 443, "", nil, time.Now(), time.Now()))
 		return routeCertExpiring(h.WithHostNames(services.NewHostNamer(names, nil)), "/api/v1/certificates/expiring")
 	}
 
@@ -83,6 +83,7 @@ func TestCertHandler_GetExpiring_HappyPath(t *testing.T) {
 				"server01.local",
 				443,
 				"server01.local",
+				`{web.local,api.local}`,
 				notAfter,
 				time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 			))
@@ -101,6 +102,7 @@ func TestCertHandler_GetExpiring_HappyPath(t *testing.T) {
 	assert.Equal(t, "server01.local", cert.Hostname)
 	assert.Equal(t, 443, cert.Port)
 	assert.Equal(t, "server01.local", cert.SubjectCN)
+	assert.Equal(t, []string{"web.local", "api.local"}, cert.SANs)
 	assert.GreaterOrEqual(t, cert.DaysLeft, 9)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

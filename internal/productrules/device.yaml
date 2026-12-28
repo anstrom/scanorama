@@ -890,6 +890,37 @@ mac_model_points: 90
 lockdown_port: 62078/tcp
 macos_pattern: '(?:^|\W)(?:macos|mac os x|os x)(?:\W|$)'
 mac_points: 25
+# These are endpoint hypotheses. A floating address may expose all the
+# services of its owner. First matching role wins within each platform.
+platforms:
+  - name: Kubernetes
+    role: API server
+    ports: [6443/tcp]
+    certificate: [kubernetes.default, kubernetes.default.svc]
+  - name: Kubernetes
+    role: API server
+    ports: [6443/tcp]
+    certificate: [kube-apiserver, kubernetes.default.svc]
+  - name: Talos Linux
+    ports: [50000/tcp]
+    certificate: [talos, talos.default]
+  - name: Kubernetes
+    role: Control plane
+    ports: [6443/tcp, 10250/tcp]
+  - name: Kubernetes
+    role: Control plane
+    ports: [6443/tcp, 2379/tcp]
+  - name: Kubernetes
+    role: Node
+    ports: [10250/tcp, 10256/tcp]
+  - name: Kubernetes
+    role: Node
+    os_family: Linux
+    ports: [10250/tcp, 50000/tcp]
+  - name: Talos Linux
+    os_family: Linux
+    ports: [10250/tcp, 50000/tcp]
+
 node_ports: [10250/tcp, 6443/tcp, 2379/tcp]
 node_points: 20
 openwrt:

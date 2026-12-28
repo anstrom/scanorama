@@ -3797,6 +3797,7 @@ export interface components {
             not_after?: string;
             port?: number;
             protocol?: string;
+            sans?: string[];
             scanned_at?: string;
             subject_cn?: string;
         };
@@ -4197,6 +4198,12 @@ export interface components {
             id?: string;
             updated_at?: string;
             url?: string;
+        };
+        "devicetype.PlatformHint": {
+            evidence: string[];
+            name: string;
+            role?: string;
+            shared_address?: boolean;
         };
         "discovery.MDNSEndpoint": {
             address: string;
@@ -4850,6 +4857,7 @@ export interface components {
             os_version?: string;
             /** @description OSVersion is the OS generation / version string returned by nmap. */
             os_version_detail?: string;
+            platform_hints?: components["schemas"]["devicetype.PlatformHint"][];
             ports?: components["schemas"]["db.PortInfo"][];
             previous_status?: string;
             /** @description Products lists detected or confirmed devices and accepted current inventory. */

@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
@@ -40,6 +41,7 @@ const (
 )
 
 var (
+	hostsPlatforms   bool
 	hostsStatus      string
 	hostsOSFamily    string
 	hostsLastSeen    string
@@ -93,7 +95,10 @@ func init() {
 	hostsCmd.AddCommand(hostsIgnoreCmd)
 	hostsCmd.AddCommand(hostsUnignoreCmd)
 
+	hostsCmd.Flags().BoolVar(&hostsPlatforms, "platforms", false, "Show possible platforms from stored observations")
+
 	hostsCmd.Flags().BoolVar(&hostsMDNS, "mdns", false, "Show stored mDNS services and device matches")
+	hostsCmd.MarkFlagsMutuallyExclusive("platforms", "mdns")
 	hostsCmd.Flags().StringVar(&hostsStatus, "status", "", "Filter by host status")
 	hostsCmd.Flags().StringVar(&hostsOSFamily, "os", "", "Filter by OS family: "+hostOSChoices())
 	hostsCmd.Flags().StringVar(&hostsLastSeen, "last-seen", "", "Filter by last seen time (e.g., 1h, 24h, 7d)")
@@ -113,6 +118,7 @@ func runHosts(cmd *cobra.Command, _ []string) {
 		os.Exit(1)
 	}
 	runHostsCommand(cmd, "list hosts", func(client *APIClient, out io.Writer) error {
+		filters.Platforms = hostsPlatforms
 		filters.MDNS = hostsMDNS
 		return hostsList(client, out, filters, time.Now())
 	})
@@ -141,6 +147,7 @@ func runHostsCommand(cmd *cobra.Command, operation string, fn func(*APIClient, i
 
 // HostFilters holds filter criteria for host queries.
 type HostFilters struct {
+	Platforms   bool
 	Status      string
 	OSFamily    string
 	LastSeenDur time.Duration
@@ -150,9 +157,10 @@ type HostFilters struct {
 
 // hostRecord is the part of a host the hosts commands read from the API.
 type hostRecord struct {
-	MDNSServices []db.MDNSService `json:"mdns_services"`
-	DeviceType   string           `json:"device_type"`
-	Products     []struct {
+	PlatformHints []devicetype.PlatformHint `json:"platform_hints"`
+	MDNSServices  []db.MDNSService          `json:"mdns_services"`
+	DeviceType    string                    `json:"device_type"`
+	Products      []struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`
 	} `json:"products"`
@@ -204,7 +212,9 @@ func hostsList(client *APIClient, out io.Writer, filters HostFilters, now time.T
 		return err
 	}
 	filtered := filterHosts(hosts, filters, now)
-	if filters.MDNS {
+	if filters.Platforms {
+		displayPlatforms(out, filtered)
+	} else if filters.MDNS {
 		displayHostMDNS(out, filtered)
 	} else {
 		displayHosts(out, filtered, now)
@@ -449,4 +459,27 @@ func displayHostMDNS(out io.Writer, hosts []hostRecord) {
 		}
 	}
 	outf(out, "%d hosts with stored mDNS services.\n", count)
+}
+
+func displayPlatforms(out io.Writer, hosts []hostRecord) {
+	count := 0
+	for i := range hosts {
+		h := &hosts[i]
+		if len(h.PlatformHints) == 0 {
+			continue
+		}
+		count++
+		outf(out, "%s  %s\n", h.IP, h.Status)
+		for _, hint := range h.PlatformHints {
+			label := hint.Name
+			if hint.Role != "" {
+				label += " (" + hint.Role + ")"
+			}
+			if hint.SharedAddress {
+				label += " [VIP or shared MAC]"
+			}
+			outf(out, "  Possible %s  %s\n", label, strings.Join(hint.Evidence, ", "))
+		}
+	}
+	outf(out, "%d addresses with platform hints.\n", count)
 }

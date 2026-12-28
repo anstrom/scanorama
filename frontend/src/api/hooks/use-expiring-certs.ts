@@ -24,6 +24,7 @@ export interface ExpiringCertificate {
   port: number;
   protocol: string;
   subject_cn: string;
+  sans?: string[];
   not_after: string;
   days_left: number;
   scanned_at: string;

@@ -44,6 +44,9 @@ func (c Catalog) validate() error {
 	if err := c.validateStructured(); err != nil {
 		return err
 	}
+	if err := c.validatePlatforms(); err != nil {
+		return err
+	}
 	return c.validateComposite()
 }
 
@@ -239,4 +242,35 @@ func (c Catalog) validateComposite() error {
 		}
 	}
 	return nil
+}
+
+func (c Catalog) validatePlatforms() error {
+	for _, r := range c.Platforms {
+		if r.Certificate != nil && !validPlatformCertificate(r) {
+			return fmt.Errorf("invalid certificate rule for %q", r.Name)
+		}
+		if strings.TrimSpace(r.Name) == "" || (r.Certificate == nil && len(r.Ports) < 2) {
+			return fmt.Errorf("platform %q needs a name and at least two ports", r.Name)
+		}
+		seen := map[string]bool{}
+		for _, p := range r.Ports {
+			if !validPort(p) || seen[p] {
+				return fmt.Errorf("platform %q has invalid or repeated port %q", r.Name, p)
+			}
+			seen[p] = true
+		}
+	}
+	return nil
+}
+
+func validPlatformCertificate(r PlatformRule) bool {
+	if len(r.Ports) != 1 || !strings.HasSuffix(r.Ports[0], "/tcp") || len(r.Certificate) < 2 {
+		return false
+	}
+	for i, name := range r.Certificate {
+		if !validLookup(name) || slices.Contains(r.Certificate[:i], name) {
+			return false
+		}
+	}
+	return true
 }

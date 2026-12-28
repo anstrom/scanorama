@@ -438,3 +438,22 @@ func TestHostHandler_VerifiedCertNameIsDisplayName(t *testing.T) {
 	}, certs)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestCertSubjectsPreferVerifiedThenSAN(t *testing.T) {
+	cn := "legacy.example.com"
+	shared := "SHARED.example.com."
+	certs := []*db.Certificate{
+		{SubjectCN: &cn, SANs: []string{"node.example.com"}},
+		{SubjectCN: &shared, SANs: []string{"shared.example.com"}, DNSNames: []string{"shared.example.com"}},
+		{SANs: []string{"only.example.com"}},
+	}
+	got := certSubjectsFromCerts(certs)
+	require.Len(t, got, 4)
+	assert.Equal(t, "shared.example.com", got[0].Name)
+	assert.True(t, got[0].ForwardMatchesIP)
+	assert.Equal(t, "san", got[0].Kind)
+	assert.Equal(t, "node.example.com", got[1].Name)
+	assert.Equal(t, "legacy.example.com", got[2].Name)
+	assert.Equal(t, "cn", got[2].Kind)
+	assert.Equal(t, "only.example.com", got[3].Name)
+}

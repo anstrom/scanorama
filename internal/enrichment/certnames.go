@@ -203,14 +203,14 @@ func isHostName(name string) bool {
 	return true
 }
 
-// certNames returns a certificate's CN and SANs that can name a host, each
+// certNames returns a certificate's DNS SANs followed by its legacy CN, each
 // once (case ignored), in lowercase without a trailing dot.
 func certNames(c *db.Certificate) []string {
 	candidates := make([]string, 0, len(c.SANs)+1)
+	candidates = append(candidates, c.SANs...)
 	if c.SubjectCN != nil {
 		candidates = append(candidates, *c.SubjectCN)
 	}
-	candidates = append(candidates, c.SANs...)
 
 	seen := make(map[string]bool, len(candidates))
 	out := make([]string, 0, len(candidates))

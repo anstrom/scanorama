@@ -157,6 +157,14 @@ This command runs no nmap sweep and leaves host availability unchanged.
 
 Use `scanorama hosts --mdns` to check saved services and device matches without browsing again.
 
+Use `scanorama hosts --platforms` to see possible Kubernetes and Talos endpoints
+in saved inventory. Each hint shows the matching ports and supporting evidence.
+Certificate rules prefer DNS SANs and can use a legacy subject CN for one of
+the required names on the same certificate. Other rules use combinations of
+open ports and, where required, the OS family. Shared addresses are flagged.
+These hints neither verify a certificate chain nor establish cluster membership.
+
+
 ### Scanning
 
 `scan` submits a scan job to the server and waits for the results. One scan job takes up to 100

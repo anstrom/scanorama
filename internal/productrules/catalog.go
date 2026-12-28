@@ -61,6 +61,7 @@ type Weights map[Type]int
 // Catalog groups rules by how the device classifier consumes them.
 // Slice order is significant for equal-point evidence and first matches.
 type Catalog struct {
+	Platforms            []PlatformRule
 	Version              int
 	PhysicalNamePoints   int `yaml:"physical_name_points"`
 	Guest                GuestRules
@@ -192,3 +193,12 @@ var typeOrder = []Type{
 
 // TypeOrder returns the classifier tie-break order.
 func TypeOrder() []Type { return slices.Clone(typeOrder) }
+
+// PlatformRule describes a possible platform at an address. All ports must match.
+type PlatformRule struct {
+	Certificate []string
+	Name        string
+	Role        string
+	OSFamily    string `yaml:"os_family"`
+	Ports       []string
+}

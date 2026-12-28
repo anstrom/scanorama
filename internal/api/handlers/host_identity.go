@@ -91,13 +91,13 @@ func ptrObservationsFromDNS(dnsRecords []db.DNSRecord) []services.PTRObservation
 
 // certSubjectsFromCerts flattens certs into subject entries, each name once
 // (case ignored): first the names DNS resolves to the host (Certificate.
-// DNSNames, in their stored order), then the rest, CN before SANs. A name is
+// DNSNames, in their stored order), then the rest, SANs before CN. A name is
 // checked when its certificate's names have been looked up.
 func certSubjectsFromCerts(certs []*db.Certificate) []services.CertSubject {
 	out := make([]services.CertSubject, 0, len(certs))
 	seen := make(map[string]bool)
 	add := func(name, kind string, c *db.Certificate, resolves bool) {
-		key := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
+		key := certNameKey(name)
 		if key == "" || seen[key] {
 			return
 		}
@@ -123,22 +123,32 @@ func certSubjectsFromCerts(certs []*db.Certificate) []services.CertSubject {
 		if c == nil {
 			continue
 		}
-		if c.SubjectCN != nil {
-			add(*c.SubjectCN, "cn", c, false)
-		}
 		for _, san := range c.SANs {
 			add(san, "san", c, false)
+		}
+		if c.SubjectCN != nil {
+			add(*c.SubjectCN, "cn", c, false)
 		}
 	}
 	return out
 }
 
+func certNameKey(name string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
+}
+
 // certNameKind says whether name is the certificate's CN or one of its SANs.
 func certNameKind(c *db.Certificate, name string) string {
-	if c.SubjectCN != nil && strings.EqualFold(strings.TrimSuffix(*c.SubjectCN, "."), name) {
-		return "cn"
+	key := certNameKey(name)
+	if c.SubjectCN == nil || certNameKey(*c.SubjectCN) != key {
+		return "san"
 	}
-	return "san"
+	for _, san := range c.SANs {
+		if certNameKey(san) == key {
+			return "san"
+		}
+	}
+	return "cn"
 }
 
 // toNameCandidateResponses converts resolver candidates to the API shape,

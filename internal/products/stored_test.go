@@ -8,6 +8,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCertificateNames(t *testing.T) {
+	signals := Signals{}
+	signals.AddCertificateNames(nil, []string{
+		"*.linkplay", "linkplay.example", "WiiMPro.local", "192.0.2.3", "URI:linkplay",
+		"admin@linkplay", " WiiMPro ", "WiiM Pro", "WiiMPro..",
+	})
+	require.Empty(t, signals)
+
+	signals.AddCertificateNames(nil, []string{"private.example", "WIIM-PRO."})
+	require.Equal(t, Signals{tlsProduct: {"wiim-pro"}}, signals)
+	catalog, err := LoadEmbedded()
+	require.NoError(t, err)
+	require.Equal(t, "wiim-pro", catalog.Evaluate(signals).ProductID)
+
+	cn := "Linkplay"
+	signals.AddCertificateNames(&cn, []string{"WiiMPro"})
+	require.Equal(t, Signals{tlsProduct: {"wiim-pro", "linkplay"}}, signals)
+}
+
 func TestStoredIdentity(t *testing.T) {
 	catalog, err := LoadEmbedded()
 	require.NoError(t, err)

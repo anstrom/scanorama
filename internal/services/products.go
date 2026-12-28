@@ -55,7 +55,9 @@ func EnrichProductSignals(
 	}
 	signals := storedProductSignals(host)
 	for _, cert := range certs {
-		signals.AddCertificateCN(cert.SubjectCN)
+		if cert != nil {
+			signals.AddCertificateNames(cert.SubjectCN, cert.SANs)
+		}
 	}
 	for _, record := range records {
 		signals.AddHTTPHeaders(record.HTTPResponseHeaders)

@@ -13377,6 +13377,12 @@ const docTemplate = `{
                 "protocol": {
                     "type": "string"
                 },
+                "sans": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "scanned_at": {
                     "type": "string"
                 },
@@ -14488,6 +14494,30 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "devicetype.PlatformHint": {
+            "type": "object",
+            "required": [
+                "evidence",
+                "name"
+            ],
+            "properties": {
+                "evidence": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "shared_address": {
+                    "type": "boolean"
                 }
             }
         },
@@ -15942,6 +15972,12 @@ const docTemplate = `{
                 "os_version_detail": {
                     "description": "OSVersion is the OS generation / version string returned by nmap.",
                     "type": "string"
+                },
+                "platform_hints": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/devicetype.PlatformHint"
+                    }
                 },
                 "ports": {
                     "type": "array",

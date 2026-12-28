@@ -440,6 +440,20 @@ describe("HostsPage", () => {
       render(<HostsPage />);
     }
 
+    it("lists distinct DNS SANs before a different legacy CN", () => {
+      showCert({ sans: ["api.test", "API.test.", "b.test"] });
+      const names = screen.getAllByText("api.test, b.test");
+      const commonNames = screen.getAllByText("a.test");
+      expect(names).toHaveLength(commonNames.length);
+      expect(names[0].compareDocumentPosition(commonNames[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it("does not repeat a SAN as a legacy CN", () => {
+      showCert({ sans: ["A.TEST."] });
+      expect(screen.getAllByText("A.TEST.").length).toBeGreaterThan(0);
+      expect(screen.queryByText("CN")).not.toBeInTheDocument();
+    });
+
     it("shows the validity start, lifetime and last observation", () => {
       showCert({ not_before: "2030-01-01T00:00:00Z", scanned_at: "2026-02-01T00:00:00Z" });
       expect(screen.getByText(/^Valid from:/)).toHaveTextContent("2030-01-01 00:00:00 UTC");

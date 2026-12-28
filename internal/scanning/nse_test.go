@@ -299,3 +299,16 @@ func TestNSEToDBCert_PopulatesAllFields(t *testing.T) {
 	require.NotNil(t, got.NotAfter)
 	assert.Equal(t, later, *got.NotAfter)
 }
+
+func TestParseSSLCertDNSOnly(t *testing.T) {
+	s := &nmap.Script{Tables: []nmap.Table{{Key: "extensions", Tables: []nmap.Table{
+		{Elements: []nmap.Element{
+			{Key: "name", Value: "X509v3 Subject Alternative Name"},
+			{Key: "value", Value: "DNS:Talos, IP Address:192.0.2.1, DNS:talos.default., URI:https://host, DNS:talos"},
+		}},
+	}}}}
+	got := parseSSLCert(s)
+	require.NotNil(t, got)
+	assert.Equal(t, []string{"talos", "talos.default"}, got.SANs)
+	assert.Empty(t, got.SubjectCN)
+}

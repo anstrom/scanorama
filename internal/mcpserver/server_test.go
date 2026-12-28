@@ -476,7 +476,7 @@ func TestListUnidentifiedHosts_MergesAndSummarizes(t *testing.T) {
 	assert.Contains(t, ev["names"], "Phantom108dB")
 	assert.Equal(t, []any{"Devialet " + injection}, ev["http_titles"])
 	assert.Equal(t, []any{"80/tcp http"}, ev["banners"])
-	assert.Equal(t, []any{"phantom.local", "x.local"}, ev["tls_names"])
+	assert.Equal(t, []any{"x.local", "phantom.local"}, ev["tls_names"])
 	second := hosts[1].(map[string]any)
 	assert.NotContains(t, second, "untrusted", "no device text, no untrusted object")
 	assert.EqualValues(t, 40, out["total_unknown"])

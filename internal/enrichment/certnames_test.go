@@ -222,3 +222,10 @@ func TestCertNameVerifier_Errors(t *testing.T) {
 		assert.Empty(t, store.set)
 	})
 }
+
+func TestCertNamesSANFirst(t *testing.T) {
+	cert := certWith(443, "legacy.example.com", "Node.Example.com.", "node.example.com")
+	assert.Equal(t, []string{"node.example.com", "legacy.example.com"}, certNames(cert))
+	cert.SubjectCN = nil
+	assert.Equal(t, []string{"node.example.com"}, certNames(cert))
+}

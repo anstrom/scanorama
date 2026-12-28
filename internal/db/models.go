@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
 // NetworkAddr wraps net.IPNet to implement PostgreSQL CIDR type.
@@ -371,10 +373,11 @@ type PortInfo struct {
 
 // Host represents a discovered host.
 type Host struct {
-	ID         uuid.UUID `db:"id" json:"id"`
-	IPAddress  IPAddr    `db:"ip_address" json:"ip_address"`
-	Hostname   *string   `db:"hostname" json:"hostname,omitempty"`
-	MACAddress *MACAddr  `db:"mac_address" json:"mac_address,omitempty"`
+	PlatformCertificates []devicetype.PlatformCertificate `db:"-" json:"-"`
+	ID                   uuid.UUID                        `db:"id" json:"id"`
+	IPAddress            IPAddr                           `db:"ip_address" json:"ip_address"`
+	Hostname             *string                          `db:"hostname" json:"hostname,omitempty"`
+	MACAddress           *MACAddr                         `db:"mac_address" json:"mac_address,omitempty"`
 	// MACSource says how MACAddress was learned: MACSourceARP on the scanner's
 	// segment, MACSourceRouterARP from a gateway's ARP table; nil for MACs
 	// stored before sources were recorded, which were all seen locally.

@@ -426,7 +426,7 @@ func compact(h *handlers.HostResponse) unidentifiedHost {
 	ev.HTTPTitles = uniqueClean(ev.HTTPTitles)
 	for _, c := range h.Certificates {
 		if c != nil {
-			ev.TLSNames = append(append(ev.TLSNames, deref(c.SubjectCN)), c.SANs...)
+			ev.TLSNames = append(append(ev.TLSNames, c.SANs...), deref(c.SubjectCN))
 		}
 	}
 	ev.TLSNames = uniqueClean(ev.TLSNames)
