@@ -87,6 +87,8 @@ BEGIN
         OR (NOT NEW.is_vip AND OLD.mac_address IS NOT NULL
             AND NEW.mac_address IS DISTINCT FROM OLD.mac_address)) THEN
         PERFORM begin_address_period(NEW.ip_address);
+        -- What another device was probed for says nothing about this one.
+        UPDATE port_banners SET extended_probe_done = false WHERE host_id = NEW.id AND extended_probe_done;
     END IF;
     RETURN NULL;
 END;

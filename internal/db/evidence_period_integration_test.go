@@ -162,6 +162,32 @@ func TestTLSDataOfAnEndedPeriodIsReplaced(t *testing.T) {
 	assert.Zero(t, f.count(`SELECT COUNT(*) FROM port_banners WHERE host_id = $1 AND script_title IS NOT NULL`, id))
 }
 
+// Another device can have another service on the port, so what was tried on the last
+// one says nothing.
+func TestExtendedProbeBelongsToTheAddressPeriod(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip, port = "192.0.2.102", 9000
+	id := f.host(ip)
+	banners := NewBannerRepository(f.db)
+	done := func() bool {
+		done, err := banners.IsExtendedProbeDone(f.ctx, id, port)
+		require.NoError(t, err)
+		return done
+	}
+	before := f.read(time.Now())
+	requireHeld(t)(banners.MarkExtendedProbeDone(f.ctx, id, ip, port, before))
+	assert.True(t, done())
+	f.exec(`UPDATE hosts SET mac_address = '02:00:00:00:00:0a' WHERE id = $1`, id)
+	assert.True(t, done(), "the first MAC is no other device")
+	f.reclaim(id)
+	assert.False(t, done(), "the period ended")
+
+	held, err := banners.MarkExtendedProbeDone(f.ctx, id, ip, port, before)
+	require.NoError(t, err)
+	assert.False(t, held)
+	assert.False(t, done(), "probed in the ended period")
+}
+
 // A plugin reply of the new period counts next to one of the ended period that has
 // the same time or a later one.
 func TestReplyBelongsToTheAddressPeriod(t *testing.T) {
