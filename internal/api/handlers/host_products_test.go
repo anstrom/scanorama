@@ -16,9 +16,11 @@ import (
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/products"
 	"github.com/anstrom/scanorama/internal/services"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 type hostProductReadFunc func([]uuid.UUID) (map[uuid.UUID]db.HostProducts, error)
@@ -203,5 +205,53 @@ provenance: Synthetic
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Custom"}, choices(preview.Catalog()))
 	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "USW-Flex-2"}}}
-	assert.Empty(t, detectHardware(preview.Catalog(), &in, services.DeviceHints{}))
+	assert.Empty(t, (&hostProductPage{}).detectHardware(preview.Catalog(), &in, services.DeviceHints{}))
+}
+
+func TestStructuredSuggestionSummary(t *testing.T) {
+	catalog, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	rules, err := identity.LoadDeviceRecognition([]byte(`
+version: 1
+devices:
+  - device_id: devialet
+    brand: Devialet
+    model_hints:
+      - {label: Mania, product: devialet-mania}
+    structured_hints:
+      - id: speaker
+        label: Dione
+        product: devialet-dione
+        match: {source: lab.device, fields: {board: secret-board}}
+`))
+	require.NoError(t, err)
+	host := &db.Host{ID: uuid.New()}
+	item := db.HostProducts{Structured: []structured.Reply{{Source: "lab.device",
+		Fields: map[string]string{"board": "secret-board"}}}}
+	page := hostProductPage{catalog: func() *products.Catalog { return catalog }, recognition: rules,
+		items: map[uuid.UUID]db.HostProducts{host.ID: item}}
+	var resp HostResponse
+	page.apply(&resp, host, &services.IdentityInputs{})
+	require.Len(t, resp.Products, 1)
+	assert.Equal(t, "lab.device", resp.Products[0].DetectionSource)
+	assert.Equal(t, "devialet-dione", resp.Products[0].HardwareProductID)
+	data, err := json.Marshal(resp)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "secret-board")
+	other := "Mania"
+	host.MDNSModel = &other
+	page.apply(&resp, host, &services.IdentityInputs{})
+	assert.Empty(t, resp.Products)
+	assert.True(t, resp.DeviceSuggestionsDisabled)
+	host.MDNSModel = nil
+	item.ConfirmedID, item.Model = "devialet", other
+	page.items[host.ID] = item
+	page.apply(&resp, host, &services.IdentityInputs{})
+	require.Len(t, resp.Products, 1)
+	assert.Equal(t, other, resp.Products[0].Model)
+	assert.Empty(t, resp.Products[0].DetectionSource)
+	page.items[host.ID] = db.HostProducts{Declined: true, Structured: item.Structured}
+	page.apply(&resp, host, &services.IdentityInputs{})
+	assert.Empty(t, resp.Products)
+	assert.True(t, resp.DeviceSuggestionsDisabled)
 }

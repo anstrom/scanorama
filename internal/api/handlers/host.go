@@ -187,7 +187,7 @@ type HostResponse struct {
 	ID        string `json:"id"`
 	IPAddress string `json:"ip_address"`
 	Hostname  string `json:"hostname,omitempty"`
-	// DeviceSuggestionsDisabled suppresses weak hints after an explicit none or unknown answer.
+	// DeviceSuggestionsDisabled suppresses weak hints after a declined answer or conflicting model evidence.
 	DeviceSuggestionsDisabled bool `json:"device_suggestions_disabled,omitempty"`
 	// Products lists detected or confirmed devices and accepted current inventory.
 	Products []HostProductSummary `json:"products" validate:"required"`
@@ -329,7 +329,7 @@ type DetectedOSResponse struct {
 // DeviceTypeEvidenceResponse describes a device type or hardware signal.
 type DeviceTypeEvidenceResponse struct {
 	// Source is the kind of signal.
-	Source string `json:"source" enums:"os_guess,os_manual,vendor,mac_prefix,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,openwrt"` //nolint:lll // swagger enum list
+	Source string `json:"source" enums:"os_guess,os_manual,vendor,mac_prefix,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,openwrt,structured"` //nolint:lll // swagger enum list
 	// Detail is the matched value: an OS match with its accuracy, a hostname,
 	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
 	Detail string `json:"detail"`

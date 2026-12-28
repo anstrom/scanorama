@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 // DeviceHints supplements observed names without changing the display name.
@@ -13,6 +14,7 @@ type DeviceHints struct {
 	MDNSModel   string
 	ConfirmedID string
 	Vendor      string
+	Structured  []structured.Reply
 }
 
 type deviceEvidence struct {
@@ -27,8 +29,15 @@ func (in *IdentityInputs) DetectDevice(
 	catalog *identity.DeviceRecognition, hints DeviceHints,
 ) (identity.ModelMatch, Source) {
 	evidence := deviceEvidence{brandID: hints.ConfirmedID}
-	if hints.MDNSModel != "" {
-		evidence.addModels(catalog.ModelCandidates(hints.MDNSModel), SourceMDNS)
+	match, source, consistent := catalog.StructuredModel(hints.Structured)
+	if !consistent {
+		return identity.ModelMatch{}, ""
+	}
+	if match.DeviceID != "" {
+		evidence.addModels([]identity.ModelMatch{match}, Source(source))
+	}
+	if hints.MDNSModel != "" && !evidence.addModels(catalog.ModelCandidates(hints.MDNSModel), SourceMDNS) {
+		return identity.ModelMatch{}, ""
 	}
 	for _, from := range []Source{SourceMDNS, SourcePTR, SourceCert} {
 		for _, candidate := range candidatesFrom(*in, from) {

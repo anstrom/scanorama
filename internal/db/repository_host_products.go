@@ -12,15 +12,17 @@ import (
 
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 // HostProducts keeps an operator's answer separate from current inventory.
-// Reasons and recognition evidence never leave the repository on this path.
+// Structured replies are internal inputs only. Host summaries expose the source ID.
 type HostProducts struct {
 	Declined    bool // The operator answered none or unknown.
 	ConfirmedID string
 	Model       string
 	Current     []productcatalog.Product
+	Structured  []structured.Reply `json:"-"`
 }
 
 // HostProducts reads one page at a consistent point in time. Unlike Host it
@@ -70,6 +72,15 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read host product observations: %w", err)
+	}
+	observations, err := r.currentPluginObservations(ctx, tx, ids, now)
+	if err != nil {
+		return nil, err
+	}
+	for id, batch := range observations {
+		item := out[id]
+		item.Structured = structuredReplies(batch)
+		out[id] = item
 	}
 	return out, tx.Commit()
 }

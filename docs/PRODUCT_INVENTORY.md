@@ -46,6 +46,40 @@ changes to current evidence. After the initial score calculation and all
 collectors finish, Scanorama refreshes knowledge and device type for changed
 hosts before running the Smart Scan hook.
 
+## Recognize a device from a reply
+
+A reviewed source can supply named fields for exact matching. Every required
+field must appear in **one current reply**. Scanorama compares strings exactly,
+including case. Quote numeric-looking identifiers in YAML. A partial reply
+cannot borrow a field from another endpoint, host or earlier observation.
+Reclassifying stored replies runs offline and preserves the collection time.
+
+Device role and hardware model use independent rules. The
+[role catalog](../internal/productrules/device.yaml) assigns points once per
+matching rule, even if several endpoints report the same values. A title
+repeating the same keyword for that role adds no extra points. The
+[model catalog](../internal/identity/assets/device_hints.yaml) accepts
+`structured_hints` only for sources reviewed to report host hardware.
+An ordinary service response cannot suggest a host model.
+
+For example, this synthetic entry under a device uses a test-only source.
+A second model can use a different board value and hardware catalog ID.
+
+```yaml
+structured_hints:
+  - id: lab-speaker
+    label: Dione
+    product: devialet-dione
+    match:
+      source: lab.device
+      fields: {platform: Audio, board: D1}
+```
+
+The host list and detail view show the matching source ID in
+`detection_source`. Raw reply fields stay out of summaries. Conflicting
+model evidence requires an operator decision. A suggestion never confirms
+a device, changes a declined answer or replaces a saved model.
+
 ## Choose a device model
 
 Select **Choose model** beside a suggested brand or confirmed device. For

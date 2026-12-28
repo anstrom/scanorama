@@ -28,6 +28,8 @@ func TestHostProductsBatch(t *testing.T) {
 			AddRow(ids[1], nil, nil, nil, ProductNone))
 	mock.ExpectQuery("FROM identity_observations").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectQuery("SELECT host_id,host").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectCommit()
 	page, err = repo.hostProducts(t.Context(), ids, loadCatalog)
 	require.NoError(t, err)

@@ -4388,7 +4388,7 @@ export interface components {
              * @description Source is the kind of signal.
              * @enum {string}
              */
-            source?: "os_guess" | "os_manual" | "vendor" | "mac_prefix" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt";
+            source?: "os_guess" | "os_manual" | "vendor" | "mac_prefix" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt" | "structured";
         };
         "handlers.DeviceTypeRequest": {
             /**
@@ -4619,11 +4619,8 @@ export interface components {
             status: "confirmed" | "none" | "unknown";
         };
         "handlers.HostProductSummary": {
-            /**
-             * @description DetectionSource identifies the observed name used to infer a brand or model.
-             * @enum {string}
-             */
-            detection_source?: "mdns" | "ptr" | "cert";
+            /** @description DetectionSource identifies the name service or reviewed plugin that suggested this device. */
+            detection_source?: string;
             /** @description HardwareProductID references the descriptive hardware catalog for a name match. */
             hardware_product_id?: string;
             /** @enum {string} */
@@ -4670,7 +4667,7 @@ export interface components {
             /** @description DeviceID and DeviceName identify the device the host is attached to. */
             device_id?: string;
             device_name?: string;
-            /** @description DeviceSuggestionsDisabled suppresses weak hints after an explicit none or unknown answer. */
+            /** @description DeviceSuggestionsDisabled suppresses weak hints after a declined answer or conflicting model evidence. */
             device_suggestions_disabled?: boolean;
             /**
              * @description DeviceType is the kind of device. Always set; "unknown" when the host

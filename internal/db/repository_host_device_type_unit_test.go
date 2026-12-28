@@ -47,6 +47,7 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`SELECT DISTINCT LEFT\(BTRIM\(http_title\), \$2\)\s+FROM port_banners`).
 		WithArgs(id, maxTitleChars).
 		WillReturnRows(sqlmock.NewRows([]string{"http_title"}).AddRow("HP Color LaserJet MFP M281fdw"))
+	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 }
 
 func TestLoadDeviceTypeSignals_Success(t *testing.T) {
@@ -482,6 +483,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"text"}))
 	mock.ExpectQuery(`http_title`).WithArgs(id, maxTitleChars).
 		WillReturnRows(sqlmock.NewRows([]string{"http_title"}))
+	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 
 	sig, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
 	require.NoError(t, err)

@@ -65,6 +65,7 @@ func TestEvidenceView_EverySource(t *testing.T) {
 		devicetype.EvidencePort:         true,
 		devicetype.EvidencePortCategory: true,
 		devicetype.EvidenceClosedPort:   true,
+		devicetype.EvidenceStructured:   true, // reviewed source and rule IDs only
 		devicetype.EvidenceOpenWrt:      true,
 
 		devicetype.EvidenceOSGuess:      false,

@@ -12,6 +12,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 var _ probe.Writer = (*IdentityRepository)(nil)
@@ -108,12 +109,18 @@ AND NOT EXISTS (SELECT 1 FROM identity_port_closures c
 func (r *IdentityRepository) CurrentPluginObservations(ctx context.Context, ids []uuid.UUID) (
 	map[uuid.UUID][]probe.Observation, error,
 ) {
+	return r.currentPluginObservations(ctx, r.database, ids, time.Now())
+}
+
+// Share the page transaction and cutoff with inventory decisions.
+func (r *IdentityRepository) currentPluginObservations(ctx context.Context, q rowsQueryer,
+	ids []uuid.UUID, now time.Time,
+) (map[uuid.UUID][]probe.Observation, error) {
 	out := make(map[uuid.UUID][]probe.Observation)
 	if len(ids) == 0 {
 		return out, nil
 	}
-	now := time.Now()
-	rows, err := r.database.QueryContext(ctx, `SELECT host_id,host(address),port,source,network_scope,
+	rows, err := q.QueryContext(ctx, `SELECT host_id,host(address),port,source,network_scope,
 		observed_at,evidence,coalesce(observed_mac::text,''),probe_state FROM (`+currentPluginSQL+`) current
 		ORDER BY host_id,source,network_scope,transport,port`,
 		pq.Array(ids), now.Add(-r.Policy.ObservationWindow()), now)
@@ -148,4 +155,16 @@ func (r *IdentityRepository) CurrentPluginObservations(ctx context.Context, ids 
 		return nil, sanitizeDBError("iterate plugin observations", err)
 	}
 	return out, nil
+}
+
+// Keep each reply intact. A missing field cannot come from another endpoint.
+func structuredReplies(observations []probe.Observation) []structured.Reply {
+	var replies []structured.Reply
+	for i := range observations {
+		o := &observations[i]
+		if reply, ok := structured.FromFacts(o.Source, o.Facts); ok {
+			replies = append(replies, reply)
+		}
+	}
+	return replies
 }
