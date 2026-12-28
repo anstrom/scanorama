@@ -2155,6 +2155,56 @@
       ]
     },
     {
+      "name": "known-os-without-family",
+      "rule": "An OS whose family no source reported is accepted with a null family. An unknown OS is unidentified.",
+      "issues": [2157, 2162],
+      "hosts": [
+        {"id": "nas", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
+        {"id": "unknown", "address": "192.0.2.11", "form": "physical", "virtual_address": false}
+      ],
+      "events": [
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "nas", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "os", "product_id": "synology-dsm", "label": "DSM", "version": "7.2"}
+      ],
+      "checks": [
+        {
+          "at": "2026-01-03T12:00:00Z",
+          "host": "nas",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {
+              "state": "accepted",
+              "source": "observed",
+              "product_id": "synology-dsm",
+              "label": "DSM",
+              "family": null,
+              "version": "7.2",
+              "stated": [],
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "inventory-import"},
+              "support": "unknown",
+              "decision_ids": [],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "software": []
+          },
+          "decisions": []
+        },
+        {
+          "at": "2026-01-03T12:00:00Z",
+          "host": "unknown",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          },
+          "decisions": []
+        }
+      ]
+    },
+    {
       "name": "os-replaced-by-unmapped-name-then-family",
       "rule": "Each OS pin replaces the one before it, also without a catalog match or a name.",
       "issues": [2157],
