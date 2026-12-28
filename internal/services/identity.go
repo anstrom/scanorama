@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment"
 )
 
@@ -22,13 +23,13 @@ const (
 	SourceCustom Source = "custom"
 	// SourceManual is a hostname a user typed. Like SourceCustom it ranks by a
 	// fixed rule and is no entry of the rank order.
-	SourceManual Source = "manual"
+	SourceManual Source = db.HostnameSourceManual
 	SourceMDNS   Source = "mdns"
 	SourceSNMP   Source = "snmp"
 	// SourceDNSZone is a forward A/AAAA/CNAME record synced from a
 	// configured DNS zone whose address belongs to the host.
 	SourceDNSZone Source = "dns_zone"
-	SourcePTR     Source = "ptr"
+	SourcePTR     Source = db.HostnameSourcePTR
 	SourceCert    Source = "cert"
 	// SourceHostname is a stored hostname without a recorded source: a scan
 	// target's name, or a hostname from before the source was recorded. It
