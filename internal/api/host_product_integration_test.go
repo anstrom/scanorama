@@ -237,8 +237,11 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		hosts[i] = a.addHost(t, tc.ip)
 		a.exec(t, `UPDATE hosts
 			SET mdns_name = NULLIF($2, ''), hostname = NULLIF($3, ''), hostname_source = NULLIF($4, ''),
-			    device_type = NULLIF($5, ''), mdns_model = NULLIF($6, '')
-			WHERE id = $1`, hosts[i], tc.mdns, tc.hostname, tc.hostnameSource, tc.deviceType, tc.mdnsModel)
+			    device_type = NULLIF($5, '')
+			WHERE id = $1`, hosts[i], tc.mdns, tc.hostname, tc.hostnameSource, tc.deviceType)
+		if tc.mdnsModel != "" {
+			a.observeMDNSInfo(t, hosts[i], tc.ip, db.MDNSInfo{Model: tc.mdnsModel})
+		}
 		if tc.dnsType != "" {
 			a.exec(t, `INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, $2, $3)`,
 				hosts[i], tc.dnsType, tc.dnsName)
@@ -379,10 +382,14 @@ func TestHostProductIssuer(t *testing.T) {
 		assert.NotEqual(t, "cert", detail["display_name_source"])
 	}
 	check(namedDeviceSummary("hp-printers", "HP", "", "cert_issuer"))
-	a.exec(t, `UPDATE hosts SET mdns_model='USW-Flex' WHERE id=$1`, id)
+	a.observeMDNSInfo(t, id, "192.0.2.211", db.MDNSInfo{Model: "USW-Flex"})
 	check([]any{})
 	assert.Equal(t, true, a.requestProductJSON(t, http.MethodGet, path, nil)["device_suggestions_disabled"])
-	a.exec(t, `UPDATE hosts SET mdns_model=NULL WHERE id=$1`, id)
+	// Expiring the observation leaves the display cache intact. The issuer
+	// must become usable again in both the list and the detail response.
+	a.exec(t, `UPDATE identity_observations SET observed_at=NOW()-INTERVAL '365 days'
+ WHERE host_id=$1 AND source='mdns.device'`, id)
+	check(namedDeviceSummary("hp-printers", "HP", "", "cert_issuer"))
 	a.exec(t, `UPDATE certificates SET issuer='Public Web CA' WHERE host_id=$1`, id)
 	check([]any{})
 	a.exec(t, `UPDATE certificates SET issuer='HPI123ABC',scanned_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
@@ -392,22 +399,26 @@ func TestHostProductIssuer(t *testing.T) {
 	check([]any{})
 }
 
+func (a *identityAPI) observeMDNSInfo(t *testing.T, id uuid.UUID, ip string, info db.MDNSInfo) {
+	t.Helper()
+	devices := db.NewDeviceRepository(a.database)
+	snap, err := devices.MDNSSnapshot(t.Context())
+	require.NoError(t, err)
+	info.Snapshot = snap
+	ok, err := devices.UpdateMDNSInfo(t.Context(), id, db.IPAddr{IP: net.ParseIP(ip)}, info)
+	require.NoError(t, err)
+	require.True(t, ok)
+}
+
 func TestHostProductMDNSIdentifiers(t *testing.T) {
 	a := newHostProductAPI(t)
 	const ip = "192.0.2.45"
 	id := a.addHost(t, ip)
 	a.exec(t, `UPDATE hosts SET vendor = $2 WHERE id = $1`, id, oui.RandomizedLabel)
 	path := "/hosts/" + id.String()
-	devices := db.NewDeviceRepository(a.database)
 	observe := func(model string) {
 		t.Helper()
-		snap, err := devices.MDNSSnapshot(t.Context())
-		require.NoError(t, err)
-		ok, err := devices.UpdateMDNSInfo(t.Context(), id, db.IPAddr{IP: net.ParseIP(ip)}, db.MDNSInfo{
-			Name: "Lounge.local", Model: model, Snapshot: snap,
-		})
-		require.NoError(t, err)
-		require.True(t, ok)
+		a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Name: "Lounge.local", Model: model})
 	}
 	for _, tc := range []struct{ code, family, name, model, target string }{
 		{"AppleTV14,1", "apple-tv", "Apple TV", "4K (3rd generation)", "apple-tv-4k-3"},
