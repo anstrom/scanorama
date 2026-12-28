@@ -55,7 +55,9 @@ const deviceTypeHostQuery = `
 	WHERE h.id = ANY($1::uuid[])`
 
 // deviceTypePortsQuery returns the ports that are open or closed now
-// (current_ports in migration 102), with their port catalog category when the catalog knows the port
+// (current_ports in migration 102) and were found so in the evidence window. The
+// state itself has no age, but a port says as little about a host after the window
+// as a banner does. They come with their port catalog category when the catalog knows the port
 // and the service that identified it, if any. Open ports are signals, and so
 // are closed ones: a port probed and found shut rules a device out (an Apple
 // guess without lockdownd is a Mac). For hosts whose scan did not record
@@ -83,6 +85,7 @@ var deviceTypePortsQuery = `
 		ON pb.host_id = cp.host_id AND pb.port = cp.port AND pb.protocol = cp.transport
 		AND ` + originAt("pb.origin", "pb.protocol", "pb.port").eligible() + `
 	WHERE cp.host_id = ANY($1::uuid[]) AND cp.state IN ('open', 'closed')
+	  AND cp.observed_at > $2 AND cp.observed_at <= $3
 	ORDER BY cp.host_id, cp.port, cp.transport`
 
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and
