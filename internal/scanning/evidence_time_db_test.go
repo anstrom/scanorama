@@ -16,10 +16,16 @@ import (
 )
 
 // webReport is a report of one host, whose <nmaprun> has the given attributes.
-func webReport(ip, run, ports string) []byte {
+func webReport(ip, run, ports string) []byte { return deviceReport(ip, "", run, ports) }
+
+// deviceReport is webReport of the device with a MAC.
+func deviceReport(ip, mac, run, ports string) []byte {
+	if mac != "" {
+		mac = `<address addr="` + mac + `" addrtype="mac"/>`
+	}
 	return []byte(fmt.Sprintf(`<nmaprun scanner="nmap" %s><host><status state="up" reason="arp-response"/>
-<address addr="%s" addrtype="ipv4"/><ports>%s</ports></host>
-<runstats><finished elapsed="5"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>`, run, ip, ports))
+<address addr="%s" addrtype="ipv4"/>%s<ports>%s</ports></host>
+<runstats><finished elapsed="5"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>`, run, ip, mac, ports))
 }
 
 // importReport stores a report as one of a scan that began now.
@@ -120,10 +126,10 @@ func TestStoreHostResults_AnotherDeviceAnswered(t *testing.T) {
 	const ip = "192.0.2.81"
 	id, host := scriptHost(t, database, ip, time.Now(), Port{Number: 80, Protocol: "tcp", State: "open"})
 	_, err := database.ExecContext(t.Context(),
-		`UPDATE hosts SET mac_address = '02:00:00:00:00:0a' WHERE id = $1`, id)
+		`UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, deviceA)
 	require.NoError(t, err)
 	host.ownershipSnapshot = scanSnapshot(t, database)
-	host.MACAddress = "02:00:00:00:00:0b"
+	host.MACAddress = deviceB
 	host.OSName, host.OSFamily = "Linux 6.1", "Linux"
 	jobID := uuid.New()
 	createScanJobForTest(t, t.Context(), database, jobID, ip+"/32")
@@ -135,4 +141,41 @@ func TestStoreHostResults_AnotherDeviceAnswered(t *testing.T) {
 	assert.Empty(t, observations)
 	assert.Empty(t, evidenceOf(t, database, id).OpenPorts)
 	assert.Empty(t, evidenceOf(t, database, id).OSName)
+}
+
+const (
+	deviceA = "02:00:00:00:00:0a"
+	deviceB = "02:00:00:00:00:0b"
+)
+
+func openPort(port int) string {
+	return fmt.Sprintf(`<port protocol="tcp" portid="%d"><state state="open" reason="syn-ack"/></port>`, port)
+}
+
+func openPortsOf(t *testing.T, database *db.DB, id uuid.UUID) []int {
+	t.Helper()
+	open := evidenceOf(t, database, id).OpenPorts
+	ports := make([]int, 0, len(open))
+	for _, p := range open {
+		ports = append(ports, p.Number)
+	}
+	return ports
+}
+
+// A report without a usable time says nothing about when the ports were scanned, so
+// it does not hold back a later one that has a time (#2156).
+func TestImportedReportOfUnknownTimeIsNoPortScan(t *testing.T) {
+	database := setupTestDB(t)
+	for i, run := range []string{``, fmt.Sprintf(`start="%d"`, time.Now().AddDate(10, 0, 0).Unix())} {
+		ip := fmt.Sprintf("192.0.2.%d", 85+i)
+		importReport(t, database, ip, webReport(ip, run, openPort(80)))
+		id := hostAt(t, database, ip)
+		host, err := db.NewHostRepository(database).GetHost(t.Context(), id)
+		require.NoError(t, err)
+		assert.Nil(t, host.LastPortScanAt, "start: %q", run)
+		assert.WithinDuration(t, time.Now(), host.LastSeen, time.Minute)
+		importReport(t, database, ip, webReport(ip, fmt.Sprintf(`start="%d"`, time.Now().Add(-time.Hour).Unix()),
+			openPort(443)))
+		assert.Equal(t, []int{443}, openPortsOf(t, database, id), "start: %q", run)
+	}
 }

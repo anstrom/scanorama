@@ -36,7 +36,7 @@ func TestStoreHostResults_RecordsPortScan(t *testing.T) {
 			createScanJobForTest(t, ctx, database, jobID, tt.ip+"/32")
 
 			_, _, err := storeHostResults(ctx, database, jobID, []Host{{
-				Address: tt.ip, Status: db.HostStatusUp, PortCount: tt.ports,
+				Address: tt.ip, Status: db.HostStatusUp, PortCount: tt.ports, answeredAt: time.Now(),
 			}})
 			require.NoError(t, err)
 
