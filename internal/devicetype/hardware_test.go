@@ -91,3 +91,26 @@ func TestHardwareFloatingRouter(t *testing.T) {
 		assert.Equal(t, HardwareResult{Hardware: HardwareUnknown}, ClassifyHardware(s))
 	}
 }
+
+func TestVirtualNICWithLinux(t *testing.T) {
+	s := HardwareSignals{Vendor: "Proxmox Server Solutions GmbH", OSFamily: "Linux"}
+	got := ClassifyHardware(s)
+	require.Equal(t, Virtual, got.Hardware)
+	require.Len(t, got.Evidence, 2)
+	assert.Equal(t, EvidenceOSGuess, got.Evidence[1].Source)
+	s.OSManual = true
+	assert.Equal(t, EvidenceOSManual, ClassifyHardware(s).Evidence[1].Source)
+	for _, change := range []func(*HardwareSignals){
+		func(h *HardwareSignals) { h.SharedMAC = true },
+		func(h *HardwareSignals) { h.VIP = true },
+		func(h *HardwareSignals) { h.Vacated = true },
+		func(h *HardwareSignals) { h.Vendor = "Intel" },
+		func(h *HardwareSignals) { h.OSFamily = "Embedded" },
+		func(h *HardwareSignals) { h.OpenPorts = []string{"8006/tcp"} },
+		func(h *HardwareSignals) { h.MDNSModel = "iPhone15,2" },
+	} {
+		test := s
+		change(&test)
+		assert.Equal(t, HardwareUnknown, ClassifyHardware(test).Hardware)
+	}
+}

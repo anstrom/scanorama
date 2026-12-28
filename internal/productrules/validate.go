@@ -172,7 +172,7 @@ func (c Catalog) validateCompositeSignals() error {
 		!slices.Contains(g.HostPorts, g.SSH) {
 		return fmt.Errorf("missing composite signals")
 	}
-	for _, values := range [][]string{{c.OpenWrt.Banner}, g.HostCategories, g.WebBanners} {
+	for _, values := range [][]string{{c.OpenWrt.Banner}, g.HostCategories, g.WebBanners, g.OSFamilies} {
 		if len(values) == 0 {
 			return fmt.Errorf("missing composite keywords")
 		}
@@ -191,7 +191,7 @@ func (c Catalog) validateComposite() error {
 	}
 	g := c.Guest
 	for _, n := range []int{c.PhysicalNamePoints, c.MacModelPoints, c.NodePoints, c.MacPoints,
-		c.OpenWrt.Points, g.Points, g.NICPoints, g.ServicePoints} {
+		c.OpenWrt.Points, g.Points, g.NICPoints, g.ServicePoints, g.OSPoints} {
 		if !validPoints(n) {
 			return fmt.Errorf("invalid composite points %d", n)
 		}

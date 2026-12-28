@@ -128,6 +128,8 @@ type OIDRule struct {
 
 // GuestRules describes the signals used to distinguish a guest from a VIP.
 type GuestRules struct {
+	OSFamilies      []string `yaml:"os_families"`
+	OSPoints        int      `yaml:"os_points"`
 	Points          int
 	SSH             string
 	WebPorts        []string `yaml:"web_ports"`

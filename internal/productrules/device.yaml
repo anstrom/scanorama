@@ -896,6 +896,8 @@ guest:
   web_banners: [linux, nginx, apache]
   # Hyper-V, QEMU/KVM and VirtualBox. Their registry names can be generic.
   virtual_prefixes: ['00:15:5d', '52:54:00', '08:00:27']
+  os_families: [linux]
+  os_points: 20
   nic_points: 40
   service_points: 25
 

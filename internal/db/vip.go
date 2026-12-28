@@ -1,5 +1,11 @@
 package db
 
+// Only use the OS as VM evidence when no other live address may own the NIC.
+// Evaluate against all hosts, independently of list filtering and pagination.
+const sharedMACSQL = `EXISTS (SELECT 1 FROM hosts peer
+ WHERE peer.mac_address=h.mac_address AND peer.id<>h.id AND peer.status='up'
+ AND NOT peer.ip_vacated AND NOT peer.is_vip)`
+
 // vipHintSQL is evaluated only for host detail. Count distinct observations,
 // including unresolved conflicts, that can be attributed to live nodes. A
 // confirmed VIP is not itself evidence that its backing node is another VIP.
