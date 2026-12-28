@@ -123,6 +123,13 @@ func TestConvertNmapHost_SpecializedFamilies(t *testing.T) {
 	}
 }
 
+// expectOSDetection expects that a detection is stored as an observation.
+func expectOSDetection(mock sqlmock.Sqlmock, at time.Time) *sqlmock.ExpectedQuery {
+	mock.ExpectBegin()
+	return mock.ExpectQuery(`INSERT INTO identity_observations`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "observed_at"}).AddRow(uuid.NewString(), at))
+}
+
 func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
 	database, mock, cleanup := newMockScanDB(t)
 	defer cleanup()
@@ -139,9 +146,12 @@ func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
 
 	// Empty strings clear the old guess.
 	anyArg := sqlmock.AnyArg()
-	mock.ExpectExec(`UPDATE hosts SET .*ELSE NULLIF\(\$6, ''\) END.*ELSE NULLIF\(\$8, ''\) END`).
-		WithArgs(row.ID, host.Address, nil, nil, nil, "", name, "", nil, "nmap", anyArg, anyArg).
+	expectOSDetection(mock, host.answeredAt).
+		WithArgs(row.ID, host.Address, nil, nil, nil, "", name, "", nil, anyArg, anyArg)
+	mock.ExpectExec(`UPDATE hosts SET .*ELSE NULLIF\(\$2, ''\) END.*ELSE NULLIF\(\$4, ''\) END`).
+		WithArgs(row.ID, "", name, "", nil, "nmap", anyArg, anyArg, anyArg).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -160,9 +170,12 @@ func TestPersistOSData_LeavesMACAndVendorOut(t *testing.T) {
 	host := &Host{Address: "192.168.0.115", OSName: "Linux 6.1", OSFamily: "linux", answeredAt: time.Now()}
 
 	anyArg := sqlmock.AnyArg()
+	expectOSDetection(mock, host.answeredAt).
+		WithArgs(row.ID, host.Address, nil, nil, nil, "linux", "Linux 6.1", "", nil, anyArg, anyArg)
 	mock.ExpectExec(`UPDATE hosts SET os_family`).
-		WithArgs(row.ID, host.Address, nil, nil, nil, "linux", "Linux 6.1", "", nil, nil, anyArg, anyArg).
+		WithArgs(row.ID, "linux", "Linux 6.1", "", nil, nil, anyArg, anyArg, anyArg).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
 	require.NoError(t, mock.ExpectationsWereMet())

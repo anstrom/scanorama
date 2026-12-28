@@ -60,14 +60,16 @@ func (r *IdentityRepository) Host(ctx context.Context, id uuid.UUID, change *Ide
 	defer func() { _ = tx.Rollback() }()
 	var address string
 	var vacated bool
+	var pin shownOS
 	// An observation needs the stronger lock of evidenceOwner. Taking it here
 	// avoids a deadlock between the two.
 	lock := " FOR NO KEY UPDATE"
 	if change.observes() {
 		lock = " FOR UPDATE"
 	}
-	err = tx.QueryRowContext(ctx, "SELECT host(ip_address), ip_vacated FROM hosts WHERE id=$1"+lock, id).
-		Scan(&address, &vacated)
+	err = tx.QueryRowContext(ctx, "SELECT host(ip_address), ip_vacated, "+shownOSSQL+
+		" FROM hosts WHERE id=$1"+lock, id).
+		Scan(append([]any{&address, &vacated}, pin.fields()...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +106,7 @@ func (r *IdentityRepository) Host(ctx context.Context, id uuid.UUID, change *Ide
 	if err := result.apply(change, manualID, now); err != nil {
 		return nil, err
 	}
+	result.project(catalog, id, pin, now, r.Policy)
 	result.evaluate(s, now, r.Policy)
 	if err := result.saveReviews(ctx, tx, id); err != nil {
 		return nil, err
@@ -161,7 +164,7 @@ func (v *IdentityReport) loadHistory(ctx context.Context, tx *sql.Tx, id uuid.UU
 		var record identity.Record
 		var evidence, claims []byte
 		o := &record.Observation
-		o.Subject = identity.Subject{HostID: id.String(), Scope: "local"}
+		o.Subject = identity.Subject{HostID: id.String(), Scope: identityScope}
 		err = rows.Scan(&o.ID, &o.Subject.Address, &o.Subject.Port, &o.Subject.Transport, &o.Subject.VirtualHost,
 			&o.State, &o.ObservedAt, &o.Source, &evidence, &record.Revision, &claims)
 		if err != nil {
@@ -340,8 +343,17 @@ func (v *IdentityReport) decide(d identity.Decision, actor string, now time.Time
 	return nil
 }
 
-func (v *IdentityReport) evaluate(snapshot lifecycle.Snapshot, now time.Time, policy identity.Policy) {
+// project derives the current answers from the history, the decisions and the OS
+// that an operator pinned.
+func (v *IdentityReport) project(catalog *identity.Catalog, id uuid.UUID, pin shownOS, now time.Time,
+	policy identity.Policy) {
 	v.Current = identity.Project(v.History, v.Decisions, now, policy)
+	if pin.set {
+		v.Current = catalog.PinOS(v.Current, identity.Subject{HostID: id.String(), Scope: identityScope}, pin.OS)
+	}
+}
+
+func (v *IdentityReport) evaluate(snapshot lifecycle.Snapshot, now time.Time, policy identity.Policy) {
 	cache := make(map[lifecycle.Input]lifecycle.Result)
 	for i := range v.Current {
 		c := &v.Current[i]

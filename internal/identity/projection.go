@@ -14,12 +14,17 @@ func subjectKey(s Subject) Subject {
 		s.Address, s.Transport, s.VirtualHost = "", "", ""
 		return s
 	}
-	if ip, err := netip.ParseAddr(s.Address); err == nil {
-		s.Address = ip.Unmap().String()
-	}
+	s.Address = addressKey(s.Address)
 	s.Transport = strings.ToLower(s.Transport)
 	s.VirtualHost = strings.TrimSuffix(strings.ToLower(s.VirtualHost), ".")
 	return s
+}
+
+func addressKey(address string) string {
+	if ip, err := netip.ParseAddr(address); err == nil {
+		return ip.Unmap().String()
+	}
+	return address
 }
 
 func listenerKey(s Subject) Subject {
@@ -61,6 +66,7 @@ const (
 	candidate     = "candidate"
 	disputed      = "disputed"
 	closedState   = "closed"
+	retiredState  = "retired"
 	stale         = "stale"
 	retracted     = "retracted"
 	defaultMaxAge = 30 * 24 * time.Hour
@@ -89,11 +95,9 @@ func (closed closures) record(o Observation) {
 	switch o.State {
 	case closedState:
 		closed.remember(subjectKey(o.Subject), o.ObservedAt)
-	case "retired":
+	case retiredState:
 		s := o.Subject
-		if ip, err := netip.ParseAddr(s.Address); err == nil {
-			s.Address = ip.Unmap().String()
-		}
+		s.Address = addressKey(s.Address)
 		s.Port, s.Transport, s.VirtualHost = 0, "", ""
 		closed.remember(s, o.ObservedAt)
 	}
@@ -104,8 +108,9 @@ func (closed closures) record(o Observation) {
 // timestamp, and an empty replacement prevents older versions resurfacing.
 func Project(history []Record, decisions []Decision, now time.Time, policy Policy) []Current {
 	policy.ObservationMaxAge = policy.ObservationWindow()
+	active := activeDecisions(observationsByID(history), decisions)
+	history = newestOSReports(history, active, now)
 	published := observationsByID(history)
-	active := activeDecisions(published, decisions)
 	confirmed := make(map[slot][]Decision)
 	for k := range active {
 		d := active[k]
@@ -122,7 +127,7 @@ func Project(history []Record, decisions []Decision, now time.Time, policy Polic
 		if o.ObservedAt.After(now) {
 			continue
 		}
-		if o.Source == "host-os" && o.State == "withdrawn" {
+		if o.Source == sourceHostOS && o.State != "" {
 			continue
 		}
 		closed.record(*o)

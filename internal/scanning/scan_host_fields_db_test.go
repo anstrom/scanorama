@@ -84,6 +84,7 @@ func TestStoreHostResults_OSDetectedAt(t *testing.T) {
 	scan := func(host Host) *db.Host {
 		t.Helper()
 		host.Address, host.Status = ip, db.HostStatusUp
+		host.ownershipSnapshot = scanSnapshot(t, database)
 		_, _, err := storeHostResults(ctx, database, jobID, []Host{host})
 		require.NoError(t, err)
 		return get()

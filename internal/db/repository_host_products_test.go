@@ -13,6 +13,10 @@ import (
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
+var productAnswerColumns = []string{
+	"id", "product", "model", "decisions", "status", "pinned", "os_family", "os_name", "os_version",
+}
+
 func TestHostProductsBatch(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewIdentityRepository(database)
@@ -24,9 +28,9 @@ func TestHostProductsBatch(t *testing.T) {
 	ids := []uuid.UUID{uuid.New(), uuid.New()}
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").WithArgs(pq.Array(ids)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}).
-			AddRow(ids[0], "devialet", nil, nil, ProductConfirmed).
-			AddRow(ids[1], nil, nil, nil, ProductNone))
+		WillReturnRows(sqlmock.NewRows(productAnswerColumns).
+			AddRow(ids[0], "devialet", nil, nil, ProductConfirmed, false, "", "", "").
+			AddRow(ids[1], nil, nil, nil, ProductNone, false, "", "", ""))
 	mock.ExpectQuery("FROM identity_observations").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery("SELECT host_id,host").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -48,7 +52,7 @@ func TestHostProductsCatalogFailureRollsBack(t *testing.T) {
 	host := uuid.New()
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}))
+		WillReturnRows(sqlmock.NewRows(productAnswerColumns))
 	mock.ExpectQuery("FROM identity_observations").
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}).AddRow(host)).RowsWillBeClosed()
 	mock.ExpectRollback()
@@ -64,7 +68,7 @@ func TestHostProductsQueryFailure(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}))
+		WillReturnRows(sqlmock.NewRows(productAnswerColumns))
 	mock.ExpectQuery("FROM identity_observations").WillReturnError(assert.AnError)
 	mock.ExpectRollback()
 	_, err := NewIdentityRepository(database).HostProducts(t.Context(), []uuid.UUID{uuid.New()})

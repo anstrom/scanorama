@@ -30,9 +30,11 @@ func scanReportsOS(t *testing.T, repo *HostRepository, ip IPAddr, family, name s
 		"open_and_closed_tcp": true, "accuracy": acc,
 	})
 	require.NoError(t, err)
+	snapshot, err := repo.ScanSnapshot(ctx)
+	require.NoError(t, err)
 	now := time.Now()
-	stored, err := repo.UpdateDetectedOS(ctx, ip.String(), EvidenceRead{}, &Host{ID: h.ID,
-		OSFamily: &family, OSName: &name, OSConfidence: &acc, OSDetails: details, OSDetectedAt: &now})
+	stored, err := repo.UpdateDetectedOS(ctx, ip.String(), EvidenceRead{Snapshot: snapshot, ObservedAt: now}, &Host{
+		ID: h.ID, OSFamily: &family, OSName: &name, OSConfidence: &acc, OSDetails: details, OSDetectedAt: &now})
 	require.NoError(t, err)
 	require.True(t, stored)
 }

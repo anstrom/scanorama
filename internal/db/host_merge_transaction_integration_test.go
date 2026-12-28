@@ -66,6 +66,7 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 			SELECT id, mac_address FROM hosts WHERE id = $1`, id)
 		f.exec(`INSERT INTO host_mac_conflicts (host_id, reported_mac) VALUES ($1, '02:00:00:00:00:c1')`, id)
 	}
+	f.detectedOS(source, "Ubuntu")
 	f.exec(`INSERT INTO host_mac_conflicts (host_id, reported_mac) VALUES ($1, '02:00:00:00:00:b1')`, target)
 	f.exec(`INSERT INTO host_snmp_data (host_id) VALUES ($1)`, source)
 	f.exec(`WITH g AS (INSERT INTO host_groups (name) VALUES ('merge') RETURNING id)

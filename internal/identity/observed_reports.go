@@ -2,6 +2,7 @@ package identity
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/productcatalog"
@@ -20,8 +21,8 @@ type ObservedItem struct {
 
 // ObservedReports reads one structured report. Its period is left to the caller. A
 // report about hardware or an OS that maps to no product still replaces what its
-// source said before, so it is included: the OS with its name as the label, and
-// hardware without a target. Software that is not in the catalog has no answer.
+// source said before, so it is included: the OS as OSTarget maps it, and hardware
+// without a target. Software that is not in the catalog has no answer.
 func (c *Catalog) ObservedReports(o *Observation, items []ObservedItem) []Report {
 	observation := *o
 	observation.Evidence = make([]Evidence, 0, len(items))
@@ -31,7 +32,7 @@ func (c *Catalog) ObservedReports(o *Observation, items []ObservedItem) []Report
 	var reports []Report
 	add := func(kind productcatalog.Kind, item *ObservedItem, target Target, release Release) {
 		if kind == productcatalog.OS {
-			release.Family = osfamily.Canonical(item.Family)
+			release.Family, release.Version = osfamily.Canonical(item.Family), strings.TrimSpace(release.Version)
 		}
 		reports = append(reports, Report{
 			ID: o.ID, Kind: kind, Target: target, Release: release, PackageSource: item.PackageSource,
@@ -57,7 +58,7 @@ func (c *Catalog) ObservedReports(o *Observation, items []ObservedItem) []Report
 		case item.Signal == hardwareSignal && !hardware:
 			add(productcatalog.Hardware, item, Target{}, Release{})
 		case item.Signal == osSignal && !system:
-			add(productcatalog.OS, item, Target{Label: item.Name}, Release{Version: item.Version})
+			add(productcatalog.OS, item, c.OSTarget(item.Name), Release{Version: item.Version})
 		}
 	}
 	return reports

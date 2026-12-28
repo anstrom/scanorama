@@ -5,6 +5,7 @@ package db
 import (
 	"net"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,10 +139,29 @@ func TestPrecedence_PinnedOS(t *testing.T) {
 	p.pin(id, &ManualOS{Family: "Linux", Name: "Ubuntu"})
 	assert.Equal(t, []string{"ubuntu accepted"}, p.current(id))
 
-	// The pin keeps the OS columns, but the scoped inventory follows the scan (#2157).
+	// A later detection is kept as evidence and doesn't replace the pin.
 	scanReportsOS(t, p.hosts, ip, "Linux", "Debian")
 	assert.Equal(t, [3]string{"Linux", "Ubuntu", "manual"}, p.os(id))
-	assert.Equal(t, []string{"debian accepted"}, p.current(id))
+	assert.Equal(t, []string{"debian candidate", "ubuntu accepted"}, p.current(id))
+	seen := p.detections(id)
+	require.Len(t, seen, 1)
+	assert.Equal(t, "Debian", seen[0].Name)
+
+	// Neither does a reset of another host.
+	other := p.host("192.0.2.11")
+	p.pin(other, &ManualOS{Family: "Linux", Name: "RouterOS"})
+	p.pin(other, nil)
+	assert.Empty(t, p.current(other))
+	assert.Equal(t, []string{"debian candidate", "ubuntu accepted"}, p.current(id))
+
+	// A reset returns to the detection with its own time.
+	p.pin(id, nil)
+	assert.Equal(t, [3]string{"Linux", "Debian", ""}, p.os(id))
+	report, err := p.identity.Host(p.ctx, id, nil)
+	require.NoError(t, err)
+	require.Len(t, report.Current, 1)
+	assert.Equal(t, "debian", report.Current[0].Product)
+	assert.True(t, seen[0].At.Equal(report.Current[0].ObservedAt))
 }
 
 func TestPrecedence_OSPinWithoutProduct(t *testing.T) {
@@ -150,11 +170,12 @@ func TestPrecedence_OSPinWithoutProduct(t *testing.T) {
 	p.pin(id, &ManualOS{Family: "Linux", Name: "Ubuntu"})
 	p.pin(id, &ManualOS{Family: "Linux", Name: "Rocky Linux 9"})
 	assert.Equal(t, [3]string{"Linux", "Rocky Linux 9", "manual"}, p.os(id))
-	// Neither a name outside the catalog nor a family replaces Ubuntu in the scoped inventory (#2157).
-	afterName := p.current(id)
+	assert.Empty(t, p.current(id), "a name outside the catalog replaces Ubuntu")
 	p.pin(id, &ManualOS{Family: "Linux"})
 	assert.Equal(t, [3]string{"Linux", "", "manual"}, p.os(id))
-	assert.Equal(t, [][]string{{"ubuntu accepted"}, {"ubuntu accepted"}}, [][]string{afterName, p.current(id)})
+	assert.Empty(t, p.current(id), "so does a family")
+	p.pin(id, &ManualOS{Family: "Linux", Name: "Debian"})
+	assert.Equal(t, []string{"debian accepted"}, p.current(id))
 }
 
 func TestPrecedence_DeviceProductAnswer(t *testing.T) {
@@ -197,8 +218,8 @@ func TestPrecedence_ScopedChoiceReplacedAndCleared(t *testing.T) {
 	assert.Equal(t, []string{"apple-iphone-6 candidate"}, p.current(id))
 }
 
-// A fresh claim from another source disputes a scoped choice and a pinned OS. The
-// agreed rule keeps the operator's answer (#2157, #2158).
+// A fresh claim from another source disputes a scoped choice, where the agreed rule
+// keeps the operator's answer (#2158). A pinned OS stays.
 func TestPrecedence_OtherSourceDisputesChoice(t *testing.T) {
 	p := newPrecedence(t)
 	const ip = "192.0.2.10"
@@ -212,7 +233,7 @@ func TestPrecedence_OtherSourceDisputesChoice(t *testing.T) {
 	}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"apple-iphone-13 disputed", "apple-iphone-6 disputed", "debian disputed", "ubuntu disputed",
+		"apple-iphone-13 disputed", "apple-iphone-6 disputed", "debian candidate", "ubuntu accepted",
 	}, p.current(id))
 }
 
@@ -346,9 +367,8 @@ func TestPrecedence_Merge(t *testing.T) {
 			require.NotNil(t, p.saved(target))
 			assert.Equal(t, note, p.saved(target).Reason)
 			// The scoped inventory disputes the newest model and doesn't list the other
-			// one (#2160). It takes the newest OS pin, which can differ from the OS
-			// columns (#2157).
-			assert.Equal(t, []string{"apple-iphone-6 disputed", "ubuntu accepted"}, p.current(target))
+			// one (#2160). Its OS is the pin in the OS columns.
+			assert.Equal(t, []string{"apple-iphone-6 disputed", strings.ToLower(os) + " accepted"}, p.current(target))
 			report, err := p.identity.Host(p.ctx, target, nil)
 			require.NoError(t, err)
 			assert.Len(t, report.Decisions, 2, "both choices are in the history")
