@@ -22,14 +22,13 @@ func TestHostHardware(t *testing.T) {
 	assert.Equal(t, "virtual", list.Hardware)
 	assert.Equal(t, "inferred", list.HardwareSource)
 	assert.Equal(t, "firewall", list.DeviceType)
-	host.OpenPortKeys = nil
 	// Shared MAC hints are detail-only and cannot establish a floating IP.
 	host.VIPHint = "MAC shared with another active IP with a different hostname"
 	host.Ports = []db.PortInfo{{Port: 22, Protocol: "tcp", State: "open"}}
 	detail := h.hostToResponse(host)
 	assert.Equal(t, list.Hardware, detail.Hardware)
 	assert.Equal(t, list.HardwareEvidence, detail.HardwareEvidence)
-	host.Ports[0].State = "closed"
+	host.OpenPortKeys = nil // The port history alone is no evidence.
 	unconfirmed := h.hostToResponse(host)
 	assert.Equal(t, "unknown", unconfirmed.Hardware)
 	require.NotNil(t, unconfirmed.HardwareConfidence)

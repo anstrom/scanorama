@@ -1691,7 +1691,8 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	return response
 }
 
-// Use the same inputs for the aggregate list and the detailed port history.
+// The list and the details use the same inputs. OpenPortKeys are open now, while
+// Ports is the history of the host.
 func populateHardwareFields(r *HostResponse, host *db.Host) {
 	signals := devicetype.HardwareSignals{
 		Vendor: r.Vendor, MAC: r.MACAddress, Hostname: r.Hostname, VIP: host.IsVIP, Vacated: host.IPVacated,
@@ -1703,11 +1704,6 @@ func populateHardwareFields(r *HostResponse, host *db.Host) {
 	}
 	if host.MDNSName != nil {
 		signals.MDNSName = *host.MDNSName
-	}
-	for _, p := range host.Ports {
-		if p.State == db.PortStateOpen {
-			signals.OpenPorts = append(signals.OpenPorts, strconv.Itoa(p.Port)+"/"+p.Protocol)
-		}
 	}
 	r.PlatformHints = devicetype.PlatformHints(signals, host.PlatformCertificates)
 	if host.HardwareOverride != nil {

@@ -421,13 +421,8 @@ func (r *BannerRepository) replaceTLSData(
 	defer rollbackTx(tx)
 
 	// The lock keeps the host at this address until the commit.
-	var held int
-	err = tx.QueryRowContext(ctx, lockEvidenceOwner, ownerArgs(b.HostID, ip, b.Read)...).Scan(&held)
-	if stderrors.Is(err, sql.ErrNoRows) {
-		return TLSHostMoved, nil
-	}
-	if err != nil {
-		return 0, sanitizeDBError("lock host for tls data replacement", err)
+	if _, _, held, err := lockEvidenceOwner(ctx, tx, b.HostID, ip, b.Read); err != nil || !held {
+		return TLSHostMoved, err
 	}
 
 	// Stored times have microseconds.
@@ -435,7 +430,7 @@ func (r *BannerRepository) replaceTLSData(
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM certificates WHERE host_id = $1 AND port = $2
 		 AND (`+endedPeriod("origin", "$4::inet", "address_period($4::inet)")+`
-		 	OR COALESCE((origin).observed_at, scanned_at) < $3)`,
+		OR COALESCE((origin).observed_at, scanned_at) < $3)`,
 		b.HostID, b.Port, grabStarted, ip); err != nil {
 		return 0, sanitizeDBError("delete certificate", err)
 	}

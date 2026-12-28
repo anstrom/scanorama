@@ -19,10 +19,16 @@ const (
 	linkplayCA = "www.linkplay.com"
 )
 
+// originSQL is the origin of what was read from the host in $2 at the time in $5,
+// in the current period of its address.
+const originSQL = `(SELECT ROW(ip_address, mac_address, $5, address_period(ip_address))::evidence_origin
+	FROM hosts WHERE id = $2)`
+
 // listener records the state of a TCP port at a time.
 func (f *retentionFixture) listener(id uuid.UUID, port int, state string, at time.Time) {
 	f.t.Helper()
-	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at) VALUES($1,$2,$3,'tcp',$4,$5)`,
+	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,origin)
+		VALUES($1,$2,$3,'tcp',$4,$5,`+originSQL+`)`,
 		f.job("completed", 0, ""), id, port, state, at)
 }
 

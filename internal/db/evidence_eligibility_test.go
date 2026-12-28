@@ -32,7 +32,7 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 		since := at.Add(-30 * 24 * time.Hour)
 		mock.ExpectBegin()
 		mock.ExpectQuery(`FROM hosts h`).WithArgs(pq.Array(ids)).WillReturnRows(hosts)
-		mock.ExpectQuery(`FROM port_scans`).WithArgs(pq.Array(ids), since, at).
+		mock.ExpectQuery(`FROM current_ports`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 		mock.ExpectQuery(`FROM port_banners`).WithArgs(pq.Array(ids), since, at, maxBannerChars, maxTitleChars).
 			WillReturnRows(banners)
@@ -62,7 +62,7 @@ func expectSignalsOf(mock sqlmock.Sqlmock, ids []uuid.UUID) {
 		hosts.AddRow(id, "", "", "", 0, "", "", "", "printer", "manual", "", "", "", "", "", "")
 	}
 	mock.ExpectQuery(`FROM hosts h`).WillReturnRows(hosts)
-	mock.ExpectQuery(`FROM port_scans`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
+	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery(`FROM identity_observations`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 }
@@ -137,8 +137,9 @@ func TestHostEvidence_Errors(t *testing.T) {
 	}
 }
 
-// The classifier takes one banner and one title of a port with two reads.
-func TestHostSignals_AddReads(t *testing.T) {
+// The classifier takes one banner and one title of a port with two reads. They may
+// be from different reads, since its rules score each on its own.
+func TestHostSignals_BannerAndTitleOfTwoReads(t *testing.T) {
 	now := time.Now()
 	read := func(source, transport string, port int, age time.Duration, banner, title string) PortRead {
 		return PortRead{

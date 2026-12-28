@@ -16,9 +16,9 @@ type MDNSInfo struct {
 	// Conflict holds two hardware models the host reported that contradict each
 	// other. Model is empty then.
 	Conflict [2]string
-	// Snapshot is the ownership boundary before this batch of lookups.
-	Snapshot string
-	// ObservedAt is when the lookup began. Without it the model is not evidence.
+	// Snapshot is the ownership boundary before this batch of lookups, and
+	// ObservedAt when the lookup began. Without both the model is not evidence.
+	Snapshot   string
 	ObservedAt time.Time
 }
 
@@ -59,21 +59,21 @@ func (r *HostRepository) UpdateMDNSInfo(
 	}
 	// One statement locks the owner, appends host-scoped evidence and updates
 	// the display cache atomically. No device MAC is proven by a TXT record.
-	result, err := r.db.ExecContext(ctx, `WITH held AS (
-		SELECT owner, period FROM evidence_owner($2, NULLIF($6,'')::pg_snapshot, $1, NULL)
-	), observed AS (
+	result, err := r.db.ExecContext(ctx, withEvidence+`, observed AS (
 		INSERT INTO identity_observations
 			(host_id,address,observed_at,state,source,evidence,observed_mac,probe_state,period)
-		SELECT id,ip_address,$7::timestamptz,'collected','`+mdnsDeviceSource+`',claim,mac_address,0,held.period
-		FROM hosts JOIN held ON held.owner = hosts.id CROSS JOIN jsonb_array_elements($8::jsonb) claim
-		WHERE $7::timestamptz IS NOT NULL AND family(ip_address) = 4
+		SELECT id,(origin).address,(origin).observed_at,'collected','`+mdnsDeviceSource+`',claim,(origin).mac,0,
+			(origin).period
+		FROM held CROSS JOIN jsonb_array_elements($9::jsonb) claim
+		WHERE family((origin).address) = 4
 	)
 	UPDATE hosts SET
-		mdns_name = COALESCE(NULLIF($3, ''), mdns_name),
-		mdns_model = CASE WHEN jsonb_array_length($8::jsonb) > 1 THEN NULL
-			ELSE COALESCE(NULLIF($4, ''), mdns_model) END,
-		mdns_osxvers = COALESCE(NULLIF($5, ''), mdns_osxvers)
-		WHERE id = (SELECT owner FROM held)`, hostID, ip.String(), info.Name, info.Model, info.OSXVersion,
-		info.Snapshot, observationTime(info.ObservedAt, time.Now()), string(facts))
+		mdns_name = COALESCE(NULLIF($6, ''), mdns_name),
+		mdns_model = CASE WHEN jsonb_array_length($9::jsonb) > 1 THEN NULL
+			ELSE COALESCE(NULLIF($7, ''), mdns_model) END,
+		mdns_osxvers = COALESCE(NULLIF($8, ''), mdns_osxvers)
+		WHERE id = (SELECT id FROM held)`,
+		evidenceArgs(hostID, ip.String(), EvidenceRead{Snapshot: info.Snapshot, ObservedAt: info.ObservedAt},
+			time.Now(), info.Name, info.Model, info.OSXVersion, string(facts))...)
 	return anyRows(result, err, "set mDNS info")
 }

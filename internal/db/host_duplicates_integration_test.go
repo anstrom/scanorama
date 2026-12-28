@@ -164,15 +164,21 @@ func (f *duplicateFixture) storeScan(jobID, hostID uuid.UUID, openPorts ...int) 
 	ctx := context.Background()
 	host, err := f.hosts.GetHost(ctx, hostID)
 	require.NoError(f.t, err)
-	if !host.IPVacated {
-		_, err = f.hosts.UpsertForScan(ctx, host.IPAddress, HostStatusUp, "", "", f.scanStart(jobID))
-		require.NoError(f.t, err)
+	if host.IPVacated { // It lost its address since the scan stored it.
+		for _, port := range openPorts {
+			f.exec(`INSERT INTO port_scans (job_id, host_id, port, state) VALUES ($1, $2, $3, 'open')`,
+				jobID, hostID, port)
+		}
+		return
 	}
+	_, err = f.hosts.UpsertForScan(ctx, host.IPAddress, HostStatusUp, "", "", f.scanStart(jobID))
+	require.NoError(f.t, err)
 	ports := make([]*PortScan, 0, len(openPorts))
 	for _, port := range openPorts {
-		ports = append(ports, &PortScan{JobID: jobID, HostID: hostID, Port: port, Protocol: "tcp", State: "open"})
+		ports = append(ports, &PortScan{JobID: jobID, Port: port, Protocol: "tcp", State: "open"})
 	}
-	require.NoError(f.t, NewPortScanRepository(f.database).CreateBatch(ctx, ports))
+	requireHeld(f.t)(NewPortScanRepository(f.database).CreateBatch(
+		ctx, hostID, host.IPAddress.String(), EvidenceRead{}, ports))
 }
 
 // storeTiming stores the time nmap spent on a host, which it does not report
@@ -823,8 +829,8 @@ func TestHostDuplicates_ScanStoredTwice(t *testing.T) {
 	require.NoError(t, err)
 
 	// The same batch again, without the host update a scan makes before it.
-	replay := []*PortScan{{JobID: jobID, HostID: oldHost, Port: 22, Protocol: "tcp", State: "open"}}
-	require.NoError(t, NewPortScanRepository(f.database).CreateBatch(ctx, replay))
+	replay := []*PortScan{{JobID: jobID, Port: 22, Protocol: "tcp", State: "open"}}
+	requireHeld(t)(NewPortScanRepository(f.database).CreateBatch(ctx, oldHost, dupIP1, EvidenceRead{}, replay))
 	replayed, err := f.hosts.GetHost(ctx, oldHost)
 	require.NoError(t, err)
 	require.True(t, replayed.LastSeen.Equal(stored.LastSeen), "a batch of known rows leaves last_seen alone")

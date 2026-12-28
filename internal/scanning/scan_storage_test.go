@@ -51,7 +51,8 @@ func TestRunScanWithContext_StoresServiceTextAfterNmapDeadline(t *testing.T) {
 	require.NoError(t, err)
 
 	var row db.PortScan
-	require.NoError(t, database.GetContext(ctx, &row, `SELECT * FROM port_scans WHERE job_id = $1`, job.ID))
+	require.NoError(t, database.GetContext(ctx, &row,
+		`SELECT service_name, service_version, service_product FROM port_scans WHERE job_id = $1`, job.ID))
 	assert.Equal(t, &name, row.ServiceName)
 	assert.Equal(t, &version, row.ServiceVersion)
 	assert.Equal(t, &product, row.ServiceProduct)

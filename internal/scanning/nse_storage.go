@@ -76,9 +76,7 @@ func storePortNSE(
 	ctx context.Context, bannerRepo *db.BannerRepository, hostID uuid.UUID, h *Host, p *Port,
 ) bool {
 	nse, ip := p.NSE, h.Address
-	// The scan's snapshot was taken before nmap ran, by this server or by the
-	// remote scanner, so a device that came or went since is noticed.
-	read := db.EvidenceRead{Snapshot: h.ownershipSnapshot, MAC: h.MACAddress, ObservedAt: h.readAt}
+	read := h.evidenceRead(h.readAt)
 
 	// Persist http_title, ssh_key_fingerprint, and raw banner into port_banners.
 	if nse.Banner != "" || nse.HTTPTitle != "" || nse.SSHKeyFingerprint != "" {

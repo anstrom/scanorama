@@ -19,16 +19,16 @@ func TestHostRepository_UpdateMDNSInfo(t *testing.T) {
 	ctx, repo := context.Background(), NewHostRepository(db)
 	const update = `UPDATE hosts SET mdns_name = COALESCE.*` +
 		`mdns_model = CASE.*mdns_osxvers = COALESCE.*` +
-		`WHERE id = \(SELECT owner FROM held\)`
-	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "mac.local", "Mac14,2", "23", "",
-		time.UnixMilli(1000).UTC(), sqlmock.AnyArg()).
+		`WHERE id = \(SELECT id FROM held\)`
+	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "1:1:", nil, time.UnixMilli(1000).UTC(),
+		"mac.local", "Mac14,2", "23", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	saved, err := repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Name: "mac.local", Model: "Mac14,2", OSXVersion: "23",
-		ObservedAt: time.UnixMilli(1000)})
+		Snapshot: "1:1:", ObservedAt: time.UnixMilli(1000)})
 	require.NoError(t, err)
 	assert.True(t, saved)
 
-	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "", "iPad13,4", "", "", nil,
+	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", nil, nil, nil, "", "iPad13,4", "",
 		`[[{"Source":"mdns.device.model","ParserRef":"mdns.device.v1","Value":"iPad13,4"}]]`).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	saved, err = repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Model: "iPad13,4"})

@@ -68,8 +68,10 @@ func (a *identityAPI) addPort(t *testing.T, host uuid.UUID, state, product, vers
 	a.exec(t, `INSERT INTO scan_jobs (id, status, created_at, started_at, completed_at)
 		VALUES ($1, 'completed', $2, $2, $2)`, job, at)
 	a.exec(t, `INSERT INTO port_scans
-		(job_id, host_id, port, protocol, state, service_product, service_version, scanned_at)
-		VALUES ($1, $2, 443, 'tcp', $3, NULLIF($4, ''), NULLIF($5, ''), $6)`,
+		(job_id, host_id, port, protocol, state, service_product, service_version, scanned_at, origin)
+		SELECT $1, id, 443, 'tcp', $3, NULLIF($4, ''), NULLIF($5, ''), $6,
+		       ROW(ip_address, mac_address, $6, address_period(ip_address))::evidence_origin
+		FROM hosts WHERE id = $2`,
 		job, host, state, product, version, at)
 }
 

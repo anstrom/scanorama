@@ -57,6 +57,7 @@ func TestPluginObservationClosure(t *testing.T) {
 	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,service_product)
 		SELECT id,$2,$3,'udp','open',started_at,'Synthetic service' FROM scan_jobs WHERE id=$1`,
 		f.job("completed", 4, ""), id, pluginTestPort)
+	f.originOfPorts()
 	first := f.reply(id, ip)
 	first.ObservedAt = first.ObservedAt.Add(-3 * time.Hour)
 	f.storeReply(first, true)
@@ -64,6 +65,7 @@ func TestPluginObservationClosure(t *testing.T) {
 		f.exec(`INSERT INTO port_scans(job_id, host_id, port, protocol, state, scanned_at)
 			SELECT id, $2, $3, $4, $5, started_at FROM scan_jobs WHERE id=$1`,
 			f.job("completed", age, ""), id, pluginTestPort, protocol, state)
+		f.originOfPorts()
 	}
 	port("tcp", "closed", 2)
 	port("udp", "filtered", 2)
@@ -217,6 +219,7 @@ func TestPluginObservationHostAndEndpointIsolation(t *testing.T) {
 	require.Len(t, f.currentReplies(id)[id], 2)
 	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at)
 		VALUES ($1,$2,$3,'udp','closed',clock_timestamp())`, f.job("completed", 0, ""), id, pluginTestPort)
+	f.originOfPorts()
 	current := f.currentReplies(id)[id]
 	require.Len(t, current, 1)
 	assert.Zero(t, current[0].Target.Endpoint.Port())

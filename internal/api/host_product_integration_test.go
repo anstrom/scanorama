@@ -508,8 +508,10 @@ func TestHostPlatformCertificate(t *testing.T) {
 	job := uuid.New()
 	a.exec(t, `INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at)
  VALUES($1,'completed',NOW(),NOW(),NOW())`, job)
-	a.exec(t, `INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at)
- VALUES($1,$2,50000,'tcp','open',NOW())`, job, id)
+	a.exec(t, `INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,origin)
+ SELECT $1,id,50000,'tcp','open',NOW(),
+        ROW(ip_address,mac_address,NOW(),address_period(ip_address))::evidence_origin
+ FROM hosts WHERE id=$2`, job, id)
 	require.Equal(t, []any{map[string]any{"name": "Talos Linux", "evidence": []any{
 		"50000/tcp", "TLS SAN talos", "TLS SAN talos.default",
 	}}}, read())

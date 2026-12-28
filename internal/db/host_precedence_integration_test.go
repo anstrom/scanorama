@@ -102,7 +102,9 @@ func (p *precedence) advertise(id uuid.UUID, ip IPAddr, model string) {
 	p.t.Helper()
 	snapshot, err := p.hosts.MDNSSnapshot(p.ctx)
 	require.NoError(p.t, err)
-	saved, err := p.hosts.UpdateMDNSInfo(p.ctx, id, ip, MDNSInfo{Model: model, Snapshot: snapshot})
+	saved, err := p.hosts.UpdateMDNSInfo(p.ctx, id, ip, MDNSInfo{
+		Model: model, Snapshot: snapshot, ObservedAt: time.Now(),
+	})
 	require.NoError(p.t, err)
 	require.True(p.t, saved)
 }
@@ -288,8 +290,8 @@ func TestPrecedence_HintCannotBeRejected(t *testing.T) {
 	assert.ErrorIs(t, err, ErrInvalidIdentity)
 }
 
-// The model of a printer that a laptop shares hides the model of the laptop (#2156).
-func TestPrecedence_SharedPrinterHidesModel(t *testing.T) {
+// The model of a printer that a laptop shares is not one of the laptop.
+func TestPrecedence_SharedPrinterKeepsModel(t *testing.T) {
 	p := newPrecedence(t)
 	const ip = "192.0.2.10"
 	id := p.host(ip)
@@ -306,7 +308,7 @@ func TestPrecedence_SharedPrinterHidesModel(t *testing.T) {
 		[]MDNSService{{Type: "_ipp._tcp", Port: 631, Model: "HP LaserJet"}})
 	require.NoError(t, err)
 	require.True(t, saved)
-	assert.Empty(t, model())
+	assert.Equal(t, "MacBookPro18,3", model())
 }
 
 func TestPrecedence_Merge(t *testing.T) {
@@ -354,17 +356,15 @@ func TestPrecedence_Merge(t *testing.T) {
 	}
 }
 
-// A merge ends all certificate evidence of the host, also from the address that
-// stays (#2160).
-func TestPrecedence_MergeEndsCertificateEvidence(t *testing.T) {
+// A merge keeps the certificate evidence of the address that stays.
+func TestPrecedence_MergeKeepsCertificateEvidence(t *testing.T) {
 	for _, reverse := range []bool{false, true} {
 		name := map[bool]string{false: "forward", true: "reverse"}[reverse]
 		t.Run(name, func(t *testing.T) {
 			p := newPrecedence(t)
 			printer, duplicate := p.host("192.0.2.10"), p.host("192.0.2.11")
 			p.exec(`UPDATE hosts SET status = 'down', last_seen = now() - interval '2 hours' WHERE id = $1`, duplicate)
-			p.exec(`INSERT INTO certificates (host_id, port, issuer, subject_cn, scanned_at)
-				VALUES ($1, 443, 'HPIABC123', 'HPIABC123', now() - interval '1 hour')`, printer)
+			p.certificate(printer, "192.0.2.10", "HPIABC123", "HPIABC123")
 			issuers := func(id uuid.UUID) []string {
 				page, err := p.identity.HostProducts(p.ctx, []uuid.UUID{id})
 				require.NoError(t, err)
@@ -379,7 +379,7 @@ func TestPrecedence_MergeEndsCertificateEvidence(t *testing.T) {
 			host, err := p.hosts.GetHost(p.ctx, target)
 			require.NoError(t, err)
 			require.Equal(t, "192.0.2.10", host.IPAddress.String())
-			assert.Empty(t, issuers(target))
+			assert.Equal(t, []string{"HPIABC123"}, issuers(target))
 		})
 	}
 }

@@ -41,6 +41,7 @@ func TestStoreFoldedPluginClosure(t *testing.T) {
 		require.NoError(t, nmap.Parse([]byte(doc), &run))
 		result := NewScanResult()
 		convertNmapResults(&run, result)
+		result.ownershipSnapshot = scanSnapshot(t, database)
 		_, err := storeResults(ctx, database, cfg, result, nil)
 		require.NoError(t, err)
 	}

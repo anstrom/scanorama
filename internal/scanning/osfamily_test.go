@@ -133,13 +133,14 @@ func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
 	}})
 	host := convertNmapHost(&h)
 	require.NotNil(t, host)
+	host.answeredAt = time.Now()
 	family, version := "Windows", "10"
 	row := &db.Host{ID: uuid.New(), OSFamily: &family, OSVersion: &version}
 
 	// Empty strings clear the old guess.
 	anyArg := sqlmock.AnyArg()
-	mock.ExpectExec(`UPDATE hosts SET .*ELSE NULLIF\(\$2, ''\) END.*ELSE NULLIF\(\$4, ''\) END`).
-		WithArgs(row.ID, "", name, "", nil, "nmap", anyArg, anyArg).
+	mock.ExpectExec(`UPDATE hosts SET .*ELSE NULLIF\(\$6, ''\) END.*ELSE NULLIF\(\$8, ''\) END`).
+		WithArgs(row.ID, host.Address, nil, nil, nil, "", name, "", nil, "nmap", anyArg, anyArg).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
@@ -156,11 +157,11 @@ func TestPersistOSData_LeavesMACAndVendorOut(t *testing.T) {
 	require.NoError(t, err)
 	vendor := "Proxmox Server Solutions GmbH"
 	row := &db.Host{ID: uuid.New(), MACAddress: &db.MACAddr{HardwareAddr: mac}, Vendor: &vendor}
-	host := &Host{Address: "192.168.0.115", OSName: "Linux 6.1", OSFamily: "linux"}
+	host := &Host{Address: "192.168.0.115", OSName: "Linux 6.1", OSFamily: "linux", answeredAt: time.Now()}
 
 	anyArg := sqlmock.AnyArg()
 	mock.ExpectExec(`UPDATE hosts SET os_family`).
-		WithArgs(row.ID, "linux", "Linux 6.1", "", nil, nil, anyArg, anyArg).
+		WithArgs(row.ID, host.Address, nil, nil, nil, "linux", "Linux 6.1", "", nil, nil, anyArg, anyArg).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
@@ -273,16 +274,19 @@ func TestApplyOSData_DetectionTime(t *testing.T) {
 	end := time.Now().Add(-time.Hour).Truncate(time.Second)
 	h := makeNmapHost("192.0.2.115", nil, []nmap.OSMatch{{Name: "Linux 6.1", Accuracy: 95}})
 	h.EndTime = nmap.Timestamp(end)
-	dbHost := &db.Host{}
-	applyOSData(dbHost, convertNmapHost(&h))
-	assert.Equal(t, &end, dbHost.OSDetectedAt)
-
-	for name, unreported := range map[string]time.Time{"no endtime": {}, "endtime 0": time.Unix(0, 0)} {
-		h.EndTime = nmap.Timestamp(unreported)
-		before := time.Now()
-		applyOSData(dbHost, convertNmapHost(&h))
+	started := end.Add(-time.Minute)
+	for name, tc := range map[string]struct{ reported, want time.Time }{
+		"endtime":    {end, end},
+		"no endtime": {time.Time{}, started},
+		"endtime 0":  {time.Unix(0, 0), started},
+	} {
+		h.EndTime = nmap.Timestamp(tc.reported)
+		hosts := []Host{*convertNmapHost(&h)}
+		markAnswerTimes(hosts, started, time.Now())
+		dbHost := &db.Host{}
+		applyOSData(dbHost, &hosts[0])
 		require.NotNil(t, dbHost.OSDetectedAt, name)
-		assert.WithinRange(t, *dbHost.OSDetectedAt, before, time.Now(), name)
+		assert.True(t, tc.want.Equal(*dbHost.OSDetectedAt), name)
 	}
 }
 

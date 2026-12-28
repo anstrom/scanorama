@@ -220,6 +220,7 @@ func TestStoreHostResults_LateReportClosesPortsAtItsTime(t *testing.T) {
 	jobID := uuid.New()
 	createScanJobForTest(t, ctx, database, jobID, ip+"/32")
 	report := []Host{{Address: ip, Status: "up", observedAt: scanned, startedAt: scanned.Add(-time.Minute),
+		ownershipSnapshot: before.ownershipSnapshot,
 		Ports: []Port{
 			{Number: 443, Protocol: "tcp", State: portStateClosed},
 			{Number: 8443, Protocol: "tcp", State: portStateClosed},

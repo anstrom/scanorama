@@ -469,7 +469,8 @@ type Host struct {
 	HardwareOverride *string `db:"hardware_override" json:"-"`
 	// SharedMAC indicates another active, non-VIP host uses the same network interface.
 	SharedMAC bool `db:"-" json:"-"`
-	// OpenPortKeys holds the latest open port/protocol pairs on list rows.
+	// OpenPortKeys holds the port/protocol pairs that are open now (current_ports in
+	// migration 102), for what is inferred from them. Ports is the history.
 	OpenPortKeys []string `db:"-" json:"-"`
 	// DeviceType is the kind of device (see internal/devicetype). NULL means
 	// the host has not been classified yet.
@@ -576,13 +577,6 @@ type PortScan struct {
 	Banner         *string   `db:"banner" json:"banner,omitempty"`
 	ScannedAt      time.Time `db:"scanned_at" json:"scanned_at"`
 	ScanDurationMs *int      `db:"scan_duration_ms" json:"scan_duration_ms,omitempty"`
-	// ObservedAt is when the scan saw the port in this state; nil when unknown.
-	// ScannedAt is when the result was stored.
-	ObservedAt *time.Time `db:"observed_at" json:"-"`
-	// Snapshot is what the database had committed when the scan started (see
-	// HostRepository.ScanSnapshot), "" when unknown. It proves in which period of
-	// the address the port was read, and is not stored.
-	Snapshot string `db:"-" json:"-"`
 }
 
 // Service represents detailed service detection.

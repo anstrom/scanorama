@@ -1,0 +1,107 @@
+//go:build integration
+
+package scanning
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// webReport is a report of one host, whose <nmaprun> has the given attributes.
+func webReport(ip, run, ports string) []byte {
+	return []byte(fmt.Sprintf(`<nmaprun scanner="nmap" %s><host><status state="up" reason="arp-response"/>
+<address addr="%s" addrtype="ipv4"/><ports>%s</ports></host>
+<runstats><finished elapsed="5"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>`, run, ip, ports))
+}
+
+// importReport stores a report as one of a scan that began now.
+func importReport(t *testing.T, database *db.DB, ip string, report []byte) {
+	t.Helper()
+	config := remoteScanConfig()
+	config.Targets = []string{ip}
+	imported, err := PrepareImport(t.Context(), database, config, report, scanSnapshot(t, database))
+	require.NoError(t, err)
+	followUp, err := imported.store(t.Context())
+	require.NoError(t, err)
+	followUp()
+}
+
+func hostAt(t *testing.T, database *db.DB, ip string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	require.NoError(t, database.GetContext(t.Context(), &id,
+		`SELECT id FROM hosts WHERE ip_address = $1::inet AND NOT ip_vacated`, ip))
+	return id
+}
+
+func evidenceOf(t *testing.T, database *db.DB, id uuid.UUID) *db.HostEvidence {
+	t.Helper()
+	all, err := db.NewHostRepository(database).HostEvidence(t.Context(), []uuid.UUID{id}, time.Now())
+	require.NoError(t, err)
+	require.Contains(t, all, id)
+	return all[id]
+}
+
+// nmap can report a port as filtered, and in a later scan only as part of a closed
+// range. That closes the port for what was read from it before (#2156).
+func TestSummarizedClosureAfterAFilteredResult(t *testing.T) {
+	database := setupTestDB(t)
+	const ip = "192.0.2.80"
+	start := time.Now().Add(-time.Hour)
+	report := func(ports string) {
+		t.Helper()
+		start = start.Add(time.Minute)
+		importReport(t, database, ip, webReport(ip, fmt.Sprintf(`start="%d"`, start.Unix()), ports))
+	}
+	port := func(number int, state, title string) string {
+		return fmt.Sprintf(`<port protocol="tcp" portid="%d"><state state=%q reason="x"/>%s</port>`,
+			number, state, title)
+	}
+	const title = `<script id="http-title" output="Printer"/>`
+	report(port(80, "open", title) + port(8080, "open", title) + port(9100, "open", ""))
+	id := hostAt(t, database, ip)
+	require.Len(t, evidenceOf(t, database, id).Reads, 2)
+	report(port(80, "filtered", "") + port(8080, "filtered", "") + port(9100, "filtered", ""))
+	require.Len(t, evidenceOf(t, database, id).Reads, 2, "a filtered port is not closed")
+	report(`<extraports state="closed" count="65534"><extrareasons reason="reset" count="65534" proto="tcp"
+ports="1-8079,8081-65535"/></extraports>`)
+	evidence := evidenceOf(t, database, id)
+	require.Len(t, evidence.Reads, 1)
+	assert.Equal(t, 8080, evidence.Reads[0].Port, "not in the closed range")
+	closed := make([]string, 0, len(evidence.ClosedPorts))
+	for _, p := range evidence.ClosedPorts {
+		closed = append(closed, fmt.Sprint(p.Number))
+	}
+	assert.Equal(t, "80 9100", strings.Join(closed, " "))
+}
+
+// The results of a scan are those of the device that answered it (#2156).
+func TestStoreHostResults_AnotherDeviceAnswered(t *testing.T) {
+	database := setupTestDB(t)
+	const ip = "192.0.2.81"
+	id, host := scriptHost(t, database, ip, time.Now(), Port{Number: 80, Protocol: "tcp", State: "open"})
+	_, err := database.ExecContext(t.Context(),
+		`UPDATE hosts SET mac_address = '02:00:00:00:00:0a' WHERE id = $1`, id)
+	require.NoError(t, err)
+	host.ownershipSnapshot = scanSnapshot(t, database)
+	host.MACAddress = "02:00:00:00:00:0b"
+	host.OSName, host.OSFamily = "Linux 6.1", "Linux"
+	jobID := uuid.New()
+	createScanJobForTest(t, t.Context(), database, jobID, ip+"/32")
+	hosts := []Host{*host}
+	markAnswerTimes(hosts, time.Now().Add(-time.Second), time.Now())
+	stored, observations, err := storeHostResults(t.Context(), database, jobID, hosts)
+	require.NoError(t, err)
+	assert.Empty(t, stored, "not followed up")
+	assert.Empty(t, observations)
+	assert.Empty(t, evidenceOf(t, database, id).OpenPorts)
+	assert.Empty(t, evidenceOf(t, database, id).OSName)
+}

@@ -1484,8 +1484,6 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 			ServiceVersion: portServiceText(port.Version, portServiceDetailLimit),
 			ServiceProduct: portServiceText(port.ServiceInfo, portServiceDetailLimit),
 			ScanDurationMs: host.ScanDurationMs,
-			ObservedAt:     host.portsObservedAt(),
-			Snapshot:       host.ownershipSnapshot,
 		}
 
 		portScans = append(portScans, portScan)
@@ -1521,89 +1519,70 @@ func portServiceText(value string, limit int) *string {
 	return &value
 }
 
-// foldedPortScans updates previously open ports and records closures of
-// plugin endpoints without expanding a scan's entire summarized range.
+// foldedPortScans records what nmap summarized, instead of listing it, for the
+// ports that it says something new about: any change of a port that was last seen
+// open, and the closure of one that has other evidence. The rest of a summarized
+// range is not expanded. So a closure is not recorded for a port whose first banner
+// is still being read. The next scan does it, since the port is known by then.
 func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UUID,
 	host *Host) ([]*db.PortScan, error) {
 	if len(host.folded) == 0 {
 		return nil, nil
 	}
-	repo := db.NewPortScanRepository(database)
-	open, err := repo.OpenPorts(ctx, hostID)
+	known, err := db.NewPortScanRepository(database).KnownPorts(ctx, hostID)
 	if err != nil {
 		return nil, err
 	}
-	// Explicit results take precedence, and a port can be both open and
-	// observed by one or more plugins. Store only one row per endpoint.
-	seen := make(map[db.OpenPort]bool, len(host.Ports))
+	// The first reply of a plugin could still be in flight.
+	for _, port := range host.pluginPorts {
+		known = append(known, db.KnownPort{Port: int(port), Protocol: scanTypeUDP})
+	}
+	// Explicit results take precedence. Store only one row per endpoint.
+	type endpoint struct {
+		port     int
+		protocol string
+	}
+	seen := make(map[endpoint]bool, len(host.Ports))
 	for _, p := range host.Ports {
-		seen[db.OpenPort{Port: int(p.Number), Protocol: p.Protocol}] = true
+		seen[endpoint{int(p.Number), p.Protocol}] = true
 	}
 	var scans []*db.PortScan
-	record := func(port db.OpenPort, closedOnly bool) {
-		if seen[port] {
-			return
+	for _, port := range known {
+		if seen[endpoint{port.Port, port.Protocol}] {
+			continue
 		}
-		seen[port] = true
+		seen[endpoint{port.Port, port.Protocol}] = true
 		state, found := foldedState(host.folded, port.Protocol, port.Port)
-		if !found || state == portStateOpen || state == portStateUnknown || (closedOnly && state != portStateClosed) {
-			return
+		if !found || state == portStateOpen || state == portStateUnknown || (!port.Open && state != portStateClosed) {
+			continue
 		}
 		scans = append(scans, &db.PortScan{
 			ID: uuid.New(), JobID: jobID, HostID: hostID, Port: port.Port, Protocol: port.Protocol,
-			State: state, ScanDurationMs: host.ScanDurationMs, ObservedAt: host.portsObservedAt(),
-			Snapshot: host.ownershipSnapshot,
+			State: state, ScanDurationMs: host.ScanDurationMs,
 		})
 	}
-	for _, port := range open {
-		record(port, false)
-	}
-	udpPorts, err := foldedPluginPorts(ctx, repo, hostID, host)
-	if err != nil {
-		return nil, err
-	}
-	for _, port := range udpPorts {
-		record(db.OpenPort{Port: port, Protocol: scanTypeUDP}, true)
-	}
 	return scans, nil
-}
-
-// Include plugins whose first reply could still be in flight, and stored
-// observations from plugins no longer registered. A filtered result alone
-// cannot invalidate a reply.
-func foldedPluginPorts(ctx context.Context, repo *db.PortScanRepository, hostID uuid.UUID, host *Host) ([]int, error) {
-	for _, f := range host.folded {
-		if f.Protocol != scanTypeUDP || f.State != portStateClosed {
-			continue
-		}
-		ports, err := repo.CollectedUDPPorts(ctx, hostID)
-		if err != nil {
-			return nil, err
-		}
-		for _, port := range host.pluginPorts {
-			ports = append(ports, int(port))
-		}
-		return ports, nil
-	}
-	return nil, nil
 }
 
 // persistOSData stores the OS a scan detected on the host it read as dbHost.
 //
 // dbHost only says which host that is. Its values are as UpsertForScan read
 // them and may have changed since, so none of them is written back. An OS that
-// a scan detected later stays.
+// a scan detected later stays, and so does any when the time of the scan is unknown.
 func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.Host, host *Host) {
+	if host.answeredAt.IsZero() {
+		return
+	}
 	detected := &db.Host{ID: dbHost.ID}
 	applyOSData(detected, host)
-	stored, err := hostRepo.UpdateDetectedOS(ctx, detected)
+	stored, err := hostRepo.UpdateDetectedOS(ctx, host.Address, host.evidenceRead(host.answeredAt), detected)
 	if err != nil {
 		logging.Warn("Failed to update OS detection data for host",
 			"address", host.Address, "error", err)
 		return
 	}
 	if !stored {
-		logging.Debug("Not storing detected OS: a later detection is stored or the host is gone",
+		logging.Debug("Not storing detected OS: a later detection is stored or the address changed hands",
 			"address", host.Address, "id", dbHost.ID.String())
 	}
 }
@@ -1618,15 +1597,7 @@ func applyOSData(dbHost *db.Host, host *Host) {
 		dbHost.OSFamily = &host.OSFamily
 		dbHost.OSName = &host.OSName
 		dbHost.OSVersion = &host.OSVersion
-		detectedAt := host.observedAt
-		if host.remote {
-			// The scanner's clock, bounded to the run (answerTime).
-			detectedAt = host.answeredAt
-		}
-		if detectedAt.IsZero() {
-			detectedAt = time.Now()
-		}
-		dbHost.OSDetectedAt = &detectedAt
+		dbHost.OSDetectedAt = &host.answeredAt
 	}
 	if host.OSAccuracy > 0 {
 		dbHost.OSConfidence = &host.OSAccuracy
@@ -1649,13 +1620,11 @@ func markAnswerTimes(hosts []Host, started, now time.Time) {
 	}
 }
 
-// portsObservedAt is when the scan had the state of the host's ports, or nil when
-// that is unknown. A report can be stored long after.
-func (h *Host) portsObservedAt() *time.Time {
-	if h.answeredAt.IsZero() {
-		return nil
-	}
-	return &h.answeredAt
+// evidenceRead is what the scan had from the host at a time. The snapshot was taken
+// before nmap ran, by this server or by the remote scanner, so a device that came
+// or went since is noticed.
+func (h *Host) evidenceRead(at time.Time) db.EvidenceRead {
+	return db.EvidenceRead{Snapshot: h.ownershipSnapshot, MAC: h.MACAddress, ObservedAt: at}
 }
 
 // answerTime is the time at which a scan is known to have had a host's answer:
@@ -1715,10 +1684,17 @@ func storeHostResults(
 		host := &hosts[i]
 		dbHost, portScans, hostErr := processHostForScan(ctx, database, hostRepo, host, jobID)
 		if dbHost != nil {
-			if err := portRepo.CreateBatch(ctx, portScans); err != nil {
+			read := host.evidenceRead(host.answeredAt)
+			held, err := portRepo.CreateBatch(ctx, dbHost.ID, host.Address, read, portScans)
+			switch {
+			case err != nil:
 				hostErr = stderrors.Join(hostErr, fmt.Errorf("failed to store port scan results for host %s: %w",
 					host.Address, err))
-			} else {
+			case !held:
+				logging.Warn("Dropping scan results: the address changed hands or another device answered",
+					"address", host.Address, "host_id", dbHost.ID)
+				dbHost = nil
+			default:
 				storedHosts = append(storedHosts, dbHost)
 				observations = append(observations, *host)
 				recordPortScan(ctx, hostRepo, dbHost.ID, host)

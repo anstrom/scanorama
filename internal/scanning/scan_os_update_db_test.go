@@ -27,6 +27,7 @@ func osScanResult(t *testing.T, ip, family, name string, end time.Time) *Host {
 	h.StartTime, h.EndTime = nmap.Timestamp(end.Add(-time.Minute)), nmap.Timestamp(end)
 	host := convertNmapHost(&h)
 	require.NotNil(t, host)
+	host.answeredAt = end
 	return host
 }
 
@@ -193,7 +194,6 @@ func TestPersistOSData_HostChangedSinceUpsert(t *testing.T) {
 		assert.Nil(t, holder.OSName)
 		scanned, err := hostRepo.GetHost(ctx, read.ID)
 		require.NoError(t, err)
-		require.NotNil(t, scanned.OSName)
-		assert.Equal(t, "Linux 6.1", *scanned.OSName)
+		assert.Nil(t, scanned.OSName, "nothing tells which of the two was scanned")
 	})
 }

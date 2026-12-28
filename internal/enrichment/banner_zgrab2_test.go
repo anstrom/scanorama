@@ -983,7 +983,8 @@ func TestGrabOne_FailedReplacementStoresNoBanner(t *testing.T) {
 			g := NewBannerGrabber(db.NewBannerRepository(database), slog.New(slog.NewTextHandler(&logs, nil)), "")
 			expectGrabStart(mock, true, true)
 			mock.ExpectBegin()
-			mock.ExpectQuery("FROM evidence_owner").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(1))
+			mock.ExpectQuery("FROM evidence_owner").WillReturnRows(
+				sqlmock.NewRows([]string{"owner", "origin"}).AddRow(uuid.New(), nil))
 			tc.fail(mock)
 			mock.ExpectRollback()
 

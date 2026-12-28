@@ -36,6 +36,9 @@ type IdentityChange struct {
 	Import   *identity.Observation
 }
 
+// observes reports whether the change adds an observation.
+func (c *IdentityChange) observes() bool { return c != nil && c.Decision == nil }
+
 type IdentityReport struct {
 	History   []identity.Record   `json:"history"`
 	Decisions []identity.Decision `json:"decisions"`
@@ -57,7 +60,13 @@ func (r *IdentityRepository) Host(ctx context.Context, id uuid.UUID, change *Ide
 	defer func() { _ = tx.Rollback() }()
 	var address string
 	var vacated bool
-	err = tx.QueryRowContext(ctx, "SELECT host(ip_address), ip_vacated FROM hosts WHERE id=$1 FOR NO KEY UPDATE", id).
+	// An observation needs the stronger lock of evidenceOwner. Taking it here
+	// avoids a deadlock between the two.
+	lock := " FOR NO KEY UPDATE"
+	if change.observes() {
+		lock = " FOR UPDATE"
+	}
+	err = tx.QueryRowContext(ctx, "SELECT host(ip_address), ip_vacated FROM hosts WHERE id=$1"+lock, id).
 		Scan(&address, &vacated)
 	if err != nil {
 		return nil, err
@@ -77,7 +86,7 @@ func (r *IdentityRepository) Host(ctx context.Context, id uuid.UUID, change *Ide
 	// appear to be in the future when we read it back.
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	var manualID string
-	if change != nil && change.Decision == nil {
+	if change.observes() {
 		if vacated {
 			return nil, ErrInvalidIdentity
 		}
@@ -242,11 +251,21 @@ func (c *IdentityChange) observe(ctx context.Context, tx *sql.Tx, id uuid.UUID,
 	if err != nil {
 		return "", err
 	}
+	// It has no snapshot: only its time can tell the period of the address. One that
+	// cannot be told, or is not the host's, stays in the history without a period.
 	var observation string
-	err = tx.QueryRowContext(ctx, `INSERT INTO identity_observations
- (host_id,address,observed_at,port,transport,virtual_host,state,source,evidence)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, id, address, o.ObservedAt,
+	err = tx.QueryRowContext(ctx, `WITH held AS (
+  SELECT (origin).period FROM evidence_owner($2,NULL,$3,$1,NULL)
+ ) INSERT INTO identity_observations
+ (host_id,address,observed_at,port,transport,virtual_host,state,source,evidence,period)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,(SELECT period FROM held)) RETURNING id`, id, address, o.ObservedAt,
 		o.Subject.Port, o.Subject.Transport, o.Subject.VirtualHost, o.State, o.Source, string(b)).Scan(&observation)
+	if err != nil || o.Subject.Port == 0 || o.Subject.VirtualHost != "" {
+		return observation, err
+	}
+	_, err = tx.ExecContext(ctx, `SELECT record_port_state(
+ ROW(address,NULL,observed_at,period)::evidence_origin, port, transport, state, NULL, id)
+ FROM identity_observations WHERE id=$1 AND period IS NOT NULL`, observation)
 	return observation, err
 }
 
