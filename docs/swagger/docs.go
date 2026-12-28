@@ -2178,6 +2178,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/discovery/mdns": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Save advertised services for known, unambiguous hosts. Exclusions apply. Missing hosts are unchanged.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Discovery"
+                ],
+                "summary": "Import local mDNS service observations",
+                "operationId": "importMDNS",
+                "parameters": [
+                    {
+                        "description": "Service observations with the pre-browse scan snapshot",
+                        "name": "report",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/discovery.MDNSReport"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/discovery.MDNSResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/discovery/{discoveryId}": {
             "get": {
                 "security": [
@@ -14421,6 +14491,69 @@ const docTemplate = `{
                 }
             }
         },
+        "discovery.MDNSEndpoint": {
+            "type": "object",
+            "required": [
+                "address",
+                "port",
+                "type"
+            ],
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "discovery.MDNSReport": {
+            "type": "object",
+            "required": [
+                "network",
+                "observed_at",
+                "services",
+                "snapshot"
+            ],
+            "properties": {
+                "network": {
+                    "type": "string"
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "services": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/discovery.MDNSEndpoint"
+                    }
+                },
+                "snapshot": {
+                    "type": "string"
+                }
+            }
+        },
+        "discovery.MDNSResult": {
+            "type": "object",
+            "required": [
+                "saved",
+                "skipped"
+            ],
+            "properties": {
+                "saved": {
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.ActivityEvent": {
             "type": "object",
             "properties": {
@@ -15316,6 +15449,24 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.HostMDNSService": {
+            "type": "object",
+            "required": [
+                "port",
+                "type"
+            ],
+            "properties": {
+                "model": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.HostMissingCounts": {
             "type": "object",
             "properties": {
@@ -15722,6 +15873,12 @@ const docTemplate = `{
                 },
                 "mdns_osxvers": {
                     "type": "string"
+                },
+                "mdns_services": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.HostMDNSService"
+                    }
                 },
                 "name_candidates": {
                     "description": "NameCandidates is every automatic name candidate (usable or not) observed\nfor this host. Always present — make([]..., 0) rather than nil so it\nserializes as [] not null. Empty on list responses (computed only on\nGET /hosts/{id} where the related tables are joined).",

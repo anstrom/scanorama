@@ -58,6 +58,7 @@ import { VIPSection } from "./vip-section";
 import { ScheduledExclusionSection } from "./scheduled-exclusion-section";
 import { AutomaticScanningSection } from "./automatic-scanning-section";
 import { HostNotesSection } from "./host-notes-section";
+import { MDNSServices } from "./mdns-services";
 import { MetaRow } from "./meta-row";
 import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
@@ -573,6 +574,7 @@ export function HostDetailPanel({
                   }
                 />
                 {h.mdns_model && <MetaRow label="Model" value={h.mdns_model} />}
+                <MDNSServices host={h} />
                 {(h.dns_zone_records?.length ?? 0) > 0 && (
                   <div className="flex gap-2 text-xs">
                     <span className="text-text-muted w-28 shrink-0">DNS names</span>

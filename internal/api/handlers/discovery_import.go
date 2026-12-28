@@ -150,3 +150,37 @@ func (h *DiscoveryHandler) writeImportError(
 		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to import discovery"))
 	}
 }
+
+// ImportMDNS enriches hosts without changing their reachability.
+// @Summary Import local mDNS service observations
+// @Description Save advertised services for known, unambiguous hosts. Exclusions apply. Missing hosts are unchanged.
+// @Tags Discovery
+// @Accept json
+// @Produce json
+// @Param report body discovery.MDNSReport true "Service observations with the pre-browse scan snapshot"
+// @Success 200 {object} discovery.MDNSResult
+// @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
+// @Failure 409 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Failure 503 {object} ErrorResponse
+// @Security ApiKeyAuth
+// @Router /discovery/mdns [post]
+// @ID importMDNS
+func (h *DiscoveryHandler) ImportMDNS(w http.ResponseWriter, r *http.Request) {
+	var req discovery.MDNSReport
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if h.engine == nil {
+		writeError(w, r, http.StatusServiceUnavailable, discovery.ErrImportUnavailable)
+		return
+	}
+	result, err := h.engine.ImportMDNS(r.Context(), req)
+	if err != nil {
+		h.writeImportError(w, r, &DiscoveryImportRequest{Network: req.Network}, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, result)
+}

@@ -83,16 +83,20 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 
 // Rank whole replies per source and endpoint before checking ownership. A
 // mismatched replacement must never make an older reply current again.
+// DNS-SD can advertise multiple instances of the same service on the same
+// port. Keep all claims from the latest batch together, including conflicts.
 const currentPluginSQL = `
 SELECT latest.* FROM (
-	SELECT DISTINCT ON (o.host_id,o.address,o.source,o.transport,o.port)
+	SELECT rank() OVER (
+		PARTITION BY o.host_id,o.address,o.source,o.transport,o.port,o.virtual_host
+		ORDER BY o.observed_at DESC, CASE WHEN o.source <> 'mdns.service' THEN o.id END DESC
+	) AS freshness,
 		o.id,o.host_id,o.address,o.source,o.network_scope,o.transport,o.port,o.observed_at,
 		o.evidence,o.observed_mac,o.probe_state
 	FROM identity_observations o
 	WHERE o.host_id=ANY($1::uuid[]) AND o.state='collected' AND o.observed_at > $2 AND o.observed_at <= $3
-	ORDER BY o.host_id,o.address,o.source,o.transport,o.port,o.observed_at DESC,o.id DESC
 ) latest JOIN hosts ON hosts.id=latest.host_id AND hosts.ip_address=latest.address
-WHERE NOT hosts.ip_vacated AND (` + noMACConflictSQL + `)
+WHERE latest.freshness=1 AND NOT hosts.ip_vacated AND (` + noMACConflictSQL + `)
 AND (hosts.is_vip OR latest.observed_mac IS NULL OR hosts.mac_address IS NULL
 	OR latest.observed_mac=hosts.mac_address)
 AND NOT EXISTS (SELECT 1 FROM identity_observations retired

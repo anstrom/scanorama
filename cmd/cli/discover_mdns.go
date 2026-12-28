@@ -6,8 +6,10 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/discovery"
 	"github.com/anstrom/scanorama/internal/enrichment/dnssd"
 )
 
@@ -35,17 +37,63 @@ func discoverMDNSLocal(client *APIClient, out io.Writer, opts *discoverOptions) 
 		outln(out, "Entire network excluded. Nothing to browse.")
 		return nil
 	}
-	outf(out, "Browsing mDNS on %s (read only)...\n", target.CIDR)
-	rows, err := opts.Browse(opts.Local.ctx, target.CIDR, skip.Contains)
+	return browseMDNS(client, out, opts, target.CIDR, skip)
+}
+func browseMDNS(client *APIClient, out io.Writer, opts *discoverOptions, cidr string, skip db.ExclusionList) error {
+	var err error
+	report := discovery.MDNSReport{Network: cidr}
+	if !opts.DryRun {
+		client = client.forLocalProbe("the inventory snapshot and mDNS storage")
+		report.Snapshot, err = fetchScanSnapshot(client)
+		if err != nil {
+			return fmt.Errorf("cannot browse without inventory snapshot: %w", err)
+		}
+	}
+	outf(out, "Browsing mDNS on %s...\n", cidr)
+	report.ObservedAt = time.Now().UTC()
+	rows, err := opts.Browse(opts.Local.ctx, cidr, skip.Contains)
 	if err != nil {
 		return err
 	}
+	hosts := printMDNSRows(out, rows)
+	if opts.DryRun || len(rows) == 0 {
+		outln(out, "Inventory unchanged.")
+		return nil
+	}
+	for _, row := range rows {
+		report.Services = append(report.Services, discovery.MDNSEndpoint{
+			Address: row.Address.String(), Type: row.Type, Port: row.Port, Model: row.Model,
+		})
+	}
+	return uploadMDNS(client, out, &report, hosts)
+}
+
+func printMDNSRows(out io.Writer, rows []dnssd.Service) int {
 	hosts := map[netip.Addr]bool{}
 	outf(out, "%-15s  %-25s  %5s  %s\n", "Address", "Service", "Port", "Advertised model")
 	for _, row := range rows {
 		hosts[row.Address] = true
 		outf(out, "%-15s  %-25s  %5d  %s\n", row.Address, row.Type, row.Port, row.Model)
 	}
-	outf(out, "%d service endpoints on %d hosts. Inventory unchanged.\n", len(rows), len(hosts))
+	outf(out, "%d service endpoints on %d hosts.\n", len(rows), len(hosts))
+	return len(hosts)
+}
+
+func uploadMDNS(client *APIClient, out io.Writer, report *discovery.MDNSReport, hosts int) error {
+	resp, err := client.withTimeout(discoveryImportTimeout).Post(discoveryEndpoint+"/mdns", report)
+	if err != nil {
+		return fmt.Errorf("upload mDNS observations: %w", err)
+	}
+	if err := requireFields(resp, "saved", "skipped"); err != nil {
+		return err
+	}
+	var result discovery.MDNSResult
+	if err := decodeBody(resp, &result); err != nil {
+		return resp.unusable("has invalid mDNS counts", err)
+	}
+	if result.Saved < 0 || result.Skipped < 0 || result.Saved != hosts-result.Skipped {
+		return resp.unusable("has inconsistent mDNS host counts", nil)
+	}
+	outf(out, "mDNS import complete. Hosts saved %d, skipped %d.\n", result.Saved, result.Skipped)
 	return nil
 }

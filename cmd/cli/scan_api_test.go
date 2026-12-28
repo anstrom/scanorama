@@ -20,9 +20,10 @@ func newFakeScanAPI(t *testing.T, hosts ...hostRecord) (*fakeProfilesAPI, *APICl
 	api.scanStatuses = []apiScan{{ID: "scan-1", Status: "completed"}}
 	api.overrides["GET /hosts"] = func(w http.ResponseWriter, r *http.Request) {
 		matched := make([]hostRecord, 0)
-		for _, h := range hosts {
+		for i := range hosts {
+			h := &hosts[i]
 			if s := r.URL.Query().Get("status"); s == "" || h.Status == s {
-				matched = append(matched, h)
+				matched = append(matched, *h)
 			}
 		}
 		writeTestJSON(w, http.StatusOK, map[string]any{"data": matched, "pagination": map[string]any{"total_pages": 1}})

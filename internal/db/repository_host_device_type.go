@@ -142,6 +142,11 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 		return sig, "", err
 	}
 	sig.Structured = structuredReplies(observations[hostID])
+	for _, reply := range sig.Structured {
+		if reply.Source == mdnsServiceSource {
+			sig.MDNSServices = append(sig.MDNSServices, reply.Fields["type"])
+		}
+	}
 	return sig, currentSource, nil
 }
 

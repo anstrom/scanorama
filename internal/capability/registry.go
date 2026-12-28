@@ -36,7 +36,16 @@ var standalone = map[string]Output{
 
 const discoveryV1 = "ubiquiti.discovery.v1"
 
+const mdnsServiceV1 = "mdns.service.v1"
+
 var sources = map[string]source{
+	"mdns.service": {
+		fields: map[string]Output{
+			"type":  {ParserRef: mdnsServiceV1},
+			"port":  {ParserRef: mdnsServiceV1},
+			"model": {ParserRef: mdnsServiceV1},
+		},
+	},
 	"mdns.device": {
 		hardware: true,
 		fields: map[string]Output{

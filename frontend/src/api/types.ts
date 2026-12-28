@@ -564,6 +564,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/discovery/mdns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import local mDNS service observations
+         * @description Save advertised services for known, unambiguous hosts. Exclusions apply. Missing hosts are unchanged.
+         */
+        post: operations["importMDNS"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/discovery/{discoveryId}": {
         parameters: {
             query?: never;
@@ -4178,6 +4198,22 @@ export interface components {
             updated_at?: string;
             url?: string;
         };
+        "discovery.MDNSEndpoint": {
+            address: string;
+            model?: string;
+            port: number;
+            type: string;
+        };
+        "discovery.MDNSReport": {
+            network: string;
+            observed_at: string;
+            services: components["schemas"]["discovery.MDNSEndpoint"][];
+            snapshot: string;
+        };
+        "discovery.MDNSResult": {
+            saved: number;
+            skipped: number;
+        };
         "handlers.ActivityEvent": {
             data?: components["schemas"]["handlers.ActivityEventData"];
             request_id?: string;
@@ -4560,6 +4596,11 @@ export interface components {
              */
             with_open_ports?: number;
         };
+        "handlers.HostMDNSService": {
+            model?: string;
+            port: number;
+            type: string;
+        };
         "handlers.HostMissingCounts": {
             /** @description DeviceType counts hosts that are unclassified or of type unknown. */
             device_type?: number;
@@ -4763,6 +4804,7 @@ export interface components {
             mac_source?: "arp" | "arp_router";
             mdns_model?: string;
             mdns_osxvers?: string;
+            mdns_services?: components["schemas"]["handlers.HostMDNSService"][];
             /**
              * @description NameCandidates is every automatic name candidate (usable or not) observed
              *     for this host. Always present — make([]..., 0) rather than nil so it
@@ -8383,6 +8425,76 @@ export interface operations {
                 };
             };
             /** @description Discoveries cannot be imported on this server */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    importMDNS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Service observations with the pre-browse scan snapshot */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["discovery.MDNSReport"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["discovery.MDNSResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

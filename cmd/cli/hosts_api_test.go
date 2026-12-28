@@ -36,7 +36,8 @@ func (f *fakeHostsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/hosts":
 		f.queries = append(f.queries, r.URL.RawQuery)
 		matched := make([]hostRecord, 0)
-		for _, h := range f.hosts {
+		for i := range f.hosts {
+			h := &f.hosts[i]
 			if s := r.URL.Query().Get("status"); s != "" && h.Status != s {
 				continue
 			}
@@ -44,7 +45,7 @@ func (f *fakeHostsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if n := r.URL.Query().Get("network"); n != "" && h.IP != n {
 				continue
 			}
-			matched = append(matched, h)
+			matched = append(matched, *h)
 		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		if page < 1 {
@@ -336,4 +337,17 @@ func TestHostsOSFlag(t *testing.T) {
 		}
 		assert.Contains(t, hostsCmd.Flags().Lookup("os").Usage, strings.ToLower(family))
 	}
+}
+
+func TestDisplayHostMDNS(t *testing.T) {
+	var hosts []hostRecord
+	require.NoError(t, json.Unmarshal([]byte(`[
+ {"ip_address":"192.0.2.5","device_type":"printer","products":[{"kind":"device","name":"Example Printer"}],
+ "mdns_services":[{"type":"_ipp._tcp","port":631,"model":"Example Model"}]},
+ {"ip_address":"192.0.2.6"}]`), &hosts))
+	var out bytes.Buffer
+	displayHostMDNS(&out, hosts)
+	require.Contains(t, out.String(), "Example Printer")
+	require.Contains(t, out.String(), "_ipp._tcp:631  Example Model")
+	require.NotContains(t, out.String(), "192.0.2.6")
 }
