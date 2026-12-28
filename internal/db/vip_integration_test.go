@@ -115,21 +115,14 @@ func TestVIPFailover(t *testing.T) {
 	assert.Equal(t, sighting.IPAddress, host.IPAddress.String())
 }
 
-func TestVIPDeviceAndDHCPMatching(t *testing.T) {
+func TestVIPDHCPMatching(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
 	hosts := NewHostRepository(database)
-	devices := NewDeviceRepository(database)
 	const mac = "00:11:22:33:45:04"
 	id := vipTestHost(t, database, "192.0.2.204", "cluster", mac)
-	device, err := devices.CreateDevice(ctx, CreateDeviceInput{Name: "cluster node"})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = devices.DeleteDevice(ctx, device.ID) })
 	flag := true
-	_, err = hosts.UpdateHost(ctx, id, UpdateHostInput{IsVIP: &flag})
-	require.NoError(t, err)
-	_, err = database.ExecContext(ctx,
-		"INSERT INTO device_known_macs (device_id, mac_address) VALUES ($1, $2)", device.ID, mac)
+	_, err := hosts.UpdateHost(ctx, id, UpdateHostInput{IsVIP: &flag})
 	require.NoError(t, err)
 
 	sighting := &DiscoveredHost{IPAddress: "192.0.2.205", MACAddress: mac,
@@ -141,13 +134,7 @@ func TestVIPDeviceAndDHCPMatching(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx,
 		"SELECT id FROM hosts WHERE ip_address = $1", sighting.IPAddress).Scan(&node))
 	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id = $1", node) })
-	match, err := devices.FindDeviceByMAC(ctx, node)
-	require.NoError(t, err)
-	require.NotNil(t, match)
-	assert.Equal(t, device.ID, match.ID)
-	match, err = devices.FindDeviceByMAC(ctx, id)
-	require.NoError(t, err)
-	assert.Nil(t, match)
+	assert.NotEqual(t, id, node)
 	host, err := hosts.GetHost(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, "192.0.2.204", host.IPAddress.String())

@@ -1258,7 +1258,8 @@ func TestClassifyDiscoveredHosts_SkipsHostsWithoutVendor(t *testing.T) {
 
 func TestClassifyDiscoveredHosts_HostNotFound(t *testing.T) {
 	engine, mock := newEngine(t)
-	mock.ExpectQuery(`SELECT \*\s+FROM hosts`).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`SELECT id, ip_address, .* FROM hosts WHERE ip_address = \$1 AND NOT ip_vacated`).
+		WillReturnError(sql.ErrNoRows)
 
 	engine.classifyDiscoveredHosts(context.Background(), []Result{
 		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},
@@ -1270,7 +1271,7 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 	engine, mock := newEngine(t)
 	id := uuid.New()
 
-	mock.ExpectQuery(`SELECT \*\s+FROM hosts`).
+	mock.ExpectQuery(`SELECT id, ip_address, .* FROM hosts WHERE ip_address = \$1 AND NOT ip_vacated`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
 		WithArgs(id).

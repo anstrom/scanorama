@@ -53,7 +53,7 @@ import (
 //
 // The plan is not the whole merge: the statements that store the merged host also
 // settle some values. See mergeHostSQL for those of the hosts row, among them
-// the device, the ports of the last scan and the latest response time,
+// the ports of the last scan and the latest response time,
 // mergeHostChildTables for rows that collide, mergeHostHistoryAndMACs for the
 // address history, updateMergedAddresses for MAC conflicts and mergeHostIdentity
 // for product evidence and reviews.

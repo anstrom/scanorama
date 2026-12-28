@@ -290,7 +290,7 @@ func TestBuildHostFilters_DeviceType(t *testing.T) {
 // given device type columns.
 func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confidence any) {
 	now := time.Now().UTC()
-	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN devices dv`).
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN latest_host_scan_timing timing`).
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(getHostColumns).AddRow(
 			id, "10.0.0.9", nil, nil, nil,
@@ -303,7 +303,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 			nil, nil, 0,
 			pq.StringArray{},
 			0, nil, nil, // knowledge_score and the last port scan
-			nil, nil, nil, nil, nil,
+			nil, nil, nil, // mDNS name, model, and OS version
 			nil, nil, nil,
 			deviceType, source, confidence, nil, false,
 			nil, "", nil, nil, nil, nil, false,

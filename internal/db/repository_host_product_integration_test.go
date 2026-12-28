@@ -50,11 +50,13 @@ func TestHostProductConfirmationRoundTrip(t *testing.T) {
 	assert.Equal(t, "wiim-pro", got.ProductID)
 	assert.True(t, saved.ConfirmedAt.Equal(got.ConfirmedAt))
 
-	// SELECT * must still scan into Host with the new columns filled.
+	// GetByIP must still read a host with a product confirmation.
 	var address IPAddr
 	require.NoError(t, address.Scan(ip))
-	_, err = repo.GetByIP(ctx, address)
+	byIP, err := repo.GetByIP(ctx, address)
 	require.NoError(t, err)
+	require.NotNil(t, byIP.ProductConfirmationID)
+	assert.Equal(t, saved.ProductID, *byIP.ProductConfirmationID)
 
 	require.NoError(t, repo.ClearHostProductConfirmation(ctx, id))
 	got, err = repo.GetHostProductConfirmation(ctx, id)

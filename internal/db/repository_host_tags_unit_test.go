@@ -434,7 +434,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 	id := uuid.New()
 	now := time.Now().UTC()
 
-	// Main host SELECT — includes the tags, knowledge_score, and device columns.
+	// Main host SELECT — includes the tags, knowledge_score, and mDNS columns.
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(sqlmock.NewRows(getHostColumns).
 			AddRow(
@@ -451,7 +451,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				pq.StringArray{"prod", "web"}, // tags
 				0,                             // knowledge_score
 				nil, nil,                      // last_port_scan_at, last_port_scan_ports
-				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
+				nil, nil, nil, // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				nil, "", // device_type_evidence, vip_hint
@@ -500,7 +500,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				pq.StringArray{},
 				0,        // knowledge_score
 				nil, nil, // last_port_scan_at, last_port_scan_ports
-				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
+				nil, nil, nil, // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				nil, "", // device_type_evidence, vip_hint
@@ -534,11 +534,11 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	now := time.Now().UTC()
 
 	// The listHosts query selects aggregate columns between the standard host
-	// columns and the trailing device/identity columns shared with GetHost.
-	// device_id, mdns_name, mdns_model, mdns_osxvers, device_name, custom_name, hostname_source, notes,
-	// device_type, device_type_source, device_type_confidence, os_source
+	// columns and the trailing identity columns shared with GetHost.
+	// mdns_name, mdns_model, mdns_osxvers, custom_name, hostname_source, notes,
+	// device_type, device_type_source, device_type_confidence, hardware_override, shared_mac
 	// The list query does not select device_type_evidence, vip_hint or mac_source (GetHost only).
-	const trailingCols = 13
+	const trailingCols = 11
 	hostCols := getHostColumns[:len(getHostColumns)-7]
 	hostBaseCols := hostCols[:len(hostCols)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
@@ -569,7 +569,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				sql.NullInt64{Int64: 2, Valid: true}, // open_ports
 				int64(3),                             // total_ports_scanned
 				sql.NullInt64{Int64: 1, Valid: true}, // scan_count
-				nil, nil, nil, nil, nil,              // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
+				nil, nil, nil,                        // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				pq.StringArray{"22/tcp", "53/udp"}, "manual", 41000, 100, true, // os_source, scan_duration_ms

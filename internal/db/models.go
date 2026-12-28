@@ -419,8 +419,7 @@ type Host struct {
 	IPVacated bool `db:"ip_vacated" json:"ip_vacated"`
 	// Tags is the list of user-defined labels assigned to this host.
 	// Populated from the hosts.tags column (TEXT[] array).
-	// pq.StringArray (not []string) is required so sqlx SELECT * auto-mapping
-	// can scan a PostgreSQL TEXT[] value via its sql.Scanner implementation.
+	// pq.StringArray implements sql.Scanner for PostgreSQL TEXT[] values.
 	Tags pq.StringArray `db:"tags" json:"tags,omitempty"`
 	// KnowledgeScore is a 0-100 integer indicating how much is known about this
 	// host. Recomputed by the knowledge service after each enrichment pass.
@@ -439,15 +438,11 @@ type Host struct {
 	ScanCount      int        `db:"-" json:"-"`
 	// Groups the host belongs to. Populated by GetHost (detail view only, not list).
 	Groups []HostGroupSummary `db:"-" json:"groups,omitempty"`
-	// DeviceID is the stable device this host is currently attached to, if any.
-	DeviceID *uuid.UUID `db:"device_id" json:"device_id,omitempty"`
 	// MDNSName is the most recently resolved mDNS .local name for this host/IP.
 	MDNSName *string `db:"mdns_name" json:"mdns_name,omitempty"`
 	// Hardware identifier and optional OS version from mDNS TXT records.
 	MDNSModel      *string `db:"mdns_model" json:"mdns_model,omitempty"`
 	MDNSOSXVersion *string `db:"mdns_osxvers" json:"mdns_osxvers,omitempty"`
-	// DeviceName is the name of the attached device, populated by JOIN in GetHost/ListHosts.
-	DeviceName *string `db:"-" json:"device_name,omitempty"`
 	// DNSZoneNames are the forward names (A, AAAA and CNAME records) synced DNS
 	// zones give the host. Populated by ListHosts only, for display names.
 	DNSZoneNames []HostDNSZoneName `db:"-" json:"-"`
@@ -487,9 +482,8 @@ type Host struct {
 	// DeviceTypeEvidence is the JSON array of devicetype.Evidence behind an
 	// inferred type; NULL for manual and not yet classified hosts.
 	DeviceTypeEvidence JSONB `db:"device_type_evidence" json:"device_type_evidence,omitempty"`
-	// The user's product answer. The fields only let SELECT * scan a hosts
-	// row: read them with GetHostProductConfirmation. They stay out of host
-	// JSON so the annotation is served only with the product match.
+	// GetByIP loads the user's product answer. Keep it out of host JSON so
+	// the annotation is served only with the product match.
 	ProductConfirmationStatus *string    `db:"product_confirmation_status" json:"-"`
 	ProductConfirmationID     *string    `db:"product_confirmation_id" json:"-"`
 	ProductConfirmationModel  *string    `db:"product_confirmation_model" json:"-"`
@@ -497,7 +491,7 @@ type Host struct {
 	ProductConfirmedAt        *time.Time `db:"product_confirmed_at" json:"-"`
 	// When the host last answered a sweep or a scan, and the latest time it was
 	// seen without that (see host_observation.go). Internal to the duplicates
-	// list: the fields let SELECT * scan a hosts row and stay out of host JSON.
+	// list. GetByIP loads these fields but they stay out of host JSON.
 	LastObservedAt       *time.Time `db:"last_observed_at" json:"-"`
 	LastUnobservedSeenAt *time.Time `db:"last_unobserved_seen_at" json:"-"`
 	// When a scan last stored port results for the host, and how many ports
