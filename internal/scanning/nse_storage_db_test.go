@@ -178,3 +178,23 @@ func TestStoreHostNSE_KeepsTheReadTime(t *testing.T) {
 	assert.Equal(t, read, title.UTC())
 	assert.Equal(t, read, cert.UTC())
 }
+
+// Stored certificates have no transport and count as those of the TCP port, which
+// the certificate of a DTLS port is not (#2156).
+func TestStoreHostNSE_CertificateOfUDPPort(t *testing.T) {
+	database := setupTestDB(t)
+	repo := db.NewBannerRepository(database)
+	nse := func(name string) *NSEData { return &NSEData{Banner: name, SSLCert: &NSECertData{SubjectCN: name}} }
+	id, host := scriptHost(t, database, "192.0.2.61", time.Now(),
+		Port{Number: 443, Protocol: "tcp", State: "open", NSE: nse("tls.example.com")},
+		Port{Number: 443, Protocol: "udp", State: "open", NSE: nse("dtls.example.com")},
+		Port{Number: 4433, Protocol: "udp", State: "open", NSE: nse("dtls.example.com")})
+	storeHostNSE(t.Context(), repo, id, host)
+	certs, err := repo.ListCertificates(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, certs, 1)
+	assert.Equal(t, "tls.example.com", *certs[0].SubjectCN)
+	banners, err := repo.ListPortBanners(t.Context(), id)
+	require.NoError(t, err)
+	assert.Len(t, banners, 3, "what can be told apart is stored")
+}

@@ -7,7 +7,9 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +39,7 @@ func parsePortScripts(scripts []nmap.Script) *NSEData {
 			out.Banner = strings.TrimSpace(s.Output)
 		case nseScriptHTTPTitle:
 			out.HTTPTitle = extractHTTPTitle(s)
+			out.titleURL = findElem(s.Elements, "redirect_url")
 		case "ssh-hostkey":
 			out.SSHKeyFingerprint = extractSSHFingerprint(s)
 		case nseScriptSSLCert:
@@ -75,6 +78,44 @@ func extractHTTPTitle(s *nmap.Script) string {
 		return ""
 	}
 	return title
+}
+
+// dropForeignTitles removes the titles of pages that nmap found at another host or
+// port by following a redirect. nmap follows one to any host in the domain of the
+// target's name, and does not report the address it reached.
+func dropForeignTitles(host *Host) {
+	for i := range host.Ports {
+		port := &host.Ports[i]
+		if port.NSE == nil || port.NSE.titleURL == "" || ownURL(port.NSE.titleURL, host.Address, port.Number) {
+			continue
+		}
+		port.NSE.HTTPTitle = ""
+		if port.NSE.isEmpty() {
+			port.NSE = nil
+		}
+	}
+}
+
+// ownURL reports whether a redirect stayed on the scanned address and port. A URL
+// without a host did. A name proves nothing: it can have any address.
+func ownURL(raw, address string, port uint16) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.Host == "" {
+		return true
+	}
+	target := u.Port()
+	switch {
+	case target != "":
+	case strings.EqualFold(u.Scheme, "https"):
+		target = "443"
+	default:
+		target = "80"
+	}
+	reached := net.ParseIP(u.Hostname())
+	return target == strconv.Itoa(int(port)) && reached != nil && reached.Equal(net.ParseIP(address))
 }
 
 // extractSSHFingerprint returns the first key fingerprint line from ssh-hostkey output.

@@ -854,6 +854,7 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 		}
 		host.Ports = append(host.Ports, port)
 	}
+	dropForeignTitles(host)
 
 	// Capture OS detection data from the best match (highest accuracy).
 	// This must run before parseHostScripts so that applySSBOSDiscovery can

@@ -340,3 +340,42 @@ func TestScriptFingerprint(t *testing.T) {
 		})
 	}
 }
+
+// http-title follows redirects to other ports and hosts, whose title says nothing
+// about the scanned port. A name can lead to any address, whoever has it.
+func TestConvertHost_DropsTitlesOfOtherEndpoints(t *testing.T) {
+	for redirect, kept := range map[string]bool{
+		"":                                 true,
+		"/login":                           true,
+		"http://192.0.2.70/login":          true,
+		"http://192.0.2.70:80/login":       true,
+		"http://nas.example.test/":         false,
+		"https://192.0.2.70/":              false,
+		"http://192.0.2.70:5000/":          false,
+		"http://192.0.2.71/":               false,
+		"http://portal.example.test/login": false,
+		"http://[::1":                      false,
+	} {
+		t.Run(redirect, func(t *testing.T) {
+			title := nmap.Script{ID: nseScriptHTTPTitle, Output: "Login"}
+			if redirect != "" {
+				title.Elements = []nmap.Element{{Key: "redirect_url", Value: redirect}}
+			}
+			host := convertNmapHost(&nmap.Host{
+				Status:    nmap.Status{State: "up"},
+				Addresses: []nmap.Address{{Addr: "192.0.2.70", AddrType: "ipv4"}},
+				Hostnames: []nmap.Hostname{{Name: "nas.example.test", Type: "PTR"}},
+				Ports: []nmap.Port{{
+					ID: 80, Protocol: "tcp", State: nmap.State{State: "open"}, Scripts: []nmap.Script{title},
+				}},
+			})
+			require.Len(t, host.Ports, 1)
+			if kept {
+				require.NotNil(t, host.Ports[0].NSE)
+				assert.Equal(t, "Login", host.Ports[0].NSE.HTTPTitle)
+			} else {
+				assert.Nil(t, host.Ports[0].NSE)
+			}
+		})
+	}
+}

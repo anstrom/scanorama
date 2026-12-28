@@ -104,8 +104,9 @@ func storePortNSE(
 		}
 	}
 
-	// Persist ssl-cert data into the certificates table.
-	if nse.SSLCert != nil {
+	// Persist ssl-cert data into the certificates table, which holds TCP ports
+	// only: nmap also reads the certificate of a DTLS port.
+	if nse.SSLCert != nil && p.Protocol == db.ProtocolTCP {
 		cert := nseToDBCert(hostID, int(p.Number), nse.SSLCert)
 		cert.Read = read
 		held, err := bannerRepo.UpsertCertificate(ctx, ip, cert)
