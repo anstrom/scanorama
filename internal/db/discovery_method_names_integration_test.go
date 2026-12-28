@@ -10,12 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestDiscoveryMethodNamesMigration pins migration 042 (#1282): networks may
-// use dns, and rows stored with tcp_connect are rewritten to tcp. The
-// migration has already run on the test database, so the test re-runs it in
-// a transaction it rolls back, leaving other tests' rows alone.
+// TestDiscoveryMethodNamesMigration pins migration 043 (#1282): networks may
+// use dns, and rows stored with tcp_connect are rewritten to tcp. The test
+// re-runs the migration in a database of its own. In the shared one its ALTER
+// TABLE locks networks and then discovery_jobs, while a test in another package
+// that creates a discovery job takes them the other way around: a deadlock.
 func TestDiscoveryMethodNamesMigration(t *testing.T) {
-	database := connectTestDB(t)
+	database := migratedTestDB(t, "", nil)
 	ctx := context.Background()
 
 	migration, err := migrationFiles.ReadFile("043_discovery_method_names.sql")
