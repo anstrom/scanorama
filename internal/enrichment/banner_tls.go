@@ -102,11 +102,11 @@ func (c *firstBytesConn) Read(b []byte) (int, error) {
 }
 
 // dialTLS connects to a port of the scanned host and performs a TLS handshake.
-// The connection is nil unless the handshake succeeded; the caller closes it.
-func (g *BannerGrabber) dialTLS(ctx context.Context, ip, addr string) (*tls.Conn, tlsOutcome) {
+// A peer may present its leaf before rejecting a client without a certificate.
+func (g *BannerGrabber) dialTLS(ctx context.Context, ip, addr string) (tls.ConnectionState, tlsOutcome) {
 	conn, err := g.dial(ctx, addr)
 	if err != nil {
-		return nil, tlsNoConnection
+		return tls.ConnectionState{}, tlsNoConnection
 	}
 	rawConn := &firstBytesConn{Conn: conn}
 
@@ -123,9 +123,11 @@ func (g *BannerGrabber) dialTLS(ctx context.Context, ip, addr string) (*tls.Conn
 	}
 	if err != nil {
 		_ = rawConn.Close()
-		return nil, handshakeFailure(err, rawConn.first)
+		return tlsConn.ConnectionState(), handshakeFailure(err, rawConn.first)
 	}
-	return tlsConn, tlsSpoken
+	state := tlsConn.ConnectionState()
+	_ = tlsConn.Close()
+	return state, tlsSpoken
 }
 
 // handshakeFailure classifies a failed TLS handshake by its error and the first

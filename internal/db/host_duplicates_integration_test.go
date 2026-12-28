@@ -1062,6 +1062,9 @@ func TestHostDuplicates_CertificateDNSNames(t *testing.T) {
 	f.assertPair(a, b)
 	f.exec("UPDATE certificates SET sans = ARRAY['shared.example', upper($2) || '.', $2] WHERE host_id = $1", b, f.name)
 	f.assertPair(a, b, "certificate")
+	f.exec("UPDATE certificates SET sans = ARRAY['shared.example', '*.one.example'] WHERE host_id = $1", a)
+	f.exec("UPDATE certificates SET sans = ARRAY['shared.example', '*.two.example'] WHERE host_id = $1", b)
+	f.assertPair(a, b)
 	f.exec("UPDATE certificates SET sans = ARRAY['*.example', '10.1.2.3', '::1'] WHERE host_id IN ($1,$2)", a, b)
 	f.assertPair(a, b)
 }
