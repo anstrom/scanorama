@@ -1,0 +1,7 @@
+kind: os
+id: palo-alto-pan-os
+name: PAN-OS
+vendor: Palo Alto Networks
+source:
+  provider: palo-alto-networks
+  revision: https://docs.paloaltonetworks.com/pan-os

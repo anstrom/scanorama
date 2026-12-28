@@ -1,0 +1,8 @@
+kind: hardware
+id: amazon-echo
+name: Amazon Echo
+vendor: Amazon
+aliases: [Echo]
+source:
+  provider: amazon
+  revision: https://www.amazon.com/alexa/shop-echo-devices

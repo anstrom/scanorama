@@ -1,0 +1,7 @@
+kind: os
+id: victron-venus-os
+name: Venus OS
+vendor: Victron
+source:
+  provider: victron
+  revision: https://github.com/victronenergy/venus

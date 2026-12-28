@@ -1,0 +1,7 @@
+kind: os
+id: valve-steamos
+name: SteamOS
+vendor: Valve
+source:
+  provider: valve
+  revision: https://store.steampowered.com/steamos

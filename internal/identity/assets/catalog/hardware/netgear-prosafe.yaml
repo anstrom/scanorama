@@ -1,0 +1,8 @@
+kind: hardware
+id: netgear-prosafe
+name: NETGEAR ProSAFE
+vendor: NETGEAR
+aliases: [ProSAFE]
+source:
+  provider: netgear
+  revision: https://www.downloads.netgear.com/files/GDC/datasheet/en/GS105v5-GS108v4.pdf

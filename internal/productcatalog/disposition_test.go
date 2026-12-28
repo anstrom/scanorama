@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,7 +19,7 @@ import (
 // aliases and retained aliases of ported products.
 // Hash tab-separated fields in file order, excluding free-form reasons.
 func TestAuditedDisposition(t *testing.T) {
-	const snapshot = "b1886913412a37b7410efa984ab604d64e43be75a6072c83ca860c75ed4f5c15"
+	const snapshot = "cd5abb32496ae2cc2525ea4c756208579f1109d9513394cca934ba9529cdc79c"
 	f, err := os.Open("testdata/disposition.csv")
 	require.NoError(t, err)
 	defer f.Close()
@@ -53,11 +54,82 @@ func TestAuditedDisposition(t *testing.T) {
 		default:
 			require.Contains(t, inventory, id)
 		}
-		require.NotEmpty(t, strings.TrimSpace(row[7]), id)
+		checkReason(t, id, row[7])
 		checkDisposition(t, byID, id, row[2], Kind(row[3]), row[4], row[5])
 	}
 
 	require.Equal(t, snapshot, fmt.Sprintf("%x", digest.Sum(nil)))
+}
+
+// Every alias that the audit omitted from its own row's entry has one
+// decision: a new entry, an alias, an existing name or a reason to stay out.
+func TestAuditedAliasDisposition(t *testing.T) {
+	const snapshot = "93afb881da9df2becbefbe7a7886792db2d3b4bf83ff07a68e89d6eacc7d969c"
+	catalog, err := Load(os.DirFS("../identity/assets/catalog"))
+	require.NoError(t, err)
+	byID := make(map[string]Product)
+	for i := range catalog {
+		byID[catalog[i].ID] = catalog[i]
+	}
+	var omitted [][]string
+	for _, row := range readCSV(t, "testdata/disposition.csv") {
+		if row[6] == "" {
+			continue
+		}
+		for alias := range strings.SplitSeq(row[6], " / ") {
+			omitted = append(omitted, []string{row[0], alias})
+		}
+	}
+
+	var listed [][]string
+	digest := sha256.New()
+	for _, row := range readCSV(t, "testdata/alias_disposition.csv") {
+		definition, alias, decision := row[0], row[1], row[2]
+		listed = append(listed, []string{definition, alias})
+		checkReason(t, alias, row[6])
+		fmt.Fprintln(digest, strings.Join(row[:6], "\t"))
+		if decision == "omit" {
+			require.Empty(t, strings.Join(row[3:6], ""), alias)
+			for i := range catalog {
+				require.False(t, hasName(&catalog[i], alias), "%s: %s", alias, catalog[i].ID)
+			}
+			continue
+		}
+		require.Contains(t, []string{"port", "alias", "existing"}, decision, alias)
+		p, ok := byID[row[4]]
+		require.True(t, ok, alias)
+		require.Equal(t, Kind(row[3]), p.Kind, alias)
+		require.Equal(t, row[5], p.Vendor, alias)
+		require.True(t, hasName(&p, alias), "%s does not name %s", p.ID, alias)
+		fmt.Fprintln(digest, strings.Join(append([]string{p.Name}, p.Aliases...), "\t"))
+	}
+
+	require.Equal(t, omitted, listed)
+	require.Equal(t, snapshot, fmt.Sprintf("%x", digest.Sum(nil)))
+}
+
+// readCSV returns the data rows of a disposition file.
+func readCSV(t *testing.T, name string) [][]string {
+	t.Helper()
+	f, err := os.Open(name)
+	require.NoError(t, err)
+	defer f.Close()
+	rows, err := csv.NewReader(f).ReadAll()
+	require.NoError(t, err)
+	return rows[1:]
+}
+
+// A reason must stand on its own. The follow-up it once pointed to is done.
+func checkReason(t *testing.T, subject, reason string) {
+	t.Helper()
+	require.NotEmpty(t, strings.TrimSpace(reason), subject)
+	require.NotContains(t, reason, "#2173", subject)
+}
+
+func hasName(p *Product, name string) bool {
+	return slices.ContainsFunc(append([]string{p.Name}, p.Aliases...), func(known string) bool {
+		return strings.EqualFold(known, name)
+	})
 }
 
 func checkDisposition(t *testing.T, byID map[string]Product, id, decision string, kind Kind, target, vendor string) {

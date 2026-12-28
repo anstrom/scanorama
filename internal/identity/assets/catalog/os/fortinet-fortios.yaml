@@ -1,0 +1,7 @@
+kind: os
+id: fortinet-fortios
+name: FortiOS
+vendor: Fortinet
+source:
+  provider: fortinet
+  revision: https://www.fortinet.com/products/fortigate/fortios

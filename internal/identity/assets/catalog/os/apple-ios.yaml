@@ -1,0 +1,7 @@
+kind: os
+id: apple-ios
+name: iOS
+vendor: Apple
+source:
+  provider: apple
+  revision: https://www.apple.com/os/ios/

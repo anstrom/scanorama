@@ -1,0 +1,7 @@
+kind: os
+id: asuswrt
+name: Asuswrt
+vendor: ASUS
+source:
+  provider: asus
+  revision: https://www.asus.com/content/asuswrt/

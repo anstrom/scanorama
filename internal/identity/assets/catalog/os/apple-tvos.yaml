@@ -1,0 +1,7 @@
+kind: os
+id: apple-tvos
+name: tvOS
+vendor: Apple
+source:
+  provider: apple
+  revision: https://developer.apple.com/tvos/

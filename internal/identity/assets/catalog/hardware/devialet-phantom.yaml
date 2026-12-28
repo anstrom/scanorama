@@ -1,0 +1,8 @@
+kind: hardware
+id: devialet-phantom
+name: Devialet Phantom
+vendor: Devialet
+aliases: [Phantom]
+source:
+  provider: devialet
+  revision: https://help.devialet.com/hc/en-us/articles/360001292379-F-A-Q-Phantom-II

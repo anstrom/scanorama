@@ -1,0 +1,7 @@
+kind: hardware
+id: google-home
+name: Google Home
+vendor: Google
+source:
+  provider: google
+  revision: https://support.google.com/googlehome/answer/7029281

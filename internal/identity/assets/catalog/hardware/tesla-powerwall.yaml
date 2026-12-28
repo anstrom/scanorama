@@ -1,0 +1,8 @@
+kind: hardware
+id: tesla-powerwall
+name: Tesla Powerwall
+vendor: Tesla
+aliases: [Powerwall]
+source:
+  provider: tesla
+  revision: https://www.tesla.com/powerwall

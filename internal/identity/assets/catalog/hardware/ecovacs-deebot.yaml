@@ -1,0 +1,8 @@
+kind: hardware
+id: ecovacs-deebot
+name: Ecovacs Deebot
+vendor: Ecovacs
+aliases: [Deebot]
+source:
+  provider: ecovacs
+  revision: https://www.ecovacs.com/us/deebot-robotic-vacuum-cleaner

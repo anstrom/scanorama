@@ -1,0 +1,8 @@
+kind: software
+id: apc-powerchute
+name: APC PowerChute
+vendor: APC
+aliases: [PowerChute]
+source:
+  provider: apc
+  revision: https://www.se.com/us/en/work/support/product-support/ups-management-software-guide/

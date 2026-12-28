@@ -1,0 +1,7 @@
+kind: os
+id: lg-webos
+name: webOS
+vendor: LG
+source:
+  provider: lg
+  revision: https://webostv.developer.lge.com/

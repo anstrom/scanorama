@@ -1,0 +1,8 @@
+kind: hardware
+id: brother-mfc
+name: Brother MFC
+vendor: Brother
+aliases: [MFC]
+source:
+  provider: brother
+  revision: https://www.brother.ca/en/p/MFCL3750CDW

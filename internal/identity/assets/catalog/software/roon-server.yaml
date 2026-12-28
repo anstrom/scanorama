@@ -1,0 +1,8 @@
+kind: software
+id: roon-server
+name: Roon Server
+vendor: Roon Labs
+aliases: [RoonServer]
+source:
+  provider: roon-labs
+  revision: https://roon.app/en/downloads

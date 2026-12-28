@@ -1,0 +1,8 @@
+kind: hardware
+id: tibber-pulse
+name: Tibber Pulse
+vendor: Tibber
+aliases: [Pulse]
+source:
+  provider: tibber
+  revision: https://tibber.com/de/pulse

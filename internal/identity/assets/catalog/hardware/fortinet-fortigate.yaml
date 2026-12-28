@@ -1,0 +1,8 @@
+kind: hardware
+id: fortinet-fortigate
+name: Fortinet FortiGate
+vendor: Fortinet
+aliases: [FortiGate]
+source:
+  provider: fortinet
+  revision: https://www.fortinet.com/products/next-generation-firewall
