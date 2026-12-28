@@ -407,6 +407,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 			return hosts, total, err
 		},
 		ToResponse: func(host *db.Host) interface{} {
+			host = summaries.currentHost(host)
 			resp := h.hostToResponse(host)
 			inputs := services.HostIdentityInputs(host)
 			summaries.apply(&resp, host, &inputs)
@@ -507,6 +508,8 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 	crudOp.ExecuteGet(w, r, hostID,
 		h.service.GetHost,
 		func(host *db.Host) interface{} {
+			summaries := h.loadHostProducts(r.Context(), []*db.Host{host})
+			host = summaries.currentHost(host)
 			resp := h.hostToResponse(host)
 			if h.bannerRepo != nil {
 				if banners, bErr := h.bannerRepo.ListPortBanners(r.Context(), hostID); bErr == nil && banners != nil {
@@ -515,7 +518,7 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 			}
 			rel := h.loadIdentityRelations(r.Context(), hostID)
 			inputs := fullIdentityInputs(host, rel)
-			h.loadHostProducts(r.Context(), []*db.Host{host}).apply(&resp, host, &inputs)
+			summaries.apply(&resp, host, &inputs)
 			resp.DNSRecords = rel.dnsRecords
 			resp.DNSZoneRecords = rel.dnsZoneRecords
 			resp.SNMPData = rel.snmp

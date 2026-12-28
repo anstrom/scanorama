@@ -231,7 +231,7 @@ devices:
 	page := hostProductPage{catalog: func() *products.Catalog { return catalog }, recognition: rules,
 		items: map[uuid.UUID]db.HostProducts{host.ID: item}}
 	var resp HostResponse
-	page.apply(&resp, host, &services.IdentityInputs{})
+	page.apply(&resp, page.currentHost(host), &services.IdentityInputs{})
 	require.Len(t, resp.Products, 1)
 	assert.Equal(t, "lab.device", resp.Products[0].DetectionSource)
 	assert.Equal(t, "devialet-dione", resp.Products[0].HardwareProductID)
@@ -240,24 +240,24 @@ devices:
 	assert.NotContains(t, string(data), "secret-board")
 	other := "Mania"
 	host.MDNSModel = &other
-	page.apply(&resp, host, &services.IdentityInputs{})
+	page.apply(&resp, page.currentHost(host), &services.IdentityInputs{})
 	require.Len(t, resp.Products, 1, "cached display history is not current evidence")
 	item.Structured = append(item.Structured, structured.Reply{Source: "mdns.device",
 		Fields: map[string]string{"model": other}})
 	page.items[host.ID] = item
-	page.apply(&resp, host, &services.IdentityInputs{})
+	page.apply(&resp, page.currentHost(host), &services.IdentityInputs{})
 	assert.Empty(t, resp.Products)
 	assert.True(t, resp.DeviceSuggestionsDisabled)
 	host.MDNSModel = nil
 	item.Structured = item.Structured[:1]
 	item.ConfirmedID, item.Model = "devialet", other
 	page.items[host.ID] = item
-	page.apply(&resp, host, &services.IdentityInputs{})
+	page.apply(&resp, page.currentHost(host), &services.IdentityInputs{})
 	require.Len(t, resp.Products, 1)
 	assert.Equal(t, other, resp.Products[0].Model)
 	assert.Empty(t, resp.Products[0].DetectionSource)
 	page.items[host.ID] = db.HostProducts{Declined: true, Structured: item.Structured}
-	page.apply(&resp, host, &services.IdentityInputs{})
+	page.apply(&resp, page.currentHost(host), &services.IdentityInputs{})
 	assert.Empty(t, resp.Products)
 	assert.True(t, resp.DeviceSuggestionsDisabled)
 }
