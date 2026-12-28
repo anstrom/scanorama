@@ -255,3 +255,22 @@ devices:
 	assert.Empty(t, resp.Products)
 	assert.True(t, resp.DeviceSuggestionsDisabled)
 }
+
+func TestUniFiDiscoverySummary(t *testing.T) {
+	catalog, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	host := &db.Host{ID: uuid.New()}
+	reply := structured.Reply{Source: "ubiquiti.discovery", Fields: map[string]string{
+		"platform": "UFP-UAP-B", "chipset": "MT7622_SOC", "board": "a620", "name": "private-name",
+	}}
+	page := hostProductPage{
+		catalog: func() *products.Catalog { return catalog },
+		items:   map[uuid.UUID]db.HostProducts{host.ID: {Structured: []structured.Reply{reply}}},
+	}
+	assert.Equal(t, []HostProductSummary{{
+		ProductID: "ubiquiti", HardwareProductID: "ubiquiti-u6-lr", Manufacturer: "Ubiquiti",
+		Kind: "device", Name: "Ubiquiti", Model: "U6-LR", DetectionSource: "ubiquiti.discovery",
+	}}, page.forHost(host, &services.IdentityInputs{}))
+	reply.Fields["board"] = "ffff"
+	assert.Empty(t, page.forHost(host, &services.IdentityInputs{}))
+}

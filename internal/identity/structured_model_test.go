@@ -101,3 +101,37 @@ func TestInvalidStructuredHints(t *testing.T) {
 		assert.Error(t, err, tc.replacement)
 	}
 }
+
+func TestUniFiBoardHint(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	require.Contains(t, r.Models("ubiquiti"), "U6-LR")
+	require.Empty(t, r.ModelCandidates("U6-LR.local"))
+	const source = "ubiquiti.discovery"
+	for _, tc := range []struct {
+		platform, chipset, board string
+		want                     bool
+	}{
+		{"UFP-UAP-B", "MT7622_SOC", "a620", true},
+		{"UFP-UAP-B", "MT7622_SOC", "ffff", false},
+		{"UFP-UAP-B", "other", "a620", false},
+		{"USW-Flex", "MT7622_SOC", "a620", false},
+		{"UDM-Pro", "MT7622_SOC", "a620", false},
+	} {
+		reply := structured.Reply{Source: source, Fields: map[string]string{
+			"platform": tc.platform, "chipset": tc.chipset, "board": tc.board,
+		}}
+		match, from, ok := r.StructuredModel([]structured.Reply{reply})
+		require.True(t, ok)
+		if !tc.want {
+			assert.Empty(t, match, tc)
+			assert.Empty(t, from, tc)
+			continue
+		}
+		assert.Equal(t, source, from)
+		assert.Equal(t, ModelMatch{DeviceID: "ubiquiti", Model: "U6-LR"}, match)
+		hardware, err := r.Resolve(match)
+		require.NoError(t, err)
+		assert.Equal(t, Hardware{ID: "ubiquiti-u6-lr", Vendor: "Ubiquiti", Model: "U6-LR"}, hardware)
+	}
+}

@@ -12,6 +12,8 @@ import (
 // Frozen before migration at 759acdeb. Each distinct input from classify_test
 // and a shared-keyword case retains all raw scores and ordered winning evidence.
 // The gateway hostname lines were updated when that weight dropped to 25.
+// The three UDP 10001 cases reflect the reduced AP weight for this shared
+// discovery port. A vendor and open port alone cannot distinguish the role.
 func TestClassificationParity(t *testing.T) {
 	data, err := os.ReadFile("testdata/classify.json")
 	require.NoError(t, err)

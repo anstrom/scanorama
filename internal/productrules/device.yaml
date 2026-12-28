@@ -1,7 +1,13 @@
 # Built-in device classification. A keyword row contributes at most once per signal.
 version: 1
 
-structured: []
+structured:
+  # This pair identifies the AP family, including boards without a model hint.
+  - id: unifi-ap
+    match:
+      source: ubiquiti.discovery
+      fields: {platform: UFP-UAP-B, description: Unifi-Protect-UAP-Bridge}
+    add: {access_point: 70}
 
 vendor:
   # Cameras.
@@ -493,8 +499,8 @@ port:
   '4500/udp': {firewall: 15, router: 5}
   '1194/udp': {firewall: 15, router: 10}
   # Ubiquiti discovery: UniFi and airMAX access points, switches and
-  # gateways all answer it, so it needs a second signal to pick one.
-  '10001/udp': {access_point: 30, router: 10, switch: 20}
+  # gateways all answer it. Even with an OUI we need role-specific evidence.
+  '10001/udp': {access_point: 5, router: 10, switch: 20}
   # TV and media.
   '8060/tcp': {tv_media: 45}
   '1400/tcp': {tv_media: 40}
