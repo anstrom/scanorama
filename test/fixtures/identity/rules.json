@@ -125,6 +125,7 @@
       "name": "separate-subjects",
       "decisions": [
         "one-entry-per-kind-and-subject",
+        "known-os-without-family",
         "several-software-on-one-endpoint",
         "shared-printer-is-a-service",
         "same-name-in-three-kinds"
