@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -174,7 +175,7 @@ func TestIdentifierVendorConflict(t *testing.T) {
 		hints := DeviceHints{Structured: []structured.Reply{
 			{Source: "mdns.device", Fields: map[string]string{"model": code}},
 		}}
-		for _, vendor := range []string{"", "unknown", "Apple", "Apple, Inc.", "apple inc."} {
+		for _, vendor := range []string{"", "unknown", oui.RandomizedLabel, "Apple", "Apple, Inc.", "apple inc."} {
 			hints.Vendor = vendor
 			match, _ := in.DetectDevice(catalog, hints)
 			require.NotEmpty(t, match.DeviceID, code, vendor)

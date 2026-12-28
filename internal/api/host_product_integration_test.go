@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 func newHostProductAPI(t *testing.T) *identityAPI {
@@ -339,6 +340,7 @@ func TestHostProductMDNSIdentifiers(t *testing.T) {
 	a := newHostProductAPI(t)
 	const ip = "192.0.2.45"
 	id := a.addHost(t, ip)
+	a.exec(t, `UPDATE hosts SET vendor = $2 WHERE id = $1`, id, oui.RandomizedLabel)
 	path := "/hosts/" + id.String()
 	devices := db.NewDeviceRepository(a.database)
 	observe := func(model string) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -109,7 +110,8 @@ func (r *DeviceRecognition) bindIdentifiers(family *identifierFamily, c *identif
 // model code. A private MAC can leave the vendor unknown.
 func (r *DeviceRecognition) AcceptsVendor(id, vendor string) bool {
 	vendor = strings.TrimSpace(vendor)
-	if vendor == "" || strings.EqualFold(vendor, "unknown") || strings.EqualFold(vendor, r.Vendor(id)) {
+	if vendor == "" || oui.IsPlaceholder(vendor) || strings.EqualFold(vendor, "unknown") ||
+		strings.EqualFold(vendor, r.Vendor(id)) {
 		return true
 	}
 	for _, f := range r.families {
