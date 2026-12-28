@@ -1,0 +1,7 @@
+kind: hardware
+id: roborock
+name: Roborock Robot Vacuum
+vendor: Roborock
+family: Robot Vacuum
+source:
+  provider: scanorama

@@ -419,7 +419,7 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const [, ...skeletonRows] = screen.getAllByRole("row");
     expect(skeletonRows).toHaveLength(8);
-    const productsIndex = columnIndex("Products");
+    const productsIndex = columnIndex("Device");
     for (const row of skeletonRows) {
       const cells = within(row).getAllByRole("cell");
       expect(cells[productsIndex].querySelector(".animate-pulse.w-28")).toBeInTheDocument();
@@ -528,7 +528,21 @@ describe("HostsPage", () => {
     );
   }
 
-  // ── Products column ───────────────────────────────────────────
+  // ── Device column ───────────────────────────────────────────
+
+  it("keeps uncatalogued evidence separate from the software vendor", () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: { data: [{
+        ...mockHosts[0], mdns_model: "Receiver42,1",
+        products: [{ product_id: "ssh", name: "OpenSSH", manufacturer: "OpenBSD", kind: "software" }],
+      }] },
+    }));
+    render(<HostsPage />);
+    const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
+    expect(cells[columnIndex("Device")]).toHaveTextContent("Receiver42,1");
+    expect(cells[columnIndex("Device")]).toHaveTextContent("Last reported mDNS model");
+    expect(cells[columnIndex("Software")]).toHaveTextContent(/^OpenSSH$/);
+  });
 
   it("shows confirmed models and reveals inventory products without requesting host products", async () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({
@@ -538,6 +552,7 @@ describe("HostsPage", () => {
             ...mockHosts[0],
             products: [
               { product_id: "nginx", name: "nginx", kind: "software" },
+              { product_id: "ssh", name: "OpenSSH", manufacturer: "OpenBSD", kind: "software" },
               {
                 product_id: "devialet",
                 name: "Devialet",
@@ -552,14 +567,16 @@ describe("HostsPage", () => {
             ...mockHosts[1],
             products: [{ product_id: "switch", name: "Network Switch", kind: "hardware" }],
           },
-          { ...mockHosts[2], products: [] },
+          { ...mockHosts[2], vendor: undefined, hostname_source: undefined, products: [
+            { product_id: "ssh", name: "OpenSSH", manufacturer: "OpenBSD", kind: "software" },
+          ] },
         ],
       },
     }));
     const user = userEvent.setup();
     render(<HostsPage />);
 
-    const productsIndex = columnIndex("Products");
+    const productsIndex = columnIndex("Device");
     const [, first, second, third] = screen.getAllByRole("row");
     const productsCell = within(within(first).getAllByRole("cell")[productsIndex]);
     expect(productsCell.getByText("Devialet Phantom I 108 dB")).toBeInTheDocument();
@@ -568,14 +585,18 @@ describe("HostsPage", () => {
     expect(within(third).getAllByRole("cell")[productsIndex]).toHaveTextContent("—");
     expect(productsCell.queryByText("nginx")).not.toBeInTheDocument();
 
-    const disclosure = productsCell.getByRole("button", { name: "+2 more products", expanded: false });
+    const software = within(within(first).getAllByRole("cell")[columnIndex("Software")]);
+    expect(software.getByText("nginx")).toBeVisible();
+    expect(within(third).getAllByRole("cell")[columnIndex("Software")]).toHaveTextContent(/^OpenSSH$/);
+    expect(within(first).getAllByRole("cell")[columnIndex("OS")]).toHaveTextContent("Linux");
+    const disclosure = software.getByRole("button", { name: "+1 more product", expanded: false });
     disclosure.focus();
     await user.keyboard("{Enter}");
     expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(productsCell.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["nginx", "Linux"]);
+    expect(software.getByRole("listitem")).toHaveTextContent(/^OpenSSH$/);
     await user.click(disclosure);
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    expect(productsCell.queryByRole("list")).not.toBeInTheDocument();
+    expect(software.queryByRole("list")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
     expect(useHostProducts).not.toHaveBeenCalled();
   });
@@ -586,7 +607,7 @@ describe("HostsPage", () => {
     ["ptr", "PTR", "devialet", "Devialet", "Phantom 108 dB"],
     ["cert", "TLS certificate", "ubiquiti", "Ubiquiti", "USW-Flex"],
     ["ptr", "PTR", "hp-printers", "HP", undefined],
-  ] as const)("shows the %s detection source in the Products column", (source, label, id, name, model) => {
+  ] as const)("shows the %s detection source in the Device column", (source, label, id, name, model) => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{
       ...mockHosts[0],
       products: [{
@@ -601,7 +622,7 @@ describe("HostsPage", () => {
     render(<HostsPage />);
 
     const [, row] = screen.getAllByRole("row");
-    const productsCell = within(within(row).getAllByRole("cell")[columnIndex("Products")]);
+    const productsCell = within(within(row).getAllByRole("cell")[columnIndex("Device")]);
     expect(productsCell.getByText(model ? `${name} ${model}` : name)).toBeVisible();
     expect(productsCell.getByText(`Detected from ${label}`)).toBeVisible();
     expect(useHostProducts).not.toHaveBeenCalled();
@@ -619,16 +640,16 @@ describe("HostsPage", () => {
     const user = userEvent.setup();
     render(<HostsPage />);
     const toggle = screen.getByRole("button", { name: /toggle columns/i });
-    expect(screen.getByRole("columnheader", { name: "Products" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Device" })).toBeInTheDocument();
     expect(screen.getByText("Devialet")).toBeInTheDocument();
 
     await user.click(toggle);
-    const products = screen.getByRole("menuitemcheckbox", { name: "Products", checked: true });
+    const products = screen.getByRole("menuitemcheckbox", { name: "Device", checked: true });
     await user.click(products);
-    expect(screen.queryByRole("columnheader", { name: "Products" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Device" })).not.toBeInTheDocument();
     expect(screen.queryByText("Devialet")).not.toBeInTheDocument();
     await user.click(products);
-    expect(screen.getByRole("columnheader", { name: "Products" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Device" })).toBeInTheDocument();
     expect(screen.getByText("Devialet")).toBeInTheDocument();
   });
 

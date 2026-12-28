@@ -1,22 +1,35 @@
 import { useState } from "react";
 import { Td } from "../../components/data-table";
 import { detectionSourceLabel } from "./model-choices";
+import { DeviceEvidence } from "./device-evidence";
+import { deviceEvidence } from "./observations";
 import { productLabel } from "./product-label";
 import type { HostResponse } from "./types";
 
-export function ProductsCell({ products = [] }: { products?: HostResponse["products"] }) {
+export function ProductsCell({ host, software = false }: {
+  host: HostResponse;
+  software?: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
-  const firstIndex = Math.max(0, products.findIndex((product) => product.kind === "device"));
-  const first = products[firstIndex];
-  if (!first) return <Td className="text-text-muted">—</Td>;
+  const items = (host.products ?? []).filter((p) =>
+    software ? p.kind === "software" : p.kind === "device" || p.kind === "hardware",
+  );
+  const first = items.find((p) => p.kind === "device") ?? items[0];
+  const evidence = !software && (!first || (first.detection_source && !first.model))
+    ? deviceEvidence(host, !first) : undefined;
+  if (!first) return (
+    <Td className="text-text-muted">
+      {evidence ? <div className="max-w-52"><DeviceEvidence evidence={evidence} /></div> : "—"}
+    </Td>
+  );
 
-  const remaining = products.length - 1;
+  const remaining = items.length - 1;
   const detected = detectionSourceLabel(first.detection_source);
   return (
     <Td className="text-text-secondary">
       <div className="min-w-28 max-w-52 wrap-anywhere">
         <div className="flex items-baseline gap-1.5">
-          <span>{productLabel(first)}</span>
+          <span title={software ? first.manufacturer : undefined}>{software ? first.name : productLabel(first)}</span>
           {remaining > 0 && (
             <button
               type="button"
@@ -32,11 +45,13 @@ export function ProductsCell({ products = [] }: { products?: HostResponse["produ
             </button>
           )}
         </div>
-        {detected && <div className="text-[11px] text-text-muted">{detected}</div>}
+        {evidence && evidence.value !== first.name
+          ? <DeviceEvidence evidence={evidence} />
+          : detected && <div className="text-[11px] text-text-muted">{detected}</div>}
         {expanded && remaining > 0 && (
           <ul className="mt-1 space-y-0.5">
-            {products.map((product, index) => index !== firstIndex && (
-              <li key={`${product.kind}:${product.product_id}`}>{productLabel(product)}</li>
+            {items.map((product) => product !== first && (
+              <li key={`${product.kind}:${product.product_id}`}>{software ? product.name : productLabel(product)}</li>
             ))}
           </ul>
         )}

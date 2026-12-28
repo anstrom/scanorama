@@ -182,7 +182,9 @@ func (page *hostProductPage) detectHardware(
 		return HostProductSummary{}
 	}
 	name := hardware.Vendor
-	if r.IsFamily(match.DeviceID) {
+	if match.Model == "" && hardware.Family != "" {
+		name = hardware.Vendor + " " + hardware.Family
+	} else if r.IsFamily(match.DeviceID) {
 		if product, ok := catalog.FindProduct(match.DeviceID); ok {
 			name = product.Name
 		}

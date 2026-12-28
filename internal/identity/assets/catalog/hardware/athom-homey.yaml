@@ -1,0 +1,7 @@
+kind: hardware
+id: athom-homey
+name: Athom Homey
+vendor: Athom
+family: Homey
+source:
+  provider: scanorama

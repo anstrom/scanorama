@@ -142,6 +142,14 @@ beforeEach(() => {
   show({ current: [gitlab, nginx] });
 });
 
+it("groups software by whether it runs on an endpoint", async () => {
+  show({ current: [gitlab, { ...nginx, subject: { ...route, port: 0 } }] });
+  await render();
+  expect(screen.getByRole("list", { name: "Services" })).toHaveTextContent("GitLab");
+  expect(screen.getByRole("list", { name: "Software" })).toHaveTextContent("NGINX");
+  expect(screen.queryByRole("heading", { name: "Hardware" })).not.toBeInTheDocument();
+});
+
 describe("states", () => {
   it("shows a skeleton while loading, and no way to add", async () => {
     identities.mockReturnValue({ data: undefined, isLoading: true, isError: false });
@@ -729,6 +737,28 @@ describe("device models", () => {
     await userEvent.clear(field());
     await userEvent.click(button("Clear model"));
     expect(saveDevice).toHaveBeenCalledWith({ hostId: "one", answer: { ...answer, model: undefined } });
+  });
+
+  it("accepts an unlisted model for a hardware family without catalog variants", async () => {
+    const id = "vacuum";
+    const name = "Lab Vacuum";
+    catalog.mockReturnValue({ data: [{ id, name, vendor: "Lab", kind: "hardware" }] });
+    deviceCatalog.mockReturnValue({ data: { products: [
+      { id, name, manufacturer: "Lab", aliases: [], kind: "product" },
+      { id: "software", name: "Lab App", manufacturer: "Lab", aliases: [], kind: "product" },
+    ] } });
+    await render();
+    const user = userEvent.setup();
+    await user.click(button("Add product"));
+    await user.type(screen.getByRole("searchbox"), "Lab");
+    expect(screen.queryByRole("button", { name: /Lab App · Choose model/ })).toBeNull();
+    await user.click(button(/Lab Vacuum · Choose model/));
+    await user.type(field(), "Series 7");
+    await user.click(button("Save model"));
+    expect(saveDevice).toHaveBeenCalledWith({
+      hostId: "one", answer: { status: "confirmed", product_id: id, model: "Series 7" },
+    });
+    expect(add).not.toHaveBeenCalled();
   });
 
   it.each(["devialet", "phantom108db", "mania"])("finds the picker via Add product for %s", async (query) => {

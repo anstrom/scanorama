@@ -34,6 +34,8 @@ import {
 } from "./identity-view";
 import { DeviceModelForm } from "./device-model";
 import { deviceSuggestion, detectionSourceLabel, modelHintSignals, type DeviceChoice } from "./model-choices";
+import { DeviceEvidence } from "./device-evidence";
+import { deviceEvidence } from "./observations";
 import { productLabel } from "./product-label";
 import type { HostWithDetails } from "./types";
 import { ManualProductForm } from "./manual-product-form";
@@ -353,6 +355,15 @@ function Identities({
   const canDecide = useCan("POST", `/hosts/${hostId}/identities/decisions`);
   const decide = useDecideIdentity(hostId);
   const { shown, dismissed } = splitIdentities(data.current);
+  const groups = new Map<string, CurrentIdentity[]>();
+  for (const identity of shown) {
+    const label = identity.kind === "hardware" ? "Hardware"
+      : identity.kind === "os" ? "Operating system"
+      : identity.subject.port ? "Services" : "Software";
+    const group = groups.get(label) ?? [];
+    group.push(identity);
+    groups.set(label, group);
+  }
   const { active, settled } = splitFindings(data.findings);
 
   async function save(
@@ -429,9 +440,15 @@ function Identities({
         );
       })}
       {shown.length > 0 ? (
-        <ul aria-label="Identified products" className="divide-y divide-border/50">
-          {identityRows(shown)}
-        </ul>
+        ["Hardware", "Operating system", "Services", "Software"].map((label) => {
+          const rows = groups.get(label);
+          return rows && (
+            <div key={label} className="space-y-2 border-t border-border/60 pt-3">
+              <h4 className="text-[11px] font-medium text-text-muted">{label}</h4>
+              <ul aria-label={label} className="divide-y divide-border/50">{identityRows(rows)}</ul>
+            </div>
+          );
+        })
       ) : !hasDevice && (
         <p className="text-text-muted">
           {data.current.length > 0
@@ -480,6 +497,8 @@ function HostProducts({ hostId, host }: ProductsProps) {
     : suggestionHost && deviceSuggestion(suggestionHost, deviceCatalog?.products);
   const modelHints = suggestionHost && modelHintSignals(suggestionHost);
   const detected = detectionSourceLabel(device?.detectionSource);
+  const observation = host && !device?.model && (!summary || detected) &&
+    !host.products?.some((p) => p.kind === "hardware") ? deviceEvidence(host, !device) : undefined;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<DeviceChoice>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -526,6 +545,7 @@ function HostProducts({ hostId, host }: ProductsProps) {
           )}
         </div>
       )}
+      {observation && !editing && <DeviceEvidence evidence={observation} />}
       {editing && canSetDevice && (
         <DeviceModelForm
           hostId={hostId}
@@ -561,7 +581,7 @@ function HostProducts({ hostId, host }: ProductsProps) {
           data={data}
           catalog={catalog}
           onDecided={keepFocus}
-          hasDevice={!!device}
+          hasDevice={!!device || !!observation}
         />
       ) : isError ? (
         <p className="text-danger">Could not load products.</p>

@@ -38,8 +38,10 @@ function CatalogResults({
   const devices = useProducts();
   const term = query.trim().toLowerCase();
   if (term === "") return null;
+  // A known hardware family can accept a typed model even with no named variants.
+  const hardware = new Map(data?.filter((p) => p.kind === "hardware" && !p.model).map((p) => [p.id, p]));
   const brands = onChooseDevice ? (devices.data?.products ?? []).filter((p) =>
-    p.kind === "product" && p.models?.length &&
+    p.kind === "product" && (p.models?.length || hardware.get(p.id)?.vendor === p.manufacturer) &&
     ([p.name, p.manufacturer, ...p.aliases].some((text) => text.toLowerCase().includes(term)) ||
       matchingModels(p.models, term).length > 0)
   ) : [];

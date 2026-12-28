@@ -115,6 +115,23 @@ matches the entire field. Setting `vendor_aliases` restricts known vendors to
 the catalog vendor and those aliases. Lifecycle support requires its own
 [verified mapping](../internal/lifecycle/hardware.yaml).
 
+## Read a host’s inventory
+
+The **Device** column shows a device selection or hardware identity. Without
+a match it can show the last reported mDNS model, a learned network name,
+or the network adapter vendor, labelled by source. These observations do
+not create catalog entries or establish the hardware manufacturer.
+The **OS** and **Software** columns show what runs on that host. Open the
+host to see endpoint services grouped separately from host-wide software.
+For example, an SSH banner can identify OpenSSH on port 22. Its vendor
+belongs to the SSH software and says nothing about who made the hardware.
+
+A whole hostname label plus a compatible device type can identify a family
+without establishing its retail model. A Roborock vacuum label can suggest
+**Roborock Robot Vacuum** while the model remains open. Choose **Add product**,
+search for a known hardware family, then **Choose model** to type an unlisted
+model. This saves a host-specific answer and leaves the shared catalog intact.
+
 ## Choose a device model
 
 Select **Choose model** beside a suggested brand or confirmed device. For
