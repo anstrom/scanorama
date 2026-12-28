@@ -118,14 +118,16 @@ type CurrentCertificate struct {
 	EvidenceEndpoint
 	SubjectCN string
 	SANs      []string
-	DNSNames  []string // the names above that resolve to the host's address
+	DNSNames  []string // the names above that resolved to the host's address in the window
 	Issuer    string
 }
 
 var currentCertificatesSQL = `
 	SELECT cert.host_id, host((cert.origin).address), cert.port, (cert.origin).observed_at,
 	       COALESCE(cert.subject_cn, ''), COALESCE(cert.issuer, ''),
-	       cert.sans, cert.dns_names, hosts.is_vip
+	       cert.sans,
+	       CASE WHEN cert.dns_checked_at > $2 AND cert.dns_checked_at <= $3 THEN cert.dns_names ELSE '{}' END,
+	       hosts.is_vip
 	FROM certificates cert
 	JOIN hosts ON hosts.id = cert.host_id
 	WHERE cert.host_id = ANY($1::uuid[])

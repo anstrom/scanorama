@@ -262,6 +262,49 @@ func TestCertificateDNSResultOfAnotherAddress(t *testing.T) {
 	assert.Empty(t, f.evidence(id).Certificates[0].DNSNames)
 }
 
+// Nor does it hold in another period of the address, or for longer than other
+// evidence, which counts from the lookup and not from the last read.
+func TestCertificateDNSResultHasItsOwnPeriodAndAge(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.18"
+	id := f.host(ip)
+	banners := NewBannerRepository(f.db)
+	cert := &Certificate{HostID: id, Port: webPort, SubjectCN: strPtr(webName), Fingerprint: "aa"}
+	read := func() {
+		t.Helper()
+		cert.Read = f.read(time.Now())
+		requireHeld(t)(banners.UpsertCertificate(f.ctx, ip, cert))
+	}
+	names := func(at time.Time) []string {
+		t.Helper()
+		all, err := NewHostRepository(f.db).HostEvidence(f.ctx, []uuid.UUID{id}, at)
+		require.NoError(t, err)
+		require.Len(t, all[id].Certificates, 1)
+		return all[id].Certificates[0].DNSNames
+	}
+	read()
+	readAt := cert.Read.ObservedAt
+	requireHeld(t)(banners.SetCertificateDNSNames(f.ctx, ip, cert, []string{webName}))
+	read()
+	assert.Equal(t, []string{webName}, names(time.Now()), "the same certificate, read again")
+
+	const day = 24 * time.Hour
+	for age, want := range map[time.Duration]int{30*day - time.Hour: 1, 30 * day: 0, 40 * day: 0} {
+		f.exec(`UPDATE certificates SET dns_checked_at = now() - make_interval(secs => $2) WHERE host_id = $1`,
+			id, age.Seconds())
+		assert.Len(t, names(time.Now()), want, "looked up %s ago", age)
+	}
+	f.exec(`UPDATE certificates SET dns_checked_at = $2, origin.observed_at = $3 WHERE host_id = $1`,
+		id, readAt.Add(time.Minute), readAt)
+	assert.Empty(t, names(readAt.Add(time.Second)), "looked up after the evaluated time")
+	assert.Len(t, names(readAt.Add(time.Minute)), 1)
+
+	requireHeld(t)(banners.SetCertificateDNSNames(f.ctx, ip, cert, []string{webName}))
+	f.reclaim(id)
+	read()
+	assert.Empty(t, names(time.Now()), "looked up in the ended period")
+}
+
 func TestEvidenceOfUnknownTime(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	const ip = "192.0.2.18"
