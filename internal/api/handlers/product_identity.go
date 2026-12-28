@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -232,8 +231,6 @@ func identityText(values ...string) bool {
 	return true
 }
 
-var identityDNSLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
-
 func validIdentityImport(o *identity.Observation) bool {
 	const maxSignals = 64
 	if o.ObservedAt.IsZero() || o.ObservedAt.After(time.Now()) || len(o.Evidence) > maxSignals ||
@@ -266,7 +263,6 @@ func validIdentityImport(o *identity.Observation) bool {
 
 func validIdentityLocation(s *identity.Subject, state string) bool {
 	const maxPort = 65535
-	const maxDNSName = 253
 	addr, err := netip.ParseAddr(s.Address)
 	if err != nil || addr.Zone() != "" {
 		return false
@@ -281,13 +277,9 @@ func validIdentityLocation(s *identity.Subject, state string) bool {
 	if s.VirtualHost == "" {
 		return state == "open" || state == "closed"
 	}
-	s.VirtualHost = strings.TrimSuffix(strings.ToLower(s.VirtualHost), ".")
-	for label := range strings.SplitSeq(s.VirtualHost, ".") {
-		if !identityDNSLabel.MatchString(label) {
-			return false
-		}
-	}
-	return state == "open" && len(s.VirtualHost) <= maxDNSName
+	var ok bool
+	s.VirtualHost, ok = identity.CanonicalVirtualHost(s.VirtualHost)
+	return ok && state == "open"
 }
 
 // ExportSnapshot returns the current portable schedule file.
