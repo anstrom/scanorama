@@ -60,7 +60,8 @@ func TestSupportingEvidence(t *testing.T) {
 	host := onHost("host", Signals{
 		SignalMACVendor: {"Example Labs"}, SignalOSFamily: {"Linux"}, SignalOSClass: {"webcam"},
 	})
-	stream := onPort("stream", 554, Signals{SignalPortCategory: {"media"}})
+	stream := openPort("stream", 554)
+	stream.Signals[SignalPortCategory] = []string{"media"}
 	host.ObservedAt = observedAt.Add(1)
 
 	// All of it together identifies nothing.
@@ -97,11 +98,11 @@ rules:
   - {signal: port, operator: regex, pattern: "^80(80|81)/tcp$"}`}})
 	vendor := onHost("host", Signals{SignalMACVendor: {"Example"}})
 	page := title("page", 8080, "Wiki")
-	other := onPort("other", 8081, nil)
+	other := openPort("other", 8081)
 	result, answers := evaluate(t, catalog, vendor, page, other)
 	require.Len(t, answers, 1, "a port alone does not suggest software on it")
 	assert.Equal(t, 8080, answers[0].Subject.Port)
-	assert.Len(t, answers[0].Matches[0].Evidence, 3, "the host's vendor supports the endpoint")
+	assert.Len(t, answers[0].Matches[0].Evidence, 2, "the host's vendor supports the endpoint")
 	assert.Empty(t, result.Candidates)
 
 	result, answers = evaluate(t, catalog, vendor, other)
@@ -110,17 +111,20 @@ rules:
 	assert.Equal(t, 8081, result.Candidates[0].Subject.Port)
 }
 
-// The port comes from the endpoint itself, so it cannot contradict it.
+// A port counts as open only if a scan found it so, not because of a value read
+// from it.
 func TestPortOfAnObservation(t *testing.T) {
 	catalog := localCatalog(t, syntheticBundle(t), nil, []LocalRule{{ID: "local-camera", YAML: siteCamera}})
-	stream := onPort("stream", 554, nil)
-	result, _ := evaluate(t, catalog, stream)
+	result, _ := evaluate(t, catalog, onPort("read", 554, Signals{SignalServiceBanner: {"RTSP/1.0"}}))
+	assert.Empty(t, result.Candidates)
+	stream := openPort("stream", 554)
+	result, _ = evaluate(t, catalog, stream)
 	require.Len(t, result.Candidates, 1)
 	evidence := result.Candidates[0].Evidence
 	require.Len(t, evidence, 1)
 	assert.Equal(t, SignalPort, evidence[0].Signal)
 	assert.Equal(t, "554/tcp", evidence[0].Value)
-	stream.Subject.Transport = "udp"
+	stream.Subject.Transport, stream.Signals = "udp", Signals{SignalPort: {"554/udp"}}
 	result, _ = evaluate(t, catalog, stream, title("page", 80, "x"), onHost("host", nil))
 	assert.Empty(t, result.Candidates)
 }
@@ -135,7 +139,7 @@ rules:
   - {signal: http_title, operator: exact, pattern: Wiki}`}})
 	host := onHost("host", Signals{SignalHostname: {"wiki-1"}, SignalOSText: {"Wiki appliance"}})
 	host.ObservedAt = observedAt.Add(1)
-	for _, observations := range [][]Observation{{host}, {host, onPort("open", 8080, nil)}} {
+	for _, observations := range [][]Observation{{host}, {host, openPort("open", 8080)}} {
 		result, answers := evaluate(t, catalog, observations...)
 		assert.Empty(t, answers, "the host does not say where the software runs")
 		assert.Empty(t, result.Matches)

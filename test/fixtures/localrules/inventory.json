@@ -189,7 +189,11 @@
           },
           "observed_at": "2026-01-02T12:00:00Z",
           "source": "port-scan",
-          "signals": {}
+          "signals": {
+            "port": [
+              "8899/tcp"
+            ]
+          }
         }
       ]
     },
