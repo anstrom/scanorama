@@ -290,8 +290,9 @@ func (g *BannerGrabber) storeGreeting(ctx context.Context, p *plainGrab, raw *st
 	port, text := p.port.Number, trimmedText(raw)
 	var svc, ver string
 	if !p.stored.any() || !malformedSSH(raw) {
-		svc, ver = g.fingerprint.Match(port, *text)
-		if portOnly, _ := g.fingerprint.Match(port, ""); svc == portOnly {
+		var guessed bool
+		svc, ver, guessed = g.fingerprint.Match(port, *text)
+		if guessed || svc == "" {
 			svc, ver = parseServiceFromBanner(*text)
 		}
 	}

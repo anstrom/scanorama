@@ -26,7 +26,7 @@ func TestBuiltinFingerprintParity(t *testing.T) {
 		{22, "SSH-2.0-OpenSSH_8.9p1\r\nServer: nginx/1.23", "OpenSSH", "8.9p1"},
 		{80, "Server: Apache/2.4\r\nServer: nginx/1.23", "nginx", "1.23"},
 	} {
-		service, version := fp.Match(tc.port, tc.banner)
+		service, version, _ := fp.Match(tc.port, tc.banner)
 		assert.Equal(t, tc.service, service, tc.banner)
 		assert.Equal(t, tc.version, version, tc.banner)
 	}
