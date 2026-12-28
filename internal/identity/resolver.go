@@ -25,6 +25,13 @@ type Resolver struct {
 // ProductLookup finds a product in the catalog in use.
 type ProductLookup func(id string) (ProductInfo, bool)
 
+// Label is how a target is shown: the name of the product, or its ID if the catalog
+// no longer has it.
+func (find ProductLookup) Label(t Target) string {
+	p, _ := find(t.ProductID)
+	return cmp.Or(p.Name, t.Label, t.ProductID)
+}
+
 // ProductInfo is what the resolver needs to know about a product.
 type ProductInfo struct {
 	Kind   productcatalog.Kind
@@ -392,9 +399,7 @@ func (v *view) product(t Target) ProductInfo {
 	return p
 }
 
-func (v *view) label(t Target) string {
-	return cmp.Or(v.product(t).Name, t.Label, t.ProductID)
-}
+func (v *view) label(t Target) string { return v.Products.Label(t) }
 
 // inFamily reports whether family contains the product, at any level.
 func (v *view) inFamily(t, family Target) bool {
