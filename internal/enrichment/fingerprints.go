@@ -61,8 +61,9 @@ func NewFingerprinter(extraPath string) *Fingerprinter {
 }
 
 // Match returns the service name and version string for the given port and banner.
-// Returns empty strings when no rule matches.
-func (f *Fingerprinter) Match(port int, banner string) (service, version string) {
+// Returns empty strings when no rule matches. guessed is true when the rule has no
+// pattern: the name says what usually listens on the port, whatever the banner is.
+func (f *Fingerprinter) Match(port int, banner string) (service, version string, guessed bool) {
 	for _, r := range f.rules {
 		if r.Port != 0 && r.Port != port {
 			continue
@@ -78,9 +79,9 @@ func (f *Fingerprinter) Match(port int, banner string) (service, version string)
 				version = m[1]
 			}
 		}
-		return service, version
+		return service, version, r.re == nil
 	}
-	return "", ""
+	return "", "", false
 }
 
 // loadFingerprintFile reads a JSON array of Fingerprint rules from disk.

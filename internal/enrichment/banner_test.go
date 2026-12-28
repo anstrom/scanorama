@@ -403,9 +403,23 @@ func TestIdentifyPlainService_CatalogFallback(t *testing.T) {
 
 			svc, _, guessed := g.identifyPlainService(context.Background(), unruledPort, tc.banner)
 			assert.Equal(t, tc.wantService, svc)
-			assert.Equal(t, tc.wantGuessed, guessed, "only catalog names are guesses")
+			assert.Equal(t, tc.wantGuessed, guessed, "what the banner did not show is a guess")
 			assert.Len(t, cat.lookups, tc.wantLookups)
 		})
+	}
+}
+
+// A port-only fingerprint rule says no more than the catalog.
+func TestIdentifyPlainService_PortOnlyRule(t *testing.T) {
+	g := NewBannerGrabber(nil, slog.New(slog.DiscardHandler), "")
+	unrelated, own := "unrelated greeting", "5.5.5-10.6.12-MariaDB"
+	for _, tc := range []struct {
+		banner  *string
+		guessed bool
+	}{{nil, true}, {&unrelated, true}, {&own, false}} {
+		svc, _, guessed := g.identifyPlainService(context.Background(), 3306, tc.banner)
+		assert.Equal(t, "MySQL", svc)
+		assert.Equal(t, tc.guessed, guessed)
 	}
 }
 

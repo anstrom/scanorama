@@ -392,8 +392,8 @@ func (g *BannerGrabber) storePlainBanner(ctx context.Context, t BannerTarget, ba
 // identifyPlainService names the service behind a plain TCP banner. Fingerprint
 // rules run first (port-only rules fire even with no banner), then banner-text
 // heuristics, then — only when a banner was received — the port catalog.
-// guessed is true when the name comes from the catalog: it says what usually
-// listens on the port, not what the banner showed.
+// guessed is true when the name comes from the catalog or a port-only rule: it says
+// what usually listens on the port, not what the banner showed.
 func (g *BannerGrabber) identifyPlainService(
 	ctx context.Context, port int, rawBanner *string,
 ) (svc, ver string, guessed bool) {
@@ -401,9 +401,9 @@ func (g *BannerGrabber) identifyPlainService(
 	if rawBanner != nil {
 		bannerText = *rawBanner
 	}
-	svc, ver = g.fingerprint.Match(port, bannerText)
+	svc, ver, guessed = g.fingerprint.Match(port, bannerText)
 	if svc != "" || rawBanner == nil {
-		return svc, ver, false
+		return svc, ver, guessed
 	}
 	svc, ver = parseServiceFromBanner(*rawBanner)
 	if svc == "" && g.catalog != nil {
