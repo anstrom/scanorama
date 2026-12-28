@@ -573,6 +573,16 @@ category:
   'vpn': {firewall: 10, router: 5}
   'windows': {server: 5, workstation: 5}
 
+# Ordered TXT keys for the local DNS-SD browser. A model describes the
+# advertised service and is not by itself proof of a hardware product.
+mdns_model_keys:
+  '_airplay._tcp': [model]
+  '_raop._tcp': [am]
+  '_googlecast._tcp': [md]
+  '_ipp._tcp': [ty, product]
+  '_ipps._tcp': [ty, product]
+  '_hap._tcp': [md]
+
 mdns:
   '_adisk._tcp': {nas: 30}
   '_afpovertcp._tcp': {nas: 15, workstation: 5}

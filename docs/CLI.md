@@ -132,6 +132,24 @@ sudo -E scanorama discover --local --network lab
 The same import is available to other tools as `POST /api/v1/discovery/import`, which takes the
 output of `nmap -sn -oX`.
 
+#### Browsing local mDNS services
+
+```bash
+scanorama discover --local --mdns --network home
+scanorama discover --local --mdns 192.168.0.0/24
+```
+
+Choose one active registered network by name or give a directly connected IPv4 CIDR.
+Both forms use the same server credentials as remote discovery and require a successful
+exclusions lookup. Allow local network access if your OS restricts multicast.
+
+This read-only diagnostic sends multicast questions for catalog service types to the
+whole link. A CIDR filter or exclusion limits which responses are processed, not which
+devices hear multicast. Scanorama collects replies for four seconds and shows endpoints
+whose advertised target resolves to the responding address. Models come from allowlisted
+TXT fields for each service. Two services on one host may report different models.
+Missing replies do not indicate offline hosts. No nmap sweep runs and nothing is imported.
+
 ### Scanning
 
 `scan` submits a scan job to the server and waits for the results. One scan job takes up to 100
