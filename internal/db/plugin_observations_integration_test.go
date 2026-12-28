@@ -236,3 +236,43 @@ func TestPluginObservationRejectsUnreviewedFacts(t *testing.T) {
 	assert.False(t, changed)
 	assert.Zero(t, f.count(countCollectedSQL, id))
 }
+
+func TestPluginStructuredEvidenceSharedByPageAndClassifier(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.20"
+	id, other := f.host(ip), f.host("192.0.2.21")
+	reply := f.reply(id, ip)
+	reply.Source = "lab.device"
+	reply.Facts = []products.StoredFact{{Source: "lab.device.platform", ParserRef: "lab.decode.v1", Value: "Bridge"}}
+	f.storeReply(reply, true)
+	second := f.reply(id, ip)
+	second.Source = reply.Source
+	second.Target.Endpoint = netip.AddrPortFrom(reply.Target.Endpoint.Addr(), pluginTestPort+1)
+	second.Facts = []products.StoredFact{{Source: "lab.device.board", ParserRef: "lab.decode.v1", Value: "Board-2"}}
+	f.storeReply(second, true)
+	repo := NewIdentityRepository(f.db)
+	read := func(want int) {
+		t.Helper()
+		page, err := repo.HostProducts(f.ctx, []uuid.UUID{id, other})
+		require.NoError(t, err)
+		assert.Empty(t, page[other].Structured)
+		sig, _, err := NewHostRepository(f.db).LoadDeviceTypeSignals(f.ctx, id)
+		require.NoError(t, err)
+		require.Len(t, sig.Structured, want)
+		assert.Equal(t, sig.Structured, page[id].Structured)
+		for _, r := range sig.Structured {
+			assert.Equal(t, reply.Source, r.Source)
+			assert.Len(t, r.Fields, 1, "partial replies from different endpoints must remain separate")
+		}
+	}
+	read(2)
+	require.NoError(t, NewHostRepository(f.db).RefreshDeviceType(f.ctx, id))
+	read(2)
+	current := f.currentReplies(id)[id]
+	require.Len(t, current, 2)
+	assert.True(t, reply.ObservedAt.Equal(current[0].ObservedAt))
+	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days'
+  WHERE host_id=$1 AND state='collected'`, id)
+	read(0)
+	assert.Equal(t, 2, f.count(countCollectedSQL, id))
+}

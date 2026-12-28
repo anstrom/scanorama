@@ -14949,7 +14949,8 @@ const docTemplate = `{
                         "snmp_sysdescr",
                         "snmp_sysobjectid",
                         "http_title",
-                        "openwrt"
+                        "openwrt",
+                        "structured"
                     ]
                 }
             }
@@ -15424,13 +15425,8 @@ const docTemplate = `{
             ],
             "properties": {
                 "detection_source": {
-                    "description": "DetectionSource identifies the observed name used to infer a brand or model.",
-                    "type": "string",
-                    "enum": [
-                        "mdns",
-                        "ptr",
-                        "cert"
-                    ]
+                    "description": "DetectionSource identifies the name service or reviewed plugin that suggested this device.",
+                    "type": "string"
                 },
                 "hardware_product_id": {
                     "description": "HardwareProductID references the descriptive hardware catalog for a name match.",
@@ -15531,7 +15527,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "device_suggestions_disabled": {
-                    "description": "DeviceSuggestionsDisabled suppresses weak hints after an explicit none or unknown answer.",
+                    "description": "DeviceSuggestionsDisabled suppresses weak hints after a declined answer or conflicting model evidence.",
                     "type": "boolean"
                 },
                 "device_type": {

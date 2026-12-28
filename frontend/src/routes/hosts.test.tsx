@@ -581,6 +581,7 @@ describe("HostsPage", () => {
   });
 
   it.each([
+    ["lab.device", "lab.device", "devialet", "Devialet", "Phantom 108 dB"],
     ["mdns", "mDNS", "devialet", "Devialet", "Phantom 108 dB"],
     ["ptr", "PTR", "devialet", "Devialet", "Phantom 108 dB"],
     ["cert", "TLS certificate", "ubiquiti", "Ubiquiti", "USW-Flex"],

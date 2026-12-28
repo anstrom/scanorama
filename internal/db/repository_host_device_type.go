@@ -137,6 +137,11 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	if sig.HTTPTitles, err = r.loadTexts(ctx, "HTTP titles", deviceTypeTitlesQuery, hostID, maxTitleChars); err != nil {
 		return sig, "", err
 	}
+	observations, err := NewIdentityRepository(r.db).CurrentPluginObservations(ctx, []uuid.UUID{hostID})
+	if err != nil {
+		return sig, "", err
+	}
+	sig.Structured = structuredReplies(observations[hostID])
 	return sig, currentSource, nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 func TestDetectDeviceModel(t *testing.T) {
@@ -126,4 +127,41 @@ devices:
 			}
 		})
 	}
+}
+
+func TestStructuredDeviceSuggestionPrecedence(t *testing.T) {
+	catalog, err := identity.LoadDeviceRecognition([]byte(`
+version: 1
+devices:
+  - device_id: devialet
+    brand: Devialet
+    model_hints:
+      - {label: Mania, product: devialet-mania}
+    structured_hints:
+      - id: lab-speaker
+        label: Dione
+        product: devialet-dione
+        match: {source: lab.device, fields: {platform: Audio, board: D1}}
+`))
+	require.NoError(t, err)
+	hints := DeviceHints{Structured: []structured.Reply{{Source: "lab.device",
+		Fields: map[string]string{"platform": "Audio", "board": "D1"}}}}
+	in := IdentityInputs{}
+	match, source := in.DetectDevice(catalog, hints)
+	assert.Equal(t, Source("lab.device"), source)
+	assert.Equal(t, "devialet-dione", catalog.HardwareID(match))
+	hints.ConfirmedID = "other"
+	match, source = in.DetectDevice(catalog, hints)
+	assert.Empty(t, match)
+	assert.Empty(t, source)
+	hints.ConfirmedID = "devialet"
+	hints.MDNSModel = "Mania"
+	match, source = in.DetectDevice(catalog, hints)
+	assert.Empty(t, match)
+	assert.Empty(t, source)
+	hints.MDNSModel = ""
+	in.PTRRecords = ptrRecords("Mania.local")
+	match, source = in.DetectDevice(catalog, hints)
+	assert.Empty(t, match)
+	assert.Empty(t, source)
 }

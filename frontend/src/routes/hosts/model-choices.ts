@@ -10,6 +10,7 @@ export function detectionSourceLabel(source: DetectionSource): string | undefine
   if (source === "mdns") return "Detected from mDNS";
   if (source === "ptr") return "Detected from PTR";
   if (source === "cert") return "Detected from TLS certificate";
+  if (source) return `Detected from ${source}`;
 }
 
 function modelWords(text: string) {

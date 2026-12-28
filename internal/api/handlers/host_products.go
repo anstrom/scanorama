@@ -12,6 +12,8 @@ import (
 	"github.com/anstrom/scanorama/internal/services"
 )
 
+const deviceProductKind = "device"
+
 // HostProductSummary intentionally excludes evidence, versions and operator notes.
 type HostProductSummary struct {
 	ProductID    string `json:"product_id" validate:"required"`
@@ -21,8 +23,8 @@ type HostProductSummary struct {
 	Model        string `json:"model,omitempty"`
 	// HardwareProductID references the descriptive hardware catalog for a name match.
 	HardwareProductID string `json:"hardware_product_id,omitempty"`
-	// DetectionSource identifies the observed name used to infer a brand or model.
-	DetectionSource string `json:"detection_source,omitempty" enums:"mdns,ptr,cert"`
+	// DetectionSource identifies the name service or reviewed plugin that suggested this device.
+	DetectionSource string `json:"detection_source,omitempty"`
 }
 
 type hostProductReader interface {
@@ -41,13 +43,34 @@ func (h *HostHandler) WithHostProducts(reader hostProductReader, catalog *Produc
 }
 
 type hostProductPage struct {
-	items   map[uuid.UUID]db.HostProducts
-	catalog func() *products.Catalog
+	items       map[uuid.UUID]db.HostProducts
+	catalog     func() *products.Catalog
+	recognition *identity.DeviceRecognition
+}
+
+func (page *hostProductPage) deviceRules() (*identity.DeviceRecognition, error) {
+	if page.recognition != nil {
+		return page.recognition, nil
+	}
+	return identity.DefaultDeviceRecognition()
 }
 
 func (page *hostProductPage) apply(resp *HostResponse, host *db.Host, inputs *services.IdentityInputs) {
 	resp.Products = page.forHost(host, inputs)
 	resp.DeviceSuggestionsDisabled = page == nil || page.items[host.ID].Declined
+	if resp.DeviceSuggestionsDisabled || (len(resp.Products) > 0 && resp.Products[0].Kind == deviceProductKind) {
+		return
+	}
+	// A weaker client-side guess must not undo a model conflict or a private override.
+	if replies := page.items[host.ID].Structured; len(replies) > 0 {
+		r, err := page.deviceRules()
+		if err != nil {
+			resp.DeviceSuggestionsDisabled = true
+			return
+		}
+		match, _, consistent := r.StructuredModel(replies)
+		resp.DeviceSuggestionsDisabled = !consistent || match.DeviceID != ""
+	}
 }
 
 func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) *hostProductPage {
@@ -85,7 +108,7 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 	out := make([]HostProductSummary, 0, len(item.Current)+1)
 	device := page.device(item, inputs, services.DeviceHints{
 		DeviceType: stringValue(host.DeviceType), Vendor: stringValue(host.Vendor),
-		MDNSModel: stringValue(host.MDNSModel), ConfirmedID: item.ConfirmedID,
+		MDNSModel: stringValue(host.MDNSModel), ConfirmedID: item.ConfirmedID, Structured: item.Structured,
 	})
 	if device.ProductID != "" {
 		out = append(out, device)
@@ -108,7 +131,7 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 
 // Deduplicate a saved choice by exact ID and model only. Never fuzzy-match a manual value.
 func (page *hostProductPage) confirmedHardwareID(id, model string) string {
-	r, err := identity.DefaultDeviceRecognition()
+	r, err := page.deviceRules()
 	c := page.catalog()
 	if err != nil || c == nil || !useDeviceHints(c, r, id) {
 		return ""
@@ -126,14 +149,15 @@ func (page *hostProductPage) device(
 	}
 	catalog := page.catalog()
 	if catalog != nil && item.Model == "" {
-		if inferred := detectHardware(catalog, inputs, hints); inferred.ProductID != "" {
+		if inferred := page.detectHardware(catalog, inputs, hints); inferred.ProductID != "" {
 			return inferred
 		}
 	}
 	if item.ConfirmedID == "" {
 		return HostProductSummary{}
 	}
-	device := HostProductSummary{ProductID: item.ConfirmedID, Kind: "device", Name: item.ConfirmedID, Model: item.Model}
+	device := HostProductSummary{ProductID: item.ConfirmedID, Kind: deviceProductKind,
+		Name: item.ConfirmedID, Model: item.Model}
 	if catalog != nil {
 		if p, ok := catalog.FindProduct(item.ConfirmedID); ok {
 			device.Name, device.Manufacturer = p.Name, p.Manufacturer
@@ -142,10 +166,10 @@ func (page *hostProductPage) device(
 	return device
 }
 
-func detectHardware(
+func (page *hostProductPage) detectHardware(
 	catalog *products.Catalog, inputs *services.IdentityInputs, hints services.DeviceHints,
 ) HostProductSummary {
-	r, err := identity.DefaultDeviceRecognition()
+	r, err := page.deviceRules()
 	if err != nil {
 		return HostProductSummary{}
 	}
@@ -158,7 +182,7 @@ func detectHardware(
 		return HostProductSummary{}
 	}
 	return HostProductSummary{
-		ProductID: match.DeviceID, HardwareProductID: hardware.ID, Kind: "device",
+		ProductID: match.DeviceID, HardwareProductID: hardware.ID, Kind: deviceProductKind,
 		Name: hardware.Vendor, Manufacturer: hardware.Vendor, Model: hardware.Model, DetectionSource: string(from),
 	}
 }
