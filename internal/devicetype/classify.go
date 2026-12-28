@@ -654,6 +654,12 @@ func scoreMDNS(t *tally, services []string, modelTypes weights) {
 	}
 }
 
+// MDNSHardwareModel requires both an eligible service and a recognized
+// hardware identifier. Free-form models remain service metadata.
+func MDNSHardwareModel(service, model string) bool {
+	return slices.Contains(rules.MDNSHardwareServices, service) && len(scoreMDNSModel(newTally(), model)) > 0
+}
+
 // scoreMDNSModel scores the hardware identifier alone: some Macs append their
 // color to it, as in "iMac21,1@ECOLOR=226,226,224", and that part is dropped.
 func scoreMDNSModel(t *tally, model string) weights {

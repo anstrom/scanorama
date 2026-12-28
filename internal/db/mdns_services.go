@@ -5,14 +5,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
+const mdnsDeviceSource = "mdns.device"
 const mdnsServiceSource = "mdns.service"
 
 // MDNSService is one DNS-SD advertisement, not proof of an open listener.
@@ -33,27 +37,53 @@ func mdnsFact(key, value string) capability.StoredFact {
 	return capability.StoredFact{Source: key, ParserRef: output.ParserRef, Value: value}
 }
 
-func mdnsReplies(services []MDNSService) (replies []mdnsReply, model string) {
-	replies = make([]mdnsReply, 0, len(services)+1)
-	var conflict bool
+func mdnsReplies(services []MDNSService) []mdnsReply {
+	replies := make([]mdnsReply, 0, len(services))
 	for _, s := range services {
 		port := strconv.Itoa(int(s.Port))
 		facts := []capability.StoredFact{mdnsFact("mdns.service.type", s.Type), mdnsFact("mdns.service.port", port)}
 		if s.Model != "" {
 			facts = append(facts, mdnsFact("mdns.service.model", s.Model))
-			if model != "" && model != s.Model {
-				conflict = true
-			}
-			model = s.Model
 		}
 		replies = append(replies, mdnsReply{Source: mdnsServiceSource, Scope: s.Type + ":" + port, Facts: facts})
 	}
-	if conflict || model == "" {
-		return replies, ""
+	return replies
+}
+
+// Project hardware only from current, agreeing service claims with a reviewed
+// service and model family. A printer queue may describe a remote printer.
+func projectMDNS(replies []structured.Reply) []structured.Reply {
+	var model string
+	var hardware, device bool
+	for _, reply := range replies {
+		if reply.Source != mdnsServiceSource && reply.Source != mdnsDeviceSource {
+			continue
+		}
+		value := reply.Fields["model"]
+		if value == "" {
+			continue
+		}
+		if model != "" && model != value {
+			return slices.DeleteFunc(replies, func(r structured.Reply) bool { return r.Source == mdnsDeviceSource })
+		}
+		model = value
+		device = device || reply.Source == mdnsDeviceSource
+		hardware = hardware || devicetype.MDNSHardwareModel(reply.Fields["type"], value)
 	}
-	replies = append(replies, mdnsReply{Source: "mdns.device",
-		Facts: []capability.StoredFact{mdnsFact("mdns.device.model", model)}})
-	return replies, model
+	if hardware && !device {
+		replies = append(replies, structured.Reply{Source: mdnsDeviceSource, Fields: map[string]string{"model": model}})
+	}
+	return replies
+}
+
+// CurrentMDNSModel reads only ownership-checked, unexpired device evidence.
+func CurrentMDNSModel(replies []structured.Reply) string {
+	for _, r := range replies {
+		if r.Source == mdnsDeviceSource {
+			return r.Fields["model"]
+		}
+	}
+	return ""
 }
 
 // SaveMDNSServices attaches validated observations to the address owner from
@@ -64,8 +94,7 @@ func (r *DeviceRepository) SaveMDNSServices(ctx context.Context, ip, snapshot st
 	if len(services) == 0 || !wellFormedSnapshot(snapshot) || observedAt.IsZero() || observedAt.After(time.Now()) {
 		return false, ErrInvalidIdentity
 	}
-	replies, model := mdnsReplies(services)
-	data, err := json.Marshal(replies)
+	data, err := json.Marshal(mdnsReplies(services))
 	if err != nil {
 		return false, ErrInvalidIdentity
 	}
@@ -87,7 +116,6 @@ func (r *DeviceRepository) SaveMDNSServices(ctx context.Context, ip, snapshot st
 	// one port (IPP and IPPS). The host assertion keeps port and transport at
 	// their defaults, since DNS-SD does not establish a port state.
 	result, err := tx.ExecContext(ctx, `
- WITH inserted AS (
   INSERT INTO identity_observations
    (host_id,address,observed_at,state,source,virtual_host,evidence,observed_mac,probe_state)
   SELECT h.id,h.ip_address,$2,'collected',r.source,r.scope,r.facts,h.mac_address,0
@@ -97,17 +125,14 @@ func (r *DeviceRepository) SaveMDNSServices(ctx context.Context, ip, snapshot st
    WHERE prev.host_id=h.id AND prev.address=h.ip_address AND prev.state='collected'
     AND prev.source=r.source AND prev.virtual_host=r.scope AND prev.observed_at >= $2
   )
-  RETURNING source
- )
- UPDATE hosts SET mdns_model=CASE WHEN EXISTS(SELECT FROM inserted WHERE source='mdns.device')
- THEN $4 ELSE mdns_model END
- WHERE id=$1 AND EXISTS(SELECT FROM inserted)`, id, observedAt.UTC().Truncate(time.Microsecond), string(data), model)
+`, id, observedAt.UTC().Truncate(time.Microsecond), string(data))
 	saved, err := anyRows(result, err, "save mDNS services")
-	if err != nil || !saved {
+	if err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return false, sanitizeDBError("commit mDNS services", err)
 	}
-	return true, NewHostRepository(r.db).RefreshDeviceType(ctx, id)
+	// A retry after a failed refresh must reclassify even if all rows already exist.
+	return saved, NewHostRepository(r.db).RefreshDeviceType(ctx, id)
 }

@@ -170,5 +170,5 @@ func structuredReplies(observations []probe.Observation) []structured.Reply {
 			replies = append(replies, reply)
 		}
 	}
-	return replies
+	return projectMDNS(replies)
 }

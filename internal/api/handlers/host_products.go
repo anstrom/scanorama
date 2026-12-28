@@ -85,6 +85,16 @@ func (page *hostProductPage) deviceRules() (*identity.DeviceRecognition, error) 
 }
 
 func (page *hostProductPage) apply(resp *HostResponse, host *db.Host, inputs *services.IdentityInputs) {
+	if page != nil {
+		current := db.CurrentMDNSModel(page.items[host.ID].Structured)
+		copyHost := *host
+		copyHost.MDNSModel = nil
+		if current != "" {
+			copyHost.MDNSModel = &current
+		}
+		host = &copyHost
+		resp.MDNSModel = host.MDNSModel
+	}
 	resp.Products = page.forHost(host, inputs)
 	if page != nil {
 		resp.MDNSServices = advertisedServices(page.items[host.ID])

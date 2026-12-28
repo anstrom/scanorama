@@ -575,6 +575,8 @@ category:
 
 # Ordered TXT keys for the local DNS-SD browser. A model describes the
 # advertised service and is not by itself proof of a hardware product.
+# Only these services can contribute a device model matching mdns_model.
+mdns_hardware_services: ['_airplay._tcp', '_raop._tcp']
 mdns_model_keys:
   '_airplay._tcp': [model]
   '_raop._tcp': [am]

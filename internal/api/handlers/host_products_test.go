@@ -241,9 +241,15 @@ devices:
 	other := "Mania"
 	host.MDNSModel = &other
 	page.apply(&resp, host, &services.IdentityInputs{})
+	require.Len(t, resp.Products, 1, "cached display history is not current evidence")
+	item.Structured = append(item.Structured, structured.Reply{Source: "mdns.device",
+		Fields: map[string]string{"model": other}})
+	page.items[host.ID] = item
+	page.apply(&resp, host, &services.IdentityInputs{})
 	assert.Empty(t, resp.Products)
 	assert.True(t, resp.DeviceSuggestionsDisabled)
 	host.MDNSModel = nil
+	item.Structured = item.Structured[:1]
 	item.ConfirmedID, item.Model = "devialet", other
 	page.items[host.ID] = item
 	page.apply(&resp, host, &services.IdentityInputs{})
