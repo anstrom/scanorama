@@ -825,8 +825,10 @@ func hostOrderClause(sortBy, sortOrder string) string {
 }
 
 // listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
-// GROUP BY, ORDER BY and LIMIT clauses are appended at run time.
-const listHostsBaseQuery = `
+// GROUP BY, ORDER BY and LIMIT clauses are appended at run time. since and until are
+// the placeholders of the evidenceWindow.
+func listHostsBaseQuery(since, until string) string {
+	return `
 		SELECT
 			h.id,
 			h.ip_address,
@@ -871,7 +873,7 @@ const listHostsBaseQuery = `
 			h.device_type_confidence,
 			h.hardware_override,
 			` + sharedMACSQL + ` AS shared_mac,
-			` + openPortKeysSQL + ` AS open_port_keys,
+			` + openPortKeysSQL(since, until) + ` AS open_port_keys,
 			h.os_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
 		FROM hosts h
@@ -886,6 +888,7 @@ const listHostsBaseQuery = `
 		LEFT JOIN scan_jobs sj2 ON sj2.id = ps.job_id
 		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
 	`
+}
 
 // listHostsGroupBy groups the aggregate port/scan counts per host.
 const listHostsGroupBy = `
@@ -914,9 +917,6 @@ func (r *HostRepository) ListHosts(
 		return make([]*Host, 0), 0, nil
 	}
 
-	// Build the base query with joins.
-	baseQuery := listHostsBaseQuery
-
 	// Get total count.
 	total, err := r.getHostCount(ctx, whereClause, args)
 	if err != nil {
@@ -929,13 +929,12 @@ func (r *HostRepository) ListHosts(
 	orderClause := hostOrderClause(filters.SortBy, filters.SortOrder)
 
 	// Combine query parts.
-	fullQuery := baseQuery + whereClause + groupByClause + orderClause + " LIMIT $" +
-		fmt.Sprintf("%d", len(args)+1) + " OFFSET $" + fmt.Sprintf("%d", len(args)+2)
-
-	args = append(args, limit, offset)
+	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
+	fullQuery := listHostsBaseQuery(params.add(window.since), params.add(window.until)) +
+		whereClause + groupByClause + orderClause + " LIMIT " + params.add(limit) + " OFFSET " + params.add(offset)
 
 	// Execute query.
-	rows, err := r.db.QueryContext(ctx, fullQuery, args...)
+	rows, err := r.db.QueryContext(ctx, fullQuery, params.values...)
 	if err != nil {
 		return nil, 0, sanitizeDBError("execute hosts query", err)
 	}
@@ -1090,12 +1089,17 @@ func (r *HostRepository) fetchHostScanCount(ctx context.Context, hostID uuid.UUI
 	}
 }
 
-// openPortKeysSQL selects Host.OpenPortKeys of the hosts row h.
-const openPortKeysSQL = `(SELECT array_agg(cp.port::text || '/' || cp.transport ORDER BY cp.port, cp.transport)
-				FROM current_ports cp WHERE cp.host_id = h.id AND cp.state = 'open')`
+// openPortKeysSQL selects Host.OpenPortKeys of the hosts row h, in the evidenceWindow
+// that the two placeholders have.
+func openPortKeysSQL(since, until string) string {
+	return `(SELECT array_agg(cp.port::text || '/' || cp.transport ORDER BY cp.port, cp.transport)
+				FROM current_ports cp WHERE cp.host_id = h.id AND cp.state = 'open'
+				AND cp.observed_at > ` + since + ` AND cp.observed_at <= ` + until + `)`
+}
 
-// getHostQuery selects one host row; columns match hostScanVars in GetHost.
-const getHostQuery = `
+// getHostQuery selects one host row; columns match hostScanVars in GetHost. $2 and $3
+// are the evidenceWindow.
+var getHostQuery = `
 		SELECT
 			h.id,
 			h.ip_address,
@@ -1133,7 +1137,7 @@ const getHostQuery = `
 			h.device_type_confidence,
 			h.hardware_override,
 			` + sharedMACSQL + ` AS shared_mac,
-			` + openPortKeysSQL + ` AS open_port_keys,
+			` + openPortKeysSQL("$2", "$3") + ` AS open_port_keys,
 			h.device_type_evidence,
 			` + vipHintSQL + ` AS vip_hint,
 			h.os_source,
@@ -1211,7 +1215,8 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 	host := &Host{}
 	var vars hostScanVars
 
-	err := r.db.QueryRowContext(ctx, query, id).Scan(
+	window := r.db.evidenceWindow(time.Now())
+	err := r.db.QueryRowContext(ctx, query, id, window.since, window.until).Scan(
 		&host.ID,
 		&vars.ipAddress,
 		&vars.hostname,

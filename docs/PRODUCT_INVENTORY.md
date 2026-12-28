@@ -125,7 +125,7 @@ period counts, in whatever order results are stored. If the times are equal, clo
 wins over open, and open over filtered. Scans, closures that nmap summarizes and
 imported observations all count. A port of a virtual host is not a listener of its
 own, so an imported one says nothing about the port. Device type scoring and
-platform hints use only these states. A state has no age limit, but scoring uses it
+platform hints use only these states. A state has no age limit, but both use it
 only within the observation window, like other evidence. The port list of a host is
 its history, so it can also show ports of an earlier period. Deleting a scan changes
 the history, not the state it found.

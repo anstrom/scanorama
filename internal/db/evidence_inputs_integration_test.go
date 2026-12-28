@@ -184,3 +184,36 @@ func TestMergeKeepsTheOriginOfNames(t *testing.T) {
 		})
 	}
 }
+
+// Platform hints infer something from open ports, so the ports have the window of
+// other evidence, in every query that lists hosts.
+func TestPlatformPortsHaveTheWindow(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.95"
+	id := f.host(ip)
+	const day = 24 * time.Hour
+	now := time.Now()
+	f.scanned(id, ip, f.read(now.Add(-30*day-time.Minute)), 6443, "open")
+	f.scanned(id, ip, f.read(now.Add(-30*day+time.Hour)), 10250, "open")
+	f.scanned(id, ip, f.read(now), 22, "open")
+
+	keys := func(database *DB) []string {
+		t.Helper()
+		hosts := NewHostRepository(database)
+		detail, err := hosts.GetHost(f.ctx, id)
+		require.NoError(t, err)
+		assert.Len(t, detail.Ports, 3, "all stay on display")
+		list, _, err := hosts.ListHosts(f.ctx, &HostFilters{Status: HostStatusUp}, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.Equal(t, 3, list[0].OpenPorts)
+		byID, err := hosts.ListHostsByID(f.ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		require.Len(t, byID, 1)
+		assert.Equal(t, detail.OpenPortKeys, list[0].OpenPortKeys)
+		assert.Equal(t, detail.OpenPortKeys, byID[0].OpenPortKeys)
+		return detail.OpenPortKeys
+	}
+	assert.Equal(t, []string{"22/tcp", "10250/tcp"}, keys(f.db))
+	assert.Equal(t, []string{"22/tcp"}, keys(f.db.WithObservationMaxAge(day)), "the configured age applies")
+}

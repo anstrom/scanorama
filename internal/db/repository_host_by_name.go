@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -78,8 +79,10 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 	if len(ids) == 0 {
 		return ordered, nil
 	}
+	window := r.db.evidenceWindow(time.Now())
 	rows, err := r.db.QueryContext(ctx,
-		listHostsBaseQuery+" WHERE h.id = ANY($1::uuid[])"+listHostsGroupBy, pq.Array(ids))
+		listHostsBaseQuery("$2", "$3")+" WHERE h.id = ANY($1::uuid[])"+listHostsGroupBy,
+		pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("list hosts by ID", err)
 	}

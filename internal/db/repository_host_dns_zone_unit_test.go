@@ -64,7 +64,7 @@ func TestListHosts_SearchByDNSZoneNameInCountAndList(t *testing.T) {
 		WithArgs("%grafana.lab%").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(`r\.fqdn ILIKE \$1`).
-		WithArgs("%grafana.lab%", 10, 0).
+		WithArgs("%grafana.lab%", sqlmock.AnyArg(), sqlmock.AnyArg(), 10, 0).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 	hosts, total, err := NewHostRepository(db).ListHosts(
