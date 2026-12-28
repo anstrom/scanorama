@@ -38,8 +38,9 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	// nmap, not proof that the UDP reply came from that device. The lock
 	// and pre-exchange snapshot also reject A -> B -> A during collection.
 	var owner uuid.UUID
-	err = tx.QueryRowContext(ctx, `SELECT owner FROM evidence_owner($1,$2,$3,NULL)`,
-		addr, o.Snapshot, o.HostID).Scan(&owner)
+	var period int64
+	err = tx.QueryRowContext(ctx, `SELECT owner, period FROM evidence_owner($1,$2,$3,NULL)`,
+		addr, o.Snapshot, o.HostID).Scan(&owner, &period)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -52,16 +53,17 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	}
 	var observation uuid.UUID
 	err = tx.QueryRowContext(ctx, `INSERT INTO identity_observations
-		(host_id,address,observed_at,port,transport,state,source,evidence,network_scope,observed_mac,probe_state)
-		SELECT id,ip_address,$3,$4,$5,'collected',$6,$7,NULLIF($8::uuid,$9::uuid),NULLIF($10,'')::macaddr,$11
+		(host_id,address,observed_at,port,transport,state,source,evidence,network_scope,observed_mac,probe_state,period)
+		SELECT id,ip_address,$3,$4,$5,'collected',$6,$7,NULLIF($8::uuid,$9::uuid),NULLIF($10,'')::macaddr,$11,$12
 		FROM hosts WHERE id=$1 AND ip_address=$2 AND NOT ip_vacated
 		AND (is_vip OR mac_address IS NULL OR mac_address=NULLIF($10,'')::macaddr)
 		AND NOT EXISTS (SELECT 1 FROM identity_observations old
 			WHERE old.host_id=$1 AND old.address=$2 AND old.state='collected'
-			AND old.observed_at=$3 AND old.port=$4 AND old.transport=$5 AND old.source=$6
+			AND old.period=$12 AND old.observed_at=$3 AND old.port=$4 AND old.transport=$5 AND old.source=$6
 			AND old.network_scope IS NOT DISTINCT FROM NULLIF($8::uuid,$9::uuid))
 		RETURNING id`, owner, addr, o.ObservedAt.UTC().Truncate(time.Microsecond), o.Target.Endpoint.Port(),
-		transport, o.Source, string(data), o.NetworkID, uuid.Nil, o.Target.MAC, o.Target.State).Scan(&observation)
+		transport, o.Source, string(data), o.NetworkID, uuid.Nil, o.Target.MAC, o.Target.State,
+		period).Scan(&observation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -90,16 +92,17 @@ var currentPluginSQL = `
 SELECT latest.* FROM (
 	SELECT rank() OVER (
 		PARTITION BY o.host_id,o.address,o.source,o.transport,o.port,o.virtual_host
-		ORDER BY o.observed_at DESC, CASE WHEN o.source NOT IN ('mdns.service','mdns.device') THEN o.id END DESC
+		ORDER BY o.period DESC NULLS LAST, o.observed_at DESC,
+			CASE WHEN o.source NOT IN ('mdns.service','mdns.device') THEN o.id END DESC
 	) AS freshness,
 		o.id,o.host_id,o.address,o.source,o.network_scope,o.transport,o.port,o.observed_at,
-		o.evidence,o.observed_mac,o.probe_state
+		o.evidence,o.observed_mac,o.probe_state,o.period
 	FROM identity_observations o
 	WHERE o.host_id=ANY($1::uuid[]) AND o.state='collected' AND o.observed_at > $2 AND o.observed_at <= $3
 ) latest JOIN hosts ON hosts.id=latest.host_id
 WHERE latest.freshness=1 AND ` + evidenceAt{
 	address: "latest.address", mac: "latest.observed_mac", observed: "latest.observed_at",
-	transport: "latest.transport", port: "latest.port",
+	period: "latest.period", transport: "latest.transport", port: "latest.port",
 }.eligible()
 
 // CurrentPluginObservations reads a consistent batch for lists and details.

@@ -38,7 +38,7 @@ func TestEvidenceOfAnotherDevice(t *testing.T) {
 		{name: "same device", change: func() {}, held: true},
 		{name: "MAC learned", held: true, change: func() {
 			f.exec(`UPDATE hosts SET mac_address = NULL WHERE id = $1`, id)
-			f.exec(`DELETE FROM address_device_changes`)
+			f.exec(`DELETE FROM address_periods`)
 			setMAC(deviceA)
 		}},
 		{name: "replaced", change: func() { setMAC(deviceB) }},

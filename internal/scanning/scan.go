@@ -1485,6 +1485,7 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 			ServiceProduct: portServiceText(port.ServiceInfo, portServiceDetailLimit),
 			ScanDurationMs: host.ScanDurationMs,
 			ObservedAt:     host.portsObservedAt(),
+			Snapshot:       host.ownershipSnapshot,
 		}
 
 		portScans = append(portScans, portScan)
@@ -1551,6 +1552,7 @@ func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UU
 		scans = append(scans, &db.PortScan{
 			ID: uuid.New(), JobID: jobID, HostID: hostID, Port: port.Port, Protocol: port.Protocol,
 			State: state, ScanDurationMs: host.ScanDurationMs, ObservedAt: host.portsObservedAt(),
+			Snapshot: host.ownershipSnapshot,
 		})
 	}
 	for _, port := range open {

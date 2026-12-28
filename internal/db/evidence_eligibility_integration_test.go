@@ -218,10 +218,6 @@ func TestEvidenceEligibility(t *testing.T) {
 				f.exec(`UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, otherMAC)
 				f.exec(`UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, mac)
 			}},
-		{name: "an address that changed hands at the time of the read",
-			event: func(_ uuid.UUID, ip, _ string) {
-				f.exec(`INSERT INTO address_device_changes VALUES ($1, pg_current_xact_id(), $2)`, ip, seen)
-			}},
 		{name: "a floating address", port: true, mdns: true,
 			event: func(id uuid.UUID, _, _ string) {
 				f.exec(`UPDATE hosts SET is_vip = true, mac_address = $2 WHERE id = $1`, id, otherMAC)
@@ -236,6 +232,12 @@ func TestEvidenceEligibility(t *testing.T) {
 			event: func(id uuid.UUID, _, _ string) {
 				f.exec(`UPDATE port_banners SET origin=NULL WHERE host_id=$1`, id)
 				f.exec(`UPDATE certificates SET origin=NULL WHERE host_id=$1`, id)
+			}},
+		{name: "an unknown period",
+			event: func(id uuid.UUID, _, _ string) {
+				f.exec(`UPDATE port_banners SET origin.period=NULL WHERE host_id=$1`, id)
+				f.exec(`UPDATE certificates SET origin.period=NULL WHERE host_id=$1`, id)
+				f.exec(`UPDATE identity_observations SET period=NULL WHERE host_id=$1`, id)
 			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

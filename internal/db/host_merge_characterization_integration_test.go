@@ -583,9 +583,10 @@ func TestMergeHosts_KnownCertificateOfLeftAddress(t *testing.T) {
 	f.exec(`UPDATE identity_observations SET observed_at = now() - interval '9 days' WHERE host_id = $1`, target)
 	f.exec(`INSERT INTO certificates (host_id, port, subject_cn, issuer, scanned_at, origin)
 		VALUES ($1, 443, 'left', 'Left Address', now() - interval '2 hours',
-		        ROW($3::inet, NULL, now())::evidence_origin),
+		        ROW($3::inet, NULL, now(), address_period($3::inet))::evidence_origin),
 		       ($2, 443, 'printer', 'HP Inc', now() - interval '1 hour',
-		        ROW($4::inet, NULL, now())::evidence_origin)`, target, source, mergeIPA, mergeIPB)
+		        ROW($4::inet, NULL, now(), address_period($4::inet))::evidence_origin)`,
+		target, source, mergeIPA, mergeIPB)
 	require.Equal(t, []string{"HP Inc"}, issuers(t, source))
 
 	f.merge(t, target, source)
@@ -612,7 +613,7 @@ func TestMergeHosts_RetirementKeepsCertificate(t *testing.T) {
 			printer, duplicate := f.record(t, mergeIPA, mergeRoleUp), f.record(t, mergeIPB, mergeRoleStale)
 			f.exec(`INSERT INTO certificates (host_id, port, subject_cn, sans, issuer, scanned_at, origin)
 				VALUES ($1, 443, 'printer', '{printer.example}', 'HP Inc', now() - interval '1 hour',
-				        ROW($2::inet, NULL, now())::evidence_origin)`, printer, mergeIPA)
+				        ROW($2::inet, NULL, now(), address_period($2::inet))::evidence_origin)`, printer, mergeIPA)
 			require.Equal(t, []string{"HP Inc"}, evidence(t, printer).CertIssuers)
 			require.Len(t, evidence(t, printer).PlatformCertificates, 1)
 

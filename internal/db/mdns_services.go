@@ -117,8 +117,9 @@ func (r *HostRepository) SaveMDNSServices(ctx context.Context, ip, snapshot stri
 	}
 	defer func() { _ = tx.Rollback() }()
 	var id uuid.UUID
-	err = tx.QueryRowContext(ctx, `SELECT owner FROM evidence_owner($1,$2,$3,NULL)`,
-		ip, snapshot, uuid.Nil).Scan(&id)
+	var period int64
+	err = tx.QueryRowContext(ctx, `SELECT owner, period FROM evidence_owner($1,$2,$3,NULL)`,
+		ip, snapshot, uuid.Nil).Scan(&id, &period)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -130,15 +131,15 @@ func (r *HostRepository) SaveMDNSServices(ctx context.Context, ip, snapshot stri
 	// their defaults, since DNS-SD does not establish a port state.
 	result, err := tx.ExecContext(ctx, `
   INSERT INTO identity_observations
-   (host_id,address,observed_at,state,source,virtual_host,evidence,observed_mac,probe_state)
-  SELECT h.id,h.ip_address,$2,'collected',r.source,r.scope,r.facts,h.mac_address,0
+   (host_id,address,observed_at,state,source,virtual_host,evidence,observed_mac,probe_state,period)
+  SELECT h.id,h.ip_address,$2,'collected',r.source,r.scope,r.facts,h.mac_address,0,$4
   FROM hosts h CROSS JOIN jsonb_to_recordset($3::jsonb) r(source text,scope text,facts jsonb)
   WHERE h.id=$1 AND NOT h.ip_vacated AND NOT EXISTS (
    SELECT 1 FROM identity_observations prev
    WHERE prev.host_id=h.id AND prev.address=h.ip_address AND prev.state='collected'
-    AND prev.source=r.source AND prev.virtual_host=r.scope AND prev.observed_at >= $2
+    AND prev.source=r.source AND prev.virtual_host=r.scope AND prev.period=$4 AND prev.observed_at >= $2
   )
-`, id, observedAt.UTC().Truncate(time.Microsecond), string(data))
+`, id, observedAt.UTC().Truncate(time.Microsecond), string(data), period)
 	saved, err := anyRows(result, err, "save mDNS services")
 	if err != nil {
 		return false, err

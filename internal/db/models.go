@@ -579,6 +579,10 @@ type PortScan struct {
 	// ObservedAt is when the scan saw the port in this state; nil when unknown.
 	// ScannedAt is when the result was stored.
 	ObservedAt *time.Time `db:"observed_at" json:"-"`
+	// Snapshot is what the database had committed when the scan started (see
+	// HostRepository.ScanSnapshot), "" when unknown. It proves in which period of
+	// the address the port was read, and is not stored.
+	Snapshot string `db:"-" json:"-"`
 }
 
 // Service represents detailed service detection.
