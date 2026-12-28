@@ -1,0 +1,8 @@
+kind: hardware
+id: enphase-iq-gateway
+name: Enphase IQ Gateway
+vendor: Enphase
+aliases: [Envoy]
+source:
+  provider: enphase
+  revision: https://enphase.com/en-au/store/communication/iq-gateway

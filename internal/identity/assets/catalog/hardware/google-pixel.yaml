@@ -1,0 +1,8 @@
+kind: hardware
+id: google-pixel
+name: Google Pixel
+vendor: Google
+aliases: [Pixel]
+source:
+  provider: google
+  revision: https://store.google.com/category/phones

@@ -1,0 +1,8 @@
+kind: hardware
+id: espressif-esp8266
+name: Espressif ESP8266
+vendor: Espressif
+aliases: [ESP8266]
+source:
+  provider: espressif
+  revision: https://www.espressif.com/en/products/socs/esp8266

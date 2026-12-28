@@ -1,0 +1,8 @@
+kind: os
+id: juniper-junos
+name: Junos OS
+vendor: Juniper
+aliases: [Junos]
+source:
+  provider: juniper
+  revision: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-overview/topics/concept/junos-software-introduction.html

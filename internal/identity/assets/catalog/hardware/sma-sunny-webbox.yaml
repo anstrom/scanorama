@@ -1,0 +1,8 @@
+kind: hardware
+id: sma-sunny-webbox
+name: SMA Sunny WebBox
+vendor: SMA Solar
+aliases: [Sunny WebBox]
+source:
+  provider: sma
+  revision: https://files.sma.de/downloads/WEBBOX-DEN102530.pdf

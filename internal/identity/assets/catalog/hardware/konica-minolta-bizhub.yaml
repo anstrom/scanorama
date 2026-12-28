@@ -1,0 +1,8 @@
+kind: hardware
+id: konica-minolta-bizhub
+name: Konica Minolta bizhub
+vendor: Konica Minolta
+aliases: [bizhub]
+source:
+  provider: konica-minolta
+  revision: https://kmbs.konicaminolta.us/

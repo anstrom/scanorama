@@ -1,0 +1,7 @@
+kind: os
+id: cisco-ios
+name: Cisco IOS
+vendor: Cisco
+source:
+  provider: cisco
+  revision: https://blogs.cisco.com/networking/cisco-ios-xe-past-present-and-future

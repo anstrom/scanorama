@@ -1,0 +1,7 @@
+kind: os
+id: qnap-qts
+name: QTS
+vendor: QNAP
+source:
+  provider: qnap
+  revision: https://www.qnap.com/qts/

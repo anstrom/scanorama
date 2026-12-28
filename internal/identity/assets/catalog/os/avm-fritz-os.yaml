@@ -1,0 +1,7 @@
+kind: os
+id: avm-fritz-os
+name: FRITZ!OS
+vendor: AVM
+source:
+  provider: avm
+  revision: https://fritz.com/en/pages/fritz-os

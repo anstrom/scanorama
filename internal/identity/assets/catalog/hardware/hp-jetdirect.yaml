@@ -1,0 +1,8 @@
+kind: hardware
+id: hp-jetdirect
+name: HP Jetdirect
+vendor: HP
+aliases: [JetDirect]
+source:
+  provider: hp
+  revision: https://h10032.www1.hp.com/ctg/Manual/c04500237.pdf

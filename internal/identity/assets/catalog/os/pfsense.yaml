@@ -1,0 +1,7 @@
+kind: os
+id: pfsense
+name: pfSense
+vendor: Netgate
+source:
+  provider: netgate
+  revision: https://www.pfsense.org/about-pfsense/

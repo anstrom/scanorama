@@ -1,0 +1,100 @@
+definition,alias,disposition,kind,target,vendor,reason
+platforms/deconz.yaml,Phoscon,omit,,,,The Phoscon App is the browser interface for deCONZ and Phoscon is the label dresden elektronik puts on it.
+platforms/esp-idf.yaml,ESP-IDF,omit,,,,ESP-IDF is Espressif's development framework for writing firmware. It is neither a product line nor an operating system a host runs.
+platforms/lyrion.yaml,Squeezebox,port,hardware,logitech-squeezebox,Logitech,Squeezebox is the Logitech network music player line and not the server software.
+platforms/openwrt.yaml,LuCI,omit,,,,LuCI is the web configuration interface of OpenWrt.
+platforms/xenserver.yaml,XenSource,omit,,,,XenSource was the company behind Xen that Citrix acquired.
+products/amazon.yaml,Amazon Technologies,omit,,,,Amazon Technologies is the company name in Amazon's MAC vendor registrations.
+products/amazon.yaml,Echo,port,hardware,amazon-echo,Amazon,Echo is Amazon's smart speaker and display line.
+products/amazon.yaml,Alexa,omit,,,,"Alexa is Amazon's cloud voice service, also built into other makers' devices. It names neither an Echo nor a host's OS or software."
+products/apc-network-management-card.yaml,American Power Conversion,omit,,,,American Power Conversion is the company that APC abbreviates.
+products/apc-network-management-card.yaml,Schneider Electric,omit,,,,Schneider Electric is the company that owns APC.
+products/apc-network-management-card.yaml,PowerChute,port,software,apc-powerchute,APC,PowerChute is APC's shutdown software for the servers a UPS powers.
+products/apple-ipad.yaml,iPadOS,port,os,apple-ipados,Apple,iPadOS is the operating system of the iPad.
+products/apple-iphone.yaml,iOS,port,os,apple-ios,Apple,iOS is the operating system of the iPhone.
+products/apple-mac.yaml,macOS,port,os,apple-macos,Apple,macOS is the operating system of the Mac.
+products/apple-mac.yaml,Mac OS X,alias,os,apple-macos,Apple,Apple's former name for macOS.
+products/apple-mac.yaml,OS X,alias,os,apple-macos,Apple,Apple's former name for macOS.
+products/apple-tv.yaml,tvOS,port,os,apple-tvos,Apple,tvOS is the operating system of the Apple TV.
+products/apple-watch.yaml,watchOS,port,os,apple-watchos,Apple,watchOS is the operating system of the Apple Watch.
+products/aqara.yaml,Lumi United,omit,,,,Lumi United is the company that makes Aqara products.
+products/asus.yaml,ASUSTeK,omit,,,,ASUSTeK Computer is the company name of ASUS.
+products/asus.yaml,Asuswrt,port,os,asuswrt,ASUS,Asuswrt is the firmware that runs ASUS routers.
+products/avm-fritz-box.yaml,FRITZ!OS,port,os,avm-fritz-os,AVM,FRITZ!OS is the operating system of FRITZ! devices.
+products/avm-fritz-box.yaml,AVM Audiovisuelles,omit,,,,AVM Audiovisuelles is the start of the organization name in some of AVM's MAC vendor registrations.
+products/axis-communications.yaml,Axis,omit,,,,Axis is the short form of the company name Axis Communications.
+products/belkin.yaml,WeMo,port,hardware,belkin-wemo,Belkin,Wemo is Belkin's smart home device line.
+products/brother.yaml,MFC,port,hardware,brother-mfc,Brother,MFC is the model line of Brother's multifunction centers.
+products/bsh-home-connect.yaml,BSH Hausgeräte,omit,,,,BSH Hausgeräte is the appliance company.
+products/bsh-home-connect.yaml,BSH Hausgeraete,omit,,,,ASCII spelling of the company name BSH Hausgeräte.
+products/bsh-home-connect.yaml,BSH Home Appliances,omit,,,,English form of the company name BSH Hausgeräte.
+products/bsh-home-connect.yaml,Bosch,omit,,,,Bosch is a company and appliance brand and not a product line.
+products/bsh-home-connect.yaml,Siemens,omit,,,,Siemens is a company and appliance brand and not a product line.
+products/bsh-home-connect.yaml,Gaggenau,omit,,,,Gaggenau is an appliance brand of BSH and not a product line.
+products/bsh-home-connect.yaml,Neff,omit,,,,Neff is an appliance brand of BSH and not a product line.
+products/bsh-home-connect.yaml,Thermador,omit,,,,Thermador is an appliance brand of BSH and not a product line.
+products/canon.yaml,imageRUNNER,port,hardware,canon-imagerunner,Canon,imageRUNNER is Canon's office multifunction printer line.
+products/canon.yaml,Remote UI,omit,,,,Remote UI is the web management interface of Canon printers.
+products/check-point.yaml,Checkpoint,omit,,,,One-word spelling of the company name Check Point.
+products/cisco.yaml,Cisco IOS,port,os,cisco-ios,Cisco,Cisco IOS is the operating system of Cisco routers and switches.
+products/dell.yaml,XPS,port,hardware,dell-xps,Dell,XPS is a Dell computer line.
+products/devialet.yaml,Phantom,port,hardware,devialet-phantom,Devialet,Phantom is Devialet's speaker family. Exact speakers keep their own IDs.
+products/ecovacs.yaml,Deebot,port,hardware,ecovacs-deebot,Ecovacs,Deebot is Ecovacs' robot vacuum line.
+products/electrolux.yaml,AEG,omit,,,,AEG is an appliance brand that Electrolux uses and not a product line.
+products/enphase.yaml,Envoy,port,hardware,enphase-iq-gateway,Enphase,Enphase renamed the Envoy gateway to IQ Gateway.
+products/epson.yaml,Seiko Epson,omit,,,,Seiko Epson is the company name of Epson.
+products/espressif.yaml,ESP32,port,hardware,espressif-esp32,Espressif,ESP32 is the chip family that the device hardware is built on. It is neither the company nor a firmware.
+products/espressif.yaml,ESP8266,port,hardware,espressif-esp8266,Espressif,ESP8266 is the chip family that the device hardware is built on. It is neither the company nor a firmware.
+products/fortinet.yaml,FortiGate,port,hardware,fortinet-fortigate,Fortinet,FortiGate is Fortinet's firewall line.
+products/fortinet.yaml,FortiOS,port,os,fortinet-fortios,Fortinet,FortiOS is the operating system of FortiGate firewalls.
+products/google.yaml,Pixel,port,hardware,google-pixel,Google,Pixel is Google's phone and device line.
+products/google.yaml,Google Home,port,hardware,google-home,Google,Google Home names Google's smart speaker line. The app of the same name is not a host product.
+products/hp-printers.yaml,HP Inc,omit,,,,HP Inc is the company.
+products/hp-printers.yaml,Hewlett Packard,omit,,,,Hewlett Packard is HP's former company name.
+products/hp-printers.yaml,Hewlett-Packard,omit,,,,Hyphenated spelling of HP's former company name.
+products/hp-printers.yaml,JetDirect,port,hardware,hp-jetdirect,HP,Jetdirect is HP's print server line. It is not a printer line.
+products/intel.yaml,Intel Corporate,omit,,,,Intel Corporate is the organization name in Intel's MAC vendor registrations.
+products/irobot.yaml,Roomba,port,hardware,irobot-roomba,iRobot,Roomba is iRobot's robot vacuum line.
+products/juniper.yaml,Junos,port,os,juniper-junos,Juniper,Junos OS is the operating system of Juniper network devices.
+products/konica-minolta.yaml,bizhub,port,hardware,konica-minolta-bizhub,Konica Minolta,bizhub is Konica Minolta's multifunction printer line.
+products/kyocera.yaml,Command Center RX,omit,,,,Command Center RX is the web management interface of Kyocera printers.
+products/lenovo.yaml,ThinkPad,port,hardware,lenovo-thinkpad,Lenovo,ThinkPad is Lenovo's business laptop line.
+products/lg.yaml,LG Electronics,omit,,,,LG Electronics is the company.
+products/lg.yaml,webOS,port,os,lg-webos,LG,webOS is the operating system of LG TVs. The TV itself is the separate hardware entry lg-webos-tv.
+products/microsoft.yaml,Surface,port,hardware,microsoft-surface,Microsoft,Surface is Microsoft's computer line.
+products/mikrotik-routeros.yaml,RouterBOARD,port,hardware,mikrotik-routerboard,MikroTik,RouterBOARD is MikroTik's router board line and not RouterOS.
+products/mitsubishi-electric.yaml,MELCloud,omit,,,,MELCloud is Mitsubishi Electric's cloud control service. It runs in the vendor's cloud and not on a host.
+products/motorola.yaml,Motorola Mobility,omit,,,,Motorola Mobility is the company that makes Motorola phones.
+products/nest.yaml,Nest Labs,omit,,,,Nest Labs is the company that Google acquired.
+products/netgate.yaml,pfSense,port,os,pfsense,Netgate,pfSense is a firewall operating system that Netgate develops.
+products/netgear.yaml,ProSAFE,port,hardware,netgear-prosafe,NETGEAR,ProSAFE is NETGEAR's business switch and network equipment line.
+products/nvidia.yaml,SHIELD,port,hardware,nvidia-shield,NVIDIA,SHIELD is NVIDIA's streaming device line.
+products/palo-alto.yaml,PAN-OS,port,os,palo-alto-pan-os,Palo Alto Networks,PAN-OS is the operating system of Palo Alto Networks firewalls.
+products/proxmox-virtual-environment.yaml,Proxmox Server Solutions,omit,,,,Proxmox Server Solutions is the company.
+products/proxmox-virtual-environment.yaml,pve-manager,omit,,,,pve-manager is a management package inside Proxmox Virtual Environment.
+products/proxmox-virtual-environment.yaml,pve-api-daemon,omit,,,,pve-api-daemon is the API process of Proxmox Virtual Environment.
+products/qnap.yaml,QTS,port,os,qnap-qts,QNAP,QTS is the operating system of QNAP storage devices.
+products/ricoh.yaml,Web Image Monitor,omit,,,,Web Image Monitor is the web management interface of Ricoh printers.
+products/roon.yaml,RoonServer,port,software,roon-server,Roon Labs,Roon Server is the separately installed music server.
+products/roon.yaml,Roon Labs,omit,,,,Roon Labs is the company.
+products/samsung.yaml,Samsung Electronics,omit,,,,Samsung Electronics is the company.
+products/samsung.yaml,Galaxy,alias,hardware,samsung-galaxy,Samsung,Galaxy is the short name of the Samsung Galaxy line.
+products/shelly.yaml,Allterco,omit,,,,Allterco is the former company name of Shelly.
+products/signify-philips-hue.yaml,Philips Lighting,omit,,,,Philips Lighting is the former company name of Signify.
+products/silicon-labs.yaml,Silicon Laboratories,omit,,,,Silicon Laboratories is the company name of Silicon Labs.
+products/sma-solar.yaml,Sunny WebBox,port,hardware,sma-sunny-webbox,SMA Solar,Sunny WebBox is SMA's plant monitoring device.
+products/sma-solar.yaml,Sunny Boy,port,hardware,sma-sunny-boy,SMA Solar,Sunny Boy is SMA's solar inverter line.
+products/sonoff.yaml,ITEAD,omit,,,,ITEAD is the company that makes SONOFF products.
+products/sony-playstation.yaml,Sony Interactive,omit,,,,Sony Interactive Entertainment is the Sony company that makes PlayStation.
+products/supermicro.yaml,Super Micro,omit,,,,Two-word spelling of the company name Supermicro.
+products/tesla.yaml,Powerwall,port,hardware,tesla-powerwall,Tesla,Powerwall is Tesla's home battery line.
+products/tibber.yaml,Pulse,port,hardware,tibber-pulse,Tibber,Tibber Pulse is the meter reader device that joins the home network. It is not the Tibber service.
+products/ubiquiti-edgeos.yaml,EdgeRouter,port,hardware,ubiquiti-edgerouter,Ubiquiti,EdgeRouter is Ubiquiti's router line and not EdgeOS.
+products/ubiquiti-unifi.yaml,UniFi OS,existing,os,unifi-os,Ubiquiti,UniFi OS is the console operating system that the catalog already has. It is not the hardware family.
+products/valve.yaml,SteamOS,port,os,valve-steamos,Valve,SteamOS is Valve's operating system.
+products/valve.yaml,Steam Deck,port,hardware,valve-steam-deck,Valve,Steam Deck is Valve's handheld computer.
+products/victron.yaml,Venus OS,port,os,victron-venus-os,Victron,Venus OS is the operating system of Victron GX devices.
+products/vivo.yaml,vivo Mobile,omit,,,,vivo Mobile is the company behind vivo phones.
+products/vmware-esxi.yaml,VMware ESX,alias,os,vmware-esxi,VMware,"Broadcom renamed VMware ESXi to VMware ESX in vSphere 9. The classic ESX hypervisor, last released in vSphere 4.1, was a different product and has no entry of its own."
+products/vmware-esxi.yaml,VMware Authentication Daemon,omit,,,,VMware Authentication Daemon is a component process of VMware hosts.
+products/xiaomi.yaml,Redmi,port,hardware,xiaomi-redmi,Xiaomi,Redmi is Xiaomi's phone and device line.

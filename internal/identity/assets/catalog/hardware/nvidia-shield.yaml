@@ -1,0 +1,8 @@
+kind: hardware
+id: nvidia-shield
+name: NVIDIA SHIELD
+vendor: NVIDIA
+aliases: [SHIELD]
+source:
+  provider: nvidia
+  revision: https://www.nvidia.com/en-us/shield/

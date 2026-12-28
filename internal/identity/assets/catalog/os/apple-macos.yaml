@@ -1,0 +1,8 @@
+kind: os
+id: apple-macos
+name: macOS
+vendor: Apple
+aliases: [Mac OS X, OS X]
+source:
+  provider: apple
+  revision: https://support.apple.com/en-us/109033

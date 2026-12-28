@@ -1,0 +1,8 @@
+kind: hardware
+id: xiaomi-redmi
+name: Xiaomi Redmi
+vendor: Xiaomi
+aliases: [Redmi]
+source:
+  provider: xiaomi
+  revision: https://www.mi.com/global/product-list/redmi/

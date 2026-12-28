@@ -1,0 +1,8 @@
+kind: hardware
+id: dell-xps
+name: Dell XPS
+vendor: Dell
+aliases: [XPS]
+source:
+  provider: dell
+  revision: https://www.dell.com/en-us/shop/laptop-computers/scr/laptop/appref=xps-product-line

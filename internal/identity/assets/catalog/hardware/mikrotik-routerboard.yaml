@@ -1,0 +1,8 @@
+kind: hardware
+id: mikrotik-routerboard
+name: MikroTik RouterBOARD
+vendor: MikroTik
+aliases: [RouterBOARD]
+source:
+  provider: mikrotik
+  revision: https://mikrotik.com/aboutus

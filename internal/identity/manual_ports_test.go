@@ -11,21 +11,42 @@ import (
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
+// manualPorts lists the entries that the audited dispositions added or gave
+// an alias. None of those names may act as a recognizer.
 func manualPorts(t *testing.T) map[string]bool {
 	t.Helper()
-	f, err := os.Open("../productcatalog/testdata/disposition.csv")
-	require.NoError(t, err)
-	defer f.Close()
-	rows, err := csv.NewReader(f).ReadAll()
-	require.NoError(t, err)
 	ports := make(map[string]bool)
-	for _, row := range rows[1:] {
-		if row[2] == "port" {
-			ports[row[4]] = true
+	for _, name := range []string{"disposition.csv", "alias_disposition.csv"} {
+		for _, row := range dispositionRows(t, name) {
+			// A definition aliased to a recognized entry, such as
+			// RouterOS, keeps its rules. An omitted name never has any.
+			if row[2] == "port" || name == "alias_disposition.csv" && row[2] == "alias" {
+				ports[row[4]] = true
+			}
 		}
 	}
-	require.Len(t, ports, 65)
+	require.Len(t, ports, 113)
 	return ports
+}
+
+func dispositionRows(t *testing.T, name string) [][]string {
+	t.Helper()
+	f, err := os.Open("../productcatalog/testdata/" + name)
+	require.NoError(t, err)
+	rows, err := csv.NewReader(f).ReadAll()
+	require.NoError(t, f.Close())
+	require.NoError(t, err)
+	return rows[1:]
+}
+
+// An entry added for an omitted alias must not become a hostname suggestion.
+func TestEntriesForOmittedAliasesHaveNoDeviceHint(t *testing.T) {
+	hintIDs := bundledHintIDs(t)
+	for _, row := range dispositionRows(t, "alias_disposition.csv") {
+		if row[2] == "port" {
+			require.NotContains(t, hintIDs, row[4])
+		}
+	}
 }
 
 func checkManualPort(t *testing.T, c *Catalog, p *productcatalog.Product) {

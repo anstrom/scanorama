@@ -2,6 +2,9 @@ kind: os
 id: vmware-esxi
 name: VMware ESXi
 vendor: VMware
+# vSphere 9 renamed ESXi to ESX:
+# https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-0/deployment/upgrading-cloud-foundation/upgrade-the-management-domain-to-vmware-cloud-foundation-5-2/upgrade-esxi-for-vmware-cloud-foundation-5-2-1.html
+aliases: [VMware ESX]
 source:
   provider: scanorama
   revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

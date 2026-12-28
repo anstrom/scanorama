@@ -1,0 +1,8 @@
+kind: hardware
+id: valve-steam-deck
+name: Valve Steam Deck
+vendor: Valve
+aliases: [Steam Deck]
+source:
+  provider: valve
+  revision: https://store.steampowered.com/steamdeck

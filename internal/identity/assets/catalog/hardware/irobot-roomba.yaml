@@ -1,0 +1,8 @@
+kind: hardware
+id: irobot-roomba
+name: iRobot Roomba
+vendor: iRobot
+aliases: [Roomba]
+source:
+  provider: irobot
+  revision: https://www.irobot.com/en_US/roomba.html

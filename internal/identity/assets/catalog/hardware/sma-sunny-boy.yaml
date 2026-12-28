@@ -1,0 +1,8 @@
+kind: hardware
+id: sma-sunny-boy
+name: SMA Sunny Boy
+vendor: SMA Solar
+aliases: [Sunny Boy]
+source:
+  provider: sma
+  revision: https://www.sma.de/en/products/solarinverters/sunny-boy-15-20-25

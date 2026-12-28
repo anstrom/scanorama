@@ -1,0 +1,8 @@
+kind: hardware
+id: belkin-wemo
+name: Belkin Wemo
+vendor: Belkin
+aliases: [WeMo]
+source:
+  provider: belkin
+  revision: https://www.belkin.com/support-article/?articleNum=335419

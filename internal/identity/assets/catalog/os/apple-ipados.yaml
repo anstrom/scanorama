@@ -1,0 +1,7 @@
+kind: os
+id: apple-ipados
+name: iPadOS
+vendor: Apple
+source:
+  provider: apple
+  revision: https://www.apple.com/os/ipados/

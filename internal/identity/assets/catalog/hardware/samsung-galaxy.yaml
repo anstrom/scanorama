@@ -3,5 +3,6 @@ id: samsung-galaxy
 name: Samsung Galaxy
 vendor: Samsung
 family: Galaxy
+aliases: [Galaxy]
 source:
   provider: scanorama

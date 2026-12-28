@@ -1,0 +1,8 @@
+kind: hardware
+id: espressif-esp32
+name: Espressif ESP32
+vendor: Espressif
+aliases: [ESP32]
+source:
+  provider: espressif
+  revision: https://www.espressif.com/en/products/socs/esp32

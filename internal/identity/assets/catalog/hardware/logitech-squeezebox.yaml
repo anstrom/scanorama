@@ -1,0 +1,8 @@
+kind: hardware
+id: logitech-squeezebox
+name: Logitech Squeezebox
+vendor: Logitech
+aliases: [Squeezebox]
+source:
+  provider: lyrion
+  revision: https://lyrion.org/players-and-controllers/hardware-comparison/
