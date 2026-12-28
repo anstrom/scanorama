@@ -37,8 +37,10 @@ Each `structured` row has a unique lowercase, hyphen-separated `id`, a
 `match` with a reviewed `source` and exact string `fields`, and an `add`
 mapping of device types to points. All fields must match one reply.
 Predicates for the same source must be disjoint. Repeated replies score
-once per rule. A title rule matching one of the same fields cannot add
-points for the same role. Other titles score normally. Only the source
+once per rule. When a title keyword repeats a structured field value for
+the same role, the higher score wins. The title contributes only points
+above the structured score. Other keywords score normally, even aliases
+from the same title rule. Only the source
 and rule ID appear in the structured evidence detail.
 
 ## Hardware

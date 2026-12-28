@@ -134,6 +134,18 @@ const (
 // DB wraps sqlx.DB with additional functionality.
 type DB struct {
 	*sqlx.DB
+	observationMaxAge time.Duration
+}
+
+// WithObservationMaxAge shares the connection pool while binding repositories
+// to one server configuration. Reloads leave in-flight scans on their own policy.
+func (db *DB) WithObservationMaxAge(age time.Duration) *DB {
+	if db == nil || age == db.observationMaxAge {
+		return db
+	}
+	view := *db
+	view.observationMaxAge = age
+	return &view
 }
 
 // Config holds database configuration.

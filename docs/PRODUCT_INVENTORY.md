@@ -56,8 +56,8 @@ Reclassifying stored replies runs offline and preserves the collection time.
 
 Device role and hardware model use independent rules. The
 [role catalog](../internal/productrules/device.yaml) assigns points once per
-matching rule, even if several endpoints report the same values. A title
-repeating the same keyword for that role adds no extra points. The
+matching rule, even if several endpoints report the same values. When a title
+repeats the same keyword for that role, only the higher score counts. The
 [model catalog](../internal/identity/assets/device_hints.yaml) accepts
 `structured_hints` only for sources reviewed to report host hardware.
 An ordinary service response cannot suggest a host model.

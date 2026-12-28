@@ -22,7 +22,11 @@ type IdentityRepository struct {
 }
 
 func NewIdentityRepository(database *DB) *IdentityRepository {
-	return &IdentityRepository{database: database}
+	repo := &IdentityRepository{database: database}
+	if database != nil {
+		repo.Policy.ObservationMaxAge = database.observationMaxAge
+	}
+	return repo
 }
 
 type IdentityChange struct {

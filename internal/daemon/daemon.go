@@ -545,7 +545,7 @@ func (d *Daemon) initDatabase() error {
 // reclassification whichever way the daemon runs.
 func (d *Daemon) startDeviceTypeBackfill() {
 	oui.Init("") // load the vendor table now so the log names its sources up front
-	database := d.getDatabase()
+	database := d.getDatabase().WithObservationMaxAge(d.getConfig().API.Lifecycle.ObservationMaxAge)
 	if database == nil {
 		return
 	}

@@ -250,13 +250,13 @@ func TestPluginStructuredEvidenceSharedByPageAndClassifier(t *testing.T) {
 	second.Target.Endpoint = netip.AddrPortFrom(reply.Target.Endpoint.Addr(), pluginTestPort+1)
 	second.Facts = []products.StoredFact{{Source: "lab.device.board", ParserRef: "lab.decode.v1", Value: "Board-2"}}
 	f.storeReply(second, true)
-	repo := NewIdentityRepository(f.db)
+	database := f.db
 	read := func(want int) {
 		t.Helper()
-		page, err := repo.HostProducts(f.ctx, []uuid.UUID{id, other})
+		page, err := NewIdentityRepository(database).HostProducts(f.ctx, []uuid.UUID{id, other})
 		require.NoError(t, err)
 		assert.Empty(t, page[other].Structured)
-		sig, _, err := NewHostRepository(f.db).LoadDeviceTypeSignals(f.ctx, id)
+		sig, _, err := NewHostRepository(database).LoadDeviceTypeSignals(f.ctx, id)
 		require.NoError(t, err)
 		require.Len(t, sig.Structured, want)
 		assert.Equal(t, sig.Structured, page[id].Structured)
@@ -274,5 +274,13 @@ func TestPluginStructuredEvidenceSharedByPageAndClassifier(t *testing.T) {
 	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days'
   WHERE host_id=$1 AND state='collected'`, id)
 	read(0)
+	database = f.db.WithObservationMaxAge(60 * 24 * time.Hour)
+	read(2)
+	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '10 days'
+  WHERE host_id=$1 AND state='collected'`, id)
+	database = f.db.WithObservationMaxAge(7 * 24 * time.Hour)
+	read(0)
+	database = f.db
+	read(2)
 	assert.Equal(t, 2, f.count(countCollectedSQL, id))
 }
