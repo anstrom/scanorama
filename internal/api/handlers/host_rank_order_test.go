@@ -15,6 +15,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/productcatalog"
+	"github.com/anstrom/scanorama/internal/products"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -113,4 +115,46 @@ func TestHostHandler_SavedRankOrder(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The order of name sources decides which name is shown and nothing else: the
+// evidence for the device, its products and its OS reads the same.
+func TestHostHandler_RankOrderChangesOnlyTheName(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	saved := &savedRankOrder{}
+	h.WithIdentityRanking(services.NewIdentityRanking(saved, createTestLogger()))
+	host := makeHost(uuid.New(), "192.0.2.5") // PTR name host.example.com
+	mdns, role, source, family := "USW-Flex.local", "switch", db.DeviceTypeSourceInferred, "Linux"
+	host.MDNSName, host.DeviceType, host.DeviceTypeSource, host.OSFamily = &mdns, &role, &source, &family
+	h.WithHostProducts(hostProductReadFunc(func([]uuid.UUID) (map[uuid.UUID]db.HostProducts, error) {
+		return map[uuid.UUID]db.HostProducts{host.ID: {Current: []productcatalog.Product{
+			{ID: "gitlab", Name: "GitLab", Kind: productcatalog.Software, Vendor: "GitLab"},
+		}}}, nil
+	}), &ProductsHandler{Catalog: products.LoadEmbedded})
+	store.EXPECT().GetHost(gomock.Any(), host.ID).Return(host, nil).AnyTimes()
+	router, _ := routerWithID(http.MethodGet, "/hosts/{id}", h.GetHost)
+
+	response := func(order ...string) map[string]any {
+		t.Helper()
+		saved.order = order
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/hosts/"+host.ID.String(), http.NoBody))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		return raw
+	}
+	first := response("mdns", "ptr", "cert", "snmp", "dns_zone")
+	second := response("ptr", "mdns", "cert", "snmp", "dns_zone")
+	assert.Equal(t, "USW-Flex", first["display_name"])
+	assert.Equal(t, "host.example.com", second["display_name"])
+	assert.ElementsMatch(t, first["name_candidates"], second["name_candidates"])
+	device := first["products"].([]any)[0].(map[string]any)
+	require.Equal(t, "ubiquiti-usw-flex", device["hardware_product_id"], "the name is evidence in either order")
+	for _, field := range []string{"display_name", "display_name_source", "name_candidates"} {
+		delete(first, field)
+		delete(second, field)
+	}
+	assert.Equal(t, first, second)
 }
