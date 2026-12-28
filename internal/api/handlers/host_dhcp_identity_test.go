@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -367,6 +368,22 @@ func TestHostHandler_DuplicatesAndMerge(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.MergeHosts(w, r)
 		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+
+	t.Run("POST merge 500 hides the database error", func(t *testing.T) {
+		failure := errors.NewDatabaseError(errors.CodeDatabaseQuery, "Database operation failed: lock hosts for merge")
+		failure.Cause = stderrors.New("sql: Scan error on column index 4")
+		h := newTestHostDHCPHandler(&stubHostDHCPServicer{
+			mergeFn: func(context.Context, uuid.UUID, uuid.UUID) (*db.MergeHostResult, error) { return nil, failure },
+		})
+		body := bytes.NewBufferString(`{"source_host_id":"` + otherID.String() + `"}`)
+		r := mux.SetURLVars(httptest.NewRequest(http.MethodPost, "/hosts/"+hostID.String()+"/merge", body),
+			map[string]string{"id": hostID.String()})
+		w := httptest.NewRecorder()
+		h.MergeHosts(w, r)
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Contains(t, w.Body.String(), "lock hosts for merge")
+		assert.NotContains(t, w.Body.String(), "Scan error")
 	})
 
 	t.Run("POST dismiss 204", func(t *testing.T) {
