@@ -167,12 +167,22 @@ These signals only support others:
 |--------|------------|-------|
 | `mac_vendor` | host | The vendor of the MAC address |
 | `os_family`, `os_class` | host | The OS family and device class from a scan |
-| `port` | endpoint | The port of the endpoint, such as `9100/tcp` |
-| `port_category` | endpoint | The category of the port |
+| `port` | endpoint | A port that a scan found open, such as `9100/tcp` |
+| `port_category` | endpoint | The category of such a port |
 
 For software, all host signals only support as well, because they don't say where it runs. Supporting evidence is listed
 next to a match of the same entry. Alone, or together with other supporting evidence, it never suggests a product: the
 product stays an unresolved **candidate** in the preview and lookup.
+
+Rules see only evidence that may still identify the host, as the [inventory](PRODUCT_INVENTORY.md) decides it: found in
+the last 30 days, at the current address of the host, from the same device, and on a port that was not found closed
+since. Each read of a port counts on its own. Scanorama compares the first 200 characters of a title and the first 512
+of a banner. An `exact` rule does not match a value that reaches this limit, because the rest of it is not known.
+A service name that Scanorama only derived from the port number is not evidence.
+
+> **Not read yet:** `hostname`, `mac_vendor`, `os_text`, `os_family`, `os_class`, `snmp_text` and `snmp_oid`. Scanorama
+> stores them without the time or the device they came from, so it cannot tell whether they still count. Rules on them
+> are valid, but match nothing.
 
 Operators are `exact`, `prefix`, `contains` and `regex`. The first three are case-sensitive. A pattern can have 256
 bytes, and a regular expression no large repetitions. A rule has no weight: one matching rule that is not supporting is
