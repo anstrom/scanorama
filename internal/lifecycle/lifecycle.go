@@ -95,7 +95,7 @@ func Evaluate(s Snapshot, in Input, now time.Time, maxAge time.Duration) Result 
 	}
 	r := Result{
 		Product: in.Product, Provider: "endoflife.date", SnapshotID: s.ID, FetchedAt: s.FetchedAt,
-		MappingRevision: "2", CheckedAt: now.UTC(), EvalDate: now.UTC().Format(time.DateOnly),
+		MappingRevision: "3", CheckedAt: now.UTC(), EvalDate: now.UTC().Format(time.DateOnly),
 		Status: Unknown, Stale: s.FetchedAt.IsZero() || !now.Before(s.FetchedAt.Add(maxAge)),
 	}
 	r.Reason = r.resolve(in)
