@@ -555,7 +555,7 @@ func (s *Server) setupScheduler(
 	if s.database == nil {
 		return
 	}
-	sched := scheduler.NewScheduler(s.database, s.discoveryEngine, profileManager)
+	sched := scheduler.NewScheduler(s.database, s.discoveryEngine, profileManager).WithScanRunner(s.scanRunner)
 	if s.scanQueue != nil {
 		sched = sched.WithScanQueue(s.scanQueue)
 	}

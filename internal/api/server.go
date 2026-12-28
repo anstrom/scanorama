@@ -22,6 +22,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
 	internaldns "github.com/anstrom/scanorama/internal/dns"
+	"github.com/anstrom/scanorama/internal/enrichment/plugins"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
@@ -75,6 +76,8 @@ type Server struct {
 
 	// scanQueue manages the bounded worker pool for scan execution.
 	scanQueue *scanning.ScanQueue
+	// scanRunner shares one plugin budget across interactive, smart and scheduled jobs.
+	scanRunner scanning.ScanJobExecutor
 	// scanDispatcher feeds scans waiting in the database into scanQueue as
 	// workers free up; dispatchCancel stops it.
 	scanDispatcher *services.ScanDispatcher
@@ -233,9 +236,14 @@ func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 	// feeds them in as workers free up. Without a database there is nothing
 	// to dispatch.
 	if database != nil {
+		engine, err := plugins.New(server.identityRepository())
+		if err != nil {
+			return nil, fmt.Errorf("register identification plugins: %w", err)
+		}
+		server.scanRunner = scanning.WithProbes(engine, scanning.RunScanWithContext)
 		server.scanDispatcher = services.NewScanDispatcher(
 			server.deps.scanRepo, scanQueue, database, logger,
-		).WithDefaultScanType(cfg.Scanning.ScanMode)
+		).WithDefaultScanType(cfg.Scanning.ScanMode).WithRunner(server.scanRunner)
 		server.deps.scanSvc.WithRunCanceller(server.scanDispatcher)
 		server.reclassifier = services.NewDeviceTypeReclassifier(server.deps.hostRepo, logger)
 	}

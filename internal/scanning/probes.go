@@ -14,6 +14,34 @@ import (
 	"github.com/anstrom/scanorama/internal/logging"
 )
 
+// WithProbes binds one engine to local jobs without changing the caller's
+// configuration or enabling collection on an imported report.
+func WithProbes(engine *probe.Engine, run ScanJobExecutor) ScanJobExecutor {
+	return func(ctx context.Context, cfg *ScanConfig, database *db.DB) (*ScanResult, error) {
+		local := *cfg
+		local.Probes = nil
+		if database != nil && cfg.Source != db.ScanSourceRemote {
+			local.Probes = engine
+		}
+		return run(ctx, &local, database)
+	}
+}
+
+// Skip network policy queries when no stored host covered a plugin endpoint.
+func hasProbeCandidates(hosts []Host, ports []uint16) bool {
+	for i := range hosts {
+		if hosts[i].Status != db.HostStatusUp {
+			continue
+		}
+		for _, port := range ports {
+			if hosts[i].probeUDPState(port) != probe.Ineligible {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // The scan has returned by the time background enrichment runs. Give the
 // whole batch a deadline independent of the completed nmap invocation.
 const pluginEnrichmentTimeout = time.Minute

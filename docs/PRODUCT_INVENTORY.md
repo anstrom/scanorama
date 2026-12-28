@@ -80,6 +80,20 @@ The host list and detail view show the matching source ID in
 model evidence requires an operator decision. A suggestion never confirms
 a device, changes a declined answer or replaces a saved model.
 
+## UniFi access points
+
+When a local scan reports UDP 10001 as open or `open|filtered`, Scanorama
+can send one unicast Ubiquiti discovery request to that same IPv4 address.
+Imported reports never trigger this request. The interface in the reply
+must match the target. The reported name and MAC cannot rename or reassign
+the host, and bridge firmware stays separate from host firmware.
+
+The shared discovery port and vendor alone cannot establish the device role.
+The AP bridge platform and description support an access point classification.
+The **U6-LR** model suggestion requires platform `UFP-UAP-B`, chipset
+`MT7622_SOC` and board `a620` together. An unknown board leaves the model
+unresolved. Look for **Detected from ubiquiti.discovery** in **Products**.
+
 ## Choose a device model
 
 Select **Choose model** beside a suggested brand or confirmed device. For

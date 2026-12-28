@@ -60,7 +60,7 @@ type Scheduler struct {
 	cancel             context.CancelFunc
 	maxConcurrentScans int                      // bounded parallelism for per-host scans
 	scanQueue          *scanning.ScanQueue      // optional queue-based scan execution
-	scanRunner         scanning.ScanJobExecutor // injectable for tests; defaults to RunScanWithContext
+	scanRunner         scanning.ScanJobExecutor // defaults to RunScanWithContext
 }
 
 // networkDiscoverer starts a discovery and waits for it to finish.
@@ -196,6 +196,19 @@ func (s *Scheduler) WithMaxConcurrentScans(n int) *Scheduler {
 		s.maxConcurrentScans = n
 	}
 	return s
+}
+
+// WithScanRunner installs the same local executor used by the dispatcher before Start.
+func (s *Scheduler) WithScanRunner(run scanning.ScanJobExecutor) *Scheduler {
+	s.scanRunner = run
+	return s
+}
+
+func (s *Scheduler) scanExecutor() scanning.ScanJobExecutor {
+	if s.scanRunner != nil {
+		return s.scanRunner
+	}
+	return scanning.RunScanWithContext
 }
 
 // WithScanQueue configures the scheduler to use the provided ScanQueue for
@@ -821,7 +834,7 @@ hostLoop:
 			logging.Debug("Scanning host", logSchedule, config.Name, logHost, h.IPAddress.String(),
 				"os_family", osFamily, logProfile, pID, "ports", scanConfig.Ports, "scan_type", scanConfig.ScanType)
 
-			result, err := scanning.RunScanWithContext(ctx, scanConfig, s.db)
+			result, err := s.scanExecutor()(ctx, scanConfig, s.db)
 			if err != nil {
 				logFailure(slog.LevelWarn, "Failed to scan host", err,
 					logSchedule, config.Name, logHost, h.IPAddress.String(), logProfile, pID)
@@ -937,10 +950,7 @@ func tallyHostScan(err error) (succeeded, failed int) {
 func (s *Scheduler) newScheduledScanJob(
 	profile *db.ScanProfile, host *db.Host, config *ScanJobConfig, results chan<- error,
 ) *scanning.ScanJob {
-	runner := s.scanRunner
-	if runner == nil {
-		runner = scanning.RunScanWithContext
-	}
+	runner := s.scanExecutor()
 	scanConfig := hostScanConfig(profile, host)
 	identifyHostScan(scanConfig, config, host)
 	jobID := fmt.Sprintf("sched-%s-%s", host.ID, host.IPAddress)
