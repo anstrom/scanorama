@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "name": "operator-choice-wins",
+      "decisions": ["operator-choice-over-fresh-hint"],
+      "requests": ["select-product", "select-suggested-product"]
+    },
+    {"name": "hint-is-a-suggestion", "decisions": ["hint-only"], "requests": []},
+    {
+      "name": "choice-and-rejection",
+      "decisions": ["rejection-hides-one-target", "rejection-keeps-to-its-endpoint", "choice-supersedes-rejection"],
+      "requests": ["reject-hint", "reject-unlisted-label", "select-rejected-product"]
+    },
+    {
+      "name": "undo",
+      "decisions": ["undo-rejection-restores-original-time", "undo-rejection-after-expiry", "clearing-falls-back-to-suggestions"],
+      "requests": ["revoke-choice", "undo-merged-os-pin", "revoked-decision", "undo-inactive-decision", "undo-superseded-decision"]
+    },
+    {
+      "name": "supersedes",
+      "decisions": [],
+      "requests": [
+        "replace-choice",
+        "omitted-live-decision",
+        "outdated-decision",
+        "dispute-needs-every-decision",
+        "inactive-decision-needs-naming",
+        "repeat-with-outdated-ids",
+        "repeat-with-current-ids",
+        "losing-concurrent-write"
+      ]
+    },
+    {
+      "name": "merge-keeps-every-choice",
+      "decisions": [
+        "merge-disputes-choices-forward",
+        "merge-disputes-choices-reverse",
+        "sequential-choices-replace",
+        "merge-equal-choices-agree",
+        "undo-one-disputed-choice",
+        "merge-choice-with-rejection",
+        "two-merges-keep-three-choices"
+      ],
+      "requests": []
+    },
+    {
+      "name": "merge-compares-details",
+      "decisions": [
+        "address-reuse-then-merge-disputes-versions",
+        "merge-disputes-editions",
+        "merge-disputes-builds",
+        "merge-joins-partial-details"
+      ],
+      "requests": []
+    },
+    {
+      "name": "none-and-unknown",
+      "decisions": ["unknown-and-none", "merge-unknown-with-none", "merge-unknown-with-choice", "merge-none-with-choice"],
+      "requests": ["answer-unknown", "answer-none"]
+    },
+    {"name": "labels-stay-labels", "decisions": ["unlisted-label", "typed-label-is-no-product"], "requests": ["select-unlisted-label"]},
+    {
+      "name": "family-and-models",
+      "decisions": ["family-choice-refinement", "family-model-family", "rejected-family-keeps-its-models"],
+      "requests": []
+    },
+    {"name": "choice-outlives-its-evidence", "decisions": ["choice-outlives-its-evidence", "choice-seen-again"], "requests": []},
+    {
+      "name": "os-pins",
+      "decisions": [
+        "pinned-os-over-later-detection",
+        "os-replaced-by-unmapped-name-then-family",
+        "pin-supersedes-rejection",
+        "confirmed-os-over-later-detection"
+      ],
+      "requests": [
+        "reset-automatic-os",
+        "confirm-os",
+        "confirm-changed-os",
+        "confirm-undetected-os",
+        "confirm-conflicting-os-higher-id",
+        "confirm-conflicting-os-lower-id",
+        "confirm-conflicting-os-newest",
+        "confirm-os-without-one-version",
+        "confirm-one-of-two-versions",
+        "confirm-pinned-os",
+        "concurrent-os-pin",
+        "pin-os-alias"
+      ]
+    },
+    {
+      "name": "os-pins-agree-or-dispute",
+      "decisions": [
+        "merge-disputes-os-pins-forward",
+        "merge-disputes-os-pins-reverse",
+        "merge-equal-os-pins-agree",
+        "merge-normalized-os-pins-agree",
+        "undo-one-disputed-os-pin",
+        "merge-disputes-os-names",
+        "merge-disputes-os-families",
+        "merge-disputes-os-family-with-name",
+        "merge-os-pins-with-one-version",
+        "merge-os-pin-with-rejection"
+      ],
+      "requests": ["pin-os-after-merge"]
+    },
+    {
+      "name": "os-reset",
+      "decisions": ["os-reset-restores-latest-detection", "reset-withdraws-pins-of-its-host-only", "reset-of-disputed-pins"],
+      "requests": ["reset-os-after-merge"]
+    },
+    {
+      "name": "release-details",
+      "decisions": [
+        "pinned-os-release-details",
+        "observation-completes-a-choice",
+        "observation-contradicts-a-stated-version",
+        "contradicting-observation-fills-nothing"
+      ],
+      "requests": ["select-software-version", "select-software-release", "correct-software-version"]
+    },
+    {
+      "name": "separate-subjects",
+      "decisions": [
+        "one-entry-per-kind-and-subject",
+        "several-software-on-one-endpoint",
+        "shared-printer-is-a-service",
+        "same-name-in-three-kinds"
+      ],
+      "requests": ["select-second-software"]
+    },
+    {
+      "name": "equivalent-scopes",
+      "decisions": [
+        "equivalent-virtual-hosts-are-one-endpoint",
+        "different-virtual-hosts-are-independent",
+        "equivalent-addresses-are-one-endpoint"
+      ],
+      "requests": ["equivalent-virtual-host-conflict", "other-virtual-host"]
+    },
+    {
+      "name": "private-rules",
+      "decisions": ["private-rule-only", "private-match-renews-nothing", "private-match-beside-a-public-hint"],
+      "requests": []
+    },
+    {"name": "adapter-vendors", "decisions": ["vendor-hint-is-not-hardware", "reviewed-vendor-hint"], "requests": []},
+    {
+      "name": "conflicting-signals",
+      "decisions": [
+        "conflicting-hardware-signals",
+        "rejecting-one-conflicting-signal",
+        "stronger-evidence-decides",
+        "conflicting-os-sources"
+      ],
+      "requests": []
+    },
+    {
+      "name": "ties",
+      "decisions": [
+        "same-time-reports-of-one-source",
+        "same-time-reports-of-two-sources",
+        "same-os-with-two-versions",
+        "choice-with-two-observed-versions",
+        "closing-wins-at-the-same-time",
+        "same-time-decisions-sort-by-id"
+      ],
+      "requests": []
+    },
+    {
+      "name": "ports-and-addresses",
+      "decisions": [
+        "closed-port-ends-its-evidence",
+        "software-decisions-follow-their-port",
+        "choice-on-a-closed-port",
+        "software-decision-follows-its-host",
+        "merge-keeps-surviving-address-forward",
+        "merge-keeps-surviving-address-reverse"
+      ],
+      "requests": ["select-on-closed-port"]
+    },
+    {
+      "name": "address-ownership",
+      "decisions": [
+        "vacancy-reports-never-count",
+        "other-owners-reports-never-count",
+        "merge-revives-no-foreign-report-forward",
+        "merge-revives-no-foreign-report-reverse",
+        "merge-keeps-an-ordinary-address",
+        "merge-keeps-a-floating-address",
+        "reacquired-address-starts-a-period",
+        "same-time-transfer-and-merge"
+      ],
+      "requests": []
+    },
+    {
+      "name": "roles",
+      "decisions": ["inferred-role-expires-with-its-signal", "saved-product-is-no-role-evidence", "unrelated-match-is-no-role-evidence"],
+      "requests": []
+    },
+    {
+      "name": "decision-history",
+      "decisions": [],
+      "requests": [
+        "decision-history",
+        "decision-history-page",
+        "decision-history-empty",
+        "decision-history-readonly",
+        "decision-history-bad-page",
+        "decision-history-no-credentials",
+        "decision-history-missing-host",
+        "decision-history-unavailable"
+      ]
+    },
+    {
+      "name": "errors",
+      "decisions": [],
+      "requests": [
+        "unknown-action",
+        "unknown-kind",
+        "product-of-another-kind",
+        "os-choice",
+        "hardware-on-endpoint",
+        "none-for-software",
+        "unknown-product",
+        "missing-target",
+        "two-targets",
+        "target-with-none",
+        "blank-label",
+        "long-label",
+        "control-character-label",
+        "version-with-hardware",
+        "edition-with-hardware",
+        "revoke-without-decision",
+        "foreign-address",
+        "missing-supersedes",
+        "unknown-field",
+        "missing-host",
+        "catalog-unavailable",
+        "repository-unavailable",
+        "catalog-unavailable-label",
+        "catalog-unavailable-undo",
+        "repository-unavailable-undo",
+        "port-out-of-range",
+        "pin-unknown-os-family"
+      ]
+    },
+    {
+      "name": "permissions",
+      "decisions": [],
+      "requests": [
+        "api-key-write",
+        "authentication-disabled",
+        "readonly-read",
+        "no-credentials",
+        "readonly-write",
+        "operator-write",
+        "api-key-session"
+      ]
+    }
+  ]
+}

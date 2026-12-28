@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "products": [
+    {"id": "apple-iphone", "kind": "hardware", "name": "iPhone", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "apple-iphone-6", "kind": "hardware", "name": "iPhone 6", "parent": "apple-iphone", "support": "ended", "origin": "bundled"},
+    {"id": "apple-iphone-13", "kind": "hardware", "name": "iPhone 13", "parent": "apple-iphone", "support": "supported", "origin": "bundled"},
+    {"id": "apple-iphone-14", "kind": "hardware", "name": "iPhone 14", "parent": "apple-iphone", "support": null, "origin": "bundled"},
+    {"id": "apple-iphone-15", "kind": "hardware", "name": "iPhone 15", "parent": "apple-iphone", "support": "supported", "origin": "bundled"},
+    {"id": "hp-printers", "kind": "hardware", "name": "HP Printers", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "synology-diskstation", "kind": "hardware", "name": "DiskStation", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "debian", "kind": "os", "name": "Debian", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "routeros", "kind": "os", "name": "RouterOS", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "synology-dsm", "kind": "os", "name": "DSM", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "ubuntu", "kind": "os", "name": "Ubuntu", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "nginx", "kind": "software", "name": "NGINX", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "plex", "kind": "software", "name": "Plex Media Server", "parent": null, "support": null, "origin": "bundled"},
+    {"id": "local-lab-sensor", "kind": "hardware", "name": "Lab Sensor", "parent": null, "support": null, "origin": "private"}
+  ]
+}

@@ -1,0 +1,2684 @@
+{
+  "version": 1,
+  "requests": [
+    {
+      "name": "select-product",
+      "rule": "Select a catalog product.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "hardware",
+        "scope": {"type": "host"},
+        "product_id": "apple-iphone-6",
+        "reason": "Model number on the back",
+        "supersedes": []
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "apple-iphone-6",
+              "label": "iPhone 6",
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "ended",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "available",
+              "suggestions": [
+                {
+                  "product_id": "apple-iphone-15",
+                  "label": "iPhone 15",
+                  "source": "hint",
+                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.device"},
+                  "refines": false
+                }
+              ],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "select-suggested-product",
+      "rule": "Accepting a suggestion is the same request as selecting from the catalog.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-15", "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "apple-iphone-15",
+              "label": "iPhone 15",
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "supported",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "reject-hint",
+      "rule": "Reject a suggestion that has no claim. The target is its scope, kind and ID.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "reject", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-15", "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "unidentified",
+              "source": null,
+              "product_id": null,
+              "label": null,
+              "scope": {"type": "host"},
+              "evidence": null,
+              "support": "not-assessed",
+              "decision_ids": [],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": [{"product_id": "apple-iphone-15", "label": "iPhone 15", "decision_id": "new"}]
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "reject-unlisted-label",
+      "rule": "Reject a suggestion that has only a label.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "label": "MacBookPro18,3"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "reject", "kind": "hardware", "scope": {"type": "host"}, "label": "MacBookPro18,3", "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "unidentified",
+              "source": null,
+              "product_id": null,
+              "label": null,
+              "scope": {"type": "host"},
+              "evidence": null,
+              "support": "not-assessed",
+              "decision_ids": [],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": [{"product_id": null, "label": "MacBookPro18,3", "decision_id": "new"}]
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "select-rejected-product",
+      "rule": "Selecting a rejected product has to name the rejection.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "reject", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d1"]
+        }
+      }
+    },
+    {
+      "name": "revoke-choice",
+      "rule": "Undo a decision by naming it. The new decision is a revocation.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": ["d1"]},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "suggested",
+              "source": null,
+              "product_id": null,
+              "label": null,
+              "scope": {"type": "host"},
+              "evidence": null,
+              "support": "not-assessed",
+              "decision_ids": [],
+              "choices": [],
+              "suggestion_state": "available",
+              "suggestions": [
+                {
+                  "product_id": "apple-iphone-15",
+                  "label": "iPhone 15",
+                  "source": "hint",
+                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.device"},
+                  "refines": false
+                }
+              ],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "undo-merged-os-pin",
+      "rule": "An OS pin has a decision ID and can be undone like any other choice.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [
+        {"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
+        {"id": "other", "address": "192.0.2.11", "form": "physical", "virtual_address": false}
+      ],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "pin_os", "host": "device", "id": "d1", "os": {"family": "Linux", "name": "Ubuntu", "version": "22.04"}},
+        {"at": "2026-01-12T12:00:00Z", "type": "pin_os", "host": "other", "id": "d2", "os": {"family": "Linux", "name": "Debian", "version": "12"}},
+        {"at": "2026-01-13T00:00:00Z", "type": "merge", "host": "device", "source_host": "other", "address": "192.0.2.10"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": ["d1"]},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "debian",
+              "label": "Debian",
+              "family": "Linux",
+              "version": "12",
+              "stated": ["family", "version"],
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-12T12:00:00Z", "source": "operator"},
+              "support": "unknown",
+              "decision_ids": ["d2"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "revoked-decision",
+      "rule": "A decision can be undone once.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}},
+        {"at": "2026-01-13T00:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "revoke", "supersedes": ["d1"]}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": ["d1"]},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": []
+        }
+      }
+    },
+    {
+      "name": "undo-inactive-decision",
+      "rule": "An inactive decision is live too, so it can be undone.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "version": "1.40", "supersedes": []}},
+        {"at": "2026-01-12T12:00:00Z", "type": "close", "host": "device", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": ["d1"]},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "undo-superseded-decision",
+      "rule": "A decision that was replaced can't be undone. The response names the one that replaced it.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}},
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1"]}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": ["d1"]},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d2"]
+        }
+      }
+    },
+    {
+      "name": "replace-choice",
+      "rule": "Name the live choice to replace it.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1"]},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "apple-iphone-6",
+              "label": "iPhone 6",
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "ended",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "omitted-live-decision",
+      "rule": "A live choice that is not named is a conflict, never a silent replacement.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d1"]
+        }
+      }
+    },
+    {
+      "name": "outdated-decision",
+      "rule": "The named decision was replaced since the client read it.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}},
+        {"at": "2026-01-13T00:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-15", "supersedes": ["d1"]}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1"]},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d2"]
+        }
+      }
+    },
+    {
+      "name": "dispute-needs-every-decision",
+      "rule": "Resolving a dispute names every live choice.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [
+        {"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
+        {"id": "other", "address": "192.0.2.11", "form": "physical", "virtual_address": false}
+      ],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}},
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "other", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-15", "supersedes": []}},
+        {"at": "2026-01-13T00:00:00Z", "type": "merge", "host": "device", "source_host": "other", "address": "192.0.2.10"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1"]},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d1", "d2"]
+        }
+      }
+    },
+    {
+      "name": "inactive-decision-needs-naming",
+      "rule": "A new decision about the same product also has to name an inactive one.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "version": "1.40", "supersedes": []}},
+        {"at": "2026-01-12T12:00:00Z", "type": "close", "host": "device", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+        "product_id": "plex",
+        "supersedes": []
+      },
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d1"]
+        }
+      }
+    },
+    {
+      "name": "repeat-with-outdated-ids",
+      "rule": "Sending a stored request again is a conflict and stores nothing.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-10T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}},
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1"]}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1"]},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d2"]
+        }
+      }
+    },
+    {
+      "name": "repeat-with-current-ids",
+      "rule": "The same choice that names the live one is a new decision. Its evidence has the new date.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-10T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}},
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1"]}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d2"]},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "apple-iphone-6",
+              "label": "iPhone 6",
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "ended",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "losing-concurrent-write",
+      "rule": "Two clients replace the same choice. The host lock lets one write go first, and the other one is a conflict.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-10T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}},
+        {"at": "2026-01-13T12:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1"]}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-15", "supersedes": ["d1"]},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d2"]
+        }
+      }
+    },
+    {
+      "name": "answer-unknown",
+      "rule": "The operator does not know. No target is sent.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "unknown", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "unknown",
+              "source": "operator",
+              "product_id": null,
+              "label": null,
+              "scope": {"type": "host"},
+              "evidence": null,
+              "support": "not-assessed",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "hidden",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "answer-none",
+      "rule": "None of the offered products fits. No target is sent.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "none", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "none",
+              "source": "operator",
+              "product_id": null,
+              "label": null,
+              "scope": {"type": "host"},
+              "evidence": null,
+              "support": "not-assessed",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "hidden",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "select-unlisted-label",
+      "rule": "Select hardware the catalog does not list.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "label": "Lab Speaker Mk2", "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": null,
+              "label": "Lab Speaker Mk2",
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "not-assessed",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "reset-automatic-os",
+      "rule": "Resetting an OS that no pin holds succeeds and stores no decision.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "nmap", "strength": "observed", "kind": "os", "product_id": "debian", "label": "Debian", "family": "Linux", "version": "12"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"automatic": true},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {
+              "state": "accepted",
+              "source": "observed",
+              "product_id": "debian",
+              "label": "Debian",
+              "family": "Linux",
+              "version": "12",
+              "stated": [],
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "nmap"},
+              "support": "unknown",
+              "decision_ids": [],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "confirm-os",
+      "rule": "Confirming repeats the detected OS the client showed. It is stored as a pin.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "nmap", "strength": "observed", "kind": "os", "product_id": "debian", "label": "Debian", "family": "Linux", "version": "12"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Debian", "version": "12", "confirm": true},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "debian",
+              "label": "Debian",
+              "family": "Linux",
+              "version": "12",
+              "stated": ["family", "version"],
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "unknown",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "confirm-changed-os",
+      "rule": "A scan found another version since. No current_decision_ids tells this 409 apart from a conflict of decisions.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "nmap", "strength": "observed", "kind": "os", "product_id": "debian", "label": "Debian", "family": "Linux", "version": "12"},
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "nmap", "strength": "observed", "kind": "os", "product_id": "debian", "label": "Debian", "family": "Linux", "version": "13"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Debian", "version": "12", "confirm": true},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "its OS has changed; check the new one before confirming it",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "confirm-undetected-os",
+      "rule": "There is no detected OS to confirm.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Debian", "version": "12", "confirm": true},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "it has no detected OS to confirm",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "confirm-conflicting-os-higher-id",
+      "rule": "Two equally strong sources disagree, so there is no OS to confirm. The higher observation ID decides nothing.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "id": "o1", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "host-os", "strength": "observed", "kind": "os", "product_id": "debian", "label": "Debian", "family": "Linux", "version": "12"},
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "id": "o2", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "os", "product_id": "ubuntu", "label": "Ubuntu", "family": "Linux", "version": "22.04"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Ubuntu", "version": "22.04", "confirm": true},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "it has no detected OS to confirm",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "confirm-conflicting-os-lower-id",
+      "rule": "The other OS of the same conflict can't be confirmed either.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "id": "o1", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "host-os", "strength": "observed", "kind": "os", "product_id": "debian", "label": "Debian", "family": "Linux", "version": "12"},
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "id": "o2", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "os", "product_id": "ubuntu", "label": "Ubuntu", "family": "Linux", "version": "22.04"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Debian", "version": "12", "confirm": true},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "it has no detected OS to confirm",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "confirm-conflicting-os-newest",
+      "rule": "A newer report of one source doesn't end a conflict with another source that still counts.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "host-os", "strength": "observed", "kind": "os", "product_id": "debian", "label": "Debian", "family": "Linux", "version": "12"},
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "os", "product_id": "ubuntu", "label": "Ubuntu", "family": "Linux", "version": "22.04"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Ubuntu", "version": "22.04", "confirm": true},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "it has no detected OS to confirm",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "confirm-os-without-one-version",
+      "rule": "The sources agree on the OS and not on its version. The client was shown no version and sends none.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "id": "o1", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "host-os", "strength": "observed", "kind": "os", "product_id": "ubuntu", "label": "Ubuntu", "family": "Linux", "version": "24.04"},
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "id": "o2", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "os", "product_id": "ubuntu", "label": "Ubuntu", "family": "Linux", "version": "22.04"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Ubuntu", "confirm": true},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "ubuntu",
+              "label": "Ubuntu",
+              "family": "Linux",
+              "version": null,
+              "stated": ["family"],
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "unknown",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "confirm-one-of-two-versions",
+      "rule": "A version that only one of the sources reports was never shown, so it can't be confirmed.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "id": "o1", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "host-os", "strength": "observed", "kind": "os", "product_id": "ubuntu", "label": "Ubuntu", "family": "Linux", "version": "24.04"},
+        {"at": "2026-01-12T12:00:00Z", "type": "observe", "host": "device", "id": "o2", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "os", "product_id": "ubuntu", "label": "Ubuntu", "family": "Linux", "version": "22.04"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Ubuntu", "version": "22.04", "confirm": true},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "its OS has changed; check the new one before confirming it",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "confirm-pinned-os",
+      "rule": "An OS that was set by hand can't be confirmed.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "nmap", "strength": "observed", "kind": "os", "product_id": "debian", "label": "Debian", "family": "Linux", "version": "12"},
+        {"at": "2026-01-12T12:00:00Z", "type": "pin_os", "host": "device", "id": "d1", "os": {"family": "Linux", "name": "Debian", "version": "12"}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Debian", "version": "12", "confirm": true},
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "it has no detected OS to confirm",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "concurrent-os-pin",
+      "rule": "The last of two pins wins, also if both clients started from an OS without a pin.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-13T12:00:00Z", "type": "pin_os", "host": "device", "id": "d1", "os": {"family": "Linux", "name": "Ubuntu"}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Debian"},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "debian",
+              "label": "Debian",
+              "family": "Linux",
+              "version": null,
+              "stated": ["family"],
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "unknown",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "pin-os-alias",
+      "rule": "A family alias and outer spaces are normalized. The pin gets the ID of the catalog name.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "linux", "name": " Ubuntu ", "version": " 24.04 "},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "ubuntu",
+              "label": "Ubuntu",
+              "family": "Linux",
+              "version": "24.04",
+              "stated": ["family", "version"],
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "unknown",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "pin-unknown-os-family",
+      "rule": "An OS family that isn't known is refused.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Plan 9", "name": "Plan 9"},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "unknown OS family \"Plan 9\": must be one of Linux, Windows, macOS, iOS, Android, BSD, Embedded, Other",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "pin-os-after-merge",
+      "rule": "A new pin supersedes every live pin of the host. The body names none of them.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [
+        {"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
+        {"id": "other", "address": "192.0.2.11", "form": "physical", "virtual_address": false}
+      ],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "pin_os", "host": "device", "id": "d1", "os": {"family": "Linux", "name": "Ubuntu", "version": "22.04"}},
+        {"at": "2026-01-12T12:00:00Z", "type": "pin_os", "host": "other", "id": "d2", "os": {"family": "Linux", "name": "Debian", "version": "12"}},
+        {"at": "2026-01-13T00:00:00Z", "type": "merge", "host": "device", "source_host": "other", "address": "192.0.2.10"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"family": "Linux", "name": "Debian", "version": "13"},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "debian",
+              "label": "Debian",
+              "family": "Linux",
+              "version": "13",
+              "stated": ["family", "version"],
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "unknown",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "reset-os-after-merge",
+      "rule": "A reset undoes every live pin of the host.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [
+        {"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
+        {"id": "other", "address": "192.0.2.11", "form": "physical", "virtual_address": false}
+      ],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "pin_os", "host": "device", "id": "d1", "os": {"family": "Linux", "name": "Ubuntu", "version": "22.04"}},
+        {"at": "2026-01-12T12:00:00Z", "type": "pin_os", "host": "other", "id": "d2", "os": {"family": "Linux", "name": "Debian", "version": "12"}},
+        {"at": "2026-01-13T00:00:00Z", "type": "merge", "host": "device", "source_host": "other", "address": "192.0.2.10"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "PUT",
+      "path": "/api/v1/hosts/{id}/os",
+      "body": {"automatic": true},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "select-software-version",
+      "rule": "Select software on an endpoint, with the version the operator knows.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+        "product_id": "plex",
+        "version": "1.40",
+        "supersedes": []
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": [
+              {
+                "state": "accepted",
+                "source": "operator",
+                "product_id": "plex",
+                "label": "Plex Media Server",
+                "version": "1.40",
+                "edition": null,
+                "build": null,
+                "stated": ["version"],
+                "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+                "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+                "support": "unknown",
+                "decision_ids": ["new"],
+                "choices": [],
+                "suggestion_state": "empty",
+                "suggestions": [],
+                "rejected": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "select-software-release",
+      "rule": "Edition and build are optional like the version.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+        "product_id": "plex",
+        "version": "1.40",
+        "edition": "Pass",
+        "build": "8351",
+        "supersedes": []
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": [
+              {
+                "state": "accepted",
+                "source": "operator",
+                "product_id": "plex",
+                "label": "Plex Media Server",
+                "version": "1.40",
+                "edition": "Pass",
+                "build": "8351",
+                "stated": ["version", "edition", "build"],
+                "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+                "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+                "support": "unknown",
+                "decision_ids": ["new"],
+                "choices": [],
+                "suggestion_state": "empty",
+                "suggestions": [],
+                "rejected": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "correct-software-version",
+      "rule": "Select the product again to correct a detail. Details that are not repeated are no longer stated.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "version": "1.40", "edition": "Pass", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+        "product_id": "plex",
+        "version": "1.41",
+        "supersedes": ["d1"]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": [
+              {
+                "state": "accepted",
+                "source": "operator",
+                "product_id": "plex",
+                "label": "Plex Media Server",
+                "version": "1.41",
+                "edition": null,
+                "build": null,
+                "stated": ["version"],
+                "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+                "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+                "support": "unknown",
+                "decision_ids": ["new"],
+                "choices": [],
+                "suggestion_state": "empty",
+                "suggestions": [],
+                "rejected": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "select-second-software",
+      "rule": "Another product on the same endpoint is another entry. It replaces nothing.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443}, "product_id": "plex", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443},
+        "product_id": "nginx",
+        "supersedes": []
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": [
+              {
+                "state": "accepted",
+                "source": "operator",
+                "product_id": "nginx",
+                "label": "NGINX",
+                "version": null,
+                "edition": null,
+                "build": null,
+                "stated": [],
+                "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443},
+                "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+                "support": "unknown",
+                "decision_ids": ["new"],
+                "choices": [],
+                "suggestion_state": "empty",
+                "suggestions": [],
+                "rejected": []
+              },
+              {
+                "state": "accepted",
+                "source": "operator",
+                "product_id": "plex",
+                "label": "Plex Media Server",
+                "version": null,
+                "edition": null,
+                "build": null,
+                "stated": [],
+                "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443},
+                "evidence": {"state": "fresh", "observed_at": "2026-01-12T12:00:00Z", "source": "operator"},
+                "support": "unknown",
+                "decision_ids": ["d1"],
+                "choices": [],
+                "suggestion_state": "empty",
+                "suggestions": [],
+                "rejected": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "equivalent-virtual-host-conflict",
+      "rule": "Another spelling of the virtual host is the same endpoint, so the choice there has to be named.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443, "virtual_host": "App.Example.Test."}, "product_id": "plex", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "reject",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443, "virtual_host": "app.example.test"},
+        "product_id": "plex",
+        "supersedes": []
+      },
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "Conflict",
+          "message": "supersedes does not match the live decisions",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "current_decision_ids": ["d1"]
+        }
+      }
+    },
+    {
+      "name": "other-virtual-host",
+      "rule": "A decision on another virtual host names nothing.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443, "virtual_host": "app.example.test"}, "product_id": "plex", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "reject",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443, "virtual_host": "www.example.test"},
+        "product_id": "plex",
+        "supersedes": []
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": [
+              {
+                "state": "accepted",
+                "source": "operator",
+                "product_id": "plex",
+                "label": "Plex Media Server",
+                "version": null,
+                "edition": null,
+                "build": null,
+                "stated": [],
+                "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443, "virtual_host": "app.example.test"},
+                "evidence": {"state": "fresh", "observed_at": "2026-01-12T12:00:00Z", "source": "operator"},
+                "support": "unknown",
+                "decision_ids": ["d1"],
+                "choices": [],
+                "suggestion_state": "empty",
+                "suggestions": [],
+                "rejected": []
+              },
+              {
+                "state": "unidentified",
+                "source": null,
+                "product_id": null,
+                "label": null,
+                "version": null,
+                "edition": null,
+                "build": null,
+                "stated": [],
+                "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443, "virtual_host": "www.example.test"},
+                "evidence": null,
+                "support": "not-assessed",
+                "decision_ids": [],
+                "choices": [],
+                "suggestion_state": "empty",
+                "suggestions": [],
+                "rejected": [{"product_id": "plex", "label": "Plex Media Server", "decision_id": "new"}]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "select-on-closed-port",
+      "rule": "The choice is saved, but it is inactive and not in the identity until the port is observed open.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-12T12:00:00Z", "type": "close", "host": "device", "observed_at": "2026-01-12T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+        "product_id": "plex",
+        "supersedes": []
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "decision-history",
+      "rule": "All decisions, newest first. A client finds an inactive decision here to undo it.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-05T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "reason": "Label on the box", "supersedes": []}},
+        {"at": "2026-01-06T12:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "reason": "Model number on the back", "supersedes": ["d1"]}},
+        {"at": "2026-01-07T12:00:00Z", "type": "pin_os", "host": "device", "id": "d3", "os": {"family": "Linux", "name": "Ubuntu", "version": "24.04"}},
+        {"at": "2026-01-08T12:00:00Z", "type": "reset_os", "host": "device", "id": "d4", "os": {"automatic": true}},
+        {"at": "2026-01-09T12:00:00Z", "type": "decide", "host": "device", "id": "d5", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "version": "1.40", "supersedes": []}},
+        {"at": "2026-01-10T12:00:00Z", "type": "close", "host": "device", "observed_at": "2026-01-10T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "response": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "id": "d5",
+              "action": "select",
+              "kind": "software",
+              "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+              "product_id": "plex",
+              "label": "Plex Media Server",
+              "family": null,
+              "version": "1.40",
+              "edition": null,
+              "build": null,
+              "reason": "",
+              "decided_at": "2026-01-09T12:00:00Z",
+              "supersedes": [],
+              "state": "inactive"
+            },
+            {
+              "id": "d4",
+              "action": "revoke",
+              "kind": null,
+              "scope": null,
+              "product_id": null,
+              "label": null,
+              "family": null,
+              "version": null,
+              "edition": null,
+              "build": null,
+              "reason": "",
+              "decided_at": "2026-01-08T12:00:00Z",
+              "supersedes": ["d3"],
+              "state": null
+            },
+            {
+              "id": "d3",
+              "action": "select",
+              "kind": "os",
+              "scope": {"type": "host"},
+              "product_id": "ubuntu",
+              "label": "Ubuntu",
+              "family": "Linux",
+              "version": "24.04",
+              "edition": null,
+              "build": null,
+              "reason": "",
+              "decided_at": "2026-01-07T12:00:00Z",
+              "supersedes": [],
+              "state": "revoked"
+            },
+            {
+              "id": "d2",
+              "action": "select",
+              "kind": "hardware",
+              "scope": {"type": "host"},
+              "product_id": "apple-iphone-6",
+              "label": "iPhone 6",
+              "family": null,
+              "version": null,
+              "edition": null,
+              "build": null,
+              "reason": "Model number on the back",
+              "decided_at": "2026-01-06T12:00:00Z",
+              "supersedes": ["d1"],
+              "state": "live"
+            },
+            {
+              "id": "d1",
+              "action": "select",
+              "kind": "hardware",
+              "scope": {"type": "host"},
+              "product_id": "apple-iphone-13",
+              "label": "iPhone 13",
+              "family": null,
+              "version": null,
+              "edition": null,
+              "build": null,
+              "reason": "Label on the box",
+              "decided_at": "2026-01-05T12:00:00Z",
+              "supersedes": [],
+              "state": "superseded"
+            }
+          ],
+          "pagination": {"page": 1, "page_size": 50, "total_items": 5, "total_pages": 1}
+        }
+      }
+    },
+    {
+      "name": "decision-history-page",
+      "rule": "The history has pages like every other list.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-05T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "reason": "Label on the box", "supersedes": []}},
+        {"at": "2026-01-06T12:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "reason": "Model number on the back", "supersedes": ["d1"]}},
+        {"at": "2026-01-07T12:00:00Z", "type": "pin_os", "host": "device", "id": "d3", "os": {"family": "Linux", "name": "Ubuntu", "version": "24.04"}},
+        {"at": "2026-01-08T12:00:00Z", "type": "reset_os", "host": "device", "id": "d4", "os": {"automatic": true}},
+        {"at": "2026-01-09T12:00:00Z", "type": "decide", "host": "device", "id": "d5", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "version": "1.40", "supersedes": []}},
+        {"at": "2026-01-10T12:00:00Z", "type": "close", "host": "device", "observed_at": "2026-01-10T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "query": "page=2&page_size=2",
+      "response": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "id": "d3",
+              "action": "select",
+              "kind": "os",
+              "scope": {"type": "host"},
+              "product_id": "ubuntu",
+              "label": "Ubuntu",
+              "family": "Linux",
+              "version": "24.04",
+              "edition": null,
+              "build": null,
+              "reason": "",
+              "decided_at": "2026-01-07T12:00:00Z",
+              "supersedes": [],
+              "state": "revoked"
+            },
+            {
+              "id": "d2",
+              "action": "select",
+              "kind": "hardware",
+              "scope": {"type": "host"},
+              "product_id": "apple-iphone-6",
+              "label": "iPhone 6",
+              "family": null,
+              "version": null,
+              "edition": null,
+              "build": null,
+              "reason": "Model number on the back",
+              "decided_at": "2026-01-06T12:00:00Z",
+              "supersedes": ["d1"],
+              "state": "live"
+            }
+          ],
+          "pagination": {"page": 2, "page_size": 2, "total_items": 5, "total_pages": 3}
+        }
+      }
+    },
+    {
+      "name": "decision-history-empty",
+      "rule": "A host without decisions has an empty list.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "response": {"status": 200, "body": {"data": [], "pagination": {"page": 1, "page_size": 50, "total_items": 0, "total_pages": 0}}}
+    },
+    {
+      "name": "decision-history-readonly",
+      "rule": "Who may read the host may read its history.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-05T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "reason": "Label on the box", "supersedes": []}},
+        {"at": "2026-01-06T12:00:00Z", "type": "decide", "host": "device", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "reason": "Model number on the back", "supersedes": ["d1"]}},
+        {"at": "2026-01-07T12:00:00Z", "type": "pin_os", "host": "device", "id": "d3", "os": {"family": "Linux", "name": "Ubuntu", "version": "24.04"}},
+        {"at": "2026-01-08T12:00:00Z", "type": "reset_os", "host": "device", "id": "d4", "os": {"automatic": true}},
+        {"at": "2026-01-09T12:00:00Z", "type": "decide", "host": "device", "id": "d5", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "version": "1.40", "supersedes": []}},
+        {"at": "2026-01-10T12:00:00Z", "type": "close", "host": "device", "observed_at": "2026-01-10T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "readonly"},
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "query": "page_size=1",
+      "response": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "id": "d5",
+              "action": "select",
+              "kind": "software",
+              "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
+              "product_id": "plex",
+              "label": "Plex Media Server",
+              "family": null,
+              "version": "1.40",
+              "edition": null,
+              "build": null,
+              "reason": "",
+              "decided_at": "2026-01-09T12:00:00Z",
+              "supersedes": [],
+              "state": "inactive"
+            }
+          ],
+          "pagination": {"page": 1, "page_size": 1, "total_items": 5, "total_pages": 5}
+        }
+      }
+    },
+    {
+      "name": "decision-history-bad-page",
+      "rule": "A negative page is an error, as in the other lists.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "query": "page=-1",
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "invalid page parameter: must not be negative",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "decision-history-no-credentials",
+      "rule": "Reading needs credentials.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "none"},
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "response": {
+        "status": 401,
+        "body": {
+          "error": "Authentication required",
+          "message": "Provide API key in X-API-Key header or Authorization: Bearer <key>",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "decision-history-missing-host",
+      "rule": "The host does not exist.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "gone",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "response": {
+        "status": 404,
+        "body": {
+          "error": "Not Found",
+          "message": "host not found",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "decision-history-unavailable",
+      "rule": "The history names products, so it needs the catalog.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "unavailable": "catalog",
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "response": {
+        "status": 503,
+        "body": {
+          "error": "Service Unavailable",
+          "message": "the product catalog is not available",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "unknown-action",
+      "rule": "The action must be one of the five.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "confirm", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "action must be select, reject, unknown, none or revoke",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "unknown-kind",
+      "rule": "The kind must be hardware, os or software.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "role", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "kind must be hardware, os or software",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "product-of-another-kind",
+      "rule": "Plex is software and cannot be selected as hardware.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "plex", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "plex is not a hardware product",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "os-choice",
+      "rule": "An OS is pinned through PUT /hosts/{id}/os.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "os", "scope": {"type": "host"}, "product_id": "ubuntu", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "use PUT /hosts/{id}/os to choose an OS",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "hardware-on-endpoint",
+      "rule": "Hardware belongs to the host, not to an endpoint.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "hardware",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443},
+        "product_id": "apple-iphone-6",
+        "supersedes": []
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "hardware belongs to the host",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "none-for-software",
+      "rule": "None and unknown answer the single hardware question only.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "none",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443},
+        "supersedes": []
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "none and unknown answer the hardware question only",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "unknown-product",
+      "rule": "The product must be in the catalog.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "no-such-product", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "no product no-such-product",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "missing-target",
+      "rule": "Select and reject need a target.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "product_id or label is required",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "two-targets",
+      "rule": "A target is a product ID or a label, never both.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "hardware",
+        "scope": {"type": "host"},
+        "product_id": "apple-iphone-6",
+        "label": "iPhone 6",
+        "supersedes": []
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "product_id and label can't be combined",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "target-with-none",
+      "rule": "None takes no target.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "none", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "none takes no product_id or label",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "blank-label",
+      "rule": "A label must hold text.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "label": "   ", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "label is empty",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "long-label",
+      "rule": "A label has at most 120 characters.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "hardware",
+        "scope": {"type": "host"},
+        "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "supersedes": []
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "label too long (max 120 characters)",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "control-character-label",
+      "rule": "A label holds no control characters.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "label": "Lab\nSpeaker", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "label has control characters",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "version-with-hardware",
+      "rule": "Only software takes a version.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "hardware",
+        "scope": {"type": "host"},
+        "product_id": "apple-iphone-6",
+        "version": "1",
+        "supersedes": []
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "only software takes a version, edition or build",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "edition-with-hardware",
+      "rule": "Only software takes an edition or a build.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "hardware",
+        "scope": {"type": "host"},
+        "product_id": "apple-iphone-6",
+        "edition": "Plus",
+        "supersedes": []
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "only software takes a version, edition or build",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "revoke-without-decision",
+      "rule": "A revocation names the decision it undoes.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "revoke has to name a decision in supersedes",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "foreign-address",
+      "rule": "The endpoint must use an address the host has now.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "203.0.113.9", "transport": "tcp", "port": 32400},
+        "product_id": "plex",
+        "supersedes": []
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "the host does not have the address 203.0.113.9",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "missing-supersedes",
+      "rule": "The list is required, also when it is empty.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6"},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "supersedes is required",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "unknown-field",
+      "rule": "An unknown field is an error. The bodies of POST /hosts/{id}/identities/decisions do not work here.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "hardware",
+        "scope": {"type": "host"},
+        "product_id": "apple-iphone-6",
+        "supersedes": [],
+        "verdict": "confirmed"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "unknown field \"verdict\"",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "missing-host",
+      "rule": "The host does not exist.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 404,
+        "body": {
+          "error": "Not Found",
+          "message": "host not found",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "catalog-unavailable",
+      "rule": "The catalog cannot be read, so no target can be checked.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "unavailable": "catalog",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 503,
+        "body": {
+          "error": "Service Unavailable",
+          "message": "the product catalog is not available",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "repository-unavailable",
+      "rule": "No host repository is configured.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "unavailable": "repository",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 503,
+        "body": {
+          "error": "Service Unavailable",
+          "message": "the host repository is not available",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "catalog-unavailable-label",
+      "rule": "A label needs the catalog too, because the response names products.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "unavailable": "catalog",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "label": "Lab Speaker Mk2", "supersedes": []},
+      "response": {
+        "status": 503,
+        "body": {
+          "error": "Service Unavailable",
+          "message": "the product catalog is not available",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "catalog-unavailable-undo",
+      "rule": "So does an undo. The decision stays live.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "unavailable": "catalog",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": ["d1"]},
+      "response": {
+        "status": 503,
+        "body": {
+          "error": "Service Unavailable",
+          "message": "the product catalog is not available",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "repository-unavailable-undo",
+      "rule": "Nothing is undone without the host repository.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "unavailable": "repository",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": ["d1"]},
+      "response": {
+        "status": 503,
+        "body": {
+          "error": "Service Unavailable",
+          "message": "the host repository is not available",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "port-out-of-range",
+      "rule": "A port is a number from 1 to 65535.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {
+        "action": "select",
+        "kind": "software",
+        "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 65536},
+        "product_id": "plex",
+        "supersedes": []
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "scope.port must be from 1 to 65535",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "api-key-write",
+      "rule": "An API key carries no role and may write.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "api_key"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "apple-iphone-6",
+              "label": "iPhone 6",
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "ended",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "authentication-disabled",
+      "rule": "Without authentication every caller may write.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": false, "credential": "none"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "apple-iphone-6",
+              "label": "iPhone 6",
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "ended",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "readonly-read",
+      "rule": "A readonly session reads the same identity.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "readonly"},
+      "method": "GET",
+      "path": "/api/v1/hosts/{id}",
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "suggested",
+              "source": null,
+              "product_id": null,
+              "label": null,
+              "scope": {"type": "host"},
+              "evidence": null,
+              "support": "not-assessed",
+              "decision_ids": [],
+              "choices": [],
+              "suggestion_state": "available",
+              "suggestions": [
+                {
+                  "product_id": "apple-iphone-15",
+                  "label": "iPhone 15",
+                  "source": "hint",
+                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.device"},
+                  "refines": false
+                }
+              ],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    },
+    {
+      "name": "no-credentials",
+      "rule": "A write without credentials is refused before the role check.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "none"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 401,
+        "body": {
+          "error": "Authentication required",
+          "message": "Provide API key in X-API-Key header or Authorization: Bearer <key>",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "readonly-write",
+      "rule": "A readonly session may not write.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "readonly"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 403,
+        "body": {
+          "error": "Your role does not allow this action",
+          "message": "Signed in as readonly",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "operator-write",
+      "rule": "The operator role reads hosts and may not write them.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "operator"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 403,
+        "body": {
+          "error": "Your role does not allow this action",
+          "message": "Signed in as operator",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "api-key-session",
+      "rule": "A session that was created from an API key carries no role either and may write.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session"},
+      "new_decision_id": "new",
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "device",
+          "identity": {
+            "hardware": {
+              "state": "accepted",
+              "source": "operator",
+              "product_id": "apple-iphone-6",
+              "label": "iPhone 6",
+              "scope": {"type": "host"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-13T12:00:00Z", "source": "operator"},
+              "support": "ended",
+              "decision_ids": ["new"],
+              "choices": [],
+              "suggestion_state": "empty",
+              "suggestions": [],
+              "rejected": []
+            },
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          }
+        }
+      }
+    }
+  ]
+}
