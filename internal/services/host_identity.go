@@ -1,0 +1,167 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/db"
+	scanerrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
+)
+
+// What the host identities depend on can be unavailable. Nothing is stored then.
+var (
+	ErrIdentityCatalogUnavailable = errors.New("the product catalog is not available")
+	ErrHostRepositoryUnavailable  = errors.New("the host repository is not available")
+)
+
+// IdentityCatalog is the catalog in use: which products there are, and what the
+// evidence says about them.
+type IdentityCatalog struct {
+	Products identity.ProductLookup
+	Rules    db.ResolverRules
+}
+
+// BundledIdentityCatalog is the catalog without any product or rule of this
+// installation.
+func BundledIdentityCatalog(context.Context) (*IdentityCatalog, error) {
+	catalog, err := identity.DefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	devices, err := identity.DefaultDeviceRecognition()
+	if err != nil {
+		return nil, err
+	}
+	return &IdentityCatalog{
+		Products: catalog.ProductInfo, Rules: db.ResolverRules{Catalog: catalog, Devices: devices},
+	}, nil
+}
+
+type resolverInputs interface {
+	ResolverInputs(context.Context, []uuid.UUID, time.Time, db.ResolverRules) (*db.ResolverPage, error)
+	DecisionHistory(context.Context, uuid.UUID, time.Time, int, int, db.ResolverRules) (
+		[]db.StoredDecision, int, *db.ResolverPage, error)
+}
+
+type hostDecisions interface {
+	Decide(context.Context, uuid.UUID, identity.CheckedDecision) (*identity.OperatorDecision, error)
+}
+
+// HostIdentityService tells what hosts are and stores what operators decide about
+// them. Besides the errors above it returns those of the errors package: not found
+// for a host, a validation error, and a conflict that is a *db.DecisionConflictError.
+type HostIdentityService struct {
+	inputs    resolverInputs
+	decisions hostDecisions
+	catalog   func(context.Context) (*IdentityCatalog, error)
+}
+
+// NewHostIdentityService creates a HostIdentityService. The policy of inputs limits
+// how old evidence and the support schedule can be. Both repositories are nil if there
+// is no database. catalog is called for each request, so that a change of the local
+// rules applies at once.
+func NewHostIdentityService(
+	inputs *db.IdentityRepository, decisions *db.DecisionRepository,
+	catalog func(context.Context) (*IdentityCatalog, error),
+) *HostIdentityService {
+	s := &HostIdentityService{catalog: catalog}
+	if inputs != nil && decisions != nil {
+		s.inputs, s.decisions = inputs, decisions
+	}
+	return s
+}
+
+func (s *HostIdentityService) ready(ctx context.Context) (*IdentityCatalog, error) {
+	if s.inputs == nil || s.decisions == nil {
+		return nil, ErrHostRepositoryUnavailable
+	}
+	if s.catalog == nil {
+		return nil, ErrIdentityCatalogUnavailable
+	}
+	catalog, err := s.catalog(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrIdentityCatalogUnavailable, err)
+	}
+	if catalog == nil || catalog.Products == nil || catalog.Rules.Catalog == nil || catalog.Rules.Devices == nil {
+		return nil, ErrIdentityCatalogUnavailable
+	}
+	return catalog, nil
+}
+
+// Identities gives the identity of each host at a time. The number of queries does
+// not depend on the hosts. A host that does not exist is left out.
+func (s *HostIdentityService) Identities(
+	ctx context.Context, ids []uuid.UUID, at time.Time,
+) (map[uuid.UUID]identity.HostIdentity, error) {
+	catalog, err := s.ready(ctx)
+	if err != nil {
+		return nil, err
+	}
+	page, err := s.inputs.ResolverInputs(ctx, ids, at, catalog.Rules)
+	if err != nil {
+		return nil, fmt.Errorf("identify hosts: %w", err)
+	}
+	resolver := page.Resolver(catalog.Products)
+	out := make(map[uuid.UUID]identity.HostIdentity, len(page.Hosts))
+	for id, input := range page.Hosts {
+		out[id] = resolver.Resolve(input, page.At).Identity
+	}
+	return out, nil
+}
+
+// Decide stores a decision, except for an OS pin, and returns it with its ID and
+// time. Supersedes has to be set, also if it is empty: nil means that the client did
+// not say which decisions it knows.
+func (s *HostIdentityService) Decide(
+	ctx context.Context, host uuid.UUID, d identity.OperatorDecision,
+) (*identity.OperatorDecision, error) {
+	catalog, err := s.ready(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if d.Supersedes == nil {
+		return nil, scanerrors.NewScanError(scanerrors.CodeValidation, "supersedes is required")
+	}
+	checked, err := identity.CheckDecision(d, catalog.Products)
+	if err != nil {
+		return nil, err
+	}
+	return s.decisions.Decide(ctx, host, checked)
+}
+
+// DecisionRecord is a decision in the history of a host. Unlike in the repository, its
+// state tells an inactive decision from another live one.
+type DecisionRecord struct {
+	db.StoredDecision
+	Label string // the name of the target, or "" without one
+}
+
+// History gives a part of the decisions of a host, newest first, and how many there
+// are. The caller has checked that offset and limit are not negative (#2162).
+func (s *HostIdentityService) History(
+	ctx context.Context, host uuid.UUID, at time.Time, offset, limit int,
+) ([]DecisionRecord, int, error) {
+	catalog, err := s.ready(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	stored, total, page, err := s.inputs.DecisionHistory(ctx, host, at, offset, limit, catalog.Rules)
+	if err != nil {
+		return nil, 0, fmt.Errorf("read decisions: %w", err)
+	}
+	states := page.Resolver(catalog.Products).Resolve(page.Hosts[host], page.At).States
+	records := make([]DecisionRecord, 0, len(stored))
+	for i := range stored {
+		record := DecisionRecord{StoredDecision: stored[i], Label: catalog.Products.Label(stored[i].Target)}
+		if record.State == identity.DecisionLive {
+			record.State = states[record.ID] // live or inactive
+		}
+		records = append(records, record)
+	}
+	return records, total, nil
+}
