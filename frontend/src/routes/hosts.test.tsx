@@ -530,6 +530,32 @@ describe("HostsPage", () => {
 
   // ── Device column ───────────────────────────────────────────
 
+  it("separates virtual hardware and media device identity from names and adapter vendors", () => {
+    const adapter = "Proxmox Server Solutions GmbH";
+    const media = {
+      device_type: "tv_media", display_name: "Living Room", display_name_source: "ptr",
+      hostname: "Living Room", vendor: "Apple", products: [],
+    };
+    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
+      { ...mockHosts[0], vendor: adapter, hardware: "virtual", products: [] },
+      { ...mockHosts[1], vendor: adapter, hardware: "unknown", products: [] },
+      { ...mockHosts[2], ...media },
+      { ...mockHosts[2], ...media, id: "identified", products: [
+        { product_id: "apple-tv", kind: "device", manufacturer: "Apple", name: "Apple TV", model: "4K" },
+      ] },
+    ] } }));
+    render(<HostsPage />);
+    const rows = screen.getAllByRole("row").slice(1);
+    const cell = (index: number, column: string) => within(rows[index]).getAllByRole("cell")[columnIndex(column)];
+    expect(cell(0, "Device")).toHaveTextContent(/^Virtual machine$/);
+    expect(cell(0, "Software")).toHaveTextContent(/^—$/);
+    expect(cell(0, "Vendor")).toHaveTextContent(adapter);
+    expect(cell(1, "Device")).toHaveTextContent(/^—$/);
+    expect(cell(2, "Device")).toHaveTextContent(/^—$/);
+    expect(cell(2, "Name")).toHaveTextContent("Living Room");
+    expect(cell(3, "Device")).toHaveTextContent(/^Apple TV 4K$/);
+  });
+
   it("keeps uncatalogued evidence separate from the software vendor", () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({
       data: { data: [{
