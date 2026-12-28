@@ -16,6 +16,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/macidentity"
 	"github.com/anstrom/scanorama/internal/osfamily"
@@ -703,9 +704,9 @@ const (
 
 // HostFilters.DeviceTypeSource values.
 const (
-	DeviceTypeSourceInferred     = "inferred"
-	DeviceTypeSourceManual       = "manual"
-	DeviceTypeSourceConfirmed    = "confirmed"
+	DeviceTypeSourceInferred     = string(devicetype.SourceInferred)
+	DeviceTypeSourceManual       = string(devicetype.SourceManual)
+	DeviceTypeSourceConfirmed    = string(devicetype.SourceConfirmed)
 	DeviceTypeSourceUnclassified = "unclassified"
 )
 
