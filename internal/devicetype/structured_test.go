@@ -62,6 +62,14 @@ func TestStructuredTitleOverlap(t *testing.T) {
 		{Source: EvidenceStructured, Detail: "lab.device (lab-ap)", Points: 30},
 	}, got.Evidence)
 
+	for _, titles := range [][]string{
+		{"Access Point", "airOS"}, {"airOS", "Access Point"},
+		{"airOS - Access Point"}, {"airOS Access Point"}, {"airOS/Access Point"},
+	} {
+		signals.HTTPTitles = titles
+		require.Equal(t, got, classify(signals, rows), "titles %q", titles)
+	}
+
 	// Repeating the label must not drop a title that cleared Threshold alone.
 	signals.HTTPTitles = []string{"AIROS Console", "airOS"}
 	got = classify(signals, rows)
