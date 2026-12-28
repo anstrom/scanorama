@@ -14,6 +14,7 @@ import (
 	"github.com/miekg/dns"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
 const (
@@ -268,29 +269,65 @@ func isInstance(name, service string) bool {
 	return dns.CountLabel(name) == dns.CountLabel(service)+1 && dns.IsSubDomain(service, name)
 }
 
-// readModel uses service priority, independent of packet or arrival order.
-// A device can supply osxvers separately from its model.
+// modelClaim is the model one service of the host reports.
+type modelClaim struct {
+	model    string
+	hardware bool // a reviewed service and hardware identifier (devicetype.MDNSHardwareModel)
+}
+
+// readModel uses service priority, independent of packet or arrival order. A
+// hardware identifier goes before a free-form model, and two different ones
+// contradict each other, as they do for imported services (see db.MDNSInfo). A
+// device can supply osxvers separately from its model.
 func readModel(records []dns.RR, info *db.MDNSInfo) {
+	var claims []modelClaim
 	for _, service := range []string{deviceInfoService, airPlayService, raopService} {
 		for _, rr := range records {
 			txt, ok := rr.(*dns.TXT)
-			if ok && isInstance(txt.Hdr.Name, service) {
-				readTXT(txt.Txt, service, info)
+			if !ok || !isInstance(txt.Hdr.Name, service) {
+				continue
+			}
+			if info.OSXVersion == "" {
+				info.OSXVersion = txtValue(txt.Txt, "osxvers")
+			}
+			if model := serviceModel(txt.Txt, service); model != "" {
+				claims = append(claims, modelClaim{model: model, hardware: isHardware(service, model)})
 			}
 		}
 	}
+	info.Model, info.Conflict = agreedModel(claims)
 }
 
-func readTXT(fields []string, service string, info *db.MDNSInfo) {
-	if info.Model == "" {
-		if service == raopService {
-			info.Model = txtValue(fields, "am")
+func serviceModel(fields []string, service string) string {
+	var model string
+	if service == raopService {
+		model = txtValue(fields, "am")
+	}
+	return cmp.Or(model, txtValue(fields, "model"))
+}
+
+// isHardware reviews a device-info model like one of AirPlay: both name the
+// machine that answers.
+func isHardware(service, model string) bool {
+	if service == deviceInfoService {
+		service = airPlayService
+	}
+	return devicetype.MDNSHardwareModel(strings.TrimSuffix(service, ".local."), model)
+}
+
+// agreedModel returns the first hardware model, or else the first model. When
+// two hardware models differ it returns those instead.
+func agreedModel(claims []modelClaim) (model string, conflict [2]string) {
+	hardware := false
+	for _, claim := range claims {
+		switch {
+		case claim.hardware && hardware && !devicetype.SameMDNSHardware(claim.model, model):
+			return "", [2]string{model, claim.model}
+		case model == "" || (claim.hardware && !hardware):
+			model, hardware = claim.model, claim.hardware
 		}
-		info.Model = cmp.Or(info.Model, txtValue(fields, "model"))
 	}
-	if info.OSXVersion == "" {
-		info.OSXVersion = txtValue(fields, "osxvers")
-	}
+	return model, conflict
 }
 
 func txtValue(fields []string, want string) string {
@@ -345,6 +382,7 @@ func (e *MDNSEnricher) EnrichHosts(
 			defer wg.Done()
 			defer func() { <-sem }()
 
+			started := time.Now()
 			info, err := e.lookup(ctx, host.IPAddress.String())
 			if err != nil {
 				e.logger.Debug("mdns: enrichment failed",
@@ -354,7 +392,7 @@ func (e *MDNSEnricher) EnrichHosts(
 			if info == (db.MDNSInfo{}) {
 				return
 			}
-			info.Snapshot = snapshot
+			info.Snapshot, info.ObservedAt = snapshot, started
 			saved, err := writer.UpdateMDNSInfo(ctx, host.ID, host.IPAddress, info)
 			if err != nil {
 				e.logger.Warn("mdns: failed to persist host info",
