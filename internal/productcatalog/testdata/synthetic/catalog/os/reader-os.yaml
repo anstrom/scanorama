@@ -1,0 +1,6 @@
+kind: os
+id: reader-os
+name: Reader OS
+vendor: Acme
+aliases: [ReaderOS]
+source: {provider: example}

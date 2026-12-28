@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,13 +23,10 @@ import (
 var deviceHintYAML []byte
 
 type deviceRule struct {
-	BrandID    string `yaml:"brand_id"`
-	DeviceID   string `yaml:"device_id"`
-	Brand      string `yaml:"brand"`
-	ModelHints []struct {
-		Label   string `yaml:"label"`
-		Product string `yaml:"product"`
-	} `yaml:"model_hints"`
+	BrandID         string            `yaml:"brand_id"`
+	DeviceID        string            `yaml:"device_id"`
+	Brand           string            `yaml:"brand"`
+	ModelHints      []string          `yaml:"model_hints"`
 	Identifiers     *identifierConfig `yaml:"identifiers"`
 	StructuredHints []structuredHint  `yaml:"structured_hints"`
 	BrandHints      []struct {
@@ -46,16 +45,16 @@ type brandHint struct {
 // DeviceRecognition binds name and structured hints to hardware IDs. The device ID is
 // retained for the existing confirmation API, which stores a brand and model.
 type DeviceRecognition struct {
+	hintModels   map[string][]string
 	brandIDs     map[string]string
 	families     []identifierFamily
 	structured   []structuredModelRule
-	readFile     func(string) ([]byte, error)
+	byID         map[string]*productcatalog.Product
 	models       map[string][]ModelMatch
 	brands       map[string][]brandHint
 	issuers      map[string][]brandHint
 	corporations map[string]Corporation
 	targets      map[ModelMatch]string
-	lookup       map[string]func() (Hardware, error)
 	choices      map[string][]string
 	vendors      map[string]string
 }
@@ -67,16 +66,34 @@ var defaultDeviceRules = sync.OnceValues(func() (*DeviceRecognition, error) {
 	return LoadDeviceRecognition(deviceHintYAML)
 })
 
-// DefaultDeviceRecognition builds the hint index once, reading only structured targets.
+// DefaultDeviceRecognition builds the hint index once, sharing the validated product snapshot.
 func DefaultDeviceRecognition() (*DeviceRecognition, error) { return defaultDeviceRules() }
 
-// LoadDeviceRecognition validates structured targets at load time. Name-only
-// targets stay lazy so a lookup still reads only the matching catalog file.
+// LoadDeviceRecognition validates all hints against the same immutable catalog
+// used for manual selection. No files are read while matching or resolving.
 func LoadDeviceRecognition(data []byte) (*DeviceRecognition, error) {
-	return loadDeviceRecognition(data, bundled.ReadFile)
+	c, err := DefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	return loadDeviceRecognition(data, c.byID)
 }
 
-func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*DeviceRecognition, error) {
+// LoadDeviceRecognitionFS validates a standalone catalog and hints in isolation.
+// It neither installs the result nor consults the bundled catalog.
+func LoadDeviceRecognitionFS(data []byte, root fs.FS) (*DeviceRecognition, error) {
+	products, err := productcatalog.Load(root)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*productcatalog.Product, len(products))
+	for i := range products {
+		byID[products[i].ID] = &products[i]
+	}
+	return loadDeviceRecognition(data, byID)
+}
+
+func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product) (*DeviceRecognition, error) {
 	var config struct {
 		Corporations []Corporation `yaml:"corporations"`
 		Version      int           `yaml:"version"`
@@ -92,8 +109,8 @@ func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*Dev
 	}
 	r := &DeviceRecognition{
 		brandIDs: make(map[string]string),
-		readFile: read, lookup: make(map[string]func() (Hardware, error)),
-		models: make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
+		byID:     byID,
+		models:   make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
 		issuers: make(map[string][]brandHint),
 		targets: make(map[ModelMatch]string), choices: make(map[string][]string), vendors: make(map[string]string),
 	}
@@ -114,6 +131,12 @@ func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*Dev
 	if err := r.indexCorporations(config.Corporations); err != nil {
 		return nil, err
 	}
+	// Snapshot the hint lists before adding manual-only and parent choices.
+	// indexChoices only appends labels, leaving each prefix immutable.
+	r.hintModels = maps.Clone(r.choices)
+	if err := r.indexChoices(); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
@@ -123,15 +146,14 @@ func (r *DeviceRecognition) addRule(rule *deviceRule) error {
 	if rule.BrandID != "" {
 		r.brandIDs[id] = rule.BrandID
 	}
-	for _, hint := range rule.ModelHints {
-		match := ModelMatch{DeviceID: id, Model: hint.Label}
-		if strings.TrimSpace(hint.Label) == "" {
-			return errors.New("empty model hint")
-		}
-		if err := r.bind(match, hint.Product); err != nil {
+	if err := r.addBrandHints(rule); err != nil {
+		return err
+	}
+	for _, product := range rule.ModelHints {
+		match, err := r.bindModel(id, product)
+		if err != nil {
 			return err
 		}
-		r.choices[id] = append(r.choices[id], hint.Label)
 		r.indexModel(match, rule.Brand)
 	}
 	if rule.Identifiers != nil {
@@ -145,7 +167,7 @@ func (r *DeviceRecognition) addRule(rule *deviceRule) error {
 			return fmt.Errorf("structured hint %q: %w", hint.ID.Value, err)
 		}
 	}
-	return r.addBrandHints(rule)
+	return nil
 }
 
 func (r *DeviceRecognition) addBrandHints(rule *deviceRule) error {
@@ -178,59 +200,46 @@ func (r *DeviceRecognition) addBrandHints(rule *deviceRule) error {
 }
 
 func (r *DeviceRecognition) bind(m ModelMatch, id string) error {
+	p := r.byID[id]
+	if p == nil || p.Kind != productcatalog.Hardware || p.Vendor != r.Vendor(m.DeviceID) || p.Model != m.Model {
+		return fmt.Errorf("invalid hardware target %q for %q", id, m.DeviceID)
+	}
 	if prior := r.targets[m]; prior != "" && (prior != id || m.Model != "") {
 		return fmt.Errorf("conflicting target %q", id)
 	}
 	r.targets[m] = id
-	return r.registerHardware(id)
-}
-
-func (r *DeviceRecognition) registerHardware(id string) error {
-	if !recognitionID.MatchString(id) {
-		return fmt.Errorf("invalid hardware ID %q", id)
-	}
-	if r.lookup[id] == nil {
-		r.lookup[id] = sync.OnceValues(func() (Hardware, error) {
-			raw, err := r.readFile("assets/catalog/hardware/" + id + ".yaml")
-			if err != nil {
-				return Hardware{}, err
-			}
-			p, err := productcatalog.Decode(raw)
-			if err != nil {
-				return Hardware{}, err
-			}
-			if p.Kind != productcatalog.Hardware || p.ID != id {
-				return Hardware{}, fmt.Errorf("wrong hardware target %q", id)
-			}
-			return Hardware{
-				ID: id, Vendor: p.Vendor, Model: p.Model, Parent: p.Relations.Parent, Family: p.Family,
-			}, nil
-		})
-	}
 	return nil
 }
 
-// HardwareID returns the stable target without fetching its descriptive data.
-func (r *DeviceRecognition) HardwareID(m ModelMatch) string { return r.targets[m] }
-
-// Resolve reads and caches only the matched hardware file. The build tests
-// validate every bundled reference, including the brand-only family targets.
-func (r *DeviceRecognition) Resolve(m ModelMatch) (Hardware, error) {
-	load := r.lookup[r.HardwareID(m)]
-	if load == nil {
-		return Hardware{}, errors.New("unknown device hint")
+func (r *DeviceRecognition) bindModel(device, id string) (ModelMatch, error) {
+	p := r.byID[id]
+	if p == nil || p.Model == "" {
+		return ModelMatch{}, fmt.Errorf("expected a hardware model %q", id)
 	}
-	p, err := load()
-	if err != nil {
-		return Hardware{}, err
+	m := ModelMatch{DeviceID: device, Model: p.Model}
+	if err := r.bind(m, id); err != nil {
+		return ModelMatch{}, err
 	}
-	if p.Vendor != r.vendors[m.DeviceID] || (m.Model == "") != (p.Model == "") {
-		return Hardware{}, fmt.Errorf("inconsistent device target %q", p.ID)
-	}
-	return p, nil
+	r.choices[device] = append(r.choices[device], p.Model)
+	return m, nil
 }
 
-// Models returns model names for the picker in recognition configuration order.
+// HardwareID resolves an exact picker label or a reviewed hint, never fuzzy text.
+func (r *DeviceRecognition) HardwareID(m ModelMatch) string { return r.targets[m] }
+
+func (r *DeviceRecognition) Resolve(m ModelMatch) (Hardware, error) {
+	p := r.byID[r.HardwareID(m)]
+	if p == nil {
+		return Hardware{}, errors.New("unknown device hint")
+	}
+	return Hardware{ID: p.ID, Vendor: p.Vendor, Model: p.Model, Parent: p.Relations.Parent, Family: p.Family}, nil
+}
+
+// HintModels returns only labels explicitly bound to this device by recognition rules.
+// The legacy browser uses this list to infer brands from names.
+func (r *DeviceRecognition) HintModels(id string) []string { return slices.Clone(r.hintModels[id]) }
+
+// Models lists picker labels in hint order followed by manual-only entries.
 func (r *DeviceRecognition) Models(id string) []string { return slices.Clone(r.choices[id]) }
 
 // Vendor returns the manufacturer of the referenced hardware.

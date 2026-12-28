@@ -1,0 +1,15 @@
+- id: reader-hardware
+  scope: host
+  signal: hardware
+  match: {field: name, exact: Acme ReaderPlus}
+  outputs: [{product: acme-reader}]
+- id: reader-system
+  scope: host
+  signal: os
+  match: {field: name, exact: ReaderOS}
+  outputs: [{product: reader-os}]
+- id: reader-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Reader Agent}
+  outputs: [{product: reader-agent, version_from: version}]

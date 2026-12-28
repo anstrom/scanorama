@@ -2,7 +2,6 @@ package products
 
 import (
 	"encoding/json"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,19 +10,9 @@ import (
 func TestEmbeddedModelSuggestions(t *testing.T) {
 	catalog, err := LoadEmbedded()
 	require.NoError(t, err)
-	rows := catalog.Summary().Products
-	index := slices.IndexFunc(rows, func(row SupportedProduct) bool { return row.ID == "devialet" })
-	require.NotEqual(t, -1, index)
-	row := &rows[index]
-	want := []string{"Phantom I 108 dB", "Phantom Ultimate 108 dB", "Phantom I 103 dB", "Phantom II 95 dB",
-		"Phantom II 98 dB", "Phantom Ultimate 98 dB", "Phantom Reactor 600", "Phantom Reactor 900", "Phantom Gold",
-		"Phantom Silver", "Phantom Classic", "Dione", "Mania"}
-	require.Equal(t, want, row.Models)
-	wire, err := json.Marshal(row)
-	require.NoError(t, err)
-	require.Contains(t, string(wire), `"models":["Phantom I 108 dB","Phantom Ultimate 108 dB",`)
-	row.Models[0] = "changed"
-	require.Equal(t, want, catalog.Summary().Products[index].Models)
+	for _, row := range catalog.Summary().Products {
+		require.Empty(t, row.Models, "bundled model lists belong to the hardware catalog: %s", row.ID)
+	}
 	match := catalog.MatchSummary(Signals{"hostname": {"devialet"}, "mac_vendor": {"Devialet"}})
 	require.Empty(t, match.ProductID)
 	require.Empty(t, match.Candidates)
@@ -180,4 +169,22 @@ func TestFindProduct(t *testing.T) {
 		_, ok := catalog.FindProduct(id)
 		require.False(t, ok, id)
 	}
+}
+
+func TestPrivateModelSummary(t *testing.T) {
+	c, err := Load(map[string][]byte{"products/example.yaml": []byte(`schema_version: 1
+kind: product
+id: example
+name: Example
+manufacturer: Example
+models: [Mini, Pro]
+provenance: Synthetic
+`)})
+	require.NoError(t, err)
+	row := c.Summary().Products[0]
+	wire, err := json.Marshal(row)
+	require.NoError(t, err)
+	require.Contains(t, string(wire), `"models":["Mini","Pro"]`)
+	row.Models[0] = "changed"
+	require.Equal(t, []string{"Mini", "Pro"}, c.Summary().Products[0].Models)
 }

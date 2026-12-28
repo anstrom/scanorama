@@ -19,32 +19,31 @@ devices:
   - device_id: devialet
     brand: Devialet
     model_hints:
-      - {label: Phantom I 108 dB, product: devialet-phantom-i-108-db}
-      - {label: Phantom Ultimate 108 dB, product: devialet-phantom-ultimate-108-db}
-      - {label: Phantom I 103 dB, product: devialet-phantom-i-103-db}
-      - {label: Phantom II 95 dB, product: devialet-phantom-ii-95-db}
-      - {label: Phantom II 98 dB, product: devialet-phantom-ii-98-db}
-      - {label: Phantom Ultimate 98 dB, product: devialet-phantom-ultimate-98-db}
-      - {label: Phantom Reactor 600, product: devialet-phantom-reactor-600}
-      - {label: Phantom Reactor 900, product: devialet-phantom-reactor-900}
-      - {label: Phantom Gold, product: devialet-phantom-gold}
-      - {label: Phantom Silver, product: devialet-phantom-silver}
-      - {label: Phantom Classic, product: devialet-phantom-classic}
-      - {label: Dione, product: devialet-dione}
-      - {label: Mania, product: devialet-mania}
-      - {label: Phantom 108 dB, product: devialet-phantom-108-db}
+      - devialet-phantom-i-108-db
+      - devialet-phantom-ultimate-108-db
+      - devialet-phantom-i-103-db
+      - devialet-phantom-ii-95-db
+      - devialet-phantom-ii-98-db
+      - devialet-phantom-ultimate-98-db
+      - devialet-phantom-reactor-600
+      - devialet-phantom-reactor-900
+      - devialet-phantom-gold
+      - devialet-phantom-silver
+      - devialet-phantom-classic
+      - devialet-dione
+      - devialet-mania
+      - devialet-phantom-108-db
   - device_id: ubiquiti
     brand: Ubiquiti
     brand_hints:
       - {product: ubiquiti, source: cert_issuer, device_type: router, pattern: 'UniFi(?:\.local)?'}
     model_hints:
-      - {label: USW-Flex, product: ubiquiti-usw-flex}
-      - {label: UDM-Pro, product: ubiquiti-udm-pro}
+      - ubiquiti-usw-flex
+      - ubiquiti-udm-pro
     structured_hints:
       # A U6-LR boot log reports MT7622 board a620. Treat this as a suggestion.
       # https://community.ui.com/questions/U6-LR-Dead-after-Firmware-Update-Uboot-not-responding-to-Keyboard/5034e308-abe7-448b-8967-7710d5a57516
       - id: unifi-u6-lr
-        label: U6-LR
         product: ubiquiti-u6-lr
         match:
           source: ubiquiti.discovery
@@ -53,7 +52,7 @@ devices:
     brand_id: wiim
     brand: WiiM
     model_hints:
-      - {label: WiiM Pro, product: wiim-pro}
+      - wiim-pro
   - device_id: wiim
     brand: WiiM
     brand_hints:
@@ -61,7 +60,7 @@ devices:
   - device_id: denon
     brand: Denon
     model_hints:
-      - {label: AVC-X4800H, product: denon-avc-x4800h}
+      - denon-avc-x4800h
     brand_hints:
       - {product: denon, device_type: tv_media, pattern: 'Denon[-_](?:AVC|AVR)[-_][a-z0-9]+'}
   - device_id: marantz
@@ -184,4 +183,4 @@ devices:
         device_type: phone
         pattern: 'galaxy[-_](?:z[-_])?(?:flip|fold|[asmf])[0-9]{1,3}(?:[-_](?:5g|ultra|plus|fe))*'
     model_hints:
-      - {label: Galaxy Z Flip3 5G, product: samsung-galaxy-z-flip3-5g}
+      - samsung-galaxy-z-flip3-5g

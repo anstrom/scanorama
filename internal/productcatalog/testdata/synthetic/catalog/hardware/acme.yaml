@@ -1,0 +1,5 @@
+kind: hardware
+id: acme
+name: Acme Devices
+vendor: Acme
+source: {provider: example}

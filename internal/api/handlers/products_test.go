@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -354,4 +355,33 @@ func TestProductsHandlerHostKeepsAutomaticMatch(t *testing.T) {
 		delete(answered, "user_product")
 		assert.Equal(t, automatic, answered)
 	}
+}
+
+// The legacy browser treats every model label as a hostname rule. Freeze the
+// complete wire list at dcb4240e, including order, until that consumer retires.
+func TestBundledProductModelLabels(t *testing.T) {
+	data, err := os.ReadFile("testdata/products-models.json")
+	require.NoError(t, err)
+	var want map[string][]string
+	require.NoError(t, json.Unmarshal(data, &want))
+	rec := httptest.NewRecorder()
+	h := ProductsHandler{Catalog: products.LoadEmbedded}
+	h.List(rec, httptest.NewRequest(http.MethodGet, "/products", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body struct {
+		Products []struct {
+			ID     string          `json:"id"`
+			Models json.RawMessage `json:"models"`
+		} `json:"products"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	got := make(map[string][]string)
+	for _, p := range body.Products {
+		if p.Models != nil {
+			var labels []string
+			require.NoError(t, json.Unmarshal(p.Models, &labels))
+			got[p.ID] = labels
+		}
+	}
+	require.Equal(t, want, got)
 }

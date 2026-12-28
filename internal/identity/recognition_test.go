@@ -2,13 +2,13 @@ package identity
 
 import (
 	"io/fs"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -176,6 +176,7 @@ func TestCatalogProductsDetached(t *testing.T) {
 func TestBundledRecognitionCoverage(t *testing.T) {
 	c, err := DefaultCatalog()
 	require.NoError(t, err)
+	hintIDs := bundledHintIDs(t)
 	manual := manualPorts(t)
 	products := c.Products()
 	for i := range products {
@@ -190,9 +191,7 @@ func TestBundledRecognitionCoverage(t *testing.T) {
 			return slices.ContainsFunc(rule.Outputs, func(o recognitionOutput) bool { return o.Product == p.ID })
 		}) {
 			require.Equal(t, productcatalog.Hardware, p.Kind, p.ID)
-			hints, err := DefaultDeviceRecognition()
-			require.NoError(t, err)
-			require.Contains(t, slices.Collect(maps.Values(hints.targets)), p.ID)
+			require.Contains(t, hintIDs, p.ID)
 			continue
 		}
 		t.Run(p.ID, func(t *testing.T) {
@@ -217,4 +216,29 @@ func TestBundledRecognitionCoverage(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Check actual recognition references independently of manual picker membership.
+func bundledHintIDs(t *testing.T) []string {
+	t.Helper()
+	var doc struct{ Devices []deviceRule }
+	require.NoError(t, yaml.Unmarshal(deviceHintYAML, &doc))
+	var ids []string
+	for i := range doc.Devices {
+		d := &doc.Devices[i]
+		ids = append(ids, d.ModelHints...)
+		for _, b := range d.BrandHints {
+			ids = append(ids, b.Product)
+		}
+		for j := range d.StructuredHints {
+			ids = append(ids, d.StructuredHints[j].Product)
+		}
+		if d.Identifiers != nil {
+			ids = append(ids, d.DeviceID)
+			for _, m := range d.Identifiers.Models {
+				ids = append(ids, m.Product)
+			}
+		}
+	}
+	return ids
 }

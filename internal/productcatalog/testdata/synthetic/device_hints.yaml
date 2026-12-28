@@ -1,0 +1,13 @@
+version: 1
+devices:
+  - device_id: acme
+    brand: Acme
+    model_hints: [acme-reader, acme-speaker]
+    brand_hints: [{product: acme, device_type: printer, pattern: 'ACME[0-9]+'}]
+    structured_hints:
+      - id: acme-reader-board
+        product: acme-reader
+        match: {source: lab.device, fields: {platform: Demo, board: R1}}
+  - device_id: beta
+    brand: Beta
+    model_hints: [beta-reader, beta-speaker]

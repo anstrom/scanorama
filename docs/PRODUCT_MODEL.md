@@ -61,6 +61,9 @@ inventory without any matching product or open ports.
 Every entry requires a kind, stable ID, name, vendor and
 source provider. Use a globally unique lowercase hyphenated ID. Preserve
 it through renames. Aliases are alternative names for the same identity.
+The loader rejects an alias that shadows another ID or repeats a name or
+alias of the same kind after trimming and case folding. An alias does not
+authorize a recognition rule.
 `family` is a grouping label. `description` is optional. Quote numeric model
 names to keep them strings.
 
@@ -84,6 +87,7 @@ relations:
 ```
 
 - `parent` names one broader identity of the same kind. Parent chains must be acyclic.
+  Hardware parents and children must share a vendor.
 - `ships_with` lists products bundled by default.
 - `runs_on` lists compatible execution environments.
 

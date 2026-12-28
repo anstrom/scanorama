@@ -1,0 +1,5 @@
+kind: hardware
+id: beta
+name: Beta Devices
+vendor: Beta
+source: {provider: example}

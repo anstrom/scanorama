@@ -3,6 +3,7 @@ package identity
 import (
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 
@@ -60,9 +61,11 @@ devices:
 	require.Error(t, err, "aliases must share one model entry")
 	for old, replacement := range map[string]string{
 		"device_id: apple-tv":  "device_id: missing-family",
+		"source: mdns.device":  "source: mdns.device\n      vendor_aliases: [Apple]",
+		"field: model":         "field: model\n      vendor_aliases: [ACME, acme]",
 		"product: apple-tv-hd": "product: missing-model",
 		"apple-tv-hd,":         "invalid_id,",
-		"mdns.device":          "lab.service", "field: model": "field: bogus", "AppleTV[0-9]+,[0-9]+": "[",
+		"mdns.device":          "lab.service", "model\n": "bogus\n", "AppleTV[0-9]+,[0-9]+": "[",
 		"apple-tv-hd": "apple-iphone-15", "AppleTV5,3": "iPhone15,4",
 		`["AppleTV5,3"]`: `["AppleTV5,3","AppleTV5,3"]`,
 	} {
@@ -74,6 +77,12 @@ devices:
 func TestIdentifierFamilyVendorPolicy(t *testing.T) {
 	rules, err := DefaultDeviceRecognition()
 	require.NoError(t, err)
+	for _, aliases := range []string{"[Samsung]", "[Apple Inc., apple inc.]", "[' ']"} {
+		const vendors = `["Apple, Inc.", "Apple Inc.", "Apple Inc", "Apple Computer, Inc."]`
+		change := strings.Replace(string(deviceHintYAML), vendors, aliases, 1)
+		_, err = LoadDeviceRecognition([]byte(change))
+		require.Error(t, err, aliases)
+	}
 	for _, id := range []string{"apple-iphone", "apple-tv"} {
 		require.True(t, rules.IsFamily(id))
 		for _, vendor := range []string{"Apple", " apple, INC. ", "", "unknown", oui.RandomizedLabel} {
@@ -116,10 +125,11 @@ relations: {parent: lab-router}
 source: {provider: scanorama}
 `,
 	}
-	rules, err := loadDeviceRecognition([]byte(config), func(path string) ([]byte, error) {
-		require.Contains(t, catalog, path)
-		return []byte(catalog[path]), nil
-	})
+	files := fstest.MapFS{}
+	for name, data := range catalog {
+		files[strings.TrimPrefix(name, "assets/catalog/")] = &fstest.MapFile{Data: []byte(data)}
+	}
+	rules, err := LoadDeviceRecognitionFS([]byte(config), files)
 	require.NoError(t, err)
 	for board, want := range map[string]string{
 		"RX-7A": "lab-router-mini", "RX-7B": "lab-router-mini", "RX-8A": "lab-router", "RX-7": "",

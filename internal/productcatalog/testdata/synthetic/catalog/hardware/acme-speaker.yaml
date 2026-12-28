@@ -1,0 +1,7 @@
+kind: hardware
+id: acme-speaker
+name: Acme SmartSpeaker
+vendor: Acme
+model: SmartSpeaker
+relations: {parent: acme}
+source: {provider: example}

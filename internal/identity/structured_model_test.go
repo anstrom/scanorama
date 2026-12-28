@@ -14,22 +14,19 @@ const structuredDevices = `version: 1
 devices:
   - device_id: ubiquiti
     brand: Ubiquiti
-    model_hints: [{label: USW-Flex, product: ubiquiti-usw-flex}]
+    model_hints: [ubiquiti-usw-flex]
     structured_hints:
       - id: lab-flex
-        label: USW-Flex
         product: ubiquiti-usw-flex
         match:
           source: lab.device
           fields: {platform: sample, chipset: demo, board: first}
       - id: lab-pro
-        label: UDM-Pro
         product: ubiquiti-udm-pro
         match:
           source: lab.device
           fields: {platform: sample, chipset: demo, board: second}
       - id: independent
-        label: UDM-Pro
         product: ubiquiti-udm-pro
         match:
           source: lab.second
@@ -86,8 +83,8 @@ func TestInvalidStructuredHints(t *testing.T) {
 		{"board: second", "board: first"},
 		{"chipset: demo, board: second", "chipset: demo"},
 		{"product: ubiquiti-udm-pro", "product: missing"},
-		{"product: ubiquiti-udm-pro", "product: ubiquiti-usw-flex"},
-		{"label: UDM-Pro", "label: USW-Flex"},
+		{"product: ubiquiti-udm-pro", "product: ubiquiti"},
+		{"product: ubiquiti-udm-pro", "product: devialet-dione"},
 		{"brand: Ubiquiti", "brand: Other"},
 		{"source: lab.device", "source: lab.service"},
 		{"source: lab.device", "source: lab.unknown"},

@@ -8,35 +8,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNameHintsReadOnlyWinningHardware(t *testing.T) {
-	const names = `version: 1
-devices:
-  - device_id: ubiquiti
-    brand: Ubiquiti
-    model_hints:
-      - {label: USW-Flex, product: ubiquiti-usw-flex}
-      - {label: UDM-Pro, product: ubiquiti-udm-pro}
-`
-	var reads []string
-	rules, err := loadDeviceRecognition([]byte(names), func(name string) ([]byte, error) {
-		reads = append(reads, name)
-		return bundled.ReadFile(name)
-	})
+func TestNameHintSnapshot(t *testing.T) {
+	rules, err := DefaultDeviceRecognition()
 	require.NoError(t, err)
-	assert.Empty(t, rules.ModelCandidates("unrelated.local"))
+	require.Empty(t, rules.ModelCandidates("unrelated.local"))
 	matches := rules.ModelCandidates("USW-Flex-2.local")
 	require.Len(t, matches, 1)
 	match := matches[0]
-	assert.Equal(t, "ubiquiti-usw-flex", rules.HardwareID(match))
-	assert.Empty(t, reads)
-	for range 2 {
-		p, err := rules.Resolve(match)
-		require.NoError(t, err)
-		assert.Equal(t, Hardware{ID: "ubiquiti-usw-flex", Vendor: "Ubiquiti", Model: "USW-Flex"}, p)
-	}
-	assert.Equal(t, []string{"assets/catalog/hardware/ubiquiti-usw-flex.yaml"}, reads)
+	require.Equal(t, "ubiquiti-usw-flex", rules.HardwareID(match))
 	matches[0] = ModelMatch{}
-	assert.Equal(t, match, rules.ModelCandidates("USW-Flex")[0])
+	require.Equal(t, match, rules.ModelCandidates("USW-Flex")[0])
 }
 
 func TestBundledHintTargets(t *testing.T) {
@@ -46,8 +27,17 @@ func TestBundledHintTargets(t *testing.T) {
 		hardware, err := r.Resolve(match)
 		require.NoError(t, err, id)
 		assert.Equal(t, id, hardware.ID)
-		assert.Equal(t, r.Vendor(match.DeviceID), hardware.Vendor)
-		assert.Equal(t, match.Model, hardware.Model)
+		if vendor := r.Vendor(match.DeviceID); vendor != "" {
+			assert.Equal(t, vendor, hardware.Vendor)
+		}
+		if match.Model != "" {
+			assert.Equal(t, match.Model, hardware.Model)
+		}
+		if match.Model != "" || match.DeviceID == id {
+			choice, ok := r.Selection(match)
+			require.True(t, ok)
+			require.Equal(t, hardware, choice)
+		}
 	}
 	models := r.Models("devialet")
 	require.Contains(t, models, "Phantom 108 dB")
@@ -59,9 +49,9 @@ func TestDeviceHintsInvalidConfiguration(t *testing.T) {
 	const one = "version: 1\ndevices:\n  - device_id: device\n    brand: Example\n    "
 	for _, data := range []string{
 		"version: 2", "version: 1\ndevices: []", one + "extra: bad",
-		one + "model_hints: [{label: '', product: test}]",
-		one + "model_hints: [{label: Test, product: ../test}]",
-		one + "model_hints: [{label: Test, product: x}, {label: Test, product: y}]",
+		one + "model_hints: ['']",
+		one + "model_hints: [../test]",
+		one + "model_hints: [x, y]",
 		one + "brand_hints: [{product: test, device_type: unknown, pattern: ABC}]",
 		one + "brand_hints: [{product: test, device_type: printer, pattern: '['}]",
 	} {
@@ -73,35 +63,53 @@ func TestDeviceHintsInvalidConfiguration(t *testing.T) {
 func TestDeviceHintsRejectMissingTargetAndAmbiguousBrand(t *testing.T) {
 	rules, err := LoadDeviceRecognition([]byte(`version: 1
 devices:
-  - device_id: first
-    brand: Alpha
-    brand_hints: [{product: first, device_type: printer, pattern: 'ABC'}]
-    model_hints: [{product: missing, label: Example}]
-  - device_id: second
-    brand: Beta
-    brand_hints: [{product: second, device_type: printer, pattern: 'ABC'}]
+  - device_id: denon
+    brand: Denon
+    brand_hints: [{product: denon, device_type: printer, pattern: 'ABC'}]
+  - device_id: marantz
+    brand: Marantz
+    brand_hints: [{product: marantz, device_type: printer, pattern: 'ABC'}]
 `))
 	require.NoError(t, err)
 	assert.Empty(t, rules.MatchBrandName("printer", "ABC"))
-	matches := rules.ModelCandidates("Example")
-	require.Len(t, matches, 1)
-	_, err = rules.Resolve(matches[0])
-	require.Error(t, err)
 	_, err = rules.Resolve(ModelMatch{})
 	require.Error(t, err)
+	for _, id := range []string{"missing", "plex", "synology-dsm", "apple-tv", "devialet-dione", "apple-iphone-15"} {
+		_, err = LoadDeviceRecognition([]byte(`version: 1
+devices:
+  - device_id: apple-tv
+    brand: Apple
+    model_hints: [` + id + "]"))
+		require.Error(t, err, id)
+	}
+}
+
+func TestBrandHintRequiresHardware(t *testing.T) {
+	// Match the vendor and leave the model empty for both targets. A separate
+	// device key keeps the family check from rejecting DSM for another reason.
+	const hints = `version: 1
+devices:
+  - device_id: synology-brand
+    brand: Synology
+    brand_hints: [{product: synology-diskstation, device_type: nas, pattern: 'ABC'}]
+`
+	_, err := LoadDeviceRecognition([]byte(hints))
+	require.NoError(t, err)
+	_, err = LoadDeviceRecognition([]byte(strings.Replace(hints, "synology-diskstation", "synology-dsm", 1)))
+	require.ErrorContains(t, err, "invalid hardware target")
 }
 
 func TestIssuerIsolation(t *testing.T) {
 	const hints = `version: 1
 devices:
-  - device_id: lab-a
-    brand: Alpha
+  - device_id: denon
+    brand: Denon
     brand_hints:
-      - {source: cert_issuer, product: lab-a, device_type: printer, pattern: 'Alpha CA'}
-  - device_id: lab-b
-    brand: Beta
+      - {source: cert_issuer, product: denon, device_type: printer, pattern: 'Alpha CA'}
+  - device_id: marantz
+    brand: Marantz
     brand_hints:
-      - {source: cert_issuer, product: lab-b, device_type: printer, pattern: 'Beta CA'}
+      - {source: cert_issuer, product: marantz, device_type: printer, pattern: 'Beta CA'}
 `
 	r, err := LoadDeviceRecognition([]byte(hints))
 	require.NoError(t, err)
@@ -111,7 +119,7 @@ devices:
 	assert.Empty(t, id)
 	id, ok = r.IssuerBrand("printer", []string{"Alpha CA.evil", "Beta CA"})
 	assert.True(t, ok)
-	assert.Equal(t, "lab-b", id)
+	assert.Equal(t, "marantz", id)
 	_, err = LoadDeviceRecognition([]byte(strings.ReplaceAll(hints, "cert_issuer", "unreviewed")))
 	require.Error(t, err)
 }

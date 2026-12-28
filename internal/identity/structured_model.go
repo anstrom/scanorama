@@ -3,7 +3,6 @@ package identity
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -12,7 +11,6 @@ import (
 
 type structuredHint struct {
 	ID      yaml.Node        `yaml:"id"`
-	Label   string           `yaml:"label"`
 	Product string           `yaml:"product"`
 	Match   structured.Match `yaml:"match"`
 }
@@ -25,8 +23,8 @@ type structuredModelRule struct {
 
 func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredHint) error {
 	id := hint.ID.Value
-	if hint.ID.ShortTag() != "!!str" || !recognitionID.MatchString(id) || strings.TrimSpace(hint.Label) == "" {
-		return errors.New("invalid rule ID or model label")
+	if hint.ID.ShortTag() != "!!str" || !recognitionID.MatchString(id) {
+		return errors.New("invalid rule ID")
 	}
 	if err := hint.Match.Validate(); err != nil {
 		return err
@@ -34,7 +32,11 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 	if !hint.Match.ReportsHardware() {
 		return errors.New("source cannot identify host hardware")
 	}
-	m := ModelMatch{DeviceID: deviceID, Model: hint.Label}
+	p := r.byID[hint.Product]
+	if p == nil || p.Model == "" {
+		return fmt.Errorf("invalid model %q", hint.Product)
+	}
+	m := ModelMatch{DeviceID: deviceID, Model: p.Model}
 	for _, rule := range r.structured {
 		if rule.id == id {
 			return errors.New("duplicate rule ID")
@@ -43,20 +45,14 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 			return fmt.Errorf("conflicts with %q", rule.id)
 		}
 	}
-	if r.HardwareID(m) == "" {
-		if err := r.bind(m, hint.Product); err != nil {
+	// More than one structured rule can select a model. A board match
+	// alone never enables hostname matching for the same product.
+	if bound := r.HardwareID(m); bound == "" {
+		if _, err := r.bindModel(deviceID, hint.Product); err != nil {
 			return err
 		}
-		// Making a model selectable does not grant a hostname the same
-		// authority as the structured evidence required by this rule.
-		r.choices[deviceID] = append(r.choices[deviceID], hint.Label)
-	}
-	hardware, err := r.Resolve(m)
-	if err != nil {
-		return err
-	}
-	if hardware.ID != hint.Product || hardware.Model != m.Model {
-		return fmt.Errorf("inconsistent hardware target %q", hint.Product)
+	} else if bound != hint.Product {
+		return fmt.Errorf("conflicting model %q", hint.Product)
 	}
 	r.structured = append(r.structured, structuredModelRule{id, hint.Match, m})
 	return nil

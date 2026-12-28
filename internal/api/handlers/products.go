@@ -103,7 +103,7 @@ func deviceChoices(c *products.Catalog) products.Summary {
 	for i := range summary.Products {
 		p := &summary.Products[i]
 		if useDeviceHints(c, recognition, p.ID) {
-			p.Models = recognition.Models(p.ID)
+			p.Models = recognition.HintModels(p.ID)
 		}
 	}
 	return summary

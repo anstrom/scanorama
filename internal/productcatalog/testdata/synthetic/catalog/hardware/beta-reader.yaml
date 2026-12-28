@@ -1,0 +1,7 @@
+kind: hardware
+id: beta-reader
+name: Beta ReaderPlus
+vendor: Beta
+model: ReaderPlus
+relations: {parent: beta}
+source: {provider: example}

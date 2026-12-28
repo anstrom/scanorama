@@ -1,0 +1,6 @@
+kind: software
+id: reader-agent
+name: Reader Agent
+vendor: Acme
+subtype: application
+source: {provider: example}
