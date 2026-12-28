@@ -62,7 +62,8 @@ func (e evidenceAt) eligibleWithin(since, until string) string {
 }
 
 // current is true for a value of the current period of its address whose port was
-// not found closed in it since.
+// not found closed in it since. A closure later than the evaluation also ends it: only
+// a clock that runs ahead gives one, and then to withhold the value is the safe side.
 func (e evidenceAt) current() string {
 	return e.sql(`@period = (SELECT held.period FROM address_periods held WHERE held.ip_address = @address)
 	AND NOT EXISTS (SELECT 1 FROM address_ports closed
@@ -80,6 +81,8 @@ func (e evidenceAt) sql(template string) string {
 // evidenceWindow bounds what a read may use. Every query of one read, and every
 // batch of one evaluation, shares it, so all hosts are judged at the same time.
 type evidenceWindow struct{ since, until time.Time }
+
+func (w evidenceWindow) contains(at time.Time) bool { return at.After(w.since) && !at.After(w.until) }
 
 func newEvidenceWindow(at time.Time, policy identity.Policy) evidenceWindow {
 	at = at.UTC().Truncate(time.Microsecond)
@@ -103,6 +106,7 @@ const (
 	SourceNmapScript  = "nmap-script"
 	SourceCertificate = "certificate"
 	SourcePortScan    = "port-scan"
+	SourceAdapter     = "mac-vendor" // of a hint, not of a read
 )
 
 // EvidenceEndpoint says where, when and by what one eligible read was made. The
