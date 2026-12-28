@@ -1,6 +1,7 @@
 package services
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -69,16 +70,10 @@ func TestDetectDeviceBrand(t *testing.T) {
 }
 
 func TestDetectDeviceCombinesHints(t *testing.T) {
-	catalog, err := identity.LoadDeviceRecognition([]byte(`version: 1
-devices:
-  - device_id: acme
-    brand: Acme
-    model_hints: [{label: ReaderPlus, product: a1}, {label: SmartSpeaker, product: a2}]
-    brand_hints: [{product: a3, device_type: printer, pattern: 'ACME[0-9]+'}]
-  - device_id: beta
-    brand: Beta
-    model_hints: [{label: ReaderPlus, product: b1}, {label: SmartSpeeker, product: b2}]
-`))
+	const dir = "../productcatalog/testdata/synthetic"
+	data, err := os.ReadFile(dir + "/device_hints.yaml")
+	require.NoError(t, err)
+	catalog, err := identity.LoadDeviceRecognitionFS(data, os.DirFS(dir+"/catalog"))
 	require.NoError(t, err)
 	const reader = "ReaderPlus"
 	const acmeID = "acme"
@@ -137,10 +132,9 @@ devices:
   - device_id: devialet
     brand: Devialet
     model_hints:
-      - {label: Mania, product: devialet-mania}
+      - devialet-mania
     structured_hints:
       - id: lab-speaker
-        label: Dione
         product: devialet-dione
         match: {source: lab.device, fields: {platform: Audio, board: D1}}
 `))

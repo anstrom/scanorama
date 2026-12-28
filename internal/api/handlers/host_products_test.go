@@ -217,10 +217,9 @@ devices:
   - device_id: devialet
     brand: Devialet
     model_hints:
-      - {label: Mania, product: devialet-mania}
+      - devialet-mania
     structured_hints:
       - id: speaker
-        label: Dione
         product: devialet-dione
         match: {source: lab.device, fields: {board: secret-board}}
 `))
@@ -295,4 +294,48 @@ func TestLinkedModelRetainsConfirmedProduct(t *testing.T) {
 		assert.Equal(t, "wiim-pro", rows[0].HardwareProductID)
 		assert.Equal(t, "WiiM Pro", rows[0].Model)
 	}
+}
+
+func TestBundledPickerUsesHardwareChoices(t *testing.T) {
+	c, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	r, err := identity.DefaultDeviceRecognition()
+	require.NoError(t, err)
+	choices := make(map[string][]string)
+	for _, row := range deviceChoices(c).Products {
+		choices[row.ID] = row.Models
+		for _, label := range row.Models {
+			match := identity.ModelMatch{DeviceID: row.ID, Model: label}
+			selected, ok := r.Selection(match)
+			require.True(t, ok)
+			require.NotEmpty(t, selected.ID)
+			require.Equal(t, r.HardwareID(match), selected.ID)
+			require.Equal(t, row.Manufacturer, selected.Vendor)
+		}
+	}
+	require.Len(t, choices["devialet"], 14)
+	require.Contains(t, choices["devialet"], "Phantom 108 dB")
+	require.Empty(t, choices["wiim"])
+	require.Empty(t, choices["plejd-gateway"])
+	require.Empty(t, choices["plex"])
+	require.Empty(t, choices["synology-dsm"])
+}
+
+func TestSavedWiiMModelUsesInventoryTarget(t *testing.T) {
+	c, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	host := &db.Host{ID: uuid.New()}
+	page := hostProductPage{
+		catalog: func() *products.Catalog { return c },
+		items: map[uuid.UUID]db.HostProducts{host.ID: {
+			ConfirmedID: "wiim", Model: "WiiM Pro",
+			Current: []productcatalog.Product{{ID: "wiim-pro", Kind: productcatalog.Hardware, Model: "WiiM Pro"}},
+		}},
+	}
+	require.Equal(t, "wiim-pro", page.confirmedHardwareID("wiim", "WiiM Pro"))
+	rows := page.forHost(host, &services.IdentityInputs{})
+	require.Len(t, rows, 1)
+	require.Equal(t, "wiim", rows[0].ProductID)
+	require.Equal(t, "WiiM Pro", rows[0].Model)
+	require.Empty(t, rows[0].DetectionSource)
 }

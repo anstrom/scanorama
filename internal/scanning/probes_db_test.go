@@ -249,7 +249,6 @@ devices:
     brand: Devialet
     structured_hints:
       - id: echo-speaker
-        label: Dione
         product: devialet-dione
         match: {source: lab.device, fields: {board: x}}
 `))

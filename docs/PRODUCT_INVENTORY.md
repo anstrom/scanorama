@@ -68,7 +68,6 @@ A second model can use a different board value and hardware catalog ID.
 ```yaml
 structured_hints:
   - id: lab-speaker
-    label: Dione
     product: devialet-dione
     match:
       source: lab.device
@@ -175,8 +174,8 @@ the [device recognition hints](../internal/identity/assets/device_hints.yaml).
 The host list and details show the source.
 
 Each hint points to a stable [hardware ID](../internal/identity/assets/catalog/hardware).
-The matcher can return the ID without opening any product files. On a match,
-Scanorama reads and caches that entry for the manufacturer and model.
+Scanorama validates the hints against the scoped catalog at load time. The
+picker and the matcher read each model label from the same hardware entry.
 For example, the label `USW-Flex` points to `ubiquiti-usw-flex`.
 The API returns this ID as `hardware_product_id`. The existing `product_id`
 remains the key for a saved device answer. An administrator or private
@@ -191,6 +190,14 @@ An inferred name match never writes an inventory claim or confirmation.
 - `Phantom108dB-ABC123.local` identifies **Devialet Phantom 108 dB**. The
   name leaves the generation open. Use **Override model** to save a more
   specific choice like **Phantom I 108 dB**.
+
+Put a selectable model in the hardware catalog. Use `relations.parent`
+to make it selectable under its family. A shared vendor does not link two
+entries. List only hardware IDs under `model_hints` to enable name matching.
+Identifier codes and structured rules also reference hardware IDs and do
+not enable name matching. For example, a saved WiiM Pro under
+`wiim` resolves to `wiim-pro`. The legacy `/products` picker lists WiiM Pro
+under `wiim-pro` alone because the browser treats labels as name hints.
 
 Matching ignores case and common separators. A name of at least ten characters
 can have one mistyped letter inside a word. Model numbers must match.

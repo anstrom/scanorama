@@ -1,0 +1,7 @@
+kind: hardware
+id: beta-speaker
+name: Beta SmartSpeeker
+vendor: Beta
+model: SmartSpeeker
+relations: {parent: beta}
+source: {provider: example}

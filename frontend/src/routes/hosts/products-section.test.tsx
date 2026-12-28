@@ -500,6 +500,8 @@ describe("device models", () => {
   it.each([
     [{ hostname: "usw-flex-2.local" }, "Ubiquiti"],
     [{ hostname: "wiim-pro-24.local" }, "WiiM"],
+    [{ hostname: "WiiM-Pro-1234" }, "WiiM"],
+    [{ hostname: "gwy-01.local" }, undefined],
     [{ hostname: "uswboard.local" }, undefined],
     [{ hostname: "galaxy-nas.local" }, undefined],
     [{ hostname: "phantom108db.local", vendor: "Ubiquiti" }, undefined],
@@ -512,6 +514,11 @@ describe("device models", () => {
     }, {
       kind: "product", id: "mobile", name: "Example", manufacturer: "Example",
       aliases: ["Galaxy"], models: ["Galaxy Z Flip3 5G"],
+    }, {
+      kind: "product", id: "wiim", name: "WiiM", manufacturer: "WiiM", aliases: [],
+    }, {
+      kind: "product", id: "plejd-gateway", name: "Plejd Gateway", manufacturer: "Plejd",
+      aliases: ["GWY-01"],
     }, {
       kind: "product", id: "wiim-pro", name: "WiiM Pro", manufacturer: "WiiM",
       aliases: [], models: ["WiiM Pro"],

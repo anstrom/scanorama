@@ -7,6 +7,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/oui"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -58,8 +59,18 @@ func (r *DeviceRecognition) addIdentifiers(id string, c *identifierConfig) error
 	if err := r.bind(base, id); err != nil {
 		return err
 	}
-	if _, err := r.Resolve(base); err != nil {
-		return err
+	seen := make(map[string]bool)
+	for _, p := range r.byID {
+		if p.Kind == productcatalog.Hardware {
+			seen[strings.ToLower(p.Vendor)] = true
+		}
+	}
+	for _, alias := range c.VendorAliases {
+		key := strings.ToLower(strings.TrimSpace(alias))
+		if key == "" || seen[key] || alias != strings.TrimSpace(alias) {
+			return fmt.Errorf("invalid vendor alias %q", alias)
+		}
+		seen[key] = true
 	}
 	if err := r.bindIdentifiers(&family, c); err != nil {
 		return err
@@ -81,21 +92,13 @@ func (r *DeviceRecognition) IsFamily(id string) bool {
 func (r *DeviceRecognition) bindIdentifiers(family *identifierFamily, c *identifierConfig) error {
 	id := family.deviceID
 	for _, row := range c.Models {
-		if err := r.registerHardware(row.Product); err != nil {
-			return err
-		}
-		hw, err := r.lookup[row.Product]()
+		model, err := r.bindModel(id, row.Product)
 		if err != nil {
 			return err
 		}
-		if hw.Parent != id || hw.Vendor != r.Vendor(id) || hw.Model == "" || len(row.Values) == 0 {
+		if r.byID[row.Product].Relations.Parent != id || len(row.Values) == 0 {
 			return fmt.Errorf("invalid identifier target %q", row.Product)
 		}
-		model := ModelMatch{DeviceID: id, Model: hw.Model}
-		if err := r.bind(model, row.Product); err != nil {
-			return err
-		}
-		r.choices[id] = append(r.choices[id], model.Model)
 		for _, code := range row.Values {
 			if !family.pattern.MatchString(code) || family.models[code].DeviceID != "" {
 				return fmt.Errorf("invalid or duplicate identifier %q", code)

@@ -3,5 +3,6 @@ id: wiim-pro
 name: WiiM Pro
 vendor: WiiM
 model: WiiM Pro
+relations: {parent: wiim}
 source:
   provider: scanorama
