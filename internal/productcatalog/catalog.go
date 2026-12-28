@@ -72,14 +72,19 @@ func Decode(data []byte) (Product, error) {
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return Product{}, errors.New("expected one YAML document")
 	}
+	return DecodeFields(raw)
+}
+
+// DecodeFields validates fields that are part of another document.
+func DecodeFields(fields map[string]any) (Product, error) {
 	s, err := schema()
 	if err != nil {
 		return Product{}, err
 	}
-	if err := s.Validate(raw); err != nil {
+	if err := s.Validate(fields); err != nil {
 		return Product{}, err
 	}
-	encoded, err := json.Marshal(raw)
+	encoded, err := json.Marshal(fields)
 	if err != nil {
 		return Product{}, err
 	}
@@ -94,7 +99,6 @@ func Decode(data []byte) (Product, error) {
 // the embedded recognition definitions or installs the resulting entries.
 func Load(root fs.FS) ([]Product, error) {
 	var entries []Product
-	byID := make(map[string]Kind)
 	err := fs.WalkDir(root, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -113,10 +117,6 @@ func Load(root fs.FS) ([]Product, error) {
 		if name != p.Path() {
 			return fmt.Errorf("%s: expected %s", name, p.Path())
 		}
-		if kind, ok := byID[p.ID]; ok {
-			return fmt.Errorf("%s: duplicate ID already used by %s", name, kind)
-		}
-		byID[p.ID] = p.Kind
 		entries = append(entries, p)
 		return nil
 	})
@@ -126,11 +126,24 @@ func Load(root fs.FS) ([]Product, error) {
 	if len(entries) == 0 {
 		return nil, errors.New("empty product catalog")
 	}
-	if err := checkReferences(entries, byID); err != nil {
-		return nil, err
-	}
-	if err := checkAliases(entries, byID); err != nil {
+	if err := Validate(entries); err != nil {
 		return nil, err
 	}
 	return entries, nil
+}
+
+// Validate checks entries against each other. Decode has checked each one alone.
+func Validate(entries []Product) error {
+	byID := make(map[string]Kind, len(entries))
+	for i := range entries {
+		p := &entries[i]
+		if kind, ok := byID[p.ID]; ok {
+			return fmt.Errorf("%s: duplicate ID already used by %s", p.Path(), kind)
+		}
+		byID[p.ID] = p.Kind
+	}
+	if err := checkReferences(entries, byID); err != nil {
+		return err
+	}
+	return checkAliases(entries, byID)
 }
