@@ -27,6 +27,9 @@ func listenerKey(s Subject) Subject {
 	return s
 }
 
+// Key returns the one form in which subjects are compared.
+func (s Subject) Key() Subject { return subjectKey(s) }
+
 type slot struct {
 	subject     Subject
 	component   string
