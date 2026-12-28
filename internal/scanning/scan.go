@@ -804,6 +804,15 @@ func isTargetAddress(h *nmap.Host, ip string) bool {
 	return false
 }
 
+// canonicalAddress writes an IPv4-mapped IPv6 address as the IPv4 address it is,
+// so that all that a scan stores of a host is of one address.
+func canonicalAddress(address string) string {
+	if ip := net.ParseIP(address); ip != nil {
+		return ip.String()
+	}
+	return address
+}
+
 // convertNmapHost converts a single nmap host to our format. folded are the
 // ports nmap summarized for it (see foldedPortsByAddress).
 func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
@@ -812,7 +821,7 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	}
 
 	host := &Host{
-		Address: h.Addresses[0].Addr,
+		Address: canonicalAddress(h.Addresses[0].Addr),
 		Status:  hostStatusFromNmap(h),
 		Ports:   make([]Port, 0, len(h.Ports)),
 		folded:  folded,

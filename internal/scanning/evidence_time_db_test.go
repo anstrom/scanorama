@@ -179,3 +179,16 @@ func TestImportedReportOfUnknownTimeIsNoPortScan(t *testing.T) {
 		assert.Equal(t, []int{443}, openPortsOf(t, database, id), "start: %q", run)
 	}
 }
+
+// An IPv4 address is one address, however the report writes it (#2156).
+func TestImportedReportWithAMappedAddress(t *testing.T) {
+	database := setupTestDB(t)
+	const ip = "192.0.2.87"
+	report := webReport("::ffff:"+ip, fmt.Sprintf(`start="%d"`, time.Now().Unix()),
+		`<port protocol="tcp" portid="80"><state state="open" reason="syn-ack"/>
+<script id="http-title" output="Printer"/></port>`)
+	importReport(t, database, ip, report)
+	evidence := evidenceOf(t, database, hostAt(t, database, ip))
+	assert.Len(t, evidence.OpenPorts, 1)
+	assert.Equal(t, []string{"Printer"}, evidence.HTTPTitles)
+}
