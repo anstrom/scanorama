@@ -50,6 +50,37 @@ func evidenceOf(t *testing.T, database *db.DB, id uuid.UUID) *db.HostEvidence {
 	return all[id]
 }
 
+// A report that does not tell when nmap ran is stored, but is no evidence: the
+// time of the import is not the time of the scan (#2156).
+func TestImportedReportOfUnknownTime(t *testing.T) {
+	database := setupTestDB(t)
+	const ports = `<port protocol="tcp" portid="80"><state state="open" reason="syn-ack"/><service name="http"/>
+<script id="http-title" output="Printer"/></port>`
+	for i, tc := range []struct {
+		name  string
+		run   string
+		known bool
+	}{
+		{"now", fmt.Sprintf(`start="%d"`, time.Now().Add(-time.Minute).Unix()), true},
+		{"a clock slightly ahead", fmt.Sprintf(`start="%d"`, time.Now().Add(time.Minute).Unix()), true},
+		{"no time", ``, false},
+		{"far in the future", fmt.Sprintf(`start="%d"`, time.Now().AddDate(10, 0, 0).Unix()), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ip := fmt.Sprintf("192.0.2.%d", 70+i)
+			importReport(t, database, ip, webReport(ip, tc.run, ports))
+			id := hostAt(t, database, ip)
+			var stored int
+			require.NoError(t, database.GetContext(t.Context(), &stored,
+				`SELECT COUNT(*) FROM port_scans WHERE host_id = $1 AND state = 'open'`, id))
+			assert.Equal(t, 1, stored, "stays available for inspection")
+			evidence := evidenceOf(t, database, id)
+			assert.Equal(t, tc.known, len(evidence.HTTPTitles) > 0, "title")
+			assert.Equal(t, tc.known, len(evidence.OpenPorts) > 0, "open port")
+		})
+	}
+}
+
 // nmap can report a port as filtered, and in a later scan only as part of a closed
 // range. That closes the port for what was read from it before (#2156).
 func TestSummarizedClosureAfterAFilteredResult(t *testing.T) {
