@@ -283,7 +283,8 @@ func TestCertificateDNSResultHasItsOwnPeriodAndAge(t *testing.T) {
 		return all[id].Certificates[0].DNSNames
 	}
 	read()
-	readAt := cert.Read.ObservedAt
+	// PostgreSQL rounds to microseconds, which would store a time after the evaluated one.
+	readAt := cert.Read.ObservedAt.Truncate(time.Microsecond)
 	requireHeld(t)(banners.SetCertificateDNSNames(f.ctx, ip, cert, []string{webName}))
 	read()
 	assert.Equal(t, []string{webName}, names(time.Now()), "the same certificate, read again")
