@@ -30,7 +30,7 @@ export function VIPSection({
         <p className="font-medium text-text-primary">Floating VIP / cluster address</p>
       )}
       <p className="text-text-muted">
-        Skips MAC conflict alerts and MAC-based device merging during failover.
+        Skips MAC conflict alerts and MAC-based host matching during failover.
       </p>
       {host.is_vip && host.vip_reason && (
         <p className="whitespace-pre-wrap break-words text-text-secondary">{host.vip_reason}</p>

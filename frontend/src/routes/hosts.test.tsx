@@ -109,10 +109,6 @@ vi.mock("../api/hooks/use-host-dhcp-identity", () => ({
   useDismissHostDuplicate: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
-vi.mock("../api/hooks/use-devices", () => ({
-  useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
-}));
-
 vi.mock("../api/hooks/use-tags", () => ({
   useTags: vi.fn(() => ({ data: [] })),
   useUpdateHostTags: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -172,8 +168,6 @@ function mockOSFamilies(families: { family: string; count: number }[] | undefine
   } as unknown as ReturnType<typeof useStatsSummary>);
 }
 
-import { useDetachHost } from "../api/hooks/use-devices";
-const mockUseDetachHost = vi.mocked(useDetachHost);
 
 const mockUseHosts = vi.mocked(useHosts);
 const mockUseSearch = vi.mocked(useSearch);
@@ -347,10 +341,6 @@ beforeEach(async () => {
   } as unknown as ReturnType<typeof useUpdateHostTags>);
   mockUseDeleteHost.mockReturnValue(makeDeleteMutationResult());
   mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult());
-  mockUseDetachHost.mockReturnValue({
-    mutateAsync: vi.fn().mockResolvedValue(undefined),
-    isPending: false,
-  } as unknown as ReturnType<typeof useDetachHost>);
 
   const { useHostNetworks } = await import("../api/hooks/use-host-networks");
   vi.mocked(useHostNetworks).mockReturnValue({

@@ -270,7 +270,6 @@ export function bulkScope(scope: BulkHostScope): {
 function invalidateClassification(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ["hosts"] });
   queryClient.invalidateQueries({ queryKey: ["stats"] });
-  queryClient.invalidateQueries({ queryKey: ["devices"] });
 }
 
 // useReclassifyDeviceType re-runs the device type classifier for one host

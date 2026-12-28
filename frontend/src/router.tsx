@@ -23,7 +23,6 @@ import { PortsPage } from "./routes/ports";
 import { ProductsPage } from "./routes/products";
 import { ServicesPage } from "./routes/services";
 import { servicesSearchSchema } from "./routes/services/search";
-import { DeviceDetailPage } from "./routes/devices";
 import { ScanDiffPage } from "./routes/scan-diff";
 
 const rootRoute = createRootRoute({
@@ -158,15 +157,6 @@ const servicesRoute = createRoute({
   validateSearch: servicesSearchSchema,
 });
 
-const deviceDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/devices/$id",
-  component: function DeviceDetailRoute() {
-    const { id } = deviceDetailRoute.useParams();
-    return <DeviceDetailPage id={id} />;
-  },
-});
-
 const routeTree = rootRoute.addChildren([
   homeRoute,
   scansRoute,
@@ -181,7 +171,6 @@ const routeTree = rootRoute.addChildren([
   servicesRoute,
   portsRoute,
   productsRoute,
-  deviceDetailRoute,
   adminRoute,
 ]);
 

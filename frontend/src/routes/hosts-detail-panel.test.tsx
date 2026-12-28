@@ -113,10 +113,6 @@ vi.mock("../api/hooks/use-host-dhcp-identity", () => ({
   useDismissHostDuplicate: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
-vi.mock("../api/hooks/use-devices", () => ({
-  useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
-}));
-
 vi.mock("../api/hooks/use-tags", () => ({
   useTags: vi.fn(() => ({ data: [] })),
   useUpdateHostTags: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -176,8 +172,6 @@ function mockOSFamilies(families: { family: string; count: number }[] | undefine
   } as unknown as ReturnType<typeof useStatsSummary>);
 }
 
-import { useDetachHost } from "../api/hooks/use-devices";
-const mockUseDetachHost = vi.mocked(useDetachHost);
 
 import {
   useSmartScanStage,
@@ -371,10 +365,6 @@ async function setupDefaultMocks() {
   } as unknown as ReturnType<typeof useUpdateHostTags>);
   mockUseDeleteHost.mockReturnValue(makeDeleteMutationResult());
   mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult());
-  mockUseDetachHost.mockReturnValue({
-    mutateAsync: vi.fn().mockResolvedValue(undefined),
-    isPending: false,
-  } as unknown as ReturnType<typeof useDetachHost>);
 
   const { useHostNetworks } = await import("../api/hooks/use-host-networks");
   vi.mocked(useHostNetworks).mockReturnValue({
@@ -1445,14 +1435,6 @@ describe("HostsPage", () => {
       expect(screen.queryByTestId("host-scan-panel")).not.toBeInTheDocument();
     });
 
-    // ── Device card ────────────────────────────────────────────────
-
-    it("hides the device section when host has no device_id", async () => {
-      // mockFullHost has no device_id by default
-      const panel = await openPanel();
-      expect(within(panel).queryByTestId("device-section")).not.toBeInTheDocument();
-    });
-
     it("shows IP vacated badge and hides scan buttons when ip_vacated is true", async () => {
       mockUseHost.mockReturnValue(
         makeUseHostResult({
@@ -1466,98 +1448,6 @@ describe("HostsPage", () => {
       const panel = await openPanel();
       expect(within(panel).getByText("IP vacated")).toBeInTheDocument();
       expect(within(panel).queryByRole("button", { name: /^scan$/i })).not.toBeInTheDocument();
-    });
-
-    it("shows device name as a link when host has device_id", async () => {
-      mockUseHost.mockReturnValue(
-        makeUseHostResult({
-          data: {
-            ...mockFullHost,
-            device_id: "device-uuid-1",
-            device_name: "Office Router",
-          } as typeof mockFullHost,
-        }),
-      );
-
-      const panel = await openPanel();
-      const deviceSection = within(panel).getByTestId("device-section");
-      const link = within(deviceSection).getByRole("link", { name: "Office Router" });
-      expect(link).toBeInTheDocument();
-      expect(link).toHaveAttribute("href", "#/devices/device-uuid-1");
-    });
-
-    it("shows a Detach button when host has device_id", async () => {
-      mockUseHost.mockReturnValue(
-        makeUseHostResult({
-          data: {
-            ...mockFullHost,
-            device_id: "device-uuid-1",
-            device_name: "Office Router",
-          } as typeof mockFullHost,
-        }),
-      );
-
-      const panel = await openPanel();
-      const deviceSection = within(panel).getByTestId("device-section");
-      expect(
-        within(deviceSection).getByRole("button", { name: /detach/i }),
-      ).toBeInTheDocument();
-    });
-
-    it("calls detachHost and shows success toast when Detach is clicked", async () => {
-      const detachMutateAsync = vi.fn().mockResolvedValue(undefined);
-      mockUseDetachHost.mockReturnValue({
-        mutateAsync: detachMutateAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useDetachHost>);
-      mockUseHost.mockReturnValue(
-        makeUseHostResult({
-          data: {
-            ...mockFullHost,
-            device_id: "device-uuid-1",
-            device_name: "Office Router",
-          } as typeof mockFullHost,
-        }),
-      );
-
-      const panel = await openPanel();
-      const deviceSection = within(panel).getByTestId("device-section");
-      await userEvent.click(
-        within(deviceSection).getByRole("button", { name: /detach/i }),
-      );
-
-      expect(detachMutateAsync).toHaveBeenCalledWith({
-        deviceId: "device-uuid-1",
-        hostId: "host-1",
-      });
-      expect(mockToastSuccess).toHaveBeenCalledWith("Host detached from device.");
-    });
-
-    it("shows error toast when detach fails", async () => {
-      const detachMutateAsync = vi
-        .fn()
-        .mockRejectedValue(new Error("Network error"));
-      mockUseDetachHost.mockReturnValue({
-        mutateAsync: detachMutateAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useDetachHost>);
-      mockUseHost.mockReturnValue(
-        makeUseHostResult({
-          data: {
-            ...mockFullHost,
-            device_id: "device-uuid-1",
-            device_name: "Office Router",
-          } as typeof mockFullHost,
-        }),
-      );
-
-      const panel = await openPanel();
-      const deviceSection = within(panel).getByTestId("device-section");
-      await userEvent.click(
-        within(deviceSection).getByRole("button", { name: /detach/i }),
-      );
-
-      expect(mockToastError).toHaveBeenCalledWith("Network error");
     });
 
     it("shows hardware evidence and overrides only hardware", async () => {

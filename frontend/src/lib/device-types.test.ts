@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import {
   DEVICE_TYPES,
   DEVICE_TYPE_META,
-  deviceTypeForHosts,
   deviceTypeLabel,
   deviceTypeProvenance,
   isDeviceType,
@@ -51,46 +50,6 @@ describe("deviceTypeProvenance", () => {
     expect(deviceTypeProvenance("inferred", 0)).toBe("Detected automatically");
     expect(deviceTypeProvenance("confirmed")).toBe("Detected automatically, confirmed");
     expect(deviceTypeProvenance(undefined)).toBe("Not classified yet");
-  });
-});
-
-describe("deviceTypeForHosts", () => {
-  it("returns unknown for a device without hosts", () => {
-    expect(deviceTypeForHosts([])).toEqual({ type: "unknown", source: null });
-  });
-
-  it("prefers a manual type over more common inferred ones", () => {
-    expect(
-      deviceTypeForHosts([
-        { device_type: "phone", device_type_source: "inferred" },
-        { device_type: "phone", device_type_source: "inferred" },
-        { device_type: "tablet", device_type_source: "manual" },
-      ]),
-    ).toEqual({ type: "tablet", source: "manual" });
-  });
-
-  it("prefers a confirmed type over inferred ones, and a manual one over it", () => {
-    const hosts = [
-      { device_type: "phone", device_type_source: "inferred" },
-      { device_type: "phone", device_type_source: "inferred" },
-      { device_type: "laptop", device_type_source: "confirmed" },
-    ];
-    expect(deviceTypeForHosts(hosts)).toEqual({ type: "laptop", source: "confirmed" });
-    expect(
-      deviceTypeForHosts([...hosts, { device_type: "tablet", device_type_source: "manual" }]),
-    ).toEqual({ type: "tablet", source: "manual" });
-  });
-
-  it("picks the most common classified type and ignores unknown", () => {
-    expect(
-      deviceTypeForHosts([
-        { device_type: "unknown" },
-        { device_type: "unknown" },
-        { device_type: "laptop", device_type_source: "inferred" },
-        { device_type: "workstation", device_type_source: "inferred" },
-        { device_type: "laptop", device_type_source: "inferred" },
-      ]),
-    ).toEqual({ type: "laptop", source: "inferred" });
   });
 });
 

@@ -64,8 +64,6 @@ export type HostWithDetails = HostResponse & {
   banners?: PortBanner[];
   certificates?: TLSCertificate[];
   snmp_data?: SNMPData | null;
-  device_id?: string;
-  device_name?: string;
 };
 
 export interface SNMPInterface {

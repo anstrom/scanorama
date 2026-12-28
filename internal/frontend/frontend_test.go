@@ -67,7 +67,7 @@ func TestHandler_OtherStaticFilesRevalidate(t *testing.T) {
 }
 
 func TestHandler_ClientRoutesFallBackToIndex(t *testing.T) {
-	for _, target := range []string{"/devices/42", "/networks", "/../etc/passwd"} {
+	for _, target := range []string{"/scans/diff", "/networks", "/../etc/passwd"} {
 		t.Run(target, func(t *testing.T) {
 			w := get(t, NewHandler(builtUI()), target)
 
@@ -90,7 +90,7 @@ func TestHandler_MissingFilesAre404(t *testing.T) {
 }
 
 func TestIsUIPath(t *testing.T) {
-	ui := []string{"/", "/devices/42", "/assets/index-abc.js", "/apis", "/networks"}
+	ui := []string{"/", "/scans/diff", "/assets/index-abc.js", "/apis", "/networks"}
 	for _, p := range ui {
 		assert.True(t, IsUIPath(p), p)
 	}
@@ -131,7 +131,7 @@ func TestHandler_UnknownAPIPathIs404(t *testing.T) {
 func TestHandler_NotBuiltReturns503WithHint(t *testing.T) {
 	placeholderOnly := fstest.MapFS{".keep": {Data: []byte("placeholder")}}
 
-	for _, target := range []string{"/", "/devices"} {
+	for _, target := range []string{"/", "/hosts"} {
 		t.Run(target, func(t *testing.T) {
 			w := get(t, NewHandler(placeholderOnly), target)
 

@@ -800,7 +800,7 @@ describe("useSetDeviceType", () => {
     );
   });
 
-  it("invalidates hosts, stats and devices queries on success", async () => {
+  it("invalidates hosts and stats queries on success", async () => {
     mockPut.mockResolvedValue(putOk(mockHost));
     const { result, actHook, queryClient } = renderHookWithQuery(() =>
       useSetDeviceType(),
@@ -811,7 +811,7 @@ describe("useSetDeviceType", () => {
       await result.current.mutateAsync({ hostId: "host-1", deviceType: "nas" });
     });
 
-    for (const key of [["hosts"], ["stats"], ["devices"]]) {
+    for (const key of [["hosts"], ["stats"]]) {
       expect(invalidateSpy).toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: key }),
       );

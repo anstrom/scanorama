@@ -68,7 +68,6 @@ function resourceForPath(path: string): Resource {
       return "profiles";
     case "hosts":
     case "tags":
-    case "devices":
     case "groups":
       return "hosts";
     case "exclusions":

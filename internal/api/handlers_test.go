@@ -118,7 +118,7 @@ func TestRouter_ServesWebUIAtRoot(t *testing.T) {
 	server, err := New(createTestConfig(), nil)
 	require.NoError(t, err)
 
-	for _, path := range []string{"/", "/devices/42"} {
+	for _, path := range []string{"/", "/scans/diff"} {
 		t.Run(path, func(t *testing.T) {
 			rec := serve(t, server, http.MethodGet, path, nil)
 			assert.True(t, uiServed(rec), "status %d, type %q", rec.Code, rec.Header().Get("Content-Type"))

@@ -51,7 +51,6 @@ import { PlatformHints } from "./platform-hints";
 import { HardwareSection } from "./hardware-section";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
-import { DeviceSection } from "./device-section";
 import { DuplicatesSection } from "./duplicates-section";
 import { IPHistorySection } from "./ip-history-section";
 import { MACConflictsSection } from "./mac-conflicts-section";
@@ -953,9 +952,6 @@ export function HostDetailPanel({
                 </div>
               )}
           </section>
-
-          {/* Device */}
-          <DeviceSection h={h} />
 
           </> /* end overview tab */}
 
