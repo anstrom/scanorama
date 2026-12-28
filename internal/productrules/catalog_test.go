@@ -48,3 +48,36 @@ func TestServiceCatalogValidation(t *testing.T) {
 		require.Error(t, serviceCatalog{Version: 1, Fingerprints: []Fingerprint{f}}.validate())
 	}
 }
+
+func TestStructuredRules(t *testing.T) {
+	require.Error(t, decode([]byte("structured: [{id: 123}]"), &Catalog{}))
+	const data = `structured:
+  - id: lab-ap
+    match: {source: lab.device, fields: {platform: radio, board: A1}}
+    add: {access_point: 70}
+  - id: lab-switch
+    match: {source: lab.device, fields: {board: S1}}
+    add: {switch: 65}
+`
+	c := Builtin()
+	require.NoError(t, decode([]byte(data), &c))
+	require.NoError(t, c.validate())
+	for name, change := range map[string]func(*StructuredRule){
+		"missing ID":     func(r *StructuredRule) { r.ID = "" },
+		"invalid ID":     func(r *StructuredRule) { r.ID = "Lab Switch" },
+		"duplicate ID":   func(r *StructuredRule) { r.ID = "lab-ap" },
+		"overlap":        func(r *StructuredRule) { r.Match.Fields = map[string]string{"platform": "radio"} },
+		"unknown field":  func(r *StructuredRule) { r.Match.Fields = map[string]string{"untrusted": "value"} },
+		"unknown source": func(r *StructuredRule) { r.Match.Source = "unknown" },
+		"bad target":     func(r *StructuredRule) { r.Add = Weights{Unknown: 70} },
+		"bad points":     func(r *StructuredRule) { r.Add = Weights{Switch: 101} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule := c.Structured[1]
+			change(&rule)
+			bad := c
+			bad.Structured = []StructuredRule{c.Structured[0], rule}
+			require.Error(t, bad.validate())
+		})
+	}
+}

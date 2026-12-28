@@ -24,11 +24,22 @@ strings for regexes so backslashes reach Go unchanged.
 | `vendor`, `text`, `title` | Whole words in registry names, descriptive text and web titles |
 | `os_family`, `os_class` | Normalized OS family and device class |
 | `port`, `category`, `mdns` | Protocol-specific ports, categories and service types |
+| `structured` | Exact fields from a single reviewed protocol reply |
 | `oid` | Longest matching SNMP enterprise or product prefix |
 | `mac_models`, `mdns_model` | Exact Mac models followed by identifier patterns |
 | `hostname` | First DNS labels, once per pattern across all names |
 | `guest`, `openwrt`, node and Mac settings | Inputs to the composite checks |
 | `fingerprints` | Service and optional version capture after local overrides |
+
+## Structured device roles
+
+Each `structured` row has a unique lowercase, hyphen-separated `id`, a
+`match` with a reviewed `source` and exact string `fields`, and an `add`
+mapping of device types to points. All fields must match one reply.
+Predicates for the same source must be disjoint. Repeated replies score
+once per rule. A title rule matching one of the same fields cannot add
+points for the same role. Other titles score normally. Only the source
+and rule ID appear in the structured evidence detail.
 
 ## Hardware
 

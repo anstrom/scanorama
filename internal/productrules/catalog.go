@@ -11,6 +11,8 @@ import (
 	"slices"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 // Type is a host device type. The set is fixed and mirrored by the CHECK
@@ -73,6 +75,7 @@ type Catalog struct {
 	Vendor             []KeywordRule
 	Text               []KeywordRule
 	Title              []KeywordRule
+	Structured         []StructuredRule
 	OSFamilyExclude    map[string]string  `yaml:"os_family_exclude"`
 	OSFamily           map[string]Weights `yaml:"os_family"`
 	OSClass            map[string]Weights `yaml:"os_class"`
@@ -83,6 +86,24 @@ type Catalog struct {
 	MacModels          map[string]Type `yaml:"mac_models"`
 	MDNSModel          []PatternRule   `yaml:"mdns_model"`
 	Hostname           []PatternRule
+}
+
+// StructuredID is a trusted identifier. YAML must supply a string explicitly.
+type StructuredID string
+
+func (id *StructuredID) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!str" {
+		return fmt.Errorf("expected a string structured rule ID")
+	}
+	*id = StructuredID(node.Value)
+	return nil
+}
+
+// StructuredRule scores a conjunction of fields from one protocol reply.
+type StructuredRule struct {
+	ID    StructuredID
+	Match structured.Match
+	Add   Weights
 }
 
 // KeywordRule matches whole words in a single signal, case-insensitively.

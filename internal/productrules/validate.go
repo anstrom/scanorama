@@ -41,7 +41,32 @@ func (c Catalog) validate() error {
 	if err := c.validatePatterns(); err != nil {
 		return err
 	}
+	if err := c.validateStructured(); err != nil {
+		return err
+	}
 	return c.validateComposite()
+}
+
+func (c Catalog) validateStructured() error {
+	id := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	for i := range c.Structured {
+		rule := &c.Structured[i]
+		if !id.MatchString(string(rule.ID)) || !validWeights(rule.Add) {
+			return fmt.Errorf("invalid structured rule %q", rule.ID)
+		}
+		if err := rule.Match.Validate(); err != nil {
+			return fmt.Errorf("structured rule %q: %w", rule.ID, err)
+		}
+		for _, prior := range c.Structured[:i] {
+			if prior.ID == rule.ID {
+				return fmt.Errorf("duplicate structured rule ID %q", rule.ID)
+			}
+			if prior.Match.Overlaps(rule.Match) {
+				return fmt.Errorf("structured rules %q and %q can score the same reply", prior.ID, rule.ID)
+			}
+		}
+	}
+	return nil
 }
 
 // Lookup keys are compared to normalized observations without case folding.

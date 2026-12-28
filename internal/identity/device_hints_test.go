@@ -7,9 +7,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDeviceHintReadsOnlyWinningHardware(t *testing.T) {
+func TestNameHintsReadOnlyWinningHardware(t *testing.T) {
+	const names = `version: 1
+devices:
+  - device_id: ubiquiti
+    brand: Ubiquiti
+    model_hints:
+      - {label: USW-Flex, product: ubiquiti-usw-flex}
+      - {label: UDM-Pro, product: ubiquiti-udm-pro}
+`
 	var reads []string
-	rules, err := loadDeviceRecognition(deviceHintYAML, func(name string) ([]byte, error) {
+	rules, err := loadDeviceRecognition([]byte(names), func(name string) ([]byte, error) {
 		reads = append(reads, name)
 		return bundled.ReadFile(name)
 	})
