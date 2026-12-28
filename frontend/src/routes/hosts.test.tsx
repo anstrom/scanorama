@@ -607,9 +607,11 @@ describe("HostsPage", () => {
     ["ptr", "PTR", "devialet", "Devialet", "Phantom 108 dB"],
     ["cert", "TLS certificate", "ubiquiti", "Ubiquiti", "USW-Flex"],
     ["ptr", "PTR", "hp-printers", "HP", undefined],
+    ["ptr", "PTR", "roborock", "Roborock Robot Vacuum", undefined],
   ] as const)("shows the %s detection source in the Device column", (source, label, id, name, model) => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{
       ...mockHosts[0],
+      name_candidates: [{ source: "mdns", name: "Living-Room", usable: true }],
       products: [{
         product_id: id,
         name,
@@ -625,6 +627,7 @@ describe("HostsPage", () => {
     const productsCell = within(within(row).getAllByRole("cell")[columnIndex("Device")]);
     expect(productsCell.getByText(model ? `${name} ${model}` : name)).toBeVisible();
     expect(productsCell.getByText(`Detected from ${label}`)).toBeVisible();
+    expect(productsCell.queryByText("Living-Room")).toBeNull();
     expect(useHostProducts).not.toHaveBeenCalled();
   });
 

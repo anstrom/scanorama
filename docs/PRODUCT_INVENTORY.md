@@ -1,7 +1,7 @@
 # Product inventory
 
-The **Products** column on **Hosts** shows the detected or confirmed device and accepted
-inventory products. Select the count next to the first product to see the rest.
+On **Hosts**, read **Device**, **OS** and **Software** separately. Select the
+count in a cell to expand additional products of the same kind.
 Open a host and go to **Products** to see details. Each inventory row describes
 either the host or one address, transport, port and optional virtual host.
 GitLab and NGINX can appear together on a route. Their versions and support

@@ -15,8 +15,7 @@ export function ProductsCell({ host, software = false }: {
     software ? p.kind === "software" : p.kind === "device" || p.kind === "hardware",
   );
   const first = items.find((p) => p.kind === "device") ?? items[0];
-  const evidence = !software && (!first || (first.detection_source && !first.model))
-    ? deviceEvidence(host, !first) : undefined;
+  const evidence = !software && !first ? deviceEvidence(host) : undefined;
   if (!first) return (
     <Td className="text-text-muted">
       {evidence ? <div className="max-w-52"><DeviceEvidence evidence={evidence} /></div> : "—"}
@@ -45,9 +44,7 @@ export function ProductsCell({ host, software = false }: {
             </button>
           )}
         </div>
-        {evidence && evidence.value !== first.name
-          ? <DeviceEvidence evidence={evidence} />
-          : detected && <div className="text-[11px] text-text-muted">{detected}</div>}
+        {detected && <div className="text-[11px] text-text-muted">{detected}</div>}
         {expanded && remaining > 0 && (
           <ul className="mt-1 space-y-0.5">
             {items.map((product) => product !== first && (

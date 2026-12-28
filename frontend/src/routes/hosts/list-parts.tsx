@@ -105,14 +105,11 @@ export function SkeletonRows({
 
 /** The OS family, marked when a user set or confirmed it. */
 export function OSCell({ host }: { host: HostResponse }) {
-  const systems = host.products?.filter((p) => p.kind === "os").map((p) => p.name) ?? [];
+  const systems = [...new Set(host.products?.filter((p) => p.kind === "os").map((p) => p.name))];
   if (!host.os_family) return <span className="text-text-muted">{systems.join(", ") || "—"}</span>;
   return (
     <span title={host.os_name ?? undefined}>
       {host.os_family}
-      {systems.filter((name) => name !== host.os_family).map((name) => (
-        <span key={name} className="block text-[11px] text-text-muted">{name}</span>
-      ))}
       {host.os_source === "confirmed" && (
         <Check
           className="ml-1 inline h-3 w-3 text-text-muted"
@@ -125,6 +122,9 @@ export function OSCell({ host }: { host: HostResponse }) {
           {" "}·&nbsp;manual
         </span>
       )}
+      {systems.filter((name) => name !== host.os_family).map((name) => (
+        <span key={name} className="block text-[11px] text-text-muted">Observed · {name}</span>
+      ))}
     </span>
   );
 }

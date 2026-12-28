@@ -45,7 +45,8 @@ function CatalogResults({
     ([p.name, p.manufacturer, ...p.aliases].some((text) => text.toLowerCase().includes(term)) ||
       matchingModels(p.models, term).length > 0)
   ) : [];
-  const hits = (data ?? []).filter((p) => matches(p, term));
+  const hits = (data ?? []).filter((p) => matches(p, term) &&
+    !(p.kind === "hardware" && !p.model && brands.some((brand) => brand.id === p.id)));
   const limit = Math.max(0, MAX_RESULTS - brands.length);
   const more = hits.length + brands.length - MAX_RESULTS;
   if (!hits.length && !brands.length) {
