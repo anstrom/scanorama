@@ -11,6 +11,13 @@ import (
 )
 
 func TestHardwareMappings(t *testing.T) {
+	// A valid cycle belonging to another model would pass snapshot validation.
+	// Review the exact bindings here before widening lifecycle coverage.
+	require.Equal(t, map[string]hardwareMapping{
+		"apple-iphone-6":  {"iphone", "6"},
+		"apple-iphone-13": {"iphone", "13"},
+		"apple-iphone-15": {"iphone", "15"},
+	}, hardware)
 	for id, mapping := range hardware {
 		data, err := os.ReadFile("../identity/assets/catalog/hardware/" + id + ".yaml")
 		require.NoError(t, err)
@@ -18,7 +25,9 @@ func TestHardwareMappings(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, productcatalog.Hardware, p.Kind)
 		require.Equal(t, id, p.ID)
-		require.NotEmpty(t, p.Model, "a family is not a model")
+		require.Equal(t, "apple-iphone", p.Relations.Parent)
+		require.Equal(t, "Apple", p.Vendor)
+		require.Equal(t, mapping.cycle, p.Model)
 
 		s := Bundled()
 		got := Evaluate(s, Input{Product: id}, s.FetchedAt, 0)
