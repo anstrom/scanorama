@@ -1,0 +1,620 @@
+[
+  {
+    "revision": "sample-revision",
+    "answers": [
+      {
+        "kind": "hardware",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000001"
+        },
+        "state": "suggested",
+        "matches": [
+          {
+            "product_id": "wiim-pro",
+            "label": "WiiM Pro",
+            "kind": "hardware",
+            "source": "bundled",
+            "rule_id": "wiim-pro",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000001"
+            },
+            "evidence": [
+              {
+                "observation_id": "sample-1-1",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000001",
+                  "address": "192.0.2.1",
+                  "transport": "tcp",
+                  "port": 443
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "certificate",
+                "signal": "tls_product"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "matches": [
+      {
+        "product_id": "local-hifi",
+        "label": "Sample Hi-Fi",
+        "kind": "hardware",
+        "source": "private",
+        "rule_id": "local-hifi",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000001"
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-1-2",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000001",
+              "address": "192.0.2.1",
+              "transport": "tcp",
+              "port": 80
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "http",
+            "signal": "http_title"
+          }
+        ]
+      },
+      {
+        "product_id": "wiim-pro",
+        "label": "WiiM Pro",
+        "kind": "hardware",
+        "source": "bundled",
+        "rule_id": "wiim-pro",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000001"
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-1-1",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000001",
+              "address": "192.0.2.1",
+              "transport": "tcp",
+              "port": 443
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "certificate",
+            "signal": "tls_product"
+          }
+        ]
+      }
+    ],
+    "candidates": [],
+    "shared": [],
+    "platform_products": [],
+    "user_decided": false
+  },
+  {
+    "revision": "sample-revision",
+    "answers": [
+      {
+        "kind": "os",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "state": "suggested",
+        "matches": [
+          {
+            "product_id": "local-nas-os",
+            "label": "Site NAS image",
+            "kind": "os",
+            "source": "administrator",
+            "rule_id": "local-nas-os",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "evidence": [
+              {
+                "observation_id": "sample-2-1",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000002"
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "os-detection",
+                "signal": "os_text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "software",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000002",
+          "address": "192.0.2.2",
+          "transport": "tcp",
+          "port": 8080,
+          "virtual_host": "wiki.example"
+        },
+        "state": "suggested",
+        "matches": [
+          {
+            "product_id": "local-wiki",
+            "label": "Sample Wiki",
+            "kind": "software",
+            "source": "private",
+            "rule_id": "local-wiki",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000002",
+              "address": "192.0.2.2",
+              "transport": "tcp",
+              "port": 8080,
+              "virtual_host": "wiki.example"
+            },
+            "evidence": [
+              {
+                "observation_id": "sample-2-2",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000002",
+                  "address": "192.0.2.2",
+                  "transport": "tcp",
+                  "port": 8080,
+                  "virtual_host": "wiki.example"
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "http",
+                "signal": "http_title"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "software",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000002",
+          "address": "192.0.2.2",
+          "transport": "tcp",
+          "port": 8081
+        },
+        "state": "suggested",
+        "matches": [
+          {
+            "product_id": "local-wiki",
+            "label": "Sample Wiki",
+            "kind": "software",
+            "source": "private",
+            "rule_id": "local-wiki",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000002",
+              "address": "192.0.2.2",
+              "transport": "tcp",
+              "port": 8081
+            },
+            "evidence": [
+              {
+                "observation_id": "sample-2-3",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000002",
+                  "address": "192.0.2.2",
+                  "transport": "tcp",
+                  "port": 8081
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "http",
+                "signal": "http_title"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "matches": [
+      {
+        "product_id": "local-nas-os",
+        "label": "Site NAS image",
+        "kind": "os",
+        "source": "administrator",
+        "rule_id": "local-nas-os",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-2-1",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "os-detection",
+            "signal": "os_text"
+          }
+        ]
+      },
+      {
+        "product_id": "local-wiki",
+        "label": "Sample Wiki",
+        "kind": "software",
+        "source": "private",
+        "rule_id": "local-wiki",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000002",
+          "address": "192.0.2.2",
+          "transport": "tcp",
+          "port": 8080,
+          "virtual_host": "wiki.example"
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-2-2",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000002",
+              "address": "192.0.2.2",
+              "transport": "tcp",
+              "port": 8080,
+              "virtual_host": "wiki.example"
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "http",
+            "signal": "http_title"
+          }
+        ]
+      },
+      {
+        "product_id": "local-wiki",
+        "label": "Sample Wiki",
+        "kind": "software",
+        "source": "private",
+        "rule_id": "local-wiki",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000002",
+          "address": "192.0.2.2",
+          "transport": "tcp",
+          "port": 8081
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-2-3",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000002",
+              "address": "192.0.2.2",
+              "transport": "tcp",
+              "port": 8081
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "http",
+            "signal": "http_title"
+          }
+        ]
+      }
+    ],
+    "candidates": [],
+    "shared": [],
+    "platform_products": [],
+    "user_decided": false
+  },
+  {
+    "revision": "sample-revision",
+    "answers": [
+      {
+        "kind": "hardware",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000003"
+        },
+        "state": "conflicting",
+        "matches": [
+          {
+            "product_id": "local-hifi",
+            "label": "Sample Hi-Fi",
+            "kind": "hardware",
+            "source": "private",
+            "rule_id": "local-hifi",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000003"
+            },
+            "evidence": [
+              {
+                "observation_id": "sample-3-1",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000003",
+                  "address": "192.0.2.3",
+                  "transport": "tcp",
+                  "port": 80
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "http",
+                "signal": "http_title"
+              }
+            ]
+          },
+          {
+            "product_id": "local-lab-sensor",
+            "label": "Lab sensor",
+            "kind": "hardware",
+            "source": "private",
+            "rule_id": "local-lab-sensor",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000003"
+            },
+            "evidence": [
+              {
+                "observation_id": "sample-3-2",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000003"
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "dns",
+                "signal": "hostname"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "matches": [
+      {
+        "product_id": "local-hifi",
+        "label": "Sample Hi-Fi",
+        "kind": "hardware",
+        "source": "private",
+        "rule_id": "local-hifi",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000003"
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-3-1",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000003",
+              "address": "192.0.2.3",
+              "transport": "tcp",
+              "port": 80
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "http",
+            "signal": "http_title"
+          }
+        ]
+      },
+      {
+        "product_id": "local-lab-sensor",
+        "label": "Lab sensor",
+        "kind": "hardware",
+        "source": "private",
+        "rule_id": "local-lab-sensor",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000003"
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-3-2",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000003"
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "dns",
+            "signal": "hostname"
+          }
+        ]
+      }
+    ],
+    "candidates": [],
+    "shared": [],
+    "platform_products": [],
+    "user_decided": false
+  },
+  {
+    "revision": "sample-revision",
+    "answers": [
+      {
+        "kind": "hardware",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000004"
+        },
+        "state": "suggested",
+        "matches": [
+          {
+            "product_id": "apple-iphone-6",
+            "label": "iPhone 6",
+            "kind": "hardware",
+            "source": "private",
+            "rule_id": "local-old-phone",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000004"
+            },
+            "evidence": [
+              {
+                "observation_id": "sample-4-1",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000004"
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "dns",
+                "signal": "hostname"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "matches": [
+      {
+        "product_id": "apple-iphone-6",
+        "label": "iPhone 6",
+        "kind": "hardware",
+        "source": "private",
+        "rule_id": "local-old-phone",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000004"
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-4-1",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000004"
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "dns",
+            "signal": "hostname"
+          }
+        ]
+      }
+    ],
+    "candidates": [],
+    "shared": [],
+    "platform_products": [],
+    "user_decided": true
+  },
+  {
+    "revision": "sample-revision",
+    "answers": [],
+    "matches": [],
+    "candidates": [
+      {
+        "product_id": "local-hifi",
+        "label": "Sample Hi-Fi",
+        "kind": "hardware",
+        "source": "private",
+        "rule_id": "local-hifi",
+        "subject": {
+          "scope": "local",
+          "host_id": "00000000-0000-4000-8000-000000000005"
+        },
+        "evidence": [
+          {
+            "observation_id": "sample-5-port",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000005",
+              "address": "192.0.2.5",
+              "transport": "tcp",
+              "port": 8899
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "port-scan",
+            "signal": "port",
+            "supporting": true
+          }
+        ]
+      }
+    ],
+    "shared": [
+      {
+        "id": "linkplay",
+        "kind": "platform",
+        "name": "Linkplay",
+        "source": "bundled",
+        "products": [
+          "wiim-pro"
+        ],
+        "evidence": [
+          {
+            "observation_id": "sample-5-1",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000005",
+              "address": "192.0.2.5",
+              "transport": "tcp",
+              "port": 443
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "certificate",
+            "signal": "tls_product"
+          }
+        ]
+      }
+    ],
+    "platform_products": [
+      {
+        "product": {
+          "kind": "hardware",
+          "id": "wiim-pro",
+          "name": "WiiM Pro",
+          "vendor": "WiiM",
+          "model": "WiiM Pro",
+          "relations": {
+            "parent": "wiim"
+          },
+          "source": {
+            "provider": "scanorama"
+          }
+        },
+        "source": "bundled",
+        "version": "sample-version",
+        "platform_id": "linkplay",
+        "platform_source": "bundled"
+      },
+      {
+        "product": {
+          "kind": "hardware",
+          "id": "local-hifi",
+          "name": "Sample Hi-Fi",
+          "vendor": "Example Labs",
+          "source": {
+            "provider": "private"
+          }
+        },
+        "source": "private",
+        "models": [
+          "HF 1",
+          "HF 2"
+        ],
+        "version": "sample-version",
+        "platform_id": "linkplay",
+        "platform_source": "private"
+      }
+    ],
+    "user_decided": false
+  },
+  {
+    "revision": "sample-revision",
+    "answers": [],
+    "matches": [],
+    "candidates": [],
+    "shared": [],
+    "platform_products": [],
+    "user_decided": false
+  },
+  {
+    "revision": "sample-revision",
+    "answers": [],
+    "matches": [],
+    "candidates": [],
+    "shared": [],
+    "platform_products": [],
+    "user_decided": false
+  }
+]

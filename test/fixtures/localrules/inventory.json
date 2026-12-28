@@ -1,0 +1,227 @@
+{
+  "hosts": [
+    {
+      "note": "A bundled rule and a private rule match; the bundled one is suggested",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "user_decided": false,
+      "observations": [
+        {
+          "id": "sample-1-1",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000001",
+            "address": "192.0.2.1",
+            "transport": "tcp",
+            "port": 443
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "certificate",
+          "signals": {
+            "tls_product": [
+              "wiim-pro"
+            ]
+          }
+        },
+        {
+          "id": "sample-1-2",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000001",
+            "address": "192.0.2.1",
+            "transport": "tcp",
+            "port": 80
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "http",
+          "signals": {
+            "http_title": [
+              "Sample Hi-Fi"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "note": "An administrator override takes the place of the bundled OS, beside two web applications",
+      "id": "00000000-0000-4000-8000-000000000002",
+      "user_decided": false,
+      "observations": [
+        {
+          "id": "sample-2-1",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "os-detection",
+          "signals": {
+            "os_text": [
+              "Synology DiskStation DSM 7"
+            ]
+          }
+        },
+        {
+          "id": "sample-2-2",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000002",
+            "address": "192.0.2.2",
+            "transport": "tcp",
+            "port": 8080,
+            "virtual_host": "wiki.example"
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "http",
+          "signals": {
+            "http_title": [
+              "Sample Wiki"
+            ]
+          }
+        },
+        {
+          "id": "sample-2-3",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000002",
+            "address": "192.0.2.2",
+            "transport": "tcp",
+            "port": 8081
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "http",
+          "signals": {
+            "http_title": [
+              "Sample Wiki"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "note": "Two private rules disagree",
+      "id": "00000000-0000-4000-8000-000000000003",
+      "user_decided": false,
+      "observations": [
+        {
+          "id": "sample-3-1",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000003",
+            "address": "192.0.2.3",
+            "transport": "tcp",
+            "port": 80
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "http",
+          "signals": {
+            "http_title": [
+              "Sample Hi-Fi"
+            ]
+          }
+        },
+        {
+          "id": "sample-3-2",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000003"
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "dns",
+          "signals": {
+            "hostname": [
+              "sample-sensor-1"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "note": "A private rule suggests a reviewed model; a user decided the device type",
+      "id": "00000000-0000-4000-8000-000000000004",
+      "user_decided": true,
+      "observations": [
+        {
+          "id": "sample-4-1",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000004"
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "dns",
+          "signals": {
+            "hostname": [
+              "sample-phone"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "note": "Only the platform is known; an open port makes the Hi-Fi a candidate",
+      "id": "00000000-0000-4000-8000-000000000005",
+      "user_decided": false,
+      "observations": [
+        {
+          "id": "sample-5-1",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000005",
+            "address": "192.0.2.5",
+            "transport": "tcp",
+            "port": 443
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "certificate",
+          "signals": {
+            "tls_product": [
+              "linkplay"
+            ]
+          }
+        },
+        {
+          "id": "sample-5-port",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000005",
+            "address": "192.0.2.5",
+            "transport": "tcp",
+            "port": 8899
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "port-scan",
+          "signals": {}
+        }
+      ]
+    },
+    {
+      "note": "A public title without a rule",
+      "id": "00000000-0000-4000-8000-000000000006",
+      "user_decided": false,
+      "observations": [
+        {
+          "id": "sample-6-1",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000006",
+            "address": "192.0.2.6",
+            "transport": "tcp",
+            "port": 80
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "http",
+          "signals": {
+            "http_title": [
+              "Example Labs Orbit R9"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "note": "No evidence",
+      "id": "00000000-0000-4000-8000-000000000007",
+      "user_decided": false,
+      "observations": []
+    }
+  ]
+}

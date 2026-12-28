@@ -1,0 +1,23 @@
+{
+  "format": 2,
+  "generation": 3,
+  "rules": [
+    {
+      "id": "local-hifi",
+      "yaml": "product:\n  kind: hardware\n  id: local-hifi\n  name: Sample Hi-Fi\n  vendor: Example Labs\nmodels: [HF 1, HF 2]\nplatforms: [linkplay]\nrules:\n  - {signal: http_title, operator: exact, pattern: Sample Hi-Fi}\n  - {signal: port, operator: exact, pattern: 8899/tcp}\n"
+    },
+    {
+      "id": "local-lab-sensor",
+      "yaml": "product:\n  kind: hardware\n  id: local-lab-sensor\n  name: Lab sensor\n  vendor: Example Labs\nrules:\n  - {signal: hostname, operator: prefix, pattern: sample-sensor-}\n"
+    },
+    {
+      "id": "local-wiki",
+      "yaml": "product:\n  kind: software\n  id: local-wiki\n  name: Sample Wiki\n  vendor: Example Labs\nrules:\n  - {signal: http_title, operator: exact, pattern: Sample Wiki}\n"
+    },
+    {
+      "id": "local-old-phone",
+      "yaml": "target: apple-iphone-6\nrules:\n  - {signal: hostname, operator: exact, pattern: sample-phone}\n"
+    }
+  ],
+  "previous": []
+}

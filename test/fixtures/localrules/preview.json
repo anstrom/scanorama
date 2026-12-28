@@ -1,0 +1,56 @@
+{
+  "handle": "sample-handle",
+  "expires_at": "2026-01-02T12:35:00Z",
+  "revision": "sample-revision",
+  "action": "upsert",
+  "changes": [
+    {
+      "id": "local-r9",
+      "after": {
+        "id": "local-r9",
+        "yaml": "product: {kind: hardware, id: local-r9, name: Sample local-r9, vendor: Example Labs}\nrules: [{signal: http_title, operator: exact, pattern: Example Labs Orbit R9}]"
+      }
+    }
+  ],
+  "target": {
+    "host_id": "00000000-0000-4000-8000-000000000006",
+    "before": {
+      "suggestions": [],
+      "platforms": [],
+      "platform_products": [],
+      "candidates": []
+    },
+    "after": {
+      "suggestions": [
+        {
+          "kind": "hardware",
+          "state": "suggested",
+          "products": [
+            {
+              "id": "local-r9",
+              "label": "Sample local-r9",
+              "source": "private"
+            }
+          ]
+        }
+      ],
+      "platforms": [],
+      "platform_products": [],
+      "candidates": []
+    },
+    "user_decided": false
+  },
+  "impact": {
+    "evaluated": 7,
+    "affected": 1,
+    "unrelated_affected": 0,
+    "user_decided_affected": 0,
+    "new_candidates": 0
+  },
+  "diagnostics": [
+    {
+      "source": "administrator",
+      "message": "local-nas-os replaces the suggestions for synology-dsm"
+    }
+  ]
+}
