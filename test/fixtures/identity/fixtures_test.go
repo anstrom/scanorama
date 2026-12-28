@@ -236,6 +236,15 @@ func TestValidateRejectsWrongAnswers(t *testing.T) {
 		{"role kept by another match", "unrelated-match-is-no-role-evidence", 0, func(c *Check) {
 			c.Role.Type = "phone"
 		}},
+		{"return of a replaced report", "unmapped-report-replaces-a-mapped-one", 1, func(c *Check) {
+			c.Identity.Hardware.State = suggested
+		}},
+		{"family over the name of an OS", "os-family-without-a-name", 1, func(c *Check) {
+			c.Identity.OS.ProductID, c.Identity.OS.Label = nil, nil
+		}},
+		{"suggested OS family", "os-family-without-a-name", 2, func(c *Check) {
+			c.Identity.OS.SuggestionState = available
+		}},
 		{"bare vendor", "reviewed-vendor-hint", 0, func(c *Check) { c.Host = "bare" }},
 		{"missing service", "shared-printer-is-a-service", 0, func(c *Check) { c.MDNSServices = nil }},
 		{"another role", "inferred-role-expires-with-its-signal", 0, func(c *Check) { c.Role.Type = "printer" }},

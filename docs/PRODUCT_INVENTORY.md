@@ -348,11 +348,11 @@ In a merge, the surviving address retains its ownership period and
 floating-address flag, whichever host record survives. The period of the other
 address ends. The examples name a period where times alone can't tell it.
 
-Only the newest report of each source on each endpoint counts, and for software
-the newest one of each product there. A report stops counting when its port
-closes or it is 30 days old. A later report from the port counts again. A hint
-about software says nothing about its version, edition or build, and neither does
-a private rule.
+Only the newest report of each source on each endpoint counts, also if it maps to
+no product, and for software the newest one of each product there. A report stops
+counting when its port closes or it is 30 days old. A later report from the port
+counts again. A hint about software says nothing about its version, edition or
+build, and neither does a private rule.
 
 **Precedence.** These steps give the answer about one subject:
 
@@ -365,6 +365,9 @@ a private rule.
    are stronger than hints, and hints are stronger than private rules.
 4. If reports of equal strength disagree in step 2 or 3, nothing is suggested and
    `suggestion_state` is `conflicting`. Weaker reports are not used instead.
+
+A detection of just an OS family is accepted without a name and not assessed. It
+agrees with a named OS of that family and is never a suggestion.
 
 Rejecting a family leaves its models. Observed software has no conflicts, because
 each product has its own entry. A suggestion, a label or a product of a private
@@ -478,9 +481,9 @@ other name stays a label.
 - `confirm` requires a single eligible detected OS matching the family, name and
   version the client displayed. If the sources agree on no version, the client
   displayed none and sends none. Conflicting equally strong sources provide no OS
-  to confirm, and an OS that is already set by hand can't be confirmed. Return 409
-  without `current_decision_ids`, so a client can tell it from a conflict of
-  decisions.
+  to confirm. An OS that is already set by hand can't be confirmed, nor one that
+  was detected without a family. Return 409 without `current_decision_ids`, so a
+  client can tell it from a conflict of decisions.
 - A reset undoes every live pin of the host, but no pin of another host. On a host
   without a pin it succeeds and stores no decision.
 - Pins from merged hosts are disputed if the family or the name differs, whatever
@@ -497,7 +500,7 @@ API sends today. The other messages in the examples are free.
 
 | Status | When |
 | --- | --- |
-| 400 | Unknown action, kind or product, a product of another kind, a wrong scope or port, an address the host doesn't have, a missing or extra target, `select` for an OS, release details for anything but a software choice, an undo that names no decision, no `supersedes`, an unknown field, a bad page, an unknown OS family, or a label that is blank, longer than 120 characters or has control characters |
+| 400 | Unknown action, kind or product, a product of another kind, a wrong scope or port, a virtual host that is no DNS name, an address the host doesn't have, a missing or extra target, `select` for an OS, release details for anything but a software choice, an undo that names no decision, no `supersedes` or a decision named twice in it, an unknown field, a bad page, an unknown OS family, or a label that is blank, longer than 120 characters or has control characters |
 | 401 | No valid credentials |
 | 403 | The session's role can't change hosts, which includes readonly and operator. API keys and the sessions created from them have no role and can. |
 | 404 | No such host |
