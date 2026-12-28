@@ -873,24 +873,31 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	// deciding whether to apply SMB-derived OS data.
 	parseHostScripts(h.HostScripts, host)
 
-	// Derive per-host scan duration from the nmap XML start/end timestamps.
-	// nmap.Timestamp is an alias for time.Time, so a zero value means the
-	// attribute was absent in the XML (host was down or timing not reported).
-	start := time.Time(h.StartTime)
-	end := time.Time(h.EndTime)
-	if end.Unix() > 0 { // An endtime of 0 is no time either.
-		host.observedAt = end
-	}
-	if !start.IsZero() && !end.IsZero() && end.After(start) {
-		ms := int(end.Sub(start).Milliseconds())
-		host.ScanDurationMs = &ms
-	}
+	setHostTimes(host, h)
 	host.PortCount = len(h.Ports)
 	for _, extra := range h.ExtraPorts {
 		host.PortCount += extra.Count
 	}
 
 	return host
+}
+
+// setHostTimes sets when nmap started and finished the host and how long it took.
+// nmap.Timestamp is an alias for time.Time, so a zero value means the attribute
+// was absent in the XML (host was down or timing not reported).
+func setHostTimes(host *Host, h *nmap.Host) {
+	start := time.Time(h.StartTime)
+	end := time.Time(h.EndTime)
+	if end.Unix() > 0 { // An endtime of 0 is no time either.
+		host.observedAt = end
+	}
+	if start.Unix() > 0 {
+		host.startedAt = start
+	}
+	if !start.IsZero() && !end.IsZero() && end.After(start) {
+		ms := int(end.Sub(start).Milliseconds())
+		host.ScanDurationMs = &ms
+	}
 }
 
 // normalizePortState maps nmap compound states to the four values allowed by
@@ -1629,10 +1636,12 @@ func applyOSData(dbHost *db.Host, host *Host) {
 }
 
 // markAnswerTimes sets, for every host of a scan that started at started and
-// is stored at now, the time that is stored as the observation of the host.
+// is stored at now, the times that are stored as the observation of the host and
+// with what scripts read from it.
 func markAnswerTimes(hosts []Host, started, now time.Time) {
 	for i := range hosts {
 		hosts[i].answeredAt = answerTime(hosts[i].observedAt, started, now)
+		hosts[i].readAt = answerTime(hosts[i].startedAt, started, now)
 	}
 }
 

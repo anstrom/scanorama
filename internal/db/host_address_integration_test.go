@@ -80,7 +80,7 @@ var probeWrites = map[string]probeWrite{
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
 			b, status := plainBanner(id, 80, "http"), int16(200)
 			b.HTTPStatusCode, b.HTTPResponseHeaders = &status, JSONB(`{"Server": "example"}`)
-			return NewBannerRepository(database).UpsertHTTPPortData(ctx, ip, b)
+			return NewBannerRepository(database).UpsertPortBanner(ctx, ip, b)
 		},
 		bannerStored,
 	},
@@ -97,7 +97,7 @@ var probeWrites = map[string]probeWrite{
 				HostID: id, Port: 80, Protocol: ProtocolTCP, HTTPTitle: &title,
 			})
 		},
-		`SELECT EXISTS (SELECT 1 FROM port_banners WHERE host_id = $1 AND http_title IS NOT NULL)`,
+		`SELECT EXISTS (SELECT 1 FROM port_banners WHERE host_id = $1 AND script_title IS NOT NULL)`,
 	},
 	"extended probe mark": {
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {

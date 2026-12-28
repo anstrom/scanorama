@@ -42,8 +42,10 @@ func TestAnswerTime(t *testing.T) {
 
 func TestMarkAnswerTimes(t *testing.T) {
 	started := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
-	hosts := []Host{{observedAt: started.Add(time.Minute)}, {}}
+	hosts := []Host{{observedAt: started.Add(time.Minute), startedAt: started.Add(time.Second)}, {}}
 	markAnswerTimes(hosts, started, started.Add(time.Hour))
 	assert.True(t, hosts[0].answeredAt.Equal(started.Add(time.Minute)))
 	assert.True(t, hosts[1].answeredAt.Equal(started))
+	assert.True(t, hosts[0].readAt.Equal(started.Add(time.Second)), "scripts read it no earlier")
+	assert.True(t, hosts[1].readAt.Equal(started))
 }

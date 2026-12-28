@@ -38,7 +38,7 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	// nmap, not proof that the UDP reply came from that device. The lock
 	// and pre-exchange snapshot also reject A -> B -> A during collection.
 	var owner uuid.UUID
-	err = tx.QueryRowContext(ctx, `SELECT owner FROM scan_write_owner($1,$2,$3,NULL)`,
+	err = tx.QueryRowContext(ctx, `SELECT owner FROM evidence_owner($1,$2,$3,NULL)`,
 		addr, o.Snapshot, o.HostID).Scan(&owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -68,10 +68,10 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	if err != nil {
 		return false, sanitizeDBError("save plugin observation", err)
 	}
-	now := time.Now()
+	window := newEvidenceWindow(time.Now(), r.Policy)
 	var changed bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM (`+currentPluginSQL+`) current WHERE id=$4)`,
-		pq.Array([]uuid.UUID{owner}), now.Add(-r.Policy.ObservationWindow()), now, observation).Scan(&changed)
+		pq.Array([]uuid.UUID{owner}), window.since, window.until, observation).Scan(&changed)
 	if err != nil {
 		return false, sanitizeDBError("project plugin observation", err)
 	}
@@ -85,7 +85,7 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 // mismatched replacement must never make an older reply current again.
 // DNS-SD can advertise multiple instances of the same service on the same
 // port. Keep all claims from the latest batch together, including conflicts.
-const currentPluginSQL = `
+var currentPluginSQL = `
 SELECT latest.* FROM (
 	SELECT rank() OVER (
 		PARTITION BY o.host_id,o.address,o.source,o.transport,o.port,o.virtual_host
@@ -95,30 +95,23 @@ SELECT latest.* FROM (
 		o.evidence,o.observed_mac,o.probe_state
 	FROM identity_observations o
 	WHERE o.host_id=ANY($1::uuid[]) AND o.state='collected' AND o.observed_at > $2 AND o.observed_at <= $3
-) latest JOIN hosts ON hosts.id=latest.host_id AND hosts.ip_address=latest.address
-WHERE latest.freshness=1 AND NOT hosts.ip_vacated AND (` + noMACConflictSQL + `)
-AND (hosts.is_vip OR latest.observed_mac IS NULL OR hosts.mac_address IS NULL
-	OR latest.observed_mac=hosts.mac_address)
-AND NOT EXISTS (SELECT 1 FROM identity_observations retired
-	WHERE retired.host_id=latest.host_id AND retired.address=latest.address
-	AND retired.observed_at>=latest.observed_at
-	AND (retired.state='retired' OR (retired.state='closed' AND retired.virtual_host=''
-		AND retired.port=latest.port AND retired.transport=latest.transport)))
-AND NOT EXISTS (SELECT 1 FROM identity_port_closures c
-	WHERE c.host_id=latest.host_id AND c.address=latest.address AND c.port=latest.port
-	AND c.transport=latest.transport AND c.observed_at>=latest.observed_at)`
+) latest JOIN hosts ON hosts.id=latest.host_id
+WHERE latest.freshness=1 AND ` + evidenceAt{
+	address: "latest.address", mac: "latest.observed_mac", observed: "latest.observed_at",
+	transport: "latest.transport", port: "latest.port",
+}.eligible()
 
 // CurrentPluginObservations reads a consistent batch for lists and details.
 // Neither this read nor offline recognition can renew an observation.
 func (r *IdentityRepository) CurrentPluginObservations(ctx context.Context, ids []uuid.UUID) (
 	map[uuid.UUID][]probe.Observation, error,
 ) {
-	return r.currentPluginObservations(ctx, r.database, ids, time.Now())
+	return currentPluginObservations(ctx, r.database, ids, newEvidenceWindow(time.Now(), r.Policy))
 }
 
 // Share the page transaction and cutoff with inventory decisions.
-func (r *IdentityRepository) currentPluginObservations(ctx context.Context, q rowsQueryer,
-	ids []uuid.UUID, now time.Time,
+func currentPluginObservations(ctx context.Context, q rowsQueryer,
+	ids []uuid.UUID, window evidenceWindow,
 ) (map[uuid.UUID][]probe.Observation, error) {
 	out := make(map[uuid.UUID][]probe.Observation)
 	if len(ids) == 0 {
@@ -127,7 +120,7 @@ func (r *IdentityRepository) currentPluginObservations(ctx context.Context, q ro
 	rows, err := q.QueryContext(ctx, `SELECT host_id,host(address),port,source,network_scope,
 		observed_at,evidence,coalesce(observed_mac::text,''),probe_state FROM (`+currentPluginSQL+`) current
 		ORDER BY host_id,source,network_scope,transport,port`,
-		pq.Array(ids), now.Add(-r.Policy.ObservationWindow()), now)
+		pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("read plugin observations", err)
 	}

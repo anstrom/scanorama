@@ -51,19 +51,9 @@ func TestStoreZGrabHTTPBanner_HTTP200(t *testing.T) {
 	sc := int16(200)
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			80,               // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service: "http"
-			(*string)(nil),   // version: nil (no Server header)
-			&sc,              // http_status_code: 200
-			(*string)(nil),   // http_redirect
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			sqlmock.AnyArg(), 80, "tcp", sqlmock.AnyArg(), &svc, false, (*string)(nil),
+			&sc, (*string)(nil), sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	resp := &zgrabhttp_lib.Response{
@@ -90,19 +80,9 @@ func TestStoreZGrabHTTPBanner_UnfollowedRedirect(t *testing.T) {
 	redirect := "https://router.local/login"
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			80,               // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service
-			(*string)(nil),   // version
-			&sc,              // http_status_code: 302
-			&redirect,        // http_redirect: the Location target
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			sqlmock.AnyArg(), 80, "tcp", sqlmock.AnyArg(), &svc, false, (*string)(nil),
+			&sc, &redirect, sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	reqURL, err := url.Parse("http://10.0.0.5:80/")
@@ -159,19 +139,9 @@ func TestStoreZGrabHTTPBanner_HTTPS(t *testing.T) {
 	sc := int16(200)
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			443,              // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service: "https" (TLS detected)
-			(*string)(nil),   // version
-			&sc,              // http_status_code: 200
-			(*string)(nil),   // http_redirect
-			sqlmock.AnyArg(), // http_response_headers
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			sqlmock.AnyArg(), 443, "tcp", sqlmock.AnyArg(), &svc, false, (*string)(nil),
+			&sc, (*string)(nil), sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	resp := &zgrabhttp_lib.Response{
@@ -200,19 +170,9 @@ func TestStoreZGrabHTTPBanner_ServerHeader(t *testing.T) {
 	ver := "nginx/1.24.0"
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(
-			sqlmock.AnyArg(), // id
-			sqlmock.AnyArg(), // host_id
-			80,               // port
-			"tcp",            // protocol
-			sqlmock.AnyArg(), // raw_banner
-			&svc,             // service: "http"
-			&ver,             // version: "nginx/1.24.0" (from Server header)
-			&sc,              // http_status_code: 200
-			(*string)(nil),   // http_redirect
-			sqlmock.AnyArg(), // http_response_headers (includes Server)
-			sqlmock.AnyArg(), // http_title
-			sqlmock.AnyArg(), // scanned_at
-			sqlmock.AnyArg(), // probed address
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			sqlmock.AnyArg(), 80, "tcp", sqlmock.AnyArg(), &svc, false, &ver,
+			&sc, (*string)(nil), sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	hdr := zgrabhttp_lib.Header{}

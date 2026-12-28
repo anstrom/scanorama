@@ -233,7 +233,7 @@ provenance: Synthetic
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Custom"}, choices(preview.Catalog()))
 	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "USW-Flex-2"}}}
-	assert.Empty(t, (&hostProductPage{}).detectHardware(preview.Catalog(), &in, services.DeviceHints{}))
+	assert.Empty(t, (&hostProductPage{}).detectHardware(preview.Catalog(), nil, &in, services.DeviceHints{}))
 }
 
 func TestStructuredSuggestionSummary(t *testing.T) {
@@ -366,4 +366,12 @@ func TestSavedWiiMModelUsesInventoryTarget(t *testing.T) {
 	require.Equal(t, "wiim", rows[0].ProductID)
 	require.Equal(t, "WiiM Pro", rows[0].Model)
 	require.Empty(t, rows[0].DetectionSource)
+}
+
+func TestCurrentCertSubjects(t *testing.T) {
+	subjects := []services.CertSubject{{Name: "Old.example.test"}, {Name: "NEW.example.test."}}
+	assert.Equal(t, subjects[1:], currentCertSubjects(subjects, []string{"new.example.test"}))
+	assert.Empty(t, currentCertSubjects(subjects, nil))
+	assert.Len(t, subjects, 2, "the names of the host stay as they are")
+	assert.Equal(t, "Old.example.test", subjects[0].Name)
 }

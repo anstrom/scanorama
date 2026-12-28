@@ -2,6 +2,9 @@
 package scanning
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"regexp"
@@ -112,7 +115,18 @@ func parseSSLCert(s *nmap.Script) *NSECertData {
 		}
 	}
 	cert.KeyType = findElem(s.Elements, "sig_algo")
+	cert.Fingerprint = scriptFingerprint(s)
 	return cert
+}
+
+// scriptFingerprint returns the SHA-256 of the certificate in an ssl-cert script.
+// Only recent versions of nmap report it, but all include the certificate.
+func scriptFingerprint(s *nmap.Script) string {
+	if block, _ := pem.Decode([]byte(findElem(s.Elements, "pem"))); block != nil {
+		sum := sha256.Sum256(block.Bytes)
+		return hex.EncodeToString(sum[:])
+	}
+	return strings.ToLower(findElem(s.Elements, "sha256"))
 }
 
 // applySSBOSDiscovery updates the host with OS information from smb-os-discovery.

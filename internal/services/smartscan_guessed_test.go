@@ -50,7 +50,7 @@ func TestQueryHasServices_IgnoresGuessedServices(t *testing.T) {
 	assert.False(t, has, "a catalog guess is not an identified service")
 
 	httpName := "http"
-	held, err = banners.UpsertHTTPPortData(ctx, ip, &db.PortBanner{
+	held, err = banners.UpsertPortBanner(ctx, ip, &db.PortBanner{
 		HostID: hostID, Port: 8123, Protocol: db.ProtocolTCP, Service: &httpName,
 	})
 	require.NoError(t, err)

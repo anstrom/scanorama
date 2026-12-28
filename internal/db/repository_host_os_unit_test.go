@@ -69,7 +69,9 @@ func TestBulkSetOS_ReclassifyFailureIsNotAnError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectExec(`os_source = 'manual'`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
 
 	_, err := NewHostRepository(db).BulkSetOS(context.Background(), []uuid.UUID{id}, &ManualOS{Family: "Linux"})
 	require.NoError(t, err, "the OS was saved")

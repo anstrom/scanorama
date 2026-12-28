@@ -82,129 +82,115 @@ func bannerVersion(value *string) *string {
 	return clean
 }
 
-// UpsertPortBanner inserts or replaces a port banner record.
-//
-// Like every write below that takes ip, the address that was probed, it returns
-// false, and writes nothing, when the host has left ip or a pending
-// MAC conflict makes the answer unreliable.
-func (r *BannerRepository) UpsertPortBanner(ctx context.Context, ip string, b *PortBanner) (bool, error) {
+// upsertGrabSQL replaces the banner grabber's record of a port with a later one,
+// as a whole. A port whose service is only named after its number has no banner;
+// that says less than a stored banner that still counts ($19 is the start of the
+// observation window), so it does not replace one. The SSH key identifies the
+// host for merge suggestions, and only an SSH grab ($20) reads it. nmap's record
+// is separate, see UpsertNSEPortData.
+var upsertGrabSQL = withEvidence + `
+	INSERT INTO port_banners
+		(id, host_id, port, protocol, raw_banner, service, service_guessed, version,
+		 http_status_code, http_redirect, http_response_headers, http_title,
+		 ssh_key_fingerprint, scanned_at, origin)
+	SELECT $6, held.id, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, held.origin FROM held
+	ON CONFLICT (host_id, port, protocol) DO UPDATE SET
+		raw_banner            = EXCLUDED.raw_banner,
+		service               = EXCLUDED.service,
+		service_guessed       = EXCLUDED.service_guessed,
+		version               = EXCLUDED.version,
+		http_status_code      = EXCLUDED.http_status_code,
+		http_redirect         = EXCLUDED.http_redirect,
+		http_response_headers = EXCLUDED.http_response_headers,
+		http_title            = EXCLUDED.http_title,
+		ssh_key_fingerprint   = CASE WHEN $20::boolean
+			THEN EXCLUDED.ssh_key_fingerprint ELSE port_banners.ssh_key_fingerprint END,
+		scanned_at            = EXCLUDED.scanned_at,
+		origin                = EXCLUDED.origin
+	WHERE ` + notOlder("port_banners", "origin") + `
+	  AND (EXCLUDED.raw_banner IS NOT NULL OR port_banners.raw_banner IS NULL
+	       OR NOT EXISTS (SELECT 1 FROM hosts WHERE hosts.id = port_banners.host_id AND ` +
+	originAt("port_banners.origin", "port_banners.protocol", "port_banners.port").
+		eligibleWithin("$19", "'infinity'") + `))`
+
+func (r *BannerRepository) upsertGrab(
+	ctx context.Context, ex queryExecer, ip string, b *PortBanner, readsSSHKey bool,
+) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
-
-	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$10")+`
-		INSERT INTO port_banners
-			(id, host_id, port, protocol, raw_banner, service, service_guessed, version, scanned_at)
-		SELECT $1, held.id, $3, $4, $5, $6, $7, $8, $9 FROM held
-		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
-			raw_banner      = EXCLUDED.raw_banner,
-			service         = EXCLUDED.service,
-			service_guessed = EXCLUDED.service_guessed,
-			version         = EXCLUDED.version,
-			scanned_at      = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, b.ServiceGuessed,
-		bannerVersion(b.Version), b.ScannedAt, ip)
-	return anyRows(result, err, "upsert port banner")
+	result, err := ex.ExecContext(ctx, upsertGrabSQL, evidenceArgs(b.HostID, ip, b.Read, b.ScannedAt,
+		b.ID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, b.ServiceGuessed, bannerVersion(b.Version),
+		b.HTTPStatusCode, bannerText(b.HTTPRedirect), b.HTTPResponseHeaders, b.HTTPTitle,
+		b.SSHKeyFingerprint, b.ScannedAt, r.db.evidenceWindow(b.ScannedAt).since, readsSSHKey)...)
+	return evidenceWritten(ctx, ex, result, err, "upsert port banner", b.HostID, ip, b.Read)
 }
 
-// UpsertNSEPortData writes NSE-derived fields (http_title, ssh_key_fingerprint,
-// and optionally a raw banner) for a port. On conflict it never overwrites an
-// existing raw_banner (ZGrab2 data takes precedence), but updates NSE-specific
-// columns with any new non-null value. It writes only while the host holds ip,
-// the scanned address (see enrichment_host), and returns whether it did.
+// UpsertPortBanner stores what a grab of a port returned. It is one record: all
+// of it replaces the previous grab, including what this one did not find. A
+// record that was read later stays, which counts as written.
+//
+// Like every write below that takes ip, the address that was probed, it returns
+// false, and writes nothing, when the answer may not be the host's: it left ip,
+// another device was there since b.Read began, or a MAC conflict is pending.
+func (r *BannerRepository) UpsertPortBanner(ctx context.Context, ip string, b *PortBanner) (bool, error) {
+	return r.upsertGrab(ctx, r.db, ip, b, false)
+}
+
+// UpsertSSHPortData is UpsertPortBanner for an SSH handshake, which also reads
+// the host key.
+func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
+	return r.upsertGrab(ctx, r.db, ip, b, true)
+}
+
+// upsertScriptsSQL replaces nmap's banner and title with a later pair.
+var (
+	scriptsReplaced = `(EXCLUDED.script_banner IS NOT NULL OR EXCLUDED.script_title IS NOT NULL)
+				AND ` + notOlder("port_banners", "script_origin")
+	upsertScriptsSQL = withEvidence + `
+		INSERT INTO port_banners
+			(id, host_id, port, protocol, script_banner, script_title, script_origin, ssh_key_fingerprint, scanned_at)
+		SELECT $6, held.id, $7, $8, $9::text, $10::text,
+			CASE WHEN $9::text IS NOT NULL OR $10::text IS NOT NULL THEN held.origin END, $11, $12
+		FROM held
+		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
+			script_banner = CASE WHEN ` + scriptsReplaced + `
+				THEN EXCLUDED.script_banner ELSE port_banners.script_banner END,
+			script_title = CASE WHEN ` + scriptsReplaced + `
+				THEN EXCLUDED.script_title ELSE port_banners.script_title END,
+			script_origin = CASE WHEN ` + scriptsReplaced + `
+				THEN EXCLUDED.script_origin ELSE port_banners.script_origin END,
+			ssh_key_fingerprint = CASE
+				WHEN EXCLUDED.ssh_key_fingerprint IS NULL THEN port_banners.ssh_key_fingerprint
+				WHEN (port_banners.origin).observed_at > $5::timestamptz
+					THEN COALESCE(port_banners.ssh_key_fingerprint, EXCLUDED.ssh_key_fingerprint)
+				ELSE EXCLUDED.ssh_key_fingerprint END,
+			scanned_at = EXCLUDED.scanned_at`
+)
+
+// UpsertNSEPortData stores what nmap's scripts read from a port: RawBanner,
+// HTTPTitle and SSHKeyFingerprint of b. The banner and title are one record,
+// next to the banner grabber's, so that each source renews its own. A record
+// that was read later stays, and so does one when b has neither value.
 func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
 	b.ScannedAt = time.Now().UTC()
-
-	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$9")+`
-		INSERT INTO port_banners
-			(id, host_id, port, protocol, raw_banner, http_title, ssh_key_fingerprint, scanned_at)
-		SELECT $1, held.id, $3, $4, $5, $6, $7, $8 FROM held
-		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
-			raw_banner          = COALESCE(port_banners.raw_banner, EXCLUDED.raw_banner),
-			http_title          = COALESCE(EXCLUDED.http_title, port_banners.http_title),
-			ssh_key_fingerprint = COALESCE(EXCLUDED.ssh_key_fingerprint, port_banners.ssh_key_fingerprint),
-			scanned_at          = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.HTTPTitle, b.SSHKeyFingerprint,
-		b.ScannedAt, ip)
+	result, err := r.db.ExecContext(ctx, upsertScriptsSQL, evidenceArgs(b.HostID, ip, b.Read, b.ScannedAt,
+		b.ID, b.Port, b.Protocol, bannerText(b.RawBanner), bannerText(b.HTTPTitle), b.SSHKeyFingerprint,
+		b.ScannedAt)...)
 	return anyRows(result, err, "upsert nse port data")
 }
 
-// UpsertHTTPPortData writes HTTP-specific banner fields (status code, redirect,
-// response headers, raw banner, service, version, title) for a port. The
-// service is identified from the response, so service_guessed is cleared. On
-// conflict it overwrites all HTTP-related columns. http_title is replaced only
-// by a new non-null title, so a title from NSE storage survives a response
-// without one; ssh_key_fingerprint is left untouched.
-func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
-	return upsertHTTPPortData(ctx, r.db, ip, b)
-}
-
-func upsertHTTPPortData(ctx context.Context, ex execer, ip string, b *PortBanner) (bool, error) {
-	if b.ID == uuid.Nil {
-		b.ID = uuid.New()
-	}
-	b.ScannedAt = time.Now().UTC()
-
-	result, err := ex.ExecContext(ctx, withHeldHost("$2", "$13")+`
-		INSERT INTO port_banners
-			(id, host_id, port, protocol, raw_banner, service, version,
-			 http_status_code, http_redirect, http_response_headers, http_title, scanned_at)
-		SELECT $1, held.id, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM held
-		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
-			raw_banner            = EXCLUDED.raw_banner,
-			service               = EXCLUDED.service,
-			service_guessed       = FALSE,
-			version               = EXCLUDED.version,
-			http_status_code      = EXCLUDED.http_status_code,
-			http_redirect         = EXCLUDED.http_redirect,
-			http_response_headers = EXCLUDED.http_response_headers,
-			http_title            = COALESCE(EXCLUDED.http_title, port_banners.http_title),
-			scanned_at            = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerVersion(b.Version),
-		b.HTTPStatusCode, bannerText(b.HTTPRedirect), b.HTTPResponseHeaders, b.HTTPTitle, b.ScannedAt, ip)
-	return anyRows(result, err, "upsert http port data")
-}
-
-// UpsertSSHPortData writes SSH-specific banner fields (server version and host
-// key fingerprint) for a port. The service is identified from the handshake, so
-// service_guessed is cleared. On conflict it overwrites these columns but
-// leaves http_* columns untouched.
-func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, ip string, b *PortBanner) (bool, error) {
-	return upsertSSHPortData(ctx, r.db, ip, b)
-}
-
-func upsertSSHPortData(ctx context.Context, ex execer, ip string, b *PortBanner) (bool, error) {
-	if b.ID == uuid.Nil {
-		b.ID = uuid.New()
-	}
-	b.ScannedAt = time.Now().UTC()
-
-	result, err := ex.ExecContext(ctx, withHeldHost("$2", "$10")+`
-		INSERT INTO port_banners
-			(id, host_id, port, protocol, raw_banner, service, version,
-			 ssh_key_fingerprint, scanned_at)
-		SELECT $1, held.id, $3, $4, $5, $6, $7, $8, $9 FROM held
-		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
-			raw_banner          = EXCLUDED.raw_banner,
-			service             = EXCLUDED.service,
-			service_guessed     = FALSE,
-			version             = EXCLUDED.version,
-			ssh_key_fingerprint = EXCLUDED.ssh_key_fingerprint,
-			scanned_at          = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerVersion(b.Version),
-		b.SSHKeyFingerprint, b.ScannedAt, ip)
-	return anyRows(result, err, "upsert ssh port data")
-}
-
-// ListPortBanners returns all port banner records for a host.
+// ListPortBanners returns all port banner records for a host, whether or not they
+// still count as evidence. Where the banner grabber got no banner or title, they
+// have nmap's.
 func (r *BannerRepository) ListPortBanners(ctx context.Context, hostID uuid.UUID) ([]*PortBanner, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, host_id, port, protocol, raw_banner, service, version,
-		       http_title, ssh_key_fingerprint,
+		SELECT id, host_id, port, protocol, COALESCE(raw_banner, script_banner), service, version,
+		       COALESCE(http_title, script_title), ssh_key_fingerprint,
 		       http_status_code, http_redirect, http_response_headers,
 		       scanned_at
 		FROM port_banners
@@ -237,53 +223,70 @@ func (r *BannerRepository) ListPortBanners(ctx context.Context, hostID uuid.UUID
 	return banners, rows.Err()
 }
 
-// certCNChanged is true in UpsertCertificate's conflict update when the
-// stored certificate's CN differs from the new one's: another certificate.
-const certCNChanged = `certificates.subject_cn IS DISTINCT FROM EXCLUDED.subject_cn`
+// sameCertificate is true in upsertCertificateSQL's conflict update when both
+// records are of one certificate. Equal names do not prove that.
+const sameCertificate = `(certificates.fingerprint = EXCLUDED.fingerprint) IS TRUE`
 
-// certNamesChanged is true in UpsertCertificate's conflict update when the
-// new certificate has other names than the stored one: another CN, or SANs
-// that are not the same set. New SANs that are empty do not count, because
-// nmap's ssl-cert script, which writes the same row, often parses none.
-const certNamesChanged = `(` + certCNChanged + `
-				OR (cardinality(EXCLUDED.sans) > 0 AND NOT (COALESCE(certificates.sans, '{}') @> EXCLUDED.sans
-					AND COALESCE(certificates.sans, '{}') <@ EXCLUDED.sans)))`
+// certField keeps a field that a read of the same certificate did not return.
+func certField(name string) string {
+	return name + " = CASE WHEN " + sameCertificate + " THEN COALESCE(EXCLUDED." + name + ", certificates." + name +
+		") ELSE EXCLUDED." + name + " END"
+}
 
-// UpsertCertificate inserts or replaces a TLS certificate record. Empty SANs
-// keep the stored ones unless the CN changed. A certificate whose names
-// change loses its DNS lookup result. The text comes from the network, so it is
-// stored without NUL and other control characters, and with invalid UTF-8
-// replaced.
+const (
+	// newCertSANs are the SANs after the conflict update. nmap's ssl-cert script
+	// often parses only some of them, or none.
+	newCertSANs = `CASE WHEN ` + sameCertificate + `
+				AND cardinality(certificates.sans) > COALESCE(cardinality(EXCLUDED.sans), 0)
+			THEN certificates.sans ELSE EXCLUDED.sans END`
+
+	// certNamesKept is true when the DNS lookup of the stored names still holds:
+	// the names after the update are the same, and so is the address.
+	certNamesKept = `((CASE WHEN ` + sameCertificate + ` THEN COALESCE(EXCLUDED.subject_cn, certificates.subject_cn)
+				ELSE EXCLUDED.subject_cn END) IS NOT DISTINCT FROM certificates.subject_cn
+			AND COALESCE(` + newCertSANs + `, '{}') @> COALESCE(certificates.sans, '{}')
+			AND COALESCE(` + newCertSANs + `, '{}') <@ COALESCE(certificates.sans, '{}')
+			AND (certificates.origin).address IS NOT DISTINCT FROM (EXCLUDED.origin).address)`
+)
+
+var upsertCertificateSQL = withEvidence + `
+	INSERT INTO certificates
+		(id, host_id, port, subject_cn, sans, issuer, not_before, not_after, key_type, fingerprint,
+		 tls_version, cipher_suite, raw_banner, scanned_at, origin)
+	SELECT $6, held.id, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), $15, $16, $17, $18, held.origin FROM held
+	ON CONFLICT (host_id, port) DO UPDATE SET
+		` + certField("subject_cn") + `,
+		sans = ` + newCertSANs + `,
+		` + certField("issuer") + `,
+		` + certField("not_before") + `,
+		` + certField("not_after") + `,
+		` + certField("key_type") + `,
+		fingerprint    = EXCLUDED.fingerprint,
+		tls_version    = EXCLUDED.tls_version,
+		cipher_suite   = EXCLUDED.cipher_suite,
+		raw_banner     = EXCLUDED.raw_banner,
+		scanned_at     = EXCLUDED.scanned_at,
+		origin         = EXCLUDED.origin,
+		dns_names      = CASE WHEN ` + certNamesKept + ` THEN certificates.dns_names ELSE '{}' END,
+		dns_checked_at = CASE WHEN ` + certNamesKept + ` THEN certificates.dns_checked_at END
+	WHERE ` + notOlder("certificates", "origin")
+
+// UpsertCertificate stores the certificate a TLS port presented. It replaces the
+// stored one as a whole. Only a read of the very same certificate, by fingerprint,
+// keeps the certificate's fields it did not return itself. A certificate whose
+// names or address change loses its DNS lookup result. The text comes from the
+// network, so it is stored without NUL and other control characters, and with
+// invalid UTF-8 replaced. A certificate that was read later stays, which counts as written.
 func (r *BannerRepository) UpsertCertificate(ctx context.Context, ip string, c *Certificate) (bool, error) {
 	if c.ID == uuid.Nil {
 		c.ID = uuid.New()
 	}
 	c.ScannedAt = time.Now().UTC()
-
-	result, err := r.db.ExecContext(ctx, withHeldHost("$2", "$14")+`
-		INSERT INTO certificates
-			(id, host_id, port, subject_cn, sans, issuer, not_before, not_after,
-			 key_type, tls_version, cipher_suite, raw_banner, scanned_at)
-		SELECT $1,held.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13 FROM held
-		ON CONFLICT (host_id, port) DO UPDATE SET
-			subject_cn   = EXCLUDED.subject_cn,
-			sans         = CASE WHEN `+certCNChanged+` OR cardinality(EXCLUDED.sans) > 0
-				THEN EXCLUDED.sans ELSE certificates.sans END,
-			issuer       = EXCLUDED.issuer,
-			not_before   = EXCLUDED.not_before,
-			not_after    = EXCLUDED.not_after,
-			key_type     = EXCLUDED.key_type,
-			tls_version  = EXCLUDED.tls_version,
-			cipher_suite = EXCLUDED.cipher_suite,
-			raw_banner   = EXCLUDED.raw_banner,
-			scanned_at   = EXCLUDED.scanned_at,
-			-- New names have not been looked up yet.
-			dns_names = CASE WHEN `+certNamesChanged+` THEN '{}' ELSE certificates.dns_names END,
-			dns_checked_at = CASE WHEN `+certNamesChanged+` THEN NULL ELSE certificates.dns_checked_at END`,
-		c.ID, c.HostID, c.Port, bannerText(c.SubjectCN), pq.Array(bannerTexts(c.SANs)), bannerText(c.Issuer),
-		c.NotBefore, c.NotAfter, bannerText(c.KeyType), bannerText(c.TLSVersion), bannerText(c.CipherSuite),
-		bannerText(c.RawBanner), c.ScannedAt, ip)
-	return anyRows(result, err, "upsert certificate")
+	result, err := r.db.ExecContext(ctx, upsertCertificateSQL, evidenceArgs(c.HostID, ip, c.Read, c.ScannedAt,
+		c.ID, c.Port, bannerText(c.SubjectCN), pq.Array(bannerTexts(c.SANs)), bannerText(c.Issuer),
+		c.NotBefore, c.NotAfter, bannerText(c.KeyType), c.Fingerprint, bannerText(c.TLSVersion),
+		bannerText(c.CipherSuite), bannerText(c.RawBanner), c.ScannedAt)...)
+	return evidenceWritten(ctx, r.db, result, err, "upsert certificate", c.HostID, ip, c.Read)
 }
 
 // scanCertRows iterates cert query rows and returns the Certificate slice.
@@ -377,11 +380,11 @@ type TLSReplacement int
 const (
 	// TLSReplaced: the certificate is gone and the new banner is stored.
 	TLSReplaced TLSReplacement = iota
-	// TLSDataNewer: a certificate was stored after the grab began, so TLS was
+	// TLSDataNewer: a certificate was read after the grab began, so TLS was
 	// seen since. Nothing changed.
 	TLSDataNewer
-	// TLSHostMoved: the host left the address or a MAC conflict prevents
-	// identifying the device. Nothing changed.
+	// TLSHostMoved: the host left the address, or another device may have
+	// answered there. Nothing changed.
 	TLSHostMoved
 )
 
@@ -392,26 +395,24 @@ const (
 func (r *BannerRepository) ReplaceTLSWithHTTP(
 	ctx context.Context, ip string, grabStarted time.Time, b *PortBanner,
 ) (TLSReplacement, error) {
-	return r.replaceTLSData(ctx, ip, grabStarted, b, upsertHTTPPortData)
+	return r.replaceTLSData(ctx, ip, grabStarted, b, false)
 }
 
 // ReplaceTLSWithSSH is ReplaceTLSWithHTTP for a port found to serve SSH.
 func (r *BannerRepository) ReplaceTLSWithSSH(
 	ctx context.Context, ip string, grabStarted time.Time, b *PortBanner,
 ) (TLSReplacement, error) {
-	return r.replaceTLSData(ctx, ip, grabStarted, b, upsertSSHPortData)
+	return r.replaceTLSData(ctx, ip, grabStarted, b, true)
 }
 
 // replaceTLSData removes a port's certificate and stores its new banner in one
 // transaction, so neither happens without the other. Nothing changes when the
-// host has left ip, a MAC conflict holds it, or a certificate was written since grabStarted.
+// answer may not be the host's, or a certificate was read since grabStarted.
 //
 // Only the certificate tells whether TLS was seen since. Every TLS grab writes
-// it before the https banner, while the banner's time also moves when a scan
-// stores nmap's script output, which happens during the banner grabs.
+// it before the https banner.
 func (r *BannerRepository) replaceTLSData(
-	ctx context.Context, ip string, grabStarted time.Time, b *PortBanner,
-	upsert func(context.Context, execer, string, *PortBanner) (bool, error),
+	ctx context.Context, ip string, grabStarted time.Time, b *PortBanner, readsSSHKey bool,
 ) (TLSReplacement, error) {
 	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
@@ -421,7 +422,7 @@ func (r *BannerRepository) replaceTLSData(
 
 	// The lock keeps the host at this address until the commit.
 	var held int
-	err = tx.QueryRowContext(ctx, checkProbeHost, b.HostID, ip).Scan(&held)
+	err = tx.QueryRowContext(ctx, lockEvidenceOwner, ownerArgs(b.HostID, ip, b.Read)...).Scan(&held)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return TLSHostMoved, nil
 	}
@@ -432,7 +433,8 @@ func (r *BannerRepository) replaceTLSData(
 	// Stored times have microseconds.
 	grabStarted = grabStarted.UTC().Truncate(time.Microsecond)
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM certificates WHERE host_id = $1 AND port = $2 AND scanned_at < $3`,
+		`DELETE FROM certificates WHERE host_id = $1 AND port = $2
+		 AND COALESCE((origin).observed_at, scanned_at) < $3`,
 		b.HostID, b.Port, grabStarted); err != nil {
 		return 0, sanitizeDBError("delete certificate", err)
 	}
@@ -450,7 +452,7 @@ func (r *BannerRepository) replaceTLSData(
 		return 0, err
 	}
 	// The lock above answers for the address here too.
-	if _, err := upsert(ctx, tx, ip, b); err != nil {
+	if _, err := r.upsertGrab(ctx, tx, ip, b, readsSSHKey); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -459,17 +461,16 @@ func (r *BannerRepository) replaceTLSData(
 	return TLSReplaced, nil
 }
 
-// clearHTTPSBanner empties the columns of b's port that the upsert of b may keep
-// from an https banner. nmap's scripts write the title and the SSH key too, so
-// those stay in a row written since grabStarted.
+// clearHTTPSBanner empties what the upsert of b keeps from an https port: nmap's
+// record and the SSH key, unless they were read or stored since grabStarted.
 func clearHTTPSBanner(ctx context.Context, ex execer, b *PortBanner, grabStarted time.Time) error {
+	const scriptsCurrent = `COALESCE((script_origin).observed_at, scanned_at) >= $5`
 	_, err := ex.ExecContext(ctx, `
 		UPDATE port_banners SET
-			http_status_code      = NULL,
-			http_redirect         = NULL,
-			http_response_headers = NULL,
-			http_title            = CASE WHEN scanned_at >= $5 THEN http_title END,
-			ssh_key_fingerprint   = CASE WHEN scanned_at >= $5 THEN ssh_key_fingerprint END
+			script_banner       = CASE WHEN `+scriptsCurrent+` THEN script_banner END,
+			script_title        = CASE WHEN `+scriptsCurrent+` THEN script_title END,
+			script_origin       = CASE WHEN `+scriptsCurrent+` THEN script_origin END,
+			ssh_key_fingerprint = CASE WHEN scanned_at >= $5 THEN ssh_key_fingerprint END
 		WHERE host_id = $1 AND port = $2 AND protocol = $3 AND service = $4`,
 		b.HostID, b.Port, ProtocolTCP, serviceNameHTTPS, grabStarted)
 	if err != nil {

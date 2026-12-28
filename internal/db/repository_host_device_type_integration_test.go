@@ -144,11 +144,10 @@ func TestHostRepository_LoadDeviceTypeSignals_PortServices(t *testing.T) {
 		older, latest, hostID)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `
-		INSERT INTO port_banners (host_id, port, protocol, service, service_guessed) VALUES
-			($1, 40001, 'tcp', 'http',  false),
-			($1, 40002, 'tcp', 'dahua', true),
-			($1, 40003, 'tcp', 'rtsp',  false),
-			($1, 40004, 'tcp', '',      false)`, hostID)
+		INSERT INTO port_banners (host_id, port, protocol, service, service_guessed, origin)
+		SELECT $1, port, 'tcp', service, guessed, ROW($2::inet, NULL, NOW())::evidence_origin
+		FROM (VALUES (40001, 'http', false), (40002, 'dahua', true), (40003, 'rtsp', false), (40004, '', false))
+			AS seen(port, service, guessed)`, hostID, ipStr)
 	require.NoError(t, err)
 
 	sig, _, err := repo.LoadDeviceTypeSignals(ctx, hostID)
@@ -183,12 +182,15 @@ func TestHostRepository_LoadDeviceTypeSignals_HTTPTitles(t *testing.T) {
 		`INSERT INTO hosts (ip_address, status) VALUES ($1::inet, 'up') RETURNING id`, ipStr,
 	).Scan(&hostID))
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO port_banners (host_id, port, protocol, raw_banner, http_title) VALUES
-			($1, 80,   'tcp', 'HTTP 200 http - Devialet Configuration', '  Devialet Configuration '),
-			($1, 443,  'tcp', NULL, 'Devialet Configuration'),
-			($1, 8080, 'tcp', NULL, '   '),
-			($1, 8443, 'tcp', NULL, NULL),
-			($1, 9000, 'tcp', NULL, repeat('x', 300))`, hostID)
+		INSERT INTO port_banners (host_id, port, protocol, raw_banner, http_title, origin)
+		SELECT $1, port, 'tcp', banner, title, origin
+		FROM (VALUES
+			(80, 'HTTP 200 http - Devialet Configuration', '  Devialet Configuration '),
+			(443, NULL, 'Devialet Configuration'),
+			(8080, NULL, '   '),
+			(8443, NULL, NULL),
+			(9000, NULL, repeat('x', 300))) AS seen(port, banner, title),
+			(SELECT ROW($2::inet, NULL, NOW())::evidence_origin AS origin) o`, hostID, ipStr)
 	require.NoError(t, err)
 
 	sig, _, err := repo.LoadDeviceTypeSignals(ctx, hostID)

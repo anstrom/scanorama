@@ -19,35 +19,41 @@ import (
 )
 
 var deviceTypeHostCols = []string{
-	"vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
-	"os_source", "device_type_source",
+	"id", "vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
+	"os_source", "device_type", "device_type_source",
 	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name",
 }
 
-// expectSignals queues the three signal queries for one host.
+var (
+	deviceTypePortCols   = []string{"host_id", "port", "protocol", "state", "category", "service"}
+	deviceTypeBannerCols = []string{"host_id", "banner", "title"}
+)
+
+// expectSignals queues the four signal queries for one host.
 func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
+	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
-		WithArgs(id).
+		WithArgs(pq.Array([]uuid.UUID{id})).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
-			"HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", source,
+			id, "HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", "", source,
 			"npi1a2b3c", "", "Office printer",
 			"HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "",
 		))
 	mock.ExpectQuery(`FROM port_scans`).
-		WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}).
-			AddRow(9100, "tcp", "open", "", "jetdirect").
-			AddRow(631, "tcp", "open", "printing", "ipp").
-			AddRow(161, "udp", "closed", "network", "snmp").
-			AddRow(22, "tcp", "closed", "remote", "ssh").
-			AddRow(37777, "tcp", "open", "camera", ""))
+		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(deviceTypePortCols).
+			AddRow(id, 9100, "tcp", "open", "", "jetdirect").
+			AddRow(id, 631, "tcp", "open", "printing", "ipp").
+			AddRow(id, 161, "udp", "closed", "network", "snmp").
+			AddRow(id, 22, "tcp", "closed", "remote", "ssh").
+			AddRow(id, 37777, "tcp", "open", "camera", ""))
 	mock.ExpectQuery(`FROM port_banners`).
-		WithArgs(id, maxBannerChars).
-		WillReturnRows(sqlmock.NewRows([]string{"text"}).AddRow("http HP HTTP Server").AddRow(""))
-	mock.ExpectQuery(`SELECT DISTINCT LEFT\(BTRIM\(http_title\), \$2\)\s+FROM port_banners`).
-		WithArgs(id, maxTitleChars).
-		WillReturnRows(sqlmock.NewRows([]string{"http_title"}).AddRow("HP Color LaserJet MFP M281fdw"))
+		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg(), maxBannerChars, maxTitleChars).
+		WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols).
+			AddRow(id, "http HP HTTP Server", "HP Color LaserJet MFP M281fdw").
+			AddRow(id, "", "HP Color LaserJet MFP M281fdw"))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectRollback()
 }
 
 func TestLoadDeviceTypeSignals_Success(t *testing.T) {
@@ -79,34 +85,38 @@ func TestLoadDeviceTypeSignals_Success(t *testing.T) {
 		{Number: 631, Protocol: "tcp", Category: "printing", Service: "ipp"},
 		{Number: 37777, Protocol: "tcp", Category: "camera"},
 	}, sig.OpenPorts)
-	// Empty banners are dropped.
+	// Empty banners and repeated titles are dropped.
 	assert.Equal(t, []string{"http HP HTTP Server"}, sig.Banners)
 	assert.Equal(t, []string{"HP Color LaserJet MFP M281fdw"}, sig.HTTPTitles)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestLoadDeviceTypeSignals_TitleQueryError(t *testing.T) {
+func TestLoadDeviceTypeSignals_BannerQueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM hosts h`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
-			AddRow("", "", "", 0, "", "", "", "", "", "", "", "", "", ""))
-	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}))
-	mock.ExpectQuery(`FROM port_banners`).WithArgs(id, maxBannerChars).
-		WillReturnRows(sqlmock.NewRows([]string{"text"}))
-	mock.ExpectQuery(`http_title`).WithArgs(id, maxTitleChars).WillReturnError(sql.ErrConnDone)
+			AddRow(id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""))
+	mock.ExpectQuery(`FROM port_scans`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
+	mock.ExpectQuery(`FROM port_banners`).WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "HTTP titles")
+	assert.Contains(t, err.Error(), "banners")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestLoadDeviceTypeSignals_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).WillReturnError(sql.ErrNoRows)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM hosts h`).WillReturnRows(sqlmock.NewRows(deviceTypeHostCols))
+	mock.ExpectQuery(`FROM port_scans`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
+	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
+	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectRollback()
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
 	require.Error(t, err)
@@ -117,10 +127,12 @@ func TestLoadDeviceTypeSignals_NotFound(t *testing.T) {
 func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM hosts h`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
-			AddRow("", "", "", 0, "", "", "", "", "", "", "", "", "", ""))
-	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).WillReturnError(sql.ErrConnDone)
+			AddRow(id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""))
+	mock.ExpectQuery(`FROM port_scans`).WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
 	require.Error(t, err)
@@ -236,7 +248,12 @@ func TestReclassifyDeviceType_ManualSavedMeanwhileIsConflict(t *testing.T) {
 func TestReclassifyDeviceType_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).WillReturnError(sql.ErrNoRows)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM hosts h`).WillReturnRows(sqlmock.NewRows(deviceTypeHostCols))
+	mock.ExpectQuery(`FROM port_scans`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
+	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
+	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectRollback()
 
 	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), id)
 	assert.True(t, errors.IsNotFound(err))
@@ -373,7 +390,9 @@ func TestSetManualDeviceType_ClearSucceedsWhenReinferenceFails(t *testing.T) {
 	mock.ExpectExec(`SET device_type = NULL, device_type_source = NULL`).
 		WithArgs(pq.Array([]uuid.UUID{id})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).WithArgs(id).WillReturnError(sql.ErrConnDone)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
 	expectGetHost(mock, id, nil, nil, nil)
 
 	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil, "")
@@ -471,19 +490,16 @@ func TestListReclassifiableHostIDs_DBError(t *testing.T) {
 func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
+	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
-		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
-			"Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "inferred",
+			id, "Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "", "inferred",
 			"stua", "", "", "", "", "",
 		))
-	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}))
-	mock.ExpectQuery(`FROM port_banners`).WithArgs(id, maxBannerChars).
-		WillReturnRows(sqlmock.NewRows([]string{"text"}))
-	mock.ExpectQuery(`http_title`).WithArgs(id, maxTitleChars).
-		WillReturnRows(sqlmock.NewRows([]string{"http_title"}))
+	mock.ExpectQuery(`FROM port_scans`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
+	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectRollback()
 
 	sig, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
 	require.NoError(t, err)
@@ -506,10 +522,4 @@ func TestListHostIDs_AppliesFiltersAndLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{a}, ids)
 	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestHasTCP(t *testing.T) {
-	assert.False(t, hasTCP(nil))
-	assert.False(t, hasTCP([]devicetype.Port{{Number: 161, Protocol: "udp"}}), "only a udp port is closed")
-	assert.True(t, hasTCP([]devicetype.Port{{Number: 161, Protocol: "udp"}, {Number: 22, Protocol: "tcp"}}))
 }

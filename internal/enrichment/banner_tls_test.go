@@ -25,8 +25,11 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
-// expectTLSDataLookup expects grabOne to look up a port's stored TLS data.
-func expectTLSDataLookup(mock sqlmock.Sqlmock, certificate, httpsBanner bool) {
+// expectGrabStart expects grabOne to begin its read and then to look up the port's
+// stored TLS data.
+func expectGrabStart(mock sqlmock.Sqlmock, certificate, httpsBanner bool) {
+	mock.ExpectQuery("pg_current_snapshot").
+		WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
 	mock.ExpectQuery("SELECT EXISTS .*certificates").
 		WillReturnRows(sqlmock.NewRows([]string{"certificate", "https_banner"}).AddRow(certificate, httpsBanner))
 }
@@ -235,7 +238,11 @@ func TestStoreGreeting_NamesServiceByTextOnly(t *testing.T) {
 			g, mock := newTLSMockGrabber(t)
 			hostID, anyArg := uuid.New(), sqlmock.AnyArg()
 			mock.ExpectExec("INSERT INTO port_banners").
-				WithArgs(anyArg, hostID, tc.port, "tcp", tc.raw, tc.want, false, nil, anyArg, anyArg).
+				WithArgs(
+					hostID, anyArg, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+					anyArg, tc.port, "tcp", tc.raw, tc.want, false, nil,
+					nil, nil, nil, nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
+				).
 				WillReturnResult(sqlmock.NewResult(1, 1))
 
 			g.storeGreeting(context.Background(), &plainGrab{

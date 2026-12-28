@@ -122,7 +122,7 @@ func TestRunScanWithContext_PortWriteFailureKeepsOtherHosts(t *testing.T) {
 
 	var banners []db.PortBanner
 	require.NoError(t, database.SelectContext(ctx, &banners, `
-		SELECT b.host_id, b.raw_banner FROM port_banners b JOIN hosts h ON h.id = b.host_id
+		SELECT b.host_id, b.script_banner AS raw_banner FROM port_banners b JOIN hosts h ON h.id = b.host_id
 		WHERE h.ip_address IN ($1::inet, $2::inet)
 	`, badIP, goodIP))
 	require.Len(t, banners, 1)

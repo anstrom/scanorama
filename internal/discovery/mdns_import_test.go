@@ -67,7 +67,7 @@ func TestMDNSUnknownOwner(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"known"}).AddRow(true))
 	expectUnregisteredNetwork(mock)
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT owner FROM scan_write_owner").WillReturnRows(sqlmock.NewRows([]string{"owner"}))
+	mock.ExpectQuery("SELECT owner FROM evidence_owner").WillReturnRows(sqlmock.NewRows([]string{"owner"}))
 	mock.ExpectRollback()
 	result, err := engine.ImportMDNS(t.Context(), in)
 	require.NoError(t, err)

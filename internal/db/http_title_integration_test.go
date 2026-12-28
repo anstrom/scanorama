@@ -5,16 +5,17 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestUpsertHTTPPortData_KeepsTitleWhenResponseHasNone checks that a stored
-// http_title survives a later HTTP upsert without a title and is replaced by
-// one with a title (#1386).
-func TestUpsertHTTPPortData_KeepsTitleWhenResponseHasNone(t *testing.T) {
+// The page title that nmap found survives a grab without a title (#1386). A title
+// is part of the read that found it, so a later read of the same kind without one
+// ends it.
+func TestPortBannerTitle_BelongsToItsRead(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
 
@@ -31,31 +32,26 @@ func TestUpsertHTTPPortData_KeepsTitleWhenResponseHasNone(t *testing.T) {
 	})
 
 	banners := NewBannerRepository(database)
-	title := func(t *testing.T) *string {
-		var got *string
-		require.NoError(t, database.QueryRowContext(ctx,
-			`SELECT http_title FROM port_banners WHERE host_id = $1 AND port = 80`, hostID).Scan(&got))
-		return got
+	shown := func() *string {
+		t.Helper()
+		stored, err := banners.ListPortBanners(ctx, hostID)
+		require.NoError(t, err)
+		require.Len(t, stored, 1)
+		return stored[0].HTTPTitle
 	}
-	upsert := func(raw string, title *string) {
-		svc := "http"
-		requireHeld(t)(banners.UpsertHTTPPortData(ctx, ip, &PortBanner{
-			HostID: hostID, Port: 80, Protocol: ProtocolTCP,
-			Service: &svc, RawBanner: &raw, HTTPTitle: title,
-		}))
+	at := time.Now().Add(-time.Hour)
+	banner := func(title *string) *PortBanner {
+		at = at.Add(time.Minute)
+		b := plainBanner(hostID, 80, "http")
+		b.HTTPTitle, b.Read = title, EvidenceRead{ObservedAt: at}
+		return b
 	}
 
-	first := "RouterOS v7"
-	upsert("HTTP 200 http - RouterOS v7", &first)
-	require.NotNil(t, title(t))
-	assert.Equal(t, first, *title(t))
-
-	upsert("HTTP 200 http", nil)
-	require.NotNil(t, title(t), "a response without a title must not erase the stored one")
-	assert.Equal(t, first, *title(t))
-
-	second := "RouterOS v8"
-	upsert("HTTP 200 http - RouterOS v8", &second)
-	require.NotNil(t, title(t))
-	assert.Equal(t, second, *title(t))
+	requireHeld(t)(banners.UpsertNSEPortData(ctx, ip, banner(strPtr("RouterOS v7"))))
+	requireHeld(t)(banners.UpsertPortBanner(ctx, ip, banner(nil)))
+	assert.Equal(t, strPtr("RouterOS v7"), shown(), "nmap's title")
+	requireHeld(t)(banners.UpsertPortBanner(ctx, ip, banner(strPtr("RouterOS v8"))))
+	assert.Equal(t, strPtr("RouterOS v8"), shown(), "the grabber's title goes first")
+	requireHeld(t)(banners.UpsertPortBanner(ctx, ip, banner(nil)))
+	assert.Equal(t, strPtr("RouterOS v7"), shown(), "the grabber's last answer has none")
 }

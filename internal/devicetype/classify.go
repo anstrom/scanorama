@@ -660,10 +660,21 @@ func MDNSHardwareModel(service, model string) bool {
 	return slices.Contains(rules.MDNSHardwareServices, service) && len(scoreMDNSModel(newTally(), model)) > 0
 }
 
-// scoreMDNSModel scores the hardware identifier alone: some Macs append their
-// color to it, as in "iMac21,1@ECOLOR=226,226,224", and that part is dropped.
+// SameMDNSHardware reports whether two models have the same hardware identifier.
+func SameMDNSHardware(a, b string) bool {
+	return strings.EqualFold(hardwareIdentifier(a), hardwareIdentifier(b))
+}
+
+// hardwareIdentifier drops the color some Macs append to their model, as in
+// "iMac21,1@ECOLOR=226,226,224".
+func hardwareIdentifier(model string) string {
+	id, _, _ := strings.Cut(strings.TrimSpace(model), "@")
+	return id
+}
+
+// scoreMDNSModel scores the hardware identifier alone.
 func scoreMDNSModel(t *tally, model string) weights {
-	model, _, _ = strings.Cut(strings.TrimSpace(model), "@")
+	model = hardwareIdentifier(model)
 	if kind, ok := rules.MacModels[strings.ToLower(model)]; ok {
 		w := weights{kind: rules.MacModelPoints}
 		t.add(EvidenceMDNSModel, model, w, percent)

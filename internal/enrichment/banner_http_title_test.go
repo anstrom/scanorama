@@ -39,7 +39,11 @@ func grabHTTPBanner(t *testing.T, addr string) (raw, title *argRecorder) {
 	raw, title = &argRecorder{}, &argRecorder{}
 	anyArg := sqlmock.AnyArg()
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(anyArg, anyArg, anyArg, anyArg, raw, anyArg, anyArg, anyArg, anyArg, anyArg, title, anyArg, anyArg).
+		WithArgs(
+			anyArg, anyArg, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			anyArg, anyArg, anyArg, raw, anyArg, false, anyArg,
+			anyArg, anyArg, anyArg, title, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
+		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
@@ -230,7 +234,11 @@ func TestGrabZGrabHTTPS_StoresTitle(t *testing.T) {
 	anyArg := sqlmock.AnyArg()
 	mock.ExpectExec("INSERT INTO certificates").WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(anyArg, anyArg, anyArg, anyArg, raw, anyArg, anyArg, anyArg, anyArg, anyArg, title, anyArg, anyArg).
+		WithArgs(
+			anyArg, anyArg, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), // the read
+			anyArg, anyArg, anyArg, raw, anyArg, false, anyArg,
+			anyArg, anyArg, anyArg, title, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), false,
+		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port}}}
