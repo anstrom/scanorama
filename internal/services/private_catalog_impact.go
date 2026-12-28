@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -59,24 +60,20 @@ func (s *PrivateCatalogService) previewImpact(
 	}
 	var impact PrivateCatalogImpact
 	var targetImpact *PrivateCatalogTarget
-	for _, id := range ids {
-		sig, source, err := s.hosts.LoadDeviceTypeSignals(ctx, id)
-		if scanerrors.IsNotFound(err) {
-			continue // The host was deleted after the ID list was read.
+	err = eachObservedHost(ctx, ids, time.Now(), s.hosts, func(id uuid.UUID, host *observedHost) error {
+		if host == nil {
+			return nil // The host was deleted after the ID list was read.
 		}
-		if err != nil {
-			return PrivateCatalogImpact{}, nil, privateInventoryError(ctx, "load stored host signals")
-		}
-		signals, err := EnrichProductSignals(ctx, id, &sig, s.banners)
-		if err != nil {
-			return PrivateCatalogImpact{}, nil, privateInventoryError(ctx, "load stored product evidence")
-		}
-		oldMatch, newMatch := privateProductDecision(before, signals), privateProductDecision(after, signals)
-		manual := devicetype.UserDecided(source)
+		oldMatch, newMatch := privateProductDecision(before, host.product), privateProductDecision(after, host.product)
+		manual := devicetype.UserDecided(host.source)
 		impact.record(!samePrivateMatch(oldMatch, newMatch), id != target, manual)
 		if id == target {
 			targetImpact = &PrivateCatalogTarget{HostID: id, Before: oldMatch, After: newMatch, Manual: manual}
 		}
+		return nil
+	})
+	if err != nil {
+		return PrivateCatalogImpact{}, nil, privateInventoryError(ctx, "load stored host signals")
 	}
 	if target != uuid.Nil && targetImpact == nil {
 		return PrivateCatalogImpact{}, nil, scanerrors.ErrNotFoundWithID("host", target.String())
@@ -112,18 +109,14 @@ func (s *PrivateCatalogService) Lookup(ctx context.Context, hostID uuid.UUID) (P
 		return PrivateCatalogLookup{}, errors.New("a host ID is required for product lookup")
 	}
 	snapshot := s.store.Snapshot()
-	signal, source, err := s.hosts.LoadDeviceTypeSignals(ctx, hostID)
+	host, err := observeHost(ctx, hostID, time.Now(), s.hosts)
 	if err != nil {
 		if scanerrors.IsNotFound(err) {
 			return PrivateCatalogLookup{}, scanerrors.ErrNotFoundWithID("host", hostID.String())
 		}
 		return PrivateCatalogLookup{}, privateLookupError(ctx)
 	}
-	signals, err := EnrichProductSignals(ctx, hostID, &signal, s.banners)
-	if err != nil {
-		return PrivateCatalogLookup{}, privateLookupError(ctx)
-	}
-	summary := snapshot.Catalog.MatchSummary(signals)
+	summary := snapshot.Catalog.MatchSummary(host.product)
 	platforms := make([]string, 0, len(summary.Platforms))
 	for _, match := range summary.Platforms {
 		platforms = append(platforms, match.ID)
@@ -137,7 +130,7 @@ func (s *PrivateCatalogService) Lookup(ctx context.Context, hostID uuid.UUID) (P
 			Platforms: platforms,
 		},
 		PlatformCandidates: summary.PlatformCandidates,
-		Manual:             devicetype.UserDecided(source),
+		Manual:             devicetype.UserDecided(host.source),
 	}, nil
 }
 

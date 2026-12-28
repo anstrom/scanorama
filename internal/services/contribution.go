@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,19 +17,17 @@ import (
 // ContributionInventory provides only reads of stored inventory.
 type ContributionInventory interface {
 	ListHostIDs(context.Context, *db.HostFilters, int) ([]uuid.UUID, error)
-	LoadDeviceTypeSignals(context.Context, uuid.UUID) (devicetype.Signals, string, error)
-	GetHost(context.Context, uuid.UUID) (*db.Host, error)
+	productHosts
 }
 
 // ContributionService previews public contributions against the embedded catalog.
 type ContributionService struct {
-	hosts   ContributionInventory
-	banners productBanners
+	hosts ContributionInventory
 }
 
 // NewContributionService binds the read-only inventory used for drafts and previews.
-func NewContributionService(hosts ContributionInventory, banners productBanners) *ContributionService {
-	return &ContributionService{hosts: hosts, banners: banners}
+func NewContributionService(hosts ContributionInventory) *ContributionService {
+	return &ContributionService{hosts: hosts}
 }
 
 // ContributionRequest accepts a public identity, never caller-supplied observations.
@@ -39,43 +39,25 @@ type ContributionRequest struct {
 
 // Draft verifies the identity using only the target's stored signals.
 func (s *ContributionService) Draft(ctx context.Context, req ContributionRequest) (products.ContributionDraft, error) {
-	draft, _, _, err := s.draft(ctx, req)
+	draft, _, err := s.draft(ctx, req, time.Now())
 	return draft, err
 }
 
-type contributionObservation struct {
-	device  devicetype.Signals
-	product products.Signals
-}
-
-func (s *ContributionService) observe(ctx context.Context, id uuid.UUID) (contributionObservation, string, error) {
-	sig, source, err := s.hosts.LoadDeviceTypeSignals(ctx, id)
-	if err != nil {
-		return contributionObservation{}, "", contributionReadError(ctx)
-	}
-	facts, err := EnrichProductSignals(ctx, id, &sig, s.banners)
-	if err != nil {
-		return contributionObservation{}, "", contributionReadError(ctx)
-	}
-	return contributionObservation{device: sig, product: facts}, source, nil
-}
-
-func (s *ContributionService) draft(ctx context.Context, req ContributionRequest) (
-	products.ContributionDraft, contributionObservation, string, error,
+func (s *ContributionService) draft(ctx context.Context, req ContributionRequest, at time.Time) (
+	products.ContributionDraft, *observedHost, error,
 ) {
 	if req.Target == uuid.Nil {
-		err := errors.New("a contribution target is required")
-		return products.ContributionDraft{}, contributionObservation{}, "", err
+		return products.ContributionDraft{}, nil, errors.New("a contribution target is required")
 	}
-	sig, source, err := s.observe(ctx, req.Target)
+	target, err := observeHost(ctx, req.Target, at, s.hosts)
 	if err != nil {
-		return products.ContributionDraft{}, contributionObservation{}, "", err
+		return products.ContributionDraft{}, nil, contributionReadError(ctx)
 	}
 	draft, err := products.DraftContribution(products.ContributionInput{
 		Manufacturer: req.Manufacturer, Product: req.Product, ConfirmedPublicIdentity: req.ConfirmedPublicIdentity,
-		Observed: sig.product,
+		Observed: target.product,
 	})
-	return draft, sig, source, err
+	return draft, target, err
 }
 
 // ContributionSummary contains no host-derived strings. Manual disagreements
@@ -134,18 +116,19 @@ func (p ContributionPreview) SummaryFor(patch *products.ContributionPatch) (Cont
 func (s *ContributionService) Preview(
 	ctx context.Context, req ContributionRequest, patch *products.ContributionPatch,
 ) (ContributionPreview, error) {
-	draft, target, source, err := s.draft(ctx, req)
+	at := time.Now()
+	draft, target, err := s.draft(ctx, req, at)
 	if err != nil {
 		return ContributionPreview{}, err
 	}
 	if draft.Patch == nil || !reflect.DeepEqual(draft.Patch, patch) {
 		return ContributionPreview{}, ErrContributionChanged
 	}
-	return s.evaluate(ctx, req.Target, draft, target, source)
+	return s.evaluate(ctx, req.Target, draft, target, at)
 }
 
 func (s *ContributionService) evaluate(ctx context.Context, targetID uuid.UUID, draft products.ContributionDraft,
-	target contributionObservation, source string) (ContributionPreview, error) {
+	target *observedHost, at time.Time) (ContributionPreview, error) {
 	baseline, err := products.LoadEmbedded()
 	if err != nil {
 		return ContributionPreview{}, errors.New("cannot load public product catalog")
@@ -154,47 +137,32 @@ func (s *ContributionService) evaluate(ctx context.Context, targetID uuid.UUID, 
 	if err != nil {
 		return ContributionPreview{}, contributionReadError(ctx)
 	}
+	if !slices.Contains(ids, targetID) {
+		return ContributionPreview{}, errors.New("contribution target absent from inventory")
+	}
 	preview := ContributionPreview{patch: draft.Patch, local: make([]LocalContributionImpact, 0, len(ids))}
-	found := false
-	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
-			return ContributionPreview{}, err
+	evaluate := func(id uuid.UUID, host *observedHost) error {
+		if host == nil {
+			return contributionReadError(ctx)
 		}
-		sig, labelSource := target, source
-		if id == targetID {
-			found = true
-		} else {
-			sig, labelSource, err = s.observe(ctx, id)
-			if err != nil {
-				return ContributionPreview{}, contributionReadError(ctx)
-			}
-		}
-		signals := sig.product
-		impact := LocalContributionImpact{HostID: id, Before: baseline.Evaluate(signals),
-			After: draft.Candidate().Evaluate(signals), Inference: devicetype.Classify(sig.device)}
-		if devicetype.UserDecided(labelSource) {
-			manual, err := s.manualType(ctx, id)
-			if err != nil {
-				return ContributionPreview{}, err
-			}
-			impact.ManualType = manual
+		impact := LocalContributionImpact{HostID: id, Before: baseline.Evaluate(host.product),
+			After: draft.Candidate().Evaluate(host.product), Inference: devicetype.Classify(host.device)}
+		if devicetype.UserDecided(host.source) {
+			impact.ManualType = host.kind
 		}
 		preview.record(&impact, id == targetID)
+		return nil
 	}
-	if !found {
-		return ContributionPreview{}, errors.New("contribution target absent from inventory")
+	// The target's own observations are the ones the draft was made from.
+	if err := evaluate(targetID, target); err != nil {
+		return ContributionPreview{}, err
+	}
+	others := slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool { return id == targetID })
+	if err := eachObservedHost(ctx, others, at, s.hosts, evaluate); err != nil {
+		return ContributionPreview{}, contributionReadError(ctx)
 	}
 	preview.summary.Validated = true
 	return preview, nil
-}
-
-func (s *ContributionService) manualType(ctx context.Context, id uuid.UUID) (devicetype.Type, error) {
-	host, err := s.hosts.GetHost(ctx, id)
-	if err != nil || host == nil || host.DeviceType == nil || host.DeviceTypeSource == nil ||
-		!devicetype.UserDecided(*host.DeviceTypeSource) {
-		return "", contributionReadError(ctx)
-	}
-	return devicetype.Type(*host.DeviceType), nil
 }
 
 func (p *ContributionPreview) record(impact *LocalContributionImpact, target bool) {

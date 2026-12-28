@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"time"
 
 	"github.com/anstrom/scanorama/internal/products"
 )
@@ -29,7 +30,8 @@ type ContributionExport struct {
 // Report builds and evaluates one server-owned draft with the same target
 // observations. No independently editable candidate crosses the API boundary.
 func (s *ContributionService) Report(ctx context.Context, req ContributionRequest) (ContributionReport, error) {
-	draft, target, source, err := s.draft(ctx, req)
+	at := time.Now()
+	draft, target, err := s.draft(ctx, req, at)
 	if err != nil {
 		return ContributionReport{}, err
 	}
@@ -41,7 +43,7 @@ func (s *ContributionService) Report(ctx context.Context, req ContributionReques
 	if draft.Patch == nil {
 		return report, nil
 	}
-	preview, err := s.evaluate(ctx, req.Target, draft, target, source)
+	preview, err := s.evaluate(ctx, req.Target, draft, target, at)
 	if err != nil {
 		return ContributionReport{}, err
 	}

@@ -23,6 +23,9 @@ type privateCatalogHostMock struct {
 	data   map[uuid.UUID]devicetype.Signals
 	manual uuid.UUID
 	err    error
+
+	deleted  map[uuid.UUID]bool
+	evidence db.HostEvidence // the certificates and headers of every host
 }
 
 func (m *privateCatalogHostMock) ListHostIDs(
@@ -34,30 +37,33 @@ func (m *privateCatalogHostMock) ListHostIDs(
 	return m.ids, nil
 }
 
-func (*privateCatalogHostMock) ListCertificates(context.Context, uuid.UUID) ([]*db.Certificate, error) {
-	return nil, nil
-}
-
-func (*privateCatalogHostMock) ListPortBanners(context.Context, uuid.UUID) ([]*db.PortBanner, error) {
-	return nil, nil
-}
-
-func (m *privateCatalogHostMock) LoadDeviceTypeSignals(
-	_ context.Context, id uuid.UUID,
-) (devicetype.Signals, string, error) {
+func (m *privateCatalogHostMock) HostEvidence(
+	_ context.Context, ids []uuid.UUID, _ time.Time,
+) (map[uuid.UUID]*db.HostEvidence, error) {
 	m.reads++
-	source := ""
-	if id == m.manual {
-		source = string(devicetype.SourceManual)
+	if m.err != nil {
+		return nil, m.err
 	}
-	return m.data[id], source, m.err
+	out := make(map[uuid.UUID]*db.HostEvidence, len(ids))
+	for _, id := range ids {
+		if m.deleted[id] {
+			continue
+		}
+		evidence := m.evidence
+		evidence.Signals = m.data[id]
+		if id == m.manual {
+			evidence.Source = string(devicetype.SourceManual)
+		}
+		out[id] = &evidence
+	}
+	return out, nil
 }
 
 func openPrivateCatalogService(t *testing.T, dir string, hosts *privateCatalogHostMock) *PrivateCatalogService {
 	t.Helper()
 	store, err := products.OpenStore(dir, "")
 	require.NoError(t, err)
-	return NewPrivateCatalogService(store, hosts, hosts)
+	return NewPrivateCatalogService(store, hosts)
 }
 
 func privateHostnameRule() *products.LocalRule {
@@ -138,16 +144,6 @@ func TestPrivateCatalogPreviewConfirmAndLookup(t *testing.T) {
 	assert.NotNil(t, lookup.PlatformCandidates)
 }
 
-type linkplayOnlyBanners struct{}
-
-func (linkplayOnlyBanners) ListCertificates(_ context.Context, _ uuid.UUID) ([]*db.Certificate, error) {
-	return nil, nil
-}
-
-func (linkplayOnlyBanners) ListPortBanners(_ context.Context, _ uuid.UUID) ([]*db.PortBanner, error) {
-	return []*db.PortBanner{{HTTPResponseHeaders: db.JSONB(`{"Server":"Linkplay/2.0"}`)}}, nil
-}
-
 func TestPrivateCatalogLookupPlatformCandidates(t *testing.T) {
 	id := uuid.New()
 	hosts := &privateCatalogHostMock{
@@ -155,7 +151,7 @@ func TestPrivateCatalogLookupPlatformCandidates(t *testing.T) {
 		data: map[uuid.UUID]devicetype.Signals{id: {}},
 	}
 	service := openPrivateCatalogService(t, t.TempDir(), hosts)
-	service.banners = linkplayOnlyBanners{}
+	hosts.evidence.HTTPHeaders = []db.JSONB{db.JSONB(`{"Server":"Linkplay/2.0"}`)}
 
 	lookup, err := service.Lookup(t.Context(), id)
 	require.NoError(t, err)
@@ -358,7 +354,10 @@ func TestPrivateCatalogStoredProductConflict(t *testing.T) {
 	hosts := &privateCatalogHostMock{ids: []uuid.UUID{id}, manual: id,
 		data: map[uuid.UUID]devicetype.Signals{id: {HTTPTitles: []string{"room-heater-private"}}}}
 	service := openPrivateCatalogService(t, t.TempDir(), hosts)
-	service.banners = storedBanners{t: t, id: id}
+	hosts.evidence = db.HostEvidence{
+		Certificates: []*db.CurrentCertificate{{SANs: []string{"private.example", "WiiMPro"}}},
+		HTTPHeaders:  []db.JSONB{db.JSONB(`{"Server":"Linkplay/1.0","Cookie":"secret"}`)},
+	}
 	rule := privateHostnameRule()
 	rule.YAML = strings.Replace(rule.YAML, "hostname", "http_title", 1)
 	proposal := previewPrivateAction(t, service, PrivateCatalogRequest{
@@ -378,7 +377,7 @@ func TestPrivateCatalogStoredProductConflict(t *testing.T) {
 	require.True(t, lookup.Manual)
 	require.Equal(t, proposal.Target.After, lookup.Match)
 
-	signals, err := ProductSignals(t.Context(), id, hosts, service.banners)
+	signals, err := ProductSignals(t.Context(), id, hosts)
 	require.NoError(t, err)
 	require.Equal(t, 3, hosts.reads)
 	summary := service.ActiveCatalog().MatchSummary(signals)
@@ -398,7 +397,7 @@ func TestPrivateCatalogStoredEvidenceFailure(t *testing.T) {
 	id := uuid.New()
 	hosts := &privateCatalogHostMock{ids: []uuid.UUID{id}}
 	service := openPrivateCatalogService(t, t.TempDir(), hosts)
-	service.banners = storedBanners{t: t, id: id, bannerErr: errors.New("private header for " + id.String())}
+	hosts.err = errors.New("private header for " + id.String())
 	_, err := service.Preview(t.Context(), "alice", PrivateCatalogRequest{
 		Action: PrivateCatalogUpsert, Rule: privateHostnameRule(), Revision: service.List().Revision,
 	})

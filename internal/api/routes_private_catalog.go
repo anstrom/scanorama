@@ -40,7 +40,7 @@ func (s *Server) setupPrivateCatalogRoutes(api *mux.Router, hosts *apihandlers.H
 		if err != nil {
 			return nil, err
 		}
-		service = services.NewPrivateCatalogService(store, s.deps.hostRepo, s.deps.bannerRepo)
+		service = services.NewPrivateCatalogService(store, s.deps.hostRepo)
 		return service, nil
 	}
 	s.setupProductRoutes(api, get, hosts)
@@ -61,7 +61,7 @@ func (s *Server) setupProductRoutes(
 			if s.database == nil || s.database.DB == nil {
 				return nil, errors.New("host repository unavailable")
 			}
-			return services.ProductSignals(ctx, id, s.deps.hostRepo, s.deps.bannerRepo)
+			return services.ProductSignals(ctx, id, s.deps.hostRepo)
 		}}
 	if h.AuthEnabled {
 		h.Catalog = func() (*products.Catalog, error) {

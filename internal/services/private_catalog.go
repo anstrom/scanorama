@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/products"
 )
 
@@ -34,7 +33,7 @@ var ErrPrivatePreviewLimit = errors.New("too many live catalog previews; confirm
 
 type privateCatalogHosts interface {
 	ListHostIDs(context.Context, *db.HostFilters, int) ([]uuid.UUID, error)
-	LoadDeviceTypeSignals(context.Context, uuid.UUID) (devicetype.Signals, string, error)
+	productHosts
 }
 
 // PrivateCatalogAction identifies one proposed change.
@@ -133,10 +132,9 @@ type pendingPrivatePreview struct {
 // supply an authenticated principal/session key and enforce authorization and
 // explicit write opt-in before invoking Confirm.
 type PrivateCatalogService struct {
-	store   *products.Store
-	hosts   privateCatalogHosts
-	banners productBanners
-	now     func() time.Time
+	store *products.Store
+	hosts privateCatalogHosts
+	now   func() time.Time
 
 	mu      sync.Mutex
 	pending map[string]pendingPrivatePreview
@@ -144,10 +142,10 @@ type PrivateCatalogService struct {
 
 // NewPrivateCatalogService creates a service around an initialized catalog store.
 func NewPrivateCatalogService(
-	store *products.Store, hosts privateCatalogHosts, banners productBanners,
+	store *products.Store, hosts privateCatalogHosts,
 ) *PrivateCatalogService {
 	return &PrivateCatalogService{
-		store: store, hosts: hosts, banners: banners,
+		store: store, hosts: hosts,
 		now: time.Now, pending: make(map[string]pendingPrivatePreview),
 	}
 }
