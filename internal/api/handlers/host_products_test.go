@@ -274,3 +274,19 @@ func TestUniFiDiscoverySummary(t *testing.T) {
 	reply.Fields["board"] = "ffff"
 	assert.Empty(t, page.forHost(host, &services.IdentityInputs{}))
 }
+
+func TestLinkedModelRetainsConfirmedProduct(t *testing.T) {
+	c, err := products.LoadEmbedded()
+	require.NoError(t, err)
+	role, model := "tv_media", "WiiM Pro"
+	host := &db.Host{ID: uuid.New(), DeviceType: &role, MDNSModel: &model}
+	for _, id := range []string{"wiim", "wiim-pro"} {
+		page := hostProductPage{catalog: func() *products.Catalog { return c },
+			items: map[uuid.UUID]db.HostProducts{host.ID: {ConfirmedID: id, CertIssuers: []string{"WiiM Pro"}}}}
+		rows := page.forHost(host, &services.IdentityInputs{})
+		require.Len(t, rows, 1)
+		assert.Equal(t, id, rows[0].ProductID)
+		assert.Equal(t, "wiim-pro", rows[0].HardwareProductID)
+		assert.Equal(t, "WiiM Pro", rows[0].Model)
+	}
+}

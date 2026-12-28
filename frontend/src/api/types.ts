@@ -4746,6 +4746,8 @@ export interface components {
             ip_vacated?: boolean;
             /** @description IsVIP disables MAC conflict alerts and MAC-based host matching. */
             is_vip?: boolean;
+            /** @description IssuerOrganization and RelatedBrands describe a portfolio, not a confirmed manufacturer. */
+            issuer_organization?: string;
             knowledge_score?: number;
             /** @description LastPortScanAt is when the host was last port-scanned, absent if never. */
             last_port_scan_at?: string;
@@ -4810,6 +4812,7 @@ export interface components {
             previous_status?: string;
             /** @description Products lists detected or confirmed devices and accepted current inventory. */
             products: components["schemas"]["handlers.HostProductSummary"][];
+            related_brands?: string[];
             response_time_avg_ms?: number;
             response_time_max_ms?: number;
             response_time_min_ms?: number;

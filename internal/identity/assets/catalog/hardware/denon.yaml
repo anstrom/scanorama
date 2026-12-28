@@ -1,0 +1,6 @@
+kind: hardware
+id: denon
+name: Denon
+vendor: Denon
+source:
+  provider: scanorama

@@ -336,6 +336,62 @@ func TestHostProductInferredModelRespectsOperatorAnswer(t *testing.T) {
 	assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
 }
 
+func TestHostProductCorporation(t *testing.T) {
+	a := newHostProductAPI(t)
+	id := a.addHost(t, "192.0.2.72")
+	path := "/hosts/" + id.String()
+	a.exec(t, `UPDATE hosts SET device_type='tv_media' WHERE id=$1`, id)
+	a.exec(t, `INSERT INTO certificates(host_id,port,issuer) VALUES($1,443,'www.linkplay.com')`, id)
+	detail := a.requestProductJSON(t, http.MethodGet, path, nil)
+	assert.Equal(t, "Linkplay", detail["issuer_organization"])
+	assert.Equal(t, []any{"WiiM"}, detail["related_brands"])
+	want := []any{map[string]any{
+		"kind": "device", "manufacturer": "WiiM", "name": "WiiM", "product_id": "wiim",
+		"hardware_product_id": "wiim", "detection_source": "cert_corporation",
+	}}
+	assert.Equal(t, want, detail["products"])
+	assert.Equal(t, want, a.listedHostProducts(t)[id.String()])
+	a.exec(t, `UPDATE certificates SET issuer='Sound United' WHERE host_id=$1`, id)
+	detail = a.requestProductJSON(t, http.MethodGet, path, nil)
+	assert.Empty(t, detail["products"])
+	assert.Contains(t, detail["related_brands"], "Denon")
+	assert.Contains(t, detail["related_brands"], "Marantz")
+	a.exec(t, `UPDATE hosts SET hostname='Denon-AVC-X4800H',hostname_source='ptr' WHERE id=$1`, id)
+	detail = a.requestProductJSON(t, http.MethodGet, path, nil)
+	assert.Equal(t, "Sound United", detail["issuer_organization"])
+	rows := detail["products"].([]any)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "denon-avc-x4800h", rows[0].(map[string]any)["hardware_product_id"])
+}
+
+func TestHostProductIssuer(t *testing.T) {
+	a := newHostProductAPI(t)
+	id := a.addHost(t, "192.0.2.211")
+	path := "/hosts/" + id.String()
+	a.exec(t, `UPDATE hosts SET device_type='printer' WHERE id=$1`, id)
+	a.exec(t, `INSERT INTO certificates(host_id,port,subject_cn,issuer,not_after)
+ VALUES($1,443,'HPI123ABC','HPI123ABC',NOW()+INTERVAL '1 day')`, id)
+	check := func(want []any) {
+		t.Helper()
+		assert.Equal(t, want, a.listedHostProducts(t)[id.String()])
+		detail := a.requestProductJSON(t, http.MethodGet, path, nil)
+		assert.Equal(t, want, detail["products"])
+		assert.NotEqual(t, "cert", detail["display_name_source"])
+	}
+	check(namedDeviceSummary("hp-printers", "HP", "", "cert_issuer"))
+	a.exec(t, `UPDATE hosts SET mdns_model='USW-Flex' WHERE id=$1`, id)
+	check([]any{})
+	assert.Equal(t, true, a.requestProductJSON(t, http.MethodGet, path, nil)["device_suggestions_disabled"])
+	a.exec(t, `UPDATE hosts SET mdns_model=NULL WHERE id=$1`, id)
+	a.exec(t, `UPDATE certificates SET issuer='Public Web CA' WHERE host_id=$1`, id)
+	check([]any{})
+	a.exec(t, `UPDATE certificates SET issuer='HPI123ABC',scanned_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
+	check([]any{})
+	a.exec(t, `UPDATE certificates SET scanned_at=NOW() WHERE host_id=$1`, id)
+	a.requestProductJSON(t, http.MethodPut, path+"/product", map[string]string{"status": "none"})
+	check([]any{})
+}
+
 func TestHostProductMDNSIdentifiers(t *testing.T) {
 	a := newHostProductAPI(t)
 	const ip = "192.0.2.45"

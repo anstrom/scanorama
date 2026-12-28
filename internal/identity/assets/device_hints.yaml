@@ -1,6 +1,20 @@
 # Recognition targets are stable hardware catalog IDs. device_id is the key
 # used by the existing host confirmation API. Order sets the picker defaults.
 version: 1
+# Map reviewed issuer names to portfolios. Only an explicit suggestion can
+# supply a brand when no independent model or brand evidence is available.
+corporations:
+  # https://www.linkplay.com/aboutus
+  - name: Linkplay
+    issuers: [Linkplay, www.linkplay.com, Linkplay Technology, Linkplay Technology Inc.]
+    device_type: tv_media
+    brands: [WiiM]
+    suggest: wiim
+  # https://news.harman.com/releases/harman-completes-sound-united-acquisition-to-expand-premium-audio-leadership
+  - name: Sound United
+    issuers: [Sound United]
+    device_type: tv_media
+    brands: [Denon, Marantz, Bowers & Wilkins, Polk Audio, Definitive Technology, HEOS, Classé, Boston Acoustics]
 devices:
   - device_id: devialet
     brand: Devialet
@@ -21,6 +35,8 @@ devices:
       - {label: Phantom 108 dB, product: devialet-phantom-108-db}
   - device_id: ubiquiti
     brand: Ubiquiti
+    brand_hints:
+      - {product: ubiquiti, source: cert_issuer, device_type: router, pattern: 'UniFi(?:\.local)?'}
     model_hints:
       - {label: USW-Flex, product: ubiquiti-usw-flex}
       - {label: UDM-Pro, product: ubiquiti-udm-pro}
@@ -34,15 +50,34 @@ devices:
           source: ubiquiti.discovery
           fields: {platform: UFP-UAP-B, chipset: MT7622_SOC, board: 'a620'}
   - device_id: wiim-pro
+    brand_id: wiim
     brand: WiiM
     model_hints:
       - {label: WiiM Pro, product: wiim-pro}
+  - device_id: wiim
+    brand: WiiM
+    brand_hints:
+      - {product: wiim, source: cert_issuer, device_type: tv_media, pattern: 'WiiM(?: Pro)?'}
+  - device_id: denon
+    brand: Denon
+    model_hints:
+      - {label: AVC-X4800H, product: denon-avc-x4800h}
+    brand_hints:
+      - {product: denon, device_type: tv_media, pattern: 'Denon[-_](?:AVC|AVR)[-_][a-z0-9]+'}
+  - device_id: marantz
+    brand: Marantz
+    brand_hints:
+      - {product: marantz, device_type: tv_media, pattern: 'Marantz[-_][a-z0-9][a-z0-9_-]*'}
   - device_id: hp-printers
     brand: HP
     brand_hints:
       - product: hp-printers
         device_type: printer
         pattern: 'HPI[0-9a-f]{6}'
+      - product: hp-printers
+        source: cert_issuer
+        device_type: printer
+        pattern: 'HPI[0-9a-f]{6}|HP Inc\.?|Hewlett-Packard(?: Company)?'
   - device_id: lg
     brand: LG
     brand_hints:

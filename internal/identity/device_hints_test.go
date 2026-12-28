@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,4 +89,47 @@ devices:
 	require.Error(t, err)
 	_, err = rules.Resolve(ModelMatch{})
 	require.Error(t, err)
+}
+
+func TestIssuerIsolation(t *testing.T) {
+	const hints = `version: 1
+devices:
+  - device_id: lab-a
+    brand: Alpha
+    brand_hints:
+      - {source: cert_issuer, product: lab-a, device_type: printer, pattern: 'Alpha CA'}
+  - device_id: lab-b
+    brand: Beta
+    brand_hints:
+      - {source: cert_issuer, product: lab-b, device_type: printer, pattern: 'Beta CA'}
+`
+	r, err := LoadDeviceRecognition([]byte(hints))
+	require.NoError(t, err)
+	assert.Empty(t, r.MatchBrandName("printer", "Alpha CA"))
+	id, ok := r.IssuerBrand("printer", []string{"Alpha CA", "Beta CA"})
+	assert.False(t, ok)
+	assert.Empty(t, id)
+	id, ok = r.IssuerBrand("printer", []string{"Alpha CA.evil", "Beta CA"})
+	assert.True(t, ok)
+	assert.Equal(t, "lab-b", id)
+	_, err = LoadDeviceRecognition([]byte(strings.ReplaceAll(hints, "cert_issuer", "unreviewed")))
+	require.Error(t, err)
+}
+
+func TestCorporationMapping(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	assert.Equal(t, "wiim", r.CorporationFor("tv_media", []string{" WWW.LINKPLAY.COM "}).Suggest)
+	assert.Empty(t, r.CorporationFor("tv_media", []string{"www.linkplay.com.example"}))
+	assert.Empty(t, r.CorporationFor("tv_media", []string{"Sound United", "Linkplay"}))
+	assert.Empty(t, r.CorporationFor("server", []string{"Linkplay"}))
+	assert.Empty(t, r.CorporationFor("tv_media", []string{"Sound United"}).Suggest)
+	for old, replacement := range map[string]string{
+		"suggest: wiim":           "suggest: denon",
+		"issuers: [Sound United]": "issuers: [Linkplay]",
+		"brands: [WiiM]":          "brands: []",
+	} {
+		_, err := LoadDeviceRecognition([]byte(strings.Replace(string(deviceHintYAML), old, replacement, 1)))
+		require.Error(t, err)
+	}
 }

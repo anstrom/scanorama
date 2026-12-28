@@ -1,0 +1,8 @@
+kind: hardware
+id: denon-avc-x4800h
+name: Denon AVC-X4800H
+vendor: Denon
+model: AVC-X4800H
+relations: {parent: denon}
+source:
+  provider: scanorama

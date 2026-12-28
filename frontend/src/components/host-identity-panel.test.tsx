@@ -123,3 +123,34 @@ describe("HostIdentityPanel custom name draft and the global shortcuts", () => {
     expect(search).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("certificate evidence", () => {
+  const host = {
+    products: [], display_name: "HPI123ABC", display_name_source: "ptr" as const,
+    name_candidates: [
+      { name: "HPI123ABC", source: "ptr" as const, usable: true },
+      { name: "HPI123ABC", source: "cert" as const, usable: false, not_usable_reason: "not looked up in DNS yet" },
+    ],
+  };
+
+  it.each(["full", "compact"] as const)("keeps pending DNS secondary in %s mode", async (mode) => {
+    can.mockReturnValue(true);
+    render(<HostIdentityPanel host={host} mode={mode} />);
+    const details = screen.getByLabelText("Certificate name details for HPI123ABC");
+    const explanation = screen.getByText(/DNS hasn’t been checked/);
+    expect(explanation).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: "use" })).toBeNull();
+    if (mode === "full") expect(screen.getByText("selected")).toBeVisible();
+    await userEvent.click(details);
+    expect(explanation).toBeVisible();
+    expect(explanation).toHaveTextContent("Other certificate details");
+  });
+
+  it.each(["full", "compact"] as const)("keeps an actual DNS mismatch visible in %s mode", (mode) => {
+    const reason = "does not resolve to the host's address";
+    render(<HostIdentityPanel mode={mode} host={{ ...host, name_candidates: [
+      { ...host.name_candidates[1], not_usable_reason: reason },
+    ] }} />);
+    expect(screen.getByText(mode === "compact" ? `(${reason})` : reason)).toBeVisible();
+  });
+});

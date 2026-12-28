@@ -21,6 +21,7 @@ import (
 var deviceHintYAML []byte
 
 type deviceRule struct {
+	BrandID    string `yaml:"brand_id"`
 	DeviceID   string `yaml:"device_id"`
 	Brand      string `yaml:"brand"`
 	ModelHints []struct {
@@ -31,6 +32,7 @@ type deviceRule struct {
 	StructuredHints []structuredHint  `yaml:"structured_hints"`
 	BrandHints      []struct {
 		Product    string `yaml:"product"`
+		Source     string `yaml:"source"`
 		DeviceType string `yaml:"device_type"`
 		Pattern    string `yaml:"pattern"`
 	} `yaml:"brand_hints"`
@@ -44,15 +46,18 @@ type brandHint struct {
 // DeviceRecognition binds name and structured hints to hardware IDs. The device ID is
 // retained for the existing confirmation API, which stores a brand and model.
 type DeviceRecognition struct {
-	families   []identifierFamily
-	structured []structuredModelRule
-	readFile   func(string) ([]byte, error)
-	models     map[string][]ModelMatch
-	brands     map[string][]brandHint
-	targets    map[ModelMatch]string
-	lookup     map[string]func() (Hardware, error)
-	choices    map[string][]string
-	vendors    map[string]string
+	brandIDs     map[string]string
+	families     []identifierFamily
+	structured   []structuredModelRule
+	readFile     func(string) ([]byte, error)
+	models       map[string][]ModelMatch
+	brands       map[string][]brandHint
+	issuers      map[string][]brandHint
+	corporations map[string]Corporation
+	targets      map[ModelMatch]string
+	lookup       map[string]func() (Hardware, error)
+	choices      map[string][]string
+	vendors      map[string]string
 }
 
 // Hardware is the descriptive data returned after resolving a hint.
@@ -73,8 +78,9 @@ func LoadDeviceRecognition(data []byte) (*DeviceRecognition, error) {
 
 func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*DeviceRecognition, error) {
 	var config struct {
-		Version int          `yaml:"version"`
-		Devices []deviceRule `yaml:"devices"`
+		Corporations []Corporation `yaml:"corporations"`
+		Version      int           `yaml:"version"`
+		Devices      []deviceRule  `yaml:"devices"`
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
@@ -85,11 +91,14 @@ func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*Dev
 		return nil, errors.New("expected one version 1 device hint set")
 	}
 	r := &DeviceRecognition{
+		brandIDs: make(map[string]string),
 		readFile: read, lookup: make(map[string]func() (Hardware, error)),
 		models: make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
+		issuers: make(map[string][]brandHint),
 		targets: make(map[ModelMatch]string), choices: make(map[string][]string), vendors: make(map[string]string),
 	}
-	for _, rule := range config.Devices {
+	for i := range config.Devices {
+		rule := &config.Devices[i]
 		if !recognitionID.MatchString(rule.DeviceID) || r.vendors[rule.DeviceID] != "" ||
 			strings.TrimSpace(rule.Brand) == "" ||
 			len(rule.ModelHints)+len(rule.BrandHints)+len(rule.StructuredHints) == 0 && rule.Identifiers == nil {
@@ -99,12 +108,21 @@ func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*Dev
 			return nil, fmt.Errorf("device rule %s: %w", rule.DeviceID, err)
 		}
 	}
+	if err := r.linkBrands(); err != nil {
+		return nil, err
+	}
+	if err := r.indexCorporations(config.Corporations); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
-func (r *DeviceRecognition) addRule(rule deviceRule) error {
+func (r *DeviceRecognition) addRule(rule *deviceRule) error {
 	id := rule.DeviceID
 	r.vendors[id] = rule.Brand
+	if rule.BrandID != "" {
+		r.brandIDs[id] = rule.BrandID
+	}
 	for _, hint := range rule.ModelHints {
 		match := ModelMatch{DeviceID: id, Model: hint.Label}
 		if strings.TrimSpace(hint.Label) == "" {
@@ -127,6 +145,11 @@ func (r *DeviceRecognition) addRule(rule deviceRule) error {
 			return fmt.Errorf("structured hint %q: %w", hint.ID.Value, err)
 		}
 	}
+	return r.addBrandHints(rule)
+}
+
+func (r *DeviceRecognition) addBrandHints(rule *deviceRule) error {
+	id := rule.DeviceID
 	for _, hint := range rule.BrandHints {
 		if err := r.bind(ModelMatch{DeviceID: id}, hint.Product); err != nil {
 			return err
@@ -141,7 +164,15 @@ func (r *DeviceRecognition) addRule(rule deviceRule) error {
 		if err != nil {
 			return fmt.Errorf("compile device label: %w", err)
 		}
-		r.brands[hint.DeviceType] = append(r.brands[hint.DeviceType], brandHint{id, pattern})
+		index := r.brands
+		switch hint.Source {
+		case "", "hostname":
+		case "cert_issuer":
+			index = r.issuers
+		default:
+			return fmt.Errorf("invalid brand source %q", hint.Source)
+		}
+		index[hint.DeviceType] = append(index[hint.DeviceType], brandHint{id, pattern})
 	}
 	return nil
 }
@@ -222,4 +253,40 @@ func (r *DeviceRecognition) MatchBrandName(deviceType, name string) string {
 		id = hint.deviceID
 	}
 	return id
+}
+
+// IssuerBrand compares entire issuer common names against reviewed patterns.
+// A certificate can describe a service, so a compatible device role is required.
+// A match constrains model selection but never supplies a hostname or a model.
+func (r *DeviceRecognition) IssuerBrand(deviceType string, issuers []string) (string, bool) {
+	var id string
+	for _, issuer := range issuers {
+		for _, hint := range r.issuers[deviceType] {
+			if !hint.pattern.MatchString(strings.TrimSpace(issuer)) {
+				continue
+			}
+			if id != "" && id != hint.deviceID {
+				return "", false
+			}
+			id = hint.deviceID
+		}
+	}
+	return id, true
+}
+
+// linkBrands permits refinement across distinct product IDs only for an
+// explicit brand and its direct children. Sharing a manufacturer is insufficient.
+func (r *DeviceRecognition) linkBrands() error {
+	for child, parent := range r.brandIDs {
+		if r.brandIDs[parent] != "" || r.Vendor(child) != r.Vendor(parent) ||
+			r.HardwareID(ModelMatch{DeviceID: parent}) == "" {
+			return fmt.Errorf("invalid brand %q for %q", parent, child)
+		}
+	}
+	return nil
+}
+
+// Covers reports whether a brand selection permits this more specific device.
+func (r *DeviceRecognition) Covers(brand, device string) bool {
+	return brand == device || (brand != "" && r.brandIDs[device] == brand)
 }

@@ -94,6 +94,32 @@ The **U6-LR** model suggestion requires platform `UFP-UAP-B`, chipset
 `MT7622_SOC` and board `a620` together. An unknown board leaves the model
 unresolved. Look for **Detected from ubiquiti.discovery** in **Products**.
 
+## Certificate evidence
+
+A certificate can provide separate clues about the host name, manufacturer
+and model. DNS verification controls whether a certificate name can win the
+display name. An unchecked name has a details icon in **Identity**.
+
+A `brand_hints` entry with `source: cert_issuer` matches the entire issuer
+common name and requires a compatible device type. A match restricts model
+suggestions to that manufacturer. A conflict with another manufacturer's
+model leaves the choice open. Public certificate authorities and arbitrary
+issuer text do not establish hardware identity. Issuers are reported strings,
+not proof of origin.
+
+When an issuer identifies a company, the catalog can list related brands.
+[Linkplay](https://www.linkplay.com/aboutus) suggests WiiM on media devices
+only when stronger evidence is absent. A platform alone cannot identify
+a model. [Sound United](https://news.harman.com/releases/harman-completes-sound-united-acquisition-to-expand-premium-audio-leadership)
+has several brands. It leaves the device open until a distinct signal such
+as a Denon model name is available.
+
+For HP printers, look for an explicit model in the certificate subject.
+An issuer such as `HPI123ABC` on a printer can suggest HP but cannot identify
+a model. The same value in the common name, issuer and alternate names is
+one clue. Scanorama currently stores the common names and DNS alternate names,
+not every field of the subject.
+
 ## Apple TV and iPhone identifiers
 
 A fresh mDNS model such as `AppleTV14,1` suggests **Apple TV 4K (3rd generation)**.

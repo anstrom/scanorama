@@ -2,5 +2,9 @@ kind: hardware
 id: hp-printers
 name: HP Printers
 vendor: HP
+description: >-
+  A printer certificate may state the model in its subject. An HPI network
+  name alone does not establish the model. DNS verification of a certificate
+  name concerns hostname selection, not the other subject fields.
 source:
   provider: scanorama

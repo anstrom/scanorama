@@ -10,6 +10,7 @@ import (
 
 // DeviceHints supplements observed names without changing the display name.
 type DeviceHints struct {
+	CertIssuers []string
 	DeviceType  string
 	MDNSModel   string
 	ConfirmedID string
@@ -29,6 +30,10 @@ func (in *IdentityInputs) DetectDevice(
 	catalog *identity.DeviceRecognition, hints DeviceHints,
 ) (identity.ModelMatch, Source) {
 	evidence := deviceEvidence{brandID: hints.ConfirmedID}
+	brand, ok := catalog.IssuerBrand(hints.DeviceType, hints.CertIssuers)
+	if !ok || !evidence.addBrand(catalog, brand, "cert_issuer") {
+		return identity.ModelMatch{}, ""
+	}
 	match, source, consistent := catalog.StructuredModel(hints.Structured)
 	if !consistent || !catalog.AcceptsVendor(match.DeviceID, hints.Vendor) {
 		return identity.ModelMatch{}, ""
@@ -46,20 +51,29 @@ func (in *IdentityInputs) DetectDevice(
 				continue
 			}
 			id := catalog.MatchBrandName(hints.DeviceType, candidate.Name)
-			if !evidence.addBrand(id, from) || !evidence.addModels(catalog.ModelCandidates(candidate.Name), from) {
+			if !evidence.addBrand(catalog, id, from) ||
+				!evidence.addModels(catalog.ModelCandidates(candidate.Name), from) {
 				return identity.ModelMatch{}, ""
 			}
 		}
 	}
-	return evidence.resolve(catalog, hints.Vendor)
+	return evidence.resolve(catalog, hints)
 }
 
-func (e *deviceEvidence) addBrand(id string, source Source) bool {
+func (e *deviceEvidence) addBrand(catalog *identity.DeviceRecognition, id string, source Source) bool {
 	if id == "" {
 		return true
 	}
 	if e.brandID != "" {
-		return e.brandID == id
+		if catalog.Covers(id, e.brandID) {
+			return true
+		}
+		if !catalog.Covers(e.brandID, id) {
+			return false
+		}
+		if e.brandSource == "" {
+			return true
+		}
 	}
 	e.brandID, e.brandSource = id, source
 	return true
@@ -78,9 +92,19 @@ func (e *deviceEvidence) addModels(matches []identity.ModelMatch, source Source)
 	return len(e.models) > 0
 }
 
-func (e *deviceEvidence) resolve(catalog *identity.DeviceRecognition, vendor string) (identity.ModelMatch, Source) {
+func (e *deviceEvidence) resolve(catalog *identity.DeviceRecognition, hints DeviceHints) (identity.ModelMatch, Source) {
+	vendor := hints.Vendor
+	if e.brandID == "" && len(e.models) == 0 {
+		company := catalog.CorporationFor(hints.DeviceType, hints.CertIssuers)
+		if company.Suggest != "" {
+			return identity.ModelMatch{DeviceID: company.Suggest}, "cert_corporation"
+		}
+	}
+
 	if e.brandID != "" && len(e.models) > 0 {
-		e.models = slices.DeleteFunc(e.models, func(m identity.ModelMatch) bool { return m.DeviceID != e.brandID })
+		e.models = slices.DeleteFunc(e.models, func(m identity.ModelMatch) bool {
+			return !catalog.Covers(e.brandID, m.DeviceID)
+		})
 		if len(e.models) == 0 {
 			return identity.ModelMatch{}, ""
 		}

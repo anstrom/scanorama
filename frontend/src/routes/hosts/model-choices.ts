@@ -9,6 +9,8 @@ export type DeviceChoice = { id: string; name: string; model?: string; detection
 export function detectionSourceLabel(source: DetectionSource): string | undefined {
   if (source === "mdns") return "Detected from mDNS";
   if (source === "ptr") return "Detected from PTR";
+  if (source === "cert_corporation") return "Possible brand · certificate issuer";
+  if (source === "cert_issuer") return "Suggested by certificate issuer";
   if (source === "cert") return "Detected from TLS certificate";
   if (source) return `Detected from ${source}`;
 }

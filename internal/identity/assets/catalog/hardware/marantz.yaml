@@ -1,0 +1,6 @@
+kind: hardware
+id: marantz
+name: Marantz
+vendor: Marantz
+source:
+  provider: scanorama

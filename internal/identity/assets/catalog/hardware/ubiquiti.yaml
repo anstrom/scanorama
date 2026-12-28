@@ -1,0 +1,6 @@
+kind: hardware
+id: ubiquiti
+name: Ubiquiti
+vendor: Ubiquiti
+source:
+  provider: scanorama

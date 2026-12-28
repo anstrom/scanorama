@@ -5,4 +5,7 @@ name: HP Printers
 manufacturer: HP
 aliases: ["HP Inc", "Hewlett Packard", "Hewlett-Packard", "LaserJet", "OfficeJet", "DeskJet", "PageWide", "JetDirect"]
 provenance: Scanorama device type inventory (#1532).
-notes: Type hint only. This entry does not identify a product or model.
+notes: >-
+  Type hint only. HP printer TLS certificates can include model information in the subject.
+  Check for an explicit model name. An HPI hostname followed by six hexadecimal
+  digits identifies a network name only and does not specify a printer model.
