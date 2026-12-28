@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 type nameKey struct {
@@ -76,3 +77,14 @@ func checkNames(products []Product) error {
 }
 
 func foldName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+// JoinedName is the form for recognizing other spellings of a name: its letters
+// and digits, in lowercase.
+func JoinedName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, name)
+}

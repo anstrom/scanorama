@@ -1,0 +1,36 @@
+# Names and IDs that review keeps out of the product catalog. Validate refuses them for the bundled catalog and
+# for every contribution.
+
+# Vendor roles, shared technologies and unlisted brands of the previous catalog. None of them is one product.
+# An ID also excludes the name that it spells, such as Apple AirPlay.
+ids: [
+  3cx, adax, amazon, amcrest, apple, apple-airplay, apple-homekit, aqara, arris, aruba, asus, asustor, avaya,
+  axis-communications, belkin, bose, brother, bsh-home-connect, buffalo, cambium, canon, check-point, cisco,
+  dahua, daikin, dell, devialet, draytek, dreame, drobo, easee, ecobee, ecovacs, eero, electrolux, enphase,
+  epson, esp-idf, espressif, fanvil, flexit, fortinet, foscam, fronius, gigaset, glamox, google, google-tv,
+  grandstream, hanwha, hikvision, hisense, htc, huawei, ikea, intel, irobot, juniper, konica-minolta, kyocera,
+  lenovo, lexmark, lg, lifx, linkplay, lwip, matter, meraki, microsoft, miele, mitel, mitsubishi-electric,
+  mobotix, motorola, murata, nest, netatmo, netgate, netgear, network-services, nibe, nintendo, nvidia,
+  oneplus, openwb, oppo, palo-alto, parallels, polycom, qnap, reolink, ricoh, roku, roon, ruckus, sagemcom,
+  samsung, samsung-smartthings, shelly, silicon-labs, sma-solar, snom, solaredge, sonicwall, sonoff, sonos,
+  sophos, sound-united, spotify-connect, supermicro, tado, tcl, technicolor, terramaster, tesla,
+  texas-instruments, tibber, tp-link, tuya, uniview, valve, victron, vivo, vivotek, vizio, wallbox,
+  watchguard, western-digital, whirlpool, wyze, xerox, xiaomi, yamaha, yealink, zaptec, zebra-technologies,
+  zyxel,
+]
+
+# Technologies that many products share. A vendor in front of the name makes no product of it.
+technologies: [
+  AirPlay, ESP-IDF, HomeKit, Home Connect, Google TV, Linkplay, lwIP, Matter, SmartThings, Spotify Connect,
+]
+
+# Vendor names, other spellings and interface names that the alias review left out.
+names: [
+  AEG, Alexa, Allterco, Amazon Technologies, American Power Conversion, ASUSTeK, AVM Audiovisuelles, Axis,
+  Bosch, BSH Hausgeraete, BSH Hausgeräte, BSH Home Appliances, Checkpoint, Command Center RX, ESP-IDF,
+  Gaggenau, Hewlett Packard, Hewlett-Packard, HP Inc, Intel Corporate, ITEAD, LG Electronics, LuCI, Lumi
+  United, MELCloud, Motorola Mobility, Neff, Nest Labs, Philips Lighting, Phoscon, Proxmox Server Solutions,
+  pve-api-daemon, pve-manager, Remote UI, Roon Labs, Samsung Electronics, Schneider Electric, Seiko Epson,
+  Siemens, Silicon Laboratories, Sony Interactive, Super Micro, Thermador, vivo Mobile, VMware Authentication
+  Daemon, Web Image Monitor, XenSource,
+]
