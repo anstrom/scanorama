@@ -13,6 +13,8 @@ func TestRejectInvalidCatalog(t *testing.T) {
 		require.Error(t, decode([]byte(raw), &Catalog{}))
 	}
 	for name, change := range map[string]func(*Catalog){
+		"unknown mDNS service":    func(c *Catalog) { c.MDNSModelKeys["_unknown._tcp"] = []string{"model"} },
+		"invalid TXT key":         func(c *Catalog) { c.MDNSModelKeys["_ipp._tcp"] = []string{"ty="} },
 		"missing physical names":  func(c *Catalog) { c.PhysicalNames = nil },
 		"uppercase key":           func(c *Catalog) { c.OSFamily["Linux"] = Weights{Server: 10} },
 		"empty composite keyword": func(c *Catalog) { c.Guest.WebBanners = []string{" "} },
