@@ -44,6 +44,7 @@ var (
 	hostsOSFamily    string
 	hostsLastSeen    string
 	hostsShowIgnored bool
+	hostsMDNS        bool
 )
 
 // hostsCmd represents the hosts command.
@@ -92,7 +93,7 @@ func init() {
 	hostsCmd.AddCommand(hostsIgnoreCmd)
 	hostsCmd.AddCommand(hostsUnignoreCmd)
 
-	// Define flags for the main hosts command
+	hostsCmd.Flags().BoolVar(&hostsMDNS, "mdns", false, "Show stored mDNS services and device matches")
 	hostsCmd.Flags().StringVar(&hostsStatus, "status", "", "Filter by host status")
 	hostsCmd.Flags().StringVar(&hostsOSFamily, "os", "", "Filter by OS family: "+hostOSChoices())
 	hostsCmd.Flags().StringVar(&hostsLastSeen, "last-seen", "", "Filter by last seen time (e.g., 1h, 24h, 7d)")
@@ -112,6 +113,7 @@ func runHosts(cmd *cobra.Command, _ []string) {
 		os.Exit(1)
 	}
 	runHostsCommand(cmd, "list hosts", func(client *APIClient, out io.Writer) error {
+		filters.MDNS = hostsMDNS
 		return hostsList(client, out, filters, time.Now())
 	})
 }
@@ -143,10 +145,17 @@ type HostFilters struct {
 	OSFamily    string
 	LastSeenDur time.Duration
 	ShowIgnored bool
+	MDNS        bool
 }
 
 // hostRecord is the part of a host the hosts commands read from the API.
 type hostRecord struct {
+	MDNSServices []db.MDNSService `json:"mdns_services"`
+	DeviceType   string           `json:"device_type"`
+	Products     []struct {
+		Kind string `json:"kind"`
+		Name string `json:"name"`
+	} `json:"products"`
 	ID              string     `json:"id"`
 	IP              string     `json:"ip_address"`
 	Status          string     `json:"status"`
@@ -194,7 +203,12 @@ func hostsList(client *APIClient, out io.Writer, filters HostFilters, now time.T
 	if err != nil {
 		return err
 	}
-	displayHosts(out, filterHosts(hosts, filters, now), now)
+	filtered := filterHosts(hosts, filters, now)
+	if filters.MDNS {
+		displayHostMDNS(out, filtered)
+	} else {
+		displayHosts(out, filtered, now)
+	}
 	return nil
 }
 
@@ -413,4 +427,26 @@ func formatDuration(d time.Duration) string {
 	}
 	days := int(d.Hours() / hoursPerDay)
 	return fmt.Sprintf("%dd", days)
+}
+
+func displayHostMDNS(out io.Writer, hosts []hostRecord) {
+	count := 0
+	for i := range hosts {
+		host := &hosts[i]
+		if len(host.MDNSServices) == 0 {
+			continue
+		}
+		count++
+		outf(out, "%s  %s  %s", host.IP, host.Status, host.DeviceType)
+		for _, product := range host.Products {
+			if product.Kind == "device" {
+				outf(out, "  %s", product.Name)
+			}
+		}
+		outln(out, "")
+		for _, s := range host.MDNSServices {
+			outf(out, "  %s:%d  %s\n", s.Type, s.Port, s.Model)
+		}
+	}
+	outf(out, "%d hosts with stored mDNS services.\n", count)
 }

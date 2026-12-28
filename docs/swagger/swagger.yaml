@@ -1381,6 +1381,49 @@ definitions:
       url:
         type: string
     type: object
+  discovery.MDNSEndpoint:
+    properties:
+      address:
+        type: string
+      model:
+        type: string
+      port:
+        type: integer
+      type:
+        type: string
+    required:
+    - address
+    - port
+    - type
+    type: object
+  discovery.MDNSReport:
+    properties:
+      network:
+        type: string
+      observed_at:
+        type: string
+      services:
+        items:
+          $ref: '#/definitions/discovery.MDNSEndpoint'
+        type: array
+      snapshot:
+        type: string
+    required:
+    - network
+    - observed_at
+    - services
+    - snapshot
+    type: object
+  discovery.MDNSResult:
+    properties:
+      saved:
+        type: integer
+      skipped:
+        type: integer
+    required:
+    - saved
+    - skipped
+    type: object
   handlers.ActivityEvent:
     properties:
       data:
@@ -2085,6 +2128,18 @@ definitions:
           missing.services is counted among.
         type: integer
     type: object
+  handlers.HostMDNSService:
+    properties:
+      model:
+        type: string
+      port:
+        type: integer
+      type:
+        type: string
+    required:
+    - port
+    - type
+    type: object
   handlers.HostMissingCounts:
     properties:
       device_type:
@@ -2446,6 +2501,10 @@ definitions:
         type: string
       mdns_osxvers:
         type: string
+      mdns_services:
+        items:
+          $ref: '#/definitions/handlers.HostMDNSService'
+        type: array
       name_candidates:
         description: |-
           NameCandidates is every automatic name candidate (usable or not) observed
@@ -6935,6 +6994,52 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Import a remote discovery
+      tags:
+      - Discovery
+  /discovery/mdns:
+    post:
+      consumes:
+      - application/json
+      description: Save advertised services for known, unambiguous hosts. Exclusions
+        apply. Missing hosts are unchanged.
+      operationId: importMDNS
+      parameters:
+      - description: Service observations with the pre-browse scan snapshot
+        in: body
+        name: report
+        required: true
+        schema:
+          $ref: '#/definitions/discovery.MDNSReport'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/discovery.MDNSResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Import local mDNS service observations
       tags:
       - Discovery
   /dns-zones:

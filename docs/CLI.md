@@ -137,18 +137,25 @@ output of `nmap -sn -oX`.
 ```bash
 scanorama discover --local --mdns --network home
 scanorama discover --local --mdns 192.168.0.0/24
+scanorama discover --local --mdns --network home --dry-run
 ```
 
 Choose one active registered network by name or give a directly connected IPv4 CIDR.
 Both forms use the same server credentials as remote discovery and require a successful
 exclusions lookup. Allow local network access if your OS restricts multicast.
 
-This read-only diagnostic sends multicast questions for catalog service types to the
-whole link. A CIDR filter or exclusion limits which responses are processed, not which
-devices hear multicast. Scanorama collects replies for four seconds and shows endpoints
+By default Scanorama takes a server inventory snapshot before browsing and uploads
+the observations for existing hosts. The server checks address ownership against the
+snapshot and reports how many hosts were saved or skipped. Use `--dry-run` to
+preview the results without requesting a snapshot or uploading any observations.
+
+Multicast questions for catalog service types reach the whole link. CIDR and exclusion
+filters apply to responses. Scanorama collects replies for four seconds and shows endpoints
 whose advertised target resolves to the responding address. Models come from allowlisted
 TXT fields for each service. Two services on one host may report different models.
-Missing replies do not indicate offline hosts. No nmap sweep runs and nothing is imported.
+This command runs no nmap sweep and leaves host availability unchanged.
+
+Use `scanorama hosts --mdns` to check saved services and device matches without browsing again.
 
 ### Scanning
 

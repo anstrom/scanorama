@@ -54,6 +54,7 @@ var (
 	discoverAddName        string
 	discoverLocal          bool
 	discoverMDNS           bool
+	discoverDryRun         bool
 )
 
 // discoverCmd represents the discover command.
@@ -86,9 +87,10 @@ them. A configured network is swept with its own method unless --method is
 given; the dns method only runs on the server.
 
 With --local --mdns, browse catalog services on one directly connected IPv4
-network. This read-only command needs the server for exclusions and network
-names. It sends multicast queries to the link and filters excluded replies.
-It does not run nmap, upload observations or change host status.`,
+network. Multicast questions reach the whole link. Excluded replies are
+filtered out. The server saves observations for existing hosts without
+changing host status. Use --dry-run to preview without uploading. Both
+modes require the server for exclusions and network names.`,
 	Example: `  scanorama discover 192.168.1.0/24
   scanorama discover --configured-networks
   scanorama discover --network corp-lan
@@ -96,7 +98,8 @@ It does not run nmap, upload observations or change host status.`,
   scanorama discover --all-networks --method arp
   sudo -E scanorama discover --local 10.0.5.0/24 --method arp
   sudo -E scanorama discover --local --all-networks
-  scanorama discover --local --mdns --network home`,
+  scanorama discover --local --mdns --network home
+  scanorama discover --local --mdns 10.0.5.0/24 --dry-run`,
 	Args: func(cmd *cobra.Command, args []string) error {
 		// Count exclusive flags
 		flagCount := 0
@@ -148,10 +151,12 @@ func init() {
 	discoverCmd.Flags().StringVar(&discoverAddName, "name", "",
 		"Name for the network when using --add (defaults to CIDR if not specified)")
 	discoverCmd.Flags().BoolVar(&discoverLocal, "local", false,
-		"Run discovery here and upload the nmap report, or browse locally with --mdns")
+		"Run discovery here and upload the nmap report or local mDNS observations")
 
 	discoverCmd.Flags().BoolVar(&discoverMDNS, "mdns", false,
-		"Browse local mDNS services without updating inventory (requires --local and one CIDR or --network)")
+		"Browse and save mDNS services (requires --local and one CIDR or --network)")
+	discoverCmd.Flags().BoolVar(&discoverDryRun, "dry-run", false,
+		"Preview local mDNS observations without uploading them (requires --local --mdns)")
 	// Add flag descriptions
 	discoverCmd.Flags().Lookup("all-networks").Usage = "Discover the networks of this machine's interfaces " +
 		"(the machine running the command, not the server)"
@@ -333,7 +338,7 @@ func runDiscovery(cmd *cobra.Command, args []string) {
 	opts := &discoverOptions{
 		AllNetworks: discoverAllNetworks, Configured: discoverConfiguredNets, NetworkName: discoverNetworkName,
 		Method: method, MethodSet: cmd.Flags().Changed("method"),
-		TimeoutSeconds: discoverTimeout, Add: discoverAdd, AddName: discoverAddName,
+		TimeoutSeconds: discoverTimeout, Add: discoverAdd, AddName: discoverAddName, DryRun: discoverDryRun,
 	}
 	if len(args) > 0 {
 		opts.CIDR = args[0]
@@ -368,6 +373,7 @@ type discoverOptions struct {
 	// server's and sends the server the report.
 	Local  *localSweep
 	Browse browseFunc
+	DryRun bool
 }
 
 // discoveryTarget is one network to discover. A registered network is
@@ -407,6 +413,9 @@ type apiDiscoveryJob struct {
 // failing network does not stop the others: its error goes to errOut, and
 // the returned error reports how many failed.
 func discoverRun(client *APIClient, out, errOut io.Writer, opts *discoverOptions, poll time.Duration) error {
+	if opts.DryRun && (opts.Browse == nil || opts.Local == nil) {
+		return fmt.Errorf("--dry-run requires --local --mdns")
+	}
 	if opts.Browse != nil {
 		return discoverMDNSLocal(client, out, opts)
 	}

@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/google/uuid"
@@ -11,6 +14,32 @@ import (
 	"github.com/anstrom/scanorama/internal/products"
 	"github.com/anstrom/scanorama/internal/services"
 )
+
+// HostMDNSService is an advertised endpoint, not a verified open port.
+type HostMDNSService struct {
+	Type  string `json:"type" validate:"required"`
+	Port  uint16 `json:"port" validate:"required"`
+	Model string `json:"model,omitempty"`
+}
+
+func advertisedServices(item db.HostProducts) []HostMDNSService {
+	var rows []HostMDNSService
+	for _, reply := range item.Structured {
+		if reply.Source != "mdns.service" {
+			continue
+		}
+		port, err := strconv.ParseUint(reply.Fields["port"], 10, 16)
+		if err != nil || port == 0 || reply.Fields["type"] == "" {
+			continue
+		}
+		rows = append(rows, HostMDNSService{Type: reply.Fields["type"], Port: uint16(port),
+			Model: reply.Fields["model"]})
+	}
+	slices.SortFunc(rows, func(a, b HostMDNSService) int {
+		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Port, b.Port), cmp.Compare(a.Model, b.Model))
+	})
+	return slices.Compact(rows)
+}
 
 const deviceProductKind = "device"
 
@@ -57,6 +86,9 @@ func (page *hostProductPage) deviceRules() (*identity.DeviceRecognition, error) 
 
 func (page *hostProductPage) apply(resp *HostResponse, host *db.Host, inputs *services.IdentityInputs) {
 	resp.Products = page.forHost(host, inputs)
+	if page != nil {
+		resp.MDNSServices = advertisedServices(page.items[host.ID])
+	}
 	resp.DeviceSuggestionsDisabled = page == nil || page.items[host.ID].Declined
 	if resp.DeviceSuggestionsDisabled {
 		return

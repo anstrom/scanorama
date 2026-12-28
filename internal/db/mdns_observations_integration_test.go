@@ -5,6 +5,7 @@ package db
 import (
 	"net"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -63,4 +64,49 @@ func TestMDNSModelObservation(t *testing.T) {
 	write(MDNSInfo{Model: "AppleTV6,2"}, false)
 	assert.Empty(t, read())
 	assert.Equal(t, 3, f.count(countCollectedSQL, id))
+}
+
+func TestMDNSServiceImport(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.46"
+	id := f.host(ip)
+	devices := NewDeviceRepository(f.db)
+	hosts := NewHostRepository(f.db)
+	snapshot, err := devices.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	services := make([]MDNSService, 2, 3)
+	services[0] = MDNSService{Type: "_ipp._tcp", Port: 631, Model: "Printer A"}
+	services[1] = MDNSService{Type: "_ipps._tcp", Port: 631, Model: "Printer A"}
+	at := time.Now().Add(-time.Minute)
+	save := func(addr string, want bool) {
+		t.Helper()
+		saved, saveErr := devices.SaveMDNSServices(f.ctx, addr, snapshot, at, services)
+		require.NoError(t, saveErr)
+		require.Equal(t, want, saved)
+	}
+	save("192.0.2.47", false)
+	save(ip, true)
+	save(ip, false)
+	require.Equal(t, 1, f.count(`SELECT count(*) FROM hosts WHERE id=$1 AND status='up'
+ AND device_type='printer' AND mdns_model='Printer A'`, id))
+	sig, _, err := hosts.LoadDeviceTypeSignals(f.ctx, id)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"_ipp._tcp", "_ipps._tcp"}, sig.MDNSServices)
+	require.Len(t, sig.Structured, 3)
+	services = append(services, MDNSService{Type: "_ipp._tcp", Port: 631, Model: "Printer B"})
+	at = time.Now()
+	save(ip, true)
+	require.Len(t, f.currentReplies(id)[id], 4)
+	require.Equal(t, 1, f.count(`SELECT count(*) FROM identity_observations
+ WHERE host_id=$1 AND source='mdns.device'`, id))
+	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days' WHERE host_id=$1`, id)
+	sig, _, err = hosts.LoadDeviceTypeSignals(f.ctx, id)
+	require.NoError(t, err)
+	require.Empty(t, sig.MDNSServices)
+	f.exec(`INSERT INTO host_mac_conflicts (host_id,reported_mac) VALUES ($1,'02:00:00:00:00:01')`, id)
+	save(ip, false)
+	f.exec(`DELETE FROM host_mac_conflicts WHERE host_id=$1`, id)
+	f.exec(`UPDATE hosts SET ip_address='192.0.2.48' WHERE id=$1`, id)
+	f.exec(`UPDATE hosts SET ip_address=$2 WHERE id=$1`, id, ip)
+	save(ip, false)
 }

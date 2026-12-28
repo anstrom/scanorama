@@ -268,6 +268,7 @@ type HostResponse struct {
 	// DeviceID and DeviceName identify the device the host is attached to.
 	DeviceID       *string           `json:"device_id,omitempty"`
 	DeviceName     *string           `json:"device_name,omitempty"`
+	MDNSServices   []HostMDNSService `json:"mdns_services,omitempty"`
 	MDNSModel      *string           `json:"mdns_model,omitempty"`
 	MDNSOSXVersion *string           `json:"mdns_osxvers,omitempty"`
 	Banners        []*db.PortBanner  `json:"banners"`
