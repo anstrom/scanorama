@@ -17,7 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/capability"
 )
 
 // State preserves the distinction between a reply and an unanswered UDP probe.
@@ -83,7 +83,7 @@ type Observation struct {
 	Target     Target
 	Source     string
 	ObservedAt time.Time
-	Facts      []products.StoredFact
+	Facts      []capability.StoredFact
 }
 
 // Writer must guard address ownership and MAC conflicts at write time. A
@@ -104,7 +104,7 @@ type Limits struct {
 
 type registered struct {
 	Plugin
-	outputs map[string]products.Capability
+	outputs map[string]capability.Output
 }
 
 // Engine is immutable after registration. Share it across scans for the same
@@ -148,13 +148,13 @@ func register(p Plugin) (registered, error) {
 		p.Request == nil || p.Decode == nil || len(p.Capabilities) == 0 {
 		return registered{}, fmt.Errorf("invalid probe plugin %q", p.ID)
 	}
-	outputs := make(map[string]products.Capability, len(p.Capabilities))
+	outputs := make(map[string]capability.Output, len(p.Capabilities))
 	for _, id := range p.Capabilities {
-		capability, known := products.LookupCapability(id)
+		output, known := capability.Lookup(id)
 		if _, duplicate := outputs[id]; !known || duplicate {
 			return registered{}, fmt.Errorf("plugin %q: unknown or duplicate capability %q", p.ID, id)
 		}
-		outputs[id] = capability
+		outputs[id] = output
 	}
 	return registered{Plugin: p, outputs: outputs}, nil
 }
@@ -319,12 +319,12 @@ func (p job) collect(ctx context.Context, id uuid.UUID, timeout time.Duration) (
 		NetworkID: p.networkID, Snapshot: snapshot,
 	}
 	for _, v := range values {
-		capability, ok := p.outputs[v.Capability]
+		output, ok := p.outputs[v.Capability]
 		if !ok {
 			return Observation{}, false
 		}
-		o.Facts = append(o.Facts, products.StoredFact{
-			Source: v.Capability, ParserRef: capability.ParserRef, Value: v.Text,
+		o.Facts = append(o.Facts, capability.StoredFact{
+			Source: v.Capability, ParserRef: output.ParserRef, Value: v.Text,
 		})
 	}
 	return o, o.Valid()
@@ -353,7 +353,7 @@ func (t Target) validState() bool {
 func (o Observation) validFacts() bool {
 	remaining := maxDatagram
 	for _, f := range o.Facts {
-		c, ok := products.LookupCapability(f.Source)
+		c, ok := capability.Lookup(f.Source)
 		if !ok || c.ParserRef != f.ParserRef || len(f.Value) > remaining ||
 			!utf8.ValidString(f.Value) || strings.ContainsRune(f.Value, 0) || strings.TrimSpace(f.Value) == "" {
 			return false

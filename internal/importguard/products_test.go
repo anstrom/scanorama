@@ -33,7 +33,6 @@ var productImporters = []string{
 	"internal/api/handlers/private_catalog_types.go",
 	"internal/api/handlers/products.go",
 	"internal/api/routes_private_catalog.go",
-	"internal/enrichment/probe/engine.go",
 	"internal/mcpserver/contribution.go",
 	"internal/services/contribution.go",
 	"internal/services/contribution_report.go",

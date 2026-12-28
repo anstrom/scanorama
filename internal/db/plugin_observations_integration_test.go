@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
-	"github.com/anstrom/scanorama/internal/products"
 )
 
 const (
@@ -25,14 +25,14 @@ func (f *retentionFixture) reply(id uuid.UUID, ip string) probe.Observation {
 	f.t.Helper()
 	snapshot, err := NewHostRepository(f.db).ScanSnapshot(f.ctx)
 	require.NoError(f.t, err)
-	capability, ok := products.LookupCapability("http.title")
+	output, ok := capability.Lookup("http.title")
 	require.True(f.t, ok)
 	return probe.Observation{
 		HostID: id, Source: "test.echo", Snapshot: snapshot,
 		Target: probe.Target{Endpoint: netip.AddrPortFrom(netip.MustParseAddr(ip), pluginTestPort),
 			State: probe.OpenOrFiltered},
 		ObservedAt: time.Now().UTC().Truncate(time.Microsecond),
-		Facts:      []products.StoredFact{{Source: "http.title", ParserRef: capability.ParserRef, Value: "Lab"}},
+		Facts:      []capability.StoredFact{{Source: "http.title", ParserRef: output.ParserRef, Value: "Lab"}},
 	}
 }
 
@@ -230,7 +230,7 @@ func TestPluginObservationRejectsUnreviewedFacts(t *testing.T) {
 	id := f.host(ip)
 	o := f.reply(id, ip)
 	repo := NewIdentityRepository(f.db)
-	o.Facts = append(o.Facts, products.StoredFact{Source: "http.title", ParserRef: "wrong", Value: "unsafe"})
+	o.Facts = append(o.Facts, capability.StoredFact{Source: "http.title", ParserRef: "wrong", Value: "unsafe"})
 	changed, err := repo.WriteObservation(f.ctx, o)
 	require.ErrorIs(t, err, ErrInvalidIdentity)
 	assert.False(t, changed)
@@ -243,12 +243,12 @@ func TestPluginStructuredEvidenceSharedByPageAndClassifier(t *testing.T) {
 	id, other := f.host(ip), f.host("192.0.2.21")
 	reply := f.reply(id, ip)
 	reply.Source = "lab.device"
-	reply.Facts = []products.StoredFact{{Source: "lab.device.platform", ParserRef: "lab.decode.v1", Value: "Bridge"}}
+	reply.Facts = []capability.StoredFact{{Source: "lab.device.platform", ParserRef: "lab.decode.v1", Value: "Bridge"}}
 	f.storeReply(reply, true)
 	second := f.reply(id, ip)
 	second.Source = reply.Source
 	second.Target.Endpoint = netip.AddrPortFrom(reply.Target.Endpoint.Addr(), pluginTestPort+1)
-	second.Facts = []products.StoredFact{{Source: "lab.device.board", ParserRef: "lab.decode.v1", Value: "Board-2"}}
+	second.Facts = []capability.StoredFact{{Source: "lab.device.board", ParserRef: "lab.decode.v1", Value: "Board-2"}}
 	f.storeReply(second, true)
 	database := f.db
 	read := func(want int) {

@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/capability"
 )
 
 type writeFunc func(context.Context, Observation) (bool, error)
@@ -132,9 +132,9 @@ func TestEngineObservations(t *testing.T) {
 		assert.Equal(t, snapshots[i], o.Snapshot)
 		assert.Equal(t, target, o.Target)
 		assert.Equal(t, name, o.Source)
-		signals, err := products.SignalsFromFacts(o.Facts)
-		require.NoError(t, err)
-		assert.Equal(t, products.Signals{"http_title": {name}}, signals)
+		assert.Equal(t, []capability.StoredFact{{
+			Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: name,
+		}}, o.Facts)
 	}
 }
 

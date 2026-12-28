@@ -49,8 +49,8 @@ platform references, and records without rules do not participate in the hash.
 ## Reviewed enrichment capabilities
 
 The [Go registry](../capability/registry.go) lists reviewed sources independently of
-catalog definitions. Use `SupportedCapabilityIDs()` for the global list in
-the API and generated docs (#1606). For each ID, `LookupCapability(id)`
+catalog definitions. Use `capability.IDs()` for the global list in
+the API and generated docs (#1606). For each ID, `capability.Lookup(id)`
 returns the parser reference and optional output signal. Structured fields
 have no flat signal. Pass the facts from one reply to
 [structured.FromFacts](../structured/match.go) to preserve their association.
@@ -60,7 +60,7 @@ about observations on any host.
 For example, the existing [HTTP title parser](../enrichment/http_title.go)
 produces a title stored in `port_banners.http_title`. A trusted provider can
 project that observation as
-`StoredFact{Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: "Example"}`.
+`capability.StoredFact{Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: "Example"}`.
 Use `SignalsFromFacts` once and pass the resulting `http_title` values to both
 baseline and preview evaluation. An unknown source or mismatched parser
 rejects the snapshot. These labels check consistency only. Never accept a

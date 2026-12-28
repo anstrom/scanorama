@@ -4,30 +4,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anstrom/scanorama/internal/capability"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestReviewedCapabilities(t *testing.T) {
-	ids := SupportedCapabilityIDs()
-	require.Contains(t, ids, "http.title")
-	ids[0] = "unreviewed"
-	assert.NotContains(t, SupportedCapabilityIDs(), "unreviewed")
-
-	title, ok := LookupCapability("http.title")
-	require.True(t, ok)
-	assert.Equal(t, Capability{ParserRef: "enrichment.extractHTTPTitle", Signal: "http_title"}, title)
-	_, ok = LookupCapability("unreviewed")
-	assert.False(t, ok)
-}
 
 type stubFactProvider struct {
 	reads int
 }
 
-func (p *stubFactProvider) storedFacts() []StoredFact {
+func (p *stubFactProvider) storedFacts() []capability.StoredFact {
 	p.reads++
-	return []StoredFact{
+	return []capability.StoredFact{
 		{Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: "Other"},
 		{Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: "Example"},
 	}
@@ -49,7 +38,7 @@ func TestPreviewStoredFacts(t *testing.T) {
 }
 
 func TestRejectUnknownFactReferences(t *testing.T) {
-	for _, invalid := range []StoredFact{
+	for _, invalid := range []capability.StoredFact{
 		{Source: "unknown", ParserRef: "enrichment.extractHTTPTitle"},
 		{Source: "http.title", ParserRef: "unknown"},
 		{Source: "http.title"},
@@ -76,4 +65,13 @@ func TestRejectCapabilityChangesInPreview(t *testing.T) {
 			require.ErrorContains(t, err, strings.Split(field, ":")[0])
 		}
 	}
+}
+
+func TestStructuredFactsStayOutOfFlatSignals(t *testing.T) {
+	signals, err := SignalsFromFacts([]capability.StoredFact{
+		{Source: "lab.device.platform", ParserRef: "lab.decode.v1", Value: "x"},
+		{Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: "demo"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, Signals{"http_title": {"demo"}}, signals)
 }
