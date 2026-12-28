@@ -62,6 +62,7 @@ func benchmarkInventory(hosts int) *sampleInventory {
 					evidencerules.SignalMACVendor:   {"Vendor"},
 					evidencerules.SignalMDNSService: {"_http._tcp", "_ssh._tcp", "_printer._tcp"},
 				}),
+				observe("open", 8080, evidencerules.Signals{evidencerules.SignalPort: {"8080/tcp"}}),
 				observe("ssh", 22, evidencerules.Signals{evidencerules.SignalServiceBanner: {"SSH-2.0-OpenSSH_9.6p1"}}),
 				observe("web", 80, evidencerules.Signals{
 					evidencerules.SignalHTTPTitle: {fmt.Sprintf("Product %d", i%700)},

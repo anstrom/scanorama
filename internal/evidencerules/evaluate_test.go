@@ -31,6 +31,11 @@ func onPort(id string, port int, signals Signals) Observation {
 	return o
 }
 
+// openPort is an open TCP port that a scan found.
+func openPort(id string, port int) Observation {
+	return onPort(id, port, Signals{SignalPort: {PortSignal(port, "tcp")}})
+}
+
 func title(id string, port int, value string) Observation {
 	return onPort(id, port, Signals{SignalHTTPTitle: {value}})
 }
@@ -315,8 +320,9 @@ func TestInvalidObservationsAreRejected(t *testing.T) {
 		"no address":              {noAddress},
 		"transport":               {icmp},
 		"route without a port":    {stray},
-		"port as a signal":        {onPort("a", 80, Signals{SignalPort: {"9100/tcp"}})},
-		"own port as a signal":    {onPort("a", 80, Signals{SignalPort: {"80/tcp"}})},
+		"another port":            {onPort("a", 80, Signals{SignalPort: {"9100/tcp"}})},
+		"two ports":               {onPort("a", 80, Signals{SignalPort: {"80/tcp", "81/tcp"}})},
+		"port of a host":          {onHost("a", Signals{SignalPort: {"80/tcp"}})},
 	} {
 		t.Run(name, func(t *testing.T) {
 			result, err := catalog.Evaluate(observations)

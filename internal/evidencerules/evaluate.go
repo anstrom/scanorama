@@ -2,7 +2,6 @@ package evidencerules
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -119,7 +118,7 @@ func (c *Catalog) Evaluate(observations []Observation) (Result, error) {
 	return result, nil
 }
 
-// values lists the different values. The port comes from the subject.
+// values lists the different values.
 func (o *Observation) values() []observedValue {
 	var values []observedValue
 	subject := o.Subject.Key()
@@ -142,9 +141,6 @@ func (o *Observation) values() []observedValue {
 		for _, raw := range o.Signals[signal] {
 			add(signal, normalizedValue(signal, raw))
 		}
-	}
-	if subject.Port != 0 {
-		add(SignalPort, fmt.Sprintf("%d/%s", subject.Port, subject.Transport))
 	}
 	return values
 }

@@ -23,8 +23,8 @@ const (
 // at one time. Never merge the values of several ports or hosts into one: the
 // endpoint of a match comes from its observation.
 //
-// An observation of an endpoint also says that its port is open, so SignalPort
-// is never stated.
+// A value read from a port does not say that the port is open now. Only an
+// observation that found it open states SignalPort, as PortSignal gives it.
 //
 // The caller decides which stored evidence may still identify a host. An
 // observation passed to Evaluate counts.
@@ -56,11 +56,14 @@ func (o *Observation) validate() error {
 	count := 0
 	for signal, values := range o.Signals {
 		policy, known := signalPolicies[signal]
-		if !known || signal == SignalPort {
+		if !known {
 			return fmt.Errorf("signal %q cannot be observed", signal)
 		}
 		if policy.endpoint != (s.Port != 0) {
 			return fmt.Errorf("signal %q does not belong to this kind of observation", signal)
+		}
+		if signal == SignalPort && !slices.Equal(values, []string{PortSignal(s.Port, s.Transport)}) {
+			return errors.New("the port signal must be the port of the endpoint")
 		}
 		count += len(values)
 		long := slices.ContainsFunc(values, func(v string) bool { return len(v) > maxValueBytes })
@@ -71,6 +74,9 @@ func (o *Observation) validate() error {
 	}
 	return nil
 }
+
+// PortSignal is the value of SignalPort for a port, such as 9100/tcp.
+func PortSignal(port int, transport string) string { return fmt.Sprintf("%d/%s", port, transport) }
 
 // validateEndpoint accepts a host without a port, or a complete endpoint.
 func (o *Observation) validateEndpoint() error {

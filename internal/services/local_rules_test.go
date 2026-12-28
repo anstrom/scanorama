@@ -368,7 +368,8 @@ func TestPreviewReportsCandidates(t *testing.T) {
 	assert.Equal(t, "local-x", proposal.Target.After.Candidates[0].ID)
 
 	// Supporting evidence counts the same way.
-	host.Observations[0].Signals, host.Observations[0].Subject.Port = nil, 9100
+	host.Observations[0].Subject.Port = 9100
+	host.Observations[0].Signals = evidencerules.Signals{evidencerules.SignalPort: {"9100/tcp"}}
 	rule.YAML = strings.NewReplacer("service_banner", "port", "contains", "exact", "SampleOS", "9100/tcp").
 		Replace(rule.YAML)
 	proposal, err = setup.Preview(t.Context(), "user-1", setup.upsert(rule, sampleHost(6)))
