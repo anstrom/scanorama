@@ -2,6 +2,8 @@ package identity
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -187,6 +189,11 @@ func TestBundledRecognitionCoverage(t *testing.T) {
 			checkManualPort(t, c, p)
 			continue
 		}
+		// A contributed product comes with a text rule, which only suggests it.
+		if p.Source.Provider == "contribution" {
+			checkContribution(t, p.ID)
+			continue
+		}
 		if !slices.ContainsFunc(c.rules, func(rule recognitionRule) bool {
 			return slices.ContainsFunc(rule.Outputs, func(o recognitionOutput) bool { return o.Product == p.ID })
 		}) {
@@ -216,6 +223,33 @@ func TestBundledRecognitionCoverage(t *testing.T) {
 			}
 		})
 	}
+}
+
+// checkContribution requires an example that suggests the product and one that
+// does not. TestContributedProductsAreReachable evaluates them.
+func checkContribution(t *testing.T, id string) {
+	t.Helper()
+	paths, err := filepath.Glob("../evidencerules/fixtures/contributions/" + id + "-http-*.yaml")
+	require.NoError(t, err)
+	positives, counterexamples := 0, 0
+	for _, name := range paths {
+		data, err := os.ReadFile(name)
+		require.NoError(t, err)
+		var fixtures []struct {
+			Observations []map[string]any `yaml:"observations"`
+			Suggested    []string         `yaml:"suggested"`
+		}
+		require.NoError(t, yaml.Unmarshal(data, &fixtures))
+		for _, f := range fixtures {
+			if slices.Contains(f.Suggested, id) {
+				positives++
+			} else if len(f.Observations) > 0 {
+				counterexamples++
+			}
+		}
+	}
+	require.Positive(t, positives, "%s has no example that suggests it", id)
+	require.Positive(t, counterexamples, "%s has no counterexample", id)
 }
 
 // Check actual recognition references independently of manual picker membership.

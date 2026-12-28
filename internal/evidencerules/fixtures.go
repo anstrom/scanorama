@@ -1,7 +1,9 @@
 package evidencerules
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 //go:embed all:fixtures
@@ -87,4 +90,31 @@ func (f *fixture) matches(catalog *Catalog) bool {
 		}
 	}
 	return conflicting == f.Conflicting && slices.Equal(suggested, f.Suggested) && slices.Equal(platforms, f.Platforms)
+}
+
+// checkFixtures reports whether the catalog gives every fixture its outcome.
+func checkFixtures(catalog *Catalog, fixtures []fixture) bool {
+	return !slices.ContainsFunc(fixtures, func(f fixture) bool { return !f.matches(catalog) })
+}
+
+func contributionFixtureID(id, title string) string {
+	sum := sha256.Sum256([]byte(title))
+	return id + "-http-" + hex.EncodeToString(sum[:])
+}
+
+func contributionFixturePath(id, title string) string {
+	return "fixtures/contributions/" + contributionFixtureID(id, title) + ".yaml"
+}
+
+func contributionFixtures(product *productcatalog.Product, title string) []fixture {
+	base := contributionFixtureID(product.ID, title)
+	const port = 80
+	page := func(title string) []fixtureData {
+		return []fixtureData{{Port: port, Signals: Signals{SignalHTTPTitle: {title}}}}
+	}
+	return []fixture{
+		{Name: base + "-positive", Observations: page(title), Suggested: []string{product.ID}},
+		{Name: base + "-near-miss", Observations: page(title + " Setup"), Suggested: []string{}},
+		{Name: base + "-insufficient-evidence", Observations: []fixtureData{}, Suggested: []string{}},
+	}
 }
