@@ -9,6 +9,8 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -370,4 +372,38 @@ func TestHostRepository_MergeHosts_DBErrorRollsBack(t *testing.T) {
 	_, err := NewHostRepository(database).MergeHosts(context.Background(), targetID, sourceID)
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// The API shows the message of the error, so one that comes up while the two
+// hosts are read must not carry what the driver said. The cause stays available
+// for the log.
+func TestHostRepository_MergeHosts_ReadErrorsAreSanitized(t *testing.T) {
+	targetID, sourceID := uuid.New(), uuid.New()
+	columns := []string{"id", "status"}
+	deadlock := &pq.Error{Code: pqerror.TRDeadlockDetected, Message: "deadlock detected"}
+	for _, tc := range []struct {
+		name string
+		rows *sqlmock.Rows
+		raw  string
+	}{
+		{"a row that does not fit", sqlmock.NewRows(columns).AddRow(targetID, nil), "Scan error"},
+		{"an error between rows", sqlmock.NewRows(columns).AddRow(targetID, "up").AddRow(sourceID, "up").
+			RowError(1, deadlock), deadlock.Message},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			mock.ExpectBegin()
+			mock.ExpectQuery(`FROM hosts\s+WHERE id IN \(\$1, \$2\) ORDER BY id FOR UPDATE`).WillReturnRows(tc.rows)
+			mock.ExpectRollback()
+
+			_, err := NewHostRepository(database).MergeHosts(t.Context(), targetID, sourceID)
+			var dbErr *apierrors.DatabaseError
+			require.ErrorAs(t, err, &dbErr)
+			assert.Equal(t, apierrors.CodeDatabaseQuery, dbErr.Code)
+			assert.Equal(t, "Database operation failed: lock hosts for merge", dbErr.Message)
+			assert.NotContains(t, err.Error(), tc.raw)
+			assert.ErrorContains(t, dbErr.Cause, tc.raw)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
