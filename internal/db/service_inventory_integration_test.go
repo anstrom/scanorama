@@ -5,6 +5,7 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -57,8 +58,9 @@ func (f *serviceFixture) portScan(job, host uuid.UUID, port int, state, name, pr
 func (f *serviceFixture) banner(host uuid.UUID, port int, service, version, raw string) {
 	f.t.Helper()
 	_, err := f.db.ExecContext(context.Background(), `
-		INSERT INTO port_banners (host_id, port, protocol, service, version, raw_banner)
-		VALUES ($1, $2, 'tcp', $3, NULLIF($4, ''), $5)`, host, port, service, version, raw)
+		INSERT INTO port_banners (host_id, port, protocol, service, version, raw_banner, origin)
+		SELECT id, $2, 'tcp', $3, NULLIF($4, ''), $5, ROW(ip_address, mac_address, NOW())::evidence_origin
+		FROM hosts WHERE id = $1`, host, port, service, version, raw)
 	require.NoError(f.t, err)
 }
 
@@ -391,8 +393,9 @@ func TestServiceInventoryDB_BannerDerivation(t *testing.T) {
 	for _, c := range cases {
 		f.portScan(f.jobOld, host, c.port, "open", c.name, "", "")
 		_, err := database.ExecContext(ctx, `
-			INSERT INTO port_banners (host_id, port, protocol, service, version, service_guessed)
-			VALUES ($1, $2, 'tcp', $3, NULLIF($4, ''), $5)`,
+			INSERT INTO port_banners (host_id, port, protocol, service, version, service_guessed, origin)
+			SELECT id, $2, 'tcp', $3, NULLIF($4, ''), $5, ROW(ip_address, mac_address, NOW())::evidence_origin
+			FROM hosts WHERE id = $1`,
 			host, c.port, c.bannerService, c.bannerVersion, c.guessed)
 		require.NoError(t, err)
 	}
@@ -456,4 +459,49 @@ func TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "web", findGroup(t, groups, "http||").Category)
 	assert.Equal(t, "camera", findGroup(t, groups, "tied||").Category, "a tie is broken alphabetically")
+}
+
+// An open port keeps its place in the inventory. What it was before it closed does not.
+func TestServiceInventoryLeavesOutEndedBanners(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.19"
+	id := f.host(ip)
+	banners, inventory := NewBannerRepository(f.db), NewServiceInventoryRepository(f.db)
+	services := func() []string {
+		t.Helper()
+		groups, total, err := inventory.ListServices(f.ctx, &ServiceListFilters{}, 0, 10)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, total)
+		return []string{groups[0].Service, groups[0].Product, groups[0].Version}
+	}
+	hostBanner := func(service string) string {
+		t.Helper()
+		hosts, total, err := inventory.ListServiceHosts(f.ctx, &ServiceHostFilters{Service: service}, 0, 10)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, total)
+		return hosts[0].Banner
+	}
+	now := time.Now()
+	raw := "SSH-2.0-OpenSSH_9.6p1"
+	grab := func(at time.Time) {
+		t.Helper()
+		b := plainBanner(id, 22, "ssh")
+		b.RawBanner, b.Version, b.Read = &raw, strPtr("OpenSSH_9.6p1"), f.read(at)
+		requireHeld(t)(banners.UpsertPortBanner(f.ctx, ip, b))
+	}
+	f.listener(id, 22, "open", now.Add(-4*time.Hour))
+	grab(now.Add(-3 * time.Hour))
+	assert.Equal(t, []string{"ssh", "OpenSSH", "9.6p1"}, services())
+	assert.Equal(t, raw, hostBanner("ssh"))
+
+	f.listener(id, 22, "closed", now.Add(-2*time.Hour))
+	f.listener(id, 22, "open", now.Add(-time.Hour))
+	assert.Equal(t, []string{"unknown", "", ""}, services())
+	assert.Empty(t, hostBanner("unknown"))
+	stored, err := banners.ListPortBanners(f.ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, raw, *stored[0].RawBanner, "stays available for inspection")
+
+	grab(now.Add(-time.Minute))
+	assert.Equal(t, []string{"ssh", "OpenSSH", "9.6p1"}, services())
 }
