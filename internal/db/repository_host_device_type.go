@@ -49,7 +49,8 @@ const deviceTypeHostQuery = `
 		COALESCE(h.custom_name, ''),
 		COALESCE(sd.sys_descr, ''),
 		COALESCE(sd.sys_object_id, ''),
-		COALESCE(sd.sys_name, '')
+		COALESCE(sd.sys_name, ''),
+		COALESCE(address_period(h.ip_address), 0)
 	FROM hosts h
 	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id
 	WHERE h.id = ANY($1::uuid[])`
@@ -76,7 +77,8 @@ var deviceTypePortsQuery = `
 	       COALESCE(
 	           NULLIF(NULLIF(LOWER(BTRIM(cp.service)), 'unknown'), ''),
 	           CASE WHEN NOT COALESCE(pb.service_guessed, false) THEN NULLIF(BTRIM(pb.service), '') END,
-	           '')
+	           ''),
+	       host(hosts.ip_address), cp.observed_at
 	FROM current_ports cp
 	JOIN hosts ON hosts.id = cp.host_id
 	LEFT JOIN port_definitions pd
@@ -174,6 +176,7 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID) (map[u
 			&id, &sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
 			&osSource, &sig.Type, &sig.Source,
 			&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
+			&sig.Period,
 		); err != nil {
 			return nil, fmt.Errorf("scan device type signals: %w", err)
 		}
@@ -224,7 +227,9 @@ func readPortSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 		var id uuid.UUID
 		var p devicetype.Port
 		var state string
-		if err := rows.Scan(&id, &p.Number, &p.Protocol, &state, &p.Category, &p.Service); err != nil {
+		found := EvidenceEndpoint{Source: SourcePortScan}
+		if err := rows.Scan(&id, &p.Number, &p.Protocol, &state, &p.Category, &p.Service,
+			&found.Address, &found.ObservedAt); err != nil {
 			return fmt.Errorf("scan port row: %w", err)
 		}
 		sig := out[id]
@@ -233,6 +238,8 @@ func readPortSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 		}
 		if state == PortStateOpen {
 			sig.OpenPorts = append(sig.OpenPorts, p)
+			found.Transport, found.Port = p.Protocol, p.Number
+			sig.Listeners = append(sig.Listeners, Listener{EvidenceEndpoint: found, Category: p.Category})
 			continue
 		}
 		sig.ClosedPorts = append(sig.ClosedPorts, p) // the query returns only open and closed
