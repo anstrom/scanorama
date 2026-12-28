@@ -195,7 +195,8 @@ common name and requires a compatible device type. A match restricts model
 suggestions to that manufacturer. A conflict with another manufacturer's
 model leaves the choice open. Public certificate authorities and arbitrary
 issuer text do not establish hardware identity. Issuers are reported strings,
-not proof of origin.
+not proof of origin. An entry with `source: adapter_vendor` matches the vendor of
+the network adapter in the same way. None is bundled.
 
 When an issuer identifies a company, the catalog can list related brands.
 [Linkplay](https://www.linkplay.com/aboutus) suggests WiiM on media devices
@@ -351,16 +352,16 @@ A few results of the current rules are known problems. The agreed rules below
 replace them:
 
 - A claim from another source disputes an operator's scoped choice or pinned OS
-  instead of losing to it (#2157, #2158).
+  instead of losing to it (#2157, #2162).
 - The OS columns and the scoped inventory can disagree. A later detection or a
   merge can change the scoped OS while the pinned OS stays, and an OS outside
   the catalog never reaches the scoped inventory (#2157).
 - A device product hides an accepted OS or software product that has the same ID,
   for example Plex or DSM (#2162).
 - A scoped choice leaves the host summary after 30 days. The same model saved
-  as the device product stays (#2158).
+  as the device product stays (#2162).
 - A cleared scoped choice returns as a candidate, and a model hint can't be
-  rejected (#2158).
+  rejected (#2162).
 - After a merge, the scoped inventory lists only the newest of two different
   hardware choices, as disputed. If both hosts have a device product, the one
   of the removed host is lost. If both have a certificate or banner at one port,
@@ -389,12 +390,13 @@ and platform hints use.
 
 ### Agreed rules for operator decisions
 
-**Not implemented yet.** #2157, #2158 and #2160 implement these rules and #2162
-publishes them. The [examples](../test/fixtures/identity) show them as JSON:
-`rules.json` lists the examples each rule needs, `decisions.json` gives the
-events on a host and the answer that follows, and `requests.json` gives requests
-with their status and response body. Go tests can load them with
-`identityfixture.Load`.
+**Not published yet.** The server stores decisions and works out answers by these
+rules, but no request uses them before #2162. OS choices and detections (#2157) and
+the decisions of a host that is merged into another (#2160) take no part yet. The
+[examples](../test/fixtures/identity) show them as JSON: `rules.json` lists the
+examples each rule needs, `decisions.json` gives the events on a host and the
+answer that follows, and `requests.json` gives requests with their status and
+response body. Go tests can load them with `identityfixture.Load`.
 
 Every host response gets an `identity` object with one answer for `hardware`, one
 for `os` and a list for `software`. A software entry stands for one product on
@@ -440,10 +442,12 @@ floating-address flag, whichever host record survives. The period of the other
 address ends. The examples name a period where times alone can't tell it.
 
 Only the newest report of each source on each endpoint counts, also if it maps to
-no product, and for software the newest one of each product there. A report stops
+no product, and for software the newest one of each product there. Each service
+that a host advertises over mDNS has a newest report of its own. A report stops
 counting when its port closes or it is 30 days old. A later report from the port
-counts again. A hint about software says nothing about its version, edition or
-build, and neither does a private rule.
+counts again. A report about a virtual host does not show that the port is open. A
+hint about software says nothing about its version, edition or build, and neither
+does a private rule.
 
 **Precedence.** These steps give the answer about one subject:
 
@@ -466,11 +470,17 @@ rule is never assessed.
 
 A bare adapter vendor never suggests hardware. A reviewed hint can map a vendor to
 one catalog product, which is then a hint like any other. Such a hint doesn't
-count for a floating address, a vacated address or a virtual machine.
+count for a floating address, a vacated address or a virtual machine. Its time is
+the last answer of the host in the current period of its address. The answer that
+begins a period doesn't count, so the hint of a new host appears with its next one.
+
+Host names suggest no hardware yet, because nothing tells in which period they were
+collected (#2156). Names in a certificate that DNS confirmed do.
 
 A private rule only suggests. Its match never renews the evidence of a catalog
-product, while a public hint does. Responses give its source as `private` and
-never name the rule.
+product, while a public hint does. The brand behind a certificate's company is a
+hint too, but only if nothing else that counts tells about the hardware, and it
+renews nothing. Responses give its source as `private` and never name the rule.
 
 **Time.** An operator's choice stays accepted, however old it is. Its evidence
 is the newest of the decision itself and any report of the same product that
