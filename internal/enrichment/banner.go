@@ -654,7 +654,7 @@ func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port
 	}
 
 	// Extract TLS info from the first available TLS log (initial HTTPS request).
-	tlsLog := findTLSLog(httpResults)
+	tlsLog := findTLSLog(ownResponses(httpResults, t.IP, port))
 	if tlsLog != nil && tlsLog.HandshakeLog != nil {
 		g.storeZGrabCert(ctx, t, port, tlsLog)
 	}
@@ -803,6 +803,38 @@ func firstResponse(results *zgrabhttp.Results) *zgrabhttp_lib.Response {
 	return results.Response
 }
 
+// ownResponses leaves out everything from the first response of another address or
+// port on. A redirect can lead there, but what that endpoint sends says nothing
+// about the scanned one. The first response always belongs to the scanned port.
+func ownResponses(results *zgrabhttp.Results, ip string, port int) *zgrabhttp.Results {
+	chain := results.RedirectResponseChain
+	for i, resp := range chain {
+		if i > 0 && !sentBy(resp, ip, port) {
+			return &zgrabhttp.Results{Response: chain[i-1], RedirectResponseChain: chain[:i]}
+		}
+	}
+	if len(chain) > 0 && !sentBy(results.Response, ip, port) {
+		return &zgrabhttp.Results{Response: chain[len(chain)-1], RedirectResponseChain: chain}
+	}
+	return results
+}
+
+// sentBy reports whether a response answers a request to the given endpoint.
+func sentBy(resp *zgrabhttp_lib.Response, ip string, port int) bool {
+	if resp == nil || resp.Request == nil || resp.Request.URL == nil {
+		return false
+	}
+	u := resp.Request.URL
+	uPort := u.Port()
+	if uPort == "" {
+		uPort = strconv.Itoa(defaultHTTPPort)
+		if strings.EqualFold(u.Scheme, schemeHTTPS) {
+			uPort = strconv.Itoa(defaultHTTPSPort)
+		}
+	}
+	return uPort == strconv.Itoa(port) && net.ParseIP(ip).Equal(net.ParseIP(u.Hostname()))
+}
+
 // redirectTarget returns the URL a redirect chain ended at. That is the URL of
 // the final request, unless the response is itself a redirect that wasn't
 // followed (see keepLastRedirectResponse): then it is where its Location
@@ -919,8 +951,10 @@ func (g *BannerGrabber) storeHTTPBanner(ctx context.Context, t BannerTarget, ban
 }
 
 // zgrabHTTPBanner extracts HTTP response fields from a zgrab2 HTTP result, which
-// must have a response.
+// must have a response. They are those of the last response of the scanned port
+// itself: a redirect within it is followed, one to elsewhere is only recorded.
 func zgrabHTTPBanner(t BannerTarget, port int, results *zgrabhttp.Results) *db.PortBanner {
+	results = ownResponses(results, t.IP, port)
 	resp := results.Response
 
 	banner := &db.PortBanner{
@@ -936,7 +970,7 @@ func zgrabHTTPBanner(t BannerTarget, port int, results *zgrabhttp.Results) *db.P
 		banner.HTTPStatusCode = &sc
 	}
 
-	// Final URL after redirects.
+	// Where the scanned port's redirects led.
 	if len(results.RedirectResponseChain) > 0 && resp.Request != nil && resp.Request.URL != nil {
 		u := redirectTarget(resp)
 		banner.HTTPRedirect = &u
