@@ -8,7 +8,7 @@ export function deviceEvidence(host: Partial<HostResponse>) {
   if (!model || /^(unknown|n\/a|none)$/i.test(model)) return;
   const key = (value?: string) => value?.trim().toLowerCase().replace(/\.$/, "");
   const labels = [
-    host.hostname, host.display_name, host.custom_name, host.device_name, host.ip_address, host.vendor,
+    host.hostname, host.display_name, host.custom_name, host.ip_address, host.vendor,
     ...(host.name_candidates?.map((candidate) => candidate.name) ?? []),
   ];
   if (labels.some((label) => key(label) === key(model))) return;

@@ -52,9 +52,6 @@ export type DeviceType = NonNullable<
   components["schemas"]["handlers.HostResponse"]["device_type"]
 >;
 
-/** Where a host's device type came from. */
-export type DeviceTypeSource = "inferred" | "confirmed" | "manual";
-
 interface DeviceTypeMeta {
   label: string;
   icon: LucideIcon;
@@ -115,41 +112,4 @@ export function deviceTypeProvenance(
       : "Detected automatically";
   }
   return "Not classified yet";
-}
-
-interface TypedHost {
-  device_type?: string | null;
-  device_type_source?: string | null;
-}
-
-/**
- * Picks one device type for a device from its attached hosts: a manual type
- * wins, then a confirmed one, then the most common classified type (ties go to the earlier host),
- * else unknown.
- */
-export function deviceTypeForHosts(hosts: TypedHost[]): {
-  type: DeviceType;
-  source: DeviceTypeSource | null;
-} {
-  for (const source of ["manual", "confirmed"] as const) {
-    const host = hosts.find(
-      (h) => h.device_type_source === source && isDeviceType(h.device_type),
-    );
-    if (host) return { type: toDeviceType(host.device_type), source };
-  }
-
-  const counts = new Map<DeviceType, number>();
-  for (const h of hosts) {
-    const t = toDeviceType(h.device_type);
-    if (t !== "unknown") counts.set(t, (counts.get(t) ?? 0) + 1);
-  }
-  let best: DeviceType = "unknown";
-  let bestCount = 0;
-  for (const [t, n] of counts) {
-    if (n > bestCount) {
-      best = t;
-      bestCount = n;
-    }
-  }
-  return { type: best, source: best === "unknown" ? null : "inferred" };
 }

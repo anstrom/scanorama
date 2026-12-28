@@ -120,10 +120,6 @@ vi.mock("../api/hooks/use-host-dhcp-identity", () => ({
   useDismissHostDuplicate: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
-vi.mock("../api/hooks/use-devices", () => ({
-  useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
-}));
-
 vi.mock("../api/hooks/use-tags", () => ({
   useTags: vi.fn(() => ({ data: [] })),
   useUpdateHostTags: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -184,8 +180,6 @@ function mockOSFamilies(families: { family: string; count: number }[] | undefine
   } as unknown as ReturnType<typeof useStatsSummary>);
 }
 
-import { useDetachHost } from "../api/hooks/use-devices";
-const mockUseDetachHost = vi.mocked(useDetachHost);
 
 const mockUseHosts = vi.mocked(useHosts);
 const mockUseSearch = vi.mocked(useSearch);
@@ -361,10 +355,6 @@ async function setupDefaultMocks() {
   } as unknown as ReturnType<typeof useUpdateHostTags>);
   mockUseDeleteHost.mockReturnValue(makeDeleteMutationResult());
   mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult());
-  mockUseDetachHost.mockReturnValue({
-    mutateAsync: vi.fn().mockResolvedValue(undefined),
-    isPending: false,
-  } as unknown as ReturnType<typeof useDetachHost>);
 
   const { useHostNetworks } = await import("../api/hooks/use-host-networks");
   vi.mocked(useHostNetworks).mockReturnValue({
@@ -935,15 +925,12 @@ describe("HostsPage URL state", () => {
               notes: "rack 4",
               exclude_scheduled_scans: true,
               tags: ["prod"],
-              device_id: "dev-1",
-              device_name: "Router",
             },
           }),
         );
         const panel = await openPanel();
         expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
         expect(within(panel).queryByRole("button", { name: /delete host/i })).not.toBeInTheDocument();
-        expect(within(panel).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
         expect(within(panel).queryByRole("button", { name: /add to group/i })).not.toBeInTheDocument();
         expect(within(panel).queryByRole("combobox", { name: "Device type" })).not.toBeInTheDocument();
         expect(within(panel).queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
