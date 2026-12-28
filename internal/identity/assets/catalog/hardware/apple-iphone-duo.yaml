@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-duo
+name: iPhone Duo
+vendor: Apple
+aliases: [Apple iPhone Duo]
+model: "Duo"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-11-pro
+name: iPhone 11 Pro
+vendor: Apple
+aliases: [Apple iPhone 11 Pro]
+model: "11 Pro"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

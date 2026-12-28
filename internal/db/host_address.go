@@ -4,10 +4,7 @@ import "database/sql"
 
 // enrichment_host locks and returns the host only if it still holds the
 // probed address without a pending MAC conflict (migration 086).
-const (
-	probeHostCondition = "id = (SELECT enrichment_host($1, $2))"
-	checkProbeHost     = "SELECT 1 FROM enrichment_host($1, $2)"
-)
+const checkProbeHost = "SELECT 1 FROM enrichment_host($1, $2)"
 
 // withHeldHost supplies the host ID to INSERT ... SELECT ... FROM held.
 func withHeldHost(id, ip string) string {

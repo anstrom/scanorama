@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-17-pro-max
+name: iPhone 17 Pro Max
+vendor: Apple
+aliases: [Apple iPhone 17 Pro Max]
+model: "17 Pro Max"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

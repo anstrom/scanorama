@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-18-pro
+name: iPhone 18 Pro
+vendor: Apple
+aliases: [Apple iPhone 18 Pro]
+model: "18 Pro"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

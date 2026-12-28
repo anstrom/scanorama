@@ -27,7 +27,8 @@ type deviceRule struct {
 		Label   string `yaml:"label"`
 		Product string `yaml:"product"`
 	} `yaml:"model_hints"`
-	StructuredHints []structuredHint `yaml:"structured_hints"`
+	Identifiers     *identifierConfig `yaml:"identifiers"`
+	StructuredHints []structuredHint  `yaml:"structured_hints"`
 	BrandHints      []struct {
 		Product    string `yaml:"product"`
 		DeviceType string `yaml:"device_type"`
@@ -43,6 +44,7 @@ type brandHint struct {
 // DeviceRecognition binds name and structured hints to hardware IDs. The device ID is
 // retained for the existing confirmation API, which stores a brand and model.
 type DeviceRecognition struct {
+	families   []identifierFamily
 	structured []structuredModelRule
 	readFile   func(string) ([]byte, error)
 	models     map[string][]ModelMatch
@@ -54,7 +56,7 @@ type DeviceRecognition struct {
 }
 
 // Hardware is the descriptive data returned after resolving a hint.
-type Hardware struct{ ID, Vendor, Model string }
+type Hardware struct{ ID, Vendor, Model, Parent string }
 
 var defaultDeviceRules = sync.OnceValues(func() (*DeviceRecognition, error) {
 	return LoadDeviceRecognition(deviceHintYAML)
@@ -90,7 +92,7 @@ func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*Dev
 	for _, rule := range config.Devices {
 		if !recognitionID.MatchString(rule.DeviceID) || r.vendors[rule.DeviceID] != "" ||
 			strings.TrimSpace(rule.Brand) == "" ||
-			len(rule.ModelHints)+len(rule.BrandHints)+len(rule.StructuredHints) == 0 {
+			len(rule.ModelHints)+len(rule.BrandHints)+len(rule.StructuredHints) == 0 && rule.Identifiers == nil {
 			return nil, fmt.Errorf("invalid, empty or duplicate device rule %q", rule.DeviceID)
 		}
 		if err := r.addRule(rule); err != nil {
@@ -113,6 +115,11 @@ func (r *DeviceRecognition) addRule(rule deviceRule) error {
 		}
 		r.choices[id] = append(r.choices[id], hint.Label)
 		r.indexModel(match, rule.Brand)
+	}
+	if rule.Identifiers != nil {
+		if err := r.addIdentifiers(id, rule.Identifiers); err != nil {
+			return err
+		}
 	}
 	for i := range rule.StructuredHints {
 		hint := &rule.StructuredHints[i]
@@ -140,13 +147,17 @@ func (r *DeviceRecognition) addRule(rule deviceRule) error {
 }
 
 func (r *DeviceRecognition) bind(m ModelMatch, id string) error {
-	if !recognitionID.MatchString(id) {
-		return fmt.Errorf("invalid hardware ID %q", id)
-	}
 	if prior := r.targets[m]; prior != "" && (prior != id || m.Model != "") {
 		return fmt.Errorf("conflicting target %q", id)
 	}
 	r.targets[m] = id
+	return r.registerHardware(id)
+}
+
+func (r *DeviceRecognition) registerHardware(id string) error {
+	if !recognitionID.MatchString(id) {
+		return fmt.Errorf("invalid hardware ID %q", id)
+	}
 	if r.lookup[id] == nil {
 		r.lookup[id] = sync.OnceValues(func() (Hardware, error) {
 			raw, err := r.readFile("assets/catalog/hardware/" + id + ".yaml")
@@ -160,7 +171,7 @@ func (r *DeviceRecognition) bind(m ModelMatch, id string) error {
 			if p.Kind != productcatalog.Hardware || p.ID != id {
 				return Hardware{}, fmt.Errorf("wrong hardware target %q", id)
 			}
-			return Hardware{ID: id, Vendor: p.Vendor, Model: p.Model}, nil
+			return Hardware{ID: id, Vendor: p.Vendor, Model: p.Model, Parent: p.Relations.Parent}, nil
 		})
 	}
 	return nil

@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-15-pro-max
+name: iPhone 15 Pro Max
+vendor: Apple
+aliases: [Apple iPhone 15 Pro Max]
+model: "15 Pro Max"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

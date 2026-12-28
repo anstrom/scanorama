@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-16e
+name: iPhone 16e
+vendor: Apple
+aliases: [Apple iPhone 16e]
+model: "16e"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

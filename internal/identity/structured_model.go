@@ -69,6 +69,18 @@ func (r *DeviceRecognition) StructuredModel(replies []structured.Reply) (ModelMa
 	var result ModelMatch
 	var source string
 	for _, reply := range replies {
+		for _, family := range r.families {
+			match, ok := family.match(reply)
+			if !ok {
+				continue
+			}
+			if source != "" && result != match {
+				return ModelMatch{}, "", false
+			}
+			if source == "" || reply.Source < source {
+				result, source = match, reply.Source
+			}
+		}
 		for _, rule := range r.structured {
 			if !rule.match.Matches(reply) {
 				continue

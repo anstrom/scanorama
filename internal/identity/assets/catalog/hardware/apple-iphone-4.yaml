@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-4
+name: iPhone 4
+vendor: Apple
+aliases: [Apple iPhone 4]
+model: "4"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

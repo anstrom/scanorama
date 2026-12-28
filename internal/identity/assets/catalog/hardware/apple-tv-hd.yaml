@@ -1,0 +1,9 @@
+kind: hardware
+id: apple-tv-hd
+name: Apple TV HD
+vendor: Apple
+model: "HD"
+relations:
+  parent: apple-tv
+source:
+  provider: scanorama

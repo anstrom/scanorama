@@ -1,0 +1,6 @@
+kind: hardware
+id: apple-tv
+name: Apple TV
+vendor: Apple
+source:
+  provider: scanorama

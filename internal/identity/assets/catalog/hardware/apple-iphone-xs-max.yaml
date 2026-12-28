@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-xs-max
+name: iPhone XS Max
+vendor: Apple
+aliases: [Apple iPhone XS Max]
+model: "XS Max"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

@@ -51,9 +51,6 @@ var gitlabVersion = regexp.MustCompile(`^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\.(?:0|
 // eligibility must increment MappingRevision in Evaluate.
 func (r *Result) resolve(in Input) string {
 	switch in.Product {
-	case "apple-iphone-6", "apple-iphone-13", "apple-iphone-15":
-		r.ProviderProduct, r.Milestone = iphone, device
-		r.Cycle = strings.TrimPrefix(in.Product, "apple-iphone-")
 	case gitlab:
 		r.ProviderProduct, r.Milestone = gitlab, maintenance
 		switch strings.ToLower(in.PackageSource) {
@@ -75,7 +72,11 @@ func (r *Result) resolve(in Input) string {
 		}
 		r.Cycle = match[1]
 	default:
-		return "unmapped-product"
+		mapping, ok := hardware[in.Product]
+		if !ok {
+			return "unmapped-product"
+		}
+		r.ProviderProduct, r.Milestone, r.Cycle = mapping.product, device, mapping.cycle
 	}
 	return ""
 }
@@ -88,7 +89,7 @@ func Evaluate(s Snapshot, in Input, now time.Time, maxAge time.Duration) Result 
 	}
 	r := Result{
 		Product: in.Product, Provider: "endoflife.date", SnapshotID: s.ID, FetchedAt: s.FetchedAt,
-		MappingRevision: "1", CheckedAt: now.UTC(), EvalDate: now.UTC().Format(time.DateOnly),
+		MappingRevision: "2", CheckedAt: now.UTC(), EvalDate: now.UTC().Format(time.DateOnly),
 		Status: Unknown, Stale: s.FetchedAt.IsZero() || !now.Before(s.FetchedAt.Add(maxAge)),
 	}
 	r.Reason = r.resolve(in)

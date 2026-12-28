@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-se-1
+name: iPhone SE (1st generation)
+vendor: Apple
+aliases: [Apple iPhone SE (1st generation)]
+model: "SE (1st generation)"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

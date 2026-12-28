@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-12
+name: iPhone 12
+vendor: Apple
+aliases: [Apple iPhone 12]
+model: "12"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

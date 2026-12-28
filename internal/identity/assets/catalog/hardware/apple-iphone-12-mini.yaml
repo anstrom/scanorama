@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-12-mini
+name: iPhone 12 mini
+vendor: Apple
+aliases: [Apple iPhone 12 mini]
+model: "12 mini"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

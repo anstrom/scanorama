@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 func newHostProductAPI(t *testing.T) *identityAPI {
@@ -330,4 +333,46 @@ func TestHostProductInferredModelRespectsOperatorAnswer(t *testing.T) {
 	assertSummary(t, inferred)
 	assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path, nil), "device_suggestions_disabled")
 	assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
+}
+
+func TestHostProductMDNSIdentifiers(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.45"
+	id := a.addHost(t, ip)
+	path := "/hosts/" + id.String()
+	devices := db.NewDeviceRepository(a.database)
+	observe := func(model string) {
+		t.Helper()
+		snap, err := devices.MDNSSnapshot(t.Context())
+		require.NoError(t, err)
+		ok, err := devices.UpdateMDNSInfo(t.Context(), id, db.IPAddr{IP: net.ParseIP(ip)}, db.MDNSInfo{
+			Name: "Lounge.local", Model: model, Snapshot: snap,
+		})
+		require.NoError(t, err)
+		require.True(t, ok)
+	}
+	for _, tc := range []struct{ code, family, name, model, target string }{
+		{"AppleTV14,1", "apple-tv", "Apple TV", "4K (3rd generation)", "apple-tv-4k-3"},
+		{"AppleTV99,1", "apple-tv", "Apple TV", "", "apple-tv"},
+		{"iPhone15,4", "apple-iphone", "Apple iPhone", "15", "apple-iphone-15"},
+	} {
+		observe(tc.code)
+		row := map[string]any{"kind": "device", "name": tc.name, "manufacturer": "Apple", "product_id": tc.family,
+			"hardware_product_id": tc.target, "detection_source": "mdns.device"}
+		if tc.model != "" {
+			row["model"] = tc.model
+		}
+		require.Equal(t, []any{row}, a.listedHostProducts(t)[id.String()])
+		require.Equal(t, []any{row}, a.requestProductJSON(t, http.MethodGet, path, nil)["products"])
+		assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
+	}
+	a.requestProductJSON(t, http.MethodPut, path+"/product", map[string]string{
+		"status": "confirmed", "product_id": "apple-tv", "model": "HD",
+	})
+	observe("AppleTV14,1")
+	require.Equal(t, []any{map[string]any{
+		"kind": "device", "name": "Apple TV", "manufacturer": "Apple", "product_id": "apple-tv", "model": "HD",
+	}}, a.listedHostProducts(t)[id.String()])
+	a.requestProductJSON(t, http.MethodPut, path+"/product", map[string]string{"status": "none"})
+	assert.Empty(t, a.listedHostProducts(t)[id.String()])
 }

@@ -119,8 +119,14 @@ func TestPluginImportAndLocalPolicy(t *testing.T) {
 		`SELECT id FROM hosts WHERE ip_address = '127.0.0.1'`).Scan(&id))
 	current, err := db.NewIdentityRepository(database).CurrentPluginObservations(ctx, []uuid.UUID{id})
 	require.NoError(t, err)
-	require.Len(t, current[id], 1)
-	assert.Equal(t, networkID, current[id][0].NetworkID)
+	// Loopback may also return the test machine's own mDNS model.
+	var networks []uuid.UUID
+	for _, obs := range current[id] {
+		if obs.Source == "lab.device" {
+			networks = append(networks, obs.NetworkID)
+		}
+	}
+	require.Equal(t, []uuid.UUID{networkID}, networks)
 	h, err := db.NewHostRepository(database).GetHost(ctx, id)
 	require.NoError(t, err)
 	require.Positive(t, h.KnowledgeScore)
@@ -235,7 +241,7 @@ func verifyStoredModel(t *testing.T, database *db.DB, id uuid.UUID) {
 	page, err := db.NewIdentityRepository(database).HostProducts(t.Context(), []uuid.UUID{id})
 	require.NoError(t, err)
 	replies := page[id].Structured
-	require.Len(t, replies, 1)
+	require.NotEmpty(t, replies)
 	rules, err := identity.LoadDeviceRecognition([]byte(`
 version: 1
 devices:

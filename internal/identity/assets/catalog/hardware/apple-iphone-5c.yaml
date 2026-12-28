@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-5c
+name: iPhone 5c
+vendor: Apple
+aliases: [Apple iPhone 5c]
+model: "5c"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

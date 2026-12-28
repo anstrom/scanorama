@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-5s
+name: iPhone 5s
+vendor: Apple
+aliases: [Apple iPhone 5s]
+model: "5s"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

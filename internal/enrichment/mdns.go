@@ -30,6 +30,9 @@ const (
 // MDNSWriter persists mDNS names and DNS-SD metadata for hosts.
 // *db.DeviceRepository satisfies this interface.
 type MDNSWriter interface {
+	// MDNSSnapshot pins address ownership before starting a batch of lookups.
+	MDNSSnapshot(context.Context) (string, error)
+
 	// UpdateMDNSInfo saves what ip answered for the host. It returns false, and
 	// writes nothing, when the host has left ip or a MAC conflict holds it.
 	UpdateMDNSInfo(ctx context.Context, hostID uuid.UUID, ip db.IPAddr, info db.MDNSInfo) (bool, error)
@@ -310,6 +313,12 @@ func (e *MDNSEnricher) EnrichHosts(
 		return nil
 	}
 
+	snapshot, err := writer.MDNSSnapshot(ctx)
+	if err != nil || snapshot == "" {
+		e.logger.Warn("mdns: ownership unavailable", "error", err)
+		return nil
+	}
+
 	sem := make(chan struct{}, mdnsConcurrency)
 	var (
 		wg      sync.WaitGroup
@@ -345,6 +354,7 @@ func (e *MDNSEnricher) EnrichHosts(
 			if info == (db.MDNSInfo{}) {
 				return
 			}
+			info.Snapshot = snapshot
 			saved, err := writer.UpdateMDNSInfo(ctx, host.ID, host.IPAddress, info)
 			if err != nil {
 				e.logger.Warn("mdns: failed to persist host info",

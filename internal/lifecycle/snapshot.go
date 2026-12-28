@@ -105,8 +105,13 @@ func (s Snapshot) validate() error {
 			haveGitLab = true
 		}
 	}
-	if !haveGitLab || !seen["iphone/6"] || !seen["iphone/13"] || !seen["iphone/15"] {
+	if !haveGitLab {
 		return errors.New("incomplete lifecycle snapshot")
+	}
+	for _, mapping := range hardware {
+		if !seen[mapping.product+"/"+mapping.cycle] {
+			return errors.New("incomplete lifecycle snapshot")
+		}
 	}
 	return nil
 }

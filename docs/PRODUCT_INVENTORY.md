@@ -94,6 +94,27 @@ The **U6-LR** model suggestion requires platform `UFP-UAP-B`, chipset
 `MT7622_SOC` and board `a620` together. An unknown board leaves the model
 unresolved. Look for **Detected from ubiquiti.discovery** in **Products**.
 
+## Apple TV and iPhone identifiers
+
+A fresh mDNS model such as `AppleTV14,1` suggests **Apple TV 4K (3rd generation)**.
+Two codes can describe the same model. For example, `AppleTV3,1` and
+`AppleTV3,2` both suggest the third-generation Apple TV. A well-formed
+unlisted code such as `iPhone99,1` suggests **Apple iPhone** with no model.
+A hostname, AirPlay service or OS guess alone cannot establish the generation.
+Older cached model text needs a new mDNS reply before it can supply a code.
+
+Software can imitate an AirPlay receiver. A conflicting adapter vendor blocks
+the suggestion. With a missing vendor or an emulator on Apple hardware, check
+the suggestion before confirming. Use **Add product** if no suggestion appears.
+A saved model or declined suggestion takes precedence.
+
+To add a model, create a [hardware entry](../internal/identity/assets/catalog/hardware)
+under its family and add the exact codes to the family's `identifiers.models`
+in [device hints](../internal/identity/assets/device_hints.yaml). The pattern
+matches the entire field. Setting `vendor_aliases` restricts known vendors to
+the catalog vendor and those aliases. Lifecycle support requires its own
+[verified mapping](../internal/lifecycle/hardware.yaml).
+
 ## Choose a device model
 
 Select **Choose model** beside a suggested brand or confirmed device. For

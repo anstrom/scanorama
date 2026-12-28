@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-13-mini
+name: iPhone 13 mini
+vendor: Apple
+aliases: [Apple iPhone 13 mini]
+model: "13 mini"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

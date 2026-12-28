@@ -1,0 +1,66 @@
+//go:build integration
+
+package db
+
+import (
+	"net"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/structured"
+)
+
+func TestMDNSModelObservation(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.36"
+	id := f.host(ip)
+	addr := IPAddr{IP: net.ParseIP(ip)}
+	devices := NewDeviceRepository(f.db)
+	inventory := NewIdentityRepository(f.db)
+	snapshot, err := devices.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	write := func(info MDNSInfo, expected bool) {
+		t.Helper()
+		info.Snapshot = snapshot
+		saved, writeErr := devices.UpdateMDNSInfo(f.ctx, id, addr, info)
+		require.NoError(t, writeErr)
+		require.Equal(t, expected, saved)
+	}
+	read := func() []structured.Reply {
+		t.Helper()
+		page, readErr := inventory.HostProducts(f.ctx, []uuid.UUID{id})
+		require.NoError(t, readErr)
+		return page[id].Structured
+	}
+
+	// A name update must never promote the old display cache to new evidence.
+	f.exec(`UPDATE hosts SET mdns_model='AppleTV5,3' WHERE id=$1`, id)
+	write(MDNSInfo{Name: "screen.local"}, true)
+	require.Empty(t, read())
+	write(MDNSInfo{Model: "AppleTV6,2"}, true)
+	expected := structured.Reply{Source: "mdns.device", Fields: map[string]string{"model": "AppleTV6,2"}}
+	require.Equal(t, []structured.Reply{expected}, read())
+	current := f.currentReplies(id)[id]
+	require.Len(t, current, 1)
+	assert.Zero(t, current[0].Target.Endpoint.Port())
+	write(MDNSInfo{OSXVersion: "23"}, true)
+	require.Equal(t, current, f.currentReplies(id)[id])
+	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days' WHERE host_id=$1`, id)
+	write(MDNSInfo{Name: "renamed.local"}, true)
+	require.Empty(t, read())
+	assert.Equal(t, 1, f.count(countCollectedSQL, id))
+
+	write(MDNSInfo{Model: "iPhone15,4"}, true)
+	require.Len(t, read(), 1)
+	assert.Equal(t, "iPhone15,4", read()[0].Fields["model"])
+	write(MDNSInfo{Model: "AppleTV6,2"}, true)
+	require.Equal(t, []structured.Reply{expected}, read())
+	f.exec(`UPDATE hosts SET ip_address='192.0.2.37' WHERE id=$1`, id)
+	f.exec(`UPDATE hosts SET ip_address=$2 WHERE id=$1`, id, ip)
+	write(MDNSInfo{Model: "AppleTV6,2"}, false)
+	assert.Empty(t, read())
+	assert.Equal(t, 3, f.count(countCollectedSQL, id))
+}

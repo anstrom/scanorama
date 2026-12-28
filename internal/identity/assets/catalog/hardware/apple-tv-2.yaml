@@ -1,0 +1,9 @@
+kind: hardware
+id: apple-tv-2
+name: Apple TV (2nd generation)
+vendor: Apple
+model: "(2nd generation)"
+relations:
+  parent: apple-tv
+source:
+  provider: scanorama

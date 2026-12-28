@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-se-2
+name: iPhone SE (2nd generation)
+vendor: Apple
+aliases: [Apple iPhone SE (2nd generation)]
+model: "SE (2nd generation)"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

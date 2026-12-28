@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-14-pro
+name: iPhone 14 Pro
+vendor: Apple
+aliases: [Apple iPhone 14 Pro]
+model: "14 Pro"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

@@ -343,10 +343,15 @@ func TestMDNSEnricher_Enrich_ContextDeadlineRespected(t *testing.T) {
 }
 
 type fakeMDNSWriter struct {
-	mu      sync.Mutex
-	written map[uuid.UUID]db.MDNSInfo
-	moved   bool // the host no longer holds the address
-	err     error
+	snapshotErr error
+	mu          sync.Mutex
+	written     map[uuid.UUID]db.MDNSInfo
+	moved       bool // the host no longer holds the address
+	err         error
+}
+
+func (w *fakeMDNSWriter) MDNSSnapshot(context.Context) (string, error) {
+	return "before", w.snapshotErr
 }
 
 func (w *fakeMDNSWriter) UpdateMDNSInfo(
@@ -382,6 +387,10 @@ func TestMDNSEnricher_EnrichHosts_PersistsResolvedName(t *testing.T) {
 	updated := e.EnrichHosts(context.Background(), hosts, writer)
 	assert.Equal(t, []uuid.UUID{hostID}, updated)
 	assert.Equal(t, "printer.local", writer.written[hostID].Name)
+	assert.Equal(t, "before", writer.written[hostID].Snapshot)
+	writer = &fakeMDNSWriter{snapshotErr: errors.New("database unavailable")}
+	assert.Empty(t, e.EnrichHosts(context.Background(), hosts, writer))
+	assert.Empty(t, writer.written)
 }
 
 func TestMDNSEnricher_EnrichHosts_NoResponseDoesNotWrite(t *testing.T) {
