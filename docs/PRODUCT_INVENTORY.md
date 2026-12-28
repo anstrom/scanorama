@@ -482,9 +482,10 @@ expiring. Only evidence that supports the role keeps it, so neither a saved or
 selected product nor an unrelated match does. The examples show a role with a
 single signal. Manual and confirmed roles stay.
 
-**The same time.** A port reported open and closed at the same time is closed. Of
-two reports of one source with the same time, the one with the higher observation
-ID is newer. Observation IDs resolve ties within one source only. Two equally
+**The same time.** A port reported open and closed at the same time is closed. If a
+source records one value per read, the higher of two observation IDs is the newer
+report of the same time. The ID resolves no other tie: different values of one read,
+such as two models in one mDNS reply, conflict, and so do two sources. Two equally
 strong sources that name different products still conflict. If both name the same
 product at the same time with different details, the product is accepted and those
 details stay empty. `evidence` then names the source that sorts first. Decisions
