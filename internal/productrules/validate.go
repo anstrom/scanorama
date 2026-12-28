@@ -75,6 +75,16 @@ func validLookup(s string) bool {
 }
 
 func (c Catalog) validateTables() error {
+	for service, keys := range c.MDNSModelKeys {
+		if _, ok := c.MDNS[service]; !ok || len(keys) == 0 {
+			return fmt.Errorf("invalid mDNS model service %q", service)
+		}
+		for _, key := range keys {
+			if !validLookup(key) || strings.ContainsAny(key, "= ") {
+				return fmt.Errorf("invalid mDNS model key %q", key)
+			}
+		}
+	}
 	for name, table := range map[string]map[string]Weights{
 		"port": c.Port, "category": c.Category, "mdns": c.MDNS, "os_family": c.OSFamily, "os_class": c.OSClass,
 	} {

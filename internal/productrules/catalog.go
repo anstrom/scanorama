@@ -82,6 +82,7 @@ type Catalog struct {
 	Port               map[string]Weights
 	Category           map[string]Weights
 	MDNS               map[string]Weights
+	MDNSModelKeys      map[string][]string `yaml:"mdns_model_keys"`
 	OID                []OIDRule
 	MacModels          map[string]Type `yaml:"mac_models"`
 	MDNSModel          []PatternRule   `yaml:"mdns_model"`
