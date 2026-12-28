@@ -1484,6 +1484,7 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 			ServiceVersion: portServiceText(port.Version, portServiceDetailLimit),
 			ServiceProduct: portServiceText(port.ServiceInfo, portServiceDetailLimit),
 			ScanDurationMs: host.ScanDurationMs,
+			ObservedAt:     host.portsObservedAt(),
 		}
 
 		portScans = append(portScans, portScan)
@@ -1549,7 +1550,7 @@ func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UU
 		}
 		scans = append(scans, &db.PortScan{
 			ID: uuid.New(), JobID: jobID, HostID: hostID, Port: port.Port, Protocol: port.Protocol,
-			State: state, ScanDurationMs: host.ScanDurationMs,
+			State: state, ScanDurationMs: host.ScanDurationMs, ObservedAt: host.portsObservedAt(),
 		})
 	}
 	for _, port := range open {
@@ -1644,6 +1645,15 @@ func markAnswerTimes(hosts []Host, started, now time.Time) {
 		hosts[i].answeredAt = answerTime(hosts[i].observedAt, started, now)
 		hosts[i].readAt = answerTime(hosts[i].startedAt, started, now)
 	}
+}
+
+// portsObservedAt is when the scan had the state of the host's ports, or nil when
+// that is unknown. A report can be stored long after.
+func (h *Host) portsObservedAt() *time.Time {
+	if h.answeredAt.IsZero() {
+		return nil
+	}
+	return &h.answeredAt
 }
 
 // answerTime is the time at which a scan is known to have had a host's answer:

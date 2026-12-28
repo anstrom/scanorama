@@ -316,3 +316,24 @@ func TestHostEvidenceReadsOneState(t *testing.T) {
 	require.Error(t, err, "the read cannot write")
 	assert.Empty(t, f.evidence(id).Certificates)
 }
+
+// A closure counts from when the scan saw it. Imported reports are stored later.
+func TestClosureTimeIsTheObservation(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.22"
+	id := f.host(ip)
+	now := time.Now()
+	f.observeWeb(id, ip, now.Add(-10*24*time.Hour))
+	scans := NewPortScanRepository(f.db)
+	closed := func(at time.Time) {
+		t.Helper()
+		require.NoError(t, scans.CreateBatch(f.ctx, []*PortScan{{JobID: f.job("completed", 0, ""), HostID: id,
+			Port: webPort, Protocol: ProtocolTCP, State: "closed", ObservedAt: &at}}))
+	}
+	closed(now.Add(-20 * 24 * time.Hour))
+	port, _ := f.eligible(id)
+	assert.True(t, port, "a report from before the read")
+	closed(now.Add(-5 * 24 * time.Hour))
+	port, _ = f.eligible(id)
+	assert.False(t, port)
+}
