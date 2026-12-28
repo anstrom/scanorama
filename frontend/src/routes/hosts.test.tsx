@@ -543,6 +543,7 @@ describe("HostsPage", () => {
       { ...mockHosts[2], ...media, id: "identified", products: [
         { product_id: "apple-tv", kind: "device", manufacturer: "Apple", name: "Apple TV", model: "4K" },
       ] },
+      { ...mockHosts[0], id: "other-vm", os_family: "Windows", hardware: "virtual", products: [] },
     ] } }));
     render(<HostsPage />);
     const rows = screen.getAllByRole("row").slice(1);
@@ -554,6 +555,7 @@ describe("HostsPage", () => {
     expect(cell(2, "Device")).toHaveTextContent(/^—$/);
     expect(cell(2, "Name")).toHaveTextContent("Living Room");
     expect(cell(3, "Device")).toHaveTextContent(/^Apple TV 4K$/);
+    expect(cell(4, "Device")).toHaveTextContent(/^Virtual machine$/);
   });
 
   it("keeps uncatalogued evidence separate from the software vendor", () => {
