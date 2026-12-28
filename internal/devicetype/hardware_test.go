@@ -49,6 +49,7 @@ func TestHardwarePrefixes(t *testing.T) {
 func TestPhysicalHardware(t *testing.T) {
 	for _, s := range []HardwareSignals{
 		{MDNSModel: "iPhone15,2"}, {MDNSModel: "iMac21,1@ECOLOR=45"},
+		{MDNSName: "iPhone 15 Pro.local."}, {Hostname: "Galaxy Z Flip3 5G.LOCAL"},
 		{Hostname: "Galaxy-Z-Flip3-5G.local"}, {MDNSName: "iphone.local."},
 	} {
 		assert.Equal(t, Physical, ClassifyHardware(s).Hardware)
@@ -59,7 +60,34 @@ func TestPhysicalHardware(t *testing.T) {
 		assert.Zero(t, conflict.Confidence)
 		assert.Len(t, conflict.Evidence, 2)
 	}
-	for _, name := range []string{"", "my.iphone.example", "iphone-backup", "Galaxy", "server"} {
+	for _, name := range []string{
+		"", "my.iphone.example", "iPhone 15 Pro.local.backup", "iphone-backup", "Galaxy", "server",
+	} {
 		assert.Equal(t, HardwareUnknown, ClassifyHardware(HardwareSignals{Hostname: name}).Hardware)
+	}
+}
+
+func TestHardwareHypervisorConflict(t *testing.T) {
+	for _, tc := range []struct{ vendor, port string }{
+		{"VMware, Inc.", "902/tcp"},
+		{"Proxmox Server Solutions GmbH", "8006/tcp"},
+	} {
+		s := HardwareSignals{Vendor: tc.vendor, OpenPorts: []string{"22/tcp", "443/tcp", tc.port}}
+		got := ClassifyHardware(s)
+		assert.Equal(t, HardwareUnknown, got.Hardware)
+		assert.Zero(t, got.Confidence)
+		require.Len(t, got.Evidence, 2)
+		assert.Equal(t, EvidencePort, got.Evidence[1].Source)
+		assert.Equal(t, tc.port, got.Evidence[1].Detail)
+
+		s.OpenPorts = []string{"22/tcp", "902/udp"}
+		assert.Equal(t, Virtual, ClassifyHardware(s).Hardware)
+	}
+}
+
+func TestHardwareFloatingRouter(t *testing.T) {
+	for _, mac := range []string{"00:00:5e:00:01:01", "00:00:0c:07:ac:01"} {
+		s := HardwareSignals{MAC: mac, MDNSName: "iphone.local."}
+		assert.Equal(t, HardwareResult{Hardware: HardwareUnknown}, ClassifyHardware(s))
 	}
 }

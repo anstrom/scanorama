@@ -25,6 +25,27 @@ import {
 } from "lucide-react";
 import type { components } from "../api/types";
 
+type EvidenceSource = NonNullable<components["schemas"]["handlers.DeviceTypeEvidenceResponse"]["source"]>;
+
+/** How each evidence source reads in the panel ("from OS guess: ..."). */
+export const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
+  os_guess: "OS guess",
+  os_manual: "OS set or confirmed",
+  vendor: "MAC vendor",
+  mac_prefix: "MAC prefix",
+  hostname: "hostname",
+  port: "open port",
+  port_category: "port category",
+  closed_port: "closed port",
+  mdns: "mDNS service",
+  mdns_model: "mDNS model",
+  banner: "banner",
+  snmp_sysdescr: "SNMP description",
+  snmp_sysobjectid: "SNMP object ID",
+  http_title: "web page title",
+  openwrt: "OpenWrt",
+};
+
 /** Device type as reported on host responses (mirrors internal/devicetype). */
 export type DeviceType = NonNullable<
   components["schemas"]["handlers.HostResponse"]["device_type"]

@@ -14928,7 +14928,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "points": {
-                    "description": "Points is the signal weight before corroboration and conflict checks.",
+                    "description": "Points is the adjusted device type contribution or the hardware signal weight before conflict checks.",
                     "type": "integer"
                 },
                 "source": {

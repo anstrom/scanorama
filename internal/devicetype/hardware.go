@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/anstrom/scanorama/internal/macidentity"
 )
 
 // Hardware describes the host independently of its device type and products.
@@ -43,7 +45,11 @@ func ClassifyHardware(s HardwareSignals) HardwareResult {
 	if s.VIP || s.Vacated {
 		return unknown
 	}
-	nic, virtual := virtualNIC(s)
+	mac, _ := net.ParseMAC(s.MAC)
+	if macidentity.VirtualRouterProtocol(mac) != "" {
+		return unknown
+	}
+	nic, virtual := virtualNIC(s.Vendor, mac)
 	device, physical := physicalDevice(s)
 	switch {
 	case virtual && physical:
@@ -52,6 +58,12 @@ func ClassifyHardware(s HardwareSignals) HardwareResult {
 	case physical:
 		return HardwareResult{Physical, device.Points, []Evidence{device}}
 	case virtual:
+		// A hypervisor management interface can use its own virtual NIC.
+		// Check the observed ports before accepting SSH or another service.
+		if key := hypervisorPort(s.OpenPorts); key != "" {
+			unknown.Evidence = []Evidence{nic, {Source: EvidencePort, Detail: key}}
+			return unknown
+		}
 		for _, key := range rules.Guest.HostPorts {
 			if slices.Contains(s.OpenPorts, key) {
 				service := Evidence{Source: EvidencePort, Detail: key, Points: rules.Guest.ServicePoints}
@@ -63,17 +75,25 @@ func ClassifyHardware(s HardwareSignals) HardwareResult {
 	return unknown
 }
 
-func virtualNIC(s HardwareSignals) (Evidence, bool) {
+func hypervisorPort(ports []string) string {
+	// List and detail can supply ports in different orders.
+	var match string
+	for _, key := range ports {
+		if rules.Port[key][Hypervisor] >= Threshold && (match == "" || key < match) {
+			match = key
+		}
+	}
+	return match
+}
+
+func virtualNIC(vendor string, mac net.HardwareAddr) (Evidence, bool) {
 	for _, r := range compiledVendorRules {
-		if r.hardware == Virtual && r.re.MatchString(s.Vendor) {
-			return Evidence{Source: EvidenceVendor, Detail: s.Vendor, Points: rules.Guest.NICPoints}, true
+		if r.hardware == Virtual && r.re.MatchString(vendor) {
+			return Evidence{Source: EvidenceVendor, Detail: vendor, Points: rules.Guest.NICPoints}, true
 		}
 	}
 	const ethernetAddressBytes = 6
-	if s.MAC == "" {
-		return Evidence{}, false
-	}
-	if mac, err := net.ParseMAC(s.MAC); err == nil && len(mac) == ethernetAddressBytes {
+	if len(mac) == ethernetAddressBytes {
 		prefix := mac.String()[:len("00:00:00")]
 		if slices.Contains(rules.Guest.VirtualPrefixes, prefix) {
 			return Evidence{Source: EvidenceMACPrefix, Detail: prefix, Points: rules.Guest.NICPoints}, true
@@ -93,7 +113,12 @@ func physicalDevice(s HardwareSignals) (Evidence, bool) {
 		}
 	}
 	for _, name := range []string{s.Hostname, s.MDNSName} {
+		// hostLabel leaves free text intact, including spaced mDNS names.
 		label := hostLabel(name)
+		base, suffix, _ := strings.Cut(label, ".")
+		if strings.EqualFold(strings.TrimSuffix(suffix, "."), "local") {
+			label = base
+		}
 		for _, re := range physicalNames {
 			if re.MatchString(label) {
 				return Evidence{Source: EvidenceHostname, Detail: label, Points: rules.PhysicalNamePoints}, true

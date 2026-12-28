@@ -47,8 +47,13 @@ alone leaves guest server scoring off. The same vendor
 rows and the additional `guest.virtual_prefixes` feed independent hardware
 inference. A virtual interface needs an open host service in `guest.host_ports`
 to count as virtual hardware. A web endpoint alone may be a shared address.
+An open port that alone meets the hypervisor threshold in the YAML port table
+makes a virtual NIC ambiguous. The NIC could belong to the management
+interface of a physical host. Keep both signals and report `unknown`.
 A known mDNS model or specific device name can support physical hardware.
-Missing, contradictory, floating or vacated observations resolve to `unknown`.
+Missing or contradictory observations, confirmed VIPs, known virtual router
+MACs and vacated addresses resolve to `unknown`. Shared MAC hints alone
+remain advisory.
 The two classifiers never install a product claim on a guest.
 
 Host list and detail responses include `hardware`, `hardware_source`,

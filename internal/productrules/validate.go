@@ -44,6 +44,11 @@ func (c Catalog) validate() error {
 	return c.validateComposite()
 }
 
+// Lookup keys are compared to normalized observations without case folding.
+func validLookup(s string) bool {
+	return s != "" && s == strings.ToLower(strings.TrimSpace(s))
+}
+
 func (c Catalog) validateTables() error {
 	for name, table := range map[string]map[string]Weights{
 		"port": c.Port, "category": c.Category, "mdns": c.MDNS, "os_family": c.OSFamily, "os_class": c.OSClass,
@@ -52,7 +57,7 @@ func (c Catalog) validateTables() error {
 			return fmt.Errorf("empty %s", name)
 		}
 		for key, w := range table {
-			if key == "" || !validWeights(w) || (name == "port" && !validPort(key)) {
+			if !validLookup(key) || !validWeights(w) || (name == "port" && !validPort(key)) {
 				return fmt.Errorf("invalid %s entry %q", name, key)
 			}
 		}
@@ -62,19 +67,22 @@ func (c Catalog) validateTables() error {
 
 func (c Catalog) validatePatterns() error {
 	for fam, skip := range c.OSFamilyExclude {
-		if c.OSFamily[fam] == nil || strings.TrimSpace(skip) == "" {
+		if c.OSFamily[fam] == nil || !validLookup(skip) {
 			return fmt.Errorf("invalid OS exclusion %q", fam)
 		}
 	}
 	for model, typ := range c.MacModels {
-		if model == "" || !slices.Contains(typeOrder, typ) || typ == Unknown {
+		if !validLookup(model) || !slices.Contains(typeOrder, typ) || typ == Unknown {
 			return fmt.Errorf("invalid model %q", model)
 		}
 	}
+	oid := regexp.MustCompile(`^\d+(\.\d+)+$`)
+	seen := make(map[string]bool, len(c.OID))
 	for _, r := range c.OID {
-		if r.Prefix == "" || !validWeights(r.Add) {
-			return fmt.Errorf("invalid OID %q", r.Prefix)
+		if !oid.MatchString(r.Prefix) || seen[r.Prefix] || !validWeights(r.Add) {
+			return fmt.Errorf("invalid or duplicate OID %q", r.Prefix)
 		}
+		seen[r.Prefix] = true
 	}
 	return c.validateModelPatterns()
 }
@@ -133,12 +141,30 @@ func validatePattern(pattern string) error {
 	return nil
 }
 
-func (c Catalog) validateComposite() error {
+func (c Catalog) validateCompositeSignals() error {
 	g := c.Guest
-	if c.OpenWrt.Banner == "" || len(g.HostCategories) == 0 || len(g.WebBanners) == 0 ||
+	if len(c.PhysicalNames) == 0 || len(g.VirtualPrefixes) == 0 ||
 		!slices.Contains(g.HostPorts, g.SSH) {
 		return fmt.Errorf("missing composite signals")
 	}
+	for _, values := range [][]string{{c.OpenWrt.Banner}, g.HostCategories, g.WebBanners} {
+		if len(values) == 0 {
+			return fmt.Errorf("missing composite keywords")
+		}
+		for _, v := range values {
+			if !validLookup(v) {
+				return fmt.Errorf("invalid composite keyword %q", v)
+			}
+		}
+	}
+	return nil
+}
+
+func (c Catalog) validateComposite() error {
+	if err := c.validateCompositeSignals(); err != nil {
+		return err
+	}
+	g := c.Guest
 	for _, n := range []int{c.PhysicalNamePoints, c.MacModelPoints, c.NodePoints, c.MacPoints,
 		c.OpenWrt.Points, g.Points, g.NICPoints, g.ServicePoints} {
 		if !validPoints(n) {

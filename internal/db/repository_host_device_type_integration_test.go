@@ -334,3 +334,23 @@ func TestHardwareOverrideAndCurrentPorts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, host.HardwareOverride)
 }
+
+func TestMergeHostsHardwareOverride(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	repo := NewHostRepository(f.db)
+	for _, tc := range []struct{ targetIP, sourceIP, targetOverride, want string }{
+		{"192.0.2.41", "192.0.2.42", "unknown", "unknown"},
+		{"192.0.2.43", "192.0.2.44", "", "virtual"},
+	} {
+		target, source := f.host(tc.targetIP), f.host(tc.sourceIP)
+		f.exec("UPDATE hosts SET hardware_override = 'virtual' WHERE id = $1", source)
+		if tc.targetOverride != "" {
+			f.exec("UPDATE hosts SET hardware_override = $1 WHERE id = $2", tc.targetOverride, target)
+		}
+		_, err := repo.MergeHosts(f.ctx, target, source)
+		require.NoError(t, err)
+		host, err := repo.GetHost(f.ctx, target)
+		require.NoError(t, err)
+		require.Equal(t, &tc.want, host.HardwareOverride)
+	}
+}
