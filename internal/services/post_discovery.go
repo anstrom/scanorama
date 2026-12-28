@@ -224,8 +224,7 @@ func runTier0Enrichment(ctx context.Context, database *db.DB, hosts []*db.Host) 
 		enrichment.NewDNSEnricher(resolver, dnsRepo, hostRepo).EnrichHosts(ctx, hosts)
 	})
 	wg.Go(func() {
-		deviceRepo := db.NewDeviceRepository(database)
-		enrichment.NewMDNSEnricher().EnrichHosts(ctx, hosts, deviceRepo)
+		enrichment.NewMDNSEnricher().EnrichHosts(ctx, hosts, db.NewHostRepository(database))
 	})
 	wg.Wait()
 }

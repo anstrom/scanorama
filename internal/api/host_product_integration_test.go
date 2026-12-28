@@ -401,11 +401,11 @@ func TestHostProductIssuer(t *testing.T) {
 
 func (a *identityAPI) observeMDNSInfo(t *testing.T, id uuid.UUID, ip string, info db.MDNSInfo) {
 	t.Helper()
-	devices := db.NewDeviceRepository(a.database)
-	snap, err := devices.MDNSSnapshot(t.Context())
+	hosts := db.NewHostRepository(a.database)
+	snap, err := hosts.MDNSSnapshot(t.Context())
 	require.NoError(t, err)
 	info.Snapshot = snap
-	ok, err := devices.UpdateMDNSInfo(t.Context(), id, db.IPAddr{IP: net.ParseIP(ip)}, info)
+	ok, err := hosts.UpdateMDNSInfo(t.Context(), id, db.IPAddr{IP: net.ParseIP(ip)}, info)
 	require.NoError(t, err)
 	require.True(t, ok)
 }

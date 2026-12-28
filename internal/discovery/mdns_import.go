@@ -100,7 +100,7 @@ func (e *Engine) ImportMDNS(ctx context.Context, in MDNSReport) (MDNSResult, err
 	if in.ObservedAt.After(now) {
 		in.ObservedAt = now
 	}
-	repo := db.NewDeviceRepository(e.db)
+	repo := db.NewHostRepository(e.db)
 	for _, ip := range slices.SortedFunc(maps.Keys(hosts), netip.Addr.Compare) {
 		if excluded.Contains(ip.AsSlice()) {
 			result.Skipped++

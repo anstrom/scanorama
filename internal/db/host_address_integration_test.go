@@ -55,7 +55,7 @@ var probeWrites = map[string]probeWrite{
 	},
 	"mDNS": {
 		func(ctx context.Context, database *DB, id uuid.UUID, ip string) (bool, error) {
-			return NewDeviceRepository(database).UpdateMDNSInfo(
+			return NewHostRepository(database).UpdateMDNSInfo(
 				ctx, id, IPAddr{IP: net.ParseIP(ip)}, MDNSInfo{Name: "tv.local", Model: "Example1,1"})
 		},
 		`SELECT mdns_name IS NOT NULL OR mdns_model IS NOT NULL FROM hosts WHERE id = $1`,

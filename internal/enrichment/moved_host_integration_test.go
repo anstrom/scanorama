@@ -89,7 +89,7 @@ func TestMDNSEnricher_EnrichHosts_AddressChangedDuringLookup(t *testing.T) {
 				{ID: target.HostID, IPAddress: db.IPAddr{IP: net.ParseIP(target.IP)}},
 				{ID: other.HostID, IPAddress: db.IPAddr{IP: net.ParseIP(other.IP)}},
 			}
-			updated := e.EnrichHosts(ctx, hosts, db.NewDeviceRepository(database))
+			updated := e.EnrichHosts(ctx, hosts, db.NewHostRepository(database))
 
 			want := []uuid.UUID{other.HostID}
 			if tc.kept {
