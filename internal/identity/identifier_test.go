@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -52,14 +53,83 @@ devices:
       models:
         - {product: apple-tv-hd, values: ["AppleTV5,3"]}
 `
-	_, err := LoadDeviceRecognition([]byte(entry))
+	rules, err := LoadDeviceRecognition([]byte(entry))
 	require.NoError(t, err)
+	require.True(t, rules.AcceptsVendor("apple-tv", "Unrelated adapter"), "vendor filtering is opt-in")
+	_, err = LoadDeviceRecognition([]byte(entry + "        - {product: apple-tv-hd, values: ['AppleTV5,4']}\n"))
+	require.Error(t, err, "aliases must share one model entry")
 	for old, replacement := range map[string]string{
-		"mdns.device": "lab.service", "field: model": "field: bogus", "AppleTV[0-9]+,[0-9]+": "[",
+		"device_id: apple-tv":  "device_id: missing-family",
+		"product: apple-tv-hd": "product: missing-model",
+		"apple-tv-hd,":         "invalid_id,",
+		"mdns.device":          "lab.service", "field: model": "field: bogus", "AppleTV[0-9]+,[0-9]+": "[",
 		"apple-tv-hd": "apple-iphone-15", "AppleTV5,3": "iPhone15,4",
 		`["AppleTV5,3"]`: `["AppleTV5,3","AppleTV5,3"]`,
 	} {
 		_, err := LoadDeviceRecognition([]byte(strings.Replace(entry, old, replacement, 1)))
 		require.Error(t, err, old)
 	}
+}
+
+func TestIdentifierFamilyVendorPolicy(t *testing.T) {
+	rules, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for _, id := range []string{"apple-iphone", "apple-tv"} {
+		require.True(t, rules.IsFamily(id))
+		for _, vendor := range []string{"Apple", " apple, INC. ", "", "unknown", oui.RandomizedLabel} {
+			require.True(t, rules.AcceptsVendor(id, vendor), "%s vendor %q", id, vendor)
+		}
+		require.False(t, rules.AcceptsVendor(id, "Raspberry Pi Foundation"))
+	}
+	require.False(t, rules.IsFamily("ubiquiti"))
+	require.True(t, rules.AcceptsVendor("ubiquiti", "Unrelated adapter"))
+}
+
+func TestIdentifierFamilyFromPluginBoard(t *testing.T) {
+	const config = `version: 1
+devices:
+  - device_id: lab-router
+    brand: Lab
+    identifiers:
+      source: lab.device
+      field: board
+      pattern: 'RX-[0-9]+[AB]'
+      vendor_aliases: ["Lab Networks"]
+      models:
+        - {product: lab-router-mini, values: ["RX-7A", "RX-7B"]}
+`
+	catalog := map[string]string{
+		"assets/catalog/hardware/lab-router.yaml": `
+kind: hardware
+id: lab-router
+vendor: Lab
+name: Lab Router
+source: {provider: scanorama}
+`,
+		"assets/catalog/hardware/lab-router-mini.yaml": `
+kind: hardware
+id: lab-router-mini
+vendor: Lab
+name: Lab Router Mini
+model: Mini
+relations: {parent: lab-router}
+source: {provider: scanorama}
+`,
+	}
+	rules, err := loadDeviceRecognition([]byte(config), func(path string) ([]byte, error) {
+		require.Contains(t, catalog, path)
+		return []byte(catalog[path]), nil
+	})
+	require.NoError(t, err)
+	for board, want := range map[string]string{
+		"RX-7A": "lab-router-mini", "RX-7B": "lab-router-mini", "RX-8A": "lab-router", "RX-7": "",
+	} {
+		reply := structured.Reply{Source: "lab.device", Fields: map[string]string{"board": board}}
+		match, _, consistent := rules.StructuredModel([]structured.Reply{reply})
+		require.True(t, consistent)
+		require.Equal(t, want, rules.HardwareID(match), board)
+	}
+	require.True(t, rules.AcceptsVendor("lab-router", "Lab Networks"))
+	require.False(t, rules.AcceptsVendor("lab-router", "Other"))
+	require.Equal(t, []string{"Mini"}, rules.Models("lab-router"))
 }
