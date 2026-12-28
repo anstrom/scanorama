@@ -71,3 +71,12 @@ func TestDeadlineWithoutRefresh(t *testing.T) {
 	require.Equal(t, Ended, Evaluate(s, in, start, 0).Status)
 	require.Equal(t, Unknown, Evaluate(s, in, start.Add(DefaultMaxAge), 0).Status)
 }
+
+// A result that an earlier revision assessed can differ, since a conflicting
+// release counted as a missing one before revision 3.
+func TestMappingRevision(t *testing.T) {
+	s := Bundled()
+	conflicting := Evaluate(s, Input{Product: gitlab, Ambiguous: true}, s.FetchedAt, 0)
+	require.Equal(t, "conflicting-release", conflicting.Reason)
+	require.Equal(t, "3", conflicting.MappingRevision)
+}
