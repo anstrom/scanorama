@@ -26,7 +26,10 @@ var deviceTypeHostCols = []string{
 
 var (
 	deviceTypePortCols   = []string{"host_id", "port", "protocol", "state", "category", "service"}
-	deviceTypeBannerCols = []string{"host_id", "banner", "title"}
+	deviceTypeBannerCols = []string{
+		"host_id", "source", "address", "protocol", "port", "observed_at",
+		"service", "guessed", "version", "banner", "title", "headers",
+	}
 )
 
 // expectSignals queues the four signal queries for one host.
@@ -50,8 +53,10 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`FROM port_banners`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg(), maxBannerChars, maxTitleChars).
 		WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols).
-			AddRow(id, "http HP HTTP Server", "HP Color LaserJet MFP M281fdw").
-			AddRow(id, "", "HP Color LaserJet MFP M281fdw"))
+			AddRow(id, SourceBannerGrab, "192.0.2.1", "tcp", 80, time.Now(), "http", false, "HP HTTP Server", "",
+				"HP Color LaserJet MFP M281fdw", nil).
+			AddRow(id, SourceNmapScript, "192.0.2.1", "tcp", 443, time.Now(), "", false, "", "",
+				"HP Color LaserJet MFP M281fdw", nil))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectRollback()
 }

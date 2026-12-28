@@ -148,7 +148,7 @@ func (f *retentionFixture) eligible(id uuid.UUID) (port, mdns bool) {
 	evidence := f.evidence(id)
 	port = len(sig.HTTPTitles) > 0
 	assert.Equal(f.t, port, len(sig.Banners) > 0, "banner")
-	assert.Equal(f.t, port, len(evidence.HTTPHeaders) > 0, "headers")
+	assert.Equal(f.t, port, len(evidence.Reads) > 0, "reads with their headers")
 	assert.Equal(f.t, port, len(evidence.Certificates) > 0, "certificate")
 	assert.Equal(f.t, port, len(products.PlatformCertificates) > 0, "summary certificate")
 	assert.Equal(f.t, port, len(products.CertDNSNames) > 0, "summary certificate names")
@@ -304,7 +304,7 @@ func TestEvidenceEvaluationTime(t *testing.T) {
 		assert.Equal(t, tc.want, len(sig[id].HTTPTitles) > 0, tc.name)
 		assert.Equal(t, tc.want, sig[id].MDNSModel != "", tc.name)
 		assert.Equal(t, tc.want, len(evidence[id].Certificates) > 0, tc.name)
-		assert.Equal(t, tc.want, len(evidence[id].HTTPHeaders) > 0, tc.name)
+		assert.Equal(t, tc.want, len(evidence[id].Reads) > 0, tc.name)
 	}
 	short := f.db.WithObservationMaxAge(time.Hour)
 	sig, err := NewHostRepository(short).DeviceTypeSignals(f.ctx, []uuid.UUID{id}, seen.Add(time.Hour))

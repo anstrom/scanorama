@@ -18,8 +18,10 @@ func TestProductSignals(t *testing.T) {
 	id := uuid.New()
 	hosts := &privateCatalogHostMock{manual: id, data: map[uuid.UUID]devicetype.Signals{id: {Vendor: "Example"}}}
 	hosts.evidence = db.HostEvidence{
+		HostSignals: db.HostSignals{Reads: []db.PortRead{
+			{HTTPHeaders: db.JSONB(`{"Server":"Linkplay/1.0","Cookie":"secret"}`)},
+		}},
 		Certificates: []*db.CurrentCertificate{{SANs: []string{"private.example", "WiiMPro"}}},
-		HTTPHeaders:  []db.JSONB{db.JSONB(`{"Server":"Linkplay/1.0","Cookie":"secret"}`)},
 	}
 	signals, err := ProductSignals(t.Context(), id, hosts)
 	require.NoError(t, err)

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
@@ -89,9 +91,27 @@ func (db *DB) beginSnapshot(ctx context.Context) (*sql.Tx, error) {
 	return db.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
+// The sources of an EvidenceEndpoint. A stored certificate does not tell which of
+// the other two read it.
+const (
+	SourceBannerGrab  = "banner-grab"
+	SourceNmapScript  = "nmap-script"
+	SourceCertificate = "certificate"
+)
+
+// EvidenceEndpoint says where, when and by what one eligible read was made. The
+// virtual host is not known: ports are read by address, and none is stored.
+type EvidenceEndpoint struct {
+	Source     string
+	Address    string
+	Transport  string
+	Port       int
+	ObservedAt time.Time // when the read began
+}
+
 // CurrentCertificate holds the names of a certificate that may identify a host.
 type CurrentCertificate struct {
-	Port      int
+	EvidenceEndpoint
 	SubjectCN string
 	SANs      []string
 	DNSNames  []string // the names above that resolve to the host's address
@@ -99,7 +119,8 @@ type CurrentCertificate struct {
 }
 
 var currentCertificatesSQL = `
-	SELECT cert.host_id, cert.port, COALESCE(cert.subject_cn, ''), COALESCE(cert.issuer, ''),
+	SELECT cert.host_id, host((cert.origin).address), cert.port, (cert.origin).observed_at,
+	       COALESCE(cert.subject_cn, ''), COALESCE(cert.issuer, ''),
 	       cert.sans, cert.dns_names, hosts.is_vip
 	FROM certificates cert
 	JOIN hosts ON hosts.id = cert.host_id
@@ -120,8 +141,10 @@ func readCurrentCertificates(ctx context.Context, q rowsQueryer, ids []uuid.UUID
 	for rows.Next() {
 		var id uuid.UUID
 		var vip bool
-		cert := &CurrentCertificate{}
-		if err := rows.Scan(&id, &cert.Port, &cert.SubjectCN, &cert.Issuer,
+		cert := &CurrentCertificate{EvidenceEndpoint: EvidenceEndpoint{
+			Source: SourceCertificate, Transport: ProtocolTCP,
+		}}
+		if err := rows.Scan(&id, &cert.Address, &cert.Port, &cert.ObservedAt, &cert.SubjectCN, &cert.Issuer,
 			pq.Array(&cert.SANs), pq.Array(&cert.DNSNames), &vip); err != nil {
 			return fmt.Errorf("scan current certificate: %w", err)
 		}
@@ -137,46 +160,12 @@ func readCurrentCertificates(ctx context.Context, q rowsQueryer, ids []uuid.UUID
 type HostEvidence struct {
 	HostSignals
 	Certificates []*CurrentCertificate
-	HTTPHeaders  []JSONB
-}
-
-var currentHeadersSQL = `
-	SELECT pb.host_id, pb.http_response_headers
-	FROM port_banners pb
-	JOIN hosts ON hosts.id = pb.host_id
-	WHERE pb.host_id = ANY($1::uuid[]) AND pb.http_response_headers IS NOT NULL
-	  AND ` + originAt("pb.origin", "pb.protocol", "pb.port").eligible() + `
-	ORDER BY pb.host_id, pb.port, pb.protocol`
-
-// readCurrentHeaders adds the eligible HTTP response headers.
-func readCurrentHeaders(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
-	out map[uuid.UUID]*HostEvidence,
-) error {
-	rows, err := q.QueryContext(ctx, currentHeadersSQL, pq.Array(ids), window.since, window.until)
-	if err != nil {
-		return sanitizeDBError("read current HTTP headers", err)
-	}
-	defer closeRows(rows)
-	for rows.Next() {
-		var host uuid.UUID
-		var headers JSONB
-		if err := rows.Scan(&host, &headers); err != nil {
-			return fmt.Errorf("scan current HTTP headers: %w", err)
-		}
-		if item := out[host]; item != nil {
-			item.HTTPHeaders = append(item.HTTPHeaders, headers)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate current HTTP headers: %w", err)
-	}
-	return nil
 }
 
 // HostEvidence reads all evidence that may identify the hosts at the given time
-// (see evidenceAt.eligible): the classifier inputs, certificates and headers. It
-// takes six queries for any number of hosts, which all see the same data. A
-// host that does not exist is left out.
+// (see evidenceAt.eligible): the classifier inputs with the reads and replies they
+// come from, and certificates. It takes five queries for any number of hosts,
+// which all see the same data. A host that does not exist is left out.
 func (r *HostRepository) HostEvidence(
 	ctx context.Context, ids []uuid.UUID, at time.Time,
 ) (map[uuid.UUID]*HostEvidence, error) {
@@ -205,40 +194,54 @@ func (r *HostRepository) HostEvidence(
 	if err != nil {
 		return nil, err
 	}
-	if err := readCurrentHeaders(ctx, tx, ids, window, out); err != nil {
-		return nil, err
-	}
 	return out, nil
 }
 
-// currentBannersSQL reads one banner and one title per port. The banner grabber
-// and nmap both read a port, and each eligible record counts as a whole: the
-// grabber's banner goes first, since it names the service, and the title is the
-// latest one read.
-var currentBannersSQL = `
-	SELECT pb.host_id,
-	       CASE WHEN grab.current AND concat(pb.service, pb.version, pb.raw_banner) <> ''
-	            THEN concat_ws(' ', pb.service, pb.version, LEFT(pb.raw_banner, $4))
-	            WHEN script.current THEN LEFT(COALESCE(pb.script_banner, ''), $4) ELSE '' END,
-	       COALESCE((SELECT LEFT(BTRIM(t.title), $5) FROM (VALUES
-	            (grab.current, pb.http_title, (pb.origin).observed_at),
-	            (script.current, pb.script_title, (pb.script_origin).observed_at)
-	       ) t(current, title, observed_at) WHERE t.current AND BTRIM(t.title) <> ''
-	       ORDER BY t.observed_at DESC LIMIT 1), '')
+// HostSignals are the classifier inputs of a host. Reads and Replies are the
+// eligible observations behind them, each with the endpoint it came from.
+type HostSignals struct {
+	devicetype.Signals
+	Reads   []PortRead
+	Replies []probe.Observation
+	Type    devicetype.Type // the current device_type, "" when unset
+	Source  string          // the current device_type_source, "" when unset
+}
+
+// PortRead is what one eligible read of a port returned, together.
+type PortRead struct {
+	EvidenceEndpoint
+	Service        string
+	ServiceGuessed bool // Service is only the usual one of the port
+	Version        string
+	Banner         string
+	HTTPTitle      string
+	HTTPHeaders    JSONB
+}
+
+// currentReadsSQL has a row for each eligible record of a port. The banner grabber
+// and nmap both read a port, and each record counts as a whole.
+var currentReadsSQL = `
+	SELECT pb.host_id, r.source, host((r.origin).address), pb.protocol, pb.port, (r.origin).observed_at,
+	       COALESCE(r.service, ''), COALESCE(r.guessed, false), COALESCE(r.version, ''),
+	       COALESCE(LEFT(r.banner, $4), ''), COALESCE(LEFT(BTRIM(r.title), $5), ''), r.headers
 	FROM port_banners pb
 	JOIN hosts ON hosts.id = pb.host_id
-	CROSS JOIN LATERAL (SELECT ` + originAt("pb.origin", "pb.protocol", "pb.port").eligible() + ` AS current) grab
-	CROSS JOIN LATERAL (
-		SELECT ` + originAt("pb.script_origin", "pb.protocol", "pb.port").eligible() + ` AS current
-	) script
+	CROSS JOIN LATERAL (VALUES
+	    ('` + SourceBannerGrab + `', pb.origin, pb.service, pb.service_guessed, pb.version,
+	     pb.raw_banner, pb.http_title, pb.http_response_headers),
+	    ('` + SourceNmapScript + `', pb.script_origin, NULL, false, NULL,
+	     pb.script_banner, pb.script_title, NULL::jsonb)
+	) r(source, origin, service, guessed, version, banner, title, headers)
 	WHERE pb.host_id = ANY($1::uuid[])
-	ORDER BY pb.host_id, pb.port, pb.protocol`
+	  AND ` + originAt("r.origin", "pb.protocol", "pb.port").eligible() + `
+	ORDER BY pb.host_id, pb.port, pb.protocol, r.source`
 
-// readCurrentBanners adds the eligible banners and the distinct HTTP titles.
-func readCurrentBanners(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+// readCurrentReads adds the eligible reads of ports, and the banners and titles
+// the classifier uses of them.
+func readCurrentReads(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
 	out map[uuid.UUID]*HostSignals,
 ) error {
-	rows, err := q.QueryContext(ctx, currentBannersSQL,
+	rows, err := q.QueryContext(ctx, currentReadsSQL,
 		pq.Array(ids), window.since, window.until, maxBannerChars, maxTitleChars)
 	if err != nil {
 		return sanitizeDBError("load banners for device type", err)
@@ -246,30 +249,55 @@ func readCurrentBanners(ctx context.Context, q rowsQueryer, ids []uuid.UUID, win
 	defer closeRows(rows)
 	for rows.Next() {
 		var host uuid.UUID
-		var banner, title string
-		if err := rows.Scan(&host, &banner, &title); err != nil {
+		var read PortRead
+		if err := rows.Scan(&host, &read.Source, &read.Address, &read.Transport, &read.Port, &read.ObservedAt,
+			&read.Service, &read.ServiceGuessed, &read.Version, &read.Banner, &read.HTTPTitle, &read.HTTPHeaders,
+		); err != nil {
 			return fmt.Errorf("scan banner row: %w", err)
 		}
-		sig := out[host]
-		if sig == nil {
-			continue
-		}
-		if banner != "" {
-			sig.Banners = append(sig.Banners, banner)
-		}
-		if title != "" && !slices.Contains(sig.HTTPTitles, title) {
-			sig.HTTPTitles = append(sig.HTTPTitles, title)
+		if sig := out[host]; sig != nil {
+			sig.Reads = append(sig.Reads, read)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate banner rows: %w", err)
 	}
+	for _, sig := range out {
+		sig.addReads()
+	}
 	return nil
 }
 
-// HostSignals are the classifier inputs of a host.
-type HostSignals struct {
-	devicetype.Signals
-	Type   devicetype.Type // the current device_type, "" when unset
-	Source string          // the current device_type_source, "" when unset
+// text is what the classifier matches of a read.
+func (r *PortRead) text() string {
+	parts := slices.DeleteFunc([]string{r.Service, r.Version, r.Banner}, func(s string) bool { return s == "" })
+	return strings.Join(parts, " ")
+}
+
+func (r *PortRead) samePort(other *PortRead) bool {
+	return r.Port == other.Port && r.Transport == other.Transport
+}
+
+// addReads takes one banner and one title per port from Reads, which has the
+// reads of a port together and the banner grabber's first. Its banner goes first
+// too, since it names the service. The title is the latest one read.
+func (s *HostSignals) addReads() {
+	for i := 0; i < len(s.Reads); {
+		var banner, title string
+		var titleAt time.Time
+		first := &s.Reads[i]
+		for ; i < len(s.Reads) && s.Reads[i].samePort(first); i++ {
+			read := &s.Reads[i]
+			banner = cmp.Or(banner, read.text())
+			if read.HTTPTitle != "" && (title == "" || read.ObservedAt.After(titleAt)) {
+				title, titleAt = read.HTTPTitle, read.ObservedAt
+			}
+		}
+		if banner != "" {
+			s.Banners = append(s.Banners, banner)
+		}
+		if title != "" && !slices.Contains(s.HTTPTitles, title) {
+			s.HTTPTitles = append(s.HTTPTitles, title)
+		}
+	}
 }

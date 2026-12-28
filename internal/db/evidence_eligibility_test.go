@@ -25,7 +25,8 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 		for i := range ids {
 			ids[i] = uuid.New()
 			hosts.AddRow(ids[i], "", "", "", 0, "", "", "", "printer", "manual", "", "", "", "", "", "")
-			banners.AddRow(ids[i], "ssh OpenSSH", ids[i].String())
+			banners.AddRow(ids[i], SourceBannerGrab, "192.0.2.1", "tcp", 80, time.Now(), "http", false, "", "",
+				ids[i].String(), nil)
 		}
 		at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 		since := at.Add(-30 * 24 * time.Hour)
@@ -50,10 +51,9 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 	}
 }
 
-var (
-	currentCertCols   = []string{"host_id", "port", "cn", "issuer", "sans", "dns_names", "is_vip"}
-	currentHeaderCols = []string{"host_id", "headers"}
-)
+var currentCertCols = []string{
+	"host_id", "address", "port", "observed_at", "cn", "issuer", "sans", "dns_names", "is_vip",
+}
 
 // expectSignals expects the four queries of the classifier inputs of ids.
 func expectSignalsOf(mock sqlmock.Sqlmock, ids []uuid.UUID) {
@@ -71,22 +71,19 @@ func TestHostEvidence_OneReadForAllHosts(t *testing.T) {
 	for _, count := range []int{1, 50} {
 		db, mock := newMockDB(t)
 		ids := make([]uuid.UUID, count)
-		certs, headers := sqlmock.NewRows(currentCertCols), sqlmock.NewRows(currentHeaderCols)
+		certs := sqlmock.NewRows(currentCertCols)
 		for i := range ids {
 			ids[i] = uuid.New()
-			certs.AddRow(ids[i], 443, ids[i].String(), "CA", "{a.example}", "{}", false)
-			headers.AddRow(ids[i], []byte(`{"Server":"x"}`))
+			certs.AddRow(ids[i], "192.0.2.1", 443, time.Now(), ids[i].String(), "CA", "{a.example}", "{}", false)
 		}
 		// A host that was deleted has no signals, and so no evidence.
 		gone := uuid.New()
-		certs.AddRow(gone, 443, "gone.example", "CA", "{}", "{}", false)
-		headers.AddRow(gone, []byte(`{"Server":"x"}`))
+		certs.AddRow(gone, "192.0.2.2", 443, time.Now(), "gone.example", "CA", "{}", "{}", false)
 		at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 		since := at.Add(-30 * 24 * time.Hour)
 		mock.ExpectBegin()
 		expectSignalsOf(mock, ids)
 		mock.ExpectQuery(`FROM certificates`).WithArgs(pq.Array(ids), since, at).WillReturnRows(certs)
-		mock.ExpectQuery(`http_response_headers`).WithArgs(pq.Array(ids), since, at).WillReturnRows(headers)
 		mock.ExpectRollback()
 
 		got, err := NewHostRepository(db).HostEvidence(t.Context(), ids, at)
@@ -95,7 +92,6 @@ func TestHostEvidence_OneReadForAllHosts(t *testing.T) {
 		for _, id := range ids {
 			require.Len(t, got[id].Certificates, 1)
 			assert.Equal(t, id.String(), got[id].Certificates[0].SubjectCN)
-			assert.Len(t, got[id].HTTPHeaders, 1)
 			assert.Equal(t, devicetype.Printer, got[id].Type)
 			assert.Equal(t, "manual", got[id].Source)
 		}
@@ -129,13 +125,6 @@ func TestHostEvidence_Errors(t *testing.T) {
 			m.ExpectQuery(`FROM certificates`).WillReturnError(sql.ErrConnDone)
 			m.ExpectRollback()
 		},
-		"headers": func(m sqlmock.Sqlmock) {
-			m.ExpectBegin()
-			expectSignalsOf(m, ids)
-			m.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows(currentCertCols))
-			m.ExpectQuery(`http_response_headers`).WillReturnError(sql.ErrConnDone)
-			m.ExpectRollback()
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, mock := newMockDB(t)
@@ -146,4 +135,30 @@ func TestHostEvidence_Errors(t *testing.T) {
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
+}
+
+// The classifier takes one banner and one title of a port with two reads.
+func TestHostSignals_AddReads(t *testing.T) {
+	now := time.Now()
+	read := func(source, transport string, port int, age time.Duration, banner, title string) PortRead {
+		return PortRead{
+			EvidenceEndpoint: EvidenceEndpoint{
+				Source: source, Transport: transport, Port: port, ObservedAt: now.Add(-age),
+			},
+			Banner: banner, HTTPTitle: title,
+		}
+	}
+	named := read(SourceBannerGrab, "tcp", 22, 0, "SSH-2.0-x", "")
+	named.Service, named.Version = "ssh", "x"
+	sig := &HostSignals{Reads: []PortRead{
+		named,
+		read(SourceBannerGrab, "tcp", 80, time.Hour, "grab", "older"),
+		read(SourceNmapScript, "tcp", 80, time.Minute, "script", "newer"),
+		read(SourceNmapScript, "udp", 80, 0, "udp", ""),
+		read(SourceBannerGrab, "tcp", 443, time.Minute, "", "newer"),
+		read(SourceNmapScript, "tcp", 443, time.Hour, "script only", "old"),
+	}}
+	sig.addReads()
+	assert.Equal(t, []string{"ssh x SSH-2.0-x", "grab", "udp", "script only"}, sig.Banners)
+	assert.Equal(t, []string{"newer"}, sig.HTTPTitles, "the latest of each port, once")
 }

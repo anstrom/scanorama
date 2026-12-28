@@ -151,7 +151,7 @@ func TestPrivateCatalogLookupPlatformCandidates(t *testing.T) {
 		data: map[uuid.UUID]devicetype.Signals{id: {}},
 	}
 	service := openPrivateCatalogService(t, t.TempDir(), hosts)
-	hosts.evidence.HTTPHeaders = []db.JSONB{db.JSONB(`{"Server":"Linkplay/2.0"}`)}
+	hosts.evidence.Reads = []db.PortRead{{HTTPHeaders: db.JSONB(`{"Server":"Linkplay/2.0"}`)}}
 
 	lookup, err := service.Lookup(t.Context(), id)
 	require.NoError(t, err)
@@ -355,8 +355,10 @@ func TestPrivateCatalogStoredProductConflict(t *testing.T) {
 		data: map[uuid.UUID]devicetype.Signals{id: {HTTPTitles: []string{"room-heater-private"}}}}
 	service := openPrivateCatalogService(t, t.TempDir(), hosts)
 	hosts.evidence = db.HostEvidence{
+		HostSignals: db.HostSignals{Reads: []db.PortRead{
+			{HTTPHeaders: db.JSONB(`{"Server":"Linkplay/1.0","Cookie":"secret"}`)},
+		}},
 		Certificates: []*db.CurrentCertificate{{SANs: []string{"private.example", "WiiMPro"}}},
-		HTTPHeaders:  []db.JSONB{db.JSONB(`{"Server":"Linkplay/1.0","Cookie":"secret"}`)},
 	}
 	rule := privateHostnameRule()
 	rule.YAML = strings.Replace(rule.YAML, "hostname", "http_title", 1)
