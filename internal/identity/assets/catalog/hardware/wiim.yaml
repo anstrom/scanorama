@@ -1,0 +1,6 @@
+kind: hardware
+id: wiim
+name: WiiM
+vendor: WiiM
+source:
+  provider: scanorama

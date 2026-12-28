@@ -59,6 +59,31 @@ export function HostIdentityPanel({
   );
 }
 
+// DNS eligibility applies to selecting a display name. A pending lookup
+// does not invalidate other metadata reported by the certificate.
+function NameStatus({ candidate, compact }: { candidate: NameCandidate; compact?: boolean }) {
+  const reason = candidate.not_usable_reason;
+  if (candidate.source === "cert" && reason === "not looked up in DNS yet") {
+    return (
+      <details className="inline-block align-middle text-left text-[11px] text-text-muted">
+        <summary
+          className="cursor-pointer list-none rounded p-1 hover:text-text-primary focus-visible:ring-1"
+          aria-label={`Certificate name details for ${candidate.name ?? "this host"}`}
+          title="Certificate name details"
+        >
+          <Info className="h-3.5 w-3.5" aria-hidden="true" />
+        </summary>
+        <span className="block max-w-44 whitespace-normal">
+          DNS hasn’t been checked for this name. It can’t be selected automatically yet.
+          Other certificate details can still help identify the device.
+        </span>
+      </details>
+    );
+  }
+  if (compact) return <span className="ml-1 text-danger/70">({reason})</span>;
+  return <span className="text-danger/70 text-[11px]">{reason ?? "unusable"}</span>;
+}
+
 function CompactPanel({
   displayName,
   source,
@@ -108,9 +133,7 @@ function CompactPanel({
                 <td className="py-0.5 pr-2 break-all">
                   {c.name ?? "—"}
                   {c.usable === false && c.not_usable_reason ? (
-                    <span className="ml-1 text-danger/70">
-                      ({c.not_usable_reason})
-                    </span>
+                    <NameStatus candidate={c} compact />
                   ) : null}
                 </td>
                 <td className="py-0.5 text-right text-text-muted whitespace-nowrap">
@@ -352,9 +375,7 @@ function CandidateRow({
       </td>
       <td className="px-3 py-2 text-right">
         {candidate.usable === false ? (
-          <span className="text-danger/70 text-[11px]">
-            {candidate.not_usable_reason ?? "unusable"}
-          </span>
+          <NameStatus candidate={candidate} />
         ) : winning ? (
           <span className="text-success text-[11px]">selected</span>
         ) : onUse && (

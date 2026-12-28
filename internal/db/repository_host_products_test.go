@@ -30,6 +30,7 @@ func TestHostProductsBatch(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery("SELECT host_id,host").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectQuery("SELECT DISTINCT cert.host_id").WillReturnRows(sqlmock.NewRows([]string{"host_id", "issuer"}))
 	mock.ExpectCommit()
 	page, err = repo.hostProducts(t.Context(), ids, loadCatalog)
 	require.NoError(t, err)

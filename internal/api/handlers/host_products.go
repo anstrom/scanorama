@@ -58,18 +58,26 @@ func (page *hostProductPage) deviceRules() (*identity.DeviceRecognition, error) 
 func (page *hostProductPage) apply(resp *HostResponse, host *db.Host, inputs *services.IdentityInputs) {
 	resp.Products = page.forHost(host, inputs)
 	resp.DeviceSuggestionsDisabled = page == nil || page.items[host.ID].Declined
-	if resp.DeviceSuggestionsDisabled || (len(resp.Products) > 0 && resp.Products[0].Kind == deviceProductKind) {
+	if resp.DeviceSuggestionsDisabled {
 		return
 	}
 	// A weaker client-side guess must not undo a model conflict or a private override.
-	if replies := page.items[host.ID].Structured; len(replies) > 0 {
+	item := page.items[host.ID]
+	if len(item.Structured) > 0 || len(item.CertIssuers) > 0 {
 		r, err := page.deviceRules()
 		if err != nil {
 			resp.DeviceSuggestionsDisabled = true
 			return
 		}
-		match, _, consistent := r.StructuredModel(replies)
-		resp.DeviceSuggestionsDisabled = !consistent || match.DeviceID != ""
+		company := r.CorporationFor(stringValue(host.DeviceType), item.CertIssuers)
+		resp.IssuerOrganization, resp.RelatedBrands = company.Name, company.Brands
+		if len(resp.Products) > 0 && resp.Products[0].Kind == deviceProductKind {
+			return
+		}
+		match, _, consistent := r.StructuredModel(item.Structured)
+		brand, ok := r.IssuerBrand(stringValue(host.DeviceType), item.CertIssuers)
+		resp.DeviceSuggestionsDisabled = !consistent || match.DeviceID != "" || !ok || brand != "" ||
+			company.Suggest != ""
 	}
 }
 
@@ -107,7 +115,8 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 	item := page.items[host.ID]
 	out := make([]HostProductSummary, 0, len(item.Current)+1)
 	device := page.device(item, inputs, services.DeviceHints{
-		DeviceType: stringValue(host.DeviceType), Vendor: stringValue(host.Vendor),
+		CertIssuers: item.CertIssuers,
+		DeviceType:  stringValue(host.DeviceType), Vendor: stringValue(host.Vendor),
 		MDNSModel: stringValue(host.MDNSModel), ConfirmedID: item.ConfirmedID, Structured: item.Structured,
 	})
 	if device.ProductID != "" {
@@ -177,6 +186,9 @@ func (page *hostProductPage) detectHardware(
 	if !useDeviceHints(catalog, r, match.DeviceID) || (hints.ConfirmedID != "" && match.Model == "") {
 		return HostProductSummary{}
 	}
+	if hints.ConfirmedID != "" && !useDeviceHints(catalog, r, hints.ConfirmedID) {
+		return HostProductSummary{}
+	}
 	hardware, err := r.Resolve(match)
 	if err != nil {
 		return HostProductSummary{}
@@ -189,8 +201,12 @@ func (page *hostProductPage) detectHardware(
 			name = product.Name
 		}
 	}
+	productID := match.DeviceID
+	if hints.ConfirmedID != "" {
+		productID = hints.ConfirmedID
+	}
 	return HostProductSummary{
-		ProductID: match.DeviceID, HardwareProductID: hardware.ID, Kind: deviceProductKind,
+		ProductID: productID, HardwareProductID: hardware.ID, Kind: deviceProductKind,
 		Name: name, Manufacturer: hardware.Vendor, Model: hardware.Model, DetectionSource: string(from),
 	}
 }

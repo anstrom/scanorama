@@ -2416,6 +2416,10 @@ definitions:
       is_vip:
         description: IsVIP disables MAC conflict alerts and MAC-based host matching.
         type: boolean
+      issuer_organization:
+        description: IssuerOrganization and RelatedBrands describe a portfolio, not
+          a confirmed manufacturer.
+        type: string
       knowledge_score:
         type: integer
       last_port_scan_at:
@@ -2514,6 +2518,10 @@ definitions:
           inventory.
         items:
           $ref: '#/definitions/handlers.HostProductSummary'
+        type: array
+      related_brands:
+        items:
+          type: string
         type: array
       response_time_avg_ms:
         type: integer

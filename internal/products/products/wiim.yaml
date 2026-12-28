@@ -1,0 +1,7 @@
+schema_version: 1
+kind: product
+id: wiim
+name: WiiM
+manufacturer: WiiM
+provenance: https://www.linkplay.com/aboutus
+notes: Linkplay is a platform provider and owns the WiiM brand. An issuer alone cannot establish the model.

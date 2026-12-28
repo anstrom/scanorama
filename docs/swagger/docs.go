@@ -15688,6 +15688,10 @@ const docTemplate = `{
                     "description": "IsVIP disables MAC conflict alerts and MAC-based host matching.",
                     "type": "boolean"
                 },
+                "issuer_organization": {
+                    "description": "IssuerOrganization and RelatedBrands describe a portfolio, not a confirmed manufacturer.",
+                    "type": "string"
+                },
                 "knowledge_score": {
                     "type": "integer"
                 },
@@ -15796,6 +15800,12 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.HostProductSummary"
+                    }
+                },
+                "related_brands": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
                     }
                 },
                 "response_time_avg_ms": {

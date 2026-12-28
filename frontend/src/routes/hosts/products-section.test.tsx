@@ -150,6 +150,15 @@ it("groups software by whether it runs on an endpoint", async () => {
   expect(screen.queryByRole("heading", { name: "Hardware" })).not.toBeInTheDocument();
 });
 
+it("shows an issuer portfolio without selecting a retail brand", async () => {
+  show({});
+  await render({ issuer_organization: "Sound United", related_brands: ["Denon", "Marantz"], products: [] });
+  expect(screen.getByText("Certificate issuer · Sound United")).toBeVisible();
+  expect(screen.getByText("Related brands · Denon, Marantz")).toBeVisible();
+  expect(screen.queryByText("Confirmed device")).toBeNull();
+  expect(screen.queryByText(/No product evidence/)).toBeNull();
+});
+
 describe("states", () => {
   it("shows a skeleton while loading, and no way to add", async () => {
     identities.mockReturnValue({ data: undefined, isLoading: true, isError: false });

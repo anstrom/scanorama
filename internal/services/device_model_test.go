@@ -186,3 +186,60 @@ func TestIdentifierVendorConflict(t *testing.T) {
 		require.Empty(t, source)
 	}
 }
+
+func TestIssuerBrandEvidence(t *testing.T) {
+	rules, err := identity.DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for _, tc := range []struct{ role, issuer, id string }{
+		{"printer", "hpiABC123", "hp-printers"},
+		{"printer", "HP Inc.", "hp-printers"},
+		{"printer", "HPIABC123.example", ""},
+		{"printer", "Public Web CA", ""},
+		{"router", "UniFi.local", "ubiquiti"},
+		{"server", "UniFi.local", ""},
+		{"tv_media", "Sound United", ""},
+		{"tv_media", "Sound United CA", ""},
+	} {
+		hints := DeviceHints{DeviceType: tc.role, CertIssuers: []string{tc.issuer, tc.issuer}}
+		var in IdentityInputs
+		match, from := in.DetectDevice(rules, hints)
+		require.Equal(t, identity.ModelMatch{DeviceID: tc.id}, match, tc.issuer)
+		if tc.id != "" {
+			require.Equal(t, Source("cert_issuer"), from)
+		}
+	}
+	in := IdentityInputs{MDNSName: strPtr("USW-Flex.local")}
+	hints := DeviceHints{DeviceType: "printer", CertIssuers: []string{"HPI123ABC"}}
+	match, _ := in.DetectDevice(rules, hints)
+	require.Empty(t, match)
+}
+
+func TestCompanyDoesNotOverrideDeviceEvidence(t *testing.T) {
+	r, err := identity.DefaultDeviceRecognition()
+	require.NoError(t, err)
+	in := IdentityInputs{MDNSName: strPtr("WiiM-Pro.local")}
+	for _, issuer := range []string{"www.linkplay.com", "WiiM Pro"} {
+		match, from := in.DetectDevice(r, DeviceHints{DeviceType: "tv_media", CertIssuers: []string{issuer}})
+		require.Equal(t, "wiim-pro", match.DeviceID)
+		require.Equal(t, SourceMDNS, from)
+	}
+	in = IdentityInputs{MDNSName: strPtr("Denon-AVC-X4800H.local")}
+	match, _ := in.DetectDevice(r, DeviceHints{DeviceType: "tv_media", CertIssuers: []string{"www.linkplay.com"}})
+	require.Equal(t, "denon", match.DeviceID)
+}
+
+func TestConfirmedBrandAllowsLinkedModel(t *testing.T) {
+	r, err := identity.DefaultDeviceRecognition()
+	require.NoError(t, err)
+	in := IdentityInputs{MDNSName: strPtr("WiiM-Pro.local")}
+	for _, id := range []string{"wiim", "wiim-pro"} {
+		for _, issuer := range []string{"", "www.linkplay.com", "WiiM Pro"} {
+			match, source := in.DetectDevice(r, DeviceHints{
+				ConfirmedID: id, DeviceType: "tv_media", CertIssuers: []string{issuer},
+			})
+			require.Equal(t, "wiim-pro", r.HardwareID(match), id, issuer)
+			require.Equal(t, SourceMDNS, source)
+		}
+	}
+	require.False(t, r.Covers("apple-tv", "apple-iphone"))
+}

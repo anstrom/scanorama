@@ -545,6 +545,12 @@ function HostProducts({ hostId, host }: ProductsProps) {
           )}
         </div>
       )}
+      {host?.issuer_organization && !editing && (
+        <div className="space-y-1 text-[11px] text-text-muted">
+          <p>Certificate issuer · {host.issuer_organization}</p>
+          <p>Related brands · {host.related_brands?.join(", ")}</p>
+        </div>
+      )}
       {observation && !editing && <DeviceEvidence evidence={observation} />}
       {editing && canSetDevice && (
         <DeviceModelForm
@@ -581,7 +587,7 @@ function HostProducts({ hostId, host }: ProductsProps) {
           data={data}
           catalog={catalog}
           onDecided={keepFocus}
-          hasDevice={!!device || !!observation}
+          hasDevice={!!device || !!observation || !!host?.issuer_organization}
         />
       ) : isError ? (
         <p className="text-danger">Could not load products.</p>

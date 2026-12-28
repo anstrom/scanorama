@@ -189,6 +189,9 @@ type HostResponse struct {
 	Hostname  string `json:"hostname,omitempty"`
 	// DeviceSuggestionsDisabled suppresses weak hints after a declined answer or conflicting model evidence.
 	DeviceSuggestionsDisabled bool `json:"device_suggestions_disabled,omitempty"`
+	// IssuerOrganization and RelatedBrands describe a portfolio, not a confirmed manufacturer.
+	IssuerOrganization string   `json:"issuer_organization,omitempty"`
+	RelatedBrands      []string `json:"related_brands,omitempty"`
 	// Products lists detected or confirmed devices and accepted current inventory.
 	Products []HostProductSummary `json:"products" validate:"required"`
 	// Deprecated: use OSFamily instead.
