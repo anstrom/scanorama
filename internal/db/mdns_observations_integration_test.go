@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -141,4 +142,47 @@ func TestMDNSCurrentHardware(t *testing.T) {
 	f.exec(`UPDATE hosts SET mdns_model='AppleTV6,2' WHERE id=$1`, id)
 	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days' WHERE host_id=$1`, id)
 	check("")
+}
+
+func (f *retentionFixture) signals(id uuid.UUID) devicetype.Signals {
+	f.t.Helper()
+	sig, _, err := NewHostRepository(f.db).LoadDeviceTypeSignals(f.ctx, id)
+	require.NoError(f.t, err)
+	return sig
+}
+
+func (f *retentionFixture) products(id uuid.UUID) HostProducts {
+	f.t.Helper()
+	page, err := NewIdentityRepository(f.db).HostProducts(f.ctx, []uuid.UUID{id})
+	require.NoError(f.t, err)
+	return page[id]
+}
+
+const macBookCode = "MacBookPro18,3"
+
+func TestSharedPrinterKeepsHostModel(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.13"
+	id := f.host(ip)
+	hosts := NewHostRepository(f.db)
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	save := func(services ...MDNSService) {
+		t.Helper()
+		saved, saveErr := hosts.SaveMDNSServices(f.ctx, ip, snapshot, time.Now(), services)
+		require.NoError(t, saveErr)
+		require.True(t, saved)
+	}
+	printer := MDNSService{Type: "_ipp._tcp", Port: 631, Model: "HP LaserJet"}
+	save(MDNSService{Type: "_airplay._tcp", Port: 7000, Model: macBookCode}, printer)
+	sig := f.signals(id)
+	assert.Equal(t, macBookCode, sig.MDNSModel)
+	assert.Equal(t, devicetype.Laptop, devicetype.Classify(sig).Type)
+	assert.ElementsMatch(t, []string{"_airplay._tcp", "_ipp._tcp"}, sig.MDNSServices)
+	assert.Equal(t, macBookCode, CurrentMDNSModel(f.products(id).Structured))
+
+	save(MDNSService{Type: "_raop._tcp", Port: 7001, Model: "AppleTV6,2"})
+	sig = f.signals(id)
+	assert.Empty(t, sig.MDNSModel, "two hardware signals disagree")
+	assert.ElementsMatch(t, []string{"_airplay._tcp", "_ipp._tcp", "_raop._tcp"}, sig.MDNSServices)
 }
