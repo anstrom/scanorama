@@ -119,6 +119,11 @@ func TestLinuxGuestHardware(t *testing.T) {
 	vendor, family := "Proxmox Server Solutions GmbH", "Linux"
 	host := &db.Host{Vendor: &vendor, OSFamily: &family}
 	assert.Equal(t, "virtual", h.hostToResponse(host).Hardware)
+	source := osSourceConfirmed
+	host.OSSource = &source
+	result := h.hostToResponse(host)
+	require.Len(t, result.HardwareEvidence, 2)
+	assert.Equal(t, "os_manual", result.HardwareEvidence[1].Source)
 	host.SharedMAC = true
 	assert.Equal(t, "unknown", h.hostToResponse(host).Hardware)
 }
