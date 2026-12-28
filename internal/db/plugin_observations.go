@@ -84,12 +84,13 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 // Rank whole replies per source and endpoint before checking ownership. A
 // mismatched replacement must never make an older reply current again.
 // DNS-SD can advertise multiple instances of the same service on the same
-// port. Keep all claims from the latest batch together, including conflicts.
+// port, and one lookup can return two models. Keep all claims from the latest
+// batch together, including conflicts.
 var currentPluginSQL = `
 SELECT latest.* FROM (
 	SELECT rank() OVER (
 		PARTITION BY o.host_id,o.address,o.source,o.transport,o.port,o.virtual_host
-		ORDER BY o.observed_at DESC, CASE WHEN o.source <> 'mdns.service' THEN o.id END DESC
+		ORDER BY o.observed_at DESC, CASE WHEN o.source NOT IN ('mdns.service','mdns.device') THEN o.id END DESC
 	) AS freshness,
 		o.id,o.host_id,o.address,o.source,o.network_scope,o.transport,o.port,o.observed_at,
 		o.evidence,o.observed_mac,o.probe_state

@@ -423,7 +423,7 @@ func (a *identityAPI) observeMDNSInfo(t *testing.T, id uuid.UUID, ip string, inf
 	hosts := db.NewHostRepository(a.database)
 	snap, err := hosts.MDNSSnapshot(t.Context())
 	require.NoError(t, err)
-	info.Snapshot = snap
+	info.Snapshot, info.ObservedAt = snap, time.Now()
 	ok, err := hosts.UpdateMDNSInfo(t.Context(), id, db.IPAddr{IP: net.ParseIP(ip)}, info)
 	require.NoError(t, err)
 	require.True(t, ok)

@@ -26,7 +26,7 @@ func TestMDNSModelObservation(t *testing.T) {
 	require.NoError(t, err)
 	write := func(info MDNSInfo, expected bool) {
 		t.Helper()
-		info.Snapshot = snapshot
+		info.Snapshot, info.ObservedAt = snapshot, time.Now()
 		saved, writeErr := hosts.UpdateMDNSInfo(f.ctx, id, addr, info)
 		require.NoError(t, writeErr)
 		require.Equal(t, expected, saved)
@@ -185,4 +185,46 @@ func TestSharedPrinterKeepsHostModel(t *testing.T) {
 	sig = f.signals(id)
 	assert.Empty(t, sig.MDNSModel, "two hardware signals disagree")
 	assert.ElementsMatch(t, []string{"_airplay._tcp", "_ipp._tcp", "_raop._tcp"}, sig.MDNSServices)
+}
+
+func TestUnicastMDNSEvidence(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.20"
+	id := f.host(ip)
+	hosts := NewHostRepository(f.db)
+	now := time.Now()
+	update := func(info MDNSInfo) {
+		t.Helper()
+		snapshot, err := hosts.MDNSSnapshot(f.ctx)
+		require.NoError(t, err)
+		info.Snapshot = snapshot
+		requireHeld(t)(hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)}, info))
+	}
+	replies := func() int {
+		return f.count(`SELECT count(*) FROM identity_observations WHERE host_id = $1 AND state = 'collected'`, id)
+	}
+
+	update(MDNSInfo{Model: macBookCode})
+	assert.Zero(t, replies(), "read at an unknown time")
+
+	read := now.Add(-time.Hour).UTC().Truncate(time.Microsecond)
+	update(MDNSInfo{Model: macBookCode, ObservedAt: read})
+	assert.Equal(t, macBookCode, f.signals(id).MDNSModel)
+	assert.Equal(t, 1, f.count(`SELECT count(*) FROM identity_observations
+		WHERE host_id = $1 AND state = 'collected' AND observed_at = $2`, id, read), "the time of the read")
+
+	update(MDNSInfo{Conflict: [2]string{macBookCode, "AppleTV6,2"}, ObservedAt: now.Add(-time.Minute)})
+	assert.Empty(t, f.signals(id).MDNSModel)
+	assert.Equal(t, 3, replies(), "both claims stay available for inspection")
+	assert.Equal(t, 1, f.count(`SELECT count(*) FROM hosts WHERE id = $1 AND mdns_model IS NULL`, id))
+
+	// An imported service does not settle it.
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	requireHeld(t)(hosts.SaveMDNSServices(f.ctx, ip, snapshot, now.Add(-time.Second),
+		[]MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: macBookCode}}))
+	assert.Empty(t, f.signals(id).MDNSModel)
+
+	update(MDNSInfo{Model: macBookCode, ObservedAt: now})
+	assert.Equal(t, macBookCode, f.signals(id).MDNSModel, "a later lookup without a conflict")
 }

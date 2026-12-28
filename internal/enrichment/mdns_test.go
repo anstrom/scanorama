@@ -80,12 +80,23 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 		airplay                []string
 		raop                   []string
 		wantModel, wantVersion string
+		wantConflict           [2]string
 	}{
 		{
-			name:    "device-info wins over both services",
+			name:    "services agree",
 			direct:  []string{"flag", "model=", "MoDeL= MacBookPro18,3 ", "OSXVERS=23"},
-			airplay: []string{"model=AppleTV11,1"}, raop: []string{"am=AudioAccessory5,1"},
+			airplay: []string{"model=macbookpro18,3"}, raop: []string{"am=MacBookPro18,3"},
 			wantModel: "MacBookPro18,3", wantVersion: "23",
+		},
+		{
+			name:    "different hardware gives no model",
+			airplay: []string{"model=MacBookPro18,3"}, raop: []string{"am=AppleTV6,2"},
+			wantConflict: [2]string{"MacBookPro18,3", "AppleTV6,2"},
+		},
+		{
+			name:   "different hardware in device-info gives no model",
+			direct: []string{"model=MacBookPro18,3", "osxvers=23"}, airplay: []string{"model=AppleTV11,1"},
+			wantVersion: "23", wantConflict: [2]string{"MacBookPro18,3", "AppleTV11,1"},
 		},
 		{
 			name:   "AirPlay PTR with additional TXT",
@@ -142,7 +153,9 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 			e := enrichment.NewMDNSEnricher(enrichment.WithMDNSPort(port))
 			info, err := e.Enrich(context.Background(), "127.0.0.1")
 			require.NoError(t, err)
-			assert.Equal(t, db.MDNSInfo{Name: "screen.LOCAL", Model: tc.wantModel, OSXVersion: tc.wantVersion}, info)
+			assert.Equal(t, db.MDNSInfo{
+				Name: "screen.LOCAL", Model: tc.wantModel, OSXVersion: tc.wantVersion, Conflict: tc.wantConflict,
+			}, info)
 		})
 	}
 }
