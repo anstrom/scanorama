@@ -144,9 +144,10 @@ the catalog vendor and those aliases. Lifecycle support requires its own
 ## Read a host’s inventory
 
 The **Device** column shows a device selection or hardware identity. Without
-a match it can show the last reported mDNS model, a learned network name,
-or the network adapter vendor, labelled by source. These observations do
-not create catalog entries or establish the hardware manufacturer.
+a match it shows **Virtual machine** for hosts classified as virtual, or a
+distinct reported mDNS model with its source. Otherwise it shows a dash.
+Friendly names stay in **Name** and network adapter vendors stay in **Vendor**.
+An adapter vendor alone cannot establish virtualization or a hardware brand.
 The **OS** and **Software** columns show what runs on that host. Open the
 host to see endpoint services grouped separately from host-wide software.
 For example, an SSH banner can identify OpenSSH on port 22. Its vendor

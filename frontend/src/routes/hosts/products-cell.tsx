@@ -15,6 +15,9 @@ export function ProductsCell({ host, software = false }: {
     software ? p.kind === "software" : p.kind === "device" || p.kind === "hardware",
   );
   const first = items.find((p) => p.kind === "device") ?? items[0];
+  if (!first && !software && host.hardware === "virtual" && !host.is_vip && !host.ip_vacated) {
+    return <Td className="text-text-secondary">Virtual machine</Td>;
+  }
   const evidence = !software && !first ? deviceEvidence(host) : undefined;
   if (!first) return (
     <Td className="text-text-muted">

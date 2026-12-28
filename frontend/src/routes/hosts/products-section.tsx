@@ -498,7 +498,7 @@ function HostProducts({ hostId, host }: ProductsProps) {
   const modelHints = suggestionHost && modelHintSignals(suggestionHost);
   const detected = detectionSourceLabel(device?.detectionSource);
   const observation = host && !device?.model && (!summary || detected) &&
-    !host.products?.some((p) => p.kind === "hardware") ? deviceEvidence(host, !device) : undefined;
+    !host.products?.some((p) => p.kind === "hardware") ? deviceEvidence(host) : undefined;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<DeviceChoice>();
   const heading = useRef<HTMLHeadingElement>(null);
