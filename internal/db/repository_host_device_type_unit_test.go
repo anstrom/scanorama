@@ -22,6 +22,7 @@ var deviceTypeHostCols = []string{
 	"vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
 	"os_source", "device_type_source",
 	"hostname", "mdns_name", "mdns_model", "custom_name", "sys_descr", "sys_object_id", "sys_name",
+	"discovery", "address", "mac",
 }
 
 // expectSignals queues the three signal queries for one host.
@@ -31,7 +32,7 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			"HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", source,
 			"npi1a2b3c", "", "LaserJet", "Office printer",
-			"HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "",
+			"HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "", nil, "", "",
 		))
 	mock.ExpectQuery(`FROM port_scans`).
 		WithArgs(id).
@@ -89,7 +90,7 @@ func TestLoadDeviceTypeSignals_TitleQueryError(t *testing.T) {
 	id := uuid.New()
 	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
-			AddRow("", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""))
+			AddRow("", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", nil, "", ""))
 	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}))
 	mock.ExpectQuery(`FROM port_banners`).WithArgs(id, maxBannerChars).
@@ -118,7 +119,7 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	id := uuid.New()
 	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
-			AddRow("", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""))
+			AddRow("", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", nil, "", ""))
 	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).WillReturnError(sql.ErrConnDone)
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
@@ -474,7 +475,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			"Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "inferred",
-			"stua", "", "", "", "", "", "",
+			"stua", "", "", "", "", "", "", nil, "", "",
 		))
 	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}))

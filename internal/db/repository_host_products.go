@@ -21,6 +21,7 @@ type HostProducts struct {
 	ConfirmedID string
 	Model       string
 	Current     []productcatalog.Product
+	UniFiBoard  string
 }
 
 // HostProducts reads one page at a consistent point in time. Unlike Host it
@@ -117,9 +118,10 @@ func readProductAnswers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, out ma
 ) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT h.id, h.product_confirmation_id, h.product_confirmation_model, r.decisions,
-		       h.product_confirmation_status
-		FROM hosts h LEFT JOIN identity_reviews r ON h.id = r.host_id
-		WHERE h.id = ANY($1) AND (h.product_confirmation_status IS NOT NULL OR r.host_id IS NOT NULL)`,
+		       h.product_confirmation_status, `+ubiquitiColumns+`
+		FROM hosts h LEFT JOIN identity_reviews r ON h.id = r.host_id `+ubiquitiJoin+`
+		WHERE h.id = ANY($1)
+		  AND (h.product_confirmation_status IS NOT NULL OR r.host_id IS NOT NULL OR ud.host_id IS NOT NULL)`,
 		pq.Array(ids))
 	if err != nil {
 		return nil, nil, err
@@ -130,13 +132,21 @@ func readProductAnswers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, out ma
 		var id uuid.UUID
 		var product, model, status sql.NullString
 		var raw []byte
-		if err := rows.Scan(&id, &product, &model, &raw, &status); err != nil {
+		var discovery ubiquitiObservation
+		if err := rows.Scan(&id, &product, &model, &raw, &status,
+			&discovery.raw, &discovery.ip, &discovery.mac); err != nil {
 			return nil, nil, err
 		}
 		if status.Valid {
 			out[id] = HostProducts{
 				ConfirmedID: product.String, Model: model.String, Declined: status.String != ProductConfirmed,
 			}
+		}
+		d := discovery.device()
+		if key := d.BoardKey(); key != "" {
+			item := out[id]
+			item.UniFiBoard = key
+			out[id] = item
 		}
 		if raw == nil {
 			continue

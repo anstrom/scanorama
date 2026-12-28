@@ -12,6 +12,8 @@ import (
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
+var productAnswerCols = []string{"id", "product", "model", "decisions", "status", "discovery", "ip", "mac"}
+
 func TestHostProductsBatch(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewIdentityRepository(database)
@@ -23,9 +25,9 @@ func TestHostProductsBatch(t *testing.T) {
 	ids := []uuid.UUID{uuid.New(), uuid.New()}
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").WithArgs(pq.Array(ids)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}).
-			AddRow(ids[0], "devialet", nil, nil, ProductConfirmed).
-			AddRow(ids[1], nil, nil, nil, ProductNone))
+		WillReturnRows(sqlmock.NewRows(productAnswerCols).
+			AddRow(ids[0], "devialet", nil, nil, ProductConfirmed, nil, "192.0.2.1", "").
+			AddRow(ids[1], nil, nil, nil, ProductNone, nil, "192.0.2.2", ""))
 	mock.ExpectQuery("FROM identity_observations").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectCommit()
@@ -41,7 +43,7 @@ func TestHostProductsCatalogFailureRollsBack(t *testing.T) {
 	host := uuid.New()
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}))
+		WillReturnRows(sqlmock.NewRows(productAnswerCols))
 	mock.ExpectQuery("FROM identity_observations").
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}).AddRow(host)).RowsWillBeClosed()
 	mock.ExpectRollback()
@@ -57,7 +59,7 @@ func TestHostProductsQueryFailure(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT h.id, h.product_confirmation_id").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "product", "model", "decisions", "status"}))
+		WillReturnRows(sqlmock.NewRows(productAnswerCols))
 	mock.ExpectQuery("FROM identity_observations").WillReturnError(assert.AnError)
 	mock.ExpectRollback()
 	_, err := NewIdentityRepository(database).HostProducts(t.Context(), []uuid.UUID{uuid.New()})

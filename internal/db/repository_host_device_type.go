@@ -47,9 +47,9 @@ const deviceTypeHostQuery = `
 		COALESCE(h.custom_name, ''),
 		COALESCE(sd.sys_descr, ''),
 		COALESCE(sd.sys_object_id, ''),
-		COALESCE(sd.sys_name, '')
+		COALESCE(sd.sys_name, ''), ` + ubiquitiColumns + `
 	FROM hosts h
-	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id
+	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id ` + ubiquitiJoin + `
 	WHERE h.id = $1`
 
 // deviceTypePortsQuery returns ports whose latest observation is open or
@@ -84,7 +84,8 @@ const deviceTypePortsQuery = `
 const deviceTypeBannersQuery = `
 	SELECT concat_ws(' ', service, version, LEFT(raw_banner, $2))
 	FROM port_banners
-	WHERE host_id = $1`
+	WHERE host_id = $1
+	  AND NOT (port = 10001 AND protocol = 'udp' AND COALESCE(service,'') = 'ubiquiti-discovery')`
 
 // deviceTypeTitlesQuery returns the host's distinct HTTP page titles.
 const deviceTypeTitlesQuery = `
@@ -102,10 +103,12 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	ctx context.Context, hostID uuid.UUID,
 ) (sig devicetype.Signals, currentSource string, err error) {
 	var hostname, mdnsName, customName, sysName, portEvidence, osSource string
+	var discovery ubiquitiObservation
 	err = r.db.QueryRowContext(ctx, deviceTypeHostQuery, hostID).Scan(
 		&sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
 		&osSource, &currentSource,
 		&hostname, &mdnsName, &sig.MDNSModel, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
+		&discovery.raw, &discovery.ip, &discovery.mac,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
@@ -133,6 +136,11 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	sig.HasClosedPort = hasTCP(sig.ClosedPorts)
 	if sig.Banners, err = r.loadTexts(ctx, "banners", deviceTypeBannersQuery, hostID, maxBannerChars); err != nil {
 		return sig, "", err
+	}
+	// Project only the recognized platform into the existing banner rules.
+	// A site-specific device name inside the JSON must not score as a service.
+	if d := discovery.device(); d.APBridge() {
+		sig.Banners = append(sig.Banners, "UniFi AP bridge")
 	}
 	if sig.HTTPTitles, err = r.loadTexts(ctx, "HTTP titles", deviceTypeTitlesQuery, hostID, maxTitleChars); err != nil {
 		return sig, "", err
