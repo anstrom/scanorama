@@ -36,7 +36,7 @@ devices:
 func TestStructuredModel(t *testing.T) {
 	r, err := LoadDeviceRecognition([]byte(structuredDevices))
 	require.NoError(t, err)
-	assert.Equal(t, []string{"USW-Flex", "UDM-Pro"}, r.Models("ubiquiti"))
+	assert.Equal(t, []string{"USW-Flex", "UDM-Pro", "U6-LR"}, r.Models("ubiquiti"), "hinted models, then the others")
 	assert.Empty(t, r.ModelCandidates("UDM-Pro"), "a structured-only model must not create a name hint")
 	first := structured.Reply{Source: "lab.device",
 		Fields: map[string]string{"platform": "sample", "chipset": "demo", "board": "first"}}
@@ -129,6 +129,8 @@ func TestUniFiBoardHint(t *testing.T) {
 		assert.Equal(t, ModelMatch{DeviceID: "ubiquiti", Model: "U6-LR"}, match)
 		hardware, err := r.Resolve(match)
 		require.NoError(t, err)
-		assert.Equal(t, Hardware{ID: "ubiquiti-u6-lr", Vendor: "Ubiquiti", Model: "U6-LR"}, hardware)
+		assert.Equal(t, Hardware{
+			ID: "ubiquiti-u6-lr", Vendor: "Ubiquiti", Model: "U6-LR", Parent: "ubiquiti",
+		}, hardware)
 	}
 }

@@ -3,5 +3,6 @@ id: ubiquiti-usw-flex
 name: Switch Flex
 vendor: Ubiquiti
 model: USW-Flex
+relations: {parent: ubiquiti}
 source:
   provider: scanorama
