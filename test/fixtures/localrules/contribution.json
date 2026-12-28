@@ -1,0 +1,42 @@
+{
+  "decision": "new",
+  "reason": "A confirmed public HTTP title uniquely identifies the product and passes the public fixtures.",
+  "missing_evidence": "",
+  "product_id": "example-labs-orbit-r9",
+  "privacy": "Only public catalog data, confirmed labels and synthetic fixtures are used in the patch. The names passed automatic checks, which cannot recognize every private name or serial number: a person must read the whole diff before it is published. Publishing may associate your GitHub identity with this product. A hosted assistant may already know inventory from earlier tools.",
+  "impact": {
+    "evaluated": 7,
+    "target_changes": 1,
+    "unrelated_changes": 0,
+    "user_decided_affected": 0,
+    "warnings": []
+  },
+  "export": {
+    "patch": {
+      "version": 2,
+      "base_rules_hash": "sample-base-hash",
+      "candidate_rules_hash": "sample-candidate-hash",
+      "provenance": "Public vendor and product identity confirmed firsthand by the contributor.",
+      "files": [
+        {
+          "path": "internal/identity/assets/catalog/hardware/example-labs-orbit-r9.yaml",
+          "content": "kind: hardware\nid: example-labs-orbit-r9\nname: Orbit R9\nvendor: Example Labs\nsource:\n  provider: contribution\n"
+        },
+        {
+          "path": "internal/evidencerules/rules/example-labs-orbit-r9.yaml",
+          "content": "target: example-labs-orbit-r9\nprovenance: Public vendor and product identity confirmed firsthand by the contributor.\nrules:\n  - signal: http_title\n    operator: exact\n    pattern: Example Labs Orbit R9\n"
+        },
+        {
+          "path": "internal/evidencerules/fixtures/contributions/example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36.yaml",
+          "content": "- name: example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36-positive\n  observations:\n    - port: 80\n      signals:\n        http_title:\n          - Example Labs Orbit R9\n  suggested:\n    - example-labs-orbit-r9\n- name: example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36-near-miss\n  observations:\n    - port: 80\n      signals:\n        http_title:\n          - Example Labs Orbit R9 Setup\n  suggested: []\n- name: example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36-insufficient-evidence\n  observations: []\n  suggested: []\n"
+        }
+      ],
+      "pr_title": "feat(evidencerules): recognize Example Labs Orbit R9",
+      "pr_body": "Use the confirmed public product title as exact HTTP title evidence. Run the synthetic positive, near-miss, and insufficient-evidence fixtures against the public catalog."
+    },
+    "diff": "diff --git a/internal/identity/assets/catalog/hardware/example-labs-orbit-r9.yaml b/internal/identity/assets/catalog/hardware/example-labs-orbit-r9.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/internal/identity/assets/catalog/hardware/example-labs-orbit-r9.yaml\n@@ -0,0 +1,6 @@\n+kind: hardware\n+id: example-labs-orbit-r9\n+name: Orbit R9\n+vendor: Example Labs\n+source:\n+  provider: contribution\ndiff --git a/internal/evidencerules/rules/example-labs-orbit-r9.yaml b/internal/evidencerules/rules/example-labs-orbit-r9.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/internal/evidencerules/rules/example-labs-orbit-r9.yaml\n@@ -0,0 +1,6 @@\n+target: example-labs-orbit-r9\n+provenance: Public vendor and product identity confirmed firsthand by the contributor.\n+rules:\n+  - signal: http_title\n+    operator: exact\n+    pattern: Example Labs Orbit R9\ndiff --git a/internal/evidencerules/fixtures/contributions/example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36.yaml b/internal/evidencerules/fixtures/contributions/example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/internal/evidencerules/fixtures/contributions/example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36.yaml\n@@ -0,0 +1,18 @@\n+- name: example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36-positive\n+  observations:\n+    - port: 80\n+      signals:\n+        http_title:\n+          - Example Labs Orbit R9\n+  suggested:\n+    - example-labs-orbit-r9\n+- name: example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36-near-miss\n+  observations:\n+    - port: 80\n+      signals:\n+        http_title:\n+          - Example Labs Orbit R9 Setup\n+  suggested: []\n+- name: example-labs-orbit-r9-http-de436802092f745bb1b482743be57754f4a70caba0fccdcc0fca376c1ec28c36-insufficient-evidence\n+  observations: []\n+  suggested: []\n",
+    "commit_message": "feat(evidencerules): recognize example-labs-orbit-r9",
+    "destination": "https://github.com/anstrom/scanorama (main)",
+    "instructions": "Show the exact diff, commit message, destination, PR title and body, privacy and impact. Never submit from Scanorama or give it GitHub credentials. Require explicit approval in your separate GitHub client before pushing or publishing. Keep the request, host ID, impact, local names and conversation private. Publish only the files and commit message with the proposed PR title and body. Add Closes #NNN using the actual issue number before approval. In your fork, create a branch from main, open it in github.dev, copy every file to its path and stage them all in Source Control. Review each diff before committing. File edits or baseline mismatches require a fresh preview."
+  }
+}
