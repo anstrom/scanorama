@@ -3,6 +3,7 @@ version: "2"
 run:
   build-tags:
     - integration
+    - inventorybench # compile and lint the opt-in benchmark, which CI never runs
   tests: true
   modules-download-mode: readonly
   allow-parallel-runners: true
