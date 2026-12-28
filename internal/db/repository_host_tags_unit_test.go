@@ -453,7 +453,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil,                      // last_port_scan_at, last_port_scan_ports
 				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
-				nil, nil, nil, nil, // device_type, device_type_source, device_type_confidence, hardware_override
+				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				nil, "", // device_type_evidence, vip_hint
 				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
 			))
@@ -502,7 +502,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, // last_port_scan_at, last_port_scan_ports
 				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
-				nil, nil, nil, nil, // device_type, device_type_source, device_type_confidence, hardware_override
+				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				nil, "", // device_type_evidence, vip_hint
 				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
 			))
@@ -538,7 +538,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	// device_id, mdns_name, mdns_model, mdns_osxvers, device_name, custom_name, hostname_source, notes,
 	// device_type, device_type_source, device_type_confidence, os_source
 	// The list query does not select device_type_evidence, vip_hint or mac_source (GetHost only).
-	const trailingCols = 12
+	const trailingCols = 13
 	hostCols := getHostColumns[:len(getHostColumns)-7]
 	hostBaseCols := hostCols[:len(hostCols)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
@@ -571,7 +571,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				sql.NullInt64{Int64: 1, Valid: true}, // scan_count
 				nil, nil, nil, nil, nil,              // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
-				nil, nil, nil, nil, // device_type, device_type_source, device_type_confidence, hardware_override
+				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				pq.StringArray{"22/tcp", "53/udp"}, "manual", 41000, 100, true, // os_source, scan_duration_ms
 			))
 	// The page's DNS zone names load in one query after the rows.

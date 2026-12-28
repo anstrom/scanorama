@@ -305,7 +305,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 			0, nil, nil, // knowledge_score and the last port scan
 			nil, nil, nil, nil, nil,
 			nil, nil, nil,
-			deviceType, source, confidence, nil,
+			deviceType, source, confidence, nil, false,
 			nil, "", nil, nil, nil, nil, false,
 		))
 	mock.ExpectQuery(`SELECT DISTINCT`).

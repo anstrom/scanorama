@@ -1704,6 +1704,7 @@ func populateHardwareFields(r *HostResponse, host *db.Host) {
 	signals := devicetype.HardwareSignals{
 		Vendor: r.Vendor, MAC: r.MACAddress, Hostname: r.Hostname, VIP: host.IsVIP, Vacated: host.IPVacated,
 		OpenPorts: host.OpenPortKeys,
+		OSFamily:  r.OSFamily, OSManual: r.OSSource == osSourceManual, SharedMAC: host.SharedMAC,
 	}
 	if host.MDNSModel != nil {
 		signals.MDNSModel = *host.MDNSModel

@@ -19,6 +19,8 @@ const (
 // HardwareSignals are available on both inventory lists and detailed hosts.
 // OpenPorts contains the latest open port/protocol keys, e.g. 22/tcp.
 type HardwareSignals struct {
+	OSFamily                                   string
+	OSManual, SharedMAC                        bool
 	Vendor, MAC, MDNSModel, Hostname, MDNSName string
 	OpenPorts                                  []string
 	VIP, Vacated                               bool
@@ -69,6 +71,16 @@ func ClassifyHardware(s HardwareSignals) HardwareResult {
 				service := Evidence{Source: EvidencePort, Detail: key, Points: rules.Guest.ServicePoints}
 				return HardwareResult{Virtual, min(maxConfidence, nic.Points+service.Points), []Evidence{nic, service}}
 			}
+		}
+		// A floating service address can inherit its node's OS and NIC.
+		family := strings.TrimSpace(s.OSFamily)
+		if !s.SharedMAC && slices.Contains(rules.Guest.OSFamilies, strings.ToLower(family)) {
+			source := EvidenceOSGuess
+			if s.OSManual {
+				source = EvidenceOSManual
+			}
+			os := Evidence{Source: source, Detail: family, Points: rules.Guest.OSPoints}
+			return HardwareResult{Virtual, min(maxConfidence, nic.Points+os.Points), []Evidence{nic, os}}
 		}
 		unknown.Evidence = []Evidence{nic}
 	}

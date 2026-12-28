@@ -537,7 +537,7 @@ describe("HostsPage", () => {
       hostname: "Living Room", vendor: "Apple", products: [],
     };
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
-      { ...mockHosts[0], vendor: adapter, hardware: "virtual", products: [] },
+      { ...mockHosts[0], os_family: "Linux", vendor: adapter, hardware: "virtual", products: [] },
       { ...mockHosts[1], vendor: adapter, hardware: "unknown", products: [] },
       { ...mockHosts[2], ...media },
       { ...mockHosts[2], ...media, id: "identified", products: [
@@ -547,7 +547,7 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row").slice(1);
     const cell = (index: number, column: string) => within(rows[index]).getAllByRole("cell")[columnIndex(column)];
-    expect(cell(0, "Device")).toHaveTextContent(/^Virtual machine$/);
+    expect(cell(0, "Device")).toHaveTextContent(/^Linux virtual machine$/);
     expect(cell(0, "Software")).toHaveTextContent(/^—$/);
     expect(cell(0, "Vendor")).toHaveTextContent(adapter);
     expect(cell(1, "Device")).toHaveTextContent(/^—$/);

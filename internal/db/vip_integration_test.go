@@ -254,3 +254,26 @@ func TestVIPRouterARPFailover(t *testing.T) {
 	require.NoError(t, database.GetContext(ctx, &known, "SELECT COUNT(*) FROM host_known_macs WHERE host_id = $1", id))
 	assert.Zero(t, known)
 }
+
+func TestSharedMACOutsideHostPage(t *testing.T) {
+	database := connectTestDB(t)
+	repo := NewHostRepository(database)
+	const ip, mac = "192.0.2.171", "00:11:22:33:45:cc"
+	id := vipTestHost(t, database, ip, "node", mac)
+	peer := vipTestHost(t, database, "192.0.2.172", "gateway", mac)
+	check := func(want bool) {
+		t.Helper()
+		host, err := repo.GetHost(t.Context(), id)
+		require.NoError(t, err)
+		assert.Equal(t, want, host.SharedMAC)
+		rows, _, err := repo.ListHosts(t.Context(), &HostFilters{Search: ip}, 0, 1)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, want, rows[0].SharedMAC)
+	}
+	check(true)
+	flag := true
+	_, err := repo.UpdateHost(t.Context(), peer, UpdateHostInput{IsVIP: &flag})
+	require.NoError(t, err)
+	check(false)
+}

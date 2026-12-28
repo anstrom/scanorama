@@ -144,10 +144,14 @@ the catalog vendor and those aliases. Lifecycle support requires its own
 ## Read a host’s inventory
 
 The **Device** column shows a device selection or hardware identity. Without
-a match it shows **Virtual machine** for hosts classified as virtual, or a
+a match it shows **Linux virtual machine** for a Linux guest, **Virtual machine**
+for other virtual hosts, or a
 distinct reported mDNS model with its source. Otherwise it shows a dash.
 Friendly names stay in **Name** and network adapter vendors stay in **Vendor**.
-An adapter vendor alone cannot establish virtualization or a hardware brand.
+A recognized virtual adapter and Linux together can identify a VM even
+without SSH. The OS fallback skips shared MACs, VIPs, vacated addresses,
+hypervisor management ports and conflicting physical device evidence.
+The adapter vendor alone cannot establish virtualization or a hardware brand.
 The **OS** and **Software** columns show what runs on that host. Open the
 host to see endpoint services grouped separately from host-wide software.
 For example, an SSH banner can identify OpenSSH on port 22. Its vendor

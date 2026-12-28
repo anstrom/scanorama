@@ -469,6 +469,8 @@ type Host struct {
 	// HardwareOverride is independent of the device type. A nil override
 	// lets the classifier use the current observations on each inventory read.
 	HardwareOverride *string `db:"hardware_override" json:"-"`
+	// SharedMAC indicates another active, non-VIP host uses the same network interface.
+	SharedMAC bool `db:"-" json:"-"`
 	// OpenPortKeys holds the latest open port/protocol pairs on list rows.
 	OpenPortKeys []string `db:"-" json:"-"`
 	// DeviceType is the kind of device (see internal/devicetype). NULL means

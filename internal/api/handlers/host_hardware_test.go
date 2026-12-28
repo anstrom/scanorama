@@ -113,3 +113,12 @@ func TestHostHardwareRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxGuestHardware(t *testing.T) {
+	h := &HostHandler{}
+	vendor, family := "Proxmox Server Solutions GmbH", "Linux"
+	host := &db.Host{Vendor: &vendor, OSFamily: &family}
+	assert.Equal(t, "virtual", h.hostToResponse(host).Hardware)
+	host.SharedMAC = true
+	assert.Equal(t, "unknown", h.hostToResponse(host).Hardware)
+}
