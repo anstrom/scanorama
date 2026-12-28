@@ -29,7 +29,8 @@ func testLimits() Limits {
 }
 
 func testHost() Host {
-	return Host{ID: uuid.New(), Address: netip.MustParseAddr("127.0.0.1"), UDPState: func(uint16) State { return Open }}
+	return Host{ID: uuid.New(), Address: netip.MustParseAddr("127.0.0.1"), UDPState: func(uint16) State { return Open },
+		CanProbe: func(context.Context, uuid.UUID, string, string) (bool, error) { return true, nil }}
 }
 
 // Echoing the request identifies the plugin that produced each reply.
@@ -282,6 +283,7 @@ func TestEngineSharesSlotsAndCancelsWhileQueued(t *testing.T) {
 		limits.Concurrency = 1
 		var requests atomic.Int32
 		p := synthetic("blocked", 1)
+		p.Eligible = func(t Target) bool { return t.MAC == "" }
 		p.Request = func(ctx context.Context, _ Target) ([]byte, error) {
 			requests.Add(1)
 			<-ctx.Done()
@@ -298,6 +300,9 @@ func TestEngineSharesSlotsAndCancelsWhileQueued(t *testing.T) {
 		ineligible.UDPState = func(uint16) State { return Ineligible }
 		started := time.Now()
 		assert.Empty(t, e.Run(t.Context(), []Host{ineligible}, nil))
+		rejected := testHost()
+		rejected.MAC = "02:00:00:00:00:01"
+		assert.Empty(t, e.Run(t.Context(), []Host{rejected}, nil))
 		assert.Equal(t, started, time.Now(), "ineligible host waited for the busy slot")
 		queued, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -313,4 +318,39 @@ func TestEngineSharesSlotsAndCancelsWhileQueued(t *testing.T) {
 		}
 		assert.EqualValues(t, 1, requests.Load())
 	})
+}
+
+func TestPolicyRecheckedForEveryExchange(t *testing.T) {
+	port := echoPort(t)
+	host := testHost()
+	host.MAC = "02:00:00:00:00:01"
+	checks := 0
+	host.CanProbe = func(_ context.Context, id uuid.UUID, addr, mac string) (bool, error) {
+		assert.Equal(t, host.ID, id)
+		assert.Equal(t, host.Address.String(), addr)
+		assert.Equal(t, host.MAC, mac)
+		checks++
+		switch checks {
+		case 1:
+			return false, assert.AnError
+		case 2:
+			return false, nil
+		default:
+			return true, nil
+		}
+	}
+	var sources []string
+	writer := writeFunc(func(_ context.Context, o Observation) (bool, error) {
+		sources = append(sources, o.Source)
+		return true, nil
+	})
+	limits := testLimits()
+	limits.AttemptsPerHost = 3
+	engine, err := New(limits, writer, synthetic("error", port), synthetic("denied", port), synthetic("allowed", port))
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{host.ID}, engine.Run(t.Context(), []Host{host}, nil))
+	assert.Equal(t, []string{"allowed"}, sources)
+	host.CanProbe = nil
+	assert.Empty(t, engine.Run(t.Context(), []Host{host}, nil))
+	assert.Len(t, sources, 1)
 }
