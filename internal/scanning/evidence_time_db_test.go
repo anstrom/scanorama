@@ -192,3 +192,67 @@ func TestImportedReportWithAMappedAddress(t *testing.T) {
 	assert.Len(t, evidence.OpenPorts, 1)
 	assert.Equal(t, []string{"Printer"}, evidence.HTTPTitles)
 }
+
+// Two devices that answered at one address never both count for its host, also when
+// it had no MAC (#2156).
+func TestTwoDevicesAtAHostWithoutMAC(t *testing.T) {
+	database := setupTestDB(t)
+	run := func() string { return fmt.Sprintf(`start="%d"`, time.Now().Unix()) }
+
+	t.Run("two reports", func(t *testing.T) {
+		const ip = "192.0.2.82"
+		importReport(t, database, ip, deviceReport(ip, deviceA, run(), openPort(8060)))
+		importReport(t, database, ip, deviceReport(ip, deviceB, run(), openPort(9100)))
+		assert.Equal(t, []int{8060}, openPortsOf(t, database, hostAt(t, database, ip)))
+	})
+	t.Run("a report and discovery", func(t *testing.T) {
+		const ip = "192.0.2.83"
+		importReport(t, database, ip, deviceReport(ip, deviceA, run(), openPort(8060)))
+		outcome, err := db.NewDiscoveryRepository(database).RecordDiscoveredHost(t.Context(), &db.DiscoveredHost{
+			IPAddress: ip, Status: db.HostStatusUp, Method: "arp", MACAddress: deviceB}, "", nil, false)
+		require.NoError(t, err)
+		assert.True(t, outcome.RecordedConflict)
+		assert.Empty(t, openPortsOf(t, database, hostAt(t, database, ip)), "unknown whose port it is")
+	})
+}
+
+// A local scan that another device answered leaves the host as it is and asks the
+// operator (#2156).
+func TestStoreHostResults_AnotherDeviceRaisesAConflict(t *testing.T) {
+	database := setupTestDB(t)
+	const ip = "192.0.2.84"
+	id, _ := scriptHost(t, database, ip, time.Now())
+	_, err := database.ExecContext(t.Context(), `UPDATE hosts SET mac_address = $2, status = 'down' WHERE id = $1`,
+		id, deviceA)
+	require.NoError(t, err)
+	jobID := uuid.New()
+	createScanJobForTest(t, t.Context(), database, jobID, ip+"/32")
+	store := func() {
+		t.Helper()
+		hosts := []Host{{Address: ip, Status: db.HostStatusUp, MACAddress: deviceB, Hostname: "router.example.test",
+			PortCount: 1, ownershipSnapshot: scanSnapshot(t, database),
+			Ports: []Port{{Number: 53, Protocol: "tcp", State: portStateOpen}}}}
+		markAnswerTimes(hosts, time.Now().Add(-time.Second), time.Now())
+		_, _, err := storeHostResults(t.Context(), database, jobID, hosts)
+		require.NoError(t, err)
+	}
+	row := func() (row string) {
+		require.NoError(t, database.GetContext(t.Context(), &row,
+			`SELECT to_jsonb(h)::text FROM hosts h WHERE id = $1`, id))
+		return row
+	}
+	before := row()
+	store()
+	assert.JSONEq(t, before, row())
+	assert.Empty(t, openPortsOf(t, database, id))
+
+	hosts := db.NewHostRepository(database)
+	conflicts, err := hosts.GetHostMACConflicts(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, conflicts, 1)
+	assert.Equal(t, deviceB, conflicts[0].ReportedMAC)
+	_, err = hosts.ResolveHostMACConflict(t.Context(), id, deviceB, db.MACConflictActionSameHost)
+	require.NoError(t, err)
+	store()
+	assert.Equal(t, []int{53}, openPortsOf(t, database, id), "a replaced network card")
+}

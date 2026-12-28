@@ -127,7 +127,7 @@ func waitingScanWrite(
 		var waiting bool
 		err := database.QueryRowContext(ctx, `
 			SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-				WHERE $1 = ANY(pg_blocking_pids(pid)) AND query LIKE '%scan_write_owner%')`,
+				WHERE $1 = ANY(pg_blocking_pids(pid)) AND query ~ 'scan_(write|sighting)_owner')`,
 			pid).Scan(&waiting)
 		return err == nil && waiting
 	}, 10*time.Second, 5*time.Millisecond, "the scan write must wait for discovery")
@@ -183,7 +183,8 @@ func TestScanWrites_WaitForMACConflict(t *testing.T) {
 						id, ip := seedScanHost(t, database, w.from, w.noMAC)
 						row := hostRow(t, database, id)
 						err := waitingScanWrite(t, database, id, ip, w, []string{recordProbeConflict}, commit)
-						requireScanOutcome(t, database, id, w, err, !commit, row)
+						// An unknown MAC is that of another device, also without a conflict.
+						requireScanOutcome(t, database, id, w, err, !commit && w.seenMAC == "", row)
 					})
 				}
 			}

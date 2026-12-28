@@ -99,6 +99,48 @@ CREATE TRIGGER track_address_periods
 AFTER INSERT OR DELETE OR UPDATE OF ip_address, ip_vacated, mac_address ON hosts
 FOR EACH ROW EXECUTE FUNCTION track_address_period();
 
+-- foreign_mac tells whether a MAC that answered at the address of a host is that of
+-- another device: neither the host's own nor a known one. Without either MAC it is
+-- not known to be, and a floating address changes MAC by design.
+CREATE OR REPLACE FUNCTION foreign_mac(host uuid, seen_mac macaddr) RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM hosts h
+        WHERE h.id = host AND NOT h.is_vip AND h.mac_address <> seen_mac
+          AND NOT EXISTS (SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = seen_mac))
+$$;
+
+-- scan_sighting_owner is scan_write_owner for a scan that got an answer. As in
+-- discovery, a host at which another device answered is left alone, and a scan this
+-- server ran raises the same MAC conflict. A remote scan raises none: it may have
+-- reached another segment that uses the same addresses. Nor does a scan that began
+-- before the address last changed hands. VOLATILE, as in scan_write_owner.
+CREATE OR REPLACE FUNCTION scan_sighting_owner(
+    address inet, before_scan pg_snapshot, selected uuid, seen_mac macaddr, seen_vendor text,
+    seen_at timestamptz, remote boolean
+) RETURNS TABLE(owner uuid) LANGUAGE plpgsql VOLATILE AS $$
+BEGIN
+    SELECT o.owner INTO owner FROM scan_address_owner(address, before_scan, selected) o;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+    IF NOT foreign_mac(owner, seen_mac) THEN
+        RETURN QUERY SELECT o.owner FROM scan_write_owner(address, before_scan, selected, seen_mac) o;
+        RETURN;
+    END IF;
+    IF NOT remote AND NOT EXISTS (
+        SELECT 1 FROM address_periods p
+        WHERE p.ip_address = address AND NOT pg_visible_in_snapshot(p.changed_in, before_scan)
+    ) THEN
+        INSERT INTO host_mac_conflicts AS c (host_id, reported_mac, vendor, mac_source, first_seen, last_seen)
+        VALUES (owner, seen_mac, seen_vendor, 'arp', COALESCE(seen_at, now()), COALESCE(seen_at, now()))
+        ON CONFLICT (host_id, reported_mac) DO UPDATE SET
+            last_seen = GREATEST(c.last_seen, EXCLUDED.last_seen),
+            vendor = COALESCE(EXCLUDED.vendor, c.vendor),
+            mac_source = EXCLUDED.mac_source;
+    END IF;
+END;
+$$;
+
 -- evidence_owner is the one ownership check for whatever was read at an address:
 -- ports, banners, certificates, replies and imports. It locks the holder of the
 -- address, and returns it with the origin to store, if the read was its own:
@@ -125,11 +167,7 @@ BEGIN
         RETURN;
     END IF;
     SELECT * INTO held FROM address_periods p WHERE p.ip_address = address;
-    IF NOT pg_visible_in_snapshot(held.changed_in, before_read) OR EXISTS (
-        SELECT 1 FROM hosts h
-        WHERE h.id = owner AND NOT h.is_vip AND h.mac_address <> seen_mac
-          AND NOT EXISTS (SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = seen_mac)
-    ) THEN
+    IF NOT pg_visible_in_snapshot(held.changed_in, before_read) OR foreign_mac(owner, seen_mac) THEN
         RETURN;
     END IF;
     IF observed IS NOT NULL AND (before_read IS NOT NULL OR observed > held.changed_at) THEN

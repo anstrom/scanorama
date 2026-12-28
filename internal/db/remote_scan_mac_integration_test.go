@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -57,23 +56,6 @@ func TestRemoteScanWrite_MACDecidesWhetherItIsTheSameHost(t *testing.T) {
 	}
 }
 
-// A scan this server ran reached the address itself, so another MAC is a
-// matter for discovery's conflict handling and does not hold the host.
-func TestScanWrite_AnotherMACDoesNotHoldAHostForAScanRunHere(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
-	ctx := t.Context()
-	id, ip := seedScanHost(t, database, HostStatusDown, false)
-	repo := NewHostRepository(database)
-	snapshot, err := repo.ScanSnapshot(ctx)
-	require.NoError(t, err)
-
-	host, err := repo.ForScan(snapshot, uuid.Nil).UpsertForScan(ctx, ip, HostStatusUp, "", otherDeviceMAC, time.Now())
-
-	require.NoError(t, err)
-	assert.Equal(t, id, host.ID)
-	assert.Equal(t, HostStatusUp, host.Status)
-}
-
 // The host's MAC is read once the host is locked: a MAC that discovery
 // stores while the remote scan's write waits for the host counts.
 func TestRemoteScanWrite_SeesAMACStoredWhileItWaits(t *testing.T) {
@@ -105,7 +87,7 @@ func TestRemoteScanWrite_SeesAMACStoredWhileItWaits(t *testing.T) {
 		var waiting bool
 		err := database.QueryRowContext(ctx, `
 			SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-				WHERE $1 = ANY(pg_blocking_pids(pid)) AND query LIKE '%scan_write_owner%')`,
+				WHERE $1 = ANY(pg_blocking_pids(pid)) AND query ~ 'scan_(write|sighting)_owner')`,
 			pid).Scan(&waiting)
 		return err == nil && waiting
 	}, 10*time.Second, 5*time.Millisecond, "the scan write must wait for discovery")

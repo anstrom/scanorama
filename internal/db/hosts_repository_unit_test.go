@@ -97,7 +97,8 @@ func TestUpsertForScan_Unit(t *testing.T) {
 	t.Run("no row back means a MAC conflict held the host", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`INSERT INTO hosts`).
-			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01", "", nil, "", uuid.Nil, false, nil).
+			WithArgs("10.0.0.1", "up", "", "bc:24:11:00:00:01", "", nil, "", uuid.Nil, false, nil,
+				"Proxmox Server Solutions GmbH").
 			WillReturnRows(sqlmock.NewRows(upsertForScanColumns))
 
 		host, err := NewHostRepository(db).UpsertForScan(

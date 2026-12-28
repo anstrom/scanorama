@@ -1456,10 +1456,10 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 	dbHost, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, host)
 	if stderrors.Is(err, db.ErrHostHeld) {
 		// The results may describe another device, so they are dropped.
-		reason := "address ownership is uncertain"
+		reason := "address ownership is uncertain or another MAC answered"
 		if host.remote {
-			// ForRemoteScan holds a host for these reasons too.
-			reason += ", another MAC answered the scanner, or the host is known more recently than the scan"
+			// ForRemoteScan holds a host for this reason too.
+			reason += ", or the host is known more recently than the scan"
 		}
 		logging.Warn("Dropping scan results: "+reason, "address", host.Address)
 		return nil, nil, nil
