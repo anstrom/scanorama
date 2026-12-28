@@ -100,6 +100,60 @@ observed version, host, lifecycle date or provider lookup key belongs here.
 A relationship cannot establish installation, exposure or approval. Retain
 old models so operators can identify them even after support ends.
 
+## Collecting device evidence after a local scan
+
+The [probe engine](../internal/enrichment/probe/engine.go) runs compiled Go
+plugins. It ships with **no production plugins enabled**. The existing
+collectors still run independently. A catalog edit cannot start a probe.
+
+### Register a plugin
+
+1. Review the output IDs and parser references in the
+   [capability registry](../internal/products/capabilities.go). Each output
+   describes a reported value. Keep guesses about a product or model in
+   offline recognition rules.
+2. Define a `probe.Plugin` with a stable lowercase ID, one UDP port, the
+   capability IDs, a request builder and a decoder. Both callbacks receive a
+   read-only target value. Keep them concurrency safe and honor cancellation.
+   The optional `Eligible` predicate can only narrow the eligible targets.
+   Callbacks must perform no I/O. They run inside the binary without a sandbox.
+3. Construct one engine with `probe.New(limits, writer, plugins...)` at
+   application startup and share it through `scanning.ScanConfig.Probes`
+   across local scans. Registration order determines priority when the
+   attempt budget runs out. Invalid or duplicate registrations fail startup.
+   The production writer and startup wiring are follow-up work in
+   [#2134](https://github.com/anstrom/scanorama/issues/2134) and
+   [#2136](https://github.com/anstrom/scanorama/issues/2136).
+4. Exercise the decoder with saved synthetic replies and malformed input.
+   See [the two-plugin loopback tests](../internal/enrichment/probe/engine_test.go)
+   for a fake writer, timeouts, concurrent scans and failure isolation.
+
+### Scope and budgets
+
+The [scan adapter](../internal/scanning/probes.go) pairs stored hosts with
+their original local results. It checks the scanned IP, CIDR or nmap user
+hostname, host status, current ownership, and both initial and refreshed
+exclusions. It skips imported results and fails closed on policy lookup errors.
+Only an observed open UDP port qualifies by default. A plugin may opt in to
+`open|filtered` with `AllowOpenFiltered`. Explicit results take precedence
+over summarized port ranges. A plain filtered port never qualifies.
+
+The engine performs a single connected IPv4 UDP exchange per attempt.
+Requests and replies are limited to 4096 bytes each. Unix sockets have
+broadcast disabled. Other platforms skip transport. Interface networks,
+registered networks and scan CIDRs all count as possible subnet boundaries.
+This conservative choice can skip a valid host at either end of a smaller
+scan range inside a larger subnet. A /31 or /32 creates no such boundary.
+A host ending in .255 inside a /23 can qualify.
+
+One engine limits concurrent hosts across scans. The per-host deadline
+starts after admission and covers requests, decoding and writes. Each
+exchange has its own shorter budget if configured. The one-minute batch
+limit includes policy queries and waiting for a slot. The runner reports
+unfinished scheduling and returns IDs for writes that already committed.
+See [product inventory](PRODUCT_INVENTORY.md#plugin-observations) for the
+writer contract and when Smart Scan sees the result.
+
 ## 2. Recognition
 
 Validate each rule target against the assembled catalog. A product can have

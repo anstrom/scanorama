@@ -8,6 +8,25 @@ GitLab and NGINX can appear together on a route. Their versions and support
 assessments are independent. A previous version labeled as history cannot
 trigger a new support warning.
 
+## Plugin observations
+
+The [local collection engine](PRODUCT_ARCHITECTURE.md#collecting-device-evidence-after-a-local-scan)
+groups the values from one reply into one observation. It supplies the host
+ID, observed address and port, plugin ID, receive time and reviewed parser
+references. A decoder can only emit declared capabilities. An invalid value
+rejects the whole reply. The combined text limit is 4096 bytes.
+
+A writer must recheck address ownership and MAC conflicts atomically with
+the write. It returns true only for committed changes and must keep errors
+safe to log. A timeout or rejected reply cannot renew earlier evidence.
+After the initial score calculation and all collectors finish, Scanorama
+refreshes knowledge and device type for changed hosts before running the
+Smart Scan hook. Recognition and operator choices remain separate.
+
+The current implementation exercises this contract with test writers.
+Persistent history, expiration and invalidation are tracked in
+[#2134](https://github.com/anstrom/scanorama/issues/2134).
+
 ## Choose a device model
 
 Select **Choose model** beside a suggested brand or confirmed device. For
