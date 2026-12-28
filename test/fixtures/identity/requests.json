@@ -2224,6 +2224,73 @@
       }
     },
     {
+      "name": "replace-with-repeated-decision",
+      "rule": "A new decision names each decision that it replaces once.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-10T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1", "d1"]},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "supersedes names d1 twice",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "revoke-with-repeated-decision",
+      "rule": "An undo names each decision once.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [
+        {"at": "2026-01-10T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
+      ],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "revoke", "supersedes": ["d1", "d1"]},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "supersedes names d1 twice",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
+      "name": "malformed-virtual-host",
+      "rule": "A virtual host is a DNS name. A lone dot does not stand for the endpoint without one.",
+      "now": "2026-01-13T12:00:00Z",
+      "host": "device",
+      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
+      "events": [],
+      "auth": {"enabled": true, "credential": "session", "role": "admin"},
+      "method": "POST",
+      "path": "/api/v1/hosts/{id}/identity/decisions",
+      "body": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443, "virtual_host": "."}, "product_id": "plex", "supersedes": []},
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "Bad Request",
+          "message": "scope.virtual_host is not a DNS name",
+          "timestamp": "2026-01-13T12:00:00Z",
+          "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+        }
+      }
+    },
+    {
       "name": "foreign-address",
       "rule": "The endpoint must use an address the host has now.",
       "now": "2026-01-13T12:00:00Z",

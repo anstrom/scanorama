@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -355,11 +356,17 @@ func (s *Set) parseDecision(body []byte) (*Decision, error) {
 	return s.normalize(d)
 }
 
+var hostName = regexp.MustCompile(
+	`^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.?$`)
+
 // normalize checks a decision and brings its scope into the one form that all
 // comparisons and responses use.
 func (s *Set) normalize(d Decision) (*Decision, error) {
 	if d.Supersedes == nil {
 		return nil, errors.New("supersedes is required")
+	}
+	if ids := sorted(d.Supersedes); len(slices.Compact(ids)) != len(d.Supersedes) {
+		return nil, errors.New("supersedes names a decision twice")
 	}
 	details := d.Version != "" || d.Edition != "" || d.Build != ""
 	targets := 0
@@ -388,6 +395,9 @@ func (s *Set) normalize(d Decision) (*Decision, error) {
 	}
 	if d.Scope == nil {
 		return nil, errors.New("scope is required")
+	}
+	if name := d.Scope.VirtualHost; name != "" && !hostName.MatchString(name) {
+		return nil, fmt.Errorf("virtual host %q is no DNS name", name)
 	}
 	scope := d.Scope.canonical()
 	d.Scope = &scope
@@ -436,8 +446,11 @@ func (s *Scope) listener() bool {
 }
 
 func (l *log) validateReport(e *Event) error {
-	if e.ObservedAt == nil || e.ObservedAt.After(e.At) || e.Source == "" || e.Source == operator || e.Label == "" {
-		return errors.New("observe needs a label, a source and a time that is not later than the event")
+	if e.ObservedAt == nil || e.ObservedAt.After(e.At) || e.Source == "" || e.Source == operator {
+		return errors.New("observe needs a source and a time that is not later than the event")
+	}
+	if e.Label == "" && (e.Kind != osKind || e.Strength != "observed" || e.Family == "") {
+		return errors.New("observe needs a label, or the family of an observed OS")
 	}
 	if !oneOf(e.Strength, "observed", "hint", private, "vendor") || !oneOf(e.Kind, hardware, osKind, software) {
 		return errors.New("observe has a bad strength or kind")

@@ -268,8 +268,11 @@ func (l *log) setOS(h *hostState, id string, body *OS, at time.Time) error {
 		return refuse(http.StatusBadRequest, "a confirmation takes no reason")
 	case body.Confirm:
 		seen := l.detected(h, at)
-		if manual || seen.State != accepted ||
-			os != (OS{Family: seen.family, Name: *seen.Label, Version: seen.Version, Confirm: true}) {
+		shown := OS{Family: seen.family, Version: seen.Version, Confirm: true}
+		if seen.Label != nil {
+			shown.Name = *seen.Label
+		}
+		if manual || seen.State != accepted || seen.family == "" || os != shown {
 			return errStaleOS
 		}
 	default:
@@ -478,25 +481,30 @@ func (e *Event) endpoint() Scope {
 	return Scope{endpointScope, e.Address, e.Transport, e.Port, e.VirtualHost}
 }
 
-// target is a product or, outside the catalog, a label.
-type target struct{ id, label string }
+// target is a product or, outside the catalog, a label. An OS without a name has
+// just its family, which is empty for all others.
+type target struct{ id, label, family string }
 
 func (l *log) target(id *string, label string) target {
 	if id != nil && *id != "" {
-		return target{*id, l.set.Products[*id].Name}
+		return target{id: *id, label: l.set.Products[*id].Name}
 	}
 	return target{label: label}
 }
 
 func (l *log) decided(d *logged) target {
-	if d.Label != nil {
+	switch {
+	case d.Label != nil:
 		return target{label: *d.Label}
+	case d.ProductID == nil:
+		return target{family: d.family}
 	}
 	return l.target(d.ProductID, "")
 }
 
 func (t target) same(u target) bool {
-	return t.id == u.id && (t.id != "" || strings.EqualFold(strings.TrimSpace(t.label), strings.TrimSpace(u.label)))
+	return t.id == u.id && t.family == u.family &&
+		(t.id != "" || strings.EqualFold(strings.TrimSpace(t.label), strings.TrimSpace(u.label)))
 }
 
 func (t target) in(list []target) bool { return slices.ContainsFunc(list, t.same) }
@@ -525,9 +533,10 @@ func evidenceAt(at, observed time.Time, source string) Evidence {
 }
 
 // reports returns the newest report of each source on each endpoint, for
-// software also of each product, if it still counts. A bare adapter vendor is no
-// report about hardware. One that a reviewed hint maps to a product is a hint,
-// but not for an adapter the host may share or emulate.
+// software also of each product, if it still counts. An adapter vendor that a
+// reviewed hint maps to a product is a hint, but not for an adapter the host may
+// share or emulate. A bare one says nothing about hardware, but like any other
+// report it replaces the earlier ones of its source.
 func (l *log) reports(h *hostState, kind string) []*report {
 	newest := make(map[Event]int)
 	out := make([]*report, 0)
@@ -539,10 +548,10 @@ func (l *log) reports(h *hostState, kind string) []*report {
 			continue
 		}
 		r := &report{l.target(&e.ProductID, e.Label), e, e.Strength}
+		if e.Label == "" {
+			r.target = target{family: e.Family}
+		}
 		if e.Strength == "vendor" {
-			if e.ProductID == "" || h.held.floating || h.Form != "physical" {
-				continue
-			}
 			r.level = "hint"
 		}
 		key := Event{
@@ -558,7 +567,9 @@ func (l *log) reports(h *hostState, kind string) []*report {
 			out[i] = r
 		}
 	}
-	return out
+	return slices.DeleteFunc(out, func(r *report) bool {
+		return r.Strength == "vendor" && (r.id == "" || h.held.floating || h.Form != "physical")
+	})
 }
 
 // identity works out the whole identity object of a host.
@@ -797,21 +808,25 @@ func (l *log) support(t target, evidence string) string {
 }
 
 // observed accepts what the observations agree on if the operator has no answer,
-// and then suggests what the strongest other reports agree on.
+// and then suggests what the strongest other reports agree on. Just the family of
+// an OS is nothing to suggest.
 func (l *log) observed(a *result, at time.Time, reports []*report, chosen, rejected []target) {
 	for _, strength := range []string{"observed", "hint", private} {
 		var found []*report
 		for _, r := range reports {
-			skip := r.in(rejected) || r.in(chosen) ||
+			skip := r.in(rejected) || r.in(chosen) || r.family != "" && len(chosen) != 0 ||
 				slices.ContainsFunc(chosen, func(t target) bool { return l.above(r.target, t) })
 			if r.level == strength && isFresh(at, *r.ObservedAt) && !skip {
 				found = append(found, r)
 			}
 		}
-		// A family agrees with its own models.
+		// A family agrees with its own models, and an OS family with an OS of it.
 		all := slices.Clone(found)
 		found = slices.DeleteFunc(found, func(r *report) bool {
-			return slices.ContainsFunc(all, func(o *report) bool { return l.above(r.target, o.target) })
+			return slices.ContainsFunc(all, func(o *report) bool {
+				return l.above(r.target, o.target) ||
+					r.family != "" && o.family == "" && oneOf(o.Family, "", r.family)
+			})
 		})
 		if len(found) == 0 {
 			continue
@@ -828,7 +843,8 @@ func (l *log) observed(a *result, at time.Time, reports []*report, chosen, rejec
 		}
 		evidence := newest.evidence(at)
 		if strength == "observed" && a.State == unidentified {
-			a.State, a.Source, a.ProductID, a.Label = accepted, optional("observed"), optional(newest.id), &newest.label
+			a.State, a.Source = accepted, optional("observed")
+			a.ProductID, a.Label = optional(newest.id), optional(newest.label)
 			a.release = newestRelease(found)
 			a.Evidence, a.Support = &evidence, l.support(newest.target, fresh)
 			chosen = append(chosen, newest.target)
