@@ -510,7 +510,7 @@ const hoursPerDay = 24
 func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 	ctx context.Context, days int,
 ) ([]ExpiringCertificate, error) {
-	// currentPortScans is a compile-time constant; days is a bound parameter.
+	// currentPortScans is fixed text; days is a bound parameter.
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT
 			c.host_id::text,

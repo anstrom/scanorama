@@ -64,7 +64,7 @@ func (e evidenceAt) eligibleWithin(since, until string) string {
 // current is true for a value of the current period of its address whose port was
 // not found closed in it since.
 func (e evidenceAt) current() string {
-	return e.sql(`@period = address_period(@address)
+	return e.sql(`@period = (SELECT held.period FROM address_periods held WHERE held.ip_address = @address)
 	AND NOT EXISTS (SELECT 1 FROM address_ports closed
 		WHERE closed.ip_address = @address AND closed.port = @port AND closed.transport = @transport
 		AND closed.period = @period AND closed.closed_at >= @observed)`)

@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // Values of the "missing" filter field: the inventory data a host can lack.
@@ -30,22 +33,14 @@ const (
 	missingDeviceTypeSQL = filterColDeviceType + " = 'unknown'"
 	missingMACSQL        = "h.mac_address IS NULL"
 	missingPortsSQL      = "h.last_port_scan_at IS NULL"
-	// A scalar count, so that the planner reads one host's ports at a time.
-	missingServicesSQL = `(SELECT COUNT(*) FROM ` + currentPortScans + ` cps
-		LEFT JOIN port_banners pb
-			ON pb.host_id = cps.host_id AND pb.port = cps.port AND pb.protocol = cps.protocol
-		WHERE cps.host_id = h.id AND cps.state = 'open' AND NOT ` + identifiedPortSQL + `) > 0`
 )
 
-// identifiedPortSQL holds when something that answered on the port cps named
-// its service: nmap's version detection (a product), a banner in pb that is not
-// a port catalog guess, or SNMP on 161/udp. The scan's service name alone does
-// not count, because without version detection nmap takes it from its own port
-// table.
-const identifiedPortSQL = `(COALESCE(BTRIM(cps.service_product), '') <> ''
-	OR (NOT COALESCE(pb.service_guessed, FALSE) AND COALESCE(BTRIM(pb.service), '') <> '')
-	OR (cps.port = 161 AND cps.protocol = 'udp'
-		AND EXISTS (SELECT 1 FROM host_snmp_data snmp WHERE snmp.host_id = cps.host_id)))`
+// missingServicesSQL holds for a host with an open port that nothing identified, among
+// the hosts selected (see portCoverageSQL).
+func missingServicesSQL(selected, since, until string) string {
+	return "h.id IN (SELECT host_id FROM (" + portCoverageSQL(selected, since, until) + ") ports" +
+		" WHERE open_ports > identified_ports)"
+}
 
 func validateMissingExpr(expr *FilterExpr) error {
 	if !slices.Contains(missingValues, expr.Value) {
@@ -75,13 +70,28 @@ func (e *FilterExpr) NeedsNames() bool {
 // WithNameless returns a copy of the expression in which the conditions on a
 // missing name select by ids, the hosts that have no name.
 func (e *FilterExpr) WithNameless(ids []uuid.UUID) *FilterExpr {
-	out := *e
-	if e.isMissingName() {
-		out.nameless = append(make([]uuid.UUID, 0, len(ids)), ids...)
+	return e.edited(func(c *FilterExpr) {
+		if c.isMissingName() {
+			c.nameless = append(make([]uuid.UUID, 0, len(ids)), ids...)
+		}
+	})
+}
+
+// within returns a copy of the expression that uses the evidence of window.
+func (e *FilterExpr) within(window evidenceWindow) *FilterExpr {
+	return e.edited(func(c *FilterExpr) { c.window = &window })
+}
+
+// edited returns a copy of the expression after edit has changed each of its parts.
+func (e *FilterExpr) edited(edit func(*FilterExpr)) *FilterExpr {
+	if e == nil {
+		return nil
 	}
+	out := *e
+	edit(&out)
 	out.Conditions = slices.Clone(e.Conditions)
 	for i := range out.Conditions {
-		out.Conditions[i] = *out.Conditions[i].WithNameless(ids)
+		out.Conditions[i] = *out.Conditions[i].edited(edit)
 	}
 	return &out
 }
@@ -106,7 +116,12 @@ func translateMissingExpr(expr *FilterExpr, startIdx int) (sqlFrag string, args 
 	case MissingPorts:
 		sqlFrag = missingPortsSQL
 	case MissingServices:
-		sqlFrag = missingServicesSQL
+		window := newEvidenceWindow(time.Now(), identity.Policy{})
+		if expr.window != nil {
+			window = *expr.window
+		}
+		sqlFrag = missingServicesSQL(expr.among, fmt.Sprintf("$%d", startIdx), fmt.Sprintf("$%d", startIdx+1))
+		args = []interface{}{window.since, window.until}
 	default:
 		return "", nil, fmt.Errorf("unknown %s value %q", filterFieldMissing, expr.Value)
 	}

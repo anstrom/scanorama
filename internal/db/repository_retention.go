@@ -117,7 +117,7 @@ func retainPortsSQL(source string) string {
 		FIRST_VALUE(first_open_at) OVER opened, FIRST_VALUE(first_open_job_id) OVER opened, origin
 	FROM candidates
 	WINDOW opened AS (PARTITION BY port, protocol ORDER BY first_open_at NULLS LAST, id)
-	ORDER BY port, protocol, scanned_at DESC NULLS LAST, id DESC
+	ORDER BY port, protocol, ` + newestFirst + `
 	ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 		id = EXCLUDED.id, state = EXCLUDED.state, service_name = EXCLUDED.service_name,
 		service_version = EXCLUDED.service_version, service_product = EXCLUDED.service_product,

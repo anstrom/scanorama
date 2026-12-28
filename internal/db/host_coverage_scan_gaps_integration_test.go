@@ -30,10 +30,12 @@ func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
 			INSERT INTO port_scans (job_id, host_id, port, protocol, state, service_name, service_product, scanned_at)
 			SELECT id, $2, $3, $4, $5, 'from-table', NULLIF($6, ''), started_at FROM scan_jobs WHERE id = $1`,
 			job, host, number, protocol, state, product)
+		f.originOfPorts()
 	}
 	banner := func(host uuid.UUID, number int, guessed bool) {
-		f.exec(`INSERT INTO port_banners (host_id, port, service, service_guessed) VALUES ($1, $2, 'http', $3)`,
-			host, number, guessed)
+		f.exec(`INSERT INTO port_banners (host_id, port, service, service_guessed, origin)
+			SELECT id, $2, 'http', $3, ROW(ip_address, mac_address, NOW(), address_period(ip_address))::evidence_origin
+			FROM hosts WHERE id = $1`, host, number, guessed)
 	}
 
 	f.host("198.18.57.1") // never port-scanned
@@ -52,7 +54,7 @@ func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
 
 	snmp := scanned("198.18.57.6", 0)
 	port(job, snmp, 161, "udp", "open", "")
-	f.exec(`INSERT INTO host_snmp_data (host_id) VALUES ($1)`, snmp)
+	f.snmp(snmp, "198.18.57.6", time.Now())
 
 	closedSince := scanned("198.18.57.7", 0)
 	port(job, closedSince, 80, "tcp", "open", "")
@@ -91,6 +93,17 @@ func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
 		})
 	}
 	assert.Equal(t, 6, c.WithOpenPorts)
+
+	for network, want := range map[string][2]int64{ // hosts with and without an unidentified port
+		"198.18.57.4/31": {1, 1}, "198.18.57.8/30": {2, 0}, "198.18.0.0/16": {3, 6}, "198.19.0.0/16": {0, 0},
+	} {
+		for i, cmp := range []string{"is", "is_not"} {
+			_, total, err := repo.ListHosts(f.ctx, &HostFilters{Network: network, Expr: &FilterExpr{
+				Op: "AND", Conditions: []FilterExpr{{Field: "missing", Cmp: cmp, Value: "services"}}}}, 0, 1)
+			require.NoError(t, err)
+			assert.Equal(t, want[i], total, "%s %s", network, cmp)
+		}
+	}
 }
 
 // TestListHosts_SortByScoreAndLastPortScan checks both orders against the
@@ -154,6 +167,7 @@ func TestHostCoverageDetails_CountsPortsAndCertificates(t *testing.T) {
 			SELECT id, $2, $3, $4, $5, NULLIF($6, ''), started_at FROM scan_jobs WHERE id = $1`,
 			job, p.host, p.number, p.state, p.name, p.product)
 	}
+	f.originOfPorts()
 	f.exec(`INSERT INTO certificates (host_id, port) VALUES ($1, 443), ($1, 8443)`, host)
 
 	got, err := repo.HostCoverageDetails(f.ctx, []uuid.UUID{host, bare, uuid.New()})

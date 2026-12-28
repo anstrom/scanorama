@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -41,23 +42,29 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 	if none {
 		return out, nil
 	}
-	// The conditions are compile-time constants and the filter values are bound.
+	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
+	ports := portCoverageSQL("SELECT id FROM h", params.add(window.since), params.add(window.until))
+	// The conditions are fixed and the filter values are bound.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	row := r.db.QueryRowContext(ctx, `
+		WITH h AS MATERIALIZED (
+			SELECT h.id, h.os_family, h.device_type, h.mac_address, h.last_port_scan_at, h.knowledge_score
+			FROM hosts h `+where+`
+		)
 		SELECT COUNT(*),
 			COUNT(*) FILTER (WHERE `+missingOSSQL+`),
 			COUNT(*) FILTER (WHERE `+missingDeviceTypeSQL+`),
 			COUNT(*) FILTER (WHERE `+missingMACSQL+`),
 			COUNT(*) FILTER (WHERE `+missingPortsSQL+`),
-			COUNT(*) FILTER (WHERE `+missingServicesSQL+`),
+			COUNT(*) FILTER (WHERE p.open_ports > p.identified_ports),
 			COUNT(*) FILTER (WHERE `+notPortScannedSQL(strconv.Itoa(PortScanPresetDays))+`),
-			COUNT(*) FILTER (WHERE `+hostHasOpenPortSQL+`),
+			COUNT(*) FILTER (WHERE p.open_ports > 0),
 			COALESCE(AVG(h.knowledge_score), 0),
 			COUNT(*) FILTER (WHERE h.knowledge_score < 25),
 			COUNT(*) FILTER (WHERE h.knowledge_score >= 25 AND h.knowledge_score < 50),
 			COUNT(*) FILTER (WHERE h.knowledge_score >= 50 AND h.knowledge_score < 75),
 			COUNT(*) FILTER (WHERE h.knowledge_score >= 75)
-		FROM hosts h `+where, args...)
+		FROM h LEFT JOIN (`+ports+`) p ON p.host_id = h.id`, params.values...)
 	if err := row.Scan(&out.Total, &out.MissingOS, &out.MissingDeviceType, &out.MissingMAC,
 		&out.MissingPorts, &out.MissingServices, &out.NotPortScannedRecently, &out.WithOpenPorts,
 		&out.Score.Average, &out.Score.Band0to25, &out.Score.Band25to50,
@@ -79,28 +86,44 @@ type HostCoverageDetail struct {
 	Certificates    int
 }
 
-// hostCoverageDetailsQuery reads each host's ports once, in the lateral join.
-const hostCoverageDetailsQuery = `
-	SELECT h.id, p.open_ports, p.identified_ports, p.guessed_ports,
+// portCoverageSQL counts the open ports of each host that has any, and those identified:
+// where something that answered on the port named its service. That is nmap's version
+// detection (a product), a banner that is not a port catalog guess, or SNMP on
+// 161/udp. The scan's service name alone does not count, because without version
+// detection nmap takes it from its own port table.
+//
+// Only what may say what runs there now counts, as in the service inventory (see
+// serviceObsCTE). selected is a query for the IDs of the hosts, empty for all of them, and
+// since and until are the placeholders of the evidenceWindow.
+func portCoverageSQL(selected, since, until string) string {
+	identified := `((cps.identifies AND COALESCE(BTRIM(cps.service_product), '') <> '')
+			OR (NOT COALESCE(pb.service_guessed, FALSE) AND COALESCE(BTRIM(pb.service), '') <> '')
+			OR ` + snmpAnswersSQL("cps", since, until) + `)`
+	return `
+		SELECT cps.host_id, COUNT(*) AS open_ports,
+			COUNT(*) FILTER (WHERE ` + identified + `) AS identified_ports,
+			COUNT(*) FILTER (WHERE NOT ` + identified + `
+				AND ((cps.identifies AND COALESCE(NULLIF(LOWER(BTRIM(cps.service_name)), 'unknown'), '') <> '')
+					OR COALESCE(BTRIM(pb.service), '') <> '')) AS guessed_ports
+		FROM ` + selectedPortsSQL(selected, "service_name", "service_product") + ` cps
+		JOIN hosts ON hosts.id = cps.host_id
+		` + portBannersSQL("pb", "origin", "cps", since, until) + `
+		WHERE cps.state = 'open'
+		GROUP BY cps.host_id`
+}
+
+var hostCoverageDetailsQuery = `
+	SELECT h.id, COALESCE(p.open_ports, 0), COALESCE(p.identified_ports, 0), COALESCE(p.guessed_ports, 0),
 		(SELECT COUNT(*) FROM certificates c WHERE c.host_id = h.id)
 	FROM hosts h
-	CROSS JOIN LATERAL (
-		SELECT COUNT(*) AS open_ports,
-			COUNT(*) FILTER (WHERE ` + identifiedPortSQL + `) AS identified_ports,
-			COUNT(*) FILTER (WHERE NOT ` + identifiedPortSQL + `
-				AND (COALESCE(NULLIF(LOWER(BTRIM(cps.service_name)), 'unknown'), '') <> ''
-					OR COALESCE(BTRIM(pb.service), '') <> '')) AS guessed_ports
-		FROM ` + currentPortScans + ` cps
-		LEFT JOIN port_banners pb
-			ON pb.host_id = cps.host_id AND pb.port = cps.port AND pb.protocol = cps.protocol
-		WHERE cps.host_id = h.id AND cps.state = 'open'
-	) p
+	LEFT JOIN (` + portCoverageSQL("SELECT unnest($1::uuid[])", "$2", "$3") + `) p ON p.host_id = h.id
 	WHERE h.id = ANY($1::uuid[])`
 
 // HostCoverageDetails returns the details of the hosts in ids that exist, in no
 // particular order.
 func (r *HostRepository) HostCoverageDetails(ctx context.Context, ids []uuid.UUID) ([]HostCoverageDetail, error) {
-	rows, err := r.db.QueryContext(ctx, hostCoverageDetailsQuery, pq.Array(ids))
+	window := r.db.evidenceWindow(time.Now())
+	rows, err := r.db.QueryContext(ctx, hostCoverageDetailsQuery, pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("read host coverage details", err)
 	}

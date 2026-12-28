@@ -34,19 +34,18 @@ const SmartStaleDays = 30
 // maxFilterHostIDs caps the hosts one host_id condition may name.
 const maxFilterHostIDs = 100
 
-const (
-	smartHasOSSQL = "COALESCE(NULLIF(h.os_family, ''), h.os_name, '') <> ''"
-	// A scalar count, so that the planner reads one host's ports at a time.
-	openPortCountSQL = `(SELECT COUNT(*) FROM ` + currentPortScans + ` cps
-		WHERE cps.host_id = h.id AND cps.state = 'open')`
-)
+const smartHasOSSQL = "COALESCE(NULLIF(h.os_family, ''), h.os_name, '') <> ''"
+
+// hasOpenPortSQL reads the ports of all hosts once, instead of host by host (see
+// selectedPortsSQL).
+var hasOpenPortSQL = "h.id IN (SELECT host_id FROM " + currentPortScans + " cps WHERE state = 'open')"
 
 // Conditions of the smart scan suggestions, shared by the counts and the
 // filter, so a count is the number of hosts its filter lists.
 var (
 	smartNoOSInfoSQL   = "h.status = 'up' AND NOT " + smartHasOSSQL
-	smartNoPortsSQL    = smartHasOSSQL + " AND " + openPortCountSQL + " = 0"
-	smartNoServicesSQL = openPortCountSQL + ` > 0 AND NOT EXISTS (SELECT 1 FROM port_banners pb
+	smartNoPortsSQL    = smartHasOSSQL + " AND NOT " + hasOpenPortSQL
+	smartNoServicesSQL = hasOpenPortSQL + ` AND NOT EXISTS (SELECT 1 FROM port_banners pb
 		WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND pb.service <> '' AND NOT pb.service_guessed)`
 	smartStaleSQL = "h.last_seen < NOW() - INTERVAL '" + strconv.Itoa(SmartStaleDays) +
 		" days' AND h.status <> 'gone'"

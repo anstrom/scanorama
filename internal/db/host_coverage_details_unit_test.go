@@ -16,7 +16,7 @@ func TestHostCoverageDetails(t *testing.T) {
 	database, mock := newMockDB(t)
 	ids := []uuid.UUID{uuid.New(), uuid.New()}
 	columns := []string{"id", "open", "identified", "guessed", "certificates"}
-	mock.ExpectQuery(`FROM hosts h\s+CROSS JOIN LATERAL`).WithArgs(pq.Array(ids)).
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN`).WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(columns).AddRow(ids[0], 5, 3, 1, 2))
 
 	got, err := NewHostRepository(database).HostCoverageDetails(context.Background(), ids)
@@ -29,7 +29,7 @@ func TestHostCoverageDetails(t *testing.T) {
 
 func TestHostCoverageDetails_Errors(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery(`CROSS JOIN LATERAL`).WillReturnError(errors.New("boom"))
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN`).WillReturnError(errors.New("boom"))
 	_, err := NewHostRepository(database).HostCoverageDetails(context.Background(), []uuid.UUID{uuid.New()})
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())

@@ -3,13 +3,17 @@ package db
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 func TestFilterExpr_Missing(t *testing.T) {
@@ -18,7 +22,6 @@ func TestFilterExpr_Missing(t *testing.T) {
 		"device_type": "COALESCE(h.device_type, 'unknown') = 'unknown'",
 		"mac":         "h.mac_address IS NULL",
 		"ports":       "h.last_port_scan_at IS NULL",
-		"services":    missingServicesSQL,
 		"name":        "FALSE", // until WithNameless
 	} {
 		expr, err := ParseFilterExpr([]byte(`{"field":"missing","cmp":"is","value":"` + value + `"}`))
@@ -32,6 +35,28 @@ func TestFilterExpr_Missing(t *testing.T) {
 	sql, _, err := TranslateFilterExpr(&FilterExpr{Field: "missing", Cmp: "is_not", Value: "mac"}, 1)
 	require.NoError(t, err)
 	assert.Equal(t, "NOT (h.mac_address IS NULL)", sql)
+
+	window := newEvidenceWindow(time.Now(), identity.Policy{})
+	services := (&FilterExpr{Op: "AND", Conditions: []FilterExpr{
+		{Field: "status", Cmp: "is", Value: "up"}, {Field: "missing", Cmp: "is_not", Value: "services"},
+	}}).within(window)
+	sql, args, err := TranslateFilterExpr(services, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "(h.status = $1) AND (NOT ("+missingServicesSQL("", "$2", "$3")+"))", sql)
+	assert.Equal(t, []any{"up", window.since, window.until}, args)
+}
+
+// With a network, only the ports of its hosts are read.
+func TestBuildHostFilters_MissingServicesOfANetwork(t *testing.T) {
+	filters := &HostFilters{Status: "up", Network: "198.18.0.0/24",
+		Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: "services"}}
+	const hosts = "SELECT id FROM hosts WHERE ip_address <<= $2"
+	where, args := buildHostFilters(filters)
+	assert.Len(t, args, 4)
+	assert.True(t, strings.Contains(where, missingServicesSQL(hosts, "$3", "$4")), "reads only the network")
+	filters.Network = ""
+	where, _ = buildHostFilters(filters)
+	assert.True(t, strings.Contains(where, missingServicesSQL("", "$2", "$3")), "reads every host")
 }
 
 func TestFilterExpr_MissingRejected(t *testing.T) {
@@ -107,8 +132,9 @@ var coverageColumns = []string{
 
 func TestHostCoverage(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery(`SELECT COUNT\(\*\).+FROM hosts h WHERE h.status = \$1 AND \(h.mac_address IS NULL\)$`).
-		WithArgs("up").
+	mock.ExpectQuery(`WITH h AS .+FROM hosts h WHERE h.status = \$1 AND \(h.mac_address IS NULL\)\s+\)\s+`+
+		`SELECT COUNT\(\*\).+FROM h LEFT JOIN`).
+		WithArgs("up", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(coverageColumns).AddRow(120, 30, 40, 120, 5, 6, 7, 80, 41.5, 50, 40, 20, 10))
 
 	got, err := NewHostRepository(database).HostCoverage(context.Background(), &HostFilters{
@@ -125,7 +151,7 @@ func TestHostCoverage(t *testing.T) {
 
 func TestHostCoverage_NilFiltersAndDBError(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery(`FROM hosts h$`).WillReturnError(errors.New("boom"))
+	mock.ExpectQuery(`FROM h LEFT JOIN`).WillReturnError(errors.New("boom"))
 	_, err := NewHostRepository(database).HostCoverage(context.Background(), nil)
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
