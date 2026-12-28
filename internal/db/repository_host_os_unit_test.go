@@ -106,18 +106,37 @@ func TestCreateOrUpdate_KeepsAUsersOS(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// A failure at any step stores neither the observation nor the OS columns.
 func TestUpdateDetectedOS_Errors(t *testing.T) {
-	for name, result := range map[string]func(*sqlmock.ExpectedExec){
-		"update fails": func(e *sqlmock.ExpectedExec) { e.WillReturnError(sql.ErrConnDone) },
-		"no count of changes": func(e *sqlmock.ExpectedExec) {
-			e.WillReturnResult(sqlmock.NewErrorResult(sql.ErrConnDone))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	const store, update = `INSERT INTO identity_observations`, `UPDATE hosts SET os_family`
+	const count, commit = "count", "commit"
+	for _, fails := range []string{"begin", store, update, count, commit} {
+		t.Run(fails, func(t *testing.T) {
 			db, mock := newMockDB(t)
-			result(mock.ExpectExec(`FROM evidence_owner.* UPDATE hosts SET os_family`))
-
 			now := time.Now()
+			begin := mock.ExpectBegin()
+			if fails == "begin" {
+				begin.WillReturnError(sql.ErrConnDone)
+			} else {
+				stored := mock.ExpectQuery(`FROM evidence_owner.*` + store)
+				stored.WillReturnRows(sqlmock.NewRows([]string{"id", "observed_at"}).AddRow(uuid.NewString(), now))
+				if fails == store {
+					stored.WillReturnError(sql.ErrConnDone)
+				} else {
+					updated := mock.ExpectExec(update).WillReturnResult(sqlmock.NewResult(0, 1))
+					switch fails {
+					case update:
+						updated.WillReturnError(sql.ErrConnDone)
+					case count:
+						updated.WillReturnResult(sqlmock.NewErrorResult(sql.ErrConnDone))
+					case commit:
+						mock.ExpectCommit().WillReturnError(sql.ErrConnDone)
+					}
+				}
+				if fails != commit {
+					mock.ExpectRollback()
+				}
+			}
 			stored, err := NewHostRepository(db).UpdateDetectedOS(context.Background(), "192.0.2.1", EvidenceRead{},
 				&Host{ID: uuid.New(), OSDetectedAt: &now})
 			require.Error(t, err)
@@ -137,11 +156,50 @@ func TestUpdateDetectedOS_NeedsDetectionTime(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet(), "nothing is written")
 }
 
+// A failure at any step leaves the OS as it was.
 func TestConfirmOS_DBError(t *testing.T) {
-	db, mock := newMockDB(t)
-	mock.ExpectExec(`os_source = 'confirmed'`).WillReturnError(sql.ErrConnDone)
-
-	_, err := NewHostRepository(db).ConfirmOS(context.Background(), uuid.New(), SeenOS{Family: "Linux"})
-	require.Error(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
+	const lock, host, decisions = `FOR NO KEY UPDATE`, `LEFT JOIN address_periods`, `FROM identity_decisions`
+	const read, write = `FROM identity_observations`, `os_source = 'confirmed'`
+	steps := []string{lock, host, decisions, read, write}
+	for _, fails := range append(steps, "commit") {
+		t.Run(fails, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			id := uuid.New()
+			mock.ExpectBegin()
+			rows := map[string]*sqlmock.Rows{
+				lock: sqlmock.NewRows([]string{"manual"}).AddRow(false),
+				host: sqlmock.NewRows([]string{"id", "address", "period", "floating", "vacated", "form", "mac",
+					"hostname", "shared_mac", "seen"}).
+					AddRow(id, "192.0.2.1", 1, false, false, "", "", "", false, nil),
+				decisions: sqlmock.NewRows([]string{"host_id"}),
+				read: sqlmock.NewRows([]string{"host_id", "id", "address", "port", "transport", "virtual_host", "state",
+					"source", "observed_at", "evidence"}).
+					AddRow(id, "o1", "192.0.2.1", 0, "", "", "", "host-os", time.Now().Add(-time.Hour),
+						`[{"signal": "os", "family": "Linux", "name": "", "version": ""}]`),
+			}
+			for _, step := range steps {
+				if step == write {
+					stored := mock.ExpectExec(step).WillReturnResult(sqlmock.NewResult(0, 1))
+					if fails == step {
+						stored.WillReturnError(sql.ErrConnDone)
+					}
+					break
+				}
+				query := mock.ExpectQuery(step).WillReturnRows(rows[step])
+				if fails == step {
+					query.WillReturnError(sql.ErrConnDone)
+					break
+				}
+			}
+			if fails == "commit" {
+				mock.ExpectCommit().WillReturnError(sql.ErrConnDone)
+			} else {
+				mock.ExpectRollback()
+			}
+			_, err := NewHostRepository(db).ConfirmOS(context.Background(), id, SeenOS{Family: "Linux"})
+			require.Error(t, err)
+			assert.False(t, errors.IsConflict(err), "%v", err)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }

@@ -71,10 +71,11 @@ func TestMergeHosts_IdentityAddresses(t *testing.T) {
 			database := newHostScratchDB(t)
 			target, source := uuid.New(), uuid.New()
 			_, err := database.ExecContext(ctx, `
-				INSERT INTO hosts (id, ip_address, status, last_seen, os_name, os_source)
-				VALUES ($1, $2, $3, now() - interval '2 hours', NULL, NULL),
-				       ($4, $5, 'up', now(), 'RouterOS', 'manual')`, target, targetIP, tc.status, source, sourceIP)
+				INSERT INTO hosts (id, ip_address, status, last_seen)
+				VALUES ($1, $2, $3, now() - interval '2 hours'), ($4, $5, 'up', now())`,
+				target, targetIP, tc.status, source, sourceIP)
 			require.NoError(t, err)
+			(&retentionFixture{t: t, ctx: ctx, db: database}).detectedOS(source, "RouterOS")
 			job, err := NewScanRepository(database).CreateScan(ctx, CreateScanInput{
 				Name: "identity-merge", Targets: []string{targetIP, sourceIP}, ScanType: "connect", Ports: "443",
 			})
@@ -146,7 +147,7 @@ func TestMergeHosts_IdentityPortClosures(t *testing.T) {
 func TestMergeHosts_IdentityReviewFailureRollsBack(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	target, source := f.host("192.0.2.127"), f.host("192.0.2.128")
-	f.exec(`UPDATE hosts SET os_name = 'Ubuntu' WHERE id = $1`, source)
+	f.detectedOS(source, "Ubuntu")
 	f.exec(`INSERT INTO identity_reviews (host_id, decisions) VALUES ($1, '{}')`, source)
 	_, err := NewHostRepository(f.db).MergeHosts(f.ctx, target, source)
 	require.Error(t, err)

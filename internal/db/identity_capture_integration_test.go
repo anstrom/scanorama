@@ -107,8 +107,11 @@ func TestIdentityCaptureFreshSeed(t *testing.T) {
 	require.Len(t, report.History, 1)
 	assert.Equal(t, []identity.Evidence{{Signal: "os", Name: "Debian", Version: "12"}},
 		report.History[0].Observation.Evidence)
-	require.Len(t, report.Current, 1)
-	assert.Equal(t, "debian", report.Current[0].Product)
+	require.Len(t, report.Current, 2)
+	assert.Equal(t, "ubuntu", report.Current[0].Product)
+	assert.Equal(t, "accepted", report.Current[0].State)
+	assert.Equal(t, "debian", report.Current[1].Product)
+	assert.Equal(t, "candidate", report.Current[1].State)
 }
 
 func TestIdentityCapturePinnedOS(t *testing.T) {
@@ -125,21 +128,12 @@ func TestIdentityCapturePinnedOS(t *testing.T) {
 			})
 			require.NoError(t, err)
 			require.True(t, stored)
-			// An update without details keeps the old JSON. Neither the
-			// old detection nor the user's choice is fresh evidence.
-			later := at.Add(time.Minute)
-			stored, err = repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{},
-				&Host{ID: host, OSDetectedAt: &later})
-			require.NoError(t, err)
-			require.True(t, stored)
 			report, err := NewIdentityRepository(f.db).Host(f.ctx, host, nil)
 			require.NoError(t, err)
-			require.Len(t, report.History, 2)
+			require.Len(t, report.History, 1)
 			detection := report.History[0].Observation
 			assert.True(t, detection.ObservedAt.Equal(at))
 			assert.Equal(t, []identity.Evidence{{Signal: "os", Name: name, Version: version}}, detection.Evidence)
-			assert.Equal(t, []identity.Evidence{{Signal: "os", Name: "Ubuntu", Version: "22.04"}},
-				report.History[1].Observation.Evidence)
 		})
 	}
 }
@@ -147,44 +141,31 @@ func TestIdentityCapturePinnedOS(t *testing.T) {
 func TestIdentityCaptureRepeatedPinnedDetection(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	repo := NewHostRepository(f.db)
-	for _, path := range []string{"UpdateDetectedOS", "CreateOrUpdate"} {
-		t.Run(path, func(t *testing.T) {
-			id, ip := seedScanHost(t, f.db, HostStatusUp, true)
-			_, err := repo.SetManualOS(f.ctx, id, &ManualOS{Family: "Linux", Name: "Ubuntu", Reason: "operator"})
-			require.NoError(t, err)
-			write := func(at time.Time, details JSONB) {
-				t.Helper()
-				name, version := "Debian", "12"
-				report := &Host{ID: id, IPAddress: ip, Status: HostStatusUp,
-					OSName: &name, OSVersion: &version, OSDetectedAt: &at, OSDetails: details}
-				if path == "CreateOrUpdate" {
-					require.NoError(t, repo.CreateOrUpdate(f.ctx, report))
-					return
-				}
-				stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{}, report)
-				require.NoError(t, err)
-				require.True(t, stored)
-			}
-			details := JSONB(`{"name":"Debian","generation":"12","os_family":"Linux"}`)
-			at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
-			write(at.Add(-40*day*time.Hour), details)
-			write(at, details)
-			write(at.Add(time.Minute), nil)
-			report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
-			require.NoError(t, err)
-			require.Len(t, report.History, 3)
-			latest := report.History[1].Observation
-			assert.True(t, latest.ObservedAt.Equal(at))
-			assert.Equal(t, []identity.Evidence{{Signal: "os", Name: "Debian", Version: "12"}}, latest.Evidence)
-			_, err = repo.SetManualOS(f.ctx, id, nil)
-			require.NoError(t, err)
-			report, err = NewIdentityRepository(f.db).Host(f.ctx, id, nil)
-			require.NoError(t, err)
-			require.Len(t, report.Current, 1)
-			assert.Equal(t, latest.ID, report.Current[0].ObservationID)
-			assert.Equal(t, "accepted", report.Current[0].State)
-		})
+	id, ip := seedScanHost(t, f.db, HostStatusUp, true)
+	_, err := repo.SetManualOS(f.ctx, id, &ManualOS{Family: "Linux", Name: "Ubuntu", Reason: "operator"})
+	require.NoError(t, err)
+	details := JSONB(`{"name":"Debian","generation":"12","os_family":"Linux"}`)
+	at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
+	for _, seen := range []time.Time{at.Add(-40 * day * time.Hour), at} {
+		name, version := "Debian", "12"
+		stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{}, &Host{
+			ID: id, OSName: &name, OSVersion: &version, OSDetectedAt: &seen, OSDetails: details})
+		require.NoError(t, err)
+		require.True(t, stored)
 	}
+	report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
+	require.NoError(t, err)
+	require.Len(t, report.History, 2)
+	latest := report.History[1].Observation
+	assert.True(t, latest.ObservedAt.Equal(at))
+	assert.Equal(t, []identity.Evidence{{Signal: "os", Name: "Debian", Version: "12"}}, latest.Evidence)
+	_, err = repo.SetManualOS(f.ctx, id, nil)
+	require.NoError(t, err)
+	report, err = NewIdentityRepository(f.db).Host(f.ctx, id, nil)
+	require.NoError(t, err)
+	require.Len(t, report.Current, 1)
+	assert.Equal(t, latest.ID, report.Current[0].ObservationID)
+	assert.Equal(t, "accepted", report.Current[0].State)
 }
 
 func TestIdentityCaptureResetManualOS(t *testing.T) {
@@ -214,18 +195,15 @@ func TestIdentityCaptureResetManualOS(t *testing.T) {
 			_, err := repo.SetManualOS(f.ctx, id, &ManualOS{Family: "Linux", Name: "Ubuntu", Version: "22.04"})
 			require.NoError(t, err)
 			pinned := read()
-			require.Len(t, pinned.Current, 1)
+			require.Len(t, pinned.Current, len(before.Current)+1)
 			require.Equal(t, "ubuntu", pinned.Current[0].Product)
+			require.Equal(t, before.History, pinned.History)
 
 			_, err = repo.SetManualOS(f.ctx, id, nil)
 			require.NoError(t, err)
 			reset := read()
 			require.Len(t, reset.Current, len(before.Current))
-			require.Len(t, reset.History, len(pinned.History)+1)
-			last := len(pinned.History) - 1
-			require.Equal(t, "override", pinned.History[last].Observation.State)
-			pinned.History[last].Observation.State = "withdrawn"
-			assert.Equal(t, pinned.History, reset.History[:len(pinned.History)])
+			assert.Equal(t, before.History, reset.History)
 			if initial != "" {
 				require.Len(t, reset.Current, 1)
 				assert.Equal(t, before.Current[0].ID, reset.Current[0].ID)

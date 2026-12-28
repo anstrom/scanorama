@@ -52,7 +52,8 @@ func (r *IdentityRepository) Reevaluate(ctx context.Context, online bool) error 
 		refreshErr = r.refreshIfDue(ctx)
 	}
 	var ids []uuid.UUID
-	if err := r.database.SelectContext(ctx, &ids, `SELECT DISTINCT host_id FROM identity_observations`); err != nil {
+	if err := r.database.SelectContext(ctx, &ids, `SELECT DISTINCT host_id FROM identity_observations
+		UNION SELECT id FROM hosts WHERE `+osPinnedSQL); err != nil {
 		return err
 	}
 	var firstErr error

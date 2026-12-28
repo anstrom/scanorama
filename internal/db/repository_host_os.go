@@ -10,6 +10,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // ManualOS is an operating system set by a user. Family is a normalized
@@ -61,15 +62,13 @@ const (
 		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual',
 		    os_confidence = NULL
 		WHERE id = ANY($1::uuid[])`
-	// confirmOSSQL marks the detected OS as confirmed, if it is still the one
-	// the user saw ($2 to $4): a scan may have replaced it since. A manual OS
-	// replaced the detected one, so there is nothing to confirm.
+	// confirmOSSQL makes a detected OS the operator's choice.
 	confirmOSSQL = `
 		UPDATE hosts
 		SET os_details = ` + keepDetectedOSSQL + `,
+		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''),
 		    os_source = 'confirmed', os_confidence = NULL
-		WHERE id = $1 AND os_family <> '' AND os_source IS DISTINCT FROM 'manual'
-		  AND os_family = $2 AND COALESCE(os_name, '') = $3 AND COALESCE(os_version, '') = $4`
+		WHERE id = $1`
 	// clearManualOSSQL hands a manual or confirmed OS back to detection: the values
 	// come from nmap's last match in os_details, or stay empty until the
 	// next scan when it recorded none, and the reason is dropped. Detected
@@ -105,28 +104,37 @@ func (r *HostRepository) SetManualOS(ctx context.Context, hostID uuid.UUID, os *
 	return r.GetHost(ctx, hostID)
 }
 
-// ConfirmOS marks a host's detected OS as confirmed by a user. Later scans keep
-// it, and SetManualOS with a nil OS hands it back to detection. Returns the
-// updated host, or a conflict when the host has no detected OS or no longer the
-// one the user saw.
+// ConfirmOS makes a host's detected OS the user's choice. Later scans keep it, and
+// SetManualOS with a nil OS hands it back to detection. Returns the updated host, or
+// a conflict when the host has no single detected OS with a family (see
+// identity.Resolver.DetectedOS), another one than the user saw, or an OS that was
+// set by hand.
 func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID, seen SeenOS) (*Host, error) {
-	res, err := r.db.ExecContext(ctx, confirmOSSQL, hostID, seen.Family, seen.Name, seen.Version)
+	catalog, err := identity.DefaultCatalog()
 	if err != nil {
+		return nil, err
+	}
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return nil, sanitizeDBError("begin os confirmation", err)
+	}
+	defer rollbackTx(tx)
+	// No scan can store another detection between the check and the update.
+	detected, manual, err := r.lockDetectedOS(ctx, tx, catalog, hostID)
+	if err != nil {
+		return nil, err
+	}
+	if manual || detected.State != identity.AnswerAccepted || detected.Family == nil {
+		return nil, errors.ErrConflictWithReason("host", "it has no detected OS to confirm")
+	}
+	if !catalog.ShowsOS(&detected, identity.OS(seen)) {
+		return nil, errors.ErrConflictWithReason("host", "its OS has changed; check the new one before confirming it")
+	}
+	if _, err := tx.ExecContext(ctx, confirmOSSQL, hostID, seen.Family, seen.Name, seen.Version); err != nil {
 		return nil, sanitizeDBError("confirm os", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return nil, fmt.Errorf("confirm os: rows affected: %w", err)
-	}
-	if n == 0 {
-		host, err := r.GetHost(ctx, hostID)
-		if err != nil {
-			return nil, err
-		}
-		if host.OSFamily == nil || *host.OSFamily == "" || (host.OSSource != nil && *host.OSSource == osSourceManual) {
-			return nil, errors.ErrConflictWithReason("host", "it has no detected OS to confirm")
-		}
-		return nil, errors.ErrConflictWithReason("host", "its OS has changed; check the new one before confirming it")
+	if err := tx.Commit(); err != nil {
+		return nil, sanitizeDBError("commit os confirmation", err)
 	}
 	r.reclassifyAfterOSChange(ctx, hostID)
 	return r.GetHost(ctx, hostID)

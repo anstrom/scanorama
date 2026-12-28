@@ -72,6 +72,7 @@ func store(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host) {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	storeHosts(t, ctx, database, hosts, now)
+	storeDetectedOS(t, ctx, database, hosts, now)
 	storeNames(t, ctx, database, hosts, now)
 	storePorts(t, ctx, database, hosts, now)
 	storeServices(t, ctx, database, hosts, now)
@@ -119,6 +120,25 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 			optional(h.OSFamily), optional(h.OSName), detected, optional(h.Custom), hostname, hostnameSource,
 			optional(mdns), scanned, optional(h.Review.Answer), optional(h.Review.Product),
 			optional(h.Review.Model), confirmedAt)
+	}
+	c.flush(database)
+}
+
+// storeDetectedOS writes the detection behind each OS name, as a scan stores it.
+func storeDetectedOS(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host, now time.Time) {
+	t.Helper()
+	c := &copier{t: t, ctx: ctx, table: "identity_observations", columns: []string{
+		"host_id", "address", "observed_at", "source", "evidence", "observed_mac", "period",
+	}}
+	for _, h := range hosts {
+		if h.OSName == "" {
+			continue
+		}
+		evidence, err := json.Marshal([]map[string]string{{
+			"signal": "os", "family": h.OSFamily, "name": h.OSName, "version": "",
+		}})
+		require.NoError(t, err)
+		c.add(h.ID, h.IP, now.Add(-time.Hour), "host-os", string(evidence), optional(h.MAC), 0)
 	}
 	c.flush(database)
 }
@@ -330,7 +350,7 @@ func tableRows(t *testing.T, ctx context.Context, database *db.DB) map[string]in
 
 // expectedRows are the rows each table should hold for hosts: those store
 // writes, and those the database derives from them. A port result naming a
-// product and a host's OS name are each observed and then recognized.
+// product and a detected OS are each observed and then recognized.
 func expectedRows(hosts []*Host) map[string]int {
 	rows := map[string]int{}
 	for _, table := range storedTables {

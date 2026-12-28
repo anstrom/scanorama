@@ -176,20 +176,3 @@ func TestProjectionHostDecisionMovesButEndpointDecisionDoesNot(t *testing.T) {
 	require.Equal(t, accepted, got[0].State)
 	require.Equal(t, []string{"d2"}, got[0].DecisionIDs)
 }
-
-func TestProjectHostOSReset(t *testing.T) {
-	subject := Subject{Scope: "lab", HostID: "server", Address: "192.0.2.1"}
-	override := Record{
-		Observation: Observation{ID: "pin", Subject: subject, Source: "host-os", State: "override",
-			ObservedAt: reportTime.Add(-time.Hour)},
-		Claims: []Claim{{ID: "os", ObservationID: "pin", Subject: subject, Source: "host-os", Component: "os",
-			ObservedAt: reportTime.Add(-time.Hour), Automatic: accepted, Product: "ubuntu"}},
-	}
-	reset := Record{Observation: Observation{ID: "reset", Subject: subject, Source: "host-os",
-		State: "reset", ObservedAt: reportTime}}
-	reset.Observation.Subject.Address = "192.0.2.2"
-	history := []Record{reset, override}
-	require.Len(t, Project(history, nil, reportTime, Policy{}), 1, "a reset from a merged host cannot clear this pin")
-	history[1].Observation.State = "withdrawn"
-	require.Empty(t, Project(history, nil, reportTime, Policy{}))
-}

@@ -53,7 +53,7 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 		return nil, fmt.Errorf("begin host product read: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	decisions, bases, err := readProductAnswers(ctx, tx, ids, out)
+	decisions, pins, bases, err := readProductAnswers(ctx, tx, ids, out)
 	if err != nil {
 		return nil, fmt.Errorf("read host product answers: %w", err)
 	}
@@ -64,24 +64,38 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 		return nil, fmt.Errorf("read product history: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
+	project := func(catalog *identity.Catalog, host uuid.UUID, history []identity.Record) {
+		report := IdentityReport{History: history, Decisions: decisions[host]}
+		report.recognize(catalog)
+		report.project(catalog, host, pins[host], window.until, r.Policy)
+		item := out[host]
+		item.Current = acceptedProducts(report.Current, catalog)
+		out[host] = item
+	}
 	if rows.Next() {
 		catalog, loadErr := loadCatalog()
 		if loadErr != nil {
 			return nil, loadErr
 		}
 		err = readHostHistories(rows, catalog.Revision(), func(host uuid.UUID, history []identity.Record) {
-			report := IdentityReport{History: history}
-			report.recognize(catalog)
-			current := identity.Project(report.History, decisions[host], window.until, r.Policy)
-			item := out[host]
-			item.Current = acceptedProducts(current, catalog)
-			out[host] = item
+			project(catalog, host, history)
+			delete(pins, host)
 		})
 	} else {
 		err = rows.Err()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read host product observations: %w", err)
+	}
+	// A pinned OS needs no observation.
+	if len(pins) > 0 {
+		catalog, loadErr := loadCatalog()
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		for host := range pins {
+			project(catalog, host, nil)
+		}
 	}
 	observations, err := currentPluginObservations(ctx, tx, ids, window)
 	if err != nil {
@@ -172,25 +186,30 @@ func readHostHistories(rows *sql.Rows, revision string, emit func(uuid.UUID, []i
 // An identity decision follows its subject even when its original observation
 // expires. Retain those bases alongside the bounded freshness window.
 func readProductAnswers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, out map[uuid.UUID]HostProducts) (
-	decisions map[uuid.UUID][]identity.Decision, bases []string, err error,
+	decisions map[uuid.UUID][]identity.Decision, pins map[uuid.UUID]shownOS, bases []string, err error,
 ) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT h.id, h.product_confirmation_id, h.product_confirmation_model, r.decisions,
-		       h.product_confirmation_status
+		       h.product_confirmation_status, `+shownOSSQL+`
 		FROM hosts h LEFT JOIN identity_reviews r ON h.id = r.host_id
-		WHERE h.id = ANY($1) AND (h.product_confirmation_status IS NOT NULL OR r.host_id IS NOT NULL)`,
+		WHERE h.id = ANY($1)
+		  AND (h.product_confirmation_status IS NOT NULL OR r.host_id IS NOT NULL OR `+osPinnedSQL+`)`,
 		pq.Array(ids))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	decisions = make(map[uuid.UUID][]identity.Decision)
+	decisions, pins = make(map[uuid.UUID][]identity.Decision), make(map[uuid.UUID]shownOS)
 	for rows.Next() {
 		var id uuid.UUID
 		var product, model, status sql.NullString
 		var raw []byte
-		if err := rows.Scan(&id, &product, &model, &raw, &status); err != nil {
-			return nil, nil, err
+		var pin shownOS
+		if err := rows.Scan(append([]any{&id, &product, &model, &raw, &status}, pin.fields()...)...); err != nil {
+			return nil, nil, nil, err
+		}
+		if pin.set {
+			pins[id] = pin
 		}
 		if status.Valid {
 			out[id] = HostProducts{
@@ -202,7 +221,7 @@ func readProductAnswers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, out ma
 		}
 		var review []identity.Decision
 		if err := json.Unmarshal(raw, &review); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for i := range review {
 			d := &review[i]
@@ -212,7 +231,7 @@ func readProductAnswers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, out ma
 			}
 		}
 	}
-	return decisions, bases, rows.Err()
+	return decisions, pins, bases, rows.Err()
 }
 
 // Stream one host at a time in publication order, including prior revisions
@@ -236,7 +255,7 @@ func readProductRecord(rows *sql.Rows) (uuid.UUID, identity.Record, sql.NullTime
 	o := &record.Observation
 	err := rows.Scan(&id, &o.ID, &o.Subject.Address, &o.Subject.Port, &o.Subject.Transport, &o.Subject.VirtualHost,
 		&o.State, &o.ObservedAt, &o.Source, &evidence, &record.Revision, &claims, &closed)
-	o.Subject.HostID, o.Subject.Scope = id.String(), "local"
+	o.Subject.HostID, o.Subject.Scope = id.String(), identityScope
 	if err == nil {
 		err = json.Unmarshal(evidence, &o.Evidence)
 	}

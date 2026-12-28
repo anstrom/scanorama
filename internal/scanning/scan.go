@@ -1621,7 +1621,7 @@ func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.
 		return
 	}
 	if !stored {
-		logging.Debug("Not storing detected OS: a later detection is stored or the address changed hands",
+		logging.Debug("Detected OS not shown: a later detection is stored or the address changed hands",
 			"address", host.Address, "id", dbHost.ID.String())
 	}
 }

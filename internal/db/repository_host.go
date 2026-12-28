@@ -115,8 +115,7 @@ const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason'
 // others have changed since. A scan stores what it found through UpsertForScan
 // and UpdateDetectedOS instead.
 func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
-	// UPDATE OF os_details tells the product trigger that a detection was
-	// supplied, even when it is identical to the previous one.
+	// An update without details keeps the stored ones.
 	updateDetails := ""
 	if host.OSDetails != nil {
 		updateDetails = `os_details = EXCLUDED.os_details || jsonb_strip_nulls(jsonb_build_object(
@@ -406,40 +405,33 @@ func (r *HostRepository) upsertForScan(
 	return host, nil
 }
 
-const (
-	updateOSColumnsSQL = withEvidence + `
-		UPDATE hosts SET
-			os_family = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_family ELSE NULLIF($6, '') END,
-			os_name = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_name ELSE NULLIF($7, '') END,
-			os_version = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_version ELSE NULLIF($8, '') END,
-			os_confidence = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_confidence
-				ELSE COALESCE($9, os_confidence) END,
-			os_method = COALESCE($10, os_method),
-			os_detected_at = LEAST($11, clock_timestamp())`
-	latestOSDetection = `
-		WHERE id = (SELECT id FROM held)
-			AND (os_detected_at IS NULL OR os_detected_at <= $11 OR os_detected_at > clock_timestamp())`
-
-	// As in CreateOrUpdate, a detection without details leaves os_details out of the
-	// SET list: a trigger tells by it whether there are new ones.
-	updateOSSQL           = updateOSColumnsSQL + latestOSDetection
-	updateOSAndDetailsSQL = updateOSColumnsSQL + `,
-			os_details = $12::jsonb || jsonb_strip_nulls(jsonb_build_object(
-				'manual_reason', os_details->'manual_reason'))` + latestOSDetection
-)
+// updateOSSQL shows a stored detection on its host. Of two detections of the same time
+// the one with the higher observation ID is newer, as in currentOSReportsSQL.
+const updateOSSQL = `
+	UPDATE hosts SET
+		os_family = CASE WHEN ` + osPinnedSQL + ` THEN os_family ELSE NULLIF($2, '') END,
+		os_name = CASE WHEN ` + osPinnedSQL + ` THEN os_name ELSE NULLIF($3, '') END,
+		os_version = CASE WHEN ` + osPinnedSQL + ` THEN os_version ELSE NULLIF($4, '') END,
+		os_confidence = CASE WHEN ` + osPinnedSQL + ` THEN os_confidence ELSE COALESCE($5, os_confidence) END,
+		os_method = COALESCE($6, os_method),
+		os_details = CASE WHEN $7::jsonb IS NULL THEN os_details ELSE $7::jsonb ||
+			jsonb_strip_nulls(jsonb_build_object('manual_reason', os_details->'manual_reason')) END,
+		os_detected_at = $8
+	WHERE id = $1 AND (os_detected_at IS NULL OR os_detected_at < $8 OR os_detected_at > clock_timestamp()
+		OR os_detected_at = $8 AND NOT EXISTS (SELECT 1 FROM identity_observations o
+			WHERE o.host_id = $1 AND o.source = 'host-os' AND o.state = '' AND o.observed_at = $8 AND o.id > $9))`
 
 // UpdateDetectedOS stores the OS a scan of ip detected on the host with host.ID,
-// from the OS fields of host, and reports whether it did. It writes no other column
-// and creates no host. read says who answered: an answer that may not be the host's
-// (see evidenceOwner) is not stored.
+// from the OS fields of host. It creates no host. read says who answered: an answer
+// that may not be the host's (see evidenceOwner) is not stored.
 //
-// The latest detection wins: nothing is written when the stored one is later
-// than host.OSDetectedAt, which must be set. Nor is anything when the host no
-// longer exists. A clock that was ahead does not block later detections: a
-// stored time in the future gives way to any detection, and one is never
-// stored. That is judged by clock_timestamp(), since NOW() is when the
-// statement started, and a detection committed while it waited for the row
-// would look like one from the future.
+// Every detection becomes an observation, however late it arrives. The OS columns
+// show the latest one: they change, and the result is true, unless the detection they
+// show is later than host.OSDetectedAt, which must be set. A clock that was ahead
+// does not block later detections: a stored time in the future gives way to any
+// detection, and one is never stored. That is judged by clock_timestamp(), since
+// NOW() is when the transaction started, and a detection committed while it waited
+// for the host would look like one from the future.
 //
 // The family, name and version replace the stored ones together, and an empty
 // or nil one is stored as NULL. A nil confidence, method or details keeps the
@@ -453,21 +445,29 @@ func (r *HostRepository) UpdateDetectedOS(
 	if host.OSDetectedAt == nil {
 		return false, stderrors.New("update detected os: no detection time")
 	}
-	args := evidenceArgs(host.ID, ip, read, time.Now(), host.OSFamily, host.OSName, host.OSVersion,
-		host.OSConfidence, host.OSMethod, host.OSDetectedAt)
-	var result sql.Result
-	var err error
-	if host.OSDetails == nil {
-		result, err = r.db.ExecContext(ctx, updateOSSQL, args...)
-	} else {
-		result, err = r.db.ExecContext(ctx, updateOSAndDetailsSQL, append(args, host.OSDetails)...)
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return false, sanitizeDBError("begin detected os", err)
 	}
+	defer rollbackTx(tx)
+	id, at, err := insertOSDetection(ctx, tx, ip, read, host)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, sanitizeDBError("store detected os", err)
+	}
+	result, err := tx.ExecContext(ctx, updateOSSQL, host.ID, host.OSFamily, host.OSName, host.OSVersion,
+		host.OSConfidence, host.OSMethod, host.OSDetails, at, id)
 	if err != nil {
 		return false, sanitizeDBError("update detected os", err)
 	}
 	n, err := result.RowsAffected()
 	if err != nil {
 		return false, fmt.Errorf("update detected os: rows affected: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, sanitizeDBError("commit detected os", err)
 	}
 	return n > 0, nil
 }

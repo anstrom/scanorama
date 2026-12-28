@@ -25,7 +25,7 @@ func (c *Catalog) Recognize(o Observation) []Claim {
 	}
 	claims := make([]Claim, 0, len(o.Evidence))
 	for i, evidence := range o.Evidence {
-		if o.Source == "operator" {
+		if o.Source == sourceOperator {
 			if out, ok := c.manualOutput(evidence, scope); ok {
 				claims = append(claims, c.claim(o, i, "", out))
 			}

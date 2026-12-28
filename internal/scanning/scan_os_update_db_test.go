@@ -98,7 +98,6 @@ func TestStoreHostResults_LaterOSDetectionWins(t *testing.T) {
 	}{
 		{"stored in order", first.Add(time.Second), "", "Linux 6.1", "Linux 6.1"},
 		{"stored out of order", first.Add(-time.Second), "", "Windows 10", "Windows 10"},
-		{"same second", first, "", "Linux 6.1", "Linux 6.1"},
 		{"manual, in order", first.Add(time.Second), "manual", "FreeBSD", "Linux 6.1"},
 		{"manual, out of order", first.Add(-time.Second), "manual", "FreeBSD", "Windows 10"},
 		{"confirmed, in order", first.Add(time.Second), "confirmed", "Windows 10", "Linux 6.1"},
@@ -111,6 +110,7 @@ func TestStoreHostResults_LaterOSDetectionWins(t *testing.T) {
 			createScanJobForTest(t, ctx, database, jobID, ip+"/32")
 			store := func(host *Host) *db.Host {
 				t.Helper()
+				host.ownershipSnapshot = scanSnapshot(t, database)
 				_, _, err := storeHostResults(ctx, database, jobID, []Host{*host})
 				require.NoError(t, err)
 				got, err := hostRepo.GetByIP(ctx, ipAddr)
