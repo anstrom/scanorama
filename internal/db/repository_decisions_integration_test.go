@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -209,7 +210,7 @@ func (x *decisionExample) compare(t *testing.T, check *identityfixture.Check) {
 		}
 	}
 	host := x.hosts[check.Host]
-	history, total, err := x.repo.History(x.ctx, host, 0, 100)
+	history, total, err := historyOf(t, x.ctx, x.db, host, 0, 100)
 	require.NoError(t, err)
 	got := make([]entry, 0, len(history))
 	for i := range history {
@@ -301,6 +302,15 @@ func (x *decisionExample) checkRefusal(t *testing.T, r *identityfixture.Request,
 	}
 }
 
+func historyOf(
+	t *testing.T, ctx context.Context, database *DB, host uuid.UUID, offset, limit int,
+) ([]StoredDecision, int, error) {
+	t.Helper()
+	page, total, _, err := NewIdentityRepository(database).DecisionHistory(
+		ctx, host, time.Now(), offset, limit, defaultRules(t))
+	return page, total, err
+}
+
 // checkHistory compares each field with a page of the example.
 func (x *decisionExample) checkHistory(t *testing.T, r *identityfixture.Request) {
 	t.Helper()
@@ -313,7 +323,7 @@ func (x *decisionExample) checkHistory(t *testing.T, r *identityfixture.Request)
 		return standard
 	}
 	size := number("page_size", 50)
-	page, total, err := x.repo.History(x.ctx, x.hosts[r.Host], (number("page", 1)-1)*size, size)
+	page, total, err := historyOf(t, x.ctx, x.db, x.hosts[r.Host], (number("page", 1)-1)*size, size)
 	if r.Response.Status == http.StatusNotFound {
 		assert.True(t, apierrors.IsNotFound(err))
 		return
@@ -417,7 +427,7 @@ func TestDecisionsOfTheSameTimeSortByID(t *testing.T) {
 	assert.Equal(t, []string{first, second}, f.live(t, host))
 	undo := identity.OperatorDecision{Action: identity.ActionRevoke, Supersedes: []string{second, first}}
 	f.decided(t, host, undo)
-	history, _, err := NewDecisionRepository(f.db).History(f.ctx, host, 0, 10)
+	history, _, err := historyOf(t, f.ctx, f.db, host, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, history, 3)
 	assert.Equal(t, []string{first, second}, history[0].Supersedes)
@@ -538,16 +548,18 @@ func TestHistoryBeyondTheLastPage(t *testing.T) {
 	host, empty := f.record(t, mergeIPA, ""), f.record(t, mergeIPB, "")
 	f.decided(t, host, hardwareChoice("b", f.decided(t, host, hardwareChoice("a"))))
 	for id, total := range map[uuid.UUID]int{host: 2, empty: 0} {
-		page, got, err := NewDecisionRepository(f.db).History(f.ctx, id, 10, 10)
+		page, got, err := historyOf(t, f.ctx, f.db, id, 10, 10)
 		require.NoError(t, err)
 		assert.Equal(t, total, got)
 		assert.Equal(t, []StoredDecision{}, page)
 	}
 }
 
-// The total, the page and the host come from one point in time.
+// The total, the page, the host and what the states depend on come from one point in
+// time.
 func TestHistoryDuringWrites(t *testing.T) {
 	f, ctx := newMergeRace(t)
+	rules := defaultRules(t)
 	host := f.record(t, mergeIPA, "")
 	repo := NewDecisionRepository(f.db)
 	const writes = 150
@@ -567,17 +579,24 @@ func TestHistoryDuringWrites(t *testing.T) {
 	}()
 	different := 0
 	for {
-		page, total, err := repo.History(ctx, host, 0, writes)
+		page, total, inputs, err := NewIdentityRepository(f.db).DecisionHistory(ctx, host, time.Now(), 0, writes, rules)
 		if apierrors.IsNotFound(err) {
 			break
 		}
 		require.NoError(t, err)
-		if len(page) != total {
+		live := make([]string, 0, 1)
+		for i := range page {
+			if page[i].State == identity.DecisionLive {
+				live = append(live, page[i].ID)
+			}
+		}
+		if len(page) != total || !slices.EqualFunc(live, inputs.Hosts[host].Decisions,
+			func(id string, d identity.OperatorDecision) bool { return id == d.ID }) {
 			different++
 		}
 	}
 	require.NoError(t, <-done)
-	assert.Zero(t, different, "histories with another total than entries")
+	assert.Zero(t, different, "histories with another total or live decision than entries")
 }
 
 func TestDeletingAHostDeletesItsDecisions(t *testing.T) {
@@ -684,7 +703,7 @@ func TestConcurrentOSPinsLastOneWins(t *testing.T) {
 	held.release()
 	require.NoError(t, <-done)
 	require.NoError(t, <-done)
-	history, total, err := NewDecisionRepository(f.db).History(ctx, host, 0, 10)
+	history, total, err := historyOf(t, ctx, f.db, host, 0, 10)
 	require.NoError(t, err)
 	require.Equal(t, 2, total)
 	assert.Equal(t, []string{history[0].ID}, f.live(t, host))

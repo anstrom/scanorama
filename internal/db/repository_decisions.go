@@ -76,18 +76,13 @@ func (r *DecisionRepository) Live(
 	return liveDecisions(ctx, r.db, hostIDs)
 }
 
-// History reads a part of the decisions of a host, newest first, and how many
-// there are, as of one point in time.
-func (r *DecisionRepository) History(
-	ctx context.Context, hostID uuid.UUID, offset, limit int,
+// decisionHistory reads a part of the decisions of a host, newest first, and how many
+// there are. q is a snapshot (see IdentityRepository.DecisionHistory).
+func decisionHistory(
+	ctx context.Context, q *sql.Tx, hostID uuid.UUID, offset, limit int,
 ) ([]StoredDecision, int, error) {
-	tx, err := r.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return nil, 0, sanitizeDBError("begin decision history", err)
-	}
-	defer rollbackTx(tx)
 	var total int
-	err = tx.QueryRowContext(ctx, `SELECT count(d.id) FROM hosts h
+	err := q.QueryRowContext(ctx, `SELECT count(d.id) FROM hosts h
 		LEFT JOIN identity_decisions d ON d.host_id = h.id WHERE h.id = $1 GROUP BY h.id`, hostID).Scan(&total)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, apierrors.ErrNotFoundWithID("host", hostID.String())
@@ -96,7 +91,7 @@ func (r *DecisionRepository) History(
 		return nil, 0, sanitizeDBError("count decisions", err)
 	}
 	page := make([]StoredDecision, 0)
-	err = readDecisions(ctx, tx, func(_ uuid.UUID, d *StoredDecision) { page = append(page, *d) },
+	err = readDecisions(ctx, q, func(_ uuid.UUID, d *StoredDecision) { page = append(page, *d) },
 		`WHERE d.host_id = $1 ORDER BY d.decided_at DESC, d.id DESC OFFSET $2 LIMIT $3`, hostID, offset, limit)
 	return page, total, err
 }
