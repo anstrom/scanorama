@@ -102,8 +102,10 @@ func TestHostViews_ShowTheDisplayName(t *testing.T) {
 		exec(`INSERT INTO host_timeout_events (host_id, discovery_run_id) VALUES ($1, $2)`, id, runB)
 		exec(`INSERT INTO host_status_events (host_id, from_status, to_status) VALUES ($1, 'down', 'up')`, id)
 		exec(`INSERT INTO host_group_members (host_id, group_id) VALUES ($1, $2)`, id, group)
-		exec(`INSERT INTO port_scans (job_id, host_id, port, protocol, state, service_name)
-			VALUES ($1, $2, 443, 'tcp', 'open', 'https')`, scan, id)
+		exec(`INSERT INTO port_scans (job_id, host_id, port, protocol, state, service_name, origin)
+			SELECT $1, id, 443, 'tcp', 'open', 'https',
+				ROW(ip_address, mac_address, NOW(), address_period(ip_address))::evidence_origin
+			FROM hosts WHERE id = $2`, scan, id)
 		exec(`INSERT INTO certificates (host_id, port, not_after, dns_names)
 			VALUES ($1, 443, NOW() + INTERVAL '5 days', array_remove(ARRAY[$2::text], ''))`, id, h.cert)
 	}

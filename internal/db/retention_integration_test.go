@@ -203,10 +203,12 @@ func TestRetentionUpgrade(t *testing.T) {
 	unresolved := f.job("failed", 60*day, "")
 	f.exec(`UPDATE settings SET value = '30' WHERE key = 'retention.auto_purge_days'`)
 
+	for range 2 { // applying it twice is harmless
+		script, err := migrationFiles.ReadFile("089_scan_retention.sql")
+		require.NoError(t, err)
+		f.exec(string(script))
+	}
 	require.NoError(t, migrator.Up(f.ctx))
-	script, err := migrationFiles.ReadFile("089_scan_retention.sql")
-	require.NoError(t, err)
-	f.exec(string(script)) // applying it twice is harmless
 
 	days, err := NewSettingsRepository(f.db).GetIntSetting(f.ctx, "retention.auto_purge_days")
 	require.NoError(t, err)
@@ -323,13 +325,18 @@ func TestRetentionLaterScans(t *testing.T) {
 
 	require.NoError(t, NewScanRepository(f.db).DeleteScan(f.ctx, recent))
 	// Only the history goes back. What the deleted scan found is still the newest
-	// state of the listeners.
+	// state of the listeners, so nothing says what runs on port 80, which it found
+	// closed. Port 22 was found too long ago to infer something from it.
 	after := f.inventory()
 	known, kept := after.Hosts[host], retained.Hosts[host]
 	assert.Equal(t, []string{"443/tcp"}, known.OpenPortKeys)
 	assert.Equal(t, []KnownPort{
 		{Port: 22, Protocol: "tcp", Open: true}, {Port: 80, Protocol: "tcp", Open: true}, {Port: 443, Protocol: "tcp"},
 	}, after.KnownPorts[host])
+	require.Len(t, after.Services, 2)
+	assert.Equal(t, []string{"Product", "22/tcp", "", "80/tcp"}, []string{
+		after.Services[0].Product, after.Services[0].Ports[0], after.Services[1].Product, after.Services[1].Ports[0]})
+	after.Services = retained.Services
 	known.OpenPortKeys = kept.OpenPortKeys
 	after.Hosts[host], after.KnownPorts[host] = known, retained.KnownPorts[host]
 	assert.Equal(t, retained, after)
