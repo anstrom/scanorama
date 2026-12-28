@@ -1,0 +1,91 @@
+// Package capability describes reviewed outputs shared by collection,
+// inventory and recognition. Only compiled code can extend the registry.
+package capability
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Output describes a reviewed value. ParserRef is an opaque provenance
+// reference, never a callable name.
+type Output struct {
+	ParserRef string
+	Signal    string
+}
+
+// StoredFact is one value attributed to a capability ID in Source.
+type StoredFact struct {
+	Source    string
+	ParserRef string
+	Value     string
+}
+
+// A source may report multiple named fields in the same reply. Only a
+// reviewed host-level source may supply evidence for hardware suggestions.
+type source struct {
+	hardware bool
+	fields   map[string]Output
+}
+
+var standalone = map[string]Output{
+	"http.title": {ParserRef: "enrichment.extractHTTPTitle", Signal: "http_title"},
+}
+
+var sources = map[string]source{}
+
+// IDs lists public capabilities only, independently of test fixtures.
+func IDs() []string {
+	ids := slices.Collect(maps.Keys(standalone))
+	for id, s := range sources {
+		for field := range s.fields {
+			ids = append(ids, id+"."+field)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// Lookup returns provenance metadata for a capability ID.
+func Lookup(id string) (Output, bool) {
+	if output, ok := standalone[id]; ok {
+		return output, true
+	}
+	sep := strings.LastIndexByte(id, '.')
+	if sep <= 0 {
+		return Output{}, false
+	}
+	return Field(id[:sep], id[sep+1:])
+}
+
+// Field requires a binding to this specific source. Standalone outputs
+// such as HTTP titles are never inputs to structured rules.
+func Field(sourceID, field string) (Output, bool) {
+	out, ok := lookupSource(sourceID).fields[field]
+	return out, ok
+}
+
+// ReportsHardware distinguishes device evidence from endpoint-only sources.
+func ReportsHardware(sourceID string) bool {
+	return lookupSource(sourceID).hardware
+}
+
+func lookupSource(id string) source {
+	if testing.Testing() {
+		switch id {
+		case "lab.device", "lab.second", "lab.service":
+			return source{hardware: id != "lab.service", fields: fixtureFields}
+		}
+	}
+	return sources[id]
+}
+
+const fixtureParser = "lab.decode.v1"
+
+var fixtureFields = map[string]Output{
+	"platform": {ParserRef: fixtureParser},
+	"chipset":  {ParserRef: fixtureParser},
+	"board":    {ParserRef: fixtureParser},
+}

@@ -1,6 +1,8 @@
 # Built-in device classification. A keyword row contributes at most once per signal.
 version: 1
 
+structured: []
+
 vendor:
   # Cameras.
   - keywords: ['hikvision', 'dahua', 'axis communications', 'reolink', 'foscam', 'vivotek', 'mobotix']

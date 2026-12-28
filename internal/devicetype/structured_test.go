@@ -1,0 +1,44 @@
+package devicetype
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/productrules"
+	"github.com/anstrom/scanorama/internal/structured"
+)
+
+func TestStructuredScoring(t *testing.T) {
+	rows := []productrules.StructuredRule{{
+		ID:    "lab-ap",
+		Match: structured.Match{Source: "lab.device", Fields: map[string]string{"platform": "airOS", "board": "A1"}},
+		Add:   weights{AccessPoint: 70},
+	}}
+	reply := structured.Reply{Source: "lab.device", Fields: map[string]string{
+		"platform": "airOS", "board": "A1", "chipset": "Cisco IOS",
+	}}
+	signals := Signals{Structured: []structured.Reply{reply, reply}}
+	got := classify(signals, rows)
+	require.Equal(t, AccessPoint, got.Type)
+	require.Equal(t, map[Type]int{AccessPoint: 70}, got.Scores)
+	require.Equal(t, []Evidence{{Source: EvidenceStructured, Detail: "lab.device (lab-ap)", Points: 70}}, got.Evidence)
+
+	signals.HTTPTitles = []string{"AIROS Console", "Synology DiskStation"}
+	signals.Banners = []string{"HTTP 200 AIROS Console"}
+	got = classify(signals, rows)
+	require.Equal(t, map[Type]int{AccessPoint: 70, NAS: 55}, got.Scores)
+	require.Equal(t, EvidenceStructured, got.Evidence[0].Source)
+
+	signals.Structured = []structured.Reply{
+		{Source: "other.device", Fields: reply.Fields},
+		{Source: "lab.device", Fields: map[string]string{"platform": "airOS"}},
+		{Source: "lab.device", Fields: map[string]string{"board": "A1"}},
+	}
+	require.Equal(t, map[Type]int{AccessPoint: 45, NAS: 55}, classify(signals, rows).Scores)
+	require.Equal(t, Unknown, classify(Signals{Structured: signals.Structured}, rows).Type)
+
+	catalog := productrules.Builtin()
+	catalog.Structured = rows
+	require.NotEqual(t, RulesVersion(), rulesVersion(catalog, engineRevision))
+}

@@ -27,7 +27,8 @@ type deviceRule struct {
 		Label   string `yaml:"label"`
 		Product string `yaml:"product"`
 	} `yaml:"model_hints"`
-	BrandHints []struct {
+	StructuredHints []structuredHint `yaml:"structured_hints"`
+	BrandHints      []struct {
 		Product    string `yaml:"product"`
 		DeviceType string `yaml:"device_type"`
 		Pattern    string `yaml:"pattern"`
@@ -39,16 +40,17 @@ type brandHint struct {
 	pattern  *regexp.Regexp
 }
 
-// DeviceRecognition binds name hints to hardware IDs. The device ID is
+// DeviceRecognition binds name and structured hints to hardware IDs. The device ID is
 // retained for the existing confirmation API, which stores a brand and model.
 type DeviceRecognition struct {
-	readFile func(string) ([]byte, error)
-	models   map[string][]ModelMatch
-	brands   map[string][]brandHint
-	targets  map[ModelMatch]string
-	lookup   map[string]func() (Hardware, error)
-	choices  map[string][]string
-	vendors  map[string]string
+	structured []structuredModelRule
+	readFile   func(string) ([]byte, error)
+	models     map[string][]ModelMatch
+	brands     map[string][]brandHint
+	targets    map[ModelMatch]string
+	lookup     map[string]func() (Hardware, error)
+	choices    map[string][]string
+	vendors    map[string]string
 }
 
 // Hardware is the descriptive data returned after resolving a hint.
@@ -58,10 +60,11 @@ var defaultDeviceRules = sync.OnceValues(func() (*DeviceRecognition, error) {
 	return LoadDeviceRecognition(deviceHintYAML)
 })
 
-// DefaultDeviceRecognition builds the hint index once, without loading the product catalog.
+// DefaultDeviceRecognition builds the hint index once, reading only structured targets.
 func DefaultDeviceRecognition() (*DeviceRecognition, error) { return defaultDeviceRules() }
 
-// LoadDeviceRecognition compiles the rules without reading their targets.
+// LoadDeviceRecognition validates structured targets at load time. Name-only
+// targets stay lazy so a lookup still reads only the matching catalog file.
 func LoadDeviceRecognition(data []byte) (*DeviceRecognition, error) {
 	return loadDeviceRecognition(data, bundled.ReadFile)
 }
@@ -86,7 +89,8 @@ func loadDeviceRecognition(data []byte, read func(string) ([]byte, error)) (*Dev
 	}
 	for _, rule := range config.Devices {
 		if !recognitionID.MatchString(rule.DeviceID) || r.vendors[rule.DeviceID] != "" ||
-			strings.TrimSpace(rule.Brand) == "" || len(rule.ModelHints)+len(rule.BrandHints) == 0 {
+			strings.TrimSpace(rule.Brand) == "" ||
+			len(rule.ModelHints)+len(rule.BrandHints)+len(rule.StructuredHints) == 0 {
 			return nil, fmt.Errorf("invalid, empty or duplicate device rule %q", rule.DeviceID)
 		}
 		if err := r.addRule(rule); err != nil {
@@ -109,6 +113,12 @@ func (r *DeviceRecognition) addRule(rule deviceRule) error {
 		}
 		r.choices[id] = append(r.choices[id], hint.Label)
 		r.indexModel(match, rule.Brand)
+	}
+	for i := range rule.StructuredHints {
+		hint := &rule.StructuredHints[i]
+		if err := r.addStructuredHint(id, hint); err != nil {
+			return fmt.Errorf("structured hint %q: %w", hint.ID.Value, err)
+		}
 	}
 	for _, hint := range rule.BrandHints {
 		if err := r.bind(ModelMatch{DeviceID: id}, hint.Product); err != nil {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/productrules"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 // Threshold is the minimum score the best type needs; below it the host is
@@ -84,6 +85,8 @@ type Signals struct {
 	Banners []string
 	// HTTPTitles holds the page titles of the host's web servers.
 	HTTPTitles []string
+	// Structured holds current, validated replies, one observation per entry.
+	Structured []structured.Reply
 }
 
 // Result is the outcome of Classify.
@@ -118,6 +121,7 @@ const (
 	EvidenceBanner     EvidenceSource = "banner"
 	EvidenceSNMPDescr  EvidenceSource = "snmp_sysdescr"
 	EvidenceSNMPOID    EvidenceSource = "snmp_sysobjectid"
+	EvidenceStructured EvidenceSource = "structured"
 	EvidenceHTTPTitle  EvidenceSource = "http_title"
 	EvidenceOpenWrt    EvidenceSource = "openwrt"
 	// EvidenceManualReason is not a classifier signal: it holds the reason
@@ -208,12 +212,17 @@ func (t *tally) addPoints(src EvidenceSource, detail string, typ Type, pts int) 
 // Classify infers a device type from s. It is pure: the same signals always
 // give the same result.
 func Classify(s Signals) Result {
+	return classify(s, rules.Structured)
+}
+
+func classify(s Signals, rows []productrules.StructuredRule) Result {
 	t := newTally()
 	openWrt := hasOpenWrtEvidence(s)
 	guest := scoreVendor(t, s.Vendor)
 	scoreOS(t, s, openWrt)
 	scoreText(t, EvidenceSNMPDescr, s.SNMPSysDescr, percent)
-	scoreBannersAndTitles(t, s.Banners, s.HTTPTitles, openWrt)
+	matched := scoreStructured(t, s.Structured, rows)
+	scoreBannersAndTitles(t, s.Banners, s.HTTPTitles, openWrt, matched)
 	scoreSysObjectID(t, s.SNMPSysObjectID)
 	scorePorts(t, s.OpenPorts)
 	scoreMDNS(t, s.MDNSServices)
@@ -408,11 +417,26 @@ func scoreText(t *tally, src EvidenceSource, text string, pct int) {
 	}
 }
 
+// scoreStructured evaluates every rule once, regardless of how many endpoints
+// returned the same reply. Only trusted catalog identifiers enter evidence.
+func scoreStructured(
+	t *tally, replies []structured.Reply, rows []productrules.StructuredRule,
+) []productrules.StructuredRule {
+	var matched []productrules.StructuredRule
+	for _, row := range rows {
+		if slices.ContainsFunc(replies, row.Match.Matches) {
+			t.add(EvidenceStructured, row.Match.Source+" ("+string(row.ID)+")", row.Add, percent)
+			matched = append(matched, row)
+		}
+	}
+	return matched
+}
+
 // scoreBannersAndTitles scores the text rules against banners and the title
 // rules against HTTP titles. A banner can repeat the page title ("HTTP 200
 // http - Devialet Configuration"), so titles are cut out of the banner text
 // first: each title counts once, through the title rules.
-func scoreBannersAndTitles(t *tally, banners, titles []string, openWrt bool) {
+func scoreBannersAndTitles(t *tally, banners, titles []string, openWrt bool, matched []productrules.StructuredRule) {
 	text := withoutOpenWrt(strings.Join(banners, "\n"), openWrt)
 	cleaned := make([]string, 0, len(titles))
 	for _, title := range titles {
@@ -424,20 +448,39 @@ func scoreBannersAndTitles(t *tally, banners, titles []string, openWrt bool) {
 		text = strings.ReplaceAll(text, title, " ")
 	}
 	scoreText(t, EvidenceBanner, text, bannerWeightPercent)
-	scoreKeywords(t, EvidenceHTTPTitle, compiledTitleRules, strings.Join(cleaned, "\n"))
+	scoreTitles(t, strings.Join(cleaned, "\n"), matched)
 }
 
-// scoreKeywords applies every rule that matches text once, at full weight.
-// The evidence detail is the keyword that matched.
-func scoreKeywords(t *tally, src EvidenceSource, rules []compiledRule, text string) {
-	if strings.TrimSpace(text) == "" {
+// A title repeating a structured keyword for the same role adds no points.
+// Independent title signals retain their usual weight.
+func scoreTitles(t *tally, text string, matched []productrules.StructuredRule) {
+	if text == "" {
 		return
 	}
-	for _, r := range rules {
+	for _, r := range compiledTitleRules {
 		if m := r.re.FindString(text); m != "" {
-			t.add(src, strings.TrimFunc(m, isNotWordRune), r.add, percent)
+			detail := strings.TrimFunc(m, isNotWordRune)
+			for typ, pts := range r.add {
+				if !repeatsStructured(matched, typ, r.re) {
+					t.addPoints(EvidenceHTTPTitle, detail, typ, pts)
+				}
+			}
 		}
 	}
+}
+
+func repeatsStructured(matched []productrules.StructuredRule, typ Type, keyword *regexp.Regexp) bool {
+	for _, row := range matched {
+		if row.Add[typ] == 0 {
+			continue
+		}
+		for _, v := range row.Match.Fields {
+			if keyword.MatchString(v) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isNotWordRune(r rune) bool {
