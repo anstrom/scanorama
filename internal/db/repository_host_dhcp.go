@@ -349,12 +349,26 @@ var hostDuplicateQuery = `
 		) parsed
 		WHERE fp IS NOT NULL
 	),
+	-- Require the complete DNS SAN set. A shared service alias alone
+	-- must not make different node certificates look identical.
+	cert_ids(host_id, val) AS NOT MATERIALIZED (
+		SELECT c.host_id, format('CN=%s%s; issuer=%s; %s..%s', btrim(c.subject_cn),
+			CASE WHEN dns.names IS NOT NULL THEN '; SAN=' || dns.names ELSE '' END,
+			btrim(c.issuer), c.not_before AT TIME ZONE 'UTC', c.not_after AT TIME ZONE 'UTC')
+		FROM certificates c
+		CROSS JOIN LATERAL (
+			SELECT string_agg(DISTINCT name, ',' ORDER BY name) AS names
+			FROM (
+				SELECT lower(rtrim(btrim(san), '.')) AS name FROM unnest(c.sans) AS san
+			) normalized
+			WHERE name NOT IN ('localhost', 'unknown', 'localhost.localdomain')
+			  AND name ~ '^[a-z0-9_-]+([.][a-z0-9_-]+)*$' AND name !~ '^[0-9.]+$'
+		) dns
+		WHERE (c.subject_cn ~ '[^[:space:]]' OR dns.names IS NOT NULL)
+		  AND c.issuer ~ '[^[:space:]]' AND c.not_before < c.not_after
+	),
 	my_certs(val) AS MATERIALIZED (
-		SELECT DISTINCT format('CN=%s; issuer=%s; %s..%s', btrim(subject_cn), btrim(issuer),
-			not_before AT TIME ZONE 'UTC', not_after AT TIME ZONE 'UTC') AS val
-		FROM certificates
-		WHERE host_id = $1
-		  AND subject_cn ~ '[^[:space:]]' AND issuer ~ '[^[:space:]]' AND not_before < not_after
+		SELECT DISTINCT val FROM cert_ids WHERE host_id = $1
 	),
 	raw_matches(host_id, kind, value) AS (
 		SELECT h.id, 'mac', m.mac::text
@@ -394,10 +408,7 @@ var hostDuplicateQuery = `
 		UNION
 		SELECT c.host_id, 'certificate', m.val
 		FROM my_certs m
-		JOIN certificates c
-		  ON c.subject_cn ~ '[^[:space:]]' AND c.issuer ~ '[^[:space:]]' AND c.not_before < c.not_after
-		  AND format('CN=%s; issuer=%s; %s..%s', btrim(c.subject_cn), btrim(c.issuer),
-			c.not_before AT TIME ZONE 'UTC', c.not_after AT TIME ZONE 'UTC') = m.val
+		JOIN cert_ids c ON c.val = m.val
 		WHERE c.host_id <> $1
 	),
 	filtered_matches AS (

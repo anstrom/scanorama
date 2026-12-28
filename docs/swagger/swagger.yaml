@@ -610,6 +610,10 @@ definitions:
         type: integer
       protocol:
         type: string
+      sans:
+        items:
+          type: string
+        type: array
       scanned_at:
         type: string
       subject_cn:
@@ -1380,6 +1384,22 @@ definitions:
         type: string
       url:
         type: string
+    type: object
+  devicetype.PlatformHint:
+    properties:
+      evidence:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+      role:
+        type: string
+      shared_address:
+        type: boolean
+    required:
+    - evidence
+    - name
     type: object
   discovery.MDNSEndpoint:
     properties:
@@ -2566,6 +2586,10 @@ definitions:
       os_version_detail:
         description: OSVersion is the OS generation / version string returned by nmap.
         type: string
+      platform_hints:
+        items:
+          $ref: '#/definitions/devicetype.PlatformHint'
+        type: array
       ports:
         items:
           $ref: '#/definitions/db.PortInfo'

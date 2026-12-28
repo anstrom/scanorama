@@ -91,10 +91,13 @@ func (page *hostProductPage) currentHost(host *db.Host) *db.Host {
 	if page != nil {
 		current = db.CurrentMDNSModel(page.items[host.ID].Structured)
 	}
-	if current == "" && host.MDNSModel == nil {
+	if current == "" && host.MDNSModel == nil && (page == nil || len(page.items[host.ID].PlatformCertificates) == 0) {
 		return host
 	}
 	copyHost := *host
+	if page != nil {
+		copyHost.PlatformCertificates = page.items[host.ID].PlatformCertificates
+	}
 	copyHost.MDNSModel = nil
 	if current != "" {
 		copyHost.MDNSModel = &current

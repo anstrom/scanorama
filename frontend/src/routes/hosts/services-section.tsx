@@ -1,10 +1,31 @@
 import { ChevronDown, ChevronRight, FileText, ShieldCheck } from "lucide-react";
 import { CertificateExpiry, CertificateTime, CertificateLifetime } from "../../components/certificate-expiry";
+import { certificateNames } from "../../lib/certificate-names";
 import { certificateUrgency } from "../../lib/certificate-urgency";
 import { Skeleton } from "../../components";
 import { cn, formatRelativeTime } from "../../lib/utils";
-import type { HostWithDetails } from "./types";
+import type { HostWithDetails, TLSCertificate } from "./types";
 import type { BannerExpansion } from "./use-banner-expansion";
+
+function CertificateNames({ cert }: { cert: Pick<TLSCertificate, "sans" | "subject_cn"> }) {
+  const { sans, cn } = certificateNames(cert);
+  return (
+    <>
+      {sans.length > 0 && (
+        <div className="flex gap-2">
+          <span className="text-text-muted w-14 shrink-0">SANs</span>
+          <span className="text-text-secondary break-all">{sans.join(", ")}</span>
+        </div>
+      )}
+      {cn && (
+        <div className="flex gap-2">
+          <span className="text-text-muted w-14 shrink-0">CN</span>
+          <span className="text-text-secondary break-all">{cn}</span>
+        </div>
+      )}
+    </>
+  );
+}
 
 function focusCertificate(node: HTMLDivElement | null) {
   node?.focus();
@@ -190,14 +211,7 @@ export function PortsAndServicesSection({
                                 )}
                                 {cert && (
                                   <div className="space-y-0.5">
-                                    {cert.subject_cn && (
-                                      <div className="flex gap-2">
-                                        <span className="text-text-muted w-14 shrink-0">CN</span>
-                                        <span className="text-text-secondary break-all">
-                                          {cert.subject_cn}
-                                        </span>
-                                      </div>
-                                    )}
+                                    <CertificateNames cert={cert} />
                                     {cert.not_after && (
                                       <div className="flex gap-2">
                                         <span className="text-text-muted w-14 shrink-0">
@@ -337,11 +351,7 @@ export function PortsAndServicesSection({
                             </span>
                           )}
                         </div>
-                        {cert.subject_cn && (
-                          <div className="text-text-secondary">
-                            CN: {cert.subject_cn}
-                          </div>
-                        )}
+                        <CertificateNames cert={cert} />
                         {cert.issuer && (
                           <div className="text-text-muted">
                             Issuer: {cert.issuer}
@@ -361,11 +371,6 @@ export function PortsAndServicesSection({
                             Expires:{" "}
                             <CertificateTime value={cert.not_after} />{" "}
                             (<CertificateExpiry value={cert.not_after} observed={cert.scanned_at} />)
-                          </div>
-                        )}
-                        {cert.sans && cert.sans.length > 0 && (
-                          <div className="text-text-muted break-all">
-                            SANs: {cert.sans.join(", ")}
                           </div>
                         )}
                       </div>

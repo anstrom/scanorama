@@ -20,8 +20,7 @@ type storedBanners struct {
 
 func (b storedBanners) ListCertificates(_ context.Context, id uuid.UUID) ([]*db.Certificate, error) {
 	require.Equal(b.t, b.id, id)
-	cn := "WiiM Pro"
-	return []*db.Certificate{{SubjectCN: &cn}}, b.certErr
+	return []*db.Certificate{nil, {SANs: []string{"private.example", "WiiMPro"}}}, b.certErr
 }
 func (b storedBanners) ListPortBanners(_ context.Context, id uuid.UUID) ([]*db.PortBanner, error) {
 	require.Equal(b.t, b.id, id)

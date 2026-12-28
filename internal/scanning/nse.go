@@ -3,6 +3,8 @@ package scanning
 
 import (
 	"fmt"
+	"net"
+	"regexp"
 	"strings"
 	"time"
 
@@ -92,11 +94,11 @@ func extractSSHFingerprint(s *nmap.Script) string {
 //	</script>
 func parseSSLCert(s *nmap.Script) *NSECertData {
 	subjectTable := findTable(s.Tables, "subject")
-	if subjectTable == nil {
+	cert := &NSECertData{SANs: scriptDNSNames(s)}
+	if subjectTable != nil {
+		cert.SubjectCN = findElem(subjectTable.Elements, "commonName")
+	} else if len(cert.SANs) == 0 {
 		return nil
-	}
-	cert := &NSECertData{
-		SubjectCN: findElem(subjectTable.Elements, "commonName"),
 	}
 	if issuerTable := findTable(s.Tables, "issuer"); issuerTable != nil {
 		cert.Issuer = findElem(issuerTable.Elements, "commonName")
@@ -107,17 +109,6 @@ func parseSSLCert(s *nmap.Script) *NSECertData {
 		}
 		if na := findElem(validityTable.Elements, "notAfter"); na != "" {
 			cert.NotAfter, _ = parseNmapTime(na)
-		}
-	}
-	// Subject Alternative Names appear nested under extensions.
-	if extTable := findTable(s.Tables, "extensions"); extTable != nil {
-		for i := range extTable.Tables {
-			sub := &extTable.Tables[i]
-			if sub.Key == "Subject Alternative Name" {
-				for _, e := range sub.Elements {
-					cert.SANs = append(cert.SANs, e.Value)
-				}
-			}
 		}
 	}
 	cert.KeyType = findElem(s.Elements, "sig_algo")
@@ -182,4 +173,45 @@ func parseNmapTime(s string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("unrecognized nmap time format: %q", s)
+}
+
+// Nmap emits both keyed SAN tables and name/value extension pairs.
+// Only DNS identities belong in Certificate.SANs, never IPs, URIs or email.
+func scriptDNSNames(s *nmap.Script) []string {
+	ext := findTable(s.Tables, "extensions")
+	if ext == nil {
+		return nil
+	}
+	var names []string
+	seen := map[string]bool{}
+	for _, sub := range ext.Tables {
+		title := strings.TrimPrefix(strings.TrimSpace(findElem(sub.Elements, "name")), "X509v3 ")
+		keyed := strings.TrimPrefix(sub.Key, "X509v3 ") == "Subject Alternative Name"
+		if !keyed && title != "Subject Alternative Name" {
+			continue
+		}
+		for _, e := range sub.Elements {
+			isDNS := keyed && (e.Key == "" || e.Key == "DNS")
+			if e.Key != "value" && !isDNS {
+				continue
+			}
+			for _, part := range strings.Split(e.Value, ",") {
+				name, ok := scriptDNSName(part, keyed)
+				if ok && !seen[name] {
+					names = append(names, name)
+					seen[name] = true
+				}
+			}
+		}
+	}
+	return names
+}
+
+var dnsSANPattern = regexp.MustCompile(`^(?:\*\.)?[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$`)
+
+func scriptDNSName(raw string, bare bool) (string, bool) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	name, tagged := strings.CutPrefix(v, "dns:")
+	name = strings.TrimSuffix(strings.TrimSpace(name), ".")
+	return name, (bare || tagged) && net.ParseIP(name) == nil && dnsSANPattern.MatchString(name)
 }

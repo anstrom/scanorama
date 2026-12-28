@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/structured"
@@ -18,12 +21,13 @@ import (
 // HostProducts keeps an operator's answer separate from current inventory.
 // Structured replies are internal inputs only. Host summaries expose the source ID.
 type HostProducts struct {
-	CertIssuers []string `json:"-"`
-	Declined    bool     // The operator answered none or unknown.
-	ConfirmedID string
-	Model       string
-	Current     []productcatalog.Product
-	Structured  []structured.Reply `json:"-"`
+	PlatformCertificates []devicetype.PlatformCertificate `json:"-"`
+	CertIssuers          []string                         `json:"-"`
+	Declined             bool                             // The operator answered none or unknown.
+	ConfirmedID          string
+	Model                string
+	Current              []productcatalog.Product
+	Structured           []structured.Reply `json:"-"`
 }
 
 // HostProducts reads one page at a consistent point in time. Unlike Host it
@@ -83,7 +87,7 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 		item.Structured = structuredReplies(batch)
 		out[id] = item
 	}
-	if err := readCertificateIssuers(ctx, tx, ids, now.Add(-r.Policy.ObservationWindow()), now, out); err != nil {
+	if err := readCertificateEvidence(ctx, tx, ids, now.Add(-r.Policy.ObservationWindow()), now, out); err != nil {
 		return nil, fmt.Errorf("read certificate issuers: %w", err)
 	}
 	return out, tx.Commit()
@@ -218,14 +222,15 @@ func acceptedProducts(current []identity.Current, catalog *identity.Catalog) []p
 	return out
 }
 
-// One batch for both list and detail. Never attribute a shared address or a
-// certificate observed before a host retirement or listener closure.
-func readCertificateIssuers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, since, now time.Time,
+// VIPs can expose platform services but do not inherit issuer brands.
+// Ignore certificates preceding a host retirement or listener closure.
+func readCertificateEvidence(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, since, now time.Time,
 	out map[uuid.UUID]HostProducts) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT cert.host_id, cert.issuer
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT cert.host_id, COALESCE(cert.issuer,''), cert.port,
+ COALESCE(cert.subject_cn,''), cert.sans, hosts.is_vip
  FROM certificates cert JOIN hosts ON hosts.id=cert.host_id
  WHERE cert.host_id=ANY($1::uuid[]) AND cert.scanned_at > $2 AND cert.scanned_at <= $3
- AND cert.issuer <> '' AND NOT hosts.ip_vacated AND NOT hosts.is_vip AND (`+noMACConflictSQL+`)
+ AND NOT hosts.ip_vacated AND (`+noMACConflictSQL+`)
  AND NOT EXISTS (SELECT 1 FROM identity_observations o WHERE o.host_id=cert.host_id
  AND o.observed_at>=cert.scanned_at AND (o.state='retired' OR
  (o.state='closed' AND o.virtual_host='' AND o.transport='tcp' AND o.port=cert.port)))
@@ -238,11 +243,18 @@ func readCertificateIssuers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, si
 	for rows.Next() {
 		var id uuid.UUID
 		var issuer string
-		if err := rows.Scan(&id, &issuer); err != nil {
+		var cert devicetype.PlatformCertificate
+		var port int
+		var vip bool
+		if err := rows.Scan(&id, &issuer, &port, &cert.Subject, pq.Array(&cert.SANs), &vip); err != nil {
 			return err
 		}
 		item := out[id]
-		item.CertIssuers = append(item.CertIssuers, issuer)
+		cert.Port = strconv.Itoa(port) + "/tcp"
+		item.PlatformCertificates = append(item.PlatformCertificates, cert)
+		if !vip && issuer != "" && !slices.Contains(item.CertIssuers, issuer) {
+			item.CertIssuers = append(item.CertIssuers, issuer)
+		}
 		out[id] = item
 	}
 	return rows.Err()

@@ -1,5 +1,6 @@
 // What the "Needs a decision" list is made of.
 import type { ExpiringCertificate } from "../../api/hooks/use-expiring-certs";
+import { certificateNames } from "../../lib/certificate-names";
 import { certificateUrgency } from "../../lib/certificate-urgency";
 import { hostDisplayName } from "../../lib/identity-sources";
 
@@ -56,7 +57,8 @@ export function splitCertificates(certificates: ExpiringCertificate[], now: numb
 }
 
 export function certificateName(c: ExpiringCertificate): string {
-  return c.subject_cn || hostDisplayName(c) || c.host_ip;
+  const { sans, cn } = certificateNames(c);
+  return sans[0] || cn || hostDisplayName(c) || c.host_ip;
 }
 
 /**

@@ -184,9 +184,10 @@ type HostUpdateRequest struct {
 
 // HostResponse represents a host response.
 type HostResponse struct {
-	ID        string `json:"id"`
-	IPAddress string `json:"ip_address"`
-	Hostname  string `json:"hostname,omitempty"`
+	PlatformHints []devicetype.PlatformHint `json:"platform_hints,omitempty"`
+	ID            string                    `json:"id"`
+	IPAddress     string                    `json:"ip_address"`
+	Hostname      string                    `json:"hostname,omitempty"`
 	// DeviceSuggestionsDisabled suppresses weak hints after a declined answer or conflicting model evidence.
 	DeviceSuggestionsDisabled bool `json:"device_suggestions_disabled,omitempty"`
 	// IssuerOrganization and RelatedBrands describe a portfolio, not a confirmed manufacturer.
@@ -1700,11 +1701,6 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 
 // Use the same inputs for the aggregate list and the detailed port history.
 func populateHardwareFields(r *HostResponse, host *db.Host) {
-	if host.HardwareOverride != nil {
-		r.Hardware = *host.HardwareOverride
-		r.HardwareSource = db.DeviceTypeSourceManual
-		return
-	}
 	signals := devicetype.HardwareSignals{
 		Vendor: r.Vendor, MAC: r.MACAddress, Hostname: r.Hostname, VIP: host.IsVIP, Vacated: host.IPVacated,
 		OpenPorts: host.OpenPortKeys,
@@ -1720,6 +1716,12 @@ func populateHardwareFields(r *HostResponse, host *db.Host) {
 		if p.State == db.PortStateOpen {
 			signals.OpenPorts = append(signals.OpenPorts, strconv.Itoa(p.Port)+"/"+p.Protocol)
 		}
+	}
+	r.PlatformHints = devicetype.PlatformHints(signals, host.PlatformCertificates)
+	if host.HardwareOverride != nil {
+		r.Hardware = *host.HardwareOverride
+		r.HardwareSource = db.DeviceTypeSourceManual
+		return
 	}
 	result := devicetype.ClassifyHardware(signals)
 	r.Hardware = result.Hardware

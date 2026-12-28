@@ -123,15 +123,17 @@ alongside independent device-type expectations.
 ## Stored TLS and HTTP facts
 
 For one host, start with `signals := products.Signals{}`. For each stored
-leaf certificate call `signals.AddCertificateCN(cert.SubjectCN)`. For each
-stored port banner call `signals.AddHTTPHeaders(banner.HTTPResponseHeaders)`.
+leaf certificate call `signals.AddCertificateNames(cert.SubjectCN, cert.SANs)`.
+For each stored port banner call `signals.AddHTTPHeaders(banner.HTTPResponseHeaders)`.
 Both methods work offline. They omit missing, malformed and unknown values.
 An absent token means no evidence, including when a device returns a 404.
 
 The adapters accept up to 16 KiB of header JSON and up to 128 printable
-ASCII bytes per common name or Server value. They compare whole names
-case-insensitively after trimming spaces. Only Server may have a slash and
-a dotted numeric version. The reviewed vocabulary for #1426 is:
+ASCII bytes per name or Server value. They compare whole DNS SANs and
+the legacy subject CN case-insensitively and deduplicate matching tokens.
+A DNS SAN may end in a root dot. Spaces are allowed only in common names
+and Server values, where surrounding spaces are trimmed. Only Server may
+have a slash and a dotted numeric version. The reviewed vocabulary for #1426 is:
 
 | Stored name | tls_product | http_server |
 | --- | --- | --- |

@@ -417,7 +417,7 @@ func TestBannerRepository_ListCertificates_QueryError(t *testing.T) {
 // ── ListExpiringCertificatesWithHosts ────────────────────────────────────────
 
 var expiringWithHostsCols = []string{
-	"host_id", "ip_address", "hostname", "port", "subject_cn", "not_after", "scanned_at",
+	"host_id", "ip_address", "hostname", "port", "subject_cn", "sans", "not_after", "scanned_at",
 }
 
 func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
@@ -428,7 +428,8 @@ func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
 	hostID := uuid.New().String()
 
 	rows := sqlmock.NewRows(expiringWithHostsCols).
-		AddRow(hostID, "192.168.1.100", "server01.local", 443, "server01.local", notAfter, time.Now().UTC())
+		AddRow(hostID, "192.168.1.100", "server01.local", 443, "server01.local",
+			`{api.local,web.local}`, notAfter, time.Now().UTC())
 
 	// host() strips the /32 or /128 netmask that ::text would include.
 	mock.ExpectQuery(`host\(h\.ip_address\)`).
@@ -443,6 +444,7 @@ func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
 	assert.Equal(t, "server01.local", result[0].Hostname)
 	assert.Equal(t, 443, result[0].Port)
 	assert.Equal(t, "server01.local", result[0].SubjectCN)
+	assert.Equal(t, []string{"api.local", "web.local"}, result[0].SANs)
 	assert.Equal(t, "tcp", result[0].Protocol)
 	// DaysLeft is hours / 24 rounded down; allow ±1 for execution time
 	assert.InDelta(t, 14, result[0].DaysLeft, 1)

@@ -488,6 +488,7 @@ type ExpiringCertificate struct {
 	Port      int       `json:"port"`
 	Protocol  string    `json:"protocol"`
 	SubjectCN string    `json:"subject_cn"`
+	SANs      []string  `json:"sans,omitempty"`
 	NotAfter  time.Time `json:"not_after"`
 	DaysLeft  int       `json:"days_left"`
 	ScannedAt time.Time `json:"scanned_at"`
@@ -518,6 +519,7 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 			COALESCE(h.hostname, '') AS hostname,
 			c.port,
 			COALESCE(c.subject_cn, '') AS subject_cn,
+			c.sans,
 			c.not_after,
 			c.scanned_at
 		FROM certificates c
@@ -545,7 +547,7 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 		var c ExpiringCertificate
 		if err := rows.Scan(
 			&c.HostID, &c.HostIP, &c.Hostname,
-			&c.Port, &c.SubjectCN, &c.NotAfter, &c.ScannedAt,
+			&c.Port, &c.SubjectCN, pq.Array(&c.SANs), &c.NotAfter, &c.ScannedAt,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan expiring cert row: %w", err)
 		}

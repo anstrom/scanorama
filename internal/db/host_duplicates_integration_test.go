@@ -1048,3 +1048,20 @@ func TestHostDuplicates_VirtualRouterMAC(t *testing.T) {
 		})
 	}
 }
+
+func TestHostDuplicates_CertificateDNSNames(t *testing.T) {
+	f := newDuplicateFixture(t)
+	a := f.host(dupHost{ip: dupIP1, firstDays: 9, lastDays: 7, unnamed: true})
+	b := f.host(dupHost{ip: dupIP2, firstDays: 6, lastDays: 4, unnamed: true})
+	f.shareCertificate(a, b)
+	f.assertPair(a, b, "certificate")
+	f.exec("UPDATE certificates SET sans = ARRAY[subject_cn, 'shared.example'] WHERE host_id = $1", a)
+	f.exec("UPDATE certificates SET sans = ARRAY['other.example', 'shared.example'] WHERE host_id = $1", b)
+	f.assertPair(a, b)
+	f.exec("UPDATE certificates SET subject_cn = NULL WHERE host_id IN ($1,$2)", a, b)
+	f.assertPair(a, b)
+	f.exec("UPDATE certificates SET sans = ARRAY['shared.example', upper($2) || '.', $2] WHERE host_id = $1", b, f.name)
+	f.assertPair(a, b, "certificate")
+	f.exec("UPDATE certificates SET sans = ARRAY['*.example', '10.1.2.3', '::1'] WHERE host_id IN ($1,$2)", a, b)
+	f.assertPair(a, b)
+}

@@ -450,3 +450,9 @@ func TestEnrichHosts_GrabsBannerOverIPv6(t *testing.T) {
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestTLSSummaryIncludesDNSNames(t *testing.T) {
+	cn := "legacy"
+	cert := &db.Certificate{SubjectCN: &cn, SANs: []string{"node", "talos.default"}}
+	require.Contains(t, buildTLSSummary(cert), "DNS=node,talos.default CN=legacy")
+}

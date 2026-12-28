@@ -72,6 +72,10 @@ var tlsPorts = map[int]bool{
 	993: true, 995: true, 5986: true, 8883: true,
 }
 
+// These ports can require mutual TLS or speak a non-HTTP protocol.
+// Collect the server certificate without sending an application request.
+var certificatePorts = map[int]bool{6443: true, 10250: true, 50000: true}
+
 // httpServices is the set of nmap service names that trigger an HTTP probe
 // on non-TLS ports.
 var httpServices = map[string]bool{
@@ -197,6 +201,9 @@ func (g *BannerGrabber) EnrichHosts(ctx context.Context, targets []BannerTarget)
 func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo) {
 	started := time.Now()
 	addr := net.JoinHostPort(t.IP, strconv.Itoa(pi.Number))
+	if certificatePorts[pi.Number] && g.grabTLS(ctx, t, pi.Number, addr) != tlsNotSpoken {
+		return
+	}
 	stored := g.storedTLSData(ctx, t, pi.Number)
 	if tlsPorts[pi.Number] || (stored.any() && !upgradeServices[strings.ToLower(pi.Service)]) {
 		g.grabTLSPort(ctx, &plainGrab{target: t, port: pi, addr: addr, started: started, stored: stored})
@@ -443,12 +450,15 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 		cert.CipherSuite = &cipherName
 	}
 
-	summary := fmt.Sprintf("TLS %s CN=%s", tlsVer, leaf.Subject.CommonName)
+	summary := buildTLSSummary(cert)
 	cert.RawBanner = &summary
 
 	held, err := g.repo.UpsertCertificate(ctx, t.IP, cert)
 	g.logStored(t, port, "failed to store certificate", held, err)
 
+	if certificatePorts[port] {
+		return outcome
+	}
 	// Also store a banner entry for this port.
 	svc := serviceHTTPS
 	banner := &db.PortBanner{
@@ -984,6 +994,9 @@ func buildTLSSummary(c *db.Certificate) string {
 	cn := ""
 	if c.SubjectCN != nil {
 		cn = *c.SubjectCN
+	}
+	if len(c.SANs) > 0 {
+		return fmt.Sprintf("TLS %s DNS=%s CN=%s", tlsVer, strings.Join(c.SANs, ","), cn)
 	}
 	return fmt.Sprintf("TLS %s CN=%s", tlsVer, cn)
 }

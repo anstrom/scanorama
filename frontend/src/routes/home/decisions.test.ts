@@ -90,8 +90,10 @@ describe("expiryText", () => {
   });
 });
 
-it("names a certificate by subject, then the host's display name, then address", () => {
+it("names a certificate by DNS SAN, then CN, then the host's display name, then address", () => {
   const ptr = { hostname: "old.example.test", display_name: "new.example.test", display_name_source: "ptr" };
+  expect(certificateName(cert(1, { sans: [" ", " api.test ", "web.test"] }))).toBe("api.test");
+  expect(certificateName(cert(1, { subject_cn: "", sans: ["web.test"] }))).toBe("web.test");
   expect(certificateName(cert(1, ptr))).toBe("c1");
   expect(certificateName(cert(1, { subject_cn: "", ...ptr }))).toBe("new.example.test");
   expect(certificateName(cert(1, { subject_cn: "" }))).toBe("192.0.2.1");

@@ -475,3 +475,23 @@ func TestHostProductFamilyFallback(t *testing.T) {
 		assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, "/hosts/"+id.String(), nil)["products"], tc.label)
 	}
 }
+
+func TestHostPlatformCertificate(t *testing.T) {
+	a := newHostProductAPI(t)
+	id := a.addHost(t, "192.0.2.90")
+	a.exec(t, `INSERT INTO certificates(host_id,port,subject_cn,sans,not_after)
+ VALUES($1,50000,'node-1',ARRAY['talos','talos.default'],NOW()+INTERVAL '1 day')`, id)
+	path := "/hosts/" + id.String()
+	read := func() any { return a.requestProductJSON(t, http.MethodGet, path, nil)["platform_hints"] }
+	require.Nil(t, read())
+	job := uuid.New()
+	a.exec(t, `INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at)
+ VALUES($1,'completed',NOW(),NOW(),NOW())`, job)
+	a.exec(t, `INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at)
+ VALUES($1,$2,50000,'tcp','open',NOW())`, job, id)
+	require.Equal(t, []any{map[string]any{"name": "Talos Linux", "evidence": []any{
+		"50000/tcp", "TLS SAN talos", "TLS SAN talos.default",
+	}}}, read())
+	a.exec(t, `UPDATE certificates SET scanned_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
+	require.Nil(t, read())
+}

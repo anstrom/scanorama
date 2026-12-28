@@ -13,6 +13,9 @@ func TestRejectInvalidCatalog(t *testing.T) {
 		require.Error(t, decode([]byte(raw), &Catalog{}))
 	}
 	for name, change := range map[string]func(*Catalog){
+		"one certificate name":    func(c *Catalog) { c.Platforms[0].Certificate = []string{"one"} },
+		"duplicate cert names":    func(c *Catalog) { c.Platforms[0].Certificate = []string{"a", "a"} },
+		"missing platform ports":  func(c *Catalog) { c.Platforms[0].Ports = nil },
 		"unknown mDNS service":    func(c *Catalog) { c.MDNSModelKeys["_unknown._tcp"] = []string{"model"} },
 		"invalid TXT key":         func(c *Catalog) { c.MDNSModelKeys["_ipp._tcp"] = []string{"ty="} },
 		"missing physical names":  func(c *Catalog) { c.PhysicalNames = nil },

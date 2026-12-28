@@ -69,6 +69,18 @@ func normalizedValue(signal, raw string) string {
 	return ""
 }
 
+// AddCertificateNames compares complete DNS SANs and the legacy subject CN
+// against the same public vocabulary. A DNS name may end in a root dot,
+// but unlike a common name it cannot contain spaces.
+func (s Signals) AddCertificateNames(cn *string, dnsSANs []string) {
+	for _, name := range dnsSANs {
+		if !strings.Contains(name, " ") {
+			s.addToken(tlsProduct, strings.TrimSuffix(name, "."))
+		}
+	}
+	s.AddCertificateCN(cn)
+}
+
 // AddCertificateCN reads Certificate.SubjectCN from a stored leaf certificate.
 // A missing name supplies no evidence. Initialize Signals before adding facts.
 func (s Signals) AddCertificateCN(cn *string) {
