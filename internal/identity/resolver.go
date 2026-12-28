@@ -74,10 +74,15 @@ const (
 	// reviewed rule maps it to a product and the adapter is the host's own, and
 	// says nothing otherwise.
 	StrengthVendor Strength = "vendor"
+	// StrengthCompany is the brand that the company behind a certificate is best known
+	// for. It is a hint for hardware that nothing else tells about, and never renews
+	// a choice.
+	StrengthCompany Strength = "company"
 )
 
 func (s Strength) known() bool {
-	return s == StrengthObserved || s == StrengthHint || s == StrengthPrivate || s == StrengthVendor
+	return s == StrengthObserved || s == StrengthHint || s == StrengthPrivate || s == StrengthVendor ||
+		s == StrengthCompany
 }
 
 // Report is what one source found at one time. Leave out a report whose period
@@ -94,8 +99,11 @@ type Report struct {
 	// PackageSource is where the software was packaged, "" for its own vendor.
 	PackageSource string
 	Source        string
-	Strength      Strength
-	ObservedAt    time.Time
+	// Service is the advertised service that the report is about, if any. A source
+	// reports about each one separately.
+	Service    string
+	Strength   Strength
+	ObservedAt time.Time
 }
 
 // PortState is when a port was last found open and closed. The zero time means
@@ -217,8 +225,8 @@ func (v *view) closedSince(e Endpoint, at time.Time) bool {
 	return e.Port != 0 && !closed.IsZero() && !closed.Before(at)
 }
 
-// addReports keeps the newest report of each source on each endpoint, for
-// software of each product there, unless its port closed since.
+// addReports keeps the newest report of each source on each endpoint and advertised
+// service, for software of each product there, unless its port closed since.
 func (v *view) addReports(reports []Report) {
 	current := make([]*Report, 0, len(reports))
 	for i := range reports {
@@ -233,11 +241,11 @@ func (v *view) addReports(reports []Report) {
 		current = append(current, &report)
 	}
 	type reporter struct {
-		source string
+		source, service string
 		subject
 		Endpoint
 	}
-	by := func(r *Report) reporter { return reporter{r.Source, subjectOf(r), r.Endpoint} }
+	by := func(r *Report) reporter { return reporter{r.Source, r.Service, subjectOf(r), r.Endpoint} }
 	newest := make(map[reporter]*Report)
 	current = slices.DeleteFunc(current, func(r *Report) bool {
 		if v.closedSince(r.Endpoint, r.ObservedAt) {
@@ -273,7 +281,8 @@ func (v *view) weigh(r *Report) bool {
 	if r.Target.key() == (Target{}) {
 		return r.Kind == productcatalog.OS && r.Strength == StrengthObserved && r.Release.Family != ""
 	}
-	return r.Strength != StrengthHint || !v.product(r.Target).Overridden
+	hint := r.Strength == StrengthHint || r.Strength == StrengthCompany
+	return !hint || !v.product(r.Target).Overridden
 }
 
 func subjectOf(r *Report) subject {

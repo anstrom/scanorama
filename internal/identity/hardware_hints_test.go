@@ -1,0 +1,160 @@
+package identity
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/productcatalog"
+	"github.com/anstrom/scanorama/internal/structured"
+)
+
+func mdnsDevice(model string) structured.Reply {
+	return structured.Reply{Source: "mdns.device", Fields: map[string]string{"model": model}}
+}
+
+func TestReplyTarget(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	unifi := structured.Reply{Source: "ubiquiti.discovery", Fields: map[string]string{
+		"platform": "UFP-UAP-B", "chipset": "MT7622_SOC", "board": "a620",
+	}}
+	for name, tc := range map[string]struct {
+		reply  structured.Reply
+		vendor string
+		want   Target
+	}{
+		"model code":              {mdnsDevice("iPhone15,4"), "", Target{ProductID: "apple-iphone-15"}},
+		"unknown code of a model": {mdnsDevice("iPhone99,9"), "Apple", Target{ProductID: "apple-iphone"}},
+		"another manufacturer":    {mdnsDevice("iPhone15,4"), "Example Networks", Target{}},
+		"model name":              {mdnsDevice("WiiM Pro"), "", Target{ProductID: "wiim-pro"}},
+		"unlisted model":          {mdnsDevice("MacBookPro18,3"), "Apple", Target{Label: "MacBookPro18,3"}},
+		"model with a color":      {mdnsDevice("iMac21,1@ECOLOR=226,226,224"), "", Target{Label: "iMac21,1"}},
+		"no label":                {mdnsDevice(strings.Repeat("x", 121)), "", Target{}},
+		"several fields":          {unifi, "Ubiquiti", Target{ProductID: "ubiquiti-u6-lr"}},
+		"a service": {structured.Reply{Source: "mdns.service", Fields: map[string]string{
+			"type": "_ipp._tcp", "model": "WiiM Pro"}}, "", Target{}},
+	} {
+		assert.Equal(t, tc.want, r.ReplyTarget(tc.reply, tc.vendor), name)
+	}
+}
+
+func TestCertificateProducts(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for name, tc := range map[string]struct {
+		role, issuer string
+		names        []string
+		want         []string
+	}{
+		"issuer":                 {"printer", "HP Inc.", nil, []string{"hp-printers"}},
+		"issuer of another role": {"server", "HP Inc.", nil, nil},
+		"brand name":             {"printer", "", []string{"HPI0123ab.example"}, []string{"hp-printers"}},
+		"issuer and name agree":  {"printer", "HP Inc.", []string{"HPI0123ab"}, []string{"hp-printers"}},
+		"a brand and one of it": {
+			"router", "UniFi", []string{"UDM-Pro.example"}, []string{"ubiquiti", "ubiquiti-udm-pro"},
+		},
+		"a company suggests later": {"tv_media", "Linkplay", nil, nil},
+		"nothing known":            {"printer", "Example CA", []string{"www.example"}, nil},
+	} {
+		assert.Equal(t, tc.want, r.CertificateProducts(tc.role, tc.issuer, tc.names, ""), name)
+	}
+	assert.Equal(t, "wiim", r.CorporateProduct("tv_media", []string{"Linkplay"}))
+	assert.Empty(t, r.CorporateProduct("printer", []string{"Linkplay"}))
+	assert.Empty(t, r.CorporateProduct("tv_media", []string{"Linkplay", "Sound United"}))
+}
+
+// A model is one of the brand that a hint can name beside it, or the two would
+// contradict each other.
+func TestBrandHintsAreFamiliesOfTheirModels(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for match, id := range r.targets {
+		brand := r.targets[ModelMatch{DeviceID: match.DeviceID}]
+		if match.Model != "" && brand != "" && brand != id {
+			assert.Equal(t, brand, r.byID[id].Relations.Parent, id)
+		}
+	}
+}
+
+func TestAdapterProduct(t *testing.T) {
+	r, err := LoadDeviceRecognition([]byte(`version: 1
+devices:
+  - device_id: hp-printers
+    brand: HP
+    brand_hints: [{product: hp-printers, source: adapter_vendor, device_type: printer, pattern: 'Hewlett Packard'}]
+`))
+	require.NoError(t, err)
+	assert.Equal(t, "hp-printers", r.AdapterProduct("printer", " hewlett packard "))
+	assert.Empty(t, r.AdapterProduct("server", "Hewlett Packard"))
+	assert.Empty(t, r.AdapterProduct("printer", "Hewlett Packard Enterprise"))
+	assert.Empty(t, r.AdapterProduct("printer", ""))
+
+	bundled, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	assert.Empty(t, bundled.AdapterProduct("printer", "Hewlett Packard"))
+}
+
+func TestObservedReports(t *testing.T) {
+	c, err := DefaultCatalog()
+	require.NoError(t, err)
+	at := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	item := func(signal, name, version, family string) ObservedItem {
+		return ObservedItem{Evidence{Signal: signal, Name: name, Version: version}, family}
+	}
+	type summary struct {
+		kind    productcatalog.Kind
+		target  Target
+		release Release
+	}
+	for name, tc := range map[string]struct {
+		port  int
+		items []ObservedItem
+		want  []summary
+	}{
+		"software": {443, []ObservedItem{item("service", "nginx httpd", "1.26.2", "")}, []summary{
+			{productcatalog.Software, Target{ProductID: "nginx"}, Release{Version: "1.26.2"}},
+		}},
+		"unlisted software": {443, []ObservedItem{item("service", "Example Server", "1", "")}, nil},
+		"OS": {0, []ObservedItem{item("os", "Ubuntu Linux", "24.04", "linux")}, []summary{
+			{productcatalog.OS, Target{ProductID: "ubuntu"}, Release{Family: "Linux", Version: "24.04"}},
+		}},
+		"unlisted OS": {0, []ObservedItem{item("os", "FreeBSD", "14", "FreeBSD")}, []summary{
+			{productcatalog.OS, Target{Label: "FreeBSD"}, Release{Family: "BSD", Version: "14"}},
+		}},
+		"OS family": {0, []ObservedItem{item("os", "", "", "Linux")}, []summary{
+			{productcatalog.OS, Target{}, Release{Family: "Linux"}},
+		}},
+		"an OS that is no longer recognized": {0, []ObservedItem{item("os", "", "", "")}, []summary{
+			{productcatalog.OS, Target{}, Release{}},
+		}},
+		"a model with its family": {0, []ObservedItem{
+			item("hardware", "iPhone", "", ""), item("hardware", "iPhone 15", "", ""),
+		}, []summary{{productcatalog.Hardware, Target{ProductID: "apple-iphone-15"}, Release{}}}},
+		"unlisted hardware": {0, []ObservedItem{item("hardware", "Example", "", "")}, []summary{
+			{productcatalog.Hardware, Target{}, Release{}},
+		}},
+		"nothing": {0, nil, nil},
+	} {
+		o := &Observation{
+			ID: "o", ObservedAt: at, Source: "inventory-import",
+			Subject: Subject{HostID: "h", Scope: "local", Address: "192.0.2.10", Port: tc.port},
+		}
+		if tc.port != 0 {
+			o.State, o.Subject.Transport = "open", "tcp"
+		}
+		var got []summary
+		for _, r := range c.ObservedReports(o, tc.items) {
+			assert.Equal(t, "o", r.ID, name)
+			assert.Equal(t, "inventory-import", r.Source, name)
+			assert.Equal(t, StrengthObserved, r.Strength, name)
+			assert.Equal(t, at, r.ObservedAt, name)
+			assert.Equal(t, Endpoint{Address: "192.0.2.10", Transport: o.Subject.Transport, Port: tc.port}, r.Endpoint)
+			got = append(got, summary{r.Kind, r.Target, r.Release})
+		}
+		assert.Equal(t, tc.want, got, name)
+	}
+}

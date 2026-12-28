@@ -368,6 +368,35 @@ func TestLaterPortStatesDoNotCount(t *testing.T) {
 	assert.Empty(t, r.Resolve(in, resolvedAt.Add(time.Hour)).Identity.Software)
 }
 
+// The brand behind a company is the last guess. It neither renews a choice nor stands
+// in for a product that this installation describes itself.
+func TestCompanyIsOnlyAGuess(t *testing.T) {
+	const wiim = "wiim"
+	r, _ := testResolver(t)
+	company := hardwareReport(wiim, "certificate", StrengthCompany)
+	alone := r.Resolve(testInput(company), resolvedAt).Identity.Hardware
+	require.Len(t, alone.Suggestions, 1)
+	assert.Equal(t, StrengthHint, alone.Suggestions[0].Source)
+	assert.Equal(t, "certificate", alone.Suggestions[0].Evidence.Source)
+
+	private := hardwareReport(testIPhone6, "rule", StrengthPrivate)
+	beside := r.Resolve(testInput(company, private), resolvedAt).Identity.Hardware
+	require.Len(t, beside.Suggestions, 1)
+	assert.Equal(t, testIPhone6, *beside.Suggestions[0].ProductID)
+
+	chosen := testInput(company)
+	chosen.Decisions = []OperatorDecision{selection("d1", wiim, defaultMaxAge)}
+	assert.Equal(t, EvidenceStale, r.Resolve(chosen, resolvedAt).Identity.Hardware.Evidence.State)
+
+	bundled := r.Products
+	r.Products = func(id string) (ProductInfo, bool) {
+		p, ok := bundled(id)
+		p.Overridden = id == wiim
+		return p, ok
+	}
+	assert.Equal(t, AnswerUnidentified, r.Resolve(testInput(company), resolvedAt).Identity.Hardware.State)
+}
+
 func TestReportsThatDoNotCount(t *testing.T) {
 	base := hardwareReport(testIPhone6, "source", StrengthObserved)
 	for name, change := range map[string]func(*Report, *HostFacts){

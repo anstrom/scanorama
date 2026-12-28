@@ -283,12 +283,15 @@ func (d *OperatorDecision) validateTarget() error {
 	default:
 		return invalidDecision("unknown action %q", d.Action)
 	}
-	label := d.Target.Label
-	if label != "" && (strings.TrimSpace(label) == "" || utf8.RuneCountInString(label) > maxLabelLength ||
-		strings.ContainsFunc(label, unicode.IsControl)) {
+	if d.Target.Label != "" && !validLabel(d.Target.Label) {
 		return invalidDecision("a label has 1 to %d characters and no control characters", maxLabelLength)
 	}
 	return nil
+}
+
+func validLabel(label string) bool {
+	return strings.TrimSpace(label) != "" && utf8.RuneCountInString(label) <= maxLabelLength &&
+		!strings.ContainsFunc(label, unicode.IsControl)
 }
 
 func (d *OperatorDecision) validateRelease() error {
