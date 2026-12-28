@@ -84,17 +84,25 @@ func (page *hostProductPage) deviceRules() (*identity.DeviceRecognition, error) 
 	return identity.DefaultDeviceRecognition()
 }
 
-func (page *hostProductPage) apply(resp *HostResponse, host *db.Host, inputs *services.IdentityInputs) {
+// currentHost supplies the same live evidence to hardware inference,
+// model matching and display. Never mutate the repository's display cache.
+func (page *hostProductPage) currentHost(host *db.Host) *db.Host {
+	var current string
 	if page != nil {
-		current := db.CurrentMDNSModel(page.items[host.ID].Structured)
-		copyHost := *host
-		copyHost.MDNSModel = nil
-		if current != "" {
-			copyHost.MDNSModel = &current
-		}
-		host = &copyHost
-		resp.MDNSModel = host.MDNSModel
+		current = db.CurrentMDNSModel(page.items[host.ID].Structured)
 	}
+	if current == "" && host.MDNSModel == nil {
+		return host
+	}
+	copyHost := *host
+	copyHost.MDNSModel = nil
+	if current != "" {
+		copyHost.MDNSModel = &current
+	}
+	return &copyHost
+}
+
+func (page *hostProductPage) apply(resp *HostResponse, host *db.Host, inputs *services.IdentityInputs) {
 	resp.Products = page.forHost(host, inputs)
 	if page != nil {
 		resp.MDNSServices = advertisedServices(page.items[host.ID])

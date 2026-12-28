@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -30,4 +31,22 @@ func TestMDNSImportRequest(t *testing.T) {
 		new(DiscoveryHandler).ImportMDNS(w, r)
 		require.Equal(t, status, w.Code)
 	}
+}
+
+func TestHardwareUsesOnlyCurrentMDNS(t *testing.T) {
+	h := new(HostHandler)
+	old := "AppleTV6,2"
+	host := &db.Host{ID: uuid.New(), MDNSModel: &old}
+	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts)}
+	stale := h.hostToResponse(page.currentHost(host))
+	require.Nil(t, stale.MDNSModel)
+	require.Equal(t, "unknown", stale.Hardware)
+	require.Equal(t, old, *host.MDNSModel)
+	host.MDNSModel = nil
+	page.items[host.ID] = db.HostProducts{Structured: []structured.Reply{
+		{Source: "mdns.device", Fields: map[string]string{"model": "AppleTV18,1"}},
+	}}
+	fresh := h.hostToResponse(page.currentHost(host))
+	require.Equal(t, "physical", fresh.Hardware)
+	require.Equal(t, "AppleTV18,1", *fresh.MDNSModel)
 }

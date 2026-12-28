@@ -170,7 +170,7 @@ func TestHostHandler_GetHost_Mock(t *testing.T) {
 		var resp map[string]interface{}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, id.String(), resp["id"])
-		assert.Equal(t, model, resp["mdns_model"])
+		assert.NotContains(t, resp, "mdns_model", "display cache alone is not live model evidence")
 		assert.Equal(t, version, resp["mdns_osxvers"])
 	})
 

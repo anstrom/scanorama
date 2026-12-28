@@ -199,9 +199,11 @@ func (h *HostHandler) loadIdentityRelations(ctx context.Context, hostID uuid.UUI
 // list, which has none of the names in the related tables: it loads them, so
 // the response to a change has the display name the other views show.
 func (h *HostHandler) singleHostResponse(ctx context.Context, host *db.Host) HostResponse {
+	summaries := h.loadHostProducts(ctx, []*db.Host{host})
+	host = summaries.currentHost(host)
 	inputs := fullIdentityInputs(host, h.loadIdentityRelations(ctx, host.ID))
 	resp := h.hostToResponse(host)
-	h.loadHostProducts(ctx, []*db.Host{host}).apply(&resp, host, &inputs)
+	summaries.apply(&resp, host, &inputs)
 	setDisplayName(&resp, inputs, h.ranking.Order(ctx))
 	return resp
 }
