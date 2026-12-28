@@ -1,0 +1,9 @@
+kind: hardware
+id: apple-tv-4k-4
+name: Apple TV 4K (4th generation)
+vendor: Apple
+model: "4K (4th generation)"
+relations:
+  parent: apple-tv
+source:
+  provider: scanorama

@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-air
+name: iPhone Air
+vendor: Apple
+aliases: [Apple iPhone Air]
+model: "Air"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-3g
+name: iPhone 3G
+vendor: Apple
+aliases: [Apple iPhone 3G]
+model: "3G"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

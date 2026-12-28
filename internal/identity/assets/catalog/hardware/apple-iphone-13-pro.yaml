@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-13-pro
+name: iPhone 13 Pro
+vendor: Apple
+aliases: [Apple iPhone 13 Pro]
+model: "13 Pro"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

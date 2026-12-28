@@ -1,0 +1,9 @@
+kind: hardware
+id: apple-tv-4k-3
+name: Apple TV 4K (3rd generation)
+vendor: Apple
+model: "4K (3rd generation)"
+relations:
+  parent: apple-tv
+source:
+  provider: scanorama

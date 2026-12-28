@@ -1,0 +1,9 @@
+kind: hardware
+id: apple-tv-3
+name: Apple TV (3rd generation)
+vendor: Apple
+model: "(3rd generation)"
+relations:
+  parent: apple-tv
+source:
+  provider: scanorama

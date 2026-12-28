@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-se-3
+name: iPhone SE (3rd generation)
+vendor: Apple
+aliases: [Apple iPhone SE (3rd generation)]
+model: "SE (3rd generation)"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

@@ -84,3 +84,5 @@ func TestEnrichHostsMDNS_RefreshesEvenWhenEnrichContextExpired(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{updatedID}, refresher.refreshed,
 		"already-persisted mDNS names must still trigger device-type refresh when the query budget expires")
 }
+
+func (stubMDNSWriter) MDNSSnapshot(context.Context) (string, error) { return "snapshot", nil }

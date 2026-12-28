@@ -1,0 +1,5 @@
+# Exact hardware catalog ID -> reviewed provider product/release cycle.
+# A family, similar name or numeric suffix never implies support coverage.
+apple-iphone-6: iphone/6
+apple-iphone-13: iphone/13
+apple-iphone-15: iphone/15

@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-18-pro-max
+name: iPhone 18 Pro Max
+vendor: Apple
+aliases: [Apple iPhone 18 Pro Max]
+model: "18 Pro Max"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

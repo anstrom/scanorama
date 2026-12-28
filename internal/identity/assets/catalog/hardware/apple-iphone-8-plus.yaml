@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-8-plus
+name: iPhone 8 Plus
+vendor: Apple
+aliases: [Apple iPhone 8 Plus]
+model: "8 Plus"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

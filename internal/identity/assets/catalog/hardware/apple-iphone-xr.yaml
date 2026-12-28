@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-xr
+name: iPhone XR
+vendor: Apple
+aliases: [Apple iPhone XR]
+model: "XR"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

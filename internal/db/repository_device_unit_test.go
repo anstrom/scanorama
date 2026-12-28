@@ -340,14 +340,16 @@ func TestDeviceRepository_UpdateMDNSInfo(t *testing.T) {
 	ctx, repo := context.Background(), NewDeviceRepository(db)
 	const update = `UPDATE hosts SET mdns_name = COALESCE.*` +
 		`mdns_model = COALESCE.*mdns_osxvers = COALESCE.*` +
-		`WHERE id = \(SELECT enrichment_host\(\$1, \$2\)\)`
-	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "mac.local", "Mac14,2", "23").
+		`WHERE id = \(SELECT owner FROM held\)`
+	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "mac.local", "Mac14,2", "23", "",
+		sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	saved, err := repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Name: "mac.local", Model: "Mac14,2", OSXVersion: "23"})
 	require.NoError(t, err)
 	assert.True(t, saved)
 
-	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "", "iPad13,4", "").
+	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "", "iPad13,4", "", "",
+		sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	saved, err = repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Model: "iPad13,4"})
 	require.NoError(t, err)

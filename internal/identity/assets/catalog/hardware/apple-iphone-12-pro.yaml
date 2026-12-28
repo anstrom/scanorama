@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-12-pro
+name: iPhone 12 Pro
+vendor: Apple
+aliases: [Apple iPhone 12 Pro]
+model: "12 Pro"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

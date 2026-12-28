@@ -165,3 +165,23 @@ devices:
 	assert.Empty(t, match)
 	assert.Empty(t, source)
 }
+
+func TestIdentifierVendorConflict(t *testing.T) {
+	catalog, err := identity.DefaultDeviceRecognition()
+	require.NoError(t, err)
+	var in IdentityInputs
+	for _, code := range []string{"AppleTV3,2", "AppleTV99,1", "iPhone15,4"} {
+		hints := DeviceHints{Structured: []structured.Reply{
+			{Source: "mdns.device", Fields: map[string]string{"model": code}},
+		}}
+		for _, vendor := range []string{"", "unknown", "Apple", "Apple, Inc.", "apple inc."} {
+			hints.Vendor = vendor
+			match, _ := in.DetectDevice(catalog, hints)
+			require.NotEmpty(t, match.DeviceID, code, vendor)
+		}
+		hints.Vendor = "Raspberry Pi Foundation"
+		match, source := in.DetectDevice(catalog, hints)
+		require.Empty(t, match)
+		require.Empty(t, source)
+	}
+}

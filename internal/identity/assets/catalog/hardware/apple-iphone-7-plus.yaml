@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-7-plus
+name: iPhone 7 Plus
+vendor: Apple
+aliases: [Apple iPhone 7 Plus]
+model: "7 Plus"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

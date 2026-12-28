@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-15-pro
+name: iPhone 15 Pro
+vendor: Apple
+aliases: [Apple iPhone 15 Pro]
+model: "15 Pro"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

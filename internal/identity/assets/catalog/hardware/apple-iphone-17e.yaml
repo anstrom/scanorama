@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-17e
+name: iPhone 17e
+vendor: Apple
+aliases: [Apple iPhone 17e]
+model: "17e"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

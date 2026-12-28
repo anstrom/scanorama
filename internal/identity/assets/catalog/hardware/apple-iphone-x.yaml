@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-x
+name: iPhone X
+vendor: Apple
+aliases: [Apple iPhone X]
+model: "X"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

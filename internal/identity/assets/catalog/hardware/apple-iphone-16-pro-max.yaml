@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-16-pro-max
+name: iPhone 16 Pro Max
+vendor: Apple
+aliases: [Apple iPhone 16 Pro Max]
+model: "16 Pro Max"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

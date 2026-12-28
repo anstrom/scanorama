@@ -1,0 +1,9 @@
+kind: hardware
+id: apple-tv-1
+name: Apple TV (1st generation)
+vendor: Apple
+model: "(1st generation)"
+relations:
+  parent: apple-tv
+source:
+  provider: scanorama

@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-1
+name: iPhone (1st generation)
+vendor: Apple
+aliases: [Apple iPhone (1st generation)]
+model: "(1st generation)"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

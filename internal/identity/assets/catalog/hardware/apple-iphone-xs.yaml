@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-xs
+name: iPhone XS
+vendor: Apple
+aliases: [Apple iPhone XS]
+model: "XS"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

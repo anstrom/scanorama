@@ -30,7 +30,7 @@ func (in *IdentityInputs) DetectDevice(
 ) (identity.ModelMatch, Source) {
 	evidence := deviceEvidence{brandID: hints.ConfirmedID}
 	match, source, consistent := catalog.StructuredModel(hints.Structured)
-	if !consistent {
+	if !consistent || !catalog.AcceptsVendor(match.DeviceID, hints.Vendor) {
 		return identity.ModelMatch{}, ""
 	}
 	if match.DeviceID != "" {

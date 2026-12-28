@@ -1,0 +1,10 @@
+kind: hardware
+id: apple-iphone-14-pro-max
+name: iPhone 14 Pro Max
+vendor: Apple
+aliases: [Apple iPhone 14 Pro Max]
+model: "14 Pro Max"
+relations:
+  parent: apple-iphone
+source:
+  provider: scanorama

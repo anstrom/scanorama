@@ -181,8 +181,14 @@ func (page *hostProductPage) detectHardware(
 	if err != nil {
 		return HostProductSummary{}
 	}
+	name := hardware.Vendor
+	if r.IsFamily(match.DeviceID) {
+		if product, ok := catalog.FindProduct(match.DeviceID); ok {
+			name = product.Name
+		}
+	}
 	return HostProductSummary{
 		ProductID: match.DeviceID, HardwareProductID: hardware.ID, Kind: deviceProductKind,
-		Name: hardware.Vendor, Manufacturer: hardware.Vendor, Model: hardware.Model, DetectionSource: string(from),
+		Name: name, Manufacturer: hardware.Vendor, Model: hardware.Model, DetectionSource: string(from),
 	}
 }

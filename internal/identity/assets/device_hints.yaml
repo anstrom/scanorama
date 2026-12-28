@@ -49,3 +49,84 @@ devices:
       - product: lg-webos-tv
         device_type: tv_media
         pattern: 'LG[-_ ]?webOS[-_ ]?TV'
+  # https://appledb.dev/device-selection/Apple-TV.html
+  - device_id: apple-tv
+    brand: Apple
+    identifiers:
+      source: mdns.device
+      vendor_aliases: ["Apple, Inc.", "Apple Inc.", "Apple Inc", "Apple Computer, Inc."]
+      field: model
+      pattern: 'AppleTV[1-9][0-9]*,[1-9][0-9]*'
+      models:
+        - {product: apple-tv-4k-4, values: ["AppleTV18,1"]}
+        - {product: apple-tv-4k-3, values: ["AppleTV14,1"]}
+        - {product: apple-tv-4k-2, values: ["AppleTV11,1"]}
+        - {product: apple-tv-4k-1, values: ["AppleTV6,2"]}
+        - {product: apple-tv-hd, values: ["AppleTV5,3"]}
+        - {product: apple-tv-3, values: ["AppleTV3,1", "AppleTV3,2"]}
+        - {product: apple-tv-2, values: ["AppleTV2,1"]}
+        - {product: apple-tv-1, values: ["AppleTV1,1"]}
+  # https://appledb.dev/device-selection/iPhone.html and https://ipswcore.com/models
+  - device_id: apple-iphone
+    brand: Apple
+    identifiers:
+      source: mdns.device
+      vendor_aliases: ["Apple, Inc.", "Apple Inc.", "Apple Inc", "Apple Computer, Inc."]
+      field: model
+      pattern: 'iPhone[1-9][0-9]*,[1-9][0-9]*'
+      models:
+        - {product: apple-iphone-18-pro, values: ["iPhone19,2"]}
+        - {product: apple-iphone-18-pro-max, values: ["iPhone19,3", "iPhone19,7"]}
+        - {product: apple-iphone-duo, values: ["iPhone19,4"]}
+        - {product: apple-iphone-17-pro, values: ["iPhone18,1"]}
+        - {product: apple-iphone-17-pro-max, values: ["iPhone18,2"]}
+        - {product: apple-iphone-17, values: ["iPhone18,3"]}
+        - {product: apple-iphone-air, values: ["iPhone18,4"]}
+        - {product: apple-iphone-17e, values: ["iPhone18,5"]}
+        - {product: apple-iphone-16-pro, values: ["iPhone17,1"]}
+        - {product: apple-iphone-16-pro-max, values: ["iPhone17,2"]}
+        - {product: apple-iphone-16, values: ["iPhone17,3"]}
+        - {product: apple-iphone-16-plus, values: ["iPhone17,4"]}
+        - {product: apple-iphone-16e, values: ["iPhone17,5"]}
+        - {product: apple-iphone-15-pro, values: ["iPhone16,1"]}
+        - {product: apple-iphone-15-pro-max, values: ["iPhone16,2"]}
+        - {product: apple-iphone-14-pro, values: ["iPhone15,2"]}
+        - {product: apple-iphone-14-pro-max, values: ["iPhone15,3"]}
+        - {product: apple-iphone-15, values: ["iPhone15,4"]}
+        - {product: apple-iphone-15-plus, values: ["iPhone15,5"]}
+        - {product: apple-iphone-13-pro, values: ["iPhone14,2"]}
+        - {product: apple-iphone-13-pro-max, values: ["iPhone14,3"]}
+        - {product: apple-iphone-13-mini, values: ["iPhone14,4"]}
+        - {product: apple-iphone-13, values: ["iPhone14,5"]}
+        - {product: apple-iphone-se-3, values: ["iPhone14,6"]}
+        - {product: apple-iphone-14, values: ["iPhone14,7"]}
+        - {product: apple-iphone-14-plus, values: ["iPhone14,8"]}
+        - {product: apple-iphone-12-mini, values: ["iPhone13,1"]}
+        - {product: apple-iphone-12, values: ["iPhone13,2"]}
+        - {product: apple-iphone-12-pro, values: ["iPhone13,3"]}
+        - {product: apple-iphone-12-pro-max, values: ["iPhone13,4"]}
+        - {product: apple-iphone-11, values: ["iPhone12,1"]}
+        - {product: apple-iphone-11-pro, values: ["iPhone12,3"]}
+        - {product: apple-iphone-11-pro-max, values: ["iPhone12,5"]}
+        - {product: apple-iphone-se-2, values: ["iPhone12,8"]}
+        - {product: apple-iphone-xs, values: ["iPhone11,2"]}
+        - {product: apple-iphone-xs-max, values: ["iPhone11,4", "iPhone11,6"]}
+        - {product: apple-iphone-xr, values: ["iPhone11,8"]}
+        - {product: apple-iphone-8, values: ["iPhone10,1", "iPhone10,4"]}
+        - {product: apple-iphone-8-plus, values: ["iPhone10,2", "iPhone10,5"]}
+        - {product: apple-iphone-x, values: ["iPhone10,3", "iPhone10,6"]}
+        - {product: apple-iphone-7, values: ["iPhone9,1", "iPhone9,3"]}
+        - {product: apple-iphone-7-plus, values: ["iPhone9,2", "iPhone9,4"]}
+        - {product: apple-iphone-6s, values: ["iPhone8,1"]}
+        - {product: apple-iphone-6s-plus, values: ["iPhone8,2"]}
+        - {product: apple-iphone-se-1, values: ["iPhone8,4"]}
+        - {product: apple-iphone-6-plus, values: ["iPhone7,1"]}
+        - {product: apple-iphone-6, values: ["iPhone7,2"]}
+        - {product: apple-iphone-5s, values: ["iPhone6,1", "iPhone6,2"]}
+        - {product: apple-iphone-5, values: ["iPhone5,1", "iPhone5,2"]}
+        - {product: apple-iphone-5c, values: ["iPhone5,3", "iPhone5,4"]}
+        - {product: apple-iphone-4s, values: ["iPhone4,1"]}
+        - {product: apple-iphone-4, values: ["iPhone3,1", "iPhone3,2", "iPhone3,3"]}
+        - {product: apple-iphone-3gs, values: ["iPhone2,1"]}
+        - {product: apple-iphone-1, values: ["iPhone1,1"]}
+        - {product: apple-iphone-3g, values: ["iPhone1,2"]}

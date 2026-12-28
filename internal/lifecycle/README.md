@@ -16,3 +16,15 @@ The evaluator supports GitLab major.minor.patch versions and exact iPhone 6,
 13 and 15 models. Unknown cycles, unverified package sources, ambiguous
 builds, contradictory provider data and expired snapshots cannot trigger a
 new end-of-support warning.
+
+[Hardware mappings](hardware.yaml) associate exact catalog model IDs with
+reviewed provider products and release cycles. The same table determines
+which hardware cycles a complete snapshot must contain. A family match or
+a device's firmware version cannot select a support schedule. Products
+without an explicit mapping, including Apple TV, remain unknown.
+
+To add a model, verify that its provider cycle covers the precise hardware,
+add its mapping and increment `MappingRevision` in `Evaluate`. Check that the
+bundled snapshot and refresh fixtures contain the cycle. Adding a new
+provider product also requires reviewing the fixed fetch list and milestone
+label in Go. Hardware observations never change outbound requests.
