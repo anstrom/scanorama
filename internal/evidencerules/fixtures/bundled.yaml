@@ -1,0 +1,59 @@
+# Synthetic hosts for the bundled rules. An observation without a port describes
+# the host. Every contribution must leave these results unchanged.
+- name: synology-dsm-positive
+  observations: [{signals: {os_text: [Synology DiskStation DSM 7], snmp_oid: [1.3.6.1.4.1.6574.999]}}]
+  suggested: [synology-dsm]
+
+- name: synology-dsm-near-miss
+  observations: [{signals: {os_text: [Compatible with DiskStation appliances]}}]
+  suggested: []
+
+- name: synology-dsm-insufficient-evidence
+  observations: [{signals: {os_text: [Linux]}}]
+  suggested: []
+
+- name: wiim-pro-certificate
+  observations: [{port: 443, signals: {tls_product: [wiim-pro]}}]
+  suggested: [wiim-pro]
+
+- name: wiim-pro-server
+  observations: [{port: 80, signals: {http_server: [wiim-pro]}}]
+  suggested: [wiim-pro]
+
+- name: wiim-pro-on-linkplay
+  observations:
+    - {port: 443, signals: {tls_product: [wiim-pro]}}
+    - {port: 80, signals: {http_server: [linkplay]}}
+  suggested: [wiim-pro]
+  platforms: [linkplay]
+
+- name: wiim-pro-near-miss
+  observations: [{port: 443, signals: {tls_product: [wiim-pro-plus]}}]
+  suggested: []
+
+- name: linkplay-without-model
+  observations: [{port: 443, signals: {tls_product: [linkplay]}}]
+  suggested: []
+  platforms: [linkplay]
+
+- name: esp-idf-response-without-model
+  observations: [{port: 80, signals: {http_body: [Nothing matches the given URI]}}]
+  suggested: []
+  platforms: [esp-idf]
+
+- name: esp-idf-server-without-model
+  observations: [{port: 80, signals: {http_server: [esp-idf]}}]
+  suggested: []
+  platforms: [esp-idf]
+
+- name: esp-idf-near-miss
+  observations: [{port: 80, signals: {http_body: [Nothing matches the given route]}}]
+  suggested: []
+
+- name: ssh-prefix-identifies-nothing
+  observations:
+    - {port: 22, signals: {service_banner: [SSH-2.0-Synthetic]}}
+    - {port: 2222, signals: {service_banner: ['SSH Synthetic']}}
+    - {port: 80, signals: {http_title: [Welcome, Dashboard]}}
+    - {signals: {os_text: [Embedded]}}
+  suggested: []

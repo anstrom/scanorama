@@ -1,0 +1,8 @@
+# https://github.com/espressif/esp-idf
+id: esp-idf
+kind: platform
+name: Espressif IoT Development Framework
+provenance: Shared HTTP response described in Scanorama issue 1532.
+rules:
+  - {signal: http_body, operator: exact, pattern: Nothing matches the given URI}
+  - {signal: http_server, operator: exact, pattern: esp-idf}
