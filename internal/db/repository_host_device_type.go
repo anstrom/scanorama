@@ -130,7 +130,7 @@ func readDeviceTypeSignals(ctx context.Context, tx rowsQueryer, ids []uuid.UUID,
 	if err := readPortSignals(ctx, tx, ids, window, out); err != nil {
 		return nil, err
 	}
-	if err := readCurrentBanners(ctx, tx, ids, window, out); err != nil {
+	if err := readCurrentReads(ctx, tx, ids, window, out); err != nil {
 		return nil, err
 	}
 	observations, err := currentPluginObservations(ctx, tx, ids, window)
@@ -139,6 +139,7 @@ func readDeviceTypeSignals(ctx context.Context, tx rowsQueryer, ids []uuid.UUID,
 	}
 	for id, batch := range observations {
 		if sig := out[id]; sig != nil {
+			sig.Replies = batch
 			sig.addStructured(structuredReplies(batch))
 		}
 	}

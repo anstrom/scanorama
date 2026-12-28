@@ -112,8 +112,8 @@ func productSignals(host *db.HostEvidence) products.Signals {
 	for _, cert := range host.Certificates {
 		signals.AddCertificateNames(&cert.SubjectCN, cert.SANs)
 	}
-	for _, headers := range host.HTTPHeaders {
-		signals.AddHTTPHeaders(headers)
+	for i := range host.Reads {
+		signals.AddHTTPHeaders(host.Reads[i].HTTPHeaders)
 	}
 	return signals
 }

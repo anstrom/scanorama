@@ -148,7 +148,8 @@ func TestGrabsAreWholeRecords(t *testing.T) {
 	assert.Nil(t, got.HTTPResponseHeaders)
 	evidence := f.evidence(id)
 	assert.Empty(t, evidence.HTTPTitles)
-	assert.Empty(t, evidence.HTTPHeaders)
+	require.Len(t, evidence.Reads, 1)
+	assert.Nil(t, evidence.Reads[0].HTTPHeaders)
 
 	// Once the port closed, the bare name is all there is.
 	f.listener(id, webPort, "closed", now.Add(-20*time.Second))
@@ -315,6 +316,54 @@ func TestHostEvidenceReadsOneState(t *testing.T) {
 	_, err = tx.ExecContext(f.ctx, `UPDATE hosts SET status = 'down'`)
 	require.Error(t, err, "the read cannot write")
 	assert.Empty(t, f.evidence(id).Certificates)
+}
+
+// Each eligible value comes with the endpoint, time and source it was read from.
+func TestHostEvidenceNamesTheEndpoint(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	for name, ip := range map[string]string{"IPv4": "192.0.2.23", "IPv6": "2001:db8:2156::23"} {
+		t.Run(name, func(t *testing.T) {
+			g := *f
+			g.t = t
+			id := g.host(ip)
+			banners, now := NewBannerRepository(g.db), time.Now().Truncate(time.Microsecond)
+			at := func(source, transport string, port int, age time.Duration) EvidenceEndpoint {
+				return EvidenceEndpoint{Source: source, Address: ip, Transport: transport, Port: port,
+					ObservedAt: now.Add(-age)}
+			}
+			grab := webGrab(id, g.read(now.Add(-time.Hour)), nasTitle, "nas")
+			grab.ServiceGuessed, grab.Version = true, strPtr("1.2")
+			requireHeld(t)(banners.UpsertPortBanner(g.ctx, ip, grab))
+			script := &PortBanner{HostID: id, Port: webPort, Protocol: ProtocolTCP, HTTPTitle: strPtr("Login"),
+				Read: g.read(now.Add(-time.Minute))}
+			requireHeld(t)(banners.UpsertNSEPortData(g.ctx, ip, script))
+			udp := &PortBanner{HostID: id, Port: 53, Protocol: ProtocolUDP, RawBanner: strPtr("dnsmasq"),
+				Read: g.read(now.Add(-2 * time.Minute))}
+			requireHeld(t)(banners.UpsertNSEPortData(g.ctx, ip, udp))
+			ended := webGrab(id, g.read(now.Add(-time.Hour)), "Ended", "x")
+			ended.Port = 81
+			requireHeld(t)(banners.UpsertPortBanner(g.ctx, ip, ended))
+			g.listener(id, 81, "closed", now.Add(-time.Minute))
+			requireHeld(t)(banners.UpsertCertificate(g.ctx, ip, &Certificate{HostID: id, Port: webPort,
+				SubjectCN: strPtr(webName), Read: g.read(now.Add(-3 * time.Minute))}))
+
+			evidence := g.evidence(id)
+			for i := range evidence.Reads {
+				evidence.Reads[i].ObservedAt = evidence.Reads[i].ObservedAt.Local()
+			}
+			assert.Equal(t, []PortRead{
+				{EvidenceEndpoint: at(SourceNmapScript, "udp", 53, 2*time.Minute), Banner: "dnsmasq"},
+				{EvidenceEndpoint: at(SourceBannerGrab, "tcp", webPort, time.Hour), Service: "http",
+					ServiceGuessed: true, Version: "1.2", Banner: "HTTP 200 http - " + nasTitle, HTTPTitle: nasTitle,
+					HTTPHeaders: JSONB(`{"Server": "nas"}`)},
+				{EvidenceEndpoint: at(SourceNmapScript, "tcp", webPort, time.Minute), HTTPTitle: "Login"},
+			}, evidence.Reads)
+			require.Len(t, evidence.Certificates, 1)
+			cert := evidence.Certificates[0].EvidenceEndpoint
+			cert.ObservedAt = cert.ObservedAt.Local()
+			assert.Equal(t, at(SourceCertificate, "tcp", webPort, 3*time.Minute), cert)
+		})
+	}
 }
 
 // A closure counts from when the scan saw it. Imported reports are stored later.
