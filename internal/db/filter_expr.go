@@ -27,6 +27,11 @@ type FilterExpr struct {
 
 	// nameless is the hosts a missing-name leaf stands for; nil until WithNameless.
 	nameless []uuid.UUID
+	// window is what evidence counts; nil for the default one, ending now.
+	window *evidenceWindow
+	// among is a query for the IDs of the hosts that the filter can select at most, so
+	// that a leaf reads no other ports. Empty means all hosts.
+	among string
 }
 
 // filterFieldSQL maps FilterExpr field names to their SQL column expressions.

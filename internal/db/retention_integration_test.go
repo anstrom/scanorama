@@ -324,22 +324,16 @@ func TestRetentionLaterScans(t *testing.T) {
 	assert.Equal(t, []string{"443/tcp"}, services[0].Ports)
 
 	require.NoError(t, NewScanRepository(f.db).DeleteScan(f.ctx, recent))
-	// Only the history goes back. What the deleted scan found is still the newest
-	// state of the listeners, so nothing says what runs on port 80, which it found
-	// closed. Port 22 was found too long ago to infer something from it.
+	// Only the history goes back. What the deleted scan found is still the state of the
+	// listeners: port 80 is closed, and nothing says what runs on port 443. Port 22 was
+	// found too long ago to infer something from it.
 	after := f.inventory()
-	known, kept := after.Hosts[host], retained.Hosts[host]
-	assert.Equal(t, []string{"443/tcp"}, known.OpenPortKeys)
-	assert.Equal(t, []KnownPort{
-		{Port: 22, Protocol: "tcp", Open: true}, {Port: 80, Protocol: "tcp", Open: true}, {Port: 443, Protocol: "tcp"},
-	}, after.KnownPorts[host])
-	require.Len(t, after.Services, 2)
-	assert.Equal(t, []string{"Product", "22/tcp", "", "80/tcp"}, []string{
-		after.Services[0].Product, after.Services[0].Ports[0], after.Services[1].Product, after.Services[1].Ports[0]})
-	after.Services = retained.Services
-	known.OpenPortKeys = kept.OpenPortKeys
-	after.Hosts[host], after.KnownPorts[host] = known, retained.KnownPorts[host]
-	assert.Equal(t, retained, after)
+	assert.Equal(t, []string{"443/tcp"}, after.Hosts[host].OpenPortKeys)
+	assert.Equal(t, now.KnownPorts[host], after.KnownPorts[host])
+	assert.Equal(t, now.PortCounts, after.PortCounts)
+	assert.Equal(t, []string{"22/tcp svc Product", "443/tcp unknown "}, f.services())
+	assert.Equal(t, []int{2, 3}, []int{after.Hosts[host].OpenPorts, after.Hosts[host].ObservedPorts})
+	assert.True(t, after.Hosts[host].SlowScan)
 }
 
 // TestRetentionMergedHosts merges two hosts with retained values.
@@ -366,8 +360,8 @@ func TestRetentionMergedHosts(t *testing.T) {
 	got, gotID := merged(true)
 	require.True(t, want.Hosts[wantID].SlowScan)
 	assert.True(t, got.Hosts[gotID].SlowScan)
-	// Port 22 was open at the address that stays, and closed at the other one.
-	assert.Equal(t, []KnownPort{{Port: 22, Protocol: "tcp"}, {Port: 80, Protocol: "tcp", Open: true}},
+	// Only the state at the address that stays counts, although the other is newer.
+	assert.Equal(t, []KnownPort{{Port: 22, Protocol: "tcp", Open: true}, {Port: 80, Protocol: "tcp"}},
 		got.KnownPorts[gotID])
 	assert.Equal(t, want.KnownPorts[wantID], got.KnownPorts[gotID])
 	assert.Equal(t, want.Timing[wantID], got.Timing[gotID])

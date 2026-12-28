@@ -126,13 +126,18 @@ wins over open, and open over filtered. Scans, closures that nmap summarizes and
 imported observations all count. A port of a virtual host is not a listener of its
 own, so an imported one says nothing about the port. Device type scoring and
 platform hints use only these states. A state has no age limit, but both use it
-only within the observation window, like other evidence. The port list of a host is
-its history, so it can also show ports of an earlier period. Deleting a scan changes
-the history, not the state it found.
+only within the observation window, like other evidence. Deleting a scan changes the
+history, not the state it found.
 
-The service inventory lists a port that was last found open, also after its period
-ended. The service, product and version that a scan found there count until the
-period ends or the port is found closed. After that the service is `unknown`.
+Host lists, host details, coverage, port filters and the service inventory show the
+same ports, with this state. A port that has none in the current period, or whose host
+has a pending MAC conflict, keeps the last state in the scan history.
+
+What a scan found to run on a port has no age limit in the service inventory and in
+coverage. It counts as long as the period lasts, the host has the same MAC and no
+conflict is pending, and the port was not found closed since. After that the port
+stays listed, with the service `unknown`. Banners and SNMP answers count there by the
+rules above.
 
 A filtered port or a scan that misses the port does not end evidence. Neither
 does retiring another address of the host. Evidence that no longer counts

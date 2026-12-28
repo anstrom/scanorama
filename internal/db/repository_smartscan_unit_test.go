@@ -209,7 +209,7 @@ func TestSmartScanRepository_HostChecks(t *testing.T) {
 	hostID := uuid.New()
 	dbErr := errors.New("connection reset")
 
-	mock.ExpectQuery("SELECT 1 FROM \\(\\s+SELECT DISTINCT ON \\(host_id, port.*FROM port_scans.*\\) cps\\s+" +
+	mock.ExpectQuery("SELECT 1 FROM \\(\\s+SELECT host_id, port, protocol.*FROM port_scans.*\\) cps\\s+" +
 		"WHERE host_id = \\$1 AND state = 'open'").
 		WithArgs(hostID).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	open, err := repo.HostHasOpenPorts(context.Background(), hostID)

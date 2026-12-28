@@ -179,11 +179,11 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 	return &ServiceInventoryRepository{db: db}
 }
 
-// serviceObsCTE yields one row per currently open port. "Open" is the latest
-// state of each host, port and protocol (scanned_at DESC, id DESC), the same
-// rule as the host inventory, so a port that closed later is not counted.
+// serviceObsCTE yields one row per currently open port, by the latest state that
+// hostPortsSQL has, like the host inventory. A port that closed later is not counted.
 //
-// The service name comes from the port scan, then from a recognized banner.
+// The service name comes from the port scan, then from a recognized banner, then
+// from an SNMP answer.
 // Product and version come from nmap service detection when present;
 // otherwise they are split out of the banner's version string
 // ("OpenSSH_9.6p1", "nginx/1.24.0 (Ubuntu)") at the first separator that is
@@ -199,17 +199,18 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 // marks the ports it adds. Both facts survive the deletion of old scans: the
 // retention task keeps them in retained_port_states and retained_host_history.
 //
-// What a banner says counts only while it is eligible (see evidenceAt.eligible):
-// a port that closed and opened again does not get the service it had before. What
-// the port scan says counts until the period of the address ends or the port is
-// found closed (see evidenceAt.current). The port is listed all the same.
+// What a banner or an SNMP answer says counts only while it is eligible (see
+// evidenceAt.eligible): a port that closed and opened again does not get the service
+// it had before. What the port scan says has no age limit, but the same rule for
+// everything else (see hostPortsSQL). The port is listed all the same, as "unknown".
 //
 // Placeholders: $1 new-signal window in days, $2 and $3 the evidenceWindow, then
-// the scope arguments. The %s take the eligibility of the banner grabber's and of
-// nmap's record, whether the port scan's is current, and extra AND conditions.
+// the scope arguments. The %s take whether SNMP answers on the port, the ports, the joins
+// of the banner grabber's and of nmap's record, and extra AND conditions.
 const serviceObsCTE = `
 	WITH scans AS (
-		SELECT ps.*, COALESCE(ps.protocol, 'tcp') AS proto,
+		SELECT ps.host_id, ps.port, COALESCE(ps.protocol, 'tcp') AS protocol,
+			ps.first_open_at, ps.first_open_job_id,
 			CASE WHEN rh.first_scanned_at <= MIN(ps.scanned_at) OVER (PARTITION BY ps.host_id)
 				THEN rh.first_job_id
 				ELSE FIRST_VALUE(ps.job_id) OVER (
@@ -219,24 +220,20 @@ const serviceObsCTE = `
 		FROM port_observations ps
 		LEFT JOIN retained_host_history rh ON rh.host_id = ps.host_id
 	),
-	ranked AS (
-		SELECT s.host_id, s.port, s.proto AS protocol, s.state,
-			s.service_name, s.service_product, s.service_version, s.banner, s.scanned_at, s.origin,
-			ROW_NUMBER() OVER (
-				PARTITION BY s.host_id, s.port, s.proto ORDER BY s.scanned_at DESC NULLS LAST, s.id DESC
-			) AS rn,
-			MIN(s.first_open_at) OVER port_history AS first_seen,
-			BOOL_OR(s.first_open_job_id = s.host_first_job) OVER port_history AS open_in_first_job
-		FROM scans s
-		WINDOW port_history AS (PARTITION BY s.host_id, s.port, s.proto)
+	opened AS (
+		SELECT host_id, port, protocol, MIN(first_open_at) AS first_seen,
+			BOOL_OR(first_open_job_id = host_first_job) AS in_first_job
+		FROM scans
+		GROUP BY host_id, port, protocol
 	),
 	obs AS (
-		SELECT r.host_id, r.port, r.protocol, r.first_seen, r.scanned_at AS last_seen,
+		SELECT r.host_id, r.port, r.protocol, COALESCE(o.first_seen, r.last_seen) AS first_seen, r.last_seen,
 			hosts.ip_address, hosts.status,
 			COALESCE(hosts.hostname, '') AS hostname,
 			COALESCE(
 				NULLIF(LOWER(BTRIM(said.service_name)), ''),
 				CASE WHEN NOT COALESCE(b.service_guessed, false) THEN NULLIF(LOWER(BTRIM(b.service)), '') END,
+				CASE WHEN %s THEN 'snmp' END,
 				'unknown'
 			) AS service,
 			CASE
@@ -258,17 +255,16 @@ const serviceObsCTE = `
 			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(said.banner, ''), '') AS banner,
 			COALESCE(pd.category, '') AS category,
 			COALESCE(
-				NOT r.open_in_first_job AND r.first_seen >= NOW() - MAKE_INTERVAL(days => $1::int),
+				NOT o.in_first_job AND o.first_seen >= NOW() - MAKE_INTERVAL(days => $1::int),
 				false
 			) AS is_new
-		FROM ranked r
+		FROM %s r
 		JOIN hosts ON hosts.id = r.host_id
-		LEFT JOIN port_banners b ON b.host_id = r.host_id AND b.port = r.port AND b.protocol = r.protocol
-			AND %s
-		LEFT JOIN port_banners sb ON sb.host_id = r.host_id AND sb.port = r.port AND sb.protocol = r.protocol
-			AND %s
+		LEFT JOIN opened o ON o.host_id = r.host_id AND o.port = r.port AND o.protocol = r.protocol
+		%s
+		%s
 		LEFT JOIN LATERAL (
-			SELECT r.service_name, r.service_product, r.service_version, r.banner WHERE %s
+			SELECT r.service_name, r.service_product, r.service_version, r.banner WHERE r.identifies
 		) said ON true
 		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
 		LEFT JOIN LATERAL (
@@ -281,7 +277,7 @@ const serviceObsCTE = `
 				'^((?:[^/_ ]|[/_ ](?!v?[0-9]))+)[/_ ]v?([0-9][^ ,;()]*)'
 			) AS parts
 		) v ON true
-		WHERE r.rn = 1 AND r.state = 'open' %s
+		WHERE r.state = 'open' %s
 	)`
 
 // serviceGroupCTEs groups the open ports by service, product and version and
@@ -373,9 +369,10 @@ func serviceObsQuery(scope ServiceScope, window evidenceWindow) (string, *sqlArg
 		conds = append(conds, "AND r.protocol = "+args.add(scope.Protocol))
 	}
 	return fmt.Sprintf(serviceObsCTE,
-		originAt("b.origin", "b.protocol", "b.port").eligibleWithin(since, until),
-		originAt("sb.script_origin", "sb.protocol", "sb.port").eligibleWithin(since, until),
-		originAt("r.origin", "r.protocol", "r.port").current(),
+		snmpAnswersSQL("r", since, until),
+		hostPortsSQL("service_name", "service_product", "service_version", "banner"),
+		portBannersSQL("b", "origin", "r", since, until),
+		portBannersSQL("sb", "script_origin", "r", since, until),
 		strings.Join(conds, " ")), args
 }
 

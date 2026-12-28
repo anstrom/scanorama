@@ -20,7 +20,7 @@ import (
 
 // fleetTopPortsQuery matches FleetTopOpenPorts, which reads the latest state
 // of each port from port_scans.
-const fleetTopPortsQuery = `SELECT port\s+FROM \(\s+SELECT DISTINCT ON .* FROM port_scans`
+const fleetTopPortsQuery = `SELECT port\s+FROM \(\s+SELECT host_id, port, protocol.* FROM port_scans`
 
 func newResolverMockDB(t *testing.T) (*db.DB, sqlmock.Sqlmock) {
 	t.Helper()

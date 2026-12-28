@@ -788,8 +788,8 @@ var validHostSortColumns = map[string]string{
 	sortColDeviceTypeConf:     "h.device_type_confidence",
 	filterFieldKnowledgeScore: "h.knowledge_score",
 	sortColLastPortScan:       "h.last_port_scan_at",
-	// Aggregate aliases from the SELECT clause — valid in PostgreSQL ORDER BY.
-	// These return NULL for unscanned hosts (see CASE WHEN below), so NULLS LAST
+	// Aliases from the SELECT clause — valid in PostgreSQL ORDER BY.
+	// These return NULL for unscanned hosts (see HAVING below), so NULLS LAST
 	// naturally pushes them to the bottom without any workaround.
 	sortColOpenPorts:          sortColOpenPorts,
 	filterFieldScanCount:      filterFieldScanCount,
@@ -828,8 +828,10 @@ func hostOrderClause(sortBy, sortOrder string) string {
 }
 
 // listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
-// GROUP BY, ORDER BY and LIMIT clauses are appended at run time. since and until are
-// the placeholders of the evidenceWindow.
+// ORDER BY and LIMIT clauses are appended at run time. since and until are
+// the placeholders of the evidenceWindow. The port counts are subqueries of the
+// columns, so PostgreSQL computes those that the order does not need only for the
+// hosts of the page.
 func listHostsBaseQuery(since, until string) string {
 	return `
 		SELECT
@@ -860,13 +862,12 @@ func listHostsBaseQuery(since, until string) string {
 			h.tags,
 			h.knowledge_score,
 			h.last_port_scan_at, h.last_port_scan_ports,
-			CASE WHEN COUNT(ps.id) = 0 THEN NULL
-			     ELSE COUNT(ps.id) FILTER (WHERE ps.latest = 1 AND ps.state = 'open')
-			END AS open_ports,
-			COUNT(ps.id) FILTER (WHERE ps.latest = 1) AS total_ports_scanned,
-			CASE WHEN COUNT(ps.id) = 0 THEN NULL
-			     ELSE COUNT(DISTINCT sj2.id) FILTER (WHERE sj2.status = 'completed')
-			END AS scan_count,
+			(SELECT COUNT(*) FILTER (WHERE cps.state = 'open') FROM ` + currentPortScans + ` cps
+			 WHERE cps.host_id = h.id HAVING COUNT(*) > 0) AS open_ports,
+			(SELECT COUNT(*) FROM ` + currentPortScans + ` cps WHERE cps.host_id = h.id) AS total_ports_scanned,
+			(SELECT COUNT(DISTINCT sj.id) FILTER (WHERE sj.status = 'completed')
+			 FROM port_observations ps LEFT JOIN scan_jobs sj ON sj.id = ps.job_id
+			 WHERE ps.host_id = h.id HAVING COUNT(*) > 0) AS scan_count,
 			h.mdns_name, h.mdns_model, h.mdns_osxvers,
 			h.custom_name,
 			h.hostname_source,
@@ -880,33 +881,9 @@ func listHostsBaseQuery(since, until string) string {
 			h.os_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
 		FROM hosts h
-		-- Rank per host before aggregation. Keep historical jobs for scan_count
-		-- but count only the latest state of each pair, as in fetchHostPorts.
-		LEFT JOIN LATERAL (
-			SELECT id, job_id, state, port, COALESCE(protocol, 'tcp') AS protocol, ROW_NUMBER() OVER (
-				PARTITION BY port, COALESCE(protocol, 'tcp') ORDER BY scanned_at DESC NULLS LAST, id DESC
-			) AS latest
-			FROM port_observations WHERE host_id = h.id
-		) ps ON true
-		LEFT JOIN scan_jobs sj2 ON sj2.id = ps.job_id
 		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
 	`
 }
-
-// listHostsGroupBy groups the aggregate port/scan counts per host.
-const listHostsGroupBy = `
-		GROUP BY h.id, h.ip_address, h.hostname, h.mac_address, h.vendor, h.os_family,
-			h.os_name, h.os_version, h.os_confidence, h.os_detected_at, h.os_method,
-			h.os_details, h.discovery_method,
-			h.response_time_ms, h.response_time_min_ms, h.response_time_max_ms, h.response_time_avg_ms,
-			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated, h.is_vip, h.vip_reason,
-			h.first_seen, h.last_seen, h.status,
-			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
-			h.last_port_scan_at, h.last_port_scan_ports,
-			h.mdns_name, h.mdns_model, h.mdns_osxvers, h.custom_name, h.hostname_source, h.notes,
-			h.device_type, h.device_type_source, h.device_type_confidence, h.hardware_override, h.os_source,
-			timing.duration_ms, timing.port_count, timing.slow, timing.ms_per_port
-	`
 
 // ListHosts retrieves hosts with filtering and pagination.
 func (r *HostRepository) ListHosts(
@@ -926,15 +903,12 @@ func (r *HostRepository) ListHosts(
 		return nil, 0, err
 	}
 
-	// Add GROUP BY clause.
-	groupByClause := listHostsGroupBy
-
 	orderClause := hostOrderClause(filters.SortBy, filters.SortOrder)
 
 	// Combine query parts.
 	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
 	fullQuery := listHostsBaseQuery(params.add(window.since), params.add(window.until)) +
-		whereClause + groupByClause + orderClause + " LIMIT " + params.add(limit) + " OFFSET " + params.add(offset)
+		whereClause + orderClause + " LIMIT " + params.add(limit) + " OFFSET " + params.add(offset)
 
 	// Execute query.
 	rows, err := r.db.QueryContext(ctx, fullQuery, params.values...)
@@ -1029,21 +1003,15 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	return r.GetHost(ctx, hostID)
 }
 
-// fetchHostPorts runs the DISTINCT ON query to retrieve the latest known state
-// for each (port, protocol) pair on the given host, and populates host.Ports
-// host.OpenPorts and host.ObservedPorts.
+// fetchHostPorts retrieves the latest known state for each (port, protocol) pair
+// on the given host (see hostPortsSQL), and populates host.Ports, host.OpenPorts and
+// host.ObservedPorts.
 func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, host *Host) error {
 	portsQuery := `
-		SELECT DISTINCT ON (port, COALESCE(protocol, 'tcp'))
-			port,
-			COALESCE(protocol, 'tcp'),
-			state,
-			COALESCE(service_name, '') AS service_name,
-			scanned_at
-		FROM port_observations
+		SELECT port, protocol, state, COALESCE(service_name, ''), last_seen
+		FROM ` + hostPortsSQL("service_name") + ` cps
 		WHERE host_id = $1
-		ORDER BY port, COALESCE(protocol, 'tcp'), scanned_at DESC NULLS LAST, id DESC
-	`
+		ORDER BY port, protocol`
 
 	portRows, err := r.db.QueryContext(ctx, portsQuery, hostID)
 	if err != nil {
@@ -1778,10 +1746,13 @@ func hostEqualityConditions(filters *HostFilters) []filterCondition {
 // buildHostFilters creates WHERE clause and args for host filtering.
 func buildHostFilters(filters *HostFilters) (whereClause string, args []interface{}) {
 	whereClause, args = buildWhereClause(hostEqualityConditions(filters))
+	expr := filters.Expr
 
 	if filters.Network != "" {
 		args = append(args, filters.Network)
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address <<= $%d", len(args)))
+		network := fmt.Sprintf("SELECT id FROM hosts WHERE ip_address <<= $%d", len(args))
+		expr = expr.edited(func(c *FilterExpr) { c.among = network })
 	}
 	if len(filters.ExcludeIDs) > 0 {
 		args = append(args, pq.Array(filters.ExcludeIDs))
@@ -1807,9 +1778,9 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	whereClause, args = appendDeviceTypeFilters(filters, whereClause, args)
 
 	// Apply structured filter expression if present.
-	if filters.Expr != nil {
+	if expr != nil {
 		startIdx := len(args) + 1
-		exprSQL, exprArgs, err := TranslateFilterExpr(filters.Expr, startIdx)
+		exprSQL, exprArgs, err := TranslateFilterExpr(expr, startIdx)
 		if err == nil && exprSQL != "" {
 			if whereClause == "" {
 				whereClause = "WHERE (" + exprSQL + ")"
@@ -2163,9 +2134,9 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 //   - Host was seen within the last 7 days (freshness)
 //   - Banner or SNMP data is present
 func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error {
-	// hostHasOpenPortSQL is a compile-time constant; the host ID is bound as $1.
+	// hostHasOpenPortSQL is fixed text; the host ID is bound as $1.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	const query = `
+	query := `
 		UPDATE hosts h
 		SET knowledge_score = (
 			CASE WHEN h.os_family IS NOT NULL AND h.os_family != '' THEN 20 ELSE 0 END +

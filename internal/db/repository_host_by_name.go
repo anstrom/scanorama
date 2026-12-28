@@ -81,7 +81,7 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 	}
 	window := r.db.evidenceWindow(time.Now())
 	rows, err := r.db.QueryContext(ctx,
-		listHostsBaseQuery("$2", "$3")+" WHERE h.id = ANY($1::uuid[])"+listHostsGroupBy,
+		listHostsBaseQuery("$2", "$3")+" WHERE h.id = ANY($1::uuid[])",
 		pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("list hosts by ID", err)
@@ -115,7 +115,9 @@ func (r *HostRepository) hostListWhere(
 	if err := r.requireFilterGroups(ctx, filters.Expr); err != nil {
 		return "", nil, false, err
 	}
-	where, args = buildHostFilters(filters)
+	current := *filters
+	current.Expr = filters.Expr.within(r.db.evidenceWindow(time.Now()))
+	where, args = buildHostFilters(&current)
 	if len(filters.SlowTargets) == 0 && filters.SlowScanID == nil {
 		return where, args, false, nil
 	}
