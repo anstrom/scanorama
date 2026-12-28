@@ -38,7 +38,7 @@ func TestEvidenceOfAnotherDevice(t *testing.T) {
 		{name: "same device", change: func() {}, held: true},
 		{name: "MAC learned", held: true, change: func() {
 			f.exec(`UPDATE hosts SET mac_address = NULL WHERE id = $1`, id)
-			f.exec(`DELETE FROM address_periods`)
+			f.exec(`UPDATE address_periods SET changed_in = NULL`)
 			setMAC(deviceA)
 		}},
 		{name: "replaced", change: func() { setMAC(deviceB) }},
@@ -373,16 +373,10 @@ func TestClosureTimeIsTheObservation(t *testing.T) {
 	id := f.host(ip)
 	now := time.Now()
 	f.observeWeb(id, ip, now.Add(-10*24*time.Hour))
-	scans := NewPortScanRepository(f.db)
-	closed := func(at time.Time) {
-		t.Helper()
-		require.NoError(t, scans.CreateBatch(f.ctx, []*PortScan{{JobID: f.job("completed", 0, ""), HostID: id,
-			Port: webPort, Protocol: ProtocolTCP, State: "closed", ObservedAt: &at}}))
-	}
-	closed(now.Add(-20 * 24 * time.Hour))
+	f.scanned(id, ip, f.read(now.Add(-20*24*time.Hour)), webPort, "closed")
 	port, _ := f.eligible(id)
 	assert.True(t, port, "a report from before the read")
-	closed(now.Add(-5 * 24 * time.Hour))
+	f.scanned(id, ip, f.read(now.Add(-5*24*time.Hour)), webPort, "closed")
 	port, _ = f.eligible(id)
 	assert.False(t, port)
 }

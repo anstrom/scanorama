@@ -217,10 +217,7 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 			nil, nil, false,
 			now, now, db.HostStatusUp, nil,
 		))
-	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM hosts WHERE id = \$1\)`).
-		WithArgs(hostID).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	expectOwner(mock, hostID)
 	// One INSERT per port: the open one and the filtered one.
 	mock.ExpectExec(`INSERT INTO port_scans`).
 		WillReturnResult(sqlmock.NewResult(0, 1))

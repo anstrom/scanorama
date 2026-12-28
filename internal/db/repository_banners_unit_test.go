@@ -750,7 +750,10 @@ func TestBannerRepository_ReplaceTLSData_DBErrors(t *testing.T) {
 	}{
 		{"begin", func(m sqlmock.Sqlmock) { m.ExpectBegin() },
 			func(m sqlmock.Sqlmock) { m.ExpectBegin().WillReturnError(lost) }},
-		{"host lock", func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM evidence_owner").WillReturnRows(one(1)) },
+		{"host lock", func(m sqlmock.Sqlmock) {
+			m.ExpectQuery("FROM evidence_owner").WillReturnRows(
+				sqlmock.NewRows([]string{"owner", "origin"}).AddRow(uuid.New(), nil))
+		},
 			func(m sqlmock.Sqlmock) { m.ExpectQuery("FROM evidence_owner").WillReturnError(lost) }},
 		{"certificate delete",
 			func(m sqlmock.Sqlmock) { m.ExpectExec("DELETE FROM certificates").WillReturnResult(done) },

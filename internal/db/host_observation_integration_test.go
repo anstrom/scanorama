@@ -338,8 +338,8 @@ func TestHostObservation_StorageWrites(t *testing.T) {
 	_, err := f.database.ExecContext(ctx,
 		`INSERT INTO scan_jobs (id, status, started_at) VALUES ($1, 'running', NOW())`, jobID)
 	require.NoError(t, err)
-	require.NoError(t, NewPortScanRepository(f.database).CreateBatch(ctx,
-		[]*PortScan{{JobID: jobID, HostID: id, Port: 22, Protocol: "tcp", State: "open"}}))
+	requireHeld(t)(NewPortScanRepository(f.database).CreateBatch(ctx, id, obsIP1, EvidenceRead{},
+		[]*PortScan{{JobID: jobID, Port: 22, Protocol: "tcp", State: "open"}}))
 	assert.Equal(t, obsState{50, 20, 20}, f.state(id), "ports stored")
 }
 

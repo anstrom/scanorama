@@ -2,7 +2,6 @@
 package db
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -197,56 +196,39 @@ func NewPortScanRepository(db *DB) *PortScanRepository {
 	return &PortScanRepository{db: db}
 }
 
-// inPortOrder sorts a batch, so that two scans of the same addresses lock the rows
-// of address_ports (migration 102) in one order.
+// inPortOrder sorts a batch, so that two scans of one address lock the rows of
+// address_ports (migration 102) in one order.
 func inPortOrder(scans []*PortScan) []*PortScan {
 	return slices.SortedStableFunc(slices.Values(scans), func(a, b *PortScan) int {
-		return cmp.Or(bytes.Compare(a.HostID[:], b.HostID[:]), cmp.Compare(a.Port, b.Port),
-			cmp.Compare(a.Protocol, b.Protocol))
+		return cmp.Or(cmp.Compare(a.Port, b.Port), cmp.Compare(a.Protocol, b.Protocol))
 	})
 }
 
-// CreateBatch creates multiple port scan results in a transaction.
-func (r *PortScanRepository) CreateBatch(ctx context.Context, scans []*PortScan) error {
-	if len(scans) == 0 {
-		return nil
-	}
-
+// CreateBatch stores what a scan found at the ports of one host. ip is the address
+// that was scanned, and read says when and who answered. It returns false, and
+// writes nothing, when the result may not be the host's (see evidenceOwner).
+func (r *PortScanRepository) CreateBatch(
+	ctx context.Context, hostID uuid.UUID, ip string, read EvidenceRead, scans []*PortScan,
+) (bool, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return sanitizeDBError("begin transaction", err)
+		return false, sanitizeDBError("begin transaction", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Verify all host_ids exist to prevent foreign key constraint violations.
-	hostIDs := make(map[uuid.UUID]bool)
-	for _, scan := range scans {
-		hostIDs[scan.HostID] = true
+	_, origin, held, err := lockEvidenceOwner(ctx, tx, hostID, ip, read)
+	if err != nil || !held {
+		return false, err
 	}
 
-	for hostID := range hostIDs {
-		var exists bool
-		verifyQuery := `SELECT EXISTS(SELECT 1 FROM hosts WHERE id = $1)`
-		err := tx.QueryRowContext(ctx, verifyQuery, hostID).Scan(&exists)
-		if err != nil {
-			return sanitizeDBError("verify host existence", err)
-		}
-		if !exists {
-			return fmt.Errorf("host %s does not exist, cannot create port scans", hostID)
-		}
-	}
-
-	query := `
+	// The trigger capture_address_ports keeps the state of the listener.
+	const query = `
 		INSERT INTO port_scans (
 			id, job_id, host_id, port, protocol, state,
 			service_name, service_version, service_product, banner,
-			scan_duration_ms, observed_at
+			scan_duration_ms, origin
 		)
-		VALUES (
-			:id, :job_id, :host_id, :port, :protocol, :state,
-			:service_name, :service_version, :service_product, :banner,
-			:scan_duration_ms, :observed_at
-		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (job_id, host_id, port, protocol)
 		DO UPDATE SET
 			state = EXCLUDED.state,
@@ -255,63 +237,60 @@ func (r *PortScanRepository) CreateBatch(ctx context.Context, scans []*PortScan)
 			service_product = EXCLUDED.service_product,
 			banner = EXCLUDED.banner,
 			scan_duration_ms = EXCLUDED.scan_duration_ms,
-			observed_at = EXCLUDED.observed_at,
+			origin = EXCLUDED.origin,
 			scanned_at = NOW()`
 
-	snapshot := ""
 	for _, scan := range inPortOrder(scans) {
 		if scan.ID == uuid.Nil {
 			scan.ID = uuid.New()
 		}
-		if scan.Snapshot != snapshot {
-			snapshot = scan.Snapshot
-			_, err := tx.ExecContext(ctx, `SELECT set_config('scanorama.scan_snapshot', $1, true)`, snapshot)
-			if err != nil {
-				return sanitizeDBError("set scan snapshot", err)
-			}
-		}
-
-		_, err := tx.NamedExecContext(ctx, query, scan)
-		if err != nil {
-			return sanitizeDBError("insert port scan", err)
+		if _, err := tx.ExecContext(ctx, query, scan.ID, scan.JobID, hostID, scan.Port, scan.Protocol, scan.State,
+			scan.ServiceName, scan.ServiceVersion, scan.ServiceProduct, scan.Banner,
+			scan.ScanDurationMs, origin); err != nil {
+			return false, sanitizeDBError("insert port scan", err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return sanitizeDBError("commit transaction", err)
+		return false, sanitizeDBError("commit transaction", err)
 	}
-
-	return nil
+	return true, nil
 }
 
-// OpenPort is a port whose latest observation is open.
-type OpenPort struct {
+// KnownPort is a port that a later result can say something new about.
+type KnownPort struct {
 	Port     int    `db:"port"`
 	Protocol string `db:"protocol"`
+	Open     bool   `db:"open"` // the latest observation; otherwise only a closure is news
 }
 
-// OpenPorts returns the ports of a host whose latest observation is open.
-func (r *PortScanRepository) OpenPorts(ctx context.Context, hostID uuid.UUID) ([]OpenPort, error) {
-	ports := []OpenPort{}
-	query := `SELECT port, protocol FROM ` + currentPortScans + ` cps WHERE host_id = $1 AND state = 'open'`
-	if err := r.db.SelectContext(ctx, &ports, query, hostID); err != nil {
-		return nil, sanitizeDBError("get open ports", err)
-	}
-	return ports, nil
-}
+// knownPortsSQL selects the KnownPorts of the host $1.
+var knownPortsSQL = `
+	SELECT port, protocol, bool_or(open) AS open FROM (
+		SELECT port, protocol, true AS open FROM ` + currentPortScans + ` cps WHERE host_id = $1 AND state = 'open'
+		UNION ALL
+		SELECT port, transport, false FROM current_ports WHERE host_id = $1 AND state <> 'closed'
+		UNION ALL
+		SELECT port, protocol, false FROM port_banners
+		WHERE host_id = $1 AND (` + originAt("origin", "protocol", "port_banners.port").current() + `
+			OR ` + originAt("script_origin", "protocol", "port_banners.port").current() + `)
+		UNION ALL
+		SELECT port, 'tcp', false FROM certificates
+		WHERE host_id = $1 AND ` + originAt("origin", "'tcp'", "certificates.port").current() + `
+		UNION ALL
+		SELECT port, transport, false FROM identity_observations o
+		WHERE host_id = $1 AND state = 'collected' AND port > 0 AND ` + evidenceAt{
+	address: "o.address", observed: "o.observed_at", period: "o.period", transport: "o.transport", port: "o.port",
+}.current() + `
+	) known GROUP BY port, protocol ORDER BY port, protocol`
 
-// CollectedUDPPorts returns UDP endpoints with a plugin reply at the host's
-// current address. These still need closure records if a plugin is disabled
-// or nmap has never reported the port as open.
-func (r *PortScanRepository) CollectedUDPPorts(ctx context.Context, hostID uuid.UUID) ([]int, error) {
-	query := `SELECT DISTINCT o.port FROM identity_observations o
-		JOIN hosts h ON h.id = o.host_id AND h.ip_address = o.address AND NOT h.ip_vacated
-		WHERE o.host_id = $1 AND o.transport = 'udp' AND o.port > 0 AND o.state = 'collected'
-		AND ` + evidenceAt{address: "o.address", observed: "o.observed_at", period: "o.period",
-		transport: "o.transport", port: "o.port"}.current()
-	var ports []int
-	if err := r.db.SelectContext(ctx, &ports, query, hostID); err != nil {
-		return nil, sanitizeDBError("get collected UDP ports", err)
+// KnownPorts returns the ports of a host that were last seen open, those not known
+// to be closed now, and those with a banner, title, certificate or reply that a
+// closure would end.
+func (r *PortScanRepository) KnownPorts(ctx context.Context, hostID uuid.UUID) ([]KnownPort, error) {
+	ports := []KnownPort{}
+	if err := r.db.SelectContext(ctx, &ports, knownPortsSQL, hostID); err != nil {
+		return nil, sanitizeDBError("get known ports", err)
 	}
 	return ports, nil
 }
@@ -320,7 +299,8 @@ func (r *PortScanRepository) CollectedUDPPorts(ctx context.Context, hostID uuid.
 func (r *PortScanRepository) GetByHost(ctx context.Context, hostID uuid.UUID) ([]*PortScan, error) {
 	var scans []*PortScan
 	query := `
-		SELECT *
+		SELECT id, job_id, host_id, port, protocol, state, service_name, service_version, service_product,
+		       banner, scanned_at, scan_duration_ms
 		FROM port_scans
 		WHERE host_id = $1
 		ORDER BY port`

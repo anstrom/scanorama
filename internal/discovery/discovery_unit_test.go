@@ -1280,7 +1280,7 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 			"os_source", "device_type", "device_type_source", "hostname", "mdns_name", "custom_name",
 			"sys_descr", "sys_object_id", "sys_name",
 		}).AddRow(id, "Synology Incorporated", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""))
-	mock.ExpectQuery(`FROM port_scans`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`SELECT host_id,host`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectRollback()

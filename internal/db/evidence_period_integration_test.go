@@ -82,15 +82,15 @@ func TestClosureBelongsToTheAddressPeriod(t *testing.T) {
 	id := f.host(ip)
 	f.observeWeb(id, ip, time.Now())
 	at := time.Now().Truncate(time.Microsecond)
-	f.listener(id, webPort, "closed", at)
-	f.exec(`UPDATE hosts SET ip_vacated = true WHERE id = $1`, id)
-	f.exec(`UPDATE hosts SET ip_vacated = false WHERE id = $1`, id)
+	scan := f.read(at)
+	f.scanned(id, ip, scan, webPort, "closed")
+	f.reclaim(id)
 	f.observeWeb(id, ip, at)
 	port, _ := f.eligible(id)
 	assert.True(t, port, "the closure is of the ended period")
 
 	// A late report of the ended period closes nothing in the new one.
-	f.listener(id, webPort, "closed", at)
+	f.scanned(id, ip, scan, webPort, "closed")
 	port, _ = f.eligible(id)
 	assert.True(t, port, "a late report")
 	f.listener(id, webPort, "closed", time.Now())
@@ -127,25 +127,14 @@ func TestScanSnapshotProvesTheAddressPeriod(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	const ip = "192.0.2.99"
 	id := f.host(ip)
-	scan := func(snapshot string, at time.Time, port int) {
-		require.NoError(t, NewPortScanRepository(f.db).CreateBatch(f.ctx, []*PortScan{{
-			JobID: f.job("completed", 0, ""), HostID: id, Port: port, Protocol: ProtocolTCP,
-			State: PortStateOpen, ObservedAt: &at, Snapshot: snapshot,
-		}}))
-	}
-	before := f.read(time.Now()).Snapshot
-	f.exec(`UPDATE hosts SET ip_vacated = true WHERE id = $1`, id)
-	f.exec(`UPDATE hosts SET ip_vacated = false WHERE id = $1`, id)
-	after := f.read(time.Now()).Snapshot
-
-	scan(before, time.Now(), 9100)
-	assert.Empty(t, f.signals(id).OpenPorts, "the scan began in the ended period")
-	scan(after, time.Now().Add(-time.Second), 9100)
+	before := f.read(time.Now())
+	f.reclaim(id)
+	assert.False(t, f.scanned(id, ip, before, 9100, "open"), "the scan began in the ended period")
+	assert.Empty(t, f.signals(id).OpenPorts)
+	assert.True(t, f.scanned(id, ip, f.read(time.Now().Add(-time.Second)), 9100, "open"))
 	assert.Len(t, f.signals(id).OpenPorts, 1, "the scan began in this period")
-	scan("", time.Now().Add(-time.Minute), 9101)
-	assert.Len(t, f.signals(id).OpenPorts, 1, "an imported report from before the change")
-	scan("", time.Now(), 9101)
-	assert.Len(t, f.signals(id).OpenPorts, 2, "an imported report from after it")
+	assert.True(t, f.scanned(id, ip, EvidenceRead{ObservedAt: time.Now()}, 9101, "open"), "stored as history")
+	assert.Len(t, f.signals(id).OpenPorts, 1, "nothing proves the period")
 }
 
 // TLS data of an ended period does not hold back what a port answers now, even

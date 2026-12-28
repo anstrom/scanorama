@@ -419,7 +419,8 @@ func TestPersistOSData_KeepsHostnameChangedSinceUpsert(t *testing.T) {
 	_, err = hostRepo.UpdateHost(ctx, snapshot.ID, db.UpdateHostInput{Hostname: &typed})
 	require.NoError(t, err)
 
-	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux"})
+	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux",
+		answeredAt: time.Now()})
 	got, err := hostRepo.GetHost(ctx, snapshot.ID)
 	require.NoError(t, err)
 	require.NotNil(t, got.Hostname)
@@ -432,7 +433,8 @@ func TestPersistOSData_KeepsHostnameChangedSinceUpsert(t *testing.T) {
 	empty := ""
 	_, err = hostRepo.UpdateHost(ctx, snapshot.ID, db.UpdateHostInput{Hostname: &empty})
 	require.NoError(t, err)
-	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux"})
+	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux",
+		answeredAt: time.Now()})
 	got, err = hostRepo.GetHost(ctx, snapshot.ID)
 	require.NoError(t, err)
 	assert.Nil(t, got.Hostname, "a removed hostname stays removed")
@@ -476,7 +478,8 @@ func TestPersistOSData_KeepsMACChangedSinceUpsert(t *testing.T) {
 	require.NoError(t, err)
 
 	// The scan then writes its OS match from the snapshot.
-	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux"})
+	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux",
+		answeredAt: time.Now()})
 
 	got, err := hostRepo.GetHost(ctx, created.ID)
 	require.NoError(t, err)
@@ -513,6 +516,7 @@ func TestStoreHostResults_NewOSReplacesPreviousOne(t *testing.T) {
 		h := makeNmapHost(ip, nil, matches)
 		host := convertNmapHost(&h)
 		require.NotNil(t, host)
+		host.answeredAt = time.Now()
 		_, _, err := storeHostResults(ctx, database, jobID, []Host{*host})
 		require.NoError(t, err)
 		got, err := db.NewHostRepository(database).GetByIP(ctx, db.IPAddr{IP: net.ParseIP(ip)})

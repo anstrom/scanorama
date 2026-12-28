@@ -100,7 +100,7 @@ func TestStoreHostResults_OSDetectedAt(t *testing.T) {
 	requireDetected := func(host Host, msg string) time.Time {
 		t.Helper()
 		observedAt = observedAt.Add(time.Minute)
-		host.observedAt = observedAt
+		host.answeredAt = observedAt
 		requireTime(observedAt, scan(host), msg)
 		return observedAt
 	}

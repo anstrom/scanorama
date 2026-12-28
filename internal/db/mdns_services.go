@@ -3,9 +3,7 @@ package db
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -116,15 +114,10 @@ func (r *HostRepository) SaveMDNSServices(ctx context.Context, ip, snapshot stri
 		return false, sanitizeDBError("begin mDNS import", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	var id uuid.UUID
-	var period int64
-	err = tx.QueryRowContext(ctx, `SELECT owner, period FROM evidence_owner($1,$2,$3,NULL)`,
-		ip, snapshot, uuid.Nil).Scan(&id, &period)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, sanitizeDBError("lock mDNS owner", err)
+	id, origin, held, err := lockEvidenceOwner(ctx, tx, uuid.Nil, ip,
+		EvidenceRead{Snapshot: snapshot, ObservedAt: observedAt})
+	if err != nil || !held {
+		return false, err
 	}
 	// The virtual host separates advertised service types even when both use
 	// one port (IPP and IPPS). The host assertion keeps port and transport at
@@ -132,14 +125,15 @@ func (r *HostRepository) SaveMDNSServices(ctx context.Context, ip, snapshot stri
 	result, err := tx.ExecContext(ctx, `
   INSERT INTO identity_observations
    (host_id,address,observed_at,state,source,virtual_host,evidence,observed_mac,probe_state,period)
-  SELECT h.id,h.ip_address,$2,'collected',r.source,r.scope,r.facts,h.mac_address,0,$4
-  FROM hosts h CROSS JOIN jsonb_to_recordset($3::jsonb) r(source text,scope text,facts jsonb)
-  WHERE h.id=$1 AND NOT h.ip_vacated AND NOT EXISTS (
+  SELECT $1,o.address,o.observed_at,'collected',r.source,r.scope,r.facts,o.mac,0,o.period
+  FROM (SELECT ($2::evidence_origin).*) o
+  CROSS JOIN jsonb_to_recordset($3::jsonb) r(source text,scope text,facts jsonb)
+  WHERE NOT EXISTS (
    SELECT 1 FROM identity_observations prev
-   WHERE prev.host_id=h.id AND prev.address=h.ip_address AND prev.state='collected'
-    AND prev.source=r.source AND prev.virtual_host=r.scope AND prev.period=$4 AND prev.observed_at >= $2
+   WHERE prev.host_id=$1 AND prev.address=o.address AND prev.state='collected' AND prev.source=r.source
+    AND prev.virtual_host=r.scope AND prev.period=o.period AND prev.observed_at >= o.observed_at
   )
-`, id, observedAt.UTC().Truncate(time.Microsecond), string(data), period)
+`, id, origin, string(data))
 	saved, err := anyRows(result, err, "save mDNS services")
 	if err != nil {
 		return false, err

@@ -284,7 +284,9 @@ func (r *PortRead) samePort(other *PortRead) bool {
 
 // addReads takes one banner and one title per port from Reads, which has the
 // reads of a port together and the banner grabber's first. Its banner goes first
-// too, since it names the service. The title is the latest one read.
+// too, since it names the service. The title is the latest one read, which can be
+// from the other read: the classifier scores banners and titles each on their own.
+// What needs both from one answer must use Reads.
 func (s *HostSignals) addReads() {
 	for i := 0; i < len(s.Reads); {
 		var banner, title string

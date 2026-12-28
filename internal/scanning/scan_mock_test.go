@@ -406,6 +406,8 @@ func TestStoreHostResults_Mock_DownHostUpdateFails(t *testing.T) {
 			nil, nil, false,
 			now, now, "up", nil,
 		))
+	expectOwner(mock, hostID)
+	mock.ExpectCommit()
 
 	stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{
 		{Address: "10.0.0.11", Status: "down"},
@@ -496,6 +498,14 @@ func TestStoreHostResults_Mock_HeldHost(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// expectOwner expects the check that the results are the host's, in the transaction
+// that stores its ports.
+func expectOwner(mock sqlmock.Sqlmock, hostID uuid.UUID) {
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM evidence_owner`).
+		WillReturnRows(sqlmock.NewRows([]string{"owner", "origin"}).AddRow(hostID, nil))
+}
+
 // TestStoreHostResults_Mock_UpHost verifies that an up host is still upserted
 // and its ports stored as port_scans rows.
 func TestStoreHostResults_Mock_UpHost(t *testing.T) {
@@ -513,10 +523,7 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 			nil, nil, false,
 			now, now, "up", nil,
 		))
-	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM hosts WHERE id = \$1\)`).
-		WithArgs(hostID).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	expectOwner(mock, hostID)
 	mock.ExpectExec(`INSERT INTO port_scans`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -552,6 +559,8 @@ func TestStoreHostResults_SummarizedPortsKeepTiming(t *testing.T) {
 					hostID, host.Address, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false,
 					end, end, db.HostStatusUp, nil,
 				))
+			expectOwner(mock, hostID)
+			mock.ExpectCommit()
 			write := mock.ExpectExec(`INSERT INTO host_scan_timings`).WithArgs(jobID, hostID, 12000, 51)
 			if failTiming {
 				write.WillReturnError(errors.New("timing unavailable"))

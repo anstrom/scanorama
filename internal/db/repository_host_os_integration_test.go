@@ -31,7 +31,7 @@ func scanReportsOS(t *testing.T, repo *HostRepository, ip IPAddr, family, name s
 	})
 	require.NoError(t, err)
 	now := time.Now()
-	stored, err := repo.UpdateDetectedOS(ctx, &Host{ID: h.ID,
+	stored, err := repo.UpdateDetectedOS(ctx, ip.String(), EvidenceRead{}, &Host{ID: h.ID,
 		OSFamily: &family, OSName: &name, OSConfidence: &acc, OSDetails: details, OSDetectedAt: &now})
 	require.NoError(t, err)
 	require.True(t, stored)
@@ -42,7 +42,8 @@ func TestUpdateDetectedOS_WritesOnlyOSColumns(t *testing.T) {
 	db := connectTestDB(t)
 	repo := NewHostRepository(db)
 	ctx := context.Background()
-	id := addProductTestHost(t, db, "203.0.113.64")
+	const ip = "203.0.113.64"
+	id := addProductTestHost(t, db, ip)
 	_, err := db.ExecContext(ctx, `
 		UPDATE hosts SET status = 'down', discovery_method = 'ping', response_time_ms = 1,
 			hostname = 'typed.example.com', hostname_source = 'manual', vendor = 'Example Vendor',
@@ -67,7 +68,7 @@ func TestUpdateDetectedOS_WritesOnlyOSColumns(t *testing.T) {
 
 	family, name, version, confidence, method := "Linux", "Linux 6.1", "6.X", 95, "nmap"
 	detectedAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	stored, err := repo.UpdateDetectedOS(ctx, &Host{
+	stored, err := repo.UpdateDetectedOS(ctx, ip, EvidenceRead{}, &Host{
 		ID: id, OSFamily: &family, OSName: &name, OSVersion: &version, OSConfidence: &confidence,
 		OSMethod: &method, OSDetails: JSONB(`{"name":"Linux 6.1"}`), OSDetectedAt: &detectedAt,
 	})
@@ -84,7 +85,7 @@ func TestUpdateDetectedOS_WritesOnlyOSColumns(t *testing.T) {
 	// A detection without a version, confidence, method or details clears the
 	// version with the OS it belonged to and keeps the rest.
 	empty, later := "", detectedAt.Add(time.Second)
-	stored, err = repo.UpdateDetectedOS(ctx, &Host{
+	stored, err = repo.UpdateDetectedOS(ctx, ip, EvidenceRead{}, &Host{
 		ID: id, OSFamily: &family, OSName: &empty, OSDetectedAt: &later,
 	})
 	require.NoError(t, err)
@@ -95,13 +96,15 @@ func TestUpdateDetectedOS_WritesOnlyOSColumns(t *testing.T) {
 		"os_method": method, "os_details": map[string]any{"name": name}, "os_detected_at": "2026-01-02T03:04:06+00:00",
 	}, osColumns)
 
-	stored, err = repo.UpdateDetectedOS(ctx, &Host{ID: id, OSName: &name, OSDetectedAt: &detectedAt})
+	stored, err = repo.UpdateDetectedOS(ctx, ip, EvidenceRead{},
+		&Host{ID: id, OSName: &name, OSDetectedAt: &detectedAt})
 	require.NoError(t, err)
 	assert.False(t, stored, "an older detection")
 	unchanged, _ := row()
 	assert.Equal(t, osColumns, unchanged)
 
-	stored, err = repo.UpdateDetectedOS(ctx, &Host{ID: uuid.New(), OSName: &name, OSDetectedAt: &later})
+	stored, err = repo.UpdateDetectedOS(ctx, ip, EvidenceRead{},
+		&Host{ID: uuid.New(), OSName: &name, OSDetectedAt: &later})
 	require.NoError(t, err)
 	assert.False(t, stored, "a host that no longer exists")
 }
@@ -220,7 +223,8 @@ func TestUpdateDetectedOS_FutureTime(t *testing.T) {
 
 			name := "Linux"
 			before := clock()
-			stored, err := repo.UpdateDetectedOS(ctx, &Host{ID: id, OSName: &name, OSDetectedAt: &tt.detected})
+			stored, err := repo.UpdateDetectedOS(ctx, "203.0.113.65", EvidenceRead{},
+				&Host{ID: id, OSName: &name, OSDetectedAt: &tt.detected})
 			after := clock()
 			require.NoError(t, err)
 			assert.True(t, stored)
@@ -380,7 +384,7 @@ func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 		details, err := json.Marshal(map[string]any{"name": name, "os_family": family, "accuracy": accuracy})
 		require.NoError(t, err)
 		now := time.Now()
-		stored, err := repo.UpdateDetectedOS(ctx, &Host{ID: h.ID,
+		stored, err := repo.UpdateDetectedOS(ctx, ip.String(), EvidenceRead{}, &Host{ID: h.ID,
 			OSFamily: &family, OSName: &name, OSConfidence: &accuracy, OSDetails: details, OSDetectedAt: &now})
 		require.NoError(t, err)
 		require.True(t, stored)

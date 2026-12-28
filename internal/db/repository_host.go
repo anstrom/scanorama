@@ -382,9 +382,32 @@ func (r *HostRepository) upsertForScan(
 	return host, nil
 }
 
-// UpdateDetectedOS stores the OS a scan detected on the host with host.ID, from
-// the OS fields of host, and reports whether it did. It writes no other column
-// and creates no host.
+const (
+	updateOSColumnsSQL = withEvidence + `
+		UPDATE hosts SET
+			os_family = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_family ELSE NULLIF($6, '') END,
+			os_name = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_name ELSE NULLIF($7, '') END,
+			os_version = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_version ELSE NULLIF($8, '') END,
+			os_confidence = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_confidence
+				ELSE COALESCE($9, os_confidence) END,
+			os_method = COALESCE($10, os_method),
+			os_detected_at = LEAST($11, clock_timestamp())`
+	latestOSDetection = `
+		WHERE id = (SELECT id FROM held)
+			AND (os_detected_at IS NULL OR os_detected_at <= $11 OR os_detected_at > clock_timestamp())`
+
+	// As in CreateOrUpdate, a detection without details leaves os_details out of the
+	// SET list: a trigger tells by it whether there are new ones.
+	updateOSSQL           = updateOSColumnsSQL + latestOSDetection
+	updateOSAndDetailsSQL = updateOSColumnsSQL + `,
+			os_details = $12::jsonb || jsonb_strip_nulls(jsonb_build_object(
+				'manual_reason', os_details->'manual_reason'))` + latestOSDetection
+)
+
+// UpdateDetectedOS stores the OS a scan of ip detected on the host with host.ID,
+// from the OS fields of host, and reports whether it did. It writes no other column
+// and creates no host. read says who answered: an answer that may not be the host's
+// (see evidenceOwner) is not stored.
 //
 // The latest detection wins: nothing is written when the stored one is later
 // than host.OSDetectedAt, which must be set. Nor is anything when the host no
@@ -400,32 +423,21 @@ func (r *HostRepository) upsertForScan(
 //
 // An OS a user set or confirmed stays, with its reason and without a confidence.
 // os_details, os_method and os_detected_at still describe the detection.
-func (r *HostRepository) UpdateDetectedOS(ctx context.Context, host *Host) (bool, error) {
+func (r *HostRepository) UpdateDetectedOS(
+	ctx context.Context, ip string, read EvidenceRead, host *Host,
+) (bool, error) {
 	if host.OSDetectedAt == nil {
 		return false, stderrors.New("update detected os: no detection time")
 	}
-	// As in CreateOrUpdate, omit os_details from the SET list when absent.
-	args := []any{host.ID, host.OSFamily, host.OSName, host.OSVersion,
-		host.OSConfidence, host.OSMethod, host.OSDetectedAt}
-	updateDetails := ""
-	if host.OSDetails != nil {
-		updateDetails = `os_details = $8::jsonb || jsonb_strip_nulls(jsonb_build_object(
-				'manual_reason', os_details->'manual_reason')),`
-		args = append(args, host.OSDetails)
+	args := evidenceArgs(host.ID, ip, read, time.Now(), host.OSFamily, host.OSName, host.OSVersion,
+		host.OSConfidence, host.OSMethod, host.OSDetectedAt)
+	var result sql.Result
+	var err error
+	if host.OSDetails == nil {
+		result, err = r.db.ExecContext(ctx, updateOSSQL, args...)
+	} else {
+		result, err = r.db.ExecContext(ctx, updateOSAndDetailsSQL, append(args, host.OSDetails)...)
 	}
-	query := `
-		UPDATE hosts SET
-			os_family = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_family ELSE NULLIF($2, '') END,
-			os_name = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_name ELSE NULLIF($3, '') END,
-			os_version = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_version ELSE NULLIF($4, '') END,
-			os_confidence = CASE WHEN os_source IN ('manual', 'confirmed') THEN os_confidence
-				ELSE COALESCE($5, os_confidence) END,
-			os_method = COALESCE($6, os_method),
-			` + updateDetails + `
-			os_detected_at = LEAST($7, clock_timestamp())
-		WHERE id = $1 AND (os_detected_at IS NULL OR os_detected_at <= $7 OR os_detected_at > clock_timestamp())`
-
-	result, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, sanitizeDBError("update detected os", err)
 	}
@@ -838,8 +850,7 @@ const listHostsBaseQuery = `
 			h.device_type_confidence,
 			h.hardware_override,
 			` + sharedMACSQL + ` AS shared_mac,
-			array_agg(ps.port::text || '/' || ps.protocol)
-				FILTER (WHERE ps.latest = 1 AND ps.state = 'open') AS open_port_keys,
+			` + openPortKeysSQL + ` AS open_port_keys,
 			h.os_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
 		FROM hosts h
@@ -1058,6 +1069,10 @@ func (r *HostRepository) fetchHostScanCount(ctx context.Context, hostID uuid.UUI
 	}
 }
 
+// openPortKeysSQL selects Host.OpenPortKeys of the hosts row h.
+const openPortKeysSQL = `(SELECT array_agg(cp.port::text || '/' || cp.transport ORDER BY cp.port, cp.transport)
+				FROM current_ports cp WHERE cp.host_id = h.id AND cp.state = 'open')`
+
 // getHostQuery selects one host row; columns match hostScanVars in GetHost.
 const getHostQuery = `
 		SELECT
@@ -1097,6 +1112,7 @@ const getHostQuery = `
 			h.device_type_confidence,
 			h.hardware_override,
 			` + sharedMACSQL + ` AS shared_mac,
+			` + openPortKeysSQL + ` AS open_port_keys,
 			h.device_type_evidence,
 			` + vipHintSQL + ` AS vip_hint,
 			h.os_source,
@@ -1211,6 +1227,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.deviceTypeConfidence,
 		&host.HardwareOverride,
 		&host.SharedMAC,
+		pq.Array(&host.OpenPortKeys),
 		&vars.deviceTypeEvidence,
 		&host.VIPHint,
 		&vars.osSource,

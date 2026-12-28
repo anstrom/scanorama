@@ -144,6 +144,11 @@ func TestHostRepository_LoadDeviceTypeSignals_PortServices(t *testing.T) {
 		older, latest, hostID)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `
+		UPDATE port_scans s
+		SET origin = ROW(h.ip_address, h.mac_address, s.scanned_at, address_period(h.ip_address))::evidence_origin
+		FROM hosts h WHERE h.id = s.host_id AND h.id = $1`, hostID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `
 		INSERT INTO port_banners (host_id, port, protocol, service, service_guessed, origin)
 		SELECT $1, port, 'tcp', service, guessed,
 		       ROW($2::inet, NULL, NOW(), address_period($2::inet))::evidence_origin

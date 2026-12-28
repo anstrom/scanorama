@@ -115,11 +115,11 @@ func TestIdentityCapturePinnedOS(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	for _, source := range []string{"manual", "confirmed"} {
 		t.Run(source, func(t *testing.T) {
-			host, _ := seedScanHost(t, f.db, HostStatusUp, true)
+			host, ip := seedScanHost(t, f.db, HostStatusUp, true)
 			f.exec(`UPDATE hosts SET os_source=$2, os_name='Ubuntu', os_version='22.04' WHERE id=$1`, host, source)
 			repo := NewHostRepository(f.db)
 			name, version, at := "Debian", "12", time.Now().Add(-time.Hour).Truncate(time.Microsecond)
-			stored, err := repo.UpdateDetectedOS(f.ctx, &Host{
+			stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{}, &Host{
 				ID: host, OSName: &name, OSVersion: &version, OSDetectedAt: &at,
 				OSDetails: JSONB(`{"name":"Debian","generation":"12"}`),
 			})
@@ -128,7 +128,8 @@ func TestIdentityCapturePinnedOS(t *testing.T) {
 			// An update without details keeps the old JSON. Neither the
 			// old detection nor the user's choice is fresh evidence.
 			later := at.Add(time.Minute)
-			stored, err = repo.UpdateDetectedOS(f.ctx, &Host{ID: host, OSDetectedAt: &later})
+			stored, err = repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{},
+				&Host{ID: host, OSDetectedAt: &later})
 			require.NoError(t, err)
 			require.True(t, stored)
 			report, err := NewIdentityRepository(f.db).Host(f.ctx, host, nil)
@@ -160,7 +161,7 @@ func TestIdentityCaptureRepeatedPinnedDetection(t *testing.T) {
 					require.NoError(t, repo.CreateOrUpdate(f.ctx, report))
 					return
 				}
-				stored, err := repo.UpdateDetectedOS(f.ctx, report)
+				stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{}, report)
 				require.NoError(t, err)
 				require.True(t, stored)
 			}
@@ -192,11 +193,11 @@ func TestIdentityCaptureResetManualOS(t *testing.T) {
 	products := NewIdentityRepository(f.db)
 	for _, initial := range []string{"Debian", ""} {
 		t.Run("automatic="+initial, func(t *testing.T) {
-			id, _ := seedScanHost(t, f.db, HostStatusUp, true)
+			id, ip := seedScanHost(t, f.db, HostStatusUp, true)
 			at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 			if initial != "" {
 				family, version := "Linux", "12"
-				stored, err := repo.UpdateDetectedOS(f.ctx, &Host{
+				stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{}, &Host{
 					ID: id, OSName: &initial, OSFamily: &family, OSVersion: &version, OSDetectedAt: &at,
 					OSDetails: JSONB(`{"name":"Debian","generation":"12","os_family":"Linux"}`),
 				})

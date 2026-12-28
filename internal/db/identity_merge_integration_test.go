@@ -86,6 +86,12 @@ func TestMergeHosts_IdentityAddresses(t *testing.T) {
 				VALUES ($1, $2, 443, 'tcp', 'open', 'GitLab', now() - interval '1 hour'),
 				       ($1, $3, 443, 'tcp', 'open', 'GitLab', now() - interval '1 hour')`, job.ID, target, source)
 			require.NoError(t, err)
+			_, err = database.ExecContext(ctx, `
+				UPDATE port_scans s
+				SET state = s.state, origin =
+				    ROW(h.ip_address, h.mac_address, s.scanned_at, address_period(h.ip_address))::evidence_origin
+				FROM hosts h WHERE h.id = s.host_id`)
+			require.NoError(t, err)
 			repo := NewIdentityRepository(database)
 			_, err = repo.Host(ctx, source, nil)
 			require.NoError(t, err)

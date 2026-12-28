@@ -87,7 +87,7 @@ func TestUbiquitiLocalDiscovery(t *testing.T) {
 		t.Helper()
 		result, parseErr := ParseReport([]byte(report))
 		require.NoError(t, parseErr)
-		result.StartTime = time.Now()
+		result.StartTime, result.ownershipSnapshot = time.Now(), scanSnapshot(t, database)
 		_, storeErr := storeResults(ctx, database, cfg, result, nil)
 		require.NoError(t, storeErr)
 		// Run only the plugin and rating stages. A full local follow-up

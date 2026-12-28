@@ -454,6 +454,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil, nil, // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
+				nil,     // open_port_keys
 				nil, "", // device_type_evidence, vip_hint
 				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
 			))
@@ -503,6 +504,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, nil, // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
+				nil,     // open_port_keys
 				nil, "", // device_type_evidence, vip_hint
 				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
 			))
@@ -539,7 +541,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	// device_type, device_type_source, device_type_confidence, hardware_override, shared_mac
 	// The list query does not select device_type_evidence, vip_hint or mac_source (GetHost only).
 	const trailingCols = 11
-	hostCols := getHostColumns[:len(getHostColumns)-7]
+	hostCols := getHostColumns[:len(getHostColumns)-8]
 	hostBaseCols := hostCols[:len(hostCols)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
 		"open_ports", "total_ports_scanned", "scan_count",

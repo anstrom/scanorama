@@ -37,15 +37,10 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	// Pass NULL as the seen MAC. The target's MAC is from inventory or
 	// nmap, not proof that the UDP reply came from that device. The lock
 	// and pre-exchange snapshot also reject A -> B -> A during collection.
-	var owner uuid.UUID
-	var period int64
-	err = tx.QueryRowContext(ctx, `SELECT owner, period FROM evidence_owner($1,$2,$3,NULL)`,
-		addr, o.Snapshot, o.HostID).Scan(&owner, &period)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, sanitizeDBError("lock plugin observation owner", err)
+	owner, origin, held, err := lockEvidenceOwner(ctx, tx, o.HostID, addr,
+		EvidenceRead{Snapshot: o.Snapshot, ObservedAt: o.ObservedAt})
+	if err != nil || !held {
+		return false, err
 	}
 	transport := ""
 	if o.Target.Endpoint.Port() != 0 {
@@ -54,16 +49,16 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	var observation uuid.UUID
 	err = tx.QueryRowContext(ctx, `INSERT INTO identity_observations
 		(host_id,address,observed_at,port,transport,state,source,evidence,network_scope,observed_mac,probe_state,period)
-		SELECT id,ip_address,$3,$4,$5,'collected',$6,$7,NULLIF($8::uuid,$9::uuid),NULLIF($10,'')::macaddr,$11,$12
-		FROM hosts WHERE id=$1 AND ip_address=$2 AND NOT ip_vacated
-		AND (is_vip OR mac_address IS NULL OR mac_address=NULLIF($10,'')::macaddr)
+		SELECT id,origin.address,origin.observed_at,$3,$4,'collected',$5,$6,NULLIF($7::uuid,$8::uuid),
+			NULLIF($9,'')::macaddr,$10,origin.period
+		FROM hosts, (SELECT ($2::evidence_origin).*) origin
+		WHERE id=$1 AND (is_vip OR mac_address IS NULL OR mac_address=NULLIF($9,'')::macaddr)
 		AND NOT EXISTS (SELECT 1 FROM identity_observations old
-			WHERE old.host_id=$1 AND old.address=$2 AND old.state='collected'
-			AND old.period=$12 AND old.observed_at=$3 AND old.port=$4 AND old.transport=$5 AND old.source=$6
-			AND old.network_scope IS NOT DISTINCT FROM NULLIF($8::uuid,$9::uuid))
-		RETURNING id`, owner, addr, o.ObservedAt.UTC().Truncate(time.Microsecond), o.Target.Endpoint.Port(),
-		transport, o.Source, string(data), o.NetworkID, uuid.Nil, o.Target.MAC, o.Target.State,
-		period).Scan(&observation)
+			WHERE old.host_id=$1 AND old.address=origin.address AND old.state='collected' AND old.period=origin.period
+			AND old.observed_at=origin.observed_at AND old.port=$3 AND old.transport=$4 AND old.source=$5
+			AND old.network_scope IS NOT DISTINCT FROM NULLIF($7::uuid,$8::uuid))
+		RETURNING id`, owner, origin, o.Target.Endpoint.Port(), transport, o.Source, string(data),
+		o.NetworkID, uuid.Nil, o.Target.MAC, o.Target.State).Scan(&observation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net"
 	"time"
 
@@ -18,11 +19,12 @@ func withHeldHost(id, ip string) string {
 	return "WITH held AS (SELECT enrichment_host(" + id + ", " + ip + ") AS id)"
 }
 
-// EvidenceRead is one read of a port: when it began and who held the address then.
-// Everything the read returned is stored, or refused, with it.
+// EvidenceRead is one read of an address: when it began and who answered.
+// Everything the read returned is stored, or refused, with it (see evidenceOwner).
 type EvidenceRead struct {
 	// Snapshot is what the database had committed when the read began (see
-	// HostRepository.ScanSnapshot). A change of the address after it refuses the read.
+	// HostRepository.ScanSnapshot). A change of the address after it refuses the
+	// read. Without one the read is stored, but never counts.
 	Snapshot string
 	// MAC is the one that answered, "" when the reader did not see it.
 	MAC string
@@ -40,13 +42,13 @@ func (r *BannerRepository) BeginRead(ctx context.Context) (EvidenceRead, error) 
 	return read, nil
 }
 
-// maxClockSkew is how far ahead of this server's clock a reader's may be.
-const maxClockSkew = 5 * time.Minute
+// MaxClockSkew is how far ahead of this server's clock a reader's may be.
+const MaxClockSkew = 5 * time.Minute
 
 // observationTime is when a value was read, as given by its reader, and nil when
 // that is unknown: not given, or too far in the future to be clock skew.
 func observationTime(observed, now time.Time) *time.Time {
-	if observed.IsZero() || observed.After(now.Add(maxClockSkew)) {
+	if observed.IsZero() || observed.After(now.Add(MaxClockSkew)) {
 		return nil
 	}
 	if observed.After(now) {
@@ -56,35 +58,49 @@ func observationTime(observed, now time.Time) *time.Time {
 	return &observed
 }
 
-// lockEvidenceOwner locks the host $1 if what was read at address $2 since the
-// snapshot $3 by a device with MAC $4 is its own (migration 102).
-const lockEvidenceOwner = "SELECT 1 FROM evidence_owner($2, $3::pg_snapshot, $1, $4::macaddr)"
+// evidenceOwner is the one ownership check of every write of evidence and port
+// states (evidence_owner in migration 102). With the arguments of evidenceArgs it
+// locks the host that what was read belongs to, and returns it with the origin to
+// store. No row means that the read is not the host's.
+const evidenceOwner = "evidence_owner($2::inet, $3::pg_snapshot, $5::timestamptz, $1::uuid, $4::macaddr)"
 
 // withEvidence supplies the host ID and the origin of a read to INSERT ... SELECT
-// ... FROM held, from the arguments of evidenceArgs. Without a snapshot or a time
-// the origin is unknown.
-const withEvidence = `WITH held AS (
-		SELECT o.owner AS id, CASE WHEN $3::pg_snapshot IS NOT NULL AND $5::timestamptz IS NOT NULL
-			THEN ROW($2::inet, o.mac, $5::timestamptz, o.period)::evidence_origin END AS origin
-		FROM evidence_owner($2, $3::pg_snapshot, $1, $4::macaddr) o
-	)`
+// ... FROM held.
+const withEvidence = "WITH held AS (SELECT owner AS id, origin FROM " + evidenceOwner + ")"
 
-// ownerArgs are $1 to $4 of lockEvidenceOwner and withEvidence.
-func ownerArgs(host uuid.UUID, ip string, read EvidenceRead) []any {
+// evidenceArgs are $1 to $5 of evidenceOwner, followed by values, from $6 on. The
+// host is uuid.Nil for whichever one held the address when the read began.
+func evidenceArgs(host uuid.UUID, ip string, read EvidenceRead, now time.Time, values ...any) []any {
+	var selected *uuid.UUID
+	if host != uuid.Nil {
+		selected = &host
+	}
 	var snapshot, mac *string
+	var observed *time.Time
 	if read.Snapshot != "" {
-		snapshot = &read.Snapshot
+		snapshot, observed = &read.Snapshot, observationTime(read.ObservedAt, now)
 	}
 	if parsed, err := net.ParseMAC(read.MAC); err == nil {
 		text := parsed.String()
 		mac = &text
 	}
-	return []any{host, ip, snapshot, mac}
+	return append([]any{selected, ip, snapshot, mac, observed}, values...)
 }
 
-// evidenceArgs are $1 to $5 of withEvidence, followed by values, from $6 on.
-func evidenceArgs(host uuid.UUID, ip string, read EvidenceRead, now time.Time, values ...any) []any {
-	return append(append(ownerArgs(host, ip, read), observationTime(read.ObservedAt, now)), values...)
+// lockEvidenceOwner locks the owner of a read for the rest of the transaction q.
+// origin is its evidence_origin, NULL when the read does not count. held is false
+// when the read is not the host's.
+func lockEvidenceOwner(ctx context.Context, q queryExecer, host uuid.UUID, ip string, read EvidenceRead,
+) (owner uuid.UUID, origin sql.NullString, held bool, err error) {
+	err = q.QueryRowContext(ctx, "SELECT owner, origin FROM "+evidenceOwner,
+		evidenceArgs(host, ip, read, time.Now())...).Scan(&owner, &origin)
+	if errors.Is(err, sql.ErrNoRows) {
+		return uuid.Nil, origin, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, origin, false, sanitizeDBError("lock evidence owner", err)
+	}
+	return owner, origin, true, nil
 }
 
 // notOlder is true in a conflict update when the new record in the origin column
@@ -113,12 +129,8 @@ func evidenceWritten(ctx context.Context, q queryExecer, result sql.Result, err 
 	if err != nil || written {
 		return written, err
 	}
-	var held bool
-	err = q.QueryRowContext(ctx, "SELECT EXISTS ("+lockEvidenceOwner+")", ownerArgs(host, ip, read)...).Scan(&held)
-	if err != nil {
-		return false, sanitizeDBError(action, err)
-	}
-	return held, nil
+	_, _, held, err := lockEvidenceOwner(ctx, q, host, ip, read)
+	return held, err
 }
 
 // anyRows reports whether a conditional write wrote something. action names the

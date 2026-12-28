@@ -746,7 +746,9 @@ func TestPortScanRepository_CreateBatchAndGetByHost(t *testing.T) {
 		{ID: uuid.New(), JobID: jobID, HostID: hostID, Port: 22, Protocol: "tcp", State: "open"},
 		{ID: uuid.New(), JobID: jobID, HostID: hostID, Port: 80, Protocol: "tcp", State: "open"},
 	}
-	require.NoError(t, portRepo.CreateBatch(ctx, batch))
+	held, err := portRepo.CreateBatch(ctx, hostID, ip.String(), EvidenceRead{}, batch)
+	require.NoError(t, err)
+	require.True(t, held)
 
 	got, err := portRepo.GetByHost(ctx, hostID)
 	require.NoError(t, err)

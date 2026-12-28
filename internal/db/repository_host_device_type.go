@@ -54,9 +54,8 @@ const deviceTypeHostQuery = `
 	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id
 	WHERE h.id = ANY($1::uuid[])`
 
-// deviceTypePortsQuery returns ports whose latest observation is open or
-// closed in the current period of the host's address (address_ports in migration
-// 101), with their port catalog category when the catalog knows the port
+// deviceTypePortsQuery returns the ports that are open or closed now
+// (current_ports in migration 102), with their port catalog category when the catalog knows the port
 // and the service that identified it, if any. Open ports are signals, and so
 // are closed ones: a port probed and found shut rules a device out (an Apple
 // guess without lockdownd is a Mac). For hosts whose scan did not record
@@ -71,25 +70,20 @@ const deviceTypeHostQuery = `
 // "afs3-fileserver"), and port_scans does not keep nmap's method that would
 // tell the two apart (#1435).
 var deviceTypePortsQuery = `
-	SELECT cps.host_id, cps.port, cps.protocol, cps.state, COALESCE(pd.category, ''),
+	SELECT cp.host_id, cp.port, cp.transport, cp.state, COALESCE(pd.category, ''),
 	       COALESCE(
-	           NULLIF(NULLIF(LOWER(BTRIM(cps.service_name)), 'unknown'), ''),
+	           NULLIF(NULLIF(LOWER(BTRIM(cp.service)), 'unknown'), ''),
 	           CASE WHEN NOT COALESCE(pb.service_guessed, false) THEN NULLIF(BTRIM(pb.service), '') END,
 	           '')
-	FROM ` + currentPortScans + ` cps
-	JOIN hosts ON hosts.id = cps.host_id
+	FROM current_ports cp
+	JOIN hosts ON hosts.id = cp.host_id
 	LEFT JOIN port_definitions pd
-		ON pd.port = cps.port AND pd.protocol = cps.protocol
+		ON pd.port = cp.port AND pd.protocol = cp.transport
 	LEFT JOIN port_banners pb
-		ON pb.host_id = cps.host_id AND pb.port = cps.port AND pb.protocol = cps.protocol
+		ON pb.host_id = cp.host_id AND pb.port = cp.port AND pb.protocol = cp.transport
 		AND ` + originAt("pb.origin", "pb.protocol", "pb.port").eligible() + `
-	WHERE cps.host_id = ANY($1::uuid[])
-	  AND cps.state IN ('open', 'closed')
-	  AND NOT hosts.ip_vacated
-	  AND EXISTS (SELECT 1 FROM address_ports found
-		WHERE found.ip_address = hosts.ip_address AND found.port = cps.port AND found.transport = cps.protocol
-		AND found.period = address_period(hosts.ip_address))
-	ORDER BY cps.host_id, cps.port, cps.protocol`
+	WHERE cp.host_id = ANY($1::uuid[]) AND cp.state IN ('open', 'closed')
+	ORDER BY cp.host_id, cp.port, cp.transport`
 
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and
 // returns them with the host's current device_type_source ("" when unset).

@@ -115,10 +115,10 @@ func TestUpdateDetectedOS_Errors(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, mock := newMockDB(t)
-			result(mock.ExpectExec(`UPDATE hosts SET os_family`))
+			result(mock.ExpectExec(`FROM evidence_owner.* UPDATE hosts SET os_family`))
 
 			now := time.Now()
-			stored, err := NewHostRepository(db).UpdateDetectedOS(context.Background(),
+			stored, err := NewHostRepository(db).UpdateDetectedOS(context.Background(), "192.0.2.1", EvidenceRead{},
 				&Host{ID: uuid.New(), OSDetectedAt: &now})
 			require.Error(t, err)
 			assert.False(t, stored)
@@ -130,7 +130,8 @@ func TestUpdateDetectedOS_Errors(t *testing.T) {
 func TestUpdateDetectedOS_NeedsDetectionTime(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	stored, err := NewHostRepository(db).UpdateDetectedOS(context.Background(), &Host{ID: uuid.New()})
+	stored, err := NewHostRepository(db).UpdateDetectedOS(context.Background(), "192.0.2.1", EvidenceRead{},
+		&Host{ID: uuid.New()})
 	require.ErrorContains(t, err, "no detection time")
 	assert.False(t, stored)
 	assert.NoError(t, mock.ExpectationsWereMet(), "nothing is written")
