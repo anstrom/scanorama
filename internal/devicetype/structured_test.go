@@ -42,3 +42,33 @@ func TestStructuredScoring(t *testing.T) {
 	catalog.Structured = rows
 	require.NotEqual(t, RulesVersion(), rulesVersion(catalog, engineRevision))
 }
+
+func TestStructuredTitleOverlap(t *testing.T) {
+	fields := map[string]string{"platform": "airOS"}
+	rows := []productrules.StructuredRule{{
+		ID:    "lab-ap",
+		Match: structured.Match{Source: "lab.device", Fields: fields},
+		Add:   weights{AccessPoint: 30},
+	}}
+	signals := Signals{
+		Structured: []structured.Reply{{Source: "lab.device", Fields: fields}},
+		HTTPTitles: []string{"UniFi AP - Access Point"},
+	}
+	// "Access Point" shares a title rule with "airOS" but is a distinct label.
+	got := classify(signals, rows)
+	require.Equal(t, 75, got.Scores[AccessPoint])
+	require.Equal(t, []Evidence{
+		{Source: EvidenceHTTPTitle, Detail: "Access Point", Points: 45},
+		{Source: EvidenceStructured, Detail: "lab.device (lab-ap)", Points: 30},
+	}, got.Evidence)
+
+	// Repeating the label must not drop a title that cleared Threshold alone.
+	signals.HTTPTitles = []string{"AIROS Console", "airOS"}
+	got = classify(signals, rows)
+	require.Equal(t, AccessPoint, got.Type)
+	require.Equal(t, 45, got.Scores[AccessPoint])
+	require.Equal(t, []Evidence{
+		{Source: EvidenceStructured, Detail: "lab.device (lab-ap)", Points: 30},
+		{Source: EvidenceHTTPTitle, Detail: "AIROS", Points: 15},
+	}, got.Evidence)
+}

@@ -451,8 +451,8 @@ func scoreBannersAndTitles(t *tally, banners, titles []string, openWrt bool, mat
 	scoreTitles(t, strings.Join(cleaned, "\n"), matched)
 }
 
-// A title repeating a structured keyword for the same role adds no points.
-// Independent title signals retain their usual weight.
+// A repeated label contributes the higher score. Attribute only the excess
+// to the title so the original structured evidence remains intact.
 func scoreTitles(t *tally, text string, matched []productrules.StructuredRule) {
 	if text == "" {
 		return
@@ -461,26 +461,27 @@ func scoreTitles(t *tally, text string, matched []productrules.StructuredRule) {
 		if m := r.re.FindString(text); m != "" {
 			detail := strings.TrimFunc(m, isNotWordRune)
 			for typ, pts := range r.add {
-				if !repeatsStructured(matched, typ, r.re) {
-					t.addPoints(EvidenceHTTPTitle, detail, typ, pts)
-				}
+				credited := structuredLabelPoints(matched, typ, detail)
+				t.addPoints(EvidenceHTTPTitle, detail, typ, pts-credited)
 			}
 		}
 	}
 }
 
-func repeatsStructured(matched []productrules.StructuredRule, typ Type, keyword *regexp.Regexp) bool {
+func structuredLabelPoints(matched []productrules.StructuredRule, typ Type, keyword string) int {
+	points := 0
 	for _, row := range matched {
 		if row.Add[typ] == 0 {
 			continue
 		}
 		for _, v := range row.Match.Fields {
-			if keyword.MatchString(v) {
-				return true
+			if strings.EqualFold(v, keyword) {
+				points += row.Add[typ]
+				break
 			}
 		}
 	}
-	return false
+	return points
 }
 
 func isNotWordRune(r rune) bool {

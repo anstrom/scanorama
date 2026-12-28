@@ -196,6 +196,8 @@ func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 		return nil, err
 	}
 
+	// Bind all scan, discovery and inventory readers to the same freshness window.
+	database = database.WithObservationMaxAge(cfg.API.Lifecycle.ObservationMaxAge)
 	// Create the discovery engine so API-triggered jobs actually run nmap.
 	dnsResolver := internaldns.New(database)
 	discoveryEngine := discovery.NewEngine(database).WithDNSResolver(dnsResolver)
