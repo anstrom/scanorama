@@ -50,27 +50,39 @@ func mdnsReplies(services []MDNSService) []mdnsReply {
 	return replies
 }
 
-// Project hardware only from current, agreeing service claims with a reviewed
-// service and model family. A printer queue may describe a remote printer.
+// hardwareModel returns the model a reply gives for the host itself: a device
+// claim, or a service with a reviewed type and model family. A printer queue may
+// describe a remote printer, so its model says nothing about the host.
+func hardwareModel(reply *structured.Reply) string {
+	model := reply.Fields["model"]
+	switch reply.Source {
+	case mdnsDeviceSource:
+		return model
+	case mdnsServiceSource:
+		if devicetype.MDNSHardwareModel(reply.Fields["type"], model) {
+			return model
+		}
+	}
+	return ""
+}
+
+// projectMDNS gives the host the model its hardware claims agree on, and none
+// when two of them differ. Every service reply stays in the result.
 func projectMDNS(replies []structured.Reply) []structured.Reply {
 	var model string
-	var hardware, device bool
-	for _, reply := range replies {
-		if reply.Source != mdnsServiceSource && reply.Source != mdnsDeviceSource {
+	var device bool
+	for i := range replies {
+		claim := hardwareModel(&replies[i])
+		if claim == "" {
 			continue
 		}
-		value := reply.Fields["model"]
-		if value == "" {
-			continue
-		}
-		if model != "" && model != value {
+		if model != "" && model != claim {
 			return slices.DeleteFunc(replies, func(r structured.Reply) bool { return r.Source == mdnsDeviceSource })
 		}
-		model = value
-		device = device || reply.Source == mdnsDeviceSource
-		hardware = hardware || devicetype.MDNSHardwareModel(reply.Fields["type"], value)
+		model = claim
+		device = device || replies[i].Source == mdnsDeviceSource
 	}
-	if hardware && !device {
+	if model != "" && !device {
 		replies = append(replies, structured.Reply{Source: mdnsDeviceSource, Fields: map[string]string{"model": model}})
 	}
 	return replies
