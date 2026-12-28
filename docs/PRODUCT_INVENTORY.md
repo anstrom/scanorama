@@ -112,8 +112,16 @@ An address begins a new period when it is retired, when another host takes it
 over and when its host's MAC is replaced. Evidence and port states belong to the
 period they were read in. Getting the address back does not bring them back,
 whatever their times say. Merging two host records does not end the period of the
-address that survives. Device type scoring also uses only the ports found open or
-closed in the current period.
+address that survives.
+
+The state of a port follows the same rule: the newest observation of the current
+period counts, in whatever order results are stored. If the times are equal, closed
+wins over open, and open over filtered. Scans, closures that nmap summarizes and
+imported observations all count. A port of a virtual host is not a listener of its
+own, so an imported one says nothing about the port. Device type scoring and
+platform hints use only these states. The port list of a host is its history, so it
+can also show ports of an earlier period. Deleting a scan changes the history, not
+the state it found.
 
 A filtered port or a scan that misses the port does not end evidence. Neither
 does retiring another address of the host. Evidence that no longer counts
@@ -125,13 +133,15 @@ same source replaces all of them, so a page that no longer has a title loses
 it. The banner grabber and nmap's scripts are separate sources. Only another
 read of the very same certificate, by fingerprint, adds to a stored one.
 
-A read is refused when its address changed hands while it ran. What another
-address or port returns after a redirect is left out, since it says nothing
-about the scanned port. An imported report closes a port at the
-time of the scan, not of the import. A value whose time is missing, or more
-than five minutes in the future, never counts. Neither do replies, banners,
-certificates and port states stored before migration 102 until they are read
-again.
+A read is refused when its address changed hands while it ran, or when a MAC of
+another device answered. This holds for port results, a detected OS, banners,
+certificates and replies alike. What another address or port returns after a
+redirect is left out. A title that nmap read after a redirect to a DNS name is left
+out too, since the report doesn't say which address answered. An imported report
+opens and closes ports at the time of the scan, not of the import. A value whose
+time is missing, or more than five minutes in the future, never counts. Neither do
+replies, banners, certificates and port states stored before migration 102 until
+they are read again.
 
 A name from an old certificate can still be the host's display name while DNS
 resolves it to the host. It no longer suggests a model.
@@ -326,9 +336,8 @@ replace them:
   rejected (#2158).
 - After a merge, the scoped inventory lists only the newest of two different
   hardware choices, as disputed. If both hosts have a device product, the one
-  of the removed host is lost. Certificates seen before the merge stop counting, also those from
-  the address that stays (#2160).
-- A printer that a laptop shares can hide the model of the laptop (#2156).
+  of the removed host is lost. If both have a certificate or banner at one port,
+  the one of the address that stays can be lost (#2160).
 - An inferred device type outlives its evidence until the next refresh (#2161).
 
 ### What the times mean
@@ -347,8 +356,9 @@ A host that answers and a record that is written are different events.
 | `decided_at` of a decision | The operator decided |
 
 Identity observations and certificates count for less than 30 days from when they
-were collected. `observation_max_age` changes this limit. The device type also
-reads SNMP data, banners, page titles and port states, which have no such limit.
+were collected. `observation_max_age` changes this limit, also for banners and page
+titles. The device type also reads SNMP data and port states, which have no such
+limit.
 
 ### Agreed rules for operator decisions
 
