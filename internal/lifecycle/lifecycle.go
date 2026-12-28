@@ -21,6 +21,9 @@ const (
 
 type Input struct {
 	Product, Version, Edition, Build, PackageSource string
+	// Ambiguous means that equally good sources differ about the release. An empty
+	// field is then no proof that there is nothing to say.
+	Ambiguous bool
 }
 
 type Result struct {
@@ -53,6 +56,9 @@ func (r *Result) resolve(in Input) string {
 	switch in.Product {
 	case gitlab:
 		r.ProviderProduct, r.Milestone = gitlab, maintenance
+		if in.Ambiguous {
+			return "conflicting-release"
+		}
 		switch strings.ToLower(in.PackageSource) {
 		case "", "upstream", gitlab:
 		default:

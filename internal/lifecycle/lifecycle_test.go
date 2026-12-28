@@ -36,6 +36,7 @@ func TestUncertain(t *testing.T) {
 		{Product: gitlab, Version: "17.8.2", Build: "custom"},
 		{Product: gitlab, Version: "17.8.2", Edition: "extended"},
 		{Product: gitlab, Version: "17.8.2", PackageSource: "distribution"},
+		{Product: gitlab, Version: "17.8.2", Ambiguous: true},
 		{Product: gitlab, Version: "017.8.2"}, {Product: gitlab, Version: "99.0.1"},
 		{Product: "apple-iphone"}, {Product: "unifi-os", Version: "4.1.13"},
 	} {
