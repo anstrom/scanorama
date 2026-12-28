@@ -82,10 +82,13 @@ BEGIN
     IF NOT OLD.ip_vacated AND (NEW.ip_address <> OLD.ip_address OR (NEW.ip_vacated AND NOT merging)) THEN
         PERFORM begin_address_period(OLD.ip_address);
     END IF;
-    -- Learning the first MAC is no change. A floating address changes MAC by design.
+    -- Learning the first MAC is no change of device. A floating address changes MAC by design.
+    -- Neither does it end the period, unless a device with another MAC was seen in it.
     IF NOT merging AND NOT NEW.ip_vacated AND (OLD.ip_vacated OR NEW.ip_address <> OLD.ip_address
-        OR (NOT NEW.is_vip AND OLD.mac_address IS NOT NULL
-            AND NEW.mac_address IS DISTINCT FROM OLD.mac_address)) THEN
+        OR (NOT NEW.is_vip AND NEW.mac_address IS DISTINCT FROM OLD.mac_address
+            AND (OLD.mac_address IS NOT NULL OR EXISTS (
+                SELECT 1 FROM address_ports p WHERE p.ip_address = NEW.ip_address
+                AND p.period = address_period(NEW.ip_address) AND p.mac <> NEW.mac_address)))) THEN
         PERFORM begin_address_period(NEW.ip_address);
         -- What another device was probed for says nothing about this one.
         UPDATE port_banners SET extended_probe_done = false WHERE host_id = NEW.id AND extended_probe_done;
@@ -182,7 +185,8 @@ $$;
 -- found in a period of an address. It is keyed by address, since that is what a
 -- period belongs to: merging host records changes nothing here, and neither does
 -- deleting old scans. closed_at is when the port was last found closed in the
--- period. What was read before it stays ended when the port opens again.
+-- period. What was read before it stays ended when the port opens again. mac is the
+-- one that answered, NULL when it was not known.
 CREATE TABLE IF NOT EXISTS address_ports (
     ip_address inet NOT NULL,
     port integer NOT NULL,
@@ -193,6 +197,7 @@ CREATE TABLE IF NOT EXISTS address_ports (
     observed_at timestamptz NOT NULL,
     report_id uuid NOT NULL, -- the port_scans or identity_observations row
     closed_at timestamptz,
+    mac macaddr,
     PRIMARY KEY (ip_address, port, transport)
 );
 
@@ -210,15 +215,16 @@ CREATE OR REPLACE FUNCTION record_port_state(
 ) RETURNS void LANGUAGE sql AS $$
     INSERT INTO address_ports AS a
     SELECT origin.address, port, transport, origin.period, state, service, origin.observed_at, report_id,
-        CASE WHEN state = 'closed' THEN origin.observed_at END
+        CASE WHEN state = 'closed' THEN origin.observed_at END, origin.mac
     WHERE origin.observed_at IS NOT NULL
     ON CONFLICT (ip_address, port, transport) DO UPDATE SET
-        (period, state, service, observed_at, report_id) = (
-            SELECT w.period, w.state, w.service, w.observed_at, w.report_id
+        (period, state, service, observed_at, report_id, mac) = (
+            SELECT w.period, w.state, w.service, w.observed_at, w.report_id, w.mac
             FROM (VALUES
-                (a.period, a.state, a.service, a.observed_at, a.report_id),
-                (EXCLUDED.period, EXCLUDED.state, EXCLUDED.service, EXCLUDED.observed_at, EXCLUDED.report_id)
-            ) w(period, state, service, observed_at, report_id)
+                (a.period, a.state, a.service, a.observed_at, a.report_id, a.mac),
+                (EXCLUDED.period, EXCLUDED.state, EXCLUDED.service, EXCLUDED.observed_at, EXCLUDED.report_id,
+                 EXCLUDED.mac)
+            ) w(period, state, service, observed_at, report_id, mac)
             ORDER BY w.period DESC, w.observed_at DESC, port_state_rank(w.state) DESC, w.report_id DESC
             LIMIT 1),
         closed_at = CASE WHEN a.period = EXCLUDED.period

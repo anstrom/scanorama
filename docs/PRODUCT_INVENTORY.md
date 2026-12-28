@@ -109,10 +109,11 @@ in the service inventory all use it. A value counts when all of these hold:
   to replies that describe the whole host, such as mDNS.
 
 An address begins a new period when it is retired, when another host takes it
-over and when its host's MAC is replaced. Evidence and port states belong to the
-period they were read in. Getting the address back does not bring them back,
-whatever their times say. Merging two host records does not end the period of the
-address that survives.
+over and when its host's MAC is replaced. It also does when a host without a MAC
+gets its first one and a device with another MAC was seen there in the period.
+Evidence and port states belong to the period they were read in. Getting the
+address back does not bring them back, whatever their times say. Merging two host
+records does not end the period of the address that survives.
 
 The state of a port follows the same rule: the newest observation of the current
 period counts, in whatever order results are stored. If the times are equal, closed
