@@ -4,6 +4,8 @@ package db
 
 import (
 	"fmt"
+	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -119,6 +121,12 @@ const webPort = 443
 // webName is a certificate name that DNS resolves to the host.
 const webName = "speaker.example.test"
 
+// The names a host gives over mDNS and SNMP in evidenceFixture.
+const (
+	mdnsNasName = "diskstation.local"
+	snmpNasName = "diskstation-snmp"
+)
+
 // observeWeb stores a banner, title, headers and certificate read from webPort at
 // one time, and an mDNS reply of the host.
 func (f *retentionFixture) observeWeb(id uuid.UUID, ip string, at time.Time) {
@@ -143,6 +151,29 @@ func (f *retentionFixture) observeWeb(id uuid.UUID, ip string, at time.Time) {
 	_, err = hosts.SaveMDNSServices(f.ctx, ip, snapshot, at,
 		[]MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: macBookCode}})
 	require.NoError(f.t, err)
+	requireHeld(f.t)(hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)},
+		MDNSInfo{Name: mdnsNasName, Snapshot: snapshot, ObservedAt: at}))
+	f.snmp(id, ip, at)
+}
+
+// snmp stores an SNMP answer that the host gave at a time.
+func (f *retentionFixture) snmp(id uuid.UUID, ip string, at time.Time) {
+	f.t.Helper()
+	name, descr, object := snmpNasName, "Linux DiskStation", ".1.3.6.1.4.1.6574.1"
+	requireHeld(f.t)(NewSNMPRepository(f.db).UpsertSNMPData(f.ctx, ip, &HostSNMPData{
+		HostID: id, SysName: &name, SysDescr: &descr, SysObjectID: &object, Read: f.read(at)}))
+}
+
+// hostInputs reports whether the SNMP data and the mDNS name of a host count now.
+func (f *retentionFixture) hostInputs(id uuid.UUID) (snmp, name bool) {
+	f.t.Helper()
+	sig := f.signals(id)
+	snmp, name = sig.SNMPSysDescr != "", slices.Contains(sig.Hostnames, mdnsNasName)
+	assert.Equal(f.t, snmp, sig.SNMPSysObjectID != "", "system object ID")
+	assert.Equal(f.t, snmp, slices.Contains(sig.Hostnames, snmpNasName), "system name")
+	assert.Equal(f.t, sig.Hostnames, f.evidence(id).Hostnames, "preview input")
+	assert.Equal(f.t, name, f.products(id).MDNSName != "", "summary input")
+	return snmp, name
 }
 
 // eligible reports what may identify the host now: evidence of webPort, and the
@@ -244,6 +275,7 @@ func TestEvidenceEligibility(t *testing.T) {
 				f.exec(`UPDATE port_banners SET origin.period=NULL WHERE host_id=$1`, id)
 				f.exec(`UPDATE certificates SET origin.period=NULL WHERE host_id=$1`, id)
 				f.exec(`UPDATE identity_observations SET period=NULL WHERE host_id=$1`, id)
+				f.exec(`UPDATE host_snmp_data SET origin.period=NULL WHERE host_id=$1`, id)
 			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -263,6 +295,9 @@ func TestEvidenceEligibility(t *testing.T) {
 			port, mdns := g.eligible(id)
 			assert.Equal(t, tc.port, port, "evidence of the port")
 			assert.Equal(t, tc.mdns, mdns, "mDNS evidence")
+			snmp, name := g.hostInputs(id)
+			assert.Equal(t, tc.mdns, snmp, "SNMP data")
+			assert.Equal(t, tc.mdns, name, "mDNS name")
 
 			stored, err := NewBannerRepository(g.db).ListPortBanners(g.ctx, id)
 			require.NoError(t, err)
@@ -272,6 +307,13 @@ func TestEvidenceEligibility(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, certs, 1)
 			assert.Equal(t, linkplayCA, *certs[0].Issuer)
+			data, err := NewSNMPRepository(g.db).GetSNMPData(g.ctx, id)
+			require.NoError(t, err)
+			assert.Equal(t, snmpNasName, *data.SysName)
+			host, err := NewHostRepository(g.db).GetHost(g.ctx, id)
+			require.NoError(t, err)
+			require.NotNil(t, host.MDNSName)
+			assert.Equal(t, mdnsNasName, *host.MDNSName, "the name stays on display")
 			if tc.final {
 				return
 			}
@@ -282,6 +324,9 @@ func TestEvidenceEligibility(t *testing.T) {
 			port, mdns = g.eligible(id)
 			assert.True(t, port, "a later observation of the port counts")
 			assert.True(t, mdns, "a later mDNS reply counts")
+			snmp, name = g.hostInputs(id)
+			assert.True(t, snmp, "a later SNMP answer counts")
+			assert.True(t, name, "a later mDNS name counts")
 		})
 	}
 }
@@ -313,6 +358,8 @@ func TestEvidenceEvaluationTime(t *testing.T) {
 		assert.Equal(t, tc.want, sig[id].MDNSModel != "", tc.name)
 		assert.Equal(t, tc.want, len(evidence[id].Certificates) > 0, tc.name)
 		assert.Equal(t, tc.want, len(evidence[id].Reads) > 0, tc.name)
+		assert.Equal(t, tc.want, evidence[id].SNMPSysDescr != "", tc.name)
+		assert.Equal(t, tc.want, slices.Contains(evidence[id].Hostnames, mdnsNasName), tc.name)
 	}
 	short := f.db.WithObservationMaxAge(time.Hour)
 	sig, err := NewHostRepository(short).DeviceTypeSignals(f.ctx, []uuid.UUID{id}, seen.Add(time.Hour))
@@ -349,7 +396,7 @@ func TestClassifierPortsHaveTheWindow(t *testing.T) {
 	assert.Equal(t, 1, f.count(`SELECT COUNT(*) FROM current_ports WHERE host_id = $1 AND state = 'open'`, id))
 }
 
-// Banners and certificates count at IPv6 addresses. Structured replies do not:
+// Banners, certificates, SNMP data and mDNS names count at IPv6 addresses. Structured replies do not:
 // their collectors and probe.Observation accept only IPv4.
 func TestEvidenceAddressFamilies(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
@@ -359,6 +406,9 @@ func TestEvidenceAddressFamilies(t *testing.T) {
 	port, mdns := f.eligible(id)
 	assert.True(t, port)
 	assert.False(t, mdns)
+	snmp, name := f.hostInputs(id)
+	assert.True(t, snmp)
+	assert.True(t, name)
 	f.listener(id, webPort, "closed", time.Now())
 	port, _ = f.eligible(id)
 	assert.False(t, port)

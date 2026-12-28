@@ -472,6 +472,9 @@ type Host struct {
 	// OpenPortKeys holds the port/protocol pairs that are open now (current_ports in
 	// migration 102), for what is inferred from them. Ports is the history.
 	OpenPortKeys []string `db:"-" json:"-"`
+	// CurrentMDNSName is the mDNS name that may identify the host now (see
+	// HostProducts.MDNSName). MDNSName is for display.
+	CurrentMDNSName string `db:"-" json:"-"`
 	// DeviceType is the kind of device (see internal/devicetype). NULL means
 	// the host has not been classified yet.
 	DeviceType *string `db:"device_type" json:"device_type,omitempty"`
@@ -930,6 +933,8 @@ type HostSNMPData struct {
 	Interfaces  JSONB     `db:"interfaces"   json:"interfaces,omitempty" swaggertype:"array,object"`
 	Community   *string   `db:"community"    json:"-"`
 	CollectedAt time.Time `db:"collected_at" json:"collected_at"`
+	// Read says when and from whom the data was read (see EvidenceRead).
+	Read EvidenceRead `db:"-" json:"-"`
 }
 
 // HostSNMPName is the sysName SNMP reported for a host.

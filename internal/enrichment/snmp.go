@@ -169,6 +169,11 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 		MaxOids:            gosnmp.MaxOids,
 	}
 
+	// Before connecting, so that a change of the address since is noticed.
+	read, err := e.repo.BeginRead(ctx)
+	if err != nil {
+		return fmt.Errorf("snmp enrichment: %w", err)
+	}
 	if err := g.Connect(); err != nil {
 		// Unreachable host is not an error we want to propagate.
 		e.logger.Debug("snmp: connect failed", "ip", target.IP, "err", err)
@@ -194,14 +199,14 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 		data.Interfaces = marshalInterfaces(ifaces)
 	}
 
-	data.HostID = target.HostID
+	data.HostID, data.Read = target.HostID, read
 
 	saved, err := e.repo.UpsertSNMPData(ctx, target.IP, data)
 	if err != nil {
 		return fmt.Errorf("snmp enrichment: upsert failed for %s: %w", target.IP, err)
 	}
 	if !saved {
-		e.logger.Info("snmp: answer dropped, the host moved or has a pending MAC conflict",
+		e.logger.Info("snmp: answer dropped, the address changed hands or has a pending MAC conflict",
 			"host_id", target.HostID, "ip", target.IP)
 		return nil
 	}

@@ -31,29 +31,33 @@ const maxBannerChars = 512
 const maxTitleChars = 200
 
 // deviceTypeHostQuery loads the scalar signals of each host. The current
-// device_type_source comes back too so callers can skip manual hosts.
-const deviceTypeHostQuery = `
+// device_type_source comes back too so callers can skip manual hosts. SNMP data and
+// the mDNS name count only while they are eligible, and a hostname that was taken from
+// one of them does not count by itself.
+var deviceTypeHostQuery = `
 	SELECT
-		h.id,
-		COALESCE(h.vendor, ''),
-		COALESCE(h.os_family, ''),
-		COALESCE(h.os_name, ''),
-		COALESCE(h.os_confidence, 0),
-		COALESCE(h.os_details->>'device_class', ''),
-		COALESCE(h.os_details->>'open_and_closed_tcp', ''),
-		COALESCE(h.os_source, ''),
-		COALESCE(h.device_type, ''),
-		COALESCE(h.device_type_source, ''),
-		COALESCE(h.hostname, ''),
-		COALESCE(h.mdns_name, ''),
-		COALESCE(h.custom_name, ''),
+		hosts.id,
+		COALESCE(hosts.vendor, ''),
+		COALESCE(hosts.os_family, ''),
+		COALESCE(hosts.os_name, ''),
+		COALESCE(hosts.os_confidence, 0),
+		COALESCE(hosts.os_details->>'device_class', ''),
+		COALESCE(hosts.os_details->>'open_and_closed_tcp', ''),
+		COALESCE(hosts.os_source, ''),
+		COALESCE(hosts.device_type, ''),
+		COALESCE(hosts.device_type_source, ''),
+		CASE WHEN hosts.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(hosts.hostname, '') END,
+		COALESCE(mdns.name, ''),
+		COALESCE(hosts.custom_name, ''),
 		COALESCE(sd.sys_descr, ''),
 		COALESCE(sd.sys_object_id, ''),
 		COALESCE(sd.sys_name, ''),
-		COALESCE(address_period(h.ip_address), 0)
-	FROM hosts h
-	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id
-	WHERE h.id = ANY($1::uuid[])`
+		COALESCE(address_period(hosts.ip_address), 0)
+	FROM hosts
+	LEFT JOIN host_snmp_data sd ON sd.host_id = hosts.id
+		AND ` + originAt("sd.origin", "'udp'", "161").eligible() + `
+	` + currentMDNSName + `
+	WHERE hosts.id = ANY($1::uuid[])`
 
 // deviceTypePortsQuery returns the ports that are open or closed now
 // (current_ports in migration 102) and were found so in the evidence window. The
@@ -107,7 +111,7 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 }
 
 // DeviceTypeSignals gathers the classifier inputs of any number of hosts in four
-// queries. Banners, titles and structured replies count only when they are
+// queries. What was read from a host counts only when it is
 // eligible at the given time (see evidenceAt.eligible). A host that does not
 // exist is left out.
 func (r *HostRepository) DeviceTypeSignals(
@@ -127,7 +131,7 @@ func (r *HostRepository) DeviceTypeSignals(
 
 func readDeviceTypeSignals(ctx context.Context, tx rowsQueryer, ids []uuid.UUID, window evidenceWindow,
 ) (map[uuid.UUID]*HostSignals, error) {
-	out, err := readHostSignals(ctx, tx, ids)
+	out, err := readHostSignals(ctx, tx, ids, window)
 	if err != nil {
 		return nil, err
 	}
@@ -161,8 +165,9 @@ func (s *HostSignals) addStructured(replies []structured.Reply) {
 }
 
 // readHostSignals reads the signals stored on the hosts themselves.
-func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID) (map[uuid.UUID]*HostSignals, error) {
-	rows, err := q.QueryContext(ctx, deviceTypeHostQuery, pq.Array(ids))
+func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+) (map[uuid.UUID]*HostSignals, error) {
+	rows, err := q.QueryContext(ctx, deviceTypeHostQuery, pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("load device type signals", err)
 	}

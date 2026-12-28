@@ -128,7 +128,7 @@ func TestHostHandler_RankOrderChangesOnlyTheName(t *testing.T) {
 	mdns, role, source, family := "USW-Flex.local", "switch", db.DeviceTypeSourceInferred, "Linux"
 	host.MDNSName, host.DeviceType, host.DeviceTypeSource, host.OSFamily = &mdns, &role, &source, &family
 	h.WithHostProducts(hostProductReadFunc(func([]uuid.UUID) (map[uuid.UUID]db.HostProducts, error) {
-		return map[uuid.UUID]db.HostProducts{host.ID: {Current: []productcatalog.Product{
+		return map[uuid.UUID]db.HostProducts{host.ID: {MDNSName: mdns, Current: []productcatalog.Product{
 			{ID: "gitlab", Name: "GitLab", Kind: productcatalog.Software, Vendor: "GitLab"},
 		}}}, nil
 	}), &ProductsHandler{Catalog: products.LoadEmbedded})

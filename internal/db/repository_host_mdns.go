@@ -17,9 +17,42 @@ type MDNSInfo struct {
 	// other. Model is empty then.
 	Conflict [2]string
 	// Snapshot is the ownership boundary before this batch of lookups, and
-	// ObservedAt when the lookup began. Without both the model is not evidence.
+	// ObservedAt when the lookup began. Without both neither the name nor the model
+	// is evidence.
 	Snapshot   string
 	ObservedAt time.Time
+}
+
+// mdnsNameSource is the source of the observations of a host's mDNS name. It is no
+// registered capability: a name is read by currentMDNSName, not matched by rules.
+const mdnsNameSource = "mdns.name"
+
+// currentMDNSName is a lateral join for a query of hosts with the arguments of
+// evidenceAt.eligible. mdns.name is the latest name the host gave at its address, and
+// NULL when it is not eligible. hosts.mdns_name is only for display.
+var currentMDNSName = `LEFT JOIN LATERAL (
+		SELECT latest.name FROM (
+			SELECT o.evidence->0->>'Value' AS name, o.address, o.observed_mac, o.observed_at, o.period
+			FROM identity_observations o
+			WHERE o.host_id = hosts.id AND o.address = hosts.ip_address AND o.state = 'collected'
+			  AND o.source = '` + mdnsNameSource + `' AND o.observed_at <= $3
+			ORDER BY o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC LIMIT 1
+		) latest
+		WHERE ` + evidenceAt{
+	address: "latest.address", mac: "latest.observed_mac", observed: "latest.observed_at",
+	period: "latest.period", transport: "''", port: "0",
+}.eligible() + `
+	) mdns ON true`
+
+// laterMDNSReply holds in UpdateMDNSInfo when a reply of the source that was read
+// after this one is stored for the same period of the address, or this one's time is
+// unknown and any is.
+func laterMDNSReply(source string) string {
+	return `EXISTS (SELECT 1 FROM held JOIN identity_observations o ON o.host_id = held.id
+			JOIN hosts h ON h.id = held.id
+			WHERE o.state = 'collected' AND o.source = '` + source + `' AND o.address = h.ip_address
+			  AND o.period = address_period(h.ip_address)
+			  AND (o.observed_at <= (held.origin).observed_at) IS NOT TRUE)`
 }
 
 // models returns the claims of the lookup about the host's model.
@@ -40,7 +73,9 @@ func (r *HostRepository) MDNSSnapshot(ctx context.Context) (string, error) {
 
 // UpdateMDNSInfo saves the answer of an mDNS lookup of ip. A partial one keeps
 // the fields observed before. Models that contradict each other are all stored as
-// evidence, which leaves the host without a model (see projectMDNS).
+// evidence, which leaves the host without a model (see projectMDNS). The name is
+// evidence of its own (see currentMDNSName). A lookup that is stored late does not
+// replace what a later one of the same period said.
 //
 // It returns false, and writes nothing, when the answer may not be the host's: it
 // left ip, another device was there since the lookup began, or a MAC conflict is pending.
@@ -57,23 +92,50 @@ func (r *HostRepository) UpdateMDNSInfo(
 	if err != nil {
 		return false, ErrInvalidIdentity
 	}
-	// One statement locks the owner, appends host-scoped evidence and updates
-	// the display cache atomically. No device MAC is proven by a TXT record.
-	result, err := r.db.ExecContext(ctx, withEvidence+`, observed AS (
+	name, err := json.Marshal([]capability.StoredFact{{Source: mdnsNameSource, Value: info.Name}})
+	if err != nil {
+		return false, ErrInvalidIdentity
+	}
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return false, sanitizeDBError("begin transaction", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	owner, origin, held, err := lockEvidenceOwner(ctx, tx, hostID, ip.String(),
+		EvidenceRead{Snapshot: info.Snapshot, ObservedAt: info.ObservedAt})
+	if err != nil || !held {
+		return false, err
+	}
+	// A statement of its own sees what a lookup stored while this one waited for the
+	// lock. It appends host-scoped evidence and updates the display cache. No device
+	// MAC is proven by a TXT record.
+	_, err = tx.ExecContext(ctx, `WITH held AS (SELECT $1::uuid AS id, $2::evidence_origin AS origin), observed AS (
 		INSERT INTO identity_observations
 			(host_id,address,observed_at,state,source,evidence,observed_mac,probe_state,period)
-		SELECT id,(origin).address,(origin).observed_at,'collected','`+mdnsDeviceSource+`',claim,(origin).mac,0,
+		SELECT id,(origin).address,(origin).observed_at,'collected',said.source,said.claim,(origin).mac,0,
 			(origin).period
-		FROM held CROSS JOIN jsonb_array_elements($9::jsonb) claim
-		WHERE family((origin).address) = 4
+		FROM held CROSS JOIN LATERAL (
+			SELECT '`+mdnsDeviceSource+`', claim FROM jsonb_array_elements($6::jsonb) claim
+			WHERE family((origin).address) = 4 -- replies are IPv4 only (probe.Observation)
+			UNION ALL SELECT '`+mdnsNameSource+`', $7::jsonb WHERE $3 <> ''
+		) said(source, claim)
+		WHERE (origin).observed_at IS NOT NULL
 	)
 	UPDATE hosts SET
-		mdns_name = COALESCE(NULLIF($6, ''), mdns_name),
-		mdns_model = CASE WHEN jsonb_array_length($9::jsonb) > 1 THEN NULL
-			ELSE COALESCE(NULLIF($7, ''), mdns_model) END,
-		mdns_osxvers = COALESCE(NULLIF($8, ''), mdns_osxvers)
-		WHERE id = (SELECT id FROM held)`,
-		evidenceArgs(hostID, ip.String(), EvidenceRead{Snapshot: info.Snapshot, ObservedAt: info.ObservedAt},
-			time.Now(), info.Name, info.Model, info.OSXVersion, string(facts))...)
-	return anyRows(result, err, "set mDNS info")
+		mdns_name = CASE WHEN `+laterMDNSReply(mdnsNameSource)+` THEN mdns_name
+			ELSE COALESCE(NULLIF($3, ''), mdns_name) END,
+		mdns_model = CASE WHEN `+laterMDNSReply(mdnsDeviceSource)+` THEN mdns_model
+			WHEN jsonb_array_length($6::jsonb) > 1 THEN NULL
+			ELSE COALESCE(NULLIF($4, ''), mdns_model) END,
+		mdns_osxvers = CASE WHEN `+laterMDNSReply(mdnsDeviceSource)+` THEN mdns_osxvers
+			ELSE COALESCE(NULLIF($5, ''), mdns_osxvers) END
+		WHERE id = $1`,
+		owner, origin, info.Name, info.Model, info.OSXVersion, string(facts), string(name))
+	if err != nil {
+		return false, sanitizeDBError("set mDNS info", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, sanitizeDBError("commit transaction", err)
+	}
+	return true, nil
 }

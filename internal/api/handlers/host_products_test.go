@@ -233,7 +233,8 @@ provenance: Synthetic
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Custom"}, choices(preview.Catalog()))
 	in := services.IdentityInputs{PTRRecords: []services.PTRObservation{{Name: "USW-Flex-2"}}}
-	assert.Empty(t, (&hostProductPage{}).detectHardware(preview.Catalog(), nil, &in, services.DeviceHints{}))
+	assert.Empty(t, (&hostProductPage{}).detectHardware(
+		preview.Catalog(), &db.HostProducts{}, &in, services.DeviceHints{}))
 }
 
 func TestStructuredSuggestionSummary(t *testing.T) {

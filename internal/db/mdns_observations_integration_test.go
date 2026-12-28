@@ -53,7 +53,8 @@ func TestMDNSModelObservation(t *testing.T) {
 	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days' WHERE host_id=$1`, id)
 	write(MDNSInfo{Name: "renamed.local"}, true)
 	require.Empty(t, read())
-	assert.Equal(t, 1, f.count(countCollectedSQL, id))
+	const models = `SELECT count(*) FROM identity_observations WHERE host_id=$1 AND source='mdns.device'`
+	assert.Equal(t, 1, f.count(models, id))
 
 	write(MDNSInfo{Model: "iPhone15,4"}, true)
 	require.Len(t, read(), 1)
@@ -64,7 +65,7 @@ func TestMDNSModelObservation(t *testing.T) {
 	f.exec(`UPDATE hosts SET ip_address=$2 WHERE id=$1`, id, ip)
 	write(MDNSInfo{Model: "AppleTV6,2"}, false)
 	assert.Empty(t, read())
-	assert.Equal(t, 3, f.count(countCollectedSQL, id))
+	assert.Equal(t, 3, f.count(models, id))
 }
 
 func TestMDNSServiceImport(t *testing.T) {

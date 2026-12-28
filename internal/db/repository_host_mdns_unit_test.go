@@ -1,8 +1,7 @@
 package db
 
 import (
-	"context"
-	"fmt"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -13,36 +12,70 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// ownerRow is what evidence_owner returns for a read of host.
+func ownerRow(host uuid.UUID, origin any) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{"owner", "origin"}).AddRow(host, origin)
+}
+
 func TestHostRepository_UpdateMDNSInfo(t *testing.T) {
-	db, mock := newMockDB(t)
-	id, ip := uuid.New(), IPAddr{IP: net.ParseIP("192.0.2.7")}
-	ctx, repo := context.Background(), NewHostRepository(db)
-	const update = `UPDATE hosts SET mdns_name = COALESCE.*` +
-		`mdns_model = CASE.*mdns_osxvers = COALESCE.*` +
-		`WHERE id = \(SELECT id FROM held\)`
-	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", "1:1:", nil, time.UnixMilli(1000).UTC(),
-		"mac.local", "Mac14,2", "23", sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	saved, err := repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Name: "mac.local", Model: "Mac14,2", OSXVersion: "23",
-		Snapshot: "1:1:", ObservedAt: time.UnixMilli(1000)})
-	require.NoError(t, err)
-	assert.True(t, saved)
-
-	mock.ExpectExec(update).WithArgs(id, "192.0.2.7", nil, nil, nil, "", "iPad13,4", "",
-		`[[{"Source":"mdns.device.model","ParserRef":"mdns.device.v1","Value":"iPad13,4"}]]`).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	saved, err = repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Model: "iPad13,4"})
-	require.NoError(t, err)
-	assert.False(t, saved, "the host no longer holds the address")
-
-	for _, failure := range []func(*sqlmock.ExpectedExec){
-		func(e *sqlmock.ExpectedExec) { e.WillReturnError(fmt.Errorf("write failed")) },
-		func(e *sqlmock.ExpectedExec) { e.WillReturnResult(sqlmock.NewErrorResult(fmt.Errorf("no count"))) },
+	const (
+		lock   = `SELECT owner, origin FROM evidence_owner`
+		update = `UPDATE hosts SET mdns_name = CASE.*mdns_model = CASE.*mdns_osxvers = CASE.*WHERE id = \$1`
+		origin = `(192.0.2.7,,"1970-01-01 00:00:01+00",3)`
+	)
+	id, ip, lost := uuid.New(), IPAddr{IP: net.ParseIP("192.0.2.7")}, errors.New("connection lost")
+	full := MDNSInfo{Name: "mac.local", Model: "Mac14,2", OSXVersion: "23",
+		Snapshot: "1:1:", ObservedAt: time.UnixMilli(1000)}
+	for _, tc := range []struct {
+		name  string
+		info  MDNSInfo
+		mock  func(sqlmock.Sqlmock)
+		saved bool
+		err   error
+	}{
+		{name: "saved", info: full, saved: true, mock: func(m sqlmock.Sqlmock) {
+			m.ExpectBegin()
+			m.ExpectQuery(lock).WithArgs(id, "192.0.2.7", "1:1:", nil, time.UnixMilli(1000).UTC()).
+				WillReturnRows(ownerRow(id, origin))
+			m.ExpectExec(update).WithArgs(id, origin, "mac.local", "Mac14,2", "23",
+				`[[{"Source":"mdns.device.model","ParserRef":"mdns.device.v1","Value":"Mac14,2"}]]`,
+				`[{"Source":"mdns.name","ParserRef":"","Value":"mac.local"}]`).WillReturnResult(sqlmock.NewResult(0, 1))
+			m.ExpectCommit()
+		}},
+		{name: "not the holder of the address", info: MDNSInfo{Model: "iPad13,4"}, mock: func(m sqlmock.Sqlmock) {
+			m.ExpectBegin()
+			m.ExpectQuery(lock).WithArgs(id, "192.0.2.7", nil, nil, nil).
+				WillReturnRows(sqlmock.NewRows([]string{"owner", "origin"}))
+			m.ExpectRollback()
+		}},
+		{name: "begin fails", info: full, err: lost, mock: func(m sqlmock.Sqlmock) {
+			m.ExpectBegin().WillReturnError(lost)
+		}},
+		{name: "lock fails", info: full, err: lost, mock: func(m sqlmock.Sqlmock) {
+			m.ExpectBegin()
+			m.ExpectQuery(lock).WillReturnError(lost)
+			m.ExpectRollback()
+		}},
+		{name: "write fails", info: full, err: lost, mock: func(m sqlmock.Sqlmock) {
+			m.ExpectBegin()
+			m.ExpectQuery(lock).WillReturnRows(ownerRow(id, nil))
+			m.ExpectExec(update).WillReturnError(lost)
+			m.ExpectRollback()
+		}},
+		{name: "commit fails", info: full, err: lost, mock: func(m sqlmock.Sqlmock) {
+			m.ExpectBegin()
+			m.ExpectQuery(lock).WillReturnRows(ownerRow(id, nil))
+			m.ExpectExec(update).WillReturnResult(sqlmock.NewResult(0, 1))
+			m.ExpectCommit().WillReturnError(lost)
+		}},
 	} {
-		failure(mock.ExpectExec(update))
-		saved, err = repo.UpdateMDNSInfo(ctx, id, ip, MDNSInfo{Model: "iPad13,4"})
-		require.Error(t, err)
-		assert.False(t, saved)
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			tc.mock(mock)
+			saved, err := NewHostRepository(db).UpdateMDNSInfo(t.Context(), id, ip, tc.info)
+			assert.Equal(t, tc.saved, saved)
+			assert.Equal(t, tc.err != nil, err != nil, "error %v", err)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
 	}
-	require.NoError(t, mock.ExpectationsWereMet())
 }

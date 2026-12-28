@@ -34,8 +34,12 @@ type EvidenceRead struct {
 
 // BeginRead marks the start of a read of any port. Take it before connecting.
 func (r *BannerRepository) BeginRead(ctx context.Context) (EvidenceRead, error) {
+	return r.db.beginRead(ctx)
+}
+
+func (db *DB) beginRead(ctx context.Context) (EvidenceRead, error) {
 	var read EvidenceRead
-	if err := r.db.QueryRowContext(ctx, "SELECT pg_current_snapshot()::text").Scan(&read.Snapshot); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT pg_current_snapshot()::text").Scan(&read.Snapshot); err != nil {
 		return EvidenceRead{}, sanitizeDBError("begin evidence read", err)
 	}
 	read.ObservedAt = time.Now()

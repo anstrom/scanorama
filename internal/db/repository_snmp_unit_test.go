@@ -52,8 +52,9 @@ func TestSNMPRepository_UpsertSNMPData_OK(t *testing.T) {
 
 func TestSNMPRepository_UpsertSNMPData_HostLeftTheAddress(t *testing.T) {
 	mockDB, mock := newMockDB(t)
-	mock.ExpectExec(`WITH held AS \(SELECT enrichment_host\(\$1, \$12\) AS id\) INSERT INTO host_snmp_data`).
+	mock.ExpectExec(`FROM evidence_owner.+ INSERT INTO host_snmp_data`).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`FROM evidence_owner`).WillReturnRows(sqlmock.NewRows([]string{"owner", "origin"}))
 
 	saved, err := NewSNMPRepository(mockDB).UpsertSNMPData(
 		context.Background(), "192.0.2.7", &HostSNMPData{HostID: uuid.New()})
@@ -92,12 +93,13 @@ func TestSNMPRepository_UpsertSNMPData_DBError(t *testing.T) {
 }
 
 func TestSNMPRepository_UpsertSNMPData_NilInterfaces(t *testing.T) {
-	// Nil Interfaces reach PostgreSQL as NULL, which keeps the stored ones.
+	// Nil Interfaces reach PostgreSQL as NULL, which keeps those of the same device.
 	mockDB, mock := newMockDB(t)
 	hostID := uuid.New()
 
-	mock.ExpectExec(`interfaces\s+= COALESCE\(\$8::jsonb, host_snmp_data\.interfaces\)`).
-		WithArgs(hostID, nil, nil, nil, nil, nil, nil, nil, nil, sqlmock.AnyArg(), nil, "192.0.2.7").
+	mock.ExpectExec(`interfaces\s+= CASE WHEN \$12::jsonb IS NULL.+THEN host_snmp_data\.interfaces`).
+		WithArgs(hostID, "192.0.2.7", nil, nil, nil,
+			nil, nil, nil, nil, nil, nil, nil, nil, sqlmock.AnyArg(), nil).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	d := &HostSNMPData{

@@ -57,7 +57,7 @@ func assertDropLogged(t *testing.T, logs string, id uuid.UUID, dropped bool) {
 	if dropped {
 		want = 1
 	}
-	assert.Equal(t, want, strings.Count(logs, "moved or has a pending MAC conflict"), logs)
+	assert.Equal(t, want, strings.Count(logs, "has a pending MAC conflict"), logs)
 	if dropped {
 		assert.Contains(t, logs, "host_id="+id.String())
 	}

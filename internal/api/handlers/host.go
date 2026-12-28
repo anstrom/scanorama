@@ -1698,12 +1698,14 @@ func populateHardwareFields(r *HostResponse, host *db.Host) {
 		Vendor: r.Vendor, MAC: r.MACAddress, Hostname: r.Hostname, VIP: host.IsVIP, Vacated: host.IPVacated,
 		OpenPorts: host.OpenPortKeys,
 		OSFamily:  r.OSFamily, OSManual: r.OSSource != "", SharedMAC: host.SharedMAC,
+		MDNSName: host.CurrentMDNSName,
 	}
 	if host.MDNSModel != nil {
 		signals.MDNSModel = *host.MDNSModel
 	}
-	if host.MDNSName != nil {
-		signals.MDNSName = *host.MDNSName
+	if from := host.HostnameSource; from != nil &&
+		(*from == string(services.SourceMDNS) || *from == string(services.SourceSNMP)) {
+		signals.Hostname = "" // on display only: the answer it was taken from may no longer count
 	}
 	r.PlatformHints = devicetype.PlatformHints(signals, host.PlatformCertificates)
 	if host.HardwareOverride != nil {

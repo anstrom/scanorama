@@ -27,6 +27,7 @@ type HostProducts struct {
 	// resolves to it. Names of other stored certificates may name the host, but
 	// do not identify its product.
 	CertDNSNames []string `json:"-"`
+	MDNSName     string   `json:"-"` // The eligible one (see evidenceAt.eligible).
 	Declined     bool     // The operator answered none or unknown.
 	ConfirmedID  string
 	Model        string
@@ -94,7 +95,37 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 	if err := readCertificateEvidence(ctx, tx, ids, window, out); err != nil {
 		return nil, fmt.Errorf("read certificate evidence: %w", err)
 	}
+	if err := readMDNSNames(ctx, tx, ids, window, out); err != nil {
+		return nil, err
+	}
 	return out, tx.Commit()
+}
+
+var currentMDNSNamesSQL = `SELECT hosts.id, mdns.name FROM hosts ` + currentMDNSName + `
+	WHERE hosts.id = ANY($1::uuid[]) AND mdns.name IS NOT NULL`
+
+func readMDNSNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+	out map[uuid.UUID]HostProducts,
+) error {
+	rows, err := q.QueryContext(ctx, currentMDNSNamesSQL, pq.Array(ids), window.since, window.until)
+	if err != nil {
+		return sanitizeDBError("read mDNS names", err)
+	}
+	defer closeRows(rows)
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return fmt.Errorf("scan mDNS name: %w", err)
+		}
+		item := out[id]
+		item.MDNSName = name
+		out[id] = item
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate mDNS names: %w", err)
+	}
+	return nil
 }
 
 // readHostHistories starts with rows positioned on the first history row.

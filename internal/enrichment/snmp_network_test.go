@@ -8,6 +8,7 @@ package enrichment
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"testing"
 
@@ -26,6 +27,11 @@ func newNetworkMockDB(t *testing.T) (*db.DB, sqlmock.Sqlmock) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = rawDB.Close() })
 	return &db.DB{DB: sqlx.NewDb(rawDB, "sqlmock")}, mock
+}
+
+// expectSNMPRead expects the start of a read, which comes before the connection.
+func expectSNMPRead(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`SELECT pg_current_snapshot`).WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
 }
 
 // TestNewSNMPEnricher verifies the constructor returns a non-nil enricher
@@ -49,6 +55,7 @@ func TestEnrichHost_UnreachableHost(t *testing.T) {
 	repo := db.NewSNMPRepository(mockDB)
 	enricher := NewSNMPEnricher(repo, slog.Default())
 
+	expectSNMPRead(mock)
 	target := SNMPTarget{
 		HostID:    uuid.New(),
 		IP:        "127.0.0.1", // loopback — port 161 UDP not open in test env
@@ -60,7 +67,7 @@ func TestEnrichHost_UnreachableHost(t *testing.T) {
 	err := enricher.EnrichHost(context.Background(), target)
 	require.NoError(t, err, "unreachable SNMP target should return nil, not an error")
 
-	// No repository calls expected (no successful data to store).
+	// Nothing is stored.
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -72,6 +79,7 @@ func TestEnrichHost_DefaultCommunity(t *testing.T) {
 	repo := db.NewSNMPRepository(mockDB)
 	enricher := NewSNMPEnricher(repo, slog.Default())
 
+	expectSNMPRead(mock)
 	target := SNMPTarget{
 		HostID:    uuid.New(),
 		IP:        "127.0.0.1",
@@ -80,5 +88,15 @@ func TestEnrichHost_DefaultCommunity(t *testing.T) {
 
 	err := enricher.EnrichHost(context.Background(), target)
 	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// Without the start of the read its owner cannot be checked, so the host is not probed.
+func TestEnrichHost_BeginReadFails(t *testing.T) {
+	mockDB, mock := newNetworkMockDB(t)
+	mock.ExpectQuery(`SELECT pg_current_snapshot`).WillReturnError(sql.ErrConnDone)
+	err := NewSNMPEnricher(db.NewSNMPRepository(mockDB), slog.Default()).
+		EnrichHost(context.Background(), SNMPTarget{HostID: uuid.New(), IP: "127.0.0.1"})
+	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

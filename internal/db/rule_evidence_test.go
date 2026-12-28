@@ -68,7 +68,7 @@ func TestNamedEvidence(t *testing.T) {
 		"begin": func(m sqlmock.Sqlmock) { m.ExpectBegin().WillReturnError(sql.ErrConnDone) },
 		"evidence": func(m sqlmock.Sqlmock) {
 			m.ExpectBegin()
-			m.ExpectQuery(`FROM hosts h`).WillReturnError(sql.ErrConnDone)
+			m.ExpectQuery(`FROM hosts`).WillReturnError(sql.ErrConnDone)
 			m.ExpectRollback()
 		},
 		"names": func(m sqlmock.Sqlmock) {

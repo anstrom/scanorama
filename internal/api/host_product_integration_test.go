@@ -169,8 +169,8 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 			hostname: speaker, hostnameSource: "ptr", want: devialetSummaries(inferredPhantomModel, "ptr"),
 		},
 		{
-			name: "mDNS hostname", ip: "192.0.2.33",
-			hostname: speaker, hostnameSource: "mdns", want: devialetSummaries(inferredPhantomModel, "mdns"),
+			// Nothing says when and at which address the name was read.
+			name: "mDNS hostname", ip: "192.0.2.33", hostname: speaker, hostnameSource: "mdns",
 		},
 		{name: "manual hostname", ip: "192.0.2.34", hostname: speaker, hostnameSource: "manual"},
 		{name: "DNS record other than PTR", ip: "192.0.2.35", dnsType: "CNAME", dnsName: speaker},
@@ -235,11 +235,10 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 	for i, tc := range cases {
 		hosts[i] = a.addHost(t, tc.ip)
 		a.exec(t, `UPDATE hosts
-			SET mdns_name = NULLIF($2, ''), hostname = NULLIF($3, ''), hostname_source = NULLIF($4, ''),
-			    device_type = NULLIF($5, '')
-			WHERE id = $1`, hosts[i], tc.mdns, tc.hostname, tc.hostnameSource, tc.deviceType)
-		if tc.mdnsModel != "" {
-			a.observeMDNSInfo(t, hosts[i], tc.ip, db.MDNSInfo{Model: tc.mdnsModel})
+			SET hostname = NULLIF($2, ''), hostname_source = NULLIF($3, ''), device_type = NULLIF($4, '')
+			WHERE id = $1`, hosts[i], tc.hostname, tc.hostnameSource, tc.deviceType)
+		if tc.mdns != "" || tc.mdnsModel != "" {
+			a.observeMDNSInfo(t, hosts[i], tc.ip, db.MDNSInfo{Name: tc.mdns, Model: tc.mdnsModel})
 		}
 		if tc.dnsType != "" {
 			a.exec(t, `INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, $2, $3)`,
@@ -288,7 +287,7 @@ func TestHostProductInferredModelRespectsOperatorAnswer(t *testing.T) {
 	}
 	rename := func(name string) {
 		t.Helper()
-		a.exec(t, `UPDATE hosts SET mdns_name = $2 WHERE id = $1`, host, name)
+		a.observeMDNSInfo(t, host, "192.0.2.38", db.MDNSInfo{Name: name})
 	}
 
 	brand := saveAnswer(t, map[string]string{
