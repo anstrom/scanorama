@@ -65,12 +65,16 @@ Each run first checks order, pages, counts and rows, then writes
 ## Comparing the final build (#2167)
 
 The baseline is the production code of
-`dcb4240e0607741540c463e8aef4e49ea0e5fec4` with these test files:
+`dcb4240e0607741540c463e8aef4e49ea0e5fec4` with the test files of the commit
+before the last one of pull request 2181, `FETCH_HEAD~1`. The last commit
+makes the writer store the origin of evidence, which the schema has since
+migration 102 and the baseline does not have. The final build starts from the
+files at `FETCH_HEAD`.
 
 ```bash
 git fetch origin pull/2181/head
 git worktree add --detach ../inventory-baseline dcb4240e0607741540c463e8aef4e49ea0e5fec4
-git -C ../inventory-baseline checkout FETCH_HEAD -- test/inventory
+git -C ../inventory-baseline checkout FETCH_HEAD~1 -- test/inventory
 ```
 
 Required adaptations for the final build:
@@ -148,7 +152,9 @@ product.
 
 Only `writer_test.go` knows the schema. For a new one, rewrite `store` and
 `expectedRows` so that the database holds the same facts. Leave
-`logical_test.go` alone: the digest test fails if the data changes.
+`logical_test.go` alone: the digest test fails if the data changes. Evidence
+counts for 30 days, so the writer dates it back from the run, by 22 days at
+most.
 
 | Logical fact | Where this schema keeps it |
 |---|---|
@@ -158,6 +164,7 @@ Only `writer_test.go` knows the schema. For a new one, rewrite `store` and
 | port results, earlier and latest, and banners | `scan_jobs`, `port_scans`, `port_banners` |
 | scan job grouping (`hostsPerJob`, `rescanEarlier`) | `scan_jobs`, `port_scans.job_id` |
 | mDNS advertisements | `identity_observations` |
+| where and when evidence was read | `origin` of `port_scans`, `port_banners`, `certificates`; `identity_observations.period`; `certificates.dns_checked_at`; `address_periods` and `address_ports` from triggers |
 | recognized software and OS | `identity_observations` from triggers, `identity_runs` |
 | confirmed device, declined answer | `hosts.product_confirmation_*` |
 | rejected product | `identity_reviews.decisions` |

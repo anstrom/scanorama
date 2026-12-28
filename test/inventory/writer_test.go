@@ -60,6 +60,13 @@ func optional(s string) any {
 	return s
 }
 
+// origin is where and when a value was read, the evidence_origin of migration
+// 102: without it nothing counts. A host stored once is in the first period of
+// its address, 0.
+func origin(h *Host, at time.Time) string {
+	return fmt.Sprintf("(%s,%s,%q,0)", h.IP, h.MAC, at.Format(time.RFC3339Nano))
+}
+
 // store writes the logical inventory into an empty database.
 func store(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host) {
 	t.Helper()
@@ -130,7 +137,7 @@ func storeNames(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 	snmp := table("host_snmp_data", "host_id", "sys_name", "collected_at")
 	records := table("dns_zone_records", "zone_id", "fqdn", "record_type", "value", "resolved_ip", "host_id")
 	certs := table("certificates", "host_id", "port", "subject_cn", "sans", "issuer", "dns_names",
-		"not_after", "scanned_at")
+		"not_after", "scanned_at", "origin", "dns_checked_at")
 	for _, h := range hosts {
 		for _, name := range h.PTR {
 			ptr.add(h.ID, "PTR", name)
@@ -148,12 +155,13 @@ func storeNames(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 			records.add(zone, h.ZoneC, "CNAME", h.ZoneA, h.IP, h.ID)
 		}
 		for _, cert := range h.Certs {
-			names := cert.DNSNames
+			read := now.Add(-time.Hour)
+			names, checked := cert.DNSNames, any(read)
 			if names == nil {
-				names = []string{}
+				names, checked = []string{}, nil
 			}
 			certs.add(h.ID, cert.Port, cert.Subject, pq.Array(cert.SANs), cert.Issuer, pq.Array(names),
-				now.Add(90*day), now.Add(-time.Hour))
+				now.Add(90*day), read, origin(h, read), checked)
 		}
 	}
 	for _, c := range []*copier{ptr, snmp, records, certs} {
@@ -174,12 +182,12 @@ func storePorts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 	}}
 	columns := []string{
 		"job_id", "host_id", "port", "protocol", "state", "service_name", "service_product", "service_version",
-		"scanned_at",
+		"scanned_at", "origin",
 	}
 	earlier := &copier{t: t, ctx: ctx, table: "port_scans", columns: columns}
 	latest := &copier{t: t, ctx: ctx, table: "port_scans", columns: columns}
 	banners := &copier{t: t, ctx: ctx, table: "port_banners", columns: []string{
-		"host_id", "port", "protocol", "service", "scanned_at",
+		"host_id", "port", "protocol", "service", "scanned_at", "origin",
 	}}
 	type round struct {
 		batch, daysAgo int
@@ -200,13 +208,13 @@ func storePorts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 			if p.Before != "" {
 				then := at.Add(-rescanEarlier)
 				id := job(round{h.Index / hostsPerJob, h.ScanDaysAgo, true}, then)
-				earlier.add(id, h.ID, p.Number, "tcp", p.Before, nil, nil, nil, then)
+				earlier.add(id, h.ID, p.Number, "tcp", p.Before, nil, nil, nil, then, origin(h, then))
 			}
 			id := job(round{h.Index / hostsPerJob, h.ScanDaysAgo, false}, at)
 			latest.add(id, h.ID, p.Number, "tcp", p.State, optional(p.ProductID), optional(p.Product),
-				optional(p.Version), at)
+				optional(p.Version), at, origin(h, at))
 			if p.Banner != "" {
-				banners.add(h.ID, p.Number, "tcp", p.Banner, at)
+				banners.add(h.ID, p.Number, "tcp", p.Banner, at, origin(h, at))
 			}
 		}
 	}
@@ -225,7 +233,7 @@ func storeServices(t *testing.T, ctx context.Context, database *db.DB, hosts []*
 	}
 	c := &copier{t: t, ctx: ctx, table: "identity_observations", columns: []string{
 		"host_id", "address", "observed_at", "state", "source", "virtual_host", "evidence", "observed_mac",
-		"probe_state",
+		"probe_state", "period",
 	}}
 	for _, h := range hosts {
 		for _, s := range h.Services {
@@ -237,7 +245,7 @@ func storeServices(t *testing.T, ctx context.Context, database *db.DB, hosts []*
 			evidence, err := json.Marshal(facts)
 			require.NoError(t, err)
 			c.add(h.ID, h.IP, now.Add(-time.Hour), "collected", "mdns.service", s.Type+":"+port,
-				string(evidence), h.MAC, 0)
+				string(evidence), h.MAC, 0, 0)
 		}
 	}
 	c.flush(database)
@@ -306,6 +314,7 @@ func storeRejections(t *testing.T, ctx context.Context, database *db.DB, hosts [
 var storedTables = []string{
 	"hosts", "scan_jobs", "port_scans", "port_banners", "identity_observations", "identity_runs",
 	"identity_reviews", "certificates", "host_dns_records", "host_snmp_data", "dns_zone_records",
+	"address_periods", "address_ports",
 }
 
 func tableRows(t *testing.T, ctx context.Context, database *db.DB) map[string]int {
@@ -332,7 +341,7 @@ func expectedRows(hosts []*Host) map[string]int {
 		earlier        bool
 	}
 	jobs := map[job]bool{}
-	rows["hosts"] = len(hosts)
+	rows["hosts"], rows["address_periods"] = len(hosts), len(hosts)
 	for _, h := range hosts {
 		recognized := min(len(h.OSName), 1)
 		for _, p := range h.Ports {
@@ -345,6 +354,7 @@ func expectedRows(hosts []*Host) map[string]int {
 			rows["port_banners"] += min(len(p.Banner), 1)
 			recognized += min(len(p.Product), 1)
 		}
+		rows["address_ports"] += len(h.Ports)
 		rows["identity_runs"] += recognized
 		rows["identity_observations"] += recognized + len(h.Services)
 		rows["identity_reviews"] += min(len(rejectedProduct(h)), 1)
