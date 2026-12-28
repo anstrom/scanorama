@@ -1,0 +1,442 @@
+package identity
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/lifecycle"
+	"github.com/anstrom/scanorama/internal/productcatalog"
+)
+
+const (
+	testAddress = "192.0.2.10"
+	testPeriod  = 3
+	testNginx   = "nginx"
+	testGitLab  = "gitlab"
+	testIPhone6 = "apple-iphone-6"
+	testUbuntu  = "ubuntu"
+)
+
+var resolvedAt = time.Date(2026, 1, 20, 12, 0, 0, 0, time.UTC)
+
+// testResolver uses the bundled catalog and records what it assesses.
+func testResolver(t *testing.T) (r *Resolver, assessed *[]lifecycle.Input) {
+	t.Helper()
+	catalog, err := DefaultCatalog()
+	require.NoError(t, err)
+	assessed = new([]lifecycle.Input)
+	return &Resolver{Products: catalog.ProductInfo, Assess: func(in lifecycle.Input) lifecycle.Result {
+		*assessed = append(*assessed, in)
+		schedule := lifecycle.Bundled()
+		return lifecycle.Evaluate(schedule, in, schedule.FetchedAt, 0)
+	}}, assessed
+}
+
+func testInput(reports ...Report) *ResolverInput {
+	return &ResolverInput{Host: HostFacts{Address: testAddress, Period: testPeriod}, Reports: reports}
+}
+
+func hardwareReport(product, source string, strength Strength) Report {
+	return Report{
+		ID: product, Kind: productcatalog.Hardware, Endpoint: Endpoint{Address: testAddress}, Period: testPeriod,
+		Target: Target{ProductID: product}, Source: source, Strength: strength, ObservedAt: resolvedAt.Add(-time.Hour),
+	}
+}
+
+func softwareReport(product, source string, release Release) Report {
+	return Report{
+		ID: product, Kind: productcatalog.Software, Period: testPeriod, Target: Target{ProductID: product},
+		Endpoint: Endpoint{Address: testAddress, Transport: "tcp", Port: 443}, Release: release,
+		Source: source, Strength: StrengthObserved, ObservedAt: resolvedAt.Add(-time.Hour),
+	}
+}
+
+func selection(id, product string, age time.Duration) OperatorDecision {
+	return OperatorDecision{
+		ID: id, Action: ActionSelect, Kind: productcatalog.Hardware, Scope: HostScope(),
+		Target: Target{ProductID: product}, DecidedAt: resolvedAt.Add(-age),
+	}
+}
+
+// Only an accepted product of the catalog reaches lifecycle.
+func TestOnlyAcceptedCatalogProductsAreAssessed(t *testing.T) {
+	private := func(id string) (ProductInfo, bool) {
+		return ProductInfo{Kind: productcatalog.Hardware, Name: id, Private: true}, true
+	}
+	label := selection("d1", "", time.Hour)
+	label.Target = Target{Label: "iPhone 6"}
+	rejection := selection("d2", testIPhone6, time.Hour)
+	rejection.Action = ActionReject
+	tests := []struct {
+		name      string
+		decisions []OperatorDecision
+		strength  Strength // of a report about the iPhone 6
+		products  ProductLookup
+		want      SupportState
+		assessed  int
+	}{
+		{"accepted choice", []OperatorDecision{selection("d1", testIPhone6, time.Hour)}, "", nil, SupportEnded, 1},
+		{"accepted observation", nil, StrengthObserved, nil, SupportEnded, 1},
+		{"hint", nil, StrengthHint, nil, SupportNotAssessed, 0},
+		{"private match", nil, StrengthPrivate, nil, SupportNotAssessed, 0},
+		{"label with the name of a product", []OperatorDecision{label}, "", nil, SupportNotAssessed, 0},
+		{"rejected observation", []OperatorDecision{rejection}, StrengthObserved, nil, SupportNotAssessed, 0},
+		{"disputed choice", []OperatorDecision{selection("d1", testIPhone6, time.Hour), rejection}, "", nil,
+			SupportNotAssessed, 0},
+		{"stale choice", []OperatorDecision{selection("d1", testIPhone6, defaultMaxAge)}, "", nil,
+			SupportNeedsReview, 0},
+		{"private product", []OperatorDecision{selection("d1", testIPhone6, time.Hour)}, "", private,
+			SupportNotAssessed, 0},
+		{"product that left the catalog", []OperatorDecision{selection("d1", "retired-phone", time.Hour)}, "", nil,
+			SupportNotAssessed, 0},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			r, assessed := testResolver(t)
+			if test.products != nil {
+				r.Products = test.products
+			}
+			in := testInput()
+			if test.strength != "" {
+				in.Reports = []Report{hardwareReport(testIPhone6, "source", test.strength)}
+			}
+			in.Decisions = test.decisions
+			got := r.Resolve(in, resolvedAt).Identity.Hardware
+			assert.Equal(t, test.want, got.Support)
+			assert.Len(t, *assessed, test.assessed)
+			if got.State == AnswerAccepted {
+				require.NotNil(t, got.Label)
+				assert.NotEmpty(t, *got.Label)
+			}
+		})
+	}
+}
+
+// A distribution maintains its own GitLab package, so the schedule of the vendor
+// says nothing about it.
+func TestPackagerIsPartOfTheAssessment(t *testing.T) {
+	release := Release{Version: "17.8.2"}
+	vendor := softwareReport(testGitLab, "import-a", release)
+	other := softwareReport(testGitLab, "import-b", release) // sorts before the distribution
+	packaged := softwareReport(testGitLab, "import-c", release)
+	packaged.PackageSource = "distribution"
+	other.PackageSource = testGitLab
+	for _, test := range []struct {
+		name    string
+		reports []Report
+		want    SupportState
+	}{
+		{"vendor", []Report{vendor}, SupportEnded},
+		{"distribution", []Report{packaged}, SupportUnknown},
+		{"sources disagree", []Report{other, packaged}, SupportUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, _ := testResolver(t)
+			got := r.Resolve(testInput(test.reports...), resolvedAt).Identity.Software
+			require.Len(t, got, 1)
+			assert.Equal(t, test.want, got[0].Support)
+		})
+	}
+}
+
+// Sources that differ about a release leave the detail empty. That is not the same
+// as a release without it, which support can have ended for.
+func TestAmbiguousReleaseIsNotAssessed(t *testing.T) {
+	const ended = "17.8.2"
+	choice := selection("d1", testGitLab, 2*time.Hour)
+	choice.Kind = productcatalog.Software
+	choice.Scope = EndpointScope(softwareReport("", "", Release{}).Endpoint)
+	versionChoice := choice
+	versionChoice.Release.Version = ended
+	custom := func(build string) Release { return Release{Version: ended, Build: build} }
+	edition := func(name string) Release { return Release{Version: ended, Edition: name} }
+	stated, open := []OperatorDecision{versionChoice}, []OperatorDecision{choice}
+	for name, test := range map[string]struct {
+		a, b      Release
+		decisions []OperatorDecision
+		want      SupportState
+	}{
+		"equal reports":        {custom(""), custom(""), nil, SupportEnded},
+		"builds":               {custom("a"), custom("b"), nil, SupportUnknown},
+		"one build":            {custom(""), custom("b"), nil, SupportUnknown},
+		"editions":             {edition("ce"), edition("extended"), nil, SupportUnknown},
+		"versions":             {custom(""), Release{Version: "17.8.1"}, nil, SupportUnknown},
+		"equal for a choice":   {custom(""), custom(""), open, SupportEnded},
+		"builds of a choice":   {custom("a"), custom("b"), open, SupportUnknown},
+		"builds of a version":  {custom("a"), custom("b"), stated, SupportUnknown},
+		"editions of a choice": {edition("ce"), edition("ee"), stated, SupportUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := testResolver(t)
+			in := testInput(softwareReport(testGitLab, "a", test.a), softwareReport(testGitLab, "b", test.b))
+			in.Decisions = test.decisions
+			got := r.Resolve(in, resolvedAt).Identity.Software
+			require.Len(t, got, 1)
+			assert.Equal(t, test.want, got[0].Support)
+			assert.Equal(t, AnswerAccepted, got[0].State)
+			if test.a.Build != test.b.Build && test.a.Build != "" {
+				assert.Nil(t, got[0].Build)
+			}
+			if test.a.Edition != test.b.Edition {
+				assert.Nil(t, got[0].Edition)
+			}
+		})
+	}
+}
+
+// A local product takes the place of the hints for a bundled one. What the device
+// reports about itself is no hint.
+func TestOverriddenProductHasNoHints(t *testing.T) {
+	r, _ := testResolver(t)
+	bundled := r.Products
+	r.Products = func(id string) (ProductInfo, bool) {
+		p, ok := bundled(id)
+		p.Overridden = id == testIPhone6
+		return p, ok
+	}
+	for strength, want := range map[Strength]AnswerState{
+		StrengthHint: AnswerUnidentified, StrengthVendor: AnswerUnidentified,
+		StrengthPrivate: AnswerSuggested, StrengthObserved: AnswerAccepted,
+	} {
+		in := testInput(hardwareReport(testIPhone6, "source", strength))
+		assert.Equal(t, want, r.Resolve(in, resolvedAt).Identity.Hardware.State, strength)
+	}
+}
+
+// What a source said before does not come back when its newest report says nothing.
+func TestOnlyTheNewestReportOfASourceCounts(t *testing.T) {
+	r, _ := testResolver(t)
+	bundled := r.Products
+	r.Products = func(id string) (ProductInfo, bool) {
+		p, ok := bundled(id)
+		p.Overridden = id == testIPhone6
+		return p, ok
+	}
+	for name, newest := range map[string]Report{
+		"overridden hint": hardwareReport(testIPhone6, "source", StrengthHint),
+		"unmapped vendor": hardwareReport("", "source", StrengthVendor),
+	} {
+		earlier := hardwareReport("apple-iphone-13", "source", newest.Strength)
+		earlier.ObservedAt = resolvedAt.Add(-2 * time.Hour)
+		got := r.Resolve(testInput(earlier, newest), resolvedAt).Identity.Hardware
+		assert.Equal(t, AnswerUnidentified, got.State, name)
+		got = r.Resolve(testInput(earlier), resolvedAt).Identity.Hardware
+		assert.Equal(t, AnswerSuggested, got.State, name)
+	}
+}
+
+func osReport(product, family, source string, age time.Duration) Report {
+	r := hardwareReport(product, source, StrengthObserved)
+	r.Kind, r.Release.Family, r.ObservedAt = productcatalog.OS, family, resolvedAt.Add(-age)
+	return r
+}
+
+// A report can name just the family of an OS. That agrees with an OS of the family
+// and is nothing to suggest.
+func TestOSReportWithoutAName(t *testing.T) {
+	pin := selection("d1", testUbuntu, time.Hour)
+	pin.Kind, pin.Release.Family = productcatalog.OS, "Linux"
+	ubuntu := osReport(testUbuntu, "Linux", "a", 2*time.Hour)
+	linux, windows := osReport("", "Linux", "b", time.Hour), osReport("", "Windows", "c", time.Hour)
+	hint := linux
+	hint.Strength = StrengthHint
+	for name, test := range map[string]struct {
+		decisions   []OperatorDecision
+		reports     []Report
+		state       AnswerState
+		product     string
+		family      string
+		suggestions SuggestionState
+	}{
+		"alone":            {nil, []Report{linux}, AnswerAccepted, "", "Linux", SuggestionsEmpty},
+		"with a name":      {nil, []Report{linux, ubuntu}, AnswerAccepted, testUbuntu, "Linux", SuggestionsEmpty},
+		"against a name":   {nil, []Report{windows, ubuntu}, AnswerUnidentified, "", "", SuggestionsConflicting},
+		"against a family": {nil, []Report{windows, linux}, AnswerUnidentified, "", "", SuggestionsConflicting},
+		"beside a pin": {[]OperatorDecision{pin}, []Report{linux}, AnswerAccepted, testUbuntu, "Linux",
+			SuggestionsEmpty},
+		"against a pin": {[]OperatorDecision{pin}, []Report{windows}, AnswerAccepted, testUbuntu, "Linux",
+			SuggestionsEmpty},
+		"hint": {nil, []Report{hint}, AnswerUnidentified, "", "", SuggestionsEmpty},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := testResolver(t)
+			in := testInput(test.reports...)
+			in.Decisions = test.decisions
+			got := r.Resolve(in, resolvedAt).Identity.OS
+			assert.Equal(t, test.state, got.State)
+			assert.Equal(t, nullable(test.product), got.ProductID)
+			assert.Equal(t, nullable(test.family), got.Family)
+			assert.Equal(t, test.suggestions, got.SuggestionState)
+			assert.Empty(t, got.Suggestions)
+		})
+	}
+}
+
+// A pin of just a family has no product that a report could name.
+func TestFamilyPinIsRenewedByItsFamily(t *testing.T) {
+	pin := selection("d1", "", 40*24*time.Hour)
+	pin.Kind, pin.Release.Family = productcatalog.OS, "Linux"
+	for family, want := range map[string]AnswerEvidence{
+		"Linux":   {State: EvidenceFresh, ObservedAt: resolvedAt.Add(-time.Hour), Source: "scan"},
+		"Windows": {State: EvidenceStale, ObservedAt: pin.DecidedAt, Source: string(SourceOperator)},
+	} {
+		r, _ := testResolver(t)
+		in := testInput(osReport("", family, "scan", time.Hour))
+		in.Decisions = []OperatorDecision{pin}
+		got := r.Resolve(in, resolvedAt).Identity.OS
+		assert.Equal(t, "Linux", *got.Family)
+		assert.Equal(t, want, *got.Evidence, family)
+	}
+}
+
+// Decisions of the store have one form already. The resolver doesn't rely on it.
+func TestDecisionScopesHaveOneForm(t *testing.T) {
+	report := softwareReport(testNginx, "source", Release{})
+	report.VirtualHost = "app.test"
+	rejection := selection("d1", testNginx, time.Hour)
+	rejection.Action, rejection.Kind = ActionReject, productcatalog.Software
+	rejection.Scope = Scope{ScopeEndpoint, Endpoint{"::ffff:" + testAddress, "TCP", 443, "App.Test."}}
+	r, _ := testResolver(t)
+	in := testInput(report)
+	in.Decisions = []OperatorDecision{rejection}
+	got := r.Resolve(in, resolvedAt)
+	assert.Equal(t, DecisionLive, got.States["d1"])
+	require.Len(t, got.Identity.Software, 1)
+	assert.Equal(t, AnswerUnidentified, got.Identity.Software[0].State)
+	assert.Len(t, got.Identity.Software[0].Rejected, 1)
+	assert.Equal(t, "TCP", in.Decisions[0].Scope.Transport, "the input is left alone")
+}
+
+// A report of no known strength is a mistake of the caller and proves nothing.
+func TestUnknownStrengthIsIgnored(t *testing.T) {
+	for _, strength := range []Strength{"", "Observed"} {
+		r, assessed := testResolver(t)
+		in := testInput(hardwareReport(testIPhone6, "source", strength))
+		assert.Equal(t, AnswerUnidentified, r.Resolve(in, resolvedAt).Identity.Hardware.State)
+		in.Decisions = []OperatorDecision{selection("d1", testIPhone6, 40*24*time.Hour)}
+		assert.Equal(t, SupportNeedsReview, r.Resolve(in, resolvedAt).Identity.Hardware.Support)
+		assert.Empty(t, *assessed)
+		// Nor does it replace what the source reported before or open a port.
+		earlier := softwareReport(testNginx, "source", Release{})
+		earlier.ObservedAt = earlier.ObservedAt.Add(-time.Hour)
+		later := softwareReport(testNginx, "source", Release{})
+		later.Strength = strength
+		assert.Len(t, r.Resolve(testInput(earlier, later), resolvedAt).Identity.Software, 1)
+	}
+}
+
+func TestObservationAtTheTimeOfTheDecision(t *testing.T) {
+	choice := selection("d1", testNginx, time.Hour)
+	choice.Kind, choice.Release.Version = productcatalog.Software, "1.40"
+	report := softwareReport(testNginx, "source", Release{Version: "1.41"})
+	choice.Scope = EndpointScope(report.Endpoint)
+	for after, want := range map[time.Duration]SupportState{
+		-time.Microsecond: SupportUnknown, 0: SupportUnknown, time.Microsecond: SupportNeedsReview,
+	} {
+		report.ObservedAt = choice.DecidedAt.Add(after)
+		r, _ := testResolver(t)
+		in := testInput(report)
+		in.Decisions = []OperatorDecision{choice}
+		assert.Equal(t, want, r.Resolve(in, resolvedAt).Identity.Software[0].Support, after)
+	}
+}
+
+func TestFamilyOfAnAcceptedModelIsNoSuggestion(t *testing.T) {
+	family := hardwareReport("apple-iphone", "family", StrengthHint)
+	choice := testInput(family)
+	choice.Decisions = []OperatorDecision{selection("d1", testIPhone6, time.Hour)}
+	for name, in := range map[string]*ResolverInput{
+		"chosen": choice, "observed": testInput(family, hardwareReport(testIPhone6, "model", StrengthObserved)),
+	} {
+		r, _ := testResolver(t)
+		got := r.Resolve(in, resolvedAt).Identity.Hardware
+		assert.Equal(t, testIPhone6, *got.ProductID, name)
+		assert.Equal(t, SuggestionsEmpty, got.SuggestionState, name)
+		assert.Empty(t, got.Suggestions, name)
+	}
+}
+
+func TestLaterPortStatesDoNotCount(t *testing.T) {
+	r, _ := testResolver(t)
+	report := softwareReport(testNginx, "source", Release{})
+	in := testInput(report)
+	in.Ports = []PortState{{Endpoint: report.Endpoint, Period: testPeriod, ClosedAt: resolvedAt.Add(time.Hour)}}
+	assert.Len(t, r.Resolve(in, resolvedAt).Identity.Software, 1)
+	assert.Empty(t, r.Resolve(in, resolvedAt.Add(time.Hour)).Identity.Software)
+}
+
+func TestReportsThatDoNotCount(t *testing.T) {
+	base := hardwareReport(testIPhone6, "source", StrengthObserved)
+	for name, change := range map[string]func(*Report, *HostFacts){
+		"later than the cutoff":   func(r *Report, _ *HostFacts) { r.ObservedAt = resolvedAt.Add(time.Microsecond) },
+		"expired":                 func(r *Report, _ *HostFacts) { r.ObservedAt = resolvedAt.Add(-defaultMaxAge) },
+		"earlier period":          func(r *Report, _ *HostFacts) { r.Period-- },
+		"another address":         func(r *Report, _ *HostFacts) { r.Address = "192.0.2.11" },
+		"host without an address": func(r *Report, h *HostFacts) { h.Address, r.Address = "", "" },
+		"software without endpoint": func(r *Report, _ *HostFacts) {
+			r.Kind, r.Target.ProductID = productcatalog.Software, testNginx
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := testResolver(t)
+			in := testInput(base)
+			change(&in.Reports[0], &in.Host)
+			got := r.Resolve(in, resolvedAt).Identity
+			assert.Equal(t, AnswerUnidentified, got.Hardware.State)
+			assert.Empty(t, got.Software)
+		})
+	}
+	r, _ := testResolver(t)
+	assert.Equal(t, AnswerAccepted, r.Resolve(testInput(base), resolvedAt).Identity.Hardware.State)
+	r.Window = time.Hour
+	assert.Equal(t, AnswerUnidentified, r.Resolve(testInput(base), resolvedAt).Identity.Hardware.State)
+}
+
+// One report can name several products. None of them is newer than the others.
+func TestOneReportWithTwoProducts(t *testing.T) {
+	a := hardwareReport(testIPhone6, "import", StrengthObserved)
+	b := hardwareReport("apple-iphone-13", "import", StrengthObserved)
+	a.ID, b.ID = "same", "same"
+	r, _ := testResolver(t)
+	got := r.Resolve(testInput(a, b), resolvedAt).Identity.Hardware
+	assert.Equal(t, SuggestionsConflicting, got.SuggestionState)
+	b.Target.ProductID = "apple-iphone"
+	got = r.Resolve(testInput(a, b), resolvedAt).Identity.Hardware
+	assert.Equal(t, AnswerAccepted, got.State)
+	assert.Equal(t, testIPhone6, *got.ProductID)
+}
+
+// The pin that is left out of a detection still ends the rejection it replaced.
+func TestDetectedOSIgnoresPinsButNotWhatTheyReplaced(t *testing.T) {
+	os := func(id string, action DecisionAction, supersedes ...string) OperatorDecision {
+		return OperatorDecision{ID: id, Action: action, Kind: productcatalog.OS, Scope: HostScope(),
+			Target: Target{ProductID: testUbuntu}, DecidedAt: resolvedAt.Add(-time.Hour), Supersedes: supersedes}
+	}
+	report := hardwareReport(testUbuntu, "host-os", StrengthObserved)
+	report.Kind, report.Release = productcatalog.OS, Release{Family: "Linux", Version: "24.04"}
+	r, _ := testResolver(t)
+	in := testInput(report)
+
+	in.Decisions = []OperatorDecision{os("d1", ActionReject)}
+	assert.Equal(t, AnswerUnidentified, r.DetectedOS(in, resolvedAt).State)
+
+	in.Decisions = append(in.Decisions, os("d2", ActionSelect, "d1"))
+	got := r.DetectedOS(in, resolvedAt)
+	assert.Equal(t, AnswerAccepted, got.State)
+	assert.Equal(t, SourceObserved, *got.Source)
+	assert.Equal(t, "24.04", *got.Version)
+	assert.Empty(t, got.DecisionIDs)
+}
+
+func TestProductInfoIsBundled(t *testing.T) {
+	catalog, err := DefaultCatalog()
+	require.NoError(t, err)
+	got, ok := catalog.ProductInfo(testIPhone6)
+	assert.True(t, ok)
+	assert.Equal(t, ProductInfo{Kind: productcatalog.Hardware, Name: "iPhone 6", Parent: "apple-iphone"}, got)
+	_, ok = catalog.ProductInfo("no-such-product")
+	assert.False(t, ok)
+}
