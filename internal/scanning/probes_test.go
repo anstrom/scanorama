@@ -1,6 +1,7 @@
 package scanning
 
 import (
+	"context"
 	"net"
 	"net/netip"
 	"testing"
@@ -109,4 +110,40 @@ func TestValidateProbeNetworks(t *testing.T) {
 	validateProbeNetworks(hosts, []*db.Network{{ID: id, CIDR: db.NetworkAddr{IPNet: *cidr}}})
 	assert.Equal(t, id, hosts[0].NetworkID)
 	assert.Equal(t, uuid.Nil, hosts[1].NetworkID)
+}
+
+func TestLocalPluginRunner(t *testing.T) {
+	database := &db.DB{}
+	engine := &probe.Engine{}
+	var got *probe.Engine
+	runner := WithProbes(engine, func(_ context.Context, cfg *ScanConfig, _ *db.DB) (*ScanResult, error) {
+		got = cfg.Probes
+		return nil, nil
+	})
+	cfg := &ScanConfig{}
+	for _, source := range []string{db.ScanSourceScheduled, db.ScanSourceAPI, ""} {
+		cfg.Source = source
+		_, err := runner(t.Context(), cfg, database)
+		require.NoError(t, err)
+		require.Same(t, engine, got)
+		require.Nil(t, cfg.Probes)
+	}
+	_, err := runner(t.Context(), cfg, nil)
+	require.NoError(t, err)
+	require.Nil(t, got)
+	remote, network := db.ScanSourceRemote, uuid.New()
+	cfg = ConfigFromScan(&db.Scan{Source: &remote, NetworkID: &network}, "")
+	require.Equal(t, &network, cfg.NetworkID)
+	cfg.Probes = engine
+	_, err = runner(t.Context(), cfg, database)
+	require.NoError(t, err)
+	require.Nil(t, got)
+}
+
+func TestProbeCandidatesRequireLiveCoveredHost(t *testing.T) {
+	hosts := []Host{{Status: db.HostStatusUp, Ports: []Port{{Protocol: "udp", Number: 5678, State: portStateOpen}}}}
+	assert.False(t, hasProbeCandidates(hosts, []uint16{1234}))
+	assert.True(t, hasProbeCandidates(hosts, []uint16{5678}))
+	hosts[0].Status = db.HostStatusDown
+	assert.False(t, hasProbeCandidates(hosts, []uint16{5678}))
 }

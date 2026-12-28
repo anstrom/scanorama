@@ -103,8 +103,10 @@ old models so operators can identify them even after support ends.
 ## Collecting device evidence after a local scan
 
 The [probe engine](../internal/enrichment/probe/engine.go) runs compiled Go
-plugins. It ships with **no production plugins enabled**. The existing
-collectors still run independently. A catalog edit cannot start a probe.
+plugins. The [registry](../internal/enrichment/plugins/registry.go) enables
+[Ubiquiti discovery](../internal/enrichment/plugins/ubiquiti/plugin.go) for
+eligible local scans. Existing collectors still run independently. A catalog
+edit cannot start a probe.
 
 ### Register a plugin
 
@@ -120,12 +122,12 @@ collectors still run independently. A catalog edit cannot start a probe.
    read-only target value. Keep them concurrency safe and honor cancellation.
    The optional `Eligible` predicate can only narrow the eligible targets.
    Callbacks must perform no I/O. They run inside the binary without a sandbox.
-3. Construct one engine with `probe.New(limits, writer, plugins...)` at
-   application startup and share it through `scanning.ScanConfig.Probes`
-   across local scans. Registration order determines priority when the
-   attempt budget runs out. Invalid or duplicate registrations fail startup.
-   Use `db.NewIdentityRepository(database)` as the writer. Production registration
-   comes with the first plugin in [#2136](https://github.com/anstrom/scanorama/issues/2136).
+3. Add the descriptor to `plugins.New`. The server shares one engine and
+   inventory writer across queued, scheduled and Smart Scan jobs through
+   `scanning.WithProbes`. Invalid or duplicate registrations fail startup.
+   Registration order sets priority. Revisit the attempt budget when adding
+   another plugin. The defaults allow eight concurrent hosts and one attempt
+   per host, with one second for the exchange and two seconds for the host.
 4. Exercise the decoder with saved synthetic replies and malformed input.
    See [the two-plugin loopback tests](../internal/enrichment/probe/engine_test.go)
    for a fake writer, timeouts, concurrent scans and failure isolation.

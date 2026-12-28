@@ -1071,7 +1071,9 @@ func storeResults(
 	}
 	// Hosts whose results were stored are followed up even after a partial failure.
 	followConfig := *config
-	if config.Probes.Enabled() && config.Source != db.ScanSourceRemote && config.NetworkID == nil {
+	if config.Source == db.ScanSourceRemote || !hasProbeCandidates(observations, pluginPorts) {
+		followConfig.Probes = nil
+	} else if config.NetworkID == nil {
 		// Ad hoc jobs infer their network while storing the job. Use the
 		// saved scope instead of inferring it again during enrichment.
 		job, lookupErr := jobRepo.GetByID(ctx, jobID)

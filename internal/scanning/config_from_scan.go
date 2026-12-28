@@ -35,6 +35,10 @@ func ConfigFromScan(scan *db.Scan, fallbackScanType string) *ScanConfig {
 		ScanType:      scanType,
 		OSDetection:   osDetection,
 		ScanID:        &scanID,
+		NetworkID:     scan.NetworkID,
+	}
+	if scan.Source != nil {
+		cfg.Source = *scan.Source
 	}
 	applyRunOptions(cfg, scan.RunOptions)
 
