@@ -91,3 +91,26 @@ func TestParentChain(t *testing.T) {
 	_, err := Load(files)
 	require.ErrorContains(t, err, "parent cycle")
 }
+
+func TestAmbiguousAliases(t *testing.T) {
+	mini := strings.NewReplacer("speaker", "mini", "Speaker", "Mini").Replace(example)
+	system := strings.NewReplacer("hardware", "os", "speaker", "system").Replace(example)
+	for _, alias := range []string{"speaker", " SPEAKER ", " Mini ", "MINI-1", "system"} {
+		_, err := Load(fstest.MapFS{
+			"hardware/speaker.yaml": {Data: []byte(example + "aliases: [Mini-1]")},
+			"hardware/mini.yaml": {Data: []byte(mini +
+				"aliases: ['" + alias + "']")},
+			"os/system.yaml": {Data: []byte(system)},
+		})
+		require.ErrorContains(t, err, "alias", alias)
+	}
+}
+
+func TestHardwareParentVendor(t *testing.T) {
+	other := strings.NewReplacer("speaker", "mini", "Northstar", "Other").Replace(example)
+	_, err := Load(fstest.MapFS{
+		"hardware/speaker.yaml": {Data: []byte(example)},
+		"hardware/mini.yaml":    {Data: []byte(other + "relations: {parent: speaker}")},
+	})
+	require.ErrorContains(t, err, "vendor")
+}

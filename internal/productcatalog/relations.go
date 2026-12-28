@@ -10,12 +10,19 @@ type Relations struct {
 }
 
 func checkReferences(products []Product, kinds map[string]Kind) error {
+	vendors := make(map[string]string)
+	for i := range products {
+		vendors[products[i].ID] = products[i].Vendor
+	}
 	parents := make(map[string]string)
 	for i := range products {
 		p := &products[i]
 		if parent := p.Relations.Parent; parent != "" {
 			if kinds[parent] != p.Kind {
 				return fmt.Errorf("%s: relations.parent %q must name an existing %s product", p.Path(), parent, p.Kind)
+			}
+			if p.Kind == Hardware && p.Vendor != vendors[parent] {
+				return fmt.Errorf("%s: hardware parent %q has a different vendor", p.Path(), parent)
 			}
 			parents[p.ID] = parent
 		}
@@ -30,6 +37,10 @@ func checkReferences(products []Product, kinds map[string]Kind) error {
 			}
 		}
 	}
+	return checkParentCycles(products, parents)
+}
+
+func checkParentCycles(products []Product, parents map[string]string) error {
 	// Only parents form a hierarchy. A device can ship with an OS that
 	// in turn runs on the same device.
 	done := make(map[string]bool)
