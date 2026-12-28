@@ -46,7 +46,7 @@ affects() {
 # The same areas as the path filters of the "Detect Changes" job in main.yml.
 backend='\.go$|^go\.(mod|sum)$|^(internal|test|config)/|^deploy/|^\.golangci\.yml$|^Makefile$'
 backend+='|^frontend/src/test/fixtures/activity-messages\.json$'
-frontend='^frontend/'
+frontend='^frontend/|^test/fixtures/identity/'
 docs='\.go$|^(tools/)?go\.(mod|sum)$|^docs/|^frontend/(package|package-lock)\.json$|^frontend/src/api/types\.ts$|^Makefile$'
 # A change to the checks themselves runs all of them.
 gate='^\.githooks/|^\.github/workflows/main\.yml$'

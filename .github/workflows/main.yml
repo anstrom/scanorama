@@ -87,6 +87,8 @@ jobs:
               - 'internal/products/testdata/contributions/**'
             frontend:
               - 'frontend/**'
+              # Contract fixtures shared by the API, web and CLI tests.
+              - 'test/fixtures/identity/**'
               - '.github/workflows/**'
             # What a release is built from, apart from the code.
             release:

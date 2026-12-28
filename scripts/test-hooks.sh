@@ -85,6 +85,9 @@ check "test data change" "backend" "$(pre_push "$(commit internal/x/testdata/a.j
 check "deploy script change" "backend" "$(pre_push "$(commit deploy/a.sh)")"
 check "fixture shared with a Go test" "backend,frontend" \
     "$(pre_push "$(commit frontend/src/test/fixtures/activity-messages.json)")"
+check "identity contract fixture" "backend,frontend" \
+    "$(pre_push "$(commit test/fixtures/identity/a.json)")"
+check "other fixture stays backend only" "backend" "$(pre_push "$(commit test/fixtures/a.json)")"
 check "non-ASCII name" "backend,docs" "$(pre_push "$(commit internal/é.go)")"
 check "README change" "" "$(pre_push "$(commit README.md)")"
 check "hook change runs everything" "backend,docs,frontend" "$(pre_push "$(commit .githooks/x)")"
