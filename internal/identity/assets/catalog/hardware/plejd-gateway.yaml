@@ -1,0 +1,10 @@
+kind: hardware
+id: plejd-gateway
+name: Plejd Gateway
+vendor: Plejd
+source:
+  provider: plejd
+  revision: https://www.plejd.com/en-is/products/gwy-01
+model: GWY-01
+aliases:
+- GWY-01

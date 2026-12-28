@@ -1,0 +1,7 @@
+kind: os
+id: android
+name: Android
+vendor: Android Open Source Project
+source:
+  provider: android
+  revision: https://source.android.com/docs/core/architecture

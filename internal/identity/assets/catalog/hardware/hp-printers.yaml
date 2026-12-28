@@ -2,6 +2,7 @@ kind: hardware
 id: hp-printers
 name: HP Printers
 vendor: HP
+aliases: [LaserJet, OfficeJet, DeskJet, PageWide]
 description: >-
   A printer certificate may state the model in its subject. An HPI network
   name alone does not establish the model. DNS verification of a certificate

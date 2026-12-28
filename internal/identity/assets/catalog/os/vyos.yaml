@@ -1,0 +1,7 @@
+kind: os
+id: vyos
+name: VyOS
+vendor: VyOS
+source:
+  provider: vyos
+  revision: https://vyos.io/

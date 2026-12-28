@@ -1,4 +1,4 @@
-# Documentation references only. Keys are stable IDs in internal/products.
+# Documentation references only. Keys identify the reviewed role hints in productcatalog/testdata/disposition.csv.
 # Each keyword covers all uses in vendor, text and title rows.
 # Shared lookup keys can refer to multiple records. Hostnames and models are synthetic pattern examples.
 3cx:

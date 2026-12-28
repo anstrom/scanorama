@@ -1,0 +1,8 @@
+kind: software
+id: lyrion
+name: Lyrion Music Server
+vendor: Lyrion
+aliases: [Lyrion]
+source:
+  provider: lyrion
+  revision: https://lyrion.org/

@@ -1,0 +1,8 @@
+kind: hardware
+id: google-chromecast
+name: Google Chromecast
+vendor: Google
+aliases: [Google Cast]
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

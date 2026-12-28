@@ -1,0 +1,8 @@
+kind: os
+id: xenserver
+name: XenServer
+vendor: XenServer
+aliases: [Citrix Hypervisor]
+source:
+  provider: xenserver
+  revision: https://www.xenserver.com/

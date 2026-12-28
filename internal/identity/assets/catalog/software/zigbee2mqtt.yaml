@@ -1,0 +1,7 @@
+kind: software
+id: zigbee2mqtt
+name: Zigbee2MQTT
+vendor: Zigbee2MQTT
+source:
+  provider: zigbee2mqtt
+  revision: https://www.zigbee2mqtt.io/

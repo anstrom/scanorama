@@ -176,13 +176,20 @@ func TestCatalogProductsDetached(t *testing.T) {
 func TestBundledRecognitionCoverage(t *testing.T) {
 	c, err := DefaultCatalog()
 	require.NoError(t, err)
+	manual := manualPorts(t)
 	products := c.Products()
 	for i := range products {
 		p := &products[i]
-		if p.Kind == productcatalog.Hardware && !slices.ContainsFunc(c.rules, func(rule recognitionRule) bool {
+		// Manual-only entries need no recognizer. Metadata alone must
+		// never turn role evidence into an accepted identity.
+		if manual[p.ID] {
+			checkManualPort(t, c, p)
+			continue
+		}
+		if !slices.ContainsFunc(c.rules, func(rule recognitionRule) bool {
 			return slices.ContainsFunc(rule.Outputs, func(o recognitionOutput) bool { return o.Product == p.ID })
 		}) {
-			// Name hints must never create confirmed claims from structured hardware reports.
+			require.Equal(t, productcatalog.Hardware, p.Kind, p.ID)
 			hints, err := DefaultDeviceRecognition()
 			require.NoError(t, err)
 			require.Contains(t, slices.Collect(maps.Values(hints.targets)), p.ID)

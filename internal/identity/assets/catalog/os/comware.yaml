@@ -1,0 +1,7 @@
+kind: os
+id: comware
+name: Comware
+vendor: H3C
+source:
+  provider: comware
+  revision: https://www.h3c.com/en/Products_and_Solutions/InterConnect/Operating_System/Comware_V9/

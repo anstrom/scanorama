@@ -1,0 +1,7 @@
+kind: os
+id: tasmota
+name: Tasmota
+vendor: Tasmota
+source:
+  provider: tasmota
+  revision: https://tasmota.github.io/docs/

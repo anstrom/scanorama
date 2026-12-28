@@ -1,0 +1,7 @@
+kind: software
+id: asterisk
+name: Asterisk
+vendor: Asterisk
+source:
+  provider: asterisk
+  revision: https://www.asterisk.org/

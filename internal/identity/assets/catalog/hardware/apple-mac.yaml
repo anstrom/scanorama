@@ -1,0 +1,8 @@
+kind: hardware
+id: apple-mac
+name: Apple Mac
+vendor: Apple
+aliases: [MacBook, iMac, Mac mini, Mac Pro, Mac Studio]
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

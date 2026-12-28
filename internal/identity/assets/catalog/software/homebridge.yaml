@@ -1,0 +1,7 @@
+kind: software
+id: homebridge
+name: Homebridge
+vendor: Homebridge
+source:
+  provider: homebridge
+  revision: https://github.com/homebridge/homebridge

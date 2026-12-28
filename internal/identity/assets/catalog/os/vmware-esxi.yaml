@@ -1,0 +1,7 @@
+kind: os
+id: vmware-esxi
+name: VMware ESXi
+vendor: VMware
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

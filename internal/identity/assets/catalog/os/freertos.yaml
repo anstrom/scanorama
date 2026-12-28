@@ -1,0 +1,7 @@
+kind: os
+id: freertos
+name: FreeRTOS
+vendor: FreeRTOS
+source:
+  provider: freertos
+  revision: https://www.freertos.org/

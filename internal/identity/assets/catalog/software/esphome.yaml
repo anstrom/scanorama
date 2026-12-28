@@ -1,0 +1,7 @@
+kind: software
+id: esphome
+name: ESPHome
+vendor: ESPHome
+source:
+  provider: esphome
+  revision: https://esphome.io/

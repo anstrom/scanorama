@@ -1,0 +1,7 @@
+kind: software
+id: openhab
+name: openHAB
+vendor: openHAB
+source:
+  provider: openhab
+  revision: https://www.openhab.org/

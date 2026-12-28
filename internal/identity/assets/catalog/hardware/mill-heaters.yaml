@@ -1,0 +1,9 @@
+kind: hardware
+id: mill-heaters
+name: Mill heaters
+vendor: Mill
+description: The local API may need to be enabled in the app before the status endpoint
+  answers.
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

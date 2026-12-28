@@ -1,0 +1,7 @@
+kind: software
+id: kodi
+name: Kodi
+vendor: Kodi Foundation
+source:
+  provider: kodi
+  revision: https://kodi.tv/about/

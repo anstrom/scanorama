@@ -1,0 +1,8 @@
+kind: software
+id: home-assistant
+name: Home Assistant
+vendor: Home Assistant
+aliases: [HomeAssistant, HASS]
+source:
+  provider: home-assistant
+  revision: https://www.home-assistant.io/

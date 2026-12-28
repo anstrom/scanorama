@@ -1,0 +1,7 @@
+kind: software
+id: toshiba-topaccess
+name: Toshiba TopAccess
+vendor: Toshiba
+source:
+  provider: scanorama
+  revision: dcb4240e0607741540c463e8aef4e49ea0e5fec4

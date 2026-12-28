@@ -1,0 +1,7 @@
+kind: software
+id: broadcom-fastpath
+name: Broadcom FASTPATH
+vendor: Broadcom
+source:
+  provider: broadcom-fastpath
+  revision: https://www.broadcom.com/products/ethernet-connectivity/software/fastpath

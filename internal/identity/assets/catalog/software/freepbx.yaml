@@ -1,0 +1,7 @@
+kind: software
+id: freepbx
+name: FreePBX
+vendor: Sangoma
+source:
+  provider: freepbx
+  revision: https://www.freepbx.org/
