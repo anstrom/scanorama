@@ -95,7 +95,7 @@ func loadImpact(ctx context.Context, req services.ContributionRequest, patch *pr
 		return services.ContributionSummary{}, nil, err
 	}
 	defer func() { _ = database.Close() }()
-	service := services.NewContributionService(db.NewHostRepository(database), db.NewBannerRepository(database))
+	service := services.NewContributionService(db.NewHostRepository(database))
 	preview, err := service.Preview(ctx, req, patch)
 	if err != nil {
 		return services.ContributionSummary{}, nil, err

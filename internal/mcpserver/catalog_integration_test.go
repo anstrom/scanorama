@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -27,23 +28,23 @@ func (catalogInventory) ListHostIDs(context.Context, *db.HostFilters, int) ([]uu
 	return []uuid.UUID{uuid.MustParse(testHostID)}, nil
 }
 
-func (catalogInventory) ListCertificates(context.Context, uuid.UUID) ([]*db.Certificate, error) {
-	return nil, nil
-}
-
-func (catalogInventory) ListPortBanners(context.Context, uuid.UUID) ([]*db.PortBanner, error) {
-	return nil, nil
-}
-
-func (catalogInventory) LoadDeviceTypeSignals(context.Context, uuid.UUID) (devicetype.Signals, string, error) {
-	return devicetype.Signals{Hostnames: []string{"studio-player-one"}}, "manual", nil
+func (catalogInventory) HostEvidence(
+	_ context.Context, ids []uuid.UUID, _ time.Time,
+) (map[uuid.UUID]*db.HostEvidence, error) {
+	out := make(map[uuid.UUID]*db.HostEvidence, len(ids))
+	for _, id := range ids {
+		out[id] = &db.HostEvidence{HostSignals: db.HostSignals{
+			Signals: devicetype.Signals{Hostnames: []string{"studio-player-one"}}, Source: "manual",
+		}}
+	}
+	return out, nil
 }
 
 func catalogAPI(t *testing.T, dir string, allowWrites bool) http.Handler {
 	t.Helper()
 	store, err := products.OpenStore(dir, "")
 	require.NoError(t, err)
-	svc := services.NewPrivateCatalogService(store, catalogInventory{}, catalogInventory{})
+	svc := services.NewPrivateCatalogService(store, catalogInventory{})
 	get := func() (handlers.PrivateCatalogServicer, error) { return svc, nil }
 	h := handlers.NewPrivateCatalogHandler(get, true, allowWrites)
 	a := auth.NewAuthenticator(true, []string{testKey}, nil)

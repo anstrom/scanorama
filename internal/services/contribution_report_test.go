@@ -17,7 +17,7 @@ import (
 
 func TestContributionReportExport(t *testing.T) {
 	hosts, req := contributionFixture(t)
-	report, err := NewContributionService(hosts, hosts).Report(t.Context(), req)
+	report, err := NewContributionService(hosts).Report(t.Context(), req)
 	require.NoError(t, err)
 	require.Equal(t, products.ContributionNew, report.Decision)
 	require.True(t, report.Impact.Validated)
@@ -67,7 +67,7 @@ func TestContributionReportExport(t *testing.T) {
 
 func TestContributionReportNoExport(t *testing.T) {
 	hosts, req := contributionFixture(t)
-	service := NewContributionService(hosts, hosts)
+	service := NewContributionService(hosts)
 	hosts.listErr = errors.New(privateObservation)
 	report, err := service.Report(t.Context(), req)
 	require.Error(t, err)

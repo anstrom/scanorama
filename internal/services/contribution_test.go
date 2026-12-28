@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -18,13 +19,14 @@ import (
 const privateObservation = "secret-kitchen-serial-998218"
 
 type contributionHosts struct {
-	certHost           uuid.UUID
-	reads              map[uuid.UUID]int
-	certErr            error
-	ids                []uuid.UUID
-	signals            map[uuid.UUID]devicetype.Signals
-	manual             map[uuid.UUID]devicetype.Type
-	listErr, manualErr error
+	certHost uuid.UUID
+	reads    map[uuid.UUID]int
+	queries  int
+	certErr  error
+	ids      []uuid.UUID
+	signals  map[uuid.UUID]devicetype.Signals
+	manual   map[uuid.UUID]devicetype.Type
+	listErr  error
 }
 
 func (h *contributionHosts) ListHostIDs(_ context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error) {
@@ -34,20 +36,29 @@ func (h *contributionHosts) ListHostIDs(_ context.Context, filters *db.HostFilte
 	return h.ids, h.listErr
 }
 
-func (h *contributionHosts) LoadDeviceTypeSignals(_ context.Context, id uuid.UUID) (devicetype.Signals, string, error) {
-	sig, ok := h.signals[id]
-	if !ok {
-		return sig, "", errors.New(privateObservation)
+func (h *contributionHosts) HostEvidence(
+	_ context.Context, ids []uuid.UUID, _ time.Time,
+) (map[uuid.UUID]*db.HostEvidence, error) {
+	h.queries++
+	out := make(map[uuid.UUID]*db.HostEvidence, len(ids))
+	for _, id := range ids {
+		if h.reads != nil {
+			h.reads[id]++
+		}
+		sig, ok := h.signals[id]
+		if !ok {
+			continue
+		}
+		evidence := &db.HostEvidence{HostSignals: db.HostSignals{Signals: sig}}
+		if manual, ok := h.manual[id]; ok {
+			evidence.Type, evidence.Source = manual, string(devicetype.SourceManual)
+		}
+		if id == h.certHost {
+			evidence.Certificates = []*db.CurrentCertificate{{SubjectCN: "WiiM Pro"}}
+		}
+		out[id] = evidence
 	}
-	if _, ok := h.manual[id]; ok {
-		return sig, string(devicetype.SourceManual), nil
-	}
-	return sig, "", nil
-}
-
-func (h *contributionHosts) GetHost(_ context.Context, id uuid.UUID) (*db.Host, error) {
-	label, source := string(h.manual[id]), string(devicetype.SourceManual)
-	return &db.Host{DeviceType: &label, DeviceTypeSource: &source}, h.manualErr
+	return out, h.certErr
 }
 
 func contributionFixture(t *testing.T) (*contributionHosts, ContributionRequest) {
@@ -84,7 +95,7 @@ func TestContributionPreviewCollision(t *testing.T) {
 	for _, id := range hosts.ids {
 		hosts.manual[id] = devicetype.Printer
 	}
-	service := NewContributionService(hosts, hosts)
+	service := NewContributionService(hosts)
 	draft, err := service.Draft(t.Context(), req)
 	require.NoError(t, err)
 	require.Equal(t, products.ContributionNew, draft.Decision)
@@ -126,7 +137,7 @@ func TestContributionPreviewCollision(t *testing.T) {
 
 func TestContributionPreviewRequiresExactPatch(t *testing.T) {
 	hosts, req := contributionFixture(t)
-	service := NewContributionService(hosts, hosts)
+	service := NewContributionService(hosts)
 	draft, err := service.Draft(t.Context(), req)
 	require.NoError(t, err)
 	require.NotNil(t, draft.Patch)
@@ -168,14 +179,10 @@ func TestContributionPreviewFailsClosed(t *testing.T) {
 		"target":  func(h *contributionHosts) { delete(h.signals, h.ids[0]) },
 		"list":    func(h *contributionHosts) { h.listErr = errors.New(privateObservation) },
 		"partial": func(h *contributionHosts) { h.ids = append(h.ids, uuid.New()) },
-		"label": func(h *contributionHosts) {
-			h.manual[h.ids[0]] = devicetype.Printer
-			h.manualErr = errors.New(privateObservation)
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			hosts, req := contributionFixture(t)
-			service := NewContributionService(hosts, hosts)
+			service := NewContributionService(hosts)
 			draft, err := service.Draft(t.Context(), req)
 			require.NoError(t, err)
 			require.NotNil(t, draft.Patch)
@@ -188,23 +195,31 @@ func TestContributionPreviewFailsClosed(t *testing.T) {
 	}
 }
 
-func (h *contributionHosts) ListCertificates(_ context.Context, id uuid.UUID) ([]*db.Certificate, error) {
-	if h.reads != nil {
-		h.reads[id]++
+// Manual types come with the evidence, so classifying more hosts by hand costs
+// no more reads.
+func TestContributionPreviewReadsManualTypesInBatch(t *testing.T) {
+	for _, count := range []int{1, 100} {
+		hosts, req := contributionFixture(t)
+		for range count {
+			id := uuid.New()
+			hosts.ids = append(hosts.ids, id)
+			hosts.signals[id] = devicetype.Signals{}
+			hosts.manual[id] = devicetype.Printer
+		}
+		service := NewContributionService(hosts)
+		draft, err := service.Draft(t.Context(), req)
+		require.NoError(t, err)
+		hosts.queries = 0
+		preview, err := service.Preview(t.Context(), req, draft.Patch)
+		require.NoError(t, err)
+		require.Equal(t, 2, hosts.queries, "the target, then one batch")
+		require.Equal(t, devicetype.Printer, preview.LocalResults()[count].ManualType)
 	}
-	if id == h.certHost {
-		cn := "WiiM Pro"
-		return []*db.Certificate{{SubjectCN: &cn}}, h.certErr
-	}
-	return []*db.Certificate{}, h.certErr
-}
-func (h *contributionHosts) ListPortBanners(context.Context, uuid.UUID) ([]*db.PortBanner, error) {
-	return []*db.PortBanner{}, nil
 }
 
 func TestContributionStoredConflict(t *testing.T) {
 	hosts, req := contributionFixture(t)
-	service := NewContributionService(hosts, hosts)
+	service := NewContributionService(hosts)
 	hosts.certHost = req.Target
 	blocked, err := service.Draft(t.Context(), req)
 	require.NoError(t, err)
