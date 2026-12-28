@@ -1,0 +1,222 @@
+# Local rules
+
+Local rules suggest a product from text that a device shows, such as a page title. They belong to one installation
+and never leave it. Everything here works offline.
+
+> **Not in use yet.** The API, web UI, CLI and MCP tools still read the
+> [previous private rules](PRODUCTS.md). They switch to this format with #2162, #2163 and #2164.
+
+## What a rule can do
+
+A match is only ever a **suggestion**. Its source is `administrator` or `private`, and both have the same strength. It
+does not become an accepted identity, starts no support assessment and never changes a device type score. Reviewed
+evidence wins:
+
+1. structured observations and operator decisions
+2. suggestions of bundled rules
+3. suggestions of administrator and private rules
+
+Two local rules that suggest different hardware, or a different OS, for one host cancel each other out: the host
+shows a conflict and no suggestion, also when one of them is an administrator rule. A model takes precedence over its
+own family. Software is judged for each endpoint separately, so several applications on one host don't conflict.
+Software needs text from an endpoint: a host name or an OS name alone never suggests it.
+
+## Files
+
+| Owner | File | Changed by |
+|-------|------|-----------|
+| Administrator | `/etc/scanorama/products.d/rules.json` | Hand or configuration management |
+| Private | `products.d/rules.json` in the work directory | Scanorama, after a confirmed preview |
+
+Both hold entries in the same format. The administrator file needs `format` and `rules`:
+
+```json
+{
+  "format": 2,
+  "rules": [
+    {
+      "id": "local-lab-sensor",
+      "yaml": "product: {kind: hardware, id: local-lab-sensor, name: Lab sensor, vendor: Example Labs}"
+    }
+  ]
+}
+```
+
+Keys are in lowercase and may not repeat. The private file also holds the previous revision, which a rollback restores.
+Each revision can have 500 entries, and 1,000 regular expressions in entries that take effect. A file can have 4 MiB.
+
+An administrator entry takes precedence. A private entry cannot reuse its ID, or override a product that it overrides
+or adds rules to. Administrator entries cannot be disabled: remove them instead. If an administrator entry is invalid,
+the whole file is rejected. Invalid private entries are left out one by one and reported.
+
+The administrator file must be a regular file, or a relative link to one inside the directory. When a file is rejected,
+the last valid rules stay active until the next restart. The rule list still shows that valid state, and names the
+problem with the file. Nothing can be saved until the file is correct.
+
+A private entry can be suspended with `"disabled": true`, which Scanorama sets when you disable it.
+
+To edit the private file, stop Scanorama or use the API: an edit that another program makes in the very moment of a save
+is lost. After an earlier edit, the save fails and the edit stays.
+
+## Entries
+
+The ID of an entry starts with `local-`. No bundled product has such an ID, so a local product cannot pick up bundled
+metadata, a lifecycle or a rule weight by accident. The YAML has `rules` and exactly one of `product`, `target`,
+`platform` and `generic`. An entry can have 16 KiB, with its ID and override, and 10 rules.
+
+### A product of your own
+
+```yaml
+product:
+  kind: hardware # or os, software
+  id: local-lab-sensor # the ID of the entry
+  name: Lab sensor
+  vendor: Example Labs
+  model: R2 # optional
+rules:
+  - {signal: hostname, operator: prefix, pattern: lab-sensor-}
+```
+
+The fields of `product` are those of the [product catalog](PRODUCT_MODEL.md), without `source` and `relations`. Rules
+are optional: without them, the product can only be selected by hand.
+
+Names and aliases follow the rules of the public catalog, across all layers and without regard to case: an alias cannot
+be a name, alias or ID of another product, and one vendor cannot have two products with the same name. Only an override
+may use the names of the product that it replaces.
+
+One entry can offer several models, and name the platforms that the product uses:
+
+```yaml
+product: {kind: hardware, id: local-hifi, name: Hi-Fi, vendor: Example Labs}
+models: [HF 1, HF 2] # instead of product.model
+platforms: [linkplay] # bundled or local
+rules:
+  - {signal: http_title, operator: exact, pattern: Example Hi-Fi}
+  - {signal: port, operator: exact, pattern: 8899/tcp} # only supports the title
+```
+
+The models are choices for an operator who selects this hardware. The selected one is a label of the local product, not
+a model of the bundled catalog. While a host shows only a platform, and no hardware is suggested, the products that use
+the platform are listed as possible ones.
+
+### More evidence for a known product
+
+```yaml
+target: apple-iphone-6 # a bundled product, or a local one
+rules:
+  - {signal: hostname, operator: exact, pattern: old-test-phone}
+```
+
+### Text that many products share
+
+Such text cannot tell products apart. A platform reports it, and withholds the suggestions of rules that match the same
+text. A generic rule does the same for text that says nothing about a platform, such as a common login title. Both
+affect only rules of their own and lower layers: a private one affects private rules, an administrator's one
+administrator and private rules. Bundled rules are never affected.
+
+```yaml
+platform:
+  id: local-sensor-firmware # the ID of the entry
+  name: Sensor firmware
+  products: [local-lab-sensor] # known to use it, may be empty
+rules: # optional
+  - {signal: http_title, operator: exact, pattern: Sensor setup}
+```
+
+```yaml
+generic: {id: local-login-pages, name: Login pages}
+rules:
+  - {signal: http_title, operator: exact, pattern: Please sign in}
+```
+
+A platform and a product can name each other; one side is enough. The link belongs to the entry that contains it, so a
+private link to a bundled product or platform stays private.
+
+### Override a bundled product
+
+An entry with a `product` can take the place of the suggestions for one bundled product. Add `override` next to `yaml`:
+
+```json
+{"override": {"target_id": "synology-dsm", "target_version": "..."}}
+```
+
+The version comes with the product in the rule list. It covers what an override replaces: the catalog entry and its text
+rules in `internal/evidencerules`. An upgrade that changes one of them changes the version, and the override stops until
+you review it. The version does not cover structured recognition and device type hints, which an override does not
+replace: they can still name the bundled product, and an upgrade can change them without a notice.
+
+The local product inherits nothing: give it its own name, models and rules. The bundled product stays in the catalog,
+and accepted identities are not affected.
+
+## Signals and operators
+
+| Signal | Belongs to | Value |
+|--------|------------|-------|
+| `hostname` | host | A host name |
+| `os_text` | host | The OS name from a scan |
+| `snmp_text`, `snmp_oid` | host | SNMP system description and object ID |
+| `mdns_service` | host | An announced service type |
+| `http_title` | endpoint | A page title |
+| `service_banner` | endpoint | A service banner |
+| `http_server` | endpoint | Only `wiim-pro`, `linkplay` or `esp-idf` |
+| `tls_product` | endpoint | Only `wiim-pro` or `linkplay` |
+
+These signals only support others:
+
+| Signal | Belongs to | Value |
+|--------|------------|-------|
+| `mac_vendor` | host | The vendor of the MAC address |
+| `os_family`, `os_class` | host | The OS family and device class from a scan |
+| `port` | endpoint | The port of the endpoint, such as `9100/tcp` |
+| `port_category` | endpoint | The category of the port |
+
+For software, all host signals only support as well, because they don't say where it runs. Supporting evidence is listed
+next to a match of the same entry. Alone, or together with other supporting evidence, it never suggests a product: the
+product stays an unresolved **candidate** in the preview and lookup.
+
+Operators are `exact`, `prefix`, `contains` and `regex`. The first three are case-sensitive. A pattern can have 256
+bytes, and a regular expression no large repetitions. A rule has no weight: one matching rule that is not supporting is
+enough.
+
+Bundled platforms and generic rules withhold local suggestions too. A rule for a product therefore suggests nothing from
+an SSH banner, whatever service name stands in front of it, or from the values `linkplay` and `esp-idf`. Such a product
+is a candidate as well. The preview counts the hosts with new ones as `new_candidates`.
+
+## Preview and confirmation
+
+A preview evaluates all hosts and changes nothing. It counts the hosts that get another suggestion, another platform or
+possible product, or a product with other models. Confirming evaluates them again. If one of these counts or outcomes
+differs, for example because a scan found new evidence, nothing is saved and you need a new preview. New hosts that the
+change does not affect make no difference, and neither does it matter which hosts only have a new candidate.
+
+## Files of the previous format
+
+The previous format is not converted. Scanorama reports such a file, leaves it unchanged and uses none of its rules:
+
+- `products.d/catalog.json` is reported until you move it away. Rules in `rules.json` work beside it.
+- Previous content in `rules.json` blocks changes until you move the file away, so that nothing overwrites it.
+- An entry with `schema_version` is refused.
+
+To move a rule, write a new entry for it: `manufacturer` is now `vendor`, and `kind: product` becomes `hardware`, `os`
+or `software`. `models` and `platforms` move beside `product`. Some things are gone on purpose:
+
+- `strength`. No rule is weak or strong. A combination of weak rules never identified a product before either.
+- `http_body`. Scanorama does not store page bodies, so no rule could match one in the inventory.
+- Overrides of a platform or generic rule. Their text belongs to many products, so one override would affect them all.
+- `provenance`, `documentation` and `notes`. Use `description` or a YAML comment.
+
+## Contributing a rule
+
+A public contribution starts from a kind, vendor and product name that you confirm as public, not from a private rule.
+Scanorama drafts the complete files: a catalog entry for a new product, an exact rule for its page title, and
+synthetic fixtures. It copies no host, address, observation, reason or private product into them. The effect on your
+inventory is counted locally.
+
+The names you confirm become public. Scanorama refuses names that look like an address or a serial number, and names
+that review keeps out of the catalog, such as AirPlay. It also stops at a name that a host in your inventory has. Many
+devices announce their model as their own name, so the report lists these names, and you can acknowledge exactly them if
+the vendor uses them in public. The acknowledgment is not part of the files for GitHub.
+
+**These checks are only a safety net.** They cannot recognize everything that is private: the name of a person can look
+like a model, and so can a serial number that is short, or split by spaces or hyphens. You must read the whole draft
+before you share it with anyone. Scanorama publishes nothing: you open the pull request yourself.
