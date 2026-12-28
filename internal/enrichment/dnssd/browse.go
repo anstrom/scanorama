@@ -34,13 +34,18 @@ func link(prefix netip.Prefix) (*net.Interface, netip.Addr, error) {
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
+	return selectLink(prefix, interfaces, (*net.Interface).Addrs)
+}
+
+func selectLink(prefix netip.Prefix, interfaces []net.Interface,
+	addresses func(*net.Interface) ([]net.Addr, error)) (*net.Interface, netip.Addr, error) {
 	var chosen *net.Interface
 	var source netip.Addr
 	for _, iface := range interfaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 {
 			continue
 		}
-		addrs, err := iface.Addrs()
+		addrs, err := addresses(&iface)
 		if err != nil {
 			return nil, netip.Addr{}, err
 		}
@@ -104,7 +109,13 @@ const (
 	maxModelBytes = 128
 )
 
-func query(conn *net.UDPConn, types map[string]productrules.Weights) error {
+type packetSocket interface {
+	WriteToUDP([]byte, *net.UDPAddr) (int, error)
+	SetReadDeadline(time.Time) error
+	ReadFromUDPAddrPort([]byte) (int, netip.AddrPort, error)
+}
+
+func query(conn packetSocket, types map[string]productrules.Weights) error {
 	group := &net.UDPAddr{IP: net.ParseIP("224.0.0.251"), Port: 5353}
 	for _, service := range slices.Sorted(maps.Keys(types)) {
 		q := new(dns.Msg).SetQuestion(service+".local.", dns.TypePTR)
@@ -120,7 +131,7 @@ func query(conn *net.UDPConn, types map[string]productrules.Weights) error {
 	return nil
 }
 
-func collect(ctx context.Context, conn *net.UDPConn, prefix netip.Prefix, excluded func(net.IP) bool,
+func collect(ctx context.Context, conn packetSocket, prefix netip.Prefix, excluded func(net.IP) bool,
 	catalog productrules.Catalog) ([]Service, error) {
 	if err := conn.SetReadDeadline(time.Now().Add(browseWindow)); err != nil {
 		return nil, err
