@@ -73,6 +73,10 @@ func startTCPServer(t *testing.T, banner string) string {
 // Returns the address, the self-signed cert (for assertion), and cleanup.
 func startTLSServer(t *testing.T) (string, *x509.Certificate) {
 	t.Helper()
+	return startConfiguredTLS(t, &tls.Config{MinVersion: tls.VersionTLS12})
+}
+func startConfiguredTLS(t *testing.T, config *tls.Config) (string, *x509.Certificate) {
+	t.Helper()
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -98,10 +102,8 @@ func startTLSServer(t *testing.T) (string, *x509.Certificate) {
 	tlsCert, err := tls.X509KeyPair(certPEM, keyPEM)
 	require.NoError(t, err)
 
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
-		Certificates: []tls.Certificate{tlsCert},
-		MinVersion:   tls.VersionTLS12,
-	})
+	config.Certificates = []tls.Certificate{tlsCert}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", config)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 
@@ -247,6 +249,8 @@ func TestGrabTLS_StoresCertificate(t *testing.T) {
 	mock.ExpectExec("INSERT INTO certificates").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec("INSERT INTO port_banners").
+		WithArgs(sqlmock.AnyArg(), hostID, port, "tcp", tlsVersion13, serviceHTTPS, false,
+			sqlmock.AnyArg(), sqlmock.AnyArg(), host).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: hostID, IP: host, Ports: []PortInfo{{Number: port}}}
@@ -432,4 +436,15 @@ func splitAddr(t *testing.T, addr string) (host string, port int) {
 	require.NoError(t, err)
 	parsePort(portStr, &port)
 	return host, port
+}
+
+func TestGrabTLS_ClientCertificateRequired(t *testing.T) {
+	addr, _ := startConfiguredTLS(t, &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12,
+		ClientAuth: tls.RequireAnyClientCert})
+	database, mock := newBannerMockDB(t)
+	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
+	mock.ExpectExec("INSERT INTO certificates").WillReturnResult(sqlmock.NewResult(1, 1))
+	target := BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}
+	require.Equal(t, tlsInconclusive, g.grabTLS(context.Background(), target, 50000, addr))
+	require.NoError(t, mock.ExpectationsWereMet())
 }

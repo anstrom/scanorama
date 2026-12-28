@@ -404,13 +404,11 @@ func (g *BannerGrabber) identifyPlainService(
 // and stores both a banner and a certificate record. Used as fallback when the
 // zgrab2 HTTPS scanner fails. It returns what the handshake showed.
 func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, addr string) tlsOutcome {
-	tlsConn, outcome := g.dialTLS(ctx, t.IP, addr)
-	if tlsConn == nil {
+	cs, outcome := g.dialTLS(ctx, t.IP, addr)
+	if !cs.HandshakeComplete && !certificatePorts[port] {
 		return outcome
 	}
-	defer tlsConn.Close() //nolint:errcheck
 
-	cs := tlsConn.ConnectionState()
 	if len(cs.PeerCertificates) == 0 {
 		return outcome
 	}
@@ -459,14 +457,15 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 	if certificatePorts[port] {
 		return outcome
 	}
-	// Also store a banner entry for this port.
+	// Generic service classifiers read this banner. Keep subject names out.
+	serviceSummary := tlsVer
 	svc := serviceHTTPS
 	banner := &db.PortBanner{
 		HostID:    t.HostID,
 		Port:      port,
 		Protocol:  db.ProtocolTCP,
 		Service:   &svc,
-		RawBanner: &summary,
+		RawBanner: &serviceSummary,
 	}
 	held, err = g.repo.UpsertPortBanner(ctx, t.IP, banner)
 	g.logStored(t, port, "failed to store TLS banner", held, err)

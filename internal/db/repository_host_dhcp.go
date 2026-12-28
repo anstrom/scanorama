@@ -357,14 +357,14 @@ var hostDuplicateQuery = `
 			btrim(c.issuer), c.not_before AT TIME ZONE 'UTC', c.not_after AT TIME ZONE 'UTC')
 		FROM certificates c
 		CROSS JOIN LATERAL (
-			SELECT string_agg(DISTINCT name, ',' ORDER BY name) AS names
+			SELECT string_agg(DISTINCT name, ',' ORDER BY name) AS names,
+				bool_or(name !~ '^[*][.]' AND name NOT IN ('localhost', 'unknown', 'localhost.localdomain')) AS concrete
 			FROM (
 				SELECT lower(rtrim(btrim(san), '.')) AS name FROM unnest(c.sans) AS san
 			) normalized
-			WHERE name NOT IN ('localhost', 'unknown', 'localhost.localdomain')
-			  AND name ~ '^[a-z0-9_-]+([.][a-z0-9_-]+)*$' AND name !~ '^[0-9.]+$'
+			WHERE name ~ '^([*][.])?[a-z0-9_-]+([.][a-z0-9_-]+)*$' AND name !~ '^[0-9.]+$'
 		) dns
-		WHERE (c.subject_cn ~ '[^[:space:]]' OR dns.names IS NOT NULL)
+		WHERE ((c.subject_cn ~ '[^[:space:]]' AND btrim(c.subject_cn) NOT LIKE '*%') OR dns.concrete)
 		  AND c.issuer ~ '[^[:space:]]' AND c.not_before < c.not_after
 	),
 	my_certs(val) AS MATERIALIZED (
