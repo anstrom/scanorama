@@ -233,6 +233,282 @@ The [catalog](../internal/identity/assets/catalog) contains hardware, operating 
 exact structured names and reviewed aliases. A host with no open ports can
 still have manually confirmed products. No additional probes run.
 
+## Where each answer comes from
+
+A host has several answers that look alike but don't replace each other. A saved
+product decision supplies no role evidence. An eligible observed model can inform
+classification. A name is only a hint about the model. The order of name sources
+decides which name is shown and nothing else.
+
+### Current rules
+
+The first source that has a value wins, except in the scoped inventory.
+
+| Answer | Sources | Clearing the operator's value | Merging two hosts |
+| --- | --- | --- | --- |
+| Display name | Custom name, typed hostname, the [name sources](CONFIGURATION.md#settings-on-the-admin-page) in the saved order, hostname without a known source, address | The next source applies | The surviving host's names win, but a missing name is filled in and a typed hostname replaces a detected one |
+| OS | Set or confirmed by an operator, newest detection | The last detection returns with its time | The operator's value wins over a detected one, then the more complete one, then the surviving host's |
+| Device type (role) | Manual or confirmed, inferred from current evidence | The type is inferred again | As for the OS |
+| Hardware form (physical or virtual) | Operator's override, inferred on each read | Inferred again | The surviving host's override, then the other one |
+| Device product (`PUT /hosts/{id}/product`) | Operator's answer, including none and unknown, then hints read from current evidence | Hints apply again. The answer isn't kept. | The surviving host's answer wins as a whole. Without one, the other host's applies. |
+| Scoped hardware, OS and software (`/identities`) | Operator's decisions and claims from observations of the last 30 days. They are disputed if they differ. | Claims apply again. Decisions are kept. | Observations and decisions of both hosts are joined. Different choices are disputed. |
+
+A display name confidence, a device type confidence and an operator's answer
+measure different things. Never compare them.
+
+A few results of the current rules are known problems. The agreed rules below
+replace them:
+
+- A claim from another source disputes an operator's scoped choice or pinned OS
+  instead of losing to it (#2157, #2158).
+- The OS columns and the scoped inventory can disagree. A later detection or a
+  merge can change the scoped OS while the pinned OS stays, and an OS outside
+  the catalog never reaches the scoped inventory (#2157).
+- A device product hides an accepted OS or software product that has the same ID,
+  for example Plex or DSM (#2162).
+- A scoped choice leaves the host summary after 30 days. The same model saved
+  as the device product stays (#2158).
+- A cleared scoped choice returns as a candidate, and a model hint can't be
+  rejected (#2158).
+- After a merge, the scoped inventory lists only the newest of two different
+  hardware choices, as disputed. If both hosts have a device product, the one
+  of the removed host is lost. Certificates seen before the merge stop counting, also those from
+  the address that stays (#2160).
+- A printer that a laptop shares can hide the model of the laptop (#2156).
+- An inferred device type outlives its evidence until the next refresh (#2161).
+
+### What the times mean
+
+A host that answers and a record that is written are different events.
+
+| Time | Meaning |
+| --- | --- |
+| `last_observed_at` | Newest time a sweep or scan got an answer from the host. A scan supplies the time of the answer, so a result that is stored late raises it only to that time. Discovery uses the time of the transaction that stores the sighting instead. It never goes back. Internal. |
+| `last_seen` | The record was last seen, also without an answer, for example through a DNS record |
+| `last_unobserved_seen_at` | The record was seen without an answer, set when it is created or merged. An answer clears it only if it is at least as new. Internal. |
+| `os_detected_at` | The scan detected the OS. An older detection that arrives later is ignored. |
+| `product_confirmed_at` | The operator saved the device product |
+| `observed_at` of a name candidate | SNMP and DNS zone names have their own times: when the data was collected and when the zone record was last seen. The hostname and the mDNS name have none, so `last_seen` stands in, and that is no proof that the name is that recent. PTR and certificate names have their own times in the host details only. |
+| `observed_at` of an observation | The evidence was collected. Importing, merging, reviewing and recognizing it again keep this time. |
+| `decided_at` of a decision | The operator decided |
+
+Identity observations and certificates count for less than 30 days from when they
+were collected. `observation_max_age` changes this limit. The device type also
+reads SNMP data, banners, page titles and port states, which have no such limit.
+
+### Agreed rules for operator decisions
+
+**Not implemented yet.** #2157, #2158 and #2160 implement these rules and #2162
+publishes them. The [examples](../test/fixtures/identity) show them as JSON:
+`rules.json` lists the examples each rule needs, `decisions.json` gives the
+events on a host and the answer that follows, and `requests.json` gives requests
+with their status and response body. Go tests can load them with
+`identityfixture.Load`.
+
+Every host response gets an `identity` object with one answer for `hardware`, one
+for `os` and a list for `software`. A software entry stands for one product on
+one endpoint. The same product on another port or virtual host is another entry.
+Kinds never mix: a label or ID that also names software hides no software.
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `accepted`, `suggested`, `disputed`, `none`, `unknown` or `unidentified` |
+| `source` | `operator` or `observed`. Null if no answer is accepted, unless the operator answered none or unknown. |
+| `product_id`, `label` | The accepted product, never a suggested one. `product_id` is null outside the catalog. |
+| `family` | OS family, for the OS only |
+| `version`, `edition`, `build` | Release details. The OS has only `version`. |
+| `stated` | For the OS and software: the details that the operator gave, such as `["version"]`. The others were observed. A client that edits one detail sends only the stated ones again. |
+| `scope` | The host, or an address, transport, port and optional virtual host |
+| `evidence` | Newest support for the answer: `fresh` or `stale`, its source and when it was observed or stated |
+| `support` | `supported`, `ended`, `unknown`, `needs-review` or `not-assessed` |
+| `decision_ids` | Live decisions behind the answer, including OS pins |
+| `choices` | The different live choices of a disputed answer |
+| `suggestion_state` | `available`, `empty`, `hidden` by none or unknown, or `conflicting` |
+| `suggestions` | Products or labels with fresh evidence that nobody accepted. `refines` marks a model of the accepted family. |
+| `rejected` | Rejected targets with the decision to undo |
+
+Reasons and private evidence stay out of this object. Software is sorted by
+address, transport, port, virtual host and then label, without case.
+`decision_ids`, `choices` and `rejected` have the oldest decision first.
+
+**One form for a scope.** Addresses, transports and virtual hosts are brought into
+one form before anything is compared, grouped, sorted or returned. Case and a
+final dot of a virtual host make no difference, nor do two ways to write an IP
+address. Virtual hosts that still differ are independent.
+
+**Which evidence counts.** A host has an address for one ownership period.
+Retirement ends the eligibility of all evidence and port state from that period.
+Reassignment starts a new period, including when timestamps coincide and when the
+same host gets the address back. A report counts only in the period in which it
+was collected. Withhold evidence whose ownership period cannot be established,
+such as a report without a period from the very time the address changed hands.
+Withheld reports stay in the history.
+
+In a merge, the surviving address retains its ownership period and
+floating-address flag, whichever host record survives. The period of the other
+address ends. The examples name a period where times alone can't tell it.
+
+Only the newest report of each source on each endpoint counts, and for software
+the newest one of each product there. A report stops counting when its port
+closes or it is 30 days old. A later report from the port counts again. A hint
+about software says nothing about its version, edition or build, and neither does
+a private rule.
+
+**Precedence.** These steps give the answer about one subject:
+
+1. The operator's decision or pinned OS is the answer. None and unknown also hide
+   every suggestion, even while a merged choice disputes them.
+2. Without one, structured observations are accepted if they agree, leaving out
+   rejected targets. A family agrees with its own models, and the model is used.
+3. Remove the accepted product, its family and rejected targets from the other
+   reports. The strongest reports left are suggested if they agree. Observations
+   are stronger than hints, and hints are stronger than private rules.
+4. If reports of equal strength disagree in step 2 or 3, nothing is suggested and
+   `suggestion_state` is `conflicting`. Weaker reports are not used instead.
+
+Rejecting a family leaves its models. Observed software has no conflicts, because
+each product has its own entry. A suggestion, a label or a product of a private
+rule is never assessed.
+
+A bare adapter vendor never suggests hardware. A reviewed hint can map a vendor to
+one catalog product, which is then a hint like any other. Such a hint doesn't
+count for a floating address, a vacated address or a virtual machine.
+
+A private rule only suggests. Its match never renews the evidence of a catalog
+product, while a public hint does. Responses give its source as `private` and
+never name the rule.
+
+**Time.** An operator's choice stays accepted, however old it is. Its evidence
+is the newest of the decision itself and any report of the same product that
+still counts. When that is 30 days old, support needs a review. A report keeps
+its own time. A detected answer without fresh evidence disappears.
+
+An inferred role is recomputed within one hour of its last supporting evidence
+expiring. Only evidence that supports the role keeps it, so neither a saved or
+selected product nor an unrelated match does. The examples show a role with a
+single signal. Manual and confirmed roles stay.
+
+**The same time.** A port reported open and closed at the same time is closed. Of
+two reports of one source with the same time, the one with the higher observation
+ID is newer. Observation IDs resolve ties within one source only. Two equally
+strong sources that name different products still conflict. If both name the same
+product at the same time with different details, the product is accepted and those
+details stay empty. `evidence` then names the source that sorts first. Decisions
+of the same time are ordered by ID.
+
+**Release details.** A `select` for software can state `version`, `edition` and
+`build`. To correct one, select the product again with all details that still
+apply. This replaces the separate reviews of these fields. What the operator
+stated wins over what is observed. If a fresh observation collected after the
+decision reports another value, the stated value stays and support needs a
+review. An earlier observation never causes this review.
+
+A detail that the operator left out comes from the newest fresh observation of the
+product that agrees with every stated detail. An observation that contradicts one
+supplies nothing. A detail that only one side has is no contradiction. Without
+such an observation, or if it doesn't have the detail either, the detail stays
+empty. For a pinned OS, the same applies to the family and version.
+
+**Decisions.** `POST /hosts/{id}/identity/decisions` takes one of five actions.
+
+| Action | Target | Effect |
+| --- | --- | --- |
+| `select` | Product or label | Accept it. Hardware has one choice, software one per product and endpoint. |
+| `reject` | Product or label | Hide only this target in this scope, also when it is observed again |
+| `unknown`, `none` | No target, hardware only | Two different answers: the operator doesn't know, or nothing fits. Both hide suggestions. |
+| `revoke` | No target, only `supersedes` | Undo the named decisions |
+
+- A target is `scope`, `kind` and either `product_id` or `label`. It needs no
+  observation or claim, so a hint can be rejected. Labels are compared without
+  case and outer spaces and are never matched to the catalog.
+- `supersedes` lists every live decision that the new one replaces: for `select`
+  of hardware, `unknown` and `none` the live hardware answers, and for any target
+  a live decision about that same target, also an inactive one. The list is empty
+  if there is none.
+- The server compares `supersedes` and stores the decision under the lock of the
+  host. Two writes replacing the same prior decision set are serialized. The
+  second receives 409 if the first changed that set. Independent targets can both
+  succeed. OS pins retain last-writer-wins.
+- Sending a request again with its old `supersedes` is a 409 and stores nothing.
+  Sending it with the current IDs is a new decision and renews the date.
+- `revoke` can name some or all live decisions, also inactive ones. The others
+  stay live. A decision that was superseded or revoked can't be undone, so naming
+  it is a 409.
+- After an undo, suggestions return with their original time if they haven't
+  expired. An earlier choice never returns, and a cleared choice is no
+  suggestion.
+- A second choice on one host replaces the first. Only merges can leave several
+  live choices. If they differ, the answer is disputed and not assessed until a
+  new choice supersedes them all or undoing leaves no difference. Equal choices
+  agree and keep their decisions. Software choices of one product also differ if
+  they state different release details. A detail that only one of them states is
+  no difference. A choice and a rejection of the same product are disputed too:
+  the choice is in `choices` and the rejection in `rejected`.
+- An endpoint must have an address that the host has now.
+- A software decision applies unless the host no longer has the address, or the
+  newest report of the port says that it is closed. In those cases it is
+  `inactive`: still live and in the history, but not in the current identity. A
+  choice on a closed port is saved as inactive too. It applies once the port is
+  observed open. A port without a report since the host got the address counts
+  as open, so software can be recorded before a scan. Rejections work the same
+  way.
+- A decision never moves to another host that gets the address, unless the two
+  hosts are merged.
+
+**Decision history.** `GET /hosts/{id}/identity/decisions` lists every decision of
+a host, newest first, with `page` and `page_size` as in the other lists. Whoever
+may read the host may read it. Clients find inactive decisions here to undo them.
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `action`, `reason`, `decided_at` | The decision. An OS pin is a `select` and a reset a `revoke`. |
+| `kind`, `scope`, `product_id`, `label` | The target. All are null for a `revoke`. |
+| `family`, `version`, `edition`, `build` | What the operator stated |
+| `supersedes` | The decisions it replaced or undid, oldest first |
+| `state` | `live`, `inactive`, `superseded` by a new decision or `revoked` by an undo. Null for a `revoke`, which answers nothing and can't be undone. |
+
+**OS pins.** `PUT /hosts/{id}/os` pins the OS, confirms the detected one or resets
+it with `automatic`. A pinned name that is in the catalog gets its product ID. Any
+other name stays a label.
+
+- Before a pin is stored or compared, a family alias such as FreeBSD becomes its
+  family, and outer spaces of the name and version are removed. An unknown family
+  is a 400.
+- A new pin supersedes every live pin of the host and a rejection of the same OS.
+- `confirm` requires a single eligible detected OS matching the family, name and
+  version the client displayed. If the sources agree on no version, the client
+  displayed none and sends none. Conflicting equally strong sources provide no OS
+  to confirm, and an OS that is already set by hand can't be confirmed. Return 409
+  without `current_decision_ids`, so a client can tell it from a conflict of
+  decisions.
+- A reset undoes every live pin of the host, but no pin of another host. On a host
+  without a pin it succeeds and stores no decision.
+- Pins from merged hosts are disputed if the family or the name differs, whatever
+  the versions are. A pin without a name differs from one with a name. If both
+  are the same, only two stated versions can differ. `revoke` can undo one pin.
+- The stored OS columns can keep the surviving host's pin until the dispute is
+  resolved. The `identity` object is the authority.
+- The request has no edition, build or product ID, and no `supersedes`, so the
+  last of two concurrent pins wins without a 409. #2157 decides what to add.
+
+**Errors** use the error object of the other endpoints. If `supersedes` doesn't
+match, it also has `current_decision_ids`. A 401 and a 403 keep the texts that the
+API sends today. The other messages in the examples are free.
+
+| Status | When |
+| --- | --- |
+| 400 | Unknown action, kind or product, a product of another kind, a wrong scope or port, an address the host doesn't have, a missing or extra target, `select` for an OS, release details for anything but a software choice, an undo that names no decision, no `supersedes`, an unknown field, a bad page, an unknown OS family, or a label that is blank, longer than 120 characters or has control characters |
+| 401 | No valid credentials |
+| 403 | The session's role can't change hosts, which includes readonly and operator. API keys and the sessions created from them have no role and can. |
+| 404 | No such host |
+| 409 | `supersedes` doesn't match the live decisions, or no single detected OS matches the one to confirm |
+| 503 | The catalog or the host repository isn't available. This includes labels, undo and the history, because the responses name products. |
+
+If several errors apply, don't rely on which one is returned.
+
+`POST /hosts/{id}/identities/decisions` is a separate operation with another body,
+described under [API](#api). It stays unchanged until #2166 removes it.
+
 ## Data and updates
 
 Migration 096 recognizes the matching preview migration
