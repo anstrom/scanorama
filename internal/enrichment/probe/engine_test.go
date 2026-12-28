@@ -30,7 +30,7 @@ func testLimits() Limits {
 
 func testHost() Host {
 	return Host{ID: uuid.New(), Address: netip.MustParseAddr("127.0.0.1"), UDPState: func(uint16) State { return Open },
-		CanProbe: func(context.Context, uuid.UUID, string, string) (bool, error) { return true, nil }}
+		CanProbe: func(context.Context, uuid.UUID, string, string) (string, error) { return "snapshot", nil }}
 }
 
 // Echoing the request identifies the plugin that produced each reply.
@@ -93,6 +93,13 @@ func TestEngineObservations(t *testing.T) {
 	port := echoPort(t)
 	host := testHost()
 	host.MAC = "02:00:00:00:00:01"
+	host.NetworkID = uuid.New()
+	snapshots := []string{"before-first", "before-second"}
+	checks := 0
+	host.CanProbe = func(context.Context, uuid.UUID, string, string) (string, error) {
+		checks++
+		return snapshots[checks-1], nil
+	}
 	host.UDPState = func(p uint16) State {
 		assert.Equal(t, port, p)
 		return OpenOrFiltered
@@ -121,6 +128,8 @@ func TestEngineObservations(t *testing.T) {
 	for i, name := range []string{"first", "second"} {
 		o := saved[i]
 		assert.Equal(t, host.ID, o.HostID)
+		assert.Equal(t, host.NetworkID, o.NetworkID)
+		assert.Equal(t, snapshots[i], o.Snapshot)
 		assert.Equal(t, target, o.Target)
 		assert.Equal(t, name, o.Source)
 		signals, err := products.SignalsFromFacts(o.Facts)
@@ -325,18 +334,18 @@ func TestPolicyRecheckedForEveryExchange(t *testing.T) {
 	host := testHost()
 	host.MAC = "02:00:00:00:00:01"
 	checks := 0
-	host.CanProbe = func(_ context.Context, id uuid.UUID, addr, mac string) (bool, error) {
+	host.CanProbe = func(_ context.Context, id uuid.UUID, addr, mac string) (string, error) {
 		assert.Equal(t, host.ID, id)
 		assert.Equal(t, host.Address.String(), addr)
 		assert.Equal(t, host.MAC, mac)
 		checks++
 		switch checks {
 		case 1:
-			return false, assert.AnError
+			return "stale", assert.AnError
 		case 2:
-			return false, nil
+			return "", nil
 		default:
-			return true, nil
+			return "snapshot", nil
 		}
 	}
 	var sources []string
