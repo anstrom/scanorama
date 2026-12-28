@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
@@ -44,6 +45,9 @@ func (e *ExecError) Unwrap() error {
 
 // ScanConfig represents the configuration for a network scan.
 type ScanConfig struct {
+	// Probes is provided by the local application, never by a report or
+	// profile. A nil engine leaves existing enrichment unchanged.
+	Probes *probe.Engine `json:"-" yaml:"-"`
 	// Targets is a list of targets to scan (IPs, hostnames, CIDR ranges)
 	Targets []string
 	// TargetHostIDs binds selected IPs to their owners. Other targets are address scans.
@@ -307,6 +311,8 @@ type Host struct {
 	Hostname string
 	// hostnameFromPTR is whether Hostname is the PTR name.
 	hostnameFromPTR bool
+	// targetName keeps nmap's exact user-supplied name before normalization.
+	targetName string
 	// MACAddress is the MAC that answered, when nmap saw one: only for a host
 	// on a local subnet, and only with raw sockets.
 	MACAddress string

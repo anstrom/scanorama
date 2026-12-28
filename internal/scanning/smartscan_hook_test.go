@@ -54,7 +54,7 @@ func TestEnrichThenReEvaluate_WaitsForAllEnrichment(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		enrichThenReEvaluate(nil, hostIDs, quick, task, task)
+		enrichThenReEvaluate(nil, hostIDs, func() []uuid.UUID { return nil }, quick, task, task)
 		close(done)
 	}()
 
@@ -84,7 +84,7 @@ func TestEnrichThenReEvaluate_NoHostsNoHook(t *testing.T) {
 	calls := recordPostScanHook(t, func(got []uuid.UUID) bool { return len(got) == 0 })
 	ran := false
 
-	enrichThenReEvaluate(nil, nil, func() { ran = true })
+	enrichThenReEvaluate(nil, nil, func() []uuid.UUID { ran = true; return nil })
 
 	assert.True(t, ran)
 	select {
@@ -100,7 +100,7 @@ func TestEnrichThenReEvaluate_NoHookRegistered(t *testing.T) {
 	SetPostScanHook(nil)
 	ran := false
 
-	enrichThenReEvaluate(nil, []uuid.UUID{uuid.New()}, func() { ran = true })
+	enrichThenReEvaluate(nil, []uuid.UUID{uuid.New()}, func() []uuid.UUID { ran = true; return nil })
 
 	assert.True(t, ran)
 }

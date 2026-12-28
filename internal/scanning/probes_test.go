@@ -1,0 +1,94 @@
+package scanning
+
+import (
+	"net"
+	"testing"
+
+	"github.com/Ullaakut/nmap/v3"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
+)
+
+func TestProbeUDPState(t *testing.T) {
+	const host = `<host><status state="up" reason="syn-ack"/><address addr="192.0.2.10" addrtype="ipv4"/>
+<ports>
+<port protocol="udp" portid="1"><state state="open"/></port>
+<port protocol="udp" portid="2"><state state="open|filtered"/></port>
+<port protocol="udp" portid="3"><state state="filtered"/></port>
+<port protocol="tcp" portid="4"><state state="open"/></port>
+<port protocol="udp" portid="6"><state state="closed"/></port>
+<extraports state="open|filtered"><extrareasons proto="udp" ports="5-7"/></extraports>
+<extraports state="filtered"><extrareasons proto="udp" ports="8"/></extraports>
+<extraports state="closed"><extrareasons proto="udp" ports="9"/></extraports>
+<extraports state="open"><extrareasons proto="udp" ports="10"/></extraports>
+<extraports state="open"><extrareasons proto="tcp" ports="11"/></extraports>
+</ports></host>`
+	var run nmap.Run
+	require.NoError(t, nmap.Parse([]byte(pnRunXML(host)), &run))
+	var result ScanResult
+	convertNmapResults(&run, &result)
+	require.Len(t, result.Hosts, 1)
+	for port, want := range map[uint16]probe.State{
+		1: probe.Open, 2: probe.OpenOrFiltered, 3: probe.Ineligible, 4: probe.Ineligible,
+		5: probe.OpenOrFiltered, 6: probe.Ineligible, 7: probe.OpenOrFiltered, 8: probe.Ineligible,
+		9: probe.Ineligible, 10: probe.Open, 11: probe.Ineligible, 12: probe.Ineligible,
+	} {
+		assert.Equal(t, want, result.Hosts[0].probeUDPState(port), "port %d", port)
+	}
+}
+
+func TestPluginHosts(t *testing.T) {
+	const ip = "192.0.2.7"
+	cfg := &ScanConfig{Targets: []string{"192.0.2.0/24", "scan.example"}}
+	stored := &db.Host{ID: uuid.New(), IPAddress: db.IPAddr{IP: net.ParseIP(ip)}, Status: db.HostStatusUp}
+	stored.MACAddress = &db.MACAddr{}
+	require.NoError(t, stored.MACAddress.Scan("02:00:00:00:00:ab"))
+	obs := Host{Address: ip, Status: db.HostStatusUp, MACAddress: "02:00:00:00:00:AB"}
+	get := func() []probe.Host { return pluginHosts(cfg, []*db.Host{stored}, []Host{obs}) }
+	got := get()
+	require.Len(t, got, 1)
+	assert.Equal(t, stored.ID, got[0].ID)
+	assert.Equal(t, stored.MACAddress.String(), got[0].MAC)
+
+	for _, status := range []string{db.HostStatusDown, db.HostStatusUnknown} {
+		obs.Status = status
+		assert.Empty(t, get())
+	}
+	obs.Status = db.HostStatusUp
+	obs.remote = true
+	assert.Empty(t, get())
+	obs.remote = false
+	stored.IgnoreScanning = true
+	assert.Empty(t, get())
+	stored.IgnoreScanning = false
+	stored.IPVacated = true
+	assert.Empty(t, get())
+	stored.IPVacated = false
+	obs.MACAddress = "02:00:00:00:00:cd"
+	assert.Empty(t, get())
+	obs.MACAddress = ""
+	obs.Address = "192.0.2.8"
+	assert.Empty(t, get())
+	obs.Address = ip
+	cfg.Exclusions = []string{"192.0.2.0/28"}
+	assert.Empty(t, get())
+	cfg.Exclusions = nil
+	cfg.Targets = []string{"192.0.2.8", "scan.example"}
+	assert.Empty(t, get())
+	obs.Hostname = "scan.example"
+	obs.hostnameFromPTR = true
+	assert.Empty(t, get())
+	obs.hostnameFromPTR = false
+	assert.Empty(t, get(), "a name from enrichment cannot expand scope")
+	obs.targetName = "Scan.Example."
+	assert.Len(t, get(), 1)
+	cfg.Targets = []string{"device.local"}
+	obs = *convertNmapHost(parsePnHost(t, `<host><status state="up" reason="echo-reply"/>
+<address addr="192.0.2.7" addrtype="ipv4"/><hostnames><hostname name="device.local" type="user"/></hostnames></host>`))
+	assert.Equal(t, "device", obs.Hostname)
+	assert.Len(t, get(), 1)
+}
