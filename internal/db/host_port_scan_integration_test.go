@@ -38,14 +38,14 @@ func TestRecordPortScan_KeepsTheLatest(t *testing.T) {
 
 	require.NoError(t, repo.RecordPortScan(f.ctx, id, time.Time{}, 22))
 	at, ports = f.portScanOf(id)
-	assert.WithinDuration(t, time.Now(), *at, time.Minute, "an unknown answer time counts as now")
-	assert.Equal(t, 22, *ports)
+	assert.True(t, at.Equal(later), "a scan of unknown time")
+	assert.Equal(t, 1000, *ports)
 
 	// The stored host still scans into the model.
 	host, err := repo.GetByIP(f.ctx, IPAddr{IP: []byte{192, 0, 2, 1}})
 	require.NoError(t, err)
 	require.NotNil(t, host.LastPortScanPorts)
-	assert.Equal(t, 22, *host.LastPortScanPorts)
+	assert.Equal(t, 1000, *host.LastPortScanPorts)
 }
 
 func TestRecordPortScan_SurvivesMerge(t *testing.T) {

@@ -1617,7 +1617,12 @@ func applyOSData(dbHost *db.Host, host *Host) {
 // markAnswerTimes sets, for every host of a scan that started at started and
 // is stored at now, the times that are stored as the observation of the host and
 // with what scripts read from it.
+//
+// A start further in the future than a clock can be off is no time at all.
 func markAnswerTimes(hosts []Host, started, now time.Time) {
+	if started.After(now.Add(db.MaxClockSkew)) {
+		started = time.Time{}
+	}
 	for i := range hosts {
 		hosts[i].answeredAt = answerTime(hosts[i].observedAt, started, now)
 		hosts[i].readAt = answerTime(hosts[i].startedAt, started, now)
