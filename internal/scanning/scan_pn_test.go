@@ -219,9 +219,10 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 		))
 	expectOwner(mock, hostID)
 	// One INSERT per port: the open one and the filtered one.
-	mock.ExpectExec(`INSERT INTO port_scans`).
+	insert := mock.ExpectPrepare(`INSERT INTO port_scans`)
+	insert.ExpectExec().
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`INSERT INTO port_scans`).
+	insert.ExpectExec().
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

@@ -1431,6 +1431,9 @@ func normaliseToCIDR(ctx context.Context, target string) string {
 // state (unknown, skipped, or an -Pn host with no answering port, see
 // hostStatusFromNmap) says nothing about the host, so nothing is written.
 // In all of these cases it returns a nil host and no port scans.
+//
+// The report of a remote scan can be older than what is known of the host. Then only
+// its ports are stored, which have an order of their own.
 func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostRepository,
 	host *Host, jobID uuid.UUID) (*db.Host, []*db.PortScan, error) {
 	ipAddr := db.IPAddr{IP: net.ParseIP(host.Address)}
@@ -1454,22 +1457,25 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 	}
 
 	dbHost, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, host)
-	if stderrors.Is(err, db.ErrHostHeld) {
-		// The results may describe another device, so they are dropped.
-		reason := "address ownership is uncertain or another MAC answered"
-		if host.remote {
-			// ForRemoteScan holds a host for this reason too.
-			reason += ", or the host is known more recently than the scan"
-		}
-		logging.Warn("Dropping scan results: "+reason, "address", host.Address)
-		return nil, nil, nil
+	held := stderrors.Is(err, db.ErrHostHeld)
+	if held {
+		dbHost, err = ownerOfHeldResults(ctx, hostRepo, host)
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get or create host %s: %w", host.Address, err)
 	}
+	if dbHost == nil {
+		// The results may describe another device, so they are dropped.
+		logging.Warn("Dropping scan results: address ownership is uncertain or another MAC answered",
+			"address", host.Address)
+		return nil, nil, nil
+	}
 
 	// Persist OS detection data when nmap returned results.
-	if host.OSName != "" || host.OSFamily != "" || len(host.ambiguousClasses) > 0 {
+	host.late = held
+	if held {
+		logging.Info("Storing only the ports of a scan: the host is known more recently", "address", host.Address)
+	} else if host.OSName != "" || host.OSFamily != "" || len(host.ambiguousClasses) > 0 {
 		persistOSData(ctx, hostRepo, dbHost, host)
 	}
 
@@ -1482,8 +1488,28 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 			}
 			return nullValue
 		}())
+	return hostPortScans(ctx, database, dbHost, host, jobID)
+}
 
-	// Create port scan records
+// ownerOfHeldResults returns the host whose ports a remote scan found although
+// UpsertForScan held it, which means that the report is only late. It returns nil when
+// the host was held because the results may be another device's (see
+// db.HostRepository.LateReportOwner), or have no time.
+func ownerOfHeldResults(ctx context.Context, hostRepo *db.HostRepository, host *Host) (*db.Host, error) {
+	if !host.remote {
+		return nil, nil
+	}
+	owner, err := hostRepo.LateReportOwner(ctx, host.Address, host.evidenceRead(host.answeredAt))
+	if err != nil || owner == uuid.Nil {
+		return nil, err
+	}
+	return &db.Host{ID: owner}, nil
+}
+
+// hostPortScans returns the records of the ports that a scan found on dbHost, which it
+// returns too.
+func hostPortScans(ctx context.Context, database *db.DB, dbHost *db.Host, host *Host, jobID uuid.UUID,
+) (*db.Host, []*db.PortScan, error) {
 	portScans := make([]*db.PortScan, 0, len(host.Ports))
 	for _, port := range host.Ports {
 		portScan := &db.PortScan{
@@ -1533,9 +1559,9 @@ func portServiceText(value string, limit int) *string {
 }
 
 // foldedPortScans records what nmap summarized, instead of listing it, for the
-// ports that it says something new about: any change of a port that was last seen
-// open, and the closure of one that has other evidence. The rest of a summarized
-// range is not expanded. So a closure is not recorded for a port whose first banner
+// ports that it says something about: any change of a port that was last seen open, and
+// each closure of another known one (see db.PortScanRepository.KnownPorts). The rest of a
+// summarized range is not expanded. So a closure is not recorded for a port whose first banner
 // is still being read. The next scan does it, since the port is known by then.
 func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UUID,
 	host *Host) ([]*db.PortScan, error) {
@@ -1625,13 +1651,15 @@ func applyOSData(dbHost *db.Host, host *Host) {
 
 // markAnswerTimes sets, for every host of a scan that started at started and
 // is stored at now, the times that are stored as the observation of the host and
-// with what scripts read from it.
+// with what scripts read from it. They have the precision of the database, so all
+// that is stored of one answer has the same time.
 //
 // A start further in the future than a clock can be off is no time at all.
 func markAnswerTimes(hosts []Host, started, now time.Time) {
 	if started.After(now.Add(db.MaxClockSkew)) {
 		started = time.Time{}
 	}
+	started, now = started.Truncate(time.Microsecond), now.Truncate(time.Microsecond)
 	for i := range hosts {
 		hosts[i].answeredAt = answerTime(hosts[i].observedAt, started, now)
 		hosts[i].readAt = answerTime(hosts[i].startedAt, started, now)
@@ -1741,10 +1769,10 @@ func storeHostResults(
 }
 
 // recordPortScan notes a host's port scan, unless it probed no ports: nmap
-// then gave up on the host before it got to them. A failure does not fail the
-// scan, whose results are stored.
+// then gave up on the host before it got to them. A late report leaves the host as
+// it is. A failure does not fail the scan, whose results are stored.
 func recordPortScan(ctx context.Context, hostRepo *db.HostRepository, hostID uuid.UUID, host *Host) {
-	if host.PortCount == 0 || ctx.Err() != nil {
+	if host.PortCount == 0 || host.late || ctx.Err() != nil {
 		return
 	}
 	if err := hostRepo.RecordPortScan(ctx, hostID, host.answeredAt, host.PortCount); err != nil {

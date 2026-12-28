@@ -524,7 +524,7 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 			now, now, "up", nil,
 		))
 	expectOwner(mock, hostID)
-	mock.ExpectExec(`INSERT INTO port_scans`).
+	mock.ExpectPrepare(`INSERT INTO port_scans`).ExpectExec().
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

@@ -134,7 +134,7 @@ func (f *retentionFixture) hostScans(id uuid.UUID) int {
 // inventory is what the application reports about the current state.
 type inventory struct {
 	Hosts      map[uuid.UUID]Host
-	OpenPorts  map[uuid.UUID][]KnownPort
+	KnownPorts map[uuid.UUID][]KnownPort
 	Timing     map[uuid.UUID]HostFullTCPTiming
 	Slow       []string
 	Skips      []BatchSkip
@@ -149,9 +149,9 @@ func (f *retentionFixture) inventory() inventory {
 	f.t.Helper()
 	hosts, smart := NewHostRepository(f.db), NewSmartScanRepository(f.db)
 	inv := inventory{
-		Hosts:     map[uuid.UUID]Host{},
-		OpenPorts: map[uuid.UUID][]KnownPort{},
-		Timing:    map[uuid.UUID]HostFullTCPTiming{},
+		Hosts:      map[uuid.UUID]Host{},
+		KnownPorts: map[uuid.UUID][]KnownPort{},
+		Timing:     map[uuid.UUID]HostFullTCPTiming{},
 	}
 	list, _, err := hosts.ListHosts(f.ctx, &HostFilters{}, 0, 1000)
 	require.NoError(f.t, err)
@@ -163,7 +163,7 @@ func (f *retentionFixture) inventory() inventory {
 		assert.Equal(f.t, host.SlowScan, listed.SlowScan, "list and detail agree")
 		host.ScanCount = 0
 		inv.Hosts[host.ID] = *host
-		inv.OpenPorts[host.ID], err = NewPortScanRepository(f.db).KnownPorts(f.ctx, host.ID)
+		inv.KnownPorts[host.ID], err = NewPortScanRepository(f.db).KnownPorts(f.ctx, host.ID)
 		require.NoError(f.t, err)
 		inv.Timing[host.ID], err = smart.HostFullTCPTiming(f.ctx, host.ID)
 		require.NoError(f.t, err)
@@ -312,8 +312,8 @@ func TestRetentionLaterScans(t *testing.T) {
 	f.timing(recent, host, 100, 100)
 	now := f.inventory()
 	assert.Equal(t, []KnownPort{
-		{Port: 22, Protocol: "tcp", Open: true}, {Port: 443, Protocol: "tcp", Open: true},
-	}, now.OpenPorts[host])
+		{Port: 22, Protocol: "tcp", Open: true}, {Port: 80, Protocol: "tcp"}, {Port: 443, Protocol: "tcp", Open: true},
+	}, now.KnownPorts[host])
 	assert.False(t, now.Hosts[host].SlowScan)
 	services, _, err := NewServiceInventoryRepository(f.db).ListServices(
 		f.ctx, &ServiceListFilters{Attention: ServiceSignalNew}, 0, 10)
@@ -327,9 +327,11 @@ func TestRetentionLaterScans(t *testing.T) {
 	after := f.inventory()
 	known, kept := after.Hosts[host], retained.Hosts[host]
 	assert.Equal(t, []string{"443/tcp"}, known.OpenPortKeys)
-	assert.Equal(t, append(retained.OpenPorts[host], KnownPort{Port: 443, Protocol: "tcp"}), after.OpenPorts[host])
+	assert.Equal(t, []KnownPort{
+		{Port: 22, Protocol: "tcp", Open: true}, {Port: 80, Protocol: "tcp", Open: true}, {Port: 443, Protocol: "tcp"},
+	}, after.KnownPorts[host])
 	known.OpenPortKeys = kept.OpenPortKeys
-	after.Hosts[host], after.OpenPorts[host] = known, retained.OpenPorts[host]
+	after.Hosts[host], after.KnownPorts[host] = known, retained.KnownPorts[host]
 	assert.Equal(t, retained, after)
 }
 
@@ -359,8 +361,8 @@ func TestRetentionMergedHosts(t *testing.T) {
 	assert.True(t, got.Hosts[gotID].SlowScan)
 	// Port 22 was open at the address that stays, and closed at the other one.
 	assert.Equal(t, []KnownPort{{Port: 22, Protocol: "tcp"}, {Port: 80, Protocol: "tcp", Open: true}},
-		got.OpenPorts[gotID])
-	assert.Equal(t, want.OpenPorts[wantID], got.OpenPorts[gotID])
+		got.KnownPorts[gotID])
+	assert.Equal(t, want.KnownPorts[wantID], got.KnownPorts[gotID])
 	assert.Equal(t, want.Timing[wantID], got.Timing[gotID])
 	assert.Equal(t, want.PortCounts, got.PortCounts)
 }

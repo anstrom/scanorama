@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 )
 
 // ScanJobRepository handles scan job operations.
@@ -207,6 +208,8 @@ func inPortOrder(scans []*PortScan) []*PortScan {
 // CreateBatch stores what a scan found at the ports of one host. ip is the address
 // that was scanned, and read says when and who answered. It returns false, and
 // writes nothing, when the result may not be the host's (see evidenceOwner).
+//
+// Storing the results of a job again changes only what differs.
 func (r *PortScanRepository) CreateBatch(
 	ctx context.Context, hostID uuid.UUID, ip string, read EvidenceRead, scans []*PortScan,
 ) (bool, error) {
@@ -221,14 +224,32 @@ func (r *PortScanRepository) CreateBatch(
 		return false, err
 	}
 
+	if err := insertPortScans(ctx, tx, hostID, origin, scans); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, sanitizeDBError("commit transaction", err)
+	}
+	return true, nil
+}
+
+// insertPortScans stores the results of one host. The statement is planned once, because
+// a host can have a thousand closed ports.
+func insertPortScans(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, origin sql.NullString,
+	scans []*PortScan,
+) error {
+	if len(scans) == 0 {
+		return nil
+	}
 	// The trigger capture_address_ports keeps the state of the listener.
 	const query = `
 		INSERT INTO port_scans (
 			id, job_id, host_id, port, protocol, state,
 			service_name, service_version, service_product, banner,
-			scan_duration_ms, origin
+			scan_duration_ms, origin, scanned_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+			COALESCE(($12::evidence_origin).observed_at, NOW()))
 		ON CONFLICT (job_id, host_id, port, protocol)
 		DO UPDATE SET
 			state = EXCLUDED.state,
@@ -238,23 +259,28 @@ func (r *PortScanRepository) CreateBatch(
 			banner = EXCLUDED.banner,
 			scan_duration_ms = EXCLUDED.scan_duration_ms,
 			origin = EXCLUDED.origin,
-			scanned_at = NOW()`
+			scanned_at = EXCLUDED.scanned_at
+		WHERE (port_scans.state, port_scans.service_name, port_scans.service_version, port_scans.service_product,
+				port_scans.banner, port_scans.scan_duration_ms, port_scans.origin)
+			IS DISTINCT FROM (EXCLUDED.state, EXCLUDED.service_name, EXCLUDED.service_version,
+				EXCLUDED.service_product, EXCLUDED.banner, EXCLUDED.scan_duration_ms, EXCLUDED.origin)`
 
+	insert, err := tx.PrepareContext(ctx, query)
+	if err != nil {
+		return sanitizeDBError("prepare port scan insert", err)
+	}
+	defer func() { _ = insert.Close() }()
 	for _, scan := range inPortOrder(scans) {
 		if scan.ID == uuid.Nil {
 			scan.ID = uuid.New()
 		}
-		if _, err := tx.ExecContext(ctx, query, scan.ID, scan.JobID, hostID, scan.Port, scan.Protocol, scan.State,
+		if _, err := insert.ExecContext(ctx, scan.ID, scan.JobID, hostID, scan.Port, scan.Protocol, scan.State,
 			scan.ServiceName, scan.ServiceVersion, scan.ServiceProduct, scan.Banner,
 			scan.ScanDurationMs, origin); err != nil {
-			return false, sanitizeDBError("insert port scan", err)
+			return sanitizeDBError("insert port scan", err)
 		}
 	}
-
-	if err := tx.Commit(); err != nil {
-		return false, sanitizeDBError("commit transaction", err)
-	}
-	return true, nil
+	return nil
 }
 
 // KnownPort is a port that a later result can say something new about.
@@ -269,7 +295,7 @@ var knownPortsSQL = `
 	SELECT port, protocol, bool_or(open) AS open FROM (
 		SELECT port, protocol, true AS open FROM ` + currentPortScans + ` cps WHERE host_id = $1 AND state = 'open'
 		UNION ALL
-		SELECT port, transport, false FROM current_ports WHERE host_id = $1 AND state <> 'closed'
+		SELECT port, transport, false FROM current_ports WHERE host_id = $1
 		UNION ALL
 		SELECT port, protocol, false FROM port_banners
 		WHERE host_id = $1 AND (` + originAt("origin", "protocol", "port_banners.port").current() + `
@@ -278,15 +304,19 @@ var knownPortsSQL = `
 		SELECT port, 'tcp', false FROM certificates
 		WHERE host_id = $1 AND ` + originAt("origin", "'tcp'", "certificates.port").current() + `
 		UNION ALL
+		SELECT 161, 'udp', false FROM host_snmp_data
+		WHERE host_id = $1 AND ` + originAt("origin", "'udp'", "161").current() + `
+		UNION ALL
 		SELECT port, transport, false FROM identity_observations o
 		WHERE host_id = $1 AND state = 'collected' AND port > 0 AND ` + evidenceAt{
 	address: "o.address", observed: "o.observed_at", period: "o.period", transport: "o.transport", port: "o.port",
 }.current() + `
 	) known GROUP BY port, protocol ORDER BY port, protocol`
 
-// KnownPorts returns the ports of a host that were last seen open, those not known
-// to be closed now, and those with a banner, title, certificate or reply that a
-// closure would end.
+// KnownPorts returns the ports of a host that were last seen open, those that a scan
+// found in any state in the current period, and those with a banner, title, certificate,
+// reply or SNMP answer that a closure would end. A closed port stays known: only the time
+// of its last closure tells that a late report of an open port is outdated.
 func (r *PortScanRepository) KnownPorts(ctx context.Context, hostID uuid.UUID) ([]KnownPort, error) {
 	ports := []KnownPort{}
 	if err := r.db.SelectContext(ctx, &ports, knownPortsSQL, hostID); err != nil {

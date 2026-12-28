@@ -217,3 +217,34 @@ func TestPlatformPortsHaveTheWindow(t *testing.T) {
 	assert.Equal(t, []string{"22/tcp", "10250/tcp"}, keys(f.db))
 	assert.Equal(t, []string{"22/tcp"}, keys(f.db.WithObservationMaxAge(day)), "the configured age applies")
 }
+
+// A result that is stored after a later scan's does not come after it in the history,
+// which lists and the service inventory read in the order of scanned_at.
+func TestLateResultIsNotTheLatest(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.97"
+	id := f.host(ip)
+	now := time.Now().Truncate(time.Microsecond)
+	late := now.Add(-time.Hour)
+	f.scanned(id, ip, f.read(now), 80, "closed")
+	require.NoError(t, NewHostRepository(f.db).RecordPortScan(f.ctx, id, now, 1))
+	f.scanned(id, ip, f.read(late), 80, "open")
+	f.scanned(id, ip, f.read(late), 443, "open")
+
+	host, err := NewHostRepository(f.db).GetHost(f.ctx, id)
+	require.NoError(t, err)
+	states := map[int]string{}
+	for _, p := range host.Ports {
+		states[p.Port] = p.State
+	}
+	assert.Equal(t, map[int]string{80: "closed", 443: "open"}, states)
+	assert.Equal(t, 1, f.count(`SELECT count(*) FROM port_scans
+		WHERE host_id=$1 AND port=443 AND scanned_at=$2`, id, late))
+	open, closed := f.openAndClosed(id)
+	assert.Equal(t, []int{443}, open)
+	assert.Equal(t, []int{80}, closed)
+
+	f.scanned(id, ip, f.read(now.Add(time.Minute)), 80, "open")
+	assert.Equal(t, 1, f.count(`SELECT count(*) FROM port_scans WHERE host_id=$1 AND port=80
+		AND state='open' AND scanned_at > now() - interval '5 minutes'`, id), "stored in time")
+}

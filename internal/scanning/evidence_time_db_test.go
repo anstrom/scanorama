@@ -256,3 +256,133 @@ func TestStoreHostResults_AnotherDeviceRaisesAConflict(t *testing.T) {
 	store()
 	assert.Equal(t, []int{53}, openPortsOf(t, database, id), "a replaced network card")
 }
+
+// lateHost adds a host whose ports were scanned just now, so that any report made
+// before is a late one.
+func lateHost(t *testing.T, database *db.DB, ip string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	_, err := database.ExecContext(t.Context(), `INSERT INTO hosts(id, ip_address, status, last_port_scan_at,
+		last_port_scan_ports) VALUES ($1, $2, 'up', NOW(), 7)`, id, ip)
+	require.NoError(t, err)
+	return id
+}
+
+func startedAgo(ago time.Duration) string {
+	return fmt.Sprintf(`start="%d"`, time.Now().Add(-ago).Unix())
+}
+
+// The ports of a late report are the host's only if the MAC that answered is the host's,
+// or neither is known (#2156).
+func TestLateReportsOfTwoDevices(t *testing.T) {
+	database := setupTestDB(t)
+	for i, tc := range []struct {
+		name             string
+		known, reporting string
+		stored           bool
+	}{
+		{"both unknown", "", "", true},
+		{"the same", deviceA, deviceA, true},
+		{"the report does not say", deviceA, "", false},
+		{"the host has none", "", deviceA, false},
+		{"another device", deviceA, deviceB, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ip := fmt.Sprintf("192.0.2.%d", 90+i)
+			id := lateHost(t, database, ip)
+			_, err := database.ExecContext(t.Context(),
+				`UPDATE hosts SET mac_address = NULLIF($2, '')::macaddr WHERE id = $1`, id, tc.known)
+			require.NoError(t, err)
+			importReport(t, database, ip, deviceReport(ip, tc.reporting, startedAgo(2*time.Hour), openPort(8060)))
+			want := []int{}
+			if tc.stored {
+				want = []int{8060}
+			}
+			assert.Equal(t, want, openPortsOf(t, database, id))
+			var known string
+			require.NoError(t, database.GetContext(t.Context(), &known,
+				`SELECT COALESCE(mac_address::text, '') FROM hosts WHERE id = $1`, id))
+			assert.Equal(t, tc.known, known, "a late report changes nothing on the host")
+		})
+	}
+}
+
+// answerSNMP stores an SNMP answer that the host gave some time ago.
+func answerSNMP(t *testing.T, database *db.DB, id uuid.UUID, ip string, ago time.Duration) {
+	t.Helper()
+	repo, description := db.NewSNMPRepository(database), "Example OS"
+	read, err := repo.BeginRead(t.Context())
+	require.NoError(t, err)
+	read.ObservedAt = time.Now().Add(-ago)
+	held, err := repo.UpsertSNMPData(t.Context(), ip,
+		&db.HostSNMPData{HostID: id, SysDescr: &description, Read: read})
+	require.NoError(t, err)
+	require.True(t, held)
+}
+
+// A closure that nmap only summarized ends an SNMP answer, also when no scan ever
+// listed the port (#2156).
+func TestSummarizedClosureEndsAnSNMPAnswer(t *testing.T) {
+	database := setupTestDB(t)
+	const ip = "192.0.2.94"
+	id, _ := scriptHost(t, database, ip, time.Now())
+	answerSNMP(t, database, id, ip, 2*time.Hour)
+	require.NotEmpty(t, evidenceOf(t, database, id).SNMPSysDescr)
+	importReport(t, database, ip, webReport(ip, startedAgo(time.Hour),
+		`<extraports state="closed" count="100"><extrareasons reason="port-unreach" count="100" proto="udp"
+ports="101-200"/></extraports>`))
+	assert.Empty(t, evidenceOf(t, database, id).SNMPSysDescr)
+}
+
+// Every summarized closure of a known port counts. Otherwise a late report from between
+// two of them would open the port again (#2156).
+func TestRepeatedSummarizedClosure(t *testing.T) {
+	database := setupTestDB(t)
+	const ip = "192.0.2.98"
+	id, _ := scriptHost(t, database, ip, time.Now())
+	importReport(t, database, ip, webReport(ip, startedAgo(5*time.Hour), openPort(8060)))
+	answerSNMP(t, database, id, ip, 5*time.Hour)
+	require.Equal(t, []int{8060}, openPortsOf(t, database, id))
+	for _, ago := range []time.Duration{4 * time.Hour, time.Hour} {
+		importReport(t, database, ip, webReport(ip, startedAgo(ago),
+			`<extraports state="closed" count="200">
+<extrareasons reason="reset" count="100" proto="tcp" ports="8001-8100"/>
+<extrareasons reason="port-unreach" count="100" proto="udp" ports="101-200"/></extraports>`))
+	}
+	importReport(t, database, ip, webReport(ip, startedAgo(2*time.Hour), openPort(8060)))
+	answerSNMP(t, database, id, ip, 2*time.Hour)
+	assert.Empty(t, openPortsOf(t, database, id))
+	assert.Empty(t, evidenceOf(t, database, id).SNMPSysDescr)
+}
+
+// The database keeps microseconds. All that a scan stores has the same time, and
+// storing it again changes nothing (#2156).
+func TestScanTimesHaveOnePrecision(t *testing.T) {
+	database := setupTestDB(t)
+	const ip = "192.0.2.95"
+	id, host := scriptHost(t, database, ip, time.Now(), Port{Number: 80, Protocol: "tcp", State: "open"})
+	host.PortCount = 1
+	started := time.Now().Add(-time.Hour).Truncate(time.Microsecond).Add(799 * time.Nanosecond)
+	jobID := uuid.New()
+	createScanJobForTest(t, t.Context(), database, jobID, ip+"/32")
+	var first string
+	for range 2 {
+		hosts := []Host{*host}
+		markAnswerTimes(hosts, started, time.Now())
+		_, _, err := storeHostResults(t.Context(), database, jobID, hosts)
+		require.NoError(t, err)
+		var row string
+		var summary, port, stored time.Time
+		require.NoError(t, database.QueryRowContext(t.Context(), `SELECT to_jsonb(p)::text, h.last_port_scan_at,
+			(p.origin).observed_at, p.scanned_at FROM port_scans p JOIN hosts h ON h.id = p.host_id WHERE h.id = $1`,
+			id).Scan(&row, &summary, &port, &stored))
+		want := started.Truncate(time.Microsecond)
+		assert.True(t, summary.Equal(want), "summary %s", summary)
+		assert.True(t, port.Equal(want), "port %s", port)
+		assert.True(t, stored.Equal(want), "history %s", stored)
+		if first == "" {
+			first = row
+		}
+		assert.Equal(t, first, row)
+	}
+}

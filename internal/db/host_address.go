@@ -79,16 +79,22 @@ func evidenceArgs(host uuid.UUID, ip string, read EvidenceRead, now time.Time, v
 	if host != uuid.Nil {
 		selected = &host
 	}
-	var snapshot, mac *string
+	var snapshot *string
 	var observed *time.Time
 	if read.Snapshot != "" {
 		snapshot, observed = &read.Snapshot, observationTime(read.ObservedAt, now)
 	}
-	if parsed, err := net.ParseMAC(read.MAC); err == nil {
-		text := parsed.String()
-		mac = &text
+	return append([]any{selected, ip, snapshot, read.mac(), observed}, values...)
+}
+
+// mac is the MAC that answered, nil when it is not known.
+func (read EvidenceRead) mac() *string {
+	parsed, err := net.ParseMAC(read.MAC)
+	if err != nil {
+		return nil
 	}
-	return append([]any{selected, ip, snapshot, mac, observed}, values...)
+	mac := parsed.String()
+	return &mac
 }
 
 // lockEvidenceOwner locks the owner of a read for the rest of the transaction q.
@@ -105,6 +111,25 @@ func lockEvidenceOwner(ctx context.Context, q queryExecer, host uuid.UUID, ip st
 		return uuid.Nil, origin, false, sanitizeDBError("lock evidence owner", err)
 	}
 	return owner, origin, true, nil
+}
+
+// LateReportOwner returns the host that a late report of ip belongs to: the one that
+// owns the read (see evidenceOwner), if its MAC is the one that answered or neither is
+// known. A late report leaves the MAC of the host as it is, so with only one of them
+// known nothing would tell the next device apart. It returns uuid.Nil for no host. The
+// owner can change until the report is stored, which checks it again.
+func (r *HostRepository) LateReportOwner(ctx context.Context, ip string, read EvidenceRead) (uuid.UUID, error) {
+	owner, origin, held, err := lockEvidenceOwner(ctx, r.db, uuid.Nil, ip, read)
+	if err != nil || !held || !origin.Valid {
+		return uuid.Nil, err
+	}
+	var same bool
+	err = r.db.GetContext(ctx, &same, `SELECT EXISTS (SELECT 1 FROM hosts
+		WHERE id = $1 AND mac_address IS NOT DISTINCT FROM $2::macaddr)`, owner, read.mac())
+	if err != nil || !same {
+		return uuid.Nil, sanitizeDBError("compare the MAC of a late report", err)
+	}
+	return owner, nil
 }
 
 // notOlder is true in a conflict update when the new record in the origin column

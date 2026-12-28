@@ -364,6 +364,9 @@ type Host struct {
 	selectedHost      uuid.UUID
 	// remote says another machine ran the scan, copied from the ScanResult.
 	remote bool
+	// late says that the host is known more recently than this report of it, so only
+	// its ports are stored.
+	late bool
 	// ScanDurationMs is the wall-clock milliseconds nmap spent scanning this
 	// host, derived from the per-host start/end timestamps in the XML output.
 	// Nil when nmap did not report per-host timing (e.g. the host was down).
