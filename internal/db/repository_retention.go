@@ -98,12 +98,12 @@ const expiredHostJobsSQL = `
 // port_observations for the same host.
 func retainPortsSQL(source string) string {
 	const columns = `id, port, protocol, state, service_name, service_version, service_product, banner,
-			scanned_at, first_open_at, first_open_job_id`
+			scanned_at, first_open_at, first_open_job_id, origin`
 	return `
 	WITH incoming AS (` + source + `),
 	candidates AS (
 		SELECT id, port, COALESCE(protocol, 'tcp') AS protocol, state, service_name, service_version,
-			service_product, banner, scanned_at, first_open_at, first_open_job_id
+			service_product, banner, scanned_at, first_open_at, first_open_job_id, origin
 		FROM incoming
 		UNION ALL
 		SELECT ` + columns + `
@@ -114,7 +114,7 @@ func retainPortsSQL(source string) string {
 	INSERT INTO retained_port_states (host_id, ` + columns + `)
 	SELECT DISTINCT ON (port, protocol) $1::uuid, id, port, protocol, state, service_name, service_version,
 		service_product, banner, scanned_at,
-		FIRST_VALUE(first_open_at) OVER opened, FIRST_VALUE(first_open_job_id) OVER opened
+		FIRST_VALUE(first_open_at) OVER opened, FIRST_VALUE(first_open_job_id) OVER opened, origin
 	FROM candidates
 	WINDOW opened AS (PARTITION BY port, protocol ORDER BY first_open_at NULLS LAST, id)
 	ORDER BY port, protocol, scanned_at DESC NULLS LAST, id DESC
@@ -122,7 +122,8 @@ func retainPortsSQL(source string) string {
 		id = EXCLUDED.id, state = EXCLUDED.state, service_name = EXCLUDED.service_name,
 		service_version = EXCLUDED.service_version, service_product = EXCLUDED.service_product,
 		banner = EXCLUDED.banner, scanned_at = EXCLUDED.scanned_at,
-		first_open_at = EXCLUDED.first_open_at, first_open_job_id = EXCLUDED.first_open_job_id`
+		first_open_at = EXCLUDED.first_open_at, first_open_job_id = EXCLUDED.first_open_job_id,
+		origin = EXCLUDED.origin`
 }
 
 // retainHostHistorySQL stores the earliest first scan and the latest timing

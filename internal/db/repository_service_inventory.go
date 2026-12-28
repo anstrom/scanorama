@@ -200,11 +200,13 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 // retention task keeps them in retained_port_states and retained_host_history.
 //
 // What a banner says counts only while it is eligible (see evidenceAt.eligible):
-// a port that closed and opened again does not get the service it had before.
+// a port that closed and opened again does not get the service it had before. What
+// the port scan says counts until the period of the address ends or the port is
+// found closed (see evidenceAt.current). The port is listed all the same.
 //
 // Placeholders: $1 new-signal window in days, $2 and $3 the evidenceWindow, then
 // the scope arguments. The %s take the eligibility of the banner grabber's and of
-// nmap's record, and extra AND conditions.
+// nmap's record, whether the port scan's is current, and extra AND conditions.
 const serviceObsCTE = `
 	WITH scans AS (
 		SELECT ps.*, COALESCE(ps.protocol, 'tcp') AS proto,
@@ -219,7 +221,7 @@ const serviceObsCTE = `
 	),
 	ranked AS (
 		SELECT s.host_id, s.port, s.proto AS protocol, s.state,
-			s.service_name, s.service_product, s.service_version, s.banner, s.scanned_at,
+			s.service_name, s.service_product, s.service_version, s.banner, s.scanned_at, s.origin,
 			ROW_NUMBER() OVER (
 				PARTITION BY s.host_id, s.port, s.proto ORDER BY s.scanned_at DESC NULLS LAST, s.id DESC
 			) AS rn,
@@ -233,13 +235,13 @@ const serviceObsCTE = `
 			hosts.ip_address, hosts.status,
 			COALESCE(hosts.hostname, '') AS hostname,
 			COALESCE(
-				NULLIF(LOWER(BTRIM(r.service_name)), ''),
+				NULLIF(LOWER(BTRIM(said.service_name)), ''),
 				CASE WHEN NOT COALESCE(b.service_guessed, false) THEN NULLIF(LOWER(BTRIM(b.service)), '') END,
 				'unknown'
 			) AS service,
 			CASE
-				WHEN BTRIM(COALESCE(r.service_product, '')) <> '' THEN BTRIM(r.service_product)
-				WHEN BTRIM(COALESCE(r.service_version, '')) <> '' THEN ''
+				WHEN BTRIM(COALESCE(said.service_product, '')) <> '' THEN BTRIM(said.service_product)
+				WHEN BTRIM(COALESCE(said.service_version, '')) <> '' THEN ''
 				WHEN v.parts IS NOT NULL THEN v.parts[1]
 				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded AND NOT COALESCE(b.service_guessed, false)
 					THEN BTRIM(COALESCE(b.service, ''))
@@ -247,13 +249,13 @@ const serviceObsCTE = `
 				ELSE COALESCE(bv.text, '')
 			END AS product,
 			CASE
-				WHEN BTRIM(COALESCE(r.service_product, '')) <> ''
-					OR BTRIM(COALESCE(r.service_version, '')) <> '' THEN BTRIM(COALESCE(r.service_version, ''))
+				WHEN BTRIM(COALESCE(said.service_product, '')) <> ''
+					OR BTRIM(COALESCE(said.service_version, '')) <> '' THEN BTRIM(COALESCE(said.service_version, ''))
 				WHEN v.parts IS NOT NULL THEN v.parts[2]
 				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded THEN SUBSTRING(bv.text FROM '^[^ ,;()]+')
 				ELSE ''
 			END AS version,
-			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(r.banner, ''), '') AS banner,
+			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(said.banner, ''), '') AS banner,
 			COALESCE(pd.category, '') AS category,
 			COALESCE(
 				NOT r.open_in_first_job AND r.first_seen >= NOW() - MAKE_INTERVAL(days => $1::int),
@@ -265,6 +267,9 @@ const serviceObsCTE = `
 			AND %s
 		LEFT JOIN port_banners sb ON sb.host_id = r.host_id AND sb.port = r.port AND sb.protocol = r.protocol
 			AND %s
+		LEFT JOIN LATERAL (
+			SELECT r.service_name, r.service_product, r.service_version, r.banner WHERE %s
+		) said ON true
 		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
 		LEFT JOIN LATERAL (
 			SELECT REGEXP_REPLACE(BTRIM(b.version), '^[0-9]{3}[- ]+\(?', '') AS text,
@@ -370,6 +375,7 @@ func serviceObsQuery(scope ServiceScope, window evidenceWindow) (string, *sqlArg
 	return fmt.Sprintf(serviceObsCTE,
 		originAt("b.origin", "b.protocol", "b.port").eligibleWithin(since, until),
 		originAt("sb.script_origin", "sb.protocol", "sb.port").eligibleWithin(since, until),
+		originAt("r.origin", "r.protocol", "r.port").current(),
 		strings.Join(conds, " ")), args
 }
 

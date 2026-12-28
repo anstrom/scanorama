@@ -130,6 +130,10 @@ only within the observation window, like other evidence. The port list of a host
 its history, so it can also show ports of an earlier period. Deleting a scan changes
 the history, not the state it found.
 
+The service inventory lists a port that was last found open, also after its period
+ended. The service, product and version that a scan found there count until the
+period ends or the port is found closed. After that the service is `unknown`.
+
 A filtered port or a scan that misses the port does not end evidence. Neither
 does retiring another address of the host. Evidence that no longer counts
 stays visible on the host, and its port counts again once it is read again.

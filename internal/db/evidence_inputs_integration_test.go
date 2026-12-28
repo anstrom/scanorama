@@ -218,6 +218,62 @@ func TestPlatformPortsHaveTheWindow(t *testing.T) {
 	assert.Equal(t, []string{"22/tcp"}, keys(f.db.WithObservationMaxAge(day)), "the configured age applies")
 }
 
+// A port stays in the service inventory when its record ended, but the record does
+// not say what runs there now.
+func TestServiceInventoryOfAnEndedRecord(t *testing.T) {
+	now := time.Now().Truncate(time.Microsecond)
+	service, product, version := "http", "Example Server", "1.2"
+	for i, tc := range []struct {
+		name  string
+		after func(f *retentionFixture, id uuid.UUID, ip string)
+		read  func(f *retentionFixture) EvidenceRead
+		known bool
+	}{
+		{name: "a current record", known: true},
+		{name: "the port found closed since", after: func(f *retentionFixture, _ uuid.UUID, ip string) {
+			f.exec(`UPDATE address_ports SET closed_at = $2 WHERE ip_address = $1`, ip, now)
+		}},
+		{name: "another owner of the address", after: func(f *retentionFixture, id uuid.UUID, _ string) {
+			f.reclaim(id)
+		}},
+		{name: "another address", after: func(f *retentionFixture, id uuid.UUID, _ string) {
+			f.exec(`UPDATE hosts SET ip_address = '198.51.100.96' WHERE id = $1`, id)
+		}},
+		{name: "an unknown origin", read: func(*retentionFixture) EvidenceRead { return EvidenceRead{} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRetentionFixture(t).migrate()
+			ip := net.IPv4(192, 0, 2, byte(100+i)).String()
+			id := f.host(ip)
+			read := f.read(now.Add(-time.Hour))
+			if tc.read != nil {
+				read = tc.read(f)
+			}
+			requireHeld(t)(NewPortScanRepository(f.db).CreateBatch(f.ctx, id, ip, read, []*PortScan{{
+				JobID: f.job("completed", 0, ""), Port: 8080, Protocol: ProtocolTCP, State: PortStateOpen,
+				ServiceName: &service, ServiceProduct: &product, ServiceVersion: &version,
+			}}))
+			if tc.after != nil {
+				tc.after(f, id, ip)
+			}
+			inventory := NewServiceInventoryRepository(f.db)
+			groups, total, err := inventory.ListServices(f.ctx, &ServiceListFilters{}, 0, 10)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, total, "the port stays listed")
+			want := []string{"unknown", "", ""}
+			if tc.known {
+				want = []string{service, product, version}
+			}
+			assert.Equal(t, want, []string{groups[0].Service, groups[0].Product, groups[0].Version})
+			assert.Equal(t, []string{"8080/tcp"}, groups[0].Ports)
+			rows, _, err := inventory.ListServiceHosts(f.ctx, &ServiceHostFilters{Service: want[0]}, 0, 10)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, want[1], rows[0].Product)
+		})
+	}
+}
+
 // A result that is stored after a later scan's does not come after it in the history,
 // which lists and the service inventory read in the order of scanned_at.
 func TestLateResultIsNotTheLatest(t *testing.T) {

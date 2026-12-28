@@ -49,8 +49,10 @@ func (f *serviceFixture) portScan(job, host uuid.UUID, port int, state, name, pr
 	f.t.Helper()
 	_, err := f.db.ExecContext(context.Background(), `
 		INSERT INTO port_scans
-			(job_id, host_id, port, protocol, state, service_name, service_product, service_version, scanned_at)
-		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NOW() - $9::interval)`,
+			(job_id, host_id, port, protocol, state, service_name, service_product, service_version, scanned_at, origin)
+		SELECT $1, id, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NOW() - $9::interval,
+			ROW(ip_address, mac_address, NOW() - $9::interval, address_period(ip_address))::evidence_origin
+		FROM hosts WHERE id = $2`,
 		job, host, port, ProtocolTCP, state, name, product, version, f.jobAge(job))
 	require.NoError(f.t, err)
 }
