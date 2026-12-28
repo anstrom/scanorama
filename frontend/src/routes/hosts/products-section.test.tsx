@@ -492,6 +492,7 @@ describe("device models", () => {
     [{ hostname: "usw-flex-2.local" }, "Ubiquiti"],
     [{ hostname: "wiim-pro-24.local" }, "WiiM"],
     [{ hostname: "uswboard.local" }, undefined],
+    [{ hostname: "galaxy-nas.local" }, undefined],
     [{ hostname: "phantom108db.local", vendor: "Ubiquiti" }, undefined],
     [{ hostname: "wiim-pro.local", vendor: "Ubiquiti" }, undefined],
   ])("shows a brand hint only if the catalog identifies a single brand for %j", async (host, expected) => {
@@ -499,6 +500,9 @@ describe("device models", () => {
     deviceCatalog.mockReturnValue({ data: { products: [...data.products, {
       kind: "product", id: "ubiquiti", name: "Ubiquiti", manufacturer: "Ubiquiti",
       aliases: ["USW"], models: ["USW-Flex"],
+    }, {
+      kind: "product", id: "mobile", name: "Example", manufacturer: "Example",
+      aliases: ["Galaxy"], models: ["Galaxy Z Flip3 5G"],
     }, {
       kind: "product", id: "wiim-pro", name: "WiiM Pro", manufacturer: "WiiM",
       aliases: [], models: ["WiiM Pro"],

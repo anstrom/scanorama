@@ -39,7 +39,12 @@ export function deviceSuggestion(
   const matches = products.filter((product) => {
     if (product.kind !== "product" || !product.models?.length) return false;
     const brandRow = product.name.trim().toLowerCase() === product.manufacturer.trim().toLowerCase();
-    return (brandRow && [product.name, ...product.aliases].map(modelWords).some((alias) =>
+    // A family prefix shared by model names needs a matching model or a
+    // server-side family rule. A free-form suffix may describe a different device.
+    const brands = [product.name, ...product.aliases].map(modelWords).filter((alias) =>
+      !product.models?.some((model) => startsWithWords(modelWords(model), alias)),
+    );
+    return (brandRow && brands.some((alias) =>
       brandSignals.some((signal) => startsWithWords(signal, alias)),
     )) || product.models.map(modelWords).some((model) =>
       model.length > 1 && modelSignals.some((signal) => startsWithWords(signal, model)),
