@@ -160,7 +160,7 @@ func compileKeywordRules(rules []productrules.KeywordRule) []compiledRule {
 		for i, k := range r.Keywords {
 			quoted[i] = regexp.QuoteMeta(k)
 		}
-		re := regexp.MustCompile(`(?i)(?:^|\W)(?:` + strings.Join(quoted, "|") + `)(?:\W|$)`)
+		re := regexp.MustCompile(`(?i)(?:^|\W)(` + strings.Join(quoted, "|") + `)(?:\W|$)`)
 		out = append(out, compiledRule{re: re, add: r.Add, hardware: r.Hardware})
 	}
 	return out
@@ -458,14 +458,36 @@ func scoreTitles(t *tally, text string, matched []productrules.StructuredRule) {
 		return
 	}
 	for _, r := range compiledTitleRules {
-		if m := r.re.FindString(text); m != "" {
-			detail := strings.TrimFunc(m, isNotWordRune)
-			for typ, pts := range r.add {
-				credited := structuredLabelPoints(matched, typ, detail)
-				t.addPoints(EvidenceHTTPTitle, detail, typ, pts-credited)
-			}
+		first := r.re.FindStringSubmatchIndex(text)
+		if first == nil {
+			continue
+		}
+		for typ, pts := range r.add {
+			detail, remaining := titleContribution(r.re, text, first, matched, typ, pts)
+			t.addPoints(EvidenceHTTPTitle, detail, typ, remaining)
 		}
 	}
+}
+
+// Each title rule scores once per role. Choose the alias with the most
+// independent points, even when a repeated label precedes it.
+func titleContribution(re *regexp.Regexp, text string, index []int,
+	matched []productrules.StructuredRule, typ Type, points int,
+) (best string, score int) {
+	for index != nil {
+		keyword := strings.TrimFunc(text[index[0]:index[1]], isNotWordRune)
+		remaining := points - structuredLabelPoints(matched, typ, keyword)
+		if remaining > score {
+			best, score = keyword, remaining
+		}
+		if score == points {
+			break
+		}
+		// Leave the closing delimiter available to the next adjacent keyword.
+		text = text[index[3]:]
+		index = re.FindStringSubmatchIndex(text)
+	}
+	return best, score
 }
 
 func structuredLabelPoints(matched []productrules.StructuredRule, typ Type, keyword string) int {
