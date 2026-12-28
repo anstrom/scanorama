@@ -1,0 +1,8 @@
+id: network-services
+kind: generic
+name: Common network service evidence
+provenance: SSH service evidence from Scanorama's existing service fingerprints.
+rules:
+  - {signal: service_banner, operator: prefix, pattern: SSH-}
+  # How Scanorama stores what an SSH handshake returned.
+  - {signal: service_banner, operator: prefix, pattern: 'SSH '}

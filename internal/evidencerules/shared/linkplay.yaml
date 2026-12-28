@@ -1,0 +1,8 @@
+id: linkplay
+kind: platform
+name: Linkplay
+provenance: Shared identifier from the synthetic examples in Scanorama issue 1607.
+products: [wiim-pro]
+rules:
+  - {signal: tls_product, operator: exact, pattern: linkplay}
+  - {signal: http_server, operator: exact, pattern: linkplay}

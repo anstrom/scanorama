@@ -1,0 +1,4 @@
+target: synology-dsm
+provenance: Existing Synology evidence in Scanorama's device type rules.
+rules:
+  - {signal: os_text, operator: contains, pattern: Synology DiskStation}
