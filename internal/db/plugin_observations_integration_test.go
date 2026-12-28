@@ -1,0 +1,238 @@
+//go:build integration
+
+package db
+
+import (
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/products"
+)
+
+const (
+	pluginTestPort    = 41234
+	countCollectedSQL = `SELECT count(*) FROM identity_observations WHERE host_id=$1 AND state='collected'`
+)
+
+func (f *retentionFixture) reply(id uuid.UUID, ip string) probe.Observation {
+	f.t.Helper()
+	snapshot, err := NewHostRepository(f.db).ScanSnapshot(f.ctx)
+	require.NoError(f.t, err)
+	capability, ok := products.LookupCapability("http.title")
+	require.True(f.t, ok)
+	return probe.Observation{
+		HostID: id, Source: "test.echo", Snapshot: snapshot,
+		Target: probe.Target{Endpoint: netip.AddrPortFrom(netip.MustParseAddr(ip), pluginTestPort),
+			State: probe.OpenOrFiltered},
+		ObservedAt: time.Now().UTC().Truncate(time.Microsecond),
+		Facts:      []products.StoredFact{{Source: "http.title", ParserRef: capability.ParserRef, Value: "Lab"}},
+	}
+}
+
+func (f *retentionFixture) storeReply(o probe.Observation, wantChanged bool) {
+	f.t.Helper()
+	changed, err := NewIdentityRepository(f.db).WriteObservation(f.ctx, o)
+	require.NoError(f.t, err)
+	require.Equal(f.t, wantChanged, changed)
+}
+
+func (f *retentionFixture) currentReplies(ids ...uuid.UUID) map[uuid.UUID][]probe.Observation {
+	f.t.Helper()
+	current, err := NewIdentityRepository(f.db).CurrentPluginObservations(f.ctx, ids)
+	require.NoError(f.t, err)
+	return current
+}
+
+func TestPluginObservationClosure(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.30"
+	id := f.host(ip)
+	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,service_product)
+		SELECT id,$2,$3,'udp','open',started_at,'Synthetic service' FROM scan_jobs WHERE id=$1`,
+		f.job("completed", 4, ""), id, pluginTestPort)
+	first := f.reply(id, ip)
+	first.ObservedAt = first.ObservedAt.Add(-3 * time.Hour)
+	f.storeReply(first, true)
+	port := func(protocol, state string, age int) {
+		f.exec(`INSERT INTO port_scans(job_id, host_id, port, protocol, state, scanned_at)
+			SELECT id, $2, $3, $4, $5, started_at FROM scan_jobs WHERE id=$1`,
+			f.job("completed", age, ""), id, pluginTestPort, protocol, state)
+	}
+	port("tcp", "closed", 2)
+	port("udp", "filtered", 2)
+	require.Len(t, f.currentReplies(id)[id], 1)
+	port("udp", "closed", 1)
+	assert.Equal(t, 1, f.count(`SELECT count(*) FROM identity_observations WHERE host_id=$1
+		AND state='closed' AND transport='udp'`, id), "plugin evidence must not mask service closure history")
+	require.Empty(t, f.currentReplies(id)[id])
+	// Unrelated updates and delayed replies must not reopen a closed listener.
+	port("udp", "filtered", 0)
+	title := "Unrelated NSE title"
+	saved, err := NewBannerRepository(f.db).UpsertNSEPortData(f.ctx, ip, &PortBanner{
+		HostID: id, Port: pluginTestPort, Protocol: "udp", HTTPTitle: &title,
+	})
+	require.NoError(t, err)
+	require.True(t, saved)
+	require.Empty(t, f.currentReplies(id)[id])
+	late := f.reply(id, ip)
+	late.ObservedAt = late.ObservedAt.Add(-2 * time.Hour)
+	_, err = NewIdentityRepository(f.db).WriteObservation(f.ctx, late)
+	require.NoError(t, err)
+	require.Empty(t, f.currentReplies(id)[id])
+	next := f.reply(id, ip)
+	next.Facts[0].Value = "New device response"
+	f.storeReply(next, true)
+	current := f.currentReplies(id)[id]
+	require.Len(t, current, 1)
+	assert.Equal(t, next.Facts, current[0].Facts)
+	assert.True(t, next.ObservedAt.Equal(current[0].ObservedAt))
+}
+
+func TestPluginHostRescanSupersedesNetworkReply(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.31"
+	id := f.host(ip)
+	old := f.reply(id, ip)
+	old.NetworkID = uuid.New()
+	old.ObservedAt = old.ObservedAt.Add(-time.Hour)
+	f.storeReply(old, true)
+	next := f.reply(id, ip)
+	next.Facts[0].Value = "Updated"
+	f.storeReply(next, true)
+	current := f.currentReplies(id)[id]
+	require.Len(t, current, 1)
+	assert.Equal(t, uuid.Nil, current[0].NetworkID)
+	assert.Equal(t, next.Facts, current[0].Facts)
+	assert.Equal(t, 2, f.count(countCollectedSQL, id))
+}
+
+func TestPluginObservationScopeAndAge(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.31"
+	id := f.host(ip)
+	second := f.host("192.0.2.32")
+	network := uuid.New()
+	f.exec(`INSERT INTO networks(id,name,cidr,discovery_method) VALUES ($1,'lab','192.0.2.0/24','tcp')`, network)
+	o := f.reply(id, ip)
+	o.NetworkID = network
+	o.ObservedAt = o.ObservedAt.Add(-24 * time.Hour)
+	repo := NewIdentityRepository(f.db)
+	before, err := repo.Host(f.ctx, id, &IdentityChange{
+		Actor: "alice", Manual: &identity.Evidence{Name: "gitlab", Version: "17.8.2"},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, before.Decisions)
+	f.storeReply(o, true)
+	f.storeReply(f.reply(second, "192.0.2.32"), true)
+	after, err := repo.Host(f.ctx, id, nil)
+	require.NoError(t, err)
+	assert.Equal(t, before.Decisions, after.Decisions)
+	require.Len(t, after.Current, 1)
+	assert.Equal(t, before.Current[0].ID, after.Current[0].ID)
+	assert.Equal(t, before.Current[0].State, after.Current[0].State)
+	all := f.currentReplies(id, second)
+	require.Len(t, all[second], 1)
+	require.Len(t, all[id], 1)
+	got := all[id][0]
+	assert.Equal(t, id, got.HostID)
+	assert.Equal(t, network, got.NetworkID)
+	assert.Equal(t, o.Target.Endpoint, got.Target.Endpoint)
+	assert.Equal(t, o.Source, got.Source)
+	assert.Equal(t, o.Facts, got.Facts)
+	assert.True(t, o.ObservedAt.Equal(got.ObservedAt))
+	assert.Empty(t, f.currentReplies(second)[id])
+	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days'
+		WHERE host_id=$1 AND state='collected'`, id)
+	_, err = repo.Host(f.ctx, id, nil)
+	require.NoError(t, err)
+	assert.Empty(t, f.currentReplies(id)[id])
+	assert.Equal(t, 1, f.count(countCollectedSQL, id))
+}
+
+func TestPluginObservationOwnership(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.33"
+	id := f.host(ip)
+	f.storeReply(f.reply(id, ip), true)
+	inFlight := f.reply(id, ip)
+	f.exec(`UPDATE hosts SET ip_address='192.0.2.34' WHERE id=$1`, id)
+	require.Empty(t, f.currentReplies(id)[id])
+	f.exec(`UPDATE hosts SET ip_address=$2 WHERE id=$1`, id, ip)
+	// The reply arrives after the move back. Its timestamp alone would pass.
+	inFlight.ObservedAt = time.Now().UTC().Truncate(time.Microsecond)
+	f.storeReply(inFlight, false)
+	require.Empty(t, f.currentReplies(id)[id])
+	require.Equal(t, 1, f.count(countCollectedSQL, id))
+	f.storeReply(f.reply(id, ip), true)
+	require.Len(t, f.currentReplies(id)[id], 1)
+	f.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES ($1,'02:00:00:00:00:11')`, id)
+	f.storeReply(f.reply(id, ip), false)
+	require.Empty(t, f.currentReplies(id)[id])
+	f.exec(`UPDATE hosts SET is_vip=true WHERE id=$1`, id)
+	f.storeReply(f.reply(id, ip), true)
+	require.Len(t, f.currentReplies(id)[id], 1)
+}
+
+func TestPluginObservationMerge(t *testing.T) {
+	for _, adopt := range []bool{false, true} {
+		f := newRetentionFixture(t).migrate()
+		const ip = "192.0.2.35"
+		target, source := f.host("192.0.2.36"), f.host(ip)
+		f.storeReply(f.reply(source, ip), true)
+		if adopt {
+			f.exec(`UPDATE hosts SET ip_vacated=true WHERE id=$1`, target)
+		}
+		_, err := NewHostRepository(f.db).MergeHosts(f.ctx, target, source)
+		require.NoError(t, err)
+		require.Equal(t, 1, f.count(countCollectedSQL, target))
+		got := f.currentReplies(target, source)
+		require.Empty(t, got[source])
+		if adopt {
+			require.Len(t, got[target], 1)
+			assert.Equal(t, target, got[target][0].HostID)
+		} else {
+			assert.Empty(t, got[target])
+		}
+	}
+}
+
+func TestPluginObservationHostAndEndpointIsolation(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.48"
+	id := f.host(ip)
+	o := f.reply(id, ip)
+	f.storeReply(o, true)
+	f.storeReply(o, false)
+	host := f.reply(id, ip)
+	host.Target.Endpoint = netip.AddrPortFrom(host.Target.Endpoint.Addr(), 0)
+	host.Target.State = probe.Ineligible
+	f.storeReply(host, true)
+	require.Len(t, f.currentReplies(id)[id], 2)
+	f.exec(`INSERT INTO identity_port_closures(host_id,address,port,transport,observed_at)
+		VALUES ($1,$2,$3,'udp',clock_timestamp())`, id, ip, pluginTestPort)
+	current := f.currentReplies(id)[id]
+	require.Len(t, current, 1)
+	assert.Zero(t, current[0].Target.Endpoint.Port())
+	assert.Empty(t, current[0].Snapshot)
+	require.Equal(t, 2, f.count(countCollectedSQL, id))
+}
+
+func TestPluginObservationRejectsUnreviewedFacts(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	const ip = "192.0.2.49"
+	id := f.host(ip)
+	o := f.reply(id, ip)
+	repo := NewIdentityRepository(f.db)
+	o.Facts = append(o.Facts, products.StoredFact{Source: "http.title", ParserRef: "wrong", Value: "unsafe"})
+	changed, err := repo.WriteObservation(f.ctx, o)
+	require.ErrorIs(t, err, ErrInvalidIdentity)
+	assert.False(t, changed)
+	assert.Zero(t, f.count(countCollectedSQL, id))
+}

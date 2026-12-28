@@ -139,7 +139,7 @@ func (v *IdentityReport) loadHistory(ctx context.Context, tx *sql.Tx, id uuid.UU
 	rows, err := tx.QueryContext(ctx, `SELECT o.id,host(o.address),o.port,o.transport,o.virtual_host,o.state,
  o.observed_at,o.source,o.evidence,coalesce(r.revision,''),coalesce(r.claims,'[]')
  FROM identity_observations o LEFT JOIN identity_runs r ON o.id=r.observation_id
- WHERE o.host_id=$1 ORDER BY o.observed_at,o.id,r.published`, id)
+ WHERE o.host_id=$1 AND o.state <> 'collected' ORDER BY o.observed_at,o.id,r.published`, id)
 	if err != nil {
 		return err
 	}
@@ -154,6 +154,8 @@ func (v *IdentityReport) loadHistory(ctx context.Context, tx *sql.Tx, id uuid.UU
 		if err != nil {
 			return err
 		}
+		// Use the same location as JSON-published timestamps on re-read.
+		o.ObservedAt = o.ObservedAt.UTC()
 		if err := json.Unmarshal(evidence, &o.Evidence); err != nil {
 			return err
 		}

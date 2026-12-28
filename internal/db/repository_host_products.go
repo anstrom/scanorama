@@ -165,7 +165,8 @@ const hostProductHistory = `
 	LEFT JOIN identity_runs r ON o.id = r.observation_id
 	LEFT JOIN identity_port_closures c ON o.state = 'open' AND o.host_id = c.host_id AND o.address = c.address
 	     AND o.port = c.port AND o.transport = c.transport AND c.observed_at >= o.observed_at
-	WHERE o.host_id = ANY($1) AND ((o.observed_at > $2 AND o.observed_at <= $3) OR o.id = ANY($4))
+	WHERE o.host_id = ANY($1) AND o.state <> 'collected'
+	  AND ((o.observed_at > $2 AND o.observed_at <= $3) OR o.id = ANY($4))
 	ORDER BY o.host_id, o.observed_at, o.id, r.published`
 
 func readProductRecord(rows *sql.Rows) (uuid.UUID, identity.Record, sql.NullTime, error) {
