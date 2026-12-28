@@ -3,6 +3,8 @@ package products
 import (
 	"slices"
 	"time"
+
+	"github.com/anstrom/scanorama/internal/capability"
 )
 
 // Summary contains only descriptive catalog fields, never observations or patterns.
@@ -30,7 +32,7 @@ func (c *Catalog) Summary() Summary {
 	defs := c.definitions
 	result := Summary{SchemaVersion: SchemaVersion, CatalogVersion: c.RulesHash(),
 		Products: make([]SupportedProduct, 0, len(defs))}
-	ids := SupportedCapabilityIDs()
+	ids := capability.IDs()
 	for i := range defs {
 		d := &defs[i]
 		row := SupportedProduct{ID: d.ID, Name: d.Name, Kind: d.Kind, Manufacturer: d.Manufacturer,
@@ -42,7 +44,7 @@ func (c *Catalog) Summary() Summary {
 		slices.Sort(row.Signals)
 		row.Signals = slices.Compact(row.Signals)
 		for _, id := range ids {
-			if capability, ok := LookupCapability(id); ok && slices.Contains(row.Signals, capability.Signal) {
+			if output, ok := capability.Lookup(id); ok && slices.Contains(row.Signals, output.Signal) {
 				row.Capabilities = append(row.Capabilities, id)
 			}
 		}

@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/capability"
 )
 
 const (
@@ -20,7 +20,7 @@ func TestExactMatch(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal([]byte(`source: lab.device
 fields: {platform: "demo", board: "01"}`), &rule))
 	require.True(t, rule.ReportsHardware())
-	reply, ok := FromFacts(device, []products.StoredFact{
+	reply, ok := FromFacts(device, []capability.StoredFact{
 		{Source: "lab.device.board", ParserRef: parser, Value: "01"},
 		{Source: "lab.device.chipset", ParserRef: parser, Value: "extra"},
 		{Source: "lab.device.platform", ParserRef: parser, Value: "demo"},
@@ -64,8 +64,8 @@ func TestRejectMalformedRules(t *testing.T) {
 }
 
 func TestRejectEntireReply(t *testing.T) {
-	valid := products.StoredFact{Source: "lab.device.platform", ParserRef: parser, Value: "demo"}
-	for _, invalid := range []products.StoredFact{
+	valid := capability.StoredFact{Source: "lab.device.platform", ParserRef: parser, Value: "demo"}
+	for _, invalid := range []capability.StoredFact{
 		valid,
 		{Source: "lab.device.platform", ParserRef: parser, Value: "other"},
 		{Source: "lab.device.board", ParserRef: "old", Value: "x"},
@@ -77,7 +77,7 @@ func TestRejectEntireReply(t *testing.T) {
 		{Source: "board", ParserRef: parser, Value: "x"},
 		{Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: "x"},
 	} {
-		got, ok := FromFacts(device, []products.StoredFact{valid, invalid})
+		got, ok := FromFacts(device, []capability.StoredFact{valid, invalid})
 		assert.False(t, ok)
 		assert.Empty(t, got)
 	}
@@ -94,14 +94,9 @@ func TestOverlapAndScope(t *testing.T) {
 	require.NoError(t, m.Validate())
 	assert.False(t, m.ReportsHardware())
 	assert.False(t, m.Overlaps(Match{Source: device, Fields: m.Fields}))
-	assert.NotContains(t, products.SupportedCapabilityIDs(), "lab.device.platform")
-	out, ok := products.LookupCapability("lab.device.platform")
+	assert.NotContains(t, capability.IDs(), "lab.device.platform")
+	out, ok := capability.Lookup("lab.device.platform")
 	require.True(t, ok)
 	assert.Equal(t, parser, out.ParserRef)
-	signals, err := products.SignalsFromFacts([]products.StoredFact{
-		{Source: "lab.device.platform", ParserRef: parser, Value: "x"},
-		{Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: "demo"},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, products.Signals{"http_title": {"demo"}}, signals)
+	assert.Empty(t, out.Signal)
 }

@@ -10,8 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
-	"github.com/anstrom/scanorama/internal/products"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -48,14 +49,14 @@ func TestBridge(t *testing.T) {
 	values, err := plugin.Decode(t.Context(), target, packet)
 	require.NoError(t, err)
 	require.Len(t, values, len(plugin.Capabilities))
-	facts := make([]products.StoredFact, 0, len(values))
+	facts := make([]capability.StoredFact, 0, len(values))
 	for _, v := range values {
 		assert.Contains(t, plugin.Capabilities, v.Capability)
-		c, reviewed := products.LookupCapability(v.Capability)
+		c, reviewed := capability.Lookup(v.Capability)
 		require.True(t, reviewed)
 		assert.Equal(t, "ubiquiti.discovery.v1", c.ParserRef)
 		assert.Empty(t, c.Signal)
-		facts = append(facts, products.StoredFact{Source: v.Capability, ParserRef: c.ParserRef, Value: v.Text})
+		facts = append(facts, capability.StoredFact{Source: v.Capability, ParserRef: c.ParserRef, Value: v.Text})
 	}
 	got, ok := structured.FromFacts(plugin.ID, facts)
 	require.True(t, ok)
@@ -65,6 +66,11 @@ func TestBridge(t *testing.T) {
 		"component_firmware": "UFP-UAP-B.MT7622_SOC.v1.1.0.4.example", "uptime_seconds": "258",
 		"description": "Unifi-Protect-UAP-Bridge",
 	}, got.Fields)
+	role := devicetype.Classify(devicetype.Signals{Structured: []structured.Reply{got}})
+	require.Equal(t, devicetype.AccessPoint, role.Type)
+	facts[0].ParserRef = "unreviewed"
+	_, ok = structured.FromFacts(plugin.ID, facts)
+	require.False(t, ok)
 	target.MAC = "02:00:00:00:00:02"
 	rejected, err := plugin.Decode(t.Context(), target, packet)
 	require.NoError(t, err)

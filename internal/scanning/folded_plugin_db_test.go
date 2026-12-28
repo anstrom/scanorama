@@ -13,9 +13,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
-	"github.com/anstrom/scanorama/internal/products"
 )
 
 func TestStoreFoldedPluginClosure(t *testing.T) {
@@ -51,12 +51,12 @@ func TestStoreFoldedPluginClosure(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx, "SELECT id FROM hosts WHERE ip_address=$1", address).Scan(&id))
 	snapshot, err := db.NewHostRepository(database).ScanSnapshot(ctx)
 	require.NoError(t, err)
-	capability, ok := products.LookupCapability("http.title")
+	output, ok := capability.Lookup("http.title")
 	require.True(t, ok)
 	reply := probe.Observation{
 		HostID: id, Source: "prior", ObservedAt: time.Now().Add(-time.Minute), Snapshot: snapshot,
 		Target: probe.Target{Endpoint: netip.MustParseAddrPort(address + ":57001"), State: probe.OpenOrFiltered},
-		Facts:  []products.StoredFact{{Source: "http.title", ParserRef: capability.ParserRef, Value: "Lab"}},
+		Facts:  []capability.StoredFact{{Source: "http.title", ParserRef: output.ParserRef, Value: "Lab"}},
 	}
 	changed, err := repo.WriteObservation(ctx, reply)
 	require.NoError(t, err)
