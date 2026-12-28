@@ -1400,3 +1400,15 @@ func TestClassify_KubernetesNodes(t *testing.T) {
 		assert.Contains(t, got.Evidence, Evidence{Source: EvidencePort, Detail: "10250/tcp", Points: 20})
 	})
 }
+
+func TestMDNSServicesRespectModelFamily(t *testing.T) {
+	s := Signals{MDNSModel: "Mac17,12", MDNSServices: []string{"_airplay._tcp", "_raop._tcp", "_companion-link._tcp"}}
+	assert.Zero(t, Classify(s).Scores[TVMedia])
+	s.MDNSModel = "iPhone15,4"
+	assert.Equal(t, Phone, Classify(s).Type)
+	assert.Zero(t, Classify(s).Scores[TVMedia])
+	s.MDNSModel = "AppleTV6,2"
+	assert.Equal(t, TVMedia, Classify(s).Type)
+	s.MDNSModel = "Receiver"
+	assert.Equal(t, TVMedia, Classify(s).Type)
+}

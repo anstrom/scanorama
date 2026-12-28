@@ -225,8 +225,8 @@ func classify(s Signals, rows []productrules.StructuredRule) Result {
 	scoreBannersAndTitles(t, s.Banners, s.HTTPTitles, openWrt, matched)
 	scoreSysObjectID(t, s.SNMPSysObjectID)
 	scorePorts(t, s.OpenPorts)
-	scoreMDNS(t, s.MDNSServices)
-	scoreMDNSModel(t, s.MDNSModel)
+	modelTypes := scoreMDNSModel(t, s.MDNSModel)
+	scoreMDNS(t, s.MDNSServices, modelTypes)
 	scoreHostnames(t, s.Hostnames)
 	scoreMacWithoutLockdown(t, s)
 	if openWrt {
@@ -634,7 +634,7 @@ func normaliseService(s string) string {
 	return strings.TrimSuffix(s, ".local")
 }
 
-func scoreMDNS(t *tally, services []string) {
+func scoreMDNS(t *tally, services []string, modelTypes weights) {
 	seen := make(map[string]bool, len(services))
 	for _, svc := range services {
 		key := normaliseService(svc)
@@ -643,25 +643,33 @@ func scoreMDNS(t *tally, services []string) {
 		}
 		seen[key] = true
 		if w, ok := rules.MDNS[key]; ok {
-			t.add(EvidenceMDNS, key, w, percent)
+			// A service can support a known model family, but running a
+			// receiver on a computer does not turn it into a media appliance.
+			for typ, pts := range w {
+				if len(modelTypes) == 0 || modelTypes[typ] > 0 {
+					t.addPoints(EvidenceMDNS, key, typ, pts)
+				}
+			}
 		}
 	}
 }
 
 // scoreMDNSModel scores the hardware identifier alone: some Macs append their
 // color to it, as in "iMac21,1@ECOLOR=226,226,224", and that part is dropped.
-func scoreMDNSModel(t *tally, model string) {
+func scoreMDNSModel(t *tally, model string) weights {
 	model, _, _ = strings.Cut(strings.TrimSpace(model), "@")
 	if kind, ok := rules.MacModels[strings.ToLower(model)]; ok {
-		t.add(EvidenceMDNSModel, model, weights{kind: rules.MacModelPoints}, percent)
-		return
+		w := weights{kind: rules.MacModelPoints}
+		t.add(EvidenceMDNSModel, model, w, percent)
+		return w
 	}
 	for _, r := range compiledModelRules {
 		if r.re.MatchString(model) {
 			t.add(EvidenceMDNSModel, model, r.add, percent)
-			return
+			return r.add
 		}
 	}
+	return nil
 }
 
 // scoreHostnames applies each hostname rule at most once, however many of
