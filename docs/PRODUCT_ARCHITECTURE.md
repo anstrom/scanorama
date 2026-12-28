@@ -132,6 +132,25 @@ edit cannot start a probe.
    See [the two-plugin loopback tests](../internal/enrichment/probe/engine_test.go)
    for a fake writer, timeouts, concurrent scans and failure isolation.
 
+### Test collection and recognition locally
+
+With the test PostgreSQL database running (`make test-db-up`), run these
+checks from the repository root on Unix. The collectors use loopback
+responders. No physical device or network scan is required.
+
+```sh
+go test ./internal/identity ./internal/devicetype -run 'TestStructured|TestUniFi'
+go test -tags integration ./internal/scanning -run 'TestPluginImportAndLocalPolicy|TestUbiquitiLocalDiscovery'
+```
+
+The [echo fixture](../internal/scanning/probes_db_test.go) stores a board
+value, refreshes host knowledge and reads it back through the inventory page.
+The [model fixtures](../internal/identity/structured_model_test.go) show how
+two different board values select different hardware IDs using YAML alone.
+Add an exact rule under `structured_hints` in
+[device hints](../internal/identity/assets/device_hints.yaml), with a unique
+rule ID and a matching hardware catalog entry. Test an unknown board as well.
+
 ### Scope and budgets
 
 The [scan adapter](../internal/scanning/probes.go) pairs stored hosts with

@@ -18,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 type probeRecorder struct {
@@ -58,7 +59,7 @@ func (r *probeRecorder) config(t *testing.T) *ScanConfig {
 		}
 	}()
 	plugin := probe.Plugin{
-		ID: "test.echo", UDPPort: port, Capabilities: []string{"http.title"},
+		ID: "lab.device", UDPPort: port, Capabilities: []string{"lab.device.board"},
 		Request: func(context.Context, probe.Target) ([]byte, error) {
 			r.built.Add(1)
 			if r.beforeSend != nil {
@@ -67,7 +68,7 @@ func (r *probeRecorder) config(t *testing.T) *ScanConfig {
 			return []byte("x"), nil
 		},
 		Decode: func(_ context.Context, _ probe.Target, b []byte) ([]probe.Value, error) {
-			return []probe.Value{{Capability: "http.title", Text: string(b)}}, nil
+			return []probe.Value{{Capability: "lab.device.board", Text: string(b)}}, nil
 		},
 	}
 	engine, err := probe.New(probe.Limits{
@@ -122,6 +123,9 @@ func TestPluginImportAndLocalPolicy(t *testing.T) {
 	assert.Equal(t, networkID, current[id][0].NetworkID)
 	h, err := db.NewHostRepository(database).GetHost(ctx, id)
 	require.NoError(t, err)
+	require.Positive(t, h.KnowledgeScore)
+	verifyStoredModel(t, database, id)
+	require.EqualValues(t, 1, recorder.requests.Load(), "offline recognition must not probe again")
 	stored := []*db.Host{h}
 	run := func() { runPluginEnrichment(ctx, database, cfg, stored, result.Hosts) }
 	cfg.Source = db.ScanSourceRemote
@@ -222,4 +226,31 @@ func TestPluginRefreshBeforeHook(t *testing.T) {
 			assert.True(t, called)
 		})
 	}
+}
+
+// Only the reviewed YAML supplies the link between the echoed board and
+// an existing hardware target. Neither the collector nor the writer knows it.
+func verifyStoredModel(t *testing.T, database *db.DB, id uuid.UUID) {
+	t.Helper()
+	page, err := db.NewIdentityRepository(database).HostProducts(t.Context(), []uuid.UUID{id})
+	require.NoError(t, err)
+	replies := page[id].Structured
+	require.Len(t, replies, 1)
+	rules, err := identity.LoadDeviceRecognition([]byte(`
+version: 1
+devices:
+  - device_id: devialet
+    brand: Devialet
+    structured_hints:
+      - id: echo-speaker
+        label: Dione
+        product: devialet-dione
+        match: {source: lab.device, fields: {board: x}}
+`))
+	require.NoError(t, err)
+	model, source, consistent := rules.StructuredModel(replies)
+	require.True(t, consistent)
+	require.Equal(t, "lab.device", source)
+	require.Equal(t, "devialet-dione", rules.HardwareID(model))
+	require.Empty(t, page[id].ConfirmedID)
 }
