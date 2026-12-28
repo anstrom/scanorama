@@ -413,6 +413,55 @@ func TestResolvedCompanyOfACertificate(t *testing.T) {
 	}
 }
 
+// PostgreSQL rounds nanoseconds, so an import has to drop them as other writers do.
+func TestImportedTimesHaveMicroseconds(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	base := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
+	const late = 750 * time.Nanosecond
+	software := func(g *retentionFixture, id uuid.UUID, ip string, at time.Time) {
+		_, err := NewIdentityRepository(g.db).Host(g.ctx, id, &IdentityChange{Import: &identity.Observation{
+			Subject: identity.Subject{HostID: id.String(), Address: ip, Transport: ProtocolTCP, Port: 443},
+			State:   "open", ObservedAt: at, Evidence: []identity.Evidence{{Signal: "service", Name: "nginx"}},
+		}})
+		require.NoError(g.t, err)
+	}
+	for i, tc := range []struct {
+		name  string
+		began time.Time // when the period of the address did
+		at    time.Time // of the evaluation
+		store func(g *retentionFixture, id uuid.UUID, ip string)
+		want  int
+	}{
+		{"closed at the same time", base.Add(-time.Hour), base.Add(time.Hour),
+			func(g *retentionFixture, id uuid.UUID, ip string) {
+				g.scanned(id, ip, g.read(base.Add(late)), 443, "closed")
+				software(g, id, ip, base.Add(late))
+				assert.Equal(g.t, 1, g.count(`SELECT count(*) FROM address_ports WHERE ip_address = $1::inet
+					AND state = 'closed' AND opened_at = closed_at`, ip))
+			}, 0},
+		{"at the start of the period", base, base.Add(time.Hour),
+			func(g *retentionFixture, id uuid.UUID, ip string) { software(g, id, ip, base.Add(late)) }, 0},
+		{"at the start of the window", base.Add(-time.Hour), base.Add(30*24*time.Hour + late),
+			func(g *retentionFixture, id uuid.UUID, ip string) { software(g, id, ip, base.Add(late)) }, 0},
+		{"a microsecond later", base.Add(-time.Hour), base.Add(30*24*time.Hour + late),
+			func(g *retentionFixture, id uuid.UUID, ip string) {
+				software(g, id, ip, base.Add(late+time.Microsecond))
+			}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := *f
+			g.t = t
+			ip := fmt.Sprintf("192.0.2.%d", i+1)
+			id := g.host(ip)
+			g.exec(`UPDATE address_periods SET changed_at = $1 WHERE ip_address = $2::inet`, tc.began, ip)
+			tc.store(&g, id, ip)
+			page, err := NewIdentityRepository(g.db).ResolverInputs(g.ctx, []uuid.UUID{id}, tc.at, defaultRules(t))
+			require.NoError(t, err)
+			assert.Len(t, page.Hosts[id].Reports, tc.want)
+		})
+	}
+}
+
 // A choice needs to know when its product was last seen, however long ago, and what
 // became of its port, whether or not the scans are still there.
 func TestResolverInputOfChoices(t *testing.T) {

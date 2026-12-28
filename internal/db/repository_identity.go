@@ -237,6 +237,8 @@ func (c *IdentityChange) observe(ctx context.Context, tx *sql.Tx, id uuid.UUID,
 		o = identity.Observation{Source: "operator", ObservedAt: now, Evidence: []identity.Evidence{e}}
 	case c.Import != nil:
 		o = *c.Import
+		// Before anything compares it: PostgreSQL would round it, up as well.
+		o.ObservedAt = o.ObservedAt.UTC().Truncate(time.Microsecond)
 		if o.Subject.Address != address || o.ObservedAt.After(now) || o.ObservedAt.IsZero() {
 			return "", ErrInvalidIdentity
 		}
