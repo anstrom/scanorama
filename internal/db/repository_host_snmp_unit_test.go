@@ -26,7 +26,7 @@ func TestAttachSNMPNames(t *testing.T) {
 				AddRow(h2.ID, "nas", seen).
 				AddRow(uuid.New(), "stray", seen))
 
-		require.NoError(t, NewHostRepository(db).attachSNMPNames(context.Background(), indexHosts([]*Host{h1, h2, h3})))
+		require.NoError(t, attachSNMPNames(context.Background(), db, indexHosts([]*Host{h1, h2, h3})))
 
 		assert.Equal(t, &HostSNMPName{SysName: "core-sw", CollectedAt: seen}, h1.SNMPName)
 		assert.Equal(t, &HostSNMPName{SysName: "nas", CollectedAt: seen}, h2.SNMPName)
@@ -38,7 +38,7 @@ func TestAttachSNMPNames(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(lookup).WillReturnError(fmt.Errorf("boom"))
 
-		err := NewHostRepository(db).attachSNMPNames(context.Background(), indexHosts([]*Host{{ID: uuid.New()}}))
+		err := attachSNMPNames(context.Background(), db, indexHosts([]*Host{{ID: uuid.New()}}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "host snmp names lookup")

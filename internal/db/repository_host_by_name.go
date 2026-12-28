@@ -24,8 +24,8 @@ const hostIdentitySelect = `
 
 // queryHostIdentities runs hostIdentitySelect with the WHERE clause given, if any, and
 // adds the names other tables hold.
-func (r *HostRepository) queryHostIdentities(ctx context.Context, where string, args ...any) ([]*Host, error) {
-	rows, err := r.db.QueryContext(ctx, hostIdentitySelect+where, args...)
+func queryHostIdentities(ctx context.Context, q rowsQueryer, where string, args ...any) ([]*Host, error) {
+	rows, err := q.QueryContext(ctx, hostIdentitySelect+where, args...)
 	if err != nil {
 		return nil, sanitizeDBError("list host identities", err)
 	}
@@ -35,7 +35,7 @@ func (r *HostRepository) queryHostIdentities(ctx context.Context, where string, 
 	if err != nil {
 		return nil, err
 	}
-	if err := r.attachNames(ctx, hosts); err != nil {
+	if err := attachNames(ctx, q, hosts); err != nil {
 		return nil, err
 	}
 	return hosts, nil
@@ -68,7 +68,7 @@ func (r *HostRepository) ListHostNames(ctx context.Context, filters *HostFilters
 	if none {
 		return make([]*Host, 0), nil
 	}
-	return r.queryHostIdentities(ctx, where, args...)
+	return queryHostIdentities(ctx, r.db, where, args...)
 }
 
 // ListHostsByID returns the hosts with the given IDs as ListHosts does, in the
@@ -89,7 +89,7 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 	if err != nil {
 		return nil, err
 	}
-	if err := r.attachNames(ctx, hosts); err != nil {
+	if err := attachNames(ctx, r.db, hosts); err != nil {
 		return nil, err
 	}
 	byID := make(map[uuid.UUID]*Host, len(hosts))

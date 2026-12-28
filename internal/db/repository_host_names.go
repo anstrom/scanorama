@@ -9,15 +9,15 @@ import (
 
 // attachNames loads the names other tables hold for the hosts, one query per
 // table, so that lists resolve the same display name as the host detail.
-func (r *HostRepository) attachNames(ctx context.Context, hosts []*Host) error {
+func attachNames(ctx context.Context, q rowsQueryer, hosts []*Host) error {
 	if len(hosts) == 0 {
 		return nil
 	}
 	index := indexHosts(hosts)
-	for _, attach := range []func(context.Context, hostIndex) error{
-		r.attachDNSZoneNames, r.attachSNMPNames, r.attachCertDNSNames, r.attachPTRNames,
+	for _, attach := range []func(context.Context, rowsQueryer, hostIndex) error{
+		attachDNSZoneNames, attachSNMPNames, attachCertDNSNames, attachPTRNames,
 	} {
-		if err := attach(ctx, index); err != nil {
+		if err := attach(ctx, q, index); err != nil {
 			return err
 		}
 	}
@@ -26,8 +26,8 @@ func (r *HostRepository) attachNames(ctx context.Context, hosts []*Host) error {
 
 // attachPTRNames loads, in one query, the names in each host's stored PTR
 // records and sets them on the hosts, in the order of ListDNSRecords.
-func (r *HostRepository) attachPTRNames(ctx context.Context, hosts hostIndex) error {
-	rows, err := r.db.QueryContext(ctx, `
+func attachPTRNames(ctx context.Context, q rowsQueryer, hosts hostIndex) error {
+	rows, err := q.QueryContext(ctx, `
 		SELECT host_id, value
 		FROM host_dns_records
 		WHERE host_id = ANY($1::uuid[]) AND record_type = 'PTR' AND value <> ''

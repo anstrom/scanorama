@@ -10,8 +10,8 @@ import (
 // attachSNMPNames loads, in one query, the sysName SNMP reported for each
 // host and sets it on the hosts, so the host list ranks it like the host
 // detail does without a query per host.
-func (r *HostRepository) attachSNMPNames(ctx context.Context, hosts hostIndex) error {
-	rows, err := r.db.QueryContext(ctx, `
+func attachSNMPNames(ctx context.Context, q rowsQueryer, hosts hostIndex) error {
+	rows, err := q.QueryContext(ctx, `
 		SELECT host_id, sys_name, collected_at
 		FROM host_snmp_data
 		WHERE host_id = ANY($1::uuid[]) AND sys_name IS NOT NULL`, hosts.ids)

@@ -79,7 +79,7 @@ func (r *HostRepository) ListHostIdentities(ctx context.Context, ids []uuid.UUID
 	if len(ids) == 0 {
 		return make([]*Host, 0), nil
 	}
-	return r.queryHostIdentities(ctx, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
+	return queryHostIdentities(ctx, r.db, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
 }
 
 // listHostChangesQuery finds each host's change after $1. A host counts once,

@@ -91,7 +91,7 @@ func TestAttachDNSZoneNames(t *testing.T) {
 				AddRow(h1.ID, "k8s-node-1.lab.local", "A", "lab.local", seen).
 				AddRow(uuid.New(), "stray.lab.local", "A", "lab.local", seen))
 
-		err := NewHostRepository(db).attachDNSZoneNames(context.Background(), indexHosts([]*Host{h1, h2}))
+		err := attachDNSZoneNames(context.Background(), db, indexHosts([]*Host{h1, h2}))
 
 		require.NoError(t, err)
 		assert.Equal(t, []HostDNSZoneName{
@@ -106,7 +106,7 @@ func TestAttachDNSZoneNames(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery("FROM dns_zone_records").WillReturnError(fmt.Errorf("boom"))
 
-		err := NewHostRepository(db).attachDNSZoneNames(context.Background(), indexHosts([]*Host{h1}))
+		err := attachDNSZoneNames(context.Background(), db, indexHosts([]*Host{h1}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "host dns zone names lookup")
