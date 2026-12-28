@@ -664,7 +664,7 @@ export function HostsPage() {
                     onSort={handleSort}
                   />
                 )}
-                {colVis.products && <Th>Products</Th>}
+                {colVis.products && <Th>Device</Th>}
                 {colVis.confidence && (
                   <SortTh
                     label="Confidence"
@@ -696,6 +696,7 @@ export function HostsPage() {
                     onSort={handleSort}
                   />
                 )}
+                {colVis.software && <Th>Software</Th>}
                 {colVis.mac && (
                   <Th>MAC Address</Th>
                 )}
@@ -825,7 +826,7 @@ export function HostsPage() {
                             />
                           </Td>
                         )}
-                        {colVis.products && <ProductsCell products={host.products} />}
+                        {colVis.products && <ProductsCell host={host} />}
                         {colVis.confidence && (
                           <Td>
                             <ConfidenceCell host={host} />
@@ -855,6 +856,7 @@ export function HostsPage() {
                             <OSCell host={host} />
                           </Td>
                         )}
+                        {colVis.software && <ProductsCell host={host} software />}
                         {colVis.mac && (
                           <Td className="font-mono text-text-muted whitespace-nowrap">
                             {host.mac_address ?? "—"}

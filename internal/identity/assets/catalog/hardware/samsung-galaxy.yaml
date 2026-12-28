@@ -1,0 +1,7 @@
+kind: hardware
+id: samsung-galaxy
+name: Samsung Galaxy
+vendor: Samsung
+family: Galaxy
+source:
+  provider: scanorama

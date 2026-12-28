@@ -1,0 +1,9 @@
+kind: hardware
+id: samsung-galaxy-z-flip3-5g
+name: Samsung Galaxy Z Flip3 5G
+vendor: Samsung
+model: Galaxy Z Flip3 5G
+relations:
+  parent: samsung-galaxy
+source:
+  provider: scanorama

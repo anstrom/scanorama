@@ -378,3 +378,33 @@ func TestHostProductMDNSIdentifiers(t *testing.T) {
 	a.requestProductJSON(t, http.MethodPut, path+"/product", map[string]string{"status": "none"})
 	assert.Empty(t, a.listedHostProducts(t)[id.String()])
 }
+
+func TestHostProductFamilyFallback(t *testing.T) {
+	a := newHostProductAPI(t)
+	for _, tc := range []struct{ ip, label, role, device, vendor, name, model, hardware string }{
+		{"192.0.2.1", "homey-0123456789abcdef01234567", "smart_home", "athom-homey",
+			"Athom", "Athom Homey", "", "athom-homey"},
+		{"192.0.2.2", "roborock-vacuum-a70", "appliance", "roborock",
+			"Roborock", "Roborock Robot Vacuum", "", "roborock"},
+		{"192.0.2.3", "Galaxy-Z-Flip3-5G", "phone", "samsung", "Samsung", "Samsung", "Galaxy Z Flip3 5G",
+			"samsung-galaxy-z-flip3-5g"},
+		{"192.0.2.4", "Galaxy-Z-Flip99-5G", "phone", "samsung", "Samsung", "Samsung Galaxy", "", "samsung-galaxy"},
+		{"192.0.2.5", "roborock-vacuum-a70", "server", "", "", "", "", ""},
+		{"192.0.2.6", "homey-backup", "smart_home", "", "", "", "", ""},
+	} {
+		id := a.addHost(t, tc.ip)
+		a.exec(t, `UPDATE hosts SET hostname=$2,hostname_source='ptr',device_type=$3 WHERE id=$1`,
+			id, tc.label, tc.role)
+		want := []any{}
+		if tc.device != "" {
+			row := map[string]any{"kind": "device", "product_id": tc.device, "manufacturer": tc.vendor, "name": tc.name,
+				"hardware_product_id": tc.hardware, "detection_source": "ptr"}
+			if tc.model != "" {
+				row["model"] = tc.model
+			}
+			want = append(want, row)
+		}
+		assert.Equal(t, want, a.listedHostProducts(t)[id.String()], tc.label)
+		assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, "/hosts/"+id.String(), nil)["products"], tc.label)
+	}
+}

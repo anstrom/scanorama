@@ -56,7 +56,7 @@ type DeviceRecognition struct {
 }
 
 // Hardware is the descriptive data returned after resolving a hint.
-type Hardware struct{ ID, Vendor, Model, Parent string }
+type Hardware struct{ ID, Vendor, Model, Parent, Family string }
 
 var defaultDeviceRules = sync.OnceValues(func() (*DeviceRecognition, error) {
 	return LoadDeviceRecognition(deviceHintYAML)
@@ -171,7 +171,9 @@ func (r *DeviceRecognition) registerHardware(id string) error {
 			if p.Kind != productcatalog.Hardware || p.ID != id {
 				return Hardware{}, fmt.Errorf("wrong hardware target %q", id)
 			}
-			return Hardware{ID: id, Vendor: p.Vendor, Model: p.Model, Parent: p.Relations.Parent}, nil
+			return Hardware{
+				ID: id, Vendor: p.Vendor, Model: p.Model, Parent: p.Relations.Parent, Family: p.Family,
+			}, nil
 		})
 	}
 	return nil

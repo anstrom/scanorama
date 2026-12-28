@@ -130,3 +130,23 @@ devices:
         - {product: apple-iphone-3gs, values: ["iPhone2,1"]}
         - {product: apple-iphone-1, values: ["iPhone1,1"]}
         - {product: apple-iphone-3g, values: ["iPhone1,2"]}
+  - device_id: athom-homey
+    brand: Athom
+    brand_hints:
+      - product: athom-homey
+        device_type: smart_home
+        pattern: 'homey-[a-f0-9]{24}'
+  - device_id: roborock
+    brand: Roborock
+    brand_hints:
+      - product: roborock
+        device_type: appliance
+        pattern: 'roborock-vacuum-[a-z][0-9]{1,4}'
+  - device_id: samsung
+    brand: Samsung
+    brand_hints:
+      - product: samsung-galaxy
+        device_type: phone
+        pattern: 'galaxy[-_](?:z[-_])?(?:flip|fold|[asmf])[0-9]{1,3}(?:[-_](?:5g|ultra|plus|fe))*'
+    model_hints:
+      - {label: Galaxy Z Flip3 5G, product: samsung-galaxy-z-flip3-5g}
