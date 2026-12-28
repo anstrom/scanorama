@@ -26,7 +26,7 @@ type Catalog struct {
 }
 
 var builtIn = sync.OnceValues(func() (*Catalog, error) {
-	products, err := fs.Sub(bundled, "assets/catalog")
+	products, err := CatalogFiles()
 	if err != nil {
 		return nil, err
 	}
@@ -36,6 +36,10 @@ var builtIn = sync.OnceValues(func() (*Catalog, error) {
 	}
 	return loadRecognitionCatalog(products, rules)
 })
+
+// CatalogFiles returns the bundled product files, for checking a public
+// contribution against the exact originals.
+func CatalogFiles() (fs.FS, error) { return fs.Sub(bundled, "assets/catalog") }
 
 // DefaultCatalog returns the immutable, process-wide bundled catalog.
 func DefaultCatalog() (*Catalog, error) {
