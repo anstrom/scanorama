@@ -1258,7 +1258,43 @@ func followStoredResults(database *db.DB, config *ScanConfig, stored []*db.Host,
 		func() { runNSEDataStorage(database, stored, observations) },
 		func() { runDNSEnrichment(database, stored) },
 		func() { runMDNSEnrichment(database, stored) },
+		func() { awaitScanEnd(database, config.ScanID) },
 	)
+}
+
+const (
+	scanEndTimeout  = 10 * time.Second
+	scanEndInterval = 100 * time.Millisecond
+)
+
+// awaitScanEnd waits until the scan is no longer marked running. The caller of a
+// scan with an ID does that right after the results are stored, while this
+// follow-up runs. Until then, the timing of the scan does not count.
+func awaitScanEnd(database *db.DB, scanID *uuid.UUID) {
+	if scanID == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), scanEndTimeout)
+	defer cancel()
+	ticker := time.NewTicker(scanEndInterval)
+	defer ticker.Stop()
+	jobs := db.NewScanJobRepository(database)
+	for {
+		job, err := jobs.GetByID(ctx, *scanID)
+		if err != nil {
+			logging.Warn("Following up a scan without knowing that it ended", "scan_id", *scanID, "error", err)
+			return
+		}
+		if job.Status != db.ScanJobStatusRunning {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			logging.Warn("Following up a scan that is still marked running", "scan_id", *scanID)
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // enrichThenReEvaluate runs the enrichment tasks concurrently and, once all
