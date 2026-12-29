@@ -49,9 +49,12 @@ func TestBaselineStartup(t *testing.T) {
 	var retired []string
 	require.NoError(t, db.SelectContext(ctx, &retired, `
 		SELECT table_name FROM information_schema.tables WHERE table_schema='public'
-		AND table_name IN ('devices','device_known_macs','device_known_names','device_suggestions')
+		AND table_name IN ('devices','device_known_macs','device_known_names','device_suggestions',
+			'identity_runs','identity_reviews','identity_port_closures')
 		UNION ALL SELECT column_name FROM information_schema.columns
-		WHERE table_schema='public' AND table_name='hosts' AND column_name='device_id'`))
+		WHERE table_schema='public' AND table_name='hosts' AND column_name IN (
+			'device_id','product_confirmation_model','product_confirmation_id','product_confirmation_status',
+			'product_confirmation_reason','product_confirmed_at')`))
 	require.Empty(t, retired)
 	before := databaseDump(t, db, false)
 	require.NoError(t, m.Up(ctx))
