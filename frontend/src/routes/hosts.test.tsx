@@ -514,8 +514,7 @@ describe("HostsPage", () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
       { ...mockHosts[0], identity: identityCase("one-entry-per-kind-and-subject") },
       { ...mockHosts[1], identity: identityCase("operator-choice-over-fresh-hint"), hardware: "virtual" },
-      { ...mockHosts[2], is_vip: true, ip_vacated: true, vendor: "Apple", mdns_model: "Old model",
-        products: [{ kind: "device", name: "Stale product" }] },
+      { ...mockHosts[2], is_vip: true, ip_vacated: true, vendor: "Apple", mdns_model: "Old model" },
     ] } }));
     render(<HostsPage />);
     const rows = screen.getAllByRole("row").slice(1);

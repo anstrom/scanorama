@@ -8,7 +8,7 @@ import (
 )
 
 func TestContributionRouteAuthentication(t *testing.T) {
-	const path = "/api/v1/products/contributions/preview"
+	const path = contributionPath
 	cfg := createTestConfig()
 	server, err := New(cfg, nil)
 	require.NoError(t, err)

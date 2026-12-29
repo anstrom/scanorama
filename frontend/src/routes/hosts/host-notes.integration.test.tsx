@@ -35,7 +35,7 @@ function Page() {
   return open ? (<>
     <button onClick={() => rerender((n) => n + 1)}>Show the current host</button>
     <HostDetailPanel
-      host={{ id: hostId, products: [] }}
+      host={{ id: hostId }}
       onClose={() => setOpen(false)}
       onScan={vi.fn()}
       allTags={[]}

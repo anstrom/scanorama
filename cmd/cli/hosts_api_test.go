@@ -342,7 +342,7 @@ func TestHostsOSFlag(t *testing.T) {
 func TestDisplayHostMDNS(t *testing.T) {
 	var hosts []hostRecord
 	require.NoError(t, json.Unmarshal([]byte(`[
- {"ip_address":"192.0.2.5","device_type":"printer","products":[{"kind":"device","name":"Obsolete"}],
+ {"ip_address":"192.0.2.5","device_type":"printer","mdns_model":"Obsolete",
  "identity":{"hardware":{"state":"accepted","label":"Example Printer","source":"operator","scope":{"type":"host"}}},
  "mdns_services":[{"type":"_ipp._tcp","port":631,"model":"Example Model"}]},
  {"ip_address":"192.0.2.6"}]`), &hosts))

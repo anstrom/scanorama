@@ -26,7 +26,7 @@ func TestInventoryCommands(t *testing.T) {
 		"product_id":"ubuntu","version":"22.04","supersedes":["d1"]}`
 	const history = `{"data":[{"id":"d1","action":"select","kind":null,"scope":null,"product_id":null}]}`
 	const preview = `{"action":"rollback","revision":"r1"}`
-	const answer = `{"identity":{"hardware":{"state":"unknown"},"software":[]},"notes":"private","products":["legacy"]}`
+	const answer = `{"identity":{"hardware":{"state":"unknown"},"software":[]},"notes":"private","vendor":"unrelated"}`
 	for _, tc := range []struct{ args, method, path, body, response, want string }{
 		{"hosts identity " + inventoryHost, "GET", host, "", answer, "unknown"},
 		{"hosts decisions " + inventoryHost + " --page 2", "GET", host + decisionsPath + "?page=2",
@@ -64,7 +64,7 @@ func TestInventoryCommands(t *testing.T) {
 				require.JSONEq(t, history, got.stdout)
 			}
 			require.NotContains(t, got.stdout, "private")
-			require.NotContains(t, got.stdout, "legacy")
+			require.NotContains(t, got.stdout, "unrelated")
 		})
 	}
 }
