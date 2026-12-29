@@ -63,22 +63,25 @@ func (s *LocalRuleService) readPage(ctx context.Context, ids []uuid.UUID, at tim
 	return localRulePage{page, hosts}, validateRuleEvidence(hosts)
 }
 
+type pageRules struct {
+	catalog  *evidencerules.Catalog
+	resolver *identity.Resolver
+}
+
+func (p localRulePage) rules(catalog *evidencerules.Catalog) pageRules {
+	return pageRules{catalog, p.Resolver(ruleProductLookup(catalog))}
+}
+
 // resolve uses the same rule reports and product lookup as the host page.
 // Only current matches explain the rule. Earlier reports can date a selection.
 func (p localRulePage) resolve(
-	ctx context.Context, id uuid.UUID, catalog *evidencerules.Catalog,
-) (identity.HostIdentity, evidencerules.Result, error) {
-	host := p.evidence[id]
-	result, err := evaluateStoredRules(ctx, catalog, host.Observations)
-	if err != nil {
-		return identity.HostIdentity{}, result, err
-	}
+	ctx context.Context, id uuid.UUID, rules pageRules, result *evidencerules.Result,
+) (identity.HostIdentity, error) {
 	input := *p.Hosts[id]
-	earlier, err := evaluateRules(ctx, catalog, host.Earlier, input.Host.Period, false)
+	earlier, err := evaluateRules(ctx, rules.catalog, p.evidence[id].Earlier, input.Host.Period, false)
 	if err != nil {
-		return identity.HostIdentity{}, result, err
+		return identity.HostIdentity{}, err
 	}
-	input.Reports = slices.Concat(input.Reports, earlier, ruleReports(&result, input.Host.Period, false))
-	resolver := p.Resolver(ruleProductLookup(catalog))
-	return resolver.Resolve(&input, p.At).Identity, result, nil
+	input.Reports = slices.Concat(input.Reports, earlier, ruleReports(result, input.Host.Period, false))
+	return rules.resolver.Resolve(&input, p.At).Identity, nil
 }

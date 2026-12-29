@@ -407,13 +407,13 @@ func TestImpactCoversModelsAndPlatformLinks(t *testing.T) {
 	setup := setupLocalRules(t)
 	save := func(rule *evidencerules.LocalRule) LocalRuleImpact {
 		t.Helper()
-		proposal, err := setup.Preview(t.Context(), "user-1", setup.upsert(rule, sampleHost(6)))
+		proposal, err := setup.Preview(t.Context(), "user-1", setup.upsert(rule, uuid.Nil))
 		require.NoError(t, err)
 		require.NoError(t, setup.Confirm(t.Context(), "user-1", proposal.Handle))
 		return proposal.Impact
 	}
 	rule := titleRule("local-r9", "Example Labs Orbit R9")
-	changed := LocalRuleImpact{Evaluated: 7, Affected: 1}
+	changed := LocalRuleImpact{Evaluated: 7, Affected: 1, UnrelatedAffected: 1}
 	assert.Equal(t, changed, save(rule))
 	rule.YAML += "\nmodels: [R9 Mini, R9 Max]"
 	assert.Equal(t, changed, save(rule), "the picker offers other models")
@@ -434,6 +434,30 @@ func TestImpactCoversModelsAndPlatformLinks(t *testing.T) {
 	assert.Equal(t, "linkplay", added.PlatformID)
 	assert.Equal(t, evidencerules.SourcePrivate, added.PlatformSource)
 	assert.Equal(t, []string{"R9 Mini", "R9 Max"}, added.Models)
+	withoutTarget, err := setup.Preview(t.Context(), "user-1", setup.upsert(rule, uuid.Nil))
+	require.NoError(t, err)
+	assert.Equal(t, proposal.Impact.Affected, withoutTarget.Impact.Affected)
+}
+
+func TestPreviewRenamesProductWithoutCurrentMatches(t *testing.T) {
+	setup := setupLocalRules(t)
+	id := sampleHost(7)
+	choice := hardwareChoice("local-hifi")
+	choice.ID, choice.DecidedAt = "choice", sampleNow
+	setup.inventory.inputs[id] = &identity.ResolverInput{Decisions: []identity.OperatorDecision{choice}}
+	rule := setup.List().Rules[0]
+	require.Equal(t, choice.Target.ProductID, rule.ID)
+	rule.YAML = strings.Replace(rule.YAML, "name: Sample Hi-Fi", "name: Sample player", 1)
+	req := setup.upsert(&rule, id)
+	targeted, err := setup.Preview(t.Context(), "user", req)
+	require.NoError(t, err)
+	assert.Empty(t, targeted.Target.After.Matches)
+	assert.Equal(t, "Sample player", *targeted.Target.After.Identity.Hardware.Label)
+	assert.Equal(t, targeted.Impact.UnrelatedAffected+1, targeted.Impact.Affected)
+	req.TargetHost = uuid.Nil
+	all, err := setup.Preview(t.Context(), "user", req)
+	require.NoError(t, err)
+	assert.Equal(t, targeted.Impact.Affected, all.Impact.Affected)
 }
 
 func TestImpactIgnoresObservationTimes(t *testing.T) {

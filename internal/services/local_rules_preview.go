@@ -117,18 +117,18 @@ type LocalRuleOutcome struct {
 }
 
 func (p localRulePage) outcome(
-	ctx context.Context, id uuid.UUID, catalog *evidencerules.Catalog,
+	ctx context.Context, id uuid.UUID, rules pageRules, result *evidencerules.Result,
 ) (LocalRuleOutcome, error) {
-	answer, result, err := p.resolve(ctx, id, catalog)
+	answer, err := p.resolve(ctx, id, rules, result)
 	if err != nil {
 		return LocalRuleOutcome{}, err
 	}
-	out := LocalRuleOutcome{Identity: answer, Matches: result.Matches, RuleOptions: ruleOptions(catalog, &result)}
+	out := LocalRuleOutcome{Identity: answer, Matches: result.Matches, RuleOptions: ruleOptions(rules.catalog, result)}
 	for _, suggestion := range answer.Hardware.Suggestions {
 		if suggestion.ProductID == nil {
 			continue
 		}
-		entry, _ := catalog.Product(*suggestion.ProductID)
+		entry, _ := rules.catalog.Product(*suggestion.ProductID)
 		if entry.Product.Model != "" {
 			out.Models = append(out.Models, entry.Product.Model)
 		}
@@ -172,6 +172,62 @@ func (o *LocalRuleOutcome) sameOutcome(other *LocalRuleOutcome) bool {
 		o.samePlatforms(&other.RuleOptions)
 }
 
+// sameProducts checks every product the resolver can consult, including parent
+// families and saved choices that no longer have a match. Versions cover models
+// and names, but an override changes a bundled product without changing its version.
+func sameProducts(in *identity.ResolverInput, result *evidencerules.Result, before, after *evidencerules.Catalog) bool {
+	changed := func(id string) bool {
+		for id != "" {
+			a, ok := before.Product(id)
+			b, exists := after.Product(id)
+			if ok != exists || a.Version != b.Version || a.Source != b.Source || a.OverriddenBy != b.OverriddenBy {
+				return true
+			}
+			id = a.Product.Relations.Parent
+		}
+		return false
+	}
+	matchChanged := func(m evidencerules.Match) bool { return changed(m.ProductID) }
+	decisionChanged := func(d identity.OperatorDecision) bool { return changed(d.Target.ProductID) }
+	return !slices.ContainsFunc(in.Reports, func(r identity.Report) bool { return changed(r.Target.ProductID) }) &&
+		!slices.ContainsFunc(in.Decisions, decisionChanged) &&
+		!slices.ContainsFunc(result.Matches, matchChanged) && !slices.ContainsFunc(result.Candidates, matchChanged)
+}
+
+func (p localRulePage) compare(
+	ctx context.Context, id, target uuid.UUID, before, after pageRules,
+) (*LocalRuleTarget, error) {
+	host := p.evidence[id]
+	a, err := evaluateStoredRules(ctx, before.catalog, host.Observations)
+	if err != nil {
+		return nil, err
+	}
+	// Shared platforms can gain links without any change to the matches.
+	// Older evidence is evaluated separately for hosts with selections.
+	hasPlatform := slices.ContainsFunc(a.Shared, func(m evidencerules.SharedMatch) bool {
+		return m.Kind == evidencerules.SharedPlatform || len(m.Products) > 0
+	})
+	canSkip := id != target && len(host.Earlier) == 0 && !hasPlatform &&
+		sameProducts(p.Hosts[id], &a, before.catalog, after.catalog)
+	// A metadata edit leaves the matching rules and candidate IDs unchanged.
+	if canSkip && before.catalog.RulesHash() == after.catalog.RulesHash() {
+		return nil, nil
+	}
+	b, err := evaluateStoredRules(ctx, after.catalog, host.Observations)
+	if err != nil {
+		return nil, err
+	}
+	if canSkip && reflect.DeepEqual(a, b) {
+		return nil, nil
+	}
+	d := &LocalRuleTarget{HostID: id, UserDecided: host.UserDecided}
+	if d.Before, err = p.outcome(ctx, id, before, &a); err != nil {
+		return nil, err
+	}
+	d.After, err = p.outcome(ctx, id, after, &b)
+	return d, err
+}
+
 func (s *LocalRuleService) effect(
 	ctx context.Context, target uuid.UUID, before, after *evidencerules.Catalog,
 ) (localRuleEffect, error) {
@@ -184,22 +240,20 @@ func (s *LocalRuleService) effect(
 		if err != nil {
 			return err
 		}
+		active, proposed := page.rules(before), page.rules(after)
 		for _, id := range ids {
 			if page.Hosts[id] == nil {
 				continue
 			}
-			was, err := page.outcome(ctx, id, before)
+			decision, err := page.compare(ctx, id, target, active, proposed)
 			if err != nil {
 				return err
 			}
-			becomes, err := page.outcome(ctx, id, after)
-			if err != nil {
-				return err
+			if decision == nil {
+				effect.impact.Evaluated++
+				continue
 			}
-			decision := LocalRuleTarget{
-				HostID: id, Before: was, After: becomes, UserDecided: page.evidence[id].UserDecided,
-			}
-			if err := effect.record(encoder, target, &decision); err != nil {
+			if err := effect.record(encoder, target, decision); err != nil {
 				return err
 			}
 		}

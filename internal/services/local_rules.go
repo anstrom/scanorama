@@ -229,7 +229,11 @@ func (s *LocalRuleService) Lookup(ctx context.Context, hostID uuid.UUID) (LocalR
 		return LocalRuleLookup{}, scanerrors.ErrNotFoundWithID("host", hostID.String())
 	}
 	snapshot := s.store.Snapshot()
-	answer, result, err := page.resolve(ctx, hostID, snapshot.Catalog)
+	result, err := evaluateStoredRules(ctx, snapshot.Catalog, page.evidence[hostID].Observations)
+	if err != nil {
+		return LocalRuleLookup{}, err
+	}
+	answer, err := page.resolve(ctx, hostID, page.rules(snapshot.Catalog), &result)
 	if err != nil {
 		return LocalRuleLookup{}, err
 	}
