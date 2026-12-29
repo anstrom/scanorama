@@ -6,9 +6,12 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -19,6 +22,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -34,10 +38,10 @@ import (
 // the reason from missingWriter and the names from skippedExamples.
 const (
 	needsMerge   = "a merge keeps the decisions of the removed host with #2160"
-	needsOS      = "the OS is pinned and detected with a period with #2157"
 	needsHTTP    = "the status comes from the HTTP layer of #2162"
 	needsWriter  = "no writer stores structured reports of UPnP software"
 	needsDetails = "a scan stores no edition or build, and an import would be the same source"
+	needsFamily  = "an import can't state the family of an OS"
 	needsAdapter = "when an adapter was seen is stored without the period"
 )
 
@@ -55,17 +59,6 @@ var skippedExamples = map[string][]string{
 		"merge-revives-no-foreign-report-reverse", "same-time-transfer-and-merge",
 		"undo-merged-os-pin", "dispute-needs-every-decision", "pin-os-after-merge", "reset-os-after-merge",
 	},
-	needsOS: {
-		"pinned-os-over-later-detection", "os-replaced-by-unmapped-name-then-family",
-		"pin-supersedes-rejection", "confirmed-os-over-later-detection", "os-reset-restores-latest-detection",
-		"os-family-without-a-name", "pinned-os-release-details", "one-entry-per-kind-and-subject",
-		"same-name-in-three-kinds", "conflicting-os-sources", "same-os-with-two-versions",
-		"reset-automatic-os", "confirm-os", "confirm-changed-os", "confirm-undetected-os",
-		"confirm-conflicting-os-higher-id", "confirm-conflicting-os-lower-id", "confirm-conflicting-os-newest",
-		"confirm-os-without-one-version", "confirm-one-of-two-versions", "confirm-pinned-os",
-		"concurrent-os-pin", "pin-os-alias", "pin-unknown-os-family", "decision-history",
-		"decision-history-page", "decision-history-readonly",
-	},
 	needsHTTP: {
 		"decision-history-bad-page", "decision-history-no-credentials", "unknown-field", "no-credentials",
 		"readonly-write", "operator-write",
@@ -75,6 +68,9 @@ var skippedExamples = map[string][]string{
 	},
 	needsDetails: {
 		"contradicting-observation-fills-nothing",
+	},
+	needsFamily: {
+		"os-family-without-a-name", "same-os-with-two-versions",
 	},
 	needsAdapter: {
 		"reacquired-address-starts-a-period",
@@ -118,6 +114,12 @@ type replayedRead struct {
 type replayedRule struct {
 	Source, Strength, Kind, Product, Label, Version string
 }
+
+// The sources of what a scan detected and of an import, as the server stores them.
+const (
+	detectedOSSource = "host-os"
+	importSource     = "inventory-import"
+)
 
 const adapterVendor = "Example Printer Adapters"
 
@@ -319,8 +321,6 @@ func missingWriter(events []identityfixture.Event) string {
 	for i := range events {
 		e := &events[i]
 		switch {
-		case e.Type == "pin_os", e.Type == "reset_os", e.Kind == "os":
-			return needsOS
 		case e.Source == "upnp" && e.Strength == "observed":
 			return needsWriter
 		case e.Source == "mac-vendor" && e.Period != "":
@@ -329,7 +329,7 @@ func missingWriter(events []identityfixture.Event) string {
 		sources[e.Source] = true
 		details = details || e.Source == "port-scan" && e.Edition+e.Build != ""
 	}
-	if details && sources["inventory-import"] {
+	if details && sources[importSource] {
 		return needsDetails
 	}
 	return ""
@@ -353,6 +353,8 @@ func (r *identityReplay) apply(e *identityfixture.Event) {
 		require.NoError(r.t, err)
 	case "decide":
 		require.NoError(r.t, r.decide(id, e.ID, e.At, e.Decision))
+	case "pin_os", "reset_os":
+		require.NoError(r.t, r.setOS(id, e.ID, e.At, e.OS))
 	case "retire":
 		r.exec(`UPDATE hosts SET ip_vacated = true WHERE id = $1`, id)
 		r.changed = append(r.changed, e.At)
@@ -396,21 +398,26 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 	r.t.Helper()
 	ctx, read := r.t.Context(), r.read(e)
 	switch {
+	case e.Source == "host-os" || e.Source == "nmap":
+		_, err := db.NewHostRepository(r.database).UpdateDetectedOS(ctx, e.Address, read, &db.Host{
+			ID: id, OSFamily: &e.Family, OSName: &e.Label, OSVersion: &e.Version, OSDetectedAt: &read.ObservedAt})
+		require.NoError(r.t, err)
+		r.nameObservation(id, e, detectedOSSource)
 	case e.Source == "port-scan" && !r.imported:
 		r.scan(id, e, "open")
-	case e.Source == "port-scan" || e.Source == "inventory-import":
-		signal := map[string]string{"software": "service", "hardware": "hardware"}[e.Kind]
+	case e.Source == "port-scan" || e.Source == importSource || e.Source == "os-import":
+		signal := map[string]string{"software": "service", "hardware": "hardware", "os": "os"}[e.Kind]
 		_, err := db.NewIdentityRepository(r.database).Host(ctx, id, &db.IdentityChange{Import: &identity.Observation{
 			Subject: identity.Subject{HostID: id.String(), Address: e.Address, Transport: e.Transport, Port: e.Port,
 				VirtualHost: e.VirtualHost},
-			ObservedAt: read.ObservedAt, Source: "inventory-import",
+			ObservedAt: read.ObservedAt, Source: importSource,
 			State: map[bool]string{true: "open"}[e.Port != 0],
 			Evidence: []identity.Evidence{{
 				Signal: signal, Name: e.Label, Version: e.Version, Edition: e.Edition, Build: e.Build,
 			}},
 		}})
 		require.NoError(r.t, err)
-		r.nameObservation(id, e)
+		r.nameObservation(id, e, importSource)
 	case e.Source == "mdns.device":
 		model := map[string]string{
 			"apple-iphone-6": "iPhone7,2", "apple-iphone-13": "iPhone14,5",
@@ -444,19 +451,19 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 	}
 }
 
-// nameObservation gives a stored import an ID that sorts as the one of the example.
-func (r *identityReplay) nameObservation(host uuid.UUID, e *identityfixture.Event) {
+// nameObservation gives a stored report an ID that sorts as the one of the example.
+func (r *identityReplay) nameObservation(host uuid.UUID, e *identityfixture.Event, source string) {
 	r.t.Helper()
 	if e.ID == "" {
 		return
 	}
-	const imported = ` WHERE host_id = $1 AND source = 'inventory-import' AND observed_at = $2
-		AND evidence->0->>'name' = $3 AND virtual_host = $4`
+	const stored = ` WHERE host_id = $1 AND observed_at = $2 AND evidence->0->>'name' = $3 AND virtual_host = $4
+		AND source = $5`
 	var id uuid.UUID
 	copy(id[:], e.ID)
-	r.exec(`DELETE FROM identity_runs WHERE observation_id IN (SELECT id FROM identity_observations`+imported+`)`,
-		host, *e.ObservedAt, e.Label, e.VirtualHost)
-	r.exec(`UPDATE identity_observations SET id = $5`+imported, host, *e.ObservedAt, e.Label, e.VirtualHost, id)
+	r.exec(`DELETE FROM identity_runs WHERE observation_id IN (SELECT id FROM identity_observations`+stored+`)`,
+		host, *e.ObservedAt, e.Label, e.VirtualHost, source)
+	r.exec(`UPDATE identity_observations SET id = $6`+stored, host, *e.ObservedAt, e.Label, e.VirtualHost, source, id)
 }
 
 // services are the ones that a host advertises, as evidence of the classifier.
@@ -528,6 +535,41 @@ func (r *identityReplay) decide(host uuid.UUID, name string, at time.Time, in *i
 	return nil
 }
 
+// setOS sets, confirms or resets the OS as PUT /hosts/{id}/os does. A decision that it
+// stores gets the name and time of the example. The confirmation reads the clock, so
+// the examples about it have no evidence that is too old.
+func (r *identityReplay) setOS(host uuid.UUID, name string, at time.Time, os *identityfixture.OS) error {
+	r.t.Helper()
+	const always = 100 * 365 * 24 * time.Hour
+	hosts := NewHostService(db.NewHostRepository(r.database.WithObservationMaxAge(always)), slog.Default())
+	var err error
+	switch {
+	case os.Automatic:
+		_, err = hosts.SetOS(r.t.Context(), host, nil)
+	case os.Confirm:
+		_, err = hosts.ConfirmOS(r.t.Context(), host, db.SeenOS{Family: os.Family, Name: os.Name, Version: os.Version})
+	default:
+		_, err = hosts.SetOS(r.t.Context(), host,
+			&db.ManualOS{Family: os.Family, Name: os.Name, Version: os.Version, Reason: os.Reason})
+	}
+	if err != nil {
+		return err
+	}
+	known := slices.AppendSeq(make([]string, 0), maps.Values(r.ids))
+	var id string
+	err = r.database.QueryRowContext(r.t.Context(), `UPDATE identity_decisions SET decided_at = $2
+		WHERE host_id = $1 AND NOT id::text = ANY($3) RETURNING id`, host, at,
+		pq.Array(known)).Scan(&id)
+	if name == "" {
+		require.ErrorIs(r.t, err, sql.ErrNoRows, "no decision is stored")
+		return nil
+	}
+	require.NoError(r.t, err)
+	r.ids[name] = id
+	r.names = append(r.names, id, name)
+	return nil
+}
+
 // named is JSON with the names of the example instead of the stored IDs.
 func (r *identityReplay) named(v any) string {
 	r.t.Helper()
@@ -536,11 +578,13 @@ func (r *identityReplay) named(v any) string {
 	return strings.NewReplacer(r.names...).Replace(string(data))
 }
 
-// expected is the JSON of an example. An import is a source of its own.
+// expected is the JSON of an example with the names that the server gives the sources.
+// An import is a source of its own.
 func (r *identityReplay) expected(v any) string {
-	data := r.named(v)
+	data := strings.NewReplacer(`"nmap"`, `"`+detectedOSSource+`"`, `"os-import"`, `"`+importSource+`"`).
+		Replace(r.named(v))
 	if r.imported {
-		data = strings.ReplaceAll(data, `"port-scan"`, `"inventory-import"`)
+		data = strings.ReplaceAll(data, `"port-scan"`, `"`+importSource+`"`)
 	}
 	return data
 }
@@ -594,7 +638,11 @@ func TestStoredExamples(t *testing.T) {
 	r := newIdentityReplay(t)
 	for i := range set.Cases {
 		example := &set.Cases[i]
-		replayExample(t, example.Name, missingWriter(example.Events), func(t *testing.T) {
+		reason := missingWriter(example.Events)
+		if slices.Contains([]string{"os-family-without-a-name", "same-os-with-two-versions"}, example.Name) {
+			reason = needsFamily // in the other examples a scan states it as well
+		}
+		replayExample(t, example.Name, reason, func(t *testing.T) {
 			x := r.on(t, example.Hosts, example.Events)
 			next := 0
 			for j := range example.Checks {
@@ -644,11 +692,8 @@ func TestStoredRequestExamples(t *testing.T) {
 	for i := range set.Requests {
 		request := &set.Requests[i]
 		reason := missingWriter(request.Events)
-		switch {
-		case request.Method == http.MethodPut:
-			reason = cmp.Or(reason, needsOS)
-		case request.Response.Status == http.StatusUnauthorized, request.Response.Status == http.StatusForbidden,
-			slices.Contains([]string{"unknown-field", "decision-history-bad-page"}, request.Name):
+		if request.Response.Status == http.StatusUnauthorized || request.Response.Status == http.StatusForbidden ||
+			slices.Contains([]string{"unknown-field", "decision-history-bad-page"}, request.Name) {
 			reason = needsHTTP
 		}
 		replayExample(t, request.Name, reason, func(t *testing.T) {
@@ -667,9 +712,12 @@ func TestStoredRequestExamples(t *testing.T) {
 			case "repository":
 				x.service = NewHostIdentityService(nil, nil, BundledIdentityCatalog)
 			}
-			if request.Method == http.MethodGet {
+			switch request.Method {
+			case http.MethodGet:
 				x.get(request)
-			} else {
+			case http.MethodPut:
+				x.put(request)
+			default:
 				x.post(request)
 			}
 		})
@@ -699,6 +747,24 @@ func (r *identityReplay) post(request *identityfixture.Request) {
 		require.ErrorAs(r.t, err, &conflict)
 		assert.JSONEq(r.t, r.expected(want.CurrentDecisionIDs), r.named(conflict.Current))
 	}
+}
+
+// put sets the OS, then reads the host as the response does.
+func (r *identityReplay) put(request *identityfixture.Request) {
+	r.t.Helper()
+	var body identityfixture.OS
+	require.NoError(r.t, json.Unmarshal(request.Body, &body))
+	host := r.hosts[request.Host]
+	before := r.decisions(host)
+	err := r.setOS(host, request.NewDecisionID, request.Now, &body)
+	require.Equal(r.t, request.Response.Status, statusOf(err), "%v", err)
+	if err != nil {
+		assert.Equal(r.t, before, r.decisions(host), "nothing is stored")
+		return
+	}
+	var want identityfixture.HostBody
+	require.NoError(r.t, json.Unmarshal(request.Response.Body, &want))
+	r.checkIdentity(request.Host, request.Now, &want.Identity)
 }
 
 func (r *identityReplay) decisions(host uuid.UUID) int {
