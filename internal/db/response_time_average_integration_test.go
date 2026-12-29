@@ -269,7 +269,7 @@ func TestMergeHosts_CombinesResponseTimes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			host := func(ip string, measured []int, old *stats, lastSeen time.Time) uuid.UUID {
 				t.Helper()
-				id := addProductTestHost(t, database, ip)
+				id := addFixtureHost(t, database, ip)
 				for _, v := range measured {
 					require.NoError(t, discovery.UpdateDiscoveredHost(ctx, &DiscoveredHost{
 						IPAddress: ip, Status: HostStatusUp, Method: DiscoveryMethodPing, ResponseTimeMS: v,

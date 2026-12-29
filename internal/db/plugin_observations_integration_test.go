@@ -256,7 +256,7 @@ func TestPluginStructuredEvidenceSharedByPageAndClassifier(t *testing.T) {
 	database := f.db
 	read := func(want int) {
 		t.Helper()
-		page, err := NewIdentityRepository(database).HostProducts(f.ctx, []uuid.UUID{id, other})
+		page, err := NewIdentityRepository(database).HostPlatform(f.ctx, []uuid.UUID{id, other})
 		require.NoError(t, err)
 		assert.Empty(t, page[other].Structured)
 		sig, _, err := NewHostRepository(database).LoadDeviceTypeSignals(f.ctx, id)

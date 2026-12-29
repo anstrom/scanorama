@@ -34,10 +34,7 @@ var mergedColumns = map[string]string{
 	"os_detected_at": fromTarget, "os_method": fromTarget, "os_details": fromTarget, "os_source": fromTarget,
 	"hardware_override": fromTarget, "device_type": fromTarget, "device_type_source": fromTarget,
 	"device_type_confidence": fromTarget, "device_type_evidence": fromTarget,
-	"product_confirmation_status": fromTarget, "product_confirmation_id": fromTarget,
-	"product_confirmation_model": fromTarget, "product_confirmation_reason": fromTarget,
-	"product_confirmed_at": fromTarget,
-	"notes":                combined, "tags": combined,
+	"notes": combined, "tags": combined,
 	"ignore_scanning": combined, "exclude_scheduled_scans": combined,
 	"first_seen": combined, "last_seen": combined, "last_observed_at": combined, "last_unobserved_seen_at": combined,
 	"discovery_count": combined, "last_port_scan_at": combined, "last_port_scan_ports": combined,
@@ -57,9 +54,6 @@ const (
 		os_detected_at = '2026-01-11T00:00:00Z', os_details = '{"manual_reason": "a"}', os_source = 'manual',
 		hardware_override = 'physical', device_type = 'firewall', device_type_source = 'manual',
 		device_type_confidence = 100, device_type_evidence = '[{"source": "a"}]',
-		product_confirmation_status = 'confirmed', product_confirmation_id = 'wiim-pro',
-		product_confirmation_model = 'Model A', product_confirmation_reason = 'reason a',
-		product_confirmed_at = '2026-01-12T00:00:00Z',
 		notes = 'Note A', tags = '{shared,only-a}', ignore_scanning = TRUE, exclude_scheduled_scans = FALSE,
 		discovery_count = 3, last_port_scan_at = '2026-02-10T00:00:00Z', last_port_scan_ports = 100,
 		response_time_ms = 10, response_time_min_ms = 5, response_time_max_ms = 20, response_time_avg_ms = 10,
@@ -74,9 +68,6 @@ const (
 		os_detected_at = '2026-01-21T00:00:00Z', os_details = '{"name": "b"}', os_source = 'confirmed',
 		hardware_override = 'virtual', device_type = 'router', device_type_source = 'confirmed',
 		device_type_confidence = 80, device_type_evidence = '[{"source": "b"}]',
-		product_confirmation_status = 'confirmed', product_confirmation_id = 'devialet',
-		product_confirmation_model = 'Model B', product_confirmation_reason = 'reason b',
-		product_confirmed_at = '2026-01-22T00:00:00Z',
 		notes = 'Note B', tags = '{shared,only-b}', ignore_scanning = FALSE, exclude_scheduled_scans = TRUE,
 		discovery_count = 5, last_port_scan_at = '2026-02-20T00:00:00Z', last_port_scan_ports = 1000,
 		response_time_ms = 40, response_time_min_ms = 30, response_time_max_ms = 50, response_time_avg_ms = 41,
@@ -97,7 +88,13 @@ func TestMergeHosts_EveryColumn(t *testing.T) {
 					f.set(target, gone)
 				}
 				from, to := f.row(t, source), f.row(t, target)
-				delete(to, "device_id") // Unused until #748 omits it from the baseline.
+				// Unused until #748 omits these columns from the baseline.
+				for _, unused := range []string{
+					"device_id", "product_confirmation_status", "product_confirmation_id",
+					"product_confirmation_model", "product_confirmation_reason", "product_confirmed_at",
+				} {
+					delete(to, unused)
+				}
 				require.Equal(t, sortedKeys(mergedColumns), sortedKeys(to), "each column needs a merge rule")
 				f.merge(t, target, source)
 				got := f.row(t, target)
@@ -106,8 +103,8 @@ func TestMergeHosts_EveryColumn(t *testing.T) {
 					switch rule {
 					case fromTarget:
 						assert.Equal(t, to[column], got[column], column)
-						// Both names were typed and both products confirmed.
-						if column != "hostname_source" && column != "product_confirmation_status" {
+						// Both names were typed.
+						if column != "hostname_source" {
 							assert.NotEqual(t, from[column], to[column], "%s must tell the records apart", column)
 						}
 					case fromAddress:
@@ -173,7 +170,6 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 			os_detected_at = '2026-02-02T00:00:00Z', os_details = '{"name": "Linux 6.x"}'`
 		manualOS     = `os_family = 'BSD', os_name = 'pfSense', os_source = 'manual'`
 		confirmedOS  = `os_family = 'Embedded', os_name = 'RouterOS', os_source = 'confirmed'`
-		answered     = `product_confirmation_status = 'confirmed', product_confirmation_id = `
 		inferredType = `device_type = 'server', device_type_source = 'inferred', device_type_confidence = 60`
 	)
 	groups := map[string][]string{
@@ -183,10 +179,8 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 			"os_details", "os_source"},
 		"device type": {"device_type", "device_type_source", "device_type_confidence", "device_type_evidence"},
 		"hardware":    {"hardware_override"},
-		"product": {"product_confirmation_status", "product_confirmation_id", "product_confirmation_model",
-			"product_confirmation_reason", "product_confirmed_at"},
-		"vendor":    {"vendor"},
-		"mDNS name": {"mdns_name"}, "mDNS model": {"mdns_model"}, "macOS version": {"mdns_osxvers"},
+		"vendor":      {"vendor"},
+		"mDNS name":   {"mdns_name"}, "mDNS model": {"mdns_model"}, "macOS version": {"mdns_osxvers"},
 		"MAC": {"mac_address", "mac_source"},
 	}
 	groups["detected OS"] = groups["OS"]
@@ -237,16 +231,6 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 		{"hardware", "both", `hardware_override = 'physical'`, `hardware_override = 'virtual'`, a, b},
 		{"hardware", "unknown is an answer", `hardware_override = 'unknown'`, `hardware_override = 'virtual'`, a, b},
 		{"hardware", "one", `hardware_override = 'physical'`, ``, a, a},
-
-		{"product", "both confirmed", answered + `'wiim-pro', product_confirmation_reason = 'seen it',
-			product_confirmed_at = '2026-01-01T00:00:00Z'`,
-			answered + `'devialet', product_confirmation_model = 'Phantom',
-			product_confirmed_at = '2026-02-01T00:00:00Z'`, a, b},
-		{"product", "none is an answer", `product_confirmation_status = 'none'`, answered + `'devialet'`, a, b},
-		{"product", "unknown is an answer", `product_confirmation_status = 'unknown'`, answered + `'devialet'`, a, b},
-		{"product", "one", answered + `'devialet', product_confirmation_model = 'Phantom'`, ``, a, a},
-		{"product", "one with an unlisted reason", ``, `product_confirmation_status = 'none',
-			product_confirmation_reason = 'not listed'`, b, b},
 
 		{"vendor", "both", `vendor = 'A'`, `vendor = 'B'`, a, b},
 		{"vendor", "one empty", `vendor = 'A'`, `vendor = ''`, a, b},
@@ -574,7 +558,7 @@ func TestMergeHosts_AdoptedCertificate(t *testing.T) {
 	identities := NewIdentityRepository(f.db)
 	issuers := func(t *testing.T, id uuid.UUID) []string {
 		t.Helper()
-		page, err := identities.HostProducts(f.ctx, []uuid.UUID{id})
+		page, err := identities.HostPlatform(f.ctx, []uuid.UUID{id})
 		require.NoError(t, err)
 		return page[id].CertIssuers
 	}
@@ -603,9 +587,9 @@ func TestMergeHosts_AdoptedCertificate(t *testing.T) {
 func TestMergeHosts_RetirementKeepsCertificate(t *testing.T) {
 	f := newMergeFixture(t)
 	identities := NewIdentityRepository(f.db)
-	evidence := func(t *testing.T, id uuid.UUID) HostProducts {
+	evidence := func(t *testing.T, id uuid.UUID) HostPlatform {
 		t.Helper()
-		page, err := identities.HostProducts(f.ctx, []uuid.UUID{id})
+		page, err := identities.HostPlatform(f.ctx, []uuid.UUID{id})
 		require.NoError(t, err)
 		return page[id]
 	}

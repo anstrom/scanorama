@@ -239,8 +239,8 @@ func TestMergeHosts_KeepsUserDecidedOSAndDeviceType(t *testing.T) {
 		{"empty details over empty target", noValues, `os_details = '{}'`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			target := addProductTestHost(t, database, "192.0.2.242")
-			source := addProductTestHost(t, database, "192.0.2.243")
+			target := addFixtureHost(t, database, "192.0.2.242")
+			source := addFixtureHost(t, database, "192.0.2.243")
 			for id, values := range map[uuid.UUID]string{target: tc.target, source: tc.source} {
 				_, err := database.ExecContext(ctx, `UPDATE hosts SET `+values+` WHERE id = $1`, id)
 				require.NoError(t, err)
@@ -351,8 +351,8 @@ func TestMergeHosts_KeepsHandTypedHostname(t *testing.T) {
 		{"manual target of only spaces and unnamed source", spaces, none, none},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			target := addProductTestHost(t, database, "192.0.2.242")
-			source := addProductTestHost(t, database, "192.0.2.243")
+			target := addFixtureHost(t, database, "192.0.2.242")
+			source := addFixtureHost(t, database, "192.0.2.243")
 			for id, n := range map[uuid.UUID]name{target: tc.target, source: tc.source} {
 				_, err := database.ExecContext(ctx,
 					`UPDATE hosts SET hostname = $2, hostname_source = $3 WHERE id = $1`, id, n[0], n[1])
@@ -625,8 +625,8 @@ func TestMergeHosts_IgnoresBlankCustomName(t *testing.T) {
 		{"both blank", " ", "\u200b", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			target := addProductTestHost(t, database, "192.0.2.242")
-			source := addProductTestHost(t, database, "192.0.2.243")
+			target := addFixtureHost(t, database, "192.0.2.242")
+			source := addFixtureHost(t, database, "192.0.2.243")
 			for id, name := range map[uuid.UUID]any{target: tc.target, source: tc.source} {
 				_, err := database.ExecContext(ctx, `UPDATE hosts SET custom_name = $2 WHERE id = $1`, id, name)
 				require.NoError(t, err)

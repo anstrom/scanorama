@@ -130,9 +130,9 @@ func TestMergeHosts_PortProducts(t *testing.T) {
 						  AND (origin).period=address_period($2)`, m.target, mergeIPA, at))
 					assert.Equal(t, 3, f.count(`SELECT count(*) FROM identity_observations
 						WHERE host_id=$1 AND source='port-scan'`, m.target))
-					products := f.products(m.target).Current
+					products := f.resolve(m.target).Identity.Software
 					require.Len(t, products, 1)
-					assert.Equal(t, "GitLab", products[0].Name)
+					assert.Equal(t, "gitlab", *products[0].ProductID)
 				}
 				check()
 				f.purge(limits)
@@ -157,7 +157,7 @@ func TestMergeHosts_PreviousPeriodClosure(t *testing.T) {
 		check := func() {
 			t.Helper()
 			assert.Equal(t, []string{"443/tcp http GitLab"}, f.services())
-			assert.Len(t, f.products(m.target).Current, 1)
+			assert.Len(t, f.resolve(m.target).Identity.Software, 1)
 			report, err := NewIdentityRepository(f.db).Host(f.ctx, m.target, nil)
 			require.NoError(t, err)
 			require.Len(t, report.Current, 1)
@@ -350,10 +350,10 @@ func TestProductDuringMACConflict(t *testing.T) {
 	f := newMergeFixture(t)
 	id := f.record(t, mergeIPA, mergeRoleUp)
 	require.True(t, f.store(id, mergeIPA, f.read(time.Now().Truncate(time.Microsecond)), product(443, "GitLab")))
-	before := f.products(id).Current
+	before := f.resolve(id).Identity.Software
 	require.Len(t, before, 1)
 	f.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES ($1,'02:00:00:00:00:b2')`, id)
-	assert.Equal(t, before, f.products(id).Current)
+	assert.Empty(t, f.resolve(id).Identity.Software)
 	report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
 	require.NoError(t, err)
 	require.Len(t, report.Current, 1)

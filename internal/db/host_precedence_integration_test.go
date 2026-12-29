@@ -5,7 +5,6 @@ package db
 import (
 	"net"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,11 +17,6 @@ import (
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
-// These tests record which answer about a host wins today when evidence arrives
-// late, an operator changes an answer or two hosts are merged. A comment with an
-// issue number marks behavior that the issue changes. Update the test with that
-// change and don't read it as a rule. The agreed rules are in
-// docs/PRODUCT_INVENTORY.md, with examples in test/fixtures/identity.
 type precedence struct {
 	*retentionFixture
 	hosts    *HostRepository
@@ -45,29 +39,6 @@ func (p *precedence) current(id uuid.UUID) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// choose records an operator's scoped choice.
-func (p *precedence) choose(id uuid.UUID, product string) *IdentityReport {
-	p.t.Helper()
-	report, err := p.identity.Host(p.ctx, id, &IdentityChange{
-		Actor: "operator", Manual: &identity.Evidence{Name: product},
-	})
-	require.NoError(p.t, err)
-	return report
-}
-
-func (p *precedence) answer(id uuid.UUID, c HostProductConfirmation) {
-	p.t.Helper()
-	_, err := p.hosts.SetHostProductConfirmation(p.ctx, id, c)
-	require.NoError(p.t, err)
-}
-
-func (p *precedence) saved(id uuid.UUID) *HostProductConfirmation {
-	p.t.Helper()
-	got, err := p.hosts.GetHostProductConfirmation(p.ctx, id)
-	require.NoError(p.t, err)
-	return got
 }
 
 func (p *precedence) pin(id uuid.UUID, os *ManualOS) {
@@ -178,86 +149,30 @@ func TestPrecedence_OSPinWithoutProduct(t *testing.T) {
 	assert.Equal(t, []string{"debian accepted"}, p.current(id))
 }
 
-func TestPrecedence_DeviceProductAnswer(t *testing.T) {
-	p := newPrecedence(t)
-	id := p.host("192.0.2.10")
-	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
-	role := p.role(id)
-	for _, c := range []HostProductConfirmation{
-		{Status: ProductConfirmed, ProductID: "devialet", Model: "Phantom I 108 dB", Reason: "label"},
-		{Status: ProductConfirmed, ProductID: "apple-iphone"},
-		{Status: ProductUnknown},
-		{Status: ProductNone},
-	} {
-		p.answer(id, c)
-		got := p.saved(id)
-		require.NotNil(t, got)
-		// Each answer replaces all of the one before it, which is not kept (#2158).
-		assert.Equal(t, [4]string{c.Status, c.ProductID, c.Model, c.Reason},
-			[4]string{got.Status, got.ProductID, got.Model, got.Reason})
-		require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
-		assert.Equal(t, role, p.role(id), "an answer about the product is no evidence of the role")
-		assert.Empty(t, p.current(id), "the scoped inventory does not know this answer (#2158)")
-	}
-	require.NoError(t, p.hosts.ClearHostProductConfirmation(p.ctx, id))
-	assert.Nil(t, p.saved(id))
-}
-
-func TestPrecedence_ScopedChoiceReplacedAndCleared(t *testing.T) {
-	p := newPrecedence(t)
-	id := p.host("192.0.2.10")
-	p.choose(id, "apple-iphone-13")
-	report := p.choose(id, "apple-iphone-6")
-	assert.Equal(t, []string{"apple-iphone-6 accepted"}, p.current(id))
-	last := report.Decisions[len(report.Decisions)-1]
-	last.Verdict, last.Supersedes = "revoked", last.ID
-	_, err := p.identity.Host(p.ctx, id, &IdentityChange{Actor: "operator", Decision: &last})
-	require.NoError(t, err)
-	// The choice that was just cleared is offered again as a candidate. The agreed
-	// rule suggests only what was observed (#2158).
-	assert.Equal(t, []string{"apple-iphone-6 candidate"}, p.current(id))
-}
-
-// A fresh claim from another source disputes a scoped choice, where the agreed rule
-// keeps the operator's answer (#2158). A pinned OS stays.
-func TestPrecedence_OtherSourceDisputesChoice(t *testing.T) {
+func TestPrecedence_ScopedChoice(t *testing.T) {
 	p := newPrecedence(t)
 	const ip = "192.0.2.10"
 	id := p.host(ip)
-	p.choose(id, "apple-iphone-6")
+	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
+	role := p.role(id)
+	d := hardwareChoice("")
+	d.Target.ProductID = "apple-iphone-6"
+	p.choose(id, d)
+	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
+	assert.Equal(t, role, p.role(id))
 	p.pin(id, &ManualOS{Family: "Linux", Name: "Ubuntu"})
-	require.Equal(t, []string{"apple-iphone-6 accepted", "ubuntu accepted"}, p.current(id))
 	_, err := p.identity.Host(p.ctx, id, &IdentityChange{Import: &identity.Observation{
 		Subject: identity.Subject{Address: ip}, ObservedAt: time.Now().Add(-time.Hour),
 		Evidence: []identity.Evidence{{Signal: "hardware", Name: "iPhone 13"}, {Signal: "os", Name: "Debian"}},
 	}})
 	require.NoError(t, err)
-	assert.Equal(t, []string{
-		"apple-iphone-13 disputed", "apple-iphone-6 disputed", "debian candidate", "ubuntu accepted",
-	}, p.current(id))
-}
-
-// An expired scoped choice is stale in the report and missing from the host
-// summary. The same model saved as the device product stays accepted. #2158 keeps
-// the choice accepted and marks its evidence as stale.
-func TestPrecedence_ChoiceWithExpiredEvidence(t *testing.T) {
-	p := newPrecedence(t)
-	id := p.host("192.0.2.10")
-	p.choose(id, "apple-iphone-6")
-	p.answer(id, HostProductConfirmation{Status: ProductConfirmed, ProductID: "apple-iphone", Model: "iPhone 6"})
-	summary := func() HostProducts {
-		page, err := p.identity.HostProducts(p.ctx, []uuid.UUID{id})
-		require.NoError(t, err)
-		return page[id]
-	}
-	require.Len(t, summary().Current, 1)
-
-	// Stored claims repeat the time of their observation, so shorten the window
-	// instead of changing times.
-	p.identity.Policy.ObservationMaxAge = time.Nanosecond
-	assert.Equal(t, []string{"apple-iphone-6 stale"}, p.current(id))
-	assert.Empty(t, summary().Current)
-	assert.Equal(t, "iPhone 6", summary().Model)
+	got := p.resolve(id).Identity
+	assert.Equal(t, "apple-iphone-6", *got.Hardware.ProductID)
+	assert.Equal(t, "ubuntu", *got.OS.ProductID)
+	p.exec(`UPDATE identity_decisions SET decided_at=now()-interval '40 days' WHERE host_id=$1`, id)
+	answer := p.resolve(id).Identity.Hardware
+	require.Equal(t, identity.AnswerAccepted, answer.State)
+	assert.Equal(t, identity.EvidenceStale, answer.Evidence.State)
 }
 
 func TestPrecedence_DeviceType(t *testing.T) {
@@ -280,20 +195,19 @@ func TestPrecedence_DeviceType(t *testing.T) {
 	assert.Equal(t, [2]string{"nas", "inferred"}, p.role(id), "clearing infers again and restores no earlier choice")
 }
 
-// A model hint makes no claim, so no decision can name it (#2158).
-func TestPrecedence_HintCannotBeRejected(t *testing.T) {
+func TestPrecedence_RejectModelHint(t *testing.T) {
 	p := newPrecedence(t)
 	ip := IPAddr{IP: net.ParseIP("192.0.2.10")}
 	id := p.host(ip.String())
 	p.advertise(id, ip, "iPhone15,4")
-	var basis string
-	require.NoError(t, p.db.QueryRowContext(p.ctx,
-		`SELECT id FROM identity_observations WHERE host_id = $1 AND source = 'mdns.device'`, id).Scan(&basis))
-	_, err := p.identity.Host(p.ctx, id, &IdentityChange{Actor: "operator", Decision: &identity.Decision{
-		BasisObservation: basis, Component: "hardware", Product: "apple-iphone-15",
-		Field: "identity", Verdict: "rejected",
-	}})
-	assert.ErrorIs(t, err, ErrInvalidIdentity)
+	before := p.resolve(id).Identity.Hardware
+	require.Equal(t, []string{"apple-iphone-15"}, suggested(&before))
+	d := hardwareChoice("")
+	d.Action, d.Target.ProductID = identity.ActionReject, "apple-iphone-15"
+	p.choose(id, d)
+	after := p.resolve(id).Identity.Hardware
+	assert.Empty(t, after.Suggestions)
+	assert.Len(t, after.Rejected, 1)
 }
 
 // The model of a printer that a laptop shares is not one of the laptop.
@@ -333,30 +247,24 @@ func TestPrecedence_Merge(t *testing.T) {
 				{newer, "Ubuntu", "apple-iphone-6", "newer", server},
 			} {
 				p.pin(h.id, &ManualOS{Family: "Linux", Name: h.os})
-				p.answer(h.id, HostProductConfirmation{
-					Status: ProductConfirmed, ProductID: "apple-iphone", Reason: h.note,
-				})
-				p.choose(h.id, h.model)
+				d := hardwareChoice("")
+				d.Target.ProductID, d.Reason = h.model, h.note
+				p.choose(h.id, d)
 				_, err := p.hosts.SetManualDeviceType(p.ctx, h.id, &h.role, "")
 				require.NoError(t, err)
 			}
-			target, source, os, role, note := older, newer, "Debian", "camera", "older"
+			target, source, os, role := older, newer, "Debian", "camera"
 			if reverse {
-				target, source, os, role, note = newer, older, "Ubuntu", "server", "newer"
+				target, source, os, role = newer, older, "Ubuntu", "server"
 			}
 			p.merge(target, source)
 
-			// The target's answer wins and the other one is lost (#2160).
 			assert.Equal(t, [3]string{"Linux", os, "manual"}, p.os(target))
 			assert.Equal(t, [2]string{role, "manual"}, p.role(target))
-			require.NotNil(t, p.saved(target))
-			assert.Equal(t, note, p.saved(target).Reason)
-			// The scoped inventory disputes the newest model and doesn't list the other
-			// one (#2160). Its OS is the pin in the OS columns.
-			assert.Equal(t, []string{"apple-iphone-6 disputed", strings.ToLower(os) + " accepted"}, p.current(target))
-			report, err := p.identity.Host(p.ctx, target, nil)
-			require.NoError(t, err)
-			assert.Len(t, report.Decisions, 2, "both choices are in the history")
+			got := p.resolve(target).Identity
+			assert.Equal(t, identity.AnswerDisputed, got.OS.State)
+			assert.Equal(t, identity.AnswerDisputed, got.Hardware.State)
+			assert.Len(t, got.Hardware.Choices, 2)
 		})
 	}
 }
@@ -371,7 +279,7 @@ func TestPrecedence_MergeKeepsCertificateEvidence(t *testing.T) {
 			p.exec(`UPDATE hosts SET status = 'down', last_seen = now() - interval '2 hours' WHERE id = $1`, duplicate)
 			p.certificate(printer, "192.0.2.10", "HPIABC123", "HPIABC123")
 			issuers := func(id uuid.UUID) []string {
-				page, err := p.identity.HostProducts(p.ctx, []uuid.UUID{id})
+				page, err := p.identity.HostPlatform(p.ctx, []uuid.UUID{id})
 				require.NoError(t, err)
 				return page[id].CertIssuers
 			}

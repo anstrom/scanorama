@@ -655,9 +655,7 @@ func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) 
 			response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
 			response_time_count, response_time_sum_ms, tags, notes, knowledge_score, ip_vacated, is_vip, vip_reason,
 			mdns_name, mdns_model, mdns_osxvers, hardware_override,
-			device_type, device_type_source, device_type_confidence, device_type_evidence,
-			product_confirmation_status, product_confirmation_id, product_confirmation_model,
-			product_confirmation_reason, product_confirmed_at
+			device_type, device_type_source, device_type_confidence, device_type_evidence
 		FROM hosts
 		WHERE ip_address = $1 AND NOT ip_vacated`
 

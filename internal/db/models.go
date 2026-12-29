@@ -474,10 +474,10 @@ type Host struct {
 	// from them. Ports is the history.
 	OpenPortKeys []string `db:"-" json:"-"`
 	// CurrentMDNSName is the mDNS name that may identify the host now (see
-	// HostProducts.MDNSName). MDNSName is for display.
+	// HostPlatform.MDNSName). MDNSName is for display.
 	CurrentMDNSName string `db:"-" json:"-"`
 	// CurrentOSFamily is the detected OS family that may identify the host now (see
-	// HostProducts.OSFamily). OSFamily is for display, unless OSSource is set.
+	// HostPlatform.OSFamily). OSFamily is for display, unless OSSource is set.
 	CurrentOSFamily string `db:"-" json:"-"`
 	// DeviceType is the kind of device (see internal/devicetype). NULL means
 	// the host has not been classified yet.
@@ -490,13 +490,6 @@ type Host struct {
 	// DeviceTypeEvidence is the JSON array of devicetype.Evidence behind an
 	// inferred type; NULL for manual and not yet classified hosts.
 	DeviceTypeEvidence JSONB `db:"device_type_evidence" json:"device_type_evidence,omitempty"`
-	// GetByIP loads the user's product answer. Keep it out of host JSON so
-	// the annotation is served only with the product match.
-	ProductConfirmationStatus *string    `db:"product_confirmation_status" json:"-"`
-	ProductConfirmationID     *string    `db:"product_confirmation_id" json:"-"`
-	ProductConfirmationModel  *string    `db:"product_confirmation_model" json:"-"`
-	ProductConfirmationReason *string    `db:"product_confirmation_reason" json:"-"`
-	ProductConfirmedAt        *time.Time `db:"product_confirmed_at" json:"-"`
 	// When the host last answered a sweep or a scan, and the latest time it was
 	// seen without that (see host_observation.go). Internal to the duplicates
 	// list. GetByIP loads these fields but they stay out of host JSON.

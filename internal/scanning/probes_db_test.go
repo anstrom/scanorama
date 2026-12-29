@@ -238,7 +238,7 @@ func TestPluginRefreshBeforeHook(t *testing.T) {
 // an existing hardware target. Neither the collector nor the writer knows it.
 func verifyStoredModel(t *testing.T, database *db.DB, id uuid.UUID) {
 	t.Helper()
-	page, err := db.NewIdentityRepository(database).HostProducts(t.Context(), []uuid.UUID{id})
+	page, err := db.NewIdentityRepository(database).HostPlatform(t.Context(), []uuid.UUID{id})
 	require.NoError(t, err)
 	replies := page[id].Structured
 	require.NotEmpty(t, replies)
@@ -257,5 +257,7 @@ devices:
 	require.True(t, consistent)
 	require.Equal(t, "lab.device", source)
 	require.Equal(t, "devialet-dione", rules.HardwareID(model))
-	require.Empty(t, page[id].ConfirmedID)
+	decisions, err := db.NewDecisionRepository(database).Live(t.Context(), []uuid.UUID{id})
+	require.NoError(t, err)
+	require.Empty(t, decisions[id])
 }

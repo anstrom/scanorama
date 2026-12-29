@@ -6,6 +6,7 @@ package inventory
 import (
 	"bytes"
 	"cmp"
+	"fmt"
 	"math"
 	"net/netip"
 	"slices"
@@ -194,45 +195,30 @@ func coverageOf(hosts []*Host) coverage {
 	return c
 }
 
-// A row shows the software of its open ports, a device the operator confirmed,
-// and besides those only the two kinds of product below.
-var (
-	// osProducts maps the OS names that name a product to it.
-	osProducts = map[string]string{"Ubuntu": "ubuntu", "Debian": "debian"}
-	// issuerSuggestions are the devices a certificate issuer suggests for a
-	// host of one device type, until an operator answers.
-	issuerSuggestions = []struct{ issuer, deviceType, product string }{
-		{"HP Inc.", "printer", "hp-printers"},
-		{"WiiM", "tv_media", "wiim"},
+// Keep the benchmark's logical inventory stable across catalog changes.
+func modelID(h *Host) string {
+	switch h.Review.Model {
+	case "USW-Flex":
+		return "ubiquiti-usw-flex"
+	case "Dione":
+		return "devialet-dione"
 	}
-)
-
-func productKey(kind, id, model, source string) string {
-	return strings.Join([]string{kind, id, model, source}, "/")
+	return h.Review.Product
 }
 
-// expectedProducts are the products a list row of h shows, sorted.
+// expectedProducts lists accepted products with their scopes.
 func expectedProducts(h *Host) []string {
 	want := []string{}
-	rejected := rejectedProduct(h)
 	for _, p := range h.Ports {
-		if p.State == "open" && p.ProductID != "" && p.ProductID != rejected {
-			want = append(want, productKey("software", p.ProductID, "", ""))
+		if p.State == "open" && p.ProductID != "" && p.Number != h.Review.RejectPort {
+			want = append(want, fmt.Sprintf("%d/%s", p.Number, p.ProductID))
 		}
 	}
-	if id := osProducts[h.OSName]; id != "" {
-		want = append(want, productKey("os", id, "", ""))
+	if id := map[string]string{"Ubuntu": "ubuntu", "Debian": "debian"}[h.OSName]; id != "" {
+		want = append(want, "os/"+id)
 	}
-	switch h.Review.Answer {
-	case "confirmed":
-		want = append(want, productKey("device", h.Review.Product, h.Review.Model, ""))
-	case "":
-		for _, s := range issuerSuggestions {
-			issued := func(c Cert) bool { return c.Issuer == s.issuer }
-			if h.DeviceType == s.deviceType && slices.ContainsFunc(h.Certs, issued) {
-				want = append(want, productKey("device", s.product, "", "cert_issuer"))
-			}
-		}
+	if h.Review.Answer == "confirmed" {
+		want = append(want, "hardware/"+modelID(h))
 	}
 	slices.Sort(want)
 	return want

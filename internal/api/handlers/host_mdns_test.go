@@ -18,7 +18,7 @@ func TestAdvertisedServices(t *testing.T) {
 	a := structured.Reply{Source: "mdns.service", Fields: map[string]string{
 		"type": "_ipp._tcp", "port": "631", "model": "Printer"}}
 	b := structured.Reply{Source: "mdns.service", Fields: map[string]string{"type": "_ipps._tcp", "port": "631"}}
-	item := db.HostProducts{Structured: []structured.Reply{b, a, a, {Source: "mdns.device"}, {Source: "mdns.service"}}}
+	item := db.HostPlatform{Structured: []structured.Reply{b, a, a, {Source: "mdns.device"}, {Source: "mdns.service"}}}
 	require.Equal(t, []HostMDNSService{{"_ipp._tcp", 631, "Printer"}, {"_ipps._tcp", 631, ""}},
 		advertisedServices(item))
 }
@@ -38,13 +38,13 @@ func TestHardwareUsesOnlyCurrentMDNS(t *testing.T) {
 	h := new(HostHandler)
 	old := "AppleTV6,2"
 	host := &db.Host{ID: uuid.New(), MDNSModel: &old}
-	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts)}
+	page := &hostPlatformPage{items: make(map[uuid.UUID]db.HostPlatform)}
 	stale := h.hostToResponse(page.currentHost(host))
 	require.Nil(t, stale.MDNSModel)
 	require.Equal(t, "unknown", stale.Hardware)
 	require.Equal(t, old, *host.MDNSModel)
 	host.MDNSModel = nil
-	page.items[host.ID] = db.HostProducts{Structured: []structured.Reply{
+	page.items[host.ID] = db.HostPlatform{Structured: []structured.Reply{
 		{Source: "mdns.device", Fields: map[string]string{"model": "AppleTV18,1"}},
 	}}
 	fresh := h.hostToResponse(page.currentHost(host))
@@ -56,19 +56,19 @@ func TestHardwareUsesOnlyCurrentMDNS(t *testing.T) {
 func TestHardwareUsesOnlyCurrentMDNSName(t *testing.T) {
 	name := "Galaxy-Z-Flip3-5G.local"
 	host := &db.Host{ID: uuid.New(), MDNSName: &name}
-	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts)}
+	page := &hostPlatformPage{items: make(map[uuid.UUID]db.HostPlatform)}
 	h := new(HostHandler)
 	require.Equal(t, "unknown", h.hostToResponse(page.currentHost(host)).Hardware)
-	page.items[host.ID] = db.HostProducts{MDNSName: name}
+	page.items[host.ID] = db.HostPlatform{MDNSName: name}
 	require.Equal(t, "physical", h.hostToResponse(page.currentHost(host)).Hardware)
-	require.Equal(t, "unknown", h.hostToResponse((*hostProductPage)(nil).currentHost(host)).Hardware)
+	require.Equal(t, "unknown", h.hostToResponse((*hostPlatformPage)(nil).currentHost(host)).Hardware)
 }
 
 // So can the detected OS. The operator's OS counts without any evidence.
 func TestHardwareUsesOnlyCurrentOS(t *testing.T) {
 	vendor, family, source := "Proxmox Server Solutions GmbH", "Linux", "manual"
 	host := &db.Host{ID: uuid.New(), Vendor: &vendor, OSFamily: &family}
-	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts)}
+	page := &hostPlatformPage{items: make(map[uuid.UUID]db.HostPlatform)}
 	h := new(HostHandler)
 	evidence := func() (sources []string) {
 		response := h.hostToResponse(page.currentHost(host))
@@ -79,9 +79,9 @@ func TestHardwareUsesOnlyCurrentOS(t *testing.T) {
 		return sources
 	}
 	require.Len(t, evidence(), 1, "only the vendor")
-	page.items[host.ID] = db.HostProducts{OSFamily: "Linux"}
+	page.items[host.ID] = db.HostPlatform{OSFamily: "Linux"}
 	require.Contains(t, evidence(), string(devicetype.EvidenceOSGuess)+" Linux")
-	page.items[host.ID] = db.HostProducts{OSFamily: "Windows"}
+	page.items[host.ID] = db.HostPlatform{OSFamily: "Windows"}
 	require.Len(t, evidence(), 1, "Windows is no guest system")
 	host.OSSource = &source
 	require.Contains(t, evidence(), string(devicetype.EvidenceOSManual)+" Linux")
@@ -91,7 +91,7 @@ func TestHardwareUsesOnlyCurrentOS(t *testing.T) {
 
 func TestHardwareUsesNoHostnameOfAnAnswer(t *testing.T) {
 	name := "Galaxy-Z-Flip3-5G"
-	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts)}
+	page := &hostPlatformPage{items: make(map[uuid.UUID]db.HostPlatform)}
 	for source, hardware := range map[string]string{
 		"mdns": "unknown", "snmp": "unknown", "ptr": "physical", "manual": "physical",
 	} {

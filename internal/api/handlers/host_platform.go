@@ -19,7 +19,7 @@ type HostMDNSService struct {
 	Model string `json:"model,omitempty"`
 }
 
-func advertisedServices(item db.HostProducts) []HostMDNSService {
+func advertisedServices(item db.HostPlatform) []HostMDNSService {
 	var rows []HostMDNSService
 	for _, reply := range item.Structured {
 		if reply.Source != "mdns.service" {
@@ -38,24 +38,24 @@ func advertisedServices(item db.HostProducts) []HostMDNSService {
 	return slices.Compact(rows)
 }
 
-type hostProductReader interface {
-	HostProducts(context.Context, []uuid.UUID) (map[uuid.UUID]db.HostProducts, error)
+type hostPlatformReader interface {
+	HostPlatform(context.Context, []uuid.UUID) (map[uuid.UUID]db.HostPlatform, error)
 }
 
 // WithHostPlatform loads evidence for hardware form, platform hints and advertised services.
-func (h *HostHandler) WithHostPlatform(reader hostProductReader) *HostHandler {
+func (h *HostHandler) WithHostPlatform(reader hostPlatformReader) *HostHandler {
 	h.platform = reader
 	return h
 }
 
-type hostProductPage struct {
-	items map[uuid.UUID]db.HostProducts
+type hostPlatformPage struct {
+	items map[uuid.UUID]db.HostPlatform
 }
 
 // currentHost supplies the same live evidence to hardware inference,
 // model matching and display. Never mutate the repository's display cache.
-func (page *hostProductPage) currentHost(host *db.Host) *db.Host {
-	var item db.HostProducts
+func (page *hostPlatformPage) currentHost(host *db.Host) *db.Host {
+	var item db.HostPlatform
 	if page != nil {
 		item = page.items[host.ID]
 	}
@@ -73,7 +73,7 @@ func (page *hostProductPage) currentHost(host *db.Host) *db.Host {
 	return &copyHost
 }
 
-func (page *hostProductPage) apply(resp *HostResponse, host *db.Host) {
+func (page *hostPlatformPage) apply(resp *HostResponse, host *db.Host) {
 	if page == nil {
 		return
 	}
@@ -87,7 +87,7 @@ func (page *hostProductPage) apply(resp *HostResponse, host *db.Host) {
 	}
 }
 
-func (h *HostHandler) loadHostPlatform(ctx context.Context, hosts []*db.Host) *hostProductPage {
+func (h *HostHandler) loadHostPlatform(ctx context.Context, hosts []*db.Host) *hostPlatformPage {
 	if h.platform == nil || len(hosts) == 0 {
 		return nil
 	}
@@ -95,10 +95,10 @@ func (h *HostHandler) loadHostPlatform(ctx context.Context, hosts []*db.Host) *h
 	for i, host := range hosts {
 		ids[i] = host.ID
 	}
-	items, err := h.platform.HostProducts(ctx, ids)
+	items, err := h.platform.HostPlatform(ctx, ids)
 	if err != nil {
 		h.logger.WarnContext(ctx, "failed to load host platform evidence", "error", err)
 		return nil
 	}
-	return &hostProductPage{items: items}
+	return &hostPlatformPage{items: items}
 }

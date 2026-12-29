@@ -777,8 +777,7 @@ func TestMergeHosts_DisputedChoices(t *testing.T) {
 	catalog, err := identity.DefaultCatalog()
 	require.NoError(t, err)
 	resolver := identity.Resolver{Products: catalog.ProductInfo}
-	const legacy = `product_confirmation_status = 'confirmed', product_confirmation_id = 'wiim-pro'`
-	f.mergeDirections(t, legacy, legacy, func(t *testing.T, m mergePair) {
+	f.mergeDirections(t, "", "", func(t *testing.T, m mergePair) {
 		repo := NewDecisionRepository(f.db)
 		choose := func(host uuid.UUID, product, reason string) string {
 			d := hardwareChoice("")
@@ -803,9 +802,6 @@ func TestMergeHosts_DisputedChoices(t *testing.T) {
 		assert.Equal(t, identity.AnswerDisputed, answer.State)
 		assert.Equal(t, sortedKeys(map[string]bool{a: true, b: true}), answer.DecisionIDs)
 		assert.Len(t, answer.Choices, 2)
-		legacyAnswer, err := f.hosts.GetHostProductConfirmation(f.ctx, m.target)
-		require.NoError(t, err)
-		assert.Nil(t, legacyAnswer)
 	})
 }
 

@@ -33,7 +33,7 @@ func TestMDNSModelObservation(t *testing.T) {
 	}
 	read := func() []structured.Reply {
 		t.Helper()
-		page, readErr := inventory.HostProducts(f.ctx, []uuid.UUID{id})
+		page, readErr := inventory.HostPlatform(f.ctx, []uuid.UUID{id})
 		require.NoError(t, readErr)
 		return page[id].Structured
 	}
@@ -152,9 +152,9 @@ func (f *retentionFixture) signals(id uuid.UUID) devicetype.Signals {
 	return sig
 }
 
-func (f *retentionFixture) products(id uuid.UUID) HostProducts {
+func (f *retentionFixture) products(id uuid.UUID) HostPlatform {
 	f.t.Helper()
-	page, err := NewIdentityRepository(f.db).HostProducts(f.ctx, []uuid.UUID{id})
+	page, err := NewIdentityRepository(f.db).HostPlatform(f.ctx, []uuid.UUID{id})
 	require.NoError(f.t, err)
 	return page[id]
 }

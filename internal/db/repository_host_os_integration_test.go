@@ -45,7 +45,7 @@ func TestUpdateDetectedOS_WritesOnlyOSColumns(t *testing.T) {
 	repo := NewHostRepository(db)
 	ctx := context.Background()
 	const ip = "203.0.113.64"
-	id := addProductTestHost(t, db, ip)
+	id := addFixtureHost(t, db, ip)
 	_, err := db.ExecContext(ctx, `
 		UPDATE hosts SET status = 'down', discovery_method = 'ping', response_time_ms = 1,
 			hostname = 'typed.example.com', hostname_source = 'manual', vendor = 'Example Vendor',
@@ -163,7 +163,7 @@ func TestCreateOrUpdate_KeepsOSDetectedAt(t *testing.T) {
 	db := connectTestDB(t)
 	repo := NewHostRepository(db)
 	ctx := context.Background()
-	id := addProductTestHost(t, db, "203.0.113.63")
+	id := addFixtureHost(t, db, "203.0.113.63")
 
 	first := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	later := first.Add(time.Hour)
@@ -217,7 +217,7 @@ func TestUpdateDetectedOS_FutureTime(t *testing.T) {
 		{"both ahead", future.Add(time.Hour), future, nil, "Linux"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			id := addProductTestHost(t, db, "203.0.113.65")
+			id := addFixtureHost(t, db, "203.0.113.65")
 			_, err := db.ExecContext(ctx,
 				`UPDATE hosts SET os_name = 'BSD', os_detected_at = $2, os_source = $3 WHERE id = $1`,
 				id, tt.stored, tt.source)

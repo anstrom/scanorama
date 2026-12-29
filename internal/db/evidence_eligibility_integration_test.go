@@ -211,7 +211,10 @@ func (f *retentionFixture) eligible(id uuid.UUID) (port, mdns bool) {
 	assert.Equal(f.t, port, len(evidence.Reads) > 0, "reads with their headers")
 	assert.Equal(f.t, port, len(evidence.Certificates) > 0, "certificate")
 	assert.Equal(f.t, port, len(products.PlatformCertificates) > 0, "summary certificate")
-	assert.Equal(f.t, port, len(products.CertDNSNames) > 0, "summary certificate names")
+	if port {
+		require.NotEmpty(f.t, evidence.Certificates)
+		assert.NotEmpty(f.t, evidence.Certificates[0].DNSNames, "eligible certificate names")
+	}
 	mdns = sig.MDNSModel != ""
 	assert.Equal(f.t, sig.Structured, products.Structured, "structured replies")
 	return port, mdns
