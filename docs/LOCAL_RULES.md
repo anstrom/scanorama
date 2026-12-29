@@ -115,6 +115,7 @@ rules:
   - {signal: os_text, operator: exact, pattern: Example Sensor OS}
   - {signal: os_family, operator: exact, pattern: Embedded}
   - {signal: os_class, operator: exact, pattern: sensor}
+  - {signal: mac_vendor, operator: exact, pattern: Example Adapters}
 ```
 
 The fields of `product` are those of the [product catalog](PRODUCT_MODEL.md), without `source` and `relations`. Rules
@@ -224,11 +225,13 @@ A name counts at the time of its own lookup. Reverse DNS uses the latest answer 
 looked up after the host acquired it. A typed name or a copy in the display fields supplies no evidence.
 The three OS signals come from the same detection, even when an operator has set or confirmed a different OS.
 The SNMP description and object ID come from one response on UDP 161. Closing that port ends the response.
-A future read or a read without a time or origin never counts.
+The adapter vendor takes its time from the newest port result or collected reply with the host's MAC
+at the current address in this period. A closed port can still date the adapter. A future read or a
+read without a time or origin never counts.
 
 In the sensor example, the hostname, SNMP description, object ID and OS name are alternatives. Each pattern
-matches one value. A pattern cannot start in one name and finish in another. The OS family and class can
-support a match, but even together they cannot identify the sensor.
+matches one value. A pattern cannot start in one name and finish in another. The OS family, device class and
+adapter vendor can support a match, but even together they cannot identify the sensor.
 
 Operators are `exact`, `prefix`, `contains` and `regex`. The first three are case-sensitive. A pattern can have 256
 bytes, and a regular expression no large repetitions. A rule has no weight: one matching rule that is not supporting is
