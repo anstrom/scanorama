@@ -276,6 +276,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 			host.Host.OpenPorts, host.Host.HasClosedTCP = found.OpenPorts, found.HasClosedPort
 			host.Host.DeviceType = found.Type
 		}
+		host.Host.ClusterAddress = found.KubernetesRole == clusterAddress || found.KubernetesRole == serviceAddress
 		host.Host.Virtual = host.virtual(found)
 		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)

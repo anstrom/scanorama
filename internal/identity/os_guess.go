@@ -22,6 +22,9 @@ const contikiFingerprint = "Contiki OS"
 
 func (v *view) system() OSAnswer {
 	answer := v.answer(subject{kind: productcatalog.OS, scope: HostScope()}).os()
+	if v.host.ClusterAddress {
+		return answer
+	}
 	answer.NmapGuess = v.guess
 	answer.FingerprintAccepted = v.fullOS && answer.State == AnswerAccepted &&
 		answer.Evidence != nil && answer.Evidence.Source == NmapSource

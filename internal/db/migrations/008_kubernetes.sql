@@ -20,3 +20,16 @@ ALTER TABLE hosts
 UPDATE hosts SET vip_origin = 'user' WHERE is_vip;
 CREATE INDEX hosts_kubernetes_group ON hosts (kubernetes_group) WHERE kubernetes_group <> '';
 CREATE INDEX certificates_kubernetes ON certificates (host_id) WHERE port IN (6443, 10250);
+
+CREATE FUNCTION kubernetes_service(role_name text, transport text, listener integer)
+RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT CASE WHEN transport = 'tcp' AND role_name IN ('control_plane', 'worker', 'cluster_address') THEN
+        CASE listener
+            WHEN 6443 THEN 'kube-apiserver'
+            WHEN 10250 THEN 'kubelet'
+            WHEN 2379 THEN 'etcd'
+            WHEN 2380 THEN 'etcd-peer'
+            WHEN 9100 THEN 'node-exporter'
+        END
+    END
+$$;

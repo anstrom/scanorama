@@ -257,6 +257,7 @@ const serviceObsCTE = `
 			hosts.ip_address, hosts.status,
 			COALESCE(hosts.hostname, '') AS hostname,
 			COALESCE(
+				kubernetes_service(hosts.kubernetes_role, r.protocol, r.port),
 				NULLIF(LOWER(BTRIM(said.service_name)), ''),
 				CASE WHEN NOT COALESCE(b.service_guessed, false) THEN NULLIF(LOWER(BTRIM(b.service)), '') END,
 				CASE WHEN %s THEN 'snmp' END,
@@ -275,7 +276,8 @@ const serviceObsCTE = `
 				ELSE named.version
 			END AS version,
 			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(said.banner, ''), '') AS banner,
-			COALESCE(pd.category, '') AS category,
+			CASE WHEN kubernetes_service(hosts.kubernetes_role, r.protocol, r.port) IS NOT NULL
+				THEN 'container' ELSE COALESCE(pd.category, '') END AS category,
 			COALESCE(
 				NOT o.in_first_job AND o.first_seen >= NOW() - MAKE_INTERVAL(days => $1::int),
 				false

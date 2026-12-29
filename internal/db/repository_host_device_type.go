@@ -116,8 +116,11 @@ var deviceTypePortsQuery = `
 			OFFSET 0
 		) p ON true
 	)
-	SELECT cp.host_id, cp.port, cp.transport, cp.state, COALESCE(pd.category, ''),
+	SELECT cp.host_id, cp.port, cp.transport, cp.state,
+	       CASE WHEN kubernetes_service(hosts.kubernetes_role, cp.transport, cp.port) IS NOT NULL
+	            THEN 'container' ELSE COALESCE(pd.category, '') END,
 	       COALESCE(
+	           kubernetes_service(hosts.kubernetes_role, cp.transport, cp.port),
 	           NULLIF(NULLIF(LOWER(BTRIM(cp.service)), 'unknown'), ''),
 	           CASE WHEN NOT COALESCE(pb.service_guessed, false) THEN NULLIF(BTRIM(pb.service), '') END,
 	           ''),

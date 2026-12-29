@@ -58,6 +58,15 @@ func TestKubernetesFailover(t *testing.T) {
 	assert.Zero(t, f.count("SELECT count(*) FROM host_mac_conflicts"))
 	assert.Equal(t, 3, f.count(`SELECT count(*) FROM hosts
 		WHERE device_type IN ('server','cluster_address','service_address')`))
+	host, err := r.GetHost(f.ctx, n)
+	require.NoError(t, err)
+	assert.Equal(t, "kube-apiserver", host.Ports[0].Service)
+	assert.Equal(t, "node-exporter", host.Ports[1].Service)
+	assert.Equal(t, "kubelet", host.Ports[2].Service)
+	_, total, err := NewServiceInventoryRepository(f.db).ListServices(f.ctx,
+		&ServiceListFilters{Service: "node-exporter"}, 0, 10)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, total)
 	node2 := f.kubeHost(second, "beta.example", b, 6443, 10250)
 	f.kubeLeaf(node2, second, second, v, "first", "beta", 6443)
 	require.NoError(t, r.RefreshKubernetes(f.ctx, time.Now()))
