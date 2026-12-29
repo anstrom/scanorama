@@ -342,7 +342,7 @@ func (a *answered) addReported(model string, evidence AnswerEvidence) {
 }
 
 func (r *Report) evidence() AnswerEvidence {
-	evidence := AnswerEvidence{ObservedAt: r.ObservedAt, Source: r.shownSource()}
+	evidence := AnswerEvidence{ObservedAt: r.ObservedAt, Source: r.shownSource(), Appliance: r.Appliance}
 	if !r.AdapterSeen.IsZero() {
 		evidence.AdapterObservedAt = &r.AdapterSeen
 	}

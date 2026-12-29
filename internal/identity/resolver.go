@@ -129,7 +129,8 @@ type Report struct {
 	// PackageSource is where the software was packaged, "" for its own vendor.
 	PackageSource string
 	Source        string
-	AdapterSeen   time.Time // set for a name supported by the adapter vendor
+	AdapterSeen   time.Time  // set for a name supported by the adapter
+	Appliance     *Appliance // corroborated maker without a catalog product
 	// Service separates independent observations of one source, such as
 	// multiple advertised services or products in the current PTR set.
 	Service    string
@@ -330,13 +331,35 @@ func (v *view) weighDevice(r *Report) bool {
 	if r.Strength == StrengthReported {
 		return r.Kind == productcatalog.Hardware && r.Target.ProductID == "" && r.Target.Label != ""
 	}
+	if r.Kind != productcatalog.Hardware {
+		return false
+	}
+	if r.Appliance != nil {
+		return v.weighAppliance(r)
+	}
 	p := v.Products.product(productcatalog.Hardware, r.Target)
-	if r.Kind != productcatalog.Hardware || p.Name == "" || p.Private || p.Overridden {
+	if p.Name == "" || p.Private || p.Overridden {
 		return false
 	}
 	r.Strength = StrengthObserved
-	seen := r.AdapterSeen
-	if !seen.IsZero() && (v.host.Virtual || v.host.Floating || seen.After(v.at) || !v.fresh(seen)) {
+	if !v.host.PhysicalCandidate() || !r.AdapterSeen.IsZero() && !v.currentAdapter(r.AdapterSeen) {
+		r.Strength, r.AdapterSeen = StrengthHint, time.Time{}
+	}
+	return true
+}
+
+func (v *view) currentAdapter(seen time.Time) bool {
+	return !seen.After(v.at) && v.fresh(seen)
+}
+
+func (v *view) weighAppliance(r *Report) bool {
+	if r.Target != (Target{Label: r.Appliance.Label()}) {
+		return false
+	}
+	if v.host.PhysicalCandidate() && v.currentAdapter(r.AdapterSeen) {
+		r.Strength = StrengthObserved
+	} else {
+		r.Target.Label, r.Appliance = r.Appliance.Maker, nil
 		r.Strength, r.AdapterSeen = StrengthHint, time.Time{}
 	}
 	return true

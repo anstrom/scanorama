@@ -789,6 +789,35 @@ func TestStoredHardwareFirstDiscovery(t *testing.T) {
 	assert.True(t, f.evidence(id).Adapter.ObservedAt.IsZero())
 }
 
+func TestStoredHardwareOwnership(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.50"
+	id := f.host(ip)
+	f.exec(`UPDATE hosts SET vendor='Denon', mac_address='02:00:5e:00:53:50' WHERE id=$1`, id)
+	f.exec("SELECT record_adapter_sighting($1,'02:00:5e:00:53:50','Denon',now(),NULL)", ip)
+	f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
+        VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, ip)
+	require.Equal(t, identity.AnswerAccepted, f.resolve(id).Identity.Hardware.State)
+	peer := f.host("192.0.2.51")
+	f.exec(`UPDATE hosts SET mac_address='02:00:5e:00:53:50' WHERE id=$1`, peer)
+	check := func(id uuid.UUID) {
+		t.Helper()
+		a := f.resolve(id).Identity.Hardware
+		assert.Equal(t, identity.AnswerSuggested, a.State)
+		assert.Nil(t, a.ProductID)
+		assert.Equal(t, identity.SupportNotAssessed, a.Support)
+	}
+	check(id)
+	for i, change := range []string{"is_vip=true", "hardware_override='virtual'"} {
+		address := fmt.Sprintf("192.0.2.%d", i+52)
+		host := f.host(address)
+		f.advertise(address, time.Now(), MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2"})
+		require.Equal(t, identity.AnswerAccepted, f.resolve(host).Identity.Hardware.State)
+		f.exec("UPDATE hosts SET "+change+" WHERE id=$1", host)
+		check(host)
+	}
+}
+
 func TestDeviceAndServiceModelAgreement(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	for i, tc := range []struct{ device, service, want string }{

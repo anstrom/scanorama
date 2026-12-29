@@ -49,7 +49,9 @@ func displayAnswer(out io.Writer, kind string, a *identity.Answer, details strin
 	}
 	if a.Evidence != nil {
 		outf(out, " evidence=%s/%s", printable(a.Evidence.Source), a.Evidence.State)
-		if a.Evidence.AdapterObservedAt != nil {
+		if app := a.Evidence.Appliance; app != nil && app.MatchedMAC {
+			outf(out, " corroborated-by=mac-address")
+		} else if a.Evidence.AdapterObservedAt != nil {
 			outf(out, " corroborated-by=mac-vendor")
 		}
 	}

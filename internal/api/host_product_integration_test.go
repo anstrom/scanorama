@@ -489,6 +489,33 @@ func TestDeviceAnswerShortModels(t *testing.T) {
 	}
 }
 
+func TestDeviceAnswerAppliance(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.91"
+	id := a.addHost(t, ip)
+	a.exec(t, `UPDATE hosts SET vendor='BSH Hausgerate',mac_address='02:00:5e:00:53:42' WHERE id=$1`, id)
+	a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Name: "GAGGENAU-GT42-02005E005343.local"})
+	assert.Equal(t, "suggested", a.checkHardware(t, id)["state"])
+	a.addPort(t, id, "open", "", "", time.Now())
+	assert.Equal(t, "suggested", a.checkHardware(t, id)["state"])
+	a.discoverAdapter(t, ip, "02:00:5e:00:53:42", "BSH Hausgerate")
+	got := a.checkHardware(t, id)
+	assert.Equal(t, "Gaggenau GT42", got["label"])
+	assert.Equal(t, "accepted", got["state"])
+	assert.Nil(t, got["product_id"])
+	assert.Equal(t, "not-assessed", got["support"])
+	ev, ok := got["evidence"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"maker": "Gaggenau", "model": "GT42", "matched_mac": false}, ev["appliance"])
+	reject := decisionBody("reject", "")
+	reject["label"] = "Gaggenau GT42"
+	a.requestProductJSON(t, http.MethodPost, "/hosts/"+id.String()+"/identity/decisions", reject)
+	after := a.checkHardware(t, id)
+	assert.NotEqual(t, "accepted", after["state"])
+	assert.Empty(t, after["suggestions"])
+	assert.Len(t, after["rejected"], 1)
+}
+
 func TestDeviceAnswerHiddenConflict(t *testing.T) {
 	a := newHostProductAPI(t)
 	const ip = "192.0.2.44"

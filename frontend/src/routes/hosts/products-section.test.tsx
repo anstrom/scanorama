@@ -476,3 +476,19 @@ it.each([
   if (note) expect(screen.getByText(note)).toBeVisible();
   expect(screen.queryByText(/Accepted|Support unknown|Not in catalog/)).toBeNull();
 });
+
+it("distinguishes a corroborated appliance name from a catalog product", async () => {
+  identity = { ...identity, hardware: {
+    ...identity.hardware, state: "accepted", source: "observed", label: "Gaggenau GT42",
+    product_id: null, suggestions: [], suggestion_state: "empty",
+    evidence: { state: "fresh", source: "dns.reverse", observed_at: "2026-01-01T12:00:00Z",
+      appliance: { maker: "Gaggenau", model: "GT42", matched_mac: true } },
+  } };
+  await open();
+  expect(screen.getByText("Gaggenau GT42")).toBeVisible();
+  expect(screen.getByText(/Reported by device/)).toBeVisible();
+  expect(screen.getByText(/matching MAC/)).toBeVisible();
+  expect(screen.queryByText(/Support unknown|Support ended/)).toBeNull();
+  await click("Reject Gaggenau GT42 · hardware · Host");
+  expect(posted()).toMatchObject({ action: "reject", label: "Gaggenau GT42" });
+});

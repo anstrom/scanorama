@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -224,5 +225,72 @@ func TestIndependentDeviceNames(t *testing.T) {
 		assert.Equal(t, identity.SuggestionsConflicting, conflict.SuggestionState)
 		assert.Nil(t, conflict.ProductID)
 		assert.Equal(t, identity.SupportNotAssessed, conflict.Support)
+	}
+}
+
+func TestApplianceNames(t *testing.T) {
+	const bsh = "BSH HausgerÃ¤te GmbH"
+	const other = "Example Module Works"
+	const mac = "02:00:5e:00:53:42"
+	const miele = "00:1d:63:00:53:42"
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	page := ResolverPage{At: now}
+	resolver := page.Resolver(rules.Catalog.ProductInfo)
+	for _, tc := range []struct{ name, vendor, mac, state, label string }{
+		{"BoScH-TEST42-02005e005343.example", bsh, mac, "accepted", "Bosch TEST42"},
+		{"GAGGENAU-GT42-02005E005342.local", other, mac, "accepted", "Gaggenau GT42"},
+		{"neff-LAB8-02005e005342", "", mac, "accepted", "Neff LAB8"},
+		{"balay-Test7-02005e005343", "BSH Home Appliances", mac, "accepted", "Balay TEST7"},
+		{"siemens-dishwasher-123456789012345678.example", bsh, mac, "accepted", "Siemens Dishwasher"},
+		{"thermador-oven-000000000000000001", "BSH", mac, "accepted", "Thermador Oven"},
+		{"neff-futuretype-000000000000000002", bsh, mac, "accepted", "Neff Futuretype"},
+		{"Miele-001d63fffe005342.example", other, miele, "accepted", "Miele"},
+		{"miele-021D63FFFE005342.local", other, miele, "accepted", "Miele"},
+		{"Miele-001d63fffe005343", "Miele & Cie. KG", mac, "accepted", "Miele"},
+		{"Miele-001D63FFFE005343", other, miele, "suggested", "Miele"},
+		{"Miele-001D63FFFF005342", "Miele", miele, "suggested", "Miele"},
+		{"Bosch-TEST42-02005e005343", other, mac, "suggested", "Bosch"},
+		{"Siemens-oven-000000000000000001", other, mac, "suggested", "Siemens"},
+		{"Bosch-kitchen", bsh, mac, "suggested", "Bosch"},
+		{"Gaggenau", bsh, mac, "suggested", "Gaggenau"},
+		{"Bosch-Oven--123456789012345678", bsh, mac, "unidentified", ""},
+		{"Bosch-SteAm-Oven-123456789012345678", bsh, mac, "accepted", "Bosch Steam oven"},
+		{"BOSCH-DINION-5000", "Bosch Security Systems", mac, "unidentified", ""},
+		{"lab.bosch-TEST42-02005e005342", bsh, mac, "unidentified", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, source := range []string{"mdns.name", "dns.reverse"} {
+				h := &resolverHost{}
+				h.Host.Address = "192.0.2.42"
+				h.form.MAC = tc.mac
+				e := &HostEvidence{}
+				e.Adapter = AdapterSighting{MAC: tc.mac, Vendor: tc.vendor, ObservedAt: now}
+				n := ObservedName{Name: tc.name, ObservedAt: now}
+				if source == "mdns.name" {
+					e.MDNS = n
+				} else {
+					e.ReverseNames = []ObservedName{n}
+				}
+				h.addName(e, rules.Devices)
+				a := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
+				require.Equal(t, tc.state, string(a.State), source)
+				assert.Nil(t, a.ProductID)
+				assert.Equal(t, identity.SupportNotAssessed, a.Support)
+				switch tc.state {
+				case "accepted":
+					require.NotNil(t, a.Label)
+					assert.Equal(t, tc.label, *a.Label)
+					assert.Equal(t, source, a.Evidence.Source)
+				case "suggested":
+					require.Len(t, a.Suggestions, 1)
+					assert.Equal(t, tc.label, a.Suggestions[0].Label)
+				}
+				data, err := json.Marshal(a)
+				require.NoError(t, err)
+				assert.NotContains(t, string(data), "005342")
+				assert.NotContains(t, string(data), "123456789012345678")
+			}
+		})
 	}
 }

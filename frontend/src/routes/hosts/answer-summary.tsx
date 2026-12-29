@@ -26,9 +26,8 @@ function EvidenceLabel({ evidence, detailed }: { evidence: Evidence; detailed: b
       {evidence.state === "stale" && "Stale evidence · "}
       {evidenceNames.get(evidence.source) ?? evidence.source}
       {detailed && <> · <time dateTime={evidence.observed_at}>{new Date(evidence.observed_at).toLocaleString()}</time></>}
-      {adapter && <> + adapter vendor
-        {detailed && <> · <time dateTime={adapter}>{new Date(adapter).toLocaleString()}</time></>}
-      </>}
+      {evidence.appliance?.matched_mac ? " + matching MAC" : adapter && " + adapter vendor"}
+      {adapter && detailed && <> · <time dateTime={adapter}>{new Date(adapter).toLocaleString()}</time></>}
     </span>
   );
 }
@@ -52,13 +51,13 @@ export function AnswerSummary({ answer, device = false, detailed = false, counte
       {label && (
         <div>
           <span className={answer.state === "disputed" ? "text-warning" : primary}>{label}</span>
-          {answer.state === "accepted" && <CatalogNote target={answer} />}
+          {answer.state === "accepted" && !answer.evidence?.appliance && <CatalogNote target={answer} />}
           {answer.state === "reported" && <div className="text-[11px] text-text-muted">Reported by device</div>}
           {"version" in answer && releaseLabel(answer) && <> · {releaseLabel(answer)}</>}
           {"family" in answer && answer.family && answer.family !== countedFamily && answer.label && <> · {answer.family} family</>}
           {answer.state === "accepted" && (
             <div className="text-[11px] text-text-muted">
-              Accepted{showSource && ` · ${answer.source}`}
+              Accepted{answer.evidence?.appliance?.model && " · Reported by device"}{showSource && ` · ${answer.source}`}
               {inlineEvidence && answer.evidence && <> · <EvidenceLabel evidence={answer.evidence} detailed={false} /></>}
               {support[answer.support] && <> · <span className={answer.support === "ended" ? "text-danger" : undefined}>
                 {support[answer.support]}

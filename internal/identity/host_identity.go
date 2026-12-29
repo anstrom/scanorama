@@ -99,6 +99,7 @@ const (
 // AnswerEvidence is the newest support for an answer. ObservedAt is when it was
 // observed or stated, never when it was stored, merged or reviewed.
 type AnswerEvidence struct {
+	Appliance *Appliance `json:"appliance,omitempty"`
 	// AdapterObservedAt dates the independent vendor evidence behind a name.
 	AdapterObservedAt *time.Time    `json:"adapter_observed_at,omitempty"`
 	State             EvidenceState `json:"state" validate:"required" enums:"fresh,stale"`

@@ -289,7 +289,9 @@ func (row *hostExportRow) setDevice(a *identity.Answer) {
 	}
 	if a.Evidence != nil && row.DeviceSource != string(identity.SourceOperator) {
 		row.DeviceSource = a.Evidence.Source
-		if a.Evidence.AdapterObservedAt != nil {
+		if app := a.Evidence.Appliance; app != nil && app.MatchedMAC {
+			row.DeviceSource += " + mac-address"
+		} else if a.Evidence.AdapterObservedAt != nil {
 			row.DeviceSource += " + " + db.SourceAdapter
 		}
 	}

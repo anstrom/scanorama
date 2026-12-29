@@ -18130,6 +18130,9 @@ const docTemplate = `{
                     "description": "AdapterObservedAt dates the independent vendor evidence behind a name.",
                     "type": "string"
                 },
+                "appliance": {
+                    "$ref": "#/definitions/identity.Appliance"
+                },
                 "observed_at": {
                     "type": "string"
                 },
@@ -18142,6 +18145,27 @@ const docTemplate = `{
                         "fresh",
                         "stale"
                     ]
+                }
+            }
+        },
+        "identity.Appliance": {
+            "type": "object",
+            "required": [
+                "maker",
+                "matched_mac"
+            ],
+            "properties": {
+                "maker": {
+                    "type": "string"
+                },
+                "matched_mac": {
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
                 }
             }
         },
