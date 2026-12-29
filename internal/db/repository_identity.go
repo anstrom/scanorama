@@ -375,3 +375,22 @@ func (v *IdentityReport) evaluate(snapshot lifecycle.Snapshot, now time.Time, po
 	}
 	v.Findings = identity.Reconcile(v.Findings, v.Current, now)
 }
+
+// The legacy projection has closure times but no periods. For a report
+// whose period we know, check ownership and the listener. A pending MAC
+// dispute does not close a port. Project applies its own age limit. A virtual host's
+// own closure applies to that route alone and never changes address_ports.
+const productPortStatus = `CASE WHEN o.state = 'open' AND o.period IS NOT NULL THEN
+	EXISTS (SELECT FROM hosts
+		JOIN address_periods held ON held.ip_address = hosts.ip_address
+		LEFT JOIN address_ports p ON p.ip_address = held.ip_address AND p.period = held.period
+			AND p.port = o.port AND p.transport = o.transport
+		WHERE hosts.id = o.host_id AND NOT hosts.ip_vacated AND hosts.ip_address = o.address
+		AND held.period = o.period AND (p.closed_at >= o.observed_at) IS NOT TRUE
+		AND (hosts.is_vip OR (hosts.mac_address <> o.observed_mac) IS NOT TRUE))
+	AND (o.virtual_host = '' OR NOT EXISTS (
+		SELECT FROM identity_observations v
+		WHERE v.host_id = o.host_id AND v.address = o.address AND v.period = o.period
+		AND v.port = o.port AND v.transport = o.transport AND v.virtual_host = o.virtual_host
+		AND v.state = 'closed' AND v.observed_at >= o.observed_at))
+	END`

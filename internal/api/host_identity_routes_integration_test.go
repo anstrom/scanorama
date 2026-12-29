@@ -101,8 +101,6 @@ func TestHostIdentityLocalRules(t *testing.T) {
 	assert.Equal(t, "Lab sensor", hardware["label"])
 	assert.NotContains(t, saved.Body.String(), "server room", "the reason is in the history only")
 	id := hardware["decision_ids"].([]any)[0].(string)
-	a.exec(t, `UPDATE hosts SET product_confirmation_status = 'confirmed', product_confirmation_id = 'local-lab-sensor',
-		product_confirmed_at = NOW() WHERE id = $1`, chosen)
 
 	// Another host has undone such a choice, for a reason that names the product.
 	undone := a.addHost(t, "192.0.2.12")
@@ -402,9 +400,14 @@ func TestHostIdentityOverlappingIDs(t *testing.T) {
 	nginx := map[string]string{"signal": "service", "name": "nginx", "version": "1.26.2"}
 	report("a.example", plex, nginx)
 	report("b.example", plex)
-	for _, id := range []string{"plex", "synology-dsm"} {
-		a.exec(t, `UPDATE hosts SET product_confirmation_status = 'confirmed', product_confirmation_id = $2,
-			product_confirmed_at = NOW() WHERE id = $1`, host, id)
+	for _, id := range []string{"Plex", "Synology DSM"} {
+		body := decisionBody("select", "")
+		body["label"] = id
+		if id == "Synology DSM" {
+			detail := a.serve(http.MethodGet, "/hosts/"+host.String(), identityTestKey, nil)
+			body["supersedes"] = hardwareOf(t, detail)["decision_ids"]
+		}
+		hardwareOf(t, a.serve(http.MethodPost, "/hosts/"+host.String()+"/identity/decisions", identityTestKey, body))
 		w := a.serve(http.MethodGet, "/hosts", identityTestKey, nil)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		var page struct{ Data []map[string]any }
@@ -419,6 +422,6 @@ func TestHostIdentityOverlappingIDs(t *testing.T) {
 			got = append(got, fmt.Sprint(answer["product_id"], " on ", scope["virtual_host"]))
 		}
 		assert.Equal(t, []string{"nginx on a.example", "plex on a.example", "plex on b.example"}, got, id)
-		assert.Nil(t, view["hardware"].(map[string]any)["product_id"], "software is no hardware")
+		assert.Equal(t, id, view["hardware"].(map[string]any)["label"])
 	}
 }

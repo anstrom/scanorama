@@ -44,9 +44,7 @@ import (
 //   - Hostname and device type: a value a user typed or confirmed beats one
 //     that was detected. Of two detected values the one that says more wins.
 //     On a tie, also between two users' values, the target's stays.
-//   - Hardware form and legacy product answers: the target's if it has one,
-//     else the source's. A live hardware decision replaces the legacy answer
-//     after the decisions have moved under both locks.
+//   - Hardware form: the target's override, then the source's.
 //   - Custom name and mDNS values: the target's unless it is missing.
 //   - A name without a visible character is missing. A host left with only such
 //     names has none.
@@ -90,7 +88,6 @@ type mergeRecord struct {
 	DeviceTypeSource      string `db:"device_type_source"`
 	HasDeviceTypeEvidence bool   `db:"has_device_type_evidence"`
 
-	HasProductAnswer  bool `db:"has_product_answer"`
 	HasHardwareAnswer bool `db:"has_hardware_answer"`
 	HasMDNSName       bool `db:"has_mdns_name"`
 	HasMDNSModel      bool `db:"has_mdns_model"`
@@ -107,7 +104,6 @@ var mergeRecordSQL = `
 			COALESCE(device_type, '') AS device_type,
 			COALESCE(device_type_source, '') AS device_type_source,
 			COALESCE(device_type_evidence NOT IN ('[]', '{}', 'null'), FALSE) AS has_device_type_evidence,
-			product_confirmation_status IS NOT NULL AS has_product_answer,
 			hardware_override IS NOT NULL AS has_hardware_answer,
 			COALESCE(mdns_name <> '', FALSE) AS has_mdns_name,
 			COALESCE(mdns_model <> '', FALSE) AS has_mdns_model,
@@ -191,8 +187,8 @@ func adoptsAddress(target, source *mergeRecord) bool {
 // mergeFieldPlan names the record that supplies each field, or group of fields
 // that only make sense together.
 type mergeFieldPlan struct {
-	hostname, customName, os, deviceType, hardware, product mergeSide
-	mdnsName, mdnsModel, mdnsOSXVersion                     mergeSide
+	hostname, customName, os, deviceType, hardware mergeSide
+	mdnsName, mdnsModel, mdnsOSXVersion            mergeSide
 }
 
 func planMergeFields(target, source *mergeRecord, address mergeSide) mergeFieldPlan {
@@ -208,7 +204,6 @@ func planMergeFields(target, source *mergeRecord, address mergeSide) mergeFieldP
 		os:             os,
 		deviceType:     strongerClaim(target.deviceTypeClaim(), source.deviceTypeClaim()),
 		hardware:       targetElseSource(target.HasHardwareAnswer),
-		product:        targetElseSource(target.HasProductAnswer),
 		mdnsName:       targetElseSource(target.HasMDNSName),
 		mdnsModel:      targetElseSource(target.HasMDNSModel),
 		mdnsOSXVersion: targetElseSource(target.HasMDNSOSXVersion),

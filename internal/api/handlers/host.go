@@ -66,7 +66,7 @@ type HostHandler struct {
 	reclassifier DeviceTypeReclassifyStarter
 	// smartScan runs POST /smart-scan/trigger-filtered; optional.
 	smartScan  SmartScanBatchQueuer
-	platform   hostProductReader
+	platform   hostPlatformReader
 	identities HostIdentityServicer
 }
 

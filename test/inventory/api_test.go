@@ -8,6 +8,7 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -19,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/anstrom/scanorama/internal/identity"
 
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -177,16 +180,10 @@ func (q query) expectedIDs(hosts []*Host, order []string) []string {
 }
 
 type listedHost struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"display_name"`
-	Products    []struct {
-		ProductID       string `json:"product_id"`
-		Kind            string `json:"kind"`
-		Model           string `json:"model"`
-		DetectionSource string `json:"detection_source"`
-	} `json:"products"`
-	MDNSServices        []MDNSService `json:"mdns_services"`
-	SuggestionsDisabled bool          `json:"device_suggestions_disabled"`
+	ID           string                `json:"id"`
+	DisplayName  string                `json:"display_name"`
+	Identity     identity.HostIdentity `json:"identity"`
+	MDNSServices []MDNSService         `json:"mdns_services"`
 }
 
 type hostList struct {
@@ -276,7 +273,8 @@ func (c *client) checkList(t *testing.T, hosts []*Host, q query, order []string,
 		from := min((page-1)*q.size, len(want))
 		expected := want[from:min(from+q.size, len(want))]
 		actual := make([]string, len(got.Data))
-		for i, row := range got.Data {
+		for i := range got.Data {
+			row := &got.Data[i]
 			actual[i] = row.ID
 			checkRow(t, byID[row.ID], row, order)
 		}
@@ -286,7 +284,7 @@ func (c *client) checkList(t *testing.T, hosts []*Host, q query, order []string,
 
 // checkRow checks that a row carries the name, the products, the operator's
 // refusal of a device and the advertised services of its host.
-func checkRow(t *testing.T, h *Host, row listedHost, order []string) {
+func checkRow(t *testing.T, h *Host, row *listedHost, order []string) {
 	t.Helper()
 	require.NotNil(t, h, "unknown host %s", row.ID)
 	name := displayName(h, order)
@@ -294,14 +292,26 @@ func checkRow(t *testing.T, h *Host, row listedHost, order []string) {
 		name = h.IP
 	}
 	require.Equal(t, name, row.DisplayName, "name of host %d", h.Index)
-	shown := make([]string, len(row.Products))
-	for i, p := range row.Products {
-		shown[i] = productKey(p.Kind, p.ProductID, p.Model, p.DetectionSource)
+	shown := []string{}
+	for i := range row.Identity.Software {
+		a := &row.Identity.Software[i]
+		if a.ProductID != nil {
+			shown = append(shown, fmt.Sprintf("%d/%s", a.Scope.Port, *a.ProductID))
+		}
+	}
+	if id := row.Identity.OS.ProductID; id != nil {
+		shown = append(shown, "os/"+*id)
+	}
+	hardware := row.Identity.Hardware
+	if hardware.ProductID != nil {
+		shown = append(shown, "hardware/"+*hardware.ProductID)
 	}
 	slices.Sort(shown)
 	require.Equal(t, expectedProducts(h), shown, "products of host %d", h.Index)
-	declined := h.Review.Answer == "none" || h.Review.Answer == "unknown"
-	require.Equal(t, declined, row.SuggestionsDisabled, "declined device of host %d", h.Index)
+	if h.Review.Answer == "none" || h.Review.Answer == "unknown" {
+		require.Equal(t, h.Review.Answer, string(hardware.State))
+		require.Equal(t, identity.SuggestionsHidden, hardware.SuggestionState)
+	}
 	require.Equal(t, h.Services, row.MDNSServices, "mDNS services of host %d", h.Index)
 }
 

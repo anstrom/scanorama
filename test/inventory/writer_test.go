@@ -89,10 +89,9 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 		"id", "ip_address", "status", "first_seen", "last_seen", "knowledge_score", "mac_address", "vendor",
 		"device_type", "device_type_source", "device_type_confidence", "os_family", "os_name", "os_detected_at",
 		"custom_name", "hostname", "hostname_source", "mdns_name", "last_port_scan_at",
-		"product_confirmation_status", "product_confirmation_id", "product_confirmation_model", "product_confirmed_at",
 	}}
 	for _, h := range hosts {
-		var typeSource, confidence, detected, scanned, confirmedAt, hostname, hostnameSource any
+		var typeSource, confidence, detected, scanned, hostname, hostnameSource any
 		if h.DeviceType != "" {
 			typeSource, confidence = "inferred", 70
 		}
@@ -101,9 +100,6 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 		}
 		if len(h.Ports) > 0 {
 			scanned = now.Add(-time.Duration(h.ScanDaysAgo) * day)
-		}
-		if h.Review.Answer != "" {
-			confirmedAt = now.Add(-day)
 		}
 		switch {
 		case h.Manual != "":
@@ -118,8 +114,7 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 		c.add(h.ID, h.IP, h.Status, now.Add(-60*day), now.Add(-time.Duration(h.SeenMinutesAgo)*time.Minute),
 			h.Score, optional(h.MAC), optional(h.Vendor), optional(h.DeviceType), typeSource, confidence,
 			optional(h.OSFamily), optional(h.OSName), detected, optional(h.Custom), hostname, hostnameSource,
-			optional(mdns), scanned, optional(h.Review.Answer), optional(h.Review.Product),
-			optional(h.Review.Model), confirmedAt)
+			optional(mdns), scanned)
 	}
 	c.flush(database)
 }
@@ -306,34 +301,46 @@ func storeIdentities(t *testing.T, ctx context.Context, database *db.DB, hosts [
 	}
 	require.NoError(t, rows.Err())
 	runs.flush(database)
-	storeRejections(t, ctx, database, hosts, claimed, now)
+	storeDecisions(t, ctx, database, hosts, claimed, now)
 }
 
-func storeRejections(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host,
+func storeDecisions(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host,
 	claimed map[string]identity.Claim, now time.Time) {
 	t.Helper()
-	c := &copier{t: t, ctx: ctx, table: "identity_reviews", columns: []string{"host_id", "decisions"}}
+	decisions := &copier{t: t, ctx: ctx, table: "identity_decisions", columns: []string{
+		"id", "host_id", "action", "kind", "address", "transport", "port", "virtual_host", "product_id",
+		"label", "family", "version", "edition", "build", "confirmed", "reason", "decided_at",
+	}}
+	live := &copier{t: t, ctx: ctx, table: "identity_live_decisions", columns: []string{"host_id", "decision_id"}}
 	for _, h := range hosts {
-		product := rejectedProduct(h)
-		if product == "" {
-			continue
+		if action := h.Review.Answer; action != "" {
+			if action == "confirmed" {
+				action = "select"
+			}
+			id := uuid.NewString()
+			decisions.add(id, h.ID, action, "hardware", nil, "", 0, "", modelID(h),
+				"", "", "", "", "", false, "", now.Add(-day))
+			live.add(h.ID, id)
 		}
-		claim, ok := claimed[fmt.Sprintf("%s/%d/%s", h.ID, h.Review.RejectPort, product)]
-		require.True(t, ok, "host %s has no claim to reject for %s", h.ID, product)
-		decisions, err := json.Marshal([]identity.Decision{{
-			ID: uuid.NewString(), BasisObservation: claim.ObservationID, Component: claim.Component,
-			Product: product, Field: "identity", Verdict: "rejected", Actor: "bench", DecidedAt: now,
-		}})
-		require.NoError(t, err)
-		c.add(h.ID, string(decisions))
+		if product := rejectedProduct(h); product != "" {
+			port := h.Review.RejectPort
+			_, ok := claimed[fmt.Sprintf("%s/%d/%s", h.ID, port, product)]
+			require.True(t, ok, "host %s has no claim to reject for %s", h.ID, product)
+			id := uuid.NewString()
+			decisions.add(id, h.ID, "reject", "software", h.IP, "tcp", port, "", product,
+				"", "", "", "", "", false, "", now)
+			live.add(h.ID, id)
+		}
 	}
-	c.flush(database)
+	decisions.flush(database)
+	live.flush(database)
 }
 
 // storedTables hold the rows that drive the cost of the queries.
 var storedTables = []string{
 	"hosts", "scan_jobs", "port_scans", "port_banners", "identity_observations", "identity_runs",
-	"identity_reviews", "certificates", "host_dns_records", "host_snmp_data", "dns_zone_records",
+	"identity_decisions", "identity_live_decisions", "certificates", "host_dns_records",
+	"host_snmp_data", "dns_zone_records",
 	"address_periods", "address_ports",
 }
 
@@ -377,7 +384,8 @@ func expectedRows(hosts []*Host) map[string]int {
 		rows["address_ports"] += len(h.Ports)
 		rows["identity_runs"] += recognized
 		rows["identity_observations"] += recognized + len(h.Services)
-		rows["identity_reviews"] += min(len(rejectedProduct(h)), 1)
+		rows["identity_decisions"] += min(len(rejectedProduct(h)), 1) + min(len(h.Review.Answer), 1)
+		rows["identity_live_decisions"] = rows["identity_decisions"]
 		rows["certificates"] += len(h.Certs)
 		rows["host_dns_records"] += len(h.PTR) + min(len(h.GeneratedPTR), 1)
 		rows["host_snmp_data"] += min(len(h.SNMP+h.BinarySNMP), 1)

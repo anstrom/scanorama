@@ -74,7 +74,6 @@ func TestPlanMergeFields(t *testing.T) {
 	deviceType := func(p mergeFieldPlan) mergeSide { return p.deviceType }
 	hostname := func(p mergeFieldPlan) mergeSide { return p.hostname }
 	customName := func(p mergeFieldPlan) mergeSide { return p.customName }
-	product := func(p mergeFieldPlan) mergeSide { return p.product }
 	const (
 		target, source, neither = mergeTarget, mergeSource, mergeNeither
 		inferred                = DeviceTypeSourceInferred
@@ -110,10 +109,6 @@ func TestPlanMergeFields(t *testing.T) {
 			mergeRecord{DeviceType: "unknown"}, target, source},
 		{"unknown, unclassified", deviceType, mergeRecord{DeviceType: "unknown"},
 			mergeRecord{HasDeviceTypeEvidence: true}, target, source},
-
-		{"both answered", product, mergeRecord{HasProductAnswer: true}, mergeRecord{HasProductAnswer: true},
-			target, target},
-		{"one answered", product, mergeRecord{HasProductAnswer: true}, mergeRecord{}, target, source},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			intoA, err := planMerge(&tc.a, &tc.b)

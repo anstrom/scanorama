@@ -118,7 +118,7 @@ func TestUbiquitiLocalDiscovery(t *testing.T) {
 	assert.Equal(t, 20, h.KnowledgeScore)
 	assert.Nil(t, h.MACAddress)
 
-	items, err := repo.HostProducts(ctx, ids)
+	items, err := repo.HostPlatform(ctx, ids)
 	require.NoError(t, err)
 	replies := items[id].Structured
 	require.Len(t, replies, 1)
@@ -131,11 +131,13 @@ func TestUbiquitiLocalDiscovery(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, source, from)
 	assert.Equal(t, "ubiquiti-u6-lr", rules.HardwareID(match))
-	assert.Empty(t, items[id].ConfirmedID)
+	decisions, err := db.NewDecisionRepository(database).Live(ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	require.Empty(t, decisions[id])
 
 	local(strings.NewReplacer("open|filtered", "closed", "no-response", "port-unreach").Replace(xml))
 	assert.EqualValues(t, 1, requests.Load())
-	items, err = repo.HostProducts(ctx, ids)
+	items, err = repo.HostPlatform(ctx, ids)
 	require.NoError(t, err)
 	assert.Empty(t, items[id].Structured)
 	h, err = hosts.GetHost(ctx, id)

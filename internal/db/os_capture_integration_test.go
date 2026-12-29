@@ -372,18 +372,9 @@ func TestOSPin_HostSummary(t *testing.T) {
 	}
 	p.pin(pinned, &ManualOS{Family: osfamily.Linux, Name: "Ubuntu"})
 	p.pin(unlisted, &ManualOS{Family: osfamily.Linux, Name: "Rocky Linux 9"})
-	page, err := p.identity.HostProducts(p.ctx, []uuid.UUID{pinned, unlisted, detected})
-	require.NoError(t, err)
-	products := func(id uuid.UUID) []string {
-		out := make([]string, 0, len(page[id].Current))
-		for _, product := range page[id].Current {
-			out = append(out, product.ID)
-		}
-		return out
-	}
-	assert.Equal(t, []string{"ubuntu"}, products(pinned), "a pin needs no detection")
-	assert.Empty(t, products(unlisted))
-	assert.Equal(t, []string{"debian"}, products(detected))
+	assert.Equal(t, "ubuntu", *p.resolve(pinned).Identity.OS.ProductID)
+	assert.Equal(t, "Rocky Linux 9", *p.resolve(unlisted).Identity.OS.Label)
+	assert.Equal(t, "debian", *p.resolve(detected).Identity.OS.ProductID)
 }
 
 // "Missing OS" means that no OS family is known. A host whose OS is known by name
@@ -413,12 +404,9 @@ func TestHostCoverage_KnownOSWithoutFamily(t *testing.T) {
 	}
 
 	assert.Equal(t, [3]string{}, p.os(named), "no family is inferred from the product")
-	page, err := p.identity.HostProducts(p.ctx, []uuid.UUID{named, unknown, linux})
-	require.NoError(t, err)
-	require.Len(t, page[named].Current, 1)
-	assert.Equal(t, "synology-dsm", page[named].Current[0].ID)
-	assert.Empty(t, page[unknown].Current)
-	assert.Empty(t, page[linux].Current)
+	assert.Equal(t, "synology-dsm", *p.resolve(named).Identity.OS.ProductID)
+	assert.Nil(t, p.resolve(unknown).Identity.OS.ProductID)
+	assert.Nil(t, p.resolve(linux).Identity.OS.ProductID)
 }
 
 // Rows that migration 097 stored for a pin are no detections.
