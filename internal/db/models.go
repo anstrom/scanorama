@@ -859,7 +859,9 @@ type Certificate struct {
 	ScannedAt   time.Time  `db:"scanned_at"   json:"scanned_at"`
 	// Fingerprint is the SHA-256 of the certificate in hex, "" when the reader
 	// did not see the certificate itself. Queries leave it empty.
-	Fingerprint string `db:"-" json:"-"`
+	Fingerprint    string   `db:"-" json:"-"`
+	IPSANs         []net.IP `db:"-" json:"-"`
+	AuthorityKeyID string   `db:"-" json:"-"`
 	// Read says where and when a write's values were read. Queries leave it empty.
 	Read EvidenceRead `db:"-" json:"-"`
 	// DNSNames are the CN and SANs that resolve to the host's address,
