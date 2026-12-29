@@ -96,6 +96,7 @@ type scenario struct {
 // scenarios are the measured requests. Later pages are from the middle of the
 // list they page through.
 func scenarios(hosts []*Host) []scenario {
+	const openPorts, scanCount, broadSearch = "open_ports", "scan_count", "example"
 	list := []scenario{
 		{name: "default/first", query: query{}},
 		{name: "default/middle", query: query{page: -1}},
@@ -108,8 +109,17 @@ func scenarios(hosts []*Host) []scenario {
 		{name: "coverage+missing", query: query{coverage: true, missingName: true}},
 		{name: "broad-status/default", query: query{status: "up"}},
 		{name: "broad-status/name", query: query{status: "up", byName: true}},
-		{name: "broad-search/default", query: query{search: "example"}},
-		{name: "broad-search/name", query: query{search: "example", byName: true}},
+		{name: "broad-search/default", query: query{search: broadSearch}},
+		{name: "broad-search/default/middle", query: query{search: broadSearch, page: -1}},
+		{name: "broad-search/name", query: query{search: broadSearch, byName: true}},
+		{name: "open-ports/first", query: query{sortBy: openPorts}},
+		{name: "open-ports/middle", query: query{sortBy: openPorts, page: -1}},
+		{name: "broad-search/open-ports/first", query: query{sortBy: openPorts, search: broadSearch}},
+		{name: "broad-search/open-ports/middle", query: query{sortBy: openPorts, search: broadSearch, page: -1}},
+		{name: "scan-count/first", query: query{sortBy: scanCount}},
+		{name: "scan-count/middle", query: query{sortBy: scanCount, page: -1}},
+		{name: "broad-search/scan-count/first", query: query{sortBy: scanCount, search: broadSearch}},
+		{name: "broad-search/scan-count/middle", query: query{sortBy: scanCount, search: broadSearch, page: -1}},
 		{name: "selective-search/default", query: query{search: selectiveToken}},
 		{name: "selective-search/name", query: query{search: selectiveToken, byName: true}},
 		{name: "selective-search/coverage", query: query{search: selectiveToken, coverage: true}},
@@ -280,7 +290,8 @@ func profile(t *testing.T, c *client, recorder *proxy, s scenario) ([]statementP
 func explain(t *testing.T, ctx context.Context, database *db.DB, out *os.File, s scenario, taken []statement) {
 	t.Helper()
 	for i, st := range taken {
-		if st.Took < time.Millisecond || !strings.HasPrefix(strings.ToUpper(compact(st.SQL, 8)), "SELECT") {
+		query := strings.ToUpper(compact(st.SQL, 8))
+		if st.Took < time.Millisecond || (!strings.HasPrefix(query, "SELECT") && !strings.HasPrefix(query, "WITH ")) {
 			continue
 		}
 		rows, err := database.QueryContext(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+st.SQL, st.Args...)

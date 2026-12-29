@@ -103,6 +103,7 @@ type query struct {
 	missingName        bool
 	status, search     string
 	network            string
+	sortBy             string
 	page, size         int
 }
 
@@ -118,6 +119,9 @@ func (q query) path() string {
 		if q.descending {
 			v.Set("sort_order", "desc")
 		}
+	}
+	if q.sortBy != "" {
+		v.Set("sort_by", q.sortBy)
 	}
 	if q.missingName {
 		v.Set("filter", missingNames)
