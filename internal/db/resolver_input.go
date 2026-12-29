@@ -142,12 +142,19 @@ type resolverHost struct {
 	adapterSeen time.Time // zero if not in this period
 }
 
+// mdnsName is the name a host gave over mDNS, "" if none counts.
+type mdnsName struct {
+	name       string
+	observedAt time.Time
+}
+
 // The adapter was seen when the host last answered: another MAC would have begun a
 // new period. An answer from before the period tells nothing.
 const resolverHostsSQL = `
 	SELECT h.id, CASE WHEN h.ip_vacated THEN '' ELSE host(h.ip_address) END, COALESCE(held.period, 0),
 	       h.is_vip, h.ip_vacated, COALESCE(h.hardware_override, ''), COALESCE(h.mac_address::text, ''),
-	       COALESCE(h.hostname, ''), COALESCE(h.mdns_name, ''), ` + sharedMACSQL + `,
+	       CASE WHEN h.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(h.hostname, '') END, ` +
+	sharedMACSQL + `,
 	       (SELECT h.last_observed_at FROM hosts WHERE hosts.id = h.id AND (` + noMACConflictSQL + `)
 	        AND h.last_observed_at > held.changed_at)
 	FROM hosts h
@@ -168,7 +175,7 @@ func readResolverHosts(
 		h := &resolverHost{}
 		var seen sql.NullTime
 		if err := rows.Scan(&id, &h.Host.Address, &h.Host.Period, &h.Host.Floating, &h.form.Vacated, &h.answer,
-			&h.form.MAC, &h.form.Hostname, &h.form.MDNSName, &h.form.SharedMAC, &seen); err != nil {
+			&h.form.MAC, &h.form.Hostname, &h.form.SharedMAC, &seen); err != nil {
 			return nil, sanitizeDBError("read host to identify", err)
 		}
 		h.form.VIP, h.adapterSeen = h.Host.Floating, seen.Time
@@ -229,6 +236,13 @@ func (hosts resolverHosts) readReports(
 	if err := hosts.readObserved(ctx, q, ids, window, rules.Catalog); err != nil {
 		return err
 	}
+	names := make(map[uuid.UUID]mdnsName)
+	err := readMDNSNames(ctx, q, ids, window, func(id uuid.UUID, name string, observedAt time.Time) {
+		names[id] = mdnsName{name, observedAt}
+	})
+	if err != nil {
+		return err
+	}
 	evidence, err := readHostEvidence(ctx, q, ids, window)
 	if err != nil {
 		return err
@@ -238,7 +252,8 @@ func (hosts resolverHosts) readReports(
 		if host == nil {
 			continue
 		}
-		host.Host.Virtual = host.virtual(found)
+		host.Host.Virtual = host.virtual(found, names[id].name)
+		host.addName(names[id], found, rules.Devices)
 		host.addHints(found, window, rules.Devices)
 		if err := host.addMatches(id, found, rules.Match); err != nil {
 			return err
@@ -302,10 +317,7 @@ var observedSQL = `
 			jsonb_path_query_array(o.evidence, '$[*].signal'), jsonb_path_query_array(o.evidence, '$[*].name'),
 			o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
 	) latest
-	WHERE hosts.id = ANY($1::uuid[]) AND ` + evidenceAt{
-	address: "latest.address", mac: "latest.observed_mac", observed: "latest.observed_at",
-	period: "latest.period", transport: "latest.transport", port: "latest.port",
-}.eligible()
+	WHERE hosts.id = ANY($1::uuid[]) AND ` + latestObservation("latest.transport", "latest.port").eligible()
 
 func (hosts resolverHosts) readObserved(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, catalog *identity.Catalog,
@@ -340,11 +352,12 @@ func (hosts resolverHosts) readObserved(
 	return sanitizeDBError("read observations", rows.Err())
 }
 
-func (h *resolverHost) virtual(e *HostEvidence) bool {
+func (h *resolverHost) virtual(e *HostEvidence, name string) bool {
 	if h.answer != "" {
 		return h.answer == devicetype.Virtual
 	}
 	signals := h.form
+	signals.MDNSName = name
 	signals.OSFamily, signals.OSManual = e.OSFamily, e.OSManual
 	signals.Vendor, signals.MDNSModel = e.Vendor, e.MDNSModel
 	for _, p := range e.OpenPorts {
@@ -353,8 +366,16 @@ func (h *resolverHost) virtual(e *HostEvidence) bool {
 	return devicetype.ClassifyHardware(signals).Hardware == devicetype.Virtual
 }
 
-// addHints adds the hardware that reviewed hints name for the evidence. Host names
-// are not among it: nothing tells in which period most of them were collected.
+// addName adds the hardware that reviewed hints name for the mDNS name.
+func (h *resolverHost) addName(n mdnsName, e *HostEvidence, devices *identity.DeviceRecognition) {
+	at := &EvidenceEndpoint{Source: mdnsNameSource, Address: h.Host.Address, ObservedAt: n.observedAt}
+	for _, product := range devices.NameProducts(string(e.Type), n.name, e.Vendor) {
+		h.add(hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint))
+	}
+}
+
+// addHints adds the hardware that reviewed hints name for the evidence. The hostname is
+// not among it: nothing tells in which period it was collected.
 func (h *resolverHost) addHints(e *HostEvidence, window evidenceWindow, devices *identity.DeviceRecognition) {
 	role := string(e.Type)
 	for i := range e.Replies {

@@ -95,17 +95,23 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 	if err := readCertificateEvidence(ctx, tx, ids, window, out); err != nil {
 		return nil, fmt.Errorf("read certificate evidence: %w", err)
 	}
-	if err := readMDNSNames(ctx, tx, ids, window, out); err != nil {
+	err = readMDNSNames(ctx, tx, ids, window, func(id uuid.UUID, name string, _ time.Time) {
+		item := out[id]
+		item.MDNSName = name
+		out[id] = item
+	})
+	if err != nil {
 		return nil, err
 	}
 	return out, tx.Commit()
 }
 
-var currentMDNSNamesSQL = `SELECT hosts.id, mdns.name FROM hosts ` + currentMDNSName + `
+var currentMDNSNamesSQL = `SELECT hosts.id, mdns.name, mdns.observed_at FROM hosts ` + currentMDNSName + `
 	WHERE hosts.id = ANY($1::uuid[]) AND mdns.name IS NOT NULL`
 
+// readMDNSNames calls emit for every host with an eligible mDNS name.
 func readMDNSNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
-	out map[uuid.UUID]HostProducts,
+	emit func(host uuid.UUID, name string, observedAt time.Time),
 ) error {
 	rows, err := q.QueryContext(ctx, currentMDNSNamesSQL, pq.Array(ids), window.since, window.until)
 	if err != nil {
@@ -115,12 +121,11 @@ func readMDNSNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window e
 	for rows.Next() {
 		var id uuid.UUID
 		var name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var observedAt time.Time
+		if err := rows.Scan(&id, &name, &observedAt); err != nil {
 			return fmt.Errorf("scan mDNS name: %w", err)
 		}
-		item := out[id]
-		item.MDNSName = name
-		out[id] = item
+		emit(id, name, observedAt.UTC())
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate mDNS names: %w", err)

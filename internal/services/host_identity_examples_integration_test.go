@@ -33,13 +33,12 @@ import (
 // Why an example can't be replayed yet. The PR that adds what is missing removes
 // the reason from missingWriter and the names from skippedExamples.
 const (
-	needsMerge     = "a merge keeps the decisions of the removed host with #2160"
-	needsOS        = "the OS is pinned and detected with a period with #2157"
-	needsHTTP      = "the status comes from the HTTP layer of #2162"
-	needsHostNames = "host names have no period before #2156"
-	needsWriter    = "no writer stores structured reports of UPnP software"
-	needsDetails   = "a scan stores no edition or build, and an import would be the same source"
-	needsAdapter   = "when an adapter was seen is stored without the period"
+	needsMerge   = "a merge keeps the decisions of the removed host with #2160"
+	needsOS      = "the OS is pinned and detected with a period with #2157"
+	needsHTTP    = "the status comes from the HTTP layer of #2162"
+	needsWriter  = "no writer stores structured reports of UPnP software"
+	needsDetails = "a scan stores no edition or build, and an import would be the same source"
+	needsAdapter = "when an adapter was seen is stored without the period"
 )
 
 var skippedExamples = map[string][]string{
@@ -71,9 +70,6 @@ var skippedExamples = map[string][]string{
 		"decision-history-bad-page", "decision-history-no-credentials", "unknown-field", "no-credentials",
 		"readonly-write", "operator-write",
 	},
-	needsHostNames: {
-		"rejected-family-keeps-its-models",
-	},
 	needsWriter: {
 		"choice-with-two-observed-versions",
 	},
@@ -101,7 +97,7 @@ type identityReplay struct {
 	service  *HostIdentityService
 	products map[string]identityfixture.Product
 	rules    *IdentityCatalog
-	adapters *identity.DeviceRecognition
+	hints    *identity.DeviceRecognition // unbundledHints
 	hosts    map[string]uuid.UUID
 	ids      map[string]string // the stored ID of each decision
 	names    []string          // pairs of stored and example names, for a Replacer
@@ -125,13 +121,23 @@ type replayedRule struct {
 
 const adapterVendor = "Example Printer Adapters"
 
-// adapterHints has the only reviewed hint for an adapter: no such hint is bundled.
-const adapterHints = `version: 1
+// unbundledHints has reviewed hints of kinds that the server supports and the examples
+// need, but which are not bundled for these products: for an adapter and for a name.
+const unbundledHints = `version: 1
 devices:
   - device_id: hp-printers
     brand: HP
     brand_hints: [{product: hp-printers, source: adapter_vendor, device_type: printer, pattern: '` +
 	adapterVendor + `'}]
+  - device_id: apple-iphone
+    brand: Apple
+    brand_hints: [{product: apple-iphone, device_type: printer, pattern: 'iPhone'}]
+    identifiers:
+      source: mdns.device
+      vendor_aliases: ["Apple, Inc."]
+      field: model
+      pattern: 'iPhone[1-9][0-9]*,[1-9][0-9]*'
+      models: [{product: apple-iphone-15, values: ["iPhone15,4"]}]
 `
 
 func scratchDatabase(t *testing.T) *db.DB {
@@ -183,7 +189,7 @@ func newIdentityReplay(t *testing.T) *identityReplay {
 
 	r.rules, err = BundledIdentityCatalog(t.Context())
 	require.NoError(t, err)
-	r.adapters, err = identity.LoadDeviceRecognition([]byte(adapterHints))
+	r.hints, err = identity.LoadDeviceRecognition([]byte(unbundledHints))
 	require.NoError(t, err)
 	return r
 }
@@ -192,8 +198,10 @@ func newIdentityReplay(t *testing.T) *identityReplay {
 func (r *identityReplay) newService(events []identityfixture.Event) *HostIdentityService {
 	catalog := &IdentityCatalog{Products: r.product, Rules: r.rules.Rules}
 	catalog.Rules.Match = r.match
-	if slices.ContainsFunc(events, func(e identityfixture.Event) bool { return e.Source == "mac-vendor" }) {
-		catalog.Rules.Devices = r.adapters
+	if slices.ContainsFunc(events, func(e identityfixture.Event) bool {
+		return e.Source == "mac-vendor" || e.Source == "mdns.name"
+	}) {
+		catalog.Rules.Devices = r.hints
 	}
 	return r.serviceWith(func(context.Context) (*IdentityCatalog, error) { return catalog, nil })
 }
@@ -313,8 +321,6 @@ func missingWriter(events []identityfixture.Event) string {
 		switch {
 		case e.Type == "pin_os", e.Type == "reset_os", e.Kind == "os":
 			return needsOS
-		case e.Source == "hostname":
-			return needsHostNames
 		case e.Source == "upnp" && e.Strength == "observed":
 			return needsWriter
 		case e.Source == "mac-vendor" && e.Period != "":
@@ -413,6 +419,10 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 		require.NotEmpty(r.t, model)
 		_, err := db.NewHostRepository(r.database).UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(e.Address)},
 			db.MDNSInfo{Model: model, Snapshot: read.Snapshot, ObservedAt: read.ObservedAt})
+		require.NoError(r.t, err)
+	case e.Source == "mdns.name":
+		_, err := db.NewHostRepository(r.database).UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(e.Address)},
+			db.MDNSInfo{Name: e.Label + ".local", Snapshot: read.Snapshot, ObservedAt: read.ObservedAt})
 		require.NoError(r.t, err)
 	case e.Source == "certificate":
 		issuer := "HP Inc."

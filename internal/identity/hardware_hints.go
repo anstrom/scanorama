@@ -43,10 +43,19 @@ func (r *DeviceRecognition) CertificateProducts(role, issuer string, names []str
 		products = r.appendProduct(products, ModelMatch{DeviceID: brand})
 	}
 	for _, name := range names {
-		products = r.appendProduct(products, ModelMatch{DeviceID: r.MatchBrandName(role, name)})
-		products = r.appendModel(products, name, vendor)
+		products = r.appendName(products, role, name, vendor)
 	}
 	return products
+}
+
+// NameProducts reads the name that a host gives itself.
+func (r *DeviceRecognition) NameProducts(role, name, vendor string) []string {
+	return r.appendName(nil, role, name, vendor)
+}
+
+func (r *DeviceRecognition) appendName(products []string, role, name, vendor string) []string {
+	products = r.appendProduct(products, ModelMatch{DeviceID: r.MatchBrandName(role, name)})
+	return r.appendModel(products, name, vendor)
 }
 
 // AdapterProduct is the product that a reviewed hint names for an adapter vendor, or

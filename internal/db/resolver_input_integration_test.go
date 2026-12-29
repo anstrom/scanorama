@@ -132,6 +132,55 @@ func TestResolverInputHostFacts(t *testing.T) {
 	assert.Empty(t, empty.Hosts)
 }
 
+// The name that a host gives over mDNS counts like its other replies. The columns of the
+// host are for display.
+func TestResolverInputMDNSName(t *testing.T) {
+	f := newRetentionFixture(t).migrate()
+	now := time.Now().Truncate(time.Microsecond)
+	const name = "Denon-AVC-X4800H.local"
+	named := func(name string, age time.Duration) func(*retentionFixture, uuid.UUID, string) {
+		return func(g *retentionFixture, id uuid.UUID, ip string) {
+			saved, err := NewHostRepository(g.db).UpdateMDNSInfo(g.ctx, id, IPAddr{IP: net.ParseIP(ip)},
+				MDNSInfo{Name: name, Snapshot: g.read(now).Snapshot, ObservedAt: now.Add(-age)})
+			require.NoError(g.t, err)
+			require.True(g.t, saved)
+		}
+	}
+	for i, tc := range []struct {
+		name  string
+		store func(g *retentionFixture, id uuid.UUID, ip string)
+		want  []string // reports
+		guest bool     // still a virtual machine
+	}{
+		{"current", named(name, time.Hour), []string{"mdns.name|hint||denon-avc-x4800h|"}, false},
+		{"old", named(name, 31*24*time.Hour), []string{}, true},
+		{"of the previous device", func(g *retentionFixture, id uuid.UUID, ip string) {
+			named(name, time.Hour)(g, id, ip)
+			g.reclaim(id)
+		}, []string{}, true},
+		{"replaced", func(g *retentionFixture, id uuid.UUID, ip string) {
+			named(name, time.Hour)(g, id, ip)
+			named("example.local", time.Minute)(g, id, ip)
+		}, []string{}, true},
+		{"for display", func(g *retentionFixture, id uuid.UUID, _ string) {
+			g.exec(`UPDATE hosts SET mdns_name = $2, hostname = $2::text, hostname_source = 'mdns'
+				WHERE id = $1`, id, name)
+		}, []string{}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := *f
+			g.t = t
+			ip := fmt.Sprintf("192.0.2.%d", i+1)
+			id := g.host(ip)
+			g.exec(`UPDATE hosts SET vendor = 'VMware, Inc.', os_family = 'Linux' WHERE id = $1`, id)
+			g.exec(`UPDATE address_periods SET changed_at = $1`, now.Add(-60*24*time.Hour))
+			tc.store(&g, id, ip)
+			assert.Equal(t, tc.want, g.reported(id, defaultRules(t)))
+			assert.Equal(t, tc.guest, g.input(id, defaultRules(t)).Host.Virtual)
+		})
+	}
+}
+
 func TestResolverInputObservations(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	now := time.Now().Truncate(time.Microsecond)
