@@ -918,8 +918,8 @@ hostname:
   # Climate.
   - pattern: '(?:^|[^a-z])(?:heater|heat-?pump|thermostat|air-?con|mill|adax|glamox|nibe|daikin|melcloud|panasonic-ac|tado|netatmo|ecobee|flexit)(?:[^a-z]|$)'
     add: {climate: 45}
-  # Energy. The Tibber Pulse names itself Pulse<MAC>.
-  - pattern: '(?:^|[^a-z])(?:easee|zaptec|wallbox|tibber|fronius|sma|solaredge|victron|powerwall|envoy|inverter|charger|ev-?charger)(?:[^a-z]|$)|^pulse[0-9a-f]{6,}$'
+  # Energy. Tibber Pulse uses the last five bytes of the MAC address or all six.
+  - pattern: '(?:^|[^a-z])(?:easee|zaptec|wallbox|tibber|fronius|sma|solaredge|victron|powerwall|envoy|inverter|charger|ev-?charger)(?:[^a-z]|$)|^pulse[0-9a-f]{10}(?:[0-9a-f]{2})?$'
     add: {energy: 45}
   # "espressif" is the default DHCP hostname of ESP-IDF firmware.
   - pattern: '(?:^|[^a-z])espressif(?:[^a-z]|$)'
