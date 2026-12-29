@@ -3,10 +3,6 @@
 Local rules suggest a product from text that a device shows, such as a page title. They belong to one installation
 and never leave it. Everything here works offline.
 
-> The scoped API below and the [identity of a host](PRODUCT_INVENTORY.md#host-identity-and-decisions) use
-> this format. The [previous private rules](../internal/products/README.md#local-catalog-storage) and their
-> endpoints remain available while the UI, CLI and MCP clients switch.
-
 ## API
 
 Paths are relative to `/api/v1`. All authenticated roles and API keys can read and preview.
@@ -252,8 +248,9 @@ change does not affect make no difference, and neither does it matter which host
 
 The previous format is not converted. Scanorama reports such a file, leaves it unchanged and uses none of its rules:
 
-- Keep `products.d/catalog.json` in place while the previous endpoints still use it. The scoped catalog
-  reports its presence and reads only `rules.json`. The files can coexist.
+- Move any `catalog.json` outside the administrator or private `products.d` directory for safekeeping.
+  Scanorama checks only for the file's presence. It never reads or converts it. Recreate the rules you need
+  in the administrator's `rules.json` or use preview and confirmation to save private rules.
 - Previous content in `rules.json` blocks changes until you move the file away, so that nothing overwrites it.
 - An entry with `schema_version` is refused.
 

@@ -47,11 +47,11 @@ test ! -e "$state"
 test ! -e "$admin"
 install -d -m 0700 -o scanorama -g scanorama "$state"
 install -d -m 0750 -g scanorama "$admin"
-install -m 0600 -o scanorama -g scanorama /dev/null "$state/catalog.json"
-cat > "$state/catalog.json" <<'JSON'
-{"format":1,"generation":1,"rules":[{"id":"local-demo","yaml":"schema_version: 1\nkind: product\nid: local-demo\nmanufacturer: Example\nname: Demo\nprovenance: Synthetic\nrules: [{signal: http_title, operator: exact, pattern: Demo, strength: strong}]"}],"previous":[]}
-JSON
-echo '{"rules":[]}' > "$admin/catalog.json"
+install -m 0600 -o scanorama -g scanorama /dev/null "$state/rules.json"
+echo '{"format":2,"generation":1,"rules":[],"previous":[]}' > "$state/rules.json"
+echo '{"format":2,"rules":[]}' > "$admin/rules.json"
+# Package hooks must also leave unrecognized files alone.
+echo 'opaque' > "$state/catalog.json"
 
 shopt -s dotglob
 snapshot() {

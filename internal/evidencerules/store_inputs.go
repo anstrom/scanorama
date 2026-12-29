@@ -79,8 +79,8 @@ func oldFileNotices(admin, private bool) []Diagnostic {
 			"unchanged and ignores its rules.", old.source, oldStateName)
 		notices = append(notices, Diagnostic{
 			Source: old.source, Message: reason, reason: reason,
-			Recovery: "Keep catalog.json in place while the previous endpoints still use it. " +
-				"Write scoped rules separately in rules.json (docs/LOCAL_RULES.md).",
+			Recovery: "Move catalog.json outside products.d for safekeeping. " +
+				"Recreate the rules you need in rules.json (docs/LOCAL_RULES.md).",
 		})
 	}
 	return notices

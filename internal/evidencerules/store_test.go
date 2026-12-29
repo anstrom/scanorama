@@ -138,8 +138,8 @@ func TestOldFormatFilesAreRefusedAndKept(t *testing.T) {
 			assert.Equal(t, owner, view.Diagnostics[i].Source)
 			assert.Contains(t, view.Diagnostics[i].SafeMessage(), "previous private rule format")
 			assert.Contains(t, view.Diagnostics[i].SafeMessage(), "unchanged")
-			assert.Contains(t, view.Diagnostics[i].Recovery, "Keep catalog.json in place")
-			assert.NotContains(t, view.Diagnostics[i].Recovery, "move")
+			assert.Contains(t, view.Diagnostics[i].Recovery, "Move catalog.json outside products.d")
+			assert.Contains(t, view.Diagnostics[i].Recovery, "rules.json")
 			assert.Contains(t, view.Diagnostics[i].Recovery, "docs/LOCAL_RULES.md")
 		}
 		assert.Empty(t, view.Private)
