@@ -442,6 +442,18 @@
                 "observed_at": "2026-01-02T12:05:00Z",
                 "reported_by": "snmp",
                 "signal": "snmp_text"
+              },
+              {
+                "observation_id": "sample-3-4",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000003",
+                  "address": "192.0.2.3"
+                },
+                "observed_at": "2026-01-02T12:10:00Z",
+                "reported_by": "mac-vendor",
+                "signal": "mac_vendor",
+                "supporting": true
               }
             ]
           }
@@ -518,6 +530,18 @@
             "observed_at": "2026-01-02T12:05:00Z",
             "reported_by": "snmp",
             "signal": "snmp_text"
+          },
+          {
+            "observation_id": "sample-3-4",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000003",
+              "address": "192.0.2.3"
+            },
+            "observed_at": "2026-01-02T12:10:00Z",
+            "reported_by": "mac-vendor",
+            "signal": "mac_vendor",
+            "supporting": true
           }
         ]
       }

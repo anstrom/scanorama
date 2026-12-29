@@ -7,7 +7,7 @@
     },
     {
       "id": "local-lab-sensor",
-      "yaml": "product:\n  kind: hardware\n  id: local-lab-sensor\n  name: Lab sensor\n  vendor: Example Labs\nrules:\n  - {signal: hostname, operator: prefix, pattern: sample-sensor-}\n  - {signal: snmp_text, operator: exact, pattern: Example Labs sensor}\n  - {signal: snmp_oid, operator: exact, pattern: '.1.3.6.1.4.1.32473.1'}\n"
+      "yaml": "product:\n  kind: hardware\n  id: local-lab-sensor\n  name: Lab sensor\n  vendor: Example Labs\nrules:\n  - {signal: hostname, operator: prefix, pattern: sample-sensor-}\n  - {signal: snmp_text, operator: exact, pattern: Example Labs sensor}\n  - {signal: snmp_oid, operator: exact, pattern: '.1.3.6.1.4.1.32473.1'}\n  - {signal: mac_vendor, operator: exact, pattern: Example Adapters}\n"
     },
     {
       "id": "local-wiki",
