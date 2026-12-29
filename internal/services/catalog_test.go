@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
@@ -60,6 +61,16 @@ func TestCatalogView(t *testing.T) {
 		assert.Equal(t, public.Recognition, active.Recognition)
 		assert.NotEmpty(t, active.StructuredRules)
 	}
+	talos, ok := view.Detail("talos-linux")
+	require.True(t, ok)
+	require.Equal(t, productcatalog.OS, talos.Product.Kind)
+	assert.Contains(t, talos.Recognition, identity.RecognitionPath{
+		Source: "certificate", Conditions: []identity.RecognitionCondition{
+			{Field: "open_tcp_port", Operator: "exact", Values: []string{"50000"}},
+			{Field: "dns_san", Operator: "exact", Values: []string{"talos"}},
+			{Field: "dns_san", Operator: "exact", Values: []string{"talos.default"}},
+		},
+	})
 	dsm, _ := view.Detail("synology-dsm")
 	require.Len(t, dsm.Rules, 1)
 	assert.Equal(t, evidencerules.OperatorContains, dsm.Rules[0].Operator)

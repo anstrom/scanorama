@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
@@ -64,10 +66,26 @@ func (db *DB) operatingSystems(ctx context.Context, window evidenceWindow, selec
 // Neither an imported report nor a standalone SMB observation needs a
 // fingerprint or a cached OS on hosts. Include Talos API certificates even
 // without a scan fingerprint. The resolver checks eligibility and names.
-const hasOSObservation = `EXISTS (SELECT 1 FROM identity_observations o
+var hasOSObservation = `EXISTS (SELECT 1 FROM identity_observations o
 		WHERE o.host_id = hosts.id AND o.state IN ('', 'open')
 		AND (o.source = 'host-os' OR o.evidence @> '[{"signal":"os"}]'))
-	OR EXISTS (SELECT 1 FROM certificates cert WHERE cert.host_id = hosts.id AND cert.port = 50000)`
+	OR EXISTS (SELECT 1 FROM certificates cert
+		WHERE cert.host_id = hosts.id AND cert.port = ANY(ARRAY[` + osCertificatePorts() + `]::int[]))`
+
+// The prefilter uses only validated port numbers from the embedded catalog.
+func osCertificatePorts() string {
+	rules := devicetype.OSCertificates()
+	ports := make([]string, 0, len(rules))
+	for _, rule := range rules {
+		ports = append(ports, strconv.Itoa(rule.Port))
+	}
+	return strings.Join(ports, ",")
+}
+
+// Include expired and replaced detections to mask their cached columns.
+var osCandidatesSQL = `SELECT hosts.id FROM hosts
+		WHERE NOT COALESCE(hosts.os_source IN ('manual', 'confirmed'), false)
+		AND (hosts.os_method IN ('nmap', 'smb') OR ` + hasOSObservation + `)`
 
 func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
 	tx, err := db.beginSnapshot(ctx)
@@ -75,11 +93,7 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 		return nil, fmt.Errorf("begin OS read: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Include expired and replaced detections: a missing answer for one
-	// must mask its cached columns. Keep legacy rows with no observation.
-	query := `SELECT hosts.id FROM hosts
-		WHERE NOT COALESCE(hosts.os_source IN ('manual', 'confirmed'), false)
-		AND (hosts.os_method IN ('nmap', 'smb') OR ` + hasOSObservation + `)`
+	query := osCandidatesSQL
 	var args []any
 	if selected != nil {
 		query += " AND hosts.id = ANY($1::uuid[])"

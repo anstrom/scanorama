@@ -2,6 +2,7 @@ package devicetype
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -43,6 +44,25 @@ func certificateEvidence(certs []PlatformCertificate, port string, names []strin
 		}
 	}
 	return nil
+}
+
+// OSCertificateRule requires an open TCP listener and all names on one certificate.
+type OSCertificateRule struct {
+	Product string
+	Port    int
+	Names   []string
+}
+
+// OSCertificates returns detached copies for inventory queries and product details.
+func OSCertificates() []OSCertificateRule {
+	var out []OSCertificateRule
+	for _, r := range rules.Platforms {
+		if r.OSProduct != "" {
+			port, _ := strconv.Atoi(strings.TrimSuffix(r.Ports[0], "/tcp")) // validated at load
+			out = append(out, OSCertificateRule{Product: r.OSProduct, Port: port, Names: slices.Clone(r.Certificate)})
+		}
+	}
+	return out
 }
 
 // CertificateOS requires every DNS SAN on the same leaf. A common name can

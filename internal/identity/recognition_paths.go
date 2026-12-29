@@ -3,7 +3,9 @@ package identity
 import (
 	"maps"
 	"slices"
+	"strconv"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
@@ -69,6 +71,16 @@ func (c *Catalog) RecognitionPaths(id string, rules []ProductRule) []Recognition
 		}
 	}
 	if p.Kind == productcatalog.OS {
+		for _, rule := range devicetype.OSCertificates() {
+			if rule.Product != id {
+				continue
+			}
+			cert := path("certificate", false, condition("open_tcp_port", exactMatch, strconv.Itoa(rule.Port)))
+			for _, name := range rule.Names {
+				cert.Conditions = append(cert.Conditions, condition("dns_san", exactMatch, name))
+			}
+			paths = append(paths, cert)
+		}
 		for _, name := range append([]string{p.Name}, p.Aliases...) {
 			if !names[name] && c.OSTarget(name).ProductID == id {
 				paths = append(paths, path("os_name", false, condition("name", exactMatch, name)))

@@ -93,6 +93,25 @@ it("keeps the product page size in the URL and returns to the first row", async 
   expect(screen.getByRole("status").textContent).toBe("");
 });
 
+it("explains which certificate identifies Talos Linux", async () => {
+  const product = { ...details[0].product, id: "talos-linux", name: "Talos Linux", kind: "os" };
+  catalog.mockReturnValue({ data: { ...list, products: [product] } });
+  detail.mockReturnValue({ data: {
+    product, rules: [], structured_rules: [], recognition: [{
+      source: "certificate", suggestion_only: false, conditions: [
+        { field: "open_tcp_port", operator: "exact", values: ["50000"] },
+        { field: "dns_san", operator: "exact", values: ["talos"] },
+        { field: "dns_san", operator: "exact", values: ["talos.default"] },
+      ],
+    }],
+  } });
+  await renderPage();
+  await userEvent.click(screen.getByRole("button", { name: "Talos Linux" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "The TLS certificate on open TCP port 50000 must list talos and talos.default.",
+  );
+});
+
 it("opens by keyboard, restores focus and follows shared product links", async () => {
   const user = userEvent.setup();
   await renderPage();
