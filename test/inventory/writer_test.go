@@ -315,8 +315,9 @@ func tableRows(t *testing.T, ctx context.Context, database *db.DB) map[string]in
 }
 
 // expectedRows are the rows each table should hold for hosts: those store
-// writes, and those the database derives from them. A port result naming a
-// product and a detected OS are each observed and then recognized.
+// writes, and those the database derives from them. The port scan trigger
+// records service observations. The resolver recognizes products on read,
+// so there are no recognition runs to publish or count.
 func expectedRows(hosts []*Host) map[string]int {
 	rows := map[string]int{}
 	for _, table := range storedTables {
@@ -329,7 +330,7 @@ func expectedRows(hosts []*Host) map[string]int {
 	jobs := map[job]bool{}
 	rows["hosts"], rows["address_periods"] = len(hosts), len(hosts)
 	for _, h := range hosts {
-		recognized := min(len(h.OSName), 1)
+		observations := min(len(h.OSName), 1)
 		for _, p := range h.Ports {
 			rows["port_scans"]++
 			jobs[job{h.Index / hostsPerJob, h.ScanDaysAgo, false}] = true
@@ -338,10 +339,10 @@ func expectedRows(hosts []*Host) map[string]int {
 				jobs[job{h.Index / hostsPerJob, h.ScanDaysAgo, true}] = true
 			}
 			rows["port_banners"] += min(len(p.Banner), 1)
-			recognized += min(len(p.Product), 1)
+			observations += min(len(p.Product), 1)
 		}
 		rows["address_ports"] += len(h.Ports)
-		rows["identity_observations"] += recognized + len(h.Services)
+		rows["identity_observations"] += observations + len(h.Services)
 		rows["identity_decisions"] += min(len(rejectedProduct(h)), 1) + min(len(h.Review.Answer), 1)
 		rows["identity_live_decisions"] = rows["identity_decisions"]
 		rows["certificates"] += len(h.Certs)
