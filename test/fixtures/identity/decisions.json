@@ -1932,7 +1932,7 @@
       "issues": [2158],
       "hosts": [{"id": "phone", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "phone", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "hostname", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone", "label": "iPhone"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "phone", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone", "label": "iPhone"},
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "phone", "id": "o1", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
         {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "phone", "id": "d1", "decision": {"action": "reject", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone", "supersedes": []}}
       ],

@@ -2,6 +2,7 @@ package db
 
 import (
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
@@ -32,7 +33,7 @@ func TestHostProductsBatch(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery("SELECT cert.host_id").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery("SELECT hosts.id, mdns.name").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(ids[1], "player.local"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "at"}).AddRow(ids[1], "player.local", time.Now()))
 	mock.ExpectCommit()
 	page, err = repo.hostProducts(t.Context(), ids, loadCatalog)
 	require.NoError(t, err)
@@ -73,11 +74,11 @@ func TestHostProductsQueryFailure(t *testing.T) {
 
 func TestReadMDNSNames_Errors(t *testing.T) {
 	database, mock := newMockDB(t)
-	columns := []string{"id", "name"}
+	columns := []string{"id", "name", "at"}
 	for name, rows := range map[string]*sqlmock.Rows{
 		"query": nil,
-		"scan":  sqlmock.NewRows(columns).AddRow("no host", "player.local"),
-		"rows":  sqlmock.NewRows(columns).AddRow(uuid.New(), "player.local").RowError(0, assert.AnError),
+		"scan":  sqlmock.NewRows(columns).AddRow("no host", "player.local", time.Now()),
+		"rows":  sqlmock.NewRows(columns).AddRow(uuid.New(), "player.local", time.Now()).RowError(0, assert.AnError),
 	} {
 		query := mock.ExpectQuery("SELECT hosts.id, mdns.name")
 		if rows == nil {
@@ -85,9 +86,9 @@ func TestReadMDNSNames_Errors(t *testing.T) {
 		} else {
 			query.WillReturnRows(rows)
 		}
-		out := map[uuid.UUID]HostProducts{}
-		assert.Error(t, readMDNSNames(t.Context(), database, []uuid.UUID{uuid.New()}, evidenceWindow{}, out), name)
-		assert.Empty(t, out, name)
+		err := readMDNSNames(t.Context(), database, []uuid.UUID{uuid.New()}, evidenceWindow{},
+			func(uuid.UUID, string, time.Time) { t.Error("no name was read", name) })
+		assert.Error(t, err, name)
 	}
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

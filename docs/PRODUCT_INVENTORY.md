@@ -474,8 +474,9 @@ count for a floating address, a vacated address or a virtual machine. Its time i
 the last answer of the host in the current period of its address. The answer that
 begins a period doesn't count, so the hint of a new host appears with its next one.
 
-Host names suggest no hardware yet, because nothing tells in which period they were
-collected (#2156). Names in a certificate that DNS confirmed do.
+The name that a host gives over mDNS suggests hardware like its other replies, and so
+do names in a certificate that DNS confirmed. No other host name does: nothing tells
+in which period the stored hostname was collected.
 
 A private rule only suggests. Its match never renews the evidence of a catalog
 product, while a public hint does. The brand behind a certificate's company is a

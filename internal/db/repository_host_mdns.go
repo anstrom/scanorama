@@ -28,20 +28,18 @@ type MDNSInfo struct {
 const mdnsNameSource = "mdns.name"
 
 // currentMDNSName is a lateral join for a query of hosts with the arguments of
-// evidenceAt.eligible. mdns.name is the latest name the host gave at its address, and
-// NULL when it is not eligible. hosts.mdns_name is only for display.
+// evidenceAt.eligible. mdns.name is the latest name the host gave at its address, read
+// at mdns.observed_at. Both are NULL when it is not eligible. hosts.mdns_name is only for
+// display.
 var currentMDNSName = `LEFT JOIN LATERAL (
-		SELECT latest.name FROM (
+		SELECT latest.name, latest.observed_at FROM (
 			SELECT o.evidence->0->>'Value' AS name, o.address, o.observed_mac, o.observed_at, o.period
 			FROM identity_observations o
 			WHERE o.host_id = hosts.id AND o.address = hosts.ip_address AND o.state = 'collected'
 			  AND o.source = '` + mdnsNameSource + `' AND o.observed_at <= $3
 			ORDER BY o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC LIMIT 1
 		) latest
-		WHERE ` + evidenceAt{
-	address: "latest.address", mac: "latest.observed_mac", observed: "latest.observed_at",
-	period: "latest.period", transport: "''", port: "0",
-}.eligible() + `
+		WHERE ` + latestObservation("''", "0").eligible() + `
 	) mdns ON true`
 
 // laterMDNSReply holds in UpdateMDNSInfo when a reply of the source that was read

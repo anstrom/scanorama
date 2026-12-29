@@ -34,6 +34,15 @@ func originAt(column, transport, port string) evidenceAt {
 	}
 }
 
+// latestObservation is the evidence of the row latest of identity_observations.
+func latestObservation(transport, port string) evidenceAt {
+	return evidenceAt{
+		address: "latest.address", mac: "latest.observed_mac",
+		observed: "latest.observed_at", period: "latest.period",
+		transport: transport, port: port,
+	}
+}
+
 // eligible is the one rule for what may identify a host, for replies, banners,
 // titles, headers and certificates alike. It holds for a value of the row in
 // hosts that

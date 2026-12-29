@@ -33,8 +33,8 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 	queries := make([]func(sqlmock.Sqlmock) *sqlmock.ExpectedQuery, 0, 16)
 	queries = append(queries,
 		query(`FROM identity_schedules`, sqlmock.NewRows([]string{"snapshot"})),
-		query(`LEFT JOIN address_periods held`, rows(11, func(id uuid.UUID) []driver.Value {
-			return []driver.Value{id, "192.0.2.1", 1, false, false, "", "", "", "", false, nil}
+		query(`LEFT JOIN address_periods held`, rows(10, func(id uuid.UUID) []driver.Value {
+			return []driver.Value{id, "192.0.2.1", 1, false, false, "", "", "", false, nil}
 		})),
 		query(`FROM identity_decisions d`, rows(19, func(id uuid.UUID) []driver.Value {
 			return []driver.Value{id, uuid.NewString(), "select", "hardware", "", "", 0, "", "apple-iphone", "", "",
@@ -45,6 +45,7 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 	for range 2 { // before the window and in it
 		queries = append(queries,
 			query(`DISTINCT ON`, rows(10, nil)),
+			query(`mdns.name`, rows(3, nil)),
 			query(`host_snmp_data`, rows(17, func(id uuid.UUID) []driver.Value {
 				return []driver.Value{id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", 0}
 			})),

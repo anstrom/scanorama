@@ -95,10 +95,7 @@ SELECT latest.* FROM (
 	FROM identity_observations o
 	WHERE o.host_id=ANY($1::uuid[]) AND o.state='collected' AND o.observed_at > $2 AND o.observed_at <= $3
 ) latest JOIN hosts ON hosts.id=latest.host_id
-WHERE latest.freshness=1 AND ` + evidenceAt{
-	address: "latest.address", mac: "latest.observed_mac", observed: "latest.observed_at",
-	period: "latest.period", transport: "latest.transport", port: "latest.port",
-}.eligible()
+WHERE latest.freshness=1 AND ` + latestObservation("latest.transport", "latest.port").eligible()
 
 // CurrentPluginObservations reads a consistent batch for lists and details.
 // Neither this read nor offline recognition can renew an observation.
