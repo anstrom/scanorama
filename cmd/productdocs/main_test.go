@@ -1,42 +1,34 @@
 package main
 
 import (
-	"fmt"
-	"strings"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/anstrom/scanorama/internal/products"
 )
 
-// A public draft changes only a definition and its fixtures. Check the generated
-// content against this build, independently of the last published reference.
-func TestReferenceMatchesEmbeddedCatalog(t *testing.T) {
-	catalog, err := products.LoadEmbedded()
-	require.NoError(t, err)
-	summary := catalog.Summary()
+func TestReferenceIsCurrent(t *testing.T) {
 	doc, err := reference()
 	require.NoError(t, err)
-	again, err := reference()
+	committed, err := os.ReadFile("../../docs/PRODUCTS.md")
 	require.NoError(t, err)
-	require.Equal(t, doc, again)
-	require.Contains(t, doc, fmt.Sprintf("%d entries · Schema %d · Catalog %#q",
-		len(summary.Products), summary.SchemaVersion, summary.CatalogVersion))
+	require.True(t, doc == string(committed), "docs/PRODUCTS.md is stale, run make product-docs")
+}
 
-	rules, hints, found := strings.Cut(doc, "## Device type hints only")
-	require.True(t, found)
-	for i := range summary.Products {
-		p := &summary.Products[i]
-		section := hints
-		fields := []string{cell(p.Name), p.ID, string(p.Kind), cell(p.Manufacturer),
-			cell(strings.Join(p.Aliases, ", "))}
-		if len(p.Signals) > 0 {
-			section = rules
-			fields = append(fields, cell(strings.Join(p.Signals, ", ")), cell(strings.Join(p.Capabilities, ", ")))
-		}
-		row := "| " + strings.Join(fields, " | ") + " |\n"
-		require.Contains(t, section, row, p.ID)
-		require.Equal(t, 1, strings.Count(doc, row), p.ID)
-	}
+func TestReferenceShowsScopedCatalogAndSupport(t *testing.T) {
+	doc, err := reference()
+	require.NoError(t, err)
+	require.Contains(t, doc, "not that the product is supported")
+	require.Contains(t, doc, "[local rules](LOCAL_RULES.md)")
+	require.Contains(t, doc, "## Hardware\n\n| Name | ID | Vendor | Aliases | Model | End of support |")
+	require.Contains(t, doc, "| iPhone 6 | apple-iphone-6 | Apple | Apple iPhone 6 | 6 | 2023-01-23 |")
+	require.Contains(t, doc, "## Operating systems\n\n| Name | ID | Vendor | Aliases |")
+	require.Contains(t, doc, "| synology-dsm |")
+	require.Contains(t, doc, "## Software\n\n| Name | ID | Vendor | Aliases |")
+	require.Contains(t, doc, "| gitlab |")
+	require.Contains(t, doc, "| 17.8 | 2025-04-17 |")
+}
+
+func TestCellEscapesMarkdown(t *testing.T) {
+	require.Equal(t, "a&#124;b &#91;c&#93; &lt;d&gt;", cell("a|b\n[c] <d>"))
 }

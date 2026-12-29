@@ -409,8 +409,8 @@ oui: ## Refresh the embedded OUI snapshot: make oui IEEE_DATA_DIR=<dir> IEEE_DAT
 # ─── Docs ────────────────────────────────────────────────────────────────────
 
 .PHONY: product-docs
-product-docs: ## Refresh the embedded catalog reference after accepting contributions
-	@go run ./cmd/productdocs
+product-docs: ## Refresh the scoped catalog reference
+	@$(GO) run ./cmd/productdocs
 
 .PHONY: docs
 docs: frontend-deps ## Generate Swagger/OpenAPI docs and regenerate frontend types
