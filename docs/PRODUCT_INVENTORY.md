@@ -337,6 +337,14 @@ such as a router. **Hardware form** in the details says whether the host is
 physical or virtual. **Vendor** identifies the network adapter. The type
 filters and coverage counts still measure the role.
 
+A guest with no more specific role appears as **Virtual machine**
+(`virtual_machine` in the API, MCP and exports). It counts as identified.
+A guest running a file server can still appear as **NAS** with virtual
+hardware. [Adapter assignments](../internal/productrules/README.md#hardware)
+can identify a guest even when it offers no services. Startup and hourly
+refreshes apply the current rules to saved hosts and keep manual and
+confirmed types.
+
 The device name appears above its status and source. **Reported by device**
 means the device gave a model that no reviewed rule identified. Without a
 model or suggestion, **Device** shows the adapter maker and type when known.

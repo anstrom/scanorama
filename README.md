@@ -52,8 +52,8 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
   certificate inspection with expiry warnings, DNS, mDNS, and SNMP interface data
 - **[UniFi device identification](docs/PRODUCT_INVENTORY.md#unifi-access-points)** uses a
   scoped unicast reply to recognize access points and suggest the U6-LR model
-- **Automatic classification** — rule-based device-type classifier (hypervisor, switch, router,
-  NAS, server, camera, printer, IoT, etc.) with confidence scores and manual overrides
+- **Automatic classification** — rule-based device-type classifier (hypervisor, virtual machine,
+  switch, router, NAS, server, camera, printer, IoT, etc.) with confidence scores and manual overrides
 - **Product recognition** — see which stored observations identify a product or a shared
   platform. For example, a Linkplay match alone leaves the exact model unresolved. Scanorama
   needs model-specific evidence to identify a WiiM Pro. Product matches leave
