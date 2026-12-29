@@ -86,10 +86,6 @@ jobs:
               - 'internal/evidencerules/rules/**'
               - 'internal/evidencerules/shared/**'
               - 'internal/evidencerules/fixtures/contributions/**'
-              - 'internal/products/products/**'
-              - 'internal/products/platforms/**'
-              - 'internal/products/generic/**'
-              - 'internal/products/testdata/contributions/**'
             frontend:
               - 'frontend/**'
               # Contract fixtures shared by the API, web and CLI tests.
