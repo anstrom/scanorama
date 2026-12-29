@@ -4,7 +4,7 @@ import { markSignedIn } from "../../lib/auth";
 import { deferred, renderHookWithQuery } from "../../test/utils";
 import { list, details } from "../../test/fixtures/catalog.json";
 import { api } from "../client";
-import { useCatalog, useCatalogProduct } from "./use-catalog";
+import { useCatalog, useCatalogProduct, useProductCounts } from "./use-catalog";
 
 vi.mock("../client", () => ({ api: { GET: vi.fn() } }));
 const get = vi.mocked(api.GET);
@@ -58,4 +58,18 @@ it.each([200, 304])("ignores a late %i from the previous session", async (status
   pending.resolve(await (status === 304 ? fail(304) : ok(list)));
   await request;
   expect(queryClient.getQueryData(["catalog"])).toEqual(next);
+});
+
+it("loads inventory counts independently of the product list validator", async () => {
+  get.mockReturnValueOnce(ok({ gitlab: 3 }));
+  const { result } = renderHookWithQuery(useProductCounts);
+  expect(result.current.isLoading).toBe(true);
+  await waitFor(() => expect(result.current.data).toEqual({ gitlab: 3 }));
+  expect(get).toHaveBeenCalledWith("/catalog/product-counts", { cache: "no-store", signal: expect.anything() });
+});
+
+it("reports a failed count request", async () => {
+  get.mockReturnValueOnce(fail(503));
+  const { result } = renderHookWithQuery(useProductCounts);
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 503 }));
 });

@@ -42,3 +42,19 @@ export function useCatalogProduct(id: string) {
     },
   });
 }
+
+// Inventory changes independently of the catalog ETag. Keep counts in the
+// same invalidation group so a local rule edit refreshes both.
+export function useProductCounts() {
+  return useQuery({
+    queryKey: ["catalog", "inventory", "counts"],
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const generation = authGeneration();
+      const { data, error, response } = await api.GET("/catalog/product-counts", { cache: "no-store", signal });
+      if (generation !== authGeneration()) throw new ApiError(401, { message: "Session changed." });
+      if (!data) throw new ApiError(response.status, error);
+      return data;
+    },
+  });
+}

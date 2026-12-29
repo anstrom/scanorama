@@ -1,0 +1,114 @@
+import { type ReactNode } from "react";
+import type { components } from "../../api/types";
+import { deviceTypeLabel, isDeviceType } from "../../lib/device-types";
+
+type Path = components["schemas"]["identity.RecognitionPath"];
+type Condition = Path["conditions"][number];
+
+const fields: Record<string, string> = {
+  network_name: "Network name", certificate_name: "Certificate name", cert_issuer: "Certificate issuer",
+  device_type: "Device type", adapter_vendor: "Network adapter maker", mac: "MAC address",
+  mdns_service: "Advertised service", http_title: "Web page title", http_server: "Web server",
+  service_banner: "Service banner", tls_product: "Certificate product", hostname: "Network name",
+  os_text: "OS description", snmp_text: "SNMP description", snmp_oid: "SNMP object ID",
+  description: "SNMP description", model: "Model", type: "Service type", product: "Product in the banner",
+  board: "Board", chipset: "Chipset", platform: "Platform",
+};
+
+const reports: Record<string, string> = {
+  os: "OS name", hardware: "Hardware name", software: "Software name", service: "Service name",
+  "imported-application": "Imported application", "imported-server": "Imported server",
+};
+
+const groups: Record<string, string> = {
+  name: "Network names", brand: "Network names", model: "Model names",
+  cert_issuer: "Certificates", corporation: "Certificates", adapter_vendor: "Network adapters",
+  reported_model: "Device reports", os_name: "Operating system", fingerprint: "OS fingerprint",
+  snmp: "SNMP", banner: "Service banners", report: "Reported names", evidence: "Network clues",
+};
+
+function group(path: Path) {
+  if (path.conditions[0]?.field === "certificate_name") return "Certificates";
+  switch (path.signal) {
+    case "mdns.service": return "mDNS services";
+    case "mdns.device": return "mDNS device reports";
+    case "ubiquiti.discovery": return "Ubiquiti discovery";
+    case "software": return path.scope === "host" ? "Host software" : "Software on a port";
+    case "os": return "Operating system";
+  }
+  return groups[path.source] ?? (path.signal ?? path.source).replaceAll(/[._]/g, " ");
+}
+
+const verbs: Record<string, string> = {
+  exact: "is", contains: "contains", prefix: "starts with", regex: "matches",
+  normalized: "matches the model", similar: "matches or resembles", brand: "matches",
+};
+
+function describe(path: Path, { field, operator, values }: Condition, first: boolean): ReactNode {
+  if (operator === "suffix_capture") return "the name includes the end of the MAC address";
+  const label = field === "name" ? reports[path.signal ?? ""] ?? "OS name"
+    : fields[field] ?? field.replaceAll("_", " ");
+  const name = first || /^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+  const value = values.map((v) => field === "device_type" && isDeviceType(v) ? deviceTypeLabel(v) : v).join(" or ");
+  if ((field === "mdns_service" || field === "type") && operator === "exact") return `${first ? "Announces" : "announces"} ${value}`;
+  if (operator === "regex") return <>{name} matches <code className="text-xs">{value}</code></>;
+  if (field === "model" && operator === "normalized") return `Reports model ${value}`;
+  return `${name} ${verbs[operator] ?? operator} ${value}`;
+}
+
+const visibleItems = 4;
+
+export function ShortList({ values }: { values: string[] }) {
+  return <>
+    {values.slice(0, visibleItems).join(", ")}
+    {values.length > visibleItems && (
+      <details>
+        <summary className="cursor-pointer text-accent">{values.length - visibleItems} more</summary>
+        {values.slice(visibleItems).join(", ")}
+      </details>
+    )}
+  </>;
+}
+
+function Matches({ paths }: { paths: Path[] }) {
+  return <ul className="space-y-1">
+    {paths.map((path, i) => (
+      <li key={i}>
+        {path.conditions.map((condition, j) => (
+          <span key={j}>{j > 0 && " and "}{describe(path, condition, j === 0)}</span>
+        ))}
+        {path.suggestion_only && <span className="ml-2 text-xs text-text-muted">suggestion only</span>}
+      </li>
+    ))}
+  </ul>;
+}
+
+export function Recognition({ paths, local }: { paths: Path[]; local: boolean }) {
+  const byGroup = new Map<string, Path[]>();
+  for (const path of paths.toSorted((a, b) => Number(a.suggestion_only) - Number(b.suggestion_only))) {
+    const key = group(path);
+    const matches = byGroup.get(key) ?? [];
+    matches.push(path);
+    byGroup.set(key, matches);
+  }
+  return (
+    <section className="space-y-3">
+      <h3 className="font-medium">How it is recognized</h3>
+      {local ? <p>See Local rules for the patterns that suggest this product.</p> : !paths.length && (
+        <p>Scanorama cannot recognize this by itself. You can choose it on a host's page.</p>
+      )}
+      {Array.from(byGroup, ([label, matches]) => (
+        <div key={label}>
+          <h4 className="mb-1 text-xs font-medium text-text-secondary">{label}</h4>
+          <Matches paths={matches.slice(0, visibleItems)} />
+          {matches.length > visibleItems && (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-accent">Show {matches.length - visibleItems} more</summary>
+              <Matches paths={matches.slice(visibleItems)} />
+            </details>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
