@@ -56,14 +56,22 @@ func databaseDump(t *testing.T, db *DB, schemaOnly bool) string {
 	var name string
 	require.NoError(t, db.GetContext(t.Context(), &name, "SELECT current_database()"))
 	cfg := testDBConfig()
-	args := []string{"--host", cfg.Host, "--port", strconv.Itoa(cfg.Port), "--username", cfg.Username,
-		"--dbname", name, "--no-password"}
+	// A host client older than the server cannot dump it. Compose jobs
+	// already have a matching client in the postgres service.
+	program := "pg_dump"
+	args := []string{"--host", cfg.Host, "--port", strconv.Itoa(cfg.Port)}
+	if compose := os.Getenv("TEST_DB_COMPOSE"); compose != "" && !*writeBaseline {
+		program = "docker"
+		args = []string{"compose", "-f", compose, "exec", "-T", "-e", "PGPASSWORD",
+			"postgres", "pg_dump", "--host", "localhost", "--port", "5432"}
+	}
+	args = append(args, "--username", cfg.Username, "--dbname", name, "--no-password")
 	if schemaOnly {
 		args = append(args, "--schema-only", "--no-owner", "--no-privileges", "--no-tablespaces",
 			"--no-security-labels", "--no-publications", "--no-subscriptions",
 			"--exclude-table=public.schema_migrations", "--exclude-table=public.schema_migrations_id_seq")
 	}
-	cmd := exec.CommandContext(t.Context(), "pg_dump", args...)
+	cmd := exec.CommandContext(t.Context(), program, args...)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+cfg.Password, "PGSSLMODE=disable", "LC_ALL=C")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
