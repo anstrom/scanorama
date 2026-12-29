@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -72,13 +73,22 @@ func newReloadDaemon(t *testing.T, body string) (d *Daemon, logged *logBuffer, p
 }
 
 // freePort returns a loopback port nothing listens on, so a rebuilt server can
-// bind the address the stopped one released.
+// bind the address the stopped one released. It stays below the ephemeral range
+// of Linux and macOS: the system may give a port from that range to a parallel
+// test process before the daemon binds it.
 func freePort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port
+	const first, count, attempts = 20000, 10000, 100
+	for range attempts {
+		port := first + rand.IntN(count)
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			require.NoError(t, ln.Close())
+			return port
+		}
+	}
+	require.FailNow(t, "no free loopback port")
+	return 0
 }
 
 const reloadDatabase = `
