@@ -63,11 +63,13 @@ func TestImporters(t *testing.T) {
 	plain := importing(`"` + retired + `"`)
 	root := t.TempDir()
 	for name, content := range map[string]string{
-		"internal/frontend/a.go": plain,
-		"tagged.go":              "//go:build !integration\n\n" + plain,
-		"aliased.go":             importing(`old "` + retired + `"`),
-		"blank.go":               importing(`_ "` + retired + `"`),
-		"subpackage.go":          importing(`"` + retired + `/generic"`),
+		"internal/frontend/a.go":                 plain,
+		"tagged.go":                              "//go:build !integration\n\n" + plain,
+		"aliased.go":                             importing(`old "` + retired + `"`),
+		"blank.go":                               importing(`_ "` + retired + `"`),
+		"subpackage.go":                          importing(`"` + retired + `/generic"`),
+		"cmd/productdocs/main_test.go":           plain,
+		"cmd/validate-contribution/main_test.go": plain,
 		// None of the following count.
 		"sibling.go":               importing(`"` + retired + `x"`),
 		"a_test.go":                plain,
@@ -91,13 +93,12 @@ func TestImporters(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{
 		"internal/frontend/a.go", "tagged.go", "aliased.go", "blank.go", "subpackage.go",
+		"cmd/productdocs/main_test.go", "cmd/validate-contribution/main_test.go",
 	}, found)
 }
 
-// importers returns the paths, relative to root, of the non-test Go files that
-// import the retired package or one below it. It parses every file itself, so
-// neither build tags nor lint exclusions hide one. The retired package's own
-// files are exempt.
+// importers finds imports of the retired package, including in the offline
+// tools' tests. It parses files directly to include every build tag.
 func importers(root string) ([]string, error) {
 	var found []string
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -115,7 +116,9 @@ func importers(root string) ([]string, error) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(relative, ".go") || strings.HasSuffix(relative, "_test.go") {
+		if !strings.HasSuffix(relative, ".go") || strings.HasSuffix(relative, "_test.go") &&
+			!strings.HasPrefix(relative, "cmd/productdocs/") &&
+			!strings.HasPrefix(relative, "cmd/validate-contribution/") {
 			return nil
 		}
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
