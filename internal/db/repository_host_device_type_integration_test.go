@@ -44,10 +44,6 @@ func TestHostRepository_DeviceType_RoundTrip(t *testing.T) {
 	stored, err := repo.GetByIP(ctx, ip)
 	require.NoError(t, err)
 
-	unclassified, err := repo.ListUnclassifiedHostIDs(ctx, 1000)
-	require.NoError(t, err)
-	assert.Contains(t, unclassified, stored.ID, "a new host is unclassified")
-
 	// Inference.
 	require.NoError(t, repo.RefreshDeviceType(ctx, stored.ID))
 	got, err := repo.GetHost(ctx, stored.ID)

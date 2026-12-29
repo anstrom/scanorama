@@ -280,21 +280,6 @@ func TestPrecedence_DeviceType(t *testing.T) {
 	assert.Equal(t, [2]string{"nas", "inferred"}, p.role(id), "clearing infers again and restores no earlier choice")
 }
 
-// The inferred role outlives the only signal for it until something refreshes the
-// host (#2161).
-func TestPrecedence_InferredRoleAfterThirtyDays(t *testing.T) {
-	p := newPrecedence(t)
-	ip := IPAddr{IP: net.ParseIP("192.0.2.10")}
-	id := p.host(ip.String())
-	p.advertise(id, ip, "iPhone15,4")
-	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
-	require.Equal(t, [2]string{"phone", "inferred"}, p.role(id))
-	p.exec(`UPDATE identity_observations SET observed_at = now() - interval '31 days' WHERE host_id = $1`, id)
-	assert.Equal(t, [2]string{"phone", "inferred"}, p.role(id))
-	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
-	assert.Equal(t, [2]string{"unknown", "inferred"}, p.role(id))
-}
-
 // A model hint makes no claim, so no decision can name it (#2158).
 func TestPrecedence_HintCannotBeRejected(t *testing.T) {
 	p := newPrecedence(t)

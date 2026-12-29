@@ -4,9 +4,11 @@ package discovery
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -1267,6 +1269,14 @@ func TestClassifyDiscoveredHosts_HostNotFound(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// containsArg matches a text argument that contains it.
+type containsArg string
+
+func (a containsArg) Match(v driver.Value) bool {
+	s, ok := v.(string)
+	return ok && strings.Contains(s, string(a))
+}
+
 func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 	engine, mock := newEngine(t)
 	id := uuid.New()
@@ -1274,19 +1284,21 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 	mock.ExpectQuery(`SELECT id, ip_address, .* FROM hosts WHERE ip_address = \$1 AND NOT ip_vacated`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM hosts\s+WHERE id = ANY.* FOR NO KEY UPDATE`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "source"}).AddRow(id, ""))
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
-			"os_source", "device_type", "device_type_source", "hostname", "mdns_name", "custom_name",
-			"sys_descr", "sys_object_id", "sys_name", "period",
-		}).AddRow(id, "Synology Incorporated", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", 0))
+			"os_source", "device_type", "device_type_source", "device_type_confidence", "device_type_evidence",
+			"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name", "period",
+		}).AddRow(id, "Synology Incorporated", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`SELECT host_id,host`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
-	mock.ExpectRollback()
 	mock.ExpectExec(`UPDATE hosts`).
-		WithArgs(id, "nas", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(containsArg(`"type":"nas"`)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	engine.classifyDiscoveredHosts(context.Background(), []Result{
 		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},

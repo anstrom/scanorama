@@ -30,10 +30,10 @@ const maxBannerChars = 512
 // maxTitleChars bounds each HTTP page title fed to the classifier.
 const maxTitleChars = 200
 
-// deviceTypeHostQuery loads the scalar signals of each host. The current
-// device_type_source comes back too so callers can skip manual hosts. SNMP data, the
-// mDNS name and a detected OS count only while they are eligible, and a hostname that
-// was taken from one of them does not count by itself.
+// deviceTypeHostQuery loads each host's scalar signals and saved classification.
+// SNMP data, the mDNS name and a detected OS count only while eligible. Only a
+// typed hostname counts on its own. A cached DNS answer can predate the current
+// address period even if host_dns_records.resolved_at is recent (#2159).
 var deviceTypeHostQuery = `
 	SELECT
 		hosts.id,
@@ -46,7 +46,9 @@ var deviceTypeHostQuery = `
 		COALESCE(hosts.os_source, ''),
 		COALESCE(hosts.device_type, ''),
 		COALESCE(hosts.device_type_source, ''),
-		CASE WHEN hosts.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(hosts.hostname, '') END,
+		hosts.device_type_confidence,
+		hosts.device_type_evidence,
+		CASE WHEN hosts.hostname_source = 'manual' THEN COALESCE(hosts.hostname, '') ELSE '' END,
 		COALESCE(mdns.name, ''),
 		COALESCE(hosts.custom_name, ''),
 		COALESCE(sd.sys_descr, ''),
@@ -192,7 +194,7 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 		sig := &HostSignals{}
 		if err := rows.Scan(
 			&id, &sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
-			&osSource, &sig.Type, &sig.Source,
+			&osSource, &sig.Type, &sig.Source, &sig.confidence, &sig.evidence,
 			&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
 			&sig.Period,
 		); err != nil {
@@ -276,9 +278,8 @@ func closeRows(rows *sql.Rows) {
 }
 
 // RefreshDeviceType re-runs the device type classifier for a host and stores
-// the result as an inferred type. A manual or confirmed type is never overwritten: the
-// check happens both before classifying and in the UPDATE itself, so a user
-// override saved while classification runs still wins.
+// the result as an inferred type, if it differs. A manual or confirmed type is never
+// overwritten, also when a user saves it while classification runs.
 func (r *HostRepository) RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error {
 	_, err := r.refreshDeviceType(ctx, hostID)
 	return err
@@ -299,45 +300,18 @@ func (r *HostRepository) ReclassifyDeviceType(ctx context.Context, hostID uuid.U
 	return nil
 }
 
-// refreshDeviceType classifies a host and stores the inferred type. It
-// reports false, without an error, when the host has a manual or
-// confirmed type.
-//
-// Two refreshes of one host can run at once (a scan finishing while a user
-// reclassifies). Neither locks the row: the last UPDATE wins. Both classify
-// the signals stored at the time, so the result is at most one refresh
-// stale, and the next scan or reclassification corrects it.
+// refreshDeviceType classifies a host and stores the inferred type (see
+// refreshDeviceTypes). It reports false, without an error, when the host has a
+// manual or confirmed type.
 func (r *HostRepository) refreshDeviceType(ctx context.Context, hostID uuid.UUID) (bool, error) {
-	sig, source, err := r.LoadDeviceTypeSignals(ctx, hostID)
+	done, err := r.refreshDeviceTypes(ctx, []uuid.UUID{hostID}, time.Now, lockForDeviceTypeSQL)
 	if err != nil {
 		return false, err
 	}
-	if !devicetype.ShouldApply(source) {
-		return false, nil
+	if len(done.found) == 0 {
+		return false, errors.ErrNotFoundWithID("host", hostID.String())
 	}
-	res := devicetype.Classify(sig)
-	evidence, err := json.Marshal(res.Evidence)
-	if err != nil {
-		return false, fmt.Errorf("marshal device type evidence: %w", err)
-	}
-	updated, err := r.db.ExecContext(ctx, `
-		UPDATE hosts
-		SET device_type = $2,
-		    device_type_source = 'inferred',
-		    device_type_confidence = $3,
-		    device_type_evidence = $4
-		WHERE id = $1
-		  AND (device_type_source IN ('manual', 'confirmed')) IS NOT TRUE`,
-		hostID, string(res.Type), res.Confidence, JSONB(evidence))
-	if err != nil {
-		return false, sanitizeDBError("update inferred device type", err)
-	}
-	n, err := updated.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("update inferred device type: rows affected: %w", err)
-	}
-	// Zero rows: a manual type was saved while the host was classified.
-	return n > 0, nil
+	return done.inferred > 0, nil
 }
 
 // Device type override statements, shared by the single-host and bulk
@@ -368,7 +342,7 @@ const (
 // its only evidence entry (source manual_reason). Clearing hands the host
 // back to the classifier, which re-infers a type straight away; if that
 // fails the clear still stands (the host reads as unknown until the next
-// scan or backfill), so the error is logged rather than returned. Returns
+// refresh), so the error is logged rather than returned. Returns
 // the updated host.
 func (r *HostRepository) SetManualDeviceType(
 	ctx context.Context, hostID uuid.UUID, t *devicetype.Type, reason string,
@@ -420,7 +394,7 @@ func (r *HostRepository) ConfirmDeviceType(
 // BulkSetDeviceType sets a manual device type on every listed host, or
 // clears their overrides when t is nil and reclassifies each of them.
 // A failed reclassification leaves that host unclassified (it reads as
-// unknown until the next scan or backfill) and is logged, not returned.
+// unknown until the next refresh) and is logged, not returned.
 // A non-empty reason is kept with a manual type, as in SetManualDeviceType.
 // Returns how many of the hosts exist.
 func (r *HostRepository) BulkSetDeviceType(

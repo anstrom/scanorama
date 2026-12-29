@@ -236,6 +236,10 @@ type HostSignals struct {
 	Replies   []probe.Observation
 	Type      devicetype.Type // the current device_type, "" when unset
 	Source    string          // the current device_type_source, "" when unset
+
+	// What is stored with Type.
+	confidence sql.NullInt64
+	evidence   JSONB
 }
 
 // Listener is a port that is open now and was found so in the window.
