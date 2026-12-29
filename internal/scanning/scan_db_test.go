@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -1038,9 +1039,22 @@ func TestStoreScanResults_HookWaitsForScanEnd(t *testing.T) {
 	}
 	setStatus(db.ScanJobStatusRunning)
 
+	followUp, err := storeResults(ctx, database, &ScanConfig{
+		Targets: []string{ip}, Ports: "22", ScanType: "connect", ScanID: &scanID,
+	}, &ScanResult{
+		StartTime: time.Now(), Stats: HostStats{Up: 1, Total: 1}, Hosts: []Host{{Address: ip, Status: "up"}},
+	}, &scanID)
+	require.NoError(t, err)
+	var hostID uuid.UUID
+	require.NoError(t, database.QueryRowContext(ctx, `SELECT id FROM hosts WHERE ip_address = $1`, ip).Scan(&hostID))
+
 	statuses := make(chan string, 1)
 	jobs := db.NewScanJobRepository(database)
-	SetPostScanHook(func(*db.DB, []uuid.UUID) {
+	// The hook is shared: a follow-up left over from another test can call it too.
+	SetPostScanHook(func(_ *db.DB, hosts []uuid.UUID) {
+		if !slices.Contains(hosts, hostID) {
+			return
+		}
 		if job, err := jobs.GetByID(context.Background(), scanID); err == nil {
 			select {
 			case statuses <- job.Status:
@@ -1050,12 +1064,6 @@ func TestStoreScanResults_HookWaitsForScanEnd(t *testing.T) {
 	})
 	t.Cleanup(func() { SetPostScanHook(nil) })
 
-	followUp, err := storeResults(ctx, database, &ScanConfig{
-		Targets: []string{ip}, Ports: "22", ScanType: "connect", ScanID: &scanID,
-	}, &ScanResult{
-		StartTime: time.Now(), Stats: HostStats{Up: 1, Total: 1}, Hosts: []Host{{Address: ip, Status: "up"}},
-	}, &scanID)
-	require.NoError(t, err)
 	time.AfterFunc(2*scanEndInterval, func() { setStatus(db.ScanJobStatusCompleted) })
 	followUp()
 	assert.Equal(t, db.ScanJobStatusCompleted, <-statuses)
