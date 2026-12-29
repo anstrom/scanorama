@@ -119,6 +119,30 @@ func TestStartMaintenance_RefreshesDeviceTypes(t *testing.T) {
 	s.stopMaintenance(context.Background())
 }
 
+func TestRefreshInventory_RolesBeforeSupport(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = mockDB.Close() })
+	database := &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}
+	s := &Server{
+		config: createTestConfig(), database: database,
+		reclassifier: services.NewDeviceTypeReclassifier(db.NewHostRepository(database), slog.Default()),
+	}
+	for _, fail := range []bool{false, true} {
+		roles := mock.ExpectQuery("SELECT id FROM hosts WHERE .*device_type_source.* ORDER BY id")
+		if fail {
+			roles.WillReturnError(errors.New("role read failed"))
+		} else {
+			roles.WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		}
+		mock.ExpectQuery("SELECT DISTINCT host_id FROM identity_observations").
+			WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+		err := s.refreshInventory(t.Context())
+		require.Equal(t, fail, err != nil, "refresh error: %v", err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
+}
+
 // TestStartMaintenance_ReadsRetentionLimits checks that the scan history
 // cleanup runs at the start and deletes nothing with the default limits.
 func TestStartMaintenance_ReadsRetentionLimits(t *testing.T) {
