@@ -14,7 +14,7 @@ export function ProductsCell({ host, software = false }: {
   const remaining = items.length - 1;
   return (
     <Td className="text-text-secondary">
-      <div className="min-w-28 max-w-52 space-y-1 wrap-anywhere">
+      <div className="min-w-44 max-w-64 space-y-1 wrap-anywhere">
         {!items.length && <span className="text-text-muted">Unidentified</span>}
         {(expanded ? items : items.slice(0, 1)).map((answer, i) => (
           <div key={i}>

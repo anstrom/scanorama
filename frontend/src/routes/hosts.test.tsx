@@ -528,6 +528,17 @@ describe("HostsPage", () => {
     expect(cell(2, "Vendor")).toHaveTextContent("Apple");
   });
 
+  it("wraps long OS answers inside their column", () => {
+    const identity = identityCase("one-entry-per-kind-and-subject");
+    identity.os.label = "Example gateway with a long detected name (Linux 4.19)";
+    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{ ...mockHosts[0], identity }] } }));
+    render(<HostsPage />);
+    const os = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[columnIndex("OS")];
+    expect(os).toHaveTextContent(identity.os.label);
+    // jsdom has no layout. Without wrapping, the text covers the next columns.
+    expect(os).not.toHaveClass("whitespace-nowrap");
+  });
+
   it("expands separate virtual hosts without opening details", async () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
       { ...mockHosts[0], identity: identityCase("different-virtual-hosts-are-independent") },
