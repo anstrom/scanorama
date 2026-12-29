@@ -25,8 +25,12 @@ func scanReportsOS(t *testing.T, repo *HostRepository, ip IPAddr, family, name s
 	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "", time.Time{})
 	require.NoError(t, err)
 	acc := 100
+	class := "general purpose"
+	if family == "Embedded" {
+		class = "game console"
+	}
 	details, err := json.Marshal(map[string]any{
-		"name": name, "os_family": family, "family": "Xbox 360", "device_class": "game console",
+		"name": name, "os_family": family, "device_class": class,
 		"open_and_closed_tcp": true, "accuracy": acc,
 	})
 	require.NoError(t, err)
@@ -293,12 +297,12 @@ func TestHostRepository_ManualOS_SurvivesScans(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "tv_media", *got.DeviceType, "the classifier keeps trusting the manual OS")
 
-	// Automatic restores the last detected values straight away.
+	// The latest match names hardware, so there is no OS to restore.
 	got, err = repo.SetManualOS(ctx, stored.ID, nil)
 	require.NoError(t, err)
 	assert.Nil(t, got.OSSource)
-	assert.Equal(t, "Embedded", *got.OSFamily)
-	assert.Equal(t, "Microsoft Xbox One", *got.OSName)
+	assert.Nil(t, got.OSFamily)
+	assert.Nil(t, got.OSName)
 	assert.Nil(t, got.OSVersion)
 	details = nil
 	require.NoError(t, json.Unmarshal(got.OSDetails, &details))
@@ -371,7 +375,9 @@ func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 		h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "", time.Time{})
 		require.NoError(t, err)
 		family, name := "BSD", "FreeBSD 14.1"
-		details, err := json.Marshal(map[string]any{"name": name, "os_family": family, "accuracy": accuracy})
+		details, err := json.Marshal(map[string]any{
+			"name": name, "os_family": family, "accuracy": accuracy, "open_and_closed_tcp": true,
+		})
 		require.NoError(t, err)
 		snapshot, err := repo.ScanSnapshot(ctx)
 		require.NoError(t, err)
@@ -391,7 +397,7 @@ func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got.OSConfidence, "a manual OS has no detection confidence")
 
-	scan(91)
+	scan(100)
 	got, err = repo.GetHost(ctx, stored.ID)
 	require.NoError(t, err)
 	assert.Nil(t, got.OSConfidence, "a scan must not bring the confidence back under a manual OS")
@@ -399,7 +405,7 @@ func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 	got, err = repo.SetManualOS(ctx, stored.ID, nil)
 	require.NoError(t, err)
 	require.NotNil(t, got.OSConfidence)
-	assert.Equal(t, 91, *got.OSConfidence, "automatic restores the last detected confidence")
+	assert.Equal(t, 100, *got.OSConfidence, "automatic restores the last detected confidence")
 }
 
 // TestHostRepository_UpdateHost_ManualOSKeepsConfidenceInDetails: saving an OS
@@ -501,11 +507,10 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 	_, err = repo.SetManualOS(ctx, h.ID, nil)
 	require.NoError(t, err)
 	_, err = repo.ConfirmOS(ctx, h.ID, SeenOS{Family: "Embedded", Name: "Microsoft Xbox One"})
-	require.NoError(t, err)
-	got, err = repo.SetManualOS(ctx, h.ID, nil)
+	require.True(t, errors.IsConflict(err))
+	got, err = repo.GetHost(ctx, h.ID)
 	require.NoError(t, err)
 	assert.Nil(t, got.OSSource)
-	assert.Equal(t, "Microsoft Xbox One", *got.OSName, "automatic restores the last detected OS")
-	require.NotNil(t, got.OSConfidence)
-	assert.Equal(t, 100, *got.OSConfidence)
+	assert.Nil(t, got.OSName)
+	assert.Nil(t, got.OSConfidence)
 }

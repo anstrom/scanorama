@@ -68,11 +68,17 @@ func (c *Catalog) OSTarget(name string) Target {
 // DetectedOS is Resolver.DetectedOS for the bundled products. It does not assess
 // the support of the OS.
 func (c *Catalog) DetectedOS(in *ResolverInput, at time.Time, window time.Duration) OSAnswer {
+	return ProductLookup(c.ProductInfo).DetectedDevice(in, at, window).OS
+}
+
+// DetectedDevice returns the hardware and unpinned OS from one pass.
+// It omits software and support assessments.
+func (find ProductLookup) DetectedDevice(in *ResolverInput, at time.Time, window time.Duration) HostIdentity {
 	r := Resolver{
-		Products: c.ProductInfo, Window: window,
+		Products: find, Window: window,
 		Assess: func(lifecycle.Input) lifecycle.Result { return lifecycle.Result{} },
 	}
-	return r.DetectedOS(in, at)
+	return r.detected(in, at)
 }
 
 // ShowsOS reports whether an answer is the OS that a client displayed. The client can

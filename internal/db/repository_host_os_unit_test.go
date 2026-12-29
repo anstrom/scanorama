@@ -68,7 +68,14 @@ func TestBulkSetOS_SetsManualAndReclassifies(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+func expectOSEvidence(mock sqlmock.Sqlmock) {
+	expectSignalsOf(mock, nil)
+	mock.ExpectQuery("JOIN dns_cache").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery("FROM certificates").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+}
+
 func expectOSReports(mock sqlmock.Sqlmock) {
+	defer expectOSEvidence(mock)
 	queries := []string{`LEFT JOIN address_periods`, `FROM identity_decisions`, `FROM identity_observations`}
 	for _, query := range queries {
 		mock.ExpectQuery(query).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
@@ -255,10 +262,11 @@ func TestConfirmOS_DBError(t *testing.T) {
 				read: sqlmock.NewRows([]string{"host_id", "id", "address", "port", "transport", "virtual_host", "state",
 					"source", "observed_at", "evidence"}).
 					AddRow(id, "o1", "192.0.2.1", 0, "", "", "", "host-os", time.Now().Add(-time.Hour),
-						`[{"signal": "os", "family": "Linux", "name": "", "version": ""}]`),
+						`[{"signal":"os","family":"Linux","accuracy":100,"open_and_closed_tcp":true}]`),
 			}
 			for _, step := range steps {
 				if step == write {
+					expectOSEvidence(mock)
 					stored := mock.ExpectExec(step).WillReturnResult(sqlmock.NewResult(0, 1))
 					if fails == step {
 						stored.WillReturnError(sql.ErrConnDone)

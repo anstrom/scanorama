@@ -63,7 +63,7 @@ func (p *precedence) detectSince(snapshot string, id uuid.UUID, d detection) boo
 	require.NoError(p.t, p.db.QueryRowContext(p.ctx, `SELECT host(ip_address) FROM hosts WHERE id = $1`, id).Scan(&ip))
 	shown, err := p.hosts.UpdateDetectedOS(p.ctx, ip, EvidenceRead{Snapshot: snapshot, ObservedAt: d.At}, &Host{
 		ID: id, OSFamily: &d.Family, OSName: &d.Name, OSVersion: &d.Version, OSDetails: osDetailsJSON(p.t, d),
-		OSDetectedAt: &d.At,
+		OSDetectedAt: &d.At, OSConfidence: new(100),
 	})
 	require.NoError(p.t, err)
 	return shown
@@ -80,8 +80,10 @@ func (f *retentionFixture) detectedOS(id uuid.UUID, name string) {
 
 func osDetailsJSON(t *testing.T, d detection) JSONB {
 	t.Helper()
-	details, err := json.Marshal(map[string]string{
-		"name": d.Name, "os_family": d.Family, "generation": d.Version, "device_class": "general purpose",
+	details, err := json.Marshal(map[string]any{
+		"open_and_closed_tcp": true,
+		"name":                d.Name, "os_family": d.Family, "generation": d.Version,
+		"device_class": "general purpose",
 	})
 	require.NoError(t, err)
 	return details

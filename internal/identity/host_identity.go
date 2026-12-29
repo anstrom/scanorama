@@ -73,6 +73,11 @@ type Answer struct {
 // OSAnswer is the answer about the OS. Stated names the details that the
 // operator gave. The others were observed.
 type OSAnswer struct {
+	// NmapGuess is for the separate evidence field on host details.
+	NmapGuess *ObservedItem `json:"-"`
+	// FingerprintAccepted lets the classifier use the original name and class,
+	// even when the inventory has no label for the release.
+	FingerprintAccepted bool `json:"-"`
 	Answer
 	Family  *string  `json:"family" validate:"required" extensions:"x-nullable"`
 	Version *string  `json:"version" validate:"required" extensions:"x-nullable"`

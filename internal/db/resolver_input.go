@@ -252,6 +252,14 @@ func (hosts resolverHosts) readReports(
 			continue
 		}
 		host.Host.Virtual = host.virtual(found)
+		if !found.Detection.ObservedAt.IsZero() {
+			host.Host.AdapterVendor = found.Adapter.Vendor
+			host.Host.OpenPorts, host.Host.HasClosedTCP = found.OpenPorts, found.HasClosedPort
+			host.Host.DeviceType = ""
+			if devicetype.UserDecided(found.Source) || found.confidence.Int64 >= devicetype.Threshold {
+				host.Host.DeviceType = found.Type
+			}
+		}
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
 		host.addName(found, rules.Devices)
 		host.addHints(found, rules)
@@ -331,7 +339,13 @@ func hardwareAt(at *EvidenceEndpoint, target identity.Target, strength identity.
 // and could otherwise compare the reports of all hosts with each host.
 var observedSQL = `
 	SELECT hosts.id, latest.id, host(latest.address), latest.port, latest.transport, latest.virtual_host,
-	       latest.state, latest.source, latest.observed_at, latest.evidence
+	       latest.state, latest.source, latest.observed_at,
+	       CASE WHEN latest.source = 'host-os' AND latest.observed_at = hosts.os_detected_at
+	            AND latest.evidence->0->>'name' = hosts.os_details->>'name'
+	       THEN jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+	            'method', COALESCE(hosts.os_details->>'method', hosts.os_method),
+	            'vendor', hosts.os_details->>'vendor')) || (latest.evidence->0))
+	       ELSE latest.evidence END
 	FROM hosts CROSS JOIN LATERAL (
 		SELECT DISTINCT ON (o.source, o.transport, o.port, o.virtual_host,
 				jsonb_path_query_array(o.evidence, '$[*].signal'), jsonb_path_query_array(o.evidence, '$[*].name')) o.*

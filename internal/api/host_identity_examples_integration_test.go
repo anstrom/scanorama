@@ -408,7 +408,8 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 	switch {
 	case e.Source == "host-os" || e.Source == "nmap":
 		_, err := db.NewHostRepository(r.database).UpdateDetectedOS(ctx, e.Address, read, &db.Host{
-			ID: id, OSFamily: &e.Family, OSName: &e.Label, OSVersion: &e.Version, OSDetectedAt: &read.ObservedAt})
+			ID: id, OSFamily: &e.Family, OSName: &e.Label, OSVersion: &e.Version, OSDetectedAt: &read.ObservedAt,
+			OSConfidence: new(100), OSDetails: db.JSONB(`{"open_and_closed_tcp":true}`)})
 		require.NoError(r.t, err)
 		r.nameObservation(id, e, detectedOSSource)
 	case e.Source == "port-scan" && !r.imported:

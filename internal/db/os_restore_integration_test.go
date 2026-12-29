@@ -102,12 +102,12 @@ func TestOSPin_RestoresWhatCounts(t *testing.T) {
 	}{
 		"the detection before the pin": {func(*precedence, uuid.UUID) {},
 			shown{[3]string{osfamily.Linux, "Ubuntu Linux", ""}, "22.04"}},
-		"a later one without details": {func(p *precedence, id uuid.UUID) {
+		"a later one with no port evidence": {func(p *precedence, id uuid.UUID) {
 			family, os, version, at := osfamily.Linux, "Debian", "12", hoursAgo(1)
 			_, err := p.hosts.UpdateDetectedOS(p.ctx, ip, p.read(at),
 				&Host{ID: id, OSFamily: &family, OSName: &os, OSVersion: &version, OSDetectedAt: &at})
 			require.NoError(p.t, err)
-		}, shown{[3]string{osfamily.Linux, "Debian", ""}, "12"}},
+		}, none},
 		"a later one of nothing certain": {func(p *precedence, id uuid.UUID) {
 			p.detect(id, detection{"", "", "", hoursAgo(1)})
 		}, none},

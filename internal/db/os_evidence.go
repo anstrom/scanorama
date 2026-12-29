@@ -37,6 +37,7 @@ const insertOSDetectionSQL = withEvidence + `
 		jsonb_build_array(jsonb_build_object('signal', 'os', 'family', COALESCE(btrim($6::text), ''),
 			'name', COALESCE(btrim($7::text), ''), 'version', COALESCE(btrim($8::text), ''))
 			|| jsonb_strip_nulls(jsonb_build_object('accuracy', $9::int, 'device_class', $11::jsonb->'device_class',
+				'method', COALESCE($12::text, $11::jsonb->>'method'), 'vendor', $11::jsonb->'vendor',
 				'open_and_closed_tcp', $11::jsonb->'open_and_closed_tcp')))
 	FROM held RETURNING id, observed_at`
 
@@ -46,7 +47,8 @@ const insertOSDetectionSQL = withEvidence + `
 func insertOSDetection(ctx context.Context, tx *sqlx.Tx, ip string, read EvidenceRead, host *Host,
 ) (id uuid.UUID, at time.Time, err error) {
 	err = tx.QueryRowContext(ctx, insertOSDetectionSQL, evidenceArgs(host.ID, ip, read, time.Now(),
-		host.OSFamily, host.OSName, host.OSVersion, host.OSConfidence, host.OSDetectedAt, host.OSDetails)...).
+		host.OSFamily, host.OSName, host.OSVersion, host.OSConfidence, host.OSDetectedAt,
+		host.OSDetails, host.OSMethod)...).
 		Scan(&id, &at)
 	return id, at, err
 }
@@ -98,7 +100,16 @@ type detectedSystem struct {
 func (r *HostRepository) detectedSystems(ctx context.Context, tx *sqlx.Tx, catalog *identity.Catalog,
 	ids []uuid.UUID,
 ) (map[uuid.UUID]detectedSystem, error) {
-	window := r.db.evidenceWindow(time.Now())
+	return resolveDetections(ctx, tx, catalog, ids, r.db.evidenceWindow(time.Now()))
+}
+
+func resolveDetections(ctx context.Context, tx rowsQueryer, catalog *identity.Catalog,
+	ids []uuid.UUID, window evidenceWindow,
+) (map[uuid.UUID]detectedSystem, error) {
+	devices, err := identity.DefaultDeviceRecognition()
+	if err != nil {
+		return nil, err
+	}
 	hosts, err := readResolverHosts(ctx, tx, ids)
 	if err != nil {
 		return nil, err
@@ -107,7 +118,7 @@ func (r *HostRepository) detectedSystems(ctx context.Context, tx *sqlx.Tx, catal
 	if err != nil {
 		return nil, err
 	}
-	if err := hosts.readObserved(ctx, tx, ids, window, catalog); err != nil {
+	if err := hosts.readReports(ctx, tx, ids, window, ResolverRules{Catalog: catalog, Devices: devices}); err != nil {
 		return nil, err
 	}
 	out := make(map[uuid.UUID]detectedSystem, len(ids))
@@ -115,7 +126,7 @@ func (r *HostRepository) detectedSystems(ctx context.Context, tx *sqlx.Tx, catal
 		h.Decisions = live[id]
 		answer := catalog.DetectedOS(&h.ResolverInput, window.until, window.until.Sub(window.since))
 		var scan string
-		if e := answer.Evidence; e != nil && e.Source == "host-os" {
+		if e := answer.Evidence; e != nil && e.Source == identity.NmapSource && answer.Label != nil {
 			// Of scans at the same time the one with the highest ID counts.
 			for i := range h.Reports {
 				report := &h.Reports[i]

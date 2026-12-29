@@ -89,12 +89,13 @@ func TestIdentityCaptureRepeatedPinnedDetection(t *testing.T) {
 	id, ip := seedScanHost(t, f.db, HostStatusUp, true)
 	_, err := repo.SetManualOS(f.ctx, id, &ManualOS{Family: "Linux", Name: "Ubuntu", Reason: "operator"})
 	require.NoError(t, err)
-	details := JSONB(`{"name":"Debian","generation":"12","os_family":"Linux"}`)
+	details := JSONB(`{"name":"Debian","generation":"12","os_family":"Linux","open_and_closed_tcp":true}`)
 	at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 	for _, seen := range []time.Time{at.Add(-40 * day * time.Hour), at} {
 		name, version := "Debian", "12"
 		stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), f.read(seen), &Host{
-			ID: id, OSName: &name, OSVersion: &version, OSDetectedAt: &seen, OSDetails: details})
+			ID: id, OSName: &name, OSVersion: &version, OSDetectedAt: &seen,
+			OSConfidence: new(100), OSDetails: details})
 		require.NoError(t, err)
 		require.True(t, stored)
 	}
@@ -124,7 +125,8 @@ func TestIdentityCaptureResetManualOS(t *testing.T) {
 				family, version := "Linux", "12"
 				stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), f.read(at), &Host{
 					ID: id, OSName: &initial, OSFamily: &family, OSVersion: &version, OSDetectedAt: &at,
-					OSDetails: JSONB(`{"name":"Debian","generation":"12","os_family":"Linux"}`),
+					OSConfidence: new(100),
+					OSDetails:    JSONB(`{"open_and_closed_tcp":true}`),
 				})
 				require.NoError(t, err)
 				require.True(t, stored)

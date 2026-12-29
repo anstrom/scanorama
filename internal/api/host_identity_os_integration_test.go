@@ -112,7 +112,8 @@ func TestHostIdentityOSDetection(t *testing.T) {
 	family, name, version, at := "Linux", "Ubuntu", "24.04", time.Now()
 	ok, err := db.NewHostRepository(a.database).UpdateDetectedOS(t.Context(), ip,
 		db.EvidenceRead{Snapshot: snapshot, ObservedAt: at},
-		&db.Host{ID: id, OSFamily: &family, OSName: &name, OSVersion: &version, OSDetectedAt: &at})
+		&db.Host{ID: id, OSFamily: &family, OSName: &name, OSVersion: &version, OSDetectedAt: &at,
+			OSConfidence: new(100), OSDetails: db.JSONB(`{"open_and_closed_tcp":true}`)})
 	require.NoError(t, err)
 	require.True(t, ok)
 	detected := check(nil, name, "")
