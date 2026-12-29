@@ -259,9 +259,15 @@ func bundledTextTargets(t *testing.T) []string {
 // Check actual recognition references independently of manual picker membership.
 func bundledHintIDs(t *testing.T) []string {
 	t.Helper()
-	var doc struct{ Devices []deviceRule }
+	var doc struct {
+		Devices []deviceRule
+		Names   []nameHint `yaml:"name_hints"`
+	}
 	require.NoError(t, yaml.Unmarshal(deviceHintYAML, &doc))
 	var ids []string
+	for i := range doc.Names {
+		ids = append(ids, doc.Names[i].Product)
+	}
 	for i := range doc.Devices {
 		d := &doc.Devices[i]
 		ids = append(ids, d.ModelHints...)

@@ -422,7 +422,7 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 		if adapter.ObservedAt.IsZero() || !h.Host.PhysicalCandidate() {
 			adapter = AdapterSighting{}
 		}
-		product, agrees := devices.GatewayName(name.Name, adapter.Vendor, adapter.MAC, e.CertIssuers)
+		product, agrees := devices.ObservedName(name.Name, adapter.Vendor, adapter.MAC, e.CertIssuers)
 		if product != "" {
 			suggest(product, agrees)
 		}

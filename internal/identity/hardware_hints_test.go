@@ -258,7 +258,7 @@ func TestPlejdGatewayLongerSibling(t *testing.T) {
 		}
 		r, err := loadDeviceRecognition(deviceHintYAML, products)
 		require.NoError(t, err)
-		product, confirmed := r.GatewayName("Plejd-Gateway.local", "Plejd AB", "", nil)
+		product, confirmed := r.ObservedName("Plejd-Gateway.local", "Plejd AB", "", nil)
 		assert.Equal(t, "plejd-gateway", product)
 		assert.False(t, confirmed, sibling)
 	}

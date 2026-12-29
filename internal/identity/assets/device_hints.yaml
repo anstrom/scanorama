@@ -15,21 +15,36 @@ corporations:
     issuers: [Sound United]
     device_type: tv_media
     brands: [Denon, Marantz, Bowers & Wilkins, Polk Audio, Definitive Technology, HEOS, Classé, Boston Acoustics]
+# Match a complete first label on an observed mDNS or reverse DNS name.
+name_hints:
+  # https://support.enphase.com/s/article/How-do-I-access-the-Gateway-s-local-interface
+  # Envoy also names a proxy. Numbered copies only suggest.
+  - product: enphase-iq-gateway
+    device_type: energy
+    adapter_vendors: [Enphase, Enphase Energy]
+    name: envoy
+    confirm_family: true
+  - product: enphase-iq-gateway
+    device_type: energy
+    adapter_vendors: [Enphase, Enphase Energy]
+    pattern: '^envoy-(?:[2-9]|[1-9]\d+)$'
+  # Issue #2230 and https://www.plejd.com/en-is/products/gwy-01
+  - product: plejd-gateway
+    name: plejd-gateway
+    adapter_vendors: [Plejd, Plejd AB]
+    suggest_without_vendor: true
+    confirm_family: true
+  # Pulse encodes the last five bytes or the full adapter address.
+  - product: tibber-pulse
+    pattern: '^pulse(?P<mac>[0-9a-f]{10}(?:[0-9a-f]{2})?)$'
+  # Restrict Home Assistant's gateway* to the PIN format from #2230.
+  - product: overkiz-gateway
+    pattern: '^gateway-\d{4}-\d{4}-\d{4}$'
+    mac_prefixes: [f8811a]
+    or_issuer: Overkiz Device Server CA
 # Only complete family identifiers can confirm a family. Open-ended brand
 # patterns only suggest. List uncataloged siblings under ambiguous_models.
 devices:
-  # https://support.enphase.com/s/article/How-do-I-access-the-Gateway-s-local-interface
-  # Both names also require an Enphase adapter. Numbered copies only suggest.
-  - device_id: enphase-iq-gateway
-    brand: Enphase
-    brand_hints:
-      - product: enphase-iq-gateway
-        device_type: energy
-        pattern: 'envoy'
-        confirm_family: true
-      - product: enphase-iq-gateway
-        device_type: energy
-        pattern: 'envoy-(?:[2-9]|[1-9]\d+)'
   - device_id: devialet
     brand: Devialet
     model_hints:
