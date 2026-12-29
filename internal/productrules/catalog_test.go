@@ -40,6 +40,7 @@ func TestRejectInvalidCatalog(t *testing.T) {
 			c.Vendor[0].Add = Weights{IoT: 40}
 			c.Vendor[0].IncludesText = []string{"missing"}
 		},
+		"ambiguous prefix":   func(c *Catalog) { c.Guest.GuestPrefixes[0] = c.Guest.VirtualPrefixes[0] },
 		"bad prefix":         func(c *Catalog) { c.Guest.VirtualPrefixes = []string{"ab:cd"} },
 		"bad composite port": func(c *Catalog) { c.Guest.WebPorts = []string{"65536/tcp"} },
 		"bad pattern":        func(c *Catalog) { c.Hostname[0].Pattern = "[" },

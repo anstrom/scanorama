@@ -256,7 +256,7 @@ func validatePattern(pattern string) error {
 
 func (c Catalog) validateCompositeSignals() error {
 	g := c.Guest
-	if len(c.PhysicalNames) == 0 || len(g.VirtualPrefixes) == 0 ||
+	if len(c.PhysicalNames) == 0 || len(g.VirtualPrefixes) == 0 || len(g.GuestPrefixes) == 0 ||
 		!slices.Contains(g.HostPorts, g.SSH) {
 		return fmt.Errorf("missing composite signals")
 	}
@@ -300,8 +300,9 @@ func (c Catalog) validateComposite() error {
 		}
 	}
 	prefix := regexp.MustCompile("^[0-9a-f]{2}(:[0-9a-f]{2}){2}$")
-	for _, p := range g.VirtualPrefixes {
-		if !prefix.MatchString(p) {
+	prefixes := slices.Concat(g.GuestPrefixes, g.VirtualPrefixes)
+	for i, p := range prefixes {
+		if !prefix.MatchString(p) || slices.Contains(prefixes[:i], p) {
 			return fmt.Errorf("invalid MAC prefix %q", p)
 		}
 	}

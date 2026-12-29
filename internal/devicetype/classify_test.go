@@ -232,6 +232,9 @@ func TestClassify_EachType(t *testing.T) {
 // this guards against adding a type without rules.
 func TestClassify_EveryTypeHasRules(t *testing.T) {
 	reachable := map[Type]bool{}
+	for _, prefix := range rules.Guest.GuestPrefixes {
+		reachable[Classify(Signals{MAC: prefix + ":00:53:01"}).Type] = true
+	}
 	collect := func(w weights) {
 		for k := range w {
 			reachable[k] = true
@@ -408,7 +411,7 @@ func TestValid(t *testing.T) {
 
 func TestAll_ReturnsCopy(t *testing.T) {
 	a := All()
-	require.Len(t, a, 22)
+	require.Len(t, a, 23)
 	assert.Equal(t, Unknown, a[len(a)-1])
 	a[0] = "mutated"
 	assert.Equal(t, Printer, All()[0])
@@ -1244,6 +1247,7 @@ func TestClassify_VMGuests(t *testing.T) {
 	// serves only the apps behind it: no SSH.
 	vip := func(banner, title string, open ...Port) Signals {
 		s := linux(open...)
+		s.VIP = true
 		s.Banners, s.HTTPTitles = []string{banner}, []string{title}
 		return s
 	}
@@ -1289,15 +1293,15 @@ func TestClassify_VMGuests(t *testing.T) {
 			OSName: "Microsoft Windows Server 2022"}), Server},
 		{"mail without ssh", vm(proxmox, tcp(25)), Server},
 		{"mail category without ssh", vm(proxmox, cat(2525, "email")), Server},
-		{"MQTT VIP", linux(tcp(1883)), Unknown},
-		{"Plex VIP", linux(tcp(32400)), Unknown},
+		{"MQTT VIP", vip("", "", tcp(1883)), Unknown},
+		{"Plex VIP", vip("", "", tcp(32400)), Unknown},
 
-		// The virtual NIC alone, or with one weak signal, says too little.
+		// A vendor alone cannot establish a guest allocation.
 		{"bare Proxmox guest", vm(proxmox), Unknown},
 		{"bare VMware guest", vm(vmware), Unknown},
-		{"ssh alone", vm(proxmox, tcp(22)), Unknown},
+		{"ssh alone", vm(proxmox, tcp(22)), VirtualMachine},
 		{"http alone", vm(proxmox, tcp(80)), Unknown},
-		{"Linux family alone", Signals{Vendor: xen, OSFamily: "Linux"}, Unknown},
+		{"Linux family alone", Signals{Vendor: xen, OSFamily: "Linux"}, VirtualMachine},
 
 		// Other types keep winning, and a hint of one blocks the guess.
 		{"Roon server", Signals{Vendor: proxmox, OSFamily: "Linux", OpenPorts: ports(tcp(22), tcp(80)),
@@ -1309,7 +1313,7 @@ func TestClassify_VMGuests(t *testing.T) {
 		{"Home Assistant", Signals{Vendor: proxmox, OSFamily: "Linux", OpenPorts: ports(tcp(22), tcp(8123))},
 			SmartHome},
 		{"Roon banner is a rival hint", Signals{Vendor: proxmox, OpenPorts: ports(tcp(22)),
-			Banners: []string{"RoonServer"}}, Unknown},
+			Banners: []string{"RoonServer"}}, VirtualMachine},
 		{"Windows family", Signals{Vendor: vmware, OSFamily: "Windows", OpenPorts: ports(tcp(80))}, Unknown},
 		{"RDP is a workstation hint", vm(vmware, tcp(3389)), Unknown},
 
@@ -1371,7 +1375,7 @@ func TestClassify_KubernetesNodes(t *testing.T) {
 		{"physical Linux with ssh and node_exporter", linux(ssh, nodeExporter), Unknown},
 		{"Kubernetes ports without an OS guess", Signals{OpenPorts: ports(ssh, kubelet)}, Unknown},
 		{"container port alone", Signals{OpenPorts: ports(etcd)}, Unknown},
-		{"API server address on a VM's virtual NIC", with(linux(apiServer), proxmox), Unknown},
+		{"API server address on a VM's virtual NIC", with(linux(apiServer), proxmox), VirtualMachine},
 		// An accepted cost of the rule: "pc" alone (workstation 35) is below the
 		// threshold, so this desktop goes from unknown to server.
 		{"desktop with a weak name running k3s", with(linux(ssh, apiServer, kubelet), "", "anna-pc"), Server},

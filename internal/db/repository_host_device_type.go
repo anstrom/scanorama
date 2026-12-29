@@ -69,7 +69,9 @@ var deviceTypeHostQuery = `
 		COALESCE(adapter.mac::text, ''), COALESCE(adapter.vendor, ''),
 		os.observed_at IS NOT NULL OR ` + hasOSObservation + `,
 		CASE WHEN os.fingerprint IS NOT NULL THEN
-			jsonb_build_object('at', os.checked_at, 'guess', os.fingerprint) END
+			jsonb_build_object('at', os.checked_at, 'guess', os.fingerprint) END,
+		COALESCE(hosts.mac_address::text, ''), hosts.is_vip, hosts.ip_vacated, COALESCE(hosts.hardware_override, ''),
+		CASE WHEN hosts.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(hosts.hostname, '') END
 	FROM hosts
 	LEFT JOIN host_snmp_data sd ON sd.host_id = hosts.id
 		AND ` + originAt("sd.origin", "'udp'", "161").eligible() + `
@@ -295,6 +297,7 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 			&hostname, &sig.MDNS.Name, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
 			&sig.Period, &sig.Address, &mdnsAt, &snmpAt, &detectedAt, &sig.Detection.Name, &sig.Detection.Family,
 			&adapterSeen, &sig.Adapter.MAC, &sig.Adapter.Vendor, &sig.hasOSReport, &newer,
+			&sig.MAC, &sig.VIP, &sig.Vacated, &sig.HardwareOverride, &sig.HardwareHostname,
 		); err != nil {
 			return nil, fmt.Errorf("scan device type signals: %w", err)
 		}
@@ -303,6 +306,7 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 		} else {
 			sig.Adapter = AdapterSighting{}
 		}
+		sig.MDNSName = sig.MDNS.Name
 		sig.MDNS.ObservedAt, sig.SNMPObservedAt = mdnsAt.Time, snmpAt.Time
 		sig.Detection.ObservedAt, sig.Detection.Class = detectedAt.Time, sig.OSDeviceClass
 		sig.OSPortEvidence = osPortEvidenceFromDetails(portEvidence)

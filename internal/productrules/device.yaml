@@ -1129,8 +1129,9 @@ guest:
   host_ports: [22/tcp, 25/tcp, 88/tcp, 389/tcp, 587/tcp, 636/tcp, 993/tcp, 1433/tcp, 3306/tcp, 5432/tcp, 6379/tcp, 27017/tcp]
   host_categories: [database, email]
   web_banners: [linux, nginx, apache]
-  # Hyper-V, QEMU/KVM and VirtualBox. Their registry names can be generic.
-  virtual_prefixes: ['00:15:5d', '52:54:00', '08:00:27']
+  # See README.md for the allocation and host-interface exceptions.
+  guest_prefixes: ['bc:24:11', '00:16:3e', '08:00:27', '00:0c:29', '00:05:69']
+  virtual_prefixes: ['00:50:56', '00:1c:14', '00:15:5d', '52:54:00', '00:1c:42']
   os_families: [linux]
   os_points: 20
   nic_points: 40

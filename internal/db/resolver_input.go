@@ -431,13 +431,14 @@ func (h *resolverHost) virtual(e *HostEvidence) bool {
 	}
 	signals := h.form
 	signals.MDNSName = e.MDNS.Name
+	signals.Hypervisor = e.Type == devicetype.Hypervisor
 	signals.OSFamily, signals.OSManual = e.OSFamily, e.OSManual
 	signals.Vendor, signals.MDNSModel = e.Vendor, e.MDNSModel
 	for _, p := range e.OpenPorts {
 		signals.OpenPorts = append(signals.OpenPorts, fmt.Sprintf("%d/%s", p.Number, p.Protocol))
 	}
 	result := devicetype.ClassifyHardware(signals)
-	// A virtual adapter alone is inconclusive. Preserve the independent
+	// Some adapters also serve the host. Preserve the independent
 	// signals so the resolver can check the accepted OS before trusting
 	// a device model that might have been relayed to a guest.
 	if !e.OSManual && result.Hardware == devicetype.HardwareUnknown && len(result.Evidence) > 0 {

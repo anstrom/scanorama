@@ -23,7 +23,7 @@ type HardwareSignals struct {
 	OSManual, SharedMAC                        bool
 	Vendor, MAC, MDNSModel, Hostname, MDNSName string
 	OpenPorts                                  []string
-	VIP, Vacated                               bool
+	VIP, Vacated, Hypervisor                   bool
 }
 
 type HardwareResult struct {
@@ -40,8 +40,8 @@ var physicalNames = func() []*regexp.Regexp {
 	return out
 }()
 
-// ClassifyHardware only evaluates observed inventory data. A floating address
-// can borrow a node's MAC. Never infer a host from the NIC alone.
+// ClassifyHardware uses guest-specific allocations only after ruling out
+// floating addresses, physical device evidence and hypervisor management.
 func ClassifyHardware(s HardwareSignals) HardwareResult {
 	unknown := HardwareResult{Hardware: HardwareUnknown}
 	if s.VIP || s.Vacated {
@@ -51,7 +51,8 @@ func ClassifyHardware(s HardwareSignals) HardwareResult {
 	if macidentity.VirtualRouterProtocol(mac) != "" {
 		return unknown
 	}
-	nic, virtual := virtualNIC(s.Vendor, mac)
+	nic, guestOnly := virtualNIC(s.Vendor, mac)
+	virtual := nic.Source != ""
 	device, physical := physicalDevice(s)
 	switch {
 	case virtual && physical:
@@ -66,21 +67,27 @@ func ClassifyHardware(s HardwareSignals) HardwareResult {
 			unknown.Evidence = []Evidence{nic, {Source: EvidencePort, Detail: key}}
 			return unknown
 		}
+		if s.Hypervisor {
+			unknown.Evidence = []Evidence{nic}
+			return unknown
+		}
 		for _, key := range rules.Guest.HostPorts {
 			if slices.Contains(s.OpenPorts, key) {
 				service := Evidence{Source: EvidencePort, Detail: key, Points: rules.Guest.ServicePoints}
 				return HardwareResult{Virtual, min(maxConfidence, nic.Points+service.Points), []Evidence{nic, service}}
 			}
 		}
-		// A floating service address can inherit its node's OS and NIC.
 		family := strings.TrimSpace(s.OSFamily)
-		if !s.SharedMAC && slices.Contains(rules.Guest.OSFamilies, strings.ToLower(family)) {
+		if slices.Contains(rules.Guest.OSFamilies, strings.ToLower(family)) {
 			source := EvidenceOSGuess
 			if s.OSManual {
 				source = EvidenceOSManual
 			}
 			os := Evidence{Source: source, Detail: family, Points: rules.Guest.OSPoints}
 			return HardwareResult{Virtual, min(maxConfidence, nic.Points+os.Points), []Evidence{nic, os}}
+		}
+		if guestOnly {
+			return HardwareResult{Virtual, nic.Points, []Evidence{nic}}
 		}
 		unknown.Evidence = []Evidence{nic}
 	}
@@ -98,17 +105,24 @@ func hypervisorPort(ports []string) string {
 	return match
 }
 
+// The bool distinguishes a guest allocation from a shared virtual prefix.
 func virtualNIC(vendor string, mac net.HardwareAddr) (Evidence, bool) {
-	for _, r := range compiledVendorRules {
-		if r.hardware == Virtual && r.matchesVendor(vendor) {
-			return Evidence{Source: EvidenceVendor, Detail: vendor, Points: rules.Guest.NICPoints}, true
-		}
-	}
 	const ethernetAddressBytes = 6
 	if len(mac) == ethernetAddressBytes {
 		prefix := mac.String()[:len("00:00:00")]
-		if slices.Contains(rules.Guest.VirtualPrefixes, prefix) {
-			return Evidence{Source: EvidenceMACPrefix, Detail: prefix, Points: rules.Guest.NICPoints}, true
+		guest := slices.Contains(rules.Guest.GuestPrefixes, prefix)
+		// vCenter allocates 80-bf in the fourth octet to guests.
+		const vCenterMask, vCenterRange = 0xc0, 0x80
+		if prefix == "00:50:56" && mac[3]&vCenterMask == vCenterRange {
+			prefix, guest = mac.String()[:len("00:00:00:00")], true
+		}
+		if guest || slices.Contains(rules.Guest.VirtualPrefixes, prefix) {
+			return Evidence{Source: EvidenceMACPrefix, Detail: prefix, Points: rules.Guest.NICPoints}, guest
+		}
+	}
+	for _, r := range compiledVendorRules {
+		if r.hardware == Virtual && r.matchesVendor(vendor) {
+			return Evidence{Source: EvidenceVendor, Detail: vendor, Points: rules.Guest.NICPoints}, false
 		}
 	}
 	return Evidence{}, false

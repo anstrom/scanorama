@@ -46,6 +46,58 @@ func TestHardwarePrefixes(t *testing.T) {
 	}
 }
 
+func TestGuestAllocations(t *testing.T) {
+	for _, prefix := range []string{
+		"bc:24:11:00", "00:16:3e:00", "08:00:27:00", "00:0c:29:00", "00:05:69:00",
+		"00:50:56:80", "00:50:56:bf",
+	} {
+		mac := prefix + ":53:01"
+		got := ClassifyHardware(HardwareSignals{MAC: mac, SharedMAC: true})
+		require.Equal(t, Virtual, got.Hardware, mac)
+		require.Equal(t, Threshold, got.Confidence)
+		require.Len(t, got.Evidence, 1)
+		assert.Equal(t, EvidenceMACPrefix, got.Evidence[0].Source)
+	}
+	for _, prefix := range []string{
+		"00:50:56:7f", "00:50:56:c0", "00:1c:14:00", "00:15:5d:00", "52:54:00:00", "00:1c:42:00",
+	} {
+		s := HardwareSignals{MAC: prefix + ":53:01", SharedMAC: true}
+		assert.Equal(t, HardwareUnknown, ClassifyHardware(s).Hardware, prefix)
+		s.OSFamily = "Linux"
+		assert.Equal(t, Virtual, ClassifyHardware(s).Hardware, prefix)
+	}
+}
+
+func TestVirtualMachineFallback(t *testing.T) {
+	const mac = "BC:24:11:00:53:01"
+	s := Signals{MAC: mac, Vendor: "Proxmox Server Solutions GmbH"}
+	got := Classify(s)
+	require.Equal(t, VirtualMachine, got.Type)
+	assert.Equal(t, 40, got.Confidence)
+	assert.Equal(t, []Evidence{{Source: EvidenceMACPrefix, Detail: "bc:24:11", Points: 40}}, got.Evidence)
+	for _, blocked := range []Signals{
+		{MAC: mac, VIP: true}, {MAC: mac, Vacated: true}, {MAC: mac, HardwareOverride: Physical},
+		{MAC: mac, HardwareOverride: HardwareUnknown}, {MAC: mac, HardwareHostname: "iphone.local"},
+	} {
+		assert.Equal(t, Unknown, Classify(blocked).Type, blocked)
+	}
+	assert.Equal(t, VirtualMachine, Classify(Signals{HardwareOverride: Virtual}).Type)
+	s.OpenPorts = ports(tcp(22))
+	s.OSFamily = "Linux"
+	assert.Equal(t, Server, Classify(s).Type)
+	s.VIP = true
+	assert.Equal(t, Unknown, Classify(s).Type)
+	s.VIP = false
+	s.HTTPTitles = []string{"TrueNAS"}
+	assert.Equal(t, NAS, Classify(s).Type)
+	for _, blocked := range []HardwareSignals{
+		{MAC: mac, Hypervisor: true}, {MAC: mac, OpenPorts: []string{"8006/tcp", "22/tcp"}},
+		{MAC: mac, MDNSModel: "iPhone15,2"}, {MAC: mac, VIP: true}, {MAC: mac, Vacated: true},
+	} {
+		assert.Equal(t, HardwareUnknown, ClassifyHardware(blocked).Hardware)
+	}
+}
+
 func TestPhysicalHardware(t *testing.T) {
 	assert.Equal(t, HardwareUnknown, ClassifyHardware(HardwareSignals{MDNSModel: "iMac21,1@ECOLOR=bad"}).Hardware)
 	for _, s := range []HardwareSignals{
@@ -102,7 +154,6 @@ func TestVirtualNICWithLinux(t *testing.T) {
 	s.OSManual = true
 	assert.Equal(t, EvidenceOSManual, ClassifyHardware(s).Evidence[1].Source)
 	for _, change := range []func(*HardwareSignals){
-		func(h *HardwareSignals) { h.SharedMAC = true },
 		func(h *HardwareSignals) { h.VIP = true },
 		func(h *HardwareSignals) { h.Vacated = true },
 		func(h *HardwareSignals) { h.Vendor = "Intel" },
