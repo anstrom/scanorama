@@ -6,7 +6,6 @@ package inventory
 import (
 	"bytes"
 	"cmp"
-	"fmt"
 	"math"
 	"net/netip"
 	"slices"
@@ -206,26 +205,36 @@ func modelID(h *Host) string {
 	return h.Review.Product
 }
 
-// expectedProducts lists accepted products with their scopes.
-func expectedProducts(h *Host) []string {
-	want := []string{}
-	for _, p := range h.Ports {
-		if p.State == "open" && p.ProductID != "" && p.Number != h.Review.RejectPort {
-			want = append(want, fmt.Sprintf("%d/%s", p.Number, p.ProductID))
+// A certificate can suggest hardware even alongside a different selection.
+// A decline hides it, and a hint for the selected product is redundant.
+func suggestedHardware(h *Host) string {
+	if h.Review.Answer == "none" || h.Review.Answer == "unknown" {
+		return ""
+	}
+	for _, cert := range h.Certs {
+		switch {
+		case h.DeviceType == "printer" && cert.Issuer == "HP Inc." && modelID(h) != "hp-printers":
+			return "hp-printers"
+		case h.DeviceType == "tv_media" && cert.Issuer == "WiiM":
+			return "wiim"
 		}
 	}
-	if id := map[string]string{"Ubuntu": "ubuntu", "Debian": "debian"}[h.OSName]; id != "" {
-		want = append(want, "os/"+id)
-	}
-	if h.Review.Answer == "confirmed" {
-		want = append(want, "hardware/"+modelID(h))
-	}
-	slices.Sort(want)
-	return want
+	return ""
 }
 
-// rejectedProduct is the software the operator rejected on h, or empty. No row
-// shows it, whatever was decided about the hardware.
+// An OS outside the catalog is accepted under its observed label.
+func osProduct(name string) string {
+	switch name {
+	case "Ubuntu":
+		return "ubuntu"
+	case "Debian":
+		return "debian"
+	}
+	return ""
+}
+
+// rejectedProduct is the software the operator rejected on h, or empty. It remains
+// in the rejection list of its endpoint, outside the accepted inventory.
 func rejectedProduct(h *Host) string {
 	for _, p := range h.Ports {
 		if p.Number == h.Review.RejectPort && p.State == "open" {

@@ -68,8 +68,7 @@ The baseline is the production code of
 `dcb4240e0607741540c463e8aef4e49ea0e5fec4` with the test files of the commit
 before the last one of pull request 2181, `FETCH_HEAD~1`. The last commit
 makes the writer store the origin of evidence, which the schema has since
-migration 102 and the baseline does not have. The final build starts from the
-files at `FETCH_HEAD`.
+migration 102 and the baseline does not have. Use the tests in this checkout for the final build.
 
 ```bash
 git fetch origin pull/2181/head
@@ -77,20 +76,22 @@ git worktree add --detach ../inventory-baseline dcb4240e0607741540c463e8aef4e49e
 git -C ../inventory-baseline checkout FETCH_HEAD~1 -- test/inventory
 ```
 
-Required adaptations for the final build:
+Checks for a comparison with the final build:
 
 - Use separate fresh clusters for the baseline and the final build. Their
   schemas are incompatible; never give the final build a baseline database.
 - Keep the hosts, job grouping, scan ages, source evidence, page sizes,
   filters, rank orders and scenarios. Record both code revisions, and check
   that both digests are equal.
-- Rewrite `writer_test.go` for the new identity observations, scoped catalog,
-  recognition publication, hardware selections, unknown and none answers,
-  rejection targets and row counts (`expectedRows`). It uses production
-  recognition and capability lookup, whose output no digest covers.
-- Adapt how `api_test.go` reads responses, and the product expectations in
-  `expect_test.go`: canonical IDs, kind, scope, accepted inventory against
-  suggestions, model and review state. They change with the identity answer.
+- Check the stored row counts in `writer_test.go`. The final build recognizes
+  observations when reading the page. It has no separate recognition run to
+  publish. Production recognition and capability lookup affect the response
+  without changing either digest.
+- Check each kind separately. Hardware selections use canonical model IDs
+  (`devialet-dione`, `ubiquiti-usw-flex`). A certificate hint can appear
+  alongside a different selection. None and unknown hide suggestions. An
+  uncataloged OS retains its label. A rejected product remains in the
+  rejection list for its TCP endpoint, outside accepted software.
 - Keep the name, order, pagination and count expectations. Check again that a
   saved rank order takes effect.
 - Coverage counts detected service products and banners as evidence whether or

@@ -8,20 +8,16 @@ package inventory
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/anstrom/scanorama/internal/identity"
 
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -30,6 +26,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/test/helpers"
 )
@@ -292,27 +289,99 @@ func checkRow(t *testing.T, h *Host, row *listedHost, order []string) {
 		name = h.IP
 	}
 	require.Equal(t, name, row.DisplayName, "name of host %d", h.Index)
-	shown := []string{}
-	for i := range row.Identity.Software {
-		a := &row.Identity.Software[i]
-		if a.ProductID != nil {
-			shown = append(shown, fmt.Sprintf("%d/%s", a.Scope.Port, *a.ProductID))
+	checkHardware(t, h, &row.Identity.Hardware)
+	checkOS(t, h, &row.Identity.OS)
+	checkSoftware(t, h, row.Identity.Software)
+	require.Equal(t, h.Services, row.MDNSServices, "mDNS services of host %d", h.Index)
+}
+
+func checkHardware(t *testing.T, h *Host, a *identity.Answer) {
+	t.Helper()
+	require.Equal(t, identity.Scope{Type: identity.ScopeHost}, a.Scope)
+	hint := suggestedHardware(h)
+	switch h.Review.Answer {
+	case "none", "unknown":
+		require.Equal(t, h.Review.Answer, string(a.State))
+		require.Equal(t, identity.SuggestionsHidden, a.SuggestionState)
+		require.Nil(t, a.ProductID)
+	case "confirmed":
+		require.Equal(t, identity.AnswerAccepted, a.State)
+		require.Equal(t, modelID(h), value(a.ProductID))
+	default:
+		require.Nil(t, a.ProductID)
+		require.Nil(t, a.Source)
+		state := identity.AnswerUnidentified
+		if hint != "" {
+			state = identity.AnswerSuggested
+		}
+		require.Equal(t, state, a.State)
+	}
+	if h.Review.Answer != "" {
+		require.Equal(t, identity.SourceOperator, value(a.Source))
+		require.Len(t, a.DecisionIDs, 1)
+	}
+	if hint == "" {
+		require.Empty(t, a.Suggestions)
+		return
+	}
+	require.Equal(t, identity.SuggestionsAvailable, a.SuggestionState)
+	require.Len(t, a.Suggestions, 1)
+	require.Equal(t, hint, value(a.Suggestions[0].ProductID))
+	require.Equal(t, "certificate", a.Suggestions[0].Evidence.Source)
+}
+
+func value[T ~string](p *T) T {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func checkOS(t *testing.T, h *Host, a *identity.OSAnswer) {
+	t.Helper()
+	require.Equal(t, identity.Scope{Type: identity.ScopeHost}, a.Scope)
+	require.Equal(t, osProduct(h.OSName), value(a.ProductID))
+	require.Equal(t, h.OSName, value(a.Label))
+	require.Equal(t, h.OSFamily, value(a.Family))
+	if h.OSName == "" {
+		require.Equal(t, identity.AnswerUnidentified, a.State)
+		return
+	}
+	require.Equal(t, identity.AnswerAccepted, a.State)
+	require.Equal(t, identity.SourceObserved, value(a.Source))
+}
+
+func checkSoftware(t *testing.T, h *Host, answers []identity.SoftwareAnswer) {
+	t.Helper()
+	ports := make(map[int]Port)
+	for _, p := range h.Ports {
+		if p.State == "open" && p.ProductID != "" {
+			ports[p.Number] = p
 		}
 	}
-	if id := row.Identity.OS.ProductID; id != nil {
-		shown = append(shown, "os/"+*id)
+	require.Len(t, answers, len(ports), "software of host %d", h.Index)
+	for i := range answers {
+		a := &answers[i]
+		p, ok := ports[a.Scope.Port]
+		require.True(t, ok, "unexpected or repeated endpoint on host %d: %+v", h.Index, a.Scope)
+		delete(ports, p.Number)
+		require.Equal(t, identity.Scope{Type: identity.ScopeEndpoint, Endpoint: identity.Endpoint{
+			Address: h.IP, Transport: "tcp", Port: p.Number,
+		}}, a.Scope)
+		require.Empty(t, a.Suggestions)
+		if p.Number == h.Review.RejectPort {
+			require.Equal(t, identity.AnswerUnidentified, a.State)
+			require.Nil(t, a.ProductID)
+			require.Len(t, a.Rejected, 1)
+			require.Equal(t, p.ProductID, value(a.Rejected[0].ProductID))
+			continue
+		}
+		require.Empty(t, a.Rejected)
+		require.Equal(t, identity.AnswerAccepted, a.State)
+		require.Equal(t, identity.SourceObserved, value(a.Source))
+		require.Equal(t, p.ProductID, value(a.ProductID))
+		require.Equal(t, p.Version, value(a.Version))
 	}
-	hardware := row.Identity.Hardware
-	if hardware.ProductID != nil {
-		shown = append(shown, "hardware/"+*hardware.ProductID)
-	}
-	slices.Sort(shown)
-	require.Equal(t, expectedProducts(h), shown, "products of host %d", h.Index)
-	if h.Review.Answer == "none" || h.Review.Answer == "unknown" {
-		require.Equal(t, h.Review.Answer, string(hardware.State))
-		require.Equal(t, identity.SuggestionsHidden, hardware.SuggestionState)
-	}
-	require.Equal(t, h.Services, row.MDNSServices, "mDNS services of host %d", h.Index)
 }
 
 // correctnessQueries are the list requests whose order and pages are checked.
