@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.force.outputs.all == 'true' || steps.filter.outputs.backend == 'true' }}
-      # Only a public data patch must reproduce an exact generated file pair.
+      # Data-only contributions must reproduce an exact public draft.
       contribution: >-
         ${{ github.event_name == 'pull_request' &&
             steps.filter.outputs.contribution == 'true' &&
@@ -79,8 +79,13 @@ jobs:
             all:
               - '**'
             # A missing half of a contribution must fail validation too.
-            # Schema, corpus and mixed engineering changes use the backend suite.
+            # Keep legacy paths here so an old-format draft gets a migration hint.
+            # Schema, bundled corpus and mixed engineering changes use the backend suite.
             contribution:
+              - 'internal/identity/assets/catalog/**'
+              - 'internal/evidencerules/rules/**'
+              - 'internal/evidencerules/shared/**'
+              - 'internal/evidencerules/fixtures/contributions/**'
               - 'internal/products/products/**'
               - 'internal/products/platforms/**'
               - 'internal/products/generic/**'
