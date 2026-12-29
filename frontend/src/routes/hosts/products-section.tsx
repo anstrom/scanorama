@@ -1,15 +1,17 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ApiError, getErrorMessage, isConflict } from "../../api/errors";
 import { useDecideIdentity, type DecisionRequest } from "../../api/hooks/use-host-decisions";
 import { useSetHostOS, type HostOSChange } from "../../api/hooks/use-hosts";
 import { Button } from "../../components";
 import { useAuth } from "../../lib/auth";
 import { useCan } from "../../lib/permissions";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { HostSection } from "./host-section";
 import { AnswerSummary } from "./answer-summary";
 import { decisionFor, kindName, requestKey, targetFields, unlistedSoftware, type Kind } from "./decision";
 import { DecisionForm, type Edit } from "./decision-form";
 import { DecisionHistory } from "./decision-history";
-import { answerLabel, hostIdentity, scopeLabel, softwareRows, type Answer, type Identity, type Target } from "./identity";
+import { answerLabel, bestGuess, typeLabel, hostIdentity, scopeLabel, softwareRows, type Answer, type Identity, type Target } from "./identity";
 import type { HostResponse } from "./types";
 
 interface Conflict {
@@ -19,9 +21,13 @@ interface Conflict {
   kind?: Kind;
 }
 
-export function ProductsSection({ hostId, host, readOnly, retry }: {
+export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, children, technicalDetails, showCertificate }: {
   hostId: string;
-  host: Pick<HostResponse, "identity" | "ip_address" | "ip_vacated" | "os_detected">;
+  host: Pick<HostResponse, "identity" | "ip_address" | "ip_vacated" | "os_detected" | "mac_address" | "vendor" | "device_type">;
+  showCertificate?: boolean;
+  typeEditor?: ReactNode;
+  children?: ReactNode;
+  technicalDetails?: ReactNode;
   readOnly?: boolean;
   retry?: () => void;
 }) {
@@ -32,6 +38,7 @@ export function ProductsSection({ hostId, host, readOnly, retry }: {
   const setOS = useSetHostOS();
   const saving = useRef(false);
   const pending = decision.isPending || setOS.isPending;
+  const [active, setActive] = useState<Kind | "type">();
   const [history, setHistory] = useState(false);
   const [edit, setEdit] = useState<Edit>();
   const [conflict, setConflict] = useState<Conflict>();
@@ -40,11 +47,12 @@ export function ProductsSection({ hostId, host, readOnly, retry }: {
   const opener = useRef<HTMLElement | null>(null);
   const identity = hostIdentity(host);
   const { hardware, os } = identity;
-  const guess = host.os_detected;
+  const detectedOS = host.os_detected;
   const current = conflict?.kind === "hardware" ? hardware : conflict?.kind === "os" ? os : undefined;
 
   function start(kind: Kind, answer?: Answer, suggestion?: Target) {
     opener.current = document.activeElement as HTMLElement;
+    setActive(kind);
     setEdit({ kind, answer, suggestion, identity });
     setError("");
   }
@@ -98,12 +106,52 @@ export function ProductsSection({ hostId, host, readOnly, retry }: {
     void save({ action: "revoke", supersedes: [id] });
   }
   const disabled = pending || !!edit || !!retry;
-  const controls = { canDecide, canSetOS, disabled, start, save, undo, identity };
+  const controls = { type: host.device_type, canDecide, canSetOS, disabled, start, save, undo, identity };
+  const software = softwareRows(identity);
+  const device = bestGuess(hardware, host.device_type);
+  const names = [...new Set(software.flatMap((item) => {
+    const guess = bestGuess(item);
+    return guess ? [guess.label] : [];
+  }))];
+  const editor = edit && canDecide && (
+    <DecisionForm edit={edit} softwareRows={identity.software}
+      onUndo={(supersedes) => void save({ action: "revoke", supersedes })}
+      signedIn={signedIn} address={host.ip_address} pending={pending} blocked={!!retry}
+      onSave={(request) => void save(request)}
+      onCancel={() => {
+        close();
+        requestAnimationFrame(() => opener.current?.focus());
+      }} />
+  );
+
+  function row(key: Kind | "type", label: string, value: string | undefined, content: ReactNode, muted = false) {
+    const open = active === key;
+    const Chevron = open ? ChevronDown : ChevronRight;
+    const fullValue = key === "software" ? names.join(", ") : value;
+    return (
+      <div className="border-t border-border">
+        <button type="button" aria-label={`${label} ${fullValue || "—"}`}
+          aria-expanded={open} onClick={() => setActive(open ? undefined : key)}
+          className="grid w-full grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-left hover:bg-surface-raised">
+          <span className="text-text-muted">{label}</span>
+          <span title={fullValue}
+            className={muted || !value ? "truncate text-text-muted" : "truncate text-sm text-text-primary"}>
+            {value || "—"}
+            {key === "software" && names.length > 2 && <span className="text-text-muted"> +{names.length - 2}</span>}
+          </span>
+          <Chevron aria-hidden className="size-4 text-text-muted" />
+        </button>
+        <div hidden={!open} className="mb-2 space-y-2 rounded-md border border-border bg-surface-raised/40 p-2.5 sm:ml-8">
+          {(open || key === "type") && content}
+          {edit?.kind === key && editor}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <section aria-label="Products" className="space-y-3 text-xs text-text-secondary wrap-anywhere">
-      <h3 ref={heading} tabIndex={-1} className="font-medium text-text-primary">Products</h3>
-      {!signedIn && <p>Authentication is off. Only bundled catalog products are available. Reasons are hidden.</p>}
+    <section aria-label="Products" className="text-xs text-text-secondary wrap-anywhere">
+      <h3 ref={heading} tabIndex={-1} className="sr-only">Products</h3>
       {retry && <div role="alert">
         Could not refresh the current answers. <Button variant="secondary" onClick={retry}>Reload host</Button>
       </div>}
@@ -113,49 +161,84 @@ export function ProductsSection({ hostId, host, readOnly, retry }: {
         {conflict.ids?.length ? ` Saving again would replace ${conflict.ids.length} current ${conflict.ids.length === 1 ? "decision" : "decisions"}.` : ""}
         {" "}Review the answers and history below before deciding again.
       </p>}
-      <h4 className="font-medium">Hardware</h4>
-      <AnswerRow kind="hardware" answer={hardware} {...controls} />
-      <h4 className="font-medium">Operating system</h4>
-      <AnswerRow kind="os" answer={os} {...controls} />
-      {guess && (guess.name || guess.family) && (
-        <p className="text-text-muted">
-          Nmap guess · {guess.name || guess.family}
-          {guess.confidence != null && <> · {guess.confidence}% match</>}
-          {guess.open_and_closed_tcp === false && <> · Missing an open or closed TCP port</>}
+      {edit && active !== edit.kind && (
+        <p role="status" className="py-1 text-text-muted">
+          Open {edit.kind === "hardware" ? "Device" : edit.kind === "os" ? "OS" : "Software"} to finish your draft.
         </p>
       )}
-      <h4 className="font-medium">Software</h4>
-      {!identity.software.length && <p>Unidentified</p>}
-      {softwareRows(identity).map((answer, index) => (
-        <div key={index} className="space-y-1 border-t border-border pt-2">
-          <div className="font-medium">{scopeLabel(answer.scope)}</div>
-          <AnswerRow kind="software" answer={answer} {...controls} />
-        </div>
-      ))}
-      {canDecide && host.ip_address && !host.ip_vacated && (
-        <Button variant="secondary" disabled={disabled} onClick={() => start("software")}>Add software</Button>
-      )}
-      {edit && canDecide && (
-        <DecisionForm edit={edit} softwareRows={identity.software}
-          onUndo={(supersedes) => void save({ action: "revoke", supersedes })}
-          signedIn={signedIn} address={host.ip_address} pending={pending} blocked={!!retry}
-          onSave={(request) => void save(request)}
-          onCancel={() => {
-            close();
-            requestAnimationFrame(() => opener.current?.focus());
-          }} />
-      )}
-      {error && <p role="alert" className="text-danger">{error}</p>}
-      <div>
-        <Button variant="ghost" aria-expanded={history} onClick={() => setHistory(!history)}>Decision history</Button>
-        {history && <DecisionHistory hostId={hostId} signedIn={signedIn}
-          undo={canDecide ? undo : undefined} disabled={disabled} />}
+      {row("hardware", "Device", device?.label,
+        <AnswerRow kind="hardware" answer={hardware} {...controls} />, device?.from === "description")}
+      {row("type", "Type", typeLabel(host.device_type), typeEditor, typeLabel(host.device_type) === "—")}
+      {row("os", "OS", bestGuess(os)?.label, <AnswerRow kind="os" answer={os} {...controls} />)}
+      {row("software", "Software", names.slice(0, 2).join(", "), <>
+        {!software.length && <p>No software detected yet.</p>}
+        {software.map((answer, index) => (
+          <div key={index} className="space-y-1">
+            <p className="font-medium">{bestGuess(answer)?.label ?? "—"} · {scopeLabel(answer.scope)}</p>
+            <AnswerRow kind="software" answer={answer} {...controls} />
+          </div>
+        ))}
+        {canDecide && host.ip_address && !host.ip_vacated && (
+          <Button variant="secondary" disabled={disabled} onClick={() => start("software")}>Add software</Button>
+        )}
+      </>)}
+      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2 border-t border-border py-2.5">
+        <span className="text-text-muted">MAC</span>
+        <span className="font-mono">{host.mac_address || "—"} <span className="font-sans text-text-muted">{host.vendor}</span></span>
       </div>
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      {children}
+      <HostSection label="Technical details and decision history" initiallyOpen={showCertificate}>
+        {!signedIn && <p>Authentication is off. Only bundled catalog products are available. Reasons are hidden.</p>}
+        <section>
+          <h4 className="font-medium">Device</h4>
+          <AnswerRow kind="hardware" answer={hardware} detailed {...controls} />
+        </section>
+        <section>
+          <h4 className="font-medium">Operating system</h4>
+          <AnswerRow kind="os" answer={os} detailed {...controls} />
+          {detectedOS && (detectedOS.name || detectedOS.family) && (
+            <p className="text-text-muted">
+              Nmap guess · {detectedOS.name || detectedOS.family}
+              {detectedOS.confidence != null && <> · {detectedOS.confidence}% match</>}
+              {detectedOS.open_and_closed_tcp === false && <> · Missing an open or closed TCP port</>}
+            </p>
+          )}
+        </section>
+        {software.map((answer, index) => (
+          <section key={index}>
+            <h4 className="font-medium">Software · {scopeLabel(answer.scope)}</h4>
+            <AnswerRow kind="software" answer={answer} detailed {...controls} />
+          </section>
+        ))}
+        <div>
+          <Button variant="secondary" aria-expanded={history} onClick={() => setHistory(!history)}>Decision history</Button>
+          {history && <DecisionHistory hostId={hostId} signedIn={signedIn}
+            undo={canDecide ? undo : undefined} disabled={disabled} />}
+        </div>
+        {technicalDetails}
+      </HostSection>
     </section>
   );
 }
 
-function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, start, save, undo }: {
+function explanation(answer: Answer, guess: ReturnType<typeof bestGuess>) {
+  if (answer.state === "unknown") return "You marked this as unknown.";
+  if (!guess) return "We don’t know yet.";
+  if (guess.from === "choice" || (guess.from === "answer" && answer.source === "operator")) return "You chose this.";
+  if (guess.from === "description") return "We know the maker, but not the model.";
+  const evidence = guess.evidence;
+  const seen = evidence && new Date(evidence.observed_at).toDateString() === new Date().toDateString()
+    ? " Seen today." : "";
+  if (evidence?.source === "host-os") return "Our best guess, from the network scan." + seen;
+  if (evidence?.source === "dns.reverse") return "Our best guess, from the network name." + seen;
+  if (!evidence && answer.state !== "reported") return "Our best guess from the information available.";
+  return "Our best guess, from what the device says about itself." + seen;
+}
+
+function AnswerRow({ kind, type, answer, identity, disabled, canDecide, canSetOS, start, save, undo, detailed = false }: {
+  detailed?: boolean;
+  type?: HostResponse["device_type"];
   kind: Kind;
   answer: Answer;
   identity: Identity;
@@ -180,49 +263,57 @@ function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, star
       start(kind, answer, target);
     } else void save(decisionFor(identity, { kind, scope, action, ...targetFields(target) }));
   };
-  const reject = (item: Target) => (
-    <Button variant="ghost" disabled={disabled} aria-label={`Reject ${item.label} · ${context}`}
-      onClick={() => choose("reject", item)}>Reject</Button>
-  );
-  return (
+  if (detailed) return (
     <AnswerSummary answer={answer} device={kind === "hardware"} detailed
       undo={canDecide ? undoButton : undefined}
-      actions={canDecide && (
-        <div className="flex flex-wrap items-center gap-1">
-          {kind !== "software" || answer.state === "accepted" ? (
-            <Button variant="secondary" disabled={disabled} onClick={() => start(kind, answer)}>
-              {answer.state === "accepted" ? "Change" : "Set"} {kindName[kind]}
-            </Button>
-          ) : null}
-          {(answer.state === "accepted" || answer.state === "reported") && (answer.product_id || answer.label) && reject(answer)}
-          {answer.state !== "disputed" && answer.decision_ids.length > 0 && (
-            <Button variant="ghost" disabled={disabled} aria-label={`Undo ${answerLabel(answer)} · ${context}`} onClick={() =>
-              void save({ action: "revoke", supersedes: answer.decision_ids })}>Undo</Button>
-          )}
-          {kind === "hardware" && (
-            <Button variant="ghost" disabled={disabled || answer.state === "unknown"}
-              onClick={() => void save(decisionFor(identity, { kind, scope, action: "unknown" }))}>
-              Unknown
-            </Button>
-          )}
-          {kind === "os" && canSetOS && (
-            os.source === "operator" ? (
-              <Button variant="ghost" disabled={disabled} onClick={() => void save("automatic")}>Automatic</Button>
-            ) : os.source === "observed" && os.family && (
-              <Button variant="ghost" disabled={disabled} onClick={() => void save({
-                confirm: true, family: os.family!, name: os.label ?? undefined, version: os.version ?? undefined,
-              })}>Confirm OS</Button>
-            )
-          )}
-        </div>
-      )}
       suggestionActions={canDecide ? (item) => (
         <div className="flex flex-wrap gap-1">
           <Button variant="secondary" disabled={disabled} aria-label={`Accept ${item.label} · ${context}`}
             onClick={() => choose("select", item)}>Accept</Button>
-          {reject(item)}
+          <Button variant="ghost" disabled={disabled} aria-label={`Reject ${item.label} · ${context}`}
+            onClick={() => choose("reject", item)}>Reject</Button>
         </div>
       ) : undefined}
     />
+  );
+
+  const guess = bestGuess(answer, type);
+  const target = guess?.target;
+  const confirmOS = kind === "os" && canSetOS && os.source === "observed" && os.family && guess?.from === "answer";
+  const selectable = target && (target.product_id || target.label);
+  const chosen = guess?.from === "answer" && answer.source === "operator";
+  return (
+    <>
+      <p>{explanation(answer, guess)}</p>
+      {answer.state === "accepted" && answer.support === "ended" && <p className="text-warning">Support ended</p>}
+      {canDecide && (
+        <div className="flex flex-wrap items-center gap-1 [&>button]:px-2">
+          {confirmOS ? (
+            <Button disabled={disabled} onClick={() => void save({
+              confirm: true, family: os.family!, name: os.label ?? undefined, version: os.version ?? undefined,
+            })}>Correct</Button>
+          ) : selectable && !chosen && (
+            <Button disabled={disabled} onClick={() => choose("select", target)}>Correct</Button>
+          )}
+          {selectable && (
+            <Button variant="secondary" disabled={disabled} onClick={() => choose("reject", target)}>Wrong</Button>
+          )}
+          <Button variant="secondary" disabled={disabled} onClick={() => start(kind, answer)}>Choose another</Button>
+          {answer.state !== "disputed" && answer.decision_ids.length > 0 && (
+            <Button variant="ghost" disabled={disabled} aria-label={`Undo ${answerLabel(answer)} · ${context}`} onClick={() =>
+              void save({ action: "revoke", supersedes: answer.decision_ids })}>Undo</Button>
+          )}
+          {kind === "hardware" && answer.state !== "unknown" && (
+            <Button variant="ghost" disabled={disabled}
+              onClick={() => void save(decisionFor(identity, { kind, scope, action: "unknown" }))}>
+              Unknown
+            </Button>
+          )}
+          {kind === "os" && canSetOS && os.source === "operator" && (
+            <Button variant="ghost" disabled={disabled} onClick={() => void save("automatic")}>Automatic</Button>
+          )}
+        </div>
+      )}
+    </>
   );
 }

@@ -936,7 +936,10 @@ describe("HostsPage URL state", () => {
           }),
         );
         const panel = await openPanel();
-        expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
+        for (const name of [/^Type /, /Notes, tags/, /Scanning settings/]) {
+          await userEvent.click(within(panel).getByRole("button", { name }));
+        }
+        expect(within(panel).queryByRole("button", { name: "+ Add Rule" })).not.toBeInTheDocument();
         expect(within(panel).queryByRole("button", { name: /delete host/i })).not.toBeInTheDocument();
         expect(within(panel).queryByRole("button", { name: /add to group/i })).not.toBeInTheDocument();
         expect(within(panel).queryByRole("combobox", { name: "Device type" })).not.toBeInTheDocument();
@@ -958,6 +961,7 @@ describe("HostsPage URL state", () => {
         data: { ...mockFullHost, is_vip: isVIP, vip_hint: "Virtual MAC prefix (HSRP)" },
       }));
       const panel = within(await openPanel());
+      await userEvent.click(panel.getByRole("button", { name: "Scanning settings" }));
       expect(panel.getByText(isVIP ? "VIP" : "Possible floating VIP")).toBeInTheDocument();
       expect(panel.queryByLabelText("Floating VIP / cluster address")).not.toBeInTheDocument();
       expect(panel.queryByRole("button", { name: "Mark as VIP" })).not.toBeInTheDocument();
@@ -981,15 +985,16 @@ describe("HostsPage URL state", () => {
       signIn("admin");
       const panel = await openPanel();
       expect(within(panel).getByRole("button", { name: /delete host/i })).toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole("button", { name: /^Type / }));
       expect(within(panel).getByRole("combobox", { name: "Device type" })).toBeInTheDocument();
-      await userEvent.click(within(panel).getByRole("button", { name: "alerts" }));
+      await userEvent.click(within(panel).getByRole("button", { name: "Scanning settings" }));
       expect(vi.mocked(useHostAlertRules)).toHaveBeenCalledWith("host-1");
     });
 
     it("closes only the alert rule form on Escape, keeping the draft", async () => {
       signIn("admin");
       const panel = await openPanel();
-      await userEvent.click(within(panel).getByRole("button", { name: "alerts" }));
+      await userEvent.click(within(panel).getByRole("button", { name: "Scanning settings" }));
       await userEvent.click(within(panel).getByRole("button", { name: "+ Add Rule" }));
       const url = within(panel).getByPlaceholderText("https://hooks.example.com/...");
       await userEvent.type(url, "https://example.com/hook");
@@ -1005,30 +1010,31 @@ describe("HostsPage URL state", () => {
     it("lets an operator refresh a host's identity but not rename it", async () => {
       signIn("operator");
       const panel = await openPanel();
-      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
-      expect(within(panel).queryByRole("textbox", { name: "Custom name" })).not.toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole("button", { name: /Technical details/ }));
+      expect(within(panel).queryByRole("button", { name: /Edit (host name|custom name)/ })).toBeNull();
       expect(within(panel).getByRole("button", { name: /refresh identity now/i })).toBeInTheDocument();
     });
 
     it("shows a reader the identity without rename or refresh", async () => {
       signIn("readonly");
       const panel = await openPanel();
-      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
-      expect(within(panel).queryByRole("textbox", { name: "Custom name" })).not.toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole("button", { name: /Technical details/ }));
+      expect(within(panel).queryByRole("button", { name: /Edit (host name|custom name)/ })).toBeNull();
       expect(within(panel).queryByRole("button", { name: /refresh identity now/i })).not.toBeInTheDocument();
     });
 
     it("shows an admin the custom name editor", async () => {
       signIn("admin");
       const panel = await openPanel();
-      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      await userEvent.click(within(panel).getByRole("button", { name: /Technical details/ }));
+      await userEvent.click(within(panel).getByRole("button", { name: "Edit custom name" }));
       expect(within(panel).getByRole("textbox", { name: "Custom name" })).toBeInTheDocument();
     });
 
     it("does not fetch alert rules before the session check answers", async () => {
       resetAuthForTests();
       const panel = await openPanel();
-      expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: "+ Add Rule" })).not.toBeInTheDocument();
       expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
     });
   });

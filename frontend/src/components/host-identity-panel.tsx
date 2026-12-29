@@ -1,8 +1,6 @@
-import { useState } from "react";
 import { RefreshCw, Info } from "lucide-react";
 
-import { cn, overLimit } from "../lib/utils";
-import { LengthError } from "./length-error";
+import { cn } from "../lib/utils";
 import { identitySourceLabel } from "../lib/identity-sources";
 import { HostDNSZoneRecords } from "./host-dns-zone-records";
 import { useCan } from "../lib/permissions";
@@ -14,54 +12,9 @@ import type { components } from "../api/types";
 type HostResponse = components["schemas"]["handlers.HostResponse"];
 type NameCandidate = components["schemas"]["handlers.NameCandidateResponse"];
 
-type Mode = "compact" | "full";
-
-interface HostIdentityPanelProps {
-  host: HostResponse;
-  mode: Mode;
-  // Compact mode shows a "Manage in Identity tab" link; full mode renders
-  // the custom-name editor + refresh button. onManageClick is only consulted
-  // in compact mode.
-  onManageClick?: () => void;
-}
-
-// HostIdentityPanel renders either the compact read-only "top candidates"
-// panel used by the Overview tab's chevron expand, or the full management
-// surface used by the Identity tab. One component, two layouts — the mode
-// prop gates the write controls.
-export function HostIdentityPanel({
-  host,
-  mode,
-  onManageClick,
-}: HostIdentityPanelProps) {
-  const candidates = host.name_candidates ?? [];
-  const displayName = host.display_name ?? host.ip_address ?? "—";
-  const source = host.display_name_source ?? "ip";
-
-  if (mode === "compact") {
-    return (
-      <CompactPanel
-        displayName={displayName}
-        source={source}
-        candidates={candidates}
-        onManageClick={onManageClick}
-      />
-    );
-  }
-
-  return (
-    <FullPanel
-      host={host}
-      candidates={candidates}
-      displayName={displayName}
-      source={source}
-    />
-  );
-}
-
 // DNS eligibility applies to selecting a display name. A pending lookup
 // does not invalidate other metadata reported by the certificate.
-function NameStatus({ candidate, compact }: { candidate: NameCandidate; compact?: boolean }) {
+function NameStatus({ candidate }: { candidate: NameCandidate }) {
   const reason = candidate.not_usable_reason;
   if (candidate.source === "cert" && reason === "not looked up in DNS yet") {
     return (
@@ -80,132 +33,30 @@ function NameStatus({ candidate, compact }: { candidate: NameCandidate; compact?
       </details>
     );
   }
-  if (compact) return <span className="ml-1 text-danger/70">({reason})</span>;
   return <span className="text-danger/70 text-[11px]">{reason ?? "unusable"}</span>;
 }
 
-function CompactPanel({
-  displayName,
-  source,
-  candidates,
-  onManageClick,
-}: {
-  displayName: string;
-  source: string;
-  candidates: NameCandidate[];
-  onManageClick?: () => void;
-}) {
-  // Show at most 4 rows; keep usable candidates first so the best signals
-  // are visible without scrolling. Unusable rows with reasons are still
-  // included so users see why a cert/PTR isn't winning.
-  const top = [...candidates]
-    .sort((a, b) => Number(b.usable ?? false) - Number(a.usable ?? false))
-    .slice(0, 4);
-
-  return (
-    <div className="rounded-md border border-border bg-surface-raised p-3 space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] uppercase tracking-wide text-text-muted">
-          Chosen: <SourceBadge source={source} /> {displayName}
-        </span>
-        {onManageClick ? (
-          <button
-            type="button"
-            onClick={onManageClick}
-            className="text-[11px] text-accent hover:underline"
-          >
-            Manage in Identity tab →
-          </button>
-        ) : null}
-      </div>
-      {top.length === 0 ? (
-        <p className="text-[11px] text-text-muted">
-          No alternative names observed yet.
-        </p>
-      ) : (
-        <table className="w-full text-[11px]">
-          <tbody>
-            {top.map((c, i) => (
-              <tr
-                key={`${c.source ?? "src"}-${c.name ?? ""}-${i}`}
-                className={cn(!c.usable && "text-text-muted")}
-              >
-                <td className="py-0.5 pr-2 break-all">
-                  {c.name ?? "—"}
-                  {c.usable === false && c.not_usable_reason ? (
-                    <NameStatus candidate={c} compact />
-                  ) : null}
-                </td>
-                <td className="py-0.5 text-right text-text-muted whitespace-nowrap">
-                  <SourceBadge source={c.source ?? ""} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
-}
-
-// The server's limit on a custom name, in characters.
-const MAX_CUSTOM_NAME = 255;
-
-function FullPanel({
-  host,
-  candidates,
-  displayName,
-  source,
-}: {
-  host: HostResponse;
-  candidates: NameCandidate[];
-  displayName: string;
-  source: string;
-}) {
-  const [input, setInput] = useState(host.custom_name ?? "");
+export function HostIdentityPanel({ host }: { host: HostResponse }) {
+  const candidates = host.name_candidates ?? [];
+  const displayName = host.display_name ?? host.ip_address ?? "—";
+  const source = host.display_name_source ?? "ip";
   const { toast } = useToast();
   const update = useUpdateCustomName();
   const refresh = useRefreshIdentity();
-
-  // Keep the input in sync when the host prop changes underneath us (e.g.
-  // the refresh-identity mutation invalidates the query and fetches fresh
-  // data with a new custom_name).
-  const [prevHost, setPrevHost] = useState({ id: host.id, customName: host.custom_name });
-  if (prevHost.id !== host.id || prevHost.customName !== host.custom_name) {
-    setPrevHost({ id: host.id, customName: host.custom_name });
-    setInput(host.custom_name ?? "");
-  }
-
-  // Saving trims the name, so only another name than the saved one is a draft.
-  const draftChanged = input.trim() !== (host.custom_name ?? "").trim();
 
   const hostId = host.id ?? "";
   const canRename = useCan("PATCH", `/hosts/${hostId}/custom-name`);
   const canRefresh =
     useCan("POST", `/smart-scan/hosts/${hostId}/refresh-identity`) && !host.ip_vacated;
 
-  async function save(name: string | null) {
-    if (!hostId) return;
+  async function onUseCandidate(candidate: NameCandidate) {
+    if (!hostId || !candidate.name) return;
     try {
-      await update.mutateAsync({ hostId, customName: name });
-      toast.success(name == null ? "Custom name cleared" : "Custom name saved");
+      await update.mutateAsync({ hostId, customName: candidate.name });
+      toast.success("Custom name saved");
     } catch (e) {
-      toast.error(
-        e instanceof Error
-          ? `Failed to save custom name: ${e.message}`
-          : "Failed to save custom name",
-      );
+      toast.error(e instanceof Error ? `Failed to save custom name: ${e.message}` : "Failed to save custom name");
     }
-  }
-
-  async function onSave() {
-    const trimmed = input.trim();
-    await save(trimmed === "" ? null : trimmed);
-  }
-
-  async function onClear() {
-    setInput("");
-    await save(null);
   }
 
   async function onRefresh() {
@@ -224,56 +75,13 @@ function FullPanel({
     }
   }
 
-  async function onUseCandidate(candidate: NameCandidate) {
-    if (!candidate.name) return;
-    setInput(candidate.name);
-    await save(candidate.name);
-  }
-
   return (
     <div className="space-y-5">
-      <section data-unsaved-draft={draftChanged || undefined}>
-        <h4 className="text-[10px] uppercase tracking-wide text-text-muted mb-2">
-          Custom name (user override)
-        </h4>
-        {!canRename ? (
-          <p className="text-xs text-text-secondary">{host.custom_name || "—"}</p>
-        ) : <div className="flex items-center gap-2">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="e.g. office-router"
-            aria-label="Custom name"
-            className="flex-1 px-2 py-1 text-xs rounded border border-border bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-border min-w-0"
-          />
-          <Button
-            size="sm"
-            onClick={() => void onSave()}
-            loading={update.isPending}
-            disabled={overLimit(input, MAX_CUSTOM_NAME)}
-          >
-            Save
-          </Button>
-          {host.custom_name ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void onClear()}
-              loading={update.isPending}
-            >
-              Clear
-            </Button>
-          ) : null}
-        </div>}
-        {canRename && <LengthError label="Custom name" value={input} max={MAX_CUSTOM_NAME} />}
-      </section>
-
       <section>
         <h4 className="text-[10px] uppercase tracking-wide text-text-muted mb-2">
           Name sources (ranked)
         </h4>
-        <div className="rounded-md border border-border overflow-hidden">
+        <div className="rounded-md border border-border overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-surface-raised text-[10px] uppercase text-text-muted">
               <tr>
@@ -322,7 +130,7 @@ function FullPanel({
         </section>
       )}
 
-      <section className="flex items-center justify-between">
+      <section className="flex flex-wrap gap-2 items-center justify-between">
         {canRefresh && <Button
           size="sm"
           variant="secondary"

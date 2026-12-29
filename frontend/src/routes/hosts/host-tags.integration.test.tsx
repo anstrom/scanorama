@@ -59,6 +59,7 @@ function Page() {
 async function openPanel() {
   const { Wrapper, queryClient } = createQueryWrapper();
   await renderWithRouter(<Wrapper><Page /></Wrapper>);
+  await userEvent.click(await screen.findByRole("button", { name: /Notes, tags/ }));
   await screen.findByLabelText('Remove tag "prod"');
   return { user: userEvent.setup(), queryClient };
 }
@@ -117,14 +118,15 @@ it("shows a tag change made elsewhere after a save and bases the next edit on it
 });
 
 it.each([
-  ["a tab switch", async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole("button", { name: /^identity/i }));
+  ["closing and reopening the section", async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: /Notes, tags/ }));
     expect(screen.queryByRole("heading", { name: "Tags" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^overview/i }));
+    await user.click(screen.getByRole("button", { name: /Notes, tags/ }));
   }],
   ["closing and reopening the host", async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(screen.getByRole("button", { name: /close/i }));
     await user.click(screen.getByRole("button", { name: "Reopen host" }));
+    await user.click(await screen.findByRole("button", { name: /Notes, tags/ }));
     await screen.findByRole("heading", { name: "Tags" });
     await tagSection().findByRole("textbox");
   }],

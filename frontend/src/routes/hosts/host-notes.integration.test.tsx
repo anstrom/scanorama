@@ -48,6 +48,12 @@ function Page() {
   );
 }
 
+async function openNotes() {
+  const button = await screen.findByRole("button", { name: /Notes, tags/ });
+  if (button.getAttribute("aria-expanded") === "false") await userEvent.click(button);
+  await screen.findByTestId("notes-section");
+}
+
 const section = () => within(screen.getByTestId("notes-section"));
 const sent = () => put.mock.calls.map(([, init]) => init.body);
 
@@ -56,7 +62,7 @@ async function editWhileChanged(typed: string, changed: string | undefined) {
   const { Wrapper } = createQueryWrapper();
   await renderWithRouter(<Wrapper><Page /></Wrapper>);
   const user = userEvent.setup();
-  await screen.findByTestId("notes-section");
+  await openNotes();
   await user.click(await section().findByRole("button", { name: "Edit" }));
   await user.type(section().getByRole("textbox"), typed);
   stored = changed;
@@ -112,7 +118,7 @@ it("brings the text back when the panel was closed before the conflict was known
   expect(stored).toBeUndefined();
 
   await user.click(screen.getByRole("button", { name: "Reopen host" }));
-  await screen.findByTestId("notes-section");
+  await openNotes();
   expect(await section().findByRole("textbox")).toHaveValue("rack 4\nshelf 2");
   expect(await section().findByRole("group", { name: "Current text" })).toHaveTextContent("Empty");
   expect(section().getByRole("textbox")).not.toHaveFocus();
@@ -144,7 +150,7 @@ function holdSave() {
 
 async function reopen(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Reopen host" }));
-  await screen.findByTestId("notes-section");
+  await openNotes();
   await section().findByRole("button", { name: "Edit" });
 }
 
@@ -166,7 +172,7 @@ it.each(["before", "during"])("security fix: keeps notes refused %s an unreachab
 
   expect(unsavedNotes(HOST_ID)?.text).toBe("rack 4\nshelf 2");
   await user.click(screen.getByRole("button", { name: "Reopen host" }));
-  await screen.findByTestId("notes-section");
+  await openNotes();
   expect(await section().findByRole("textbox")).toHaveValue("rack 4\nshelf 2");
 });
 
@@ -238,7 +244,7 @@ it("does not carry text over to another host, and keeps a late failure with its 
   const answer = holdSave();
   hostId = OTHER_HOST_ID;
   await user.click(screen.getByRole("button", { name: "Show the current host" }));
-  await screen.findByTestId("notes-section");
+  await openNotes();
   expect(await section().findByRole("button", { name: "Edit" })).toBeInTheDocument();
   expect(section().queryByRole("textbox")).not.toBeInTheDocument();
 
@@ -277,7 +283,7 @@ it.each([200, 409, 500])("keeps a later refused text when an earlier save is ans
 
   expect(unsavedNotes(HOST_ID)?.text).toBe("rack 4\nB");
   await user.click(screen.getByRole("button", { name: "Reopen host" }));
-  await screen.findByTestId("notes-section");
+  await openNotes();
   expect(await section().findByRole("textbox")).toHaveValue("rack 4\nB");
 });
 
@@ -285,7 +291,7 @@ it.each([200, 409])("does not bring back text after a later discard when a save 
   const { user, answer } = await reopenWhileSaving("A");
   await refuse(user, "B");
   await user.click(screen.getByRole("button", { name: "Reopen host" }));
-  await screen.findByTestId("notes-section");
+  await openNotes();
   await user.click(await section().findByRole("button", { name: "Cancel" }));
   const claims = screen.queryAllByText(/Your text is kept/).length; // of B
   await answer(status);
@@ -322,7 +328,7 @@ it("keeps a later refused text when an earlier save of the same draft succeeds",
   await waitFor(() => expect(unsavedNotes(HOST_ID)).toBeDefined());
   const reopenAndType = async (typed: string) => {
     await user.click(screen.getByRole("button", { name: "Reopen host" }));
-    await screen.findByTestId("notes-section");
+    await openNotes();
     await user.type(await section().findByRole("textbox"), typed);
   };
   await reopenAndType("1");

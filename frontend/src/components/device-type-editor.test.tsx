@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ToastProvider } from "./toast-provider";
-import { DeviceTypeEditor } from "./device-type-editor";
+import { DeviceTypeEditor, DeviceTypeEvidenceList } from "./device-type-editor";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 vi.mock("../api/hooks/use-hosts", () => ({
@@ -30,10 +30,12 @@ function setup(
   return mutateAsync;
 }
 
-function renderEditor(props: Partial<Parameters<typeof DeviceTypeEditor>[0]> = {}) {
+function renderEditor({ evidence, ...props }: Partial<Parameters<typeof DeviceTypeEditor>[0]> &
+  Parameters<typeof DeviceTypeEvidenceList>[0] = {}) {
   return render(
     <ToastProvider>
-      <DeviceTypeEditor hostId="h1" type="server" source="inferred" confidence={55} {...props} />
+      <DeviceTypeEditor hostId="h1" type="server" source="inferred" {...props} />
+      <DeviceTypeEvidenceList source={props.source} evidence={evidence} />
     </ToastProvider>,
   );
 }
@@ -47,9 +49,9 @@ describe("DeviceTypeEditor", () => {
 
   it("shows a manual type selected in the select", () => {
     setup();
-    renderEditor({ type: "nas", source: "manual", confidence: null });
+    renderEditor({ type: "nas", source: "manual" });
     expect(screen.getByRole("combobox", { name: /device type/i })).toHaveValue("nas");
-    expect(screen.getByText("Set manually")).toBeInTheDocument();
+    expect(screen.getByText("You chose this.")).toBeInTheDocument();
   });
 
   it("lists the evidence behind an inferred type", () => {
@@ -57,7 +59,6 @@ describe("DeviceTypeEditor", () => {
     renderEditor({
       type: "router",
       source: "inferred",
-      confidence: 70,
       evidence: [
         { source: "hostname", detail: "gw-D8E7", points: 40 },
         { source: "os_guess", detail: "OpenWrt Kamikaze 7.09 (Linux 2.6.22) (96%)", points: 30 },
@@ -76,7 +77,6 @@ describe("DeviceTypeEditor", () => {
     renderEditor({
       type: "tv_media",
       source: "inferred",
-      confidence: 50,
       evidence: [{ source: "http_title", detail: "Devialet", points: 50 }],
     });
     const list = screen.getByRole("list", { name: /device type evidence/i });
@@ -88,7 +88,6 @@ describe("DeviceTypeEditor", () => {
     renderEditor({
       type: "access_point",
       source: "inferred",
-      confidence: 75,
       evidence: [{ source: "openwrt", detail: "OpenWrt without DNS/DHCP", points: 45 }],
     });
     const list = screen.getByRole("list", { name: /device type evidence/i });
@@ -100,7 +99,6 @@ describe("DeviceTypeEditor", () => {
     renderEditor({
       type: "nas",
       source: "manual",
-      confidence: null,
       evidence: [{ source: "vendor", detail: "Synology", points: 50 }],
     });
     expect(screen.queryByRole("list", { name: /device type evidence/i })).not.toBeInTheDocument();
@@ -108,7 +106,7 @@ describe("DeviceTypeEditor", () => {
 
   it("shows no evidence list when there is none", () => {
     setup();
-    renderEditor({ type: "unknown", source: "inferred", confidence: 0, evidence: undefined });
+    renderEditor({ type: "unknown", source: "inferred", evidence: undefined });
     expect(screen.queryByRole("list", { name: /device type evidence/i })).not.toBeInTheDocument();
   });
 
@@ -162,7 +160,7 @@ describe("DeviceTypeEditor", () => {
 
   it("offers no reclassify for a manual type", () => {
     setup();
-    renderEditor({ type: "nas", source: "manual", confidence: null });
+    renderEditor({ type: "nas", source: "manual" });
     expect(screen.queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
   });
 });
@@ -175,12 +173,12 @@ describe("DeviceTypeEditor — roles", () => {
   });
 
   it.each(["readonly", "operator"] as const)(
-    "shows a %s the type without the select or reclassify",
+    "shows a %s the explanation without the select or reclassify",
     (role) => {
       markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
       setup();
       renderEditor();
-      expect(screen.getByText("Server")).toBeInTheDocument();
+      expect(screen.getByText(/Our best guess/)).toBeInTheDocument();
       expect(screen.queryByRole("combobox", { name: /device type/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
     },
@@ -197,8 +195,8 @@ describe("DeviceTypeEditor — roles", () => {
 
 describe("DeviceTypeEditor — confirm", () => {
   const checkbox = () => screen.queryByRole("checkbox", { name: "Device type confirmed" });
-  const button = () => screen.queryByRole("button", { name: "Confirm Device type" });
-  const confirmed = { source: "confirmed", confidence: null };
+  const button = () => screen.queryByRole("button", { name: "Correct · Device type" });
+  const confirmed = { source: "confirmed" };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -227,7 +225,7 @@ describe("DeviceTypeEditor — confirm", () => {
     });
     expect(checkbox()).toBeChecked();
     expect(button()).not.toBeInTheDocument();
-    expect(screen.getByText("Detected automatically, confirmed")).toBeInTheDocument();
+    expect(screen.getByText("You confirmed this.")).toBeInTheDocument();
     expect(screen.queryByLabelText("set manually")).not.toBeInTheDocument();
     expect(screen.getByText("from MAC vendor: Dell")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
@@ -286,7 +284,7 @@ describe("DeviceTypeEditor — confirm", () => {
 });
 
 describe("DeviceTypeEditor — reason", () => {
-  const manual = { type: "nas", source: "manual", confidence: null, reason: "It is a Synology" };
+  const manual = { type: "nas", source: "manual", reason: "It is a Synology" };
   const select = () => screen.getByRole("combobox", { name: /device type/i });
   const field = () => screen.getByRole("textbox", { name: /reason/i });
   const save = () => screen.getByRole("button", { name: "Save" });
@@ -377,7 +375,7 @@ describe("DeviceTypeEditor — reason", () => {
 
   it("marks the draft for a focused type select, not only for the form", async () => {
     setup();
-    renderEditor({ type: "nas", source: "manual", confidence: null });
+    renderEditor({ type: "nas", source: "manual" });
     const select = screen.getByRole("combobox", { name: /device type/i });
     expect(select.closest("[data-unsaved-draft]")).toBeNull();
     await userEvent.selectOptions(select, "server");
@@ -386,8 +384,8 @@ describe("DeviceTypeEditor — reason", () => {
 
   it("offers no changes when read-only, so a reason it was not given is not removed", () => {
     setup();
-    renderEditor({ type: "nas", source: "manual", confidence: null, readOnly: true });
-    expect(screen.getByText("Set manually")).toBeInTheDocument();
+    renderEditor({ type: "nas", source: "manual", readOnly: true });
+    expect(screen.getByText("You chose this.")).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reason/i })).not.toBeInTheDocument();
   });

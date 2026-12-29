@@ -63,12 +63,12 @@ export function ConfirmControl({
           type="button"
           variant="secondary"
           className="px-2 py-0.5 text-[11px]"
-          aria-label={`Confirm ${what}`}
+          aria-label={`Correct · ${what}`}
           title="Confirm that this is right. Scans then keep it."
           disabled={disabled}
           onClick={() => request(true)}
         >
-          Confirm
+          Correct
         </Button>
       )}
     </span>

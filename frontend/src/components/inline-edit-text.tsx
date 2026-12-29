@@ -1,7 +1,8 @@
 import { useState, useRef } from "react";
 import { Pencil, Check, X } from "lucide-react";
 import { isConflict } from "../api/errors";
-import { cn } from "../lib/utils";
+import { LengthError } from "./length-error";
+import { cn, overLimit } from "../lib/utils";
 
 /** Text that was not saved, to carry on editing with after the editor is gone. */
 export interface InlineEditDraft {
@@ -24,6 +25,10 @@ export interface InlineEditTextProps {
   title?: string;
   placeholder?: string;
   multiline?: boolean;
+  /** Standalone editor opened by a separate trigger. Keep drafts until Save or Cancel. */
+  onClose?: () => void;
+  /** Show an error without cutting pasted text. */
+  maxCharacters?: number;
   /**
    * Saves newValue. seenValue is the value the user knows to be replacing: the
    * one editing started from or, after a conflict, the current one shown.
@@ -42,8 +47,8 @@ export interface InlineEditTextProps {
  * InlineEditText renders a display value that can be clicked to enter an
  * inline edit mode. Pressing Enter (or Ctrl+Enter in multiline mode) saves;
  * Escape cancels. Leaving the editor (the field and its buttons) saves changed
- * multiline text and cancels a single-line edit; switching to another window
- * does neither. On save error the component stays in edit mode and reports the
+ * multiline text and cancels a single-line edit. A standalone editor stays
+ * open on blur. Switching to another window does neither. On save error the component stays in edit mode and reports the
  * error via a small message below the input. When the value changed meanwhile
  * (a 409), the current one is shown next to the user's text, and only an
  * explicit save replaces it: leaving the editor does not.
@@ -55,13 +60,15 @@ export function InlineEditText({
   title,
   placeholder = "—",
   multiline = false,
+  onClose,
+  maxCharacters,
   onSave,
   initialDraft,
   onDraftChange,
   disabled = false,
   className,
 }: InlineEditTextProps) {
-  const [isEditing, setIsEditing] = useState(!!initialDraft);
+  const [isEditing, setIsEditing] = useState(!!initialDraft || !!onClose);
   const [inputValue, setInputValue] = useState(initialDraft?.text ?? value);
   // What editing started from: value itself can change meanwhile.
   const [startValue, setStartValue] = useState(initialDraft?.startValue ?? value);
@@ -71,6 +78,7 @@ export function InlineEditText({
   // A restored draft must not take the focus from where the user is.
   const [focusEditor, setFocusEditor] = useState(!initialDraft);
 
+  const tooLong = maxCharacters != null && overLimit(inputValue, maxCharacters);
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 
   // Set when the user cancels while a save runs: its failure leaves no draft.
@@ -93,10 +101,11 @@ export function InlineEditText({
     setSaveError(null);
     setHasConflict(false);
     if (hasConflict || saveError || inputValue.trim() !== startValue.trim()) onDraftChange?.(null);
+    onClose?.();
   }
 
   async function commitSave() {
-    if (isSaving) return;
+    if (isSaving || tooLong) return;
     const trimmed = inputValue.trim();
     cancelledRef.current = false;
     setSaveError(null);
@@ -105,6 +114,7 @@ export function InlineEditText({
       await onSave(trimmed, hasConflict ? value : startValue);
       setIsEditing(false);
       setHasConflict(false);
+      if (!cancelledRef.current) onClose?.();
     } catch (err) {
       const conflict = isConflict(err);
       const error = conflict ? null : err instanceof Error ? err.message : "Save failed.";
@@ -122,7 +132,7 @@ export function InlineEditText({
     // Focus moves between the field and its buttons; and it stays where it was
     // when only the window lost focus.
     if (editor.contains(e.relatedTarget) || editor.contains(document.activeElement)) return;
-    if (isSaving) return;
+    if (isSaving || onClose) return;
     if (hasConflict) {
       onDraftChange?.({ text: inputValue, startValue, error: saveError, conflict: true });
       return;
@@ -197,7 +207,8 @@ export function InlineEditText({
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => void commitSave()}
-            aria-disabled={isSaving}
+            disabled={tooLong}
+            aria-disabled={isSaving || tooLong}
             aria-label="Save"
             className="p-0.5 rounded text-success hover:bg-surface-raised shrink-0"
           >
@@ -230,6 +241,7 @@ export function InlineEditText({
             )}
           </div>
         )}
+        {maxCharacters != null && <LengthError label={editLabel ?? "Text"} value={inputValue} max={maxCharacters} />}
         {saveError && (
           <p className="text-[11px] text-danger">{saveError}</p>
         )}
