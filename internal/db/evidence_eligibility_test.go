@@ -24,7 +24,8 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 		banners := sqlmock.NewRows(deviceTypeBannerCols)
 		for i := range ids {
 			ids[i] = uuid.New()
-			hosts.AddRow(ids[i], "", "", "", 0, "", "", "", "printer", "manual", nil, nil, "", "", "", "", "", "", 7)
+			hosts.AddRow(ids[i], "", "", "", 0, "", "", "", "printer", "manual", nil, nil, "", "", "", "", "", "", 7,
+				"192.0.2.1", nil, nil, nil, "", "")
 			banners.AddRow(ids[i], SourceBannerGrab, "192.0.2.1", "tcp", 80, time.Now(), "http", false, "", "",
 				ids[i].String(), nil)
 		}
@@ -60,7 +61,8 @@ var currentCertCols = []string{
 func expectSignalsOf(mock sqlmock.Sqlmock, ids []uuid.UUID) {
 	hosts := sqlmock.NewRows(deviceTypeHostCols)
 	for _, id := range ids {
-		hosts.AddRow(id, "", "", "", 0, "", "", "", "printer", "manual", nil, nil, "", "", "", "", "", "", 7)
+		hosts.AddRow(id, "", "", "", 0, "", "", "", "printer", "manual", nil, nil, "", "", "", "", "", "", 7,
+			"192.0.2.1", nil, nil, nil, "", "")
 	}
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnRows(hosts)
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
@@ -84,6 +86,8 @@ func TestHostEvidence_OneReadForAllHosts(t *testing.T) {
 		since := at.Add(-30 * 24 * time.Hour)
 		mock.ExpectBegin()
 		expectSignalsOf(mock, ids)
+		mock.ExpectQuery(`JOIN dns_cache`).WithArgs(pq.Array(ids), since, at).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "at"}))
 		mock.ExpectQuery(`FROM certificates`).WithArgs(pq.Array(ids), since, at).WillReturnRows(certs)
 		mock.ExpectRollback()
 
@@ -120,9 +124,16 @@ func TestHostEvidence_Errors(t *testing.T) {
 			m.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
 			m.ExpectRollback()
 		},
+		"reverse DNS": func(m sqlmock.Sqlmock) {
+			m.ExpectBegin()
+			expectSignalsOf(m, ids)
+			m.ExpectQuery(`JOIN dns_cache`).WillReturnError(sql.ErrConnDone)
+			m.ExpectRollback()
+		},
 		"certificates": func(m sqlmock.Sqlmock) {
 			m.ExpectBegin()
 			expectSignalsOf(m, ids)
+			m.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 			m.ExpectQuery(`FROM certificates`).WillReturnError(sql.ErrConnDone)
 			m.ExpectRollback()
 		},

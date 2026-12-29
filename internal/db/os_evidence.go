@@ -61,7 +61,7 @@ func insertOSDetection(ctx context.Context, tx *sqlx.Tx, ip string, read Evidenc
 // nothing if it is not eligible. The OS columns are only for display, unless
 // osPinnedSQL holds: then they have the operator's answer.
 var currentOS = `LEFT JOIN LATERAL (
-		SELECT latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
+		SELECT latest.observed_at, latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
 		       (latest.evidence->0->>'accuracy')::int AS accuracy, latest.evidence->0->>'device_class' AS device_class,
 		       latest.evidence->0->>'open_and_closed_tcp' AS open_and_closed_tcp
 		FROM (
