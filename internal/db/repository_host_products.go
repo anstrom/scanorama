@@ -272,11 +272,31 @@ func readProductAnswers(ctx context.Context, tx *sql.Tx, ids []uuid.UUID, out ma
 	return decisions, pins, bases, rows.Err()
 }
 
+// The legacy projection has closure times but no periods. For a report
+// whose period we know, check ownership and the listener. A pending MAC
+// dispute does not close a port. Project applies its own age limit. A virtual host's
+// own closure applies to that route alone and never changes address_ports.
+const productPortStatus = `CASE WHEN o.state = 'open' AND o.period IS NOT NULL THEN
+	EXISTS (SELECT FROM hosts
+		JOIN address_periods held ON held.ip_address = hosts.ip_address
+		LEFT JOIN address_ports p ON p.ip_address = held.ip_address AND p.period = held.period
+			AND p.port = o.port AND p.transport = o.transport
+		WHERE hosts.id = o.host_id AND NOT hosts.ip_vacated AND hosts.ip_address = o.address
+		AND held.period = o.period AND (p.closed_at >= o.observed_at) IS NOT TRUE
+		AND (hosts.is_vip OR (hosts.mac_address <> o.observed_mac) IS NOT TRUE))
+	AND (o.virtual_host = '' OR NOT EXISTS (
+		SELECT FROM identity_observations v
+		WHERE v.host_id = o.host_id AND v.address = o.address AND v.period = o.period
+		AND v.port = o.port AND v.transport = o.transport AND v.virtual_host = o.virtual_host
+		AND v.state = 'closed' AND v.observed_at >= o.observed_at))
+	END`
+
 // Stream one host at a time in publication order, including prior revisions
 // so an empty replacement run can retract an earlier identification.
 const hostProductHistory = `
 	SELECT o.host_id, o.id, host(o.address), o.port, o.transport, o.virtual_host, o.state,
-	       o.observed_at, o.source, o.evidence, coalesce(r.revision,''), coalesce(r.claims,'[]'), c.observed_at
+	       o.observed_at, o.source, o.evidence, coalesce(r.revision,''), coalesce(r.claims,'[]'), c.observed_at,
+	       ` + productPortStatus + `
 	FROM identity_observations o
 	LEFT JOIN identity_runs r ON o.id = r.observation_id
 	LEFT JOIN identity_port_closures c ON o.state = 'open' AND o.host_id = c.host_id AND o.address = c.address
@@ -292,7 +312,7 @@ func readProductRecord(rows *sql.Rows) (uuid.UUID, identity.Record, sql.NullTime
 	var evidence, claims []byte
 	o := &record.Observation
 	err := rows.Scan(&id, &o.ID, &o.Subject.Address, &o.Subject.Port, &o.Subject.Transport, &o.Subject.VirtualHost,
-		&o.State, &o.ObservedAt, &o.Source, &evidence, &record.Revision, &claims, &closed)
+		&o.State, &o.ObservedAt, &o.Source, &evidence, &record.Revision, &claims, &closed, &record.PortCurrent)
 	o.Subject.HostID, o.Subject.Scope = id.String(), identityScope
 	if err == nil {
 		err = json.Unmarshal(evidence, &o.Evidence)

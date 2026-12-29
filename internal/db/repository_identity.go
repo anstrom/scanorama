@@ -153,7 +153,7 @@ func (v *IdentityReport) saveReviews(ctx context.Context, tx *sql.Tx, id uuid.UU
 
 func (v *IdentityReport) loadHistory(ctx context.Context, tx *sql.Tx, id uuid.UUID, catalog *identity.Catalog) error {
 	rows, err := tx.QueryContext(ctx, `SELECT o.id,host(o.address),o.port,o.transport,o.virtual_host,o.state,
- o.observed_at,o.source,o.evidence,coalesce(r.revision,''),coalesce(r.claims,'[]')
+ o.observed_at,o.source,o.evidence,coalesce(r.revision,''),coalesce(r.claims,'[]'), `+productPortStatus+`
  FROM identity_observations o LEFT JOIN identity_runs r ON o.id=r.observation_id
  WHERE o.host_id=$1 AND o.state <> 'collected' ORDER BY o.observed_at,o.id,r.published`, id)
 	if err != nil {
@@ -166,7 +166,7 @@ func (v *IdentityReport) loadHistory(ctx context.Context, tx *sql.Tx, id uuid.UU
 		o := &record.Observation
 		o.Subject = identity.Subject{HostID: id.String(), Scope: identityScope}
 		err = rows.Scan(&o.ID, &o.Subject.Address, &o.Subject.Port, &o.Subject.Transport, &o.Subject.VirtualHost,
-			&o.State, &o.ObservedAt, &o.Source, &evidence, &record.Revision, &claims)
+			&o.State, &o.ObservedAt, &o.Source, &evidence, &record.Revision, &claims, &record.PortCurrent)
 		if err != nil {
 			return err
 		}
@@ -219,7 +219,7 @@ func (v *IdentityReport) recognize(catalog *identity.Catalog) []int {
 		if r.Revision == catalog.Revision() || (i+1 < len(history) && history[i+1].Observation.ID == r.Observation.ID) {
 			continue
 		}
-		run := identity.Record{Observation: r.Observation, Revision: catalog.Revision(),
+		run := identity.Record{Observation: r.Observation, Revision: catalog.Revision(), PortCurrent: r.PortCurrent,
 			Claims: catalog.Recognize(r.Observation)}
 		if run.Claims == nil {
 			run.Claims = []identity.Claim{}
