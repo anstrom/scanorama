@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -234,6 +235,7 @@ func (hosts resolverHosts) readReports(
 			continue
 		}
 		host.Host.Virtual = host.virtual(found)
+		host.addBannerProducts(id, found.Reads, rules.Catalog)
 		host.addName(found, rules.Devices)
 		host.addHints(found, rules.Devices)
 		if err := host.addMatches(id, found, rules.Match); err != nil {
@@ -241,6 +243,31 @@ func (hosts resolverHosts) readReports(
 		}
 	}
 	return nil
+}
+
+// Keep device-controlled text out of release fields. Product names must
+// match a catalog service rule exactly, just as they do for port scans.
+var bannerRelease = regexp.MustCompile(`^\d[a-zA-Z0-9._+~-]*$`)
+
+func (h *resolverHost) addBannerProducts(id uuid.UUID, reads []PortRead, catalog *identity.Catalog) {
+	const serviceSignal = "service" // same as capture_product_observation
+	for i := range reads {
+		r := &reads[i]
+		if r.product == "" || r.productVersion != "" && !bannerRelease.MatchString(r.productVersion) {
+			continue
+		}
+		o := identity.Observation{
+			Subject: identity.Subject{HostID: id.String(), Address: r.Address, Port: r.Port, Transport: r.Transport},
+			State:   "open", Source: r.Source, ObservedAt: r.ObservedAt,
+		}
+		item := identity.ObservedItem{Evidence: identity.Evidence{
+			Signal: serviceSignal, Name: r.product, Version: r.productVersion,
+		}}
+		reports := catalog.ObservedReports(&o, []identity.ObservedItem{item})
+		for j := range reports {
+			h.add(&reports[j])
+		}
+	}
 }
 
 func (h *resolverHost) addMatches(id uuid.UUID, e *HostEvidence, match RuleMatcher) error {

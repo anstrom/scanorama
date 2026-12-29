@@ -53,6 +53,9 @@ func (r *IdentityRepository) Reevaluate(ctx context.Context, online bool) error 
 	}
 	var ids []uuid.UUID
 	if err := r.database.SelectContext(ctx, &ids, `SELECT DISTINCT host_id FROM identity_observations
+		UNION SELECT host_id FROM port_banners
+			WHERE version IS NOT NULL OR http_response_headers ? 'Server'
+				OR raw_banner LIKE 'SSH-%' OR script_banner LIKE 'SSH-%'
 		UNION SELECT host_id FROM identity_live_decisions
 		UNION SELECT host_id FROM identity_findings`); err != nil {
 		return err

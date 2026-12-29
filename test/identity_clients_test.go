@@ -139,6 +139,14 @@ func seedInventory(t *testing.T, a inventoryAPI, database *db.DB) inventoryHost 
 	require.NoError(t, err)
 	require.True(t, ok)
 	banners := db.NewBannerRepository(database)
+	read, err := banners.BeginRead(t.Context())
+	require.NoError(t, err)
+	ok, err = banners.UpsertPortBanner(t.Context(), inventoryIP, &db.PortBanner{
+		HostID: host.ID, Protocol: "tcp", Port: 32401, Read: read,
+		HTTPResponseHeaders: db.JSONB(`{"Server":"nginx/1.24.0 (Ubuntu)"}`),
+	})
+	require.NoError(t, err)
+	require.True(t, ok)
 	for port, title := range map[int]string{80: "Example Labs Orbit R9", 443: "Sample Wiki"} {
 		read, err := banners.BeginRead(t.Context())
 		require.NoError(t, err)
@@ -156,7 +164,7 @@ func seedInventory(t *testing.T, a inventoryAPI, database *db.DB) inventoryHost 
 	a.request(http.MethodPut, path+"/os", map[string]string{"family": "Linux", "name": "Ubuntu"}, http.StatusOK)
 	saveWikiRule(t, a)
 	current := decoded[handlers.HostResponse](t, a.get(path)).Identity
-	require.Len(t, current.Software, 2)
+	require.Len(t, current.Software, 3)
 	wiki := current.Software[0]
 	require.Equal(t, identity.AnswerSuggested, wiki.State)
 	require.Equal(t, privateWiki, *wiki.Suggestions[0].ProductID)
@@ -228,9 +236,14 @@ func checkInventory(t *testing.T, a inventoryAPI, saved inventoryHost) []byte {
 	require.Equal(t, identity.SupportEnded, id.Hardware.Support)
 	require.Equal(t, "apple-iphone-15", *id.Hardware.Suggestions[0].ProductID)
 	require.Equal(t, "Linux", *id.OS.Family)
-	require.Len(t, id.Software, 2)
+	require.Len(t, id.Software, 3)
 	require.Equal(t, 443, id.Software[0].Scope.Port)
 	require.Equal(t, 32400, id.Software[1].Scope.Port)
+	web := id.Software[2]
+	require.Equal(t, 32401, web.Scope.Port)
+	require.Equal(t, "nginx", *web.ProductID)
+	require.Equal(t, "1.24.0", *web.Version)
+	require.Equal(t, db.SourceBannerGrab, web.Evidence.Source)
 	history := a.get(path + decisionsPath)
 	require.Contains(t, string(history), privateReason)
 	rows := decoded[struct{ Data []handlers.HostDecision }](t, history).Data
@@ -298,8 +311,9 @@ func checkAccess(t *testing.T, cfg config.Config, database *db.DB, saved invento
 		}
 	}
 	id := decoded[handlers.HostResponse](t, a.get(path)).Identity
-	require.Len(t, id.Software, 1)
+	require.Len(t, id.Software, 2)
 	require.Equal(t, "plex", *id.Software[0].ProductID)
+	require.Equal(t, "nginx", *id.Software[1].ProductID)
 	rows := decoded[struct{ Data []handlers.HostDecision }](t, a.get(path+decisionsPath)).Data
 	require.Len(t, rows, 4)
 	require.Equal(t, decoded[identity.HostIdentity](t, saved.Identity).Software[0].DecisionIDs, []string{rows[0].ID})
