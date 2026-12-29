@@ -44,6 +44,7 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 	source := f.record(t, mergeIPB, mac+`b1', notes = 'b', os_name = 'Ubuntu'`)
 	job := f.job("completed", 2, "both")
 	for i, id := range []uuid.UUID{target, source} {
+		f.decided(t, id, hardwareChoice("phone"))
 		own := 8001 + i
 		f.port(job, id, 443, "open", "1")
 		f.port(job, id, own, "open", "1")
@@ -98,9 +99,9 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 		}
 	}
 
-	// In the order of the merge.
 	f.set(target, mergeRoleStale)
 	refuse(t, []write{
+		{"decisions", "UPDATE", "identity_decisions", ""},
 		{"address history", "INSERT", "host_ip_history", ""},
 		{"known MACs", "INSERT", "host_known_macs", ""},
 		{"port scans", "UPDATE", "port_scans", ""},
@@ -132,10 +133,12 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 		before := f.everything(t)
 		f.exec(`CREATE CONSTRAINT TRIGGER refuse_merge AFTER DELETE ON hosts
 			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_merge()`)
-		_, err := f.hosts.MergeHosts(f.ctx, target, source)
+		for _, pair := range [][2]uuid.UUID{{target, source}, {source, target}} {
+			_, err := f.hosts.MergeHosts(f.ctx, pair[0], pair[1])
+			require.Error(t, err)
+			assert.Equal(t, before, f.everything(t))
+		}
 		f.exec(`DROP TRIGGER refuse_merge ON hosts`)
-		require.Error(t, err)
-		assert.Equal(t, before, f.everything(t))
 	})
 
 	// A target that keeps its address writes these instead. No trigger retires

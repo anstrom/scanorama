@@ -142,24 +142,12 @@ func (x *decisionExample) apply(t *testing.T, e *identityfixture.Event) {
 	case "assign":
 		x.exec(take, host, e.Address)
 	case "merge":
-		x.absorb(t, host, x.hosts[e.SourceHost])
-		x.exec(take, host, e.Address)
+		if x.address(t, host).IP != e.Address {
+			x.set(host, mergeRoleStale)
+		}
+		x.merge(t, host, x.hosts[e.SourceHost])
+		require.Equal(t, e.Address, x.address(t, host).IP)
 	}
-}
-
-// absorb is the part of a merge that is about decisions.
-func (f *mergeFixture) absorb(t *testing.T, target, source uuid.UUID) {
-	t.Helper()
-	require.NoError(t, f.inTx(func(tx *sqlx.Tx) error {
-		if _, _, err := lockMergePair(f.ctx, tx, target, source); err != nil {
-			return err
-		}
-		if err := moveDecisions(f.ctx, tx, target, source); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(f.ctx, `DELETE FROM hosts WHERE id = $1`, source)
-		return err
-	}))
 }
 
 // storedState is the state of an example as far as it is stored.
@@ -514,7 +502,7 @@ func TestDecisionsFollowTheCallersTransaction(t *testing.T) {
 		}), stop)
 		assert.Equal(t, before, f.everything(t), name)
 	}
-	f.absorb(t, host, source)
+	f.merge(t, host, source)
 	assert.Equal(t, []string{kept, moved}, f.live(t, host))
 }
 
@@ -751,25 +739,74 @@ func TestDecisionWaitsForAMerge(t *testing.T) {
 // The merge that ships waits for a decision too, and a decision for it.
 func TestDecisionAndMergeHosts(t *testing.T) {
 	f, ctx := newMergeRace(t)
-	target, source := f.record(t, mergeIPA, ""), f.record(t, mergeIPB, "")
-	tx, err := f.db.BeginTx(ctx)
+	eachMergeOrder(t, func(t *testing.T, target, source uuid.UUID) {
+		f.raceRecord(t, uuid.MustParse(mergeLowID), mergeIPA, mergeMACA, "")
+		f.raceRecord(t, uuid.MustParse(mergeHighID), mergeIPB, mergeMACB, mergeRoleStale)
+		t.Cleanup(func() { f.exec(`DELETE FROM hosts`) })
+		tx, err := f.db.BeginTx(ctx)
+		require.NoError(t, err)
+		defer rollbackTx(tx)
+		stored, _, err := recordDecision(ctx, tx, target, checkedLabels(hardwareChoice("a")))
+		require.NoError(t, err)
+		merged := f.startMerge(ctx, target, source)
+		f.waitForLock(ctx, t, 1)
+		late := f.decideInBackground(ctx, source, hardwareChoice("b"))
+		want := []string{stored.ID}
+		if target.String() == mergeLowID {
+			// The merge has not locked the source yet. Let the decision
+			// commit there first and require it to survive.
+			got := <-late
+			require.NoError(t, got.err)
+			want = append(want, got.stored.ID)
+		} else {
+			// The merge holds the source and will delete it.
+			f.waitForLock(ctx, t, 2)
+		}
+		require.NoError(t, tx.Commit())
+		require.NoError(t, <-merged)
+		if source.String() == mergeLowID {
+			assert.True(t, apierrors.IsNotFound((<-late).err))
+		}
+		assert.Equal(t, want, f.live(t, target))
+		assert.Equal(t, len(want), f.count(`SELECT count(*) FROM identity_decisions`))
+	})
+}
+
+func TestMergeHosts_DisputedChoices(t *testing.T) {
+	f := newMergeFixture(t)
+	catalog, err := identity.DefaultCatalog()
 	require.NoError(t, err)
-	defer rollbackTx(tx)
-	stored, _, err := recordDecision(ctx, tx, target, checkedLabels(hardwareChoice("a")))
-	require.NoError(t, err)
-	merged := f.startMerge(ctx, target, source)
-	f.waitForLock(ctx, t, 1)
-	late := f.decideInBackground(ctx, source, hardwareChoice("b"))
-	require.NoError(t, tx.Commit())
-	require.NoError(t, <-merged)
-	// Until #2160 calls moveDecisions in MergeHosts, a decision about the source that
-	// is stored just before the merge goes with the source. From then on, accept
-	// only "not found" here or a decision that is live on the target.
-	if err := (<-late).err; err != nil {
-		assert.True(t, apierrors.IsNotFound(err))
-	}
-	assert.Equal(t, []string{stored.ID}, f.live(t, target))
-	assert.Equal(t, 1, f.count(`SELECT count(*) FROM identity_decisions`))
+	resolver := identity.Resolver{Products: catalog.ProductInfo}
+	const legacy = `product_confirmation_status = 'confirmed', product_confirmation_id = 'wiim-pro'`
+	f.mergeDirections(t, legacy, legacy, func(t *testing.T, m mergePair) {
+		repo := NewDecisionRepository(f.db)
+		choose := func(host uuid.UUID, product, reason string) string {
+			d := hardwareChoice("")
+			d.Target.ProductID, d.Reason = product, reason
+			checked, err := identity.CheckDecision(d, catalog.ProductInfo)
+			require.NoError(t, err)
+			stored, err := repo.Decide(f.ctx, host, checked)
+			require.NoError(t, err)
+			return stored.ID
+		}
+		a := choose(m.a, "apple-iphone-13", "settings")
+		b := choose(m.b, "apple-iphone-6", "case")
+		// Tie across hosts. The decision ID breaks the tie in either direction.
+		f.exec(`UPDATE identity_decisions SET decided_at = now() - interval '40 days'`)
+		before := f.texts(t, `SELECT (to_jsonb(d) - 'host_id')::text FROM identity_decisions d ORDER BY id`)
+		f.merge(t, m.target, m.source)
+		assert.Equal(t, before, f.texts(t, `SELECT (to_jsonb(d) - 'host_id')::text
+			FROM identity_decisions d WHERE host_id = $1 ORDER BY id`, m.target))
+		live, err := repo.Live(f.ctx, []uuid.UUID{m.target})
+		require.NoError(t, err)
+		answer := resolver.Resolve(&identity.ResolverInput{Decisions: live[m.target]}, time.Now()).Identity.Hardware
+		assert.Equal(t, identity.AnswerDisputed, answer.State)
+		assert.Equal(t, sortedKeys(map[string]bool{a: true, b: true}), answer.DecisionIDs)
+		assert.Len(t, answer.Choices, 2)
+		legacyAnswer, err := f.hosts.GetHostProductConfirmation(f.ctx, m.target)
+		require.NoError(t, err)
+		assert.Nil(t, legacyAnswer)
+	})
 }
 
 func TestDecisionWaitsForADeletion(t *testing.T) {

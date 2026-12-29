@@ -62,6 +62,9 @@ func (r *HostRepository) MergeHosts(
 		return nil, err
 	}
 
+	if err := mergeHostDecisions(ctx, tx, target, source, &plan); err != nil {
+		return nil, err
+	}
 	if err := mergeHostHistoryAndMACs(ctx, tx, target, source, plan.address); err != nil {
 		return nil, err
 	}
@@ -111,6 +114,29 @@ func lockMergePair(
 		return nil, nil, apierrors.ErrNotFoundWithID("host", sourceID.String())
 	}
 	return target, source, nil
+}
+
+func mergeHostDecisions(
+	ctx context.Context, tx *sqlx.Tx, target, source *mergeRecord, plan *mergePlan,
+) error {
+	if err := moveDecisions(ctx, tx, target.ID, source.ID); err != nil {
+		return err
+	}
+	if target.HasProductAnswer || source.HasProductAnswer {
+		// A single legacy confirmation cannot represent a dispute. Only use
+		// the old fallback for hosts without a live hardware answer.
+		const answered = `SELECT EXISTS (
+			SELECT FROM identity_live_decisions l JOIN identity_decisions d ON d.id = l.decision_id
+			WHERE l.host_id = $1 AND d.kind = 'hardware' AND d.action <> 'reject')`
+		var replaced bool
+		if err := tx.GetContext(ctx, &replaced, answered, target.ID); err != nil {
+			return sanitizeDBError("check merged hardware decisions", err)
+		}
+		if replaced {
+			plan.fields.product = mergeNeither
+		}
+	}
+	return nil
 }
 
 func mergeHostHistoryAndMACs(
