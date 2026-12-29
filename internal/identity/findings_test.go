@@ -8,12 +8,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func endedRelease() Current {
-	c := report("first", "17.8.2", reportTime).Claims[0]
-	return Current{Claim: c, State: accepted, Assessment: lifecycle.Result{
-		Product: "gitlab", Milestone: "maintenance-support", Cycle: "17.8", Status: lifecycle.Ended,
-		EndOfLife: "2025-04-17", SnapshotID: "snapshot-a", CheckedAt: reportTime,
-	}}
+var reportTime = time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+func endedRelease() findingInput {
+	return findingInput{Subject: Subject{Scope: "lab", HostID: "server", Address: "192.0.2.1",
+		Transport: "tcp", Port: 443, VirtualHost: "git.example"}, Component: "software", Product: "gitlab",
+		Version: "17.8.2", DecisionIDs: []string{"first"}, State: AnswerAccepted, Assessment: lifecycle.Result{
+			Product: "gitlab", Milestone: "maintenance-support", Cycle: "17.8", Status: lifecycle.Ended,
+			EndOfLife: "2025-04-17", SnapshotID: "snapshot-a", CheckedAt: reportTime,
+		}}
 }
 
 func TestFindingLifecycle(t *testing.T) {
@@ -22,18 +25,18 @@ func TestFindingLifecycle(t *testing.T) {
 	var findings []Finding
 	evaluate := func() Finding {
 		now = now.Add(time.Hour)
-		findings = Reconcile(findings, []Current{c}, now)
+		findings = reconcile(findings, []findingInput{c}, now)
 		require.Len(t, findings, 1)
 		return findings[0]
 	}
 	first := evaluate()
 	require.Equal(t, "open", first.State)
 	require.Len(t, first.Events, 1)
-	require.Equal(t, c.ID, first.Events[0].ClaimID)
+	require.Equal(t, c.DecisionIDs, first.Events[0].DecisionIDs)
 	c.Assessment.CheckedAt = now
 	c.Assessment.SnapshotID = "snapshot-b"
 	require.Len(t, evaluate().Events, 1)
-	c.ID, c.Version, c.Assessment.Cycle = "next", "17.9.1", "17.9"
+	c.Version, c.Assessment.Cycle = "17.9.1", "17.9"
 	updated := evaluate()
 	require.Len(t, updated.Events, 2)
 	require.Equal(t, first.ID, updated.ID)
@@ -48,7 +51,7 @@ func TestFindingLifecycle(t *testing.T) {
 	c.Version, c.Assessment.Cycle = "19.3.3", "19.3"
 	resolved := evaluate()
 	require.Equal(t, "resolved", resolved.State)
-	require.Equal(t, "resolved", Reconcile(findings, nil, now)[0].State)
+	require.Equal(t, "resolved", reconcile(findings, nil, now)[0].State)
 	c = endedRelease()
 	reopened := evaluate()
 	require.Equal(t, "open", reopened.State)
@@ -66,37 +69,37 @@ func TestFindingLifecycle(t *testing.T) {
 func TestFindingRequiresCurrentEvidence(t *testing.T) {
 	a := endedRelease()
 	now := reportTime
-	first := Reconcile(nil, []Current{a}, now)
-	for _, mutate := range []func(*Current){
-		func(c *Current) { c.State = candidate },
-		func(c *Current) { c.State = stale },
-		func(c *Current) { c.State = disputed },
-		func(c *Current) { c.State = closedState },
-		func(c *Current) { c.Reason = "version-conflict" },
-		func(c *Current) { c.Assessment.Product = "other" },
-		func(c *Current) { c.Assessment.Stale = true },
-		func(c *Current) { c.Assessment.Status = lifecycle.Unknown },
+	first := reconcile(nil, []findingInput{a}, now)
+	for _, mutate := range []func(*findingInput){
+		func(c *findingInput) { c.State = AnswerSuggested },
+		func(c *findingInput) { c.Reason = "stale" },
+		func(c *findingInput) { c.State = AnswerDisputed },
+		func(c *findingInput) { c.State = AnswerUnidentified },
+		func(c *findingInput) { c.Reason = "version-conflict" },
+		func(c *findingInput) { c.Assessment.Product = "other" },
+		func(c *findingInput) { c.Assessment.Stale = true },
+		func(c *findingInput) { c.Assessment.Status = lifecycle.Unknown },
 	} {
 		b := a
 		mutate(&b)
-		require.Empty(t, Reconcile(nil, []Current{b}, now))
-		require.Equal(t, "needs-review", Reconcile(first, []Current{b}, now)[0].State)
+		require.Empty(t, reconcile(nil, []findingInput{b}, now))
+		require.Equal(t, "needs-review", reconcile(first, []findingInput{b}, now)[0].State)
 	}
-	require.Equal(t, "needs-review", Reconcile(first, nil, now)[0].State)
-	a.State = retracted
-	require.Equal(t, "withdrawn", Reconcile(first, []Current{a}, now)[0].State)
+	require.Equal(t, "needs-review", reconcile(first, nil, now)[0].State)
+	a.State = rejectedState
+	require.Equal(t, "withdrawn", reconcile(first, []findingInput{a}, now)[0].State)
 }
 
 func TestFindingKeysIncludeRouteAndMilestone(t *testing.T) {
 	a := endedRelease()
 	b := a
 	b.Subject.VirtualHost = "other.example"
-	first := Reconcile(nil, []Current{a, b}, reportTime)
+	first := reconcile(nil, []findingInput{a, b}, reportTime)
 	require.Len(t, first, 2)
 	require.NotEqual(t, first[0].ID, first[1].ID)
-	require.Equal(t, first, Reconcile(first, []Current{b, a}, reportTime))
+	require.Equal(t, first, reconcile(first, []findingInput{b, a}, reportTime))
 	a.Assessment.Milestone = "other"
-	got := Reconcile(first, []Current{a, b}, reportTime)
+	got := reconcile(first, []findingInput{a, b}, reportTime)
 	require.Len(t, got, 3)
-	require.Equal(t, got, Reconcile(got, []Current{a, b}, reportTime))
+	require.Equal(t, got, reconcile(got, []findingInput{a, b}, reportTime))
 }

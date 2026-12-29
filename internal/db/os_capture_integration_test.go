@@ -90,10 +90,10 @@ func osDetailsJSON(t *testing.T, d detection) JSONB {
 // report imports an observation about the OS from another source than the scanner.
 func (p *precedence) report(id uuid.UUID, ip, name, version string, at time.Time) {
 	p.t.Helper()
-	_, err := p.identity.Host(p.ctx, id, &IdentityChange{Import: &identity.Observation{
+	_, err := p.identity.Host(p.ctx, id, &identity.Observation{
 		Subject: identity.Subject{Address: ip}, ObservedAt: at,
 		Evidence: []identity.Evidence{{Signal: "os", Name: name, Version: version}},
-	}})
+	})
 	require.NoError(p.t, err)
 }
 
@@ -384,6 +384,7 @@ func TestHostCoverage_KnownOSWithoutFamily(t *testing.T) {
 	p := newPrecedence(t)
 	const ip = "192.0.2.10"
 	named, unknown, linux := p.host(ip), p.host("192.0.2.11"), p.host("192.0.2.12")
+	p.settle()
 	p.report(named, ip, "DSM", "7.2", hoursAgo(1))
 	require.True(t, p.detect(linux, detection{Family: osfamily.Linux, At: hoursAgo(1)}))
 
@@ -404,7 +405,7 @@ func TestHostCoverage_KnownOSWithoutFamily(t *testing.T) {
 	}
 
 	assert.Equal(t, [3]string{}, p.os(named), "no family is inferred from the product")
-	assert.Equal(t, "synology-dsm", *p.resolve(named).Identity.OS.ProductID)
+	assert.Equal(t, "synology-dsm", value(p.resolve(named).Identity.OS.ProductID))
 	assert.Nil(t, p.resolve(unknown).Identity.OS.ProductID)
 	assert.Nil(t, p.resolve(linux).Identity.OS.ProductID)
 }

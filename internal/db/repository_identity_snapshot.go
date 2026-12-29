@@ -53,7 +53,8 @@ func (r *IdentityRepository) Reevaluate(ctx context.Context, online bool) error 
 	}
 	var ids []uuid.UUID
 	if err := r.database.SelectContext(ctx, &ids, `SELECT DISTINCT host_id FROM identity_observations
-		UNION SELECT id FROM hosts WHERE `+osPinnedSQL); err != nil {
+		UNION SELECT host_id FROM identity_live_decisions
+		UNION SELECT host_id FROM identity_findings`); err != nil {
 		return err
 	}
 	var firstErr error
@@ -61,7 +62,7 @@ func (r *IdentityRepository) Reevaluate(ctx context.Context, online bool) error 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		_, err := r.Host(ctx, id, nil)
+		_, err := r.updateSupport(ctx, id, nil, false)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) && firstErr == nil {
 			firstErr = err
 		}

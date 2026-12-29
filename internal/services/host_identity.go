@@ -142,15 +142,30 @@ func (s *HostIdentityService) readyWith(
 	return catalog, nil
 }
 
+func (s *HostIdentityService) readCatalog(ctx context.Context) (*IdentityCatalog, error) {
+	catalog, err := s.ready(ctx)
+	if errors.Is(err, ErrIdentityCatalogUnavailable) && s.fallback != nil {
+		catalog, err = s.readyWith(ctx, s.fallback)
+	}
+	return catalog, err
+}
+
+// SupportCatalog gives background checks and evidence history the same
+// visibility and rule revision as a host read.
+func (s *HostIdentityService) SupportCatalog(ctx context.Context) (db.SupportCatalog, error) {
+	catalog, err := s.readCatalog(ctx)
+	if err != nil {
+		return db.SupportCatalog{}, err
+	}
+	return db.SupportCatalog{Rules: catalog.Rules, Products: catalog.Products, Hidden: catalog.hidden}, nil
+}
+
 // Identities gives the identity of each host at a time. The number of queries does
 // not depend on the hosts. A host that does not exist is left out.
 func (s *HostIdentityService) Identities(
 	ctx context.Context, ids []uuid.UUID, at time.Time,
 ) (map[uuid.UUID]identity.HostIdentity, error) {
-	catalog, err := s.ready(ctx)
-	if errors.Is(err, ErrIdentityCatalogUnavailable) && s.fallback != nil {
-		catalog, err = s.readyWith(ctx, s.fallback)
-	}
+	catalog, err := s.readCatalog(ctx)
 	if err != nil {
 		return nil, err
 	}

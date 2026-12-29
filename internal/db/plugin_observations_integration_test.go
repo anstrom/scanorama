@@ -13,7 +13,6 @@ import (
 
 	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
-	"github.com/anstrom/scanorama/internal/identity"
 )
 
 const (
@@ -126,19 +125,16 @@ func TestPluginObservationScopeAndAge(t *testing.T) {
 	o.NetworkID = network
 	o.ObservedAt = o.ObservedAt.Add(-24 * time.Hour)
 	repo := NewIdentityRepository(f.db)
-	before, err := repo.Host(f.ctx, id, &IdentityChange{
-		Actor: "alice", Manual: &identity.Evidence{Name: "gitlab", Version: "17.8.2"},
-	})
-	require.NoError(t, err)
-	require.NotEmpty(t, before.Decisions)
+	d := softwareChoice(ip, "", 443)
+	d.Target.ProductID, d.Release.Version = "gitlab", "17.8.2"
+	choice := f.choose(id, d)
+	before := f.resolve(id).Identity.Software
+	require.Len(t, before, 1)
 	f.storeReply(o, true)
 	f.storeReply(f.reply(second, "192.0.2.32"), true)
-	after, err := repo.Host(f.ctx, id, nil)
-	require.NoError(t, err)
-	assert.Equal(t, before.Decisions, after.Decisions)
-	require.Len(t, after.Current, 1)
-	assert.Equal(t, before.Current[0].ID, after.Current[0].ID)
-	assert.Equal(t, before.Current[0].State, after.Current[0].State)
+	after := f.resolve(id).Identity.Software
+	assert.Equal(t, before, after)
+	assert.Equal(t, []string{choice.ID}, after[0].DecisionIDs)
 	all := f.currentReplies(id, second)
 	require.Len(t, all[second], 1)
 	require.Len(t, all[id], 1)
@@ -152,7 +148,7 @@ func TestPluginObservationScopeAndAge(t *testing.T) {
 	assert.Empty(t, f.currentReplies(second)[id])
 	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '31 days'
 		WHERE host_id=$1 AND state='collected'`, id)
-	_, err = repo.Host(f.ctx, id, nil)
+	_, err := repo.Host(f.ctx, id, nil)
 	require.NoError(t, err)
 	assert.Empty(t, f.currentReplies(id)[id])
 	assert.Equal(t, 1, f.count(countCollectedSQL, id))

@@ -20,17 +20,7 @@ const (
 	identityScope = "local"
 	// osPinnedSQL holds for a host whose OS an operator set or confirmed.
 	osPinnedSQL = `COALESCE(os_source IN ('manual', 'confirmed'), FALSE)`
-	// shownOSSQL reads a shownOS.
-	shownOSSQL = osPinnedSQL + `, COALESCE(os_family, ''), COALESCE(os_name, ''), COALESCE(os_version, '')`
 )
-
-// shownOS is the OS of a host, and whether an operator set or confirmed it.
-type shownOS struct {
-	set bool
-	identity.OS
-}
-
-func (o *shownOS) fields() []any { return []any{&o.set, &o.Family, &o.Name, &o.Version} }
 
 // insertOSDetectionSQL is the only writer of host-os observations. Each has one item.
 // Besides the OS, it has what the device type classifier needs of the same detection.

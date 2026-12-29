@@ -171,10 +171,10 @@ func (f *retentionFixture) importPort(
 	id uuid.UUID, ip, transport string, port uint16, vhost, state string, at time.Time,
 ) {
 	f.t.Helper()
-	_, err := NewIdentityRepository(f.db).Host(f.ctx, id, &IdentityChange{Import: &identity.Observation{
+	_, err := NewIdentityRepository(f.db).Host(f.ctx, id, &identity.Observation{
 		Subject: identity.Subject{Address: ip, Transport: transport, Port: int(port), VirtualHost: vhost},
 		State:   state, ObservedAt: at,
-	}})
+	})
 	require.NoError(f.t, err)
 }
 

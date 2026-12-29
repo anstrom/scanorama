@@ -120,6 +120,7 @@ type Server struct {
 	activity         *apihandlers.ActivityPublisher
 	websocket        *apihandlers.WebSocketHandler
 	deps             *wiring
+	identities       *services.HostIdentityService
 	hostStatusCancel context.CancelFunc
 	// webhooks delivers the activity events to webhook subscribers; its
 	// workers run from Start until stopWorkers.

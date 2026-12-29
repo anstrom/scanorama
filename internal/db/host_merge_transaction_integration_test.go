@@ -23,7 +23,7 @@ func (f *mergeFixture) everything(t *testing.T) map[string]string {
 	tables := f.texts(t, `SELECT DISTINCT c.table_name::text FROM information_schema.columns c
 		JOIN information_schema.tables USING (table_schema, table_name)
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND (column_name IN ('host_id', 'host_low')
-			OR table_name IN ('hosts', 'networks', 'identity_runs', 'scan_address_changes'))`)
+			OR table_name IN ('hosts', 'networks', 'scan_address_changes'))`)
 	require.Contains(t, tables, "hosts")
 	contents := make(map[string]string, len(tables))
 	for _, table := range tables {
@@ -62,8 +62,6 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 			VALUES ($1, uuid_generate_v4(), $2, 'tcp', 'open', now())`, id, own)
 		f.exec(`INSERT INTO retained_host_history (host_id, first_job_id, first_scanned_at)
 			VALUES ($1, uuid_generate_v4(), now())`, id)
-		f.exec(`INSERT INTO identity_port_closures (host_id, address, port, transport, observed_at)
-			VALUES ($1, $2, 22, 'tcp', now())`, id, []string{mergeIPA, mergeIPB}[i])
 		f.exec(`INSERT INTO host_known_macs (host_id, mac_address)
 			SELECT id, mac_address FROM hosts WHERE id = $1`, id)
 		f.exec(`INSERT INTO host_mac_conflicts (host_id, reported_mac) VALUES ($1, '02:00:00:00:00:c1')`, id)
@@ -73,9 +71,7 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 	f.exec(`INSERT INTO host_snmp_data (host_id) VALUES ($1)`, source)
 	f.exec(`WITH g AS (INSERT INTO host_groups (name) VALUES ('merge') RETURNING id)
 		INSERT INTO host_group_members (group_id, host_id) SELECT id, $1 FROM g`, source)
-	_, err := NewIdentityRepository(f.db).Host(f.ctx, source, nil) // publish claims
-	require.NoError(t, err)
-	f.exec(`INSERT INTO identity_reviews (host_id, findings) VALUES ($1, '[{"id": "f", "events": []}]')`, source)
+	f.exec(`INSERT INTO identity_findings (host_id, findings) VALUES ($1, '[{"id": "f", "events": []}]')`, source)
 	f.exec(`CREATE FUNCTION refuse_merge() RETURNS trigger LANGUAGE plpgsql AS
 		$$ BEGIN RAISE EXCEPTION 'refused'; END $$`)
 
@@ -118,10 +114,8 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 		{"alert rules", "UPDATE", "alert_rules", ""},
 		{"retained ports", "INSERT", "retained_port_states", ""},
 		{"retained history", "INSERT", "retained_host_history", ""},
-		{"claims", "UPDATE", "identity_runs", ""},
 		{"observations", "UPDATE", "identity_observations", ""},
-		{"closures", "INSERT", "identity_port_closures", ""},
-		{"reviews", "INSERT", "identity_reviews", ""},
+		{"findings", "INSERT", "identity_findings", ""},
 		{"retired address", "INSERT", "identity_observations", ""},
 		{"release of the source's address", "UPDATE", "hosts", "NEW.id = '" + source.String() + "'"},
 		{"fields", "UPDATE", "hosts", "NEW.id = '" + target.String() + "'"},

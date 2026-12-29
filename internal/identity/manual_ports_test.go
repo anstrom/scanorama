@@ -58,10 +58,22 @@ func checkManualPort(t *testing.T, c *Catalog, p *productcatalog.Product) {
 		o.Evidence[0].Signal = "service"
 		require.Empty(t, c.Recognize(o), name)
 	}
-	got := c.Recognize(Observation{Source: "operator", Evidence: []Evidence{{Signal: "manual", Name: p.ID}}})
-	require.Len(t, got, 1, p.ID)
-	require.Equal(t, p.ID, got[0].Product)
-	require.Equal(t, "candidate", got[0].Automatic)
+	d := OperatorDecision{Action: ActionSelect, Kind: p.Kind, Scope: HostScope(), Target: Target{ProductID: p.ID}}
+	switch p.Kind {
+	case productcatalog.Software:
+		d.Scope = EndpointScope(Endpoint{Address: "192.0.2.1", Transport: "tcp", Port: 443})
+	case productcatalog.OS:
+		d.Release.Family = "Linux"
+	}
+	var checked CheckedDecision
+	var err error
+	if d.IsOSPin() {
+		checked, err = c.CheckManualOSDecision(d)
+	} else {
+		checked, err = CheckDecision(d, c.ProductInfo)
+	}
+	require.NoError(t, err, p.ID)
+	require.Equal(t, p.ID, checked.Decision().Target.ProductID)
 	s := lifecycle.Bundled()
 	result := lifecycle.Evaluate(s, lifecycle.Input{Product: p.ID}, s.FetchedAt, 0)
 	require.Equal(t, "unmapped-product", result.Reason, p.ID)

@@ -411,7 +411,7 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 	case e.Source == "port-scan", e.Source == importSource, e.Source == "os-import",
 		e.Source == "upnp" && e.Strength == "observed":
 		signal := map[string]string{"software": "service", "hardware": "hardware", "os": "os"}[e.Kind]
-		_, err := db.NewIdentityRepository(r.database).Host(ctx, id, &db.IdentityChange{Import: &identity.Observation{
+		_, err := db.NewIdentityRepository(r.database).Host(ctx, id, &identity.Observation{
 			Subject: identity.Subject{HostID: id.String(), Address: e.Address, Transport: e.Transport, Port: e.Port,
 				VirtualHost: e.VirtualHost},
 			ObservedAt: read.ObservedAt, Source: importSource,
@@ -419,7 +419,7 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 			Evidence: []identity.Evidence{{
 				Signal: signal, Name: e.Label, Version: e.Version, Edition: e.Edition, Build: e.Build,
 			}},
-		}})
+		})
 		require.NoError(r.t, err)
 		// The import writer has no family field, and cannot name two
 		// independent sources. Supply these fixture fields on the stored row.
@@ -479,8 +479,6 @@ func (r *identityReplay) nameObservation(host uuid.UUID, e *identityfixture.Even
 		AND source = $5`
 	var id uuid.UUID
 	copy(id[:], e.ID)
-	r.exec(`DELETE FROM identity_runs WHERE observation_id IN (SELECT id FROM identity_observations`+stored+`)`,
-		host, *e.ObservedAt, e.Label, e.VirtualHost, source)
 	r.exec(`UPDATE identity_observations SET id = $6`+stored, host, *e.ObservedAt, e.Label, e.VirtualHost, source, id)
 }
 

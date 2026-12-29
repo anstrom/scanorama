@@ -49,7 +49,6 @@ func TestRecognitionBoundEvidence(t *testing.T) {
 		require.Equal(t, o.ObservedAt, claim.ObservedAt)
 		require.Equal(t, o.Source, claim.Source)
 		require.Equal(t, i, claim.EvidenceIndex)
-		require.Equal(t, "accepted", claim.Automatic)
 		require.Equal(t, "software", claim.Kind)
 		require.NotEmpty(t, claim.Rule)
 	}
@@ -87,27 +86,15 @@ func TestRecognitionHostAndModelScope(t *testing.T) {
 	require.Equal(t, claims[0].Component, claims[1].Component)
 }
 
-func TestRecognitionManual(t *testing.T) {
+func TestManualSelectionsAreNotObservations(t *testing.T) {
 	c, err := DefaultCatalog()
 	require.NoError(t, err)
-	o := Observation{ID: "manual", Source: "operator", Evidence: []Evidence{
-		{Signal: "manual", Name: "ubiquiti-usw-flex", Version: "v1"},
-		{Signal: "manual", Name: "unknown"},
-		{Signal: "os", Name: "UniFi OS"},
-	}}
-	claims := c.Recognize(o)
-	require.Len(t, claims, 1)
-	require.Empty(t, claims[0].Rule)
-	require.Equal(t, "candidate", claims[0].Automatic)
-	require.Equal(t, "v1", claims[0].Version)
-	o.Source = "import"
-	o.Evidence = o.Evidence[:1]
-	require.Empty(t, c.Recognize(o))
-	o.Source = "operator"
-	o.Subject.Port, o.State = 443, "open"
-	require.Empty(t, c.Recognize(o))
-	o.Evidence[0].Name = "gitlab"
-	require.Equal(t, "application", c.Recognize(o)[0].Component)
+	for _, source := range []string{"operator", "inventory-import"} {
+		o := Observation{Source: source, Evidence: []Evidence{{Signal: "manual", Name: "gitlab"}}}
+		require.Empty(t, c.Recognize(o))
+		o.Subject.Port, o.State = 443, "open"
+		require.Empty(t, c.Recognize(o))
+	}
 }
 
 func TestRecognitionRules(t *testing.T) {

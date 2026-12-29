@@ -4,7 +4,7 @@ import "slices"
 
 // MergeFindings moves both hosts' event histories to the surviving host.
 // Findings for the same policy and subject now share one ID. Preserve every
-// original event, including its links to claims and decisions.
+// original event, including its links to decisions.
 func MergeFindings(hostID string, target, source []Finding) []Finding {
 	merged := make([]Finding, 0, len(target)+len(source))
 	index := make(map[string]int)
@@ -25,8 +25,14 @@ func MergeFindings(hostID string, target, source []Finding) []Finding {
 			slices.SortStableFunc(prior.Events, func(a, b FindingEvent) int {
 				return a.At.Compare(b.At)
 			})
-			if n := len(prior.Events); n > 0 {
-				prior.State = prior.Events[n-1].State
+			// Closing one host's finding cannot close the other's.
+			// For equally active histories use the most recent evaluation.
+			useIncoming := f.CheckedAt.After(prior.CheckedAt)
+			if prior.closed() != f.closed() {
+				useIncoming = prior.closed()
+			}
+			if useIncoming {
+				prior.State = f.State
 			}
 			if f.CheckedAt.After(prior.CheckedAt) {
 				prior.CheckedAt = f.CheckedAt

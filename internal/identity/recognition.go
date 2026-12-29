@@ -25,12 +25,6 @@ func (c *Catalog) Recognize(o Observation) []Claim {
 	}
 	claims := make([]Claim, 0, len(o.Evidence))
 	for i, evidence := range o.Evidence {
-		if o.Source == sourceOperator {
-			if out, ok := c.manualOutput(evidence, scope); ok {
-				claims = append(claims, c.claim(o, i, "", out))
-			}
-			continue
-		}
 		for j := range c.rules {
 			r := &c.rules[j]
 			if !r.applies(scope) || r.Signal != evidence.Signal ||
@@ -49,28 +43,6 @@ func (r *recognitionRule) applies(scope string) bool {
 	return r.Scope == scope || (r.Scope == scopeEndpoint && scope != scopeHost)
 }
 
-// A manual selection may refer to an entry without a rule. Reuse a known
-// component when possible so the selection competes in the same slot.
-func (c *Catalog) manualOutput(e Evidence, scope string) (recognitionOutput, bool) {
-	p := c.byID[e.Name]
-	if e.Signal != "manual" || p == nil || (scope != scopeHost && p.Kind != productcatalog.Software) {
-		return recognitionOutput{}, false
-	}
-	out := recognitionOutput{Product: p.ID, VersionFrom: "version", EditionFrom: "edition", BuildFrom: "build"}
-	for i := range c.rules {
-		r := &c.rules[i]
-		if r.applies(scope) {
-			for _, candidate := range r.Outputs {
-				if candidate.Product == p.ID {
-					out.Component = candidate.Component
-					return out, true
-				}
-			}
-		}
-	}
-	return out, true
-}
-
 func (c *Catalog) claim(o Observation, index int, rule string, out recognitionOutput) Claim {
 	p := c.byID[out.Product]
 	e := o.Evidence[index]
@@ -78,12 +50,9 @@ func (c *Catalog) claim(o Observation, index int, rule string, out recognitionOu
 	claim := Claim{
 		ID:            fmt.Sprintf("%x", sha256.Sum256([]byte(key))),
 		ObservationID: o.ID, ObservedAt: o.ObservedAt, Source: o.Source, Subject: subjectKey(o.Subject),
-		Rule: rule, EvidenceIndex: index, Automatic: accepted,
+		Rule: rule, EvidenceIndex: index,
 		Product: p.ID, Kind: string(p.Kind), Component: out.Component,
 		PackageSource: e.PackageSource,
-	}
-	if rule == "" {
-		claim.Automatic = candidate
 	}
 	if p.Kind != productcatalog.Software {
 		claim.Component = string(p.Kind)

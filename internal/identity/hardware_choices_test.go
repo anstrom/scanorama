@@ -169,12 +169,13 @@ func TestBrandNeedsFamilyEvidence(t *testing.T) {
 func TestWiiMManualSpecificity(t *testing.T) {
 	c, err := DefaultCatalog()
 	require.NoError(t, err)
-	got := c.Recognize(Observation{Source: "operator", Evidence: []Evidence{
-		{Signal: "manual", Name: "wiim"}, {Signal: "manual", Name: "wiim-pro"},
-	}})
-	require.Len(t, got, 1)
-	require.Equal(t, "wiim-pro", got[0].Product)
-	require.Equal(t, "candidate", got[0].Automatic)
+	for _, id := range []string{"wiim", "wiim-pro"} {
+		checked, err := CheckDecision(OperatorDecision{
+			Action: ActionSelect, Kind: productcatalog.Hardware, Scope: HostScope(),
+			Target: Target{ProductID: id}}, c.ProductInfo)
+		require.NoError(t, err)
+		require.Equal(t, id, checked.Decision().Target.ProductID)
+	}
 }
 
 func TestRejectInconsistentModelTargets(t *testing.T) {

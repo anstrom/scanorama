@@ -69,8 +69,8 @@ func TestStoreFoldedPluginClosure(t *testing.T) {
 	closures := func() []int {
 		t.Helper()
 		var ports []int
-		require.NoError(t, database.SelectContext(ctx, &ports, `SELECT port FROM identity_port_closures
-			WHERE address=$1 AND transport='udp' ORDER BY port`, address))
+		require.NoError(t, database.SelectContext(ctx, &ports, `SELECT port FROM address_ports
+ WHERE ip_address=$1 AND closed_at IS NOT NULL AND transport='udp' ORDER BY port`, address))
 		return ports
 	}
 	require.Empty(t, closures(), "filtered and explicitly listed ports must not be closed")

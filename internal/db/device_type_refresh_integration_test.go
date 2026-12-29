@@ -245,10 +245,10 @@ func TestDeviceTypeRefresh_WithdrawnEvidence(t *testing.T) {
 			f.scanned(webPort, PortStateClosed, f.read)
 		}, open},
 		{"closure imported", func(f *refreshFixture) {
-			_, err := NewIdentityRepository(f.db).Host(f.ctx, f.id, &IdentityChange{Import: &identity.Observation{
+			_, err := NewIdentityRepository(f.db).Host(f.ctx, f.id, &identity.Observation{
 				Subject:    identity.Subject{Address: f.ip, Port: webPort, Transport: ProtocolTCP},
 				ObservedAt: time.Now(), State: PortStateClosed,
-			}})
+			})
 			require.NoError(f.t, err)
 		}, open},
 		{"address retired", func(f *refreshFixture) {

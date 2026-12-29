@@ -82,7 +82,9 @@ func (f *retentionFixture) choose(id uuid.UUID, d identity.OperatorDecision) *id
 	f.t.Helper()
 	catalog, err := identity.DefaultCatalog()
 	require.NoError(f.t, err)
-	d.Supersedes = []string{}
+	if d.Supersedes == nil {
+		d.Supersedes = []string{}
+	}
 	checked, err := identity.CheckDecision(d, catalog.ProductInfo)
 	require.NoError(f.t, err)
 	stored, err := NewDecisionRepository(f.db).Decide(f.ctx, id, checked)
@@ -338,10 +340,10 @@ func TestResolverInputHints(t *testing.T) {
 // importHardware stores a report about the host itself.
 func (f *retentionFixture) importHardware(id uuid.UUID, ip, name string, at time.Time) {
 	f.t.Helper()
-	_, err := NewIdentityRepository(f.db).Host(f.ctx, id, &IdentityChange{Import: &identity.Observation{
+	_, err := NewIdentityRepository(f.db).Host(f.ctx, id, &identity.Observation{
 		Subject: identity.Subject{HostID: id.String(), Address: ip}, ObservedAt: at,
 		Evidence: []identity.Evidence{{Signal: "hardware", Name: name}},
-	}})
+	})
 	require.NoError(f.t, err)
 }
 
@@ -483,10 +485,10 @@ func TestImportedTimesHaveMicroseconds(t *testing.T) {
 	base := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 	const late = 750 * time.Nanosecond
 	software := func(g *retentionFixture, id uuid.UUID, ip string, at time.Time) {
-		_, err := NewIdentityRepository(g.db).Host(g.ctx, id, &IdentityChange{Import: &identity.Observation{
+		_, err := NewIdentityRepository(g.db).Host(g.ctx, id, &identity.Observation{
 			Subject: identity.Subject{HostID: id.String(), Address: ip, Transport: ProtocolTCP, Port: 443},
 			State:   "open", ObservedAt: at, Evidence: []identity.Evidence{{Signal: "service", Name: "nginx"}},
-		}})
+		})
 		require.NoError(g.t, err)
 	}
 	for i, tc := range []struct {

@@ -261,7 +261,6 @@ api:
     online_refresh: false
     observation_max_age: 720h
     snapshot_max_age: 168h
-    reporting_interval: 0s
 ```
 
 With `online_refresh` enabled, hourly maintenance checks for schedules at
@@ -271,8 +270,7 @@ An administrator can also refresh explicitly. No inventory data is sent.
 
 A zero maximum age selects the default of 30 days for observations or
 7 days for schedules. After either limit new automatic findings are
-suppressed. Set `reporting_interval` to compare independent sources within
-that duration of the latest report. Zero compares all unexpired reports.
+suppressed. The resolver compares all unexpired reports from independent sources.
 
 #### TLS Settings
 

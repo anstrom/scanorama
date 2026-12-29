@@ -88,7 +88,7 @@ func (s *Server) setupRoutes() {
 	d := s.deps
 	scanHandler := s.newScanHandler()
 	localRules := s.localRules(s.ruleEvidence(), evidencerules.OpenStore)
-	hostHandler := s.newHostHandler().WithHostIdentities(s.hostIdentityService(localRules))
+	hostHandler := s.newHostHandler(localRules)
 	s.hostHandler = hostHandler
 	discoveryHandler := apihandlers.NewDiscoveryHandler(d.discoveryRepo, s.logger, s.metrics).
 		WithEngine(s.discoveryEngine).
@@ -208,8 +208,10 @@ func (s *Server) newScanHandler() *apihandlers.ScanHandler {
 
 // newHostHandler builds the host handler with its optional enrichment
 // repositories and the background device type reclassifier.
-func (s *Server) newHostHandler() *apihandlers.HostHandler {
+func (s *Server) newHostHandler(localRules ruleAccessor) *apihandlers.HostHandler {
+	s.identities = s.hostIdentityService(localRules)
 	h := apihandlers.NewHostHandler(s.deps.hostSvc, s.logger, s.metrics).
+		WithHostIdentities(s.identities).
 		WithBannerRepository(s.deps.bannerRepo).
 		WithIdentityRanking(s.deps.ranking).
 		WithHostNames(s.deps.hostNames).

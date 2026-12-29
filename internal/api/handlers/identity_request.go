@@ -5,10 +5,11 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/anstrom/scanorama/internal/api/middleware"
-	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
+
+	"github.com/anstrom/scanorama/internal/api/middleware"
+	"github.com/anstrom/scanorama/internal/auth"
 )
 
 func identityCaller(ctx context.Context) (caller, role string) {

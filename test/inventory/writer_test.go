@@ -19,7 +19,6 @@ import (
 
 	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/identity"
 )
 
 const jobNetwork = "10.0.0.0/8"
@@ -266,46 +265,8 @@ func storeServices(t *testing.T, ctx context.Context, database *db.DB, hosts []*
 	c.flush(database)
 }
 
-// storeIdentities publishes the recognition of the observations the database
-// recorded, as re-evaluation would, and the operator's rejections of them.
+// storeIdentities records hardware choices and software rejections independently.
 func storeIdentities(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host, now time.Time) {
-	t.Helper()
-	catalog, err := identity.DefaultCatalog()
-	require.NoError(t, err)
-	rows, err := database.QueryContext(ctx, `SELECT id, host_id, host(address), port, transport, virtual_host,
-		state, source, evidence, observed_at FROM identity_observations WHERE state <> 'collected'
-		ORDER BY host_id, observed_at, id`)
-	require.NoError(t, err)
-	defer func() { _ = rows.Close() }()
-
-	runs := &copier{t: t, ctx: ctx, table: "identity_runs", columns: []string{"observation_id", "revision", "claims"}}
-	claimed := map[string]identity.Claim{} // by host, port and product
-	for rows.Next() {
-		var o identity.Observation
-		var evidence []byte
-		s := &o.Subject
-		require.NoError(t, rows.Scan(&o.ID, &s.HostID, &s.Address, &s.Port, &s.Transport, &s.VirtualHost,
-			&o.State, &o.Source, &evidence, &o.ObservedAt))
-		s.Scope = "local"
-		require.NoError(t, json.Unmarshal(evidence, &o.Evidence))
-		claims := catalog.Recognize(o)
-		if claims == nil {
-			claims = []identity.Claim{}
-		}
-		for i := range claims {
-			claimed[fmt.Sprintf("%s/%d/%s", s.HostID, s.Port, claims[i].Product)] = claims[i]
-		}
-		data, err := json.Marshal(claims)
-		require.NoError(t, err)
-		runs.add(o.ID, catalog.Revision(), string(data))
-	}
-	require.NoError(t, rows.Err())
-	runs.flush(database)
-	storeDecisions(t, ctx, database, hosts, claimed, now)
-}
-
-func storeDecisions(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host,
-	claimed map[string]identity.Claim, now time.Time) {
 	t.Helper()
 	decisions := &copier{t: t, ctx: ctx, table: "identity_decisions", columns: []string{
 		"id", "host_id", "action", "kind", "address", "transport", "port", "virtual_host", "product_id",
@@ -324,8 +285,6 @@ func storeDecisions(t *testing.T, ctx context.Context, database *db.DB, hosts []
 		}
 		if product := rejectedProduct(h); product != "" {
 			port := h.Review.RejectPort
-			_, ok := claimed[fmt.Sprintf("%s/%d/%s", h.ID, port, product)]
-			require.True(t, ok, "host %s has no claim to reject for %s", h.ID, product)
 			id := uuid.NewString()
 			decisions.add(id, h.ID, "reject", "software", h.IP, "tcp", port, "", product,
 				"", "", "", "", "", false, "", now)
@@ -338,7 +297,7 @@ func storeDecisions(t *testing.T, ctx context.Context, database *db.DB, hosts []
 
 // storedTables hold the rows that drive the cost of the queries.
 var storedTables = []string{
-	"hosts", "scan_jobs", "port_scans", "port_banners", "identity_observations", "identity_runs",
+	"hosts", "scan_jobs", "port_scans", "port_banners", "identity_observations",
 	"identity_decisions", "identity_live_decisions", "certificates", "host_dns_records",
 	"host_snmp_data", "dns_zone_records",
 	"address_periods", "address_ports",
@@ -382,7 +341,6 @@ func expectedRows(hosts []*Host) map[string]int {
 			recognized += min(len(p.Product), 1)
 		}
 		rows["address_ports"] += len(h.Ports)
-		rows["identity_runs"] += recognized
 		rows["identity_observations"] += recognized + len(h.Services)
 		rows["identity_decisions"] += min(len(rejectedProduct(h)), 1) + min(len(h.Review.Answer), 1)
 		rows["identity_live_decisions"] = rows["identity_decisions"]

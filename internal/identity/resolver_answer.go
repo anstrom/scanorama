@@ -12,8 +12,9 @@ import (
 // answered is an answer with the release details of its subject.
 type answered struct {
 	Answer
-	release Release
-	stated  []string
+	release    Release
+	stated     []string
+	assessment lifecycle.Result
 }
 
 func (a *answered) os() OSAnswer {
@@ -228,10 +229,11 @@ func (v *view) accept(
 	case evidence.State == EvidenceStale:
 		a.Support = SupportNeedsReview
 	default:
-		a.Support = SupportState(v.Assess(lifecycle.Input{
+		a.assessment = v.Assess(lifecycle.Input{
 			Product: target.ProductID, Version: release.Version, Edition: release.Edition, Build: release.Build,
 			PackageSource: release.packageSource, Ambiguous: release.ambiguous,
-		}).Status)
+		})
+		a.Support = SupportState(a.assessment.Status)
 	}
 }
 

@@ -16,8 +16,7 @@ import (
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
-// DecisionRepository stores what operators decided about hosts. It replaces the
-// decisions in identity_reviews.
+// DecisionRepository stores what operators decided about hosts.
 type DecisionRepository struct {
 	db *DB
 }

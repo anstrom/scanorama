@@ -158,10 +158,6 @@ func TestMergeHosts_PreviousPeriodClosure(t *testing.T) {
 			t.Helper()
 			assert.Equal(t, []string{"443/tcp http GitLab"}, f.services())
 			assert.Len(t, f.resolve(m.target).Identity.Software, 1)
-			report, err := NewIdentityRepository(f.db).Host(f.ctx, m.target, nil)
-			require.NoError(t, err)
-			require.Len(t, report.Current, 1)
-			assert.Equal(t, "accepted", report.Current[0].State)
 		}
 		check()
 		f.purge(RetentionLimits{MaxAgeDays: 1})
@@ -175,11 +171,11 @@ func TestMergeHosts_VirtualHosts(t *testing.T) {
 		repo := NewIdentityRepository(f.db)
 		observe := func(id uuid.UUID, ip, route string) {
 			t.Helper()
-			_, err := repo.Host(f.ctx, id, &IdentityChange{Import: &identity.Observation{
+			_, err := repo.Host(f.ctx, id, &identity.Observation{
 				Subject: identity.Subject{Address: ip, Port: 443, Transport: ProtocolTCP, VirtualHost: route},
 				State:   "open", ObservedAt: time.Now().Truncate(time.Microsecond),
 				Evidence: []identity.Evidence{{Signal: "imported-application", Name: "GitLab"}},
-			}})
+			})
 			require.NoError(t, err)
 		}
 		observe(m.a, mergeIPA, "one.example")
@@ -189,14 +185,13 @@ func TestMergeHosts_VirtualHosts(t *testing.T) {
 		f.merge(t, m.target, m.source)
 		check := func(want []string) {
 			t.Helper()
-			report, err := repo.Host(f.ctx, m.target, nil)
-			require.NoError(t, err)
-			var got []string
-			for _, claim := range report.Current {
-				if claim.State == "accepted" {
-					assert.Equal(t, mergeIPA, claim.Subject.Address)
-					got = append(got, claim.Subject.VirtualHost)
-				}
+			software := f.resolve(m.target).Identity.Software
+			got := make([]string, 0, len(software))
+			for i := range software {
+				a := &software[i]
+				assert.Equal(t, identity.AnswerAccepted, a.State)
+				assert.Equal(t, mergeIPA, a.Scope.Address)
+				got = append(got, a.Scope.VirtualHost)
 			}
 			assert.ElementsMatch(t, want, got)
 		}
@@ -206,8 +201,7 @@ func TestMergeHosts_VirtualHosts(t *testing.T) {
 		check(nil)
 		observe(m.target, mergeIPA, "two.example")
 		check([]string{"two.example"})
-		assert.Equal(t, 4, f.count(`SELECT count(*) FROM identity_runs r JOIN identity_observations o
-			ON r.observation_id=o.id WHERE o.virtual_host <> ''`))
+		assert.Equal(t, 4, f.count(`SELECT count(*) FROM identity_observations o WHERE o.virtual_host <> ''`))
 	})
 }
 
@@ -356,6 +350,6 @@ func TestProductDuringMACConflict(t *testing.T) {
 	assert.Empty(t, f.resolve(id).Identity.Software)
 	report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
 	require.NoError(t, err)
-	require.Len(t, report.Current, 1)
-	assert.Equal(t, "accepted", report.Current[0].State)
+	require.Len(t, report.History, 1)
+	assert.Empty(t, report.Findings)
 }

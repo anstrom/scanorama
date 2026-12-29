@@ -14,10 +14,6 @@ import (
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
-// The types here and in host_identity.go and resolver.go implement the agreed
-// rules in docs/PRODUCT_INVENTORY.md. Claim, Decision, Current and Project are
-// the ones they replace, which #2166 deletes.
-
 const (
 	maxLabelLength = 120
 	maxPort        = 1<<16 - 1
@@ -102,7 +98,7 @@ type Release struct {
 	Family, Version, Edition, Build string
 }
 
-var detailNames = [...]string{"family", fieldVersion, fieldEdition, fieldBuild}
+var detailNames = [...]string{"family", "version", "edition", "build"}
 
 // details lists the values in the order of detailNames.
 type details [len(detailNames)]string
