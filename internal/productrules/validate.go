@@ -136,15 +136,20 @@ func (c Catalog) validatePatterns() error {
 	return c.validateModelPatterns()
 }
 
+const vendorGroup = "vendor"
+
 func validKeywordOutput(group string, r KeywordRule) bool {
+	if len(r.Exclude) > 0 && group != vendorGroup {
+		return false
+	}
 	if r.Hardware == "" {
 		return validWeights(r.Add)
 	}
-	return group == "vendor" && r.Hardware == "virtual" && (r.Add == nil || validWeights(r.Add))
+	return group == vendorGroup && r.Hardware == "virtual" && (r.Add == nil || validWeights(r.Add))
 }
 
 func (c Catalog) validateKeywords() error {
-	for name, rows := range map[string][]KeywordRule{"vendor": c.Vendor, "text": c.Text, "title": c.Title} {
+	for name, rows := range map[string][]KeywordRule{vendorGroup: c.Vendor, "text": c.Text, "title": c.Title} {
 		if len(rows) == 0 {
 			return fmt.Errorf("empty %s rules", name)
 		}
@@ -152,7 +157,7 @@ func (c Catalog) validateKeywords() error {
 			if len(r.Keywords) == 0 || !validKeywordOutput(name, r) {
 				return fmt.Errorf("invalid %s rule %d", name, i+1)
 			}
-			for _, k := range r.Keywords {
+			for _, k := range slices.Concat(r.Keywords, r.Exclude) {
 				if strings.TrimSpace(k) == "" {
 					return fmt.Errorf("empty keyword in %s rule %d", name, i+1)
 				}

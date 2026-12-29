@@ -12,6 +12,8 @@ structured:
 vendor:
   # Cameras.
   - keywords: ['hikvision', 'dahua', 'axis communications', 'reolink', 'foscam', 'vivotek', 'mobotix']
+    # Scales: https://www.cnverify.com/company/Shanghai-Dahua-Scale-Factory
+    exclude: ['shanghai dahua scale factory']
     add: {camera: 50}
   - keywords: ['hanwha', 'amcrest', 'uniview', 'wyze']
     add: {camera: 45}
@@ -19,6 +21,8 @@ vendor:
   - keywords: ['lexmark', 'xerox', 'kyocera']
     add: {printer: 50}
   - keywords: ['brother', 'ricoh', 'konica minolta', 'zebra technologies']
+    # Lighting equipment: https://www.brothers-sons.dk/brother-brother-sons
+    exclude: ['brother, brother & sons']
     add: {printer: 45}
   - keywords: ['seiko epson', 'epson']
     add: {printer: 40}
@@ -41,6 +45,8 @@ vendor:
   - keywords: ['arris', 'technicolor', 'sagemcom']
     add: {router: 35}
   - keywords: ['juniper']
+    # Rugged computers and GNSS receivers: https://www.junipersys.com/
+    exclude: ['juniper systems']
     add: {router: 30, switch: 10}
   - keywords: ['netgear', 'zyxel']
     add: {router: 25, switch: 10}
@@ -61,6 +67,8 @@ vendor:
     add: {access_point: 30, router: 15, switch: 10}
   # Firewalls.
   - keywords: ['fortinet', 'palo alto', 'sonicwall', 'watchguard', 'netgate']
+    # Mobile video: https://www.motorolasolutions.com/newsroom/press-releases/motorola-solutions-acquires-watchguard-inc-leader-in-mobile-video-for-publi.html
+    exclude: ['watchguard video']
     add: {firewall: 50}
   - keywords: ['check point', 'sophos']
     add: {firewall: 40}
@@ -81,6 +89,9 @@ vendor:
   - keywords: ['super micro', 'supermicro']
     add: {server: 35}
   - keywords: ['dell']
+    # Italian company names in the IEEE registry: https://standards-oui.ieee.org/oui/oui.csv
+    # https://standards-oui.ieee.org/oui36/oui36.csv
+    exclude: ["dell'orto", "dell'idea"]
     add: {server: 10, workstation: 15}
   - keywords: ['lenovo']
     add: {laptop: 10, workstation: 20}
@@ -88,6 +99,7 @@ vendor:
     add: {laptop: 10, workstation: 15}
   # Phones and tablets.
   - keywords: ['oneplus', 'oppo', 'vivo mobile', 'motorola mobility']
+    exclude: ['oppo digital']
     add: {phone: 40}
   - keywords: ['htc']
     add: {phone: 30}
@@ -102,6 +114,9 @@ vendor:
   - keywords: ['google']
     add: {phone: 15, smart_home: 15, tv_media: 15}
   # TV and media.
+  # Disc players and audio equipment: https://www.oppodigital.com/farewell.aspx
+  - keywords: ['oppo digital']
+    add: {tv_media: 50}
   - keywords: ['sonos', 'roku']
     add: {tv_media: 55}
   - keywords: ['vizio']
@@ -115,6 +130,8 @@ vendor:
   - keywords: ['lg electronics', 'tcl']
     add: {tv_media: 30}
   - keywords: ['yamaha']
+    # https://global.yamaha-motor.com/about/business/mc/
+    exclude: ['yamaha motor']
     add: {tv_media: 25}
   - keywords: ['nvidia']
     add: {tv_media: 20, workstation: 10}
@@ -134,6 +151,8 @@ vendor:
     add: {appliance: 45}
   # Climate.
   - keywords: ['mill international', 'adax', 'glamox', 'nibe', 'daikin', 'tado', 'netatmo', 'ecobee']
+    # Network equipment: https://www.adax.com/ and https://maclookup.app/macaddress/000710
+    exclude: ['adax, inc']
     add: {climate: 45}
   - keywords: ['mitsubishi electric']
     add: {climate: 30}
@@ -141,8 +160,14 @@ vendor:
   - keywords: ['easee', 'zaptec', 'fronius', 'sma solar', 'solaredge', 'victron', 'enphase']
     add: {energy: 50}
   - keywords: ['tesla']
+    # https://clinicaltrials.gov/study/NCT00863226
+    exclude: ['pico-tesla magnetic therapies']
     add: {energy: 35}
   # Smart home.
+  # Develco Products is now Onics: https://www.onics.com/company/about-onics
+  # https://www.onics.com/iot-devices/gateways
+  - keywords: ['develco']
+    add: {smart_home: 50}
   - keywords: ['signify', 'philips lighting', 'lifx', 'nest labs', 'allterco', 'shelly', 'athom']
     add: {smart_home: 50}
   - keywords: ['tuya', 'itead', 'lumi united', 'aqara']
@@ -161,6 +186,8 @@ vendor:
   - keywords: ['texas instruments', 'silicon labs', 'silicon laboratories']
     add: {iot: 25}
   - keywords: ['murata']
+    # Industrial machinery: https://machinetools.muratec.net/en/company
+    exclude: ['murata machinery']
     add: {iot: 20}
   - keywords: ['raspberry pi']
     add: {iot: 20, server: 15}

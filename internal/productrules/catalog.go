@@ -112,6 +112,7 @@ type StructuredRule struct {
 // KeywordRule matches whole words in a single signal, case-insensitively.
 type KeywordRule struct {
 	Keywords []string
+	Exclude  []string `json:",omitempty"` // whole vendor phrases that would match a shorter keyword
 	Add      Weights
 	Hardware string `json:",omitempty"`
 }
