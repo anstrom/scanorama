@@ -289,7 +289,7 @@ cmd/
 internal/
   api/            — routes.go (route registration), handlers/, middleware/
   services/       — business logic
-  db/             — repositories + migrations (internal/db/*.sql, embedded via go:embed)
+  db/             — repositories + migrations (internal/db/migrations/*.sql, embedded via go:embed)
   scanning/       — scan queue, nmap execution
   discovery/      — host discovery, DNS sweep
   enrichment/     — banner grabbing, DNS, mDNS, SNMP, fingerprints

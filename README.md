@@ -118,7 +118,7 @@ sudo make install    # installs systemd unit, /etc/scanorama, nmap setcap, and D
 ```
 
 Open `http://127.0.0.1:8080` for the web UI and `http://127.0.0.1:8080/swagger/` for the API docs.
-Database migrations run automatically on startup. **1.0 draft** — pre-release databases
+Database migrations run automatically on startup. For 1.0, pre-release databases
 require a [fresh installation](docs/DEPLOYMENT.md#migrations) on PostgreSQL 15 or later.
 
 > **Privileges:** Scanorama itself runs as an unprivileged `scanorama` user. Packages and
