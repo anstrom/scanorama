@@ -16,6 +16,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/enrichment"
+	"github.com/anstrom/scanorama/internal/enrichment/plugins/ubiquiti"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/profiles"
@@ -166,8 +167,7 @@ const (
 	stagePortExpansion = "port_expansion"
 	stageServiceScan   = "service_scan"
 	stageRefresh       = "refresh"
-	// stageDeviceIdentification probes the device type classifier's ports
-	// on a host whose type is unknown or low confidence.
+	// stageDeviceIdentification checks uncertain roles and router models.
 	stageDeviceIdentification = "device_identification"
 	// stageFullTCP scans all 65535 TCP ports on genuinely fast, non-filtered
 	// hosts when opt-in full TCP follow-ups are enabled or explicitly batched.
@@ -526,7 +526,7 @@ func (s *scanPlan) evaluateHost(
 
 	switch {
 	case identify && !s.stageTriedRecently(ctx, host, stageDeviceIdentification):
-		return s.stageDeviceIdentification(ctx), nil
+		return s.identificationFor(ctx, host), nil
 	case time.Since(host.LastSeen) > staleThreshold:
 		refresh := s.stageRefresh(ctx, host)
 		refresh.Reason = fmt.Sprintf("last seen %s ago — refreshing scan", time.Since(host.LastSeen).Round(time.Hour))
@@ -552,14 +552,14 @@ func (s *scanPlan) nextGapStage(ctx context.Context, host *db.Host, identify boo
 	return ""
 }
 
-// needsDeviceIdentification reports whether the host's device type is
-// unknown or low confidence and may be re-inferred: a manual or
-// confirmed type is the user's call.
+// A router can have a known role without a model. Keep this in sync
+// with needsIdentificationSQL for the count of excluded hosts.
 func needsDeviceIdentification(host *db.Host) bool {
 	if host.DeviceTypeSource != nil && devicetype.UserDecided(*host.DeviceTypeSource) {
 		return false
 	}
-	if host.DeviceType == nil || *host.DeviceType == "" || *host.DeviceType == string(devicetype.Unknown) {
+	if host.DeviceType == nil || *host.DeviceType == "" || *host.DeviceType == string(devicetype.Unknown) ||
+		*host.DeviceType == string(devicetype.Router) {
 		return true
 	}
 	return host.DeviceTypeConfidence == nil || *host.DeviceTypeConfidence < deviceTypeLowConfidence
@@ -626,9 +626,7 @@ func (s *SmartScanService) stageTriedRecently(ctx context.Context, host *db.Host
 }
 
 // evaluateDeviceIdentification is evaluateHost for a batch limited to the
-// device_identification stage: any up host whose type is uncertain and that
-// had no identification scan within identificationRetryInterval, whatever
-// other gaps it has.
+// device_identification stage. Other gaps do not affect eligibility here.
 func (s *SmartScanService) evaluateDeviceIdentification(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList,
 ) *ScanStage {
@@ -638,6 +636,20 @@ func (s *SmartScanService) evaluateDeviceIdentification(
 	if host.Status != "up" || !needsDeviceIdentification(host) ||
 		s.stageTriedRecently(ctx, host, stageDeviceIdentification) {
 		return &ScanStage{Stage: stageSkip, Reason: "device type is known or was probed recently"}
+	}
+	return s.identificationFor(ctx, host)
+}
+
+// For a confident router, only the discovery port is needed. Do not
+// repeat the full service and title checks used for uncertain types.
+func (s *SmartScanService) identificationFor(ctx context.Context, host *db.Host) *ScanStage {
+	if host.DeviceType != nil && *host.DeviceType == string(devicetype.Router) &&
+		host.DeviceTypeConfidence != nil && *host.DeviceTypeConfidence >= deviceTypeLowConfidence {
+		return &ScanStage{
+			Stage: stageDeviceIdentification, ScanType: scanTypeUDP,
+			Ports: fmt.Sprint(ubiquiti.Plugin().UDPPort), Reason: "check for a UniFi gateway model",
+			runOptions: &db.ScanRunOptions{Timing: "polite"},
+		}
 	}
 	return s.stageDeviceIdentification(ctx)
 }

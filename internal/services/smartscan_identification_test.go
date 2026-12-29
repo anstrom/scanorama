@@ -72,6 +72,36 @@ func TestEvaluateHost_DeviceIdentificationComesAfterServiceScan(t *testing.T) {
 	assert.Equal(t, stageServiceScan, stage.Stage)
 }
 
+func TestKnownRouterIdentification(t *testing.T) {
+	svc := newTestService(true, true)
+	h := knownHost("192.0.2.15")
+	h.DeviceType = strPtr(string(devicetype.Router))
+	check := func(want string) {
+		t.Helper()
+		next, err := svc.EvaluateHost(t.Context(), h)
+		require.NoError(t, err)
+		selected := svc.evaluateSelectedStage(t.Context(), h, nil, stageDeviceIdentification)
+		for _, stage := range []*ScanStage{next, selected} {
+			require.Equal(t, want, stage.Stage, stage.Reason)
+			if want == stageDeviceIdentification {
+				require.Equal(t, "udp", stage.ScanType)
+				require.Equal(t, "10001", stage.Ports)
+				require.Nil(t, stage.ProfileID)
+				require.False(t, stage.runOptions.ServiceDetection)
+				require.Empty(t, stage.runOptions.Scripts)
+			}
+		}
+	}
+	check(stageDeviceIdentification)
+	h.DeviceTypeSource = strPtr("manual")
+	check(stageSkip)
+	h.DeviceTypeSource = strPtr("confirmed")
+	check(stageSkip)
+	h.DeviceTypeSource = strPtr("inferred")
+	svc.stageTakenFn = func(context.Context, string, time.Time) (bool, error) { return true, nil }
+	check(stageSkip)
+}
+
 func TestEvaluateHost_DeviceIdentificationNotRepeatedWithinInterval(t *testing.T) {
 	host := knownHost("10.0.9.3")
 	host.DeviceType = nil
