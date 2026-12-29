@@ -437,9 +437,7 @@ func TestEvidenceAddressFamilies(t *testing.T) {
 	assert.False(t, port)
 }
 
-// A merge keeps the target's row when both hosts have evidence of one port. If
-// the merged host continues at the source's address, that row's address was
-// retired: it identifies nothing until the port is read again.
+// The adopted address keeps its certificate without waiting for another read.
 func TestMergedEvidenceOfRetiredAddress(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	const oldIP, newIP = "192.0.2.16", "192.0.2.17"
@@ -450,7 +448,7 @@ func TestMergedEvidenceOfRetiredAddress(t *testing.T) {
 	_, err := NewHostRepository(f.db).MergeHosts(f.ctx, target, source)
 	require.NoError(t, err)
 	require.Equal(t, 1, f.count(`SELECT count(*) FROM hosts WHERE id = $1 AND ip_address = $2`, target, newIP))
-	assert.Empty(t, f.products(target).CertIssuers)
+	assert.Equal(t, []string{linkplayCA}, f.products(target).CertIssuers)
 	f.certificate(target, newIP, "new.example.test", linkplayCA)
 	assert.Equal(t, []string{linkplayCA}, f.products(target).CertIssuers)
 }
