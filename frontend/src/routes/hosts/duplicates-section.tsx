@@ -1,3 +1,4 @@
+import { DecisionPreview } from "./decision-preview";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { GitMerge } from "lucide-react";
@@ -184,30 +185,13 @@ export function DuplicatesSection({ hostId }: { hostId: string }) {
                 </div>
               )}
               {canWrite && confirmingMerge && (
-                <div className="space-y-1.5 border-t border-border/60 pt-2">
-                  <p className="text-text-secondary">
-                    Merge <span className="font-mono">{match.ip_address}</span>{" "}
-                    into this host and delete the duplicate record?
-                  </p>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      loading={isMerging}
-                      onClick={() => void handleMerge(otherId, label)}
-                    >
-                      Confirm merge
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={isMerging}
-                      onClick={() => setConfirmAction(undefined)}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
+                <DecisionPreview
+                  hostId={hostId}
+                  decision={{ action: "merge", source_host_id: otherId }}
+                  saving={isMerging}
+                  onConfirm={() => void handleMerge(otherId, label)}
+                  onCancel={() => setConfirmAction(undefined)}
+                />
               )}
               {canWrite && confirmingDismiss && (
                 <div className="space-y-1.5 border-t border-border/60 pt-2">

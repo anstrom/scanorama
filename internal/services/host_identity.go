@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,6 +74,7 @@ func identityCatalog(ctx context.Context, rules *evidencerules.Catalog) (*Identi
 }
 
 type resolverInputs interface {
+	PreviewHostDecision(context.Context, uuid.UUID, db.HostDecision, db.SupportCatalog) (*db.HostDecisionPreview, error)
 	ResolverInputs(context.Context, []uuid.UUID, time.Time, db.ResolverRules) (*db.ResolverPage, error)
 	DecisionHistory(context.Context, uuid.UUID, time.Time, int, int, db.ResolverRules) (
 		[]db.StoredDecision, int, *db.ResolverPage, error)
@@ -160,12 +160,23 @@ func (s *HostIdentityService) SupportCatalog(ctx context.Context) (db.SupportCat
 	return db.SupportCatalog{Rules: catalog.Rules, Products: catalog.Products, Hidden: catalog.hidden}, nil
 }
 
+// PreviewHostDecision uses the same rules and visibility as an inventory read.
+func (s *HostIdentityService) PreviewHostDecision(
+	ctx context.Context, id uuid.UUID, req db.HostDecision,
+) (*db.HostDecisionPreview, error) {
+	catalog, err := s.SupportCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.inputs.PreviewHostDecision(ctx, id, req, catalog)
+}
+
 // Identities gives the identity of each host at a time. The number of queries does
 // not depend on the hosts. A host that does not exist is left out.
 func (s *HostIdentityService) Identities(
 	ctx context.Context, ids []uuid.UUID, at time.Time,
 ) (map[uuid.UUID]identity.HostIdentity, error) {
-	catalog, err := s.readCatalog(ctx)
+	catalog, err := s.SupportCatalog(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -173,15 +184,7 @@ func (s *HostIdentityService) Identities(
 	if err != nil {
 		return nil, fmt.Errorf("identify hosts: %w", err)
 	}
-	resolver := page.Resolver(catalog.Products)
-	out := make(map[uuid.UUID]identity.HostIdentity, len(page.Hosts))
-	for id, input := range page.Hosts {
-		if catalog.PublicOnly {
-			input.Decisions = slices.DeleteFunc(input.Decisions, catalog.hidden)
-		}
-		out[id] = resolver.Resolve(input, page.At).Identity
-	}
-	return out, nil
+	return page.Identities(catalog), nil
 }
 
 // Decide stores a decision and returns it with its ID and

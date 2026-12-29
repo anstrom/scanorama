@@ -1,6 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import type { components } from "../types";
+
+export type HostDecision = components["schemas"]["db.HostDecision"];
+
+// Only mounted for an explicit review. Never reuse a previous comparison on reopen.
+export function useHostDecisionPreview(hostId: string, body: HostDecision) {
+  return useQuery({
+    queryKey: ["identity-preview", hostId, body],
+    queryFn: async ({ signal }) => {
+      const { data, error, response } = await api.POST("/hosts/{id}/identity-preview", {
+        params: { path: { id: hostId } }, body, signal,
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
 
 export function useHostIPHistory(hostId: string) {
   return useQuery({

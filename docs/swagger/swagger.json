@@ -6291,6 +6291,77 @@
                 }
             }
         },
+        "/hosts/{id}/identity-preview": {
+            "post": {
+                "description": "Show both inputs and the resulting records without saving changes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Preview a host merge or MAC conflict resolution",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Host UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Merge with source_host_id or resolve a reported mac",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/db.HostDecision"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/db.HostDecisionPreview"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostPreviewUnavailable"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{id}/ip-history": {
             "get": {
                 "description": "Return current and historical IP addresses observed for a host",
@@ -12801,6 +12872,52 @@
                 }
             }
         },
+        "db.HostDecision": {
+            "type": "object",
+            "required": [
+                "action"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "merge",
+                        "same_host",
+                        "new_host"
+                    ]
+                },
+                "mac": {
+                    "type": "string"
+                },
+                "source_host_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.HostDecisionPreview": {
+            "type": "object",
+            "required": [
+                "current",
+                "result"
+            ],
+            "properties": {
+                "current": {
+                    "$ref": "#/definitions/db.PreviewHost"
+                },
+                "duplicate": {
+                    "$ref": "#/definitions/db.PreviewHost"
+                },
+                "report": {
+                    "$ref": "#/definitions/db.HostMACConflict"
+                },
+                "result": {
+                    "$ref": "#/definitions/db.PreviewHost"
+                },
+                "vacated": {
+                    "$ref": "#/definitions/db.PreviewHost"
+                }
+            }
+        },
         "db.HostDuplicateMatch": {
             "type": "object",
             "properties": {
@@ -13246,6 +13363,67 @@
                     "type": "string"
                 },
                 "state": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.PreviewHost": {
+            "type": "object",
+            "required": [
+                "identity",
+                "ip_address",
+                "tags"
+            ],
+            "properties": {
+                "custom_name": {
+                    "type": "string"
+                },
+                "device_type": {
+                    "type": "string"
+                },
+                "exclude_scheduled_scans": {
+                    "type": "boolean"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "identity": {
+                    "$ref": "#/definitions/identity.HostIdentity"
+                },
+                "ignore_scanning": {
+                    "type": "boolean"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "ip_vacated": {
+                    "type": "boolean"
+                },
+                "is_vip": {
+                    "type": "boolean"
+                },
+                "mac_address": {
+                    "type": "string"
+                },
+                "mac_source": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "pending_mac_conflicts": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "vendor": {
                     "type": "string"
                 }
             }
@@ -15391,6 +15569,26 @@
                     "description": "Version is the OS version, e.g. \"17.4\".",
                     "type": "string",
                     "maxLength": 100
+                }
+            }
+        },
+        "handlers.HostPreviewUnavailable": {
+            "type": "object",
+            "properties": {
+                "can_confirm": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
                 }
             }
         },

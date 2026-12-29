@@ -11,9 +11,9 @@ import (
 )
 
 // The rules of a host merge. planMerge decides, from the two records as they
-// are locked, which one each part of the merged host comes from. It writes
-// nothing, so a preview (#1743) can read a pair with mergeRecordSQL and show
-// the plan. repository_host_merge.go carries the plan out.
+// are locked, which one each part of the merged host comes from. Both preview
+// and confirmation carry the plan out through mergeHostsTx. Only confirmation
+// commits it.
 //
 // The merged host keeps the target's ID, and the target's value wherever a rule
 // below does not say otherwise.

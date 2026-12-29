@@ -118,6 +118,19 @@ func (r *HostRepository) refreshDeviceTypes(
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	done, err = r.refreshDeviceTypesTx(ctx, tx, ids, now, lockSQL)
+	if err != nil || done.changed == 0 {
+		return done, err
+	}
+	if err := tx.Commit(); err != nil {
+		return done, sanitizeDBError("commit device type refresh", err)
+	}
+	return done, nil
+}
+
+func (r *HostRepository) refreshDeviceTypesTx(
+	ctx context.Context, tx *sql.Tx, ids []uuid.UUID, now func() time.Time, lockSQL string,
+) (done deviceTypeRefresh, err error) {
 	inferable, err := done.lock(ctx, tx, ids, lockSQL)
 	if err != nil || len(inferable) == 0 {
 		return done, err
@@ -137,9 +150,6 @@ func (r *HostRepository) refreshDeviceTypes(
 	}
 	if _, err := tx.ExecContext(ctx, saveDeviceTypesSQL, string(batch)); err != nil {
 		return done, sanitizeDBError("update inferred device type", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return done, sanitizeDBError("commit device type refresh", err)
 	}
 	done.changed = len(outdated)
 	return done, nil

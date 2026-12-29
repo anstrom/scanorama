@@ -88,6 +88,19 @@ func (r *HostRepository) ResolveHostMACConflict(
 	}
 	defer rollbackTx(tx)
 
+	result, err := resolveMACConflictTx(ctx, tx, hostID, mac, action)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, sanitizeDBError("commit mac conflict resolution", err)
+	}
+	return result, nil
+}
+
+func resolveMACConflictTx(
+	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, mac, action string,
+) (*ResolveMACConflictResult, error) {
 	var ipStr string
 	var vacated bool
 	var oldMAC sql.NullString
@@ -96,7 +109,7 @@ func (r *HostRepository) ResolveHostMACConflict(
 		FROM hosts
 		WHERE id = $1
 		FOR UPDATE`
-	err = tx.QueryRowContext(ctx, lockHost, hostID).Scan(&ipStr, &vacated, &oldMAC)
+	err := tx.QueryRowContext(ctx, lockHost, hostID).Scan(&ipStr, &vacated, &oldMAC)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, apierrors.ErrNotFoundWithID("host", hostID.String())
 	}
@@ -145,9 +158,6 @@ func (r *HostRepository) ResolveHostMACConflict(
 		return nil, sanitizeDBError("delete resolved mac conflict", err)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return nil, sanitizeDBError("commit mac conflict resolution", err)
-	}
 	return result, nil
 }
 
