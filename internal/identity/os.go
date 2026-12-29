@@ -21,6 +21,26 @@ const (
 // field is not stated.
 type OS struct{ Family, Name, Version string }
 
+// CheckManualOSDecision checks a manual pin with an explicit supersedes list.
+// As for PUT /os, names resolve in the bundled catalog. Confirmations require
+// checking a detection under the host lock and go through PUT only.
+func (c *Catalog) CheckManualOSDecision(d OperatorDecision) (CheckedDecision, error) {
+	if d.Confirmed {
+		return CheckedDecision{}, invalidDecision("confirm a detection through the OS endpoint")
+	}
+	name := strings.TrimSpace(d.Target.Label)
+	if d.Target.ProductID == "" {
+		d.Target = c.OSTarget(name)
+	} else if p, ok := c.ProductInfo(d.Target.ProductID); ok {
+		name = p.Name
+	}
+	pin, err := CheckOSPin(d, c.ProductInfo)
+	if err != nil {
+		return CheckedDecision{}, err
+	}
+	return CheckedDecision{decision: pin.Pin(), osName: name}, nil
+}
+
 // OSTarget is the catalog product that the name of an OS stands for, or else the
 // name. It is empty for an OS known by its family alone. Pins and detections both use
 // it, so that they compare equal.

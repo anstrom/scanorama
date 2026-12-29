@@ -333,6 +333,9 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler, lo
 	api.HandleFunc("/hosts/"+uuidID, h.GetHost).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID, h.UpdateHost).Methods("PUT")
 	api.HandleFunc("/hosts/"+uuidID, h.DeleteHost).Methods("DELETE")
+	const decisions = "/hosts/" + uuidID + "/identity/decisions"
+	api.HandleFunc(decisions, h.ListHostDecisions).Methods(httpMethodGET)
+	api.HandleFunc(decisions, h.DecideHostIdentity).Methods(httpMethodPOST)
 	api.HandleFunc("/hosts/"+uuidID+"/notes", h.AppendHostNotes).Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/custom-name", h.UpdateCustomName).Methods("PATCH")
 	api.HandleFunc("/hosts/"+uuidID+"/scans", h.GetHostScans).Methods("GET")

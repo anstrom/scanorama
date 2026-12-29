@@ -467,6 +467,8 @@ func TestCertSubjectsPreferVerifiedThenSAN(t *testing.T) {
 
 type mockHostIdentities struct {
 	resolve func([]uuid.UUID) (map[uuid.UUID]identity.HostIdentity, error)
+	decide  func(uuid.UUID, identity.OperatorDecision) error
+	history func(uuid.UUID, int, int) ([]services.DecisionRecord, int, error)
 }
 
 func (m mockHostIdentities) Identities(
@@ -480,6 +482,18 @@ func (m mockHostIdentities) Identities(
 		found[id] = (&identity.Resolver{}).Resolve(&identity.ResolverInput{}, time.Now()).Identity
 	}
 	return found, nil
+}
+
+func (m mockHostIdentities) Decide(
+	_ context.Context, id uuid.UUID, d identity.OperatorDecision,
+) (*identity.OperatorDecision, error) {
+	return &d, m.decide(id, d)
+}
+
+func (m mockHostIdentities) History(
+	_ context.Context, id uuid.UUID, _ time.Time, offset, limit int,
+) ([]services.DecisionRecord, int, error) {
+	return m.history(id, offset, limit)
 }
 
 func TestHostIdentityPage(t *testing.T) {

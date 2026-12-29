@@ -2216,6 +2216,147 @@ definitions:
           missing.services is counted among.
         type: integer
     type: object
+  handlers.HostDecision:
+    properties:
+      action:
+        enum:
+        - select
+        - reject
+        - unknown
+        - none
+        - revoke
+        type: string
+      build:
+        type: string
+        x-nullable: true
+      decided_at:
+        type: string
+      edition:
+        type: string
+        x-nullable: true
+      family:
+        type: string
+        x-nullable: true
+      id:
+        type: string
+      kind:
+        enum:
+        - hardware
+        - os
+        - software
+        type: string
+        x-nullable: true
+      label:
+        type: string
+        x-nullable: true
+      product_id:
+        type: string
+        x-nullable: true
+      reason:
+        type: string
+      scope:
+        allOf:
+        - $ref: '#/definitions/identity.Scope'
+        x-nullable: true
+      state:
+        enum:
+        - live
+        - inactive
+        - superseded
+        - revoked
+        type: string
+        x-nullable: true
+      supersedes:
+        items:
+          type: string
+        type: array
+      version:
+        type: string
+        x-nullable: true
+    required:
+    - action
+    - build
+    - decided_at
+    - edition
+    - family
+    - id
+    - kind
+    - label
+    - product_id
+    - reason
+    - scope
+    - state
+    - supersedes
+    - version
+    type: object
+  handlers.HostDecisionConflict:
+    properties:
+      current_decision_ids:
+        items:
+          type: string
+        type: array
+      error:
+        type: string
+      message:
+        type: string
+      request_id:
+        type: string
+      timestamp:
+        type: string
+    required:
+    - current_decision_ids
+    type: object
+  handlers.HostDecisionRequest:
+    properties:
+      action:
+        enum:
+        - select
+        - reject
+        - unknown
+        - none
+        - revoke
+        type: string
+      build:
+        type: string
+      edition:
+        type: string
+      family:
+        description: Family is required for a manual OS selection.
+        enum:
+        - Linux
+        - Windows
+        - macOS
+        - iOS
+        - Android
+        - BSD
+        - Embedded
+        - Other
+        type: string
+      kind:
+        enum:
+        - hardware
+        - os
+        - software
+        type: string
+      label:
+        maxLength: 120
+        type: string
+      product_id:
+        type: string
+      reason:
+        type: string
+      scope:
+        $ref: '#/definitions/identity.Scope'
+      supersedes:
+        items:
+          type: string
+        type: array
+      version:
+        type: string
+    required:
+    - action
+    - supersedes
+    type: object
   handlers.HostMDNSService:
     properties:
       model:
@@ -9116,6 +9257,141 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Update host
+      tags:
+      - Hosts
+  /hosts/{hostId}/identity/decisions:
+    get:
+      operationId: listHostDecisions
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page, capped at 100
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.HostDecision'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Read host identity decision history
+      tags:
+      - Hosts
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Send supersedes even for the first decision ([]). OS selections require family and may include
+        version. Only software selections take edition and build.
+      operationId: decideHostIdentity
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - description: Decision and the live decisions it replaces
+        in: body
+        name: decision
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.HostDecisionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/handlers.HostResponse'
+            - properties:
+                snmp_data:
+                  allOf:
+                  - $ref: '#/definitions/db.HostSNMPData'
+                  - properties:
+                      interfaces:
+                        items:
+                          $ref: '#/definitions/db.SNMPInterface'
+                        type: array
+                    type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.HostDecisionConflict'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Select or reject a product, answer unknown or none, or revoke decisions
       tags:
       - Hosts
   /hosts/{hostId}/networks:

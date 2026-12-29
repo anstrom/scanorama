@@ -133,7 +133,8 @@ func (r *HostRepository) detectedSystems(ctx context.Context, tx *sqlx.Tx, catal
 // showDetectedOS restores the same eligible OS that confirmation sees. It runs
 // with the hosts locked. DetectedOS ignores pins but respects rejections, including
 // a rejection just written by Decide. Without an accepted answer the fields clear.
-func (r *HostRepository) showDetectedOS(ctx context.Context, tx *sqlx.Tx, ids []uuid.UUID) error {
+// A bulk reset only touches pinned hosts. A rejection also changes unpinned hosts.
+func (r *HostRepository) showDetectedOS(ctx context.Context, tx *sqlx.Tx, ids []uuid.UUID, onlyPinned bool) error {
 	catalog, err := identity.DefaultCatalog()
 	if err != nil {
 		return err
@@ -172,6 +173,6 @@ func (r *HostRepository) showDetectedOS(ctx context.Context, tx *sqlx.Tx, ids []
 		FROM jsonb_to_recordset($1::jsonb) d(id uuid, scan uuid, family text, name text,
 			version text, observed_at timestamptz)
 		LEFT JOIN identity_observations o ON o.id = d.scan
-		WHERE h.id = d.id AND h.os_source IN ('manual', 'confirmed')`, string(data))
+		WHERE h.id = d.id AND (NOT $2 OR h.os_source IN ('manual', 'confirmed'))`, string(data), onlyPinned)
 	return sanitizeDBError("restore detected OS", err)
 }

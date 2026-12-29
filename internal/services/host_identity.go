@@ -169,7 +169,7 @@ func (s *HostIdentityService) Identities(
 	return out, nil
 }
 
-// Decide stores a decision, except for an OS pin, and returns it with its ID and
+// Decide stores a decision and returns it with its ID and
 // time. Supersedes has to be set, also if it is empty: nil means that the client did
 // not say which decisions it knows.
 func (s *HostIdentityService) Decide(
@@ -182,7 +182,12 @@ func (s *HostIdentityService) Decide(
 	if d.Supersedes == nil {
 		return nil, scanerrors.NewScanError(scanerrors.CodeValidation, "supersedes is required")
 	}
-	checked, err := identity.CheckDecision(d, catalog.Products)
+	var checked identity.CheckedDecision
+	if d.IsOSPin() {
+		checked, err = catalog.Rules.Catalog.CheckManualOSDecision(d)
+	} else {
+		checked, err = identity.CheckDecision(d, catalog.Products)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -5120,6 +5120,221 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/{hostId}/identity/decisions": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Read host identity decision history",
+                "operationId": "listHostDecisions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page, capped at 100",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.PaginatedResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/handlers.HostDecision"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Send supersedes even for the first decision ([]). OS selections require family and may include\nversion. Only software selections take edition and build.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Select or reject a product, answer unknown or none, or revoke decisions",
+                "operationId": "decideHostIdentity",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Decision and the live decisions it replaces",
+                        "name": "decision",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostDecisionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.HostResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "snmp_data": {
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/definitions/db.HostSNMPData"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "interfaces": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "$ref": "#/definitions/db.SNMPInterface"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostDecisionConflict"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{hostId}/networks": {
             "get": {
                 "security": [
@@ -15696,6 +15911,198 @@ const docTemplate = `{
                 "with_open_ports": {
                     "description": "WithOpenPorts counts the matching hosts with an open port, the ones\nmissing.services is counted among.",
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.HostDecision": {
+            "type": "object",
+            "required": [
+                "action",
+                "build",
+                "decided_at",
+                "edition",
+                "family",
+                "id",
+                "kind",
+                "label",
+                "product_id",
+                "reason",
+                "scope",
+                "state",
+                "supersedes",
+                "version"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "select",
+                        "reject",
+                        "unknown",
+                        "none",
+                        "revoke"
+                    ]
+                },
+                "build": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "decided_at": {
+                    "type": "string"
+                },
+                "edition": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "family": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "hardware",
+                        "os",
+                        "software"
+                    ],
+                    "x-nullable": true
+                },
+                "label": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "product_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "scope": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.Scope"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "live",
+                        "inactive",
+                        "superseded",
+                        "revoked"
+                    ],
+                    "x-nullable": true
+                },
+                "supersedes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "version": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
+        "handlers.HostDecisionConflict": {
+            "type": "object",
+            "required": [
+                "current_decision_ids"
+            ],
+            "properties": {
+                "current_decision_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "error": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.HostDecisionRequest": {
+            "type": "object",
+            "required": [
+                "action",
+                "supersedes"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "select",
+                        "reject",
+                        "unknown",
+                        "none",
+                        "revoke"
+                    ]
+                },
+                "build": {
+                    "type": "string"
+                },
+                "edition": {
+                    "type": "string"
+                },
+                "family": {
+                    "description": "Family is required for a manual OS selection.",
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other"
+                    ]
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "hardware",
+                        "os",
+                        "software"
+                    ]
+                },
+                "label": {
+                    "type": "string",
+                    "maxLength": 120
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "scope": {
+                    "$ref": "#/definitions/identity.Scope"
+                },
+                "supersedes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "version": {
+                    "type": "string"
                 }
             }
         },

@@ -171,12 +171,17 @@ func invalidDecision(format string, args ...any) error {
 }
 
 // CheckedDecision is a decision that can be stored: complete, in the form in which
-// decisions are compared, and about a product that exists. Only CheckDecision
-// makes one.
-type CheckedDecision struct{ decision OperatorDecision }
+// decisions are compared, and about a product that exists.
+type CheckedDecision struct {
+	decision OperatorDecision
+	osName   string
+}
 
 // Decision returns the checked decision.
 func (c CheckedDecision) Decision() OperatorDecision { return c.decision }
+
+// OSName is the manual name for the host columns, before mapping an alias to an ID.
+func (c CheckedDecision) OSName() string { return c.osName }
 
 // CheckDecision checks what an operator decided, except for an OS pin. What
 // depends on the host is checked when the decision is stored. Its errors have
@@ -189,7 +194,7 @@ func CheckDecision(d OperatorDecision, products ProductLookup) (CheckedDecision,
 	if err != nil {
 		return CheckedDecision{}, err
 	}
-	return CheckedDecision{d}, nil
+	return CheckedDecision{decision: d}, nil
 }
 
 // CheckedOSPin is an OS pin that can be stored. Only CheckOSPin makes one.

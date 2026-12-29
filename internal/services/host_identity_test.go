@@ -93,7 +93,10 @@ func TestHostIdentityDecide(t *testing.T) {
 	unnamed.Supersedes = nil
 	for name, invalid := range map[string]identity.OperatorDecision{
 		"no supersedes": unnamed, "another kind": hardwareChoice("plex"), "no product": hardwareChoice("example"),
-		"an OS": {Action: identity.ActionSelect, Kind: productcatalog.OS, Supersedes: []string{}},
+		"OS without a family": {
+			Action: identity.ActionSelect, Kind: productcatalog.OS, Scope: identity.HostScope(),
+			Target: identity.Target{ProductID: "ubuntu"}, Supersedes: []string{},
+		},
 	} {
 		_, err := s.Decide(t.Context(), host, invalid)
 		assert.True(t, scanerrors.IsCode(err, scanerrors.CodeValidation), name)

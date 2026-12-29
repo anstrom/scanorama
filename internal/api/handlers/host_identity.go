@@ -212,9 +212,12 @@ func (h *HostHandler) loadIdentityRelations(ctx context.Context, hostID uuid.UUI
 
 var errHostNotFound = errors.New("host not found")
 
-// HostIdentityServicer identifies hosts.
+// HostIdentityServicer identifies hosts, and records and reads what operators decide
+// about them.
 type HostIdentityServicer interface {
 	Identities(context.Context, []uuid.UUID, time.Time) (map[uuid.UUID]identity.HostIdentity, error)
+	Decide(context.Context, uuid.UUID, identity.OperatorDecision) (*identity.OperatorDecision, error)
+	History(context.Context, uuid.UUID, time.Time, int, int) ([]services.DecisionRecord, int, error)
 }
 
 // WithHostIdentities shares one resolver between host reads and writes.
@@ -225,7 +228,16 @@ func (h *HostHandler) WithHostIdentities(service HostIdentityServicer) *HostHand
 
 // identityError answers with the status that an error of the identity service stands for.
 func (h *HostHandler) identityError(w http.ResponseWriter, r *http.Request, err error) {
+	var conflict *db.DecisionConflictError
 	switch {
+	case errors.As(err, &conflict):
+		writeJSON(w, r, http.StatusConflict, HostDecisionConflict{
+			ErrorResponse: ErrorResponse{
+				Error: http.StatusText(http.StatusConflict), Message: "supersedes does not match the live decisions",
+				Timestamp: time.Now().UTC(), RequestID: getRequestIDFromContext(r.Context()),
+			},
+			CurrentDecisionIDs: append([]string{}, conflict.Current...),
+		})
 	case errors.Is(err, services.ErrIdentityCatalogUnavailable):
 		writeError(w, r, http.StatusServiceUnavailable, services.ErrIdentityCatalogUnavailable)
 	case errors.Is(err, services.ErrHostRepositoryUnavailable):
