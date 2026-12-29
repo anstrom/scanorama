@@ -1,0 +1,7 @@
+target: freepbx
+provenance: >-
+  https://github.com/FreePBX/framework/blob/release/17.0/installlib/installer.class.php
+  https://github.com/FreePBX/framework/blob/release/17.0/amp_conf/htdocs/admin/libraries/view.functions.php
+  https://github.com/FreePBX/framework/blob/release/17.0/amp_conf/htdocs/admin/views/header.php
+rules:
+  - {signal: http_title, operator: exact, pattern: 'FreePBX Administration'}
