@@ -16,6 +16,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 const (
@@ -346,8 +347,8 @@ func (e *Engine) saveImportOutcome(ctx context.Context, job *db.DiscoveryJob, st
 // parseSweepReport reads an nmap XML report. One that is not nmap XML, or
 // that nmap ended with an error, gives a validation error.
 func parseSweepReport(report []byte) (*nmap.Run, error) {
-	run := &nmap.Run{}
-	if err := nmap.Parse(report, run); err != nil {
+	run, err := nmapexec.Parse(report)
+	if err != nil {
 		return nil, errors.WrapScanError(errors.CodeValidation, "the report is not nmap XML", err)
 	}
 	if msg := run.Stats.Finished.ErrorMsg; msg != "" {

@@ -155,8 +155,8 @@ func parseResult(ctx context.Context, stdout, stderr []byte, runErr error) (*nma
 		return nil, warnings, runErr
 	}
 
-	result := &nmap.Run{}
-	if err := nmap.Parse(stdout, result); err != nil {
+	result, err := Parse(stdout)
+	if err != nil {
 		return nil, append(warnings, err.Error()), nmap.ErrParseOutput
 	}
 	if msg := result.Stats.Finished.ErrorMsg; msg != "" {

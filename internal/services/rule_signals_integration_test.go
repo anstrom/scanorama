@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/discovery"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 )
@@ -250,6 +251,45 @@ rules: [{signal: os_text, operator: contains, pattern: DiskStation}]`})
 	require.Len(t, results.Target.Before.Suggestions, 1)
 	assert.Equal(t, "synology-dsm", results.Target.Before.Suggestions[0].Products[0].ID)
 	require.Len(t, results.Target.After.Suggestions, 2)
+}
+
+func TestImportedVendorMatches(t *testing.T) {
+	ctx := t.Context()
+	s := newStoredInventory(t).withRules(evidencerules.LocalRule{ID: "local-meter", YAML: `
+product: {kind: hardware, id: local-meter, name: Lab meter, vendor: Märk Labs}
+rules:
+  - {signal: hostname, operator: prefix, pattern: meter-}
+  - {signal: mac_vendor, operator: exact, pattern: Märk Labs}`})
+	report := fmt.Sprintf(`<nmaprun start="%d"><host><status state="up"/>
+		<address addr="192.0.2.18" addrtype="ipv4"/>
+		<address addr="%s" addrtype="mac" vendor="M&#xc3;&#xa4;rk Labs"/>
+		</host><runstats><finished exit="success"/><hosts up="1" down="5" total="6"/></runstats></nmaprun>`,
+		time.Now().Add(-time.Minute).Unix(), storedMAC)
+	_, err := discovery.NewEngine(s.db).ImportReport(ctx, discovery.ImportInput{
+		Network: "192.0.2.16/29", Method: "arp", Report: []byte(report),
+	})
+	require.NoError(t, err)
+	// A saved exclusion of the literal old spelling must not exclude the new one.
+	filter := &db.HostFilters{Vendor: "Märk", Expr: &db.FilterExpr{Field: "vendor", Cmp: "is_not", Value: "MÃ¤rk Labs"}}
+	hosts, _, err := s.hosts.ListHosts(ctx, filter, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, hosts, 1)
+	id := hosts[0].ID
+	lookup, err := s.Lookup(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, lookup.Candidates, 1)
+	assert.Equal(t, evidencerules.SignalMACVendor, lookup.Candidates[0].Evidence[0].Signal)
+
+	groups := db.NewGroupRepository(s.db)
+	group, err := groups.CreateGroup(ctx, db.CreateGroupInput{Name: "Meters"})
+	require.NoError(t, err)
+	_, err = groups.AddHostsToGroup(ctx, group.ID, []uuid.UUID{id})
+	require.NoError(t, err)
+	members, _, err := groups.GetGroupMembers(ctx, group.ID, 0, 10, "")
+	require.NoError(t, err)
+	require.Len(t, members, 1)
+	require.NotNil(t, members[0].Vendor)
+	assert.Equal(t, "Märk Labs", *members[0].Vendor)
 }
 
 // A port result may copy the stored adapter. Only a separate MAC sighting
