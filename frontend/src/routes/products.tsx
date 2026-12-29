@@ -3,7 +3,8 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search, X } from "lucide-react";
 import { isNotFound } from "../api/errors";
 import { useCatalog, useCatalogProduct, type CatalogProduct } from "../api/hooks/use-catalog";
-import { PaginationBar, Skeleton } from "../components";
+import { LocalRules } from "./products/local-rules";
+import { Button, PaginationBar, Skeleton } from "../components";
 import { DetailDrawer } from "../components/detail-drawer";
 import { DataTable, SortTh, TableCard, TableHead, TableMessage, Td, Th } from "../components/data-table";
 import { authGeneration, useAuth } from "../lib/auth";
@@ -114,6 +115,7 @@ export function ProductsPage() {
 function CatalogView() {
   const { signedIn, sessionKnown } = useAuth();
   const [localId, setLocalId] = useState<string>();
+  const [rulesOpen, setRulesOpen] = useState(false);
   const { data, isLoading, isError } = useCatalog();
   const params = useSearch({ from: "/products" });
   const navigate = useNavigate({ from: "/products" });
@@ -192,7 +194,13 @@ function CatalogView() {
           {Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
         {data && <span className="text-xs text-text-secondary">{rows.length} of {data.products.length} products</span>}
+        {signedIn && (
+          <Button variant="secondary" aria-expanded={rulesOpen} onClick={() => setRulesOpen(!rulesOpen)}>
+            Local rules
+          </Button>
+        )}
       </div>
+      {signedIn && rulesOpen && <LocalRules />}
       <p className="text-xs text-text-secondary">
         A mapping lets Scanorama look up support dates. It does not mean a product is still supported.
       </p>

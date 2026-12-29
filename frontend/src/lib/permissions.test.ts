@@ -137,6 +137,13 @@ describe("roleAllows", () => {
     expect(roleAllows(role, method, path)).toBe(want);
   });
 
+  it.each(["readonly", "operator", "admin"])("allows %s to preview, reserving saves for admin", (role) => {
+    expect(roleAllows(role, "GET", "/local-rules")).toBe(true);
+    expect(roleAllows(role, "POST", "/local-rules/preview")).toBe(true);
+    expect(roleAllows(role, "POST", "/catalog/contributions/preview")).toBe(true);
+    expect(roleAllows(role, "POST", "/local-rules/confirm")).toBe(role === "admin");
+  });
+
   it("treats a host's alert rules as admin-only", () => {
     expect(isAdminOnlyPath("/hosts/1/alerts")).toBe(true);
     expect(isAdminOnlyPath("/hosts/1/scans")).toBe(false);

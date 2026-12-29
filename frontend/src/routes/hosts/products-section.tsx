@@ -14,6 +14,8 @@ import {
 } from "../../api/hooks/use-identities";
 import { Button, Skeleton } from "../../components";
 import { useToast } from "../../components/toast-provider";
+import { LocalRules } from "../products/local-rules";
+import { useAuth } from "../../lib/auth";
 import { useCan } from "../../lib/permissions";
 import { cn, formatAbsoluteTime, formatRelativeTime } from "../../lib/utils";
 import {
@@ -487,6 +489,7 @@ export function ProductsSection({ hostId, host }: ProductsProps) {
 function HostProducts({ hostId, host }: ProductsProps) {
   const { data, isLoading, isError } = useHostIdentities(hostId);
   const { data: catalog } = useIdentityCatalog(!!(data?.current.length || data?.findings.length));
+  const { signedIn } = useAuth();
   const canAdd = useCan("POST", `/hosts/${hostId}/identities/manual`);
   const canSetDevice = useCan("PUT", `/hosts/${hostId}/product`);
   const summary = host?.products?.find((p) => p.kind === "device");
@@ -598,6 +601,11 @@ function HostProducts({ hostId, host }: ProductsProps) {
       {!editing && (
         <Disclosure label="Device product match">
           <ProductMatch hostId={hostId} detectedDevice={detected ? device : undefined} modelHints={modelHints} />
+        </Disclosure>
+      )}
+      {signedIn && (
+        <Disclosure label="Local rules">
+          <LocalRules hostId={hostId} />
         </Disclosure>
       )}
     </section>
