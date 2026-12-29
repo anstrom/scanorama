@@ -42,8 +42,8 @@ func displayAnswer(out io.Writer, kind string, a *identity.Answer, details strin
 			scope += " " + a.Scope.VirtualHost
 		}
 	}
-	outf(out, "  %s [%s] %s%s%s%s", kind, printable(scope), a.State, identityField("label", a.Label),
-		identityField("id", a.ProductID), details)
+	outf(out, "  %s [%s] %s%s%s%s%s", kind, printable(scope), a.State, identityField("label", a.Label),
+		identityField("description", a.Description), identityField("id", a.ProductID), details)
 	if a.Source != nil {
 		outf(out, " source=%s", *a.Source)
 	}

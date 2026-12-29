@@ -24,6 +24,15 @@ func TestIdentityScopeIsSafeForTerminal(t *testing.T) {
 	require.Contains(t, out.String(), "[endpoint 192.0.2.1 443/tcp app foo [2J .test]")
 }
 
+func TestUnidentifiedHardwareDescription(t *testing.T) {
+	var out bytes.Buffer
+	displayAnswer(&out, "Hardware", &identity.Answer{
+		State: identity.AnswerUnidentified, Scope: identity.HostScope(), Description: new("Example · Printer"),
+	}, "")
+	require.Contains(t, out.String(), `Hardware [host] unidentified description="Example · Printer"`)
+	require.NotContains(t, out.String(), "label=")
+}
+
 func TestHostIdentityViews(t *testing.T) {
 	set, err := identityfixture.Load()
 	require.NoError(t, err)
