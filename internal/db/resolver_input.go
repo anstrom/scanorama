@@ -142,12 +142,6 @@ type resolverHost struct {
 	adapterSeen time.Time // zero if not in this period
 }
 
-// mdnsName is the name a host gave over mDNS, "" if none counts.
-type mdnsName struct {
-	name       string
-	observedAt time.Time
-}
-
 // Only a port result or collected reply in this period with the same known
 // MAC dates the adapter. The host's last answer may be from a retired address.
 const resolverHostsSQL = `
@@ -242,13 +236,6 @@ func (hosts resolverHosts) readReports(
 	if err := hosts.readObserved(ctx, q, ids, window, rules.Catalog); err != nil {
 		return err
 	}
-	names := make(map[uuid.UUID]mdnsName)
-	err := readMDNSNames(ctx, q, ids, window, func(id uuid.UUID, name string, observedAt time.Time) {
-		names[id] = mdnsName{name, observedAt}
-	})
-	if err != nil {
-		return err
-	}
 	evidence, err := readHostEvidence(ctx, q, ids, window)
 	if err != nil {
 		return err
@@ -258,8 +245,8 @@ func (hosts resolverHosts) readReports(
 		if host == nil {
 			continue
 		}
-		host.Host.Virtual = host.virtual(found, names[id].name)
-		host.addName(names[id], found, rules.Devices)
+		host.Host.Virtual = host.virtual(found)
+		host.addName(found, rules.Devices)
 		host.addHints(found, window, rules.Devices)
 		if err := host.addMatches(id, found, rules.Match); err != nil {
 			return err
@@ -358,12 +345,12 @@ func (hosts resolverHosts) readObserved(
 	return sanitizeDBError("read observations", rows.Err())
 }
 
-func (h *resolverHost) virtual(e *HostEvidence, name string) bool {
+func (h *resolverHost) virtual(e *HostEvidence) bool {
 	if h.answer != "" {
 		return h.answer == devicetype.Virtual
 	}
 	signals := h.form
-	signals.MDNSName = name
+	signals.MDNSName = e.MDNS.Name
 	signals.OSFamily, signals.OSManual = e.OSFamily, e.OSManual
 	signals.Vendor, signals.MDNSModel = e.Vendor, e.MDNSModel
 	for _, p := range e.OpenPorts {
@@ -373,9 +360,9 @@ func (h *resolverHost) virtual(e *HostEvidence, name string) bool {
 }
 
 // addName adds the hardware that reviewed hints name for the mDNS name.
-func (h *resolverHost) addName(n mdnsName, e *HostEvidence, devices *identity.DeviceRecognition) {
-	at := &EvidenceEndpoint{Source: mdnsNameSource, Address: h.Host.Address, ObservedAt: n.observedAt}
-	for _, product := range devices.NameProducts(string(e.Type), n.name, e.Vendor) {
+func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognition) {
+	at := &EvidenceEndpoint{Source: mdnsNameSource, Address: h.Host.Address, ObservedAt: e.MDNS.ObservedAt.UTC()}
+	for _, product := range devices.NameProducts(string(e.Type), e.MDNS.Name, e.Vendor) {
 		h.add(hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint))
 	}
 }
