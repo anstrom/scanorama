@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +24,81 @@ import (
 	"github.com/anstrom/scanorama/internal/productcatalog"
 	identityfixture "github.com/anstrom/scanorama/test/fixtures/identity"
 )
+
+func TestMigrateUnknownHardware(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx := t.Context()
+	db := baselineDatabase(t)
+	// Seed the last schema that allowed both actions, then apply only 006.
+	m := NewMigrator(db.DB)
+	files, err := m.getMigrationFiles()
+	require.NoError(t, err)
+	release := fstest.MapFS{}
+	include := func(file string) {
+		data, err := releaseFiles.ReadFile("migrations/" + file)
+		require.NoError(t, err)
+		release[file] = &fstest.MapFile{Data: data}
+	}
+	const previous = 5
+	for _, file := range files[:previous] {
+		include(file)
+	}
+	m.files = release
+	require.NoError(t, m.Up(ctx))
+	repo := NewDecisionRepository(db)
+	history := func() map[uuid.UUID][]StoredDecision {
+		rows := make(map[uuid.UUID][]StoredDecision)
+		require.NoError(t, readDecisions(ctx, db, func(host uuid.UUID, d *StoredDecision) {
+			rows[host] = append(rows[host], *d)
+		}, "ORDER BY d.decided_at, d.id"))
+		return rows
+	}
+	ips := []string{"192.0.2.1", "192.0.2.2"}
+	hosts := make([]uuid.UUID, 0, len(ips))
+	for _, ip := range ips {
+		var host uuid.UUID
+		require.NoError(t, db.GetContext(ctx, &host, `
+			INSERT INTO hosts (ip_address, status, first_seen, last_seen)
+			VALUES ($1, 'up', now(), now()) RETURNING id`, ip))
+		hosts = append(hosts, host)
+		record := func(d identity.OperatorDecision) string {
+			checked, err := identity.CheckDecision(d, nil)
+			require.NoError(t, err)
+			saved, err := repo.Decide(ctx, host, checked)
+			require.NoError(t, err)
+			return saved.ID
+		}
+		unknown := identity.OperatorDecision{Action: identity.ActionUnknown, Kind: productcatalog.Hardware,
+			Scope: identity.HostScope(), Reason: "No matching model"}
+		first := record(unknown)
+		record(identity.OperatorDecision{Action: identity.ActionRevoke, Supersedes: []string{first}})
+		record(unknown)
+	}
+	want := history()
+	// Recreate both spellings, each with a live and a revoked decision.
+	const legacy = "UPDATE identity_decisions SET action = 'none' WHERE host_id = $1 AND action = 'unknown'"
+	result, err := db.ExecContext(ctx, legacy, hosts[0])
+	require.NoError(t, err)
+	n, err := result.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 2, n)
+
+	include("006_unknown_hardware.sql")
+	require.NoError(t, m.Up(ctx))
+	require.Equal(t, want, history())
+	live, err := repo.Live(ctx, hosts)
+	require.NoError(t, err)
+	for _, host := range hosts {
+		require.Len(t, live[host], 1)
+		answer := (&identity.Resolver{}).Resolve(&identity.ResolverInput{Decisions: live[host]}, time.Now())
+		require.Equal(t, identity.AnswerUnknown, answer.Identity.Hardware.State)
+		require.Equal(t, identity.SuggestionsHidden, answer.Identity.Hardware.SuggestionState)
+	}
+	_, err = db.ExecContext(ctx, legacy, hosts[0])
+	require.ErrorContains(t, err, "identity_decisions_action_check")
+}
 
 func (f *mergeFixture) inTx(do func(tx *sqlx.Tx) error) error {
 	tx, err := f.db.BeginTx(f.ctx)
