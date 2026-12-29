@@ -220,6 +220,8 @@ func TestHostIdentityChangedProductKind(t *testing.T) {
 	choice := hardwareOf(t, after.serve(http.MethodGet, selected, identityTestKey, nil))
 	assert.Equal(t, "accepted", choice["state"])
 	assert.Equal(t, product, choice["label"])
+	assert.Empty(t, after.requestProductJSON(t, http.MethodGet, "/catalog/product-counts", nil))
+	assert.Empty(t, after.requestProductJSON(t, http.MethodGet, "/hosts?product="+product, nil)["data"])
 	hardware := hardwareOf(t, after.serve(http.MethodGet, rejected, identityTestKey, nil))
 	assert.Equal(t, product, hardware["rejected"].([]any)[0].(map[string]any)["label"])
 	for _, path := range []string{selected, rejected} {

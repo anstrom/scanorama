@@ -1,6 +1,12 @@
 package identity
 
-import "time"
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/anstrom/scanorama/internal/productcatalog"
+)
 
 // HostIdentity is what a host is: the identity object of every host response.
 type HostIdentity struct {
@@ -157,4 +163,48 @@ func nullable[T ~string](value T) *T {
 		return nil
 	}
 	return &value
+}
+
+// displayProduct follows bestGuess in the host UI. A named choice without
+// a catalog ID still wins over earlier choices, as does a free-text answer.
+func (a *Answer) displayProduct() *string {
+	switch a.State {
+	case AnswerAccepted, AnswerReported:
+		return a.ProductID
+	case AnswerDisputed:
+		for _, choice := range slices.Backward(a.Choices) {
+			if choice.Label != nil && strings.TrimSpace(*choice.Label) != "" ||
+				choice.Family != nil && *choice.Family != "" {
+				return choice.ProductID
+			}
+		}
+	case AnswerSuggested, AnswerUnidentified:
+		if len(a.Suggestions) > 0 {
+			return a.Suggestions[0].ProductID
+		}
+	}
+	return nil
+}
+
+// DisplayProducts returns a host's shown products once each, even when
+// several endpoints run the same software. No parent is implied.
+func (h *HostIdentity) DisplayProducts(lookup ProductLookup) []string {
+	ids := make([]string, 0)
+	add := func(kind productcatalog.Kind, a *Answer) {
+		id := a.displayProduct()
+		if id == nil || slices.Contains(ids, *id) {
+			return
+		}
+		// An old decision can still show a missing local product's ID,
+		// even when the ID now belongs to a product of a different kind.
+		if p, ok := lookup(*id); ok && p.Kind == kind {
+			ids = append(ids, *id)
+		}
+	}
+	add(productcatalog.Hardware, &h.Hardware)
+	add(productcatalog.OS, &h.OS.Answer)
+	for i := range h.Software {
+		add(productcatalog.Software, &h.Software[i].Answer)
+	}
+	return ids
 }

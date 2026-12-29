@@ -62,6 +62,7 @@ func (s rulesStub) Report(_ context.Context, input services.RuleContributionRequ
 
 func mockCatalogRouter(h *CatalogHandler) http.Handler {
 	r := mux.NewRouter()
+	r.HandleFunc("/counts", h.ProductCounts)
 	r.HandleFunc("/products", h.ListProducts)
 	r.HandleFunc("/products/{id}", h.Product)
 	r.HandleFunc("/rules", h.ListRules)
@@ -283,5 +284,38 @@ func TestCatalogErrors(t *testing.T) {
 		rec := catalogCall(r, tc.path, body, "")
 		assert.Equal(t, tc.status, rec.Code, tc.path)
 		assert.NotContains(t, rec.Body.String(), failure.Error())
+	}
+}
+
+func TestCatalogProductCounts(t *testing.T) {
+	view := catalogStub{list: func() services.CatalogList {
+		return services.CatalogList{Products: []services.CatalogProduct{{ID: "example"}, {ID: "absent"}}}
+	}}
+	h := &CatalogHandler{Catalog: func() (CatalogReader, error) { return view, nil }}
+	router := mockCatalogRouter(h)
+	get := func() *httptest.ResponseRecorder { return catalogCall(router, "/counts", "", "") }
+	assert.Equal(t, http.StatusServiceUnavailable, get().Code)
+	h.Counts = func(context.Context) (map[string]int, error) { return nil, errors.New("failure") }
+	assert.Equal(t, http.StatusServiceUnavailable, get().Code)
+	h.Counts = func(context.Context) (map[string]int, error) {
+		return map[string]int{"example": 2, "local-private": 3}, nil
+	}
+	rec := get()
+	assert.Equal(t, map[string]any{"example": float64(2)}, catalogJSON(t, rec))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	h.Counts = func(context.Context) (map[string]int, error) { return nil, nil }
+	assert.Empty(t, catalogJSON(t, get()))
+	h.AuthEnabled = true
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/counts", http.NoBody))
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+func TestHostProductFilterValidation(t *testing.T) {
+	h := &HostHandler{}
+	router := mux.NewRouter()
+	router.HandleFunc("/hosts", h.ListHosts)
+	for _, query := range []string{"product=", "product=Bad", "product=a&product=b"} {
+		assert.Equal(t, http.StatusBadRequest, catalogCall(router, "/hosts?"+query, "", "").Code)
 	}
 }

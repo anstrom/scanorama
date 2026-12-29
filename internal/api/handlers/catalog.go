@@ -41,6 +41,7 @@ type RuleContributionReporter interface {
 type CatalogHandler struct {
 	AuthEnabled   bool
 	AllowWrites   bool
+	Counts        func(context.Context) (map[string]int, error)
 	Catalog       func() (CatalogReader, error)
 	Rules         func() (LocalRuleServicer, error)
 	Contributions RuleContributionReporter
@@ -105,6 +106,41 @@ func (h *CatalogHandler) ListProducts(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body)
+}
+
+// ProductCounts keeps changing inventory data out of the cached product picker.
+//
+// @Summary Count hosts by shown product, omitting zero counts
+// @Tags Catalog
+// @Produce json
+// @Success 200 {object} map[string]int
+// @Failure 401,503 {object} ErrorResponse
+// @Security ApiKeyAuth
+// @Router /catalog/product-counts [get]
+// @ID catalogProductCounts
+func (h *CatalogHandler) ProductCounts(w http.ResponseWriter, r *http.Request) {
+	view := h.reader(w, r)
+	if view == nil {
+		return
+	}
+	if h.Counts == nil {
+		writeError(w, r, http.StatusServiceUnavailable, errors.New("inventory unavailable"))
+		return
+	}
+	counts, err := h.Counts(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusServiceUnavailable, errors.New("inventory unavailable"))
+		return
+	}
+	visible := make(map[string]int)
+	products := view.List().Products
+	for i := range products {
+		p := &products[i]
+		if n := counts[p.ID]; n > 0 {
+			visible[p.ID] = n
+		}
+	}
+	writeJSON(w, r, http.StatusOK, visible)
 }
 
 var catalogID = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)

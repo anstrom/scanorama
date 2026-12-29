@@ -58,15 +58,23 @@ func (p *ResolverPage) Resolver(products identity.ProductLookup) *identity.Resol
 // Identities resolves a page for the inventory or a proposed change, applying
 // the same catalog visibility to both.
 func (p *ResolverPage) Identities(catalog SupportCatalog) map[uuid.UUID]identity.HostIdentity {
-	resolver := p.Resolver(catalog.Products)
 	out := make(map[uuid.UUID]identity.HostIdentity, len(p.Hosts))
+	p.eachIdentity(catalog, func(id uuid.UUID, host *identity.HostIdentity) {
+		out[id] = *host
+	})
+	return out
+}
+
+// Stream answers to aggregations without retaining the entire inventory.
+func (p *ResolverPage) eachIdentity(catalog SupportCatalog, visit func(uuid.UUID, *identity.HostIdentity)) {
+	resolver := p.Resolver(catalog.Products)
 	for id, input := range p.Hosts {
 		if catalog.Hidden != nil {
 			input.Decisions = slices.DeleteFunc(input.Decisions, catalog.Hidden)
 		}
-		out[id] = resolver.Resolve(input, p.At).Identity
+		host := resolver.Resolve(input, p.At).Identity
+		visit(id, &host)
 	}
-	return out
 }
 
 // ResolverInputs reads what the resolver needs about the hosts at a time. The

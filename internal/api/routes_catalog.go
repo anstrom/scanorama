@@ -77,6 +77,9 @@ func (s *Server) localRules(evidence services.LocalRuleReader, open openRuleStor
 
 func (s *Server) setupCatalogRoutes(api *mux.Router, rules ruleAccessor) {
 	h := &handlers.CatalogHandler{AuthEnabled: s.config.API.AuthEnabled, AllowWrites: s.config.API.AllowCatalogWrites}
+	if s.database != nil && s.database.DB != nil {
+		h.Counts = s.deps.hostRepo.ProductCounts
+	}
 	// Do not even supply a local reader to an auth-disabled server.
 	h.Catalog = func() (handlers.CatalogReader, error) { return services.BundledCatalog() }
 	if h.AuthEnabled {
@@ -96,6 +99,7 @@ func (s *Server) setupCatalogRoutes(api *mux.Router, rules ruleAccessor) {
 }
 
 func registerCatalogRoutes(api *mux.Router, h *handlers.CatalogHandler) {
+	api.HandleFunc("/catalog/product-counts", h.ProductCounts).Methods(httpMethodGET)
 	api.HandleFunc("/catalog/products", h.ListProducts).Methods(httpMethodGET)
 	api.HandleFunc("/catalog/products/{id}", h.Product).Methods(httpMethodGET)
 	api.HandleFunc("/local-rules", h.ListRules).Methods(httpMethodGET)

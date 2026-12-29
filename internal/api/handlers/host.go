@@ -373,6 +373,7 @@ type NameCandidateResponse struct {
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
+//	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
 //	@Param	slow_scan_id query string false "Show slow hosts among the targets of a stored scan" format(uuid)
@@ -896,10 +897,13 @@ func validateHostFilterParams(r *http.Request) error {
 			return fmt.Errorf("invalid filter: %w", err)
 		}
 	}
-	return validateHostBoolFilters(r)
+	return validateHostSelection(r)
 }
 
-func validateHostBoolFilters(r *http.Request) error {
+func validateHostSelection(r *http.Request) error {
+	if values, ok := r.URL.Query()["product"]; ok && (len(values) != 1 || !catalogID.MatchString(values[0])) {
+		return fmt.Errorf("provide one valid product ID")
+	}
 	if _, err := hostBoolFilter(r, pendingMACParam); err != nil {
 		return err
 	}
@@ -1313,7 +1317,7 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 
 // getHostFilters extracts filter parameters from request.
 func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
-	filters := &db.HostFilters{}
+	filters := &db.HostFilters{Product: r.URL.Query().Get("product")}
 	if id, err := uuid.Parse(r.URL.Query().Get(slowScanParam)); err == nil {
 		filters.SlowScanID = &id
 	}

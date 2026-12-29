@@ -723,3 +723,39 @@ func TestReceiverModelConflict(t *testing.T) {
 	assert.Equal(t, "wiim-pro-plus", accepted["product_id"])
 	assert.Equal(t, "conflicting", accepted["suggestion_state"])
 }
+
+func TestCatalogCountsMatchHostFilter(t *testing.T) {
+	a := newHostProductAPI(t)
+	get := func(path string) map[string]any {
+		return a.requestProductJSON(t, http.MethodGet, path, nil)
+	}
+	const countsPath = "/catalog/product-counts"
+	assert.Empty(t, get(countsPath))
+	const ip = "192.0.2.51"
+	id := a.addHost(t, ip)
+	other := a.addHost(t, "192.0.2.52")
+	a.addPort(t, id, "open", "GitLab", "17.8.2", time.Now())
+	a.addPort(t, other, "open", "GitLab", "17.8.2", time.Now())
+	a.exec(t, "UPDATE hosts SET status='gone' WHERE id=$1", other)
+	a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Name: "Phantom108dB-TEST456.local"})
+	const hint = "devialet-phantom-108-db"
+	require.Equal(t, float64(1), get(countsPath)[hint])
+	body := decisionBody("select", "apple-iphone-6")
+	body["reason"] = "Model label"
+	path := "/hosts/" + id.String()
+	a.requestProductJSON(t, http.MethodPost, path+"/identity/decisions", body)
+	_, err := db.NewHostRepository(a.database).SetManualOS(t.Context(), id,
+		&db.ManualOS{Family: "Linux", Name: "Debian", Reason: "Test"})
+	require.NoError(t, err)
+	counts := get(countsPath)
+	assert.Equal(t, map[string]any{"apple-iphone-6": float64(1), "debian": float64(1), "gitlab": float64(2)}, counts)
+	for _, product := range []string{"apple-iphone-6", "debian", "gitlab", hint, "apple-iphone"} {
+		result := get("/hosts?page_size=1&product=" + product)
+		want, _ := counts[product].(float64)
+		assert.Equal(t, want, result["pagination"].(map[string]any)["total_items"], product)
+		if want == 1 {
+			assert.Equal(t, id.String(), result["data"].([]any)[0].(map[string]any)["id"])
+		}
+	}
+	assert.Len(t, get("/hosts?product=gitlab&status=gone")["data"], 1)
+}
