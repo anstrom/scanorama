@@ -1,6 +1,7 @@
 package ubiquiti
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ func Plugin() probe.Plugin {
 		Capabilities: []string{
 			source + ".name", source + ".mac", source + ".platform", source + ".chipset",
 			source + ".board", source + ".description", source + ".component_firmware", source + ".uptime_seconds",
+			source + ".model_code",
 		},
 		Request: request,
 		Decode:  decode,
@@ -47,7 +49,10 @@ func decode(ctx context.Context, target probe.Target, packet []byte) ([]probe.Va
 	}
 	add("name", d.name)
 	add("mac", d.mac)
-	add("platform", d.platform)
+	// Platform is the common key for exact rules, including replies
+	// saved before we kept the explicit model code.
+	add("platform", cmp.Or(d.platform, d.model))
+	add("model_code", d.model)
 	add("chipset", d.chipset())
 	add("board", d.board)
 	add("description", d.description)
