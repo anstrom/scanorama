@@ -74,5 +74,5 @@ func FailureReason(err error) string {
 // fileReason returns the known reason for refusing a whole file, or "".
 func fileReason(err error) string {
 	return knownReason(err, errOldFile, errNewerFile, errMissingRules, errPrivateDirMode, errFileSize, errRuleCount,
-		errKeys, errBrokenLink, errGeneration, errNotRegular)
+		errKeys, errBrokenLink, errGeneration, errNotRegular, errSameDirectory)
 }

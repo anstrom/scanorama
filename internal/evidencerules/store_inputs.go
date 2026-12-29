@@ -24,14 +24,14 @@ type storeInputs struct {
 
 func (s *Store) readInputs(root *os.Root) storeInputs {
 	input := storeInputs{bundle: s.bundle}
-	adminData, oldAdmin, err := readAdministrator(s.adminDir)
+	adminData, oldAdmin, err := readAdministrator(s.adminDir, root)
 	if err == nil && adminData != nil {
 		input.admin, err = decodeAdministrator(s.bundle, adminData)
 	}
 	input.adminErr = err
 	state, stateData, err := readPrivate(root)
 	input.state, input.stateErr = state, err
-	input.notices = append(oldFileNotices(oldAdmin, exists(root, oldStateName)),
+	input.notices = append(oldFileNotices(oldAdmin, root != nil && exists(root, oldStateName)),
 		overrideNotices(input.admin, SourceAdministrator)...)
 	input.upstream = digestJSON(s.bundle.version, adminData)
 	input.revision = input.revisionFor(stateData)
@@ -75,11 +75,12 @@ func oldFileNotices(admin, private bool) []Diagnostic {
 		if !old.found {
 			continue
 		}
-		reason := fmt.Sprintf("%s %s: %v", old.source, oldStateName, errOldFile)
+		reason := fmt.Sprintf("%s %s uses the previous private rule format. The scoped catalog leaves it "+
+			"unchanged and ignores its rules.", old.source, oldStateName)
 		notices = append(notices, Diagnostic{
 			Source: old.source, Message: reason, reason: reason,
-			Recovery: "Write the rules you still need in the new format (docs/LOCAL_RULES.md) and store them in " +
-				stateName + ". Then move the old file out of the directory.",
+			Recovery: "Keep catalog.json in place while the previous endpoints still use it. " +
+				"Write scoped rules separately in rules.json (docs/LOCAL_RULES.md).",
 		})
 	}
 	return notices

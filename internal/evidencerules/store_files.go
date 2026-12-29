@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 )
@@ -32,6 +33,7 @@ const (
 )
 
 var (
+	errSameDirectory  = errors.New("administrator and private rule directories must be distinct")
 	errPrivateDirMode = errors.New("private rule directory must be service-owned with mode 0700")
 	errMissingRules   = errors.New("the file requires an explicit rules array")
 	errOldFile        = errors.New("the file uses the previous private rule format, which is no longer read; " +
@@ -60,18 +62,9 @@ type administratorRules struct {
 // readAdministrator returns no data when there is no file. old reports a file of
 // the previous format next to it. A link to nothing is an error, because the
 // administrator meant to have rules.
-func readAdministrator(dir string) (data []byte, old bool, err error) {
-	if dir == "" {
-		return nil, false, nil
-	}
-	root, err := os.OpenRoot(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		if _, missing := os.Lstat(dir); errors.Is(missing, fs.ErrNotExist) {
-			return nil, false, nil
-		}
-		return nil, false, errBrokenLink
-	}
-	if err != nil {
+func readAdministrator(dir string, private *os.Root) (data []byte, old bool, err error) {
+	root, err := openAdministrator(dir, private)
+	if root == nil {
 		return nil, false, err
 	}
 	defer func() { _ = root.Close() }()
@@ -84,6 +77,43 @@ func readAdministrator(dir string) (data []byte, old bool, err error) {
 		err = errBrokenLink
 	}
 	return data, old, err
+}
+
+func openAdministrator(dir string, private *os.Root) (*os.Root, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, missing := os.Lstat(dir); errors.Is(missing, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, errBrokenLink
+	}
+	if err != nil || private == nil {
+		return root, err
+	}
+	if err := checkDirectories(root, private); err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	return root, nil
+}
+
+// Compare the opened directories, including when an administrator path
+// follows a symbolic link or another spelling of the private directory.
+func checkDirectories(admin, private *os.Root) error {
+	a, err := admin.Stat(".")
+	if err != nil {
+		return err
+	}
+	p, err := private.Stat(".")
+	if err != nil {
+		return err
+	}
+	if os.SameFile(a, p) {
+		return errSameDirectory
+	}
+	return nil
 }
 
 // readBounded refuses anything but a regular file, or a link to one, before it
@@ -173,8 +203,18 @@ func checkKeys(decoder *json.Decoder) error {
 }
 
 func openPrivateRoot(dir string) (*os.Root, error) {
-	if err := os.Mkdir(dir, privateDirMode); err != nil && !errors.Is(err, fs.ErrExist) {
+	err := os.Mkdir(dir, privateDirMode)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, fmt.Errorf("create private rule directory: %w", err)
+	}
+	if err == nil {
+		parent, err := os.Open(filepath.Dir(dir))
+		if err != nil {
+			return nil, fmt.Errorf("open work directory for sync: %w", err)
+		}
+		if err := errors.Join(parent.Sync(), parent.Close()); err != nil {
+			return nil, fmt.Errorf("sync work directory: %w", err)
+		}
 	}
 	return openExistingPrivate(dir)
 }
@@ -212,6 +252,9 @@ func checkPrivateFile(root *os.Root, name string) error {
 
 func readPrivate(root *os.Root) (savedRules, []byte, error) {
 	state := savedRules{Format: StoreFormat}
+	if root == nil {
+		return state, nil, nil
+	}
 	if err := checkPrivateFile(root, stateName); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return savedRules{}, nil, err

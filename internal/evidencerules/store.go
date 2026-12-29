@@ -3,6 +3,7 @@ package evidencerules
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -55,6 +56,8 @@ type Store struct {
 	adminDir string
 	bundle   *bundle
 	active   Snapshot
+	// Only a directory absent from the start may be created on first save.
+	initialized bool
 }
 
 // OpenStore starts with the layers that are valid. An empty adminDir disables
@@ -82,16 +85,60 @@ func openStore(b *bundle, workDir, adminDir string) (*Store, error) {
 	}
 	store := &Store{dir: filepath.Join(absolute, localDirName), adminDir: adminDir, bundle: b}
 	if store.dir == store.adminDir {
-		return nil, errors.New("administrator and private rule directories must be distinct")
+		return nil, errSameDirectory
 	}
-	root, err := openPrivateRoot(store.dir)
+	input, err := store.load()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = root.Close() }()
-	input := store.readInputs(root)
+	if errors.Is(input.adminErr, errSameDirectory) {
+		return nil, errSameDirectory
+	}
 	store.active = input.startup()
 	return store, nil
+}
+
+// load never creates a directory, even for the first list or preview. Once
+// opened, a missing directory indicates a failed reload, not an empty layer.
+// The caller holds mu or is constructing the store.
+func (s *Store) load() (storeInputs, error) {
+	root, err := openExistingPrivate(s.dir)
+	if !s.initialized && errors.Is(err, os.ErrNotExist) {
+		if err := s.checkParents(); err != nil {
+			return storeInputs{}, err
+		}
+		return s.readInputs(nil), nil
+	}
+	if err != nil {
+		return storeInputs{}, err
+	}
+	defer func() { _ = root.Close() }()
+	s.initialized = true
+	return s.readInputs(root), nil
+}
+
+// Until products.d exists, its identity is the resolved parent and base name.
+// Stat follows links in either parent. A missing work directory is always an
+// error, even on installations without administrator rules.
+func (s *Store) checkParents() error {
+	work, err := os.Stat(filepath.Dir(s.dir))
+	if err != nil {
+		return err
+	}
+	if s.adminDir == "" || filepath.Base(s.adminDir) != filepath.Base(s.dir) {
+		return nil
+	}
+	admin, err := os.Stat(filepath.Dir(s.adminDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if os.SameFile(work, admin) {
+		return errSameDirectory
+	}
+	return nil
 }
 
 // Snapshot returns an independent copy of the active state.
@@ -110,12 +157,10 @@ func (s *Store) Snapshot() Snapshot {
 func (s *Store) Reload() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	root, err := openExistingPrivate(s.dir)
+	input, err := s.load()
 	if err != nil {
 		return s.failReload(SourcePrivate, err)
 	}
-	defer func() { _ = root.Close() }()
-	input := s.readInputs(root)
 	if source, err := input.failure(); err != nil {
 		return s.failReload(source, err)
 	}
@@ -145,12 +190,12 @@ func (s *Store) PreviewRollback(expected string) (*Preview, error) {
 }
 
 func (s *Store) preview(expected string, rules []LocalRule, rollback bool) (*Preview, error) {
-	root, err := openExistingPrivate(s.dir)
+	s.mu.Lock()
+	input, err := s.load()
+	s.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = root.Close() }()
-	input := s.readInputs(root)
 	if err := input.checkWrite(expected); err != nil {
 		return nil, err
 	}
@@ -175,14 +220,58 @@ func (s *Store) preview(expected string, rules []LocalRule, rollback bool) (*Pre
 // revision on disk and validating them against the current administrator rules.
 // Rules equal to the saved ones keep the revision and the rollback point.
 func (s *Store) Save(preview *Preview) error {
+	_, err := s.SaveRevision(preview)
+	return err
+}
+
+// SaveRevision returns the revision committed by this call, before releasing
+// the store lock to other writers or reloads.
+func (s *Store) SaveRevision(preview *Preview) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.save(preview); err != nil {
+		return "", err
+	}
+	return s.active.Revision, nil
+}
+
+func (s *Store) openForSave() (*os.Root, error) {
+	// A dangling administrator link could start resolving as soon as we
+	// create the private directory. Refuse it before touching that path.
+	admin, err := openAdministrator(s.adminDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	if admin != nil {
+		defer func() { _ = admin.Close() }()
+	}
+	open := openExistingPrivate
+	if !s.initialized {
+		if err := s.checkParents(); err != nil {
+			return nil, err
+		}
+		open = openPrivateRoot
+	}
+	root, err := open(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	s.initialized = true
+	// Even creating the lock must wait for this check. readInputs checks
+	// again under the lock in case the administrator link changed.
+	if admin != nil {
+		if err := checkDirectories(admin, root); err != nil {
+			return nil, errors.Join(err, root.Close())
+		}
+	}
+	return root, nil
+}
+
+func (s *Store) save(preview *Preview) error {
 	if preview == nil || preview.store != s {
 		return errors.New("the preview must come from this store")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Writes require the existing directory so an accidental removal cannot
-	// cause the store to silently recreate its previously active state.
-	root, err := openExistingPrivate(s.dir)
+	root, err := s.openForSave()
 	if err != nil {
 		return err
 	}
