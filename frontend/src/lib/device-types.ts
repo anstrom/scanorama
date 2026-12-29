@@ -1,6 +1,8 @@
 import {
   Box,
   BrickWall,
+  Boxes,
+  Waypoints,
   CircleHelp,
   Cctv,
   Cpu,
@@ -85,6 +87,8 @@ export const DEVICE_TYPE_META: Record<DeviceType, DeviceTypeMeta> = {
   energy: { label: "Energy", icon: Zap },
   game_console: { label: "Game console", icon: Gamepad2 },
   voip: { label: "VoIP phone", icon: Phone },
+  cluster_address: { label: "Cluster address", icon: Boxes },
+  service_address: { label: "Service address", icon: Waypoints },
   unknown: { label: "Unknown", icon: CircleHelp },
 };
 

@@ -11,8 +11,8 @@ import {
 
 describe("device type metadata", () => {
   it("lists every backend type once, unknown last", () => {
-    expect(DEVICE_TYPES).toHaveLength(23);
-    expect(new Set(DEVICE_TYPES).size).toBe(23);
+    expect(DEVICE_TYPES).toHaveLength(25);
+    expect(new Set(DEVICE_TYPES).size).toBe(25);
     expect(DEVICE_TYPES[DEVICE_TYPES.length - 1]).toBe("unknown");
     for (const t of DEVICE_TYPES) {
       expect(DEVICE_TYPE_META[t].label).not.toBe("");

@@ -12,7 +12,7 @@ import { decisionFor, kindName, requestKey, targetFields, unlistedSoftware, type
 import { DecisionForm, type Edit } from "./decision-form";
 import { DecisionHistory } from "./decision-history";
 import { HostType } from "./host-type";
-import { answerLabel, bestGuess, typeLabel, hostIdentity, scopeLabel, softwareRows, type Answer, type Identity, type Target } from "./identity";
+import { isClusterAddress, answerLabel, bestGuess, typeLabel, hostIdentity, scopeLabel, softwareRows, type Answer, type Identity, type Target } from "./identity";
 import type { HostResponse } from "./types";
 
 interface Conflict {
@@ -111,6 +111,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   const disabled = pending || !!edit || !!retry;
   const controls = { type: host.device_type, canDecide, canSetOS, disabled, start, save, undo, identity };
   const software = softwareRows(identity);
+  const address = isClusterAddress(host);
   const device = bestGuess(hardware, host.device_type);
   const names = [...new Set(software.flatMap((item) => {
     const guess = bestGuess(item);
@@ -169,10 +170,10 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
           Open {edit.kind === "hardware" ? "Device" : edit.kind === "os" ? "OS" : "Software"} to finish your draft.
         </p>
       )}
-      {row("hardware", "Device", device?.label,
+      {!address && row("hardware", "Device", device?.label,
         <AnswerRow kind="hardware" answer={hardware} {...controls} />, device?.from === "description")}
       {row("type", "Type", typeLabel(host.device_type), typeEditor, typeLabel(host.device_type) === "—")}
-      {row("os", "OS", bestGuess(os)?.label, <AnswerRow kind="os" answer={os} {...controls} />)}
+      {!address && row("os", "OS", bestGuess(os)?.label, <AnswerRow kind="os" answer={os} {...controls} />)}
       {row("software", "Software", names.slice(0, 2).join(", "), <>
         {!software.length && <p>No software detected yet.</p>}
         {software.map((answer, index) => (
@@ -193,6 +194,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
       {children}
       <HostSection label="Technical details and decision history" initiallyOpen={showCertificate}>
         {!signedIn && <p>Authentication is off. Only bundled catalog products are available. Reasons are hidden.</p>}
+        {!address && <>
         <section>
           <h4 className="font-medium">Device</h4>
           <AnswerRow kind="hardware" answer={hardware} detailed {...controls} />
@@ -208,6 +210,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
             </p>
           )}
         </section>
+        </>}
         {software.map((answer, index) => (
           <section key={index}>
             <h4 className="font-medium">Software · {scopeLabel(answer.scope)}</h4>

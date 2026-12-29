@@ -30,6 +30,8 @@ export function VIPSection({
         <p className="font-medium text-text-primary">Floating VIP / cluster address</p>
       )}
       <p className="text-text-muted">
+        {host.vip_origin === "detected" && "Detected automatically. "}
+        {host.vip_origin === "user" && "Set manually. "}
         Skips MAC conflict alerts and MAC-based host matching during failover.
       </p>
       {host.is_vip && host.vip_reason && (

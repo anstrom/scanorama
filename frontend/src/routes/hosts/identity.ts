@@ -56,6 +56,10 @@ export function answerLabel(answer: Answer) {
   }
 }
 
+export function isClusterAddress(host: HostResponse) {
+  return host.kubernetes_role === "cluster_address" || host.kubernetes_role === "service_address";
+}
+
 export function typeLabel(type: HostResponse["device_type"]) {
   return type && type !== "unknown" ? deviceTypeLabel(type) : "—";
 }
