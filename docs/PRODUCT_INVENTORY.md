@@ -150,6 +150,31 @@ shares the MAC, the model remains a suggestion. Scanorama discards public
 interface addresses, physical port details, remote access names, device and
 installation IDs, and the unverified second version field.
 
+## From stored evidence to a product
+
+A matching [structured rule](../internal/identity/assets/rules.yaml) can identify
+a product. OS detections also use unambiguous catalog names and aliases, subject
+to the [OS quality checks](#how-scanorama-chooses-an-os). Only reviewed
+[device hints](../internal/identity/assets/device_hints.yaml) enable hardware
+name and model matching. A Cast receiver must supply both the service type and
+a recognized model in the same reply. A Mac, iPad or Apple Watch code can
+suggest a family while keeping the more specific reported label.
+
+Home Assistant, ESPHome and Kodi advertise application-specific DNS-SD types.
+Scanorama accepts the software on the advertised address, transport and port
+only when a scan independently found that listener open. The announcement must
+be at least as recent as the latest open observation. After a new scan, the
+software may need to advertise again. A type listing alone never opens a port.
+
+[Text rules](../internal/evidencerules/rules) suggest products. A matching
+web title can describe a service behind a proxy. A manufacturer may use an
+SNMP model label on only some firmware versions. Both the label and the
+signal must match. A role score or a catalog alias for a hardware family
+does not by itself identify a product.
+
+The [coverage test](../internal/identity/catalog_coverage_test.go) lists
+the products that still need independent evidence and explains each gap.
+
 ## Which evidence counts
 
 One rule decides whether a structured reply, service banner, HTTP title or
