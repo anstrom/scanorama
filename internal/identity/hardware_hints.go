@@ -107,9 +107,14 @@ func (r *DeviceRecognition) CorroboratesName(role, name, vendor, product string)
 	if adapter := r.AdapterProduct(role, vendor); adapter != "" {
 		return adapter == product || adapter == p.Relations.Parent
 	}
+	return VendorMatchesBrand(vendor, p.Vendor)
+}
+
+// VendorMatchesBrand accepts the full registered name or a whole brand word.
+func VendorMatchesBrand(vendor, brand string) bool {
 	words := strings.FieldsFunc(vendor, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
-	return slices.ContainsFunc(words, func(word string) bool { return strings.EqualFold(word, p.Vendor) }) ||
-		strings.EqualFold(strings.TrimSpace(vendor), p.Vendor)
+	return slices.ContainsFunc(words, func(word string) bool { return strings.EqualFold(word, brand) }) ||
+		strings.EqualFold(strings.TrimSpace(vendor), brand)
 }
 
 // KnownVendor excludes the display labels used when a MAC has no maker.

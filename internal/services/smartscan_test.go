@@ -242,7 +242,7 @@ func TestEvaluateHost_AmbiguousOSFingerprint(t *testing.T) {
 	host := hostUp("10.0.0.2")
 	host.OSFamily = strPtr("")
 	host.OSName = strPtr("Apple macOS 10.13 or iOS 11.0")
-	require.False(t, needsDeviceIdentification(host))
+	require.False(t, testPlan(t, newTestService(false, false), []*db.Host{host}).needsDeviceIdentification(host))
 
 	for _, tt := range []struct {
 		ports, services bool

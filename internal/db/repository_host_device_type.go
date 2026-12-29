@@ -30,6 +30,14 @@ const maxBannerChars = 512
 // maxTitleChars bounds each HTTP page title fed to the classifier.
 const maxTitleChars = 200
 
+// A sighting follows the current address period and adapter. Callers
+// additionally apply their observation window to adapter.observed_at.
+const currentAdapterJoin = `
+	LEFT JOIN address_periods held ON held.ip_address = hosts.ip_address
+	LEFT JOIN adapter_sightings adapter ON adapter.host_id = hosts.id AND adapter.address = held.ip_address
+		AND adapter.period = held.period AND adapter.mac = hosts.mac_address
+		AND NOT hosts.ip_vacated AND NOT hosts.is_vip AND (` + noMACConflictSQL + `)`
+
 // deviceTypeHostQuery loads each host's scalar signals and saved classification.
 // SNMP data, the mDNS name and a detected OS count only while eligible. Only a
 // typed hostname counts on its own. A cached DNS answer can predate the current
@@ -61,10 +69,7 @@ var deviceTypeHostQuery = `
 	FROM hosts
 	LEFT JOIN host_snmp_data sd ON sd.host_id = hosts.id
 		AND ` + originAt("sd.origin", "'udp'", "161").eligible() + `
-	LEFT JOIN address_periods held ON held.ip_address = hosts.ip_address
-	LEFT JOIN adapter_sightings adapter ON adapter.host_id = hosts.id AND adapter.address = held.ip_address
-		AND adapter.period = held.period AND adapter.mac = hosts.mac_address
-		AND NOT hosts.ip_vacated AND NOT hosts.is_vip AND (` + noMACConflictSQL + `)
+	` + currentAdapterJoin + `
 	` + currentMDNSName + `
 	` + currentOS + `
 	WHERE hosts.id = ANY($1::uuid[])`

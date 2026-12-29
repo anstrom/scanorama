@@ -200,13 +200,14 @@ func TestSmartScanRepository_Knowledge(t *testing.T) {
 		}
 		mock.ExpectQuery("FROM hosts LEFT JOIN LATERAL .* WHERE hosts.id = ANY").
 			WillReturnRows(sqlmock.NewRows([]string{
-				"id", "family", "name", "accuracy", "due", "taken", "active", "ports", "services",
+				"id", "family", "name", "accuracy", "due", "taken", "active", "ports", "services", "adapter_vendor",
 			}).
-				AddRow(ids[0], "Linux", nil, 90, false, false, false, true, false))
+				AddRow(ids[0], "Linux", nil, 90, false, false, false, true, false, "Example"))
 		got, err := repo.Knowledge(t.Context(), ids)
 		require.NoError(t, err)
 		assert.True(t, got[ids[0]].HasOpenPorts)
 		assert.False(t, got[ids[0]].HasServices)
+		assert.Equal(t, "Example", got[ids[0]].AdapterVendor)
 	}
 	require.NoError(t, mock.ExpectationsWereMet())
 }

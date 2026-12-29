@@ -129,8 +129,10 @@ These codes also support the router role. If both fields are present they
 must agree. An unfamiliar explicit code can appear as a reported model.
 An unfamiliar platform alone cannot establish a model.
 
-Smart Scan can check an inferred router even when the type confidence
-is high. In that case the identification stage checks only UDP 10001.
+For a confidently inferred router, Smart Scan checks only UDP 10001
+and only when the adapter vendor is Ubiquiti or unknown. A current
+adapter sighting takes precedence over the vendor in the host list.
+Routers with low confidence still get the full identification stage.
 The usual exclusions and seven-day retry interval apply. A manual or
 confirmed type still skips this stage.
 

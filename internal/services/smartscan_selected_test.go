@@ -126,8 +126,8 @@ func TestQueueBatch_CountsHostsThatCouldNotBeLoaded(t *testing.T) {
 }
 
 func TestEvaluateSelectedStage(t *testing.T) {
-	svc := newTestService(false, false)
 	host := hostUp("192.0.2.1")
+	svc := testPlan(t, newTestService(false, false), []*db.Host{host})
 	for _, stage := range selectableStages {
 		require.True(t, IsSelectableStage(stage))
 		got := svc.evaluateSelectedStage(context.Background(), host, nil, stage)

@@ -80,7 +80,8 @@ func TestKnownRouterIdentification(t *testing.T) {
 		t.Helper()
 		next, err := svc.EvaluateHost(t.Context(), h)
 		require.NoError(t, err)
-		selected := svc.evaluateSelectedStage(t.Context(), h, nil, stageDeviceIdentification)
+		plan := testPlan(t, svc, []*db.Host{h})
+		selected := plan.evaluateSelectedStage(t.Context(), h, nil, stageDeviceIdentification)
 		for _, stage := range []*ScanStage{next, selected} {
 			require.Equal(t, want, stage.Stage, stage.Reason)
 			if want == stageDeviceIdentification {
