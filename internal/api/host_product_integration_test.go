@@ -507,6 +507,18 @@ func TestVirtualMachineInventory(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
 	require.Len(t, rows, 1)
 	assert.Equal(t, "virtual_machine", rows[0]["device_type"])
+	for _, tc := range []struct {
+		edit map[string]any
+		want string
+	}{
+		{map[string]any{"is_vip": true}, "unknown"},
+		{map[string]any{"is_vip": false}, "virtual_machine"},
+		{map[string]any{"hardware": "physical"}, "unknown"},
+		{map[string]any{"hardware": "automatic"}, "virtual_machine"},
+	} {
+		updated := a.requestProductJSON(t, http.MethodPut, path, tc.edit)
+		assert.Equal(t, tc.want, updated["device_type"])
+	}
 	set := a.requestProductJSON(t, http.MethodPut, path+"/device-type",
 		map[string]any{"device_type": "virtual_machine"})
 	assert.Equal(t, "manual", set["device_type_source"])
