@@ -34,4 +34,15 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION IF EXISTS materialize_identity_closures(uuid);
+DROP FUNCTION IF EXISTS materialize_identity_closures(uuid) RESTRICT;
+-- The resolver uses ownership periods and address_ports. Neither the open
+-- report lookup for closure replay nor the retired-address lookup remains.
+DROP INDEX IF EXISTS identity_open_ports, identity_retired_by_address RESTRICT;
+
+-- Host lists and network counts use the live inventory. The old cleanup
+-- function was the only caller of the refresh function. Retention is handled
+-- by the repository, which preserves the latest state before purging scans.
+DROP FUNCTION IF EXISTS cleanup_old_scan_data(integer) RESTRICT;
+DROP FUNCTION IF EXISTS refresh_summary_views() RESTRICT;
+DROP VIEW IF EXISTS active_hosts, network_summary RESTRICT;
+DROP MATERIALIZED VIEW IF EXISTS host_summary, network_summary_mv RESTRICT;

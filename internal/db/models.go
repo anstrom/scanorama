@@ -625,18 +625,6 @@ type DiscoveryCompareDiff struct {
 	UnchangedCount int        `json:"unchanged_count"`
 }
 
-// ActiveHost represents the active_hosts view.
-type ActiveHost struct {
-	IPAddress         IPAddr    `db:"ip_address" json:"ip_address"`
-	Hostname          *string   `db:"hostname" json:"hostname,omitempty"`
-	MACAddress        *MACAddr  `db:"mac_address" json:"mac_address,omitempty"`
-	Vendor            *string   `db:"vendor" json:"vendor,omitempty"`
-	Status            string    `db:"status" json:"status"`
-	LastSeen          time.Time `db:"last_seen" json:"last_seen"`
-	OpenPorts         int       `db:"open_ports" json:"open_ports"`
-	TotalPortsScanned int       `db:"total_ports_scanned" json:"total_ports_scanned"`
-}
-
 // hosts.mac_source values.
 const (
 	// MACSourceARP is a MAC seen on the scanner's own segment (ARP or ND).

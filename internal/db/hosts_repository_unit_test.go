@@ -304,31 +304,6 @@ func TestGetByIP_Unit(t *testing.T) {
 	})
 }
 
-// ── GetActiveHosts ────────────────────────────────────────────────────────────
-
-func TestGetActiveHosts_Unit(t *testing.T) {
-	t.Run("db error is wrapped", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		mock.ExpectQuery(`SELECT`).WillReturnError(fmt.Errorf("connection lost"))
-
-		_, err := NewHostRepository(db).GetActiveHosts(context.Background())
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "get active hosts")
-	})
-
-	t.Run("empty result returns nil slice without error", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		mock.ExpectQuery(`SELECT`).
-			WillReturnRows(sqlmock.NewRows([]string{
-				"ip_address", "status", "last_seen", "open_ports", "total_ports_scanned",
-			}))
-
-		hosts, err := NewHostRepository(db).GetActiveHosts(context.Background())
-		require.NoError(t, err)
-		assert.Empty(t, hosts)
-	})
-}
-
 // ── fetchHostPorts ────────────────────────────────────────────────────────────
 
 func TestFetchHostPorts_Unit(t *testing.T) {
