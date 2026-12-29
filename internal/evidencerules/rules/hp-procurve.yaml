@@ -1,0 +1,13 @@
+target: hp-procurve
+# Cross-reference hpEtherSwitch part numbers with the ProCurve switch guides.
+# OfficeConnect, ProLiant and Aruba also have entries under hpEtherSwitch.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/mibs/hp/HP-ICF-OID
+  https://doc.netz-komponenten.net/HP/ProCurveFamily8000%264000_Poster_US.pdf
+  https://www.ultima-computers.co.uk/documents/PDF/HP_ProCurve/Information/HP%20Procurve%20Switch%20Selection%20Guide.pdf
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/procurve_50-procurve.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/procurve_66.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/procurve_167-hpe.snmprec
+rules:
+  - {signal: snmp_oid, operator: regex, pattern: '^\.?1\.3\.6\.1\.4\.1\.11\.2\.3\.7\.11\.(?:1[789]|2[03789]|3[012456]|4[2389]|5[0589]|6[0234689]|7[4-9]|8[0189]|90|98|10[0156])$'}
+  - {signal: snmp_text, operator: regex, pattern: '(?i)^ProCurve J[0-9]{4}[A-Z] (?:Switch |- )'}

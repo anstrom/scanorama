@@ -78,6 +78,258 @@
     - {signals: {os_text: [Embedded]}}
   suggested: []
 
+- name: cisco-asa-positive-1
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.669']}}]
+  suggested: [cisco-asa]
+
+- name: cisco-asa-last-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.2306']}}]
+  suggested: [cisco-asa]
+
+- name: cisco-asa-near-miss-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.746']}}]
+  suggested: []
+
+- name: cisco-aironet-positive-1
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.379']}}]
+  suggested: [cisco-aironet]
+
+- name: cisco-aironet-last-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.2670']}}]
+  suggested: [cisco-aironet]
+
+- name: cisco-aironet-near-miss-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.684']}}]
+  suggested: []
+
+- name: cisco-catalyst-positive-1
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.111']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-last-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.559']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-near-miss-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.301']}}]
+  suggested: []
+
+- name: cisco-catalyst-positive-2
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.560']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-last-2
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.1068']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-near-miss-2
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.522']}}]
+  suggested: []
+
+- name: cisco-catalyst-positive-3
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.1087']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-last-3
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.1745']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-near-miss-3
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.554']}}]
+  suggested: []
+
+- name: cisco-catalyst-positive-4
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.1765']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-last-4
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.2579']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-near-miss-4
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.706']}}]
+  suggested: []
+
+- name: cisco-catalyst-positive-5
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.2580']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-last-5
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.3024']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-near-miss-5
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.997']}}]
+  suggested: []
+
+- name: cisco-catalyst-positive-6
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.3037']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-last-6
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.3427']}}]
+  suggested: [cisco-catalyst]
+
+- name: cisco-catalyst-near-miss-6
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.1926']}}]
+  suggested: []
+
+- name: cisco-nexus-positive-1
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.954']}}]
+  suggested: [cisco-nexus]
+
+- name: cisco-nexus-last-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.3091']}}]
+  suggested: [cisco-nexus]
+
+- name: cisco-nexus-near-miss-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.1926']}}]
+  suggested: []
+
+- name: cisco-nexus-positive-2
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.12.3.1.3.612']}}]
+  suggested: [cisco-nexus]
+
+- name: cisco-nexus-last-2
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.12.3.1.3.1697']}}]
+  suggested: [cisco-nexus]
+
+- name: cisco-nexus-near-miss-2
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.12.3.1.3.1662']}}]
+  suggested: []
+
+- name: cisco-nexus-positive-3
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.12.3.1.3.1706']}}]
+  suggested: [cisco-nexus]
+
+- name: cisco-nexus-last-3
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.12.3.1.3.2267']}}]
+  suggested: [cisco-nexus]
+
+- name: cisco-nexus-near-miss-3
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.12.3.1.3.1062']}}]
+  suggested: []
+
+- name: cisco-nexus-positive-4
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.12.3.1.3.2272']}}]
+  suggested: [cisco-nexus]
+
+- name: cisco-nexus-last-4
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.12.3.1.3.2787']}}]
+  suggested: [cisco-nexus]
+
+- name: cisco-nexus-near-miss-4
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.12.3.1.3.1662']}}]
+  suggested: []
+
+- name: cisco-ip-phone-positive-1
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.802']}}]
+  suggested: [cisco-ip-phone]
+
+- name: cisco-ip-phone-last-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.803']}}]
+  suggested: [cisco-ip-phone]
+
+- name: cisco-ip-phone-near-miss-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.9.1.801']}}]
+  suggested: []
+
+- name: fortinet-fortigate-positive-1
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.12356.101.1.441']}}]
+  suggested: [fortinet-fortigate]
+
+- name: fortinet-fortigate-last-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.12356.101.1.12000']}}]
+  suggested: [fortinet-fortigate]
+
+- name: fortinet-fortigate-near-miss-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.12356.101.1.626']}}]
+  suggested: []
+
+- name: fortinet-fortigate-positive-2
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.12356.101.1.15000']}}]
+  suggested: [fortinet-fortigate]
+
+- name: fortinet-fortigate-last-2
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.12356.101.1.48001']}}]
+  suggested: [fortinet-fortigate]
+
+- name: fortinet-fortigate-near-miss-2
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.12356.101.1.80001']}}]
+  suggested: []
+
+- name: fortinet-fortigate-positive-3
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.12356.101.1.50015']}}]
+  suggested: [fortinet-fortigate]
+
+- name: fortinet-fortigate-last-3
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.12356.101.1.71201']}}]
+  suggested: [fortinet-fortigate]
+
+- name: fortinet-fortigate-near-miss-3
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.12356.101.1.30']}}]
+  suggested: []
+
+- name: netgear-prosafe-positive-1
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.4526.100.4.5']}}]
+  suggested: [netgear-prosafe]
+
+- name: netgear-prosafe-last-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.4526.100.4.33']}}]
+  suggested: [netgear-prosafe]
+
+- name: netgear-prosafe-near-miss-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.4526.100.4.55']}}]
+  suggested: []
+
+- name: netgear-prosafe-positive-2
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.4526.100.11.16']}}]
+  suggested: [netgear-prosafe]
+
+- name: netgear-prosafe-last-2
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.4526.100.11.27']}}]
+  suggested: [netgear-prosafe]
+
+- name: netgear-prosafe-near-miss-2
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.4526.100.11.28']}}]
+  suggested: []
+
+- name: netgear-prosafe-description
+  observations: [{signals: {snmp_text: ['GS724Tv4 ProSafe 24-port Gigabit Ethernet Smart Switch, 6.0']}}]
+  suggested: [netgear-prosafe]
+
+- name: netgear-prosafe-description-alt
+  observations: [{signals: {snmp_text: ['M4100-D12G ProSafe 12-port Gigabit L2+ Intelligent Edge Desktop Managed Switch']}}]
+  suggested: [netgear-prosafe]
+
+- name: netgear-prosafe-description-near-miss
+  observations: [{signals: {snmp_text: ['GS324TP S350 Series 24-Port Gigabit Ethernet PoE+ Smart Managed Pro Switch']}}]
+  suggested: []
+
+- name: hp-procurve-positive-1
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.11.2.3.7.11.17']}}]
+  suggested: [hp-procurve]
+
+- name: hp-procurve-last-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.11.2.3.7.11.106']}}]
+  suggested: [hp-procurve]
+
+- name: hp-procurve-near-miss-1
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.11.2.3.7.11.167']}}]
+  suggested: []
+
+- name: hp-procurve-description
+  observations: [{signals: {snmp_text: ['ProCurve J8697A Switch 5406zl, revision K.01']}}]
+  suggested: [hp-procurve]
+
+- name: hp-procurve-description-alt
+  observations: [{signals: {snmp_text: ['PROCURVE J9029A - PA.01.00']}}]
+  suggested: [hp-procurve]
+
+- name: hp-procurve-description-near-miss
+  observations: [{signals: {snmp_text: ['HPE OfficeConnect Switch 1820 8G J9979A']}}]
+  suggested: []
+
 - name: opnsense-positive
   observations: [{port: 443, signals: {http_title: ['Login | OPNsense']}}]
   suggested: [opnsense]

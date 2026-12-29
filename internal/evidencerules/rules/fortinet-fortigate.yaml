@@ -1,0 +1,13 @@
+target: fortinet-fortigate
+# Physical fg, fgt and fgr models. The fgModel branch also includes
+# FortiWiFi, virtual appliances and other products.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/mibs/fortinet/FORTINET-CORE-MIB
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/mibs/fortinet/FORTINET-FORTIGATE-MIB
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/fortigate_60f.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/fortigate_fwf60d.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/fortigate_vm01.snmprec
+rules:
+  - {signal: snmp_oid, operator: regex, pattern: '^\.?1\.3\.6\.1\.4\.1\.12356\.101\.1\.(?:44[1-4]|45[01239]|46[013]|64[0123458]|661|663|701|702|84[1-7]|85[014]|900|94[0-3]|100[0156]|104[123]|1201|1202|2009|201[0-4]|300[678]|400[4789]|4010|4011|500[456]|600[4-8]|8004|9001|9002|1000[5-9]|12000)$'}
+  - {signal: snmp_oid, operator: regex, pattern: '^\.?1\.3\.6\.1\.4\.1\.12356\.101\.1\.(?:1500[0-3]|18000|18001|20000|25000|26000|26001|3000[0-4]|31000|32000|32010|32011|34001|34011|35001|35011|36001|36011|37000|37001|37011|38001|38002|38101|38150|39001|39601|39801|42002|44001|48000|48001)$'}
+  - {signal: snmp_oid, operator: regex, pattern: '^\.?1\.3\.6\.1\.4\.1\.12356\.101\.1\.(?:5001[567]|60001|70001|71201)$'}
