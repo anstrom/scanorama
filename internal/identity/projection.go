@@ -151,7 +151,7 @@ func Project(history []Record, decisions []Decision, now time.Time, policy Polic
 	results := make([]Current, 0, len(slots))
 	for k, group := range slots {
 		slices.SortFunc(group, compareCurrent)
-		latest := latestClaims(group, closed, now, policy)
+		latest := latestClaims(group, closed, published, now, policy)
 		results = append(results, resolve(latest, confirmed[k])...)
 	}
 	slices.SortFunc(results, compareCurrent)
@@ -176,7 +176,18 @@ func compareCurrent(a, b Current) int {
 
 // Compare each independent reporter's last observation, including ties.
 // Expired or closed reports cannot veto fresh evidence.
-func latestClaims(group []Current, closed closures, now time.Time, policy Policy) []Current {
+func latestClaims(group []Current, closed closures, published map[string]*Record,
+	now time.Time, policy Policy,
+) []Current {
+	// A later timestamp in the previous period must not mask a current
+	// report of the same product. Keep closed claims when nothing replaced them.
+	current := func(c Current) bool {
+		r := published[c.ObservationID]
+		return r != nil && r.PortCurrent != nil && *r.PortCurrent
+	}
+	if slices.ContainsFunc(group, current) {
+		group = slices.DeleteFunc(group, func(c Current) bool { return !current(c) })
+	}
 	newest := group[0].ObservedAt
 	seen := make(map[string]time.Time)
 	latest := group[:0]
@@ -190,7 +201,7 @@ func latestClaims(group []Current, closed closures, now time.Time, policy Policy
 		}
 		seen[c.Source] = c.ObservedAt
 		switch {
-		case closed.covers(c.Subject, c.ObservedAt):
+		case closed.ends(c, published[c.ObservationID]):
 			c.State = closedState
 		case now.Sub(c.ObservedAt) >= policy.ObservationMaxAge:
 			c.State = stale
@@ -201,6 +212,13 @@ func latestClaims(group []Current, closed closures, now time.Time, policy Policy
 		latest = append(latest, *c)
 	}
 	return latest
+}
+
+func (closed closures) ends(c *Current, r *Record) bool {
+	if r != nil && r.PortCurrent != nil {
+		return !*r.PortCurrent
+	}
+	return closed.covers(c.Subject, c.ObservedAt)
 }
 
 func resolve(latest []Current, confirmed []Decision) []Current {

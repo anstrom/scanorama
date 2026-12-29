@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 func TestMergeHosts_EvidenceOfSurvivingAddress(t *testing.T) {
@@ -142,6 +143,74 @@ func TestMergeHosts_PortProducts(t *testing.T) {
 	}
 }
 
+func TestMergeHosts_PreviousPeriodClosure(t *testing.T) {
+	f := newMergeFixture(t)
+	f.mergeDirections(t, mergeRoleUp, mergeRoleStale, func(t *testing.T, m mergePair) {
+		at := time.Now().Truncate(time.Microsecond).Add(-time.Hour)
+		f.set(m.a, `ip_vacated = true`)
+		f.set(m.b, `ip_address = '`+mergeIPA+`'`)
+		require.True(t, f.store(m.b, mergeIPA, f.read(at), PortScan{Port: 443, State: PortStateClosed}))
+		f.set(m.b, `ip_vacated=true`)
+		f.set(m.a, `ip_vacated=false`)
+		require.True(t, f.store(m.a, mergeIPA, f.read(at), product(443, "GitLab")))
+		f.merge(t, m.target, m.source)
+		check := func() {
+			t.Helper()
+			assert.Equal(t, []string{"443/tcp http GitLab"}, f.services())
+			assert.Len(t, f.products(m.target).Current, 1)
+			report, err := NewIdentityRepository(f.db).Host(f.ctx, m.target, nil)
+			require.NoError(t, err)
+			require.Len(t, report.Current, 1)
+			assert.Equal(t, "accepted", report.Current[0].State)
+		}
+		check()
+		f.purge(RetentionLimits{MaxAgeDays: 1})
+		check()
+	})
+}
+
+func TestMergeHosts_VirtualHosts(t *testing.T) {
+	f := newMergeFixture(t)
+	f.mergeDirections(t, mergeRoleUp, mergeRoleStale, func(t *testing.T, m mergePair) {
+		repo := NewIdentityRepository(f.db)
+		observe := func(id uuid.UUID, ip, route string) {
+			t.Helper()
+			_, err := repo.Host(f.ctx, id, &IdentityChange{Import: &identity.Observation{
+				Subject: identity.Subject{Address: ip, Port: 443, Transport: ProtocolTCP, VirtualHost: route},
+				State:   "open", ObservedAt: time.Now().Truncate(time.Microsecond),
+				Evidence: []identity.Evidence{{Signal: "imported-application", Name: "GitLab"}},
+			}})
+			require.NoError(t, err)
+		}
+		observe(m.a, mergeIPA, "one.example")
+		observe(m.a, mergeIPA, "two.example")
+		observe(m.b, mergeIPB, "one.example")
+		assert.Zero(t, f.count(`SELECT count(*) FROM current_ports`))
+		f.merge(t, m.target, m.source)
+		check := func(want []string) {
+			t.Helper()
+			report, err := repo.Host(f.ctx, m.target, nil)
+			require.NoError(t, err)
+			var got []string
+			for _, claim := range report.Current {
+				if claim.State == "accepted" {
+					assert.Equal(t, mergeIPA, claim.Subject.Address)
+					got = append(got, claim.Subject.VirtualHost)
+				}
+			}
+			assert.ElementsMatch(t, want, got)
+		}
+		check([]string{"one.example", "two.example"})
+		f.listener(m.target, 443, "closed", time.Now().Truncate(time.Microsecond))
+		f.listener(m.target, 443, "open", time.Now().Truncate(time.Microsecond))
+		check(nil)
+		observe(m.target, mergeIPA, "two.example")
+		check([]string{"two.example"})
+		assert.Equal(t, 4, f.count(`SELECT count(*) FROM identity_runs r JOIN identity_observations o
+			ON r.observation_id=o.id WHERE o.virtual_host <> ''`))
+	})
+}
+
 func TestMergeHosts_PortHistory(t *testing.T) {
 	f := newMergeFixture(t)
 	for _, retained := range []bool{false, true} {
@@ -189,4 +258,18 @@ func TestMergeHosts_SameJobKeepsOwnedPort(t *testing.T) {
 		assert.Equal(t, []string{"current"}, f.texts(t,
 			`SELECT service_version FROM port_scans WHERE host_id=$1 AND job_id=$2`, m.target, job))
 	})
+}
+
+func TestProductDuringMACConflict(t *testing.T) {
+	f := newMergeFixture(t)
+	id := f.record(t, mergeIPA, mergeRoleUp)
+	require.True(t, f.store(id, mergeIPA, f.read(time.Now().Truncate(time.Microsecond)), product(443, "GitLab")))
+	before := f.products(id).Current
+	require.Len(t, before, 1)
+	f.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES ($1,'02:00:00:00:00:b2')`, id)
+	assert.Equal(t, before, f.products(id).Current)
+	report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
+	require.NoError(t, err)
+	require.Len(t, report.Current, 1)
+	assert.Equal(t, "accepted", report.Current[0].State)
 }

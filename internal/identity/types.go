@@ -53,6 +53,9 @@ type Claim struct {
 }
 
 type Record struct {
+	// PortCurrent is known for an open report with an ownership period.
+	// A closure of another period cannot end it, even at the same time.
+	PortCurrent *bool       `json:"-"`
 	Observation Observation `json:"observation"`
 	Revision    string      `json:"revision"`
 	Claims      []Claim     `json:"claims"`
