@@ -9,6 +9,8 @@ import {
   type DNSZone,
 } from "../../api/hooks/use-dns-zones";
 import { useCan } from "../../lib/permissions";
+import { PaginationBar } from "../../components/pagination-bar";
+import { useClientPagination } from "../../hooks/use-pagination";
 import { useTableKeyNav } from "../../hooks/use-table-key-nav";
 import { tableStyles } from "../../lib/table-styles";
 import { cn, formatAbsoluteTime, formatRelativeTime } from "../../lib/utils";
@@ -147,6 +149,7 @@ export function DNSZonesSection() {
 
   const { data, isLoading, isError, error } = useDNSZones();
   const zones = data ?? [];
+  const { rows, pagination } = useClientPagination(zones);
   const { data: networks } = useAllNetworks();
   const networkNames = useMemo(
     () =>
@@ -161,7 +164,7 @@ export function DNSZonesSection() {
   const selected = selectedId ? (zones.find((z) => z.id === selectedId) ?? null) : null;
 
   const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
-    items: zones,
+    items: rows,
     onActivate: (zone) => setSelectedId(zone.id ?? null),
   });
 
@@ -227,7 +230,7 @@ export function DNSZonesSection() {
                   </td>
                 </tr>
               ) : (
-                zones.map((zone, idx) => (
+                rows.map((zone, idx) => (
                   <tr
                     key={zone.id}
                     {...rowProps(idx)}
@@ -290,6 +293,7 @@ export function DNSZonesSection() {
             </tbody>
           </table>
         </div>
+        {pagination && <PaginationBar {...pagination} />}
       </div>
 
       {selected && (

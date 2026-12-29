@@ -4,7 +4,8 @@ import { ArrowLeft, ArrowLeftRight } from "lucide-react";
 import { useScan } from "../api/hooks/use-scans";
 import { useScanDiff } from "../api/hooks/use-scan-diff";
 import type { ScanDiffEntry } from "../api/hooks/use-scan-diff";
-import { Button, Skeleton } from "../components";
+import { useClientPagination } from "../hooks/use-pagination";
+import { Button, PaginationBar, Skeleton } from "../components";
 import { cn, formatAbsoluteTime, formatTargets } from "../lib/utils";
 
 // ── Status badge ──────────────────────────────────────────────────────────────
@@ -192,6 +193,7 @@ export function ScanDiffPage() {
   const closedOnly = ports.filter(isClosedOnly);
   const hidden = showClosedOnly ? [] : closedOnly;
   const visible = ports.filter((p) => !hidden.includes(p));
+  const { rows, pagination, setPage } = useClientPagination(visible);
   const count = (status: DiffStatus, total = 0) =>
     total - hidden.filter((p) => p.status === status).length;
   const counts = {
@@ -233,7 +235,10 @@ export function ScanDiffPage() {
             variant="secondary"
             size="sm"
             icon={<ArrowLeftRight className="h-3 w-3" />}
-            onClick={() => setSwappedPair(swapped ? null : pair)}
+            onClick={() => {
+              setSwappedPair(swapped ? null : pair);
+              setPage(1);
+            }}
           >
             Swap (A ↔ B)
           </Button>
@@ -295,7 +300,10 @@ export function ScanDiffPage() {
               <input
                 type="checkbox"
                 checked={showClosedOnly}
-                onChange={(e) => setShowClosedOnly(e.target.checked)}
+                onChange={(e) => {
+                  setShowClosedOnly(e.target.checked);
+                  setPage(1);
+                }}
                 className="cursor-pointer"
               />
               Show closed-only ports ({closedOnly.length})
@@ -316,11 +324,12 @@ export function ScanDiffPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((entry, i) => (
+                  {rows.map((entry, i) => (
                     <PortRow key={`${entry.port}-${entry.protocol}-${i}`} entry={entry} />
                   ))}
                 </tbody>
               </table>
+              {pagination && <PaginationBar {...pagination} />}
             </div>
           ) : (
             <p className="text-sm text-text-muted">

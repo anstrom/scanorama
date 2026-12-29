@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectTablePagination } from "../../test/pagination";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderWithRouter, expectHighlighted, refetchable, tabTo } from "../../test/utils";
 import { markSignedIn, resetAuthForTests } from "../../lib/auth";
@@ -162,6 +163,15 @@ function zoneRow(name: string) {
 // ── List ──────────────────────────────────────────────────────────────────────
 
 describe("DNSZonesSection list", () => {
+  it("pages zones independently of their records", async () => {
+    const zones = Array.from({ length: 32 }, (_, i) => ({
+      ...axfrZone, id: String(i), name: "Zone " + i,
+    }));
+    setupDefaultMocks(zones);
+    await renderWithRouter(<DNSZonesSection />);
+    await expectTablePagination(zones.length);
+  });
+
   it("shows skeleton rows while loading", async () => {
     mockUseDNSZones.mockReturnValue({ isLoading: true } as never);
     const { container } = await renderWithRouter(<DNSZonesSection />);

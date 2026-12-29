@@ -1,6 +1,7 @@
+import { useClientPagination } from "../../hooks/use-pagination";
 import { Activity } from "lucide-react";
 import { useWorkers } from "../../api/hooks/use-system";
-import { StatusBadge, Skeleton } from "../../components";
+import { StatusBadge, PaginationBar, Skeleton } from "../../components";
 import { formatJobDuration, formatRelativeTime } from "../../lib/utils";
 
 // ── Section 2 — Workers table ──────────────────────────────────────────────────
@@ -39,6 +40,7 @@ export function WorkersCard() {
       ? payload.avg_job_duration
       : 0;
   const queueSize = payload?.queue_size;
+  const { rows, pagination } = useClientPagination(workers);
 
   return (
     <div className="bg-surface rounded-lg border border-border overflow-hidden">
@@ -94,7 +96,7 @@ export function WorkersCard() {
 
             {/* Workers rows */}
             {!isLoading &&
-              workers.map((worker) => (
+              rows.map((worker) => (
                 <tr
                   key={worker.id}
                   className="border-b border-border last:border-0 hover:bg-surface-raised/50 transition-colors"
@@ -134,6 +136,7 @@ export function WorkersCard() {
           </tbody>
         </table>
       </div>
+      {pagination && <PaginationBar {...pagination} />}
     </div>
   );
 }

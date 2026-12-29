@@ -1,3 +1,4 @@
+import { expectTablePagination } from "../test/pagination";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
 import { ScanDiffPage } from "./scan-diff";
@@ -102,6 +103,17 @@ describe("ScanDiffPage", () => {
     vi.clearAllMocks();
     setupDefaultMocks();
     mockUseSearch.mockReturnValue({ a: idA, b: idB });
+  });
+
+  it("pages the visible comparison rows", async () => {
+    const ports = Array.from({ length: 32 }, (_, i) => ({
+      port: i + 1, protocol: "tcp", state: "open", status: "new",
+    }));
+    mockUseScanDiff.mockReturnValue({
+      data: { ...mockDiff, ports },
+    } as unknown as ReturnType<typeof useScanDiff>);
+    await renderWithRouter(<ScanDiffPage />);
+    await expectTablePagination(ports.length);
   });
 
   it("shows missing-params notice when no IDs in URL", async () => {

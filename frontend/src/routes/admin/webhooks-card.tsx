@@ -1,3 +1,4 @@
+import { useClientPagination } from "../../hooks/use-pagination";
 import { useRef, useState } from "react";
 import {
   AlertCircle,
@@ -11,7 +12,7 @@ import {
   CheckCircle,
   XCircle,
 } from "lucide-react";
-import { Skeleton } from "../../components";
+import { PaginationBar, Skeleton } from "../../components";
 import { cn, formatRelativeTime } from "../../lib/utils";
 import { ConfirmAction } from "../../components/confirm-action";
 import { Button } from "../../components/button";
@@ -471,6 +472,7 @@ function AddWebhookForm({ onClose }: { onClose: () => void }) {
 
 export function WebhooksCard() {
   const { data: webhooks = [], isLoading, error } = useWebhooks();
+  const { rows, pagination } = useClientPagination(webhooks);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
 
@@ -535,7 +537,7 @@ export function WebhooksCard() {
                 ))}
 
               {!isLoading &&
-                (webhooks as WebhookEndpoint[]).map((ep) => (
+                rows.map((ep) => (
                   <WebhookRow
                     key={ep.id}
                     endpoint={ep}
@@ -561,6 +563,7 @@ export function WebhooksCard() {
               )}
             </tbody>
           </table>
+          {pagination && <PaginationBar {...pagination} />}
         </div>
       )}
     </div>

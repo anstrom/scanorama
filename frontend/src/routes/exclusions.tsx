@@ -8,7 +8,8 @@ import {
   useGlobalExclusions,
   useDeleteExclusion,
 } from "../api/hooks/use-networks";
-import { Skeleton } from "../components";
+import { useClientPagination } from "../hooks/use-pagination";
+import { PaginationBar, Skeleton } from "../components";
 import { TableMessage } from "../components/data-table";
 import { AddExclusionModal } from "../components/add-exclusion-modal";
 import { useCan } from "../lib/permissions";
@@ -63,6 +64,7 @@ export function ExclusionsPage() {
   const { toast } = useToast();
 
   function handleSort(column: string) {
+    setPage(1);
     if (sortBy === column) {
       setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
     } else {
@@ -81,6 +83,8 @@ export function ExclusionsPage() {
       return sortOrder === "asc" ? cmp : -cmp;
     });
   }, [exclusions, sortBy, sortOrder]);
+
+  const { rows, pagination, setPage } = useClientPagination(sortedList);
 
   function handleDelete(id: string) {
     if (confirmDeleteId !== id) {
@@ -172,7 +176,7 @@ export function ExclusionsPage() {
                 </td>
               </tr>
             ) : (
-              sortedList.map((excl) => (
+              rows.map((excl) => (
                 <tr
                   key={excl.id}
                   className={cn(
@@ -234,6 +238,8 @@ export function ExclusionsPage() {
           </tbody>
         </table>
       </div>
+
+      {pagination && <PaginationBar {...pagination} />}
 
       {/* Add exclusion modal */}
       {showAdd && <AddExclusionModal onClose={() => setShowAdd(false)} />}

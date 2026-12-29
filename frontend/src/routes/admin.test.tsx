@@ -1,8 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectTablePagination } from "../test/pagination";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
+import { WorkersCard } from "./admin/workers-card";
+import { WebhooksCard } from "./admin/webhooks-card";
 import { AdminPage } from "./admin";
 import { ApiError } from "../api/errors";
 import { ToastProvider } from "../components/toast-provider";
@@ -150,6 +153,22 @@ beforeEach(() => {
 });
 
 describe("AdminPage", () => {
+  it("pages the worker pool", async () => {
+    const workers = Array.from({ length: 32 }, (_, i) => ({ id: String(i), status: "idle" }));
+    mockUseWorkers.mockReturnValue({ data: { workers } } as unknown as ReturnType<typeof useWorkers>);
+    await renderWithRouter(<WorkersCard />);
+    await expectTablePagination(workers.length);
+  });
+
+  it("pages webhook endpoints", async () => {
+    const data = Array.from({ length: 32 }, (_, i) => ({
+      id: String(i), url: "Endpoint " + i, events: [], enabled: true, created_at: "2026-01-01",
+    }));
+    mockUseWebhooks.mockReturnValue({ data } as unknown as ReturnType<typeof useWebhooks>);
+    await renderWithRouter(<WebhooksCard />);
+    await expectTablePagination(data.length);
+  });
+
   it("leaves the page heading to the top bar and shows System Status", async () => {
     await renderWithRouter(<AdminPage />);
     expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull();

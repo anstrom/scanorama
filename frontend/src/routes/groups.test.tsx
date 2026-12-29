@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectTablePagination } from "../test/pagination";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GroupsPage } from "./groups";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
@@ -107,6 +108,19 @@ beforeEach(() => {
 // ── Toolbar ───────────────────────────────────────────────────────────────────
 
 describe("GroupsPage — toolbar", () => {
+  it("pages the filtered groups and searches from the first page", async () => {
+    const data = Array.from({ length: 32 }, (_, i) => ({
+      ...mockGroups[0], id: String(i), name: "Group " + i,
+    }));
+    mockUseGroups.mockReturnValue(makeUseGroupsResult({ data }));
+    render(<GroupsPage />);
+    await expectTablePagination(data.length);
+    await userEvent.click(screen.getByLabelText("Next page"));
+    await userEvent.type(screen.getByLabelText("Search groups"), "Group 1");
+    expect(screen.getByText("Group 1")).toBeVisible();
+    expect(screen.queryByLabelText("Next page")).toBeNull();
+  });
+
   it("renders search input", () => {
     render(<GroupsPage />);
     expect(screen.getByRole("textbox", { name: /search groups/i })).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useHostRules, useLocalRules } from "../../api/hooks/use-local-rules";
-import { Button, Skeleton, useToast } from "../../components";
+import { useClientPagination } from "../../hooks/use-pagination";
+import { Button, PaginationBar, Skeleton, useToast } from "../../components";
 import { useCan } from "../../lib/permissions";
 import { RuleDialog, type Change } from "./rule-dialog";
 import { ruleError } from "./rule-errors";
@@ -24,6 +25,7 @@ export function LocalRules({ hostId }: { hostId?: string }) {
   const allowed = useCan("POST", "/local-rules/confirm");
   const [change, setChange] = useState<Change>();
   const { toast } = useToast();
+  const { rows, pagination } = useClientPagination(data?.rules ?? []);
   if (isLoading) return <Skeleton className="h-16 w-full" />;
   const saveNotice = error ? "Could not refresh the rules. Reload before saving."
     : data?.can_save ? undefined
@@ -67,7 +69,7 @@ export function LocalRules({ hostId }: { hostId?: string }) {
           </div>
           {!data.rules.length && <p>No local rules yet.</p>}
           <ul className="divide-y divide-border">
-            {data.rules.map((rule, i) => (
+            {rows.map((rule, i) => (
               <li key={`${rule.id}-${i}`} className="flex flex-wrap items-start gap-2 py-2">
                 <details className="min-w-0 grow basis-48 space-y-2">
                   <summary className="cursor-pointer py-1 font-medium">
@@ -88,6 +90,7 @@ export function LocalRules({ hostId }: { hostId?: string }) {
               </li>
             ))}
           </ul>
+          {pagination && <PaginationBar {...pagination} />}
           {change && (
             <RuleDialog change={change} list={data} hostId={hostId} saveNotice={saveNotice}
               reload={refetch} onClose={(saved) => {

@@ -41,6 +41,19 @@ function setupDefaultMocks() {
 }
 beforeEach(setupDefaultMocks);
 
+it("pages the rule list independently of the product catalog", async () => {
+  const items = Array.from({ length: 32 }, (_, i) => ({ ...list.rules[0], id: "rule-" + i }));
+  rules.mockReturnValue({ data: { ...current, rules: items } });
+  await renderWithRouter(<LocalRules />);
+  const edits = () => screen.getAllByRole("button", { name: /^Edit rule-/ });
+  expect(edits()).toHaveLength(25);
+  await userEvent.click(button("Next page"));
+  expect(edits()).toHaveLength(7);
+  await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "100");
+  expect(screen.getByText("Page 1 of 1")).toBeVisible();
+  expect(edits()).toHaveLength(32);
+});
+
 async function newRule() {
   const user = userEvent.setup();
   await renderWithRouter(<LocalRules hostId={target_host} />);
