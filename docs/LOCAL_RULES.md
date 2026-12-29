@@ -3,8 +3,8 @@
 Local rules suggest a product from text that a device shows, such as a page title. They belong to one installation
 and never leave it. Everything here works offline.
 
-> The scoped API below uses this format. The
-> [previous private rules](../internal/products/README.md#local-catalog-storage) and their
+> The scoped API below and the [identity of a host](PRODUCT_INVENTORY.md#host-identity-and-decisions) use
+> this format. The [previous private rules](../internal/products/README.md#local-catalog-storage) and their
 > endpoints remain available while the UI, CLI and MCP clients switch.
 
 ## API
@@ -83,8 +83,10 @@ or adds rules to. Administrator entries cannot be disabled: remove them instead.
 the whole file is rejected. Invalid private entries are left out one by one and reported.
 
 The administrator file must be a regular file, or a relative link to one inside the directory. When a file is rejected,
-the last valid rules stay active until the next restart. The rule list still shows that valid state, and names the
-problem with the file. Nothing can be saved until the file is correct.
+the last valid rules stay active. If the administrator file is already invalid when Scanorama starts to use the rules,
+the private rules are off too, because it takes precedence over them. After you correct the file, host responses use it within seconds, or as soon as
+someone lists the rules. The rule list still shows the valid state, and names the problem with the file. Nothing can
+be saved until the file is correct.
 
 A private entry can be suspended with `"disabled": true`, which Scanorama sets when you disable it.
 
