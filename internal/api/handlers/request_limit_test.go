@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anstrom/scanorama/internal/api/middleware"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -165,13 +167,15 @@ func TestStartNetworkScan_ChunkedBody(t *testing.T) {
 }
 
 func TestPreviewContribution_BodyTooLarge(t *testing.T) {
-	service := mockReporter(func(services.ContributionRequest) (services.ContributionReport, error) {
+	service := rulesStub{report: func(services.RuleContributionRequest) (services.RuleContributionReport, error) {
 		t.Error("the service must not be reached")
-		return services.ContributionReport{}, nil
-	})
+		return services.RuleContributionReport{}, nil
+	}}
 	w := httptest.NewRecorder()
 	req := chunkedRequest("/", `{"host_id":"0123456789"}`)
-	LimitRequestBody(10)(PreviewContribution(service, true)).ServeHTTP(w, req)
+	req = req.WithContext(context.WithValue(req.Context(), middleware.ConfigKeyIDKey, "test"))
+	handler := &CatalogHandler{AuthEnabled: true, Contributions: service}
+	LimitRequestBody(10)(http.HandlerFunc(handler.Contribution)).ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 	assert.Contains(t, w.Body.String(), "max 10 bytes")

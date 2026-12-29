@@ -283,7 +283,7 @@ func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status i
 		writeError(w, r, http.StatusNotFound, errHostNotFound)
 		return false
 	}
-	summaries := h.loadHostProducts(ctx, hosts)
+	summaries := h.loadHostPlatform(ctx, hosts)
 	host = summaries.currentHost(host)
 	resp := h.hostToResponse(host)
 	resp.Identity = view
@@ -294,7 +294,7 @@ func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status i
 	}
 	rel := h.loadIdentityRelations(ctx, host.ID)
 	inputs := fullIdentityInputs(host, rel)
-	summaries.apply(&resp, host, &inputs)
+	summaries.apply(&resp, host)
 	if detail {
 		resp.DNSRecords, resp.DNSZoneRecords, resp.SNMPData = rel.dnsRecords, rel.dnsZoneRecords, rel.snmp
 		if rel.certs != nil {

@@ -17,13 +17,10 @@ const (
 	maxPathBytes         = 512
 	maxPathDepth         = 32
 	executable           = 0o111
-	legacyCatalog        = "internal/products"
 )
 
 var (
-	errOutsideDraft = errors.New("files outside the scoped catalog and bundled rule data changed")
-	errLegacyDraft  = errors.New("internal/products changed; use internal/identity/assets/catalog " +
-		"and internal/evidencerules for public contributions")
+	errOutsideDraft    = errors.New("files outside the scoped catalog and bundled rule data changed")
 	errRepositoryLimit = errors.New("checkout exceeds 10000 files and directories")
 	errEmptyDirectory  = errors.New("the checkout has an empty directory or a submodule")
 	errPathLimit       = errors.New("checkout path exceeds 512 bytes or 32 levels")
@@ -47,21 +44,14 @@ func checkRepository(trusted, candidate fs.FS) error {
 		if draftDataPath(name) || sameRepositoryFile(trusted, candidate, name, before, proposed[name]) {
 			continue
 		}
-		return outsideDraft(name)
+		return errOutsideDraft
 	}
 	for _, name := range slices.Sorted(maps.Keys(original)) {
 		if !draftDataPath(name) {
-			return outsideDraft(name)
+			return errOutsideDraft
 		}
 	}
 	return nil
-}
-
-func outsideDraft(name string) error {
-	if name == legacyCatalog || strings.HasPrefix(name, legacyCatalog+"/") {
-		return errLegacyDraft
-	}
-	return errOutsideDraft
 }
 
 func draftDataPath(name string) bool {

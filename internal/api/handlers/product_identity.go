@@ -72,7 +72,7 @@ func (h *ProductIdentityHandler) Catalog(w http.ResponseWriter, r *http.Request)
 func (h *ProductIdentityHandler) access(w http.ResponseWriter, r *http.Request, admin bool) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if admin {
-		caller, role := privateCatalogCaller(r.Context())
+		caller, role := identityCaller(r.Context())
 		if !h.AuthEnabled || caller == "" || (role != "" && role != auth.RoleAdmin) {
 			writeError(w, r, http.StatusForbidden, errors.New("administrator authentication required"))
 			return false
@@ -108,7 +108,7 @@ func (h *ProductIdentityHandler) report(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if change != nil {
-		caller, _ := privateCatalogCaller(r.Context())
+		caller, _ := identityCaller(r.Context())
 		change.Actor = "anonymous"
 		if caller != "" {
 			change.Actor = fmt.Sprintf("operator:%x", sha256.Sum256([]byte(caller)))
@@ -146,7 +146,7 @@ func (h *ProductIdentityHandler) Manual(w http.ResponseWriter, r *http.Request) 
 	}
 	var b identityManualRequest
 	if err := parseJSON(r, &b); err != nil {
-		writePrivateCatalogParseError(w, r, err)
+		writeIdentityParseError(w, r, err)
 		return
 	}
 	if b.Product == "" || !identityText(b.Product, b.Version) {
@@ -177,7 +177,7 @@ func (h *ProductIdentityHandler) Decide(w http.ResponseWriter, r *http.Request) 
 	}
 	var d identity.Decision
 	if err := parseJSON(r, &d); err != nil {
-		writePrivateCatalogParseError(w, r, err)
+		writeIdentityParseError(w, r, err)
 		return
 	}
 	// All audit metadata comes from the server.
@@ -209,7 +209,7 @@ func (h *ProductIdentityHandler) Import(w http.ResponseWriter, r *http.Request) 
 	}
 	var o identity.Observation
 	if err := parseJSON(r, &o); err != nil {
-		writePrivateCatalogParseError(w, r, err)
+		writeIdentityParseError(w, r, err)
 		return
 	}
 	// Never take provenance or the inventory namespace from a report.
@@ -360,7 +360,7 @@ func (h *ProductIdentityHandler) Refresh(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := parseOptionalJSON(r, &struct{}{}); err != nil {
-		writePrivateCatalogParseError(w, r, err)
+		writeIdentityParseError(w, r, err)
 		return
 	}
 	fetch := h.fetchLifecycle

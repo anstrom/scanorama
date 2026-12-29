@@ -317,11 +317,11 @@ func (s *Server) setupOverviewRoutes(api *mux.Router) {
 
 // setupHostRoutes registers host CRUD endpoints.
 func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler, localRules ruleAccessor) {
-	s.setupPrivateCatalogRoutes(api, h)
+	if s.database != nil && s.database.DB != nil {
+		h.WithHostPlatform(s.identityRepository())
+	}
 	s.setupCatalogRoutes(api, localRules)
 	s.setupOverviewRoutes(api)
-	api.HandleFunc("/products/contributions/preview", apihandlers.PreviewContribution(
-		services.NewContributionService(s.deps.hostRepo), s.authenticator.Enabled())).Methods("POST")
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
 	api.HandleFunc("/hosts/export", h.ExportHosts).Methods("GET")
 	api.HandleFunc("/smart-scan/trigger-filtered", h.TriggerFilteredSmartScan).Methods("POST")

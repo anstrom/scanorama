@@ -65,9 +65,9 @@ type HostHandler struct {
 	// reclassifier runs POST /hosts/device-type/reclassify; optional.
 	reclassifier DeviceTypeReclassifyStarter
 	// smartScan runs POST /smart-scan/trigger-filtered; optional.
-	smartScan        SmartScanBatchQueuer
-	productSummaries *hostProductLoader
-	identities       HostIdentityServicer
+	smartScan  SmartScanBatchQueuer
+	platform   hostProductReader
+	identities HostIdentityServicer
 }
 
 // WithBannerRepository sets an optional banner/certificate repository for
@@ -191,13 +191,10 @@ type HostResponse struct {
 	ID            string                    `json:"id"`
 	IPAddress     string                    `json:"ip_address"`
 	Hostname      string                    `json:"hostname,omitempty"`
-	// DeviceSuggestionsDisabled suppresses weak hints after a declined answer or conflicting model evidence.
-	DeviceSuggestionsDisabled bool `json:"device_suggestions_disabled,omitempty"`
 	// IssuerOrganization and RelatedBrands describe a portfolio, not a confirmed manufacturer.
 	IssuerOrganization string   `json:"issuer_organization,omitempty"`
 	RelatedBrands      []string `json:"related_brands,omitempty"`
-	// Products lists detected or confirmed devices and accepted current inventory.
-	Products []HostProductSummary `json:"products" validate:"required"`
+
 	// Deprecated: use OSFamily instead.
 	OS string `json:"os,omitempty"`
 	// Deprecated: use OSName / OSVersion instead.
@@ -407,7 +404,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		h.identityError(w, r, err)
 		return
 	}
-	summaries := h.loadHostProducts(ctx, hosts)
+	summaries := h.loadHostPlatform(ctx, hosts)
 	rows := make([]HostResponse, 0, len(hosts))
 	for _, host := range hosts {
 		view, ok := identities[host.ID]
@@ -418,7 +415,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		resp := h.hostToResponse(host)
 		resp.Identity = view
 		inputs := services.HostIdentityInputs(host)
-		summaries.apply(&resp, host, &inputs)
+		summaries.apply(&resp, host)
 		setDisplayName(&resp, inputs, filters.NameRankOrder)
 		rows = append(rows, resp)
 	}
@@ -1608,16 +1605,16 @@ func populateResponseTimeFields(r *HostResponse, host *db.Host) {
 
 func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	response := HostResponse{
-		ID:                    host.ID.String(),
-		IPAddress:             host.IPAddress.String(),
-		Status:                host.Status,
-		FirstSeen:             host.FirstSeen,
-		CreatedAt:             host.FirstSeen,
-		UpdatedAt:             host.LastSeen,
-		CustomName:            host.CustomName,
-		HostnameSource:        host.HostnameSource,
-		NameCandidates:        []NameCandidateResponse{},
-		Products:              []HostProductSummary{},
+		ID:             host.ID.String(),
+		IPAddress:      host.IPAddress.String(),
+		Status:         host.Status,
+		FirstSeen:      host.FirstSeen,
+		CreatedAt:      host.FirstSeen,
+		UpdatedAt:      host.LastSeen,
+		CustomName:     host.CustomName,
+		HostnameSource: host.HostnameSource,
+		NameCandidates: []NameCandidateResponse{},
+
 		MDNSModel:             host.MDNSModel,
 		MDNSOSXVersion:        host.MDNSOSXVersion,
 		IgnoreScanning:        host.IgnoreScanning,

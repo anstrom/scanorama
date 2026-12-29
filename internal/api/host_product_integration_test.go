@@ -42,96 +42,82 @@ func (a *identityAPI) requestProductJSON(t *testing.T, method, path string, body
 	return result
 }
 
-func TestHostProductModelRoundTrip(t *testing.T) {
-	a := newHostProductAPI(t)
-	host := a.addHost(t, "192.0.2.21")
-	a.addPort(t, host, "open", "GitLab", "17.8.2", time.Now().Add(-time.Hour))
-	path := "/hosts/" + host.String()
-	request := func(method, url string, body any) map[string]any {
-		t.Helper()
-		return a.requestProductJSON(t, method, url, body)
-	}
-
-	const suggested = "Phantom I 108 dB"
-	var models []any
-	for _, item := range request(http.MethodGet, "/products", nil)["products"].([]any) {
-		product := item.(map[string]any)
-		if product["id"] == "devialet" {
-			models = product["models"].([]any)
-		}
-	}
-	require.Contains(t, models, suggested)
-	automatic := request(http.MethodGet, path+"/products", nil)
-	assert.NotContains(t, automatic, "user_product")
-
-	const reason = "From the speaker label"
-	for _, model := range []string{suggested, "Unlisted speaker", ""} {
-		saved := request(http.MethodPut, path+"/product", map[string]string{
-			"status": "confirmed", "product_id": "devialet", "model": model, "reason": reason,
-		})
-		matches := request(http.MethodGet, path+"/products", nil)
-		assert.Equal(t, saved, matches["user_product"])
-		assert.Equal(t, "confirmed", saved["status"])
-		assert.Equal(t, reason, saved["reason"])
-		delete(matches, "user_product")
-		assert.Equal(t, automatic, matches)
-
-		device := map[string]any{
-			"kind": "device", "product_id": "devialet", "name": "Devialet", "manufacturer": "Devialet",
-		}
-		if model == "" {
-			assert.NotContains(t, saved, "model")
-		} else {
-			assert.Equal(t, model, saved["model"])
-			device["model"] = model
-		}
-		want := []any{device, map[string]any{
-			"kind": "software", "product_id": "gitlab", "name": "GitLab", "manufacturer": "GitLab",
-		}}
-		assert.Equal(t, want, request(http.MethodGet, path, nil)["products"])
-		if model == suggested {
-			changed := request(http.MethodPut, path, map[string]string{"hostname": "living-room"})
-			assert.Equal(t, want, changed["products"])
-		}
-		rows := request(http.MethodGet, "/hosts", nil)["data"].([]any)
-		require.Len(t, rows, 1)
-		assert.Equal(t, want, rows[0].(map[string]any)["products"])
-	}
+func hardwareAnswer(host map[string]any) map[string]any {
+	return host["identity"].(map[string]any)["hardware"].(map[string]any)
 }
 
-const inferredPhantomModel = "Phantom 108 dB"
-
-func devialetSummaries(model, source string) []any {
-	return namedDeviceSummary("devialet", "Devialet", model, source)
-}
-
-func namedDeviceSummary(id, brand, model, source string) []any {
-	product := map[string]any{
-		"kind": "device", "product_id": id, "name": brand, "manufacturer": brand,
-	}
-	if model != "" {
-		product["model"] = model
-	}
-	if source != "" {
-		product["detection_source"] = source
-		product["hardware_product_id"] = map[string]string{
-			"Phantom 108 dB": "devialet-phantom-108-db", "USW-Flex": "ubiquiti-usw-flex",
-			"UDM-Pro": "ubiquiti-udm-pro", "": "hp-printers",
-		}[model]
-	}
-	return []any{product}
-}
-
-func (a *identityAPI) listedHostProducts(t *testing.T) map[string]any {
+func (a *identityAPI) checkHardware(t *testing.T, id uuid.UUID) map[string]any {
 	t.Helper()
-	rows, ok := a.requestProductJSON(t, http.MethodGet, "/hosts", nil)["data"].([]any)
-	require.True(t, ok, "the hosts list should contain an array of hosts")
-	listed := make(map[string]any, len(rows))
-	for _, row := range rows {
-		h := row.(map[string]any)
-		listed[h["id"].(string)] = h["products"]
+	detail := a.requestProductJSON(t, http.MethodGet, "/hosts/"+id.String(), nil)
+	assert.NotContains(t, detail, "products")
+	assert.NotContains(t, detail, "device_suggestions_disabled")
+	answer := hardwareAnswer(detail)
+	for _, row := range a.requestProductJSON(t, http.MethodGet, "/hosts", nil)["data"].([]any) {
+		host := row.(map[string]any)
+		if host["id"] == id.String() {
+			assert.Equal(t, answer, hardwareAnswer(host))
+			return answer
+		}
 	}
-	return listed
+	t.Fatal("host missing from list")
+	return nil
+}
+
+func suggestionIDs(answer map[string]any) []string {
+	ids := make([]string, 0, len(answer["suggestions"].([]any)))
+	for _, suggestion := range answer["suggestions"].([]any) {
+		id, _ := suggestion.(map[string]any)["product_id"].(string)
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func TestHostModelDecisions(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.21"
+	host := a.addHost(t, ip)
+	a.addPort(t, host, "open", "GitLab", "17.8.2", time.Now())
+	path := "/hosts/" + host.String()
+	a.observeMDNSInfo(t, host, ip, db.MDNSInfo{Name: "Phantom108dB-TEST456.local"})
+	const hint = "devialet-phantom-108-db"
+	require.Equal(t, []string{hint}, suggestionIDs(a.checkHardware(t, host)))
+	var live []string
+	for _, tc := range []struct{ action, product, label, state string }{
+		{"select", "apple-iphone", "", "accepted"},
+		{"select", "devialet-phantom-i-108-db", "", "accepted"},
+		{"select", "", "Unlisted speaker", "accepted"},
+		{"unknown", "", "", "unknown"},
+		{"none", "", "", "none"},
+		{"revoke", "", "", "suggested"},
+	} {
+		body := decisionBody(tc.action, tc.product, live...)
+		if tc.label != "" {
+			body["label"] = tc.label
+		}
+		body["reason"] = "From the speaker label"
+		saved := a.requestProductJSON(t, http.MethodPost, path+"/identity/decisions", body)
+		hardware := a.checkHardware(t, host)
+		require.Equal(t, hardware, hardwareAnswer(saved))
+		require.Equal(t, tc.state, hardware["state"])
+		if tc.product != "" {
+			assert.Equal(t, tc.product, hardware["product_id"])
+		}
+		if tc.label != "" {
+			assert.Equal(t, tc.label, hardware["label"])
+		}
+		switch tc.action {
+		case "none", "unknown":
+			assert.Equal(t, "hidden", hardware["suggestion_state"])
+		case "revoke":
+			assert.Equal(t, []string{hint}, suggestionIDs(hardware))
+		}
+		software := saved["identity"].(map[string]any)["software"].([]any)
+		require.Len(t, software, 1)
+		assert.Equal(t, "gitlab", software[0].(map[string]any)["product_id"])
+		if tc.action != "revoke" {
+			live = []string{hardware["decision_ids"].([]any)[0].(string)}
+		}
+	}
 }
 
 func TestHostProductInferredFromStoredNames(t *testing.T) {
@@ -150,23 +136,22 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		name, ip, mdns, hostname, hostnameSource, dnsType, dnsName string
 		deviceType, mdnsModel                                      string
 		cert                                                       *certificateNames
-		want                                                       []any
+		want                                                       []string
 	}{
 		{
 			name: "advertised mDNS model", ip: "192.0.2.52", mdnsModel: "USW-Flex",
-			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "USW-Flex", "mdns"),
+			want: []string{"ubiquiti-usw-flex"},
 		},
 		{
 			name: "mDNS name", ip: "192.0.2.30", mdns: "Phantom108dB-TEST456.local",
-			want: devialetSummaries(inferredPhantomModel, "mdns"),
+			want: []string{"devialet-phantom-108-db"},
 		},
 		{
 			name: "PTR record", ip: "192.0.2.31", dnsType: "PTR", dnsName: speaker,
-			want: devialetSummaries(inferredPhantomModel, "ptr"),
 		},
 		{
 			name: "PTR hostname", ip: "192.0.2.32",
-			hostname: speaker, hostnameSource: "ptr", want: devialetSummaries(inferredPhantomModel, "ptr"),
+			hostname: speaker, hostnameSource: "ptr",
 		},
 		{
 			// Nothing says when and at which address the name was read.
@@ -178,28 +163,27 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		{name: "domain contains model", ip: "192.0.2.37", mdns: "printer.Phantom108dB-TEST456.local"},
 		{
 			name: "another brand from mDNS", ip: "192.0.2.40", mdns: "UDM-Pro.local",
-			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "UDM-Pro", "mdns"),
+			want: []string{"ubiquiti-udm-pro"},
 		},
 		{
 			name: "brand and model from PTR", ip: "192.0.2.41", dnsType: "PTR", dnsName: router,
-			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "UDM-Pro", "ptr"),
 		},
 		{
 			name: "verified certificate CN with unverified SAN", ip: "192.0.2.42",
 			cert: &certificateNames{commonName: router, sans: []string{switchName}, verified: []string{router}},
-			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "UDM-Pro", "cert"),
+			want: []string{"ubiquiti-udm-pro"},
 		},
 		{
 			name: "verified certificate SAN with unverified CN", ip: "192.0.2.43",
 			cert: &certificateNames{commonName: router, sans: []string{switchName}, verified: []string{switchName}},
-			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "USW-Flex", "cert"),
+			want: []string{"ubiquiti-usw-flex"},
 		},
 		{
 			name: "unverified certificate names", ip: "192.0.2.44",
 			cert: &certificateNames{commonName: router, sans: []string{switchName}, verified: []string{}},
 		},
 		{
-			name: "PTR conflicts with mDNS and certificate", ip: "192.0.2.45",
+			want: []string{"ubiquiti-udm-pro"}, name: "PTR cannot overrule mDNS and certificate", ip: "192.0.2.45",
 			mdns: "UDM-Pro.local", dnsType: "PTR", dnsName: switchName,
 			cert: &certificateNames{commonName: router, verified: []string{router}},
 		},
@@ -210,13 +194,12 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		},
 		{
 			name: "numbered Ubiquiti switch name", ip: "192.0.2.47", mdns: "USW-Flex-2.local",
-			want: namedDeviceSummary("ubiquiti", "Ubiquiti", "USW-Flex", "mdns"),
+			want: []string{"ubiquiti-usw-flex"},
 		},
 		{
 			name: "HP printer from PTR hostname", ip: "192.0.2.48", deviceType: "printer",
 			hostname: hpHostname, hostnameSource: "ptr",
 			cert: &certificateNames{commonName: hpHostname, verified: []string{}},
-			want: namedDeviceSummary("hp-printers", "HP", "", "ptr"),
 		},
 		{
 			name: "HP name on a workstation", ip: "192.0.2.49", deviceType: "workstation",
@@ -251,90 +234,13 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		}
 	}
 
-	listed := a.listedHostProducts(t)
-	require.Len(t, listed, len(cases))
+	// PTR and copied hostnames have no evidence period. Only current mDNS and verified names count.
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			hostID := hosts[i].String()
-			path := "/hosts/" + hostID
-			want := tc.want
-			if want == nil {
-				want = []any{}
-			}
-			assert.Equal(t, want, listed[hostID])
-			assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, path, nil)["products"])
-			assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
+			answer := a.checkHardware(t, hosts[i])
+			assert.ElementsMatch(t, tc.want, suggestionIDs(answer))
 		})
 	}
-}
-
-func TestHostProductInferredModelRespectsOperatorAnswer(t *testing.T) {
-	a := newHostProductAPI(t)
-	host := a.addHost(t, "192.0.2.38")
-	path := "/hosts/" + host.String()
-	assertSummary := func(t *testing.T, want []any) {
-		t.Helper()
-		assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, path, nil)["products"])
-		assert.Equal(t, want, a.listedHostProducts(t)[host.String()])
-	}
-	saveAnswer := func(t *testing.T, body map[string]string) map[string]any {
-		t.Helper()
-		return a.requestProductJSON(t, http.MethodPut, path+"/product", body)
-	}
-	assertAnswer := func(t *testing.T, want map[string]any) {
-		t.Helper()
-		assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, path+"/products", nil)["user_product"])
-	}
-	rename := func(name string) {
-		t.Helper()
-		a.observeMDNSInfo(t, host, "192.0.2.38", db.MDNSInfo{Name: name})
-	}
-
-	brand := saveAnswer(t, map[string]string{
-		"status": "confirmed", "product_id": "devialet", "reason": "From the speaker label",
-	})
-	assert.NotContains(t, brand, "model")
-	assertSummary(t, devialetSummaries("", ""))
-	rename("Phantom108dB-TEST789.local")
-	inferred := devialetSummaries(inferredPhantomModel, "mdns")
-	assertSummary(t, inferred)
-	assertAnswer(t, brand)
-
-	rename("living-room.local")
-	assertSummary(t, devialetSummaries("", ""))
-	assertAnswer(t, brand)
-	rename("Phantom108dB-TEST012.local")
-	assertSummary(t, inferred)
-
-	const exactModel = "Phantom I 108 dB"
-	exact := saveAnswer(t, map[string]string{"status": "confirmed", "product_id": "devialet", "model": exactModel})
-	assertSummary(t, devialetSummaries(exactModel, ""))
-	assertAnswer(t, exact)
-	rename("living-room.local")
-	assertSummary(t, devialetSummaries(exactModel, ""))
-	assertAnswer(t, exact)
-	rename("Phantom108dB-TEST345.local")
-
-	other := saveAnswer(t, map[string]string{"status": "confirmed", "product_id": "wiim-pro"})
-	assertSummary(t, []any{map[string]any{
-		"kind": "device", "product_id": "wiim-pro", "name": "WiiM Pro", "manufacturer": "WiiM",
-	}})
-	assertAnswer(t, other)
-
-	for _, status := range []string{"unknown", "none"} {
-		t.Run(status, func(t *testing.T) {
-			override := saveAnswer(t, map[string]string{"status": status})
-			assertSummary(t, []any{})
-			assertAnswer(t, override)
-			detail := a.requestProductJSON(t, http.MethodGet, path, nil)
-			assert.Equal(t, true, detail["device_suggestions_disabled"])
-		})
-	}
-	w := a.serve(http.MethodDelete, path+"/product", identityTestKey, nil)
-	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	assertSummary(t, inferred)
-	assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path, nil), "device_suggestions_disabled")
-	assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
 }
 
 func TestHostProductCorporation(t *testing.T) {
@@ -347,23 +253,15 @@ func TestHostProductCorporation(t *testing.T) {
 	detail := a.requestProductJSON(t, http.MethodGet, path, nil)
 	assert.Equal(t, "Linkplay", detail["issuer_organization"])
 	assert.Equal(t, []any{"WiiM"}, detail["related_brands"])
-	want := []any{map[string]any{
-		"kind": "device", "manufacturer": "WiiM", "name": "WiiM", "product_id": "wiim",
-		"hardware_product_id": "wiim", "detection_source": "cert_corporation",
-	}}
-	assert.Equal(t, want, detail["products"])
-	assert.Equal(t, want, a.listedHostProducts(t)[id.String()])
+	assert.Equal(t, []string{"wiim"}, suggestionIDs(a.checkHardware(t, id)))
 	a.exec(t, `UPDATE certificates SET issuer='Sound United' WHERE host_id=$1`, id)
 	detail = a.requestProductJSON(t, http.MethodGet, path, nil)
-	assert.Empty(t, detail["products"])
+	assert.Empty(t, suggestionIDs(hardwareAnswer(detail)))
 	assert.Contains(t, detail["related_brands"], "Denon")
 	assert.Contains(t, detail["related_brands"], "Marantz")
-	a.exec(t, `UPDATE hosts SET hostname='Denon-AVC-X4800H',hostname_source='ptr' WHERE id=$1`, id)
-	detail = a.requestProductJSON(t, http.MethodGet, path, nil)
+	a.observeMDNSInfo(t, id, "192.0.2.72", db.MDNSInfo{Name: "Denon-AVC-X4800H.local"})
 	assert.Equal(t, "Sound United", detail["issuer_organization"])
-	rows := detail["products"].([]any)
-	require.Len(t, rows, 1)
-	assert.Equal(t, "denon-avc-x4800h", rows[0].(map[string]any)["hardware_product_id"])
+	assert.Equal(t, []string{"denon-avc-x4800h"}, suggestionIDs(a.checkHardware(t, id)))
 }
 
 func TestHostProductIssuer(t *testing.T) {
@@ -373,30 +271,29 @@ func TestHostProductIssuer(t *testing.T) {
 	a.exec(t, `UPDATE hosts SET device_type='printer' WHERE id=$1`, id)
 	name := "HPI123ABC"
 	a.observeCertificate(t, "192.0.2.211", &db.Certificate{HostID: id, Port: 443, SubjectCN: &name, Issuer: &name})
-	check := func(want []any) {
+	check := func(want ...string) {
 		t.Helper()
-		assert.Equal(t, want, a.listedHostProducts(t)[id.String()])
+		assert.ElementsMatch(t, want, suggestionIDs(a.checkHardware(t, id)))
 		detail := a.requestProductJSON(t, http.MethodGet, path, nil)
-		assert.Equal(t, want, detail["products"])
 		assert.NotEqual(t, "cert", detail["display_name_source"])
 	}
-	check(namedDeviceSummary("hp-printers", "HP", "", "cert_issuer"))
+	check("hp-printers")
 	a.observeMDNSInfo(t, id, "192.0.2.211", db.MDNSInfo{Model: "USW-Flex"})
-	check([]any{})
-	assert.Equal(t, true, a.requestProductJSON(t, http.MethodGet, path, nil)["device_suggestions_disabled"])
+	check()
+	assert.Equal(t, "conflicting", a.checkHardware(t, id)["suggestion_state"])
 	// Expiring the observation leaves the display cache intact. The issuer
 	// must become usable again in both the list and the detail response.
 	a.exec(t, `UPDATE identity_observations SET observed_at=NOW()-INTERVAL '365 days'
  WHERE host_id=$1 AND source='mdns.device'`, id)
-	check(namedDeviceSummary("hp-printers", "HP", "", "cert_issuer"))
+	check("hp-printers")
 	a.exec(t, `UPDATE certificates SET issuer='Public Web CA' WHERE host_id=$1`, id)
-	check([]any{})
+	check()
 	a.exec(t, `UPDATE certificates SET issuer='HPI123ABC',origin.observed_at=NOW()-INTERVAL '365 days'
  WHERE host_id=$1`, id)
-	check([]any{})
+	check()
 	a.exec(t, `UPDATE certificates SET origin.observed_at=NOW() WHERE host_id=$1`, id)
-	a.requestProductJSON(t, http.MethodPut, path+"/product", map[string]string{"status": "none"})
-	check([]any{})
+	a.requestProductJSON(t, http.MethodPost, path+"/identity/decisions", decisionBody("none", ""))
+	check()
 }
 
 // observeCertificate stores a certificate read from the host at ip, and which of
@@ -433,35 +330,12 @@ func TestHostProductMDNSIdentifiers(t *testing.T) {
 	const ip = "192.0.2.45"
 	id := a.addHost(t, ip)
 	a.exec(t, `UPDATE hosts SET vendor = $2 WHERE id = $1`, id, oui.RandomizedLabel)
-	path := "/hosts/" + id.String()
-	observe := func(model string) {
-		t.Helper()
-		a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Name: "Lounge.local", Model: model})
-	}
-	for _, tc := range []struct{ code, family, name, model, target string }{
-		{"AppleTV14,1", "apple-tv", "Apple TV", "4K (3rd generation)", "apple-tv-4k-3"},
-		{"AppleTV99,1", "apple-tv", "Apple TV", "", "apple-tv"},
-		{"iPhone15,4", "apple-iphone", "Apple iPhone", "15", "apple-iphone-15"},
+	for code, want := range map[string]string{
+		"AppleTV14,1": "apple-tv-4k-3", "AppleTV99,1": "apple-tv", "iPhone15,4": "apple-iphone-15",
 	} {
-		observe(tc.code)
-		row := map[string]any{"kind": "device", "name": tc.name, "manufacturer": "Apple", "product_id": tc.family,
-			"hardware_product_id": tc.target, "detection_source": "mdns.device"}
-		if tc.model != "" {
-			row["model"] = tc.model
-		}
-		require.Equal(t, []any{row}, a.listedHostProducts(t)[id.String()])
-		require.Equal(t, []any{row}, a.requestProductJSON(t, http.MethodGet, path, nil)["products"])
-		assert.NotContains(t, a.requestProductJSON(t, http.MethodGet, path+"/products", nil), "user_product")
+		a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Name: "Lounge.local", Model: code})
+		assert.Equal(t, []string{want}, suggestionIDs(a.checkHardware(t, id)))
 	}
-	a.requestProductJSON(t, http.MethodPut, path+"/product", map[string]string{
-		"status": "confirmed", "product_id": "apple-tv", "model": "HD",
-	})
-	observe("AppleTV14,1")
-	require.Equal(t, []any{map[string]any{
-		"kind": "device", "name": "Apple TV", "manufacturer": "Apple", "product_id": "apple-tv", "model": "HD",
-	}}, a.listedHostProducts(t)[id.String()])
-	a.requestProductJSON(t, http.MethodPut, path+"/product", map[string]string{"status": "none"})
-	assert.Empty(t, a.listedHostProducts(t)[id.String()])
 }
 
 func TestHostProductFamilyFallback(t *testing.T) {
@@ -480,17 +354,12 @@ func TestHostProductFamilyFallback(t *testing.T) {
 		id := a.addHost(t, tc.ip)
 		a.exec(t, `UPDATE hosts SET hostname=$2,hostname_source='ptr',device_type=$3 WHERE id=$1`,
 			id, tc.label, tc.role)
-		want := []any{}
-		if tc.device != "" {
-			row := map[string]any{"kind": "device", "product_id": tc.device, "manufacturer": tc.vendor, "name": tc.name,
-				"hardware_product_id": tc.hardware, "detection_source": "ptr"}
-			if tc.model != "" {
-				row["model"] = tc.model
-			}
-			want = append(want, row)
+		a.observeMDNSInfo(t, id, tc.ip, db.MDNSInfo{Name: tc.label + ".local"})
+		var want []string
+		if tc.hardware != "" {
+			want = []string{tc.hardware}
 		}
-		assert.Equal(t, want, a.listedHostProducts(t)[id.String()], tc.label)
-		assert.Equal(t, want, a.requestProductJSON(t, http.MethodGet, "/hosts/"+id.String(), nil)["products"], tc.label)
+		assert.ElementsMatch(t, want, suggestionIDs(a.checkHardware(t, id)), tc.label)
 	}
 }
 

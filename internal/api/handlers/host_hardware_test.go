@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/products"
 )
 
 func TestHostHardware(t *testing.T) {
@@ -73,7 +72,7 @@ func TestHostHardwareRoundTrip(t *testing.T) {
 		db.MDNSInfo{Name: "iPhone 15 Pro.local.", Snapshot: snapshot, ObservedAt: time.Now()})
 	require.NoError(t, err)
 	require.True(t, saved)
-	h.WithHostProducts(db.NewIdentityRepository(database), &ProductsHandler{Catalog: products.LoadEmbedded})
+	h.WithHostPlatform(db.NewIdentityRepository(database))
 
 	const hosts = "/api/v1/hosts"
 	detail := hosts + "/" + host.ID.String()

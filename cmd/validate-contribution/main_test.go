@@ -20,7 +20,7 @@ import (
 const (
 	checkoutMode = 0o750
 	fileMode     = 0o600
-	oldData      = "internal/products/products/example.yaml"
+	oldData      = "internal/unrelated/example.yaml"
 	nearbyCode   = "internal/evidencerules/catalog.go"
 	wiimPath     = "internal/identity/assets/catalog/hardware/wiim-pro.yaml"
 	outsideErr   = "outside the scoped catalog"
@@ -59,7 +59,7 @@ func TestValidateRejectsUnsafeCheckouts(t *testing.T) {
 		{"code in a data folder", outsideErr, func(t *testing.T, repo string) {
 			writeFile(t, repo, "internal/evidencerules/rules/extra.go", "package changed")
 		}},
-		{"legacy catalog", "use internal/identity/assets/catalog", func(t *testing.T, repo string) {
+		{"unrelated data", outsideErr, func(t *testing.T, repo string) {
 			writeFile(t, repo, oldData, "changed")
 		}},
 		{"removed outside file", outsideErr, func(t *testing.T, repo string) {
