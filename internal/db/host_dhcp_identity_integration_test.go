@@ -153,8 +153,8 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 
 // #1774: a merge keeps the OS and device type a user set or confirmed,
 // whichever host has them, over detected ones. The target's win when both hosts
-// have such a value. When neither has, the values that say more win, and on a
-// tie the target's.
+// have such a value. Otherwise the OS follows the address (here the target's)
+// and the more specific device type wins.
 func TestMergeHosts_KeepsUserDecidedOSAndDeviceType(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
@@ -208,28 +208,28 @@ func TestMergeHosts_KeepsUserDecidedOSAndDeviceType(t *testing.T) {
 		{"confirmed target over manual source", confirmed, manual, false, false},
 		{"detected target over detected source", detected,
 			`os_family = 'Windows', device_type = 'workstation', device_type_source = 'inferred'`, false, false},
-		{"detected source over empty target", noValues, detected, true, true},
+		{"empty target OS stays empty", noValues, detected, false, true},
 		{"detected target over empty source", detected, noValues, false, false},
 		{"only the source OS is manual", detected, `os_family = 'BSD', os_source = 'manual'`, true, false},
 		{"manual unknown type over inferred type", detected, manualUnknown, false, true},
-		{"inferred type under manual unknown target", manualUnknown, detected, true, false},
-		{"inferred type over inferred unknown target", inferredUnknown, detected, true, true},
+		{"inferred type under manual unknown target", manualUnknown, detected, false, false},
+		{"inferred type over inferred unknown target", inferredUnknown, detected, false, true},
 		{"inferred unknown target over empty source", inferredUnknown, noValues, false, false},
 		{"inferred unknown source over empty target", noValues, inferredUnknown, false, true},
 		{"manual source over empty target", noValues, manual, true, true},
 		{"name without a family over empty source", nameOnly, noValues, false, false},
 		{"name with an empty family over empty source", nameOnlyEmpty, noValues, false, false},
 		{"name with an empty family over source with empty strings", nameOnlyEmpty, emptyOS, false, false},
-		{"detected source over name without a family", nameOnly, detected, true, true},
+		{"name without a family over detected source", nameOnly, detected, false, true},
 		{"name without a family over name without a family", nameOnly, `os_name = 'Other device'`, false, false},
 		{"manual source over name without a family", nameOnly, manual, true, true},
-		{"source name without a family over empty target", noValues, nameOnly, true, false},
-		{"source name with an empty family over target with empty strings", emptyOS, nameOnlyEmpty, true, false},
+		{"empty target over source name without a family", noValues, nameOnly, false, false},
+		{"target with empty strings over source name with an empty family", emptyOS, nameOnlyEmpty, false, false},
 		{"detected target over source name without a family", detected, nameOnly, false, false},
-		{"version alone over empty target", noValues, versionOnly, true, false},
+		{"empty target over version alone", noValues, versionOnly, false, false},
 		{"version alone over empty source", versionOnly, noValues, false, false},
-		{"name without a family over version alone", versionOnly, nameOnly, true, false},
-		{"details alone over empty target", noValues, detailsOnly, true, false},
+		{"version alone over name without a family", versionOnly, nameOnly, false, false},
+		{"empty target over details alone", noValues, detailsOnly, false, false},
 		{"version alone over details alone", versionOnly, detailsOnly, false, false},
 		{"unknown type with evidence over one without", bareUnknown, inferredUnknown, false, true},
 		{"unknown type with evidence kept", inferredUnknown, bareUnknown, false, false},
@@ -567,7 +567,7 @@ func TestMergeHosts_KeepsAddressHistoryTimes(t *testing.T) {
 
 	_, err = repo.MergeHosts(ctx, targetID, unseenID)
 	require.NoError(t, err)
-	assert.Equal(t, append(folded, row{IP: unseenIP}), history())
+	assert.Equal(t, append(folded, row{IP: unseenIP, FirstHours: 720, LastHours: 600}), history())
 }
 
 // A merged host that takes over the source's address takes its misses too, so

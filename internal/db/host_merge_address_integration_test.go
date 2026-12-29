@@ -308,7 +308,8 @@ func TestMergeHosts_FloatingAddress(t *testing.T) {
 				require.NoError(t, err)
 				for _, mac := range tc.atSource {
 					_, err = database.ExecContext(ctx,
-						`INSERT INTO host_mac_conflicts (host_id, reported_mac) VALUES ($1, $2)`, source, mac)
+						`INSERT INTO host_mac_conflicts (host_id, reported_mac, first_seen, last_seen)
+						 VALUES ($1, $2, $3, $3)`, source, mac, seen)
 					require.NoError(t, err)
 				}
 
@@ -319,6 +320,9 @@ func TestMergeHosts_FloatingAddress(t *testing.T) {
 				known := []string{targetMAC, targetKnown, sourceKnown}
 				if tc.sourceMAC != nil {
 					known = append(known, sourceMAC)
+				}
+				if !merge.adopts && !tc.targetVIP {
+					known = []string{targetMAC, targetKnown}
 				}
 				if merge.adopts {
 					ip, floating, mac = liveIP, !tc.targetVIP, tc.sourceMAC

@@ -32,7 +32,7 @@ var mergedColumns = map[string]string{
 	"ip_address": fromAddress, "ip_vacated": fromAddress, "status": fromAddress, "is_vip": fromAddress,
 	"vip_reason": fromAddress, "timeout_count": fromAddress, "last_timeout_at": fromAddress,
 	"status_changed_at": fromStatus, "previous_status": fromStatus,
-	"mac_address": fromTarget, "mac_source": fromTarget, "vendor": fromTarget,
+	"mac_address": fromAddress, "mac_source": fromAddress, "vendor": fromAddress,
 	"hostname": fromTarget, "hostname_source": fromTarget, "custom_name": fromTarget,
 	"mdns_name": fromTarget, "mdns_model": fromTarget, "mdns_osxvers": fromTarget,
 	"os_family": fromTarget, "os_name": fromTarget, "os_version": fromTarget, "os_confidence": fromTarget,
@@ -168,8 +168,8 @@ func TestMergeHosts_EveryColumn(t *testing.T) {
 	}
 }
 
-// Who wins each field that is taken over whole, in both directions. The address
-// has no say in any of them.
+// Who wins each field that is taken over whole, in both directions. The detected OS,
+// MAC and vendor follow the surviving address when both records have them.
 func TestMergeHosts_FieldPrecedence(t *testing.T) {
 	f := newMergeFixture(t)
 	const (
@@ -194,6 +194,7 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 		"mDNS name": {"mdns_name"}, "mDNS model": {"mdns_model"}, "macOS version": {"mdns_osxvers"},
 		"MAC": {"mac_address", "mac_source"},
 	}
+	groups["detected OS"] = groups["OS"]
 	for _, tc := range []struct {
 		group, name, a, b string
 		intoA, intoB      string // whose value b into a and a into b leave
@@ -218,12 +219,12 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 		{"OS", "manual and detected", manualOS, detectedOS, a, a},
 		{"OS", "confirmed and detected", confirmedOS, detectedOS, a, a},
 		{"OS", "manual without a name and detected", `os_source = 'manual'`, detectedOS, a, a},
-		{"OS", "both detected", detectedOS, `os_family = 'Windows', os_source = 'detected'`, a, b},
-		{"OS", "a family over only a name", detectedOS, `os_name = 'Other', os_source = 'detected'`, a, a},
-		{"OS", "a name over only a version", `os_name = 'Other'`, `os_version = '7'`, a, a},
-		{"OS", "a version over only details", `os_version = '7'`, `os_details = '{"accuracy": 90}'`, a, a},
-		{"OS", "details over empty ones", `os_details = '{"accuracy": 90}'`, `os_details = '{}'`, a, a},
-		{"OS", "empty details", `os_details = '[]'`, `os_details = 'null'`, a, b},
+		{"detected OS", "both detected", detectedOS, `os_family = 'Windows', os_source = 'detected'`, a, b},
+		{"detected OS", "a family and only a name", detectedOS, `os_name = 'Other', os_source = 'detected'`, a, b},
+		{"detected OS", "a name and only a version", `os_name = 'Other'`, `os_version = '7'`, a, b},
+		{"detected OS", "a version and only details", `os_version = '7'`, `os_details = '{"accuracy": 90}'`, a, b},
+		{"detected OS", "details and empty ones", `os_details = '{"accuracy": 90}'`, `os_details = '{}'`, a, b},
+		{"detected OS", "empty details", `os_details = '[]'`, `os_details = 'null'`, a, b},
 
 		{"device type", "manual and confirmed", `device_type = 'printer', device_type_source = 'manual'`,
 			`device_type = 'camera', device_type_source = 'confirmed'`, a, b},
@@ -276,7 +277,12 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 						f.set(m.source, mergeRoleUp)
 						columns := groups[tc.group]
 						want := make(map[string]any)
-						switch into(m, tc.intoA, tc.intoB) {
+						side := into(m, tc.intoA, tc.intoB)
+						followsAddress := tc.group == "MAC" || tc.group == "vendor" || tc.group == "detected OS"
+						if address.target != mergeRoleUp && followsAddress {
+							side = into(m, tc.intoB, tc.intoA)
+						}
+						switch side {
 						case a:
 							want = f.row(t, m.a, columns...)
 						case b:
@@ -367,34 +373,33 @@ func TestMergeHosts_AddressOutcome(t *testing.T) {
 			mergedAddress{ipA, false, false, "a1", all, []string{ipA}, []string{ipB}, []string{ipB}},
 			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, []string{ipA}}},
 		{"one stale", gone, up,
-			mergedAddress{ipB, false, false, "a1", all, []string{ipB}, []string{ipA}, []string{ipA}},
+			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, []string{ipA}},
 			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, []string{ipA}}},
 		{"both gone", gone, `status = 'gone', last_seen = '2026-03-01T12:00:00Z'`,
 			mergedAddress{ipA, false, false, "a1", all, []string{ipA}, []string{ipB}, []string{ipB}},
 			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, []string{ipA}}},
 		// An address left earlier was retired then.
 		{"one vacated", vacated, up,
-			mergedAddress{ipB, false, false, "a1", all, []string{ipB}, []string{ipA}, none},
+			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, none},
 			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, none}},
 		// The status and the times of the source do not matter then.
 		{"one vacated, the other older and gone", vacated, `status = 'gone', last_seen = '2026-02-01T00:00:00Z'`,
-			mergedAddress{ipB, false, false, "a1", all, []string{ipB}, []string{ipA}, none},
+			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, none},
 			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, none}},
 		{"both vacated", vacated, vacated,
 			mergedAddress{ipA, true, false, "a1", all, none, []string{ipA, ipB}, none},
 			mergedAddress{ipB, true, false, "b1", all, none, []string{ipA, ipB}, none}},
 		{"same address reused", vacated + `, ip_address = '` + ipB + `'`, up,
-			mergedAddress{ipB, false, false, "a1", all, []string{ipB}, none, none},
+			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, none, none},
 			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, none, none}},
 
 		{"one floating, both up", up + vip, up,
 			mergedAddress{ipA, false, true, "a1", all, []string{ipA}, []string{ipB}, []string{ipB}},
-			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, []string{ipA}}},
-		// A target that stops floating loses the MACs of its backing nodes. A
-		// floating source hands them over.
+			mergedAddress{ipB, false, false, "b1", []string{"b1", "b2"}, []string{ipB}, []string{ipA}, []string{ipA}}},
+		// An ordinary host does not take the MACs of backing nodes.
 		{"one floating and vacated", vacated + vip, up,
 			mergedAddress{ipB, false, false, "b1", []string{"b1", "b2"}, []string{ipB}, []string{ipA}, none},
-			mergedAddress{ipB, false, false, "b1", all, []string{ipB}, []string{ipA}, none}},
+			mergedAddress{ipB, false, false, "b1", []string{"b1", "b2"}, []string{ipB}, []string{ipA}, none}},
 		{"one floating, the other stale", gone, up + vip,
 			mergedAddress{ipB, false, true, "b1", all, []string{ipB}, []string{ipA}, []string{ipA}},
 			mergedAddress{ipB, false, true, "b1", all, []string{ipB}, []string{ipA}, []string{ipA}}},
@@ -634,30 +639,70 @@ func TestMergeHosts_RetirementKeepsCertificate(t *testing.T) {
 	}
 }
 
-// A target that keeps its address drops only a conflict over the source's
-// current MAC. One over a former MAC of the source stays pending, though the
-// merged host now has that MAC. Adopting the address drops both.
-func TestMergeHosts_KnownConflictOverFormerMAC(t *testing.T) {
+// Seeing the MAC on either record after the conflict resolves it.
+func TestMergeHosts_ConflictOverFormerMAC(t *testing.T) {
 	f := newMergeFixture(t)
-	for name, tc := range map[string]struct {
-		role string
-		want []string
-	}{
-		"address kept":    {mergeRoleUp, []string{"b2"}},
-		"address adopted": {mergeRoleStale, []string{}},
-	} {
+	f.mergeDirections(t, mergeRoleUp+`, mac_address='02:00:00:00:00:a1'`,
+		mergeRoleStale+`, mac_address='02:00:00:00:00:b1'`, func(t *testing.T, m mergePair) {
+			f.exec(`INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
+			SELECT id, mac_address, first_seen, last_seen FROM hosts`)
+			f.exec(`INSERT INTO host_known_macs (host_id, mac_address) VALUES ($1, '02:00:00:00:00:b2')`, m.b)
+			f.certificate(m.a, mergeIPA, "printer.example", "HP Inc")
+			f.exec(`INSERT INTO host_mac_conflicts (host_id, reported_mac, first_seen, last_seen)
+			SELECT h, m::macaddr, now()-interval '11 hours', now()-interval '10 hours' FROM unnest($1::uuid[]) h,
+			unnest(ARRAY['02:00:00:00:00:b1', '02:00:00:00:00:b2']) m`, pq.Array([]uuid.UUID{m.a, m.b}))
+			require.Empty(t, f.evidence(m.a).Certificates)
+			f.merge(t, m.target, m.source)
+			assert.Zero(t, f.count(`SELECT count(*) FROM host_mac_conflicts`))
+			assert.Equal(t, []string{"a1", "b1", "b2"}, f.address(t, m.target).Known)
+			assert.Equal(t, []string{"HP Inc"}, f.products(m.target).CertIssuers)
+			assert.Zero(t, f.count(`SELECT count(*) FROM host_known_macs
+			WHERE mac_address <> '02:00:00:00:00:b2' AND last_seen > now() - interval '59 minutes'`))
+		})
+}
+
+func TestMergeHosts_UnresolvedMAC(t *testing.T) {
+	f := newMergeFixture(t)
+	for _, name := range []string{"another holder", "later conflict"} {
 		t.Run(name, func(t *testing.T) {
-			target := f.record(t, mergeIPA, tc.role)
-			source := f.record(t, mergeIPB, mergeRoleUp+`, mac_address = '02:00:00:00:00:b1'`)
-			t.Cleanup(func() { f.exec(`DELETE FROM hosts WHERE id = $1`, target) })
-			f.exec(`INSERT INTO host_known_macs (host_id, mac_address) VALUES ($1, '02:00:00:00:00:b2')`, source)
-			f.exec(`INSERT INTO host_mac_conflicts (host_id, reported_mac)
-				SELECT h, m::macaddr FROM unnest($1::uuid[]) h,
-				unnest(ARRAY['02:00:00:00:00:b1', '02:00:00:00:00:b2']) m`, pq.Array([]uuid.UUID{target, source}))
-			f.merge(t, target, source)
-			assert.Equal(t, tc.want, f.texts(t, `SELECT right(reported_mac::text, 2) FROM host_mac_conflicts
-				WHERE host_id = $1`, target))
-			assert.Contains(t, f.address(t, target).Known, "b2")
+			f.mergeDirections(t, mergeRoleUp, mergeRoleStale, func(t *testing.T, m mergePair) {
+				const former = "02:00:00:00:00:b2"
+				f.exec(`INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
+					VALUES ($1,$2,now()-interval '3 hours',now()-interval '1 hour')`, m.b, former)
+				age := 0
+				if name == "another holder" {
+					id := f.record(t, "192.0.2.30", "mac_address='"+former+"'")
+					t.Cleanup(func() { f.exec(`DELETE FROM hosts WHERE id=$1`, id) })
+					age = 2
+				}
+				f.exec(`INSERT INTO host_mac_conflicts (host_id,reported_mac,first_seen,last_seen)
+					VALUES ($1,$2,now()-interval '3 hours',now()-make_interval(hours=>$3))`, m.a, former, age)
+				f.merge(t, m.target, m.source)
+				assert.Equal(t, []string{former}, f.texts(t, `SELECT reported_mac::text FROM host_mac_conflicts
+					WHERE host_id=$1`, m.target))
+			})
+		})
+	}
+}
+
+func TestMergeHosts_ConflictOverCurrentMAC(t *testing.T) {
+	f := newMergeFixture(t)
+	const active = mergeRoleUp + ", mac_address='02:00:00:00:00:a1'"
+	const old = "status='gone', last_seen=now()-interval '1 day', mac_address='02:00:00:00:00:b1'"
+	for _, name := range []string{"pair alone", "third holder"} {
+		t.Run(name, func(t *testing.T) {
+			f.mergeDirections(t, active, old, func(t *testing.T, m mergePair) {
+				if name == "third holder" {
+					id := f.record(t, "192.0.2.30", "mac_address='02:00:00:00:00:b1'")
+					t.Cleanup(func() { f.exec(`DELETE FROM hosts WHERE id=$1`, id) })
+				}
+				f.exec(`INSERT INTO host_mac_conflicts (host_id, reported_mac)
+					VALUES ($1, '02:00:00:00:00:b1')`, m.a)
+				f.merge(t, m.target, m.source)
+				held, err := f.hosts.HeldByMACConflict(f.ctx, m.target)
+				require.NoError(t, err)
+				assert.Equal(t, name == "third holder", held)
+			})
 		})
 	}
 }

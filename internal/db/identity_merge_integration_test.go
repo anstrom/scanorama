@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 func TestMergeHosts_IdentityReviews(t *testing.T) {
@@ -154,4 +155,44 @@ func TestMergeHosts_IdentityReviewFailureRollsBack(t *testing.T) {
 	assert.Equal(t, 1, f.count(`SELECT count(*) FROM identity_observations WHERE host_id = $1`, source))
 	assert.Zero(t, f.count(`SELECT count(*) FROM identity_observations WHERE host_id = $1`, target))
 	assert.Equal(t, 1, f.count(`SELECT count(*) FROM identity_reviews WHERE host_id = $1`, source))
+}
+
+func TestMergeHosts_OperatingSystems(t *testing.T) {
+	f := newMergeFixture(t)
+	p := &precedence{f.retentionFixture, f.hosts, NewIdentityRepository(f.db)}
+	for _, name := range []string{"detections", "confirmed and manual"} {
+		t.Run(name, func(t *testing.T) {
+			f.mergeDirections(t, mergeRoleUp, mergeRoleStale, func(t *testing.T, m mergePair) {
+				at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+				require.True(t, p.detect(m.a, detection{Family: osfamily.Linux, Name: "Ubuntu", At: at}))
+				later := at.Add(time.Minute)
+				require.True(t, p.detect(m.b, detection{Family: osfamily.Linux, Name: "Debian", At: later}))
+				if name == "confirmed and manual" {
+					_, err := f.hosts.ConfirmOS(f.ctx, m.a, SeenOS{Family: osfamily.Linux, Name: "Ubuntu"})
+					require.NoError(t, err)
+					p.pin(m.b, &ManualOS{Family: osfamily.Linux, Name: "Debian", Reason: "label"})
+				}
+
+				const reports = `SELECT (to_jsonb(o) - 'host_id')::text FROM identity_observations o
+					WHERE source = 'host-os' ORDER BY id`
+				before := f.texts(t, reports)
+				require.Len(t, before, 2)
+				f.merge(t, m.target, m.source)
+				assert.Equal(t, before, f.texts(t, reports))
+				if name == "confirmed and manual" {
+					live, err := NewDecisionRepository(f.db).Live(f.ctx, []uuid.UUID{m.target})
+					require.NoError(t, err)
+					require.Len(t, live[m.target], 2)
+					assert.True(t, live[m.target][0].Confirmed)
+					assert.Equal(t, "label", live[m.target][1].Reason)
+					p.pin(m.target, nil)
+				}
+				host, err := f.hosts.GetHost(f.ctx, m.target)
+				require.NoError(t, err)
+				assert.Equal(t, new("Ubuntu"), host.OSName)
+				require.NotNil(t, host.OSDetectedAt)
+				assert.True(t, host.OSDetectedAt.Equal(at))
+			})
+		})
+	}
 }

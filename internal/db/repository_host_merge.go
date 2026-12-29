@@ -133,10 +133,8 @@ func mergeHostDecisions(
 func mergeHostHistoryAndMACs(
 	ctx context.Context, tx *sqlx.Tx, target, source *mergeRecord, plan mergeAddressPlan,
 ) error {
-	// Fold the source's history onto the target first. Only an address that
-	// neither host has a row for then gets one, with the time of the merge:
-	// that time must not replace what a sweep recorded for the other host at
-	// an address the two share.
+	// Fold the source's history onto the target first. Only fill missing
+	// history from the original host times. A merge is not a sighting.
 	const copyIPHistory = `
 		INSERT INTO host_ip_history (host_id, ip_address, first_seen, last_seen, is_current)
 		SELECT $1, ip_address, first_seen, last_seen, FALSE
@@ -148,10 +146,10 @@ func mergeHostHistoryAndMACs(
 	if _, err := tx.ExecContext(ctx, copyIPHistory, target.ID, source.ID); err != nil {
 		return sanitizeDBError("merge host ip history", err)
 	}
-	if err := ensureHostIPHistory(ctx, tx, target.ID, target.IP, !target.IPVacated); err != nil {
+	if err := ensureHostIPHistory(ctx, tx, target.ID, target.ID, !target.IPVacated); err != nil {
 		return err
 	}
-	if err := ensureHostIPHistory(ctx, tx, target.ID, source.IP, false); err != nil {
+	if err := ensureHostIPHistory(ctx, tx, target.ID, source.ID, false); err != nil {
 		return err
 	}
 
@@ -162,21 +160,26 @@ func mergeHostHistoryAndMACs(
 		}
 	}
 
-	if source.hasMAC() {
-		if err := upsertHostKnownMAC(ctx, tx, target.ID, source.MAC.String); err != nil {
-			return err
-		}
-	}
 	const copyMACs = `
 		INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
 		SELECT $1, mac_address, first_seen, last_seen
 		FROM host_known_macs
-		WHERE host_id = $2
+		WHERE host_id = $2 AND NOT $3
 		ON CONFLICT (host_id, mac_address) DO UPDATE SET
 			first_seen = LEAST(host_known_macs.first_seen, EXCLUDED.first_seen),
 			last_seen  = GREATEST(host_known_macs.last_seen, EXCLUDED.last_seen)`
-	if _, err := tx.ExecContext(ctx, copyMACs, target.ID, source.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, copyMACs, target.ID, source.ID, plan.ignoreSourceMACs); err != nil {
 		return sanitizeDBError("merge host known macs", err)
+	}
+	// A current MAC may have no history row. Keep it even if the other
+	// record supplies the merged MAC, without advancing a recorded time.
+	const missing = `INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
+		SELECT $1, mac_address, first_seen, last_seen FROM hosts
+		WHERE ((id = $1 AND NOT $3) OR (id = $2 AND NOT $4)) AND mac_address IS NOT NULL
+		ON CONFLICT DO NOTHING`
+	if _, err := tx.ExecContext(ctx, missing, target.ID, source.ID,
+		plan.forgetTargetMACs, plan.ignoreSourceMACs); err != nil {
+		return sanitizeDBError("keep merged MACs", err)
 	}
 	return nil
 }
@@ -384,8 +387,9 @@ func mergeHostFields(
 }
 
 // updateMergedAddresses marks an address taken over from source as target's
-// current one, with the MAC conflicts at it. Otherwise it drops target's
-// conflict over the MAC address source had.
+// current one, with the MAC conflicts at it. A merge settles reports of
+// either record's current MAC. For a former MAC, require an equally recent
+// sighting. In both cases a third holder keeps the dispute open.
 func updateMergedAddresses(
 	ctx context.Context, tx *sqlx.Tx, target, source *mergeRecord, adoptSourceIP bool,
 ) error {
@@ -396,37 +400,35 @@ func updateMergedAddresses(
 		); err != nil {
 			return sanitizeDBError("mark adopted ip current", err)
 		}
-		return replaceMergedMACConflicts(ctx, tx, target.ID, source.ID)
+		if err := replaceMergedMACConflicts(ctx, tx, target.ID, source.ID); err != nil {
+			return err
+		}
 	}
 
-	if source.hasMAC() {
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM host_mac_conflicts WHERE host_id = $1 AND reported_mac = $2::macaddr`,
-			target.ID, source.MAC.String,
-		); err != nil {
-			return sanitizeDBError("clear resolved conflict on merge", err)
-		}
+	const resolved = `DELETE FROM host_mac_conflicts c USING host_known_macs m
+		WHERE c.host_id = $1 AND m.host_id = c.host_id AND m.mac_address = c.reported_mac
+		  AND (m.mac_address IN ($3::macaddr, $4::macaddr) OR m.last_seen >= c.last_seen)
+		  AND NOT EXISTS (SELECT FROM hosts other WHERE other.id NOT IN ($1, $2)
+		                  AND NOT other.ip_vacated AND other.mac_address = c.reported_mac)`
+	if _, err := tx.ExecContext(ctx, resolved, target.ID, source.ID, target.MAC, source.MAC); err != nil {
+		return sanitizeDBError("clear resolved conflict on merge", err)
 	}
 	return nil
 }
 
 // replaceMergedMACConflicts gives target the MAC conflicts of source, whose
 // address it has taken over: a conflict says who else answered at an address.
-// Target's own are about the address it left. A MAC that the merged host has or
-// has had is no longer in dispute. Call it after the MACs have been merged.
+// Target's own are about the address it left.
 func replaceMergedMACConflicts(ctx context.Context, tx *sqlx.Tx, targetID, sourceID uuid.UUID) error {
 	if err := clearHostMACConflicts(ctx, tx, targetID); err != nil {
 		return err
 	}
-	const moveUnresolved = `
+	const moveConflicts = `
 		INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor, mac_source, first_seen, last_seen)
 		SELECT $1, c.reported_mac, c.vendor, c.mac_source, c.first_seen, c.last_seen
 		FROM host_mac_conflicts c
-		WHERE c.host_id = $2
-		  AND NOT EXISTS (SELECT 1 FROM hosts h WHERE h.id = $1 AND h.mac_address = c.reported_mac)
-		  AND NOT EXISTS (SELECT 1 FROM host_known_macs m
-		                  WHERE m.host_id = $1 AND m.mac_address = c.reported_mac)`
-	if _, err := tx.ExecContext(ctx, moveUnresolved, targetID, sourceID); err != nil {
+		WHERE c.host_id = $2`
+	if _, err := tx.ExecContext(ctx, moveConflicts, targetID, sourceID); err != nil {
 		return sanitizeDBError("move host mac conflicts", err)
 	}
 	return nil
@@ -434,19 +436,15 @@ func replaceMergedMACConflicts(ctx context.Context, tx *sqlx.Tx, targetID, sourc
 
 // ensureHostIPHistory gives the host a merge keeps a history row for an
 // address of one of the two records, and marks the row current when asked.
-// Unlike upsertHostIPHistory it leaves the times of a row that exists alone:
-// they say when the host was seen at the address, and a merge is not a
-// sighting. It is called after the source's history is folded in, so only an
-// address neither record has a row for gets one with the time of the merge.
 func ensureHostIPHistory(
-	ctx context.Context, q sqlx.ExtContext, hostID uuid.UUID, ipStr string, isCurrent bool,
+	ctx context.Context, q sqlx.ExtContext, hostID, originalID uuid.UUID, isCurrent bool,
 ) error {
 	const query = `
 		INSERT INTO host_ip_history (host_id, ip_address, first_seen, last_seen, is_current)
-		VALUES ($1, $2::inet, NOW(), NOW(), $3)
+		SELECT $1, ip_address, first_seen, last_seen, $3 FROM hosts WHERE id = $2
 		ON CONFLICT (host_id, ip_address) DO UPDATE SET
 			is_current = CASE WHEN EXCLUDED.is_current THEN TRUE ELSE host_ip_history.is_current END`
-	if _, err := q.ExecContext(ctx, query, hostID, ipStr, isCurrent); err != nil {
+	if _, err := q.ExecContext(ctx, query, hostID, originalID, isCurrent); err != nil {
 		return sanitizeDBError("ensure host ip history", err)
 	}
 	return nil
