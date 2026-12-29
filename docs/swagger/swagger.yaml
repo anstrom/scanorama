@@ -1735,6 +1735,7 @@ definitions:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -1943,6 +1944,7 @@ definitions:
         - os_guess
         - os_report
         - os_manual
+        - hardware_manual
         - vendor
         - mac_prefix
         - hostname
@@ -1979,6 +1981,7 @@ definitions:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -2565,6 +2568,7 @@ definitions:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -8490,6 +8494,7 @@ paths:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -9887,6 +9892,7 @@ paths:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -10024,6 +10030,7 @@ paths:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -10236,6 +10243,7 @@ paths:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -10408,6 +10416,7 @@ paths:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -10609,6 +10618,7 @@ paths:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera
@@ -14090,6 +14100,7 @@ paths:
         - workstation
         - laptop
         - hypervisor
+        - virtual_machine
         - nas
         - printer
         - camera

@@ -419,6 +419,37 @@ func (a *identityAPI) discoverAdapter(t *testing.T, ip, mac, vendor string) {
 	require.NoError(t, err)
 }
 
+func TestVirtualMachineInventory(t *testing.T) {
+	a := newHostProductAPI(t)
+	id := a.addHost(t, "192.0.2.71")
+	a.addHost(t, "192.0.2.72")
+	a.exec(t, `UPDATE hosts SET mac_address='bc:24:11:00:53:01', device_type='unknown',
+		device_type_source='inferred' WHERE id=$1`, id)
+	require.NoError(t, a.srv.reclassifier.RefreshAll(t.Context()))
+	const filter = "?device_type=virtual_machine"
+	list := a.requestProductJSON(t, http.MethodGet, "/hosts"+filter, nil)["data"].([]any)
+	require.Len(t, list, 1)
+	path := "/hosts/" + id.String()
+	for _, host := range []map[string]any{
+		list[0].(map[string]any), a.requestProductJSON(t, http.MethodGet, path, nil),
+	} {
+		assert.Equal(t, "virtual_machine", host["device_type"])
+		assert.Equal(t, float64(40), host["device_type_confidence"])
+		assert.Equal(t, "virtual", host["hardware"])
+	}
+	count := a.requestProductJSON(t, http.MethodGet, "/hosts/coverage"+filter, nil)
+	assert.Equal(t, float64(1), count["total"])
+	assert.Equal(t, float64(0), count["missing"].(map[string]any)["device_type"])
+	var rows []map[string]any
+	w := a.serve(http.MethodGet, "/hosts/export"+filter+"&format=json", identityTestKey, nil)
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
+	require.Len(t, rows, 1)
+	assert.Equal(t, "virtual_machine", rows[0]["device_type"])
+	set := a.requestProductJSON(t, http.MethodPut, path+"/device-type",
+		map[string]any{"device_type": "virtual_machine"})
+	assert.Equal(t, "manual", set["device_type_source"])
+}
+
 func TestDeviceAnswerAcrossFilteredViews(t *testing.T) {
 	a := newHostProductAPI(t)
 	const ip = "192.0.2.94"
