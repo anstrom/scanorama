@@ -77,6 +77,88 @@ rules: [{signal: http_title, operator: exact, pattern: Lab player}]`}
 	}
 }
 
+func TestConfirmAfterEvidenceRefresh(t *testing.T) {
+	for _, scenario := range []string{"same banner", "same model", "unrelated port"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			s := newStoredInventory(t)
+			const ip = "192.0.2.10"
+			id := s.host(ip)
+			seen := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+			record := func(at time.Time) {
+				if scenario == "same model" {
+					s.saved(s.hosts.UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(ip)},
+						db.MDNSInfo{Model: "iPhone15,4", Snapshot: s.began(at).Snapshot, ObservedAt: at}))
+					return
+				}
+				s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(ctx, ip, s.banner(id, at, "", "Lab player")))
+			}
+			record(seen)
+			req := LocalRuleRequest{
+				Action: LocalRuleUpsert, Revision: s.List().Revision, Rule: &storedRules[0], TargetHost: id,
+			}
+			first, err := s.Preview(ctx, "user", req)
+			require.NoError(t, err)
+			if scenario == "unrelated port" {
+				s.portState(id, 8080, db.PortStateOpen, seen.Add(time.Minute))
+			} else {
+				record(seen.Add(time.Minute))
+			}
+			second, err := s.Preview(ctx, "user", req)
+			require.NoError(t, err)
+			before, after := first.Target.After, second.Target.After
+			switch scenario {
+			case "same model":
+				assert.Zero(t, first.Impact.Affected)
+				assert.Equal(t, seen, before.Identity.Hardware.Evidence.ObservedAt)
+				assert.Equal(t, seen.Add(time.Minute), after.Identity.Hardware.Evidence.ObservedAt)
+			case "same banner":
+				assert.Equal(t, seen, before.Identity.Hardware.Suggestions[0].Evidence.ObservedAt)
+				assert.Equal(t, seen.Add(time.Minute), after.Identity.Hardware.Suggestions[0].Evidence.ObservedAt)
+			case "unrelated port":
+				oldID := before.Matches[0].Evidence[0].ObservationID
+				assert.NotEqual(t, oldID, after.Matches[0].Evidence[0].ObservationID)
+			}
+			require.NoError(t, s.Confirm(ctx, "user", first.Handle))
+		})
+	}
+}
+
+func TestPreviewOfRenewedSelection(t *testing.T) {
+	ctx := t.Context()
+	s := newStoredInventory(t).withRules(storedRules[0])
+	const ip = "192.0.2.10"
+	id := s.host(ip)
+	service := NewHostIdentityService(db.NewIdentityRepository(s.db), db.NewDecisionRepository(s.db), s.IdentityCatalog)
+	choice, err := service.Decide(ctx, id, hardwareChoice("local-player"))
+	require.NoError(t, err)
+	seen := time.Now().UTC().Truncate(time.Microsecond)
+	require.True(t, seen.After(choice.DecidedAt))
+	s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(ctx, ip, s.banner(id, seen, "", "Lab player")))
+	now := seen.Add(identity.Policy{}.ObservationWindow() - time.Minute)
+	s.now = func() time.Time { return now }
+	req := LocalRuleRequest{
+		Action: LocalRuleDisable, Revision: s.List().Revision, RuleID: storedRules[0].ID, TargetHost: id,
+	}
+	fresh, err := s.Preview(ctx, "user", req)
+	require.NoError(t, err)
+	assert.Equal(t, identity.EvidenceFresh, fresh.Target.Before.Identity.Hardware.Evidence.State)
+	now = now.Add(2 * time.Minute)
+	require.ErrorIs(t, s.Confirm(ctx, "user", fresh.Handle), ErrLocalRuleImpactChanged)
+
+	lookup, err := s.Lookup(ctx, id)
+	require.NoError(t, err)
+	assert.Empty(t, lookup.Matches)
+	got := lookup.Identity.Hardware
+	assert.Equal(t, identity.AnswerAccepted, got.State)
+	assert.Equal(t, identity.EvidenceStale, got.Evidence.State)
+	assert.Equal(t, seen, got.Evidence.ObservedAt)
+	stale, err := s.Preview(ctx, "user", req)
+	require.NoError(t, err)
+	assert.Equal(t, lookup.Identity, stale.Target.Before.Identity)
+	assert.Equal(t, choice.DecidedAt, stale.Target.After.Identity.Hardware.Evidence.ObservedAt)
+}
+
 // The reports of the local rules fit the rule matcher of the stored identities. A
 // match of a catalog product suggests it, and does nothing for one that is chosen.
 func TestLocalRulesInStoredIdentities(t *testing.T) {

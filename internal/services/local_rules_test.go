@@ -436,6 +436,68 @@ func TestImpactCoversModelsAndPlatformLinks(t *testing.T) {
 	assert.Equal(t, []string{"R9 Mini", "R9 Max"}, added.Models)
 }
 
+func TestImpactIgnoresObservationTimes(t *testing.T) {
+	outcome := func(at time.Time) LocalRuleOutcome {
+		e := identity.AnswerEvidence{
+			ObservedAt: at, AdapterObservedAt: &at, State: identity.EvidenceFresh, Source: "mdns.name",
+		}
+		return LocalRuleOutcome{Identity: identity.HostIdentity{
+			Hardware: identity.Answer{Evidence: &e},
+			OS:       identity.OSAnswer{Answer: identity.Answer{Evidence: &e}},
+			Software: []identity.SoftwareAnswer{{Answer: identity.Answer{
+				Suggestions: []identity.Suggestion{{Label: "Sample app", Evidence: e}},
+			}}},
+		}}
+	}
+	first, second := outcome(sampleNow), outcome(sampleNow.Add(time.Minute))
+	effect := localRuleEffect{}
+	target := LocalRuleTarget{HostID: sampleHost(6), Before: first, After: second}
+	var digest bytes.Buffer
+	require.NoError(t, effect.record(json.NewEncoder(&digest), uuid.Nil, &target))
+	assert.Zero(t, effect.impact.Affected)
+	assert.Empty(t, digest.String())
+	second.Identity.Hardware.Evidence.Source = "dns.reverse"
+	target.After = second
+	require.NoError(t, effect.record(json.NewEncoder(&digest), uuid.Nil, &target))
+	assert.Equal(t, 1, effect.impact.Affected)
+}
+
+func TestConfirmChecksMatchesEvenWhenTheAnswerStaysTheSame(t *testing.T) {
+	setup := setupLocalRules(t)
+	id := sampleHost(1)
+	req := setup.upsert(titleRule("local-unused", "Unrelated"), id)
+	first, err := setup.Preview(t.Context(), "user", req)
+	require.NoError(t, err)
+	require.Len(t, first.Target.After.Matches, 2)
+	setup.inventory.hosts[id].Observations[1].Signals[evidencerules.SignalHTTPTitle] = []string{"Other"}
+	second, err := setup.Preview(t.Context(), "user", req)
+	require.NoError(t, err)
+	require.Len(t, second.Target.After.Matches, 1)
+	assert.Equal(t, first.Target.After.Identity, second.Target.After.Identity)
+	assert.Equal(t, first.Impact, second.Impact)
+	require.ErrorIs(t, setup.Confirm(t.Context(), "user", first.Handle), ErrLocalRuleImpactChanged)
+}
+
+func TestConfirmChecksEvidenceState(t *testing.T) {
+	setup := setupLocalRules(t)
+	id := sampleHost(6)
+	choice := hardwareChoice("apple-iphone-15")
+	choice.ID = "choice"
+	choice.DecidedAt = sampleNow.Add(-identity.Policy{}.ObservationWindow() + time.Minute)
+	setup.inventory.inputs[id] = &identity.ResolverInput{Decisions: []identity.OperatorDecision{choice}}
+	request := setup.upsert(titleRule("local-unused", "Unrelated"), id)
+	first, err := setup.Preview(t.Context(), "user", request)
+	require.NoError(t, err)
+	assert.Zero(t, first.Impact.Affected)
+	assert.Equal(t, identity.EvidenceFresh, first.Target.Before.Identity.Hardware.Evidence.State)
+	setup.now = func() time.Time { return sampleNow.Add(2 * time.Minute) }
+	second, err := setup.Preview(t.Context(), "user", request)
+	require.NoError(t, err)
+	assert.Equal(t, first.Impact, second.Impact)
+	assert.Equal(t, identity.EvidenceStale, second.Target.Before.Identity.Hardware.Evidence.State)
+	require.ErrorIs(t, setup.Confirm(t.Context(), "user", first.Handle), ErrLocalRuleImpactChanged)
+}
+
 func TestConfirmRefusesAnotherEffect(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change   func(*sampleInventory)
