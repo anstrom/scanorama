@@ -17,3 +17,14 @@ it("shows service claims separately without repeating the host model", () => {
   rerender(<MDNSServices host={{}} />);
   expect(screen.queryByText("mDNS services")).toBeNull();
 });
+
+it("labels unrecognized types even without a resolved endpoint", () => {
+  const host = { unrecognized_mdns_types: ["_lab._udp"] };
+  const { rerender } = render(<MDNSServices host={host} />);
+  expect(screen.getByText("Unrecognized mDNS types")).toBeInTheDocument();
+  expect(screen.getByText("_lab._udp")).toBeInTheDocument();
+  expect(screen.queryByText("mDNS services")).toBeNull();
+  rerender(<MDNSServices host={{ ...host, mdns_services: [{ type: "_ipp._tcp", port: 631 }] }} />);
+  expect(screen.getByText("_ipp._tcp:631")).toBeInTheDocument();
+  expect(screen.getByText("_lab._udp")).toBeInTheDocument();
+});
