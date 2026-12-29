@@ -1,6 +1,9 @@
 package discovery
 
 import (
+	"fmt"
+	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,7 +13,7 @@ import (
 
 func mdnsFixture() MDNSReport {
 	return MDNSReport{Network: "10.0.5.0/29", Snapshot: "10:20:", ObservedAt: time.Now(),
-		Services: []MDNSEndpoint{{Address: "10.0.5.2", Type: "_ipp._tcp", Port: 631, Model: "Printer"}}}
+		Services: []MDNSEndpoint{{Address: "10.0.5.2", Type: "_ipp._tcp", Port: new(uint16(631)), Model: "Printer"}}}
 }
 
 func TestMDNSReportValidation(t *testing.T) {
@@ -18,8 +21,8 @@ func TestMDNSReportValidation(t *testing.T) {
 	for _, change := range []func(*MDNSReport){
 		func(r *MDNSReport) { r.Services = nil },
 		func(r *MDNSReport) { r.Services[0].Address = "10.0.6.2" },
-		func(r *MDNSReport) { r.Services[0].Port = 0 },
-		func(r *MDNSReport) { r.Services[0].Type = "_unknown._tcp" },
+		func(r *MDNSReport) { r.Services[0].Port = new(uint16) },
+		func(r *MDNSReport) { r.Services[0].Type = "_invalid._tcp.local" },
 		func(r *MDNSReport) { r.Services[0].Type = "_spotify-connect._tcp" },
 		func(r *MDNSReport) { r.Services[0].Model = "name\nother" },
 		func(r *MDNSReport) { r.ObservedAt = now.Add(-2 * maxSweepAge) },
@@ -76,4 +79,37 @@ func TestMDNSUnknownOwner(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 	_, err = NewEngine(nil).ImportMDNS(t.Context(), in)
 	require.ErrorIs(t, err, ErrImportUnavailable)
+}
+
+func TestMDNSListingValidation(t *testing.T) {
+	in := mdnsFixture()
+	network, err := sweepNetwork(in.Network)
+	require.NoError(t, err)
+	listing := MDNSEndpoint{Address: in.Services[0].Address, Type: "_lab._tcp", Port: new(uint16)}
+	for _, invalid := range []string{"_", "_Lab._tcp", "_lab._tcp.local.", "_bad name._udp",
+		"_hidden\n._tcp", "_bad._xyz", "_" + strings.Repeat("a", 63) + "._tcp"} {
+		in.Services = []MDNSEndpoint{{Address: listing.Address, Type: invalid, Port: new(uint16)}}
+		_, err = in.group(network, time.Now(), &MDNSResult{})
+		require.Error(t, err, invalid)
+	}
+	for _, bad := range []MDNSEndpoint{
+		{Address: listing.Address, Type: listing.Type, Port: new(uint16(123)), Model: "bad\nvalue"},
+		{Address: listing.Address, Type: listing.Type, Port: new(uint16), Model: "Example"},
+	} {
+		in.Services = []MDNSEndpoint{bad}
+		_, err = in.group(network, time.Now(), &MDNSResult{})
+		require.Error(t, err)
+	}
+	in.Services = []MDNSEndpoint{listing, listing}
+	for i := range 15 {
+		entry := listing
+		entry.Type = fmt.Sprintf("_lab%d._udp", i)
+		in.Services = append(in.Services, entry)
+	}
+	hosts, err := in.group(network, time.Now(), &MDNSResult{})
+	require.NoError(t, err)
+	require.Len(t, hosts[netip.MustParseAddr(listing.Address)], 16)
+	in.Services = append(in.Services, MDNSEndpoint{Address: listing.Address, Type: "_overflow._tcp", Port: new(uint16)})
+	_, err = in.group(network, time.Now(), &MDNSResult{})
+	require.Error(t, err)
 }

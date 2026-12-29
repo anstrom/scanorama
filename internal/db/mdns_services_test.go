@@ -30,3 +30,17 @@ func TestMDNSReplies(t *testing.T) {
 		require.Subset(t, projected, claims, "every service stays visible")
 	}
 }
+
+func TestMDNSListing(t *testing.T) {
+	for _, bad := range []MDNSService{{Type: "_ipp._tcp"}, {Type: "bad"}, {Type: "_lab._tcp", Model: "Model"}} {
+		require.Nil(t, mdnsReplies([]MDNSService{bad}))
+	}
+	replies := mdnsReplies([]MDNSService{{Type: "_lab._udp"}, {Type: "_lab._tcp"}})
+	require.Len(t, replies, 1)
+	require.Equal(t, "mdns.types", replies[0].Source)
+	facts := replies[0].Facts
+	require.Equal(t, []string{"_lab._tcp", "_lab._udp"}, listedTypes(facts))
+	facts[0].Value = "_ipp._tcp"
+	facts[1].Value = "bad"
+	require.Empty(t, listedTypes(facts))
+}

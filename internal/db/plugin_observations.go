@@ -93,7 +93,8 @@ SELECT latest.* FROM (
 		o.id,o.host_id,o.address,o.source,o.network_scope,o.transport,o.port,o.observed_at,
 		o.evidence,o.observed_mac,o.probe_state,o.period
 	FROM identity_observations o
-	WHERE o.host_id=ANY($1::uuid[]) AND o.state='collected' AND o.observed_at > $2 AND o.observed_at <= $3
+	WHERE o.host_id=ANY($1::uuid[]) AND o.observed_at > $2 AND o.observed_at <= $3
+		AND (o.state='collected' OR (o.state='listed' AND o.source='mdns.types'))
 ) latest JOIN hosts ON hosts.id=latest.host_id
 WHERE latest.freshness=1 AND ` + latestObservation("latest.transport", "latest.port").eligible()
 
@@ -108,6 +109,14 @@ func (r *IdentityRepository) CurrentPluginObservations(ctx context.Context, ids 
 // Share the page transaction and cutoff with inventory decisions.
 func currentPluginObservations(ctx context.Context, q rowsQueryer,
 	ids []uuid.UUID, window evidenceWindow,
+) (map[uuid.UUID][]probe.Observation, error) {
+	return readObservations(ctx, q, ids, window, nil)
+}
+
+// Only the host display consumes the DNS-SD listing. Read it in the same
+// snapshot, subject to the same ownership and age checks as other replies.
+func readObservations(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+	display map[uuid.UUID]HostPlatform,
 ) (map[uuid.UUID][]probe.Observation, error) {
 	out := make(map[uuid.UUID][]probe.Observation)
 	if len(ids) == 0 {
@@ -138,6 +147,14 @@ func currentPluginObservations(ctx context.Context, q rowsQueryer,
 		o.ObservedAt = o.ObservedAt.UTC()
 		if err = json.Unmarshal(data, &o.Facts); err != nil {
 			return nil, ErrInvalidIdentity
+		}
+		if o.Source == mdnsTypesSource {
+			if display != nil {
+				item := display[o.HostID]
+				item.UnrecognizedMDNSTypes = listedTypes(o.Facts)
+				display[o.HostID] = item
+			}
+			continue
 		}
 		// A parser revision removed from the registry remains audit data only, and a
 		// device's mDNS name (mdnsNameSource) is read by currentMDNSName.

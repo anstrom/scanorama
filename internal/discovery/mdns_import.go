@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/enrichment/dnssd"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/productrules"
 )
@@ -28,46 +29,84 @@ type MDNSReport struct {
 type MDNSEndpoint struct {
 	Address string `json:"address" validate:"required"`
 	Type    string `json:"type" validate:"required"`
-	Port    uint16 `json:"port" validate:"required"`
-	Model   string `json:"model,omitempty"`
+	// Port must be present. Zero denotes a DNS-SD listing without a model.
+	Port  *uint16 `json:"port" validate:"required"`
+	Model string  `json:"model,omitempty"`
 }
 
-// MDNSResult counts unique addresses, not service advertisements.
+// MDNSResult counts hosts separately from entries skipped for catalog differences.
 type MDNSResult struct {
 	Saved   int `json:"saved" validate:"required"`
 	Skipped int `json:"skipped" validate:"required"`
+	// UnknownEndpoints counts endpoints the server does not browse.
+	UnknownEndpoints int `json:"unknown_endpoints,omitempty"`
+	// KnownListings counts bare listings the server requires a resolved endpoint for.
+	KnownListings int `json:"known_listings,omitempty"`
 }
 
-const (
-	maxMDNSEndpoints  = 1024
-	maxMDNSModelBytes = 128
-)
+const maxMDNSModelBytes = 128
 
 func (s MDNSEndpoint) valid(c *productrules.Catalog) bool {
-	if _, ok := c.MDNS[s.Type]; !ok || s.Port == 0 {
+	if s.Port == nil || !productrules.ValidMDNSType(s.Type) {
 		return false
 	}
-	return s.Model == "" || (len(c.MDNSModelKeys[s.Type]) > 0 && len(s.Model) <= maxMDNSModelBytes &&
+	if s.Model == "" {
+		return true
+	}
+	_, known := c.MDNS[s.Type]
+	return *s.Port != 0 && (!known || len(c.MDNSModelKeys[s.Type]) > 0) && len(s.Model) <= maxMDNSModelBytes &&
 		strings.TrimSpace(s.Model) == s.Model && utf8.ValidString(s.Model) &&
-		strings.IndexFunc(s.Model, func(r rune) bool { return !unicode.IsPrint(r) }) < 0)
+		strings.IndexFunc(s.Model, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
-func (in *MDNSReport) group(network *net.IPNet, now time.Time) (map[netip.Addr][]db.MDNSService, error) {
-	if len(in.Services) == 0 || len(in.Services) > maxMDNSEndpoints || in.ObservedAt.Before(now.Add(-maxSweepAge)) ||
+// Catalogs can differ across versions. A bare listing never becomes a
+// scored endpoint. Never accept an unknown endpoint's TXT or port either.
+func (r *MDNSResult) skipService(known, listing bool) bool {
+	switch {
+	case known && listing:
+		r.KnownListings++
+	case !known && !listing:
+		r.UnknownEndpoints++
+	default:
+		return false
+	}
+	return true
+}
+
+func (in *MDNSReport) group(network *net.IPNet, now time.Time, result *MDNSResult) (
+	map[netip.Addr][]db.MDNSService, error,
+) {
+	if len(in.Services) == 0 || len(in.Services) > dnssd.MaxServices || in.ObservedAt.Before(now.Add(-maxSweepAge)) ||
 		in.ObservedAt.After(now.Add(time.Minute)) {
 		return nil, errors.NewScanError(errors.CodeValidation, "expected a recent mDNS report with 1 to 1024 services")
 	}
 	catalog := productrules.Builtin()
 	hosts := make(map[netip.Addr][]db.MDNSService)
+	listings := make(map[netip.Addr]int)
 	for _, s := range in.Services {
 		ip, err := netip.ParseAddr(s.Address)
 		if err != nil || !ip.Is4() || !network.Contains(ip.AsSlice()) || !s.valid(&catalog) {
 			return nil, errors.NewScanError(errors.CodeValidation, "invalid mDNS service or out-of-network address")
 		}
-		endpoint := db.MDNSService{Type: s.Type, Port: s.Port, Model: s.Model}
-		if !slices.Contains(hosts[ip], endpoint) {
-			hosts[ip] = append(hosts[ip], endpoint)
+		_, known := catalog.MDNS[s.Type]
+		if result.skipService(known, *s.Port == 0) {
+			// Keep this address in the host counts, even when every entry was skipped.
+			if _, exists := hosts[ip]; !exists {
+				hosts[ip] = nil
+			}
+			continue
 		}
+		endpoint := db.MDNSService{Type: s.Type, Port: *s.Port, Model: s.Model}
+		if slices.Contains(hosts[ip], endpoint) {
+			continue
+		}
+		if endpoint.Port == 0 {
+			listings[ip]++
+			if listings[ip] > dnssd.MaxUnrecognizedTypes {
+				return nil, errors.NewScanError(errors.CodeValidation, "too many unrecognized mDNS types per host")
+			}
+		}
+		hosts[ip] = append(hosts[ip], endpoint)
 	}
 	return hosts, nil
 }
@@ -83,7 +122,7 @@ func (e *Engine) ImportMDNS(ctx context.Context, in MDNSReport) (MDNSResult, err
 		return result, err
 	}
 	now := time.Now().UTC()
-	hosts, err := in.group(network, now)
+	hosts, err := in.group(network, now, &result)
 	if err != nil {
 		return result, err
 	}
@@ -102,7 +141,7 @@ func (e *Engine) ImportMDNS(ctx context.Context, in MDNSReport) (MDNSResult, err
 	}
 	repo := db.NewHostRepository(e.db)
 	for _, ip := range slices.SortedFunc(maps.Keys(hosts), netip.Addr.Compare) {
-		if excluded.Contains(ip.AsSlice()) {
+		if len(hosts[ip]) == 0 || excluded.Contains(ip.AsSlice()) {
 			result.Skipped++
 			continue
 		}

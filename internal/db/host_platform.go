@@ -17,11 +17,12 @@ import (
 
 // HostPlatform contains current evidence for hardware form and service display.
 type HostPlatform struct {
-	PlatformCertificates []devicetype.PlatformCertificate `json:"-"`
-	CertIssuers          []string                         `json:"-"`
-	MDNSName             string                           `json:"-"` // The eligible one (see evidenceAt.eligible).
-	OSFamily             string                           `json:"-"` // The eligible detection, even when pinned.
-	Structured           []structured.Reply               `json:"-"`
+	PlatformCertificates  []devicetype.PlatformCertificate `json:"-"`
+	CertIssuers           []string                         `json:"-"`
+	UnrecognizedMDNSTypes []string                         `json:"-"`
+	MDNSName              string                           `json:"-"` // The eligible one (see evidenceAt.eligible).
+	OSFamily              string                           `json:"-"` // The eligible detection, even when pinned.
+	Structured            []structured.Reply               `json:"-"`
 }
 
 // HostPlatform reads a page of current evidence in one snapshot.
@@ -36,7 +37,7 @@ func (r *IdentityRepository) HostPlatform(ctx context.Context, ids []uuid.UUID) 
 	}
 	defer func() { _ = tx.Rollback() }()
 	window := newEvidenceWindow(time.Now(), r.Policy)
-	observations, err := currentPluginObservations(ctx, tx, ids, window)
+	observations, err := readObservations(ctx, tx, ids, window, out)
 	if err != nil {
 		return nil, err
 	}

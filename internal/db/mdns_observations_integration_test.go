@@ -229,3 +229,65 @@ func TestUnicastMDNSEvidence(t *testing.T) {
 	update(MDNSInfo{Model: macBookCode, ObservedAt: now})
 	assert.Equal(t, macBookCode, f.signals(id).MDNSModel, "a later lookup without a conflict")
 }
+
+func TestMDNSUnrecognizedTypes(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.58"
+	id := f.host(ip)
+	hosts := NewHostRepository(f.db)
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	save := func(at time.Time, services ...MDNSService) bool {
+		t.Helper()
+		ok, err := hosts.SaveMDNSServices(f.ctx, ip, snapshot, at, services)
+		require.NoError(t, err)
+		return ok
+	}
+	read := func() HostPlatform {
+		t.Helper()
+		page, err := NewIdentityRepository(f.db).HostPlatform(f.ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		return page[id]
+	}
+	first := time.Now().Add(-time.Minute)
+	require.True(t, save(first, MDNSService{Type: "_sample._tcp"}))
+	require.Equal(t, []string{"_sample._tcp"}, read().UnrecognizedMDNSTypes)
+	require.Empty(t, f.currentReplies(id)[id])
+	require.Empty(t, f.signals(id).MDNSServices)
+	require.True(t, save(time.Now(), MDNSService{Type: "_second._udp"}, MDNSService{Type: "_third._tcp"},
+		MDNSService{Type: "_ipp._tcp", Port: 631}))
+	require.False(t, save(first, MDNSService{Type: "_late._udp"}))
+	require.Equal(t, []string{"_second._udp", "_third._tcp"}, read().UnrecognizedMDNSTypes)
+	require.Equal(t, 1, f.count(
+		"SELECT count(*) FROM identity_observations WHERE host_id=$1 AND source='mdns.types'", id))
+	require.Equal(t, []string{"_ipp._tcp"}, f.signals(id).MDNSServices)
+	f.exec("UPDATE identity_observations SET observed_at=now()-interval '31 days' WHERE host_id=$1", id)
+	require.Empty(t, read().UnrecognizedMDNSTypes)
+	require.True(t, save(time.Now(), MDNSService{Type: "_sample._tcp"}))
+	f.exec("UPDATE hosts SET ip_address='192.0.2.59' WHERE id=$1", id)
+	f.exec("UPDATE hosts SET ip_address=$2 WHERE id=$1", id, ip)
+	require.Empty(t, read().UnrecognizedMDNSTypes)
+	require.False(t, save(time.Now(), MDNSService{Type: "_moved._tcp"}))
+}
+
+func TestMDNSListingDoesNotRenewAdapter(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.57"
+	id := f.host(ip)
+	f.exec("UPDATE hosts SET mac_address='02:00:00:00:00:57' WHERE id=$1", id)
+	hosts := NewHostRepository(f.db)
+	seen := func() time.Time {
+		t.Helper()
+		rows, err := hosts.DeviceTypeSignals(f.ctx, []uuid.UUID{id}, time.Now())
+		require.NoError(t, err)
+		return rows[id].AdapterSeen
+	}
+	before := seen()
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	saved, err := hosts.SaveMDNSServices(f.ctx, ip, snapshot, time.Now(), []MDNSService{{Type: "_example._udp"}})
+	require.NoError(t, err)
+	require.True(t, saved)
+	require.Equal(t, []string{"_example._udp"}, f.products(id).UnrecognizedMDNSTypes)
+	require.Equal(t, before, seen())
+}
