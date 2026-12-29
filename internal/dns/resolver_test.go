@@ -780,6 +780,15 @@ func TestLookupAddr_CacheReadDBError(t *testing.T) {
 
 // ─── caller context ───────────────────────────────────────────────────────────
 
+// lookupDeadline models a lookup timing out at the deadline just before
+// the caller's context reports an error.
+type lookupDeadline struct {
+	context.Context
+	at time.Time
+}
+
+func (c lookupDeadline) Deadline() (time.Time, bool) { return c.at, true }
+
 // TestLookup_CallerGaveUp verifies that a lookup cut short by the caller's
 // context is not cached.
 func TestLookup_CallerGaveUp(t *testing.T) {
@@ -801,19 +810,26 @@ func TestLookup_CallerGaveUp(t *testing.T) {
 	})
 
 	t.Run("deadline", func(t *testing.T) {
-		database, mock := newMockDB(t)
-		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
-		defer cancel()
-		r := newTestResolver(database, nil, func(ctx context.Context, _ string) ([]string, error) {
-			<-ctx.Done()
-			return nil, timeout
+		synctest.Test(t, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+			ctx := lookupDeadline{Context: t.Context(), at: time.Now().Add(time.Second)}
+			r := newTestResolver(database, nil, func(ctx context.Context, _ string) ([]string, error) {
+				deadline, ok := ctx.Deadline()
+				require.True(t, ok)
+				require.True(t, time.Now().Before(deadline))
+				time.Sleep(time.Until(deadline))
+				return nil, timeout
+			})
+			logs := captureLogs(r)
+
+			_, err := r.LookupAddr(ctx, "192.0.2.9")
+
+			require.ErrorIs(t, err, timeout)
+			require.NoError(t, mock.ExpectationsWereMet())
+			// An unexpected write fails in sqlmock, but the resolver only logs it.
+			assert.NotContains(t, logs.String(), "failed to cache answer")
 		})
-
-		_, err := r.LookupAddr(ctx, "192.0.2.9")
-
-		require.ErrorIs(t, err, timeout)
-		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
 
