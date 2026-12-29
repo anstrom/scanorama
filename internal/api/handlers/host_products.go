@@ -11,6 +11,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/products"
 	"github.com/anstrom/scanorama/internal/services"
 )
@@ -181,7 +182,7 @@ func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInp
 	}
 	for i := range item.Current {
 		p := &item.Current[i]
-		if p.ID == device.ProductID || p.ID == hardwareID {
+		if p.Kind == productcatalog.Hardware && (p.ID == device.ProductID || p.ID == hardwareID) {
 			continue
 		}
 		out = append(out, HostProductSummary{

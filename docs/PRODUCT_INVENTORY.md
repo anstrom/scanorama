@@ -396,8 +396,6 @@ replace them:
 - Merging hosts doesn't move the decisions about their OS (#2160).
 - After a merge, the OS columns and the scoped inventory can name different
   detected systems (#2160).
-- A device product hides an accepted OS or software product that has the same ID,
-  for example Plex or DSM (#2162).
 - A scoped choice leaves the host summary after 30 days. The same model saved
   as the device product stays (#2162).
 - A cleared scoped choice returns as a candidate, and a model hint can't be
