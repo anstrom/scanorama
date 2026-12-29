@@ -47,6 +47,8 @@ export function releaseLabel(value: {
 export function answerLabel(answer: Answer) {
   switch (answer.state) {
     case "accepted": return answer.label ?? ("family" in answer ? answer.family : null) ?? "Accepted";
+    case "reported":
+    case "described": return answer.label;
     case "disputed": return "Conflict";
     case "unknown": return "Unknown";
     case "none": return "None";

@@ -18,7 +18,7 @@ export function ProductsCell({ host, software = false }: {
         {!items.length && <span className="text-text-muted">Unidentified</span>}
         {(expanded ? items : items.slice(0, 1)).map((answer, i) => (
           <div key={i}>
-            <AnswerSummary answer={answer} />
+            <AnswerSummary answer={answer} device={!software} />
             {software && <div className="text-[11px] text-text-muted">{scopeLabel(answer.scope)}</div>}
           </div>
         ))}

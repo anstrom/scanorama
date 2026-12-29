@@ -523,9 +523,28 @@ describe("HostsPage", () => {
     expect(cell(0, "OS")).toHaveTextContent("DSM · 7.2");
     expect(cell(0, "Software")).toHaveTextContent(/Plex Media Server.*32400/);
     expect(cell(0, "Device")).not.toHaveTextContent(/Plex|DSM/);
-    expect(cell(1, "Device")).toHaveTextContent(/iPhone 6.*Accepted.*Support ended.*Suggestion · iPhone 15/);
+    expect(cell(1, "Device")).toHaveTextContent(/iPhone 6.*Accepted.*Support ended.*iPhone 15.*Suggestion/);
     expect(cell(2, "Device")).toHaveTextContent(/^Unidentified$/);
     expect(cell(2, "Vendor")).toHaveTextContent("Apple");
+  });
+
+  it("leads with the device name and shows independent evidence below it", () => {
+    const base = identityCase("hint-only");
+    const hardware = {
+      ...base.hardware, state: "accepted", label: "Example Reader", source: "observed",
+      product_id: "example-reader", suggestions: [], suggestion_state: "empty",
+      evidence: { state: "fresh", source: "dns.reverse", observed_at: "2026-01-01T12:00:00Z",
+        adapter_observed_at: "2026-01-01T10:00:00Z" },
+    };
+    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
+      { ...mockHosts[0], identity: { ...base, hardware } },
+      { ...mockHosts[1], identity: base },
+    ] } }));
+    render(<HostsPage />);
+    const devices = screen.getAllByRole("row").slice(1).map((row) =>
+      within(row).getAllByRole("cell")[columnIndex("Device")]);
+    expect(devices[0]).toHaveTextContent(/^Example Reader.*Accepted.*Reverse DNS.*adapter vendor/);
+    expect(devices[1]).toHaveTextContent(/^iPhone 15.*Suggestion/);
   });
 
   it("wraps long OS answers inside their column", () => {
