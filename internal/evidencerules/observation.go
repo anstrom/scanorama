@@ -95,23 +95,27 @@ func (o *Observation) validateEndpoint() error {
 	return nil
 }
 
-func validateObservations(ctx context.Context, observations []Observation) error {
+// validateObservations estimates the buffer size for matching. Most signals
+// have one value, but a certificate, for example, can have several.
+func validateObservations(ctx context.Context, observations []Observation) (int, error) {
+	size := 0
 	seen := make(map[string]bool, len(observations))
 	for i := range observations {
 		o := &observations[i]
 		if err := ctx.Err(); err != nil {
-			return err
+			return 0, err
 		}
 		if err := o.validate(); err != nil {
-			return fmt.Errorf("observation %d: %w", i, err)
+			return 0, fmt.Errorf("observation %d: %w", i, err)
 		}
 		if seen[o.ID] {
-			return fmt.Errorf("observation %d: repeated ID", i)
+			return 0, fmt.Errorf("observation %d: repeated ID", i)
 		}
 		seen[o.ID] = true
+		size += len(o.Signals)
 		if o.Subject.HostID != observations[0].Subject.HostID || o.Subject.Scope != observations[0].Subject.Scope {
-			return fmt.Errorf("observation %d: belongs to another host", i)
+			return 0, fmt.Errorf("observation %d: belongs to another host", i)
 		}
 	}
-	return nil
+	return size, nil
 }

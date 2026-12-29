@@ -58,8 +58,9 @@ func readRuleEvidence(
 		return nil, ruleEvidenceError(ctx)
 	}
 	for id, host := range hosts {
+		hostID := id.String()
 		for i := range host.Observations {
-			if host.Observations[i].Subject.HostID != id.String() {
+			if host.Observations[i].Subject.HostID != hostID {
 				return nil, errors.New("the stored evidence belongs to another host")
 			}
 		}
