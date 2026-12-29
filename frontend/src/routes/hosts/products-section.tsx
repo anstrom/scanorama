@@ -177,7 +177,7 @@ function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, star
       onClick={() => choose("reject", item)}>Reject</Button>
   );
   return (
-    <AnswerSummary answer={answer} detailed
+    <AnswerSummary answer={answer} device={kind === "hardware"} detailed
       undo={canDecide ? undoButton : undefined}
       actions={canDecide && (
         <div className="flex flex-wrap items-center gap-1">
@@ -186,7 +186,7 @@ function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, star
               {answer.state === "accepted" ? "Change" : "Set"} {kindName[kind]}
             </Button>
           ) : null}
-          {answer.state === "accepted" && (answer.product_id || answer.label) && reject(answer)}
+          {(answer.state === "accepted" || answer.state === "reported") && (answer.product_id || answer.label) && reject(answer)}
           {answer.state !== "disputed" && answer.decision_ids.length > 0 && (
             <Button variant="ghost" disabled={disabled} aria-label={`Undo ${answerLabel(answer)} · ${context}`} onClick={() =>
               void save({ action: "revoke", supersedes: answer.decision_ids })}>Undo</Button>

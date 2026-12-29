@@ -13,44 +13,59 @@ function CatalogNote({ target }: { target: Target }) {
 
 type Evidence = NonNullable<Answer["evidence"]>;
 
+const evidenceNames = new Map(Object.entries({
+  "banner-grab": "Service banner", "nmap-script": "Nmap script banner",
+  "dns.reverse": "Reverse DNS", "mdns.name": "mDNS name", "mdns.service": "mDNS service",
+  "mdns.device": "mDNS model", "ubiquiti.discovery": "UniFi discovery", snmp: "SNMP",
+}));
+
 function EvidenceLabel({ evidence, detailed }: { evidence: Evidence; detailed: boolean }) {
-  const source = evidence.source === "banner-grab" ? "Service banner"
-    : evidence.source === "nmap-script" ? "Nmap script banner" : evidence.source;
+  const adapter = evidence.adapter_observed_at;
   return (
     <span className={evidence.state === "stale" ? "text-warning" : "text-text-muted"}>
       {evidence.state === "stale" && "Stale evidence · "}
-      {source}
+      {evidenceNames.get(evidence.source) ?? evidence.source}
       {detailed && <> · <time dateTime={evidence.observed_at}>{new Date(evidence.observed_at).toLocaleString()}</time></>}
+      {adapter && <> + adapter vendor
+        {detailed && <> · <time dateTime={adapter}>{new Date(adapter).toLocaleString()}</time></>}
+      </>}
     </span>
   );
 }
 
-export function AnswerSummary({ answer, detailed = false, countedFamily, actions, suggestionActions, undo }: {
+export function AnswerSummary({ answer, device = false, detailed = false, countedFamily, actions, suggestionActions, undo }: {
   answer: Answer;
   detailed?: boolean;
+  device?: boolean;
   countedFamily?: string;
   actions?: ReactNode;
   suggestionActions?: (item: Answer["suggestions"][number]) => ReactNode;
   undo?: (id: string, description: string) => ReactNode;
 }) {
   const label = answerLabel(answer);
+  const inlineEvidence = device && !detailed && answer.state === "accepted";
+  const showSource = answer.source && answer.source !== answer.evidence?.source &&
+    !(device && answer.source === "observed");
+  const primary = device ? "font-medium text-text-primary" : undefined;
   return (
     <div className="space-y-1 wrap-anywhere">
       {label && (
         <div>
-          <span className={answer.state === "disputed" ? "text-warning" : undefined}>{label}</span>
-          <CatalogNote target={answer} />
+          <span className={answer.state === "disputed" ? "text-warning" : primary}>{label}</span>
+          {answer.state === "accepted" && <CatalogNote target={answer} />}
+          {answer.state === "reported" && <div className="text-[11px] text-text-muted">Reported by device</div>}
           {"version" in answer && releaseLabel(answer) && <> · {releaseLabel(answer)}</>}
           {"family" in answer && answer.family && answer.family !== countedFamily && answer.label && <> · {answer.family} family</>}
           {answer.state === "accepted" && (
             <div className="text-[11px] text-text-muted">
-              Accepted{answer.source !== answer.evidence?.source && ` · ${answer.source}`}
+              Accepted{showSource && ` · ${answer.source}`}
+              {inlineEvidence && answer.evidence && <> · <EvidenceLabel evidence={answer.evidence} detailed={false} /></>}
               {support[answer.support] && <> · <span className={answer.support === "ended" ? "text-danger" : undefined}>
                 {support[answer.support]}
               </span></>}
             </div>
           )}
-          {answer.evidence && <div className="text-[11px]">
+          {answer.evidence && !inlineEvidence && <div className="text-[11px]">
             <EvidenceLabel evidence={answer.evidence} detailed={detailed} />
           </div>}
         </div>
@@ -67,8 +82,11 @@ export function AnswerSummary({ answer, detailed = false, countedFamily, actions
       )}
       {answer.suggestions.map((item, index) => (
         <div key={index} className="text-text-secondary">
-          <span className="italic">Suggestion · </span>{item.label}<CatalogNote target={item} />
-          <div className="text-[11px]"><EvidenceLabel evidence={item.evidence} detailed={detailed} /></div>
+          {!device && <span className="italic">Suggestion · </span>}
+          <span className={label ? undefined : primary}>{item.label}</span><CatalogNote target={item} />
+          <div className="text-[11px] text-text-muted">
+            {device && "Suggestion · "}<EvidenceLabel evidence={item.evidence} detailed={detailed} />
+          </div>
           {suggestionActions?.(item)}
         </div>
       ))}

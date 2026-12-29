@@ -244,6 +244,23 @@ it.each([
   expect(screen.queryByText(/Suggestion/)).toBeNull();
 });
 
+it("shows the maker and type and lets the operator select a conflicting device report", async () => {
+  const first = identity.hardware.suggestions[0]!;
+  identity = { ...identity, hardware: {
+    ...identity.hardware, state: "described", label: "Example Audio · TV / media", suggestion_state: "conflicting",
+    suggestions: [
+      { ...first, product_id: "wiim-pro-plus", label: "WiiM Pro Plus", source: "observed" },
+      { ...first, product_id: null, label: "WiiM Pro Receiver", source: "observed" },
+    ],
+  } };
+  await open();
+  expect(screen.getByText("Example Audio · TV / media")).toBeVisible();
+  expect(screen.getByText("Conflicting evidence")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Accept WiiM Pro Plus · hardware · Host" })).toBeVisible();
+  await click("Accept WiiM Pro Receiver · hardware · Host");
+  expect(posted()).toMatchObject({ action: "select", kind: "hardware", label: "WiiM Pro Receiver" });
+});
+
 it("sends the resolved detection for confirmation and resets through the OS endpoint", async () => {
   identity = identityCase("os-reset-restores-latest-detection");
   await open();
@@ -447,4 +464,15 @@ it("keeps release fields while searching and clears them when the product change
   expect(build).toHaveValue("3");
   await user.selectOptions(screen.getByLabelText("Catalog product"), "nginx");
   for (const field of [version, edition, build]) expect(field).toHaveValue("");
+});
+
+it.each([
+  ["reported", "Example Model 22", "Reported by device"],
+  ["described", "Example · Access point", null],
+] as const)("shows the server's %s hardware without a support claim", async (state, label, note) => {
+  identity = { ...identity, hardware: { ...identity.hardware, state, label, suggestions: [], suggestion_state: "empty" } };
+  await open();
+  expect(screen.getByText(label)).toBeVisible();
+  if (note) expect(screen.getByText(note)).toBeVisible();
+  expect(screen.queryByText(/Accepted|Support unknown|Not in catalog/)).toBeNull();
 });
