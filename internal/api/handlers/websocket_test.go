@@ -974,11 +974,12 @@ func TestWebSocketHandler_CloseWithActiveConnections(t *testing.T) {
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
 
 	// Connect multiple clients
-	conns := make([]*websocket.Conn, 3)
 	for i := 0; i < 3; i++ {
 		conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 		require.NoError(t, err)
-		conns[i] = conn
+		// The cleanup also keeps the client reachable. Garbage collection
+		// closes an unreachable connection, and the server then drops it.
+		t.Cleanup(func() { _ = conn.Close() })
 	}
 
 	// Wait for all clients to be registered with proper synchronization
@@ -998,8 +999,6 @@ func TestWebSocketHandler_CloseWithActiveConnections(t *testing.T) {
 	// Verify all clients are closed
 	clients = handler.GetConnectedClients()
 	assert.Equal(t, 0, clients["total"], "all clients should be closed")
-
-	// Connections will be closed by defer
 
 	handler.Shutdown()
 }
