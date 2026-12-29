@@ -34,8 +34,9 @@ func TestPlanMergeAddress(t *testing.T) {
 	up, gone := at(HostStatusUp, seen), at(HostStatusGone, seen.Add(-time.Hour))
 	kept := mergeAddressPlan{from: mergeTarget, mac: mergeTarget, vendor: mergeTarget, retireSource: true}
 	keptAlone := mergeAddressPlan{from: mergeTarget, mac: mergeTarget, vendor: mergeTarget}
-	adopted := mergeAddressPlan{from: mergeSource, mac: mergeTarget, vendor: mergeTarget}
-	adoptedFloating := mergeAddressPlan{from: mergeSource, mac: mergeSource, vendor: mergeSource}
+	adopted := mergeAddressPlan{from: mergeSource, mac: mergeSource, vendor: mergeSource}
+	ignoreFloating := keptAlone
+	ignoreFloating.ignoreSourceMACs = true
 	stopsFloating := mergeAddressPlan{from: mergeSource, mac: mergeSource, vendor: mergeSource, forgetTargetMACs: true}
 	for _, tc := range []struct {
 		name         string
@@ -55,9 +56,9 @@ func TestPlanMergeAddress(t *testing.T) {
 		{"one vacated, the other gone and older", with(gone, vacated), at(HostStatusGone, seen.Add(-48*time.Hour)),
 			adopted, keptAlone},
 		{"both vacated", with(gone, vacated), with(gone, vacated), keptAlone, keptAlone},
-		{"floating and vacated", with(gone, vacated, floating), up, stopsFloating, keptAlone},
-		{"floating, the other gone and older", gone, with(up, floating), adoptedFloating, kept},
-		{"both floating", with(gone, floating), with(up, floating), adoptedFloating, kept},
+		{"floating and vacated", with(gone, vacated, floating), up, stopsFloating, ignoreFloating},
+		{"floating, the other gone and older", gone, with(up, floating), adopted, kept},
+		{"both floating", with(gone, floating), with(up, floating), adopted, kept},
 		{"one without a MAC", with(up, noMAC), up,
 			mergeAddressPlan{from: mergeTarget, mac: mergeSource, vendor: mergeSource, retireSource: true}, kept},
 	} {
@@ -95,14 +96,9 @@ func TestPlanMergeFields(t *testing.T) {
 		{"none", customName, mergeRecord{}, mergeRecord{}, neither, neither},
 
 		{"manual, confirmed", os, mergeRecord{OSSource: "manual"}, mergeRecord{OSSource: "confirmed"}, target, target},
-		{"manual, detected", os, mergeRecord{OSSource: "manual"}, mergeRecord{HasOSFamily: true}, target, source},
-		{"family, name", os, mergeRecord{HasOSFamily: true}, mergeRecord{HasOSName: true, HasOSVersion: true},
-			target, source},
-		{"name, version", os, mergeRecord{HasOSName: true}, mergeRecord{HasOSVersion: true, HasOSDetails: true},
-			target, source},
-		{"version, details", os, mergeRecord{HasOSVersion: true}, mergeRecord{HasOSDetails: true}, target, source},
-		{"details, nothing", os, mergeRecord{HasOSDetails: true}, mergeRecord{}, target, source},
-		{"nothing", os, mergeRecord{}, mergeRecord{}, target, target},
+		{"manual, detected", os, mergeRecord{OSSource: "manual"}, mergeRecord{OSSource: "detected"}, target, source},
+		{"both detected", os, mergeRecord{OSSource: "detected"}, mergeRecord{OSSource: "detected"}, target, target},
+		{"address adopted", os, mergeRecord{IPVacated: true}, mergeRecord{}, source, target},
 
 		{"confirmed, manual", deviceType, mergeRecord{DeviceType: "nas", DeviceTypeSource: "confirmed"},
 			mergeRecord{DeviceType: "unknown", DeviceTypeSource: "manual"}, target, target},
@@ -120,8 +116,12 @@ func TestPlanMergeFields(t *testing.T) {
 		{"one answered", product, mergeRecord{HasProductAnswer: true}, mergeRecord{}, target, source},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.intoA, tc.field(planMergeFields(&tc.a, &tc.b)), "b into a")
-			assert.Equal(t, tc.intoB, tc.field(planMergeFields(&tc.b, &tc.a)), "a into b")
+			intoA, err := planMerge(&tc.a, &tc.b)
+			require.NoError(t, err)
+			intoB, err := planMerge(&tc.b, &tc.a)
+			require.NoError(t, err)
+			assert.Equal(t, tc.intoA, tc.field(intoA.fields), "b into a")
+			assert.Equal(t, tc.intoB, tc.field(intoB.fields), "a into b")
 		})
 	}
 }

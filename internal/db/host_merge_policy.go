@@ -31,24 +31,22 @@ import (
 //     seen there, if one of the records still held it.
 //
 // MAC:
-//   - The target's MAC stays, and the source's becomes one of its former ones.
-//     A target without one takes the source's. The MAC takes its mac_source
-//     along; the vendor stays with a target that has one.
-//   - The MAC at a floating address is that of the node behind it. If the
-//     target takes an address and either record floats, it takes the source's
-//     MAC and vendor too, even if the source has none.
-//   - A target that stops floating forgets its former MACs, which were those of
-//     other nodes.
+//   - The MAC, its source and vendor follow the address. For ordinary
+//     addresses a missing value can come from the other record.
+//   - Backing nodes of a retired floating address do not belong to an
+//     ordinary host and cannot resolve conflicts on it.
 //
 // Fields that one record supplies whole (planMergeFields):
-//   - Hostname, OS and device type: a value a user typed or confirmed beats one
-//     that was detected, whichever record has it. Of two detected values the one
-//     that says more wins (see osClaim and deviceTypeClaim). On a tie, also
-//     between two users' values, the target's stays.
+//   - The detected OS follows the address. A user-set or confirmed OS wins
+//     on either record. With two pins the target supplies the display fields
+//     and the scoped inventory keeps both decisions.
+//   - Hostname and device type: a value a user typed or confirmed beats one
+//     that was detected. Of two detected values the one that says more wins.
+//     On a tie, also between two users' values, the target's stays.
 //   - Hardware form and legacy product answers: the target's if it has one,
 //     else the source's. A live hardware decision replaces the legacy answer
 //     after the decisions have moved under both locks.
-//   - Custom name, vendor and mDNS values: the target's unless it is missing.
+//   - Custom name and mDNS values: the target's unless it is missing.
 //   - A name without a visible character is missing. A host left with only such
 //     names has none.
 //
@@ -85,11 +83,7 @@ type mergeRecord struct {
 	HostnameSource string `db:"hostname_source"`
 	HasCustomName  bool   `db:"has_custom_name"` // with a visible character
 
-	OSSource     string `db:"os_source"`
-	HasOSFamily  bool   `db:"has_os_family"`
-	HasOSName    bool   `db:"has_os_name"`
-	HasOSVersion bool   `db:"has_os_version"`
-	HasOSDetails bool   `db:"has_os_details"`
+	OSSource string `db:"os_source"`
 
 	DeviceType            string `db:"device_type"`
 	DeviceTypeSource      string `db:"device_type_source"`
@@ -110,10 +104,6 @@ var mergeRecordSQL = `
 			COALESCE(hostname_source, '') AS hostname_source,
 			COALESCE(custom_name ~ ` + pq.QuoteLiteral(visibleNamePattern) + `, FALSE) AS has_custom_name,
 			COALESCE(os_source, '') AS os_source,
-			COALESCE(os_family <> '', FALSE) AS has_os_family,
-			COALESCE(os_name <> '', FALSE) AS has_os_name,
-			COALESCE(os_version <> '', FALSE) AS has_os_version,
-			COALESCE(os_details NOT IN ('{}', '[]', 'null'), FALSE) AS has_os_details,
 			COALESCE(device_type, '') AS device_type,
 			COALESCE(device_type_source, '') AS device_type_source,
 			COALESCE(device_type_evidence NOT IN ('[]', '{}', 'null'), FALSE) AS has_device_type_evidence,
@@ -144,9 +134,10 @@ func planMerge(target, source *mergeRecord) (mergePlan, error) {
 		return mergePlan{}, err
 	}
 	slices.Sort(tags)
+	address := planMergeAddress(target, source)
 	return mergePlan{
-		address: planMergeAddress(target, source),
-		fields:  planMergeFields(target, source),
+		address: address,
+		fields:  planMergeFields(target, source, address.from),
 		tags:    tags,
 	}, nil
 }
@@ -163,25 +154,32 @@ type mergeAddressPlan struct {
 	retireSource bool
 	// forgetTargetMACs says that the target stops floating.
 	forgetTargetMACs bool
+	ignoreSourceMACs bool // the source alone floats
 }
 
 func (p mergeAddressPlan) adoptsSource() bool { return p.from == mergeSource }
 
 func planMergeAddress(target, source *mergeRecord) mergeAddressPlan {
+	held, other := target, source
+	from, fallback := mergeTarget, mergeSource
+	if adoptsAddress(target, source) {
+		held, other = source, target
+		from, fallback = mergeSource, mergeTarget
+	}
 	plan := mergeAddressPlan{
-		from:   mergeTarget,
-		mac:    targetElseSource(target.hasMAC()),
-		vendor: targetElseSource(target.HasVendor),
+		from: from, mac: from, vendor: from,
+		retireSource:     from == mergeTarget && !source.IPVacated,
+		forgetTargetMACs: target.IsVIP && !held.IsVIP,
+		ignoreSourceMACs: source.IsVIP && !held.IsVIP,
 	}
-	if !adoptsAddress(target, source) {
-		plan.retireSource = !source.IPVacated
-		return plan
+	if !held.IsVIP && !other.IsVIP {
+		if !held.hasMAC() {
+			plan.mac = fallback
+		}
+		if !held.HasVendor && (!held.hasMAC() || held.MAC == other.MAC) {
+			plan.vendor = fallback
+		}
 	}
-	plan.from = mergeSource
-	if target.IsVIP || source.IsVIP {
-		plan.mac, plan.vendor = mergeSource, mergeSource
-	}
-	plan.forgetTargetMACs = target.IsVIP && !source.IsVIP
 	return plan
 }
 
@@ -204,11 +202,17 @@ type mergeFieldPlan struct {
 	mdnsName, mdnsModel, mdnsOSXVersion                     mergeSide
 }
 
-func planMergeFields(target, source *mergeRecord) mergeFieldPlan {
+func planMergeFields(target, source *mergeRecord, address mergeSide) mergeFieldPlan {
+	os := address
+	if target.pinnedOS() {
+		os = mergeTarget
+	} else if source.pinnedOS() {
+		os = mergeSource
+	}
 	return mergeFieldPlan{
 		hostname:       strongerName(target.hostnameClaim(), source.hostnameClaim()),
 		customName:     strongerName(target.customNameClaim(), source.customNameClaim()),
-		os:             strongerClaim(target.osClaim(), source.osClaim()),
+		os:             os,
 		deviceType:     strongerClaim(target.deviceTypeClaim(), source.deviceTypeClaim()),
 		hardware:       targetElseSource(target.HasHardwareAnswer),
 		product:        targetElseSource(target.HasProductAnswer),
@@ -270,12 +274,8 @@ func (r *mergeRecord) customNameClaim() mergeClaim {
 	return mergeClaim{detail: detailLevel(r.HasCustomName)}
 }
 
-func (r *mergeRecord) osClaim() mergeClaim {
-	return mergeClaim{
-		byUser: r.OSSource == osSourceManual || r.OSSource == osSourceConfirmed,
-		// nmap can match a name without a class, which gives no family.
-		detail: detailLevel(r.HasOSFamily, r.HasOSName, r.HasOSVersion, r.HasOSDetails),
-	}
+func (r *mergeRecord) pinnedOS() bool {
+	return r.OSSource == osSourceManual || r.OSSource == osSourceConfirmed
 }
 
 func (r *mergeRecord) deviceTypeClaim() mergeClaim {
