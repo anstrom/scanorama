@@ -350,15 +350,18 @@ func TestRetentionKeepsRecentScanRecords(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	host := f.host("192.0.2.1")
 	const osStage, fullTCP = "Smart Scan: 192.0.2.1 [os_detection]", "Smart Scan: 192.0.2.1 [full_tcp]"
+	const timingSample = "Smart Scan: 192.0.2.1 [timing_sample]"
 	kept := []uuid.UUID{
 		f.job("completed", 3, "manual"),
 		f.job("completed", 5*day, osStage),
 		f.job("completed", 20*day, fullTCP),
+		f.job("completed", 20*day, timingSample),
 	}
 	gone := []uuid.UUID{
 		f.job("completed", 2*day, "manual"),
 		f.job("completed", 8*day, osStage),
 		f.job("completed", 31*day, fullTCP),
+		f.job("completed", 31*day, timingSample),
 	}
 	for i, job := range append(append([]uuid.UUID{}, kept...), gone...) {
 		f.port(job, host, 1000+i, "open", "1")
@@ -368,8 +371,8 @@ func TestRetentionKeepsRecentScanRecords(t *testing.T) {
 	before := f.inventory()
 
 	hostScans, jobs := f.purge(RetentionLimits{MaxScansPerHost: 1})
-	assert.Equal(t, 6, hostScans)
-	assert.Equal(t, 3, jobs)
+	assert.Equal(t, 8, hostScans)
+	assert.Equal(t, 4, jobs)
 	assert.Equal(t, 1, f.hostScans(host))
 	for _, id := range kept {
 		assert.True(t, f.jobExists(id))
@@ -386,7 +389,7 @@ func TestRetentionKeepsRecentScanRecords(t *testing.T) {
 		started_at = started_at - INTERVAL '31 days', completed_at = completed_at - INTERVAL '31 days'
 		WHERE id <> $1`, newest)
 	_, jobs = f.purge(RetentionLimits{MaxScansPerHost: 1})
-	assert.Equal(t, 3, jobs, "the emptied records go once nothing depends on them")
+	assert.Equal(t, 4, jobs, "the emptied records go once nothing depends on them")
 }
 
 // TestRetentionKeepsRecentlyFinishedScans has scans that waited or ran for days:

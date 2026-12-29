@@ -25,7 +25,7 @@ const (
 
 // SmartScanRecordDays is how long a smart scan stays on record after its results
 // were purged, at least as long as it keeps its stage from being queued again.
-// A full TCP scan stays for RetentionLimits.FullTCPCooldownDays instead.
+// A full TCP scan or its timing sample stays for RetentionLimits.FullTCPCooldownDays instead.
 const SmartScanRecordDays = 7
 
 // RetentionLimits says which scan history has expired. Zero disables a limit.
@@ -255,8 +255,8 @@ func lockExpiredHostJobs(
 // record that they ran. For a day that is the loop guard of auto-progression,
 // which goes by created_at, and the list of unresolved failures, which goes by
 // the end of the scan (unresolvedScanCondition). A smart scan also keeps its stage from
-// running again, for $2 days if it is a full TCP scan and $3 days otherwise:
-// without the record the same stage would be queued after every cleanup.
+// running again, for $2 days if it is a full TCP scan or its timing sample and
+// $3 days otherwise: without the record the same stage would be queued after every cleanup.
 const deleteEmptiedJobsSQL = `
 	DELETE FROM scan_jobs WHERE id IN (
 		SELECT j.id FROM scan_jobs j
@@ -268,7 +268,7 @@ const deleteEmptiedJobsSQL = `
 		  AND GREATEST(j.created_at, COALESCE(j.completed_at, j.started_at)) < NOW() - INTERVAL '1 day'
 		  AND (COALESCE(j.execution_details->>'name', '') NOT LIKE 'Smart Scan: %'
 		    OR j.created_at < NOW() - make_interval(days =>
-				CASE WHEN j.execution_details->>'name' LIKE '%[full\_tcp]' THEN $2::int ELSE $3::int END))
+				CASE WHEN j.execution_details->>'name' ~ '\[(full_tcp|timing_sample)\]$' THEN $2::int ELSE $3::int END))
 		LIMIT $4
 		FOR UPDATE OF j SKIP LOCKED
 	)`

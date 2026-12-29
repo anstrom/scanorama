@@ -20,12 +20,18 @@ const (
 	DefaultFullTCPMinSamplePorts = 20
 	DefaultFullTCPCooldownDays   = 30
 	MaxFullTCPCooldownDays       = 3650
+	// MaxFullTCPMinSamplePorts is the size of refreshPorts, which a sample scans.
+	MaxFullTCPMinSamplePorts = 1024
 
 	fullTCPPortSpec           = "1-65535"
 	fullTCPMaxRetries         = 1
+	timingResolutionMs        = 1000 // nmap reports whole seconds
 	fullTCPMaxFilteredPercent = 50
 	fullTCPPercentScale       = 100
 	fullTCPTimingTimeout      = 3 * time.Second
+
+	reasonNoTimingSample    = "no completed scan timing sample yet"
+	reasonSmallTimingSample = "latest scan timing sample has too few ports"
 )
 
 // fragileFullTCPDeviceTypes lists embedded/appliance device types that should
@@ -41,6 +47,9 @@ var fragileFullTCPDeviceTypes = map[devicetype.Type]bool{
 	devicetype.VoIP:      true,
 }
 
+// maybeAutoQueueFullTCP queues a full TCP scan for an eligible host. A host that
+// lacks a usable timing sample gets a plain port scan first, once per cooldown:
+// OS and service detection give none, so it would otherwise never qualify.
 func (s *SmartScanService) maybeAutoQueueFullTCP(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList,
 ) {
@@ -48,11 +57,24 @@ func (s *SmartScanService) maybeAutoQueueFullTCP(
 		return
 	}
 	stage := s.evaluateFullTCP(ctx, host, excluded)
-	if stage.Stage != stageFullTCP {
+	if stage.Reason == reasonNoTimingSample || stage.Reason == reasonSmallTimingSample {
+		stage = timingSampleStage()
+	} else if stage.Stage != stageFullTCP {
 		return
 	}
 	cooldown := s.fullTCPCooldown(ctx)
 	s.autoQueueStageWithWindow(ctx, host, stage, cooldown)
+}
+
+// timingSampleStage returns a small port scan with fixed settings. A profile
+// could scan every port, or detect services or the OS, which gives no sample.
+func timingSampleStage() *ScanStage {
+	return &ScanStage{
+		Stage:    stageTimingSample,
+		ScanType: scanTypeConnect,
+		Ports:    refreshPorts,
+		Reason:   "no usable timing sample — measuring how fast the host answers",
+	}
 }
 
 // evaluateFullTCP checks whether host is eligible for a conditional 1-65535
@@ -92,19 +114,23 @@ func (s *SmartScanService) checkFullTCPTiming(ctx context.Context, host *db.Host
 		return "failed to load host scan timing"
 	}
 	if !timing.HasTiming {
-		return "no completed scan timing sample yet"
+		return reasonNoTimingSample
 	}
 	if timing.Slow || host.SlowScan {
 		return "host is flagged slow"
 	}
 
-	minPorts := s.readIntSetting(ctx, SettingFullTCPMinSamplePorts, DefaultFullTCPMinSamplePorts)
+	minPorts := min(s.readIntSetting(ctx, SettingFullTCPMinSamplePorts, DefaultFullTCPMinSamplePorts),
+		MaxFullTCPMinSamplePorts)
 	if timing.PortCount < minPorts {
-		return "latest scan timing sample has too few ports"
+		return reasonSmallTimingSample
 	}
 
 	maxMs := s.readIntSetting(ctx, SettingFullTCPMaxMsPerPort, DefaultFullTCPMaxMsPerPort)
 	if timing.MsPerPort > float64(maxMs) {
+		if timing.DurationMs <= timingResolutionMs {
+			return reasonSmallTimingSample // over the limit only because nmap rounds
+		}
 		return "latest scan timing exceeds full TCP ms/port threshold"
 	}
 

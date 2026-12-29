@@ -29,7 +29,7 @@ var settingRules = map[string]settingRule{
 	"smartscan.top_ports_limit":           nonNegativeInt,
 	services.SettingAutoFullTCP:           boolean,
 	services.SettingFullTCPMaxMsPerPort:   nonNegativeInt,
-	services.SettingFullTCPMinSamplePorts: nonNegativeInt,
+	services.SettingFullTCPMinSamplePorts: intBetween(0, services.MaxFullTCPMinSamplePorts),
 	services.SettingFullTCPCooldownDays:   intBetween(0, services.MaxFullTCPCooldownDays),
 }
 
