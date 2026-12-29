@@ -143,10 +143,8 @@ func TestHostProductInferredSummary(t *testing.T) {
 		page.forHost(&db.Host{ID: brand}, &in))
 }
 
-// A saved device answer hides an accepted OS or software product with the same ID.
-// This is a known problem. The agreed rule compares kind and subject, so all three
-// answers stay (#2162).
-func TestHostProducts_SavedAnswerHidesSameID(t *testing.T) {
+// A saved device product hides hardware with its ID, but no OS or software.
+func TestHostProducts_SameIDKeepsOtherKinds(t *testing.T) {
 	catalog, err := products.LoadEmbedded()
 	require.NoError(t, err)
 	current := []productcatalog.Product{
@@ -155,8 +153,8 @@ func TestHostProducts_SavedAnswerHidesSameID(t *testing.T) {
 	}
 	for saved, want := range map[string][][2]string{
 		"":             {{"synology-dsm", "os"}, {"plex", "software"}},
-		"synology-dsm": {{"synology-dsm", "device"}, {"plex", "software"}},
-		"plex":         {{"plex", "device"}, {"synology-dsm", "os"}},
+		"synology-dsm": {{"synology-dsm", "device"}, {"synology-dsm", "os"}, {"plex", "software"}},
+		"plex":         {{"plex", "device"}, {"synology-dsm", "os"}, {"plex", "software"}},
 	} {
 		host := &db.Host{ID: uuid.New()}
 		page := hostProductPage{
