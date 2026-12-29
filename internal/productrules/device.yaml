@@ -928,6 +928,29 @@ mac_models:
   'mac16,7': laptop
   'mac16,8': laptop
   'mac16,9': workstation
+  # MacBook Pro and MacBook Air. Only identifiers listed by Apple count.
+  # https://support.apple.com/en-us/108052 and https://support.apple.com/en-us/102869
+  'mac17,2': laptop
+  'mac17,3': laptop
+  'mac17,4': laptop
+  'mac17,6': laptop
+  'mac17,7': laptop
+  'mac17,8': laptop
+  'mac17,9': laptop
+  'mac17,10': laptop
+  'mac17,11': laptop
+  'mac17,12': laptop
+  'mac17,13': laptop
+  'mac18,1': laptop
+  # Mac Studio https://support.apple.com/en-us/102231
+  'mac17,14': workstation
+  'mac17,15': workstation
+  # Mac mini https://support.apple.com/en-us/102852
+  'mac17,16': workstation
+  'mac18,5': workstation
+  # iMac https://support.apple.com/en-us/108054
+  'mac18,3': workstation
+  'mac18,4': workstation
 
 mdns_model:
   - pattern: '^MacBook(?:Air|Pro)?(?:[0-9]+,[0-9]+)?$'
