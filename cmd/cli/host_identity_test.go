@@ -97,3 +97,27 @@ func TestHostIdentityViews(t *testing.T) {
 	}
 	require.Empty(t, cases)
 }
+
+func TestHostUnsupportedSoftwareRelease(t *testing.T) {
+	set, err := identityfixture.Load()
+	require.NoError(t, err)
+	for _, example := range set.Cases {
+		if example.Name != "observation-completes-a-choice" {
+			continue
+		}
+		answer := example.Checks[0].Identity
+		// Simulate a later support assessment for the same release.
+		answer.Software[0].Support = "ended"
+		data, err := json.Marshal(map[string]any{"identity": answer})
+		require.NoError(t, err)
+		var host hostRecord
+		require.NoError(t, json.Unmarshal(data, &host))
+		var out bytes.Buffer
+		displayIdentity(&out, &host.Identity)
+		require.Contains(t, out.String(), "Software [endpoint 192.0.2.10 32400/tcp] accepted")
+		require.Contains(t, out.String(), `version="1.40" edition="Pass" build="8351"`)
+		require.Contains(t, out.String(), "support=ended")
+		return
+	}
+	t.Fatal("missing software release fixture")
+}
