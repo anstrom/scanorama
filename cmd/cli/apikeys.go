@@ -254,10 +254,15 @@ func setupDatabaseConnection() (*db.DB, error) {
 		return nil, fmt.Errorf("error loading config: %v", err)
 	}
 
+	ctx := context.Background()
 	dbConfig := cfg.GetDatabaseConfig()
-	database, err := db.Connect(context.Background(), &dbConfig)
+	database, err := db.Connect(ctx, &dbConfig)
 	if err != nil {
 		return nil, fmt.Errorf("error connecting to database: %v", err)
+	}
+	if err := db.NewMigrator(database.DB).CheckCompatible(ctx); err != nil {
+		_ = database.Close()
+		return nil, fmt.Errorf("incompatible database schema: %w", err)
 	}
 
 	return database, nil
