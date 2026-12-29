@@ -87,7 +87,7 @@ func TestDraftNewProduct(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, patch.CandidateRulesHash, newCatalog(built, nil).RulesHash())
 	assert.NotEqual(t, patch.BaseRulesHash, patch.CandidateRulesHash)
-	message, err := ValidateContribution(repo)
+	message, err := ValidateContribution(repository(t, nil), repo)
 	require.NoError(t, err)
 	assert.Contains(t, message, "new example-labs-orbit-r9")
 
@@ -123,6 +123,11 @@ func TestDraftAmendment(t *testing.T) {
 		_, err = source.validate(repositoryOf(source, draft.Patch.Files))
 		require.NoError(t, err)
 	}
+	draft, err := source.draft(contributionInput(productcatalog.Hardware, "Acme", "Acme-ReaderPlus", "Acme-ReaderPlus"))
+	require.NoError(t, err)
+	require.Equal(t, ContributionAmend, draft.Decision, draft.Reason)
+	_, err = source.validate(repositoryOf(source, draft.Patch.Files))
+	require.NoError(t, err)
 }
 
 func TestDiffOfAnExistingFile(t *testing.T) {
@@ -206,8 +211,8 @@ func TestDraftsRefuseExcludedNames(t *testing.T) {
 				Replace(files[i].Content)
 		}
 		files[2].Path = path
-		_, err := ValidateContribution(repository(t, files))
-		require.ErrorContains(t, err, "ineligible product", name)
+		_, err := ValidateContribution(repository(t, nil), repository(t, files))
+		require.ErrorContains(t, err, "is excluded", name)
 	}
 }
 
@@ -258,7 +263,8 @@ func TestDraftsContainNothingLocal(t *testing.T) {
 func TestValidateContributionRejectsOtherChanges(t *testing.T) {
 	files := draftFor(t,
 		contributionInput(productcatalog.Hardware, "Example Labs", "Orbit R9", "Example Labs Orbit R9")).Patch.Files
-	_, err := ValidateContribution(repository(t, nil))
+	baseline := repository(t, nil)
+	_, err := ValidateContribution(baseline, repository(t, nil))
 	require.ErrorContains(t, err, "no contribution")
 
 	for name, edit := range map[string]func(fstest.MapFS){
@@ -286,17 +292,16 @@ func TestValidateContributionRejectsOtherChanges(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			repo := repository(t, files)
 			edit(repo)
-			message, err := ValidateContribution(repo)
+			message, err := ValidateContribution(baseline, repo)
 			require.Error(t, err)
 			assert.Empty(t, message)
 			assert.NotContains(t, err.Error(), "secret")
 		})
 	}
-	// Changes elsewhere in the repository are not its concern.
 	repo := repository(t, files)
 	repo["docs/other.md"] = &fstest.MapFile{Data: []byte("x")}
-	_, err = ValidateContribution(repo)
-	require.NoError(t, err)
+	_, err = ValidateContribution(baseline, repo)
+	require.ErrorIs(t, err, errOutsideDraft)
 }
 
 func TestContributionBaselineCoversEveryReviewedFile(t *testing.T) {
@@ -311,6 +316,90 @@ func TestContributionBaselineCoversEveryReviewedFile(t *testing.T) {
 			return strings.HasPrefix(name, root+"/")
 		}), name)
 	}
+}
+
+func TestContributionCheckoutSizeLimit(t *testing.T) {
+	for _, prefix := range []string{"", "nested/"} {
+		repo := make(fstest.MapFS)
+		for i := range maxRepositoryEntries + 1 {
+			repo[fmt.Sprintf("%s%d", prefix, i)] = &fstest.MapFile{}
+		}
+		_, err := repositoryFiles(repo)
+		require.ErrorIs(t, err, errRepositoryLimit)
+	}
+	t.Run("spread across directories", func(t *testing.T) {
+		const dirs = 20
+		perDir := maxRepositoryEntries/dirs + 1
+		repo := make(fstest.MapFS)
+		for d := range dirs {
+			for i := range perDir {
+				repo[fmt.Sprintf("d%02d/f%d", d, i)] = &fstest.MapFile{}
+			}
+		}
+		_, err := repositoryFiles(repo)
+		require.ErrorIs(t, err, errRepositoryLimit)
+	})
+}
+
+type trackedFS struct {
+	fs.FS
+	opened []string
+}
+
+func (f *trackedFS) Open(name string) (fs.File, error) {
+	f.opened = append(f.opened, name)
+	return f.FS.Open(name)
+}
+
+func TestContributionPathLimits(t *testing.T) {
+	t.Run("max path length accepted", func(t *testing.T) {
+		repo := fstest.MapFS{strings.Repeat("a", maxPathBytes): &fstest.MapFile{}}
+		_, err := repositoryFiles(repo)
+		require.NoError(t, err)
+	})
+	t.Run("path longer than 512 bytes refused before descending", func(t *testing.T) {
+		longDir := strings.Repeat("a", maxPathBytes+1)
+		repo := &trackedFS{FS: fstest.MapFS{longDir + "/secret-child": &fstest.MapFile{}}}
+		_, err := repositoryFiles(repo)
+		require.ErrorIs(t, err, errPathLimit)
+		assert.NotContains(t, err.Error(), longDir)
+		assert.NotContains(t, repo.opened, longDir)
+	})
+	t.Run("max depth accepted", func(t *testing.T) {
+		parts := slices.Repeat([]string{"d"}, maxPathDepth-1)
+		repo := fstest.MapFS{strings.Join(append(parts, "f"), "/"): &fstest.MapFile{}}
+		_, err := repositoryFiles(repo)
+		require.NoError(t, err)
+	})
+	t.Run("depth greater than 32 refused before descending", func(t *testing.T) {
+		deepDir := strings.Join(slices.Repeat([]string{"d"}, maxPathDepth+1), "/")
+		repo := &trackedFS{FS: fstest.MapFS{deepDir + "/secret-leaf": &fstest.MapFile{}}}
+		_, err := repositoryFiles(repo)
+		require.ErrorIs(t, err, errPathLimit)
+		assert.NotContains(t, err.Error(), "secret-leaf")
+		assert.NotContains(t, repo.opened, deepDir)
+	})
+}
+
+func TestContributionEmptyDirectories(t *testing.T) {
+	t.Run("empty directory refused", func(t *testing.T) {
+		repo := fstest.MapFS{
+			"ok.txt": &fstest.MapFile{},
+			"empty":  &fstest.MapFile{Mode: fs.ModeDir | 0o755},
+		}
+		_, err := repositoryFiles(repo)
+		require.ErrorIs(t, err, errEmptyDirectory)
+	})
+	t.Run("nested empty directory chain refused", func(t *testing.T) {
+		repo := fstest.MapFS{
+			"ok.txt":   &fstest.MapFile{},
+			"a":        &fstest.MapFile{Mode: fs.ModeDir | 0o755},
+			"a/b":      &fstest.MapFile{Mode: fs.ModeDir | 0o755},
+			"a/b/leaf": &fstest.MapFile{Mode: fs.ModeDir | 0o755},
+		}
+		_, err := repositoryFiles(repo)
+		require.ErrorIs(t, err, errEmptyDirectory)
+	})
 }
 
 func TestDraftsRejectPrivateLabels(t *testing.T) {

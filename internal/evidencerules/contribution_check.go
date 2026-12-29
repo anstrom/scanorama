@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"path"
@@ -24,26 +25,33 @@ var contributionRoots = []string{
 	catalogRoot, packageRoot + "/rules", packageRoot + "/shared", packageRoot + "/fixtures",
 }
 
-// ValidateContribution checks a complete candidate repository against the data
-// compiled into this binary. Never relay filesystem or parser errors to CI
-// logs: even a filename or YAML comment can contain private data.
-func ValidateContribution(repo fs.FS) (string, error) {
+// ValidateContribution compares two complete checkouts. The trusted checkout
+// must be the one that built this binary. Never relay filesystem or parser
+// errors to CI logs: even filenames and YAML comments can contain private data.
+func ValidateContribution(trusted, candidate fs.FS) (string, error) {
+	if err := checkRepository(trusted, candidate); err != nil {
+		return "", err
+	}
 	source, err := bundledSource()
 	if err != nil {
 		return "", err
 	}
-	return source.validate(repo)
+	return source.validate(candidate)
 }
 
 func (s *contributionSource) validate(repo fs.FS) (string, error) {
 	changes, err := s.changes(repo)
 	if err != nil {
-		return "", errors.New("cannot compare catalog data with the trusted baseline")
+		return "", err
 	}
 	if len(changes) == 0 {
 		return "", errors.New("no contribution found relative to the compiled baseline")
 	}
-	draft := s.reproduce(changes)
+	product, err := s.checkCatalogChanges(changes)
+	if err != nil {
+		return "", err
+	}
+	draft := s.reproduce(changes, product)
 	if draft.Patch == nil {
 		return "", errors.New("ineligible product, conflicting match or fixture regression")
 	}
@@ -58,23 +66,50 @@ func (s *contributionSource) validate(repo fs.FS) (string, error) {
 		"baseline fixtures unchanged", draft.Decision, draft.ProductID, draft.ProductID), nil
 }
 
-// reproduce derives the confirmed identity from the changed files and drafts
-// the contribution again.
-func (s *contributionSource) reproduce(changes map[string][]byte) ContributionDraft {
-	var file ruleFile
+// checkCatalogChanges validates a new entry against all reviewed products.
+// Public amendments leave the catalog entry byte-for-byte intact.
+func (s *contributionSource) checkCatalogChanges(changes map[string][]byte) (productcatalog.Product, error) {
 	var product productcatalog.Product
+	for _, name := range slices.Sorted(maps.Keys(changes)) {
+		if !strings.HasPrefix(name, catalogRoot+"/") {
+			continue
+		}
+		decoded, err := productcatalog.Decode(changes[name])
+		if err != nil {
+			return product, errors.New("invalid product schema")
+		}
+		if original, ok := s.bundle.entries[strings.TrimSuffix(path.Base(name), ".yaml")]; ok &&
+			name == catalogRoot+"/"+original.Product.Path() {
+			if decoded.ID != original.Product.ID || decoded.Kind != original.Product.Kind ||
+				decoded.Name != original.Product.Name {
+				return product, fmt.Errorf("reviewed product %s was renamed", original.Product.ID)
+			}
+			return product, fmt.Errorf("public drafts cannot edit reviewed catalog entry %s", original.Product.ID)
+		}
+		if product.ID != "" || name != catalogRoot+"/"+decoded.Path() {
+			return product, errors.New("expected one new product at its canonical catalog path")
+		}
+		if err := productcatalog.Validate(append(slices.Clone(s.bundle.products), decoded)); err != nil {
+			if errors.Is(err, productcatalog.ErrExcluded) {
+				return product, errors.New("product name, ID or alias is excluded")
+			}
+			return product, errors.New("conflicting product ID, name, alias or relation")
+		}
+		if !validPublicIdentity(decoded.Vendor, decoded.Name) {
+			return product, errors.New("product requires public vendor and product labels")
+		}
+		product = decoded
+	}
+	return product, nil
+}
+
+// reproduce derives the confirmed identity from the changed rule and drafts
+// the contribution again. This also checks the title used for an amendment.
+func (s *contributionSource) reproduce(changes map[string][]byte, product productcatalog.Product) ContributionDraft {
+	var file ruleFile
 	for name, data := range changes {
-		switch {
-		case strings.HasPrefix(name, catalogRoot+"/"):
-			decoded, err := productcatalog.Decode(data)
-			if err != nil {
-				return ContributionDraft{}
-			}
-			product = decoded
-		case path.Dir(name) == packageRoot+"/rules":
-			if file.Target != "" || decodeYAML(data, &file) != nil {
-				return ContributionDraft{}
-			}
+		if path.Dir(name) == packageRoot+"/rules" && (file.Target != "" || decodeYAML(data, &file) != nil) {
+			return ContributionDraft{}
 		}
 	}
 	if file.Target == "" || len(file.Rules) == 0 {
@@ -88,6 +123,10 @@ func (s *contributionSource) reproduce(changes map[string][]byte) ContributionDr
 		if len(title) >= len(product.Vendor) {
 			product.Vendor = title[:len(product.Vendor)]
 			product.Name = withoutVendor(product.Vendor, title)
+			if publicTitle(product.Vendor, product.Name) != title ||
+				!validPublicIdentity(product.Vendor, product.Name) {
+				product.Name = title
+			}
 		}
 	}
 	example := fixture{Observations: []fixtureData{{Port: 1, Signals: Signals{SignalHTTPTitle: {title}}}}}
@@ -107,17 +146,13 @@ func (s *contributionSource) changes(repo fs.FS) (map[string][]byte, error) {
 	// Walk from the repository root so even symlinked ancestors are rejected.
 	err := fs.WalkDir(repo, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return errors.New("cannot read candidate catalog data")
 		}
 		compare, skip := contributionPath(name, entry)
 		if !compare {
 			return skip
 		}
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > maxContributionBytes {
-			return fs.ErrInvalid
-		}
-		data, err := fs.ReadFile(repo, name)
+		data, err := readContributionFile(repo, name, entry)
 		if err != nil {
 			return err
 		}
@@ -126,7 +161,7 @@ func (s *contributionSource) changes(repo fs.FS) (map[string][]byte, error) {
 		if !exists || !bytes.Equal(original, data) {
 			changes[name] = data
 			if len(changes) > maxContributionFiles {
-				return fs.ErrInvalid
+				return errors.New("a public draft can change at most three data files")
 			}
 		}
 		return nil
@@ -134,10 +169,40 @@ func (s *contributionSource) changes(repo fs.FS) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i := range s.bundle.products {
+		p := &s.bundle.products[i]
+		if _, removed := missing[catalogRoot+"/"+p.Path()]; removed {
+			return nil, fmt.Errorf("reviewed product %s was removed or moved", p.ID)
+		}
+	}
 	if len(missing) != 0 {
-		return nil, fs.ErrNotExist
+		return nil, errors.New("a reviewed rule or fixture file was removed or moved")
 	}
 	return changes, nil
+}
+
+func readContributionFile(repo fs.FS, name string, entry fs.DirEntry) ([]byte, error) {
+	info, err := entry.Info()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&executable != 0 {
+		return nil, errors.New("contribution data must be regular non-executable files")
+	}
+	sizeError := errors.New("contribution data exceeds 64 KiB per file")
+	if info.Size() > maxContributionBytes {
+		return nil, sizeError
+	}
+	file, err := repo.Open(name)
+	if err != nil {
+		return nil, errors.New("cannot open contribution data")
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, maxContributionBytes+1))
+	if err != nil {
+		return nil, errors.New("cannot read contribution data")
+	}
+	if len(data) > maxContributionBytes {
+		return nil, sizeError
+	}
+	return data, nil
 }
 
 // contributionPath says whether to compare a file. Everything outside the
