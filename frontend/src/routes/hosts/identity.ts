@@ -1,3 +1,4 @@
+import { deviceTypeLabel } from "../../lib/device-types";
 import type { components } from "../../api/types";
 import type { HostResponse } from "./types";
 
@@ -53,4 +54,42 @@ export function answerLabel(answer: Answer) {
     case "unidentified": return answer.description ?? (answer.suggestion_state === "conflicting" ? null : "Unidentified");
     case "suggested": return null;
   }
+}
+
+export function typeLabel(type: HostResponse["device_type"]) {
+  return type && type !== "unknown" ? deviceTypeLabel(type) : "—";
+}
+
+type Guess = {
+  label: string;
+  from: "answer" | "choice" | "suggestion" | "description";
+  target?: Target;
+  evidence?: Answer["evidence"];
+};
+
+function named(target: Target & { family?: string | null; version?: string | null }) {
+  return target.label?.trim() || (target.family ? [target.family, target.version].filter(Boolean).join(" ") : "");
+}
+
+// Keep the winning target with the text so Correct and Wrong always act on
+// what was shown. The server ranks candidates even when signals disagree.
+export function bestGuess(answer: Answer, type?: HostResponse["device_type"]): Guess | undefined {
+  switch (answer.state) {
+    case "accepted":
+    case "reported": {
+      const label = named(answer);
+      return label ? { label, from: "answer", target: answer, evidence: answer.evidence } : undefined;
+    }
+    case "disputed": {
+      const choice = answer.choices.findLast(named);
+      return choice && { label: named(choice), from: "choice", target: choice };
+    }
+    case "unknown":
+      return undefined;
+  }
+  const first = answer.suggestions[0];
+  if (first) return { label: first.label, from: "suggestion", target: first, evidence: first.evidence };
+  // A hardware description is "maker · type", or just one of the two.
+  const maker = answer.description?.split(" · ")[0].trim();
+  if (maker && maker !== typeLabel(type)) return { label: maker, from: "description" };
 }

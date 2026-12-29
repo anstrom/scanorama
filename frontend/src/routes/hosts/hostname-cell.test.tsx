@@ -15,7 +15,7 @@ vi.mock("../../api/hooks/use-hosts", () => ({
 }));
 
 function host(fields: Partial<HostResponse>) {
-  return { id: "host-1", ip_address: "10.0.0.60", ...fields } as HostResponse;
+  return { id: "host-1", ip_address: "192.0.2.60", ...fields } as HostResponse;
 }
 
 describe("HostnameCell", () => {
@@ -50,16 +50,16 @@ describe("HostnameCell", () => {
     expect(screen.getByText("Backup NAS")).toHaveAttribute("title", "Backup NAS\nHostname: nas");
   });
 
-  it("shows the address when the hostname is not used as a name, with the hostname in the tooltip", () => {
+  it("shows a dash when the hostname is not used as a name, with the hostname in the tooltip", () => {
     render(
       <HostnameCell
-        host={host({ hostname: "dhcp-60.example.test", display_name: "10.0.0.60", display_name_source: "ip" })}
+        host={host({ hostname: "dhcp-60.example.test", display_name: "192.0.2.60" })}
         editable={false}
       />,
     );
-    const name = screen.getByText("10.0.0.60");
+    const name = screen.getByText("—");
     expect(name).toHaveClass("italic");
-    expect(name).toHaveAttribute("title", "10.0.0.60\nHostname: dhcp-60.example.test");
+    expect(name).toHaveAttribute("title", "—\nHostname: dhcp-60.example.test");
   });
 
   it.each(["manual", "hostname"] as const)("shows a hostname that is the display name itself (%s)", (source) => {
@@ -89,20 +89,20 @@ describe("HostnameCell", () => {
     expect(screen.getByText("web.example.com")).toHaveAttribute("title", "web.example.com");
   });
 
-  it("falls back to the display name as a placeholder", () => {
-    render(<HostnameCell host={host({ display_name: "10.0.0.60", display_name_source: "ip" })} editable={false} />);
-    expect(screen.getByText("10.0.0.60")).toHaveClass("italic");
+  it("does not repeat an address even without a source", () => {
+    render(<HostnameCell host={host({ display_name: "192.0.2.60" })} editable={false} />);
+    expect(screen.getByText("—")).toHaveClass("italic");
   });
 
-  it("shows the address in the editable cell of a host without a name", () => {
+  it("shows a dash in the editable cell of a host without a name", () => {
     render(
       <HostnameCell
-        host={host({ hostname: "dhcp-60.example.test", display_name: "10.0.0.60", display_name_source: "ip" })}
+        host={host({ hostname: "dhcp-60.example.test", display_name: "192.0.2.60" })}
         editable
       />,
     );
     const shown = screen.getByRole("button", { name: "Edit" });
-    expect(shown).toHaveTextContent("10.0.0.60");
+    expect(shown).toHaveTextContent("—");
     expect(shown).toHaveClass("italic");
   });
 

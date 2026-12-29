@@ -1,7 +1,5 @@
 // Pieces of the hosts list: loading rows and cells.
 
-import { AnswerSummary } from "./answer-summary";
-import { hostIdentity } from "./identity";
 import { Skeleton } from "../../components";
 import { Td } from "../../components/data-table";
 import { tableStyles } from "../../lib/table-styles";
@@ -42,9 +40,7 @@ export function SkeletonRows({
               <Skeleton className="h-3 w-36" />
             </Td>
           )}
-          <Td>
-            <Skeleton className="h-4 w-14" />
-          </Td>
+          {colVis.status && <Td><Skeleton className="h-4 w-14" /></Td>}
           {colVis.device_type && (
             <Td>
               <Skeleton className="h-4 w-20" />
@@ -107,10 +103,6 @@ export function SkeletonRows({
   );
 }
 
-export function OSCell({ host }: { host: HostResponse }) {
-  return <div className="min-w-44 max-w-64"><AnswerSummary answer={hostIdentity(host).os} /></div>;
-}
-
 /** The confidence cell: a percentage for inferred types, else who settled the type. */
 export function ConfidenceCell({ host }: { host: HostResponse }) {
   if (host.device_type_source === "manual" || host.device_type_source === "confirmed") {
@@ -142,15 +134,15 @@ export function HostTags({ host, onFilter }: { host: HostResponse; onFilter: (ta
   const tags = new Set([...(host.automatic_tags ?? []), ...(host.tags ?? [])]);
   return (
     <Td onClick={(event) => event.stopPropagation()}>
-      <div className="flex flex-wrap gap-1">
+      <div className="flex max-w-56 gap-1 overflow-x-auto">
         {!tags.size && <span className="text-text-muted">—</span>}
         {[...tags].map((tag) => (
           <button
             key={tag}
             type="button"
-            title={host.automatic_tags?.includes(tag) ? "Automatic · at least 100 ms/port and 10 s total" : undefined}
+            title={host.automatic_tags?.includes(tag) ? `${tag} · Automatic · at least 100 ms/port and 10 s total` : tag}
             onClick={() => onFilter(tag)}
-            className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent border border-accent/20 hover:bg-accent/25 transition-colors cursor-pointer"
+            className="shrink-0 max-w-52 truncate px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent border border-accent/20 hover:bg-accent/25 transition-colors cursor-pointer"
           >
             {tag}
           </button>

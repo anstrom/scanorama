@@ -372,7 +372,7 @@ describe("HostsPage URL state", () => {
       }),
     );
 
-  it("marks only paused hosts in the list and coverage view", async () => {
+  it("keeps warnings in coverage and out of the one-line list", async () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({
       data: { data: [
         { id: "a", ip_address: "192.0.2.1", ignore_scanning: true, pending_mac_conflicts: 2 },
@@ -385,7 +385,7 @@ describe("HostsPage URL state", () => {
       expect(screen.getByRole("row", { name: /192\.0\.2\.1/ })).toHaveTextContent("Scanning paused");
       expect(screen.getByRole("row", { name: /192\.0\.2\.2/ })).not.toHaveTextContent("Scanning paused");
     }
-    checkRows();
+    expect(within(screen.getByRole("table")).queryByText(/MAC conflicts|Scanning paused/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
     checkRows();
   });
@@ -549,11 +549,11 @@ describe("HostsPage URL state", () => {
 
   it("puts the sort in the URL and omits the default sort", async () => {
     render(<HostsPage />);
-    await userEvent.click(screen.getByRole("columnheader", { name: /IP Address/ }));
+    await userEvent.click(screen.getByRole("columnheader", { name: /Address/ }));
     expect(urlState.search).toEqual({ sort: "ip_address", order: "desc" });
-    await userEvent.click(screen.getByRole("columnheader", { name: /IP Address/ }));
+    await userEvent.click(screen.getByRole("columnheader", { name: /Address/ }));
     expect(urlState.search).toEqual({ sort: "ip_address", order: "asc" });
-    await userEvent.click(screen.getByRole("columnheader", { name: /Last Seen/ }));
+    await userEvent.click(screen.getByRole("columnheader", { name: /Last seen/ }));
     expect(urlState.search).toEqual({});
   });
 
@@ -584,6 +584,8 @@ describe("HostsPage URL state", () => {
       data: { data: [{ ...mockHosts[0], tags: ["サーバー"] }] },
     }));
     render(<HostsPage />);
+    await userEvent.click(screen.getByRole("button", { name: /toggle columns/i }));
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Tags" }));
     await userEvent.click(screen.getByRole("button", { name: "サーバー" }));
     expect(mockUseHosts).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1032,7 +1034,7 @@ describe("HostsPage URL state", () => {
   });
 
   describe("vacated IP hosts", () => {
-    it("shows IP vacated badge, disables row Scan, and hides bulk Scan when only vacated hosts are selected", async () => {
+    it("explains why the address is vacated, disables row Scan, and hides bulk Scan when only vacated hosts are selected", async () => {
       vi.mocked(useHosts).mockReturnValue({
         data: {
           data: [
@@ -1051,7 +1053,7 @@ describe("HostsPage URL state", () => {
       } as unknown as ReturnType<typeof useHosts>);
 
       render(<HostsPage />);
-      expect(screen.getByText("IP vacated")).toBeInTheDocument();
+      expect(screen.getByTitle(/IP vacated/)).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Scan 192.168.1.42" }),
       ).toBeDisabled();

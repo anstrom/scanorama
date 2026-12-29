@@ -7,7 +7,7 @@ import type { HostResponse } from "./types";
 
 /**
  * A host's name in the hosts table: its display name, as everywhere else, or
- * its address as a placeholder when it has none. Editing edits the hostname
+ * a dash when it has none. Editing edits the hostname
  * field, one of the names the display name is chosen from; the tooltip has it
  * when it is not the name shown.
  */
@@ -20,15 +20,15 @@ export function HostnameCell({
 }) {
   const { mutateAsync: updateHost } = useUpdateHost();
   const { toast } = useToast();
-  const name = hostDisplayName(host);
-  const shown = name ?? host.display_name ?? "—";
+  const name = host.display_name === host.ip_address ? undefined : hostDisplayName(host);
+  const shown = name ?? "—";
   const title = host.hostname && host.hostname !== shown ? `${shown}\nHostname: ${host.hostname}` : shown;
 
   if (!editable) {
     return (
       <span
         title={title}
-        className={cn("block max-w-64 truncate text-xs", name ? "text-text-secondary" : "text-text-muted italic")}
+        className={cn("block max-w-52 truncate text-xs", name ? "text-text-secondary" : "text-text-muted italic")}
       >
         {shown}
       </span>
@@ -36,7 +36,7 @@ export function HostnameCell({
   }
   return (
     <InlineEditText
-      className="max-w-64 [&>button:first-child]:truncate"
+      className="max-w-52 [&>button:first-child]:truncate"
       value={host.hostname ?? ""}
       displayValue={name ?? ""}
       editLabel="Hostname"
