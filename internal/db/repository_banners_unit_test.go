@@ -271,7 +271,7 @@ func TestBannerRepository_UpsertCertificate_OK(t *testing.T) {
 		WithArgs(
 			c.HostID, probedIP, nil, nil, nil,
 			c.ID, c.Port, c.SubjectCN, sqlmock.AnyArg(), c.Issuer, c.NotBefore, c.NotAfter,
-			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(),
+			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(), "{}", "",
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -296,7 +296,7 @@ func TestBannerRepository_UpsertCertificate_CleansText(t *testing.T) {
 			c.HostID, probedIP, nil, nil, nil, sqlmock.AnyArg(), c.Port, "ab",
 			pq.Array([]string{"www.example.com", "caf\uFFFD.example.com"}),
 			"Caf\uFFFD CA", nil, nil, "RSA", "", "TLS 1.2", "CIPHER", "TLS TLS 1.2 CN=ab",
-			sqlmock.AnyArg(),
+			sqlmock.AnyArg(), "{}", "",
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -320,7 +320,7 @@ func TestBannerRepository_UpsertCertificate_AssignsID(t *testing.T) {
 		WithArgs(
 			c.HostID, probedIP, nil, nil, nil,
 			sqlmock.AnyArg(), c.Port, c.SubjectCN, sqlmock.AnyArg(), c.Issuer, c.NotBefore, c.NotAfter,
-			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(),
+			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(), "{}", "",
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 

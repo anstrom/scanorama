@@ -3,6 +3,7 @@ package scanning
 
 import (
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
 	"fmt"
@@ -156,14 +157,19 @@ func parseSSLCert(s *nmap.Script) *NSECertData {
 		}
 	}
 	cert.KeyType = findElem(s.Elements, "sig_algo")
-	cert.Fingerprint = scriptFingerprint(s)
+	cert.Fingerprint = scriptFingerprint(s, cert)
 	return cert
 }
 
 // scriptFingerprint returns the SHA-256 of the certificate in an ssl-cert script.
 // Only recent versions of nmap report it, but all include the certificate.
-func scriptFingerprint(s *nmap.Script) string {
+func scriptFingerprint(s *nmap.Script, cert *NSECertData) string {
 	if block, _ := pem.Decode([]byte(findElem(s.Elements, "pem"))); block != nil {
+		if leaf, err := x509.ParseCertificate(block.Bytes); err == nil {
+			cert.IPSANs = leaf.IPAddresses
+			cert.AuthorityKeyID = hex.EncodeToString(leaf.AuthorityKeyId)
+			cert.SANs = leaf.DNSNames
+		}
 		sum := sha256.Sum256(block.Bytes)
 		return hex.EncodeToString(sum[:])
 	}

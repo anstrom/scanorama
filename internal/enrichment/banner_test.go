@@ -204,6 +204,8 @@ func TestPopulateCertFromParsed_AllFields(t *testing.T) {
 	// Construct zcrypto_x509.Certificate directly — no need for a real DER cert
 	// since populateCertFromParsed only reads exported fields.
 	parsed := &zcrypto_x509.Certificate{}
+	parsed.IPAddresses = []net.IP{net.ParseIP("192.0.2.1"), net.ParseIP("2001:db8::1")}
+	parsed.AuthorityKeyId = []byte{1, 2, 255}
 	parsed.Subject.CommonName = "leaf.example.com"
 	parsed.Issuer.CommonName = "root.example.com"
 	parsed.DNSNames = []string{"leaf.example.com", "alt.example.com"}
@@ -215,6 +217,8 @@ func TestPopulateCertFromParsed_AllFields(t *testing.T) {
 	populateCertFromParsed(cert, parsed)
 
 	require.NotNil(t, cert.SubjectCN)
+	assert.Equal(t, parsed.IPAddresses, cert.IPSANs)
+	assert.Equal(t, "0102ff", cert.AuthorityKeyID)
 	assert.Equal(t, "leaf.example.com", *cert.SubjectCN)
 	assert.Equal(t, []string{"leaf.example.com", "alt.example.com"}, cert.SANs)
 	require.NotNil(t, cert.Issuer)

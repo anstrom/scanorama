@@ -439,6 +439,8 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 		cert.SubjectCN = &cn
 	}
 	cert.SANs = leaf.DNSNames
+	cert.IPSANs = leaf.IPAddresses
+	cert.AuthorityKeyID = hex.EncodeToString(leaf.AuthorityKeyId)
 	cert.Fingerprint = certificateFingerprint(leaf.Raw)
 
 	if leaf.Issuer.CommonName != "" {
@@ -884,6 +886,8 @@ func populateCertFromParsed(cert *db.Certificate, parsed *zcrypto_x509.Certifica
 		cert.SubjectCN = &cn
 	}
 	cert.SANs = parsed.DNSNames
+	cert.IPSANs = parsed.IPAddresses
+	cert.AuthorityKeyID = hex.EncodeToString(parsed.AuthorityKeyId)
 	if parsed.Issuer.CommonName != "" {
 		issuer := parsed.Issuer.CommonName
 		cert.Issuer = &issuer

@@ -2,6 +2,7 @@ package scanning
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -384,12 +385,14 @@ type Host struct {
 
 // NSECertData holds SSL certificate fields extracted from the ssl-cert NSE script.
 type NSECertData struct {
-	SubjectCN string
-	SANs      []string
-	Issuer    string
-	NotBefore time.Time
-	NotAfter  time.Time
-	KeyType   string
+	IPSANs         []net.IP
+	AuthorityKeyID string
+	SubjectCN      string
+	SANs           []string
+	Issuer         string
+	NotBefore      time.Time
+	NotAfter       time.Time
+	KeyType        string
 	// Fingerprint is the SHA-256 of the certificate in hex, "" when unknown.
 	Fingerprint string
 }

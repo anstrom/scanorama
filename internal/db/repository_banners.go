@@ -253,11 +253,14 @@ const (
 var upsertCertificateSQL = withEvidence + `
 	INSERT INTO certificates
 		(id, host_id, port, subject_cn, sans, issuer, not_before, not_after, key_type, fingerprint,
-		 tls_version, cipher_suite, raw_banner, scanned_at, origin)
-	SELECT $6, held.id, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), $15, $16, $17, $18, held.origin FROM held
+		 tls_version, cipher_suite, raw_banner, scanned_at, origin, ip_sans, authority_key_id)
+	SELECT $6, held.id, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), $15, $16, $17, $18, held.origin,
+		NULLIF($19::inet[], '{}'), NULLIF($20, '') FROM held
 	ON CONFLICT (host_id, port) DO UPDATE SET
 		` + certField("subject_cn") + `,
 		sans = ` + newCertSANs + `,
+		` + certField("ip_sans") + `,
+		` + certField("authority_key_id") + `,
 		` + certField("issuer") + `,
 		` + certField("not_before") + `,
 		` + certField("not_after") + `,
@@ -283,10 +286,14 @@ func (r *BannerRepository) UpsertCertificate(ctx context.Context, ip string, c *
 		c.ID = uuid.New()
 	}
 	c.ScannedAt = time.Now().UTC()
+	addresses := make([]string, 0, len(c.IPSANs))
+	for _, ip := range c.IPSANs {
+		addresses = append(addresses, ip.String())
+	}
 	result, err := r.db.ExecContext(ctx, upsertCertificateSQL, evidenceArgs(c.HostID, ip, c.Read, c.ScannedAt,
 		c.ID, c.Port, bannerText(c.SubjectCN), pq.Array(bannerTexts(c.SANs)), bannerText(c.Issuer),
 		c.NotBefore, c.NotAfter, bannerText(c.KeyType), c.Fingerprint, bannerText(c.TLSVersion),
-		bannerText(c.CipherSuite), bannerText(c.RawBanner), c.ScannedAt)...)
+		bannerText(c.CipherSuite), bannerText(c.RawBanner), c.ScannedAt, pq.Array(addresses), c.AuthorityKeyID)...)
 	return evidenceWritten(ctx, r.db, result, err, "upsert certificate", c.HostID, ip, c.Read)
 }
 

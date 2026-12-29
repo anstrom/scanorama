@@ -131,7 +131,9 @@ func nseToDBCert(hostID uuid.UUID, port int, c *NSECertData) *db.Certificate {
 		Port:   port,
 		SANs:   c.SANs,
 
-		Fingerprint: c.Fingerprint,
+		Fingerprint:    c.Fingerprint,
+		IPSANs:         c.IPSANs,
+		AuthorityKeyID: c.AuthorityKeyID,
 	}
 	if c.SubjectCN != "" {
 		cert.SubjectCN = &c.SubjectCN
