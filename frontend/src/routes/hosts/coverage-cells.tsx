@@ -7,6 +7,8 @@ import type { components } from "../../api/types";
 import { formatRelativeTime } from "../../lib/utils";
 import { PORT_SCAN_PRESET_DAYS } from "./coverage-filter";
 import { LOW_CONFIDENCE } from "./list-filters";
+import { hostIdentity } from "./identity";
+import { AnswerSummary } from "./answer-summary";
 import type { HostResponse } from "./types";
 
 export type CoverageDetail = components["schemas"]["handlers.HostCoverageDetail"];
@@ -62,12 +64,17 @@ export function MACCell({ host }: { host: HostResponse }) {
 }
 
 export function OSCoverageCell({ host }: { host: HostResponse }) {
-  if (!host.os_family || host.os_family === "Unknown") return <Missing />;
-  // A set or confirmed OS is not a guess, whatever the scan's confidence was.
-  if (!host.os_source && host.os_confidence != null && host.os_confidence <= LOW_CONFIDENCE) {
-    return <Doubtful title={`${host.os_confidence}% confidence`}>{host.os_family}</Doubtful>;
-  }
-  return <span title={host.os_name}>{host.os_family}</span>;
+  // Coverage and the missing filter count the stored family, even when
+  // the resolver has only a product (or no longer accepts a detection).
+  const os = hostIdentity(host).os;
+  return (
+    <div className="min-w-28 max-w-52">
+      {!host.os_family || host.os_family === "Unknown" ? <Missing /> : host.os_family}
+      {(os.label || os.suggestions.length || os.rejected.length || os.state === "disputed" ||
+        os.suggestion_state === "conflicting" || os.evidence?.state === "stale") ?
+        <AnswerSummary answer={os} /> : null}
+    </div>
+  );
 }
 
 export function DeviceCell({ host, label }: { host: HostResponse; label: ReactNode }) {

@@ -6,7 +6,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { createUrlState } from "../test/url-state";
 import { HostsPage } from "./hosts";
 import { markSessionKnown, resetAuthForTests } from "../lib/auth";
-import { useHostProducts } from "../api/hooks/use-products";
+import { identityCase } from "../test/identity";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
 
 vi.mock("../api/hooks/use-identities", () => ({
@@ -520,133 +520,40 @@ describe("HostsPage", () => {
 
   // ── Device column ───────────────────────────────────────────
 
-  it("separates virtual hardware and media device identity from names and adapter vendors", () => {
-    const adapter = "Proxmox Server Solutions GmbH";
-    const media = {
-      device_type: "tv_media", display_name: "Living Room", display_name_source: "ptr",
-      hostname: "Living Room", vendor: "Apple", products: [],
-    };
+  it("keeps accepted hardware, OS and software in their own columns", () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
-      { ...mockHosts[0], os_family: "Linux", vendor: adapter, hardware: "virtual", products: [] },
-      { ...mockHosts[1], vendor: adapter, hardware: "unknown", products: [] },
-      { ...mockHosts[2], ...media },
-      { ...mockHosts[2], ...media, id: "identified", products: [
-        { product_id: "apple-tv", kind: "device", manufacturer: "Apple", name: "Apple TV", model: "4K" },
-      ] },
-      { ...mockHosts[0], id: "other-vm", os_family: "Windows", hardware: "virtual", products: [] },
+      { ...mockHosts[0], identity: identityCase("one-entry-per-kind-and-subject") },
+      { ...mockHosts[1], identity: identityCase("operator-choice-over-fresh-hint"), hardware: "virtual" },
+      { ...mockHosts[2], is_vip: true, ip_vacated: true, vendor: "Apple", mdns_model: "Old model",
+        products: [{ kind: "device", name: "Stale product" }] },
     ] } }));
     render(<HostsPage />);
     const rows = screen.getAllByRole("row").slice(1);
     const cell = (index: number, column: string) => within(rows[index]).getAllByRole("cell")[columnIndex(column)];
-    expect(cell(0, "Device")).toHaveTextContent(/^Linux virtual machine$/);
-    expect(cell(0, "Software")).toHaveTextContent(/^—$/);
-    expect(cell(0, "Vendor")).toHaveTextContent(adapter);
-    expect(cell(1, "Device")).toHaveTextContent(/^—$/);
-    expect(cell(2, "Device")).toHaveTextContent(/^—$/);
-    expect(cell(2, "Name")).toHaveTextContent("Living Room");
-    expect(cell(3, "Device")).toHaveTextContent(/^Apple TV 4K$/);
-    expect(cell(4, "Device")).toHaveTextContent(/^Virtual machine$/);
+    expect(cell(0, "Device")).toHaveTextContent("DiskStation");
+    expect(cell(0, "OS")).toHaveTextContent("DSM · 7.2");
+    expect(cell(0, "Software")).toHaveTextContent(/Plex Media Server.*32400/);
+    expect(cell(0, "Device")).not.toHaveTextContent(/Plex|DSM/);
+    expect(cell(1, "Device")).toHaveTextContent(/iPhone 6.*Accepted.*Support ended.*Suggestion · iPhone 15/);
+    expect(cell(2, "Device")).toHaveTextContent(/^Unidentified$/);
+    expect(cell(2, "Vendor")).toHaveTextContent("Apple");
   });
 
-  it("keeps uncatalogued evidence separate from the software vendor", () => {
-    mockUseHosts.mockReturnValue(makeUseHostsResult({
-      data: { data: [{
-        ...mockHosts[0], mdns_model: "Receiver42,1",
-        products: [{ product_id: "ssh", name: "OpenSSH", manufacturer: "OpenBSD", kind: "software" }],
-      }] },
-    }));
+  it("expands separate virtual hosts without opening details", async () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
+      { ...mockHosts[0], identity: identityCase("different-virtual-hosts-are-independent") },
+    ] } }));
     render(<HostsPage />);
-    const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells[columnIndex("Device")]).toHaveTextContent("Receiver42,1");
-    expect(cells[columnIndex("Device")]).toHaveTextContent("Last reported mDNS model");
-    expect(cells[columnIndex("Software")]).toHaveTextContent(/^OpenSSH$/);
-  });
-
-  it("shows confirmed models and reveals inventory products without requesting host products", async () => {
-    mockUseHosts.mockReturnValue(makeUseHostsResult({
-      data: {
-        data: [
-          {
-            ...mockHosts[0],
-            products: [
-              { product_id: "nginx", name: "nginx", kind: "software" },
-              { product_id: "ssh", name: "OpenSSH", manufacturer: "OpenBSD", kind: "software" },
-              {
-                product_id: "devialet",
-                name: "Devialet",
-                manufacturer: "Devialet",
-                model: "Phantom I 108 dB",
-                kind: "device",
-              },
-              { product_id: "linux", name: "Linux", kind: "os" },
-            ],
-          },
-          {
-            ...mockHosts[1],
-            products: [{ product_id: "switch", name: "Network Switch", kind: "hardware" }],
-          },
-          { ...mockHosts[2], vendor: undefined, hostname_source: undefined, products: [
-            { product_id: "ssh", name: "OpenSSH", manufacturer: "OpenBSD", kind: "software" },
-          ] },
-        ],
-      },
-    }));
-    const user = userEvent.setup();
-    render(<HostsPage />);
-
-    const productsIndex = columnIndex("Device");
-    const [, first, second, third] = screen.getAllByRole("row");
-    const productsCell = within(within(first).getAllByRole("cell")[productsIndex]);
-    expect(productsCell.getByText("Devialet Phantom I 108 dB")).toBeInTheDocument();
-    expect(productsCell.queryByText(/Detected from/)).not.toBeInTheDocument();
-    expect(within(second).getAllByRole("cell")[productsIndex]).toHaveTextContent("Network Switch");
-    expect(within(third).getAllByRole("cell")[productsIndex]).toHaveTextContent("—");
-    expect(productsCell.queryByText("nginx")).not.toBeInTheDocument();
-
-    const software = within(within(first).getAllByRole("cell")[columnIndex("Software")]);
-    expect(software.getByText("nginx")).toBeVisible();
-    expect(within(third).getAllByRole("cell")[columnIndex("Software")]).toHaveTextContent(/^OpenSSH$/);
-    expect(within(first).getAllByRole("cell")[columnIndex("OS")]).toHaveTextContent("Linux");
-    const disclosure = software.getByRole("button", { name: "+1 more product", expanded: false });
-    disclosure.focus();
-    await user.keyboard("{Enter}");
-    expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(software.getByRole("listitem")).toHaveTextContent(/^OpenSSH$/);
-    await user.click(disclosure);
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    expect(software.queryByRole("list")).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
-    expect(useHostProducts).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["lab.device", "lab.device", "devialet", "Devialet", "Phantom 108 dB"],
-    ["mdns", "mDNS", "devialet", "Devialet", "Phantom 108 dB"],
-    ["ptr", "PTR", "devialet", "Devialet", "Phantom 108 dB"],
-    ["cert", "TLS certificate", "ubiquiti", "Ubiquiti", "USW-Flex"],
-    ["ptr", "PTR", "hp-printers", "HP", undefined],
-    ["ptr", "PTR", "roborock", "Roborock Robot Vacuum", undefined],
-  ] as const)("shows the %s detection source in the Device column", (source, label, id, name, model) => {
-    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{
-      ...mockHosts[0],
-      name_candidates: [{ source: "mdns", name: "Living-Room", usable: true }],
-      products: [{
-        product_id: id,
-        name,
-        manufacturer: name,
-        model,
-        detection_source: source,
-        kind: "device",
-      }],
-    }] } }));
-    render(<HostsPage />);
-
-    const [, row] = screen.getAllByRole("row");
-    const productsCell = within(within(row).getAllByRole("cell")[columnIndex("Device")]);
-    expect(productsCell.getByText(model ? `${name} ${model}` : name)).toBeVisible();
-    expect(productsCell.getByText(`Detected from ${label}`)).toBeVisible();
-    expect(productsCell.queryByText("Living-Room")).toBeNull();
-    expect(useHostProducts).not.toHaveBeenCalled();
+    const software = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[columnIndex("Software")];
+    expect(software).toHaveTextContent("app.example.test");
+    expect(software).not.toHaveTextContent("www.example.test");
+    const disclosure = within(software).getByRole("button", { name: "+1 more product" });
+    await userEvent.click(disclosure);
+    expect(software).toHaveTextContent(/Rejected.*www.example.test/);
+    expect(disclosure).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(disclosure);
+    expect(software).not.toHaveTextContent("www.example.test");
   });
 
   it("lets the column menu hide and restore products", async () => {
@@ -654,7 +561,7 @@ describe("HostsPage", () => {
       data: {
         data: [{
           ...mockHosts[0],
-          products: [{ product_id: "devialet", name: "Devialet", manufacturer: "Devialet", kind: "device" }],
+          identity: identityCase("one-entry-per-kind-and-subject"),
         }],
       },
     }));
@@ -662,16 +569,16 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const toggle = screen.getByRole("button", { name: /toggle columns/i });
     expect(screen.getByRole("columnheader", { name: "Device" })).toBeInTheDocument();
-    expect(screen.getByText("Devialet")).toBeInTheDocument();
+    expect(screen.getByText("DiskStation")).toBeInTheDocument();
 
     await user.click(toggle);
     const products = screen.getByRole("menuitemcheckbox", { name: "Device", checked: true });
     await user.click(products);
     expect(screen.queryByRole("columnheader", { name: "Device" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Devialet")).not.toBeInTheDocument();
+    expect(screen.queryByText("DiskStation")).not.toBeInTheDocument();
     await user.click(products);
     expect(screen.getByRole("columnheader", { name: "Device" })).toBeInTheDocument();
-    expect(screen.getByText("Devialet")).toBeInTheDocument();
+    expect(screen.getByText("DiskStation")).toBeInTheDocument();
   });
 
   // ── Open port count ───────────────────────────────────────────
@@ -704,54 +611,6 @@ describe("HostsPage", () => {
     // host-3 has no open_ports
     const cells = within(rows[3]).getAllByRole("cell");
     expect(cells[columnIndex("Open Ports")]).toHaveTextContent("—");
-  });
-
-  // ── OS column ─────────────────────────────────────────────────
-  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, Confidence=5,
-  //               OS=6, MAC=7, Vendor=8, Open Ports=9, Last Seen=10, Scans=11, action=12
-
-  it("renders os_family when present", () => {
-    render(<HostsPage />);
-    const rows = screen.getAllByRole("row");
-    // host-1 has os_family "Linux"
-    expect(within(rows[1]).getByText("Linux")).toBeInTheDocument();
-  });
-
-  it("shows em-dash for missing os_family", () => {
-    render(<HostsPage />);
-    const rows = screen.getAllByRole("row");
-    const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[columnIndex("OS")]).toHaveTextContent("—");
-  });
-
-  it("marks a manual OS in the OS column", () => {
-    mockUseHosts.mockReturnValue(
-      makeUseHostsResult({
-        data: {
-          data: [{ ...mockHosts[0], os_family: "iOS", os_source: "manual" }],
-          pagination: { page: 1, page_size: 50, total_items: 1, total_pages: 1 },
-        },
-      }),
-    );
-    render(<HostsPage />);
-    const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells[columnIndex("OS")]).toHaveTextContent("iOS");
-    expect(within(cells[columnIndex("OS")]).getByLabelText("set manually")).toBeInTheDocument();
-  });
-
-  it("marks a confirmed OS as confirmed, not manual, in the OS column", () => {
-    mockUseHosts.mockReturnValue(
-      makeUseHostsResult({
-        data: {
-          data: [{ ...mockHosts[0], os_family: "Linux", os_source: "confirmed" }],
-          pagination: { page: 1, page_size: 50, total_items: 1, total_pages: 1 },
-        },
-      }),
-    );
-    render(<HostsPage />);
-    const cell = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[columnIndex("OS")];
-    expect(within(cell).getByRole("img", { name: "confirmed" })).toBeInTheDocument();
-    expect(within(cell).queryByLabelText("set manually")).not.toBeInTheDocument();
   });
 
   // ── Device type column ────────────────────────────────────────
@@ -1378,7 +1237,7 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     // The select lists the URL's os value, however long, and below sm the
     // widest control sets the width of the whole bar. jsdom has no layout.
-    expect(screen.getByRole("combobox", { name: "Filter by OS" })).toHaveClass(
+    expect(screen.getByRole("combobox", { name: "Filter by OS family" })).toHaveClass(
       "max-w-full",
       "sm:max-w-48",
     );

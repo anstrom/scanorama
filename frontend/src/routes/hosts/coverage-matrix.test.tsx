@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useHostCoverage, useHostCoverageDetails } from "../../api/hooks/use-host-coverage";
 import type { FilterGroup } from "../../lib/filter-expr";
+import { identityCase } from "../../test/identity";
 import { CoverageMatrix } from "./coverage-matrix";
 import type { HostResponse } from "./types";
 
@@ -120,11 +121,16 @@ describe("CoverageMatrix", () => {
       "Missing", "Missing", "Missing", "Missing", "Never", "Not scanned", "None seen", "—",
     ]);
     const doubtful = cells("192.0.2.3");
-    expect(doubtful[2]).toBe("Linux guess");
+    expect(doubtful[2]).toBe("Linux");
     expect(doubtful[3]).toBe("NAS guess");
     expect(doubtful[4]).toMatch(/ stale$/);
     expect(doubtful[5]).toBe("1 of 3 guess");
     expect(doubtful[6]).toBe("1 certificate");
+  });
+
+  it("keeps a known product beside a missing OS family", () => {
+    renderMatrix({ hosts: [{ ...bare, identity: identityCase("known-os-without-family") }] });
+    expect(cells("192.0.2.2")[2]).toMatch(/Missing.*DSM/);
   });
 
   it("marks open ports without any name as missing", () => {
@@ -135,7 +141,7 @@ describe("CoverageMatrix", () => {
 
   it("shows coverage in the headers and filters to the hosts missing a value", async () => {
     const props = renderMatrix();
-    expect(screen.getByRole("button", { name: /^OS: known for 49 of 58/ })).toHaveTextContent("49/58");
+    expect(screen.getByRole("button", { name: /^OS family: known for 49 of 58/ })).toHaveTextContent("49/58");
     expect(screen.getByRole("button", { name: /^Services: known for 30 of 40/ })).toHaveTextContent("30/40");
     expect(screen.getByRole("button", { name: /^MAC address: known for 58 of 58/ })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: /^Ports scanned: known for 54 of 58/ }));

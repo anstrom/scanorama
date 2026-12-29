@@ -84,9 +84,9 @@ export function FilterControls({
         onChange={(e) => onChange({ os: e.target.value || undefined })}
         // As wide as its longest option, and the URL's os value is one of them.
         className={cn(controlStyles.field, "max-w-full sm:max-w-48")}
-        aria-label="Filter by OS"
+        aria-label="Filter by OS family"
       >
-        <option value="">All OS</option>
+        <option value="">All OS families</option>
         {osFamilies.map((family) => (
           <option key={family} value={family}>
             {family}

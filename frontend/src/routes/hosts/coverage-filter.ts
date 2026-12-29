@@ -10,7 +10,7 @@ const missing = (value: string): FilterCondition => ({ field: "missing", cmp: "i
 
 export const MISSING_DATA = [
   { key: "name", label: "Name", condition: missing("name") },
-  { key: "os", label: "OS", condition: missing("os") },
+  { key: "os", label: "OS family", condition: missing("os") },
   { key: "device_type", label: "Device type", condition: missing("device_type") },
   { key: "mac", label: "MAC address", condition: missing("mac") },
 ] as const satisfies readonly {
