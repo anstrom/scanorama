@@ -1,8 +1,10 @@
 package ubiquiti
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"testing"
@@ -48,7 +50,7 @@ func TestBridge(t *testing.T) {
 	assert.Equal(t, []byte{1, 0, 0, 0}, request)
 	values, err := plugin.Decode(t.Context(), target, packet)
 	require.NoError(t, err)
-	require.Len(t, values, len(plugin.Capabilities))
+	require.Len(t, values, 8)
 	facts := make([]capability.StoredFact, 0, len(values))
 	for _, v := range values {
 		assert.Contains(t, plugin.Capabilities, v.Capability)
@@ -79,6 +81,66 @@ func TestBridge(t *testing.T) {
 		_, ok = decodeV1(packet[:i], ip)
 		require.False(t, ok)
 	}
+}
+
+func TestConsoleModel(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	target := probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.1:10001"), MAC: "02:00:00:00:00:01"}
+	// A second interface, remote access name, IDs, port metadata and a
+	// second version have no place in the stored facts or diagnostics.
+	packet := reply(address, "\x02\x02\x00\x00\x00\x00\x02\xcb\x00\x71\x05",
+		"\x15UDR7", "\x0cUDR7", "\x16test-version", "\x17\x01", "\x2f203.0.113.5",
+		"\x30remote.example.test", "\x20device-example", "\x2binstallation-example", "\x33private-example",
+		"\x32{\"name\":\"test-port\"}")
+	plugin := Plugin()
+	values, err := plugin.Decode(t.Context(), target, packet)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []probe.Value{
+		{Capability: source + ".mac", Text: target.MAC},
+		{Capability: source + ".platform", Text: "UDR7"},
+		{Capability: source + ".model_code", Text: "UDR7"},
+	}, values)
+	for i := range packet {
+		values, err = plugin.Decode(t.Context(), target, packet[:i])
+		require.NoError(t, err)
+		require.Empty(t, values)
+	}
+	for _, fields := range [][]string{
+		{address, "\x0cUDR7", "\x15UDMPRO"}, {address, "\x15UDR7", "\x15UDR7"},
+		{address, "\x0cUDR7", "\x15"}, {address, "\x0cUDR7", "\x15\xff"},
+		{address, "\x15UDR7\n"}, {address, "\x15" + strings.Repeat("X", 65)},
+		{address, "\x15203.0.113.5"}, {address, "\x15remote.example.test"},
+	} {
+		values, err = plugin.Decode(t.Context(), target, reply(fields...))
+		require.NoError(t, err)
+		assert.Empty(t, values, fields)
+	}
+	assert.Empty(t, logs.String(), "decoding a reply must not log packet data, even on failure")
+}
+
+func TestModelWithoutPlatform(t *testing.T) {
+	target := probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.1:10001")}
+	for _, code := range []string{"UDR7", "LAB-X9", strings.Repeat("X", 64)} {
+		values, err := Plugin().Decode(t.Context(), target, reply(address, "\x15"+code))
+		require.NoError(t, err)
+		require.Contains(t, values, probe.Value{Capability: source + ".model_code", Text: code})
+		require.Contains(t, values, probe.Value{Capability: source + ".platform", Text: code})
+	}
+}
+
+func TestFieldLimit(t *testing.T) {
+	ip := netip.MustParseAddr("192.0.2.1")
+	fields := []string{address, "\x15UDR7"}
+	for len(fields) < maxFields {
+		fields = append(fields, "\x32{}")
+	}
+	_, ok := decodeV1(reply(fields...), ip)
+	require.True(t, ok)
+	_, ok = decodeV1(reply(append(fields, "\x32{}")...), ip)
+	require.False(t, ok)
 }
 
 func TestRejectMalformedDiscovery(t *testing.T) {

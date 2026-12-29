@@ -58,6 +58,7 @@ var sources = map[string]source{
 			"name":               {ParserRef: discoveryV1},
 			"mac":                {ParserRef: discoveryV1},
 			"platform":           {ParserRef: discoveryV1},
+			"model_code":         {ParserRef: discoveryV1},
 			"chipset":            {ParserRef: discoveryV1},
 			"board":              {ParserRef: discoveryV1},
 			"description":        {ParserRef: discoveryV1},
