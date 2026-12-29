@@ -32,25 +32,6 @@ import (
 	identityfixture "github.com/anstrom/scanorama/test/fixtures/identity"
 )
 
-// Only examples that need a merge to transfer decisions await #2192.
-const needsMerge = "a merge keeps the decisions of the removed host with #2160"
-
-var skippedExamples = map[string][]string{
-	needsMerge: {
-		"merge-disputes-choices-forward", "merge-disputes-choices-reverse", "merge-equal-choices-agree",
-		"undo-one-disputed-choice", "merge-choice-with-rejection", "two-merges-keep-three-choices",
-		"address-reuse-then-merge-disputes-versions", "merge-disputes-editions", "merge-disputes-builds",
-		"merge-joins-partial-details", "merge-unknown-with-none", "merge-unknown-with-choice",
-		"merge-none-with-choice", "merge-disputes-os-pins-forward", "merge-disputes-os-pins-reverse",
-		"merge-equal-os-pins-agree", "merge-normalized-os-pins-agree", "undo-one-disputed-os-pin",
-		"merge-disputes-os-names", "merge-disputes-os-families", "merge-disputes-os-family-with-name",
-		"merge-os-pins-with-one-version", "merge-os-pin-with-rejection",
-		"reset-withdraws-pins-of-its-host-only", "reset-of-disputed-pins", "same-time-decisions-sort-by-id",
-		"merge-revives-no-foreign-report-reverse", "same-time-transfer-and-merge",
-		"undo-merged-os-pin", "dispute-needs-every-decision", "pin-os-after-merge", "reset-os-after-merge",
-	},
-}
-
 // uncheckedRoles are the examples about the role of a host. The replay gives every host
 // a manual one, so that the hints for printers apply, and compares none: roles are the
 // work of the classifier.
@@ -351,21 +332,6 @@ func (r *identityReplay) read(e *identityfixture.Event) db.EvidenceRead {
 	return read
 }
 
-// missingWriter tells why events can't be stored, or "".
-func missingWriter(events []identityfixture.Event) string {
-	decided := make(map[string]bool)
-	for i := range events {
-		e := &events[i]
-		switch {
-		case e.Type == "decide", e.Type == "pin_os":
-			decided[e.Host] = true
-		case e.Type == "merge" && decided[e.SourceHost]:
-			return needsMerge
-		}
-	}
-	return ""
-}
-
 func (r *identityReplay) apply(e *identityfixture.Event) {
 	r.t.Helper()
 	id := r.hosts[e.Host]
@@ -566,10 +532,17 @@ func (r *identityReplay) at(now time.Time, name string) {
 	// before the handler resolves that response, whichever route stored it.
 	r.identity.beforeRead = func(host uuid.UUID) {
 		known := slices.Collect(maps.Values(r.ids))
+		// At equal times the server orders by ID. Give independent decisions
+		// the order of their example names. Live rows follow by cascade, but
+		// a decision that supersedes another already has a fixed reference.
+		var ordered uuid.UUID
+		require.Equal(r.t, len(name), copy(ordered[:], name))
 		var id string
-		err := r.database.QueryRowContext(r.t.Context(), `UPDATE identity_decisions SET decided_at = $2
+		err := r.database.QueryRowContext(r.t.Context(), `UPDATE identity_decisions d SET decided_at = $2,
+			id = CASE WHEN EXISTS (SELECT FROM identity_decision_supersedes WHERE decision_id = d.id)
+			          THEN d.id ELSE $4 END
 			WHERE host_id = $1 AND NOT id::text = ANY($3) RETURNING id`, host, now,
-			pq.Array(append([]string{}, known...))).Scan(&id)
+			pq.Array(append([]string{}, known...)), ordered).Scan(&id)
 		require.NoError(r.t, err)
 		r.ids[name] = id
 		r.names = append(r.names, id, name)
@@ -604,49 +577,13 @@ func (r *identityReplay) checkIdentity(want *identityfixture.Identity, got json.
 	assert.JSONEq(r.t, r.expected(want), r.named(got), msg...)
 }
 
-// replayExample runs an example if it can be replayed. If not, skippedExamples has to
-// name it, and only then. It is not a skipped test: CI allows none, since they hide that
-// a service is missing.
-func replayExample(t *testing.T, name, reason string, replay func(t *testing.T)) {
-	t.Helper()
-	listed := ""
-	for why, names := range skippedExamples {
-		if slices.Contains(names, name) {
-			listed = why
-		}
-	}
-	assert.Equal(t, reason, listed, "skippedExamples has to say why %q can't be replayed", name)
-	if reason == "" {
-		t.Run(name, replay)
-	}
-}
-
-func TestSkippedExamplesExist(t *testing.T) {
-	set, err := identityfixture.Load()
-	require.NoError(t, err)
-	names := make(map[string]bool)
-	for i := range set.Cases {
-		names[set.Cases[i].Name] = true
-	}
-	for i := range set.Requests {
-		names[set.Requests[i].Name] = true
-	}
-	for _, skipped := range skippedExamples {
-		for _, name := range skipped {
-			assert.True(t, names[name], name)
-			delete(names, name) // no name is listed twice
-		}
-	}
-}
-
 func TestStoredExamples(t *testing.T) {
 	set, err := identityfixture.Load()
 	require.NoError(t, err)
 	r := newIdentityReplay(t)
 	for i := range set.Cases {
 		example := &set.Cases[i]
-		reason := missingWriter(example.Events)
-		replayExample(t, example.Name, reason, func(t *testing.T) {
+		t.Run(example.Name, func(t *testing.T) {
 			x := r.on(t, example.Hosts, example.Events)
 			next := 0
 			for j := range example.Checks {
@@ -670,8 +607,8 @@ func TestStoredExamples(t *testing.T) {
 	}
 }
 
-// states is the short form of a history. The server gives random IDs, so decisions of
-// one time are ordered by their names here, as their IDs are in the example.
+// states is the short form of a history. Decisions with supersedes can still have
+// random IDs, so break ties by their names as in the example.
 func (r *identityReplay) states(history []identityfixture.HistoryEntry) []identityfixture.DecisionState {
 	r.t.Helper()
 	assert.True(r.t, slices.IsSortedFunc(history, func(a, b identityfixture.HistoryEntry) int {
@@ -696,8 +633,7 @@ func TestStoredRequestExamples(t *testing.T) {
 	r := newIdentityReplay(t)
 	for i := range set.Requests {
 		request := &set.Requests[i]
-		reason := missingWriter(request.Events)
-		replayExample(t, request.Name, reason, func(t *testing.T) {
+		t.Run(request.Name, func(t *testing.T) {
 			x := r.on(t, request.Hosts, request.Events)
 			for j := range request.Events {
 				x.apply(&request.Events[j])
