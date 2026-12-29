@@ -87,6 +87,23 @@ func (r *Result) resolve(in Input) string {
 	return ""
 }
 
+// Mapping describes coverage without assessing an installation or a release.
+// A cycle can be absent when it depends on a version, as for GitLab.
+type Mapping struct {
+	Mapped          bool   `json:"mapped" validate:"required"`
+	ProviderProduct string `json:"provider_product,omitempty"`
+	Milestone       string `json:"milestone,omitempty"`
+	Cycle           string `json:"cycle,omitempty"`
+}
+
+// ProductMapping returns the reviewed mapping for a catalog ID.
+func ProductMapping(id string) Mapping {
+	var r Result
+	r.resolve(Input{Product: id})
+	return Mapping{Mapped: r.ProviderProduct != "", ProviderProduct: r.ProviderProduct,
+		Milestone: r.Milestone, Cycle: r.Cycle}
+}
+
 // Evaluate applies a snapshot returned by Bundled, Fetch or Decode. A stale
 // schedule retains its deadline for display but cannot authorize a finding.
 func Evaluate(s Snapshot, in Input, now time.Time, maxAge time.Duration) Result {

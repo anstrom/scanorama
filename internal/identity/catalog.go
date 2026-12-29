@@ -95,6 +95,37 @@ func (c *Catalog) Products() []productcatalog.Product {
 	return products
 }
 
+// ProductRule describes how a structured observation identifies one product.
+// Only the release bindings of that product are included.
+type ProductRule struct {
+	Scope       string `json:"scope"`
+	Signal      string `json:"signal"`
+	Field       string `json:"field"`
+	Exact       string `json:"exact"`
+	Component   string `json:"component,omitempty"`
+	VersionFrom string `json:"version_from,omitempty"`
+	EditionFrom string `json:"edition_from,omitempty"`
+	BuildFrom   string `json:"build_from,omitempty"`
+}
+
+// ProductRules lists the public structured matches for a catalog product.
+func (c *Catalog) ProductRules(id string) []ProductRule {
+	rules := make([]ProductRule, 0)
+	for i := range c.rules {
+		r := &c.rules[i]
+		for _, out := range r.Outputs {
+			if out.Product == id {
+				rules = append(rules, ProductRule{
+					Scope: r.Scope, Signal: r.Signal, Field: r.Match.Field, Exact: r.Match.Exact,
+					Component: out.Component, VersionFrom: out.VersionFrom,
+					EditionFrom: out.EditionFrom, BuildFrom: out.BuildFrom,
+				})
+			}
+		}
+	}
+	return rules
+}
+
 func detachProduct(p *productcatalog.Product) {
 	p.Aliases = slices.Clone(p.Aliases)
 	p.Relations.ShipsWith = slices.Clone(p.Relations.ShipsWith)
