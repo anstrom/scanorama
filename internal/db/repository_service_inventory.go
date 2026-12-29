@@ -179,6 +179,32 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 	return &ServiceInventoryRepository{db: db}
 }
 
+// bannerProductSQL splits b.version for both the service inventory and host
+// identity. Only the inventory falls back to the service for a bare number.
+const bannerProductSQL = `
+		LEFT JOIN LATERAL (
+			SELECT REGEXP_REPLACE(BTRIM(b.version), '^[0-9]{3}[- ]+\(?', '') AS text,
+				COALESCE(BTRIM(b.version) ~ '^[0-9]{3}[- ]', false) AS coded
+		) bv ON true
+		LEFT JOIN LATERAL (
+			SELECT REGEXP_MATCH(
+				bv.text,
+				'^((?:[^/_ ]|[/_ ](?!v?[0-9]))+)[/_ ]v?([0-9][^ ,;()]*)'
+			) AS parts
+		) v ON true
+		LEFT JOIN LATERAL (
+			SELECT CASE
+				WHEN v.parts IS NOT NULL THEN v.parts[1]
+				WHEN bv.text ~ '^[0-9]' OR bv.coded THEN ''
+				ELSE COALESCE(bv.text, '')
+			END AS product,
+			CASE
+				WHEN v.parts IS NOT NULL THEN v.parts[2]
+				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded THEN SUBSTRING(bv.text FROM '^[^ ,;()]+')
+				ELSE ''
+			END AS version
+		) named ON true`
+
 // serviceObsCTE yields one row per currently open port, by the latest state that
 // hostPortsSQL has, like the host inventory. A port that closed later is not counted.
 //
@@ -239,18 +265,14 @@ const serviceObsCTE = `
 			CASE
 				WHEN BTRIM(COALESCE(said.service_product, '')) <> '' THEN BTRIM(said.service_product)
 				WHEN BTRIM(COALESCE(said.service_version, '')) <> '' THEN ''
-				WHEN v.parts IS NOT NULL THEN v.parts[1]
-				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded AND NOT COALESCE(b.service_guessed, false)
+				WHEN named.product = '' AND named.version <> '' AND NOT COALESCE(b.service_guessed, false)
 					THEN BTRIM(COALESCE(b.service, ''))
-				WHEN bv.text ~ '^[0-9]' OR bv.coded THEN ''
-				ELSE COALESCE(bv.text, '')
+				ELSE named.product
 			END AS product,
 			CASE
 				WHEN BTRIM(COALESCE(said.service_product, '')) <> ''
 					OR BTRIM(COALESCE(said.service_version, '')) <> '' THEN BTRIM(COALESCE(said.service_version, ''))
-				WHEN v.parts IS NOT NULL THEN v.parts[2]
-				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded THEN SUBSTRING(bv.text FROM '^[^ ,;()]+')
-				ELSE ''
+				ELSE named.version
 			END AS version,
 			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(said.banner, ''), '') AS banner,
 			COALESCE(pd.category, '') AS category,
@@ -267,16 +289,7 @@ const serviceObsCTE = `
 			SELECT r.service_name, r.service_product, r.service_version, r.banner WHERE r.identifies
 		) said ON true
 		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
-		LEFT JOIN LATERAL (
-			SELECT REGEXP_REPLACE(BTRIM(b.version), '^[0-9]{3}[- ]+\(?', '') AS text,
-				COALESCE(BTRIM(b.version) ~ '^[0-9]{3}[- ]', false) AS coded
-		) bv ON true
-		LEFT JOIN LATERAL (
-			SELECT REGEXP_MATCH(
-				bv.text,
-				'^((?:[^/_ ]|[/_ ](?!v?[0-9]))+)[/_ ]v?([0-9][^ ,;()]*)'
-			) AS parts
-		) v ON true
+		` + bannerProductSQL + `
 		WHERE r.state = 'open' %s
 	)`
 

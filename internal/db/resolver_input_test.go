@@ -12,7 +12,45 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
+
+func TestBannerReportsRequireCatalogSoftware(t *testing.T) {
+	catalog := defaultRules(t).Catalog
+	at := time.Now()
+	endpoint := EvidenceEndpoint{
+		Source: SourceBannerGrab, Address: "192.0.2.1", Port: 8443, Transport: ProtocolTCP, ObservedAt: at,
+	}
+	for _, tc := range []struct{ name, version, want string }{
+		{"OpenSSH", "9.6p1", "openbsd-openssh"},
+		{"dropbear", "2022.83", "dropbear"},
+		{"nginx", "1.24.0", "nginx"},
+		{"NGINX", "", "nginx"},
+		{"GitLab", "17.8.2\r\nprivate", ""},
+		{"GitLab", "17.8.2?token=value", ""},
+		{"Ubuntu", "22.04", ""},
+		{"iPhone", "", ""},
+		{"Example", "1.0", ""},
+		{"ssh", "", ""},
+		{"", "1.0", ""},
+	} {
+		h := &resolverHost{}
+		h.Host.Period = 7
+		h.addBannerProducts(uuid.New(), []PortRead{{
+			EvidenceEndpoint: endpoint, product: tc.name, productVersion: tc.version,
+		}}, catalog)
+		if tc.want == "" {
+			assert.Empty(t, h.Reports, tc.name)
+			continue
+		}
+		assert.Equal(t, []identity.Report{{
+			Kind: productcatalog.Software, Target: identity.Target{ProductID: tc.want},
+			Endpoint: identity.Endpoint{Address: endpoint.Address, Port: endpoint.Port, Transport: endpoint.Transport},
+			Source:   SourceBannerGrab, Strength: identity.StrengthObserved, ObservedAt: at.UTC(), Period: 7,
+			Release: identity.Release{Version: tc.version},
+		}}, h.Reports)
+	}
+}
 
 // resolverQueries are the queries of one page in order, for hosts with a choice.
 func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQuery {

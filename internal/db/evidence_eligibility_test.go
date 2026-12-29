@@ -27,7 +27,7 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 			hosts.AddRow(ids[i], "", "", "", 0, "", "", "", "printer", "manual", nil, nil, "", "", "", "", "", "", 7,
 				"192.0.2.1", nil, nil, nil, "", "", nil)
 			banners.AddRow(ids[i], SourceBannerGrab, "192.0.2.1", "tcp", 80, time.Now(), "http", false, "", "",
-				ids[i].String(), nil)
+				ids[i].String(), nil, "", "")
 		}
 		at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 		since := at.Add(-30 * 24 * time.Hour)
@@ -36,7 +36,8 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 			WillReturnRows(hosts)
 		mock.ExpectQuery(`FROM current_ports`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
-		mock.ExpectQuery(`FROM port_banners`).WithArgs(pq.Array(ids), since, at, maxBannerChars, maxTitleChars).
+		mock.ExpectQuery(`FROM port_banners`).
+			WithArgs(pq.Array(ids), since, at, maxBannerChars, maxTitleChars, portBannerVersionLimit).
 			WillReturnRows(banners)
 		mock.ExpectQuery(`FROM identity_observations`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows([]string{"host_id"}))

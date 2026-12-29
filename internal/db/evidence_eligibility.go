@@ -275,14 +275,20 @@ type PortRead struct {
 	Banner         string
 	HTTPTitle      string
 	HTTPHeaders    JSONB
+
+	// What the banner names, independent of any service inferred from the port.
+	product, productVersion string
 }
 
 // currentReadsSQL has a row for each eligible record of a port. The banner grabber
-// and nmap both read a port, and each record counts as a whole.
+// and nmap both read a port, and each record counts as a whole. Prefer the
+// explicit SSH identification token or HTTP Server field to a fingerprint
+// that may have kept just a number. Never parse the title or a TLS summary.
 var currentReadsSQL = `
 	SELECT pb.host_id, r.source, host((r.origin).address), pb.protocol, pb.port, (r.origin).observed_at,
 	       COALESCE(r.service, ''), COALESCE(r.guessed, false), COALESCE(r.version, ''),
-	       COALESCE(LEFT(r.banner, $4), ''), COALESCE(LEFT(BTRIM(r.title), $5), ''), r.headers
+	       COALESCE(LEFT(r.banner, $4), ''), COALESCE(LEFT(BTRIM(r.title), $5), ''), r.headers,
+	       named.product, named.version
 	FROM port_banners pb
 	JOIN hosts ON hosts.id = pb.host_id
 	CROSS JOIN LATERAL (VALUES
@@ -291,6 +297,15 @@ var currentReadsSQL = `
 	    ('` + SourceNmapScript + `', pb.script_origin, NULL, false, NULL,
 	     pb.script_banner, pb.script_title, NULL::jsonb)
 	) r(source, origin, service, guessed, version, banner, title, headers)
+	CROSS JOIN LATERAL (
+		SELECT COALESCE(r.headers->>'Server',
+			SUBSTRING(LEFT(r.banner, $4) FROM '^SSH-(?:2\.0|1\.99)-([^[:space:]]+)'),
+			r.version) AS token
+	) field
+	CROSS JOIN LATERAL (
+		SELECT CASE WHEN NOT r.guessed AND length(field.token) <= $6 THEN field.token END AS version
+	) b
+	` + bannerProductSQL + `
 	WHERE pb.host_id = ANY($1::uuid[])
 	  AND ` + originAt("r.origin", "pb.protocol", "pb.port").eligible() + `
 	ORDER BY pb.host_id, pb.port, pb.protocol, r.source`
@@ -301,7 +316,7 @@ func readCurrentReads(ctx context.Context, q rowsQueryer, ids []uuid.UUID, windo
 	out map[uuid.UUID]*HostSignals,
 ) error {
 	rows, err := q.QueryContext(ctx, currentReadsSQL,
-		pq.Array(ids), window.since, window.until, maxBannerChars, maxTitleChars)
+		pq.Array(ids), window.since, window.until, maxBannerChars, maxTitleChars, portBannerVersionLimit)
 	if err != nil {
 		return sanitizeDBError("load banners for device type", err)
 	}
@@ -311,6 +326,7 @@ func readCurrentReads(ctx context.Context, q rowsQueryer, ids []uuid.UUID, windo
 		var read PortRead
 		if err := rows.Scan(&host, &read.Source, &read.Address, &read.Transport, &read.Port, &read.ObservedAt,
 			&read.Service, &read.ServiceGuessed, &read.Version, &read.Banner, &read.HTTPTitle, &read.HTTPHeaders,
+			&read.product, &read.productVersion,
 		); err != nil {
 			return fmt.Errorf("scan banner row: %w", err)
 		}
