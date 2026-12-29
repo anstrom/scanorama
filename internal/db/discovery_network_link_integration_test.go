@@ -21,7 +21,7 @@ import (
 // saved network, or only overlaps one, stays unlinked.
 func TestCreateDiscoveryJob_LinksSavedNetworkByCIDR(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewDiscoveryRepository(database)
 	networkID := insertDiscoveryTestNetwork(ctx, t, database, "linked", "10.47.0.0/24")
 
@@ -68,7 +68,7 @@ func TestCreateDiscoveryJob_LinksSavedNetworkByCIDR(t *testing.T) {
 // last discovery. A CIDR that only overlaps a saved network stays unlinked.
 func TestSaveDiscoveryJob_LinksSavedNetworkByCIDR(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewDiscoveryRepository(database)
 	networkID := insertDiscoveryTestNetwork(ctx, t, database, "engine-linked", "10.46.0.0/24")
 

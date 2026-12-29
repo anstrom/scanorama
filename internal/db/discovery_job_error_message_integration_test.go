@@ -3,7 +3,6 @@
 package db
 
 import (
-	"context"
 	"net"
 	"testing"
 	"time"
@@ -13,71 +12,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// applyMigrationsBefore applies every migration that sorts before name to a
-// scratch database and returns the migrator, so the test can seed rows and
-// then apply name itself.
-func applyMigrationsBefore(ctx context.Context, t *testing.T, database *DB, name string) *historyMigrator {
-	t.Helper()
-	migrator := newHistoryMigrator(database.DB)
-	require.NoError(t, migrator.ensureMigrationsTable(ctx, database.DB))
-	files, err := migrator.getMigrationFiles()
-	require.NoError(t, err)
-	for _, f := range files {
-		if f >= name {
-			break
-		}
-		require.NoError(t, migrator.executeMigration(ctx, database.DB, f))
-	}
-	return migrator
-}
-
-// applyMigrationsAfter applies every migration that sorts after name, so the
-// repository code, which reads the current schema, can run against a scratch
-// database migrated step by step.
-func applyMigrationsAfter(ctx context.Context, t *testing.T, database *DB, migrator *historyMigrator, name string) {
-	t.Helper()
-	files, err := migrator.getMigrationFiles()
-	require.NoError(t, err)
-	for _, f := range files {
-		if f > name {
-			require.NoError(t, migrator.executeMigration(ctx, database.DB, f))
-		}
-	}
-}
-
-// TestMigration045_DiscoveryJobErrorMessage applies migrations 001-044 to a
-// scratch database, seeds a failed job, applies 045 and checks that the old
-// job keeps a NULL reason while a job stopped afterwards stores and returns
-// its reason through Get and List (#1308).
-func TestMigration045_DiscoveryJobErrorMessage(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping database test in short mode")
-	}
-	ctx := context.Background()
-
-	database, cleanup, err := setupCleanMigrationDatabase(ctx, testDBConfig(), t)
-	if err != nil {
-		t.Skipf("cannot set up scratch database: %v", err)
-	}
-	t.Cleanup(cleanup)
-
-	const migration045 = "045_discovery_job_error_message.sql"
-	migrator := applyMigrationsBefore(ctx, t, database, migration045)
-
+func TestDiscoveryJobErrorMessage(t *testing.T) {
+	ctx := t.Context()
+	database := newMigratedDatabase(t)
 	oldJob := uuid.New()
-	_, err = database.ExecContext(ctx, `
+	_, err := database.ExecContext(ctx, `
 		INSERT INTO discovery_jobs (id, network, method, status, completed_at)
 		VALUES ($1, '10.45.0.0/24', 'ping', 'failed', NOW())`, oldJob)
 	require.NoError(t, err)
-
-	require.NoError(t, migrator.executeMigration(ctx, database.DB, migration045))
-	applyMigrationsAfter(ctx, t, database, migrator, migration045)
 
 	repo := NewDiscoveryRepository(database)
 	old, err := repo.GetDiscoveryJob(ctx, oldJob)
 	require.NoError(t, err)
 	assert.Equal(t, DiscoveryJobStatusFailed, old.Status)
-	assert.Nil(t, old.ErrorMessage, "a job that failed before 045 has no recorded reason")
+	assert.Nil(t, old.ErrorMessage, "a job can fail without a recorded reason")
 
 	job, err := repo.CreateDiscoveryJob(ctx, CreateDiscoveryJobInput{Networks: []string{"10.45.1.0/24"}})
 	require.NoError(t, err)

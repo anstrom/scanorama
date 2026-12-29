@@ -10,10 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMigration038_PortCatalog checks the expanded port catalog: it is large,
-// curated rows from earlier migrations keep their names, new curated and IANA
-// rows are present, and re-running the migration changes nothing.
-func TestMigration038_PortCatalog(t *testing.T) {
+func TestBaselinePortCatalog(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
 
@@ -66,13 +63,5 @@ func TestMigration038_PortCatalog(t *testing.T) {
 			`SELECT array_to_string(os_families, ',') FROM port_definitions WHERE port = 70 AND protocol = 'tcp'`,
 		).Scan(&fams))
 		assert.Empty(t, string(fams))
-	})
-
-	t.Run("re-running the migration is a no-op", func(t *testing.T) {
-		migration, err := migrationFiles.ReadFile("038_port_catalog_expansion.sql")
-		require.NoError(t, err)
-		_, err = database.ExecContext(ctx, string(migration))
-		require.NoError(t, err)
-		assert.Equal(t, before, count(t))
 	})
 }

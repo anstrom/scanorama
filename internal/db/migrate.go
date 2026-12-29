@@ -32,11 +32,8 @@ type Migration struct {
 
 // Migrator handles database migrations.
 type Migrator struct {
-	db             *sqlx.DB
-	files          fs.FS
-	steps          map[string]migrationStep
-	recordSQL      string
-	trackRelations bool
+	db    *sqlx.DB
+	files fs.FS
 }
 
 // migrationLockKey is the pg_advisory_lock key that serializes migration runs
@@ -63,7 +60,7 @@ func NewMigrator(db *sqlx.DB) *Migrator {
 	if err != nil {
 		panic(err)
 	}
-	return &Migrator{db: db, files: files, recordSQL: recordMigration, trackRelations: true}
+	return &Migrator{db: db, files: files}
 }
 
 // getMigrationFiles returns a sorted list of migration files.
@@ -86,24 +83,8 @@ func (m *Migrator) calculateChecksum(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// needsGoStep marks a migration file that does only part of the work: it must
-// not be applied without a registered step.
-const needsGoStep = "-- needs-go-step:"
-
-// migrationStep changes stored data in the transaction of its migration, after
-// the SQL file. The migrator calls report, which logs what changed, once the
-// transaction is committed.
-type migrationStep func(ctx context.Context, tx *sqlx.Tx) (report func(), err error)
-
-// executeMigration executes a single migration file and its step, if it has
-// one, and records them. All of it is one transaction: a migration that fails
-// or is interrupted changes nothing and runs again on the next start.
-func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, filename string) error {
-	_, err := m.executeMigrationWithInventory(ctx, conn, filename, nil)
-	return err
-}
-
-func (m *Migrator) executeMigrationWithInventory(
+// executeMigration commits the SQL and its ledger entry in one transaction.
+func (m *Migrator) executeMigration(
 	ctx context.Context, conn migrationConn, filename string, prevOwned []string,
 ) ([]string, error) {
 	content, err := fs.ReadFile(m.files, filename)
@@ -115,10 +96,6 @@ func (m *Migrator) executeMigrationWithInventory(
 	checksum := m.calculateChecksum(contentStr)
 
 	migrationName := strings.TrimSuffix(filepath.Base(filename), ".sql")
-	step := m.steps[migrationName]
-	if step == nil && strings.Contains(contentStr, needsGoStep) {
-		return nil, fmt.Errorf("migration %s has no Go step registered", filename)
-	}
 
 	// Start transaction. A database can default to a stricter isolation level,
 	// where every statement sees the data as of the first one: a migration that
@@ -135,14 +112,11 @@ func (m *Migrator) executeMigrationWithInventory(
 		return nil, fmt.Errorf("pin migration search_path: %w", err)
 	}
 
-	var before []string
-	if m.trackRelations {
-		var rows []relationRow
-		if err := tx.SelectContext(ctx, &rows, relationObjectsSQL); err != nil {
-			return nil, fmt.Errorf("snapshot relations before %s: %w", filename, err)
-		}
-		before = formatRelationRows(rows)
+	var rows []relationRow
+	if err := tx.SelectContext(ctx, &rows, relationObjectsSQL); err != nil {
+		return nil, fmt.Errorf("snapshot relations before %s: %w", filename, err)
 	}
+	before := formatRelationRows(rows)
 
 	// Create the ledger in the same transaction as the baseline. A failed
 	// first start leaves the database empty and safe to retry.
@@ -158,13 +132,6 @@ func (m *Migrator) executeMigrationWithInventory(
 		return nil, fmt.Errorf("failed to execute migration %s: %w", filename, err)
 	}
 
-	report := func() {}
-	if step != nil {
-		if report, err = step(ctx, tx); err != nil {
-			return nil, fmt.Errorf("failed to execute the step of migration %s: %w", filename, err)
-		}
-	}
-
 	nextOwned, err := m.recordAppliedMigration(ctx, tx, filename, migrationName, checksum, prevOwned, before)
 	if err != nil {
 		return nil, err
@@ -174,7 +141,6 @@ func (m *Migrator) executeMigrationWithInventory(
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit migration %s: %w", filename, err)
 	}
-	report()
 
 	return nextOwned, nil
 }
@@ -182,18 +148,12 @@ func (m *Migrator) executeMigrationWithInventory(
 func (m *Migrator) recordAppliedMigration(
 	ctx context.Context, tx *sqlx.Tx, filename, migrationName, checksum string, prevOwned, before []string,
 ) ([]string, error) {
-	if !m.trackRelations {
-		if _, err := tx.ExecContext(ctx, m.recordSQL, migrationName, checksum); err != nil {
-			return nil, fmt.Errorf("failed to record migration %s: %w", filename, err)
-		}
-		return nil, nil
-	}
 	var afterRows []relationRow
 	if err := tx.SelectContext(ctx, &afterRows, relationObjectsSQL); err != nil {
 		return nil, fmt.Errorf("snapshot relations after %s: %w", filename, err)
 	}
 	nextOwned := updateOwnedRelations(prevOwned, before, formatRelationRows(afterRows))
-	if _, err := tx.ExecContext(ctx, m.recordSQL, migrationName, checksum, pq.Array(nextOwned)); err != nil {
+	if _, err := tx.ExecContext(ctx, recordMigration, migrationName, checksum, pq.Array(nextOwned)); err != nil {
 		return nil, fmt.Errorf("failed to record migration %s: %w", filename, err)
 	}
 	return nextOwned, nil
@@ -283,7 +243,7 @@ func (m *Migrator) up(ctx context.Context, conn migrationConn) error {
 			continue
 		}
 		slog.Info("applying migration", "migration", name)
-		owned, err = m.executeMigrationWithInventory(ctx, conn, file, owned)
+		owned, err = m.executeMigration(ctx, conn, file, owned)
 		if err != nil {
 			return fmt.Errorf("migration %s failed: %w", name, err)
 		}

@@ -36,24 +36,9 @@ func (w scanWrite) run(ctx context.Context, repo *HostRepository, ip IPAddr) err
 	return err
 }
 
-// migratedTestDB returns a private database with the current schema. With
-// before set, it is upgraded from the schema before that migration, and seed
-// runs on the old schema.
-func migratedTestDB(t *testing.T, before string, seed func(*DB)) *DB {
+func migratedTestDB(t *testing.T) *DB {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("requires PostgreSQL")
-	}
-	ctx := t.Context()
-	database, cleanup, err := setupCleanMigrationDatabase(ctx, testDBConfig(), t)
-	require.NoError(t, err)
-	t.Cleanup(cleanup)
-	var migrator interface{ Up(context.Context) error } = NewMigrator(database.DB)
-	if before != "" {
-		migrator = applyMigrationsBefore(ctx, t, database, before)
-		seed(database)
-	}
-	require.NoError(t, migrator.Up(ctx))
+	database := newMigratedDatabase(t)
 	database.SetMaxOpenConns(3) // discovery, the scan and the check for the lock
 	return database
 }
@@ -150,51 +135,31 @@ func TestScanWrites_WaitForMACConflict(t *testing.T) {
 		"down":             {from: HostStatusUp, to: HostStatusDown},
 		"down, host noMAC": {from: HostStatusUp, to: HostStatusDown, noMAC: true},
 	}
-	for schema, before := range map[string]string{"fresh": "", "upgraded": "090"} {
-		t.Run(schema, func(t *testing.T) {
-			// On an upgrade, the first host of each write is from the old schema.
-			type host struct {
-				id uuid.UUID
-				ip IPAddr
-			}
-			old := map[string]host{}
-			database := migratedTestDB(t, before, func(database *DB) {
-				for name, w := range writes {
-					id, ip := seedScanHost(t, database, w.from, w.noMAC)
-					_, err := database.ExecContext(t.Context(), recordProbeConflict, id)
-					require.NoError(t, err)
-					old[name] = host{id, ip}
-				}
-			})
-			for name, w := range writes {
-				t.Run(name+"/committed before", func(t *testing.T) {
-					h, seeded := old[name]
-					if !seeded {
-						h.id, h.ip = seedScanHost(t, database, w.from, w.noMAC)
-						_, err := database.ExecContext(t.Context(), recordProbeConflict, h.id)
-						require.NoError(t, err)
-					}
-					row := hostRow(t, database, h.id)
-					err := w.run(t.Context(), NewHostRepository(database), h.ip)
-					requireScanOutcome(t, database, h.id, w, err, false, row)
-				})
-				for outcome, commit := range map[string]bool{"committed": true, "rolled back": false} {
-					t.Run(name+"/"+outcome, func(t *testing.T) {
-						id, ip := seedScanHost(t, database, w.from, w.noMAC)
-						row := hostRow(t, database, id)
-						err := waitingScanWrite(t, database, id, ip, w, []string{recordProbeConflict}, commit)
-						// An unknown MAC is that of another device, also without a conflict.
-						requireScanOutcome(t, database, id, w, err, !commit && w.seenMAC == "", row)
-					})
-				}
-			}
+	database := migratedTestDB(t)
+	for name, w := range writes {
+		t.Run(name+"/committed before", func(t *testing.T) {
+			id, ip := seedScanHost(t, database, w.from, w.noMAC)
+			_, err := database.ExecContext(t.Context(), recordProbeConflict, id)
+			require.NoError(t, err)
+			row := hostRow(t, database, id)
+			err = w.run(t.Context(), NewHostRepository(database), ip)
+			requireScanOutcome(t, database, id, w, err, false, row)
 		})
+		for outcome, commit := range map[string]bool{"committed": true, "rolled back": false} {
+			t.Run(name+"/"+outcome, func(t *testing.T) {
+				id, ip := seedScanHost(t, database, w.from, w.noMAC)
+				row := hostRow(t, database, id)
+				err := waitingScanWrite(t, database, id, ip, w, []string{recordProbeConflict}, commit)
+				// An unknown MAC is that of another device, also without a conflict.
+				requireScanOutcome(t, database, id, w, err, !commit && w.seenMAC == "", row)
+			})
+		}
 	}
 }
 
 // The exceptions to the conflict check go by what is stored after the wait too.
 func TestScanWrites_ConflictExceptionsAfterWait(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	up := scanWrite{from: HostStatusDown, to: HostStatusUp}
 	upOwn := scanWrite{from: HostStatusDown, to: HostStatusUp, seenMAC: scanWriteMAC}
 	upKnown := scanWrite{from: HostStatusDown, to: HostStatusUp, seenMAC: scanWriteKnownMAC}

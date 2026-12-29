@@ -42,45 +42,6 @@ var removedSettings = []string{
 	"notifications.scan_complete", "notifications.host_down", "notifications.new_host",
 }
 
-func TestSettings_Upgrade088(t *testing.T) {
-	if testing.Short() {
-		t.Skip("requires PostgreSQL")
-	}
-	ctx := t.Context()
-	database, cleanup, err := setupCleanMigrationDatabase(ctx, testDBConfig(), t)
-	require.NoError(t, err)
-	t.Cleanup(cleanup)
-	migrator := applyMigrationsBefore(ctx, t, database, "088")
-	repo := NewSettingsRepository(database)
-	for key, value := range map[string]string{
-		"scan.max_concurrent":        "42",
-		"retention.auto_purge_days":  "31",
-		"retention.max_scan_history": "19",
-		"identity.rank_order":        `["ptr","cert"]`,
-	} {
-		require.NoError(t, repo.SetSetting(ctx, key, value))
-	}
-	_, err = database.ExecContext(ctx, `
-		INSERT INTO settings (key, value, description) VALUES ('notifications.custom', 'true', 'Custom')`)
-	require.NoError(t, err)
-	snapshot := func() map[string]Setting {
-		rows, err := repo.ListSettings(ctx)
-		require.NoError(t, err)
-		settings := make(map[string]Setting, len(rows))
-		for _, row := range rows {
-			settings[row.Key] = row
-		}
-		return settings
-	}
-	want := snapshot()
-	for _, key := range removedSettings {
-		require.Contains(t, want, key)
-		delete(want, key)
-	}
-	require.NoError(t, migrator.executeMigration(ctx, database.DB, "088_remove_inert_settings.sql"))
-	assert.Equal(t, want, snapshot())
-}
-
 func TestSettings_ListSettings_OrderedByKey(t *testing.T) {
 	db := connectTestDB(t)
 
@@ -170,7 +131,7 @@ func TestSettings_SetSetting_BoolRoundTrip(t *testing.T) {
 // a test must not set one in the shared database, not even for a moment.
 func TestSettings_SetSetting_UpdatedAtAdvances(t *testing.T) {
 	ctx := t.Context()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewSettingsRepository(database)
 
 	others, err := repo.ListSettings(ctx)

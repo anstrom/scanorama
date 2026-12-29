@@ -206,7 +206,7 @@ func appendLiteral(tokens []string, literal, text string) []string {
 // destructiveChanges lists what in sql discards stored data: dropping or
 // truncating a table, dropping a schema or a role's objects, dropping a column,
 // or a CASCADE drop that takes columns with it. It reads SQL text, so it misses
-// DDL run by a Go migration step, data removed with DELETE, and a statement
+// data removed with DELETE and a statement
 // whose keywords are assembled at run time.
 func destructiveChanges(sql string) []string {
 	tokens := sqlTokens(sql)

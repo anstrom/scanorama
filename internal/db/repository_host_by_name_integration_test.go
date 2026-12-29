@@ -15,7 +15,7 @@ import (
 // page of them with ListHostsByID; together they must match ListHosts.
 func TestHostNamesAndPageMatchListHosts(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewHostRepository(database)
 	exec := func(query string, args ...any) {
 		t.Helper()

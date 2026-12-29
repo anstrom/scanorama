@@ -33,7 +33,7 @@ func seedHostKnownAt(t *testing.T, database *DB, status string, changes ...strin
 // It does not replace a status or ports stored since the scan, and a host the
 // server has seen since is not marked down.
 func TestRemoteScanWrite_LeavesWhatIsKnownMoreRecentlyThanTheScan(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	const (
 		seenLater     = `UPDATE hosts SET last_seen = '2026-03-02' WHERE id = $1`
 		observedLater = `UPDATE hosts SET last_observed_at = '2026-03-02' WHERE id = $1`
@@ -99,7 +99,7 @@ func TestRemoteScanWrite_LeavesWhatIsKnownMoreRecentlyThanTheScan(t *testing.T) 
 // host's last sighting back to the scan, and does not clear a miss that was
 // counted since.
 func TestRemoteScanWrite_KeepsALaterSightingAndALaterMiss(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	id, ip := seedHostKnownAt(t, database, HostStatusUp,
 		`UPDATE hosts SET last_seen = '2026-03-02', timeout_count = 2, last_timeout_at = '2026-03-03' WHERE id = $1`)
@@ -130,7 +130,7 @@ func TestRemoteScanWrite_KeepsALaterSightingAndALaterMiss(t *testing.T) {
 // Storing a report is not a sighting: the host was last seen when the scan
 // saw it, not when the report arrived.
 func TestRemoteScanWrite_RecordsWhenTheScanSawTheHost(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	known, knownIP := seedHostKnownAt(t, database, HostStatusDown)
 	newIP := IPAddr{IP: net.ParseIP("2001:db8:" + uuid.NewString()[:4] + "::91")}
@@ -155,7 +155,7 @@ func TestRemoteScanWrite_RecordsWhenTheScanSawTheHost(t *testing.T) {
 
 // Without the time of the scan's answer nothing says how old the result is.
 func TestRemoteScanWrite_HoldsAKnownHostWhenTheScanHasNoTime(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	id, ip := seedHostKnownAt(t, database, HostStatusDown)
 	repo := NewHostRepository(database)
@@ -181,7 +181,7 @@ func TestRemoteScanWrite_HoldsAKnownHostWhenTheScanHasNoTime(t *testing.T) {
 // Unlike a remote report, a local result for the same owner can still
 // contribute its observation and ports after a newer status change or miss.
 func TestScanWrite_KeepsNewerState(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	repo := NewHostRepository(database)
 	// nmap reports whole seconds. A change a fraction of a second later
 	// must still win, even when both times fall in the same second.
@@ -242,7 +242,7 @@ func TestScanWrite_KeepsNewerState(t *testing.T) {
 }
 
 func TestScanWrite_FreshAnswerEndsMisses(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	id, ip := seedHostKnownAt(t, database, HostStatusGone,
 		`UPDATE hosts SET timeout_count = 3, last_timeout_at = '2026-02-28' WHERE id = $1`)
@@ -266,7 +266,7 @@ func TestScanWrite_FreshAnswerEndsMisses(t *testing.T) {
 
 // Writing ports is never a sighting, regardless of where the scan ran.
 func TestScanPorts_DoNotMoveLastSeen(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	for _, tc := range []struct {
 		name   string
 		source any

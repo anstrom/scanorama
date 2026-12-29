@@ -172,15 +172,6 @@ format is `[]` and not `null`.
 
 ## Database changes
 
-For the 1.0 draft, freeze the pre-release SQL with the database owners after #2166.
-Extend `retiredObjects` in `internal/db/baseline_integration_test.go`, then run
-`scripts/generate-baseline.sh` twice with PostgreSQL 15 tools on PATH.
-It replays `internal/db/*.sql` in a private cluster. Verify identical output and run
-`TestBaselineFromHistory` against a disposable integration server with a matching
-`pg_dump`. Record the final migration number and tested revision for #2167, then
-remove the pre-release SQL files, the history migrator and the generator in the
-last commit of that PR.
-
 - After 1.0, leave `001_baseline.sql` and every shipped migration unchanged. Add the
   next file under `internal/db/migrations/`, starting with `002_description.sql`.
   Check `main` for the next number. Gaps and duplicates fail validation.

@@ -18,7 +18,7 @@ const otherDeviceMAC = "02:00:00:00:00:99"
 // than the host known here. The MAC that answered tells: one that contradicts
 // the host's leaves the host alone.
 func TestRemoteScanWrite_MACDecidesWhetherItIsTheSameHost(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	for _, tc := range []struct {
 		name    string
 		seenMAC string
@@ -59,7 +59,7 @@ func TestRemoteScanWrite_MACDecidesWhetherItIsTheSameHost(t *testing.T) {
 // The host's MAC is read once the host is locked: a MAC that discovery
 // stores while the remote scan's write waits for the host counts.
 func TestRemoteScanWrite_SeesAMACStoredWhileItWaits(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	id, ip := seedScanHost(t, database, HostStatusDown, true)
