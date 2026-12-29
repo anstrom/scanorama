@@ -1,6 +1,27 @@
 # Each match is exact after trimming and case folding. Only the selected
 # record can supply the product’s version, edition and build.
 
+# DNS-SD types require a matching independently observed open listener.
+# https://github.com/home-assistant/core/blob/dev/homeassistant/components/zeroconf/const.py
+# https://github.com/home-assistant/core/blob/dev/homeassistant/components/zeroconf/__init__.py
+- id: home-assistant-mdns
+  scope: listener
+  signal: mdns-service
+  match: {field: name, exact: _home-assistant._tcp}
+  outputs: [{product: home-assistant}]
+# https://github.com/esphome/esphome/blob/dev/esphome/components/mdns/mdns_component.cpp
+- id: esphome-mdns
+  scope: listener
+  signal: mdns-service
+  match: {field: name, exact: _esphomelib._tcp}
+  outputs: [{product: esphome}]
+# https://github.com/xbmc/xbmc/blob/master/xbmc/network/NetworkServices.cpp
+- id: kodi-mdns
+  scope: listener
+  signal: mdns-service
+  match: {field: name, exact: _xbmc-jsonrpc-h._tcp}
+  outputs: [{product: kodi}]
+
 - id: apple-iphone-host-hardware
   scope: host
   signal: hardware
