@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api/handlers/mocks"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // sampleHost builds a minimal *db.Host for export tests.
@@ -86,7 +88,7 @@ func TestHostHandler_ExportHosts_CSVFormat(t *testing.T) {
 	assert.Equal(t, "open_port_count", header[8])
 	assert.Equal(t, "device_type", header[9])
 	assert.Equal(t, "notes", header[10])
-	assert.Equal(t, []string{"display_name", "display_name_source"}, header[11:], "new columns come last")
+	assert.Equal(t, []string{"display_name", "display_name_source"}, header[11:13], "new columns come last")
 
 	data := rows[1]
 	assert.Equal(t, "192.168.1.1", data[0])
@@ -149,8 +151,8 @@ func TestHostHandler_ExportHosts_DisplayName(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, lines, 3)
 	assert.Equal(t, "old.example.test", lines[1][1])
-	assert.Equal(t, []string{"new.example.test", "ptr"}, lines[1][11:])
-	assert.Equal(t, []string{"192.0.2.12", "ip"}, lines[2][11:])
+	assert.Equal(t, []string{"new.example.test", "ptr"}, lines[1][11:13])
+	assert.Equal(t, []string{"192.0.2.12", "ip"}, lines[2][11:13])
 
 	var rows []map[string]any
 	require.NoError(t, json.Unmarshal([]byte(export("json")), &rows))
@@ -195,43 +197,6 @@ func TestHostHandler_ExportHosts_ContentDispositionFilename(t *testing.T) {
 	cd := w.Header().Get("Content-Disposition")
 	assert.True(t, strings.HasPrefix(cd, `attachment; filename="`), "expected attachment; got: %s", cd)
 	assert.Contains(t, cd, "hosts-")
-}
-
-func TestHostHandler_ExportHosts_ServiceError_EmitsNoRows(t *testing.T) {
-	h, store, ctrl := newHostHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	store.EXPECT().
-		ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
-		Return(nil, int64(0), fmt.Errorf("db error"))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format=csv", nil)
-	w := httptest.NewRecorder()
-	h.ExportHosts(w, req)
-
-	// On error the handler stops; the header row was already written.
-	assert.Equal(t, http.StatusOK, w.Code)
-	r := csv.NewReader(strings.NewReader(w.Body.String()))
-	rows, _ := r.ReadAll()
-	assert.Len(t, rows, 1, "only the header row should be present on error")
-}
-
-func TestHostHandler_ExportHosts_ServiceError_JSON_EmitsEmptyArray(t *testing.T) {
-	h, store, ctrl := newHostHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	store.EXPECT().
-		ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
-		Return(nil, int64(0), fmt.Errorf("db error"))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format=json", nil)
-	w := httptest.NewRecorder()
-	h.ExportHosts(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	var rows []map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
-	assert.Empty(t, rows)
 }
 
 // Sorting by display name resolves the names of every host, so an export does
@@ -285,7 +250,7 @@ func TestHostHandler_ExportHosts_SortByDisplayName_Errors(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.ExportHosts(w, httptest.NewRequest(http.MethodGet,
 				"/api/v1/hosts/export?sort_by=display_name&format=json", nil))
-			assert.Equal(t, "[]", w.Body.String())
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
 		})
 	}
 }
@@ -378,4 +343,101 @@ func TestHostHandler_ExportHosts_CSVNeutralizesFormulas(t *testing.T) {
 	assert.Equal(t, "'"+evil, rows[1][1])
 	assert.Equal(t, "'@notes", rows[1][10])
 	assert.Equal(t, "'+cmd", rows[1][11])
+}
+
+func TestExportDeviceAnswers(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	host := sampleHost("192.0.2.14")
+	host.ID = uuid.New()
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
+		Return([]*db.Host{host}, int64(1), nil).Times(2)
+	h.WithHostIdentities(mockHostIdentities{resolve: func(
+		ids []uuid.UUID,
+	) (map[uuid.UUID]identity.HostIdentity, error) {
+		assert.Equal(t, []uuid.UUID{host.ID}, ids)
+		a := identity.Answer{State: identity.AnswerSuggested, SuggestionState: identity.SuggestionsAvailable,
+			Suggestions: []identity.Suggestion{{
+				Label: "=Example", Evidence: identity.AnswerEvidence{Source: "dns.reverse"},
+			}}}
+		return map[uuid.UUID]identity.HostIdentity{host.ID: {Hardware: a}}, nil
+	}})
+	download := func(format string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ExportHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format="+format, nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		return w
+	}
+	var data []map[string]any
+	require.NoError(t, json.Unmarshal(download("json").Body.Bytes(), &data))
+	require.Len(t, data, 1)
+	assert.Equal(t, "=Example", data[0]["device"])
+	assert.Equal(t, "suggested", data[0]["device_state"])
+	assert.Equal(t, "dns.reverse", data[0]["device_source"])
+	rows, err := csv.NewReader(download("csv").Body).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, []string{"'=Example", "suggested", "dns.reverse", "available"}, rows[1][13:])
+}
+
+func TestExportDeviceConflictAlongsideChoice(t *testing.T) {
+	label, source := "Lab model", identity.SourceOperator
+	row := hostExportRow{}
+	row.setDevice(&identity.Answer{State: identity.AnswerAccepted, Label: &label, Source: &source,
+		SuggestionState: identity.SuggestionsConflicting})
+	encoded, err := json.Marshal(row)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"device_suggestion_state":"conflicting"`)
+	assert.Equal(t, []string{label, "accepted", string(source), "conflicting"}, row.csv()[13:])
+}
+
+func TestExportHostFailure(t *testing.T) {
+	for _, failure := range []string{"read", "resolve"} {
+		for _, format := range []string{"csv", "json"} {
+			for _, failAt := range []int{0, 1} {
+				t.Run(fmt.Sprintf("%s/%s/page%d", failure, format, failAt+1), func(t *testing.T) {
+					h, store, c := newHostHandlerWithMock(t)
+					defer c.Finish()
+					host := sampleHost("192.0.2.1")
+					if failAt > 0 {
+						page := make([]*db.Host, exportPageSize)
+						for i := range page {
+							page[i] = host
+						}
+						store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
+							Return(page, int64(exportPageSize+1), nil)
+					}
+					var readErr error
+					if failure == "read" {
+						readErr = fmt.Errorf("read failed")
+					}
+					store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), failAt*exportPageSize, exportPageSize).
+						Return([]*db.Host{host}, int64(1), readErr)
+					calls := 0
+					resolve := func([]uuid.UUID) (map[uuid.UUID]identity.HostIdentity, error) {
+						if calls == failAt {
+							return nil, fmt.Errorf("resolver unavailable")
+						}
+						calls++
+						return map[uuid.UUID]identity.HostIdentity{host.ID: {}}, nil
+					}
+					h.WithHostIdentities(mockHostIdentities{resolve: resolve})
+					server := httptest.NewServer(http.HandlerFunc(h.ExportHosts))
+					defer server.Close()
+					resp, err := server.Client().Get(server.URL + "/hosts/export?format=" + format)
+					require.NoError(t, err)
+					defer func() { _ = resp.Body.Close() }()
+					body, err := io.ReadAll(resp.Body)
+					if failAt == 0 {
+						require.NoError(t, err)
+						assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+						assert.Empty(t, resp.Header.Get("Content-Disposition"))
+						return
+					}
+					assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+					assert.Contains(t, string(body), "192.0.2.1")
+				})
+			}
+		}
+	}
 }
