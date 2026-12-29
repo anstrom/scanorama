@@ -24,6 +24,9 @@ import (
 // whose type is unknown or low confidence.
 const DeviceIdentificationProfileID = "device-identification"
 
+// IdentificationMaxRatePPS keeps the Smart Scan fallback in sync with migration 005.
+const IdentificationMaxRatePPS = 10
+
 // FullTCPProfileID is the built-in profile (migration 018) that scans all
 // 65535 TCP ports; smart scan uses it for the conditional full_tcp stage.
 const FullTCPProfileID = "template-full-tcp"
