@@ -61,6 +61,21 @@ it("never presents a suggestion as accepted and accepts it without looking up an
   await waitFor(() => expect(screen.getByRole("heading", { name: "Products" })).toHaveFocus());
 });
 
+it.each([{ is_vip: true }, { hardware: "virtual" }, { ip_vacated: true }])(
+  "keeps hardware unidentified when only the adapter vendor is known on %o",
+  async (fields) => {
+    get.mockResolvedValueOnce(ok({
+      id: "device", ip_address: "192.0.2.10", vendor: "Devialet", ...fields,
+      identity: identityCase("vendor-hint-is-not-hardware"),
+    }));
+    await open();
+    const panel = screen.getByRole("region", { name: "Products" });
+    expect(panel).toHaveTextContent(/Hardware.*Unidentified/);
+    expect(panel).not.toHaveTextContent(/Devialet|Suggested brand|Choose model/);
+    expect(get).toHaveBeenCalledTimes(1);
+  },
+);
+
 it.each(["Catalog product", "Product family"])("selects the same model through %s", async (entry) => {
   await open();
   await click("Set hardware");
