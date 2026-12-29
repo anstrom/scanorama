@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,9 +22,10 @@ import (
 // the given family, when nmap was done with the host at end.
 func osScanResult(t *testing.T, ip, family, name string, end time.Time) *Host {
 	t.Helper()
-	h := makeNmapHost(ip, nil, []nmap.OSMatch{{Name: name, Accuracy: 95, Classes: []nmap.OSClass{
+	h := makeNmapHost(ip, nil, []nmap.OSMatch{{Name: name, Accuracy: 100, Classes: []nmap.OSClass{
 		{Vendor: family, Family: family, Type: "general purpose", OSGeneration: "10"},
 	}}})
+	h.OS.PortsUsed = parseNmapHost(t, nmapPortsUsed).OS.PortsUsed
 	h.StartTime, h.EndTime = nmap.Timestamp(end.Add(-time.Minute)), nmap.Timestamp(end)
 	host := convertNmapHost(&h)
 	require.NotNil(t, host)
@@ -196,4 +198,206 @@ func TestPersistOSData_HostChangedSinceUpsert(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, scanned.OSName, "nothing tells which of the two was scanned")
 	})
+}
+
+func TestInventoryOSAgreement(t *testing.T) {
+	for _, tc := range []struct {
+		name, alternative, smb, want string
+		reliable                     bool
+	}{
+		{"SMB and weak guess", "", "Windows Server", "Windows", false},
+		{"SMB and exact guess", "", "Windows Server", "Windows", true},
+		{"tied families", "Windows", "", "", true},
+		{"same family", "Debian", "", "Linux", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := setupTestDB(t)
+			const ip = "192.0.2.71"
+			job := uuid.New()
+			ctx := t.Context()
+			createScanJobForTest(t, ctx, database, job, ip+"/32")
+			h := makeNmapHost(ip, nil, []nmap.OSMatch{{Name: "Ubuntu", Accuracy: 100,
+				Classes: []nmap.OSClass{{Family: "Linux"}}}})
+			if tc.alternative != "" {
+				family := "Linux"
+				if tc.alternative == "Windows" {
+					family = tc.alternative
+				}
+				h.OS.Matches = append(h.OS.Matches, nmap.OSMatch{Name: tc.alternative, Accuracy: 100,
+					Classes: []nmap.OSClass{{Family: family}}})
+			}
+			if tc.reliable {
+				h.OS.PortsUsed = parseNmapHost(t, nmapPortsUsed).OS.PortsUsed
+			}
+			host := convertNmapHost(&h)
+			host.answeredAt = time.Now().Add(-time.Minute)
+			if tc.smb != "" {
+				applySSBOSDiscovery(&nmap.Script{Elements: []nmap.Element{{Key: "os", Value: tc.smb}}}, host)
+			}
+			host.ownershipSnapshot = scanSnapshot(t, database)
+			_, _, err := storeHostResults(ctx, database, job, []Host{*host})
+			require.NoError(t, err)
+			got, _, err := db.NewHostRepository(database).ListHosts(ctx, &db.HostFilters{}, 0, 1)
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			var family, name *string
+			if tc.want != "" {
+				family = &tc.want
+			}
+			if tc.smb != "" {
+				name = &tc.smb
+			}
+			assert.Equal(t, family, got[0].OSFamily)
+			assert.Equal(t, name, got[0].OSName)
+			assert.Contains(t, string(got[0].OSDetails), "Ubuntu")
+		})
+	}
+}
+
+func TestLongTiedMatchesWithSMB(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	const ip = "192.0.2.72"
+	job := uuid.New()
+	createScanJobForTest(t, ctx, database, job, ip+"/32")
+	repo := db.NewHostRepository(database)
+	store := func(host *Host) *db.Host {
+		t.Helper()
+		host.ownershipSnapshot = scanSnapshot(t, database)
+		_, _, err := storeHostResults(ctx, database, job, []Host{*host})
+		require.NoError(t, err)
+		row, err := repo.GetByIP(ctx, db.IPAddr{IP: net.ParseIP(ip)})
+		require.NoError(t, err)
+		return row
+	}
+	at := time.Now().Add(-time.Hour)
+	store(osScanResult(t, ip, "Linux", "Debian", at))
+	names := []string{strings.Repeat("A", 90), strings.Repeat("B", 90), strings.Repeat("é", 90)}
+	h := makeNmapHost(ip, nil, nil)
+	for _, name := range names {
+		h.OS.Matches = append(h.OS.Matches, nmap.OSMatch{
+			Name: name, Accuracy: 100, Classes: []nmap.OSClass{{Family: "Linux"}},
+		})
+	}
+	host := convertNmapHost(&h)
+	host.answeredAt = at.Add(time.Minute)
+	applySSBOSDiscovery(&nmap.Script{Elements: []nmap.Element{{Key: "os", Value: "Windows Server"}}}, host)
+	row := store(host)
+	full := strings.Join(names, " or ")
+	assert.Equal(t, new(string([]rune(full)[:255])), row.OSName)
+	var raw string
+	var alternatives []byte
+	require.NoError(t, database.QueryRowContext(ctx, `SELECT evidence->0->>'name', evidence->0->'match_names'
+		FROM identity_observations WHERE source='host-os' AND host_id=$1
+		ORDER BY observed_at DESC LIMIT 1`, row.ID).Scan(&raw, &alternatives))
+	assert.Equal(t, full, raw)
+	var saved []string
+	require.NoError(t, json.Unmarshal(alternatives, &saved))
+	assert.Equal(t, names, saved)
+	got, err := repo.GetHost(ctx, row.ID)
+	require.NoError(t, err)
+	assert.Equal(t, new("Windows Server"), got.OSName)
+}
+
+func TestEmptyOSAttempt(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	const ip = "192.0.2.74"
+	smart := db.NewSmartScanRepository(database)
+	job := uuid.New()
+	createScanJobForTest(t, ctx, database, job, ip+"/32")
+	run := func(detect bool) db.ScanKnowledge {
+		results := &ScanResult{StartTime: time.Now().Add(-time.Minute),
+			ownershipSnapshot: scanSnapshot(t, database), Hosts: []Host{{
+				Address: ip, Status: "up",
+			}}}
+		_, err := storeResults(ctx, database, &ScanConfig{OSDetection: detect}, results, &job)
+		require.NoError(t, err)
+		row, err := db.NewHostRepository(database).GetByIP(ctx, db.IPAddr{IP: net.ParseIP(ip)})
+		require.NoError(t, err)
+		facts, err := smart.Knowledge(ctx, []uuid.UUID{row.ID})
+		require.NoError(t, err)
+		return facts[row.ID]
+	}
+	assert.True(t, run(false).OSDue)
+	got := run(true)
+	assert.False(t, got.OSDue)
+	assert.False(t, got.HasOS())
+	assert.False(t, run(false).OSDue)
+}
+
+func TestSMBOnlySurvivesSameNamedFingerprint(t *testing.T) {
+	database := setupTestDB(t)
+	const ip = "192.0.2.72"
+	ctx := t.Context()
+	const name = "Windows Server"
+	h := makeNmapHost(ip, nil, nil)
+	first := convertNmapHost(&h)
+	applySSBOSDiscovery(&nmap.Script{Elements: []nmap.Element{{Key: "os", Value: name}}}, first)
+	first.answeredAt = time.Now().Add(-time.Hour)
+	next := osScanResult(t, ip, "Windows", name, time.Now().Add(-time.Minute))
+	next.OSPortEvidence = new(false)
+	job := uuid.New()
+	createScanJobForTest(t, ctx, database, job, ip+"/32")
+	for _, host := range []*Host{first, next} {
+		host.ownershipSnapshot = scanSnapshot(t, database)
+		_, _, err := storeHostResults(ctx, database, job, []Host{*host})
+		require.NoError(t, err)
+	}
+	var sources []string
+	require.NoError(t, database.SelectContext(ctx, &sources, `SELECT source FROM identity_observations
+		WHERE address=$1 AND source IN ('smb','host-os') ORDER BY observed_at`, ip))
+	assert.Equal(t, []string{"smb", "host-os"}, sources)
+	page, _, err := db.NewHostRepository(database).ListHosts(ctx, &db.HostFilters{}, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, new(name), page[0].OSName)
+	assert.Equal(t, new("Windows"), page[0].OSFamily)
+}
+
+func TestClassFamilyWithoutCatalogRelease(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	const ip = "192.0.2.73"
+	job := uuid.New()
+	createScanJobForTest(t, ctx, database, job, ip+"/32")
+	repo := db.NewHostRepository(database)
+	for i, tc := range []struct{ vendor, family, class, name, want string }{
+		{"Apple", "macOS", "general purpose", "Apple macOS 14.5 (Sonoma) (Darwin 23.5.0)", "macOS"},
+		{"Apple", "macOS", "general purpose", "Apple macOS 26.1 (Tahoe) (Darwin 25.1.0)", "macOS"},
+		{"Apple", "iOS", "phone", "Apple iOS 14.0 - 15.6 or tvOS 14.3 - 16.1 (Darwin 20.0.0 - 22.1.0)", "iOS"},
+		{"Apple", "tvOS", "media device", "Apple tvOS 13 or tvOS 14", "iOS"},
+		{"Apple", "watchOS", "specialized", "Apple watchOS 6 or watchOS 7", "iOS"},
+		{"Google", "Android", "phone", "Android 12 - 14 (Linux 5.10 - 6.1)", "Android"},
+		{"Linux", "Linux", "general purpose", "Android 10 - 11 (Linux 4.9 - 4.14)", "Linux"},
+		{"Example", "OpenVMS", "general purpose", "Example OpenVMS 8.4 (update 2)", "Other"},
+		{"IBM", "z/OS", "general purpose", "IBM z/OS 2.4", "Other"},
+		{"IBM", "i", "general purpose", "IBM i 7.4", "Other"},
+		{"Example", "Android", "printer", "Android 13", ""},
+		{"Google", "Android", "camera", "Android 11", ""},
+		{"Example", "Android", "media device", "Example camera (Android 8)", ""},
+		{"Example", "iOS", "specialized", "Example printer", ""},
+		{"Example", "Linux", "specialized", "Example camera (Linux 5.4)", "Linux"},
+		{"Example", "lwIP", "general purpose", "lwIP 2.1", ""},
+	} {
+		h := makeNmapHost(ip, nil, []nmap.OSMatch{{Name: tc.name, Accuracy: 100,
+			Classes: []nmap.OSClass{{Vendor: tc.vendor, Type: tc.class, Family: tc.family}}}})
+		h.OS.PortsUsed = parseNmapHost(t, nmapPortsUsed).OS.PortsUsed
+		host := convertNmapHost(&h)
+		host.answeredAt = time.Now().Add(-time.Hour + time.Duration(i)*time.Minute)
+		host.ownershipSnapshot = scanSnapshot(t, database)
+		_, _, err := storeHostResults(ctx, database, job, []Host{*host})
+		require.NoError(t, err)
+		rows, _, err := repo.ListHosts(ctx, &db.HostFilters{}, 0, 1)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		var family *string
+		if tc.want != "" {
+			family = &tc.want
+		}
+		assert.Equal(t, family, rows[0].OSFamily, tc.name)
+		if tc.class == "printer" || tc.want == "" {
+			assert.Nil(t, rows[0].OSName, tc.name)
+		}
+	}
 }

@@ -170,14 +170,21 @@ func scriptFingerprint(s *nmap.Script) string {
 	return strings.ToLower(findElem(s.Elements, "sha256"))
 }
 
+var windowsName = regexp.MustCompile(`(?i)\bwindows\b`)
+
 // applySSBOSDiscovery updates the host with OS information from smb-os-discovery.
-// Only applied when nmap -O produced no result (OSAccuracy == 0), so the
-// fingerprint-grade detection is never overridden by SMB.
+// Preserve both reports when the same read also supplied a fingerprint.
 func applySSBOSDiscovery(s *nmap.Script, host *Host) {
+	samba := strings.Contains(strings.ToLower(findElem(s.Elements, "lanmanager")), "samba")
 	for _, e := range s.Elements {
 		switch e.Key {
 		case "os":
-			if host.OSAccuracy == 0 && host.OSName == "" {
+			if samba || !windowsName.MatchString(e.Value) {
+				continue
+			}
+			if host.OSMethod == osMethodNmap {
+				host.smbOS, host.smbFamily = e.Value, osfamily.Windows
+			} else if host.OSAccuracy == 0 && host.OSName == "" {
 				host.OSName = e.Value
 				host.OSAccuracy = 60 // SMB OS is reliable but not fingerprint-grade
 				host.OSFamily = osfamily.Windows
