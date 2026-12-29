@@ -25,10 +25,22 @@ type Resolver struct {
 // ProductLookup finds a product in the catalog in use.
 type ProductLookup func(id string) (ProductInfo, bool)
 
-// Label is how a target is shown: the name of the product, or its ID if the catalog
-// no longer has it.
-func (find ProductLookup) Label(t Target) string {
-	p, _ := find(t.ProductID)
+// A local rule can reuse an ID for a product of a different kind. A saved
+// decision still names the original product, which is then missing.
+func (find ProductLookup) product(kind productcatalog.Kind, t Target) ProductInfo {
+	if t.ProductID == "" {
+		return ProductInfo{}
+	}
+	p, ok := find(t.ProductID)
+	if !ok || p.Kind != kind {
+		return ProductInfo{}
+	}
+	return p
+}
+
+// Label shows a product's name, or its saved ID if the catalog no longer has it.
+func (find ProductLookup) Label(kind productcatalog.Kind, t Target) string {
+	p := find.product(kind, t)
 	return cmp.Or(p.Name, t.Label, t.ProductID)
 }
 
@@ -290,7 +302,7 @@ func (v *view) weigh(r *Report) bool {
 		return r.Kind == productcatalog.OS && r.Strength == StrengthObserved && r.Release.Family != ""
 	}
 	hint := r.Strength == StrengthHint || r.Strength == StrengthCompany
-	return !hint || !v.product(r.Target).Overridden
+	return !hint || !v.Products.product(r.Kind, r.Target).Overridden
 }
 
 func subjectOf(r *Report) subject {
@@ -384,29 +396,20 @@ func (v *view) softwareSubjects() []subject {
 		return cmp.Or(strings.Compare(a.scope.Address, b.scope.Address),
 			strings.Compare(a.scope.Transport, b.scope.Transport), cmp.Compare(a.scope.Port, b.scope.Port),
 			strings.Compare(a.scope.VirtualHost, b.scope.VirtualHost),
-			strings.Compare(strings.ToLower(v.label(a.target)), strings.ToLower(v.label(b.target))),
+			strings.Compare(strings.ToLower(v.Products.Label(a.kind, a.target)),
+				strings.ToLower(v.Products.Label(b.kind, b.target))),
 			strings.Compare(a.target.ProductID, b.target.ProductID))
 	})
 	return out
 }
 
-// product is empty for a label and for an ID that the catalog does not have.
-func (v *view) product(t Target) ProductInfo {
-	if t.ProductID == "" {
-		return ProductInfo{}
-	}
-	p, _ := v.Products(t.ProductID)
-	return p
-}
-
-func (v *view) label(t Target) string { return v.Products.Label(t) }
-
 // inFamily reports whether family contains the product, at any level.
-func (v *view) inFamily(t, family Target) bool {
-	for p := v.product(t); p.Parent != "" && family.ProductID != ""; p = v.product(Target{ProductID: p.Parent}) {
+func (v *view) inFamily(kind productcatalog.Kind, t, family Target) bool {
+	for p := v.Products.product(kind, t); p.Parent != "" && family.ProductID != ""; {
 		if p.Parent == family.ProductID {
 			return true
 		}
+		p = v.Products.product(kind, Target{ProductID: p.Parent})
 	}
 	return false
 }

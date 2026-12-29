@@ -3,7 +3,6 @@
 package services
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -28,17 +27,13 @@ rules: [{signal: http_title, operator: exact, pattern: Lab player}]`})
 	s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(t.Context(), ip, s.banner(id, now, "", "Lab player")))
 
 	service := NewHostIdentityService(db.NewIdentityRepository(s.db), db.NewDecisionRepository(s.db),
-		func(ctx context.Context) (*IdentityCatalog, error) {
-			catalog, err := BundledIdentityCatalog(ctx)
-			require.NoError(t, err)
-			reports, err := s.Reports(ctx, []uuid.UUID{id}, now)
-			require.NoError(t, err)
-			catalog.Products = reports.Products
-			catalog.Rules.Match = func(host uuid.UUID, _ *db.HostEvidence) ([]identity.Report, error) {
-				return reports.Hosts[host], nil
-			}
-			return catalog, nil
-		})
+		s.IdentityCatalog)
+	// The matcher sees only the evidence of the window being resolved.
+	catalog, err := s.IdentityCatalog(t.Context())
+	require.NoError(t, err)
+	matches, err := catalog.Rules.Match(id, &db.HostEvidence{})
+	require.NoError(t, err)
+	assert.Empty(t, matches)
 	hardware := func() identity.Answer {
 		found, err := service.Identities(t.Context(), []uuid.UUID{id}, now)
 		require.NoError(t, err)
@@ -53,7 +48,7 @@ rules: [{signal: http_title, operator: exact, pattern: Lab player}]`})
 	assert.Equal(t, identity.StrengthPrivate, got.Suggestions[0].Source)
 	assert.Equal(t, "private", got.Suggestions[0].Evidence.Source, "the rule is not named")
 
-	_, err := service.Decide(t.Context(), id, hardwareChoice("apple-iphone-15"))
+	_, err = service.Decide(t.Context(), id, hardwareChoice("apple-iphone-15"))
 	require.NoError(t, err)
 	old := now.Add(-40 * storedDay)
 	s.exec(`UPDATE identity_decisions SET decided_at = $1`, old)

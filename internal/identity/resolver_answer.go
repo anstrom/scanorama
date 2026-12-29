@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/lifecycle"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // answered is an answer with the release details of its subject.
@@ -43,7 +44,8 @@ func (v *view) answer(s subject) *answered {
 	rejected := make([]Target, 0, len(k.rejections))
 	for _, d := range k.rejections {
 		rejected = append(rejected, d.Target)
-		a.Rejected = append(a.Rejected, Rejection{nullable(d.Target.ProductID), v.label(d.Target), d.ID})
+		label := v.Products.Label(d.Kind, d.Target)
+		a.Rejected = append(a.Rejected, Rejection{nullable(d.Target.ProductID), label, d.ID})
 	}
 	hidden := false
 	for _, d := range k.answers {
@@ -84,7 +86,8 @@ func (k *knowledge) disputed() bool {
 func (v *view) choice(d *OperatorDecision) Choice {
 	c := Choice{
 		State: AnswerState(d.Action), DecisionID: d.ID, ProductID: nullable(d.Target.ProductID),
-		Label: nullable(v.label(d.Target)), Family: nullable(d.Release.Family), Version: nullable(d.Release.Version),
+		Label: nullable(v.Products.Label(d.Kind, d.Target)), Family: nullable(d.Release.Family),
+		Version: nullable(d.Release.Version),
 		Edition: nullable(d.Release.Edition), Build: nullable(d.Release.Build),
 	}
 	if d.Action == ActionSelect {
@@ -158,7 +161,7 @@ func (v *view) acceptChoice(a *answered, k *knowledge) {
 		}
 	}
 	observed.Release = complete.release()
-	v.accept(a, target, SourceOperator, observed, evidence)
+	v.accept(a, k.answers[0].Kind, target, SourceOperator, observed, evidence)
 	if outdated && a.Support != SupportNotAssessed {
 		a.Support = SupportNeedsReview
 	}
@@ -167,7 +170,7 @@ func (v *view) acceptChoice(a *answered, k *knowledge) {
 // renewsNothing is true for a private rule that matches a catalog product, and for
 // the guess from a company.
 func (v *view) renewsNothing(r *Report) bool {
-	p := v.product(r.Target)
+	p := v.Products.product(r.Kind, r.Target)
 	return r.Strength == StrengthCompany || r.Strength == StrengthPrivate && p.Name != "" && !p.Private
 }
 
@@ -211,15 +214,16 @@ func newestRelease(reports []*Report) observedRelease {
 
 // accept is the only place that assesses support.
 func (v *view) accept(
-	a *answered, target Target, source AnswerSource, release observedRelease, evidence AnswerEvidence,
+	a *answered, kind productcatalog.Kind, target Target, source AnswerSource,
+	release observedRelease, evidence AnswerEvidence,
 ) {
 	evidence.State = EvidenceStale
 	if v.fresh(evidence.ObservedAt) {
 		evidence.State = EvidenceFresh
 	}
 	a.State, a.Source, a.Evidence, a.release = AnswerAccepted, nullable(source), &evidence, release.Release
-	a.ProductID, a.Label = nullable(target.ProductID), nullable(v.label(target))
-	switch p := v.product(target); {
+	a.ProductID, a.Label = nullable(target.ProductID), nullable(v.Products.Label(kind, target))
+	switch p := v.Products.product(kind, target); {
 	case p.Name == "" || p.Private:
 	case evidence.State == EvidenceStale:
 		a.Support = SupportNeedsReview
@@ -256,7 +260,7 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 		}
 		evidence := AnswerEvidence{ObservedAt: newest.ObservedAt, Source: newest.shownSource()}
 		if strength == StrengthObserved && a.State == AnswerUnidentified {
-			v.accept(a, target, SourceObserved, newestRelease(found), evidence)
+			v.accept(a, newest.Kind, target, SourceObserved, newestRelease(found), evidence)
 			chosen = append(chosen, target)
 			continue
 		}
@@ -269,8 +273,9 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 			strength = StrengthHint
 		}
 		a.Suggestions = append(a.Suggestions, Suggestion{
-			ProductID: nullable(target.ProductID), Label: v.label(target), Source: strength, Evidence: evidence,
-			Refines: a.State == AnswerAccepted && v.inFamily(target, chosen[0]),
+			ProductID: nullable(target.ProductID), Label: v.Products.Label(newest.Kind, target),
+			Source: strength, Evidence: evidence,
+			Refines: a.State == AnswerAccepted && v.inFamily(newest.Kind, target, chosen[0]),
 		})
 		return
 	}
@@ -303,7 +308,7 @@ func (v *view) unsettled(reports []*Report, strength Strength, chosen, rejected 
 		is := func(t Target) bool { return t.key() == r.Target.key() }
 		if r.Strength == strength && v.fresh(r.ObservedAt) && !slices.ContainsFunc(rejected, is) &&
 			!slices.ContainsFunc(chosen, func(t Target) bool {
-				return is(t) || is(Target{}) || v.inFamily(t, r.Target)
+				return is(t) || is(Target{}) || v.inFamily(r.Kind, t, r.Target)
 			}) {
 			found = append(found, r)
 		}
@@ -312,7 +317,7 @@ func (v *view) unsettled(reports []*Report, strength Strength, chosen, rejected 
 	return slices.DeleteFunc(found, func(r *Report) bool {
 		return slices.ContainsFunc(all, func(other *Report) bool {
 			nameless := r.Target.key() == (Target{}) && other.Target.key() != (Target{})
-			return v.inFamily(other.Target, r.Target) ||
+			return v.inFamily(r.Kind, other.Target, r.Target) ||
 				nameless && !r.Release.details().contradicts(details{other.Release.Family})
 		})
 	})
