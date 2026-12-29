@@ -67,15 +67,18 @@ func (s storedRuleEvidence) RuleEvidence(
 // the values of two reads are never taken for one. What no rule can match is
 // left out.
 func ruleObservations(id uuid.UUID, host *db.HostEvidence) []evidencerules.Observation {
+	// Leave room for mDNS, the OS detection, SNMP and the adapter.
+	const hostReads = 4
+	hostID := id.String()
 	observations := make([]evidencerules.Observation, 0,
-		len(host.Listeners)+len(host.Reads)+len(host.Certificates)+len(host.Replies))
+		len(host.Listeners)+len(host.Reads)+len(host.Certificates)+len(host.Replies)+len(host.ReverseNames)+hostReads)
 	add := func(from *db.EvidenceEndpoint, o evidencerules.Observation) {
 		if len(o.Signals) == 0 {
 			return
 		}
 		o.ID = fmt.Sprintf("%s-%d", from.Source, len(observations))
 		o.Subject = identity.Subject{
-			Scope: ruleEvidenceScope, HostID: id.String(),
+			Scope: ruleEvidenceScope, HostID: hostID,
 			Address: from.Address, Transport: from.Transport, Port: from.Port,
 		}
 		o.ObservedAt, o.Source = from.ObservedAt.UTC(), from.Source

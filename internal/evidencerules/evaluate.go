@@ -101,15 +101,16 @@ func (c *Catalog) Evaluate(observations []Observation) (Result, error) {
 // has to compare thousands of values.
 func (c *Catalog) EvaluateContext(ctx context.Context, observations []Observation) (Result, error) {
 	result := Result{Matches: []Match{}, Candidates: []Match{}, Shared: []SharedMatch{}}
-	if err := validateObservations(ctx, observations); err != nil {
+	size, err := validateObservations(ctx, observations)
+	if err != nil {
 		return result, err
 	}
-	var values []observedValue
+	values := make([]observedValue, 0, size)
 	for i := range observations {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
 		}
-		values = append(values, observations[i].values()...)
+		values = observations[i].appendValues(values)
 	}
 	for i := range c.definitions {
 		if def := &c.definitions[i]; def.shared != nil {
@@ -135,12 +136,13 @@ func (c *Catalog) EvaluateContext(ctx context.Context, observations []Observatio
 	return result, nil
 }
 
-// values lists the different values.
-func (o *Observation) values() []observedValue {
-	var values []observedValue
+// appendValues writes directly into the host's buffer. Only deduplicate
+// within this observation, even when another one has identical text.
+func (o *Observation) appendValues(values []observedValue) []observedValue {
+	start := len(values)
 	subject := o.Subject.Key()
 	add := func(signal Signal, value string) {
-		if value == "" || slices.ContainsFunc(values, func(v observedValue) bool {
+		if value == "" || slices.ContainsFunc(values[start:], func(v observedValue) bool {
 			return v.Signal == signal && v.Value == value
 		}) {
 			return
