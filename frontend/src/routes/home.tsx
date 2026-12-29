@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Plus, RefreshCw, ScanLine } from "lucide-react";
+import { useHostCoverage } from "../api/hooks/use-host-coverage";
 import { useNetworkStats } from "../api/hooks/use-networks";
 import { useAddressMap, useHostChanges, type AddressMap } from "../api/hooks/use-overview";
 import { useRefresh } from "../api/hooks/use-refresh";
@@ -39,6 +40,27 @@ function lastDiscovery(map: AddressMap): string | undefined {
 }
 
 const listFormat = new Intl.ListFormat("en-US");
+
+function OnlineIdentification() {
+  const { data, isLoading, isError } = useHostCoverage({ status: "up" });
+  if (isLoading) return <span aria-hidden="true" className="block h-5" />;
+  const total = data?.total;
+  const unknown = data?.missing?.device_type;
+  if (isError || !total || unknown == null || unknown < 0 || unknown > total) return null;
+
+  const prefix = unknown > 0
+    ? `${(total - unknown).toLocaleString("en-US")} of `
+    : total === 1 ? "" : "All ";
+  return (
+    <Link
+      to="/hosts"
+      search={unknown > 0 ? { status: "up", type: "unknown" } : { status: "up" }}
+      className="block w-fit rounded leading-5 tabular-nums hover:underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      {prefix}{plural(total, "online host")} identified
+    </Link>
+  );
+}
 
 /** "4 new, 2 gone, and 1 back in the last 7 days. Last discovery 3h ago." */
 function Summary({ map }: { map: AddressMap }) {
@@ -179,7 +201,7 @@ export function HomePage() {
     return (
       <Hero
         title={headline}
-        text={<Summary map={map} />}
+        text={<><OnlineIdentification /><Summary map={map} /></>}
         status={status}
         actions={
           <>
