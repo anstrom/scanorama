@@ -15,6 +15,7 @@ import (
 // to the result.
 func HostIdentityInputs(host *db.Host) IdentityInputs {
 	in := IdentityInputs{
+		Floating:   host.IsVIP,
 		IPAddress:  host.IPAddress.String(),
 		CustomName: host.CustomName,
 		MDNSName:   host.MDNSName,

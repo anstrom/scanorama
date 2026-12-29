@@ -40,8 +40,8 @@ func TestNamedEvidence(t *testing.T) {
 	names := func(m sqlmock.Sqlmock) {
 		m.ExpectQuery(`SELECT h.id, h.ip_address, h.hostname`).WithArgs(pq.Array(ids)).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "ip_address", "hostname", "hostname_source", "custom_name",
-				"mdns_name", "vendor", "device_type", "last_seen"}).
-				AddRow(id, "192.0.2.1", nil, nil, "Kitchen", nil, nil, nil, time.Now()))
+				"mdns_name", "vendor", "device_type", "last_seen", "is_vip"}).
+				AddRow(id, "192.0.2.1", nil, nil, "Kitchen", nil, nil, nil, time.Now(), false))
 		m.ExpectQuery(`FROM dns_zone_records|r.fqdn`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 		m.ExpectQuery(`FROM host_snmp_data`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 		m.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"id"}))

@@ -127,6 +127,7 @@ type DNSZoneObservation struct {
 // values to compare against the host IP) before invoking ResolveDisplayName
 // or ListNameCandidates.
 type IdentityInputs struct {
+	Floating  bool
 	IPAddress string
 
 	CustomName *string
@@ -159,6 +160,12 @@ type IdentityInputs struct {
 func ResolveDisplayName(in IdentityInputs, rankOrder []string) IdentityResolution {
 	if name, ok := trimmedCustomName(in.CustomName); ok {
 		return IdentityResolution{Name: name, Source: SourceCustom, Confidence: confidenceCustom}
+	}
+
+	if in.Floating && pickFirstUsable(candidatesFrom(in, SourceManual)) == nil {
+		if name := floatingName(in); name != "" {
+			return IdentityResolution{Name: name, Source: SourceDNSZone, Confidence: confidenceFor(SourceDNSZone)}
+		}
 	}
 
 	for _, source := range rankedSources(rankOrder) {
@@ -390,6 +397,9 @@ func dnsZoneCandidates(in IdentityInputs) []NameCandidate {
 	out := make([]NameCandidate, 0, len(entries))
 	for _, e := range entries {
 		usable, reason := validateDNSZoneName(e.name)
+		if in.Floating && strings.HasPrefix(e.name, "*.") {
+			usable, reason = validateDNSZoneName(e.name[2:])
+		}
 		out = append(out, NameCandidate{
 			Name: e.name, Source: SourceDNSZone, Usable: usable, NotUsableReason: reason,
 			ObservedAt: e.obs.ObservedAt,
