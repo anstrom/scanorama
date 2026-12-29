@@ -162,8 +162,7 @@ Below each row it shows hardware, OS and software by endpoint. Each answer carri
 server's review state and support assessment. Suggestions, rejections and disputed choices
 have separate lines. An unknown role can accompany accepted hardware. The `--os` filter
 still uses the inventory OS family. The displayed OS comes from the resolved identity.
-`hosts --mdns` shows the hardware answer alongside role and stored services, replacing the
-old device match. The advertised model stays with its service. Treat labels and service text
+`hosts --mdns` shows the hardware answer alongside role and stored services. The advertised model stays with its service. Treat labels and service text
 as untrusted data.
 
 Use these commands for the complete [identity and decision format](PRODUCT_INVENTORY.md#host-identity-and-decisions).

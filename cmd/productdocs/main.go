@@ -39,8 +39,6 @@ func reference() (string, error) {
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 
-The Products page and existing product API endpoints still use the [previous catalog](../internal/products/README.md).
-
 `)
 	fmt.Fprintf(&out, "%d entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) "+
 		"dated %s. A dash means the catalog has no value for that field; under **End of support**, "+

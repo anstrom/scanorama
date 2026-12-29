@@ -165,12 +165,11 @@ most.
 | scan job grouping (`hostsPerJob`, `rescanEarlier`) | `scan_jobs`, `port_scans.job_id` |
 | mDNS advertisements | `identity_observations` |
 | where and when evidence was read | `origin` of `port_scans`, `port_banners`, `certificates`; `identity_observations.period`; `certificates.dns_checked_at`; `address_periods` and `address_ports` from triggers |
-| recognized software and OS | `identity_observations` from triggers, `identity_runs` |
-| confirmed device, declined answer | `hosts.product_confirmation_*` |
-| rejected product | `identity_reviews.decisions` |
+| observed software and OS | `identity_observations` |
+| selected device, declined answer, rejected product | `identity_decisions` and `identity_live_decisions` |
 
 `api_test.go` reads the list and coverage responses (`data[].id`,
-`display_name`, `products[]`, `mdns_services`, `device_suggestions_disabled`,
+`display_name`, `identity`, `mdns_services`,
 `pagination.total_items`, and the coverage counts) and saves the rank order
 through `PUT /admin/settings`.
 

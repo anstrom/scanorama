@@ -1,7 +1,7 @@
 # Contribute a product match
 
-The preview and impact command now use the scoped catalog and bundled evidence rules.
-Previous exports are incompatible. Request a fresh preview. Only `export` is for sharing.
+Preview a match against the scoped catalog and bundled evidence rules.
+Share only the `export` from a fresh preview.
 
 ## Before requesting a preview
 

@@ -321,9 +321,7 @@ decides which name is shown and nothing else.
 
 ### Current rules
 
-The following table describes the original fields and endpoints. The Hosts
-page uses the [decision rules](#agreed-rules-for-operator-decisions) below
-for hardware products, OS and software.
+See the [decision rules](#agreed-rules-for-operator-decisions) for hardware, OS and software.
 
 | Answer | Sources | Clearing the operator's value | Merging two hosts |
 | --- | --- | --- | --- |
@@ -331,8 +329,7 @@ for hardware products, OS and software.
 | OS | Set or confirmed by an operator, newest detection | The eligible detection returns with its time, or the fields clear | Both pins stay live. The OS columns show the surviving host's pin, then the other host's pin, then the detection at the surviving address. |
 | Device type (role) | Manual or confirmed, inferred from current evidence | The type is inferred again | The operator's value wins, then the more complete one, then the surviving host's |
 | Hardware form (physical or virtual) | Operator's override, inferred on each read | Inferred again | The surviving host's override, then the other one |
-| Device product (`PUT /hosts/{id}/product`) | Operator's answer, including none and unknown, then hints read from current evidence | Hints apply again. The answer isn't kept. | A live hardware choice clears the legacy field. Otherwise the surviving host's answer wins, then the other host's. |
-| Scoped hardware, OS and software (`/identities`) | Operator's decisions and claims from observations of the last 30 days. They are disputed if they differ. | Claims apply again. Decisions are kept. | Observations and decisions of both hosts are joined. Different choices are disputed. |
+| Hardware, OS and software (`identity`) | Operator decisions, then current observations and suggestions | The remaining decisions and evidence apply. History stays available. | Both hosts keep their decisions on the surviving host. Conflicting live choices are disputed. |
 
 A detected OS is evidence, and the OS that an operator set or confirmed is not.
 Scans keep recording detections while the OS is pinned. Late remote results can
@@ -366,24 +363,6 @@ from it.
 A display name confidence, a device type confidence and an operator's answer
 measure different things. Never compare them.
 
-A few results of the current rules are known problems. The agreed rules below
-replace them. The `identity` object of a host already follows the agreed rules:
-
-- A claim from another source disputes an operator's scoped choice of hardware or
-  software instead of losing to it (#2162).
-- The scoped inventory shows a pinned OS without its time and can't review it. A
-  version that the operator left out stays empty. Outside the catalog the OS shows
-  only in the OS columns (#2162).
-- A scoped choice leaves the host summary after 30 days. The same model saved
-  as the device product stays (#2162).
-- A cleared scoped choice returns as a candidate, and a model hint can't be
-  rejected (#2162).
-- When both hosts have only legacy device product answers, a merge loses
-  the removed host's product and reason (#2166).
-- The legacy scoped inventory lists only the newest of two different hardware
-  choices as disputed. The decision history used by the new identity object
-  keeps both choices, with the reason and time of each.
-
 ### What the times mean
 
 A host that answers and a record that is written are different events.
@@ -394,7 +373,6 @@ A host that answers and a record that is written are different events.
 | `last_seen` | The record was last seen, also without an answer, for example through a DNS record |
 | `last_unobserved_seen_at` | The record was seen without an answer, set when it is created or merged. An answer clears it only if it is at least as new. Internal. |
 | `os_detected_at` | The scan detected the OS. The newest detection is shown. Of two with the same time, the one with the higher observation ID is newer. Older ones are kept as observations only. |
-| `product_confirmed_at` | The operator saved the device product |
 | `observed_at` of a name candidate | SNMP and DNS zone names have their own times: when the data was collected and when the zone record was last seen. The hostname has none, and that of the mDNS name is not used here, so `last_seen` stands in, and that is no proof that the name is that recent. PTR and certificate names have their own times in the host details only. |
 | `observed_at` of an observation | The evidence was collected. Importing, merging, reviewing and recognizing it again keep this time. |
 | `decided_at` of a decision | The operator decided |
@@ -407,8 +385,7 @@ and platform hints use.
 ### Agreed rules for operator decisions
 
 These rules give the `identity` object of a host, including its detected or pinned
-OS. The older fields and operations keep the current rules above until #2166
-removes them. The [examples](../test/fixtures/identity) show the rules as JSON.
+OS. The [examples](../test/fixtures/identity) show the rules as JSON.
 `rules.json` lists the examples each rule needs. `decisions.json` gives the
 events on a host and the answer that follows. `requests.json` gives requests
 with their status and response body. Go tests can load them with
@@ -637,9 +614,6 @@ API sends today. The other messages in the examples are free.
 
 If several errors apply, don't rely on which one is returned.
 
-`POST /hosts/{id}/identities/decisions` is a separate operation with another body,
-described under [API](#api). It stays unchanged until #2166 removes it.
-
 ### Host identity and decisions
 
 All paths are relative to `/api/v1`. Every response with a full host has the
@@ -698,30 +672,17 @@ you repeat it.
 
 ## Data and updates
 
-Migration 096 recognizes the matching preview migration
-`095_product_identity` and skips its backfill on those installations.
-It stores structured product observations, rule results, decisions,
-findings and imported schedules. Port reports pair service product and
-version from one row. Host OS changes and retired addresses are captured
-separately. The migration seeds the latest service and dated OS data only
-where the address history is unambiguous. It never imports raw banners.
-Migration 097 keeps the latest closure for each address, port and
-transport. An older report that arrives late cannot reopen a closed
-listener. The upgrade cannot recover closures already purged from scan
-history or safely attribute observations across ambiguous address changes.
+Use a fresh database for this pre-1.0 inventory. There is no conversion of old
+product confirmations, claim reviews or findings. The scoped inventory stores
+observations in `identity_observations`, decisions in `identity_decisions` and
+support history in `identity_findings`. It resolves the current answers from
+eligible evidence and live decisions. A late report cannot reopen a listener
+closed since the report was collected.
 
-Migration 105 keeps the OS that an operator sets apart from the detected ones.
-Rows that earlier versions stored for a manual OS no longer count. Detections from
-before the migration have neither a family nor a known ownership period, so
-confirming one needs a new scan. Until then a detected OS doesn't count for the
-device type either. An OS that was set before the migration stays set, but has no
-decision.
-
-Clearing an OS override restores the latest detection with its original
-timestamp, if one exists. Merging hosts transfers product observations,
-decisions and support history to the surviving host. For competing decisions
-about the same product, the most recent one applies. The surviving host's
-decision wins a tie.
+Clearing an OS override restores an eligible detection with its original
+timestamp. Merging hosts transfers observations, decisions and support history
+to the surviving host. Incompatible choices remain in dispute until an operator
+resolves them. Evidence from a retired address stays in history.
 
 Product history survives scan retention. Deleting a host removes its
 history. Allow for history growth when planning database capacity.
@@ -731,22 +692,21 @@ iPhone 6, 13 and 15 device support. A model's end of sale has no bearing
 on its support status. Other products, including UniFi OS, show unknown
 support. The local snapshot includes the [provider notice](../internal/lifecycle/LICENSE.endoflife.date).
 See [configuration](CONFIGURATION.md#product-lifecycle) for freshness and
-network settings. Evaluation runs at startup, hourly and when reading or
-changing a host. A stale or disputed result can move an existing warning
+network settings. The server updates finding history at startup, hourly, when
+reading evidence history and when importing an observation. A stale or disputed result can move an existing warning
 to review. A supported upgrade resolves it. A correction can withdraw it.
 
 ## API
 
 All paths below are relative to `/api/v1`. The generated Swagger reference
-contains request and response schemas. Review and manual entry use the
-normal host write permission. Admin operations require authenticated access.
+contains request and response schemas. Read and change choices through
+[host identity and decisions](#host-identity-and-decisions). Admin operations
+require authenticated access.
 
 | Method and path | Purpose |
 | --- | --- |
-| GET `/identity/catalog` | List product IDs and the current revision |
-| GET `/hosts/{id}/identities` | Read current claims, findings, decisions and evidence history |
-| POST `/hosts/{id}/identities/manual` | Record a host product, for example `{"product":"apple-iphone-6"}` |
-| POST `/hosts/{id}/identities/decisions` | Review a claim by basis observation ID, component, product, field and verdict. Include the last decision ID in `supersedes` when editing. |
+| GET `/catalog/products` | Search the product catalog |
+| GET `/hosts/{id}/identities` | Read observation history and support findings |
 | POST `/admin/identity/hosts/{id}/observations` | Import a trusted, timestamped report for the host's current address |
 | POST `/admin/identity/refresh` | Explicitly fetch the two public schedules |
 | GET or PUT `/admin/identity/snapshot` | Export or import a complete trusted snapshot, retaining its original fetch time |

@@ -2340,7 +2340,7 @@
     },
     {
       "name": "unknown-field",
-      "rule": "An unknown field is an error. The bodies of POST /hosts/{id}/identities/decisions do not work here.",
+      "rule": "An unknown field is an error. A claim review cannot be submitted as a scoped decision.",
       "now": "2026-01-13T12:00:00Z",
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],

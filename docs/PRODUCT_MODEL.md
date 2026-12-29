@@ -28,7 +28,7 @@ The [catalog schema](../internal/productcatalog/schema.json) is the single
 source of truth for the YAML format. The [loader](../internal/productcatalog/catalog.go)
 validates entries together, independently of stored inventory. The [product inventory](PRODUCT_INVENTORY.md)
 uses [scoped rules](../internal/identity/assets/rules.yaml) targeting these
-IDs. The [device classifier](../internal/products/README.md) runs separately.
+IDs. The [device classifier](../internal/productrules/README.md) runs separately.
 
 ## Authoring an entry
 

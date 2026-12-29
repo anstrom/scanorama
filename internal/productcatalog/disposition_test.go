@@ -15,7 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Keep this fixture after #2166. Pin the audited paths and rule counts from
+// Pin the audited paths and rule counts from
 // dcb4240e along with the reviewed decisions, targets, vendors, omitted
 // aliases and retained aliases of ported products.
 // Hash tab-separated fields in file order, excluding free-form reasons.
