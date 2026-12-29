@@ -111,6 +111,7 @@ const summary = (overrides: Record<string, unknown> = {}) => ({
   knowledge_score_distribution: { "0_25": 0, "25_50": 0, "50_75": 0, "75_100": 0 },
   hosts_by_device_type: [
     { device_type: "printer", count: 2 },
+    { device_type: "virtual_machine", count: 1 },
     { device_type: "unknown", count: 1 },
   ],
   ...overrides,
@@ -562,6 +563,7 @@ describe("HomePage device types", () => {
   it("links every type, including unknown, and offers ways to explore the inventory", async () => {
     await renderWithRouter(<HomePage />);
     expect(linkTarget("Printer 2")).toMatchObject({ path: "/hosts", search: { type: "printer" } });
+    expect(linkTarget("Virtual machine 1").search).toEqual({ type: "virtual_machine" });
     expect(linkTarget("Unknown 1").search).toEqual({ type: "unknown" });
     expect(section("Device types").getAllByRole("listitem").every((row) => row.querySelector("svg"))).toBe(true);
     expect(linkTarget("By OS").search).toEqual({ sort: "os_family", order: "asc" });

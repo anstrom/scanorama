@@ -1,4 +1,5 @@
 import {
+  Box,
   BrickWall,
   CircleHelp,
   Cctv,
@@ -31,6 +32,7 @@ type EvidenceSource = NonNullable<components["schemas"]["handlers.DeviceTypeEvid
 export const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   os_guess: "OS guess",
   os_report: "OS report",
+  hardware_manual: "Hardware set manually",
   os_manual: "OS set or confirmed",
   vendor: "MAC vendor",
   mac_prefix: "MAC prefix",
@@ -69,6 +71,7 @@ export const DEVICE_TYPE_META: Record<DeviceType, DeviceTypeMeta> = {
   workstation: { label: "Workstation", icon: Monitor },
   laptop: { label: "Laptop", icon: Laptop },
   hypervisor: { label: "Hypervisor", icon: Layers },
+  virtual_machine: { label: "Virtual machine", icon: Box },
   nas: { label: "NAS", icon: HardDrive },
   printer: { label: "Printer", icon: Printer },
   camera: { label: "Camera", icon: Cctv },
