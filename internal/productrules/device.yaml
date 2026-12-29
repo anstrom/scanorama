@@ -8,6 +8,17 @@ structured:
       source: ubiquiti.discovery
       fields: {platform: UFP-UAP-B, description: Unifi-Protect-UAP-Bridge}
     add: {access_point: 70}
+  # Only reviewed gateway codes imply routing. Other UniFi consoles
+  # include recorders and Cloud Keys. See the sources in device_hints.yaml.
+  - id: unifi-udr7
+    match: {source: ubiquiti.discovery, fields: {platform: UDR7}}
+    add: {router: 70}
+  - id: unifi-udm-pro
+    match: {source: ubiquiti.discovery, fields: {platform: UDM-Pro}}
+    add: {router: 70}
+  - id: unifi-udmpro
+    match: {source: ubiquiti.discovery, fields: {platform: UDMPRO}}
+    add: {router: 70}
 
 vendor:
   # Cameras.
