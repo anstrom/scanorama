@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,12 +39,13 @@ type Policy func(ctx context.Context, id uuid.UUID, address, mac string) (snapsh
 // Host is constructed from a successfully stored local scan result. UDPState
 // reads the actual report, including summarized ranges, without expanding it.
 type Host struct {
-	NetworkID uuid.UUID
-	ID        uuid.UUID
-	Address   netip.Addr
-	MAC       string
-	UDPState  func(uint16) State
-	CanProbe  Policy
+	NetworkID          uuid.UUID
+	ID                 uuid.UUID
+	Address            netip.Addr
+	MAC                string
+	UDPState           func(uint16) State
+	CanProbe           Policy
+	ConfiguredNetworks []netip.Prefix
 }
 
 // Target contains no handles to mutable inventory or network configuration.
@@ -51,12 +53,22 @@ type Target struct {
 	Endpoint netip.AddrPort
 	MAC      string
 	State    State
+	// Read-only snapshot for filtering reported interfaces. It grants no probe access.
+	ConfiguredNetworks []netip.Prefix
+}
+
+// ConfiguredAddress excludes subnet and broadcast addresses as well as
+// addresses known only from local routes or explicit scan targets.
+func (t Target) ConfiguredAddress(ip netip.Addr) bool {
+	return unicastIPv4(ip, t.ConfiguredNetworks) &&
+		slices.ContainsFunc(t.ConfiguredNetworks, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
 // Value names one reviewed capability. The engine supplies parser provenance.
 type Value struct {
 	Capability string
 	Text       string
+	Interfaces map[netip.Addr]string
 }
 
 // Plugin declares one bounded UDP request/reply exchange. Callbacks are trusted
@@ -236,6 +248,7 @@ func (e *Engine) jobs(ctx context.Context, h Host) []job {
 			continue
 		}
 		t := Target{Endpoint: netip.AddrPortFrom(h.Address, p.UDPPort), MAC: h.MAC, State: state}
+		t.ConfiguredNetworks = h.ConfiguredNetworks
 		if p.accepts(ctx, t) {
 			jobs = append(jobs, job{registered: p, target: t, canProbe: h.CanProbe, networkID: h.NetworkID})
 		}
@@ -324,7 +337,7 @@ func (p job) collect(ctx context.Context, id uuid.UUID, timeout time.Duration) (
 			return Observation{}, false
 		}
 		o.Facts = append(o.Facts, capability.StoredFact{
-			Source: v.Capability, ParserRef: output.ParserRef, Value: v.Text,
+			Source: v.Capability, ParserRef: output.ParserRef, Value: v.Text, Interfaces: v.Interfaces,
 		})
 	}
 	return o, o.Valid()

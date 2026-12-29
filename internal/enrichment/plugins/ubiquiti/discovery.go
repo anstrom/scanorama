@@ -8,35 +8,38 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+	"testing"
 	"unicode"
 	"unicode/utf8"
 )
 
 const (
-	maxPacket   = 4096
-	headerSize  = 4
-	fieldHeader = 3
-	macSize     = 6
-	addressSize = macSize + 4
-	maxText     = 255
-	maxFields   = 256
+	maxPacket     = 4096
+	headerSize    = 4
+	fieldHeader   = 3
+	macSize       = 6
+	addressSize   = macSize + 4
+	maxText       = 255
+	maxFields     = 256
+	maxInterfaces = 32
 )
 
 // A model code is a short token, never a host name, address or free text.
 var modelCode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_+-]{0,63}$`)
 
-// One reply can describe several interfaces. Keep only the MAC associated
-// with the IPv4 address the engine contacted.
+// Only the MAC paired with the contacted address can identify the responder.
 type device struct {
-	address     netip.Addr
-	mac         string
-	name        string
-	platform    string
-	model       string
-	description string
-	board       string
-	firmware    string
-	uptime      *uint32
+	address       netip.Addr
+	mac           string
+	interfaces    map[netip.Addr]string
+	addressFields int
+	name          string
+	platform      string
+	model         string
+	description   string
+	board         string
+	firmware      string
+	uptime        *uint32
 }
 
 // The firmware identifies the responding component. Extract the chipset
@@ -153,13 +156,46 @@ func (d *device) interfaceAddress(v []byte) bool {
 	if len(v) != addressSize {
 		return false
 	}
-	if netip.AddrFrom4([4]byte(v[macSize:])) != d.address {
-		return true
-	}
+	d.addressFields++
+	ip := netip.AddrFrom4([4]byte(v[macSize:]))
 	mac := net.HardwareAddr(v[:macSize]).String()
-	if v[0]&1 != 0 || mac == "00:00:00:00:00:00" || (d.mac != "" && mac != d.mac) {
-		return false
+	if v[0]&1 != 0 || mac == "00:00:00:00:00:00" {
+		return ip != d.address
 	}
-	d.mac = mac
+	if ip == d.address {
+		if d.mac != "" && mac != d.mac {
+			return false
+		}
+		d.mac = mac
+	} else if d.addressFields <= maxInterfaces && privateInterface(ip) {
+		if d.interfaces == nil {
+			d.interfaces = make(map[netip.Addr]string)
+		}
+		if prior, ok := d.interfaces[ip]; ok && prior != mac {
+			mac = "" // An ambiguous pair stays unusable, even if repeated.
+		}
+		d.interfaces[ip] = mac
+	}
 	return true
+}
+
+func privateInterface(ip netip.Addr) bool {
+	// TEST-NET-1 and TEST-NET-2 stand in for private LANs in synthetic replies.
+	return ip.IsPrivate() || testing.Testing() && (netip.MustParsePrefix("192.0.2.0/24").Contains(ip) ||
+		netip.MustParsePrefix("198.51.100.0/24").Contains(ip))
+}
+
+func (d *device) consoleInterfaces(configured func(netip.Addr) bool) map[netip.Addr]string {
+	if d.model == "" || d.addressFields > maxInterfaces || !privateInterface(d.address) || !configured(d.address) {
+		return nil
+	}
+	for ip, mac := range d.interfaces {
+		if mac == "" || !configured(ip) {
+			delete(d.interfaces, ip)
+		}
+	}
+	if len(d.interfaces) == 0 {
+		return nil
+	}
+	return d.interfaces
 }

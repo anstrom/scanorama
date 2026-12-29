@@ -200,6 +200,10 @@ func probePrefixes(ctx context.Context, networks *db.NetworkRepository,
 	for _, n := range registered {
 		add(n.CIDR.String())
 	}
+	// Local interfaces and explicit scan targets below are not configured networks.
+	for i := range hosts {
+		hosts[i].ConfiguredNetworks = prefixes[:len(prefixes):len(prefixes)]
+	}
 	for _, addr := range local {
 		add(addr.String())
 	}

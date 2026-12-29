@@ -48,7 +48,9 @@ func decode(ctx context.Context, target probe.Target, packet []byte) ([]probe.Va
 		}
 	}
 	add("name", d.name)
-	add("mac", d.mac)
+	values = append(values, probe.Value{
+		Capability: source + ".mac", Text: d.mac, Interfaces: d.consoleInterfaces(target.ConfiguredAddress),
+	})
 	// Platform is the common key for exact rules, including replies
 	// saved before we kept the explicit model code.
 	add("platform", cmp.Or(d.platform, d.model))
