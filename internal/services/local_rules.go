@@ -184,25 +184,32 @@ func (s *LocalRuleService) Preview(
 // once. The preview must be made again if the rules changed, or if the stored
 // evidence now gives the change another effect than the caller saw.
 func (s *LocalRuleService) Confirm(ctx context.Context, caller, handle string) error {
+	_, err := s.ConfirmRevision(ctx, caller, handle)
+	return err
+}
+
+// ConfirmRevision returns the revision of this confirmation, even if a
+// concurrent save replaces it before the response reaches the caller.
+func (s *LocalRuleService) ConfirmRevision(ctx context.Context, caller, handle string) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	pending, err := s.previews.consume(caller, handle, s.now())
 	if err != nil {
-		return err
+		return "", err
 	}
 	snapshot := s.store.Snapshot()
 	if snapshot.Revision != pending.revision {
-		return evidencerules.ErrStaleRevision
+		return "", evidencerules.ErrStaleRevision
 	}
 	effect, err := s.effect(ctx, pending.target, snapshot.Catalog, pending.preview.Catalog())
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !effect.same(&pending.effect) {
-		return ErrLocalRuleImpactChanged
+		return "", ErrLocalRuleImpactChanged
 	}
-	return s.store.Save(pending.preview)
+	return s.store.SaveRevision(pending.preview)
 }
 
 // Lookup explains the active rules for one host using stored evidence.

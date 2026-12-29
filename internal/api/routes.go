@@ -13,6 +13,7 @@ import (
 	"github.com/anstrom/scanorama/internal/discovery"
 	"github.com/anstrom/scanorama/internal/enrichment"
 	"github.com/anstrom/scanorama/internal/enrichment/dnszone"
+	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/frontend"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
@@ -315,6 +316,7 @@ func (s *Server) setupOverviewRoutes(api *mux.Router) {
 // setupHostRoutes registers host CRUD endpoints.
 func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	s.setupPrivateCatalogRoutes(api, h)
+	s.setupCatalogRoutes(api, evidencerules.OpenStore)
 	s.setupOverviewRoutes(api)
 	api.HandleFunc("/products/contributions/preview", apihandlers.PreviewContribution(
 		services.NewContributionService(s.deps.hostRepo), s.authenticator.Enabled())).Methods("POST")

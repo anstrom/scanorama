@@ -266,10 +266,13 @@ func TestLocalRulePreviewIsReadOnly(t *testing.T) {
 	assert.Equal(t, stored, setup.stored(t))
 	assert.Equal(t, before, setup.List())
 
-	require.NoError(t, setup.Confirm(t.Context(), "user-1", proposal.Handle))
+	revision, err := setup.ConfirmRevision(t.Context(), "user-1", proposal.Handle)
+	require.NoError(t, err)
+	assert.NotEqual(t, before.Revision, revision)
 	assert.NotEqual(t, stored, setup.stored(t))
 	lookup, err := setup.Lookup(t.Context(), sampleHost(6))
 	require.NoError(t, err)
+	assert.Equal(t, revision, lookup.Revision)
 	require.Len(t, lookup.Answers, 1)
 	assert.Equal(t, evidencerules.AnswerSuggested, lookup.Answers[0].State)
 
