@@ -40,8 +40,8 @@ export function HardwareSection({ host, loading, canEdit }: {
   }
 
   return (
-    <section aria-label="Hardware">
-      <h3 className="text-xs font-medium text-text-primary mb-3">Hardware</h3>
+    <section aria-label="Hardware form">
+      <h3 className="text-xs font-medium text-text-primary mb-3">Hardware form</h3>
       {loading ? <Skeleton className="h-6 w-40" /> : (
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
           <span className="capitalize text-text-primary">{host.hardware ?? "unknown"}</span>

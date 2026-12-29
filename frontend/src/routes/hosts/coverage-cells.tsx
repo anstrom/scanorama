@@ -72,7 +72,7 @@ export function OSCoverageCell({ host }: { host: HostResponse }) {
       {!host.os_family || host.os_family === "Unknown" ? <Missing /> : host.os_family}
       {(os.label || os.suggestions.length || os.rejected.length || os.state === "disputed" ||
         os.suggestion_state === "conflicting" || os.evidence?.state === "stale") ?
-        <AnswerSummary answer={os} /> : null}
+        <AnswerSummary answer={os} countedFamily={host.os_family} /> : null}
     </div>
   );
 }

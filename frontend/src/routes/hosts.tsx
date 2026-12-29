@@ -221,8 +221,8 @@ function HostsView() {
   // The open host comes from ?hostId=. The list row, when the host is on
   // this page, shows its details at once; certificate links can also target
   // hosts outside the current page.
-  const selectedHost: HostResponse | null = search.hostId
-    ? (hosts.find((h) => h.id === search.hostId) ?? { id: search.hostId, products: [] })
+  const selectedHost: Partial<HostResponse> | null = search.hostId
+    ? (hosts.find((h) => h.id === search.hostId) ?? { id: search.hostId })
     : null;
   // Drop the docked scan once its host is no longer the open one (closed or
   // replaced), so reopening the host later doesn't bring it back.
