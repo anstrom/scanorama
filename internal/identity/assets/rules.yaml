@@ -166,6 +166,16 @@
   match: {field: name, exact: Synology DiskStation Manager}
   outputs: *synology-dsm
 
+- id: talos-linux-host-os
+  scope: host
+  signal: os
+  match: {field: name, exact: Talos Linux}
+  outputs:
+    - product: talos-linux
+      version_from: version
+      edition_from: edition
+      build_from: build
+
 - id: ubuntu-host-os
   scope: host
   signal: os

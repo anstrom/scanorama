@@ -279,6 +279,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
 		host.addName(found, rules.Devices)
+		host.addCertificateOS(found, rules.Catalog)
 		host.addHints(found, rules)
 		if err := host.addMatches(id, found, rules.Match); err != nil {
 			return err
@@ -574,6 +575,31 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 		}
 	}
 	h.add(report)
+}
+
+func (h *resolverHost) addCertificateOS(e *HostEvidence, catalog *identity.Catalog) {
+	if h.Host.Floating || h.form.Vacated {
+		return
+	}
+	for _, cert := range e.Certificates {
+		port := devicetype.Port{Number: cert.Port, Protocol: cert.Transport}
+		id := devicetype.CertificateOS(port, cert.SANs)
+		if id == "" || !slices.ContainsFunc(e.OpenPorts, func(p devicetype.Port) bool {
+			return p.Number == port.Number && p.Protocol == port.Protocol
+		}) {
+			continue
+		}
+		product, ok := catalog.Product(id)
+		if !ok || product.Kind != productcatalog.OS {
+			continue
+		}
+		h.add(&identity.Report{
+			Kind: product.Kind, Target: identity.Target{ProductID: id},
+			Release: identity.Release{Family: product.Family},
+			Source:  cert.Source, Strength: identity.StrengthObserved, ObservedAt: cert.ObservedAt,
+			Endpoint: identity.Endpoint{Address: cert.Address, Transport: cert.Transport, Port: cert.Port},
+		})
+	}
 }
 
 func (h *resolverHost) addHints(e *HostEvidence, rules ResolverRules) {

@@ -1,0 +1,8 @@
+kind: os
+id: talos-linux
+name: Talos Linux
+vendor: Sidero Labs
+family: Linux
+source:
+  provider: sidero-labs
+  revision: https://docs.siderolabs.com/talos/v1.15/learn-more/talos-network-connectivity

@@ -387,28 +387,90 @@ func TestHostProductFamilyFallback(t *testing.T) {
 	}
 }
 
-func TestHostPlatformCertificate(t *testing.T) {
-	a := newHostProductAPI(t)
-	id := a.addHost(t, "192.0.2.90")
-	name := "node-1"
-	a.observeCertificate(t, "192.0.2.90", &db.Certificate{
-		HostID: id, Port: 50000, SubjectCN: &name, SANs: []string{"talos", "talos.default"},
-	})
-	path := "/hosts/" + id.String()
-	read := func() any { return a.requestProductJSON(t, http.MethodGet, path, nil)["platform_hints"] }
-	require.Nil(t, read())
+func (a *identityAPI) talosPort(t *testing.T, id uuid.UUID, state string) {
+	t.Helper()
 	job := uuid.New()
 	a.exec(t, `INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at)
  VALUES($1,'completed',NOW(),NOW(),NOW())`, job)
 	a.exec(t, `INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,origin)
- SELECT $1,id,50000,'tcp','open',NOW(),
+ SELECT $1,id,50000,'tcp',$3,NOW(),
         ROW(ip_address,mac_address,NOW(),address_period(ip_address))::evidence_origin
- FROM hosts WHERE id=$2`, job, id)
-	require.Equal(t, []any{map[string]any{"name": "Talos Linux", "evidence": []any{
+ FROM hosts WHERE id=$2`, job, id, state)
+}
+
+func TestHostPlatformCertificate(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.90"
+	id := a.addHost(t, ip)
+	path := "/hosts/" + id.String()
+	read := func() map[string]any { return a.requestProductJSON(t, http.MethodGet, path, nil) }
+	cert := &db.Certificate{HostID: id, Port: 50000, SubjectCN: new("node-1"), SANs: []string{"talos", "talos.default"}}
+	a.observeCertificate(t, ip, cert)
+	require.Nil(t, read()["os_name"], "no open listener")
+	a.talosPort(t, id, "open")
+	require.Equal(t, "Talos Linux", read()["os_name"])
+	require.Nil(t, read()["platform_hints"])
+	a.exec(t, "UPDATE hosts SET is_vip=true WHERE id=$1", id)
+	vip := read()
+	require.Nil(t, vip["os_name"])
+	require.Equal(t, []any{map[string]any{"name": "Talos Linux", "shared_address": true, "evidence": []any{
 		"50000/tcp", "TLS SAN talos", "TLS SAN talos.default",
-	}}}, read())
+	}}}, vip["platform_hints"])
+	a.exec(t, "UPDATE hosts SET is_vip=false WHERE id=$1", id)
+	a.talosPort(t, id, "closed")
+	require.Nil(t, read()["os_name"])
+	a.talosPort(t, id, "open")
+	require.Nil(t, read()["os_name"], "reopening cannot revive a certificate")
+	a.observeCertificate(t, ip, cert)
+	require.Equal(t, "Talos Linux", read()["os_name"])
 	a.exec(t, `UPDATE certificates SET origin.observed_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
-	require.Nil(t, read())
+	require.Nil(t, read()["os_name"])
+}
+
+func TestStoredTalosInventory(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.91"
+	id := a.addHost(t, ip)
+	path := "/hosts/" + id.String()
+	a.talosPort(t, id, "open")
+	require.Nil(t, a.checkOS(t, path, identityTestKey, nil)["os_name"])
+	a.observeCertificate(t, ip, &db.Certificate{HostID: id, Port: 50000, SANs: []string{"talos", "talos.default"}})
+	check := func() {
+		t.Helper()
+		view := a.checkOS(t, path, identityTestKey, nil)
+		answer := view["answer"].(map[string]any)
+		require.Equal(t, "accepted", answer["state"])
+		require.Equal(t, "talos-linux", answer["product_id"])
+		assert.Equal(t, "certificate", answer["evidence"].(map[string]any)["source"])
+		assert.Empty(t, answer["suggestions"])
+		assert.Equal(t, "Talos Linux", view["os_name"])
+		assert.Equal(t, "Linux", view["os_family"])
+		assert.Nil(t, view["os_version_detail"])
+		assert.Nil(t, view["os_confidence"])
+	}
+	check()
+	list := a.requestProductJSON(t, http.MethodGet, "/hosts?os=Linux", nil)["data"].([]any)
+	require.Len(t, list, 1)
+	assert.Equal(t, "Talos Linux", list[0].(map[string]any)["os_name"])
+	counts, err := db.NewStatsRepository(a.database).HostsByOSFamily(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []db.OSFamilyCount{{Family: "Linux", Count: 1}}, counts)
+	signals, _, err := db.NewHostRepository(a.database).LoadDeviceTypeSignals(t.Context(), id)
+	require.NoError(t, err)
+	assert.True(t, signals.OSReported)
+	assert.Equal(t, "Talos Linux", signals.OSName)
+
+	read, err := db.NewBannerRepository(a.database).BeginRead(t.Context())
+	require.NoError(t, err)
+	saved, err := db.NewHostRepository(a.database).UpdateDetectedOS(t.Context(), ip, read, &db.Host{
+		ID: id, OSFamily: new("Linux"), OSName: new("Linux"), OSVersion: new("6.1"), OSDetectedAt: &read.ObservedAt,
+		OSConfidence: new(100), OSMethod: new("nmap"), OSDetails: db.JSONB(`{"open_and_closed_tcp":true}`),
+	})
+	require.NoError(t, err)
+	require.True(t, saved)
+	check()
+	pin := a.requestProductJSON(t, http.MethodPut, path+"/os", map[string]any{"family": "Linux", "name": "Debian"})
+	assert.Equal(t, "Debian", a.checkOS(t, path, identityTestKey, pin)["os_name"])
 }
 
 func (a *identityAPI) discoverAdapter(t *testing.T, ip, mac, vendor string) {

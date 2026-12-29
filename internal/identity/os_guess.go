@@ -205,7 +205,7 @@ func (g *ObservedItem) namedFamily() (string, bool) {
 func (g *ObservedItem) compatibleFamily(target Target, family string) (string, bool) {
 	system, known := g.namedFamily()
 	switch target.ProductID {
-	case "ubuntu", "debian", "valve-steamos", "unraid", "vyos":
+	case "ubuntu", "debian", "valve-steamos", "unraid", "vyos", "talos-linux":
 		system = osfamily.Linux
 	case "android", "android-tv":
 		system = osfamily.Android

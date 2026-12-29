@@ -13,6 +13,10 @@ func TestRejectInvalidCatalog(t *testing.T) {
 		require.Error(t, decode([]byte(raw), &Catalog{}))
 	}
 	for name, change := range map[string]func(*Catalog){
+		"OS without certificate": func(c *Catalog) {
+			c.Platforms[0].OSProduct = "linux"
+			c.Platforms[0].Certificate = nil
+		},
 		"one certificate name":    func(c *Catalog) { c.Platforms[0].Certificate = []string{"one"} },
 		"duplicate cert names":    func(c *Catalog) { c.Platforms[0].Certificate = []string{"a", "a"} },
 		"missing platform ports":  func(c *Catalog) { c.Platforms[0].Ports = nil },

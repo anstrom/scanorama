@@ -26,6 +26,17 @@ func TestPlatformHints(t *testing.T) {
 	require.Empty(t, PlatformHints(s, nil))
 }
 
+func TestCertificateOS(t *testing.T) {
+	names := []string{"node.example", "TALOS.", "talos.default"}
+	require.Equal(t, "talos-linux", CertificateOS(tcp(50000), names))
+	for _, p := range []Port{tcp(50001), udp(50000), tcp(443)} {
+		require.Empty(t, CertificateOS(p, names))
+	}
+	for _, sans := range [][]string{nil, {"talos"}, {"talos.default"}, {"talos", "talos.default.example"}} {
+		require.Empty(t, CertificateOS(tcp(50000), sans))
+	}
+}
+
 func TestPlatformCertificates(t *testing.T) {
 	s := HardwareSignals{OpenPorts: []string{"50000/tcp"}, VIP: true}
 	cert := PlatformCertificate{Port: "50000/tcp", SANs: []string{"TALOS.", "talos.default"}}

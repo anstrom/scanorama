@@ -1094,6 +1094,7 @@ platforms:
     ports: [6443/tcp]
     certificate: [kube-apiserver, kubernetes.default.svc]
   - name: Talos Linux
+    os_product: talos-linux
     ports: [50000/tcp]
     certificate: [talos, talos.default]
   - name: Kubernetes
