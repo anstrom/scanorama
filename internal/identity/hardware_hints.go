@@ -142,7 +142,12 @@ func (r *DeviceRecognition) NameProducts(role, name, vendor string) []string {
 }
 
 func (r *DeviceRecognition) appendName(products []string, role, name, vendor string) []string {
-	products = r.appendProduct(products, ModelMatch{DeviceID: r.MatchBrandName(role, name)})
+	id := r.MatchBrandName(role, name)
+	// Envoy also names a proxy. Even a suggestion requires an Enphase adapter.
+	maker := strings.ToLower(strings.TrimSpace(vendor))
+	if id != "enphase-iq-gateway" || maker == "enphase" || maker == "enphase energy" {
+		products = r.appendProduct(products, ModelMatch{DeviceID: id})
+	}
 	return r.appendModel(products, name, vendor)
 }
 

@@ -403,17 +403,28 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 		}
 		at := &EvidenceEndpoint{Source: source, Address: h.Host.Address, ObservedAt: name.ObservedAt}
 		h.addAppliance(at, name.Name, e)
-		for _, product := range devices.NameProducts(role, name.Name, e.Adapter.Vendor) {
+		suggest := func(product string, corroborated bool) {
 			report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint)
 			// The current PTR set can contain several names with different
 			// lookup times. None replaces another product in that set.
 			if source == reverseNameSource {
 				report.Service = product
 			}
-			if !e.Adapter.ObservedAt.IsZero() && devices.CorroboratesName(role, name.Name, e.Adapter.Vendor, product) {
+			if !e.Adapter.ObservedAt.IsZero() && corroborated {
 				report.Strength, report.AdapterSeen = identity.StrengthDevice, e.Adapter.ObservedAt.UTC()
 			}
 			h.add(report)
+		}
+		for _, product := range devices.NameProducts(role, name.Name, e.Adapter.Vendor) {
+			suggest(product, devices.CorroboratesName(role, name.Name, e.Adapter.Vendor, product))
+		}
+		adapter := e.Adapter
+		if adapter.ObservedAt.IsZero() || !h.Host.PhysicalCandidate() {
+			adapter = AdapterSighting{}
+		}
+		product, agrees := devices.GatewayName(name.Name, adapter.Vendor, adapter.MAC, e.CertIssuers)
+		if product != "" {
+			suggest(product, agrees)
 		}
 	}
 	add(mdnsNameSource, e.MDNS)

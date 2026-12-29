@@ -39,10 +39,18 @@ func dispositionRows(t *testing.T, name string) [][]string {
 	return rows[1:]
 }
 
-// An entry added for an omitted alias must not become a hostname suggestion.
-func TestEntriesForOmittedAliasesHaveNoDeviceHint(t *testing.T) {
+// An omitted alias alone must not become a hostname suggestion.
+func TestEntriesForOmittedAliasesNeedIndependentEvidence(t *testing.T) {
 	hintIDs := bundledHintIDs(t)
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
 	for _, row := range dispositionRows(t, "alias_disposition.csv") {
+		if row[4] == "enphase-iq-gateway" {
+			require.Empty(t, r.NameProducts("energy", row[1], ""))
+			require.Empty(t, r.CertificateProducts("energy", "", []string{row[1]}, "Example Networks"))
+			require.Empty(t, r.NameProducts("server", row[1], "Enphase"))
+			continue
+		}
 		if row[2] == "port" {
 			require.NotContains(t, hintIDs, row[4])
 		}

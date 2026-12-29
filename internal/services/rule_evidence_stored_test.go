@@ -20,6 +20,27 @@ import (
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
+func TestOverkizServiceSuggestsOnlyFamily(t *testing.T) {
+	catalog, err := BundledIdentityCatalog(t.Context())
+	require.NoError(t, err)
+	output, ok := capability.Lookup("mdns.service.type")
+	require.True(t, ok)
+	host := &db.HostEvidence{}
+	host.Replies = []probe.Observation{{
+		Source: mdnsServiceSource, ObservedAt: sampleNow,
+		Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.32:0")},
+		Facts: []capability.StoredFact{
+			{Source: "mdns.service.type", ParserRef: output.ParserRef, Value: "_kizboxdev._tcp"},
+		},
+	}}
+	reports, err := catalog.Rules.Match(sampleHost(1), host)
+	require.NoError(t, err)
+	require.Len(t, reports, 1)
+	assert.Equal(t, identity.StrengthHint, reports[0].Strength)
+	assert.Equal(t, identity.Target{ProductID: "overkiz-gateway"}, reports[0].Target)
+	assert.Equal(t, mdnsServiceSource, reports[0].Source)
+}
+
 func TestUniFiTitleOnlySuggestsOS(t *testing.T) {
 	catalog, err := BundledIdentityCatalog(t.Context())
 	require.NoError(t, err)

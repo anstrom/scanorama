@@ -1,5 +1,17 @@
 # Synthetic hosts for the bundled rules. An observation without a port describes
 # the host. Every contribution must leave these results unchanged.
+- name: overkiz-gateway-service
+  observations: [{signals: {mdns_service: [_kizbox._tcp]}}]
+  suggested: [overkiz-gateway]
+
+- name: overkiz-gateway-developer-service
+  observations: [{signals: {mdns_service: [_kizboxdev._tcp]}}]
+  suggested: [overkiz-gateway]
+
+- name: overkiz-gateway-near-miss
+  observations: [{signals: {mdns_service: [_kizbox._udp, _kizboxdev._tcp.example, _kizbox-test._tcp]}}]
+  suggested: []
+
 - name: unifi-os-title
   observations: [{port: 443, signals: {http_title: [UniFi OS]}}]
   suggested: [unifi-os]
