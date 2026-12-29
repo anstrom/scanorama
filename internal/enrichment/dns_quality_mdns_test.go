@@ -16,7 +16,7 @@ func TestStripMDNSSuffix(t *testing.T) {
 		{"trailing dot", "scanorama.local.", "scanorama"},
 		{"upper case domain", "Printer.LOCAL", "Printer"},
 		{"active directory name kept", "host.corp.local", "host.corp.local"},
-		{"dns name kept", "scanorama.s6.synkope.io", "scanorama.s6.synkope.io"},
+		{"dns name kept", "scanorama.s6.example.com", "scanorama.s6.example.com"},
 		{"single label kept", "scanorama", "scanorama"},
 		{"bare domain kept", "local", "local"},
 		{"empty label kept", ".local", ".local"},

@@ -403,15 +403,15 @@ func TestHostHandler_VerifiedCertNameIsDisplayName(t *testing.T) {
 		"tls_version", "cipher_suite", "raw_banner", "scanned_at", "dns_names", "dns_checked_at",
 	}
 	mock.ExpectQuery("FROM certificates").WithArgs(hostID).WillReturnRows(sqlmock.NewRows(certCols).
-		AddRow(uuid.New(), hostID, 443, "scanorama.s6.synkope.io",
-			"{scanorama.s6.synkope.io,scanorama.synkope.io}", nil, nil, nil, nil, nil, nil, nil, checked,
-			"{scanorama.s6.synkope.io,scanorama.synkope.io}", checked).
+		AddRow(uuid.New(), hostID, 443, "scanorama.s6.example.com",
+			"{scanorama.s6.example.com,scanorama.example.com}", nil, nil, nil, nil, nil, nil, nil, checked,
+			"{scanorama.s6.example.com,scanorama.example.com}", checked).
 		AddRow(uuid.New(), hostID, 8443, "new.example.com",
 			"{}", nil, nil, nil, nil, nil, nil, nil, checked, "{}", nil))
 	h.WithBannerRepository(db.NewBannerRepository(&db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}))
 
 	listed := *detail
-	listed.CertDNSNames = []string{"scanorama.s6.synkope.io", "scanorama.synkope.io"}
+	listed.CertDNSNames = []string{"scanorama.s6.example.com", "scanorama.example.com"}
 	store.EXPECT().GetHost(gomock.Any(), hostID).Return(detail, nil)
 	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, gomock.Any()).
 		Return([]*db.Host{&listed}, int64(1), nil)
@@ -425,7 +425,7 @@ func TestHostHandler_VerifiedCertNameIsDisplayName(t *testing.T) {
 	row := page["data"].([]any)[0].(map[string]any)
 
 	for view, raw := range map[string]map[string]any{"detail": got, "list": row} {
-		assert.Equal(t, "scanorama.s6.synkope.io", raw["display_name"], view)
+		assert.Equal(t, "scanorama.s6.example.com", raw["display_name"], view)
 		assert.Equal(t, "cert", raw["display_name_source"], view)
 	}
 
@@ -439,8 +439,8 @@ func TestHostHandler_VerifiedCertNameIsDisplayName(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []candidate{
-		{"scanorama.s6.synkope.io", ""},
-		{"scanorama.synkope.io", ""},
+		{"scanorama.s6.example.com", ""},
+		{"scanorama.example.com", ""},
 		{"new.example.com", "not looked up in DNS yet"},
 	}, certs)
 	require.NoError(t, mock.ExpectationsWereMet())

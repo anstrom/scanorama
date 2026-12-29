@@ -131,7 +131,7 @@ func TestClassify_EachType(t *testing.T) {
 		// Peripherals and personal devices.
 		{"printer: jetdirect + ipp", Signals{OpenPorts: ports(tcp(9100), tcp(631))}, Printer},
 		{"printer: HP vendor + 9100", Signals{Vendor: "HP Inc.", OpenPorts: ports(tcp(80), tcp(9100))}, Printer},
-		{"printer: Brother hostname", Signals{Hostnames: names("BRW0080927AFBEA")}, Printer},
+		{"printer: Brother hostname", Signals{Hostnames: names("BRW008092005305")}, Printer},
 		{"printer: mDNS ipp", Signals{MDNSServices: []string{"_ipp._tcp.local."}}, Printer},
 		{"printer: HP printer OID beats generic HP", Signals{SNMPSysObjectID: "1.3.6.1.4.1.11.2.3.9.1"}, Printer},
 		{
@@ -502,7 +502,7 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 		want Type
 	}{
 		// #1409: the host name decides once a rule knows it.
-		{"camera guess, no open port", named(withPorts(garmin, 96, closedTCP), "Easee-EH447300"), Energy},
+		{"camera guess, no open port", named(withPorts(garmin, 96, closedTCP), "Easee-EH000001"), Energy},
 		{"camera guess, only 80 open", named(withPorts(garmin, 88, closedTCP, cat(80, "web")), "heater"), Climate},
 		{"camera guess, unnamed", withPorts(garmin, 88, closedTCP, cat(80, "web")), Unknown},
 		{
@@ -510,13 +510,13 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 			named(withPorts(Signals{OSFamily: "Embedded", OSName: "Cisco Catalyst 1900 switch"}, 85, closedTCP,
 				pc(53, "tcp", "network"), pc(53, "udp", "network"), cat(80, "web"),
 				pc(123, "udp", "network"), pc(161, "udp", "network"), pc(500, "udp", "security")),
-				"Miele-001D63FFFE89283A"),
+				"Miele-001D63FFFE005301"),
 			Appliance,
 		},
 		{
 			"OpenWrt guess with Dropbear ssh only is an access point",
 			func() Signals {
-				s := named(withPorts(openwrt, 95, closedTCP, cat(22, "remote")), "Kjeller")
+				s := named(withPorts(openwrt, 95, closedTCP, cat(22, "remote")), "Cellar")
 				s.Banners = []string{"ssh dropbear_2024.86 SSH dropbear_2024.86"}
 				return s
 			}(),
@@ -545,7 +545,7 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 		{
 			"exact Xbox match without an open port",
 			named(withPorts(Signals{OSFamily: "Embedded", OSName: "Microsoft Xbox 360 Dashboard"}, 100, closedTCP),
-				"stua"),
+				"lounge"),
 			Unknown,
 		},
 		{
@@ -649,18 +649,18 @@ func TestClassify_HouseholdHosts(t *testing.T) {
 	}{
 		{"Gaggenau dishwasher", named(Signals{OSFamily: "Linux", OSName: "Linux 3.2 - 4.9", OSAccuracy: 96,
 			OpenPorts: ports(udp(53), udp(123), udp(161), cat(443, "web"), udp(500))},
-			"gaggenau-dishwasher-012100630270001296"), Appliance},
+			"gaggenau-dishwasher-123456789012345678"), Appliance},
 		{"Gaggenau fridge", named(Signals{OSFamily: "Embedded", OSName: "Crestron XPanel control system",
-			OSAccuracy: 97, OpenPorts: ports(web)}, "GAGGENAU-RB472305-68A40E8C1865"), Appliance},
+			OSAccuracy: 97, OpenPorts: ports(web)}, "GAGGENAU-RB472305-68A40E005303"), Appliance},
 		{"Miele appliance", named(Signals{OSFamily: "Embedded", OSName: "British Gas GS-Z3 data logger",
-			OSAccuracy: 95, OpenPorts: ports(web)}, "Miele-001D63FFFE6E2864"), Appliance},
+			OSAccuracy: 95, OpenPorts: ports(web)}, "Miele-001D63FFFE005302"), Appliance},
 		{"robot vacuum", named(Signals{}, "roborock-vacuum-a70"), Appliance},
-		{"Tibber Pulse", named(helios, "Pulsef4ab1b5b20"), Energy},
+		{"Tibber Pulse", named(helios, "Pulse0a1b2c3d4e"), Energy},
 		{"heater, first", named(garmin(88, web), "heater"), Climate},
-		{"Easee charger", named(garmin(96), "Easee-EH447300"), Energy},
+		{"Easee charger", named(garmin(96), "Easee-EH000001"), Energy},
 		{"ChargeR3 charger", named(garmin(96), "ChargeR3"), Energy},
 		// Brand defaults (#1409).
-		{"Home Connect brand alone", named(Signals{}, "BOSCH-WAV28G44-68A40E8C1865"), Appliance},
+		{"Home Connect brand alone", named(Signals{}, "BOSCH-WAV28G44-68A40E005303"), Appliance},
 		{"Neff brand alone", named(Signals{}, "neff-oven-1234"), Appliance},
 		{"Siemens brand with a fuzzy camera guess", named(garmin(96, web), "SIEMENS-KI86SADE0-1234"), Appliance},
 		{"Bosch camera with camera ports and banner", Signals{
@@ -717,7 +717,7 @@ func TestClassify_NamedAfterProduct(t *testing.T) {
 		{"Denon AV receiver", with(Signals{OSFamily: "Linux", OSName: "Linux 3.10 - 4.11", OSAccuracy: 97},
 			"Denon-AVC-X4800H", cat(23, "remote"), cat(80, "web"), cat(443, "web"), cat(8080, "web")), TVMedia},
 		{"Marantz receiver", with(Signals{}, "Marantz-SR8015"), TVMedia},
-		{"Devialet Phantom", with(Signals{}, "Phantom108dB-Q25P002884U14", tcp(7000)), TVMedia},
+		{"Devialet Phantom", with(Signals{}, "Phantom108dB-Q00P000001U00", tcp(7000)), TVMedia},
 		{"Devialet vendor", Signals{Vendor: "Devialet SA"}, TVMedia},
 	}
 	for _, tt := range tests {
@@ -777,7 +777,7 @@ func TestClassify_RandomHighPorts(t *testing.T) {
 	t.Run("Phantom is tv_media, never camera", func(t *testing.T) {
 		got := Classify(Signals{
 			OSFamily: "Linux", OSName: "Linux 3.2 - 4.9", OSAccuracy: 100,
-			Hostnames: names("Phantom108dB-Q25P002884U14"), OpenPorts: phantomPorts,
+			Hostnames: names("Phantom108dB-Q00P000001U00"), OpenPorts: phantomPorts,
 		})
 		assert.Equal(t, TVMedia, got.Type, "scores: %v", got.Scores)
 		assert.Zero(t, got.Scores[Camera])
@@ -819,7 +819,7 @@ func TestClassify_RandomHighPorts(t *testing.T) {
 }
 
 func TestClassify_ManualOSCountsAsReliable(t *testing.T) {
-	// stua: nmap had no open and closed port pair, so its OS guess barely
+	// lounge: nmap had no open and closed port pair, so its OS guess barely
 	// counts. A user correcting the OS to tvOS makes it decisive.
 	guess := Signals{OSFamily: "iOS", OSName: "Apple tvOS", OSAccuracy: 100, OSPortEvidence: OSPortsMissing}
 	assert.NotEqual(t, TVMedia, Classify(guess).Type, "an unreliable guess alone stays below the threshold")
@@ -920,11 +920,11 @@ func TestClassify_MacWithoutLockdown(t *testing.T) {
 // TestClassify_IdentificationPortRules covers the port rules added for the
 // identification profile (#1415).
 func TestClassify_IdentificationPortRules(t *testing.T) {
-	// stua on the live test instance is an Apple TV that nmap took for an
+	// lounge on the live test instance is an Apple TV that nmap took for an
 	// Xbox 360 when it had no open port; the identification scan finds
 	// AirPlay. The guess was made without an open port, so it barely counts.
 	xbox := Signals{OSFamily: "Embedded", OSName: "Microsoft Xbox 360 Dashboard", OSAccuracy: 100,
-		OSPortEvidence: OSPortsMissing, Hostnames: names("stua")}
+		OSPortEvidence: OSPortsMissing, Hostnames: names("lounge")}
 	with := func(s Signals, open ...Port) Signals {
 		s.OpenPorts = open
 		return s
@@ -934,7 +934,7 @@ func TestClassify_IdentificationPortRules(t *testing.T) {
 		in   Signals
 		want Type
 	}{
-		{"stua: AirPlay 7000 and 7100", with(xbox, cat(7000, "media"), tcp(7100)), TVMedia},
+		{"lounge: AirPlay 7000 and 7100", with(xbox, cat(7000, "media"), tcp(7100)), TVMedia},
 		{"AirPlay pair alone", Signals{OpenPorts: ports(tcp(7000), tcp(7100))}, TVMedia},
 		{"Apple TV with lockdownd", Signals{OpenPorts: ports(tcp(7000), tcp(7100), tcp(62078))}, TVMedia},
 		{"iPhone: lockdownd alone", Signals{OpenPorts: ports(tcp(62078))}, Phone},
@@ -986,7 +986,7 @@ func TestClassify_HTTPTitles(t *testing.T) {
 			Banners:    []string{"http nginx/1.24.0 HTTP 200 http - Devialet Configuration"},
 			HTTPTitles: []string{"Devialet Configuration"},
 		}, TVMedia},
-		{"OpenWrt AP with a LuCI title", openwrt("Soverom", "Soverom - LuCI"), AccessPoint},
+		{"OpenWrt AP with a LuCI title", openwrt("Bedroom", "Bedroom - LuCI"), AccessPoint},
 		{"LuCI title alone, no DNS or DHCP", Signals{HTTPTitles: []string{"OpenWrt - LuCI"}}, AccessPoint},
 		{"LuCI title on a host serving DNS and DHCP", Signals{HTTPTitles: []string{"OpenWrt - LuCI"},
 			OpenPorts: ports(tcp(22), udp(53), udp(67))}, Router},
@@ -1073,7 +1073,7 @@ func TestClassify_GatewayHostnames(t *testing.T) {
 		in   Signals
 		want Type
 	}{
-		{"numbered hub", with(linux, "gateway-2026-6918-8097", https), Unknown},
+		{"numbered hub", with(linux, "gateway-2026-0000-0001", https), Unknown},
 		{"MAC-suffixed hub", with(linux, "gw-D8E7", https), Unknown},
 		{"unlisted vendor gateway", with(linux, "Example-Gateway", https), Unknown},
 		{"Plejd lighting gateway", with(linux, "Plejd-Gateway", https), SmartHome},
@@ -1120,9 +1120,9 @@ func TestClassify_OpenWrt(t *testing.T) {
 		want   Type
 		detail string
 	}{
-		{"Soverom", kamikaze("Soverom", "dropbear_2025.89", ssh, web), AccessPoint, "OpenWrt without DNS/DHCP"},
-		{"Kjeller", kamikaze("Kjeller", "dropbear_2024.86", ssh), AccessPoint, "OpenWrt without DNS/DHCP"},
-		{"Kjellertrapp", kamikaze("Kjellertrapp", "dropbear_2025.89", ssh, web), AccessPoint,
+		{"Bedroom", kamikaze("Bedroom", "dropbear_2025.89", ssh, web), AccessPoint, "OpenWrt without DNS/DHCP"},
+		{"Cellar", kamikaze("Cellar", "dropbear_2024.86", ssh), AccessPoint, "OpenWrt without DNS/DHCP"},
+		{"Basement", kamikaze("Basement", "dropbear_2025.89", ssh, web), AccessPoint,
 			"OpenWrt without DNS/DHCP"},
 		{"OpenWrt router serving DNS and DHCP", kamikaze("openwrt", "dropbear_2025.89", ssh,
 			Port{Number: 53, Protocol: "tcp", Category: "network"}, Port{Number: 53, Protocol: "udp"},
@@ -1137,7 +1137,7 @@ func TestClassify_OpenWrt(t *testing.T) {
 			"OpenWrt without DNS/DHCP"},
 		{"accurate OpenWrt fingerprint serving DNS", accurate(ssh, tcp(80), udp(53)), Router,
 			"OpenWrt with DNS/DHCP"},
-		{"OpenWrt guess without Dropbear is not OpenWrt evidence", kamikaze("Kjeller", "", ssh), Unknown, ""},
+		{"OpenWrt guess without Dropbear is not OpenWrt evidence", kamikaze("Cellar", "", ssh), Unknown, ""},
 		{"Dropbear without the OpenWrt guess is not OpenWrt evidence",
 			Signals{Banners: []string{"ssh dropbear_2022.83"}, OpenPorts: ports(ssh)}, Unknown, ""},
 	}
@@ -1211,7 +1211,7 @@ func TestClassifyUnknownMacModel(t *testing.T) {
 	assert.Equal(t, 25, got.Scores[Workstation])
 	assert.Equal(t, 20, got.Scores[Laptop])
 
-	s.Hostnames = names("Andreass-MacBook-Air")
+	s.Hostnames = names("Alexs-MacBook-Air")
 	assert.Equal(t, Laptop, Classify(s).Type)
 }
 
