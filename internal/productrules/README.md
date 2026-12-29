@@ -66,17 +66,25 @@ type score. For example, the existing vendor group is defined as follows.
 A virtual vendor row with a server weight enables the existing guest server
 checks. Omit `add` for a hardware-only vendor hint. A workstation weight
 alone leaves guest server scoring off. The same vendor
-rows and the additional `guest.virtual_prefixes` feed independent hardware
-inference. A virtual interface needs an open host service in `guest.host_ports`
-to count as virtual hardware. A web endpoint alone may be a shared address.
-An open port that alone meets the hypervisor threshold in the YAML port table
-makes a virtual NIC ambiguous. The NIC could belong to the management
-interface of a physical host. Keep both signals and report `unknown`.
-A known mDNS model or specific device name can support physical hardware.
-Missing or contradictory observations, confirmed VIPs, known virtual router
-MACs and vacated addresses resolve to `unknown`. Shared MAC hints alone
-remain advisory.
-The two classifiers never install a product claim on a guest.
+rows and `guest.virtual_prefixes` require an open host service or a
+recognized OS family. A vendor string alone does not specify an allocation.
+`guest.guest_prefixes` can establish virtual hardware on their own.
+The distinction follows default assignments. Administrators can change MACs.
+
+| Allocation | Why it counts |
+| --- | --- |
+| Proxmox `BC:24:11` | [Default for guests](https://forum.proxmox.com/threads/no-access-to-nested-esxi-7-0-3-host-after-upgrade-to-8-1-connection-between-nested-host-works.137083/), including containers. The [host bridge](https://lists.proxmox.com/pipermail/pve-devel/2021-July/049380.html) normally takes its first port's address. |
+| Xen `00:16:3E` | [Guest virtual interfaces](https://xenbits.xen.org/docs/unstable/man/xl-network-configuration.5.html). |
+| VirtualBox `08:00:27` | [Generated guest MACs](https://github.com/mirror/vbox/blob/master/src/VBox/Main/src-server/HostImpl.cpp#L3745). The [host adapter](https://github.com/mirror/vbox/blob/master/src/VBox/HostDrivers/VBoxNetAdp/VBoxNetAdp.c) uses `0A:00:27`. |
+| VMware `00:0C:29`, `00:05:69`, `00:50:56:80` through `00:50:56:BF` | [Host-generated VM addresses](https://knowledge.broadcom.com/external/article/316642/when-changing-the-mac-address-of-a-virtu.html), [legacy ESX and vCenter guest ranges](https://community.broadcom.com/vmware-cloud-foundation/discussion/mac-address-oui-confusion). |
+| Other VMware `00:50:56`, `00:1C:14` | Require another signal. [VMkernel](https://knowledge.broadcom.com/external/article/462127/backup-failures-and-zero-throughput-on-e.html) uses the former. [Vendor registration](https://macaddress.io/faq/how-to-recognise-a-vmwares-virtual-machine-by-its-mac-address) alone does not establish guest use for the latter. |
+| QEMU/KVM `52:54:00`, Hyper-V `00:15:5D`, Parallels `00:1C:42` | Require another signal. The [libvirt bridge](https://lists.libvirt.org/archives/list/users%40lists.libvirt.org/thread/WSCZIOS7SFXURARADYWSB3QMH4BJ2VMA/), [vEthernet](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/setup-nat-network) and [Parallels host adapters](https://forum.parallels.com/threads/parallels-17-does-not-connect-host-mac-to-shared-and-host-only-networks.356466/) can use them too. |
+
+Hypervisor management ports, hypervisor roles and conflicting physical
+device evidence prevent inferring a guest. VIPs, virtual router MACs and
+vacated addresses resolve to `unknown`. Sharing an adapter does not by itself
+make an address a VIP. A virtual host gets the `virtual_machine` type only
+when no specific role reaches the threshold.
 
 Host list and detail responses include `hardware`, `hardware_source`,
 `hardware_confidence` and supporting `hardware_evidence` when available.
