@@ -691,15 +691,13 @@ func getAPIConfigFromConfig(cfg *config.Config) Config {
 	return apiConfig
 }
 
-// keepDeviceTypes keeps inferred device types up to date until ctx ends. The vendors
-// come first, since they are evidence.
-func (s *Server) keepDeviceTypes(ctx context.Context) {
+// Backfill vendors before the first role refresh since they are evidence.
+func (s *Server) backfillVendors(ctx context.Context) {
 	if n, err := services.BackfillVendors(ctx, s.deps.hostRepo, oui.RegistryVendor, s.logger); err != nil {
 		s.logger.Warn("Vendor backfill stopped early", "filled", n, "error", err)
 	} else if n > 0 {
 		s.logger.Info("Vendor backfill complete", "filled", n)
 	}
-	s.reclassifier.Run(ctx)
 }
 
 // metricsQueryTimeout bounds the running-discovery count read for the gauge.

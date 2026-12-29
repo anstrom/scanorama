@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -38,15 +39,14 @@ func (s *Server) startMaintenance(ctx context.Context) {
 	s.maintenanceCancel = cancel
 	s.mu.Unlock()
 
-	if s.config != nil {
-		products := s.identityRepository()
-		online := s.config.API.Lifecycle.OnlineRefresh
+	if s.reclassifier != nil || s.config != nil {
 		s.maintenanceWG.Add(1)
 		go func() {
 			defer s.maintenanceWG.Done()
-			runPeriodic(mctx, s.logger, "product lifecycle", time.Hour, func(ctx context.Context) error {
-				return products.Reevaluate(ctx, online)
-			})
+			if s.reclassifier != nil {
+				s.backfillVendors(mctx)
+			}
+			runPeriodic(mctx, s.logger, "inventory", time.Hour, s.refreshInventory)
 		}()
 	}
 	keys := auth.NewAPIKeyRepository(s.database)
@@ -69,14 +69,6 @@ func (s *Server) startMaintenance(ctx context.Context) {
 		defer s.maintenanceWG.Done()
 		runPeriodic(mctx, s.logger, "scan history cleanup", retentionInterval, retention.Purge)
 	}()
-
-	if s.reclassifier != nil {
-		s.maintenanceWG.Add(1)
-		go func() {
-			defer s.maintenanceWG.Done()
-			s.keepDeviceTypes(mctx)
-		}()
-	}
 
 	if s.dnsResolver != nil {
 		s.maintenanceWG.Add(1)
@@ -105,6 +97,20 @@ func (s *Server) startMaintenance(ctx context.Context) {
 				})
 		}()
 	}
+}
+
+// Refresh roles before checking support. Both passes lock the same hosts, and
+// a concurrent support check can make the role refresh skip a host twice on
+// every tick. An error in one pass must not prevent the other.
+func (s *Server) refreshInventory(ctx context.Context) error {
+	var roles, support error
+	if s.reclassifier != nil {
+		roles = s.reclassifier.RefreshAll(ctx)
+	}
+	if s.config != nil && ctx.Err() == nil {
+		support = s.identityRepository().Reevaluate(ctx, s.config.API.Lifecycle.OnlineRefresh)
+	}
+	return errors.Join(roles, support)
 }
 
 // stopMaintenance stops the housekeeping goroutines and waits for them.
