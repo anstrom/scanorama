@@ -103,10 +103,9 @@ structured_hints:
       fields: {platform: Audio, board: D1}
 ```
 
-The host list and detail view show the matching source ID in
-`detection_source`. Raw reply fields stay out of summaries. Conflicting
-model evidence requires an operator decision. A suggestion never confirms
-a device, changes a declined answer or replaces a saved model.
+The host list and details show the source from `identity.hardware.evidence`.
+A reviewed match on a structured device model can be accepted automatically.
+Conflicting models need review. Saved decisions and rejections take precedence.
 
 ## UniFi access points
 
@@ -118,9 +117,9 @@ the host, and bridge firmware stays separate from host firmware.
 
 The shared discovery port and vendor alone cannot establish the device role.
 The AP bridge platform and description support an access point classification.
-The **U6-LR** model suggestion requires platform `UFP-UAP-B`, chipset
+The **U6-LR** model requires platform `UFP-UAP-B`, chipset
 `MT7622_SOC` and board `a620` together. An unknown board leaves the model
-unresolved. Look for **Detected from ubiquiti.discovery** in **Products**.
+unresolved. Look for **UniFi discovery** in **Products**.
 
 ## Which evidence counts
 
@@ -142,7 +141,7 @@ hold:
 A host can be shown under a hostname that was taken from an mDNS or SNMP answer. That
 name stays on display, but only the answer itself can identify the host.
 For device type scoring, custom names and hostnames entered by a user count.
-Reverse DNS names count for device type scoring and scoped rules when the
+Reverse DNS names count for hardware, device type scoring and scoped rules when the
 lookup for the current address falls within the observation window and follows
 the start of the current address period. Copied PTR names and hostnames of
 unknown origin supply no evidence.
@@ -159,7 +158,10 @@ surviving address, period and adapter wins, even if a pending MAC conflict
 temporarily hides it. The banner grabber's read and the script output are
 chosen separately, even when they share a row. If neither belongs to the
 current owner, the target keeps its copy. A vendor from the retired address
-never supplies an adapter hint.
+never supplies an adapter hint. A merge keeps the full MAC history. It keeps
+the target's adapter sighting only if the target retains its address and MAC.
+If either changes, the name stays a suggestion until discovery or a scan
+sees the MAC at that address.
 
 Scans from different jobs stay in history. If both records have a result
 for the same port and protocol in the same job, the current owner's result
@@ -208,9 +210,10 @@ certificates and replies alike. What another address or port returns after a
 redirect is left out. A title that nmap read after a redirect to a DNS name is left
 out too, since the report doesn't say which address answered. An imported report
 opens and closes ports at the time of the scan, not of the import. When the host's
-status or ports became known more recently than that, the report changes nothing
-about the host itself, but its ports still take their place by time. A value whose
-time is missing, or more than five minutes in the future, never counts. Neither do
+status or ports became known more recently, the report leaves that information
+intact. Its ports still take their place by time. A late report can also date a
+matching adapter at the original scan time. It cannot replace a newer sighting.
+A value whose time is missing, or more than five minutes in the future, never counts. Neither do
 replies, banners, certificates and port states stored before migration 102, and SNMP
 data, mDNS names and services of a port scan stored before migration 103, until
 they are read again. SNMP data and mDNS names stay on display.
@@ -264,19 +267,32 @@ a model. The same value in the common name, issuer and alternate names is
 one clue. Scanorama currently stores the common names and DNS alternate names,
 not every field of the subject.
 
+## Home appliances
+
+A complete Home Connect or Miele name can identify the appliance maker.
+The adapter must agree. Scanorama checks the vendor or compares the address
+encoded in the name with the host's MAC. A short brand prefix on its own
+only suggests a maker. A confirmed maker takes precedence over the adapter
+company in **Device**. The **Vendor** column still describes the adapter.
+
+Home Connect names can give a model followed by a MAC, or an appliance type
+followed by an 18-digit serial number. A Miele name gives only the maker.
+Scanorama checks both forms of the EUI-64 address. The device answer omits
+the serial number and address. It has no catalog ID or support assessment.
+The API returns the maker, any model or type, and whether the MAC matched
+in `identity.hardware.evidence.appliance`.
+
 ## Apple TV and iPhone identifiers
 
-A fresh mDNS model such as `AppleTV14,1` suggests **Apple TV 4K (3rd generation)**.
+A fresh mDNS model such as `AppleTV14,1` identifies **Apple TV 4K (3rd generation)**.
 Two codes can describe the same model. For example, `AppleTV3,1` and
-`AppleTV3,2` both suggest the third-generation Apple TV. A well-formed
-unlisted code such as `iPhone99,1` suggests **Apple iPhone** with no model.
-A hostname, AirPlay service or OS guess alone cannot establish the generation.
-Older cached model text needs a new mDNS reply before it can supply a code.
+`AppleTV3,2` both identify the third generation. An unlisted code appears
+as **Reported by device**. A name, service type or OS guess alone cannot
+establish the generation.
 
 Software can imitate an AirPlay receiver. A conflicting adapter vendor blocks
-the suggestion. With a missing vendor or an emulator on Apple hardware, check
-the suggestion before confirming. Use **Add product** if no suggestion appears.
-A saved model or declined suggestion takes precedence.
+a match when the rule restricts the vendor. A missing vendor allows a match.
+A saved model or rejection takes precedence.
 
 To add a model, create a [hardware entry](../internal/identity/assets/catalog/hardware)
 under its family and add the exact codes to the family's `identifiers.models`
@@ -289,8 +305,24 @@ the catalog vendor and those aliases. Lifecycle support requires its own
 
 **Device** shows the hardware answer. **Type** describes the device’s role,
 such as a router. **Hardware form** in the details says whether the host is
-physical or virtual. **Vendor** identifies the network adapter. A vendor or a
-reported mDNS model alone does not fill in **Device**.
+physical or virtual. **Vendor** identifies the network adapter. The type
+filters and coverage counts still measure the role.
+
+The device name appears above its status and source. **Reported by device**
+means the device gave a model that no reviewed rule identified. Without a
+model or suggestion, **Device** shows the adapter maker and type when known.
+If the device reports different models, the maker and type stay visible
+beside **Conflicting evidence**. You can choose a model in the host details.
+These descriptions have no product ID or support status. **Unidentified**
+means no usable information remains. A saved decision takes priority.
+Scanorama reads stored evidence each time you open the inventory.
+
+Migration 004 starts every existing host without a dated adapter sighting.
+Stored models are available immediately. A name alone stays a suggestion
+until a discovery or scan observes the matching MAC at the current address.
+Editing the displayed vendor cannot confirm a name or rule out a model.
+Local and imported discoveries use the sweep start time. An older report
+cannot replace newer evidence or clear a newer MAC conflict.
 
 **OS** shows the operating system and **Software** lists products by address,
 port, transport and virtual host. For example, DSM belongs under **OS** and
@@ -301,7 +333,13 @@ The dashboard, coverage matrix, OS filter and sort use **OS family**. Follow
 a dashboard count to see the hosts in that family. Select the coverage count
 to find hosts missing the family. The matrix can show **Missing** alongside
 DSM when the product is known but the family is missing. In CSV and JSON
-host exports, the OS field is the family. Those downloads omit product identities.
+host exports, the OS field is the family. The last four fields are `device`,
+`device_state`, `device_source` and `device_suggestion_state`. A suggestion
+carries its own label and source. Conflicting evidence sets
+`device_suggestion_state` to `conflicting` even with an operator's choice.
+If reading hosts or resolving identities fails before download, the server returns
+an error. If it fails later, the server cuts the download short. Discard
+an interrupted file.
 
 An accepted answer comes first. A suggestion is a possibility. **Conflict**
 means live decisions disagree. **Conflicting evidence** means reports disagree.
@@ -431,14 +469,14 @@ Kinds never mix: a label or ID that also names software hides no software.
 
 | Field | Meaning |
 | --- | --- |
-| `state` | `accepted`, `suggested`, `disputed`, `none`, `unknown` or `unidentified` |
+| `state` | `accepted`, `suggested`, `disputed`, `none`, `unknown` or `unidentified`. Hardware can also be `reported` or `described`. |
 | `source` | `operator` or `observed`. Null if no answer is accepted, unless the operator answered none or unknown. |
-| `product_id`, `label` | The accepted product, never a suggested one. `product_id` is null outside the catalog. |
+| `product_id`, `label` | Only accepted catalog products have an ID. A reported model or a description also has a label. Suggestions have their own fields. |
 | `family` | OS family, for the OS only |
 | `version`, `edition`, `build` | Release details. The OS has only `version`. |
 | `stated` | For the OS and software: the details that the operator gave, such as `["version"]`. The others were observed. A client that edits one detail sends only the stated ones again. |
 | `scope` | The host, or an address, transport, port and optional virtual host |
-| `evidence` | Newest support for the answer: `fresh` or `stale`, its source and when it was observed or stated |
+| `evidence` | The source and time of the answer and whether it is `fresh` or `stale`. A corroborated name includes `adapter_observed_at`. |
 | `support` | `supported`, `ended`, `unknown`, `needs-review` or `not-assessed` |
 | `decision_ids` | Live decisions behind the answer, including OS pins |
 | `choices` | The different live choices of a disputed answer |
@@ -494,8 +532,10 @@ decisions, rejections and support checks apply to both sources.
 3. Remove the accepted product, its family and rejected targets from the other
    reports. The strongest reports left are suggested if they agree. Observations
    are stronger than hints, and hints are stronger than private rules.
-4. If reports of equal strength disagree in step 2 or 3, nothing is suggested and
-   `suggestion_state` is `conflicting`. Weaker reports are not used instead.
+4. If reports of equal strength disagree in step 2 or 3, `suggestion_state`
+   is `conflicting`. For conflicting hardware observations, each distinct
+   model that is safe to display remains available as a suggestion. Other
+   conflicts have no suggestions. Weaker reports cannot break a tie.
 
 A detection of just an OS family is accepted without a name and not assessed. It
 agrees with a named OS of that family and is never a suggestion.
@@ -506,14 +546,38 @@ rule is never assessed.
 
 A bare adapter vendor never suggests hardware. A reviewed hint can map a vendor to
 one catalog product, which is then a hint like any other. Such a hint doesn't
-count for a floating address, a vacated address or a virtual machine. Its time is
-the newest port result or collected reply in the current address period with the
-same known MAC. The first answer can count if its period is known. A host with
-no such record gives no adapter hint, even if discovery saw it more recently.
+count for a floating address, a vacated address, a shared MAC or a virtual
+machine. Discovery or a scan must have seen the same MAC in the current
+address period and observation window. A port result, name or service can
+copy the stored MAC. That copy cannot refresh it. The same limits apply to
+appliance names, even when they contain a matching MAC.
 
-The name that a host gives over mDNS suggests hardware like its other replies, and so
-do names in a certificate that DNS confirmed. No other host name does: nothing tells
-in which period the stored hostname was collected.
+A reviewed model from a device reply can identify a product automatically.
+Examples include an mDNS service with a reviewed type and model and an
+SNMP description that exactly names a catalog model. The same vendor rules
+apply to model codes and catalog aliases. Models on
+virtual machines, floating addresses or hosts with a shared MAC can only
+suggest hardware. A reported model can conflict with a catalog match even
+if no rule knows it or its text is unsafe to show. The server hides models
+with a serial or MAC label or at least 12 consecutive hexadecimal digits.
+It ignores separators when checking for identifiers.
+It allows up to 120 letters, digits, spaces and common model punctuation.
+A printer queue may describe a different device, so its model stays with
+the service.
+
+Scanorama accepts reviewed inventory imports, including UniFi discovery,
+directly. They do not need an adapter check.
+
+A reviewed mDNS or reverse DNS name can confirm a model when the entire
+device label matches and the current adapter independently matches the
+product or brand. If a longer model from the same maker starts with that
+name, even an exact match only suggests. So do numbered copies and spelling
+approximations. A complete family identifier can confirm the family only.
+The name
+keeps its own time and source, `mdns.name` or `dns.reverse`. A lookup that
+began before the address changed hands does not count. A stored hostname
+or copy of a PTR record lacks the lookup time. Verified certificate names
+can only suggest hardware.
 
 A private rule only suggests. Its match never renews the evidence of a catalog
 product, while a public hint does. The brand behind a certificate's company is a
