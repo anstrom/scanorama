@@ -142,7 +142,6 @@ type LifecycleConfig struct {
 	OnlineRefresh     bool          `yaml:"online_refresh" json:"online_refresh"`
 	ObservationMaxAge time.Duration `yaml:"observation_max_age" json:"observation_max_age"`
 	SnapshotMaxAge    time.Duration `yaml:"snapshot_max_age" json:"snapshot_max_age"`
-	ReportingInterval time.Duration `yaml:"reporting_interval" json:"reporting_interval"`
 }
 
 // APIConfig holds API server settings.

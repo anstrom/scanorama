@@ -35,7 +35,6 @@ type FindingEvent struct {
 	At          time.Time        `json:"at"`
 	State       string           `json:"state"`
 	Reason      string           `json:"reason"`
-	ClaimID     string           `json:"claim_id,omitempty"`
 	DecisionIDs []string         `json:"decision_ids,omitempty"`
 	Version     string           `json:"version,omitempty"`
 	Assessment  lifecycle.Result `json:"assessment"`
@@ -59,10 +58,61 @@ func (key findingKey) newFinding(milestone string) Finding {
 	}
 }
 
-// Reconcile consumes one complete current projection. Losing visibility of
+const rejectedState AnswerState = "rejected"
+
+type findingInput struct {
+	Subject                             Subject
+	Component, Product, Version, Reason string
+	DecisionIDs                         []string
+	State                               AnswerState
+	Assessment                          lifecycle.Result
+}
+
+// Findings updates support history from the same answers as Resolve. Only an
+// accepted, fresh, bundled product can open a finding. Losing evidence moves
+// an open finding to review. A rejection explicitly withdraws it.
+func (r *Resolver) Findings(in *ResolverInput, at time.Time, hostID string, previous []Finding) []Finding {
+	v := r.newView(in, at)
+	var current []findingInput
+	for s := range v.subjects {
+		a := v.answer(s)
+		location := Subject{Scope: "local", HostID: hostID, Address: s.scope.Address, Port: s.scope.Port,
+			Transport: s.scope.Transport, VirtualHost: s.scope.VirtualHost}
+		if a.State == AnswerDisputed {
+			// Only products named in the dispute can bring a closed finding
+			// back to review. A dispute alone cannot open a new finding.
+			for _, choice := range a.Choices {
+				if choice.ProductID != nil {
+					current = append(current, findingInput{Subject: location, Component: string(s.kind),
+						Product: *choice.ProductID, State: AnswerDisputed, DecisionIDs: a.DecisionIDs})
+				}
+			}
+			continue
+		}
+		if a.ProductID != nil && a.Support != SupportNotAssessed {
+			c := findingInput{Subject: location, Component: string(s.kind),
+				Product: *a.ProductID, Version: a.release.Version,
+				State: a.State, DecisionIDs: a.DecisionIDs, Assessment: a.assessment}
+			if a.Support == SupportNeedsReview {
+				c.Reason = needsReview
+			}
+			current = append(current, c)
+		}
+		for _, rejection := range a.Rejected {
+			if rejection.ProductID != nil {
+				current = append(current, findingInput{Subject: location, Component: string(s.kind),
+					Product: *rejection.ProductID,
+					State:   rejectedState, DecisionIDs: []string{rejection.DecisionID}})
+			}
+		}
+	}
+	return reconcile(previous, current, at)
+}
+
+// reconcile consumes one complete current projection. Losing visibility of
 // a previously affected product can never indicate successful remediation.
-func Reconcile(previous []Finding, current []Current, now time.Time) []Finding {
-	reports := make(map[findingKey]*Current, len(current))
+func reconcile(previous []Finding, current []findingInput, now time.Time) []Finding {
+	reports := make(map[findingKey]*findingInput, len(current))
 	for i := range current {
 		c := &current[i]
 		reports[findingKey{subjectKey(c.Subject), c.Component, c.Product}] = c
@@ -93,17 +143,17 @@ func Reconcile(previous []Finding, current []Current, now time.Time) []Finding {
 	return results
 }
 
-func applicable(c *Current) bool {
-	return c.State == accepted && c.Reason == "" && !c.Assessment.Stale &&
+func applicable(c *findingInput) bool {
+	return c.State == AnswerAccepted && c.Reason == "" && !c.Assessment.Stale &&
 		(c.Assessment.Product == "" || c.Assessment.Product == c.Product)
 }
 
-func (f *Finding) transition(c *Current) (state, reason string) {
+func (f *Finding) transition(c *findingInput) (state, reason string) {
 	switch {
 	case c == nil:
 		return needsReview, "missing-evidence"
-	case c.State == retracted || c.State == reject:
-		return withdrawn, "identification-" + c.State
+	case c.State == rejectedState:
+		return withdrawn, "identification-rejected"
 	case !applicable(c):
 		if c.Reason != "" {
 			return needsReview, c.Reason
@@ -111,7 +161,7 @@ func (f *Finding) transition(c *Current) (state, reason string) {
 		if c.Assessment.Stale {
 			return needsReview, "stale-snapshot"
 		}
-		return needsReview, "observation-" + c.State
+		return needsReview, "observation-" + string(c.State)
 	case c.Assessment.Status == lifecycle.Ended:
 		return findingOpen, "support-ended"
 	case c.Assessment.Status == lifecycle.Supported:
@@ -131,15 +181,19 @@ func (f *Finding) transition(c *Current) (state, reason string) {
 	}
 }
 
-func (f *Finding) update(c *Current, now time.Time) {
+func (f *Finding) closed() bool {
+	return f.State == resolvedState || f.State == withdrawn
+}
+
+func (f *Finding) update(c *findingInput, now time.Time) {
 	f.CheckedAt = now.UTC()
 	state, reason := f.transition(c)
-	if (f.State == resolvedState || f.State == withdrawn) && state != findingOpen {
+	if f.closed() && state != findingOpen && (c == nil || c.State != AnswerDisputed) {
 		return
 	}
 	event := FindingEvent{At: f.CheckedAt, State: state, Reason: reason}
 	if c != nil {
-		event.ClaimID, event.Version = c.ID, c.Version
+		event.Version = c.Version
 		event.DecisionIDs = slices.Clone(c.DecisionIDs)
 		event.Assessment = c.Assessment
 	}

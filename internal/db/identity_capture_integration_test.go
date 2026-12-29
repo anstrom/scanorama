@@ -18,13 +18,16 @@ func TestIdentityCaptureLateReportAfterRetention(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.12"
 	host := f.host(ip)
+	f.exec(`UPDATE address_periods SET changed_at=now()-interval '7 days' WHERE ip_address=$1`, ip)
 	// Results can arrive out of order. The retained state no longer tells
 	// us the listener closed, and no product was known during the scans.
 	for _, age := range []int{3 * day, 5 * day} {
 		job := f.job("completed", age, "")
-		f.exec(`INSERT INTO port_scans (job_id, host_id, port, state, scanned_at)
-			SELECT j.id, $2, p, 'closed', j.started_at FROM scan_jobs j, generate_series(1, 512) p
-			WHERE j.id = $1`, job, host)
+		f.exec(`INSERT INTO port_scans (job_id, host_id, port, state, scanned_at,origin)
+ SELECT j.id,$2,p,'closed',j.started_at,
+ ROW(h.ip_address,NULL,j.started_at,address_period(h.ip_address))::evidence_origin
+ FROM hosts h,scan_jobs j,generate_series(1,512) p
+			WHERE j.id = $1 AND h.id=$2`, job, host)
 	}
 	f.port(f.job("completed", 2*day, ""), host, 443, "filtered", "")
 	f.purge(RetentionLimits{MaxAgeDays: 1})
@@ -41,24 +44,21 @@ func TestIdentityCaptureLateReportAfterRetention(t *testing.T) {
 		State:   "open", ObservedAt: time.Now().Add(-4 * day * time.Hour),
 		Evidence: []identity.Evidence{{Signal: "imported-application", Name: "GitLab", Version: "17.8.2"}},
 	}
-	report, err = repo.Host(f.ctx, host, &IdentityChange{Import: &o})
+	report, err = repo.Host(f.ctx, host, &o)
 	require.NoError(t, err)
-	require.Len(t, report.Current, 1)
-	assert.Equal(t, "closed", report.Current[0].State)
+	assert.Empty(t, f.resolve(host).Identity.Software)
 	assert.Empty(t, report.Findings)
-	require.Len(t, report.History, 2)
-	assert.Equal(t, "port-scan", report.History[1].Observation.Source)
-	assert.Empty(t, report.History[1].Observation.Subject.VirtualHost)
-	assert.Equal(t, 512, f.count(`SELECT COUNT(*) FROM identity_port_closures`))
+	require.Len(t, report.History, 1)
+	assert.Equal(t, 512, f.count(`SELECT COUNT(*) FROM address_ports WHERE closed_at IS NOT NULL`))
 
 	again, err := repo.Host(f.ctx, host, nil)
 	require.NoError(t, err)
 	assert.Equal(t, report.History, again.History)
 	o.ObservedAt = time.Now().Add(-time.Hour)
-	report, err = repo.Host(f.ctx, host, &IdentityChange{Import: &o})
+	report, err = repo.Host(f.ctx, host, &o)
 	require.NoError(t, err)
-	require.Len(t, report.Current, 1)
-	assert.Equal(t, "accepted", report.Current[0].State)
+	require.Len(t, f.resolve(host).Identity.Software, 1)
+	assert.Len(t, report.History, 2)
 }
 
 func TestIdentityCaptureUpgrade(t *testing.T) {
@@ -79,13 +79,10 @@ func TestIdentityCaptureUpgrade(t *testing.T) {
 
 	report, err := NewIdentityRepository(f.db).Host(f.ctx, host, nil)
 	require.NoError(t, err)
-	require.Len(t, report.Current, 1)
-	assert.Equal(t, "gitlab", report.Current[0].Product)
-	assert.Equal(t, "closed", report.Current[0].State)
+	assert.Empty(t, f.resolve(host).Identity.Software)
 	assert.Empty(t, report.Findings)
-	require.Len(t, report.History, 3)
-	assert.Equal(t, "preview", report.History[0].Revision)
-	assert.Equal(t, report.History[0].Observation.ID, report.Current[0].ObservationID)
+	require.Len(t, report.History, 1, "no synthetic closure from a previous ownership period")
+	assert.Equal(t, "open", report.History[0].State)
 }
 
 func TestIdentityCaptureFreshSeed(t *testing.T) {
@@ -107,12 +104,8 @@ func TestIdentityCaptureFreshSeed(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, report.History, 1)
 	assert.Equal(t, []identity.Evidence{{Signal: "os", Name: "Debian", Version: "12"}},
-		report.History[0].Observation.Evidence)
-	require.Len(t, report.Current, 2)
-	assert.Equal(t, "ubuntu", report.Current[0].Product)
-	assert.Equal(t, "accepted", report.Current[0].State)
-	assert.Equal(t, "debian", report.Current[1].Product)
-	assert.Equal(t, "candidate", report.Current[1].State)
+		report.History[0].Evidence)
+	assert.Nil(t, f.resolve(host).Identity.OS.ProductID, "no known ownership period")
 }
 
 func TestIdentityCapturePinnedOS(t *testing.T) {
@@ -123,7 +116,7 @@ func TestIdentityCapturePinnedOS(t *testing.T) {
 			f.exec(`UPDATE hosts SET os_source=$2, os_name='Ubuntu', os_version='22.04' WHERE id=$1`, host, source)
 			repo := NewHostRepository(f.db)
 			name, version, at := "Debian", "12", time.Now().Add(-time.Hour).Truncate(time.Microsecond)
-			stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{}, &Host{
+			stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), f.read(at), &Host{
 				ID: host, OSName: &name, OSVersion: &version, OSDetectedAt: &at,
 				OSDetails: JSONB(`{"name":"Debian","generation":"12"}`),
 			})
@@ -132,7 +125,7 @@ func TestIdentityCapturePinnedOS(t *testing.T) {
 			report, err := NewIdentityRepository(f.db).Host(f.ctx, host, nil)
 			require.NoError(t, err)
 			require.Len(t, report.History, 1)
-			detection := report.History[0].Observation
+			detection := report.History[0]
 			assert.True(t, detection.ObservedAt.Equal(at))
 			assert.Equal(t, []identity.Evidence{{Signal: "os", Name: name, Version: version}}, detection.Evidence)
 		})
@@ -149,7 +142,7 @@ func TestIdentityCaptureRepeatedPinnedDetection(t *testing.T) {
 	at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 	for _, seen := range []time.Time{at.Add(-40 * day * time.Hour), at} {
 		name, version := "Debian", "12"
-		stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{}, &Host{
+		stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), f.read(seen), &Host{
 			ID: id, OSName: &name, OSVersion: &version, OSDetectedAt: &seen, OSDetails: details})
 		require.NoError(t, err)
 		require.True(t, stored)
@@ -157,16 +150,15 @@ func TestIdentityCaptureRepeatedPinnedDetection(t *testing.T) {
 	report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
 	require.NoError(t, err)
 	require.Len(t, report.History, 2)
-	latest := report.History[1].Observation
+	latest := report.History[1]
 	assert.True(t, latest.ObservedAt.Equal(at))
 	assert.Equal(t, []identity.Evidence{{Signal: "os", Name: "Debian", Version: "12"}}, latest.Evidence)
 	_, err = repo.SetManualOS(f.ctx, id, nil)
 	require.NoError(t, err)
 	report, err = NewIdentityRepository(f.db).Host(f.ctx, id, nil)
 	require.NoError(t, err)
-	require.Len(t, report.Current, 1)
-	assert.Equal(t, latest.ID, report.Current[0].ObservationID)
-	assert.Equal(t, "accepted", report.Current[0].State)
+	assert.Equal(t, latest.ID, report.History[1].ID)
+	assert.Equal(t, "debian", *f.resolve(id).Identity.OS.ProductID)
 }
 
 func TestIdentityCaptureResetManualOS(t *testing.T) {
@@ -179,7 +171,7 @@ func TestIdentityCaptureResetManualOS(t *testing.T) {
 			at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 			if initial != "" {
 				family, version := "Linux", "12"
-				stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), EvidenceRead{}, &Host{
+				stored, err := repo.UpdateDetectedOS(f.ctx, ip.String(), f.read(at), &Host{
 					ID: id, OSName: &initial, OSFamily: &family, OSVersion: &version, OSDetectedAt: &at,
 					OSDetails: JSONB(`{"name":"Debian","generation":"12","os_family":"Linux"}`),
 				})
@@ -196,20 +188,19 @@ func TestIdentityCaptureResetManualOS(t *testing.T) {
 			_, err := repo.SetManualOS(f.ctx, id, &ManualOS{Family: "Linux", Name: "Ubuntu", Version: "22.04"})
 			require.NoError(t, err)
 			pinned := read()
-			require.Len(t, pinned.Current, len(before.Current)+1)
-			require.Equal(t, "ubuntu", pinned.Current[0].Product)
+			require.Equal(t, "ubuntu", *f.resolve(id).Identity.OS.ProductID)
 			require.Equal(t, before.History, pinned.History)
 
 			_, err = repo.SetManualOS(f.ctx, id, nil)
 			require.NoError(t, err)
 			reset := read()
-			require.Len(t, reset.Current, len(before.Current))
 			assert.Equal(t, before.History, reset.History)
+			os := f.resolve(id).Identity.OS
 			if initial != "" {
-				require.Len(t, reset.Current, 1)
-				assert.Equal(t, before.Current[0].ID, reset.Current[0].ID)
-				assert.Equal(t, "debian", reset.Current[0].Product)
-				assert.True(t, reset.Current[0].ObservedAt.Equal(at))
+				require.Equal(t, "debian", *os.ProductID)
+				assert.True(t, os.Evidence.ObservedAt.Equal(at))
+			} else {
+				assert.Nil(t, os.ProductID)
 			}
 		})
 	}
@@ -251,12 +242,9 @@ func TestIdentityCaptureResetAfterPreview(t *testing.T) {
 		assert.Nil(t, host.OSSource)
 		report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
 		require.NoError(t, err)
-		require.Len(t, report.Current, 1)
-		assert.Equal(t, "debian", report.Current[0].Product)
-		assert.Equal(t, "12", report.Current[0].Version)
-		assert.True(t, report.Current[0].ObservedAt.Equal(at))
+		assert.NotEmpty(t, report.History)
+		assert.Nil(t, f.resolve(id).Identity.OS.ProductID)
 	}
-	assert.Equal(t, 3, f.count(`SELECT COUNT(*) FROM identity_runs WHERE revision='preview'`))
 }
 
 func TestIdentityCaptureMergeAfterSourceReset(t *testing.T) {
@@ -271,8 +259,26 @@ func TestIdentityCaptureMergeAfterSourceReset(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.MergeHosts(f.ctx, target, source)
 	require.NoError(t, err)
-	report, err := NewIdentityRepository(f.db).Host(f.ctx, target, nil)
-	require.NoError(t, err)
-	require.Len(t, report.Current, 1)
-	assert.Equal(t, "ubuntu", report.Current[0].Product)
+	assert.Equal(t, "ubuntu", *f.resolve(target).Identity.OS.ProductID)
+}
+
+func TestIdentityReevaluationManualChoice(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	host := f.host("192.0.2.27")
+	d := hardwareChoice("")
+	d.Target.ProductID = "apple-iphone-6"
+	f.choose(host, d)
+	require.Zero(t, f.count("SELECT count(*) FROM identity_observations WHERE host_id=$1", host))
+	require.Zero(t, f.count("SELECT count(*) FROM identity_findings WHERE host_id=$1", host))
+
+	repo := NewIdentityRepository(f.db)
+	repo.Policy.SnapshotMaxAge = 100 * 365 * 24 * time.Hour
+	require.NoError(t, repo.Reevaluate(f.ctx, false))
+
+	// Read storage directly because reading the host would itself evaluate findings.
+	var state, product string
+	require.NoError(t, f.db.QueryRowContext(f.ctx, `SELECT findings->0->>'state', findings->0->>'product'
+		FROM identity_findings WHERE host_id=$1`, host).Scan(&state, &product))
+	assert.Equal(t, "open", state)
+	assert.Equal(t, d.Target.ProductID, product)
 }

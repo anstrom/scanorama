@@ -55,16 +55,16 @@ func TestHostInventoryWithoutDevices(t *testing.T) {
 	checkName("studio", "Studio", "custom")
 	a.requestProductJSON(t, http.MethodPatch, url+"/custom-name", map[string]any{"custom_name": nil})
 
-	// A published observation follows its host through the merge and keeps
+	// A stored observation follows its host through the merge and keeps
 	// the address where it was made.
 	a.addPort(t, source, "open", "GitLab", "17.8.2", time.Now().Add(-time.Hour))
-	before := a.view(t, http.MethodGet, source, "", nil)
+	before := a.evidence(t, source)
 	require.Len(t, before.History, 1)
 	a.requestProductJSON(t, http.MethodPost, url+"/merge", map[string]string{"source_host_id": source.String()})
-	after := a.view(t, http.MethodGet, target.ID, "", nil)
+	after := a.evidence(t, target.ID)
 	require.NotEmpty(t, after.History)
-	observation := after.History[0].Observation
-	assert.Equal(t, before.History[0].Observation.ID, observation.ID)
+	observation := after.History[0]
+	assert.Equal(t, before.History[0].ID, observation.ID)
 	assert.Equal(t, target.ID.String(), observation.Subject.HostID)
 	assert.Equal(t, "192.0.2.42", observation.Subject.Address)
 	checkName("screen", "screen", "mdns")

@@ -4,7 +4,6 @@ package db
 
 import (
 	"net"
-	"slices"
 	"testing"
 	"time"
 
@@ -31,13 +30,11 @@ func newPrecedence(t *testing.T) *precedence {
 // current lists the scoped answers of a host as "product state".
 func (p *precedence) current(id uuid.UUID) []string {
 	p.t.Helper()
-	report, err := p.identity.Host(p.ctx, id, nil)
-	require.NoError(p.t, err)
-	out := make([]string, 0, len(report.Current))
-	for i := range report.Current {
-		out = append(out, report.Current[i].Product+" "+report.Current[i].State)
+	os := p.resolve(id).Identity.OS
+	out := []string{}
+	if os.ProductID != nil {
+		out = append(out, *os.ProductID+" "+string(os.State))
 	}
-	slices.Sort(out)
 	return out
 }
 
@@ -91,11 +88,12 @@ func TestPrecedence_LateOlderReport(t *testing.T) {
 	p := newPrecedence(t)
 	const ip = "192.0.2.10"
 	id := p.host(ip)
+	p.settle()
 	report := func(name string, age time.Duration) {
-		_, err := p.identity.Host(p.ctx, id, &IdentityChange{Import: &identity.Observation{
+		_, err := p.identity.Host(p.ctx, id, &identity.Observation{
 			Subject: identity.Subject{Address: ip}, ObservedAt: time.Now().Add(-age),
 			Evidence: []identity.Evidence{{Signal: "os", Name: name}},
-		}})
+		})
 		require.NoError(t, err)
 	}
 	report("Debian", time.Hour)
@@ -113,7 +111,7 @@ func TestPrecedence_PinnedOS(t *testing.T) {
 	// A later detection is kept as evidence and doesn't replace the pin.
 	scanReportsOS(t, p.hosts, ip, "Linux", "Debian")
 	assert.Equal(t, [3]string{"Linux", "Ubuntu", "manual"}, p.os(id))
-	assert.Equal(t, []string{"debian candidate", "ubuntu accepted"}, p.current(id))
+	assert.Equal(t, []string{"ubuntu accepted"}, p.current(id))
 	seen := p.detections(id)
 	require.Len(t, seen, 1)
 	assert.Equal(t, "Debian", seen[0].Name)
@@ -123,16 +121,14 @@ func TestPrecedence_PinnedOS(t *testing.T) {
 	p.pin(other, &ManualOS{Family: "Linux", Name: "RouterOS"})
 	p.pin(other, nil)
 	assert.Empty(t, p.current(other))
-	assert.Equal(t, []string{"debian candidate", "ubuntu accepted"}, p.current(id))
+	assert.Equal(t, []string{"ubuntu accepted"}, p.current(id))
 
 	// A reset returns to the detection with its own time.
 	p.pin(id, nil)
 	assert.Equal(t, [3]string{"Linux", "Debian", ""}, p.os(id))
-	report, err := p.identity.Host(p.ctx, id, nil)
-	require.NoError(t, err)
-	require.Len(t, report.Current, 1)
-	assert.Equal(t, "debian", report.Current[0].Product)
-	assert.True(t, seen[0].At.Equal(report.Current[0].ObservedAt))
+	os := p.resolve(id).Identity.OS
+	require.Equal(t, "debian", *os.ProductID)
+	assert.True(t, seen[0].At.Equal(os.Evidence.ObservedAt))
 }
 
 func TestPrecedence_OSPinWithoutProduct(t *testing.T) {
@@ -161,10 +157,10 @@ func TestPrecedence_ScopedChoice(t *testing.T) {
 	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
 	assert.Equal(t, role, p.role(id))
 	p.pin(id, &ManualOS{Family: "Linux", Name: "Ubuntu"})
-	_, err := p.identity.Host(p.ctx, id, &IdentityChange{Import: &identity.Observation{
+	_, err := p.identity.Host(p.ctx, id, &identity.Observation{
 		Subject: identity.Subject{Address: ip}, ObservedAt: time.Now().Add(-time.Hour),
 		Evidence: []identity.Evidence{{Signal: "hardware", Name: "iPhone 13"}, {Signal: "os", Name: "Debian"}},
-	}})
+	})
 	require.NoError(t, err)
 	got := p.resolve(id).Identity
 	assert.Equal(t, "apple-iphone-6", *got.Hardware.ProductID)

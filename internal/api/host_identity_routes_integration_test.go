@@ -19,12 +19,14 @@ import (
 
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // withServer is the same database behind a server with other settings.
 func (a *identityAPI) withServer(t *testing.T, authenticate bool, workDir string) *identityAPI {
 	t.Helper()
 	cfg := createTestConfig()
+	cfg.API.Lifecycle.SnapshotMaxAge = a.srv.config.API.Lifecycle.SnapshotMaxAge
 	cfg.API.AuthEnabled, cfg.API.RateLimitEnabled = authenticate, false
 	cfg.API.APIKeys, cfg.API.AllowCatalogWrites = []string{identityTestKey}, true
 	cfg.Daemon.WorkDir = workDir
@@ -424,4 +426,34 @@ func TestHostIdentityOverlappingIDs(t *testing.T) {
 		assert.Equal(t, []string{"nginx on a.example", "plex on a.example", "plex on b.example"}, got, id)
 		assert.Equal(t, id, view["hardware"].(map[string]any)["label"])
 	}
+}
+
+func TestHostIdentityPublicFindingWithHiddenChoice(t *testing.T) {
+	a := newIdentityAPI(t)
+	dir := t.TempDir()
+	saveLocalRule(t, dir, "local-lab-sensor", localSensorRule)
+	private := a.withServer(t, true, dir)
+	const ip = "192.0.2.29"
+	id := private.addHost(t, ip)
+	path := "/hosts/" + id.String()
+	w := private.serve(http.MethodPost, path+"/identity/decisions", identityTestKey,
+		decisionBody("select", "local-lab-sensor"))
+	require.Equal(t, "local-lab-sensor", hardwareOf(t, w)["product_id"])
+
+	w = private.serve(http.MethodPost, "/admin/identity"+path+"/observations", identityTestKey, identity.Observation{
+		Subject: identity.Subject{Address: ip}, ObservedAt: time.Now().Truncate(time.Microsecond),
+		Evidence: []identity.Evidence{{Signal: "hardware", Name: "iPhone 6"}},
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Empty(t, private.evidence(t, id).Findings)
+
+	public := a.withServer(t, false, dir)
+	w = public.serve(http.MethodGet, path+"/identities", "", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "local-lab-sensor")
+	var got db.IdentityReport
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	require.Len(t, got.Findings, 1)
+	assert.Equal(t, "open", got.Findings[0].State)
+	assert.Equal(t, "apple-iphone-6", got.Findings[0].Product)
 }

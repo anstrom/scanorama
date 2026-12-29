@@ -3,8 +3,6 @@ package identity
 
 import (
 	"time"
-
-	"github.com/anstrom/scanorama/internal/lifecycle"
 )
 
 type Subject struct {
@@ -49,41 +47,9 @@ type Claim struct {
 	Edition       string    `json:"edition,omitempty"`
 	Build         string    `json:"build,omitempty"`
 	PackageSource string    `json:"package_source,omitempty"`
-	Automatic     string    `json:"automatic"`
-}
-
-type Record struct {
-	// PortCurrent is known for an open report with an ownership period.
-	// A closure of another period cannot end it, even at the same time.
-	PortCurrent *bool       `json:"-"`
-	Observation Observation `json:"observation"`
-	Revision    string      `json:"revision"`
-	Claims      []Claim     `json:"claims"`
-}
-
-type Decision struct {
-	ID               string    `json:"id"`
-	BasisObservation string    `json:"basis_observation"`
-	Component        string    `json:"component,omitempty"`
-	Product          string    `json:"product"`
-	Field            string    `json:"field"`
-	Value            string    `json:"value,omitempty"`
-	Verdict          string    `json:"verdict"`
-	Actor            string    `json:"actor"`
-	DecidedAt        time.Time `json:"decided_at"`
-	Supersedes       string    `json:"supersedes,omitempty"`
 }
 
 type Policy struct {
 	ObservationMaxAge time.Duration
-	ReportingInterval time.Duration
 	SnapshotMaxAge    time.Duration
-}
-
-type Current struct {
-	Claim
-	State       string           `json:"state"`
-	Reason      string           `json:"reason,omitempty"`
-	DecisionIDs []string         `json:"decision_ids,omitempty"`
-	Assessment  lifecycle.Result `json:"assessment"`
 }

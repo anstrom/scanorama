@@ -31,6 +31,6 @@ func TestResolverPageReadOnly(t *testing.T) {
 	require.Len(t, got.Software, 2)
 	assert.Equal(t, 80, got.Software[0].Scope.Port)
 	assert.Equal(t, 443, got.Software[1].Scope.Port)
-	assert.Zero(t, f.count("SELECT count(*) FROM identity_runs"))
+	assert.Zero(t, f.count("SELECT count(*) FROM identity_findings"))
 	assert.Equal(t, 2, f.count("SELECT count(*) FROM identity_decisions"))
 }

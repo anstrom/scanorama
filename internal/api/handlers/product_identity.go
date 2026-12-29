@@ -2,10 +2,8 @@ package handlers
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -19,11 +17,10 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/lifecycle"
-	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 type productIdentityRepository interface {
-	Host(context.Context, uuid.UUID, *db.IdentityChange) (*db.IdentityReport, error)
+	Host(context.Context, uuid.UUID, *identity.Observation) (*db.IdentityReport, error)
 	Snapshot(context.Context) (lifecycle.Snapshot, error)
 	SaveSnapshot(context.Context, lifecycle.Snapshot) error
 }
@@ -35,36 +32,6 @@ type ProductIdentityHandler struct {
 	Repository  productIdentityRepository
 
 	fetchLifecycle func(context.Context) (lifecycle.Snapshot, error)
-}
-
-type identityCatalogResponse struct {
-	Products []productcatalog.Product `json:"products" validate:"required"`
-	Revision string                   `json:"revision" validate:"required"`
-}
-
-type identityManualRequest struct {
-	Product string `json:"product" validate:"required"`
-	Version string `json:"version,omitempty"`
-}
-
-// Catalog lists the products targeted by the current ruleset.
-//
-// @Summary List hardware, operating systems and software
-// @Tags Product identities
-// @Produce json
-// @Success 200 {object} identityCatalogResponse
-// @Failure 401,503 {object} ErrorResponse
-// @Security ApiKeyAuth
-// @Router /identity/catalog [get]
-// @ID listIdentityCatalog
-func (h *ProductIdentityHandler) Catalog(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	c, err := identity.DefaultCatalog()
-	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, errors.New("identity catalog unavailable"))
-		return
-	}
-	writeJSON(w, r, http.StatusOK, identityCatalogResponse{Products: c.Products(), Revision: c.Revision()})
 }
 
 // The router authenticates keys and role sessions. Never allow anonymous
@@ -85,9 +52,9 @@ func (h *ProductIdentityHandler) access(w http.ResponseWriter, r *http.Request, 
 	return true
 }
 
-// Host returns the local identity history and its current interpretation.
+// Host returns the local identity history and its support findings.
 //
-// @Summary Read current product identities, evidence history and lifecycle findings
+// @Summary Read evidence history and lifecycle findings
 // @Tags Product identities
 // @Produce json
 // @Param id path string true "Host ID" format(uuid)
@@ -102,91 +69,22 @@ func (h *ProductIdentityHandler) Host(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *ProductIdentityHandler) report(w http.ResponseWriter, r *http.Request, change *db.IdentityChange) {
+func (h *ProductIdentityHandler) report(w http.ResponseWriter, r *http.Request, change *identity.Observation) {
 	id, ok := productHostID(w, r)
 	if !ok {
 		return
-	}
-	if change != nil {
-		caller, _ := identityCaller(r.Context())
-		change.Actor = "anonymous"
-		if caller != "" {
-			change.Actor = fmt.Sprintf("operator:%x", sha256.Sum256([]byte(caller)))
-		}
 	}
 	report, err := h.Repository.Host(r.Context(), id, change)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		writeError(w, r, http.StatusNotFound, errors.New("host not found"))
 	case errors.Is(err, db.ErrInvalidIdentity):
-		writeError(w, r, http.StatusBadRequest, errors.New("invalid product, observation or decision"))
+		writeError(w, r, http.StatusBadRequest, errors.New("invalid observation"))
 	case err != nil:
 		writeError(w, r, http.StatusInternalServerError, errors.New("host identities unavailable"))
 	default:
 		writeJSON(w, r, http.StatusOK, report)
 	}
-}
-
-// Manual records an operator observation without changing the underlying scan data.
-//
-// @Summary Record a host product and optional version
-// @Tags Product identities
-// @Accept json
-// @Produce json
-// @Param id path string true "Host ID" format(uuid)
-// @Param body body identityManualRequest true "Record a host product and optional version"
-// @Success 200 {object} db.IdentityReport
-// @Failure 400,401,403,404,413,500,503 {object} ErrorResponse
-// @Security ApiKeyAuth
-// @Router /hosts/{id}/identities/manual [post]
-// @ID addManualIdentity
-func (h *ProductIdentityHandler) Manual(w http.ResponseWriter, r *http.Request) {
-	if !h.access(w, r, false) {
-		return
-	}
-	var b identityManualRequest
-	if err := parseJSON(r, &b); err != nil {
-		writeIdentityParseError(w, r, err)
-		return
-	}
-	if b.Product == "" || !identityText(b.Product, b.Version) {
-		writeError(w, r, http.StatusBadRequest, errors.New("invalid manual product or version"))
-		return
-	}
-	manual := identity.Evidence{Signal: "manual", Name: b.Product, Version: b.Version}
-	h.report(w, r, &db.IdentityChange{Manual: &manual})
-}
-
-// Decide appends a review of an existing identification.
-//
-// @Summary Review a claim from an observation of this host
-// @Description The server assigns the decision ID, actor and timestamp.
-// @Tags Product identities
-// @Accept json
-// @Produce json
-// @Param id path string true "Host ID" format(uuid)
-// @Param body body identity.Decision true "Review a claim from an observation of this host"
-// @Success 200 {object} db.IdentityReport
-// @Failure 400,401,403,404,413,500,503 {object} ErrorResponse
-// @Security ApiKeyAuth
-// @Router /hosts/{id}/identities/decisions [post]
-// @ID recordIdentityDecision
-func (h *ProductIdentityHandler) Decide(w http.ResponseWriter, r *http.Request) {
-	if !h.access(w, r, false) {
-		return
-	}
-	var d identity.Decision
-	if err := parseJSON(r, &d); err != nil {
-		writeIdentityParseError(w, r, err)
-		return
-	}
-	// All audit metadata comes from the server.
-	d.Actor, d.ID, d.DecidedAt = "", "", time.Time{}
-	if !identityText(d.BasisObservation, d.Component, d.Product, d.Field, d.Value, d.Verdict, d.Supersedes) {
-		writeError(w, r, http.StatusBadRequest, errors.New("invalid decision fields"))
-		return
-	}
-	h.report(w, r, &db.IdentityChange{Decision: &d})
 }
 
 // Import accepts structured evidence for a single host or endpoint.
@@ -218,7 +116,7 @@ func (h *ProductIdentityHandler) Import(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, http.StatusBadRequest, errors.New("invalid observation location, time or evidence"))
 		return
 	}
-	h.report(w, r, &db.IdentityChange{Import: &o})
+	h.report(w, r, &o)
 }
 
 func identityText(values ...string) bool {

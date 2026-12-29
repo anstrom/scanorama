@@ -12,7 +12,7 @@ import (
 	"github.com/anstrom/scanorama/internal/lifecycle"
 )
 
-var hostLockColumns = []string{"address", "ip_vacated", "pinned", "os_family", "os_name", "os_version"}
+var hostLockColumns = []string{"address", "ip_vacated"}
 
 func TestIdentityScheduleStorage(t *testing.T) {
 	database, mock := newMockDB(t)
@@ -44,7 +44,7 @@ func TestIdentityReevaluationContinuesAfterHostFailure(t *testing.T) {
 	first, removed := uuid.New(), uuid.New()
 	mock.ExpectQuery("SELECT DISTINCT host_id FROM identity_observations").
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}).AddRow(first).AddRow(removed))
-	const lock = "SELECT host\\(ip_address\\), ip_vacated, .* FROM hosts WHERE id=.* FOR NO KEY UPDATE"
+	const lock = "SELECT host\\(ip_address\\), ip_vacated FROM hosts WHERE id=.* FOR NO KEY UPDATE"
 	lockErr := errors.New("lock timeout")
 	mock.ExpectBegin()
 	mock.ExpectQuery(lock).WithArgs(first).WillReturnError(lockErr)
@@ -71,7 +71,7 @@ func TestIdentityReevaluationLoadsScheduleAfterHostLock(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"host_id"}).AddRow(id))
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT host.*FOR NO KEY UPDATE").WithArgs(id).
-		WillReturnRows(sqlmock.NewRows(hostLockColumns).AddRow("192.0.2.1", false, false, "", "", ""))
+		WillReturnRows(sqlmock.NewRows(hostLockColumns).AddRow("192.0.2.1", false))
 	readErr := errors.New("schedule read failed")
 	mock.ExpectQuery("SELECT snapshot FROM identity_schedules").WillReturnError(readErr)
 	mock.ExpectRollback()

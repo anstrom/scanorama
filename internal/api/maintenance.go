@@ -154,6 +154,8 @@ func (s *Server) identityRepository() *db.IdentityRepository {
 	cfg := s.config.API.Lifecycle
 	repo.Policy.ObservationMaxAge = cfg.ObservationMaxAge
 	repo.Policy.SnapshotMaxAge = cfg.SnapshotMaxAge
-	repo.Policy.ReportingInterval = cfg.ReportingInterval
+	if s.identities != nil {
+		repo.SupportCatalog = s.identities.SupportCatalog
+	}
 	return repo
 }

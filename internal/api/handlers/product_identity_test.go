@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -26,13 +25,13 @@ import (
 )
 
 type productIdentityRepositoryStub struct {
-	host         func(context.Context, uuid.UUID, *db.IdentityChange) (*db.IdentityReport, error)
+	host         func(context.Context, uuid.UUID, *identity.Observation) (*db.IdentityReport, error)
 	snapshot     func(context.Context) (lifecycle.Snapshot, error)
 	saveSnapshot func(context.Context, lifecycle.Snapshot) error
 }
 
 func (m productIdentityRepositoryStub) Host(
-	ctx context.Context, id uuid.UUID, change *db.IdentityChange,
+	ctx context.Context, id uuid.UUID, change *identity.Observation,
 ) (*db.IdentityReport, error) {
 	return m.host(ctx, id, change)
 }
@@ -64,10 +63,9 @@ func productIdentityRequest(
 		}
 	}
 	router := mux.NewRouter()
-	router.HandleFunc("/identity/catalog", h.Catalog).Methods(http.MethodGet)
+
 	router.HandleFunc("/hosts/{id}/identities", h.Host).Methods(http.MethodGet)
-	router.HandleFunc("/hosts/{id}/identities/manual", h.Manual).Methods(http.MethodPost)
-	router.HandleFunc("/hosts/{id}/identities/decisions", h.Decide).Methods(http.MethodPost)
+
 	router.HandleFunc("/admin/identity/hosts/{id}/observations", h.Import).Methods(http.MethodPost)
 	router.HandleFunc(productIdentitySnapshot, h.ExportSnapshot).Methods(http.MethodGet)
 	router.HandleFunc(productIdentitySnapshot, h.ImportSnapshot).Methods(http.MethodPut)
@@ -93,34 +91,16 @@ func productIdentityJSON(t *testing.T, rec *httptest.ResponseRecorder, status in
 
 func emptyProductIdentityReport() *db.IdentityReport {
 	return &db.IdentityReport{
-		History: []identity.Record{}, Decisions: []identity.Decision{},
-		Current: []identity.Current{}, Findings: []identity.Finding{},
+		History: []identity.Observation{}, Findings: []identity.Finding{},
 	}
-}
-
-func TestProductIdentityCatalog(t *testing.T) {
-	rec := productIdentityRequest(t, ProductIdentityHandler{}, t.Context(), http.MethodGet, "/identity/catalog", "")
-	raw := productIdentityJSON(t, rec, http.StatusOK)
-	assert.NotEmpty(t, raw["revision"])
-	products, ok := raw["products"].([]any)
-	require.True(t, ok)
-	require.NotEmpty(t, products)
-	product, ok := products[0].(map[string]any)
-	require.True(t, ok)
-	assert.NotEmpty(t, product["id"])
-	assert.NotEmpty(t, product["kind"])
 }
 
 func TestProductIdentityHost(t *testing.T) {
 	report := emptyProductIdentityReport()
-	report.Current = []identity.Current{{
-		Claim: identity.Claim{ObservationID: "example-observation", Subject: identity.Subject{
-			HostID: productIdentityTestHostID, VirtualHost: "gitlab.example",
-		}},
-		State: "accepted",
-	}}
+	report.History = []identity.Observation{{ID: "example-observation", Subject: identity.Subject{
+		HostID: productIdentityTestHostID, VirtualHost: "gitlab.example"}}}
 	h := ProductIdentityHandler{Repository: productIdentityRepositoryStub{
-		host: func(_ context.Context, id uuid.UUID, change *db.IdentityChange) (*db.IdentityReport, error) {
+		host: func(_ context.Context, id uuid.UUID, change *identity.Observation) (*db.IdentityReport, error) {
 			assert.Equal(t, productIdentityTestHostID, id.String())
 			assert.Nil(t, change)
 			return report, nil
@@ -128,79 +108,39 @@ func TestProductIdentityHost(t *testing.T) {
 	}}
 	rec := productIdentityRequest(t, h, t.Context(), http.MethodGet, productIdentityHostPath, "")
 	raw := productIdentityJSON(t, rec, http.StatusOK)
-	for _, key := range []string{"history", "decisions", "findings"} {
-		assert.Equal(t, []any{}, raw[key], key)
-	}
-	current, ok := raw["current"].([]any)
-	require.True(t, ok)
-	require.Len(t, current, 1)
-	claim, ok := current[0].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "example-observation", claim["observation_id"])
-	assert.Equal(t, "accepted", claim["state"])
+	assert.NotContains(t, raw, "decisions")
+	assert.NotContains(t, raw, "current")
+	assert.Equal(t, []any{}, raw["findings"])
+	history := raw["history"].([]any)
+	require.Len(t, history, 1)
+	claim := history[0].(map[string]any)
+	assert.Equal(t, "example-observation", claim["id"])
 	subject, ok := claim["subject"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, productIdentityTestHostID, subject["host_id"])
 	assert.Equal(t, "gitlab.example", subject["virtual_host"])
 }
 
-func TestProductIdentityWrites(t *testing.T) {
-	for _, tc := range []struct {
-		name, path, body, role string
-		checkChange            func(*testing.T, *db.IdentityChange)
-	}{
-		{
-			name: "manual", path: productIdentityHostPath + "/manual", role: auth.RoleOperator,
-			body: `{"product":"gitlab","version":"17.0.1"}`,
-			checkChange: func(t *testing.T, c *db.IdentityChange) {
-				t.Helper()
-				assert.Equal(t, &identity.Evidence{Signal: "manual", Name: "gitlab", Version: "17.0.1"}, c.Manual)
-			},
+func TestProductIdentityImport(t *testing.T) {
+	h := ProductIdentityHandler{AuthEnabled: true, Repository: productIdentityRepositoryStub{
+		host: func(_ context.Context, id uuid.UUID, o *identity.Observation) (*db.IdentityReport, error) {
+			assert.Equal(t, productIdentityTestHostID, id.String())
+			require.NotNil(t, o)
+			assert.Empty(t, o.ID)
+			assert.Empty(t, o.Source)
+			assert.Equal(t, identity.Subject{Address: "192.0.2.1", Port: 443, Transport: "tcp",
+				VirtualHost: "gitlab.example"}, o.Subject)
+			assert.Equal(t, []identity.Evidence{{Signal: "imported-server", Name: "GitLab"}}, o.Evidence)
+			return emptyProductIdentityReport(), nil
 		},
-		{
-			name: "decision", path: productIdentityHostPath + "/decisions", role: auth.RoleOperator,
-			body: `{"basis_observation":"example-observation","product":"gitlab","field":"identity",
-				"verdict":"confirmed","id":"client-id","actor":"client","decided_at":"2000-01-01T00:00:00Z"}`,
-			checkChange: func(t *testing.T, c *db.IdentityChange) {
-				t.Helper()
-				assert.Equal(t, &identity.Decision{
-					BasisObservation: "example-observation", Product: "gitlab", Field: "identity", Verdict: "confirmed",
-				}, c.Decision)
-			},
-		},
-		{
-			name: "observation", path: productIdentityImportPath, role: auth.RoleAdmin,
-			body: `{"id":"client-id","source":"client","subject":{"scope":"other","host_id":"client-host",
-				"address":"::ffff:192.0.2.1","port":443,"transport":"tcp","virtual_host":"GitLab.Example."},
-				"observed_at":"2000-01-01T00:00:00Z","state":"open",
-				"evidence":[{"signal":"imported-server","name":"GitLab"}]}`,
-			checkChange: func(t *testing.T, c *db.IdentityChange) {
-				t.Helper()
-				require.NotNil(t, c.Import)
-				assert.Empty(t, c.Import.ID)
-				assert.Empty(t, c.Import.Source)
-				assert.Equal(t, identity.Subject{
-					Address: "192.0.2.1", Port: 443, Transport: "tcp", VirtualHost: "gitlab.example",
-				}, c.Import.Subject)
-				assert.Equal(t, []identity.Evidence{{Signal: "imported-server", Name: "GitLab"}}, c.Import.Evidence)
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := ProductIdentityHandler{AuthEnabled: true, Repository: productIdentityRepositoryStub{
-				host: func(_ context.Context, id uuid.UUID, change *db.IdentityChange) (*db.IdentityReport, error) {
-					assert.Equal(t, productIdentityTestHostID, id.String())
-					require.NotNil(t, change)
-					assert.Equal(t, fmt.Sprintf("operator:%x", sha256.Sum256([]byte("session:example"))), change.Actor)
-					tc.checkChange(t, change)
-					return emptyProductIdentityReport(), nil
-				},
-			}}
-			rec := productIdentityRequest(t, h, productIdentitySession(t, tc.role), http.MethodPost, tc.path, tc.body)
-			raw := productIdentityJSON(t, rec, http.StatusOK)
-			assert.Equal(t, []any{}, raw["current"])
-		})
-	}
+	}}
+	const body = `{"id":"client-id","source":"client","subject":{"scope":"other","host_id":"client-host",
+ "address":"::ffff:192.0.2.1","port":443,"transport":"tcp","virtual_host":"GitLab.Example."},
+ "observed_at":"2000-01-01T00:00:00Z","state":"open",
+ "evidence":[{"signal":"imported-server","name":"GitLab"}]}`
+	rec := productIdentityRequest(t, h, productIdentitySession(t, auth.RoleAdmin), http.MethodPost,
+		productIdentityImportPath, body)
+	assert.Equal(t, []any{}, productIdentityJSON(t, rec, http.StatusOK)["history"])
 }
 
 func TestProductIdentityValidation(t *testing.T) {
@@ -211,9 +151,6 @@ func TestProductIdentityValidation(t *testing.T) {
 	}{
 		{"invalid host ID", http.MethodGet, "/hosts/not-a-uuid/identities", "", http.StatusBadRequest},
 		{"zero host ID", http.MethodGet, "/hosts/" + uuid.Nil.String() + "/identities", "", http.StatusBadRequest},
-		{"manual product required", http.MethodPost, productIdentityHostPath + "/manual", `{}`, http.StatusBadRequest},
-		{"decision whitespace", http.MethodPost, productIdentityHostPath + "/decisions", `{"verdict":" accept"}`,
-			http.StatusBadRequest},
 		{"observation location", http.MethodPost, productIdentityImportPath, `{"subject":{"address":"host.example"},
 			"observed_at":"2000-01-01T00:00:00Z","evidence":[{"signal":"software","name":"GitLab"}]}`,
 			http.StatusBadRequest},
@@ -239,10 +176,9 @@ func TestProductIdentityHostErrors(t *testing.T) {
 	}{
 		{"missing host", http.MethodGet, productIdentityHostPath, "", "host not found",
 			fmt.Errorf("private DB detail: %w", sql.ErrNoRows), http.StatusNotFound},
-		{"invalid decision", http.MethodPost, productIdentityHostPath + "/decisions", `{"product":"gitlab"}`,
-			"invalid product, observation or decision", db.ErrInvalidIdentity, http.StatusBadRequest},
-		{"manual write failure", http.MethodPost, productIdentityHostPath + "/manual", `{"product":"gitlab"}`,
-			"host identities unavailable", errors.New("private DB detail"), http.StatusInternalServerError},
+		{"invalid observation", http.MethodPost, productIdentityImportPath,
+			`{"observed_at":"2000-01-01T00:00:00Z","subject":{"address":"192.0.2.1"},
+ "evidence":[{"signal":"os","name":"Debian"}]}`, "invalid observation", db.ErrInvalidIdentity, http.StatusBadRequest},
 		{"observation write failure", http.MethodPost, productIdentityImportPath,
 			`{"observed_at":"2000-01-01T00:00:00Z","subject":{"address":"192.0.2.1"},
 			 "evidence":[{"signal":"software","name":"GitLab"}]}`,
@@ -252,7 +188,7 @@ func TestProductIdentityHostErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := ProductIdentityHandler{AuthEnabled: true, Repository: productIdentityRepositoryStub{
-				host: func(context.Context, uuid.UUID, *db.IdentityChange) (*db.IdentityReport, error) {
+				host: func(context.Context, uuid.UUID, *identity.Observation) (*db.IdentityReport, error) {
 					return nil, tc.err
 				},
 			}}

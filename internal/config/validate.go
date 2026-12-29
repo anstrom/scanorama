@@ -613,7 +613,7 @@ func ValidateAPIConfig(cfg *APIConfig) *ValidationResult {
 		return result
 	}
 
-	if cfg.Lifecycle.ObservationMaxAge < 0 || cfg.Lifecycle.SnapshotMaxAge < 0 || cfg.Lifecycle.ReportingInterval < 0 {
+	if cfg.Lifecycle.ObservationMaxAge < 0 || cfg.Lifecycle.SnapshotMaxAge < 0 {
 		result.addError(section, "lifecycle", "lifecycle durations cannot be negative")
 	}
 	validateAPIPortAndHost(cfg, section, result)

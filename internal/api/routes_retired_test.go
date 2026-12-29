@@ -59,6 +59,7 @@ func TestRetiredProductRoutes(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		srv, _, _ := catalogRouteServer(t, enabled, true)
 		for _, path := range []string{
+			"/identity/catalog", host + "/identities/manual", host + "/identities/decisions",
 			"/products", host + "/products", host + "/product", "/products/contributions/preview",
 			"/private-catalog", "/private-catalog" + host, "/private-catalog/preview", "/private-catalog/confirm",
 		} {
