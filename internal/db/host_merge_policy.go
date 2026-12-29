@@ -31,8 +31,9 @@ import (
 //     seen there, if one of the records still held it.
 //
 // MAC:
-//   - The MAC, its source and vendor follow the address. For ordinary
-//     addresses a missing value can come from the other record.
+//   - The MAC, its source and vendor follow the address. An ordinary
+//     address can take a missing MAC from another ordinary address.
+//     A vendor can identify a product, so never borrow it.
 //   - Backing nodes of a retired floating address do not belong to an
 //     ordinary host and cannot resolve conflicts on it.
 //
@@ -91,7 +92,6 @@ type mergeRecord struct {
 
 	HasProductAnswer  bool `db:"has_product_answer"`
 	HasHardwareAnswer bool `db:"has_hardware_answer"`
-	HasVendor         bool `db:"has_vendor"`
 	HasMDNSName       bool `db:"has_mdns_name"`
 	HasMDNSModel      bool `db:"has_mdns_model"`
 	HasMDNSOSXVersion bool `db:"has_mdns_osxvers"`
@@ -109,7 +109,6 @@ var mergeRecordSQL = `
 			COALESCE(device_type_evidence NOT IN ('[]', '{}', 'null'), FALSE) AS has_device_type_evidence,
 			product_confirmation_status IS NOT NULL AS has_product_answer,
 			hardware_override IS NOT NULL AS has_hardware_answer,
-			COALESCE(vendor <> '', FALSE) AS has_vendor,
 			COALESCE(mdns_name <> '', FALSE) AS has_mdns_name,
 			COALESCE(mdns_model <> '', FALSE) AS has_mdns_model,
 			COALESCE(mdns_osxvers <> '', FALSE) AS has_mdns_osxvers
@@ -146,8 +145,7 @@ type mergeAddressPlan struct {
 	// from is the record whose address the merged host has, together with the
 	// status, the misses, the floating flag and the MAC conflicts there.
 	from mergeSide
-	// mac and vendor are the records that supply those.
-	mac, vendor mergeSide
+	mac  mergeSide // record that supplies the MAC and its source
 	// retireSource says that nothing holds the source's address after the merge
 	// though the source did before. The target's address is retired by the
 	// trigger on hosts when the target leaves it (097).
@@ -167,18 +165,13 @@ func planMergeAddress(target, source *mergeRecord) mergeAddressPlan {
 		from, fallback = mergeSource, mergeTarget
 	}
 	plan := mergeAddressPlan{
-		from: from, mac: from, vendor: from,
+		from: from, mac: from,
 		retireSource:     from == mergeTarget && !source.IPVacated,
 		forgetTargetMACs: target.IsVIP && !held.IsVIP,
 		ignoreSourceMACs: source.IsVIP && !held.IsVIP,
 	}
-	if !held.IsVIP && !other.IsVIP {
-		if !held.hasMAC() {
-			plan.mac = fallback
-		}
-		if !held.HasVendor && (!held.hasMAC() || held.MAC == other.MAC) {
-			plan.vendor = fallback
-		}
+	if !held.IsVIP && !other.IsVIP && !held.hasMAC() {
+		plan.mac = fallback
 	}
 	return plan
 }

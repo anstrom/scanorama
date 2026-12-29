@@ -18,7 +18,7 @@ func TestPlanMergeAddress(t *testing.T) {
 	seen := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	at := func(status string, seen time.Time) mergeRecord {
 		return mergeRecord{Status: status, LastSeen: sql.NullTime{Time: seen, Valid: true},
-			MAC: sql.NullString{String: "02:00:00:00:00:a1", Valid: true}, HasVendor: true}
+			MAC: sql.NullString{String: "02:00:00:00:00:a1", Valid: true}}
 	}
 	with := func(r mergeRecord, changes ...func(*mergeRecord)) mergeRecord {
 		for _, change := range changes {
@@ -28,16 +28,16 @@ func TestPlanMergeAddress(t *testing.T) {
 	}
 	vacated := func(r *mergeRecord) { r.IPVacated = true }
 	floating := func(r *mergeRecord) { r.IsVIP = true }
-	noMAC := func(r *mergeRecord) { r.MAC, r.HasVendor = sql.NullString{}, false }
+	noMAC := func(r *mergeRecord) { r.MAC = sql.NullString{} }
 	undated := func(r *mergeRecord) { r.LastSeen = sql.NullTime{} }
 
 	up, gone := at(HostStatusUp, seen), at(HostStatusGone, seen.Add(-time.Hour))
-	kept := mergeAddressPlan{from: mergeTarget, mac: mergeTarget, vendor: mergeTarget, retireSource: true}
-	keptAlone := mergeAddressPlan{from: mergeTarget, mac: mergeTarget, vendor: mergeTarget}
-	adopted := mergeAddressPlan{from: mergeSource, mac: mergeSource, vendor: mergeSource}
+	kept := mergeAddressPlan{from: mergeTarget, mac: mergeTarget, retireSource: true}
+	keptAlone := mergeAddressPlan{from: mergeTarget, mac: mergeTarget}
+	adopted := mergeAddressPlan{from: mergeSource, mac: mergeSource}
 	ignoreFloating := keptAlone
 	ignoreFloating.ignoreSourceMACs = true
-	stopsFloating := mergeAddressPlan{from: mergeSource, mac: mergeSource, vendor: mergeSource, forgetTargetMACs: true}
+	stopsFloating := mergeAddressPlan{from: mergeSource, mac: mergeSource, forgetTargetMACs: true}
 	for _, tc := range []struct {
 		name         string
 		a, b         mergeRecord
@@ -60,7 +60,7 @@ func TestPlanMergeAddress(t *testing.T) {
 		{"floating, the other gone and older", gone, with(up, floating), adopted, kept},
 		{"both floating", with(gone, floating), with(up, floating), adopted, kept},
 		{"one without a MAC", with(up, noMAC), up,
-			mergeAddressPlan{from: mergeTarget, mac: mergeSource, vendor: mergeSource, retireSource: true}, kept},
+			mergeAddressPlan{from: mergeTarget, mac: mergeSource, retireSource: true}, kept},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.intoA, planMergeAddress(&tc.a, &tc.b), "b into a")
