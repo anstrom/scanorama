@@ -22,7 +22,7 @@ const reports: Record<string, string> = {
 
 const groups: Record<string, string> = {
   name: "Network names", brand: "Network names", model: "Model names",
-  cert_issuer: "Certificates", corporation: "Certificates", adapter_vendor: "Network adapters",
+  certificate: "Certificates", cert_issuer: "Certificates", corporation: "Certificates", adapter_vendor: "Network adapters",
   reported_model: "Device reports", os_name: "Operating system", fingerprint: "OS fingerprint",
   snmp: "SNMP", banner: "Service banners", report: "Reported names", evidence: "Network clues",
 };
@@ -70,13 +70,22 @@ export function ShortList({ values }: { values: string[] }) {
   </>;
 }
 
+function Conditions({ path }: { path: Path }) {
+  if (path.source === "certificate") {
+    const port = path.conditions.find((c) => c.field === "open_tcp_port")?.values[0];
+    const names = path.conditions.filter((c) => c.field === "dns_san").flatMap((c) => c.values);
+    return <>The TLS certificate on open TCP port {port} must list {names.join(" and ")}. This check skips floating addresses.</>;
+  }
+  return path.conditions.map((condition, j) => (
+    <span key={j}>{j > 0 && " and "}{describe(path, condition, j === 0)}</span>
+  ));
+}
+
 function Matches({ paths }: { paths: Path[] }) {
   return <ul className="space-y-1">
     {paths.map((path, i) => (
       <li key={i}>
-        {path.conditions.map((condition, j) => (
-          <span key={j}>{j > 0 && " and "}{describe(path, condition, j === 0)}</span>
-        ))}
+        <Conditions path={path} />
         {path.suggestion_only && <span className="ml-2 text-xs text-text-muted">suggestion only</span>}
       </li>
     ))}
