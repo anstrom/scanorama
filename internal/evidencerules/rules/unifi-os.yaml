@@ -1,0 +1,4 @@
+target: unifi-os
+provenance: UniFi console page title observed in Scanorama issue 2230.
+rules:
+  - {signal: http_title, operator: exact, pattern: UniFi OS}
