@@ -234,22 +234,66 @@ func TestMergeHosts_ListenerTimes(t *testing.T) {
 
 func TestMergeHosts_RetiredAdapter(t *testing.T) {
 	f := newMergeFixture(t)
-	devices, err := identity.LoadDeviceRecognition([]byte(`version: 1
-devices:
-  - device_id: hp-printers
-    brand: HP
-    brand_hints: [{product: hp-printers, source: adapter_vendor, device_type: printer, pattern: 'Example Adapters'}]
-`))
-	require.NoError(t, err)
-	rules := defaultRules(t)
-	rules.Devices = devices
-	const seen = ", device_type='printer', last_observed_at=now(), last_unobserved_seen_at=NULL"
+	rules := adapterRules(t)
+	const seen = ", device_type='printer', mac_address='02:00:00:00:00:a1'"
 	const old = mergeRoleStale + seen + ", vendor='Example Adapters'"
 	f.mergeDirections(t, mergeRoleUp+seen, old, func(t *testing.T, m mergePair) {
+		read := f.read(time.Now().UTC().Truncate(time.Microsecond))
+		require.True(t, f.scanned(m.a, mergeIPA, read, 80, "closed"))
+		require.True(t, f.scanned(m.b, mergeIPB, read, 80, "closed"))
 		assert.Empty(t, f.reported(m.a, rules))
 		require.Equal(t, []string{"mac-vendor|vendor||hp-printers|"}, f.reported(m.b, rules))
 		f.merge(t, m.target, m.source)
 		assert.Empty(t, f.reported(m.target, rules))
+	})
+}
+
+func TestMergeHosts_AdapterTime(t *testing.T) {
+	f := newMergeFixture(t)
+	rules := adapterRules(t)
+	const live = mergeRoleUp + ", device_type='printer', vendor='Example Adapters', mac_address='02:00:00:00:00:a1'"
+	const old = mergeRoleStale + ", last_observed_at=now(), last_unobserved_seen_at=NULL"
+	f.mergeDirections(t, live, old, func(t *testing.T, m mergePair) {
+		at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+		check := func(id uuid.UUID, want time.Time) {
+			t.Helper()
+			in := f.input(id, rules)
+			var times []time.Time
+			for i := range in.Reports {
+				r := &in.Reports[i]
+				if r.Source == SourceAdapter {
+					times = append(times, r.ObservedAt)
+				}
+			}
+			if want.IsZero() {
+				assert.Empty(t, times)
+			} else {
+				assert.Equal(t, []time.Time{want}, times)
+			}
+		}
+		read := f.read(at)
+		read.MAC = "02:00:00:00:00:a1"
+		require.True(t, f.scanned(m.a, mergeIPA, read, 443, "closed"))
+		check(m.a, at)
+		f.merge(t, m.target, m.source)
+		check(m.target, at)
+		// A late remote answer for this period is still usable, even
+		// though it predates the other host's last answer.
+		late := f.read(at.Add(time.Minute))
+		late.MAC = read.MAC
+		owner, err := f.hosts.LateReportOwner(f.ctx, mergeIPA, late)
+		require.NoError(t, err)
+		require.Equal(t, m.target, owner)
+		require.True(t, f.scanned(owner, mergeIPA, late, 80, "closed"))
+		check(owner, late.ObservedAt)
+		f.mdns(owner, mergeIPA, "iPhone15,4", at.Add(2*time.Minute))
+		check(owner, at.Add(2*time.Minute))
+		f.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES ($1,'02:00:00:00:00:b1')`, owner)
+		check(owner, time.Time{})
+		f.exec(`DELETE FROM host_mac_conflicts WHERE host_id=$1`, owner)
+		f.reclaim(owner)
+		require.False(t, f.scanned(owner, mergeIPA, late, 22, "open"))
+		check(owner, time.Time{})
 	})
 }
 

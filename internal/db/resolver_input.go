@@ -148,15 +148,21 @@ type mdnsName struct {
 	observedAt time.Time
 }
 
-// The adapter was seen when the host last answered: another MAC would have begun a
-// new period. An answer from before the period tells nothing.
+// Only a port result or collected reply in this period with the same known
+// MAC dates the adapter. The host's last answer may be from a retired address.
 const resolverHostsSQL = `
 	SELECT h.id, CASE WHEN h.ip_vacated THEN '' ELSE host(h.ip_address) END, COALESCE(held.period, 0),
 	       h.is_vip, h.ip_vacated, COALESCE(h.hardware_override, ''), COALESCE(h.mac_address::text, ''),
 	       CASE WHEN h.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(h.hostname, '') END, ` +
 	sharedMACSQL + `,
-	       (SELECT h.last_observed_at FROM hosts WHERE hosts.id = h.id AND (` + noMACConflictSQL + `)
-	        AND h.last_observed_at > held.changed_at)
+	       (SELECT GREATEST(
+	           (SELECT max(p.observed_at) FROM address_ports p
+	            WHERE p.ip_address = h.ip_address AND p.period = held.period AND p.mac = h.mac_address),
+	           (SELECT max(o.observed_at) FROM identity_observations o
+	            WHERE o.host_id = h.id AND o.address = h.ip_address AND o.state = 'collected'
+	              AND o.period = held.period AND o.observed_mac = h.mac_address))
+	        FROM hosts WHERE hosts.id = h.id AND NOT h.ip_vacated AND h.mac_address IS NOT NULL
+	          AND (` + noMACConflictSQL + `))
 	FROM hosts h
 	LEFT JOIN address_periods held ON held.ip_address = h.ip_address
 	WHERE h.id = ANY($1::uuid[])`
