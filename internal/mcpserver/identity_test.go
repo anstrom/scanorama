@@ -186,3 +186,17 @@ func TestDecisionHistoryAndConflict(t *testing.T) {
 	require.Contains(t, text(t, res), "d1")
 	require.Len(t, api.writes(), 1)
 }
+
+func TestDeviceDescriptionsRemainUntrusted(t *testing.T) {
+	for _, state := range []identity.AnswerState{identity.AnswerReported, identity.AnswerDescribed} {
+		label := "Example Reader"
+		host := handlers.HostResponse{}
+		host.Identity.Hardware = identity.Answer{State: state, Label: &label, Support: identity.SupportNotAssessed}
+		for _, id := range []*identity.HostIdentity{
+			compact(&host).Untrusted.Identity, summarize(&host).Untrusted.Identity,
+			detail(&host, nil).Untrusted.Identity,
+		} {
+			require.Equal(t, host.Identity.Hardware, id.Hardware)
+		}
+	}
+}

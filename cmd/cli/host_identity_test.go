@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -120,4 +121,20 @@ func TestHostUnsupportedSoftwareRelease(t *testing.T) {
 		return
 	}
 	t.Fatal("missing software release fixture")
+}
+
+func TestHardwareEvidenceInCLI(t *testing.T) {
+	var out bytes.Buffer
+	when := time.Now()
+	label := "Example Reader"
+	answer := identity.Answer{State: identity.AnswerAccepted, Label: &label,
+		Evidence: &identity.AnswerEvidence{Source: "dns.reverse", AdapterObservedAt: &when}}
+	displayAnswer(&out, "Hardware", &answer, "")
+	require.Contains(t, out.String(), "dns.reverse")
+	require.Contains(t, out.String(), "mac-vendor")
+	out.Reset()
+	answer = identity.Answer{State: identity.AnswerReported, Label: &label, Support: identity.SupportNotAssessed}
+	displayAnswer(&out, "Hardware", &answer, "")
+	require.Contains(t, out.String(), `reported label="Example Reader"`)
+	require.NotContains(t, out.String(), "accepted")
 }
