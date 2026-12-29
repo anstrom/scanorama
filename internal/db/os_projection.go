@@ -84,8 +84,9 @@ func osCertificatePorts() string {
 
 // Include expired and replaced detections to mask their cached columns.
 var osCandidatesSQL = `SELECT hosts.id FROM hosts
-		WHERE NOT COALESCE(hosts.os_source IN ('manual', 'confirmed'), false)
-		AND (hosts.os_method IN ('nmap', 'smb') OR ` + hasOSObservation + `)`
+		WHERE (hosts.kubernetes_role IN ('cluster_address','service_address') OR
+			(NOT COALESCE(hosts.os_source IN ('manual', 'confirmed'), false)
+			AND (hosts.os_method IN ('nmap', 'smb') OR ` + hasOSObservation + `)))`
 
 func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
 	tx, err := db.beginSnapshot(ctx)

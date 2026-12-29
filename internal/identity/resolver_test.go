@@ -235,6 +235,19 @@ func osReport(product, family, source string, age time.Duration) Report {
 	return r
 }
 
+func TestClusterAddressHasNoDevice(t *testing.T) {
+	r, _ := testResolver(t)
+	in := testInput(hardwareReport(testIPhone6, "model", StrengthObserved),
+		osReport(testUbuntu, "Linux", "scan", time.Hour))
+	in.Host.ClusterAddress = true
+	in.HardwareDescription = "Server"
+	got := r.Resolve(in, resolvedAt).Identity
+	assert.Equal(t, AnswerUnidentified, got.Hardware.State)
+	assert.Nil(t, got.Hardware.Description)
+	assert.Equal(t, AnswerUnidentified, got.OS.State)
+	assert.Nil(t, got.OS.Family)
+}
+
 // A report can name just the family of an OS. That agrees with an OS of the family
 // and is nothing to suggest.
 func TestOSReportWithoutAName(t *testing.T) {

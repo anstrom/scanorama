@@ -80,15 +80,16 @@ type ResolverInput struct {
 
 // HostFacts describes the host now.
 type HostFacts struct {
-	Address       string // empty if it has none
-	Period        int64  // in which the host has the address
-	Floating      bool   // several hosts can have the address
-	Virtual       bool   // it is a virtual machine
-	AdapterVendor string
-	DeviceType    devicetype.Type // only a confident or operator-set type
-	OpenPorts     []devicetype.Port
-	HasClosedTCP  bool
-	SharedMAC     bool // another active address has the same adapter
+	Address        string // empty if it has none
+	Period         int64  // in which the host has the address
+	ClusterAddress bool   // Kubernetes addresses have services but no device of their own
+	Floating       bool   // several hosts can have the address
+	Virtual        bool   // it is a virtual machine
+	AdapterVendor  string
+	DeviceType     devicetype.Type // only a confident or operator-set type
+	OpenPorts      []devicetype.Port
+	HasClosedTCP   bool
+	SharedMAC      bool // another active address has the same adapter
 }
 
 // PhysicalCandidate reports whether evidence can identify a physical device at this address.
@@ -255,7 +256,7 @@ func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
 	}
 	v.resolveHardware()
 	// Descriptions are for display only. They cannot validate an OS.
-	if v.hardware.State == AnswerUnidentified {
+	if !v.host.ClusterAddress && v.hardware.State == AnswerUnidentified {
 		description := in.HardwareDescription
 		if v.host.PhysicalCandidate() && in.HardwareMaker != "" {
 			description = strings.TrimSuffix(in.HardwareMaker+" · "+description, " · ")

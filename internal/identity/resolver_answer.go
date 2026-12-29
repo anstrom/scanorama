@@ -54,6 +54,9 @@ func (v *view) answer(s subject) *answered {
 		},
 		stated: make([]string, 0),
 	}
+	if v.host.ClusterAddress && s.kind != productcatalog.Software {
+		return a
+	}
 	rejected := make([]Target, 0, len(k.rejections))
 	for _, d := range k.rejections {
 		rejected = append(rejected, d.Target)
