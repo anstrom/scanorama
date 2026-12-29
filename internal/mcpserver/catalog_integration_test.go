@@ -14,9 +14,8 @@ import (
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/auth"
-	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/devicetype"
-	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -24,42 +23,51 @@ import (
 // preview and filesystem boundaries a local MCP client uses.
 type catalogInventory struct{}
 
-func (catalogInventory) ListHostIDs(context.Context, *db.HostFilters, int) ([]uuid.UUID, error) {
+func (catalogInventory) HostIDs(_ context.Context, after uuid.UUID, _ int) ([]uuid.UUID, error) {
+	if after != uuid.Nil {
+		return []uuid.UUID{}, nil
+	}
 	return []uuid.UUID{uuid.MustParse(testHostID)}, nil
 }
 
-func (catalogInventory) HostEvidence(
-	_ context.Context, ids []uuid.UUID, _ time.Time,
-) (map[uuid.UUID]*db.HostEvidence, error) {
-	out := make(map[uuid.UUID]*db.HostEvidence, len(ids))
+func (catalogInventory) RuleEvidence(_ context.Context, ids []uuid.UUID, at time.Time) (
+	map[uuid.UUID]services.HostRuleEvidence, error,
+) {
+	out := make(map[uuid.UUID]services.HostRuleEvidence, len(ids))
 	for _, id := range ids {
-		out[id] = &db.HostEvidence{HostSignals: db.HostSignals{
-			Signals: devicetype.Signals{Hostnames: []string{"studio-player-one"}}, Source: "manual",
-		}}
+		out[id] = services.HostRuleEvidence{UserDecided: true, Observations: []evidencerules.Observation{{
+			ID: "sample", Subject: identity.Subject{Scope: "local", HostID: id.String(),
+				Address: "192.0.2.1", Transport: "tcp", Port: 80},
+			ObservedAt: at, Source: "http", Signals: evidencerules.Signals{"http_title": {"Studio player"}},
+		}}}
 	}
 	return out, nil
 }
 
 func catalogAPI(t *testing.T, dir string, allowWrites bool) http.Handler {
 	t.Helper()
-	store, err := products.OpenStore(dir, "")
+	store, err := evidencerules.OpenStore(dir, "")
 	require.NoError(t, err)
-	svc := services.NewPrivateCatalogService(store, catalogInventory{})
-	get := func() (handlers.PrivateCatalogServicer, error) { return svc, nil }
-	h := handlers.NewPrivateCatalogHandler(get, true, allowWrites)
+	svc := services.NewLocalRuleService(store, catalogInventory{})
+	h := handlers.CatalogHandler{AuthEnabled: true, AllowWrites: allowWrites,
+		Rules:   func() (handlers.LocalRuleServicer, error) { return svc, nil },
+		Catalog: func() (handlers.CatalogReader, error) { return svc.ActiveCatalog() },
+	}
 	a := auth.NewAuthenticator(true, []string{testKey}, nil)
 	r := mux.NewRouter()
 	r.Use(middleware.AuthenticationWith(a, slog.Default()))
 	r.HandleFunc(apiPrefix+"/auth/session", handlers.NewAuthSessionHandler(a, slog.Default()).GetSession)
-	base := apiPrefix + catalogPath
-	r.HandleFunc(base, h.List).Methods(http.MethodGet)
+	base := apiPrefix + localRulesPath
+	r.HandleFunc(apiPrefix+productsPath, h.ListProducts).Methods(http.MethodGet)
+	r.HandleFunc(apiPrefix+productsPath+"/{id}", h.Product).Methods(http.MethodGet)
+	r.HandleFunc(base, h.ListRules).Methods(http.MethodGet)
 	r.HandleFunc(base+"/hosts/{id}", h.Lookup).Methods(http.MethodGet)
 	r.HandleFunc(base+"/preview", h.Preview).Methods(http.MethodPost)
 	r.HandleFunc(base+"/confirm", h.Confirm).Methods(http.MethodPost)
 	return r
 }
 
-func TestPrivateRuleSurvivesRestart(t *testing.T) {
+func TestLocalRuleSurvivesRestart(t *testing.T) {
 	dir := t.TempDir()
 	opts := Options{AllowCatalogWrites: true}
 	cs := connect(t, catalogAPI(t, dir, true), opts)
@@ -69,43 +77,44 @@ func TestPrivateRuleSurvivesRestart(t *testing.T) {
 	}
 	match := func() any {
 		t.Helper()
-		out := invoke("get_product_match", map[string]any{"host_id": testHostID})
-		require.True(t, out["manual"].(bool))
-		return out["match"].(map[string]any)["product_id"]
+		out := invoke("lookup_local_rules", map[string]any{"host_id": testHostID})
+		require.True(t, out["user_decided"].(bool))
+		matches := out["matches"].([]any)
+		if len(matches) == 0 {
+			return nil
+		}
+		return matches[0].(map[string]any)["product_id"]
 	}
 	const ruleID = "local-studio-player"
-	const definition = `schema_version: 1
-kind: product
-id: local-studio-player
-manufacturer: Example
-name: Studio player
-provenance: Confirmed local naming convention
+	const definition = `product: {kind: hardware, id: local-studio-player, vendor: Example, name: Studio player}
 rules:
-  - signal: hostname
-    operator: prefix
-    pattern: studio-player-
-    strength: strong
+  - {signal: http_title, operator: exact, pattern: Studio player}
 `
-	list := invoke("list_private_rules", map[string]any{})
+	list := invoke("list_local_rules", map[string]any{})
 	draft := invoke(previewTool, map[string]any{
 		"revision": list["revision"], "action": "upsert", "target_host": testHostID,
 		"rule": map[string]string{"id": ruleID, "yaml": definition},
 	})
-	require.Equal(t, float64(1), draft["impact"].(map[string]any)["manual_affected"])
+	require.Equal(t, float64(1), draft["impact"].(map[string]any)["user_decided_affected"])
 	require.Empty(t, match())
-	require.Contains(t, draft["handle"], "upsert:"+ruleID+":")
+	require.NotEmpty(t, draft["handle"])
 	saved := invoke(confirmTool, map[string]any{"handle": draft["handle"]})
 	cs = connect(t, catalogAPI(t, t.TempDir(), true), opts)
 	require.Empty(t, match())
 	cs = connect(t, catalogAPI(t, dir, true), opts)
 	require.Equal(t, ruleID, match())
+	product := invoke("get_catalog_product", map[string]any{"product_id": ruleID})
+	require.Equal(t, "private", product["product"].(map[string]any)["source"])
+	require.Empty(t, product["rules"])
+	page := invoke("list_catalog_products", map[string]any{})
+	require.Len(t, page["products"], 25)
 	suspend := invoke(previewTool, map[string]any{"action": "disable-all", "revision": saved["revision"]})
-	require.Contains(t, suspend["handle"], "disable-all:catalog:")
+	require.NotEmpty(t, suspend["handle"])
 	require.Equal(t, ruleID, match())
 	paused := invoke(confirmTool, map[string]any{"handle": suspend["handle"]})
 	require.Empty(t, match())
 	undo := invoke(previewTool, map[string]any{"action": "rollback", "revision": paused["revision"]})
-	require.Contains(t, undo["handle"], "rollback:catalog:")
+	require.NotEmpty(t, undo["handle"])
 	invoke(confirmTool, map[string]any{"handle": undo["handle"]})
 	require.Equal(t, ruleID, match())
 }
