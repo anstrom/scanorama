@@ -197,3 +197,48 @@ func TestHostIdentityErrors(t *testing.T) {
 		require.ErrorIs(t, err, ErrHostRepositoryUnavailable)
 	}
 }
+
+func TestPublicIdentityHidesStoredLocalProduct(t *testing.T) {
+	id := uuid.New()
+	d := hardwareChoice("local-player")
+	d.ID, d.Reason = "d1", "private reason"
+	later := hardwareChoice("apple-iphone-15")
+	later.ID, later.Reason = "d2", "Not the Local player"
+	page := func() *db.ResolverPage {
+		return &db.ResolverPage{Hosts: map[uuid.UUID]*identity.ResolverInput{
+			id: {Decisions: []identity.OperatorDecision{d}},
+		}}
+	}
+	service := identityServiceOf(&fakeDecisionStore{
+		inputs: func([]uuid.UUID, time.Time) (*db.ResolverPage, error) { return page(), nil },
+		history: func(uuid.UUID, time.Time, int, int) ([]db.StoredDecision, int, *db.ResolverPage, error) {
+			return []db.StoredDecision{
+				{OperatorDecision: later, State: identity.DecisionLive},
+				{OperatorDecision: d, State: identity.DecisionLive},
+			}, 2, page(), nil
+		},
+	})
+	service.catalog = PublicIdentityCatalog
+	found, err := service.Identities(t.Context(), []uuid.UUID{id}, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, identity.AnswerUnidentified, found[id].Hardware.State)
+	history, total, err := service.History(t.Context(), id, time.Now(), 0, 1)
+	require.NoError(t, err)
+	require.Equal(t, 2, total)
+	require.Len(t, history, 2)
+	assert.Equal(t, "apple-iphone-15", history[0].Target.ProductID)
+	assert.Empty(t, history[0].Reason, "it names the hidden product")
+	assert.Equal(t, "d1", history[1].ID)
+	assert.Equal(t, identity.DecisionLive, history[1].State)
+	assert.Empty(t, history[1].Kind)
+	assert.Empty(t, history[1].Scope)
+	assert.Empty(t, history[1].Target)
+	assert.Empty(t, history[1].Label)
+	assert.Empty(t, history[1].Reason)
+
+	service.catalog = BundledIdentityCatalog
+	history, _, err = service.History(t.Context(), id, time.Now(), 0, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "Not the Local player", history[0].Reason, "with authentication")
+	assert.Equal(t, "private reason", history[1].Reason)
+}
