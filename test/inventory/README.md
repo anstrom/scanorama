@@ -173,3 +173,12 @@ most.
 `display_name`, `products[]`, `mdns_services`, `device_suggestions_disabled`,
 `pagination.total_items`, and the coverage counts) and saves the rank order
 through `PUT /admin/settings`.
+
+## Hourly device type refresh
+
+With the same `INVENTORY_BENCH_DATABASE_URL` and `INVENTORY_BENCH_SIZE` as above,
+run `go test -tags=inventorybench -run '^TestDeviceTypeRefreshBenchmark$' -count=1 -v ./test/inventory`.
+The first pass brings the fixture up to date. The next two measure an unchanged
+inventory and one with the saved confidence cleared on 10% of hosts, spread
+across batches. Elapsed time includes the pauses between batches. Database
+time is the sum of statement times at the proxy, including fetching rows.
