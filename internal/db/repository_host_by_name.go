@@ -134,11 +134,10 @@ func (r *HostRepository) hostConditions(
 	current.Expr = filters.Expr.within(r.db.evidenceWindow(time.Now()))
 	where, args = buildHostFilters(&current)
 	if filters.Product != "" {
-		products, err := r.productHosts(ctx)
+		ids, err := r.hostsForProduct(ctx, filters.Product)
 		if err != nil {
 			return "", nil, false, err
 		}
-		ids := products[filters.Product]
 		if len(ids) == 0 {
 			return "", nil, true, nil
 		}

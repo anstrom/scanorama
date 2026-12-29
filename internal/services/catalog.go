@@ -10,15 +10,16 @@ import (
 // CatalogProduct is the picker row. Descriptions, YAML, evidence, diagnostics
 // and recognition rules are deliberately absent from the list.
 type CatalogProduct struct {
-	ID        string               `json:"id" validate:"required"`
-	Kind      productcatalog.Kind  `json:"kind" validate:"required" enums:"hardware,os,software"`
-	Name      string               `json:"name" validate:"required"`
-	Vendor    string               `json:"vendor" validate:"required"`
-	Aliases   []string             `json:"aliases" validate:"required"`
-	Models    []string             `json:"models" validate:"required"`
-	Parent    string               `json:"parent,omitempty"`
-	Lifecycle lifecycle.Mapping    `json:"lifecycle" validate:"required"`
-	Source    evidencerules.Source `json:"source" validate:"required" enums:"bundled,administrator,private"`
+	HostFilter string               `json:"host_filter,omitempty"`
+	ID         string               `json:"id" validate:"required"`
+	Kind       productcatalog.Kind  `json:"kind" validate:"required" enums:"hardware,os,software"`
+	Name       string               `json:"name" validate:"required"`
+	Vendor     string               `json:"vendor" validate:"required"`
+	Aliases    []string             `json:"aliases" validate:"required"`
+	Models     []string             `json:"models" validate:"required"`
+	Parent     string               `json:"parent,omitempty"`
+	Lifecycle  lifecycle.Mapping    `json:"lifecycle" validate:"required"`
+	Source     evidencerules.Source `json:"source" validate:"required" enums:"bundled,administrator,private"`
 }
 
 type CatalogList struct {
@@ -104,11 +105,14 @@ func (v *CatalogView) summary(entry *evidencerules.ProductEntry) CatalogProduct 
 	p := &entry.Product
 	models := entry.Models
 	var mapping lifecycle.Mapping
+	var hostFilter string
 	if entry.Source == evidencerules.SourceBundled {
 		mapping = lifecycle.ProductMapping(p.ID)
 		if p.Kind == productcatalog.Hardware {
 			models = v.devices.Models(p.ID)
 		}
+	} else {
+		hostFilter = identity.LocalProductFilter(p.ID)
 	}
 	if len(models) == 0 && p.Model != "" {
 		models = []string{p.Model}
@@ -120,5 +124,6 @@ func (v *CatalogView) summary(entry *evidencerules.ProductEntry) CatalogProduct 
 		p.Aliases = []string{}
 	}
 	return CatalogProduct{ID: p.ID, Kind: p.Kind, Name: p.Name, Vendor: p.Vendor, Aliases: p.Aliases,
-		Models: models, Parent: p.Relations.Parent, Source: entry.Source, Lifecycle: mapping}
+		Models: models, Parent: p.Relations.Parent, Source: entry.Source, Lifecycle: mapping,
+		HostFilter: hostFilter}
 }
