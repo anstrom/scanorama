@@ -193,6 +193,104 @@
           "edition_from": "edition",
           "build_from": "build"
         }
+      ],
+      "recognition": [
+        {
+          "source": "report",
+          "signal": "hardware",
+          "scope": "host",
+          "conditions": [
+            {
+              "field": "name",
+              "operator": "exact",
+              "values": [
+                "iPhone 6"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "snmp",
+          "conditions": [
+            {
+              "field": "description",
+              "operator": "exact",
+              "values": [
+                "iPhone 6"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "reported_model",
+          "conditions": [
+            {
+              "field": "model",
+              "operator": "exact",
+              "values": [
+                "iPhone 6"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "report",
+          "signal": "hardware",
+          "scope": "host",
+          "conditions": [
+            {
+              "field": "name",
+              "operator": "exact",
+              "values": [
+                "Apple iPhone 6"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "snmp",
+          "conditions": [
+            {
+              "field": "description",
+              "operator": "exact",
+              "values": [
+                "Apple iPhone 6"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "reported_model",
+          "conditions": [
+            {
+              "field": "model",
+              "operator": "exact",
+              "values": [
+                "Apple iPhone 6"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "identifier",
+          "signal": "mdns.device",
+          "conditions": [
+            {
+              "field": "model",
+              "operator": "exact",
+              "values": [
+                "iPhone7,2"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        }
       ]
     },
     {
@@ -256,6 +354,81 @@
           "version_from": "version",
           "edition_from": "edition",
           "build_from": "build"
+        }
+      ],
+      "recognition": [
+        {
+          "source": "report",
+          "signal": "os",
+          "scope": "host",
+          "conditions": [
+            {
+              "field": "name",
+              "operator": "exact",
+              "values": [
+                "DSM"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "report",
+          "signal": "os",
+          "scope": "host",
+          "conditions": [
+            {
+              "field": "name",
+              "operator": "exact",
+              "values": [
+                "Synology DSM"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "report",
+          "signal": "os",
+          "scope": "host",
+          "conditions": [
+            {
+              "field": "name",
+              "operator": "exact",
+              "values": [
+                "DiskStation Manager"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "report",
+          "signal": "os",
+          "scope": "host",
+          "conditions": [
+            {
+              "field": "name",
+              "operator": "exact",
+              "values": [
+                "Synology DiskStation Manager"
+              ]
+            }
+          ],
+          "suggestion_only": false
+        },
+        {
+          "source": "evidence",
+          "conditions": [
+            {
+              "field": "os_text",
+              "operator": "contains",
+              "values": [
+                "Synology DiskStation"
+              ]
+            }
+          ],
+          "suggestion_only": true
         }
       ]
     }

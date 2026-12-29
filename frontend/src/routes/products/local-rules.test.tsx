@@ -20,7 +20,7 @@ vi.mock("../../api/hooks/use-local-rules", () => ({
   usePreviewRules: () => ({ mutateAsync: propose }),
   useConfirmRules: () => ({ mutateAsync: confirm }),
 }));
-vi.mock("../../api/hooks/use-catalog", () => ({ useCatalog: () => ({ data: catalog }) }));
+vi.mock("../../api/hooks/use-catalog", () => ({ useCatalog: () => ({ data: catalog }), useProductCounts: () => ({ data: {} }) }));
 vi.mock("../../lib/permissions", () => ({ useCan: can }));
 
 const current = { ...list, can_save: true };

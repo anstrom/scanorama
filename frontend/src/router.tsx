@@ -139,7 +139,8 @@ const productsRoute = createRoute({
     // ProductsPage checks the source and replaces old non-bundled URLs.
     id: textParam,
     kind: enumParam(["hardware", "os", "software"]),
-    sort: enumParam(["name", "kind", "vendor", "source"]),
+    view: enumParam(["all"]),
+    sort: enumParam(["name", "hosts", "kind", "vendor"]),
     order: enumParam(["asc", "desc"]),
     page: positiveIntParam,
     size: pageSizeParam,
