@@ -25,13 +25,11 @@ const retired = "github.com/anstrom/scanorama/internal/products"
 // package. The list only shrinks: delete a line when its file drops the import,
 // never add one. It is empty by #2166.
 var productImporters = []string{
-	"cmd/cli/contribution_impact.go",
 	"internal/api/handlers/host_products.go",
 	"internal/api/handlers/private_catalog.go",
 	"internal/api/handlers/private_catalog_types.go",
 	"internal/api/handlers/products.go",
 	"internal/api/routes_private_catalog.go",
-	"internal/mcpserver/contribution.go",
 	"internal/services/contribution.go",
 	"internal/services/contribution_report.go",
 	"internal/services/private_catalog.go",
@@ -70,6 +68,8 @@ func TestImporters(t *testing.T) {
 		"subpackage.go":                          importing(`"` + retired + `/generic"`),
 		"cmd/productdocs/main_test.go":           plain,
 		"cmd/validate-contribution/main_test.go": plain,
+		"cmd/cli/contribution_impact_test.go":    plain,
+		"internal/mcpserver/catalog_test.go":     plain,
 		// None of the following count.
 		"sibling.go":               importing(`"` + retired + `x"`),
 		"a_test.go":                plain,
@@ -94,11 +94,12 @@ func TestImporters(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		"internal/frontend/a.go", "tagged.go", "aliased.go", "blank.go", "subpackage.go",
 		"cmd/productdocs/main_test.go", "cmd/validate-contribution/main_test.go",
+		"cmd/cli/contribution_impact_test.go", "internal/mcpserver/catalog_test.go",
 	}, found)
 }
 
-// importers finds imports of the retired package, including in the offline
-// tools' tests. It parses files directly to include every build tag.
+// importers includes tests for the CLI, MCP server and offline tools.
+// It parses files directly to include every build tag.
 func importers(root string) ([]string, error) {
 	var found []string
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -117,6 +118,8 @@ func importers(root string) ([]string, error) {
 			return nil
 		}
 		if !strings.HasSuffix(relative, ".go") || strings.HasSuffix(relative, "_test.go") &&
+			!strings.HasPrefix(relative, "cmd/cli/") &&
+			!strings.HasPrefix(relative, "internal/mcpserver/") &&
 			!strings.HasPrefix(relative, "cmd/productdocs/") &&
 			!strings.HasPrefix(relative, "cmd/validate-contribution/") {
 			return nil
