@@ -244,9 +244,8 @@ func TestResolverInputObservations(t *testing.T) {
 	}
 }
 
-func TestResolverInputHints(t *testing.T) {
-	f := newMigratedRetentionFixture(t)
-	now := time.Now()
+func adapterRules(t *testing.T) ResolverRules {
+	t.Helper()
 	devices, err := identity.LoadDeviceRecognition([]byte(`version: 1
 devices:
   - device_id: hp-printers
@@ -254,10 +253,17 @@ devices:
     brand_hints: [{product: hp-printers, source: adapter_vendor, device_type: printer, pattern: 'Example Adapters'}]
 `))
 	require.NoError(t, err)
-	adapters := defaultRules(t)
+	rules := defaultRules(t)
+	rules.Devices = devices
+	return rules
+}
+
+func TestResolverInputHints(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	now := time.Now()
+	adapters := adapterRules(t)
 	const role = "device_type='printer', last_unobserved_seen_at=NULL, "
 	const seen = role + "last_observed_at=NOW(), "
-	adapters.Devices = devices
 	for i, tc := range []struct {
 		name, set string
 		rules     ResolverRules
@@ -297,8 +303,16 @@ devices:
 			func(g *retentionFixture, id uuid.UUID, ip string) {
 				g.mdns(id, ip, "iPhone15,4", now)
 			}, []string{"mdns.device|hint|||"}},
-		{"adapter", seen + "vendor='Example Adapters'", adapters, nil,
-			[]string{"mac-vendor|vendor||hp-printers|"}},
+		{"adapter without a report", seen + "vendor='Example Adapters', mac_address='02:00:00:00:00:01'",
+			adapters, nil, []string{}},
+		{"unknown adapter", seen + "vendor='Example Adapters'", adapters,
+			func(g *retentionFixture, id uuid.UUID, ip string) {
+				g.scanned(id, ip, g.read(now), 443, "open")
+			}, []string{}},
+		{"adapter", seen + "vendor='Example Adapters', mac_address='02:00:00:00:00:01'", adapters,
+			func(g *retentionFixture, id uuid.UUID, ip string) {
+				g.scanned(id, ip, g.read(now), 443, "open")
+			}, []string{"mac-vendor|vendor||hp-printers|"}},
 		{"adapter without a hint", seen + "vendor='Example'", adapters, nil,
 			[]string{}},
 		{"adapter last seen before the period",

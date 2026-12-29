@@ -450,15 +450,19 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 		_, err := db.NewBannerRepository(r.database).UpsertCertificate(ctx, e.Address,
 			&db.Certificate{HostID: id, Port: e.Port, Issuer: &issuer, Read: read})
 		require.NoError(r.t, err)
-	case e.Source == "mac-vendor" && e.Period == "" && read.Snapshot != "":
+	case e.Source == "mac-vendor":
 		vendor := e.Label
 		if e.ProductID != "" {
 			vendor = adapterVendor
 		}
-		// As discovery does, which only finds the current owner of an address.
-		r.exec(`UPDATE hosts SET vendor = $2, last_observed_at = $3, last_unobserved_seen_at = NULL
-			WHERE id = $1 AND NOT ip_vacated`, id, vendor, read.ObservedAt)
-	case e.Strength == "private" || e.Strength == "hint" || e.Source == "mac-vendor":
+		// The host has a known adapter. A port answer dates it, also
+		// when a late scan names the period in which it was read.
+		mac := fmt.Sprintf("02:%02x:%02x:%02x:%02x:%02x", id[0], id[1], id[2], id[3], id[4])
+		r.exec(`UPDATE hosts SET vendor = $2, mac_address = $3 WHERE id = $1 AND NOT ip_vacated`, id, vendor, mac)
+		answer := *e
+		answer.Transport, answer.Port, answer.ProductID = "tcp", 9, ""
+		r.scan(id, &answer, "closed")
+	case e.Strength == "private" || e.Strength == "hint":
 		r.title(id, e, read)
 	default:
 		r.t.Fatalf("no writer for %s", e.Source)
@@ -503,16 +507,11 @@ func (r *identityReplay) services(host uuid.UUID, at time.Time) []identityfixtur
 func (r *identityReplay) title(id uuid.UUID, e *identityfixture.Event, read db.EvidenceRead) {
 	r.t.Helper()
 	ports := map[string]int{
-		"private-lab-rule-42": 9001, "private-rule": 9002, "lab.device": 9003, "upnp": 9004, "mac-vendor": 9005,
+		"private-lab-rule-42": 9001, "private-rule": 9002, "lab.device": 9003, "upnp": 9004,
 	}
 	port := cmp.Or(e.Port, ports[e.Source])
 	require.NotZero(r.t, port, e.Source)
 	rule := replayedRule{e.Source, e.Strength, e.Kind, e.ProductID, e.Label, e.Version}
-	// A vendor on a period boundary needs a read with a snapshot. The
-	// adapter column only stores a time, so replay its reviewed hint here.
-	if e.Source == "mac-vendor" {
-		rule.Strength = "hint"
-	}
 	data, err := json.Marshal(rule)
 	require.NoError(r.t, err)
 	title := string(data)

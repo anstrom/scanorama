@@ -519,8 +519,9 @@ rule is never assessed.
 A bare adapter vendor never suggests hardware. A reviewed hint can map a vendor to
 one catalog product, which is then a hint like any other. Such a hint doesn't
 count for a floating address, a vacated address or a virtual machine. Its time is
-the last answer of the host in the current period of its address. The answer that
-begins a period doesn't count, so the hint of a new host appears with its next one.
+the newest port result or collected reply in the current address period with the
+same known MAC. The first answer can count if its period is known. A host with
+no such record gives no adapter hint, even if discovery saw it more recently.
 
 The name that a host gives over mDNS suggests hardware like its other replies, and so
 do names in a certificate that DNS confirmed. No other host name does: nothing tells
