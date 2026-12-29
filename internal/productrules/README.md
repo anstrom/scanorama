@@ -16,7 +16,9 @@ targets, weights, composite inputs and regular expressions. No external
 catalog can change the built-in weights.
 
 Each keyword row scores once per signal, even if multiple aliases match.
-Separate rows can accumulate. Model patterns and service fingerprints use
+Separate rows can accumulate. A vendor row can list whole phrases in
+`exclude` to skip companies that share a keyword with another vendor.
+Model patterns and service fingerprints use
 the first match. Preserve order when adding rules. Use single-quoted YAML
 strings for regexes so backslashes reach Go unchanged.
 

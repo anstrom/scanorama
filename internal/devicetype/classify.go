@@ -141,6 +141,7 @@ type Evidence struct {
 
 type compiledRule struct {
 	re       *regexp.Regexp
+	exclude  *regexp.Regexp
 	add      weights
 	hardware string
 }
@@ -156,14 +157,25 @@ var (
 func compileKeywordRules(rules []productrules.KeywordRule) []compiledRule {
 	out := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
-		quoted := make([]string, len(r.Keywords))
-		for i, k := range r.Keywords {
-			quoted[i] = regexp.QuoteMeta(k)
+		row := compiledRule{re: keywordPattern(r.Keywords), add: r.Add, hardware: r.Hardware}
+		if len(r.Exclude) > 0 {
+			row.exclude = keywordPattern(r.Exclude)
 		}
-		re := regexp.MustCompile(`(?i)(?:^|\W)(` + strings.Join(quoted, "|") + `)(?:\W|$)`)
-		out = append(out, compiledRule{re: re, add: r.Add, hardware: r.Hardware})
+		out = append(out, row)
 	}
 	return out
+}
+
+func keywordPattern(keywords []string) *regexp.Regexp {
+	quoted := make([]string, len(keywords))
+	for i, k := range keywords {
+		quoted[i] = regexp.QuoteMeta(k)
+	}
+	return regexp.MustCompile(`(?i)(?:^|\W)(` + strings.Join(quoted, "|") + `)(?:\W|$)`)
+}
+
+func (r compiledRule) matchesVendor(vendor string) bool {
+	return r.re.MatchString(vendor) && (r.exclude == nil || !r.exclude.MatchString(vendor))
 }
 
 func compilePatternRules(rules []productrules.PatternRule) []compiledRule {
@@ -250,7 +262,7 @@ func scoreVendor(t *tally, vendor string) bool {
 		return false
 	}
 	for _, r := range compiledVendorRules {
-		if r.re.MatchString(vendor) {
+		if r.matchesVendor(vendor) {
 			t.add(EvidenceVendor, vendor, r.add, percent)
 			guest = guest || (r.hardware == Virtual && r.add[Server] > 0)
 		}

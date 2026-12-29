@@ -142,6 +142,8 @@ dell:
 denon:
   keywords: ["denon"]
   hostnames: ["denon"]
+develco:
+  keywords: ["develco"]
 devialet:
   keywords: ["devialet"]
   hostnames: ["phantom"]
@@ -385,6 +387,8 @@ opnsense:
   hostnames: ["opnsense"]
 oppo:
   keywords: ["oppo"]
+oppo-digital:
+  keywords: ["oppo digital"]
 oracle-vm-server:
   keywords: ["oracle vm server"]
 palo-alto:

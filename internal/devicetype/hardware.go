@@ -100,7 +100,7 @@ func hypervisorPort(ports []string) string {
 
 func virtualNIC(vendor string, mac net.HardwareAddr) (Evidence, bool) {
 	for _, r := range compiledVendorRules {
-		if r.hardware == Virtual && r.re.MatchString(vendor) {
+		if r.hardware == Virtual && r.matchesVendor(vendor) {
 			return Evidence{Source: EvidenceVendor, Detail: vendor, Points: rules.Guest.NICPoints}, true
 		}
 	}

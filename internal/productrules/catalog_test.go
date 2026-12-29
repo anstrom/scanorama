@@ -29,6 +29,8 @@ func TestRejectInvalidCatalog(t *testing.T) {
 		"unknown type":            func(c *Catalog) { c.Vendor[0].Add["invalid"] = 50 },
 		"zero weight":             func(c *Catalog) { c.Vendor[0].Add[Camera] = 0 },
 		"empty keyword":           func(c *Catalog) { c.Vendor[0].Keywords = []string{" "} },
+		"empty exclusion":         func(c *Catalog) { c.Vendor[0].Exclude = []string{" "} },
+		"text exclusion":          func(c *Catalog) { c.Text[0].Exclude = []string{"example"} },
 		"bad prefix":              func(c *Catalog) { c.Guest.VirtualPrefixes = []string{"ab:cd"} },
 		"bad composite port":      func(c *Catalog) { c.Guest.WebPorts = []string{"65536/tcp"} },
 		"bad pattern":             func(c *Catalog) { c.Hostname[0].Pattern = "[" },
