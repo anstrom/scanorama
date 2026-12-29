@@ -16,8 +16,8 @@ github.com/clipperhouse/displaywidth v0.11.0 h1:lBc6kY44VFw+TDx4I8opi/EtL9m20WSE
 github.com/clipperhouse/displaywidth v0.11.0/go.mod h1:bkrFNkf81G8HyVqmKGxsPufD3JhNl3dSqnGhOoSD/o0=
 github.com/clipperhouse/uax29/v2 v2.7.0 h1:+gs4oBZ2gPfVrKPthwbMzWZDaAFPGYK72F0NJv2v7Vk=
 github.com/clipperhouse/uax29/v2 v2.7.0/go.mod h1:EFJ2TJMRUaplDxHKj1qAEhCtQPW2tJSwu5BF98AuoVM=
-github.com/cloudflare/circl v1.6.4 h1:pOXuDTCEYyzydgUpQ0CQz3LsinKjiSk6nNP5Lt5K64U=
-github.com/cloudflare/circl v1.6.4/go.mod h1:YxarevkLlbaHuWsxG6vmYNWBEsSp4pnp7j+4VljMavY=
+github.com/cloudflare/circl v1.6.5 h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA=
+github.com/cloudflare/circl v1.6.5/go.mod h1:h5LNyxAc5nTue9DS5jT+48en2PSDYt3zdGnz5OstK6c=
 github.com/coreos/go-oidc/v3 v3.22.0 h1:y8M77qLxyngarwgF2GyM8BNksxlcvofh5o/47cZNA+s=
 github.com/coreos/go-oidc/v3 v3.22.0/go.mod h1:hXahH/nlbP1Mi2E5FvVsIQVa6ZM2UlLSDizduhbtoDw=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
@@ -180,12 +180,12 @@ github.com/swaggo/http-swagger/v2 v2.0.2 h1:FKCdLsl+sFCx60KFsyM0rDarwiUSZ8DqbfSy
 github.com/swaggo/http-swagger/v2 v2.0.2/go.mod h1:r7/GBkAWIfK6E/OLnE8fXnviHiDeAHmgIyooa4xm3AQ=
 github.com/swaggo/swag v1.16.6 h1:qBNcx53ZaX+M5dxVyTrgQ0PJ/ACK+NzhwcbieTt+9yI=
 github.com/swaggo/swag v1.16.6/go.mod h1:ngP2etMK5a0P3QBizic5MEwpRmluJZPHjXcMoj4Xesg=
-github.com/weppos/publicsuffix-go v0.50.4-0.20261109160800-8c84761b913c h1:HgAzYUTxpuCE63OgSZ0LmZtHYAAVe3K77RmZerSomR8=
-github.com/weppos/publicsuffix-go v0.50.4-0.20261109160800-8c84761b913c/go.mod h1:/rOa781xBykZhHK/I3QeHo92qdDKVmKZKF7s8qAEM/4=
+github.com/weppos/publicsuffix-go v0.50.5-0.20261219100423-ba5e096c09bd h1:6j/BfmCJo738wRn7h74OEyCFG8mDKVi2M7p+M4H8rSY=
+github.com/weppos/publicsuffix-go v0.50.5-0.20261219100423-ba5e096c09bd/go.mod h1:k6LBE+dtXZT/kVUtuCsH7JltrJi4KJu35a0dTVuZ+ag=
 github.com/yosida95/uritemplate/v3 v3.0.2 h1:Ed3Oyj9yrmi9087+NczuL5BwkIc4wvTb5zIM+UJPGz4=
 github.com/yosida95/uritemplate/v3 v3.0.2/go.mod h1:ILOh0sOhIJR3+L/8afwt/kE++YT040gmv5BQTMR2HP4=
-github.com/zmap/zcrypto v0.0.0-20261121201429-2f4b44a7a06d h1:ie02QpHJ+pE8YSm1yTyOHqTDH4W6zXtrYteivr4Db68=
-github.com/zmap/zcrypto v0.0.0-20261121201429-2f4b44a7a06d/go.mod h1:0CUQtlW66SKJwY3Ib2eg9pgAfGO/KCX4oJepCMSwig8=
+github.com/zmap/zcrypto v0.0.0-20261221231705-ba7ada0b0900 h1:gKLJQgcuqMn61cByWsrXWq5e+owh7zDO8wcVzwGqb4w=
+github.com/zmap/zcrypto v0.0.0-20261221231705-ba7ada0b0900/go.mod h1:N65LVhW43w4wbAktT+peC0iUO+RBOL4mtOn8qAV80Ns=
 github.com/zmap/zflags v1.4.0-beta.1.0.20251126025438-ec78c6d2f8e9 h1:BZgsVcIPYSVdXlYFL6Ma0iNLbB/fhlyj6DaGwmppfTw=
 github.com/zmap/zflags v1.4.0-beta.1.0.20251126025438-ec78c6d2f8e9/go.mod h1:FsOB4N5XTSZ80AvFx0VV16M9slzoROippViwuiGQv2g=
 github.com/zmap/zgrab2 v1.0.0 h1:jnNPza3ZCg/1WtjaSqW/FXg6GmLZSloXgmxqVsODqTI=
