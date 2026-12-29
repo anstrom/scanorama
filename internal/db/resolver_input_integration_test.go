@@ -414,7 +414,7 @@ func TestResolvedModelOfAdvertisedServices(t *testing.T) {
 			hardware := g.resolve(id).Identity.Hardware
 			assert.Equal(t, tc.state, hardware.SuggestionState)
 			if tc.state == identity.SuggestionsConflicting {
-				assert.ElementsMatch(t, []string{"apple-tv-4k-1", "apple-tv-4k-2"}, suggested(&hardware))
+				assert.ElementsMatch(t, []string{"apple-tv", "apple-tv-4k-1", "apple-tv-4k-2"}, suggested(&hardware))
 			} else {
 				assert.Empty(t, hardware.Suggestions)
 			}
@@ -450,7 +450,12 @@ func TestResolvedModelsOfOneBrowse(t *testing.T) {
 		assert.Equal(t, identity.AnswerAccepted, chosen.State)
 		assert.Equal(t, "apple-iphone-15", valueOrEmpty(chosen.ProductID))
 		assert.Equal(t, identity.SuggestionsConflicting, chosen.SuggestionState)
-		require.Len(t, a.Suggestions, 2)
+		assert.Equal(t, identity.AnswerSuggested, a.State)
+		if i == 0 {
+			assert.Equal(t, []string{"apple-iphone", "apple-iphone-13", "apple-iphone-15"}, suggested(&a))
+		} else {
+			require.Len(t, a.Suggestions, 2)
+		}
 		require.Len(t, chosen.Suggestions, 1)
 		assert.Equal(t, []string{"iPhone 13", "ExamplePad18,3"}[i], chosen.Suggestions[0].Label)
 	}
@@ -865,6 +870,27 @@ func TestDeviceAndServiceModelAgreement(t *testing.T) {
 		f.mdns(id, ip, "Synology DS923+@ECOLOR="+suffix, time.Now())
 		assert.Nil(t, f.resolve(id).Identity.Hardware.ProductID, suffix)
 		f.exec("DELETE FROM hosts WHERE id=$1", id)
+	}
+}
+
+func TestDeviceAndServiceModelVariants(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	for i, tc := range []struct{ device, service string }{
+		{"WiiM Pro", "WiiM Pro Plus Receiver"},
+		{"WiiM Pro Plus Receiver", "WiiM Pro"},
+	} {
+		ip := fmt.Sprintf("192.0.2.%d", 120+i)
+		id := f.host(ip)
+		f.mdns(id, ip, tc.device, time.Now())
+		f.advertise(ip, time.Now(), MDNSService{Type: "_airplay._tcp", Port: 7000, Model: tc.service})
+		a := f.resolve(id).Identity.Hardware
+		assert.Equal(t, identity.AnswerSuggested, a.State)
+		assert.Equal(t, identity.SuggestionsConflicting, a.SuggestionState)
+		assert.Nil(t, a.ProductID)
+		assert.Equal(t, identity.SupportNotAssessed, a.Support)
+		require.Len(t, a.Suggestions, 2)
+		assert.Equal(t, "WiiM Pro Plus", a.Suggestions[0].Label)
+		assert.Equal(t, "WiiM Pro", a.Suggestions[1].Label)
 	}
 }
 

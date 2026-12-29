@@ -111,7 +111,10 @@ func (r *replay) apply(t *testing.T, e *identityfixture.Event) {
 		h.facts.Address, h.facts.Floating, h.facts.Period = e.Address, e.Floating, r.begin(e.Period, e.At)
 	case "merge":
 		r.merge(e)
-	case "advertise": // no identity evidence
+	case "advertise":
+		if e.Kind != "" {
+			r.observe(e, h)
+		}
 	default:
 		t.Fatalf("unknown event %q", e.Type)
 	}

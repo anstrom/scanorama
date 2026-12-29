@@ -77,10 +77,20 @@ type OSAnswer struct {
 	// FingerprintAccepted lets the classifier use the original name and class,
 	// even when the inventory has no label for the release.
 	FingerprintAccepted bool `json:"-"`
+	suggestedFamily     *string
 	Answer
 	Family  *string  `json:"family" validate:"required" extensions:"x-nullable"`
 	Version *string  `json:"version" validate:"required" extensions:"x-nullable"`
 	Stated  []string `json:"stated" validate:"required"`
+}
+
+// DisplayFamily is for inventory grouping only. Family stays empty for
+// suggestions so classification and OS confirmation cannot consume a guess.
+func (a OSAnswer) DisplayFamily() *string {
+	if a.State == AnswerSuggested {
+		return a.suggestedFamily
+	}
+	return a.Family
 }
 
 // SoftwareAnswer is the answer about one product on one endpoint.

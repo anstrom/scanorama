@@ -240,7 +240,7 @@ func TestLocalRuleLookupOnStoredEvidence(t *testing.T) {
 	for host, want := range map[byte][]string{
 		1: {"wiim-pro"},
 		2: {"local-nas-os", "local-wiki", "local-wiki"},
-		3: {},
+		3: {"local-lab-sensor", "local-hifi"},
 		4: {"apple-iphone-6"},
 		5: {}, 6: {}, 7: {},
 	} {

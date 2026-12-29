@@ -3065,7 +3065,7 @@
     },
     {
       "name": "os-family-without-a-name",
-      "rule": "A report of just an OS family is accepted without a name. It agrees with a named OS of the family, conflicts with one of another family and is never a suggestion.",
+      "rule": "A report of just an OS family is accepted without a name. It agrees with a named OS of the family and remains a candidate against another family.",
       "issues": [2157, 2158],
       "hosts": [
         {"id": "server", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
@@ -3165,7 +3165,10 @@
           "host": "mixed",
           "identity": {
             "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "conflicting", "suggestions": [], "rejected": []},
+            "os": {"state": "suggested", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "conflicting", "suggestions": [
+                {"product_id": "ubuntu", "label": "Ubuntu", "source": "observed", "evidence": {"state": "fresh", "observed_at": "2026-01-06T13:00:00Z", "source": "os-import"}, "refines": false},
+                {"product_id": null, "label": "Windows", "source": "observed", "evidence": {"state": "fresh", "observed_at": "2026-01-06T12:00:00Z", "source": "host-os"}, "refines": false}
+              ], "rejected": []},
             "software": []
           },
           "decisions": []
@@ -4557,20 +4560,33 @@
     },
     {
       "name": "conflicting-hardware-signals",
-      "rule": "Two eligible signals that disagree suggest no model.",
+      "rule": "Unsafe conflicting reports stay hidden. Two safe models with equal support suggest their common family first.",
       "issues": [2156, 2158],
       "hosts": [{"id": "phone", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
+        {"at": "2025-11-28T12:00:00Z", "type": "observe", "host": "phone", "id": "r1", "observed_at": "2025-11-28T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "reported", "kind": "hardware", "label": "<invalid>"},
+        {"at": "2025-11-28T12:00:00Z", "type": "advertise", "host": "phone", "id": "r2", "observed_at": "2025-11-28T12:00:00Z", "address": "192.0.2.10", "service": {"type": "_airplay._tcp", "port": 7000, "model": "<unsafe>"}, "source": "mdns.service", "strength": "reported", "kind": "hardware", "label": "<unsafe>"},
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "phone", "id": "o1", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-14", "label": "iPhone 14"},
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "phone", "id": "o2", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "lab.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
       ],
       "checks": [
         {
+          "at": "2025-11-28T13:00:00Z",
+          "host": "phone",
+          "identity": {
+            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "conflicting", "suggestions": [], "rejected": []},
+            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "software": []
+          },
+          "decisions": [],
+          "mdns_services": [{"type": "_airplay._tcp", "port": 7000, "model": "<unsafe>"}]
+        },
+        {
           "at": "2026-01-03T12:00:00Z",
           "host": "phone",
           "identity": {
             "hardware": {
-              "state": "unidentified",
+              "state": "suggested",
               "source": null,
               "product_id": null,
               "label": null,
@@ -4580,7 +4596,11 @@
               "decision_ids": [],
               "choices": [],
               "suggestion_state": "conflicting",
-              "suggestions": [],
+              "suggestions": [
+                {"product_id": "apple-iphone", "label": "iPhone", "source": "hint", "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "lab.device"}, "refines": false},
+                {"product_id": "apple-iphone-15", "label": "iPhone 15", "source": "hint", "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "lab.device"}, "refines": false},
+                {"product_id": "apple-iphone-14", "label": "iPhone 14", "source": "hint", "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "mdns.name"}, "refines": false}
+              ],
               "rejected": []
             },
             "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
@@ -4715,7 +4735,7 @@
     },
     {
       "name": "conflicting-os-sources",
-      "rule": "Two sources that observe different systems leave the OS open.",
+      "rule": "Equally recent reports of different systems suggest both in source order.",
       "issues": [2157],
       "hosts": [{"id": "server", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
@@ -4729,7 +4749,7 @@
           "identity": {
             "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "os": {
-              "state": "unidentified",
+              "state": "suggested",
               "source": null,
               "product_id": null,
               "label": null,
@@ -4742,7 +4762,10 @@
               "decision_ids": [],
               "choices": [],
               "suggestion_state": "conflicting",
-              "suggestions": [],
+              "suggestions": [
+                {"product_id": "debian", "label": "Debian", "source": "observed", "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "host-os"}, "refines": false},
+                {"product_id": "ubuntu", "label": "Ubuntu", "source": "observed", "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "inventory-import"}, "refines": false}
+              ],
               "rejected": []
             },
             "software": []
@@ -4801,7 +4824,7 @@
           "host": "phone",
           "identity": {
             "hardware": {
-              "state": "unidentified",
+              "state": "suggested",
               "source": null,
               "product_id": null,
               "label": null,
@@ -4811,7 +4834,11 @@
               "decision_ids": [],
               "choices": [],
               "suggestion_state": "conflicting",
-              "suggestions": [],
+              "suggestions": [
+                {"product_id": "apple-iphone", "label": "iPhone", "source": "hint", "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "mdns.name"}, "refines": false},
+                {"product_id": "apple-iphone-15", "label": "iPhone 15", "source": "hint", "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "mdns.name"}, "refines": false},
+                {"product_id": "apple-iphone-6", "label": "iPhone 6", "source": "hint", "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "upnp"}, "refines": false}
+              ],
               "rejected": []
             },
             "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},

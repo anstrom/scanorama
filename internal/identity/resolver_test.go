@@ -254,8 +254,8 @@ func TestOSReportWithoutAName(t *testing.T) {
 	}{
 		"alone":            {nil, []Report{linux}, AnswerAccepted, "", "Linux", SuggestionsEmpty},
 		"with a name":      {nil, []Report{linux, ubuntu}, AnswerAccepted, testUbuntu, "Linux", SuggestionsEmpty},
-		"against a name":   {nil, []Report{windows, ubuntu}, AnswerUnidentified, "", "", SuggestionsConflicting},
-		"against a family": {nil, []Report{windows, linux}, AnswerUnidentified, "", "", SuggestionsConflicting},
+		"against a name":   {nil, []Report{windows, ubuntu}, AnswerSuggested, "", "", SuggestionsConflicting},
+		"against a family": {nil, []Report{windows, linux}, AnswerSuggested, "", "", SuggestionsConflicting},
 		"beside a pin": {[]OperatorDecision{pin}, []Report{linux}, AnswerAccepted, testUbuntu, "Linux",
 			SuggestionsEmpty},
 		"against a pin": {[]OperatorDecision{pin}, []Report{windows}, AnswerAccepted, testUbuntu, "Linux",
@@ -271,7 +271,13 @@ func TestOSReportWithoutAName(t *testing.T) {
 			assert.Equal(t, nullable(test.product), got.ProductID)
 			assert.Equal(t, nullable(test.family), got.Family)
 			assert.Equal(t, test.suggestions, got.SuggestionState)
-			assert.Empty(t, got.Suggestions)
+			if test.state == AnswerSuggested {
+				require.Len(t, got.Suggestions, 2)
+				assert.Equal(t, got.DisplayFamily(), &got.Suggestions[0].Label)
+				assert.Nil(t, got.Suggestions[0].ProductID)
+			} else {
+				assert.Empty(t, got.Suggestions)
+			}
 		})
 	}
 }

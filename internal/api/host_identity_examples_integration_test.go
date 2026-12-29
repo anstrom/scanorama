@@ -586,7 +586,7 @@ func (r *identityReplay) expected(v any) string {
 func (r *identityReplay) checkIdentity(id uuid.UUID, want identityfixture.Identity, got json.RawMessage, msg ...any) {
 	r.t.Helper()
 	// The replay supplies a printer role and adapter companies for hint rules.
-	// Show them even when two hints conflict and neither gives an answer.
+	// Unidentified hosts still show a description if every claim was unsafe.
 	hw := &want.Hardware
 	if hw.State == "unidentified" {
 		var description string
