@@ -3,7 +3,7 @@
   "rules": [
     {
       "id": "local-nas-os",
-      "yaml": "product:\n  kind: os\n  id: local-nas-os\n  name: Site NAS image\n  vendor: Example Labs\nrules:\n  - {signal: os_text, operator: prefix, pattern: Synology DiskStation}\n",
+      "yaml": "product:\n  kind: os\n  id: local-nas-os\n  name: Site NAS image\n  vendor: Example Labs\nrules:\n  - {signal: os_text, operator: prefix, pattern: Synology DiskStation}\n  - {signal: os_family, operator: exact, pattern: Linux}\n  - {signal: os_class, operator: exact, pattern: storage}\n",
       "override": {
         "target_id": "synology-dsm",
         "target_version": "sample-version"

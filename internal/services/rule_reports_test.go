@@ -38,7 +38,11 @@ func TestLocalRuleReports(t *testing.T) {
 		sampleHost(2): {
 			{"local-nas-os", "local-nas-os", 0}, {"local-wiki", "local-wiki", 8080}, {"local-wiki", "local-wiki", 8081},
 		},
-		sampleHost(3): {{"local-hifi", "local-hifi", 80}, {"local-lab-sensor", "local-lab-sensor", 0}},
+		sampleHost(3): {
+			{"local-hifi", "local-hifi", 80},
+			{"local-lab-sensor", "local-lab-sensor", 0}, // DNS
+			{"local-lab-sensor", "local-lab-sensor", 0}, // both fields of one SNMP read
+		},
 		sampleHost(4): {{"apple-iphone-6", "local-old-phone", 0}},
 	}, got, "bundled matches, shared text and candidates report nothing")
 }

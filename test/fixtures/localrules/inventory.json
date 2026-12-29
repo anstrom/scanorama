@@ -50,13 +50,20 @@
           "id": "sample-2-1",
           "subject": {
             "scope": "local",
-            "host_id": "00000000-0000-4000-8000-000000000002"
+            "host_id": "00000000-0000-4000-8000-000000000002",
+            "address": "192.0.2.2"
           },
           "observed_at": "2026-01-02T12:00:00Z",
-          "source": "os-detection",
+          "source": "host-os",
           "signals": {
             "os_text": [
               "Synology DiskStation DSM 7"
+            ],
+            "os_family": [
+              "Linux"
+            ],
+            "os_class": [
+              "storage"
             ]
           }
         },
@@ -123,13 +130,32 @@
           "id": "sample-3-2",
           "subject": {
             "scope": "local",
-            "host_id": "00000000-0000-4000-8000-000000000003"
+            "host_id": "00000000-0000-4000-8000-000000000003",
+            "address": "192.0.2.3"
           },
           "observed_at": "2026-01-02T12:00:00Z",
-          "source": "dns",
+          "source": "dns.reverse",
           "signals": {
             "hostname": [
               "sample-sensor-1"
+            ]
+          }
+        },
+        {
+          "id": "sample-3-3",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000003",
+            "address": "192.0.2.3"
+          },
+          "observed_at": "2026-01-02T12:05:00Z",
+          "source": "snmp",
+          "signals": {
+            "snmp_text": [
+              "Example Labs sensor"
+            ],
+            "snmp_oid": [
+              ".1.3.6.1.4.1.32473.1"
             ]
           }
         }
@@ -144,10 +170,11 @@
           "id": "sample-4-1",
           "subject": {
             "scope": "local",
-            "host_id": "00000000-0000-4000-8000-000000000004"
+            "host_id": "00000000-0000-4000-8000-000000000004",
+            "address": "192.0.2.4"
           },
           "observed_at": "2026-01-02T12:00:00Z",
-          "source": "dns",
+          "source": "mdns.name",
           "signals": {
             "hostname": [
               "sample-phone"
