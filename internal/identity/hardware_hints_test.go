@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -245,6 +246,24 @@ func TestBundledNameConfirmation(t *testing.T) {
 	assert.Len(t, seen, 19)
 }
 
+func TestPlejdGatewayLongerSibling(t *testing.T) {
+	for _, sibling := range []struct{ name, model string }{
+		{"Plejd Lab", "GWY-01 Plus"},
+		{"Plejd Gateway Plus", "LAB-02"},
+	} {
+		products := maps.Clone(testCatalog(t).byID)
+		const id = "plejd-lab"
+		products[id] = &productcatalog.Product{
+			Kind: productcatalog.Hardware, ID: id, Vendor: "Plejd", Name: sibling.name, Model: sibling.model,
+		}
+		r, err := loadDeviceRecognition(deviceHintYAML, products)
+		require.NoError(t, err)
+		product, confirmed := r.GatewayName("Plejd-Gateway.local", "Plejd AB", "", nil)
+		assert.Equal(t, "plejd-gateway", product)
+		assert.False(t, confirmed, sibling)
+	}
+}
+
 func TestFamilyNameConfirmation(t *testing.T) {
 	r, err := DefaultDeviceRecognition()
 	require.NoError(t, err)
@@ -259,6 +278,7 @@ func TestFamilyNameConfirmation(t *testing.T) {
 		{"smart_home", "homey-0123456789abcdef01234567", "athom-homey", true},
 		{"printer", "HPIABC123", "hp-printers", true},
 		{"tv_media", "LG-webOS-TV", "lg-webos-tv", true},
+		{"energy", "envoy", "enphase-iq-gateway", true},
 	} {
 		for _, suffix := range []string{"", "-2", " (2)", "2", "-Mini", "-Plus", "-Max"} {
 			name := tc.name + suffix + ".example"

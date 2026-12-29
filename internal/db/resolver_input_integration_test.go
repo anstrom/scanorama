@@ -626,6 +626,27 @@ func (f *retentionFixture) scanAdapter(ip, mac string, at time.Time) {
 	require.NoError(f.t, err)
 }
 
+func TestOverkizNameNeedsCurrentEvidence(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.62"
+	id := f.host(ip)
+	f.exec(`INSERT INTO dns_cache(direction, lookup_key, resolved_value, resolved_at)
+		VALUES ('reverse',$1,'gateway-0000-0042-0007.example',now())`, ip)
+	answer := func() identity.Answer { return f.resolve(id).Identity.Hardware }
+	assert.Empty(t, answer().Suggestions)
+	f.certificate(id, ip, "example.test", "Overkiz Device Server CA")
+	got := answer()
+	require.Equal(t, identity.AnswerSuggested, got.State)
+	require.Equal(t, []string{"overkiz-gateway"}, suggested(&got))
+	assert.Equal(t, "Overkiz gateway", got.Suggestions[0].Label)
+	assert.Equal(t, reverseNameSource, got.Suggestions[0].Evidence.Source)
+	f.exec(`UPDATE hosts SET is_vip=true WHERE id=$1`, id)
+	assert.Empty(t, answer().Suggestions)
+	f.exec(`UPDATE hosts SET is_vip=false WHERE id=$1`, id)
+	f.listener(id, 443, "closed", time.Now())
+	assert.Empty(t, answer().Suggestions)
+}
+
 func TestStoredHardwareNames(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.48"

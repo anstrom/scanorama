@@ -165,7 +165,7 @@ func TestCatalogProductsDetached(t *testing.T) {
 func TestBundledRecognitionCoverage(t *testing.T) {
 	c, err := DefaultCatalog()
 	require.NoError(t, err)
-	hintIDs := bundledHintIDs(t)
+	hintIDs := append(bundledHintIDs(t), bundledTextTargets(t)...)
 	manual := manualPorts(t)
 	products := c.Products()
 	for i := range products {
@@ -237,6 +237,23 @@ func checkContribution(t *testing.T, id string) {
 	}
 	require.Positive(t, positives, "%s has no example that suggests it", id)
 	require.Positive(t, counterexamples, "%s has no counterexample", id)
+}
+
+// Bundled text rules can also suggest hardware, e.g. from an mDNS service.
+// The evidence rule tests evaluate the positive and negative fixtures.
+func bundledTextTargets(t *testing.T) []string {
+	t.Helper()
+	paths, err := filepath.Glob("../evidencerules/rules/*.yaml")
+	require.NoError(t, err)
+	ids := make([]string, 0, len(paths))
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		var rule struct{ Target string }
+		require.NoError(t, yaml.Unmarshal(data, &rule))
+		ids = append(ids, rule.Target)
+	}
+	return ids
 }
 
 // Check actual recognition references independently of manual picker membership.

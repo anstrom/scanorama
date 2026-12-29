@@ -4,7 +4,7 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 
-231 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+232 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -135,6 +135,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | NETGEAR ProSAFE | netgear-prosafe | NETGEAR | ProSAFE | — | — |
 | NETGEAR ReadyNAS | netgear-readynas | NETGEAR | — | — | — |
 | NVIDIA SHIELD | nvidia-shield | NVIDIA | SHIELD | — | — |
+| Overkiz gateway | overkiz-gateway | Overkiz | — | — | — |
 | Panasonic Air conditioners | panasonic-air-conditioners | Panasonic | Panasonic AC | — | — |
 | Plejd Gateway | plejd-gateway | Plejd | GWY-01 | GWY-01 | — |
 | Raspberry Pi | raspberry-pi | Raspberry Pi | — | — | — |

@@ -18,6 +18,18 @@ corporations:
 # Only complete family identifiers can confirm a family. Open-ended brand
 # patterns only suggest. List uncataloged siblings under ambiguous_models.
 devices:
+  # https://support.enphase.com/s/article/How-do-I-access-the-Gateway-s-local-interface
+  # Both names also require an Enphase adapter. Numbered copies only suggest.
+  - device_id: enphase-iq-gateway
+    brand: Enphase
+    brand_hints:
+      - product: enphase-iq-gateway
+        device_type: energy
+        pattern: 'envoy'
+        confirm_family: true
+      - product: enphase-iq-gateway
+        device_type: energy
+        pattern: 'envoy-(?:[2-9]|[1-9]\d+)'
   - device_id: devialet
     brand: Devialet
     model_hints:

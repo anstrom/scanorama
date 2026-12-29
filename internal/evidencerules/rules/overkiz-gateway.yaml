@@ -1,0 +1,7 @@
+target: overkiz-gateway
+provenance: >-
+  https://github.com/Somfy-Developer/Somfy-TaHoma-Developer-Mode and
+  https://github.com/home-assistant/core/blob/dev/homeassistant/components/overkiz/manifest.json
+rules:
+  - {signal: mdns_service, operator: exact, pattern: _kizbox._tcp}
+  - {signal: mdns_service, operator: exact, pattern: _kizboxdev._tcp}

@@ -282,6 +282,121 @@ func TestIndependentDeviceNames(t *testing.T) {
 	}
 }
 
+func TestEnphaseGatewayNames(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	page := ResolverPage{At: now}
+	resolver := page.Resolver(rules.Catalog.ProductInfo)
+	const product = "enphase-iq-gateway"
+	for _, tc := range []struct {
+		name, vendor string
+		want         identity.AnswerState
+	}{
+		{"Envoy.local", "Enphase Energy", identity.AnswerAccepted},
+		{"envoy-2.local", "Enphase Energy", identity.AnswerSuggested},
+		{"envoy-20.local", "Enphase", identity.AnswerSuggested},
+		{"envoy-2", "Example Networks", identity.AnswerUnidentified},
+		{"envoy", "", identity.AnswerUnidentified},
+		{"envoy", "Example Networks", identity.AnswerUnidentified},
+		{"envoy-proxy", "Enphase Energy", identity.AnswerUnidentified},
+	} {
+		h := &resolverHost{}
+		h.Host.Address = "192.0.2.42"
+		e := &HostEvidence{}
+		e.Type = "energy"
+		e.MDNS = ObservedName{Name: tc.name, ObservedAt: now}
+		if tc.vendor != "" {
+			e.Adapter = AdapterSighting{Vendor: tc.vendor, MAC: "02:00:5e:00:53:42", ObservedAt: now}
+		}
+		h.addName(e, rules.Devices)
+		a := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
+		require.Equal(t, tc.want, a.State, tc)
+		switch tc.want {
+		case identity.AnswerAccepted:
+			assert.Equal(t, product, *a.ProductID)
+			assert.Equal(t, &now, a.Evidence.AdapterObservedAt)
+		case identity.AnswerSuggested:
+			require.Len(t, a.Suggestions, 1)
+			assert.Equal(t, product, *a.Suggestions[0].ProductID)
+		}
+	}
+}
+
+func TestGatewayNames(t *testing.T) {
+	const (
+		plejd   = "plejd-gateway"
+		pulse   = "tibber-pulse"
+		overkiz = "overkiz-gateway"
+		pin     = "gateway-0000-0042-0007"
+		ca      = "Overkiz Device Server CA"
+		mac     = "02:00:5e:00:53:42"
+		oui     = "f8:81:1a:00:53:42"
+	)
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	page := ResolverPage{At: now}
+	resolver := page.Resolver(rules.Catalog.ProductInfo)
+	for _, tc := range []struct {
+		name, vendor, mac, issuer, want string
+		accepted                        bool
+	}{
+		{"Plejd-Gateway.local", "Plejd AB", mac, "", plejd, true},
+		{"PLEJD-GATEWAY", "", "", "", plejd, false},
+		{"Plejd-Gateway-2.local", "Plejd AB", mac, "", "", false},
+		{"Plejd-Gateway-backup", "Plejd", mac, "", "", false},
+		{"lamp", "Plejd", mac, "", "", false},
+		{"Pulse005E005342.example", "Example Module", mac, "", pulse, false},
+		{"pulse02005e005342", "", mac, "", pulse, false},
+		{"Pulse02005e005343", "", mac, "", "", false},
+		{"Pulse02005e005342", "", "", "", "", false},
+		{"Pulse005e005342", "", "bad-mac", "", "", false},
+		{"Pulse005e00534z", "", mac, "", "", false},
+		{"Pulse", "Tibber", mac, "", "", false},
+		{pin + ".local", "", mac, ca, overkiz, false},
+		{pin, "", oui, "", overkiz, false},
+		{pin, "", mac, "", "", false},
+		{pin, "", mac, ca + " Backup", "", false},
+		{"other", "", mac, ca, "", false},
+		{"other", "", oui, ca, "", false},
+		{pin + "9", "", oui, ca, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &resolverHost{}
+			h.Host.Address = "192.0.2.42"
+			e := &HostEvidence{}
+			e.MDNS = ObservedName{Name: tc.name, ObservedAt: now}
+			if tc.mac != "" {
+				e.Adapter = AdapterSighting{Vendor: tc.vendor, MAC: tc.mac, ObservedAt: now}
+			}
+			if tc.issuer != "" {
+				e.CertIssuers = []string{tc.issuer}
+				e.Certificates = []*CurrentCertificate{{Issuer: tc.issuer, EvidenceEndpoint: EvidenceEndpoint{
+					Address: h.Host.Address, Source: SourceCertificate, ObservedAt: now, Port: 443, Transport: "tcp",
+				}}}
+			}
+			h.addName(e, rules.Devices)
+			h.addHints(e, rules)
+			a := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
+			switch {
+			case tc.want == "":
+				assert.Equal(t, identity.AnswerUnidentified, a.State)
+			case tc.accepted:
+				require.Equal(t, identity.AnswerAccepted, a.State)
+				assert.Equal(t, &tc.want, a.ProductID)
+				assert.Equal(t, &now, a.Evidence.AdapterObservedAt)
+			default:
+				require.Equal(t, identity.AnswerSuggested, a.State)
+				require.Len(t, a.Suggestions, 1)
+				assert.Equal(t, &tc.want, a.Suggestions[0].ProductID)
+			}
+			data, err := json.Marshal(a)
+			require.NoError(t, err)
+			assert.NotContains(t, string(data), "0000-0042-0007")
+			assert.NotContains(t, string(data), "005342")
+		})
+	}
+}
+
 func TestApplianceNames(t *testing.T) {
 	const bsh = "BSH HausgerÃ¤te GmbH"
 	const other = "Example Module Works"

@@ -1,0 +1,7 @@
+kind: hardware
+id: overkiz-gateway
+name: Overkiz gateway
+vendor: Overkiz
+source:
+  provider: overkiz
+  revision: https://www.overkiz.com/en/product/gateways/

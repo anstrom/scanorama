@@ -19,22 +19,33 @@ func (r *DeviceRecognition) indexModel(match ModelMatch, vendor string) {
 	if key == "" || key == brand || strings.Trim(key, "0123456789") == "" {
 		return
 	}
-	// Include manual and structured-only products when checking for a
-	// longer model from this maker. They may have no name hint of their own.
 	id := r.HardwareID(match)
-	for _, other := range r.byID {
-		if other.Kind != productcatalog.Hardware || !strings.EqualFold(other.Vendor, vendor) || other.ID == id {
-			continue
-		}
-		if strings.HasPrefix(strings.TrimPrefix(modelKey(other.Model), brand), strings.TrimPrefix(key, brand)) {
-			r.ambiguous[id] = true
-			break
-		}
+	if r.hasLongerModel(id, "") {
+		r.ambiguous[id] = true
 	}
 	addModelKey(r.models, key, match)
 	if brand != "" && !strings.HasPrefix(key, brand) {
 		addModelKey(r.models, brand+key, match)
 	}
+}
+
+// Include manual and structured-only products. If a name rule uses the
+// product name, check that label as well as the catalog model code.
+func (r *DeviceRecognition) hasLongerModel(id, label string) bool {
+	p := r.byID[id]
+	brand := modelKey(p.Vendor)
+	key := strings.TrimPrefix(modelKey(p.Model), brand)
+	name := modelKey(label)
+	for _, other := range r.byID {
+		if other.Kind != productcatalog.Hardware || !strings.EqualFold(other.Vendor, p.Vendor) || other.ID == id {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimPrefix(modelKey(other.Model), brand), key) ||
+			name != "" && strings.HasPrefix(modelKey(other.Name), name) {
+			return true
+		}
+	}
+	return false
 }
 
 func addModelKey(index map[string][]ModelMatch, key string, match ModelMatch) {

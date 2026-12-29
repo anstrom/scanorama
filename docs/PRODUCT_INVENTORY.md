@@ -601,6 +601,21 @@ began before the address changed hands does not count. A stored hostname
 or copy of a PTR record lacks the lookup time. Verified certificate names
 can only suggest hardware.
 
+An exact `Plejd-Gateway` name suggests the Plejd Gateway. A current Plejd
+adapter confirms it when there is no longer sibling. On an energy device,
+`envoy` can confirm the Enphase IQ Gateway family. Numbered names such as
+`envoy-2` can only suggest it. Both require an Enphase adapter because a
+proxy shares the name. The HTTP
+`Server` values `envoy` and `lighttpd` identify software on that endpoint.
+Neither identifies a gateway. The exact page title `UniFi OS` suggests the
+OS without selecting a console or a release.
+
+A Tibber Pulse name must encode the current adapter's last five bytes or
+all six. It only suggests the meter. The Overkiz services `_kizbox._tcp`
+and `_kizboxdev._tcp` suggest the gateway family. A gateway name containing
+the PIN needs the Overkiz adapter prefix or the full device server issuer.
+The answer includes neither the PIN nor a guessed Somfy model.
+
 A private rule only suggests. Its match never renews the evidence of a catalog
 product, while a public hint does. The brand behind a certificate's company is a
 hint too, but only if nothing else that counts tells about the hardware, and it
