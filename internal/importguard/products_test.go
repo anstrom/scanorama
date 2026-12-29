@@ -27,7 +27,6 @@ const retired = "github.com/anstrom/scanorama/internal/products"
 var productImporters = []string{
 	"cmd/cli/contribution_impact.go",
 	"cmd/productdocs/main.go",
-	"cmd/validate-contribution/main.go",
 	"internal/api/handlers/host_products.go",
 	"internal/api/handlers/private_catalog.go",
 	"internal/api/handlers/private_catalog_types.go",

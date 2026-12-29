@@ -3,5 +3,6 @@ id: acme-reader
 name: Acme ReaderPlus
 vendor: Acme
 model: ReaderPlus
+aliases: [Acme-ReaderPlus]
 relations: {parent: acme, ships_with: [reader-os]}
 source: {provider: example}
