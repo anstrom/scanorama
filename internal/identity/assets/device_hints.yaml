@@ -37,11 +37,32 @@ name_hints:
   # Pulse encodes the last five bytes or the full adapter address.
   - product: tibber-pulse
     pattern: '^pulse(?P<mac>[0-9a-f]{10}(?:[0-9a-f]{2})?)$'
+  # Adapted from Home Assistant Core dhcp.py. See internal/productrules/LICENSE.home-assistant.
   # Restrict Home Assistant's gateway* to the PIN format from #2230.
   - product: overkiz-gateway
     pattern: '^gateway-\d{4}-\d{4}-\d{4}$'
     mac_prefixes: [f8811a]
     or_issuer: Overkiz Device Server CA
+  # The following pairs only suggest a product family. Do not infer a
+  # generation or model from a suffix, even when the adapter maker agrees.
+  - product: airthings-hub
+    name: airthings-hub
+    mac_prefixes: ['d0141190', '70b3d52a0']
+  - product: irobot-roomba
+    pattern: '^roomba-[a-z0-9]+$'
+    mac_prefixes: ['80a589', 'dcf505', '204ef6']
+  - product: logitech-squeezebox
+    pattern: '^squeezebox(?:[-_][0-9a-f]{6})?$'
+    mac_prefixes: ['000420']
+  - product: tesla-wall-connector
+    pattern: '^teslawallconnector_[a-z0-9]+$'
+    mac_prefixes: ['dc44271', '98ed5c', '4cfcaa']
+  - product: velux-klf
+    pattern: '^velux_klf[0-9]+$'
+    mac_prefixes: ['646184']
+  - product: yale-connect-plus
+    name: yale-connect-plus
+    mac_prefixes: ['00177a']
 # Only complete family identifiers can confirm a family. Open-ended brand
 # patterns only suggest. List uncataloged siblings under ambiguous_models.
 devices:

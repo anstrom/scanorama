@@ -1,0 +1,7 @@
+kind: hardware
+id: airthings-hub
+name: Airthings Hub
+vendor: Airthings
+source:
+  provider: airthings
+  revision: https://www.airthings.com/house-kit

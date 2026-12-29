@@ -867,3 +867,20 @@ func TestDeviceAndServiceModelAgreement(t *testing.T) {
 		f.exec("DELETE FROM hosts WHERE id=$1", id)
 	}
 }
+
+func TestPairedNameNeedsCurrentAdapter(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip, mac = "192.0.2.63", "d0:14:11:90:53:42"
+	id := f.host(ip)
+	f.exec("UPDATE hosts SET mac_address=$2 WHERE id=$1", id, mac)
+	f.exec(`INSERT INTO dns_cache(direction, lookup_key, resolved_value, resolved_at)
+		VALUES ('reverse',$1,'airthings-hub.example',now())`, ip)
+	answer := func() identity.Answer { return f.resolve(id).Identity.Hardware }
+	require.Empty(t, answer().Suggestions)
+	f.exec("SELECT record_adapter_sighting($1,$2,'Airthings',now(),NULL)", ip, mac)
+	got := answer()
+	require.Equal(t, identity.AnswerSuggested, got.State)
+	require.Equal(t, []string{"airthings-hub"}, suggested(&got))
+	f.exec("UPDATE hosts SET is_vip=true WHERE id=$1", id)
+	require.Empty(t, answer().Suggestions)
+}

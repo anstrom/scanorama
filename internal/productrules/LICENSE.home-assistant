@@ -1,8 +1,11 @@
 Home Assistant Core — Home Assistant contributors
 https://github.com/home-assistant/core/blob/68d39055ca6a8875d727f7a27bfdc6a856778362/homeassistant/generated/zeroconf.py
+https://github.com/home-assistant/core/blob/68d39055ca6a8875d727f7a27bfdc6a856778362/homeassistant/generated/dhcp.py
 
 Scanorama selected and lowercased DNS-SD service names, removed the local
-domain and assigned its own device type weights. The upstream data is
+domain and assigned its own device type weights. Scanorama also selected
+host name and MAC prefix pairs, narrowed wildcard names to whole labels,
+and mapped them to hardware suggestions. The upstream data is
 licensed under the Apache License, Version 2.0, reproduced below.
 
                                  Apache License

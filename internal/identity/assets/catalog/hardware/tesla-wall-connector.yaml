@@ -1,0 +1,7 @@
+kind: hardware
+id: tesla-wall-connector
+name: Tesla Wall Connector
+vendor: Tesla
+source:
+  provider: tesla
+  revision: https://www.tesla.com/sites/default/files/support/charging/Gen3_WallConnector_Installation_Manual.pdf

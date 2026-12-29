@@ -4,12 +4,13 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 
-232 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+236 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
 | Name | ID | Vendor | Aliases | Model | End of support |
 | --- | --- | --- | --- | --- | --- |
+| Airthings Hub | airthings-hub | Airthings | — | — | — |
 | Amazon Echo | amazon-echo | Amazon | Echo | — | — |
 | Amazon Fire TV | amazon-fire-tv | Amazon | FireTV | — | — |
 | APC Network Management Card | apc-network-management-card | APC | — | — | — |
@@ -151,6 +152,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | DiskStation | synology-diskstation | Synology | Synology DiskStation | — | — |
 | DiskStation DS923+ | synology-ds923-plus | Synology | Synology DS923+, DS923+ | DS923+ | — |
 | Tesla Powerwall | tesla-powerwall | Tesla | Powerwall | — | — |
+| Tesla Wall Connector | tesla-wall-connector | Tesla | — | — | — |
 | Tibber Pulse | tibber-pulse | Tibber | Pulse | — | — |
 | Ubiquiti EdgeRouter | ubiquiti-edgerouter | Ubiquiti | EdgeRouter | — | — |
 | UniFi U6 Long-Range | ubiquiti-u6-lr | Ubiquiti | — | U6-LR | — |
@@ -160,10 +162,12 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | Switch Flex | ubiquiti-usw-flex | Ubiquiti | — | USW-Flex | — |
 | Ubiquiti | ubiquiti | Ubiquiti | — | — | — |
 | Valve Steam Deck | valve-steam-deck | Valve | Steam Deck | — | — |
+| VELUX KLF | velux-klf | VELUX | — | — | — |
 | WiiM Pro Plus | wiim-pro-plus | WiiM | — | WiiM Pro Plus | — |
 | WiiM Pro | wiim-pro | WiiM | — | WiiM Pro | — |
 | WiiM | wiim | WiiM | — | — | — |
 | Xiaomi Redmi | xiaomi-redmi | Xiaomi | Redmi | — | — |
+| Yale Connect Plus | yale-connect-plus | Yale | — | — | — |
 
 ## Operating systems
 

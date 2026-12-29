@@ -1,0 +1,7 @@
+kind: hardware
+id: velux-klf
+name: VELUX KLF
+vendor: VELUX
+source:
+  provider: velux
+  revision: https://www.velux.com/klf200
