@@ -904,7 +904,7 @@ func updatedHost(extra map[string]any) func() any {
 func TestWriteTools_RefuseWhenAuthIsDisabled(t *testing.T) {
 	calls := map[string]map[string]any{
 		"decide_host_identity": {"host_id": testHostID, "decision": map[string]any{
-			"action": "none", "kind": "hardware", "scope": map[string]any{"type": "host"}, "supersedes": []string{},
+			"action": "unknown", "kind": "hardware", "scope": map[string]any{"type": "host"}, "supersedes": []string{},
 		}},
 		"set_device_type": {"host_id": testHostID, "device_type": "tv_media", "reason": "AirPlay"},
 		"set_os":          {"host_id": testHostID, "family": "iOS", "reason": "AirPlay"},

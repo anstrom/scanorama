@@ -42,7 +42,7 @@ func cleanFields(fields ...**string) {
 }
 
 func cleanAnswer(a *identity.Answer) {
-	cleanFields(&a.Label)
+	cleanFields(&a.Label, &a.Description)
 	a.Scope.VirtualHost = clean(a.Scope.VirtualHost)
 	if a.Evidence != nil {
 		e := *a.Evidence
