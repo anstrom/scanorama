@@ -44,6 +44,8 @@ import { useHostSmartScanPreview } from "../../hooks/use-smart-scan-preview";
 import { HostName } from "./host-name";
 import { DeviceTypeEditor, DeviceTypeEvidenceList } from "../../components/device-type-editor";
 import { ProductsSection } from "./products-section";
+import { isClusterAddress } from "./identity";
+import { KubernetesSection } from "./kubernetes";
 import { HardwareSection } from "./hardware-section";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
@@ -354,6 +356,7 @@ export function HostDetailPanel({
           )}
           {h.id && <MACConflictsSection key={`mac-${h.id}`} hostId={h.id} ipAddress={h.ip_address} storedMac={h.mac_address}
             supportEnded={ended} />}
+          <KubernetesSection host={h} />
           <ProductsSection key={h.id} hostId={h.id ?? ""} host={h} readOnly={!full}
             showCertificate={certPort != null}
             retry={isError ? () => void refetch() : undefined}
@@ -369,7 +372,7 @@ export function HostDetailPanel({
               />
             )}
             technicalDetails={<>
-              <HardwareSection host={h} loading={isLoading} canEdit={canEditHost && !!full} />
+              {!isClusterAddress(h) && <HardwareSection host={h} loading={isLoading} canEdit={canEditHost && !!full} />}
               <section className="space-y-2">
                 <h3 className="font-medium text-text-primary">Device type</h3>
                 <MetaRow label="Confidence" value={h.device_type_confidence != null ? `${h.device_type_confidence}%` : "—"} />
