@@ -386,7 +386,7 @@ A display name confidence, a device type confidence and an operator's answer
 measure different things. Never compare them.
 
 A few results of the current rules are known problems. The agreed rules below
-replace them:
+replace them. The `identity` object of a host already follows the agreed rules:
 
 - A claim from another source disputes an operator's scoped choice of hardware or
   software instead of losing to it (#2162).
@@ -427,9 +427,9 @@ and platform hints use.
 
 ### Agreed rules for operator decisions
 
-**Not published yet.** The server stores decisions and works out answers by these
-rules, but only `PUT /hosts/{id}/os` uses them before #2162. The decisions of a host
-that is merged into another (#2160) take no part yet. The
+These rules give the `identity` object of a host, including its detected or pinned
+OS. The older fields and operations keep the current rules above until #2166
+removes them. Decisions of a host merged into another (#2160) take no part yet. The
 [examples](../test/fixtures/identity) show them as JSON: `rules.json` lists the
 examples each rule needs, `decisions.json` gives the events on a host and the
 answer that follows, and `requests.json` gives requests with their status and
@@ -556,22 +556,23 @@ empty. For a pinned OS, the same applies to the family and version.
 
 | Action | Target | Effect |
 | --- | --- | --- |
-| `select` | Product or label | Accept it. Hardware has one choice, software one per product and endpoint. |
+| `select` | Product or label, or an OS family | Accept it. Hardware and OS have one choice each, software one per product and endpoint. |
 | `reject` | Product or label | Hide only this target in this scope, also when it is observed again |
 | `unknown`, `none` | No target, hardware only | Two different answers: the operator doesn't know, or nothing fits. Both hide suggestions. |
 | `revoke` | No target, only `supersedes` | Undo the named decisions |
 
 - A target is `scope`, `kind` and either `product_id` or `label`. It needs no
   observation or claim, so a hint can be rejected. Labels are compared without
-  case and outer spaces and are never matched to the catalog.
+  case and outer spaces. Only a manual OS pin matches a typed name to the catalog.
 - `supersedes` lists every live decision that the new one replaces: for `select`
-  of hardware, `unknown` and `none` the live hardware answers, and for any target
+  of hardware or OS the live answers of that kind, for `unknown` and `none` the
+  live hardware answers, and for any target
   a live decision about that same target, also an inactive one. The list is empty
   if there is none.
 - The server compares `supersedes` and stores the decision under the lock of the
   host. Two writes replacing the same prior decision set are serialized. The
   second receives 409 if the first changed that set. Independent targets can both
-  succeed. OS pins retain last-writer-wins.
+  succeed. Only pins made with `PUT /hosts/{id}/os` retain last-writer-wins.
 - Sending a request again with its old `supersedes` is a 409 and stores nothing.
   Sending it with the current IDs is a new decision and renews the date.
 - `revoke` can name some or all live decisions, also inactive ones. The others
@@ -614,6 +615,13 @@ may read the host may read it. Clients find inactive decisions here to undo them
 it with `automatic`. A pinned name that is in the catalog gets its product ID. Any
 other name stays a label.
 
+`POST /hosts/{id}/identity/decisions` can set the same manual OS. Send `select`,
+`kind: "os"`, host scope, a known `family` and `supersedes`. The name can be a
+bundled `product_id` or a `label`. Both the name and `version` are optional.
+Both routes update the host's OS fields and the same decision history. Rejecting
+the detected OS hides it, and undoing the rejection restores it if still eligible.
+Use PUT to confirm a detection.
+
 - Before a pin is stored or compared, a family alias such as FreeBSD becomes its
   family, and outer spaces of the name and version are removed. An unknown family
   is a 400.
@@ -631,7 +639,7 @@ other name stays a label.
   are the same, only two stated versions can differ. `revoke` can undo one pin.
 - The stored OS columns can keep the surviving host's pin until the dispute is
   resolved. The `identity` object is the authority.
-- The request has no edition, build or product ID, and no `supersedes`, so the
+- The PUT request has no edition, build or product ID, and no `supersedes`, so the
   last of two concurrent pins wins without a 409. The history has both.
 
 **Errors** use the error object of the other endpoints. If `supersedes` doesn't
@@ -640,7 +648,7 @@ API sends today. The other messages in the examples are free.
 
 | Status | When |
 | --- | --- |
-| 400 | Unknown action, kind or product, a product of another kind, a wrong scope or port, a virtual host that is no DNS name, an address the host doesn't have, a missing or extra target, `select` for an OS, release details for anything but a software choice, an undo that names no decision, no `supersedes` or a decision named twice in it, an unknown field, a bad page, an unknown OS family, or a label that is blank, longer than 120 characters or has control characters |
+| 400 | Unknown action, kind or product, a product of another kind, a wrong scope or port, a virtual host that is no DNS name, an address the host doesn't have, a missing or extra target, an OS choice without a family, release details outside a software choice or OS pin, an undo that names no decision, no `supersedes` or a decision named twice in it, an unknown field, a bad page, an unknown OS family, or a label that is blank, longer than 120 characters or has control characters |
 | 401 | No valid credentials |
 | 403 | The session's role can't change hosts, which includes readonly and operator. API keys and the sessions created from them have no role and can. |
 | 404 | No such host |
@@ -651,6 +659,62 @@ If several errors apply, don't rely on which one is returned.
 
 `POST /hosts/{id}/identities/decisions` is a separate operation with another body,
 described under [API](#api). It stays unchanged until #2166 removes it.
+
+### Host identity and decisions
+
+All paths are relative to `/api/v1`. Every response with a full host has the
+`identity` object: the list, the details, and changes that return the host.
+
+| Method and path | Who | Response |
+| --- | --- | --- |
+| GET `/hosts`, `/hosts/{id}` | Everyone who can read hosts | Hosts with `identity` |
+| PUT `/hosts/{id}/os` | Admins and API keys | The host after setting, confirming or resetting its OS |
+| POST `/hosts/{id}/identity/decisions` | Admins and API keys, not operator or readonly | 200 with the details of the host, after the decision |
+| GET `/hosts/{id}/identity/decisions` | Everyone who can read hosts | The [decision history](#agreed-rules-for-operator-decisions), with `page` and `page_size` (50, at most 100) |
+
+This accepts a model for a host without a live decision about its hardware:
+
+```json
+{"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-15", "supersedes": []}
+```
+
+A decision that names other decisions than the live ones stores nothing:
+
+```json
+{
+  "error": "Conflict",
+  "message": "supersedes does not match the live decisions",
+  "current_decision_ids": ["0b8f1c1e-6f0e-4c56-9a53-6f1f2c7a9d10"],
+  "timestamp": "2026-01-13T12:00:00Z",
+  "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+}
+```
+
+Show the user the current answer before you send the request again with these IDs.
+The other errors are in the [table above](#agreed-rules-for-operator-decisions).
+A request body over the size limit is a 413.
+
+**Local products and rules.** They take part only while authentication is enabled.
+Without it, everyone can read the hosts, so a response names no local product or rule. A
+decision about a local product is left out of `identity`. In the history its `kind`,
+`scope`, `product_id`, `label` and release fields are null, so even a software endpoint
+stays private. Its ID, action, time, state and `supersedes` remain visible. A new choice
+still has to name the ID of a live choice it replaces. The history has no reasons at
+all then, because any of them can name such a product. A name that an operator typed
+instead of choosing a product is shown, like the name and notes of the host.
+
+If a product disappears or changes kind, saved decisions keep their original kind
+and use the saved product ID as their label.
+
+**If something is unavailable.** Host responses keep working when the
+[local rules](LOCAL_RULES.md) can't be opened. `identity` then uses the bundled catalog,
+and a local product has its ID as its label. Decisions and their history answer 503
+until the rules can be read again. If only a rule file is rejected, the
+[last valid rules](LOCAL_RULES.md#files) stay in use, also for decisions, and choosing a
+product that they don't have is a 400. The file is read again at most every 10 seconds.
+If the database can't be read, host responses fail as a whole: none is sent without
+`identity`. A change to a host can be stored in that case, so read the host again before
+you repeat it.
 
 ## Data and updates
 
