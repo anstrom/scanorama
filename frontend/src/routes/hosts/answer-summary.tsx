@@ -33,12 +33,11 @@ function EvidenceLabel({ evidence, detailed }: { evidence: Evidence; detailed: b
   );
 }
 
-export function AnswerSummary({ answer, device = false, detailed = false, countedFamily, actions, suggestionActions, undo }: {
+export function AnswerSummary({ answer, device = false, detailed = false, countedFamily, suggestionActions, undo }: {
   answer: Answer;
   detailed?: boolean;
   device?: boolean;
   countedFamily?: string;
-  actions?: ReactNode;
   suggestionActions?: (item: Answer["suggestions"][number]) => ReactNode;
   undo?: (id: string, description: string) => ReactNode;
 }) {
@@ -76,7 +75,6 @@ export function AnswerSummary({ answer, device = false, detailed = false, counte
           {undo?.(choice.decision_id, choice.label ?? choice.family ?? choice.state)}
         </div>
       ))}
-      {actions}
       {answer.suggestion_state === "conflicting" && (
         <div className="text-warning">Conflicting evidence</div>
       )}

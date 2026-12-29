@@ -471,9 +471,10 @@ describe("HostsPage", () => {
     });
     afterEach(() => { vi.useRealTimers(); });
 
-    it("tints the TLS list and port row countdowns with the shared urgency color", () => {
+    it("tints the TLS list and port row countdowns with the shared urgency color", async () => {
       mockUseHost.mockReturnValue(hostWithCert(new Date(NOW + 10 * DAY).toISOString()));
       render(<HostsPage />);
+      await userEvent.click(screen.getByRole("button", { name: /Technical details/ }));
       const times = Array.from(document.querySelectorAll("time.text-\\[\\#f97316\\]"));
       expect(times.length).toBeGreaterThan(0);
       expect(screen.getByText("TLS Certificates")).toBeInTheDocument();

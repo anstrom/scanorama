@@ -29,7 +29,7 @@ describe("ConfirmControl", () => {
     await userEvent.keyboard("{Enter}");
     expect(screen.getByRole("checkbox", { name: "OS confirmed" })).toHaveFocus();
     await userEvent.keyboard(" ");
-    expect(screen.getByRole("button", { name: "Confirm OS" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Correct · OS" })).toHaveFocus();
   });
 
   it("leaves focus alone when the value was confirmed elsewhere", async () => {

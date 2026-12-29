@@ -10,13 +10,11 @@ import {
   DEVICE_TYPES,
   DEVICE_TYPE_META,
   EVIDENCE_LABELS,
-  deviceTypeProvenance,
   isDeviceType,
   toDeviceType,
 } from "../lib/device-types";
 import { Button } from "./button";
 import { ConfirmControl } from "./confirm-control";
-import { DeviceTypeBadge } from "./device-type-badge";
 import { MAX_OVERRIDE_REASON, ManualReason, ReasonField } from "./override-reason";
 import { useToast } from "./toast-provider";
 
@@ -30,9 +28,6 @@ interface DeviceTypeEditorProps {
   hostId: string;
   type?: string | null;
   source?: string | null;
-  confidence?: number | null;
-  /** Signals behind an inferred or confirmed type, most points first. */
-  evidence?: DeviceTypeEvidence[] | null;
   /** Why a manual type was set. */
   reason?: string | null;
   /**
@@ -46,14 +41,12 @@ interface DeviceTypeEditorProps {
  * Shows a host's device type and lets the user override it. Choosing
  * "Automatic" clears a manual override so the classifier takes over again.
  * Choosing a type opens a draft with an optional reason, saved on "Save".
- * "Confirm" keeps the inferred type; clearing the "Confirmed" tick hands it back.
+ * "Correct" keeps the inferred type; clearing the "Confirmed" tick hands it back.
  */
 export function DeviceTypeEditor({
   hostId,
   type,
   source,
-  confidence,
-  evidence,
   reason,
   readOnly,
 }: DeviceTypeEditorProps) {
@@ -141,8 +134,11 @@ export function DeviceTypeEditor({
         }
       }}
     >
-      <div className="flex items-center gap-2">
-        <DeviceTypeBadge type={type} source={source} confidence={confidence} />
+      <p className="text-xs text-text-secondary">
+        {manual ? "You chose this." : confirmed ? "You confirmed this." :
+          shown === "unknown" ? "We don’t know the type yet." : "Our best guess from the device’s network activity."}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
         {!editing && (confirmed || canConfirm) && (
           <ConfirmControl
             what="Device type"
@@ -175,7 +171,6 @@ export function DeviceTypeEditor({
         )}
       </div>
       <div className="flex items-center gap-2 text-[11px] text-text-muted">
-        <span>{deviceTypeProvenance(source, confidence)}</span>
         {!manual && !confirmed && canReclassify && (
           <button
             type="button"
@@ -225,20 +220,28 @@ export function DeviceTypeEditor({
           </div>
         </form>
       )}
-      {!manual && evidence && evidence.length > 0 && (
-        <ul aria-label="Device type evidence" className="space-y-0.5 text-[11px] text-text-muted">
-          {evidence.map((e, i) => (
-            <li key={`${e.source}-${e.detail}-${i}`} className="flex gap-2">
-              <span className="min-w-0 break-words">
-                from {e.source ? EVIDENCE_LABELS[e.source] : "signal"}: {e.detail}
-              </span>
-              {e.points != null && (
-                <span className="ml-auto shrink-0 tabular-nums">+{e.points}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
+  );
+}
+
+/** Signals behind an inferred or confirmed type, most points first. */
+export function DeviceTypeEvidenceList({ source, evidence }: {
+  source?: string | null;
+  evidence?: DeviceTypeEvidence[] | null;
+}) {
+  if (source === "manual" || !evidence?.length) return null;
+  return (
+    <ul aria-label="Device type evidence" className="space-y-0.5 text-[11px] text-text-muted">
+      {evidence.map((e, i) => (
+        <li key={`${e.source}-${e.detail}-${i}`} className="flex gap-2">
+          <span className="min-w-0 break-words">
+            from {e.source ? EVIDENCE_LABELS[e.source] : "signal"}: {e.detail}
+          </span>
+          {e.points != null && (
+            <span className="ml-auto shrink-0 tabular-nums">+{e.points}</span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

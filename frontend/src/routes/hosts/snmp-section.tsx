@@ -23,13 +23,11 @@ function formatSNMPUptime(cs: number): string {
   return parts.join(" ");
 }
 
-/** The Overview tab's SNMP summary; renders nothing without SNMP data. */
+/** SNMP summary; renders nothing without SNMP data. */
 export function SNMPSection({
   host: h,
-  onShowInterfaces,
 }: {
   host: HostWithDetails;
-  onShowInterfaces: () => void;
 }) {
   return (
     <>
@@ -59,18 +57,7 @@ export function SNMPSection({
                   />
                 )}
                 {h.snmp_data.interfaces && h.snmp_data.interfaces.length > 0 && (
-                  <MetaRow
-                    label="Interfaces"
-                    value={
-                      <button
-                        type="button"
-                        onClick={onShowInterfaces}
-                        className="text-accent hover:underline"
-                      >
-                        {h.snmp_data.if_count ?? h.snmp_data.interfaces.length} interfaces →
-                      </button>
-                    }
-                  />
+                  <InterfacesSection host={h} />
                 )}
               </div>
             </section>
@@ -79,11 +66,10 @@ export function SNMPSection({
   );
 }
 
-/** The Interfaces tab: the host's SNMP interface table. */
+/** The host's SNMP interface table. */
 export function InterfacesSection({ host: h }: { host: HostWithDetails }) {
   return (
     <>
-          {/* Interfaces tab */}
           {h.snmp_data?.interfaces && (
             <section>
               <h3 className="text-xs font-medium text-text-primary mb-3">

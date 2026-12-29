@@ -117,6 +117,7 @@ describe("MACConflictsSection", () => {
     mockUseHostMACConflicts.mockReturnValue({ data: [{ reported_mac: "02:00:00:00:01:02" }] });
     mockPreview.mockReturnValue({ isLoading: true });
     const { container, rerender } = render(<MACConflictsSection hostId="h1" />);
+    await userEvent.click(screen.getByRole("button", { name: /Review MAC/ }));
     await userEvent.click(screen.getByRole("button", { name: /same host/i }));
     expect(container.querySelector(".animate-pulse")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
@@ -132,6 +133,7 @@ describe("MACConflictsSection", () => {
     mockUseHostMACConflicts.mockReturnValue({ data: [{ reported_mac: "02:00:00:00:01:02" }] });
     mockPreview.mockReturnValue({ isError: true, error: new ApiError(status, { message: "Unavailable" }) });
     render(<MACConflictsSection hostId="h1" />);
+    await userEvent.click(screen.getByRole("button", { name: /Review MAC/ }));
     await userEvent.click(screen.getByRole("button", { name: /same host/i }));
     expect(screen.getByRole("alert")).toHaveTextContent("Unavailable");
     expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
@@ -146,6 +148,7 @@ describe("MACConflictsSection", () => {
       error: new ApiError(503, { message: "The host is being updated. Try again.", can_confirm: true }),
     });
     render(<MACConflictsSection hostId="h1" />);
+    await userEvent.click(screen.getByRole("button", { name: /Review MAC/ }));
     await userEvent.click(screen.getByRole("button", { name: /same host/i }));
     expect(screen.getByRole("alert")).toHaveTextContent("The host is being updated.");
     expect(screen.getByRole("alert")).toHaveTextContent(/could not be previewed/i);
@@ -181,6 +184,7 @@ describe("MACConflictsSection", () => {
       />,
     );
 
+    await user.click(screen.getByRole("button", { name: /Review MAC/ }));
     expect(screen.getByText("11:22:33:44:55:66")).toBeInTheDocument();
     expect(screen.getByText("Raspberry Pi")).toBeInTheDocument();
 

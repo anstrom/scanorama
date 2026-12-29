@@ -374,16 +374,71 @@ describe("HostsPage", () => {
   describe("HostDetailPanel", () => {
     beforeEach(clearUnsavedNotesForTests);
 
-    async function openPanel() {
+    const technical = "Technical details and decision history";
+    const notes = "Notes, tags and groups";
+    const history = "Scan history";
+    const settings = "Scanning settings";
+
+    async function openPanel(...sections: (string | RegExp)[]) {
       render(<HostsPage />);
       const rows = screen.getAllByRole("row");
       await userEvent.click(rows[1]); // host-1
-      return screen.getByRole("dialog", { name: /host details/i });
+      const panel = screen.getByRole("dialog", { name: /host details/i });
+      for (const name of sections) await userEvent.click(within(panel).getByRole("button", { name }));
+      return panel;
     }
 
     it("opens when a table row is clicked", async () => {
       const panel = await openPanel();
       expect(panel).toBeInTheDocument();
+    });
+
+    it("starts with identity, last seen and open services, keeping measurements and controls closed", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({ data: {
+        ...mockFullHost, display_name: "Example host", linked_hosts: [
+          { id: "other", ip_address: "198.51.100.23", display_name: "Example host" },
+        ], last_seen: new Date(Date.now() - 120_000).toISOString(), response_time_avg_ms: 42,
+        identity: identityCase("hint-only"),
+      } }));
+      const panel = within(await openPanel());
+      expect(panel.getByRole("heading", { name: "Example host" })).toBeVisible();
+      expect(panel.getByText(/last seen 2m ago/)).toBeVisible();
+      expect(panel.getByRole("link", { name: "198.51.100.23" })).toHaveAttribute("href", "#/hosts?hostId=other");
+      for (const name of [/^Device /, /^Type /, /^OS /, /^Software /, notes, settings, history, technical]) {
+        expect(panel.getByRole("button", { name, expanded: false })).toBeVisible();
+      }
+      expect(panel.queryByText(/Support ended|Review MAC|RTT avg|Scan count|Scan time|Knowledge score|^ID$/)).toBeNull();
+      expect(panel.queryByRole("button", { name: /Choose another|Correct|Wrong/ })).toBeNull();
+      const ports = panel.getByRole("button", { name: "Open ports (2)", expanded: true });
+      expect(panel.getByText("ssh")).toBeVisible();
+      await userEvent.click(ports);
+      expect(panel.getByText("ssh")).not.toBeVisible();
+      await userEvent.click(panel.getByRole("button", { name: technical }));
+      expect(panel.getByText("42 ms")).toBeVisible();
+      expect(panel.getByText(mockFullHost.id)).toBeVisible();
+    });
+
+    it("flags ended support only for a resolved product and omits empty history", async () => {
+      mockUseHostScans.mockReturnValue(makeUseHostScansResult({ data: { data: [] } }));
+      mockUseHost.mockReturnValue(makeUseHostResult({ data: {
+        ...mockFullHost, identity: identityCase("operator-choice-over-fresh-hint"),
+      } }));
+      const panel = within(await openPanel());
+      expect(panel.getByText("Support ended")).toBeVisible();
+      expect(panel.queryByRole("button", { name: history })).toBeNull();
+      expect(panel.getByRole("button", { name: /^Device / })).not.toHaveTextContent(/Support|Suggestion/);
+    });
+
+    it("keeps a custom name draft when Technical details closes", async () => {
+      const panel = within(await openPanel(technical));
+      const button = panel.getByRole("button", { name: technical });
+      await userEvent.click(panel.getByRole("button", { name: "Edit custom name" }));
+      const input = panel.getByRole("textbox", { name: "Custom name" });
+      await userEvent.type(input, "Draft");
+      await userEvent.click(button);
+      expect(input).not.toBeVisible();
+      await userEvent.click(button);
+      expect(input).toHaveValue("Draft");
     });
 
     it("leaves the global shortcuts working, as it does the page", async () => {
@@ -424,7 +479,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(
         makeUseHostResult({ data: { ...mockFullHost, tags: [] } }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       const input = within(panel).getByPlaceholderText("Add tag…");
       await userEvent.type(input, "refused{Enter}");
 
@@ -444,7 +499,7 @@ describe("HostsPage", () => {
       mockUseHostScans.mockReturnValue(
         makeUseHostScansResult({ data: undefined, isError: true }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(history);
       expect(within(panel).getByText("Failed to load scan history.")).toBeInTheDocument();
       expect(within(panel).queryByText("No scan history for this host.")).not.toBeInTheDocument();
     });
@@ -460,7 +515,7 @@ describe("HostsPage", () => {
             })
           : makeUseHostScansResult({ data: undefined, isError: true }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(history);
       await userEvent.click(within(panel).getByRole("button", { name: /next →/i }));
       expect(within(panel).getByText("Failed to load scan history.")).toBeInTheDocument();
       expect(within(panel).getByRole("button", { name: /next →/i })).toBeDisabled();
@@ -483,6 +538,7 @@ describe("HostsPage", () => {
       const { rerender } = render(<HostsPage />);
       await userEvent.click(screen.getAllByRole("row")[1]);
       const panel = screen.getByRole("dialog", { name: /host details/i });
+      await userEvent.click(within(panel).getByRole("button", { name: history }));
       await userEvent.click(within(panel).getByRole("button", { name: /next →/i }));
       expect(within(panel).getByText("2 / 2")).toBeInTheDocument();
 
@@ -495,7 +551,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(
         makeUseHostResult({ data: { ...mockFullHost, mdns_model: "MacBookPro18,3" } }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(technical);
       const identity = within(panel).getByRole("heading", { name: /Identity/ }).closest("section")!;
       expect(within(identity).getByText("Reported mDNS model")).toBeInTheDocument();
       expect(within(identity).getByText("MacBookPro18,3")).toBeInTheDocument();
@@ -528,13 +584,13 @@ describe("HostsPage", () => {
       });
 
       it("labels a display name chosen from a DNS zone", async () => {
-        const panel = await openPanel();
+        const panel = await openPanel(technical);
         const identity = within(panel).getByRole("heading", { name: /Identity/ });
         expect(identity).toHaveTextContent("(DNS Zone)");
       });
 
       it("lists the host's zone names, address records before aliases", async () => {
-        const panel = await openPanel();
+        const panel = await openPanel(technical);
         const list = within(panel).getByRole("list", { name: "DNS zone names" });
         const items = within(list).getAllByRole("listitem");
         expect(items.map((li) => li.textContent)).toEqual([
@@ -544,9 +600,8 @@ describe("HostsPage", () => {
         ]);
       });
 
-      it("shows dns_zone candidates and the zone names in the Identity tab", async () => {
-        const panel = await openPanel();
-        await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      it("shows dns_zone candidates and the zone names in Technical details", async () => {
+        const panel = await openPanel(technical);
 
         const nameSources = within(panel).getByRole("table");
         const zoneBadges = within(nameSources).getAllByText("DNS Zone");
@@ -564,14 +619,14 @@ describe("HostsPage", () => {
 
       it("omits the zone names without zone records", async () => {
         mockUseHost.mockReturnValue(makeUseHostResult({ data: mockFullHost }));
-        const panel = await openPanel();
+        const panel = await openPanel(technical);
         expect(within(panel).queryByRole("list", { name: "DNS zone names" })).toBeNull();
         expect(within(panel).queryByText("DNS names")).toBeNull();
       });
     });
 
     it("omits the model row when no mDNS model was reported", async () => {
-      const panel = await openPanel();
+      const panel = await openPanel(technical);
       expect(within(panel).queryByText("Model")).not.toBeInTheDocument();
     });
 
@@ -614,12 +669,12 @@ describe("HostsPage", () => {
     });
 
     it("shows the inferred device type with its confidence", async () => {
-      const panel = await openPanel();
+      const panel = await openPanel(/^Type /, technical);
       expect(
         within(panel).getByRole("heading", { name: "Device type" }),
       ).toBeInTheDocument();
       expect(
-        within(panel).getByText("Detected automatically (80% confidence)"),
+        within(panel).getByText("80%"),
       ).toBeInTheDocument();
       // Inferred, so the editor sits on "Automatic".
       expect(
@@ -634,7 +689,7 @@ describe("HostsPage", () => {
           typeof useSetDeviceType
         >,
       );
-      const panel = await openPanel();
+      const panel = await openPanel(/^Type /);
       await userEvent.selectOptions(
         within(panel).getByRole("combobox", { name: /device type/i }),
         "printer",
@@ -658,7 +713,7 @@ describe("HostsPage", () => {
           data: { ...mockFullHost, device_type_source: "manual" },
         }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(/^Type /);
       const select = within(panel).getByRole("combobox", { name: /device type/i });
       expect(select).toHaveValue("router");
       await userEvent.selectOptions(select, "");
@@ -672,7 +727,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(
         makeUseHostResult({ data: undefined, isError: true }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(/^Type /);
       expect(
         within(panel).queryByRole("combobox", { name: /device type/i }),
       ).not.toBeInTheDocument();
@@ -700,14 +755,14 @@ describe("HostsPage", () => {
         fetchStatus: "idle",
       } as unknown as ReturnType<typeof useHostNetworks>);
 
-      const panel = await openPanel();
+      const panel = await openPanel(technical);
       expect(within(panel).getByTestId("host-networks")).toBeInTheDocument();
       expect(within(panel).getByText("10.0.0.0/24")).toBeInTheDocument();
       expect(within(panel).getByText("dmz")).toBeInTheDocument();
     });
 
     it("hides 'Member of' section when host has no network memberships", async () => {
-      const panel = await openPanel();
+      const panel = await openPanel(technical);
       expect(
         within(panel).queryByTestId("host-networks"),
       ).not.toBeInTheDocument();
@@ -724,9 +779,8 @@ describe("HostsPage", () => {
           } as unknown as typeof mockFullHost,
         }),
       );
-      const panel = await openPanel();
-      expect(within(panel).getByText("Operating system")).toBeInTheDocument();
-      expect(within(panel).getByRole("button", { name: /set os/i })).toBeInTheDocument();
+      const panel = await openPanel(/^OS /);
+      expect(within(panel).getByRole("button", { name: "Choose another" })).toBeInTheDocument();
     });
 
     it("shows open ports from the full host response", async () => {
@@ -737,7 +791,7 @@ describe("HostsPage", () => {
     });
 
     it("shows closed ports in the closed/filtered section", async () => {
-      const panel = await openPanel();
+      const panel = await openPanel(technical);
       // port 443 has state: "closed"
       expect(
         within(panel).getByText(/closed \/ filtered/i),
@@ -749,7 +803,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, mac_source: "arp_router" },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(technical));
       expect(panel.getByText("(router ARP)")).toBeInTheDocument();
     });
 
@@ -757,7 +811,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, mac_source: "arp" },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(technical));
       expect(panel.queryByText("(router ARP)")).not.toBeInTheDocument();
     });
 
@@ -768,14 +822,14 @@ describe("HostsPage", () => {
       mockUseHostScans.mockReturnValue(makeUseHostScansResult({
         data: { data: [{ id: "s1", duration_ms: 55000, host_duration_ms: 9000, host_port_count: 300 }] },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(technical, history, notes));
       expect(panel.getByText("12.0 s · 120 ms/port")).toBeInTheDocument();
       expect(panel.getByText(/latest measured scan without service or OS detection/)).toBeInTheDocument();
-      expect(panel.getByText("Host time 9.0 s · 30 ms/port")).toBeInTheDocument();
+      expect(panel.queryByText(/Host time|30 ms\/port/)).toBeNull();
       expect(panel.getByText("slow-scan")).toBeInTheDocument();
     });
     it("shows scan history entries", async () => {
-      const panel = await openPanel();
+      const panel = await openPanel(history);
       // The scan history renders the scan's status badge ("completed") which is
       // unique in the panel — the host's own status badge shows "up".
       expect(within(panel).getByText("completed")).toBeInTheDocument();
@@ -785,7 +839,7 @@ describe("HostsPage", () => {
       mockUseHostScans.mockReturnValue(makeUseHostScansResult({
         data: { data: [{ id: "baseline", name: "Baseline" }, { id: "current", name: "Current" }] },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(history));
       await userEvent.click(panel.getByRole("checkbox", { name: "Select scan Baseline" }));
       await userEvent.click(panel.getByRole("checkbox", { name: "Select scan Current" }));
       expect(panel.getByRole("link", { name: /compare/i })).toHaveAttribute(
@@ -813,7 +867,7 @@ describe("HostsPage", () => {
         isLoading: false,
       } as unknown as ReturnType<typeof useHostScans>);
 
-      const panel = await openPanel();
+      const panel = await openPanel(history);
       const cell = within(panel).getByText("10.0.1.1, 10.0.1.2 +10 more");
       expect(cell).toHaveAttribute("title", targets.join(", "));
     });
@@ -865,7 +919,7 @@ describe("HostsPage", () => {
         params?.page === 2 ? page(2, "completed") : page(1, "running"),
       );
 
-      await openPanel();
+      await openPanel(history);
       await userEvent.click(screen.getByRole("button", { name: "Next →" }));
 
       expect(mockUseHostScans).toHaveBeenCalledWith(
@@ -916,7 +970,7 @@ describe("HostsPage", () => {
         isLoading: false,
       } as unknown as ReturnType<typeof useHostScans>);
 
-      const panel = await openPanel();
+      const panel = await openPanel(history);
       const osScan = within(panel).getByRole("link", {
         name: "smart-scan: os_detection",
       });
@@ -961,7 +1015,7 @@ describe("HostsPage", () => {
         isLoading: false,
       } as unknown as ReturnType<typeof useHostScans>);
 
-      const panel = await openPanel();
+      const panel = await openPanel(history);
       const nextBtn = within(panel).getByRole("button", { name: "Next →" });
       await userEvent.click(nextBtn);
 
@@ -973,7 +1027,7 @@ describe("HostsPage", () => {
 
     it("hides scan history pagination when there is only one page", async () => {
       // Default makeUseHostScansResult returns total_pages: 1
-      const panel = await openPanel();
+      const panel = await openPanel(history);
       // Pagination buttons should not be rendered
       expect(
         within(panel).queryByRole("button", { name: /← prev/i }),
@@ -982,63 +1036,39 @@ describe("HostsPage", () => {
 
     // ── Inline hostname editing ───────────────────────────────────
 
-    function getHostnameRow(panel: HTMLElement) {
-      // Find the "Hostname" label span, then scope to its parent div row
-      const label = within(panel).getByText("Hostname");
-      return label.closest("div") as HTMLElement;
-    }
-
-    it("shows an edit button for the hostname field", async () => {
-      const panel = await openPanel();
-      expect(
-        within(getHostnameRow(panel)).getByRole("button", { name: /^edit$/i }),
-      ).toBeInTheDocument();
-    });
-
-    it("opens the hostname input when the edit button is clicked", async () => {
-      const panel = await openPanel();
-      await userEvent.click(
-        within(getHostnameRow(panel)).getByRole("button", { name: /^edit$/i }),
-      );
-      expect(within(getHostnameRow(panel)).getByRole("textbox")).toBeInTheDocument();
-    });
-
-    it("calls updateHost with the new hostname when saved", async () => {
+    it("edits the hostname from the header without opening Technical details", async () => {
       const mutateAsync = vi.fn().mockResolvedValue({});
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
-
-      const panel = await openPanel();
-      const hostnameRow = getHostnameRow(panel);
-      await userEvent.click(
-        within(hostnameRow).getByRole("button", { name: /^edit$/i }),
-      );
-      const input = within(hostnameRow).getByRole("textbox");
+      const panel = within(await openPanel());
+      await userEvent.click(panel.getByRole("button", { name: "Edit host name" }));
+      const input = panel.getByRole("textbox", { name: "Hostname" });
+      expect(input).toHaveFocus();
       await userEvent.clear(input);
-      await userEvent.type(input, "new-hostname");
-      await userEvent.keyboard("{Enter}");
-
-      expect(mutateAsync).toHaveBeenCalledWith(
-        expect.objectContaining({
-          body: expect.objectContaining({ hostname: "new-hostname" }),
-        }),
-      );
+      await userEvent.type(input, "new-hostname{Enter}");
+      expect(mutateAsync).toHaveBeenCalledWith({
+        hostId: mockFullHost.id, body: { hostname: "new-hostname" },
+      });
     });
 
-    it("closes the hostname input without saving when cancelled", async () => {
+    it("cancels a header edit with Escape without closing the host", async () => {
       const mutateAsync = vi.fn();
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
-
-      const panel = await openPanel();
-      const hostnameRow = getHostnameRow(panel);
-      await userEvent.click(
-        within(hostnameRow).getByRole("button", { name: /^edit$/i }),
-      );
-      await userEvent.click(
-        within(panel).getByRole("button", { name: /^cancel$/i }),
-      );
-
+      const panel = within(await openPanel());
+      await userEvent.click(panel.getByRole("button", { name: "Edit host name" }));
+      await userEvent.type(panel.getByRole("textbox"), "draft{Escape}");
       expect(mutateAsync).not.toHaveBeenCalled();
-      expect(within(hostnameRow).queryByRole("textbox")).not.toBeInTheDocument();
+      expect(panel.getByRole("button", { name: "Edit host name" })).toBeVisible();
+    });
+
+    it("keeps the underlying hostname in Technical details when a custom name wins", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({ data: {
+        ...mockFullHost, custom_name: "Studio", display_name_source: "custom", display_name: "Studio",
+      } }));
+      const panel = within(await openPanel(technical));
+      expect(panel.getByRole("button", { name: "Edit hostname" })).toBeVisible();
+      expect(panel.queryByRole("button", { name: "Edit custom name" })).toBeNull();
+      await userEvent.click(panel.getByRole("button", { name: "Edit host name" }));
+      expect(panel.getByRole("textbox", { name: "Custom name" })).toHaveValue("Studio");
     });
 
     // ── Delete flow ───────────────────────────────────────────────
@@ -1431,7 +1461,7 @@ describe("HostsPage", () => {
         data: { ...mockFullHost, hardware: "virtual", hardware_source: "inferred",
           hardware_confidence: 65, hardware_evidence: [{source: "vendor", detail: "VMware", points: 40}] },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(technical));
       expect(panel.getByText("Inferred · 65/100")).toBeInTheDocument();
       expect(panel.getByText("MAC vendor · VMware")).toBeInTheDocument();
       await userEvent.selectOptions(panel.getByLabelText("Hardware classification"), "physical");
@@ -1447,7 +1477,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, hardware: "unknown", hardware_source: "inferred", hardware_confidence: 0, ...signals },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(technical));
       expect(within(panel.getByRole("region", { name: "Hardware form" })).getByText(explanation)).toBeInTheDocument();
     });
 
@@ -1457,7 +1487,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, hardware: "unknown", hardware_source: "manual" },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(technical));
       const select = panel.getByLabelText("Hardware classification");
       expect(select).toHaveValue("unknown");
       await userEvent.selectOptions(select, "automatic");
@@ -1470,7 +1500,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, hardware: "virtual", hardware_source: "manual" },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(technical));
       const select = panel.getByLabelText("Hardware classification");
       await userEvent.selectOptions(select, "physical");
       expect(mockToastError).toHaveBeenCalledWith("Failed to update hardware: Permission denied");
@@ -1483,7 +1513,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, is_vip: isVIP, vip_reason: "MetalLB" },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(settings));
       const checkbox = panel.getByLabelText("Floating VIP / cluster address");
       if (isVIP) {
         expect(checkbox).toBeChecked();
@@ -1507,7 +1537,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, vip_hint: "Virtual MAC prefix (VRRP/CARP)" },
       }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(settings));
       expect(panel.getByText("Possible floating VIP")).toBeInTheDocument();
       expect(panel.getByText(/Virtual MAC prefix/)).toBeInTheDocument();
       expect(mutateAsync).not.toHaveBeenCalled();
@@ -1518,7 +1548,7 @@ describe("HostsPage", () => {
     it("keeps the VIP flag unchanged on failure", async () => {
       const mutateAsync = vi.fn().mockRejectedValue(new Error("unavailable"));
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
-      const panel = within(await openPanel());
+      const panel = within(await openPanel(settings));
       const checkbox = panel.getByLabelText("Floating VIP / cluster address");
       await userEvent.click(checkbox);
       expect(checkbox).not.toBeChecked();
@@ -1541,6 +1571,7 @@ describe("HostsPage", () => {
         data: { ...mockFullHost, ignore_scanning: paused, exclude_scheduled_scans: excluded },
       }));
       const page = await renderWithRouter(<HostsPage />, { path: "/hosts" });
+      await userEvent.click(screen.getByRole("button", { name: settings }));
       expect(screen.getByRole("checkbox", { name: pauseLabel, checked: paused })).toBeEnabled();
       expect(screen.getByRole("checkbox", { name: excludeLabel, checked: excluded })).toBeEnabled();
       await userEvent.click(screen.getByLabelText(label));
@@ -1553,6 +1584,7 @@ describe("HostsPage", () => {
         data: { ...mockFullHost, ignore_scanning: afterPause, exclude_scheduled_scans: afterExclude },
       }));
       await renderWithRouter(<HostsPage />, { path: "/hosts" });
+      await userEvent.click(screen.getByRole("button", { name: settings }));
       expect(screen.getByRole("checkbox", { name: pauseLabel, checked: afterPause })).toBeEnabled();
       expect(screen.getByRole("checkbox", { name: excludeLabel, checked: afterExclude })).toBeEnabled();
     });
@@ -1562,6 +1594,7 @@ describe("HostsPage", () => {
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync: vi.fn().mockRejectedValue(new Error()) }));
       urlState.reset({ hostId: mockFullHost.id });
       await renderWithRouter(<HostsPage />, { path: "/hosts" });
+      await userEvent.click(screen.getByRole("button", { name: settings }));
       await userEvent.click(screen.getByLabelText(pauseLabel));
       expect(screen.getByLabelText(pauseLabel)).toBeChecked();
       expect(mockToastError).toHaveBeenCalledWith("Failed to update automatic scanning.");
@@ -1572,6 +1605,7 @@ describe("HostsPage", () => {
       mockUseHost.mockReturnValue(makeUseHostResult({ data: { ...mockFullHost, ignore_scanning: true } }));
       urlState.reset({ hostId: mockFullHost.id });
       await renderWithRouter(<HostsPage />, { path: "/hosts" });
+      await userEvent.click(screen.getByRole("button", { name: settings }));
       expect(screen.getByText("Automatic scanning paused")).toBeInTheDocument();
       expect(screen.queryByLabelText(pauseLabel)).not.toBeInTheDocument();
     });
@@ -1579,7 +1613,7 @@ describe("HostsPage", () => {
     it("keeps the existing scheduled exclusion on update failure", async () => {
       const mutateAsync = vi.fn().mockRejectedValue(new Error("unavailable"));
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
-      const panel = await openPanel();
+      const panel = await openPanel(settings);
       const checkbox = within(panel).getByLabelText("Exclude from scheduled scans");
       await userEvent.click(checkbox);
       expect(checkbox).not.toBeChecked();
@@ -1589,12 +1623,12 @@ describe("HostsPage", () => {
     // ── Notes section ─────────────────────────────────────────────
 
     it("shows the Notes section in the detail panel", async () => {
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       expect(within(panel).getByTestId("notes-section")).toBeInTheDocument();
     });
 
     it("shows 'No notes.' placeholder when notes are absent", async () => {
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       expect(within(panel).getByText("No notes.")).toBeInTheDocument();
     });
 
@@ -1604,7 +1638,7 @@ describe("HostsPage", () => {
           data: { ...mockFullHost, notes: "This is a test server." },
         }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       expect(within(panel).getByText("This is a test server.")).toBeInTheDocument();
     });
 
@@ -1614,7 +1648,7 @@ describe("HostsPage", () => {
           data: { ...mockFullHost, description: "Legacy description." },
         }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       const notesSection = within(panel).getByTestId("notes-section");
       expect(within(notesSection).getByText("No notes.")).toBeInTheDocument();
       expect(within(notesSection).queryByText("Legacy description.")).not.toBeInTheDocument();
@@ -1626,7 +1660,7 @@ describe("HostsPage", () => {
           data: { ...mockFullHost, notes: "Initial notes." },
         }),
       );
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       const notesSection = within(panel).getByTestId("notes-section");
       const editBtns = within(notesSection).getAllByRole("button", { name: /edit/i });
       await userEvent.click(editBtns[0]);
@@ -1642,7 +1676,7 @@ describe("HostsPage", () => {
         }),
       );
 
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       const notesSection = within(panel).getByTestId("notes-section");
       const editBtns = within(notesSection).getAllByRole("button", { name: /edit/i });
       await userEvent.click(editBtns[0]);
@@ -1667,7 +1701,7 @@ describe("HostsPage", () => {
         }),
       );
 
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       const notesSection = within(panel).getByTestId("notes-section");
       const editBtns = within(notesSection).getAllByRole("button", { name: /edit/i });
       await userEvent.click(editBtns[0]);
@@ -1684,7 +1718,7 @@ describe("HostsPage", () => {
       const mutateAsync = vi.fn().mockRejectedValue(new Error("notes too long (max 10000 characters)"));
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
 
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       const notesSection = within(panel).getByTestId("notes-section");
       const editBtns = within(notesSection).getAllByRole("button", { name: /edit/i });
       await userEvent.click(editBtns[0]);
@@ -1712,7 +1746,7 @@ describe("HostsPage", () => {
         });
       });
 
-      const panel = await openPanel();
+      const panel = await openPanel(notes, settings);
       const notesSection = within(panel).getByTestId("notes-section");
       await userEvent.click(within(notesSection).getAllByRole("button", { name: /edit/i })[0]);
       await userEvent.type(within(notesSection).getByRole("textbox"), "rack 4");
@@ -1728,7 +1762,7 @@ describe("HostsPage", () => {
       const mutateAsync = vi.fn().mockRejectedValue(new Error("Network error"));
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
 
-      const panel = await openPanel();
+      const panel = await openPanel(notes);
       const notesSection = within(panel).getByTestId("notes-section");
       await userEvent.click(within(notesSection).getAllByRole("button", { name: /edit/i })[0]);
       await userEvent.type(within(notesSection).getByRole("textbox"), "rack 4");

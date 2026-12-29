@@ -154,7 +154,7 @@ export function AlertsSection({ hostID }: { hostID: string }) {
               >
                 {rule.trigger ? TRIGGER_LABELS[rule.trigger] ?? rule.trigger : "—"}
               </span>
-              <span className="flex-1 text-xs font-mono text-text-muted truncate">
+              <span title={rule.channel_url} className="flex-1 text-xs font-mono text-text-muted truncate">
                 {rule.channel_url}
               </span>
               {!rule.enabled && (
