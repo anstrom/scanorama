@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -49,28 +48,6 @@ func (r *DeviceRecognition) addChoice(device string, p *productcatalog.Product) 
 	r.targets[m] = p.ID
 	r.choices[device] = append(r.choices[device], p.Model)
 	return nil
-}
-
-// Selection resolves an operator's exact choice in this catalog only. An
-// unlisted model keeps its label and never borrows the family ID. A brand
-// without a catalog entry (such as Devialet) retains just its vendor label.
-// Unknown, non-hardware and out-of-catalog keys return false.
-func (r *DeviceRecognition) Selection(m ModelMatch) (Hardware, bool) {
-	m.Model = strings.TrimSpace(m.Model)
-	// A bare picker key like "lg" does not carry the webOS TV evidence
-	// required by the name rule. Only an explicit family ID selects it.
-	if m.Model == "" && r.byID[m.DeviceID] == nil {
-		vendor := r.Vendor(m.DeviceID)
-		return Hardware{Vendor: vendor}, vendor != ""
-	}
-	if h, err := r.Resolve(m); err == nil {
-		return h, true
-	}
-	vendor := r.Vendor(m.DeviceID)
-	if vendor == "" {
-		return Hardware{}, false
-	}
-	return Hardware{Vendor: vendor, Model: m.Model}, true
 }
 
 // A matching vendor is necessary but cannot authorize a join across families.

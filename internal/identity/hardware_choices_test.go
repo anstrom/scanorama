@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -14,6 +15,8 @@ import (
 
 func TestHardwareChoices(t *testing.T) {
 	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	c, err := DefaultCatalog()
 	require.NoError(t, err)
 	for _, tc := range []struct{ device, model, id string }{
 		{"devialet", "Dione", "devialet-dione"},
@@ -32,30 +35,54 @@ func TestHardwareChoices(t *testing.T) {
 		{"plejd-gateway", "GWY-01", "plejd-gateway"},
 	} {
 		match := ModelMatch{DeviceID: tc.device, Model: tc.model}
-		choice, ok := r.Selection(match)
-		require.True(t, ok, tc)
-		require.Equal(t, tc.id, choice.ID, tc)
-		require.Equal(t, choice.ID, r.HardwareID(match), tc)
+		require.Equal(t, tc.id, r.HardwareID(match), tc)
+		choice, err := CheckDecision(OperatorDecision{
+			Action: ActionSelect, Kind: productcatalog.Hardware, Scope: HostScope(), Target: Target{ProductID: tc.id},
+		}, c.ProductInfo)
+		require.NoError(t, err)
+		require.Equal(t, tc.id, choice.Decision().Target.ProductID)
 		if tc.model != "" {
 			require.Contains(t, r.Models(tc.device), tc.model)
 		}
 	}
 	for _, device := range []string{"plex", "synology-dsm", "linkplay", "private"} {
-		_, ok := r.Selection(ModelMatch{DeviceID: device})
-		require.False(t, ok, device)
+		_, err := CheckDecision(OperatorDecision{
+			Action: ActionSelect, Kind: productcatalog.Hardware, Scope: HostScope(), Target: Target{ProductID: device},
+		}, c.ProductInfo)
+		require.Error(t, err, device)
 	}
 	for _, m := range []ModelMatch{
 		{DeviceID: "devialet"}, {DeviceID: "devialet", Model: "Phantxm 108 dB"},
 		{DeviceID: "lg", Model: "Unlisted"}, {DeviceID: "apple-tv", Model: "15"},
 		{DeviceID: "apple-iphone", Model: "4K (3rd generation)"}, {DeviceID: "wiim", Model: "Custom"},
 	} {
-		got, ok := r.Selection(m)
-		require.True(t, ok)
-		require.Equal(t, Hardware{Vendor: r.Vendor(m.DeviceID), Model: m.Model}, got)
+		label := strings.TrimSpace(r.Vendor(m.DeviceID) + " " + m.Model)
+		choice, err := CheckDecision(OperatorDecision{
+			Action: ActionSelect, Kind: productcatalog.Hardware, Scope: HostScope(), Target: Target{Label: label},
+		}, c.ProductInfo)
+		require.NoError(t, err)
+		require.Equal(t, Target{Label: label}, choice.Decision().Target)
 		require.Empty(t, r.HardwareID(m))
 	}
 	for _, name := range []string{"DS923+", "GWY-01", "iPhone 15", "U6-LR"} {
 		require.Empty(t, r.ModelCandidates(name), name)
+	}
+}
+
+// Preserve the reviewed labels in the hardware picker even when more
+// models or manual choices are added.
+func TestBundledProductModelLabels(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	data, err := os.ReadFile("testdata/hardware-models.json")
+	require.NoError(t, err)
+	var expected map[string][]string
+	require.NoError(t, json.Unmarshal(data, &expected))
+	for family, labels := range expected {
+		require.Subset(t, r.Models(family), labels, family)
+		for _, model := range labels {
+			require.NotEmpty(t, r.HardwareID(ModelMatch{DeviceID: family, Model: model}), model)
+		}
 	}
 }
 
@@ -66,8 +93,8 @@ func TestEveryPickerTarget(t *testing.T) {
 	require.NoError(t, err)
 	for id, models := range r.choices {
 		for _, label := range models {
-			h, ok := r.Selection(ModelMatch{DeviceID: id, Model: label})
-			require.True(t, ok)
+			h, err := r.Resolve(ModelMatch{DeviceID: id, Model: label})
+			require.NoError(t, err)
 			p, ok := c.Product(h.ID)
 			require.True(t, ok)
 			require.Equal(t, productcatalog.Hardware, p.Kind)
@@ -160,9 +187,7 @@ func TestBrandNeedsFamilyEvidence(t *testing.T) {
 		h, err := r.Resolve(match)
 		require.NoError(t, err)
 		require.Equal(t, tc.id, h.ID)
-		bare, ok := r.Selection(match)
-		require.True(t, ok)
-		require.Equal(t, Hardware{Vendor: h.Vendor}, bare)
+		require.Nil(t, r.byID[device], "a brand hint is not a selectable family ID")
 	}
 }
 

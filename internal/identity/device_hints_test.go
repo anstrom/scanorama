@@ -33,11 +33,6 @@ func TestBundledHintTargets(t *testing.T) {
 		if match.Model != "" {
 			assert.Equal(t, match.Model, hardware.Model)
 		}
-		if match.Model != "" || match.DeviceID == id {
-			choice, ok := r.Selection(match)
-			require.True(t, ok)
-			require.Equal(t, hardware, choice)
-		}
 	}
 	models := r.Models("devialet")
 	require.Contains(t, models, "Phantom 108 dB")

@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,31 @@ func TestReplyTarget(t *testing.T) {
 	}
 }
 
+func TestNameProducts(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for _, name := range []string{"Phantom108dB-ABC123.local", "Phantom-108-dB.lan.", "  phantom 108 dB.local. "} {
+		assert.Equal(t, []string{"devialet-phantom-108-db"}, r.NameProducts("", name, ""), name)
+	}
+	for _, name := range []string{
+		"phantom", "Phantom108db-proxy", "printer.Phantom108dB-ABC123.local", "Phantom98dB", "Phantom1080dB",
+	} {
+		assert.Empty(t, r.NameProducts("", name, ""), name)
+	}
+	const dir = "../productcatalog/testdata/synthetic"
+	hints, err := os.ReadFile(dir + "/device_hints.yaml")
+	require.NoError(t, err)
+	lab, err := LoadDeviceRecognitionFS(hints, os.DirFS(dir+"/catalog"))
+	require.NoError(t, err)
+	assert.Empty(t, lab.NameProducts("", "ReaderPlus", ""))
+	assert.Empty(t, lab.NameProducts("", "ReaderPlus", "Chipmaker"))
+	assert.Empty(t, lab.NameProducts("", "", "Acme"))
+	assert.Equal(t, []string{"acme-reader"}, lab.NameProducts("", "ReaderPlus", " ACME "))
+	assert.Empty(t, lab.NameProducts("", "SmartSpeoker", ""))
+	assert.Equal(t, []string{"beta-speaker"}, lab.NameProducts("", "SmartSpeoker", "Beta"))
+	assert.Equal(t, []string{"beta-reader"}, lab.NameProducts("", "Beta-ReaderPlus", ""))
+}
+
 func TestCertificateProducts(t *testing.T) {
 	r, err := DefaultDeviceRecognition()
 	require.NoError(t, err)
@@ -50,6 +76,10 @@ func TestCertificateProducts(t *testing.T) {
 		names        []string
 		want         []string
 	}{
+		"printer issuer code":    {"printer", "hpiABC123", nil, []string{"hp-printers"}},
+		"issuer is no hostname":  {"printer", "HPIABC123.example", nil, nil},
+		"router issuer":          {"router", "UniFi.local", nil, []string{"ubiquiti"}},
+		"wrong role":             {"server", "UniFi.local", nil, nil},
 		"issuer":                 {"printer", "HP Inc.", nil, []string{"hp-printers"}},
 		"issuer of another role": {"server", "HP Inc.", nil, nil},
 		"brand name":             {"printer", "", []string{"HPI0123ab.example"}, []string{"hp-printers"}},
