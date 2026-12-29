@@ -1,0 +1,99 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/identity"
+	identityfixture "github.com/anstrom/scanorama/test/fixtures/identity"
+)
+
+func TestIdentityScopeIsSafeForTerminal(t *testing.T) {
+	answer := identity.Answer{
+		State: identity.AnswerAccepted,
+		Scope: identity.Scope{Type: identity.ScopeEndpoint, Endpoint: identity.Endpoint{
+			Address: "192.0.2.1", Port: 443, Transport: "tcp", VirtualHost: "app\nfoo\x1b[2J\u202e.test",
+		}},
+	}
+	var out bytes.Buffer
+	displayAnswer(&out, "Software", &answer, "")
+	require.Contains(t, out.String(), "[endpoint 192.0.2.1 443/tcp app foo [2J .test]")
+}
+
+func TestHostIdentityViews(t *testing.T) {
+	set, err := identityfixture.Load()
+	require.NoError(t, err)
+	cases := map[string][]string{
+		"saved-product-is-no-role-evidence": {
+			"unknown", "Hardware [host] accepted", "iPhone 15", "source=operator",
+		},
+		"operator-choice-over-fresh-hint": {
+			"iPhone 6", "support=ended", "Suggestion \"iPhone 15\"", "source=hint",
+		},
+		"rejection-hides-one-target": {
+			"unidentified", "Rejected \"iPhone 15\"", "decision=d1",
+		},
+		"rejection-keeps-to-its-endpoint": {
+			"32400/tcp] unidentified", "32401/tcp] accepted", "Plex Media Server",
+		},
+		"one-entry-per-kind-and-subject": {
+			"DiskStation", "OS [host] accepted", "synology-dsm", "plex", "source=observed",
+		},
+		"pinned-os-over-later-detection": {
+			`OS [host] accepted label="Ubuntu"`, `family="Linux" version="22.04" source=operator`,
+			`Suggestion "Debian"`,
+		},
+		"os-family-without-a-name": {
+			`OS [host] accepted family="Linux" source=observed`,
+		},
+		"merge-disputes-os-pins-forward": {
+			"OS [host] disputed", `Choice accepted label="Ubuntu"`, `Choice accepted label="Debian"`,
+		},
+		"different-virtual-hosts-are-independent": {
+			"app.example.test", "www.example.test",
+		},
+		"merge-disputes-choices-forward": {
+			"disputed", "Choice accepted", "apple-iphone-13", "apple-iphone-6",
+		},
+		"undo-rejection-after-expiry": {
+			"Hardware [host] unidentified", "OS [host] unidentified", "support=not-assessed",
+		},
+		"hint-only": {
+			"suggested", "support=not-assessed",
+		},
+	}
+	for _, c := range set.Cases {
+		want, ok := cases[c.Name]
+		if !ok {
+			continue
+		}
+		delete(cases, c.Name)
+		t.Run(c.Name, func(t *testing.T) {
+			check := c.Checks[0]
+			if c.Name == "saved-product-is-no-role-evidence" {
+				check = c.Checks[len(c.Checks)-1]
+			}
+			host := hostSeen("192.0.2.10", "up", 0)
+			if check.Role != nil {
+				host.DeviceType = check.Role.Type
+			}
+			data, err := json.Marshal(check.Identity)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(data, &host.Identity))
+			_, client := newFakeHostsAPI(t, host)
+			var out bytes.Buffer
+			require.NoError(t, hostsList(client, &out, HostFilters{}, hostsNow))
+			for _, part := range want {
+				require.Contains(t, out.String(), part)
+			}
+			if c.Name == "hint-only" || c.Name == "undo-rejection-after-expiry" {
+				require.NotContains(t, out.String(), "support=ended")
+				require.NotContains(t, out.String(), "accepted")
+			}
+		})
+	}
+	require.Empty(t, cases)
+}

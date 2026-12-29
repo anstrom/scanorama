@@ -30,7 +30,7 @@ var mcpCmd = &cobra.Command{
 	Short: "Serve the inventory to an MCP client (Claude Desktop, Claude Code) over stdio",
 	Long: `Serve scanorama's host inventory as Model Context Protocol tools on stdin and
 stdout, for an MCP client such as Claude Desktop or Claude Code to start. The
-assistant reads the evidence (names, ports, banners, OS guesses) and helps
+assistant reads the evidence (names, ports, banners, resolved identity) and helps
 identify hosts; scanorama calls no model itself.
 
 It talks to a scanorama server through the REST API like the other CLI
@@ -40,9 +40,9 @@ SCANORAMA_API_KEY_FILE. SCANORAMA_CA_FILE names a PEM file of CA certificates
 to trust for an https server, in addition to the system's.
 
 Only read tools are offered by default. --allow-writes adds tools that set a
-host's device type, OS, custom name, tags and notes and that reclassify hosts;
-they refuse to run against a server with authentication disabled.
-Private catalog tools require api.auth_enabled: true. To save a preview, set
+host's identity, role, OS, custom name, tags and notes and that reclassify hosts.
+They refuse to run against a server with authentication disabled.
+Local rule tools require api.auth_enabled: true. To save a preview, set
 api.allow_catalog_writes: true on the server and pass --allow-catalog-writes here.
 --allow-scans adds start_host_scan, which sends traffic on the network.`,
 	Example: `  SCANORAMA_API_KEY_FILE=/path/to/api-key scanorama mcp --server https://scanorama.lan
@@ -59,7 +59,7 @@ func init() {
 		"scanorama server URL, e.g. http://localhost:8080 "+
 			"(default: SCANORAMA_SERVER_URL, or the API address in the config file)")
 	mcpCmd.Flags().BoolVar(&mcpAllowWrites, "allow-writes", false,
-		"offer tools that change hosts (device type, OS, name, tags, notes, reclassify)")
+		"offer tools that change hosts (identity, role, OS, name, tags, notes, reclassify)")
 	mcpCmd.Flags().BoolVar(&mcpAllowCatalogWrites, "allow-catalog-writes", false,
 		"offer confirmation of private product rule changes after preview")
 	mcpCmd.Flags().BoolVar(&mcpAllowScans, "allow-scans", false,
