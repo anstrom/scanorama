@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,13 +32,23 @@ const (
 // Besides the OS, it has what the device type classifier needs of the same detection.
 // One without a name, or with nothing certain at all, counts too: it replaces what
 // the scan before it found.
-const insertOSDetectionSQL = withEvidence + `
+// Store an accompanying SMB report under its own source. Replacement of
+// the fingerprint on a later run must not also retire that report.
+const insertOSDetectionSQL = withEvidence + `, smb AS (
 	INSERT INTO identity_observations (host_id, observed_at, address, observed_mac, period, source, evidence)
-	SELECT id, LEAST($10::timestamptz, clock_timestamp()), $2::inet, (origin).mac, (origin).period, 'host-os',
+	SELECT id, LEAST($10::timestamptz, clock_timestamp()), $2::inet, (origin).mac, (origin).period, 'smb',
+		jsonb_build_array(jsonb_build_object('signal', 'os', 'family', $11::jsonb->>'smb_family',
+			'name', $11::jsonb->>'smb_os', 'method', 'smb'))
+	FROM held WHERE COALESCE($11::jsonb->>'smb_os','') <> '' AND COALESCE($11::jsonb->>'smb_family','') <> ''
+	)
+	INSERT INTO identity_observations (host_id, observed_at, address, observed_mac, period, source, evidence)
+	SELECT id, LEAST($10::timestamptz, clock_timestamp()), $2::inet, (origin).mac, (origin).period,
+		CASE WHEN COALESCE($12::text, $11::jsonb->>'method') = 'smb' THEN 'smb' ELSE 'host-os' END,
 		jsonb_build_array(jsonb_build_object('signal', 'os', 'family', COALESCE(btrim($6::text), ''),
 			'name', COALESCE(btrim($7::text), ''), 'version', COALESCE(btrim($8::text), ''))
 			|| jsonb_strip_nulls(jsonb_build_object('accuracy', $9::int, 'device_class', $11::jsonb->'device_class',
 				'method', COALESCE($12::text, $11::jsonb->>'method'), 'vendor', $11::jsonb->'vendor',
+				'ambiguous_classes', $11::jsonb->'ambiguous_classes', 'match_names', $11::jsonb->'match_names',
 				'open_and_closed_tcp', $11::jsonb->'open_and_closed_tcp')))
 	FROM held RETURNING id, observed_at`
 
@@ -53,24 +64,27 @@ func insertOSDetection(ctx context.Context, tx *sqlx.Tx, ip string, read Evidenc
 	return id, at, err
 }
 
-// currentOS is a lateral join for a query of hosts with the arguments of
-// evidenceAt.eligible. os has the latest detection at the address of the host, and
-// nothing if it is not eligible. The OS columns are only for display, unless
-// osPinnedSQL holds: then they have the operator's answer.
+// Return the direct reply first, along with the eligible fingerprint if both
+// exist. Rules and the resolver use ObservedItem.ReplacesSMB to choose between them.
+// Renewal uses the most recent check of either kind, even a failed fingerprint.
+// The resolver separately decides which OS the inventory can show.
 var currentOS = currentOSWithin("$2", "$3")
 
 func currentOSWithin(since, until string) string {
 	return `LEFT JOIN LATERAL (
-		SELECT latest.observed_at, latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
+		SELECT latest.observed_at, max(latest.observed_at) OVER () AS checked_at,
+		       latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
 		       (latest.evidence->0->>'accuracy')::int AS accuracy, latest.evidence->0->>'device_class' AS device_class,
-		       latest.evidence->0->>'open_and_closed_tcp' AS open_and_closed_tcp
+		       latest.evidence->0->>'open_and_closed_tcp' AS open_and_closed_tcp,
+		       lead(latest.evidence->0) OVER (ORDER BY (latest.source = 'smb') DESC) AS fingerprint
 		FROM (
-			SELECT o.* FROM identity_observations o
+			SELECT DISTINCT ON (o.source) o.* FROM identity_observations o
 			WHERE o.host_id = hosts.id AND o.address = hosts.ip_address AND o.state = ''
-			  AND o.source = 'host-os' AND o.observed_at <= ` + until + `
-			ORDER BY o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC LIMIT 1
+			  AND o.source IN ('host-os', 'smb') AND o.observed_at <= ` + until + `
+			ORDER BY o.source, o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
 		) latest
 		WHERE ` + latestObservation("''", "0").eligibleWithin(since, until) + `
+		ORDER BY (latest.source = 'smb') DESC, latest.observed_at DESC LIMIT 1
 	) os ON true`
 }
 
@@ -100,11 +114,11 @@ type detectedSystem struct {
 func (r *HostRepository) detectedSystems(ctx context.Context, tx *sqlx.Tx, catalog *identity.Catalog,
 	ids []uuid.UUID,
 ) (map[uuid.UUID]detectedSystem, error) {
-	return resolveDetections(ctx, tx, catalog, ids, r.db.evidenceWindow(time.Now()))
+	return r.db.resolveDetections(ctx, tx, catalog, ids, r.db.evidenceWindow(time.Now()), nil)
 }
 
-func resolveDetections(ctx context.Context, tx rowsQueryer, catalog *identity.Catalog,
-	ids []uuid.UUID, window evidenceWindow,
+func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *identity.Catalog,
+	ids []uuid.UUID, window evidenceWindow, evidence map[uuid.UUID]*HostEvidence,
 ) (map[uuid.UUID]detectedSystem, error) {
 	devices, err := identity.DefaultDeviceRecognition()
 	if err != nil {
@@ -118,26 +132,49 @@ func resolveDetections(ctx context.Context, tx rowsQueryer, catalog *identity.Ca
 	if err != nil {
 		return nil, err
 	}
-	if err := hosts.readReports(ctx, tx, ids, window, ResolverRules{Catalog: catalog, Devices: devices}); err != nil {
+	active := SupportCatalog{Rules: ResolverRules{Catalog: catalog, Devices: devices}, Products: catalog.ProductInfo}
+	if db.identityCatalog != nil {
+		active, err = db.identityCatalog(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if evidence == nil {
+		err = hosts.readReports(ctx, tx, ids, window, active.Rules)
+	} else if err = hosts.readObserved(ctx, tx, ids, window, active.Rules.Catalog); err == nil {
+		err = hosts.addEvidence(evidence, active.Rules)
+	}
+	if err != nil {
 		return nil, err
 	}
 	out := make(map[uuid.UUID]detectedSystem, len(ids))
 	for id, h := range hosts {
 		h.Decisions = live[id]
-		answer := catalog.DetectedOS(&h.ResolverInput, window.until, window.until.Sub(window.since))
-		var scan string
-		if e := answer.Evidence; e != nil && e.Source == identity.NmapSource && answer.Label != nil {
-			// Of scans at the same time the one with the highest ID counts.
-			for i := range h.Reports {
-				report := &h.Reports[i]
-				if report.Source == e.Source && report.ObservedAt.Equal(e.ObservedAt) {
-					scan = max(scan, report.ID)
-				}
-			}
+		if active.Hidden != nil {
+			h.Decisions = slices.DeleteFunc(h.Decisions, active.Hidden)
 		}
-		out[id] = detectedSystem{answer, scan}
+		device := active.Products.DetectedDevice(&h.ResolverInput, window.until, window.until.Sub(window.since))
+		if export, ok := ctx.Value(exportOSKey{}).(*exportOS); ok {
+			export.devices.Store(id, device)
+		}
+		answer := device.OS
+		out[id] = detectedSystem{answer, acceptedScan(&answer, h.Reports)}
 	}
 	return out, nil
+}
+
+func acceptedScan(answer *identity.OSAnswer, reports []identity.Report) string {
+	var scan string
+	if e := answer.Evidence; e != nil && e.Source == identity.NmapSource && answer.Label != nil {
+		// Of scans at the same time the one with the highest ID counts.
+		for i := range reports {
+			report := &reports[i]
+			if report.Source == e.Source && report.ObservedAt.Equal(e.ObservedAt) {
+				scan = max(scan, report.ID)
+			}
+		}
+	}
+	return scan
 }
 
 // showDetectedOS restores the same eligible OS that confirmation sees. It runs
@@ -177,7 +214,7 @@ func (r *HostRepository) showDetectedOS(ctx context.Context, tx *sqlx.Tx, ids []
 	}
 	_, err = tx.ExecContext(ctx, `
 		UPDATE hosts h SET os_source = NULL, os_details = h.os_details - 'manual_reason',
-			os_family = d.family, os_name = NULLIF(COALESCE(o.evidence->0->>'name', d.name), ''),
+			os_family = d.family, os_name = NULLIF(left(COALESCE(o.evidence->0->>'name', d.name), 255), ''),
 			os_version = d.version, os_confidence = (o.evidence->0->>'accuracy')::int,
 			os_detected_at = d.observed_at
 		FROM jsonb_to_recordset($1::jsonb) d(id uuid, scan uuid, family text, name text,

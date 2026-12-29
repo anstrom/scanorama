@@ -13,6 +13,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -65,7 +66,10 @@ var deviceTypeHostQuery = `
 		COALESCE(held.period, 0), host(hosts.ip_address),
 		mdns.observed_at, (sd.origin).observed_at, os.observed_at,
 		COALESCE(os.name, ''), COALESCE(os.family, ''), adapter.observed_at,
-		COALESCE(adapter.mac::text, ''), COALESCE(adapter.vendor, '')
+		COALESCE(adapter.mac::text, ''), COALESCE(adapter.vendor, ''),
+		os.observed_at IS NOT NULL OR ` + hasOSObservation + `,
+		CASE WHEN os.fingerprint IS NOT NULL THEN
+			jsonb_build_object('at', os.checked_at, 'guess', os.fingerprint) END
 	FROM hosts
 	LEFT JOIN host_snmp_data sd ON sd.host_id = hosts.id
 		AND ` + originAt("sd.origin", "'udp'", "161").eligible() + `
@@ -92,9 +96,9 @@ var deviceTypeHostQuery = `
 // "afs3-fileserver"), and port_scans does not keep nmap's method that would
 // tell the two apart (#1435).
 //
-// current_ports here is the view of that name for just these hosts. Without statistics
-// PostgreSQL expects one row of the view, and compares each port with the whole list
-// of hosts.
+// OFFSET 0 keeps the port lookup correlated with each selected address.
+// Before ANALYZE, PostgreSQL can otherwise expect one matching port and
+// compare every port with the entire host list.
 var deviceTypePortsQuery = `
 	WITH selected AS MATERIALIZED (
 		SELECT id, ip_address FROM hosts
@@ -102,7 +106,13 @@ var deviceTypePortsQuery = `
 	), current_ports AS (
 		SELECT h.id AS host_id, p.port, p.transport, p.state, p.service, p.observed_at FROM selected h
 		JOIN address_periods held ON held.ip_address = h.ip_address
-		JOIN address_ports p ON p.ip_address = h.ip_address AND p.period = held.period
+		JOIN LATERAL (
+			SELECT port, transport, state, service, observed_at
+			FROM address_ports
+			WHERE ip_address = h.ip_address AND period = held.period
+			  AND state IN ('open', 'closed') AND observed_at > $2 AND observed_at <= $3
+			OFFSET 0
+		) p ON true
 	)
 	SELECT cp.host_id, cp.port, cp.transport, cp.state, COALESCE(pd.category, ''),
 	       COALESCE(
@@ -117,8 +127,6 @@ var deviceTypePortsQuery = `
 	LEFT JOIN port_banners pb
 		ON pb.host_id = cp.host_id AND pb.port = cp.port AND pb.protocol = cp.transport
 		AND ` + originAt("pb.origin", "pb.protocol", "pb.port").eligible() + `
-	WHERE cp.host_id = ANY($1::uuid[]) AND cp.state IN ('open', 'closed')
-	  AND cp.observed_at > $2 AND cp.observed_at <= $3
 	ORDER BY cp.host_id, cp.port, cp.transport`
 
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and
@@ -137,8 +145,8 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	return host.Signals, host.Source, nil
 }
 
-// DeviceTypeSignals gathers the classifier inputs of any number of hosts in six
-// queries. What was read from a host counts only when it is
+// DeviceTypeSignals gathers the classifier inputs of any number of hosts in
+// batches. What was read from a host counts only when it is
 // eligible at the given time (see evidenceAt.eligible). A host that does not
 // exist is left out.
 func (r *HostRepository) DeviceTypeSignals(
@@ -153,7 +161,65 @@ func (r *HostRepository) DeviceTypeSignals(
 		return nil, sanitizeDBError("begin device type signals read", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	return readDeviceTypeSignals(ctx, tx, ids, window, nil)
+	return r.db.classifierSignals(ctx, tx, ids, window)
+}
+
+// Only the classifier consumes this projection. The resolver reads evidence
+// directly and checks guesses against independent evidence first.
+// A rejected guess supplies no class or name to the next classification.
+func (db *DB) classifierSignals(ctx context.Context, tx rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+) (map[uuid.UUID]*HostSignals, error) {
+	evidence, err := readHostEvidence(ctx, tx, ids, window)
+	if err != nil {
+		return nil, err
+	}
+	signals := make(map[uuid.UUID]*HostSignals, len(evidence))
+	var detected []uuid.UUID
+	for id, s := range evidence {
+		signals[id] = &s.HostSignals
+		if !s.OSManual && s.hasOSReport {
+			detected = append(detected, id)
+		}
+	}
+	if len(detected) == 0 {
+		return signals, nil
+	}
+	catalog, err := identity.DefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	systems, err := db.resolveDetections(ctx, tx, catalog, detected, window, evidence)
+	if err != nil {
+		return nil, err
+	}
+	for id := range systems {
+		a := systems[id].answer
+		signals[id].applyOSAnswer(&a)
+	}
+	return signals, nil
+}
+
+func (s *HostSignals) applyOSAnswer(a *identity.OSAnswer) {
+	s.OSFamily, s.OSName = "", ""
+	if a.Family != nil {
+		s.OSFamily = *a.Family
+	}
+	if a.Label != nil {
+		s.OSName = *a.Label
+	}
+	// The raw report used for rules can be a rejected SMB reply.
+	// Weight the fingerprint only by its own class and port evidence.
+	s.OSDeviceClass, s.OSAccuracy = "", 0
+	if a.NmapGuess != nil {
+		s.OSPortEvidence = a.NmapGuess.PortEvidence()
+		if a.FingerprintAccepted {
+			s.OSName, s.OSDeviceClass, s.OSAccuracy = a.NmapGuess.Name, a.NmapGuess.DeviceClass, a.NmapGuess.Accuracy
+		}
+	}
+	if a.State == identity.AnswerAccepted && a.Evidence != nil && a.Evidence.Source != identity.NmapSource {
+		s.OSReported = true
+		s.OSPortEvidence = devicetype.OSPortsNotRecorded
+	}
 }
 
 // Keep the full certificates only for callers that need the underlying evidence.
@@ -220,6 +286,7 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 	for rows.Next() {
 		var id uuid.UUID
 		var hostname, customName, sysName, portEvidence, osSource string
+		var newer []byte
 		var mdnsAt, snmpAt, detectedAt, adapterSeen sql.NullTime
 		sig := &HostSignals{}
 		if err := rows.Scan(
@@ -227,7 +294,7 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 			&osSource, &sig.Type, &sig.Source, &sig.confidence, &sig.evidence,
 			&hostname, &sig.MDNS.Name, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
 			&sig.Period, &sig.Address, &mdnsAt, &snmpAt, &detectedAt, &sig.Detection.Name, &sig.Detection.Family,
-			&adapterSeen, &sig.Adapter.MAC, &sig.Adapter.Vendor,
+			&adapterSeen, &sig.Adapter.MAC, &sig.Adapter.Vendor, &sig.hasOSReport, &newer,
 		); err != nil {
 			return nil, fmt.Errorf("scan device type signals: %w", err)
 		}
@@ -239,10 +306,15 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 		sig.MDNS.ObservedAt, sig.SNMPObservedAt = mdnsAt.Time, snmpAt.Time
 		sig.Detection.ObservedAt, sig.Detection.Class = detectedAt.Time, sig.OSDeviceClass
 		sig.OSPortEvidence = osPortEvidenceFromDetails(portEvidence)
-		if osSource == osSourceManual || osSource == osSourceConfirmed {
+		sig.OSManual = osSource == osSourceManual || osSource == osSourceConfirmed
+		if len(newer) > 0 {
+			if err := sig.checkNewerFingerprint(newer); err != nil {
+				return nil, err
+			}
+		}
+		if sig.OSManual {
 			// A user set or confirmed the OS: it is reliable, and nmap's accuracy
 			// and device class may describe a different, later guess.
-			sig.OSManual = true
 			sig.OSAccuracy = 0
 			sig.OSDeviceClass = ""
 		}
@@ -257,6 +329,27 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 		return nil, fmt.Errorf("iterate device type signals: %w", err)
 	}
 	return out, nil
+}
+
+// When both sources reported, rules and the resolver must agree on whether
+// the newer fingerprint supersedes the SMB reply.
+func (s *HostSignals) checkNewerFingerprint(data []byte) error {
+	var next struct {
+		At    time.Time
+		Guess identity.ObservedItem
+	}
+	if err := json.Unmarshal(data, &next); err != nil {
+		return fmt.Errorf("read newer fingerprint: %w", err)
+	}
+	g := &next.Guess
+	if g.ReplacesSMB(next.At, s.Detection.ObservedAt, s.Detection.Family) {
+		s.Detection = OSDetection{Name: g.Name, Family: g.Family, Class: g.DeviceClass, ObservedAt: next.At}
+		if !s.OSManual {
+			s.OSName, s.OSFamily, s.OSDeviceClass = g.Name, g.Family, g.DeviceClass
+			s.OSAccuracy, s.OSPortEvidence = g.Accuracy, g.PortEvidence()
+		}
+	}
+	return nil
 }
 
 // osPortEvidenceFromDetails reads the open_and_closed_tcp of a detection. A scanner

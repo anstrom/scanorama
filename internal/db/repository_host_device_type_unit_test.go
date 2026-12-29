@@ -24,7 +24,7 @@ var deviceTypeHostCols = []string{
 	"os_source", "device_type", "device_type_source", "device_type_confidence", "device_type_evidence",
 	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name", "period",
 	"address", "mdns_at", "snmp_at", "os_at", "detected_name", "detected_family",
-	"adapter_seen", "adapter_mac", "adapter_vendor",
+	"adapter_seen", "adapter_mac", "adapter_vendor", "has_os_report", "newer_fingerprint",
 }
 
 var (
@@ -77,7 +77,7 @@ func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 			id, "HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", "", source, nil, nil,
 			"npi1a2b3c", "", "Office printer",
 			"HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "", 3,
-			"192.0.2.1", nil, portsFoundAt, portsFoundAt, "HP LaserJet", "Embedded", nil, "", "",
+			"192.0.2.1", nil, portsFoundAt, portsFoundAt, "HP LaserJet", "Embedded", nil, "", "", true, nil,
 		))
 	mock.ExpectQuery(`FROM current_ports`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -98,6 +98,7 @@ func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	expectOSInputs(mock)
 }
 
 func TestLoadDeviceTypeSignals_Success(t *testing.T) {
@@ -160,7 +161,7 @@ func TestLoadDeviceTypeSignals_BannerQueryError(t *testing.T) {
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
 			AddRow(id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
-				"192.0.2.1", nil, nil, nil, "", "", nil, "", ""))
+				"192.0.2.1", nil, nil, nil, "", "", nil, "", "", false, nil))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
@@ -196,7 +197,7 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
 			AddRow(id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
-				"192.0.2.1", nil, nil, nil, "", "", nil, "", ""))
+				"192.0.2.1", nil, nil, nil, "", "", nil, "", "", false, nil))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
 
@@ -437,6 +438,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "service_name", "scanned_at"}))
 	mock.ExpectQuery(`SELECT COUNT`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(`SELECT hg.id`).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
+	expectNoOSObservations(mock)
 }
 
 func TestSetManualDeviceType_SetsManual(t *testing.T) {
@@ -594,7 +596,8 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			id, "Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "", "inferred", nil, nil,
-			"lounge", "", "", "", "", "", 0, "192.0.2.1", nil, nil, portsFoundAt, "Detected", "Other", nil, "", "",
+			"lounge", "", "", "", "", "", 0, "192.0.2.1", nil, nil, portsFoundAt, "Detected", "Other",
+			nil, "", "", true, nil,
 		))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))

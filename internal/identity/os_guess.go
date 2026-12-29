@@ -332,3 +332,13 @@ func incompatibleMobileType(kind devicetype.Type) bool {
 	}
 	return true
 }
+
+// ScanAccuracy describes an accepted fingerprint, never another source
+// or a kernel family extracted from a device name.
+func (a *OSAnswer) ScanAccuracy() *int {
+	if a.NmapGuess == nil || a.Label == nil || a.Evidence == nil || a.Evidence.Source != NmapSource ||
+		a.Source == nil || *a.Source != SourceObserved || a.NmapGuess.Accuracy == 0 {
+		return nil
+	}
+	return &a.NmapGuess.Accuracy
+}

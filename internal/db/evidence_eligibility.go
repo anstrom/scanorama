@@ -240,6 +240,7 @@ type HostSignals struct {
 	MDNS           ObservedName
 	ReverseNames   []ObservedName
 	Detection      OSDetection
+	hasOSReport    bool // includes direct reports without a fingerprint
 	SNMPObservedAt time.Time
 	Adapter        AdapterSighting
 	Listeners      []Listener

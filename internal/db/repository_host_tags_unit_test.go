@@ -471,6 +471,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 	mock.ExpectQuery("SELECT hg.id").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
 
+	expectNoOSObservations(mock)
 	host, err := NewHostRepository(db).GetHost(context.Background(), id)
 
 	require.NoError(t, err)
@@ -518,6 +519,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 	mock.ExpectQuery("SELECT hg.id").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
 
+	expectNoOSObservations(mock)
 	host, err := NewHostRepository(db).GetHost(context.Background(), id)
 
 	require.NoError(t, err)
@@ -577,6 +579,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				pq.StringArray{"22/tcp", "53/udp"}, "manual", 41000, 100, true, 0, // os_source, scan_duration_ms
 			))
+	expectNoOSObservations(mock)
 	// The page's DNS zone names load in one query after the rows.
 	mock.ExpectQuery("FROM dns_zone_records").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "fqdn", "record_type", "zone_name", "last_seen"}))

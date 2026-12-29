@@ -83,11 +83,15 @@ func (r *StatsRepository) HostsByOSFamily(ctx context.Context) ([]OSFamilyCount,
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 
-	// filterColOSFamilyOrUnknown is a compile-time constant; the query takes no input.
+	params := &sqlArgs{}
+	column, err := r.db.bindOSFamily(ctx, filterColOSFamilyOrUnknown, params)
+	if err != nil {
+		return nil, err
+	}
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+filterColOSFamilyOrUnknown+` AS family, COUNT(*) AS cnt FROM hosts h
-		GROUP BY 1 ORDER BY cnt DESC, family`)
+		`SELECT `+column+` AS family, COUNT(*) AS cnt FROM hosts h
+		GROUP BY 1 ORDER BY cnt DESC, family`, params.values...)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by OS family: %w", err)
 	}

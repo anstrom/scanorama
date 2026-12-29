@@ -76,6 +76,10 @@ func expectOSEvidence(mock sqlmock.Sqlmock) {
 
 func expectOSReports(mock sqlmock.Sqlmock) {
 	defer expectOSEvidence(mock)
+	expectOSInputs(mock)
+}
+
+func expectOSInputs(mock sqlmock.Sqlmock) {
 	queries := []string{`LEFT JOIN address_periods`, `FROM identity_decisions`, `FROM identity_observations`}
 	for _, query := range queries {
 		mock.ExpectQuery(query).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))

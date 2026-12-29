@@ -25,7 +25,7 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 		for i := range ids {
 			ids[i] = uuid.New()
 			hosts.AddRow(ids[i], "", "", "", 0, "", "", "", "printer", "manual", nil, nil, "", "", "", "", "", "", 7,
-				"192.0.2.1", nil, nil, nil, "", "", nil, "", "")
+				"192.0.2.1", nil, nil, nil, "", "", nil, "", "", false, nil)
 			banners.AddRow(ids[i], SourceBannerGrab, "192.0.2.1", "tcp", 80, time.Now(), "http", false, "", "",
 				ids[i].String(), nil, "", "")
 		}
@@ -67,7 +67,7 @@ func expectSignalsOf(mock sqlmock.Sqlmock, ids []uuid.UUID) {
 	hosts := sqlmock.NewRows(deviceTypeHostCols)
 	for _, id := range ids {
 		hosts.AddRow(id, "", "", "", 0, "", "", "", "printer", "manual", nil, nil, "", "", "", "", "", "", 7,
-			"192.0.2.1", nil, nil, nil, "", "", nil, "", "")
+			"192.0.2.1", nil, nil, nil, "", "", nil, "", "", false, nil)
 	}
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnRows(hosts)
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))

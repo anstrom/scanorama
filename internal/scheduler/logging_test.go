@@ -175,6 +175,7 @@ func TestSchedulerLogs_FailedRunReportedOnce(t *testing.T) {
 		"first_seen", "last_seen", "status",
 	}).AddRow(host.ID, "192.0.2.5", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 1, false,
 		now, now, db.HostStatusUp))
+	expectOSProjection(mock)
 	mock.ExpectQuery(applicableExclusionsQuery).WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}))
 	expectHoldsAddress(mock, host, true)
 	expectScanProfile(profileMock, "web")

@@ -1303,9 +1303,9 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 			"os_source", "device_type", "device_type_source", "device_type_confidence", "device_type_evidence",
 			"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name", "period",
 			"address", "mdns_at", "snmp_at", "os_at", "detected_name", "detected_family",
-			"adapter_seen", "adapter_mac", "adapter_vendor",
+			"adapter_seen", "adapter_mac", "adapter_vendor", "has_os_report", "newer_fingerprint",
 		}).AddRow(id, "Synology Incorporated", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
-			"192.168.1.50", nil, nil, nil, "", "", nil, "", ""))
+			"192.0.2.50", nil, nil, nil, "", "", nil, "", "", false, nil))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`SELECT host_id,host`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
@@ -1317,7 +1317,7 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 	mock.ExpectCommit()
 
 	engine.classifyDiscoveredHosts(context.Background(), []Result{
-		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},
+		{IPAddress: net.ParseIP("192.0.2.50"), Vendor: "Synology Incorporated"},
 	})
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

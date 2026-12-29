@@ -884,3 +884,103 @@ func TestPairedNameNeedsCurrentAdapter(t *testing.T) {
 	f.exec("UPDATE hosts SET is_vip=true WHERE id=$1", id)
 	require.Empty(t, answer().Suggestions)
 }
+
+func TestResolverRejectedLinuxDoesNotEstablishVirtualHost(t *testing.T) {
+	f := newRefreshFixture(t)
+	f.exec(`UPDATE hosts SET mac_address='52:54:00:00:00:01' WHERE id=$1`, f.id)
+	requireHeld(t)(f.hosts.UpdateDetectedOS(f.ctx, f.ip, f.retentionFixture.read(f.read), &Host{
+		ID: f.id, OSName: new("Linux 6.1"), OSFamily: new("Linux"), OSMethod: new("nmap"),
+		OSConfidence: new(100), OSDetectedAt: &f.read, OSDetails: JSONB(`{"open_and_closed_tcp":false}`),
+	}))
+	rules := defaultRules(t)
+	in := f.input(f.id, rules)
+	os := rules.Catalog.DetectedOS(in, time.Now(), 0)
+	require.NotNil(t, os.NmapGuess)
+	assert.Equal(t, identity.AnswerUnidentified, os.State)
+	assert.False(t, in.Host.Virtual)
+	f.exec(`UPDATE hosts SET os_source='manual', os_family='Linux' WHERE id=$1`, f.id)
+	assert.True(t, f.input(f.id, rules).Host.Virtual)
+}
+
+func TestDeviceEvidenceAgainstOSGuess(t *testing.T) {
+	for _, tc := range []struct {
+		model, family, name string
+	}{
+		{"MacBookPro18,3", "iOS", "Apple iOS 13.7 (Darwin 19.6.0)"},
+		{"Example printer", "Linux", "Android 11 (Linux 4.19)"},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			f := newRefreshFixture(t)
+			f.model(tc.model, f.read)
+			requireHeld(t)(f.hosts.UpdateDetectedOS(f.ctx, f.ip, f.retentionFixture.read(f.read), &Host{
+				ID: f.id, OSName: &tc.name, OSFamily: &tc.family, OSMethod: new("nmap"),
+				OSConfidence: new(100), OSDetectedAt: &f.read, OSDetails: JSONB(`{"open_and_closed_tcp":true}`),
+			}))
+			got := f.resolve(f.id).Identity
+			assert.Equal(t, identity.AnswerReported, got.Hardware.State)
+			assert.Equal(t, &tc.model, got.Hardware.Label)
+			assert.Equal(t, identity.AnswerUnidentified, got.OS.State)
+			require.NotNil(t, got.OS.NmapGuess)
+			assert.Equal(t, tc.name, got.OS.NmapGuess.Name)
+			row, err := f.hosts.GetHost(f.ctx, f.id)
+			require.NoError(t, err)
+			assert.Nil(t, row.OSFamily)
+		})
+	}
+}
+
+func TestSharedAdapterAndConflictingModelsWithRejectedOS(t *testing.T) {
+	f := newRefreshFixture(t)
+	peer := f.host("192.0.2.81")
+	f.exec(`UPDATE hosts SET mac_address='02:00:5e:00:53:81',status='up' WHERE id IN ($1,$2)`, f.id, peer)
+	f.model("iPhone15,4", f.read)
+	f.advertise(f.ip, f.read, MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV3,1"})
+	requireHeld(t)(f.hosts.UpdateDetectedOS(f.ctx, f.ip, f.retentionFixture.read(f.read), &Host{
+		ID: f.id, OSName: new("Linux 6.1"), OSFamily: new("Linux"), OSMethod: new("nmap"),
+		OSConfidence: new(100), OSDetectedAt: &f.read, OSDetails: JSONB(`{"open_and_closed_tcp":false}`),
+	}))
+	in := f.input(f.id, defaultRules(t))
+	assert.True(t, in.Host.SharedMAC)
+	assert.False(t, in.Host.PhysicalCandidate())
+	got := f.resolve(f.id).Identity
+	assert.Equal(t, identity.SuggestionsConflicting, got.Hardware.SuggestionState)
+	assert.Nil(t, got.Hardware.ProductID)
+	assert.Equal(t, identity.AnswerUnidentified, got.OS.State)
+	require.NotNil(t, got.OS.NmapGuess)
+	assert.Equal(t, "Linux 6.1", got.OS.NmapGuess.Name)
+}
+
+func TestGuestOSAndRelayedDevice(t *testing.T) {
+	f := newRefreshFixture(t)
+	f.exec(`UPDATE hosts SET mac_address='52:54:00:00:00:01' WHERE id=$1`, f.id)
+	f.advertise(f.ip, f.read, MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "WiiM Pro"})
+	requireHeld(t)(f.hosts.UpdateDetectedOS(f.ctx, f.ip, f.retentionFixture.read(f.read), &Host{
+		ID: f.id, OSName: new("Ubuntu"), OSFamily: new("Linux"), OSMethod: new("nmap"),
+		OSConfidence: new(100), OSDetectedAt: &f.read, OSDetails: JSONB(`{"open_and_closed_tcp":true}`),
+	}))
+	got := f.resolve(f.id).Identity
+	require.Equal(t, new("Linux"), got.OS.Family)
+	assert.Equal(t, identity.AnswerSuggested, got.Hardware.State)
+	assert.Equal(t, []string{"wiim-pro"}, suggested(&got.Hardware))
+	f.exec(`UPDATE hosts SET hardware_override='physical' WHERE id=$1`, f.id)
+	assert.Equal(t, identity.AnswerAccepted, f.resolve(f.id).Identity.Hardware.State)
+
+	f.exec(`UPDATE hosts SET hardware_override=NULL WHERE id=$1`, f.id)
+	f.exec(`UPDATE identity_observations SET evidence=jsonb_set(evidence,'{0,open_and_closed_tcp}','false')
+		WHERE host_id=$1 AND source='host-os'`, f.id)
+	got = f.resolve(f.id).Identity
+	assert.Equal(t, identity.AnswerUnidentified, got.OS.State)
+	assert.Equal(t, identity.AnswerAccepted, got.Hardware.State)
+}
+
+func TestGuestDescriptionOmitsAdapterVendor(t *testing.T) {
+	f := newRefreshFixture(t)
+	f.exec(`UPDATE hosts SET mac_address='52:54:00:00:00:01', vendor='Example Adapter', device_type='server'
+		WHERE id=$1`, f.id)
+	requireHeld(t)(f.hosts.UpdateDetectedOS(f.ctx, f.ip, f.retentionFixture.read(f.read), &Host{
+		ID: f.id, OSName: new("Ubuntu"), OSFamily: new("Linux"), OSMethod: new("nmap"),
+		OSConfidence: new(100), OSDetectedAt: &f.read, OSDetails: JSONB(`{"open_and_closed_tcp":true}`),
+	}))
+	got := f.resolve(f.id).Identity
+	assert.Equal(t, new("Server"), got.Hardware.Label)
+}

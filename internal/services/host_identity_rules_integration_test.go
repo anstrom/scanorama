@@ -204,3 +204,56 @@ rules: [{signal: http_title, operator: exact, pattern: Lab player}]`})
 	assert.Equal(t, identity.SupportNeedsReview, got.Support)
 	assert.Empty(t, got.Suggestions)
 }
+
+func TestPublicOSIgnoresPrivateHardwareChoice(t *testing.T) {
+	s := newStoredInventory(t).withRules(storedRules[0])
+	ctx := t.Context()
+	const ip = "192.0.2.73"
+	id := s.host(ip)
+	at := time.Now().Add(-time.Minute)
+	s.saved(s.hosts.UpdateDetectedOS(ctx, ip, s.began(at), &db.Host{
+		ID: id, OSName: new("Android"), OSFamily: new("Android"), OSConfidence: new(100),
+		OSDetectedAt: &at, OSDetails: db.JSONB(`{"open_and_closed_tcp":true}`),
+	}))
+	snapshot, err := s.hosts.MDNSSnapshot(ctx)
+	require.NoError(t, err)
+	s.saved(s.hosts.UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(ip)}, db.MDNSInfo{
+		Model: "iPhone15,4", Snapshot: snapshot, ObservedAt: time.Now(),
+	}))
+	inputs, decisions := db.NewIdentityRepository(s.db), db.NewDecisionRepository(s.db)
+	private := NewHostIdentityService(inputs, decisions, s.IdentityCatalog)
+	_, err = private.Decide(ctx, id, hardwareChoice("local-player"))
+	require.NoError(t, err)
+	public := NewHostIdentityService(inputs, decisions, PublicIdentityCatalog)
+	for _, service := range []*HostIdentityService{private, public} {
+		page, err := service.Identities(ctx, []uuid.UUID{id}, time.Now())
+		require.NoError(t, err)
+		want := page[id].OS.Family
+		if service == public {
+			assert.Nil(t, want)
+		} else {
+			assert.Equal(t, new("Android"), want)
+		}
+		ctx := db.WithExportOS(ctx)
+		reader := s.db.WithIdentityCatalog(service.SupportCatalog)
+		rows, _, err := db.NewHostRepository(reader).ListHosts(ctx, &db.HostFilters{}, 0, 1)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, want, rows[0].OSFamily)
+		exported, ok := db.TakeExportDevice(ctx, id)
+		require.True(t, ok)
+		assert.Equal(t, want, exported.OS.Family)
+		assert.Equal(t, page[id].Hardware.Label, exported.Hardware.Label)
+		assert.Equal(t, page[id].Hardware.State, exported.Hardware.State)
+		family := db.OSFamilyUnknown
+		if want != nil {
+			family = *want
+		}
+		counts, err := db.NewStatsRepository(reader).HostsByOSFamily(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, []db.OSFamilyCount{{Family: family, Count: 1}}, counts)
+		matched, err := db.NewHostRepository(reader).ListHostIDs(ctx, &db.HostFilters{OSFamily: family}, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []uuid.UUID{id}, matched)
+	}
+}

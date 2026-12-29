@@ -132,6 +132,7 @@ var coverageColumns = []string{
 
 func TestHostCoverage(t *testing.T) {
 	database, mock := newMockDB(t)
+	expectNoOSObservations(mock)
 	mock.ExpectQuery(`WITH h AS .+FROM hosts h WHERE h.status = \$1 AND \(h.mac_address IS NULL\)\s+\)\s+`+
 		`SELECT COUNT\(\*\).+FROM h LEFT JOIN`).
 		WithArgs("up", sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -151,6 +152,7 @@ func TestHostCoverage(t *testing.T) {
 
 func TestHostCoverage_NilFiltersAndDBError(t *testing.T) {
 	database, mock := newMockDB(t)
+	expectNoOSObservations(mock)
 	mock.ExpectQuery(`FROM h LEFT JOIN`).WillReturnError(errors.New("boom"))
 	_, err := NewHostRepository(database).HostCoverage(context.Background(), nil)
 	require.Error(t, err)

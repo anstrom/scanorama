@@ -34,7 +34,7 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 	if filters == nil {
 		filters = &HostFilters{}
 	}
-	where, args, none, err := r.hostListWhere(ctx, filters)
+	where, args, none, err := r.hostConditions(ctx, filters)
 	if err != nil {
 		return nil, err
 	}
@@ -44,13 +44,16 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 	}
 	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
 	ports := portCoverageSQL("SELECT id FROM h", params.add(window.since), params.add(window.until))
+	selection, err := r.db.bindOSFamily(ctx, `
+		SELECT h.id, h.os_family AS os_family, h.device_type, h.mac_address, h.last_port_scan_at, h.knowledge_score
+		FROM hosts h `+where, params)
+	if err != nil {
+		return nil, err
+	}
 	// The conditions are fixed and the filter values are bound.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	row := r.db.QueryRowContext(ctx, `
-		WITH h AS MATERIALIZED (
-			SELECT h.id, h.os_family, h.device_type, h.mac_address, h.last_port_scan_at, h.knowledge_score
-			FROM hosts h `+where+`
-		)
+		WITH h AS MATERIALIZED ( `+selection+` )
 		SELECT COUNT(*),
 			COUNT(*) FILTER (WHERE `+missingOSSQL+`),
 			COUNT(*) FILTER (WHERE `+missingDeviceTypeSQL+`),

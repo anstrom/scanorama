@@ -93,6 +93,11 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 		var typeSource, confidence, detected, scanned, hostname, hostnameSource any
 		if h.DeviceType != "" {
 			typeSource, confidence = "inferred", 70
+			// Certificate hints in the logical inventory depend on this
+			// role. An inferred role could come from the OS under review.
+			if len(h.Certs) != 0 && h.OSName != "" {
+				typeSource, confidence = "manual", nil
+			}
 		}
 		if h.OSName != "" {
 			detected = now.Add(-time.Hour)
@@ -128,8 +133,9 @@ func storeDetectedOS(t *testing.T, ctx context.Context, database *db.DB, hosts [
 		if h.OSName == "" {
 			continue
 		}
-		evidence, err := json.Marshal([]map[string]string{{
+		evidence, err := json.Marshal([]map[string]any{{
 			"signal": "os", "family": h.OSFamily, "name": h.OSName, "version": "",
+			"method": "nmap", "accuracy": 100, "open_and_closed_tcp": true,
 		}})
 		require.NoError(t, err)
 		c.add(h.ID, h.IP, now.Add(-time.Hour), "host-os", string(evidence), optional(h.MAC), 0)

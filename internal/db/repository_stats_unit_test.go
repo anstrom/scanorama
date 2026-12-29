@@ -36,9 +36,17 @@ func TestStatsRepository_HostsByStatus_Empty(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func expectNoOSObservations(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT hosts.id FROM hosts WHERE NOT COALESCE").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectRollback()
+}
+
 func TestStatsRepository_HostsByOSFamily(t *testing.T) {
 	database, mock := newMockDB(t)
 	// Every host is counted: no WHERE and no LIMIT.
+	expectNoOSObservations(mock)
 	mock.ExpectQuery(exactSQL(`SELECT COALESCE(NULLIF(h.os_family, ''), 'Unknown') AS family, COUNT(*) AS cnt
 		FROM hosts h GROUP BY 1 ORDER BY cnt DESC, family`)).
 		WillReturnRows(sqlmock.NewRows([]string{"family", "cnt"}).AddRow("Linux", 8).AddRow("Unknown", 5))
@@ -82,6 +90,7 @@ func TestStatsRepository_EmptyListsAreNotNil(t *testing.T) {
 	repo := NewStatsRepository(database)
 	ctx := context.Background()
 
+	expectNoOSObservations(mock)
 	mock.ExpectQuery("SELECT COALESCE.*os_family").WillReturnRows(sqlmock.NewRows([]string{"family", "cnt"}))
 	families, err := repo.HostsByOSFamily(ctx)
 	require.NoError(t, err)
@@ -173,6 +182,9 @@ func TestStatsRepository_QueryErrorsAreWrapped(t *testing.T) {
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
 			database, mock := newMockDB(t)
+			if name == "HostsByOSFamily" {
+				expectNoOSObservations(mock)
+			}
 			mock.ExpectQuery("SELECT").WillReturnError(errStatsQuery)
 
 			err := call(NewStatsRepository(database))

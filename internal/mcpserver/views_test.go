@@ -70,6 +70,7 @@ func TestEvidenceView_EverySource(t *testing.T) {
 		devicetype.EvidenceCertIssuer:   true, // catalog name only
 
 		devicetype.EvidenceOSGuess:      false,
+		devicetype.EvidenceOSReport:     false,
 		devicetype.EvidenceOSManual:     false,
 		devicetype.EvidenceHostname:     false,
 		devicetype.EvidenceMDNS:         false,

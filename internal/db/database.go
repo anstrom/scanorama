@@ -135,6 +135,17 @@ const (
 type DB struct {
 	*sqlx.DB
 	observationMaxAge time.Duration
+	identityCatalog   func(context.Context) (SupportCatalog, error)
+}
+
+// WithIdentityCatalog binds inventory readers to the same active rules as host details.
+func (db *DB) WithIdentityCatalog(load func(context.Context) (SupportCatalog, error)) *DB {
+	if db == nil {
+		return nil
+	}
+	view := *db
+	view.identityCatalog = load
+	return &view
 }
 
 // WithObservationMaxAge shares the connection pool while binding repositories

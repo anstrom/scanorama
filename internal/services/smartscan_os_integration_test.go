@@ -20,7 +20,10 @@ import (
 type recordFamily struct{ family string }
 
 func (r *recordFamily) Resolve(_ context.Context, _ string, host *db.Host) string {
-	r.family = *host.OSFamily
+	r.family = ""
+	if host.OSFamily != nil {
+		r.family = *host.OSFamily
+	}
 	return ""
 }
 
@@ -38,7 +41,7 @@ func TestSmartScanOSPlanning(t *testing.T) {
 			device_type='server', device_type_source='manual' WHERE id=$1`, id)
 		s.exec(`INSERT INTO identity_observations(host_id,address,observed_mac,period,source,state,evidence,observed_at)
 			SELECT id,ip_address,mac_address,address_period(ip_address),'host-os','',
-				'[{"signal":"os","family":"Linux","name":"Test OS","accuracy":93}]',
+				'[{"signal":"os","family":"Linux","name":"Test OS","accuracy":93,"open_and_closed_tcp":true}]',
 				now() - make_interval(days => $2) FROM hosts WHERE id=$1`, id, days)
 		return id
 	}
@@ -71,7 +74,7 @@ func TestSmartScanOSPlanning(t *testing.T) {
 
 	hint := &recordFamily{}
 	svc.portListResolver = hint
-	for id, family := range map[uuid.UUID]string{due: "Linux", expired: "Windows"} {
+	for id, family := range map[uuid.UUID]string{due: "Linux", expired: ""} {
 		_, err := svc.EvaluateHostByID(ctx, id)
 		require.NoError(t, err)
 		assert.Equal(t, family, hint.family)
@@ -115,17 +118,19 @@ func TestSmartScanOSPlanning(t *testing.T) {
 	s.exec(`UPDATE hosts SET exclude_scheduled_scans=true WHERE id=$1`, expired)
 	assert.ElementsMatch(t, []uuid.UUID{due, unknown, conflict}, queue(schedule))
 
-	// Profile selection may still use the displayed family as a hint.
+	// An expired detection or unknown period supplies no profile hint.
 	repo := db.NewSchedulerRepository(s.db)
 	scheduled, err := repo.HostsForScheduledScan(ctx, db.ScheduledScanFilter{Networks: []string{network}})
 	require.NoError(t, err)
 	hints := map[uuid.UUID]string{}
 	for _, h := range scheduled {
-		hints[h.ID] = *h.OSFamily
+		if h.OSFamily != nil {
+			hints[h.ID] = *h.OSFamily
+		}
 	}
 	assert.Equal(t, "Windows", hints[manual])
 	assert.Equal(t, "Linux", hints[current])
-	assert.Equal(t, "Windows", hints[unknown])
+	assert.Empty(t, hints[unknown])
 	selected, err := repo.HostsForScheduledScan(ctx, db.ScheduledScanFilter{OSFamily: []string{"windows"}})
 	require.NoError(t, err)
 	assert.Len(t, selected, 2, "only operator answers qualify for Windows")

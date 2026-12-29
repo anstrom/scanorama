@@ -94,7 +94,7 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 			query(`DISTINCT ON`, rows(10, nil)),
 			query(`host_snmp_data`, rows(len(deviceTypeHostCols), func(id uuid.UUID) []driver.Value {
 				return []driver.Value{id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
-					"192.0.2.1", nil, nil, nil, "", "", nil, "", ""}
+					"192.0.2.1", nil, nil, nil, "", "", nil, "", "", false, nil}
 			})),
 			query(`FROM current_ports`, rows(1, nil)),
 			query(`FROM port_banners`, rows(1, nil)),

@@ -561,3 +561,70 @@ func TestPreviewOfStoredHosts(t *testing.T) {
 	assert.Equal(t, hosts/ruleEvidenceBatch+1, inventory.lists)
 	assert.Len(t, slices.Compact(inventory.times), 1, "one cutoff")
 }
+
+func TestOSProjectionScale(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	service := NewHostIdentityService(db.NewIdentityRepository(s.db), db.NewDecisionRepository(s.db), s.IdentityCatalog)
+	reader := s.db.WithIdentityCatalog(service.SupportCatalog)
+	stats := db.NewStatsRepository(reader)
+	hosts := db.NewHostRepository(reader)
+	for _, n := range []int{1000, 10000} {
+		s.seedOSInventory(n)
+		start := time.Now()
+		got, err := stats.HostsByOSFamily(ctx)
+		t.Log("family counts", n, time.Since(start))
+		require.NoError(t, err)
+		require.Len(t, got, 4)
+		filters := &db.HostFilters{OSFamily: "Linux", SortBy: "os_family", SortOrder: "asc"}
+		start = time.Now()
+		page, total, err := hosts.ListHosts(ctx, filters, 50, 50)
+		t.Log("filtered second page", n, time.Since(start))
+		require.NoError(t, err)
+		require.Len(t, page, 50)
+		assert.EqualValues(t, n/4, total)
+		for _, host := range page {
+			assert.Equal(t, new("Linux"), host.OSFamily)
+		}
+	}
+}
+
+// Each named host has port history, a hardware report and two OS observations.
+// The last group has a good match name but insufficient port evidence.
+func (s *storedInventory) seedOSInventory(n int) {
+	s.exec(`INSERT INTO hosts(ip_address,hostname,hostname_source,status,os_method,os_family,os_name)
+		SELECT '2001:db8::'::inet+i, 'node-'||i||'.example.test','manual','up','nmap',
+			(ARRAY['Linux','Windows','BSD','Android'])[1+i%4],
+			(ARRAY['Ubuntu','Windows 10','FreeBSD 14','Android 12'])[1+i%4]
+		FROM generate_series(1,$1::int) i ON CONFLICT DO NOTHING`, n)
+	s.exec(`INSERT INTO identity_observations(host_id,observed_at,address,source,period,evidence)
+		SELECT id,now()-age,ip_address,source,address_period(ip_address),evidence
+		FROM hosts CROSS JOIN LATERAL (VALUES
+			(interval '1 day','host-os',jsonb_build_array(jsonb_build_object('signal','os','name',os_name,
+				'family',os_family,'open_and_closed_tcp',os_family<>'Android','accuracy',100))),
+			(interval '3 days','host-os','[{"signal":"os","name":"Debian","family":"Linux"}]'::jsonb),
+			(interval '2 days','inventory-import','[{"signal":"hardware","name":"Example model"}]'::jsonb)
+		) o(age,source,evidence)
+		WHERE NOT EXISTS (SELECT 1 FROM identity_observations WHERE host_id=hosts.id)`)
+	s.exec(`INSERT INTO address_ports(ip_address,port,transport,period,state,service,observed_at,report_id)
+		SELECT ip_address,p,'tcp',address_period(ip_address),state,service,now(),gen_random_uuid()
+		FROM hosts CROSS JOIN (VALUES(443,'open','https'),(80,'closed','')) ports(p,state,service)
+		ON CONFLICT DO NOTHING`)
+}
+
+func TestVersionEditRequiresAcceptedFamily(t *testing.T) {
+	s := newStoredInventory(t)
+	const ip = "192.0.2.94"
+	id := s.host(ip)
+	at := time.Now().Add(-time.Hour)
+	s.saved(s.hosts.UpdateDetectedOS(t.Context(), ip, s.began(at), &db.Host{
+		ID: id, OSName: new("Ubuntu"), OSFamily: new("Linux"), OSDetectedAt: &at,
+		OSConfidence: new(100), OSDetails: db.JSONB(`{"open_and_closed_tcp":false}`),
+	}))
+	service := NewHostService(s.hosts, nil)
+	_, err := service.UpdateHost(t.Context(), id, db.UpdateHostInput{OSVersion: new("24")})
+	require.ErrorContains(t, err, "no OS family")
+	host, err := s.hosts.GetHost(t.Context(), id)
+	require.NoError(t, err)
+	assert.Nil(t, host.OSSource)
+}

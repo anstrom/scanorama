@@ -877,7 +877,7 @@ func (r *ScanRepository) GetScanResults(ctx context.Context, scanID uuid.UUID, o
 		return nil, 0, fmt.Errorf("failed to iterate scan result rows: %w", err)
 	}
 
-	return results, total, nil
+	return results, total, r.projectResults(ctx, results)
 }
 
 // GetAllScanResults returns all port scan results for a scan without pagination.
@@ -950,7 +950,39 @@ func (r *ScanRepository) GetAllScanResults(ctx context.Context, scanID uuid.UUID
 		return nil, fmt.Errorf("failed to iterate scan result rows: %w", err)
 	}
 
-	return results, nil
+	return results, r.projectResults(ctx, results)
+}
+
+// A result and its diff use the host's current inventory answer.
+func (r *ScanRepository) projectResults(ctx context.Context, results []*ScanResult) error {
+	seen := make(map[uuid.UUID]bool)
+	var ids []uuid.UUID
+	for _, row := range results {
+		if !seen[row.HostID] {
+			seen[row.HostID] = true
+			ids = append(ids, row.HostID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	systems, err := r.db.operatingSystems(ctx, r.db.evidenceWindow(time.Now()), ids)
+	if err != nil {
+		return err
+	}
+	text := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	for _, row := range results {
+		if a, ok := systems[row.HostID]; ok {
+			row.OSName, row.OSFamily, row.OSVersion = text(a.Label), text(a.Family), text(a.Version)
+			row.OSConfidence = a.ScanAccuracy()
+		}
+	}
+	return nil
 }
 
 // GetScanSummary retrieves aggregated scan statistics. Duration is the scan's

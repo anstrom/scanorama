@@ -373,7 +373,7 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 		},
 		NoPorts: SuggestionGroup{
 			Count:       noPorts,
-			Description: "Hosts with OS known but no open ports found",
+			Description: "Hosts with no open ports where OS detection is not due",
 			Action:      stagePortExpansion,
 		},
 		NoServices: SuggestionGroup{
@@ -549,7 +549,7 @@ func (s *scanPlan) nextGapStage(ctx context.Context, host *db.Host, identify boo
 	if k.OSDue && host.Status == "up" && (!k.OSTaken || k.OSInFlight) {
 		return stageOSDetection
 	}
-	for _, gap := range gapStages(host, k.HasOS(), k.HasOpenPorts, k.HasServices) {
+	for _, gap := range gapStages(host, !k.OSDue || k.HasOS(), k.HasOpenPorts, k.HasServices) {
 		if !identify || !s.stageCompletedRecently(ctx, host, gap) {
 			return gap
 		}
@@ -580,12 +580,12 @@ func (s *scanPlan) needsDeviceIdentification(host *db.Host) bool {
 // gapStages returns the knowledge-gap stages that apply to the host, in the
 // order smart scan runs them: identity enrichment, port expansion, service
 // scan.
-func gapStages(host *db.Host, hasOS, hasOpenPorts, hasServices bool) []string {
+func gapStages(host *db.Host, readyForPorts, hasOpenPorts, hasServices bool) []string {
 	gaps := make([]string, 0, 3) //nolint:mnd // one per gap stage
 	if host.Status == "up" && !hasUsableHostName(host) {
 		gaps = append(gaps, stageIdentityEnrichment)
 	}
-	if hasOS && !hasOpenPorts {
+	if readyForPorts && !hasOpenPorts {
 		gaps = append(gaps, stagePortExpansion)
 	}
 	if hasOpenPorts && !hasServices {
@@ -822,11 +822,11 @@ func portListStr(ctx context.Context, r portListResolverIface, stage string, hos
 // falling back to a generic 1-1024 connect scan if none is found.
 func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, stage string) *ScanStage {
 	fallbackReason := map[string]string{
-		stagePortExpansion: "OS known but no ports found — generic port scan",
+		stagePortExpansion: "no open ports found — generic port scan",
 		stageServiceScan:   "open ports found but no service banners — generic service scan",
 	}
 	profileReason := map[string]string{
-		stagePortExpansion: fmt.Sprintf("OS known (%s) but no ports found — using profile", osFingerprintLabel(host)),
+		stagePortExpansion: "no open ports found — using profile",
 		stageServiceScan:   "open ports found but no service banners — service scan",
 	}
 
@@ -866,18 +866,6 @@ func detectServices(stage string, opts *db.ScanRunOptions) *db.ScanRunOptions {
 	}
 	opts.ServiceDetection = true
 	return opts
-}
-
-// osFingerprintLabel falls back to the match name when nmap found a
-// fingerprint but its classes disagree on the OS family.
-func osFingerprintLabel(host *db.Host) string {
-	if host.OSFamily != nil && *host.OSFamily != "" {
-		return *host.OSFamily
-	}
-	if host.OSName != nil {
-		return *host.OSName
-	}
-	return ""
 }
 
 // QueueSmartScan evaluates a single host and queues the recommended scan.
@@ -1393,7 +1381,7 @@ func (s *SmartScanService) plan(ctx context.Context, hosts []*db.Host) (*scanPla
 // may fall back to what the host page still shows.
 func (s *scanPlan) profileHint(host *db.Host) *db.Host {
 	k := s.knowledge[host.ID]
-	if !k.HasOS() {
+	if !k.HasOS() && k.OSDue && (host.OSMethod == nil || *host.OSMethod != "nmap") {
 		return host
 	}
 	hint := *host

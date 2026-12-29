@@ -1,0 +1,317 @@
+//go:build integration
+
+package db
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/identity"
+)
+
+func TestStoredOSGuesses(t *testing.T) {
+	p := newPrecedence(t)
+	ap := p.host("192.0.2.21")
+	printer := p.host("192.0.2.22")
+	unreliable := p.host("192.0.2.23")
+	empty := p.host("192.0.2.24")
+	ids := []uuid.UUID{ap, printer, unreliable, empty}
+	// Seed the old schema directly. No new scan or repair of hosts is needed.
+	for _, tc := range []struct {
+		id                  uuid.UUID
+		family, name, class string
+		ports               bool
+	}{
+		{ap, "Embedded", "Example file server (Linux 4.14)", "storage misc", true},
+		{printer, "Android", "Android 4.1.1", "phone", true},
+		{unreliable, "Windows", "Windows", "general purpose", false},
+		{empty, "", "", "", false},
+	} {
+		p.exec(`UPDATE hosts SET os_family = $2, os_name = $3, os_detected_at = now(), os_method = 'nmap'
+			WHERE id = $1`, tc.id, tc.family, tc.name)
+		p.exec(`INSERT INTO identity_observations(host_id, observed_at, address, source, period, evidence)
+			SELECT id, os_detected_at, ip_address, 'host-os', address_period(ip_address),
+				jsonb_build_array(jsonb_build_object('signal', 'os', 'family', os_family, 'name', os_name,
+					'device_class', $2::text, 'open_and_closed_tcp', $3::boolean, 'accuracy', 100))
+			FROM hosts WHERE id = $1`, tc.id, tc.class, tc.ports)
+	}
+	p.exec(`UPDATE hosts SET device_type = 'printer', device_type_source = 'manual' WHERE id = $1`, printer)
+	assert.Equal(t, new("Linux"), p.resolve(ap).Identity.OS.Family)
+	for _, id := range ids[1:] {
+		assert.Equal(t, identity.AnswerUnidentified, p.resolve(id).Identity.OS.State)
+	}
+	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 3, coverage.MissingOS)
+	families, err := NewStatsRepository(p.db).HostsByOSFamily(p.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []OSFamilyCount{{Family: OSFamilyUnknown, Count: 3}, {Family: "Linux", Count: 1}}, families)
+	got, err := p.hosts.ListHostIDs(p.ctx, &HostFilters{OSFamily: OSFamilyUnknown}, 0)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, ids[1:], got)
+	page, total, err := p.hosts.ListHosts(p.ctx, &HostFilters{SortBy: "os_family", SortOrder: "asc"}, 0, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, ap, page[0].ID)
+	assert.Equal(t, new("Linux"), page[0].OSFamily)
+	assert.Nil(t, page[0].OSName)
+	smart := NewSmartScanRepository(p.db)
+	up, err := smart.UpHostsByOSFamily(p.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []OSFamilyCount{{Family: "Linux", Count: 1}}, up)
+	knowledge, err := smart.Knowledge(p.ctx, ids)
+	require.NoError(t, err)
+	require.Len(t, knowledge, 4)
+	for id, k := range knowledge {
+		assert.False(t, k.OSDue)
+		assert.Equal(t, id == ap, k.HasOS())
+		assert.Nil(t, k.Name)
+		assert.Nil(t, k.Accuracy)
+	}
+	scheduled, err := NewSchedulerRepository(p.db).HostsForScheduledScan(p.ctx,
+		ScheduledScanFilter{OSFamily: []string{"linux"}})
+	require.NoError(t, err)
+	require.Len(t, scheduled, 1)
+	assert.Equal(t, ap, scheduled[0].ID)
+	assert.Nil(t, scheduled[0].OSName)
+	_, err = p.hosts.ConfirmOS(p.ctx, printer, SeenOS{Family: "Android", Name: "Android 4.1.1"})
+	require.ErrorContains(t, err, "no detected OS")
+	p.pin(ap, &ManualOS{Family: "BSD"})
+	p.pin(ap, nil)
+	assert.Equal(t, [3]string{"Linux", "", ""}, p.os(ap))
+}
+
+func TestRejectedOSReaders(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.12")
+	p.exec(`UPDATE hosts SET vendor='Apple',exclude_scheduled_scans=true, last_seen=now() WHERE id=$1`, id)
+	p.detect(id, detection{"Android", "Android", "", hoursAgo(1)})
+	require.Equal(t, identity.AnswerAccepted, p.resolve(id).Identity.OS.State, "a display vendor cannot veto a match")
+	p.exec(`UPDATE hosts SET mac_address='02:00:5e:00:53:12' WHERE id=$1`, id)
+	p.exec(`SELECT record_adapter_sighting(ip_address,mac_address,vendor,now(),NULL) FROM hosts WHERE id=$1`, id)
+	require.Equal(t, identity.AnswerUnidentified, p.resolve(id).Identity.OS.State)
+	host, err := p.hosts.GetHost(p.ctx, id)
+	require.NoError(t, err)
+	assert.Nil(t, host.OSFamily)
+	require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
+	assert.Equal(t, 20, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id))
+	skips, err := p.hosts.BatchSkips(p.ctx, HostFilters{ScheduledScan: true, OSFamily: "Android"}, 0, nil)
+	require.NoError(t, err)
+	assert.Empty(t, skips)
+	signals, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
+	require.NoError(t, err)
+	assert.Empty(t, signals.OSFamily)
+	assert.NotEqual(t, devicetype.Phone, devicetype.Classify(signals).Type)
+	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
+	assert.NotEqual(t, string(devicetype.Phone), p.role(id)[0])
+	job := p.job("completed", 1, "example")
+	p.port(job, id, 80, "closed", "")
+	repo := NewScanRepository(p.db)
+	rows, _, err := repo.GetScanResults(p.ctx, job, 0, 10, "")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Empty(t, rows[0].OSFamily)
+	rows, err = repo.GetAllScanResults(p.ctx, job)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Empty(t, rows[0].OSFamily)
+}
+
+func TestOSMatcherAndExport(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.16")
+	p.detect(id, detection{"Linux", "Ubuntu", "", hoursAgo(1)})
+	catalog, err := p.identity.supportCatalog(p.ctx)
+	require.NoError(t, err)
+	calls := 0
+	catalog.Rules.Match = func(_ uuid.UUID, h *HostEvidence) ([]identity.Report, error) {
+		calls++
+		return []identity.Report{{Source: "snmp", Strength: identity.StrengthHint, Kind: "os",
+			Endpoint: identity.Endpoint{Address: h.Address}, ObservedAt: hoursAgo(1),
+			Target: identity.Target{ProductID: "debian"}, Release: identity.Release{Family: "Linux"}}}, nil
+	}
+	reader := p.db.WithIdentityCatalog(func(context.Context) (SupportCatalog, error) { return catalog, nil })
+	ctx := WithExportOS(p.ctx)
+	for range 2 {
+		page, _, err := NewHostRepository(reader).ListHosts(ctx, &HostFilters{OSFamily: "Linux"}, 0, 1)
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		assert.Equal(t, new("Ubuntu"), page[0].OSName)
+	}
+	// Display-name exports first filter IDs, then load those IDs by page.
+	byID, err := NewHostRepository(reader).ListHostsByID(ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	require.Len(t, byID, 1)
+	assert.Equal(t, new("Ubuntu"), byID[0].OSName)
+	assert.Equal(t, 1, calls)
+	device, ok := TakeExportDevice(ctx, id)
+	require.True(t, ok)
+	assert.Equal(t, new("Ubuntu"), device.OS.Label)
+	require.Len(t, device.OS.Suggestions, 1)
+	assert.Equal(t, new("debian"), device.OS.Suggestions[0].ProductID)
+	require.NotNil(t, device.OS.NmapGuess)
+	assert.Equal(t, "Ubuntu", device.OS.NmapGuess.Name)
+	assert.Equal(t, p.resolve(id).Identity.Hardware.State, device.Hardware.State)
+	_, ok = TakeExportDevice(p.ctx, id)
+	assert.False(t, ok, "another request has no cached decision")
+}
+
+func TestUncachedOSReportsAcrossReaders(t *testing.T) {
+	p := newPrecedence(t)
+	const ip = "192.0.2.43"
+	imported, smb := p.host(ip), p.host("192.0.2.44")
+	p.settle()
+	p.report(imported, ip, "Ubuntu", "", hoursAgo(1))
+	p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+		SELECT id,ip_address,now(),address_period(ip_address),'smb',
+		'[{"signal":"os","family":"Windows","name":"Windows Server","method":"smb"}]'
+		FROM hosts WHERE id=$1`, smb)
+	want := map[uuid.UUID]string{imported: "Ubuntu", smb: "Windows Server"}
+	for id, name := range want {
+		assert.Equal(t, &name, p.resolve(id).Identity.OS.Label)
+		row, err := p.hosts.GetHost(p.ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, &name, row.OSName)
+		signals, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, name, signals.OSName)
+		assert.True(t, signals.OSReported)
+	}
+	page, _, err := p.hosts.ListHosts(p.ctx, &HostFilters{}, 0, 10)
+	require.NoError(t, err)
+	scheduled, err := NewSchedulerRepository(p.db).HostsForScheduledScan(p.ctx, ScheduledScanFilter{})
+	require.NoError(t, err)
+	for _, rows := range [][]*Host{page, scheduled} {
+		require.Len(t, rows, 2)
+		for _, h := range rows {
+			assert.Equal(t, new(want[h.ID]), h.OSName)
+		}
+	}
+}
+
+func TestLegacySMBReadSurvivesSameNamedFingerprint(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.45")
+	p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+		SELECT id,ip_address,now()-interval '2 hours',address_period(ip_address),'host-os',
+		'[{"signal":"os","family":"Windows","name":"Windows Server","method":"smb"}]'
+		FROM hosts WHERE id=$1`, id)
+	p.detect(id, detection{"Windows", "Windows Server", "", hoursAgo(1)})
+	p.exec(`UPDATE identity_observations SET evidence=jsonb_set(evidence,'{0,open_and_closed_tcp}','false')
+		WHERE host_id=$1 AND evidence->0->>'method' IS DISTINCT FROM 'smb'`, id)
+	got := p.resolve(id).Identity.OS
+	require.Equal(t, identity.AnswerAccepted, got.State)
+	assert.Equal(t, "smb", got.Evidence.Source)
+	assert.NotNil(t, got.NmapGuess)
+}
+
+func TestStandaloneSMBDetection(t *testing.T) {
+	p := newPrecedence(t)
+	const ip = "192.0.2.46"
+	id := p.host(ip)
+	p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+		SELECT id,ip_address,now()-interval '2 hours',address_period(ip_address),'smb',
+		'[{"signal":"os","family":"Windows","name":"Windows Server","method":"smb"}]'
+		FROM hosts WHERE id=$1`, id)
+	smart := NewSmartScanRepository(p.db)
+	check := func() {
+		t.Helper()
+		knowledge, err := smart.Knowledge(p.ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		assert.False(t, knowledge[id].OSDue)
+		assert.Equal(t, new("Windows"), knowledge[id].Family)
+		counts, err := smart.SuggestionCounts(p.ctx, ip)
+		require.NoError(t, err)
+		assert.Zero(t, counts.NoOSInfo)
+		got := p.evidence(id).Detection
+		assert.Equal(t, "Windows Server", got.Name)
+		assert.Equal(t, "Windows", got.Family)
+	}
+	check()
+	// A more recent failed attempt renews the check without hiding a
+	// still eligible SMB report that would be due for renewal on its own.
+	p.exec(`UPDATE identity_observations SET observed_at=now()-interval '22 days'
+		WHERE host_id=$1 AND source='smb'`, id)
+	p.detect(id, detection{At: hoursAgo(1)})
+	check()
+	p.exec(`DELETE FROM identity_observations WHERE host_id=$1 AND source='smb'`, id)
+	knowledge, err := smart.Knowledge(p.ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	assert.False(t, knowledge[id].OSDue, "even an empty fingerprint is a recent attempt")
+	assert.False(t, knowledge[id].HasOS())
+}
+
+func TestRejectedSMBDoesNotChangeFingerprintWeight(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.47")
+	p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+		SELECT id,ip_address,now()-interval '2 hours',address_period(ip_address),'smb',
+		'[{"signal":"os","family":"Linux","name":"Debian","method":"smb","accuracy":60}]'
+		FROM hosts WHERE id=$1`, id)
+	p.detect(id, detection{"Linux", "Ubuntu", "", hoursAgo(1)})
+	p.reject(id, "debian")
+	signals, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, "Ubuntu", signals.OSName)
+	assert.Equal(t, 100, signals.OSAccuracy)
+	assert.Equal(t, "general purpose", signals.OSDeviceClass)
+	assert.Equal(t, devicetype.OSPortsOpenAndClosed, signals.OSPortEvidence)
+}
+
+func TestNewerFingerprintAfterSMB(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.48")
+	p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+		SELECT id,ip_address,now()-interval '4 hours',address_period(ip_address),'smb',
+		'[{"signal":"os","family":"Windows","name":"Windows Server","method":"smb"}]'
+		FROM hosts WHERE id=$1`, id)
+	for _, tc := range []struct {
+		family, name, want string
+		age                int
+	}{
+		{"Windows", "Windows 10", "Windows Server", 3},
+		{"Linux", "Ubuntu", "Ubuntu", 2},
+		{"Linux", "Linux 6.1", "Linux 6.1", 1},
+	} {
+		p.detect(id, detection{tc.family, tc.name, "", hoursAgo(tc.age)})
+		assert.Equal(t, tc.want, p.evidence(id).Detection.Name)
+		got := p.resolve(id).Identity.OS
+		assert.Equal(t, new(tc.want), got.Label)
+		require.NotNil(t, got.NmapGuess)
+		assert.Equal(t, tc.name, got.NmapGuess.Name)
+	}
+}
+
+func TestAcceptedGuessKeepsClassifierSignals(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.49")
+	for i, tc := range []struct{ family, name string }{
+		{"Linux", "Synology DiskStation Manager 7.1"},
+		{"Windows", "Microsoft Windows Server 2012 R2"},
+		{"Windows", "Windows 10 1809"},
+		{"macOS", "Apple macOS 14.5 (Sonoma) (Darwin 23.5.0)"},
+	} {
+		p.detect(id, detection{tc.family, tc.name, "", hoursAgo(5 - i)})
+		s, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, tc.name, s.OSName)
+		assert.Equal(t, 100, s.OSAccuracy)
+		assert.Equal(t, "general purpose", s.OSDeviceClass)
+		want := devicetype.Signals{OSName: tc.name, OSFamily: tc.family, OSDeviceClass: "general purpose",
+			OSAccuracy: 100, OSPortEvidence: devicetype.OSPortsOpenAndClosed}
+		assert.Equal(t, devicetype.Classify(want).Scores, devicetype.Classify(s).Scores, tc.name)
+	}
+	p.detect(id, detection{"Linux", "Example NAS (Linux 5.10)", "", hoursAgo(1)})
+	s, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, "Linux", s.OSFamily)
+	assert.Empty(t, s.OSName)
+	assert.Empty(t, s.OSDeviceClass)
+	assert.Zero(t, s.OSAccuracy)
+}

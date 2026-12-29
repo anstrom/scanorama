@@ -1431,3 +1431,11 @@ func TestSmartScanRejectsIPv6BeforeCreatingAnyJob(t *testing.T) {
 	_, err := s.createAndQueueScan(t.Context(), v6, &ScanStage{}, db.ScanSourceAuto)
 	require.ErrorContains(t, err, reason)
 }
+
+func TestRejectedOSDoesNotBlockPortExpansion(t *testing.T) {
+	h := &db.Host{ID: uuid.New(), Status: "up", CustomName: new("example")}
+	plan := scanPlan{knowledge: map[uuid.UUID]db.ScanKnowledge{h.ID: {OSDue: false}}}
+	assert.Equal(t, stagePortExpansion, plan.nextGapStage(t.Context(), h, false))
+	svc := &SmartScanService{}
+	assert.NotContains(t, svc.stageWithProfile(t.Context(), h, stagePortExpansion).Reason, "OS known")
+}
