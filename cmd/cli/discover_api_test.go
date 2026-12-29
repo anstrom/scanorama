@@ -83,7 +83,9 @@ func (f *fakeDiscoveryAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case key == "GET /scans/import/snapshot":
 		writeTestJSON(w, http.StatusOK, map[string]string{"snapshot": "12:15:13"})
 	case key == "POST /discovery/mdns":
-		writeTestJSON(w, http.StatusOK, map[string]int{"saved": 1, "skipped": 1})
+		writeTestJSON(w, http.StatusOK, map[string]int{
+			"saved": 1, "skipped": 1, "unknown_endpoints": 1, "known_listings": 1,
+		})
 	case key == "POST /discovery/import" && f.busyPolls > 0:
 		writeTestError(w, http.StatusConflict, "network already has a discovery job running")
 	case key == "POST /discovery/import":

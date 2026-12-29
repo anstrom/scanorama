@@ -149,10 +149,20 @@ the observations for existing hosts. The server checks address ownership against
 snapshot and reports how many hosts were saved or skipped. Use `--dry-run` to
 preview the results without requesting a snapshot or uploading any observations.
 
-Multicast questions for catalog service types reach the whole link. CIDR and exclusion
-filters apply to responses. Scanorama collects replies for four seconds and shows endpoints
-whose advertised target resolves to the responding address. Models come from allowlisted
-TXT fields for each service. Two services on one host may report different models.
+Multicast questions for catalog services and the DNS-SD service list
+(`_services._dns-sd._udp.local.`) reach the whole link. CIDR and exclusion filters
+apply to responses. All questions share a four-second window. Scanorama shows
+endpoints whose advertised target resolves to the responding address. Models come
+from allowlisted TXT fields for each service. Two services on one host may report
+different models.
+
+A responder can list types on behalf of other devices. Host details and
+`hosts --mdns` show up to 16 unrecognized types from its latest nonempty list
+separately, without ports, models or device type points. Scanorama does not
+query those names. A report holds up to 1,024 entries, with endpoints first.
+When catalogs differ, the server skips unknown endpoints and listings for
+known types. The CLI reports both counts. Older servers may reject the
+entire report, so upgrade the server before the CLI.
 This command runs no nmap sweep and leaves host availability unchanged.
 
 ### Host identity

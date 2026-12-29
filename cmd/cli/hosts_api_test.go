@@ -345,12 +345,14 @@ func TestDisplayHostMDNS(t *testing.T) {
  {"ip_address":"192.0.2.5","device_type":"printer","mdns_model":"Obsolete",
  "identity":{"hardware":{"state":"accepted","label":"Example Printer","source":"operator","scope":{"type":"host"}}},
  "mdns_services":[{"type":"_ipp._tcp","port":631,"model":"Example Model"}]},
+ {"ip_address":"192.0.2.7","unrecognized_mdns_types":["_lab._udp"]},
  {"ip_address":"192.0.2.6"}]`), &hosts))
 	var out bytes.Buffer
 	displayHostMDNS(&out, hosts)
 	require.Contains(t, out.String(), "Example Printer")
 	require.NotContains(t, out.String(), "Obsolete")
 	require.Contains(t, out.String(), "_ipp._tcp:631  Example Model")
+	require.Contains(t, out.String(), "Unrecognized: _lab._udp")
 	require.NotContains(t, out.String(), "192.0.2.6")
 }
 

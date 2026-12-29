@@ -157,6 +157,8 @@ type HostFilters struct {
 
 // hostRecord is the part of a host the hosts commands read from the API.
 type hostRecord struct {
+	UnrecognizedMDNSTypes []string `json:"unrecognized_mdns_types"`
+
 	PlatformHints   []devicetype.PlatformHint `json:"platform_hints"`
 	MDNSServices    []db.MDNSService          `json:"mdns_services"`
 	DeviceType      string                    `json:"device_type"`
@@ -435,7 +437,7 @@ func displayHostMDNS(out io.Writer, hosts []hostRecord) {
 	count := 0
 	for i := range hosts {
 		host := &hosts[i]
-		if len(host.MDNSServices) == 0 {
+		if len(host.MDNSServices) == 0 && len(host.UnrecognizedMDNSTypes) == 0 {
 			continue
 		}
 		count++
@@ -443,6 +445,9 @@ func displayHostMDNS(out io.Writer, hosts []hostRecord) {
 		displayAnswer(out, "Hardware", &host.Identity.Hardware, "")
 		for _, s := range host.MDNSServices {
 			outf(out, "  %s:%d  %s\n", printable(s.Type), s.Port, printable(s.Model))
+		}
+		for _, name := range host.UnrecognizedMDNSTypes {
+			outf(out, "  Unrecognized: %s\n", printable(name))
 		}
 	}
 	outf(out, "%d hosts with stored mDNS services.\n", count)
