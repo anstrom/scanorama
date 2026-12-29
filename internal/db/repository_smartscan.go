@@ -66,11 +66,20 @@ func (r *SmartScanRepository) SuggestionCounts(
 // largest first. Hosts with no OS family are left out.
 func (r *SmartScanRepository) UpHostsByOSFamily(ctx context.Context) ([]OSFamilyCount, error) {
 	window := r.db.evidenceWindow(time.Now())
+	systems, err := r.db.operatingSystems(ctx, window, nil)
+	if err != nil {
+		return nil, err
+	}
+	params := &sqlArgs{values: []any{window.since, window.until}}
+	column, err := systems.familySQL(params, "hosts.id", currentFamilySQL)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT family, COUNT(*) AS host_count
-		FROM (SELECT `+currentFamilySQL+` AS family FROM hosts `+currentOSWithin("$1", "$2")+`
+		FROM (SELECT `+column+` AS family FROM hosts `+currentOSWithin("$1", "$2")+`
 			WHERE status = 'up' AND NOT ip_vacated) h
-		WHERE family <> '' GROUP BY family ORDER BY host_count DESC`, window.since, window.until)
+		WHERE family <> '' GROUP BY family ORDER BY host_count DESC`, params.values...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query OS family distribution: %w", err)
 	}

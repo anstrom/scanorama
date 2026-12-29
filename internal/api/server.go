@@ -203,7 +203,11 @@ func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 	}
 
 	// Bind all scan, discovery and inventory readers to the same freshness window.
-	database = database.WithObservationMaxAge(cfg.API.Lifecycle.ObservationMaxAge)
+	var server *Server
+	database = database.WithObservationMaxAge(cfg.API.Lifecycle.ObservationMaxAge).
+		WithIdentityCatalog(func(ctx context.Context) (db.SupportCatalog, error) {
+			return server.identities.SupportCatalog(ctx)
+		})
 	// Create the discovery engine so API-triggered jobs actually run nmap.
 	dnsResolver := internaldns.New(database)
 	discoveryEngine := discovery.NewEngine(database).WithDNSResolver(dnsResolver)
@@ -214,7 +218,7 @@ func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 		cfg.Scanning.MaxConcurrentTargets,
 	)
 
-	server := &Server{
+	server = &Server{
 		router:          router,
 		config:          cfg,
 		database:        database,

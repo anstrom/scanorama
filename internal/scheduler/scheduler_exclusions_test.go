@@ -67,6 +67,7 @@ func TestExecuteScanJob_ExclusionLookupFails(t *testing.T) {
 		"first_seen", "last_seen", "status",
 	}).AddRow(uuid.New(), "192.0.2.5", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 1, false,
 		now, now, db.HostStatusUp))
+	expectOSProjection(mock)
 	mock.ExpectQuery(applicableExclusionsQuery).WillReturnError(errors.New("connection reset"))
 	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").WithArgs(
 		sqlmock.AnyArg(), sqlmock.AnyArg(), db.ScheduledRunFailed, sqlmock.AnyArg(),

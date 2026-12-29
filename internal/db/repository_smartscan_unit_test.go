@@ -47,6 +47,7 @@ func TestSmartScanRepository_SuggestionCounts_Error(t *testing.T) {
 
 func TestSmartScanRepository_UpHostsByOSFamily(t *testing.T) {
 	database, mock := newMockDB(t)
+	expectNoOSObservations(mock)
 	mock.ExpectQuery("FROM hosts LEFT JOIN LATERAL .* GROUP BY family ORDER BY host_count DESC").
 		WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}).AddRow("linux", 9).AddRow("windows", 2))
 
@@ -62,6 +63,7 @@ func TestSmartScanRepository_UpHostsByOSFamily_Errors(t *testing.T) {
 
 	t.Run("query", func(t *testing.T) {
 		database, mock := newMockDB(t)
+		expectNoOSObservations(mock)
 		mock.ExpectQuery("FROM hosts").WillReturnError(dbErr)
 
 		_, err := NewSmartScanRepository(database).UpHostsByOSFamily(context.Background())
@@ -72,6 +74,7 @@ func TestSmartScanRepository_UpHostsByOSFamily_Errors(t *testing.T) {
 
 	t.Run("unreadable row", func(t *testing.T) {
 		database, mock := newMockDB(t)
+		expectNoOSObservations(mock)
 		mock.ExpectQuery("FROM hosts").
 			WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}).AddRow("linux", "many"))
 
@@ -84,6 +87,7 @@ func TestSmartScanRepository_UpHostsByOSFamily_Errors(t *testing.T) {
 
 	t.Run("iteration", func(t *testing.T) {
 		database, mock := newMockDB(t)
+		expectNoOSObservations(mock)
 		mock.ExpectQuery("FROM hosts").
 			WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}).AddRow("linux", 9).RowError(0, dbErr))
 
@@ -198,6 +202,7 @@ func TestSmartScanRepository_Knowledge(t *testing.T) {
 		for i := range ids {
 			ids[i] = uuid.New()
 		}
+		expectNoOSObservations(mock)
 		mock.ExpectQuery("FROM hosts LEFT JOIN LATERAL .* WHERE hosts.id = ANY").
 			WillReturnRows(sqlmock.NewRows([]string{
 				"id", "family", "name", "accuracy", "due", "taken", "active", "ports", "services", "adapter_vendor",

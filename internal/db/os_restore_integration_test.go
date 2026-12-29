@@ -101,7 +101,7 @@ func TestOSPin_RestoresWhatCounts(t *testing.T) {
 		want   shown
 	}{
 		"the detection before the pin": {func(*precedence, uuid.UUID) {},
-			shown{[3]string{osfamily.Linux, "Ubuntu Linux", ""}, "22.04"}},
+			shown{[3]string{osfamily.Linux, "Ubuntu", ""}, "22.04"}},
 		"a later one with no port evidence": {func(p *precedence, id uuid.UUID) {
 			family, os, version, at := osfamily.Linux, "Debian", "12", hoursAgo(1)
 			_, err := p.hosts.UpdateDetectedOS(p.ctx, ip, p.read(at),

@@ -194,10 +194,16 @@ func (r *SchedulerRepository) UpdateScheduledJobRun(ctx context.Context, jobID u
 }
 
 // scheduledScanHostQuery builds the host selection query for f.
-func scheduledScanHostQuery(f ScheduledScanFilter, window evidenceWindow) (query string, args []any) {
+func scheduledScanHostQuery(f ScheduledScanFilter, window evidenceWindow, systems osProjection) (
+	query string, args []any, err error,
+) {
 	filters, values := addScheduledScanFilters("", nil, f)
 	params := &sqlArgs{values: values}
 	join := currentOSWithin(params.add(window.since), params.add(window.until))
+	family, err := systems.familySQL(params, "hosts.id", currentFamilySQL)
+	if err != nil {
+		return "", nil, err
+	}
 	// The family filter is about the current OS. Only the profile chosen
 	// after selection may use the displayed OS as a last resort.
 	query = `
@@ -207,13 +213,13 @@ func scheduledScanHostQuery(f ScheduledScanFilter, window evidenceWindow) (query
 		       CASE WHEN use_hint THEN os_confidence ELSE current_accuracy END,
 		       os_detected_at, os_method, os_details, discovery_method,
 		       response_time_ms, discovery_count, ignore_scanning, first_seen, last_seen, status
-		FROM (SELECT hosts.*, ` + currentFamilySQL + ` AS current_family, ` + currentNameSQL + ` AS current_name,
+		FROM (SELECT hosts.*, ` + family + ` AS current_family, ` + currentNameSQL + ` AS current_name,
 			` + scanAccuracySQL + ` AS current_accuracy,
 			NOT ` + osPinnedSQL + ` AND ` + noOSDetectionSQL + ` AS use_hint
 			FROM hosts ` + join + `) h
 		WHERE ignore_scanning = false AND exclude_scheduled_scans = false AND ip_vacated = false` +
 		filters + " ORDER BY last_seen DESC"
-	return query, params.values
+	return query, params.values, nil
 }
 
 // addScheduledScanFilters appends one condition per active filter to query.
@@ -260,8 +266,19 @@ func addScheduledScanFilters(
 
 // HostsForScheduledScan returns the hosts matching f, most recently seen first.
 func (r *SchedulerRepository) HostsForScheduledScan(ctx context.Context, f ScheduledScanFilter) ([]*Host, error) {
-	query, args := scheduledScanHostQuery(f, r.db.evidenceWindow(time.Now()))
-
+	window := r.db.evidenceWindow(time.Now())
+	var systems osProjection
+	var err error
+	if len(f.OSFamily) > 0 {
+		systems, err = r.db.operatingSystems(ctx, window, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	query, args, err := scheduledScanHostQuery(f, window, systems)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query hosts to scan: %w", err)
@@ -283,8 +300,13 @@ func (r *SchedulerRepository) HostsForScheduledScan(ctx context.Context, f Sched
 		}
 		hosts = append(hosts, host)
 	}
-
-	return hosts, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.db.projectPage(ctx, hosts, window, systems); err != nil {
+		return nil, err
+	}
+	return hosts, nil
 }
 
 // HostHoldsAddress reports whether ip is still the current address of the host

@@ -406,10 +406,12 @@ func (r *HostRepository) upsertForScan(
 
 // updateOSSQL shows a stored detection on its host. Of two detections of the same time
 // the one with the higher observation ID is newer, as in currentOSReportsSQL.
+// Only the varchar display cache is bounded. PostgreSQL left counts characters,
+// so even a multibyte match remains intact in the JSON observation.
 const updateOSSQL = `
 	UPDATE hosts SET
 		os_family = CASE WHEN ` + osPinnedSQL + ` THEN os_family ELSE NULLIF($2, '') END,
-		os_name = CASE WHEN ` + osPinnedSQL + ` THEN os_name ELSE NULLIF($3, '') END,
+		os_name = CASE WHEN ` + osPinnedSQL + ` THEN os_name ELSE NULLIF(left($3, 255), '') END,
 		os_version = CASE WHEN ` + osPinnedSQL + ` THEN os_version ELSE NULLIF($4, '') END,
 		os_confidence = CASE WHEN ` + osPinnedSQL + ` THEN os_confidence ELSE COALESCE($5, os_confidence) END,
 		os_method = COALESCE($6, os_method),
@@ -894,8 +896,11 @@ func hostPageSort(sortBy string) (column, join string) {
 
 // listHostPageSQL applies pagination to the IDs and the sort key before loading
 // the host rows. The final sort preserves the page order through the joins.
-func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset string) string {
+func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset, family string) string {
 	column, join := hostPageSort(sortBy)
+	if sortBy == filterFieldOSFamily {
+		column = family
+	}
 	order := hostPageOrder(sortBy, sortOrder)
 	openPorts, scanCount := listHostOpenPortsSQL, listHostScanCountSQL
 	switch sortBy {
@@ -918,7 +923,7 @@ func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset strin
 func (r *HostRepository) ListHosts(
 	ctx context.Context, filters *HostFilters, offset, limit int,
 ) ([]*Host, int64, error) {
-	whereClause, args, none, err := r.hostListWhere(ctx, filters)
+	whereClause, args, none, err := r.hostConditions(ctx, filters)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -926,15 +931,30 @@ func (r *HostRepository) ListHosts(
 		return make([]*Host, 0), 0, nil
 	}
 
-	// Get total count.
+	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
+	var systems osProjection
+	family := filterColOSFamily
+	filterOS := strings.Contains(whereClause, filterColOSFamily)
+	if filterOS || filters.SortBy == filterFieldOSFamily {
+		systems, err = r.db.operatingSystems(ctx, window, nil)
+		if err != nil {
+			return nil, 0, err
+		}
+		family, err = systems.familySQL(params, "h.id", filterColOSFamily)
+		if err != nil {
+			return nil, 0, err
+		}
+		if filterOS {
+			whereClause = strings.ReplaceAll(whereClause, filterColOSFamily, family)
+			args = params.values
+		}
+	}
 	total, err := r.getHostCount(ctx, whereClause, args)
 	if err != nil {
 		return nil, 0, err
 	}
-
-	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
 	fullQuery := listHostPageSQL(whereClause, filters.SortBy, filters.SortOrder,
-		params.add(window.since), params.add(window.until), params.add(limit), params.add(offset))
+		params.add(window.since), params.add(window.until), params.add(limit), params.add(offset), family)
 
 	// Execute query.
 	rows, err := r.db.QueryContext(ctx, fullQuery, params.values...)
@@ -949,6 +969,9 @@ func (r *HostRepository) ListHosts(
 
 	hosts, err := r.scanHostRows(rows)
 	if err != nil {
+		return nil, 0, err
+	}
+	if err := r.db.projectPage(ctx, hosts, window, systems); err != nil {
 		return nil, 0, err
 	}
 	if err := attachNames(ctx, r.db, hosts); err != nil {
@@ -1312,6 +1335,9 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		host.Groups = groups
 	}
 
+	if err := r.db.projectPage(ctx, []*Host{host}, window, nil); err != nil {
+		return nil, err
+	}
 	return host, nil
 }
 
@@ -2215,12 +2241,21 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 //   - Host was seen within the last 7 days (freshness)
 //   - Banner or SNMP data is present
 func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error {
+	systems, err := r.db.operatingSystems(ctx, r.db.evidenceWindow(time.Now()), []uuid.UUID{hostID})
+	if err != nil {
+		return err
+	}
+	args := &sqlArgs{values: []any{hostID}}
+	family, err := systems.familySQL(args, "h.id", filterColOSFamily)
+	if err != nil {
+		return err
+	}
 	// hostHasOpenPortSQL is fixed text; the host ID is bound as $1.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	query := `
 		UPDATE hosts h
 		SET knowledge_score = (
-			CASE WHEN h.os_family IS NOT NULL AND h.os_family != '' THEN 20 ELSE 0 END +
+			CASE WHEN NULLIF(` + family + `, '') IS NOT NULL THEN 20 ELSE 0 END +
 			CASE WHEN ` + hostHasOpenPortSQL + ` THEN 20 ELSE 0 END +
 			CASE WHEN EXISTS(
 				SELECT 1 FROM port_banners pb
@@ -2234,7 +2269,7 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 		)
 		WHERE h.id = $1
 	`
-	_, err := r.db.ExecContext(ctx, query, hostID)
+	_, err = r.db.ExecContext(ctx, query, args.values...)
 	if err != nil {
 		return sanitizeDBError("recalculate knowledge score", err)
 	}

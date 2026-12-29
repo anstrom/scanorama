@@ -192,10 +192,17 @@ func (f *retentionFixture) hostInputs(id uuid.UUID) (snmp, name bool) {
 	}
 	preview := f.evidence(id).Signals
 	for input, got := range map[string]*devicetype.Signals{"classifier": &sig, "preview": &preview} {
-		assert.Equal(f.t, system, devicetype.Signals{OSFamily: got.OSFamily, OSName: got.OSName,
+		want := system
+		if input == "classifier" {
+			// A fuzzy match supplies a family only. Rule previews retain the raw evidence.
+			want.OSName, want.OSAccuracy, want.OSDeviceClass = "", 0, ""
+		}
+		assert.Equal(f.t, want, devicetype.Signals{OSFamily: got.OSFamily, OSName: got.OSName,
 			OSAccuracy: got.OSAccuracy, OSDeviceClass: got.OSDeviceClass, OSPortEvidence: got.OSPortEvidence}, input)
 	}
-	assert.Equal(f.t, system.OSFamily, f.products(id).OSFamily, "summary OS")
+	host, err := NewHostRepository(f.db).GetHost(f.ctx, id)
+	require.NoError(f.t, err)
+	assert.Equal(f.t, system.OSFamily, value(host.OSFamily), "summary OS")
 	return snmp, name
 }
 

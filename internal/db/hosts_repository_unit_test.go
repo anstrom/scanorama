@@ -766,6 +766,7 @@ func TestGetHost_Success(t *testing.T) {
 	mock.ExpectQuery(`SELECT hg.id`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
 
+	expectNoOSObservations(mock)
 	host, err := NewHostRepository(db).GetHost(context.Background(), id)
 
 	require.NoError(t, err)

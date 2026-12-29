@@ -21,7 +21,6 @@ type HostPlatform struct {
 	CertIssuers           []string                         `json:"-"`
 	UnrecognizedMDNSTypes []string                         `json:"-"`
 	MDNSName              string                           `json:"-"` // The eligible one (see evidenceAt.eligible).
-	OSFamily              string                           `json:"-"` // The eligible detection, even when pinned.
 	Structured            []structured.Reply               `json:"-"`
 }
 
@@ -64,37 +63,7 @@ func readHostValues(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window 
 		item.MDNSName = name
 		out[id] = item
 	})
-	if err != nil {
-		return err
-	}
-	return readOSFamilies(ctx, q, ids, window, out)
-}
-
-var currentOSFamiliesSQL = `SELECT hosts.id, os.family FROM hosts ` + currentOS + `
-	WHERE hosts.id = ANY($1::uuid[]) AND os.family <> ''`
-
-func readOSFamilies(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
-	out map[uuid.UUID]HostPlatform,
-) error {
-	rows, err := q.QueryContext(ctx, currentOSFamiliesSQL, pq.Array(ids), window.since, window.until)
-	if err != nil {
-		return sanitizeDBError("read detected os families", err)
-	}
-	defer closeRows(rows)
-	for rows.Next() {
-		var id uuid.UUID
-		var family string
-		if err := rows.Scan(&id, &family); err != nil {
-			return fmt.Errorf("scan detected os family: %w", err)
-		}
-		item := out[id]
-		item.OSFamily = family
-		out[id] = item
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate detected os families: %w", err)
-	}
-	return nil
+	return err
 }
 
 var currentMDNSNamesSQL = `SELECT hosts.id, mdns.name, mdns.observed_at FROM hosts ` + currentMDNSName + `

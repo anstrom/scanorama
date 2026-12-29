@@ -94,6 +94,13 @@ func TestScheduledScanFilter_MapsEveryField(t *testing.T) {
 	assert.Equal(t, db.ScheduledScanFilter{}, scheduledScanFilter(&ScanJobConfig{}))
 }
 
+func expectOSProjection(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT hosts.id FROM hosts WHERE NOT COALESCE").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectRollback()
+}
+
 // TestScheduler_GetHostsToScan tests the behavior of getting hosts to scan based on configuration.
 func TestScheduler_GetHostsToScan(t *testing.T) {
 	tests := []struct {
@@ -211,6 +218,9 @@ func TestScheduler_GetHostsToScan(t *testing.T) {
 			defer mockDB.Close()
 
 			tt.setupMock(mock)
+			if tt.expectedCount > 0 {
+				expectOSProjection(mock)
+			}
 
 			// Create scheduler
 			wrappedDB := &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}
@@ -327,6 +337,7 @@ func TestScheduler_GetHostsToScan_Rows(t *testing.T) {
 
 		mock.ExpectQuery("SELECT (.+) FROM hosts").
 			WillReturnRows(rows)
+		expectOSProjection(mock)
 
 		// Create scheduler
 		wrappedDB := &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}

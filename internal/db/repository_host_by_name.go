@@ -92,6 +92,9 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 	if err != nil {
 		return nil, err
 	}
+	if err := r.db.projectPage(ctx, hosts, window, nil); err != nil {
+		return nil, err
+	}
 	if err := attachNames(ctx, r.db, hosts); err != nil {
 		return nil, err
 	}
@@ -110,6 +113,18 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 // hostListWhere returns the WHERE clause that selects the hosts of a list.
 // none is true when no host can match, so there is nothing to query.
 func (r *HostRepository) hostListWhere(
+	ctx context.Context, filters *HostFilters,
+) (where string, args []any, none bool, err error) {
+	where, args, none, err = r.hostConditions(ctx, filters)
+	if err != nil || none {
+		return where, args, none, err
+	}
+	params := &sqlArgs{values: args}
+	where, err = r.db.bindOSFamily(ctx, where, params)
+	return where, params.values, false, err
+}
+
+func (r *HostRepository) hostConditions(
 	ctx context.Context, filters *HostFilters,
 ) (where string, args []any, none bool, err error) {
 	if err := r.requireFilterGroups(ctx, filters.Expr); err != nil {

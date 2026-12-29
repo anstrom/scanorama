@@ -406,7 +406,7 @@ func TestHostCoverage_KnownOSWithoutFamily(t *testing.T) {
 		assert.ElementsMatch(t, []uuid.UUID{named, unknown}, ids, name)
 	}
 
-	assert.Equal(t, [3]string{}, p.os(named), "no family is inferred from the product")
+	assert.Equal(t, [3]string{"", "DSM", ""}, p.os(named), "no family is inferred from the product")
 	assert.Equal(t, "synology-dsm", value(p.resolve(named).Identity.OS.ProductID))
 	assert.Nil(t, p.resolve(unknown).Identity.OS.ProductID)
 	assert.Nil(t, p.resolve(linux).Identity.OS.ProductID)

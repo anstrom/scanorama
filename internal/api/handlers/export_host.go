@@ -72,6 +72,7 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
+	r = r.WithContext(db.WithExportOS(r.Context()))
 	filters := h.getHostFilters(r)
 	filters.NameRankOrder = h.ranking.Order(r.Context())
 	if filters.Expr != nil {

@@ -478,8 +478,7 @@ type Host struct {
 	// CurrentMDNSName is the mDNS name that may identify the host now (see
 	// HostPlatform.MDNSName). MDNSName is for display.
 	CurrentMDNSName string `db:"-" json:"-"`
-	// CurrentOSFamily is the detected OS family that may identify the host now (see
-	// HostPlatform.OSFamily). OSFamily is for display, unless OSSource is set.
+	// CurrentOSFamily is the resolved family for hardware and platform hints.
 	CurrentOSFamily string `db:"-" json:"-"`
 	// DeviceType is the kind of device (see internal/devicetype). NULL means
 	// the host has not been classified yet.

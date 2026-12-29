@@ -246,20 +246,29 @@ func (hosts resolverHosts) readReports(
 	if err != nil {
 		return err
 	}
-	for id, found := range evidence {
+	return hosts.addEvidence(evidence, rules)
+}
+
+func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rules ResolverRules) error {
+	for id, stored := range evidence {
 		host := hosts[id]
 		if host == nil {
 			continue
 		}
-		host.Host.Virtual = host.virtual(found)
+		// Keep the saved role for the display description only. The classifier
+		// still needs the original signals after the OS has been resolved.
+		input := *stored
+		found := &input
+		// Resolve the host independently of the guess under consideration.
+		// A saved inferred type may itself have come from this fingerprint.
 		if !found.Detection.ObservedAt.IsZero() {
+			found.prepareOSContext()
 			host.Host.AdapterVendor = found.Adapter.Vendor
 			host.Host.OpenPorts, host.Host.HasClosedTCP = found.OpenPorts, found.HasClosedPort
-			host.Host.DeviceType = ""
-			if devicetype.UserDecided(found.Source) || found.confidence.Int64 >= devicetype.Threshold {
-				host.Host.DeviceType = found.Type
-			}
+			host.Host.DeviceType = found.Type
 		}
+		host.Host.Virtual = host.virtual(found)
+		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
 		host.addName(found, rules.Devices)
 		host.addHints(found, rules)
@@ -335,6 +344,9 @@ func hardwareAt(at *EvidenceEndpoint, target identity.Target, strength identity.
 // which takes the catalog. Whole reports are ranked before checking whether they
 // count, so that one that does not never brings back an older one.
 //
+// Older standalone SMB reports shared the host-os source. Group them
+// separately so a later fingerprint with the same name cannot replace them.
+//
 // The reports are read host by host. PostgreSQL expects almost none of them to count,
 // and could otherwise compare the reports of all hosts with each host.
 var observedSQL = `
@@ -344,15 +356,16 @@ var observedSQL = `
 	            AND latest.evidence->0->>'name' = hosts.os_details->>'name'
 	       THEN jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
 	            'method', COALESCE(hosts.os_details->>'method', hosts.os_method),
+	            'ambiguous_classes', hosts.os_details->'ambiguous_classes',
 	            'vendor', hosts.os_details->>'vendor')) || (latest.evidence->0))
 	       ELSE latest.evidence END
 	FROM hosts CROSS JOIN LATERAL (
-		SELECT DISTINCT ON (o.source, o.transport, o.port, o.virtual_host,
+		SELECT DISTINCT ON (o.source, (o.evidence->0->>'method' = 'smb') IS TRUE, o.transport, o.port, o.virtual_host,
 				jsonb_path_query_array(o.evidence, '$[*].signal'), jsonb_path_query_array(o.evidence, '$[*].name')) o.*
 		FROM identity_observations o
 		WHERE o.host_id = hosts.id AND o.address = hosts.ip_address
 		  AND o.state IN ('', 'open') AND o.source <> 'operator' AND o.observed_at > $2 AND o.observed_at <= $3
-		ORDER BY o.source, o.transport, o.port, o.virtual_host,
+		ORDER BY o.source, (o.evidence->0->>'method' = 'smb') IS TRUE, o.transport, o.port, o.virtual_host,
 			jsonb_path_query_array(o.evidence, '$[*].signal'), jsonb_path_query_array(o.evidence, '$[*].name'),
 			o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
 	) latest
@@ -391,7 +404,20 @@ func (hosts resolverHosts) readObserved(
 	return sanitizeDBError("read observations", rows.Err())
 }
 
+// prepareOSContext runs on evidence local to this resolution. Detection
+// remains intact for rules that inspect the original report.
+func (e *HostEvidence) prepareOSContext() {
+	if !e.OSManual {
+		e.OSName, e.OSFamily, e.OSDeviceClass = "", "", ""
+		e.OSAccuracy, e.OSPortEvidence = 0, devicetype.OSPortsNotRecorded
+	}
+	if !devicetype.UserDecided(e.Source) {
+		e.Type = devicetype.Classify(e.Signals).Type
+	}
+}
+
 func (h *resolverHost) virtual(e *HostEvidence) bool {
+	h.GuestCheck = nil
 	if h.answer != "" {
 		return h.answer == devicetype.Virtual
 	}
@@ -402,7 +428,14 @@ func (h *resolverHost) virtual(e *HostEvidence) bool {
 	for _, p := range e.OpenPorts {
 		signals.OpenPorts = append(signals.OpenPorts, fmt.Sprintf("%d/%s", p.Number, p.Protocol))
 	}
-	return devicetype.ClassifyHardware(signals).Hardware == devicetype.Virtual
+	result := devicetype.ClassifyHardware(signals)
+	// A virtual adapter alone is inconclusive. Preserve the independent
+	// signals so the resolver can check the accepted OS before trusting
+	// a device model that might have been relayed to a guest.
+	if !e.OSManual && result.Hardware == devicetype.HardwareUnknown && len(result.Evidence) > 0 {
+		h.GuestCheck = &signals
+	}
+	return result.Hardware == devicetype.Virtual
 }
 
 const reverseNameSource = "dns.reverse"
@@ -464,10 +497,9 @@ func (h *resolverHost) addAppliance(at *EvidenceEndpoint, name string, e *HostEv
 }
 
 // Keep a display description separate from reports and product decisions.
-func (h *resolverHost) describe(e *HostEvidence) string {
-	var known []string
-	if h.Host.PhysicalCandidate() && identity.KnownVendor(e.Vendor) {
-		known = append(known, strings.TrimSpace(e.Vendor))
+func describeHardware(e *HostEvidence) (maker, description string) {
+	if identity.KnownVendor(e.Vendor) {
+		maker = strings.TrimSpace(e.Vendor)
 	}
 	if role := string(e.Type); devicetype.Valid(role) && e.Type != devicetype.Unknown {
 		label := map[devicetype.Type]string{
@@ -477,9 +509,9 @@ func (h *resolverHost) describe(e *HostEvidence) string {
 		if label == "" {
 			label = strings.ToUpper(role[:1]) + strings.ReplaceAll(role[1:], "_", " ")
 		}
-		known = append(known, label)
+		description = label
 	}
-	return strings.Join(known, " · ")
+	return maker, description
 }
 
 // An SNMP description can contain arbitrary text. Only a complete, exact
@@ -538,7 +570,6 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 func (h *resolverHost) addHints(e *HostEvidence, rules ResolverRules) {
 	devices := rules.Devices
 	role := string(e.Type)
-	h.HardwareDescription = h.describe(e)
 	h.addSNMP(e, rules)
 	for i := range e.Replies {
 		h.addReply(&e.Replies[i], e.Adapter.Vendor, rules)

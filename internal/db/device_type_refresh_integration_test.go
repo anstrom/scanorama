@@ -543,7 +543,13 @@ func (f *refreshFixture) gated(refresh func() error, change func()) {
 	require.NoError(f.t, err)
 	refreshed := make(chan error, 1)
 	go func() { refreshed <- refresh() }()
-	f.waiting("port_banners pb")
+	// pg_stat_activity truncates long queries before the banner join.
+	// Check the blocked relation directly.
+	require.Eventually(f.t, func() bool {
+		return f.count(`SELECT count(*) FROM pg_locks WHERE NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+			AND relation = 'port_banners'::regclass`) > 0
+	}, 10*time.Second, 5*time.Millisecond, "nothing waits for port_banners")
 	change()
 	require.NoError(f.t, gate.Rollback())
 	require.NoError(f.t, <-refreshed)
@@ -726,4 +732,80 @@ func TestDeviceTypeRefreshBroken(t *testing.T) {
 	f.exec(`ALTER TABLE gone RENAME TO port_definitions`)
 	require.NoError(t, f.db.Close())
 	assert.True(t, f.hosts.DeviceTypeRefreshBroken(f.ctx, unreadable), "no connection")
+}
+
+func TestPrinterFingerprintOrder(t *testing.T) {
+	for _, first := range []string{"printer", "fingerprint"} {
+		t.Run(first, func(t *testing.T) {
+			f := newRefreshFixture(t)
+			printer := func() {
+				snapshot, err := f.hosts.MDNSSnapshot(f.ctx)
+				require.NoError(t, err)
+				requireHeld(t)(f.hosts.SaveMDNSServices(f.ctx, f.ip, snapshot, f.read,
+					[]MDNSService{{Type: "_ipp._tcp", Port: 631}}))
+			}
+			guess := func() {
+				requireHeld(t)(f.hosts.UpdateDetectedOS(f.ctx, f.ip, f.retentionFixture.read(f.read), &Host{
+					ID: f.id, OSName: new("Android 4.1.1"), OSFamily: new("Android"), OSConfidence: new(100),
+					OSDetectedAt: &f.read, OSDetails: JSONB(`{"device_class":"phone","open_and_closed_tcp":true}`),
+				}))
+			}
+			before, after := printer, guess
+			if first == "fingerprint" {
+				before, after = guess, printer
+			}
+			before()
+			f.pass(f.read)
+			after()
+			for range 3 {
+				f.pass(f.read)
+				assert.Equal(t, "printer", f.inferred().Type)
+				host, err := f.hosts.GetHost(f.ctx, f.id)
+				require.NoError(t, err)
+				assert.Nil(t, host.OSFamily)
+			}
+			f.exec(`UPDATE hosts SET device_type='phone', device_type_source='manual' WHERE id=$1`, f.id)
+			f.pass(f.read)
+			assert.Equal(t, "phone", f.inferred().Type)
+			assert.Equal(t, "manual", f.inferred().Source)
+		})
+	}
+}
+
+func TestSMBClassificationIndependentOfFingerprint(t *testing.T) {
+	f := newRefreshFixture(t)
+	at := f.read.Add(-time.Minute)
+	f.scanned(445, PortStateOpen, at)
+	for _, tc := range []struct {
+		name, method, family, match, details string
+	}{
+		{"SMB alone", "smb", "Windows", "Windows 10", `{"method":"smb"}`},
+		{"exact", "nmap", "Android", "Android 11",
+			`{"smb_os":"Windows 10","smb_family":"Windows","device_class":"phone","open_and_closed_tcp":true}`},
+		{"unreliable", "nmap", "Android", "Android 11",
+			`{"smb_os":"Windows 10","smb_family":"Windows","device_class":"phone","open_and_closed_tcp":false}`},
+		{"empty attempt", "nmap", "", "", `{"method":"nmap"}`},
+	} {
+		at = at.Add(time.Second)
+		t.Run(tc.name, func(t *testing.T) {
+			g := f.with(t)
+			host := &Host{ID: g.id, OSMethod: &tc.method, OSFamily: &tc.family, OSName: &tc.match,
+				OSDetectedAt: &at, OSDetails: JSONB(tc.details)}
+			if tc.match != "" {
+				host.OSConfidence = new(100)
+			}
+			requireHeld(t)(g.hosts.UpdateDetectedOS(g.ctx, g.ip, g.retentionFixture.read(at), host))
+			signals, err := g.hosts.DeviceTypeSignals(g.ctx, []uuid.UUID{g.id}, f.read)
+			require.NoError(t, err)
+			s := signals[g.id]
+			require.Equal(t, "Windows 10", s.OSName)
+			got := devicetype.Classify(s.Signals)
+			assert.Equal(t, devicetype.Workstation, got.Type)
+			assert.Contains(t, got.Evidence, devicetype.Evidence{
+				Source: devicetype.EvidenceOSReport, Detail: "Windows 10", Points: 30,
+			})
+			g.pass(f.read)
+			assert.Equal(t, "workstation", g.inferred().Type)
+		})
+	}
 }

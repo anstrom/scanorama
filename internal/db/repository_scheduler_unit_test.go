@@ -268,6 +268,7 @@ func TestSchedulerRepository_HostsForScheduledScan(t *testing.T) {
 			uuid.New().String(), "10.0.0.5", nil, nil, nil, nil, nil, nil,
 			nil, nil, nil, nil, nil, nil, 1, false, now, now, HostStatusUp,
 		))
+	expectNoOSObservations(mock)
 	hosts, err := repo.HostsForScheduledScan(context.Background(), ScheduledScanFilter{
 		LiveHostsOnly: true, Networks: []string{"10.0.0.0/24"},
 	})

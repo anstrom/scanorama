@@ -79,8 +79,8 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 		` + needsIdentificationSQL + ` AS needs_identification,
 		COALESCE(adapter.vendor, '') AS adapter_vendor,
 		` + currentFamilySQL + ` AS family, ` + currentNameSQL + ` AS name, ` + scanAccuracySQL + ` AS accuracy,
-		(NOT ` + osPinnedSQL + ` AND (` + noOSDetectionSQL + `
-			OR os.observed_at < ` + due + `)) AS os_due,
+		(NOT ` + osPinnedSQL + ` AND (os.checked_at IS NULL
+			OR os.checked_at < ` + due + `)) AS os_due,
 		` + stageName + ` IN (SELECT name FROM os_jobs) AS os_taken,
 		` + stageName + ` IN (SELECT name FROM os_jobs WHERE in_flight) AS os_in_flight,
 		hosts.id IN (SELECT p.host_id FROM current_ports p WHERE p.state = 'open'
@@ -91,16 +91,22 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 			AND adapter.observed_at > ` + since + ` AND adapter.observed_at <= ` + until + hosts
 }
 
-// Knowledge reads the entire selection in one statement, at one point in time.
+// Knowledge uses the time of the scan for renewal, including a scan whose
+// result the resolver cannot accept.
 func (r *SmartScanRepository) Knowledge(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ScanKnowledge, error) {
 	out := make(map[uuid.UUID]ScanKnowledge, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
+	window := r.db.evidenceWindow(time.Now())
+	systems, err := r.db.operatingSystems(ctx, window, ids)
+	if err != nil {
+		return nil, err
+	}
 	args := &sqlArgs{}
 	query := `SELECT id, family, name, accuracy, os_due, os_taken, os_in_flight, has_ports, has_services,
 		adapter_vendor FROM (` +
-		scanKnowledgeSQL(args, r.db.evidenceWindow(time.Now()), ids) + `) h`
+		scanKnowledgeSQL(args, window, ids) + `) h`
 	rows, err := r.db.QueryContext(ctx, query, args.values...)
 	if err != nil {
 		return nil, sanitizeDBError("read scan knowledge", err)
@@ -112,6 +118,9 @@ func (r *SmartScanRepository) Knowledge(ctx context.Context, ids []uuid.UUID) (m
 		if err := rows.Scan(&id, &k.Family, &k.Name, &k.Accuracy,
 			&k.OSDue, &k.OSTaken, &k.OSInFlight, &k.HasOpenPorts, &k.HasServices, &k.AdapterVendor); err != nil {
 			return nil, sanitizeDBError("scan host knowledge", err)
+		}
+		if a, ok := systems[id]; ok {
+			k.Family, k.Name, k.Accuracy = a.Family, a.Label, a.ScanAccuracy()
 		}
 		out[id] = k
 	}

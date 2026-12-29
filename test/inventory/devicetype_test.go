@@ -14,6 +14,11 @@ import (
 	"github.com/anstrom/scanorama/internal/services"
 )
 
+// Each batch reads host facts, decisions and observations once. The
+// resolver shares all six classifier queries, including certificates.
+const osResolverReads = 3
+const classifierReads = 6
+
 func refresher(database *db.DB) *services.DeviceTypeReclassifier {
 	return services.NewDeviceTypeReclassifier(db.NewHostRepository(database), slog.New(slog.DiscardHandler))
 }
@@ -22,11 +27,15 @@ func refresher(database *db.DB) *services.DeviceTypeReclassifier {
 func checkRefresh(t *testing.T, ctx context.Context, cfg *db.Config, size int) {
 	t.Helper()
 	// Saving rereads the same signals under lock, then writes the result.
-	const batch, read = 100, 8
+	const batch, read = 100, 2 + classifierReads + osResolverReads
 	const save = read + 2
-	batches := (size + batch - 1) / batch
 	proxied, recorder := through(t, cfg)
-	r := refresher(connect(t, ctx, proxied))
+	database := connect(t, ctx, proxied)
+	ids, err := db.NewHostRepository(database).ListInferableHostIDs(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, ids)
+	batches := (len(ids) + batch - 1) / batch
+	r := refresher(database)
 	for _, cost := range []int{read + save, read} {
 		taken := recorder.record(func() { require.NoError(t, r.RefreshAll(ctx)) })
 		t.Logf("%d hosts: %d statements", size, len(taken))

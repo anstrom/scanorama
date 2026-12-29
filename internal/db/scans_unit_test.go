@@ -143,6 +143,7 @@ func TestGetScanResults_Unit(t *testing.T) {
 				80, "tcp", "open", nil,
 				now, "Linux", "linux", "5.15", 90, nil,
 			))
+		expectNoOSObservations(mock)
 
 		results, total, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10, "")
 		require.NoError(t, err)
@@ -170,6 +171,7 @@ func TestGetScanResults_Unit(t *testing.T) {
 				443, "tcp", "open", &svc,
 				now, "", "", "", nil, nil,
 			))
+		expectNoOSObservations(mock)
 
 		results, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10, "")
 		require.NoError(t, err)

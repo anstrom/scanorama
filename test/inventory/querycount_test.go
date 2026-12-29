@@ -71,7 +71,10 @@ func countStatements(t *testing.T, ctx context.Context, cfg *db.Config, size int
 		_, err = smart.SuggestionCounts(ctx, "")
 		require.NoError(t, err)
 	})
-	assert.Equal(t, 2, len(statements), "one evidence read and one suggestion count for %d hosts", size)
+	// Knowledge resolves OS reports for the whole batch in a snapshot.
+	// Count BEGIN, host selection and ROLLBACK, then the two planner queries.
+	const projection = 3 + classifierReads + osResolverReads
+	assert.Equal(t, projection+2, len(statements), "OS resolution and planning for %d hosts", size)
 	c := newClient(t, database)
 	taken := make([]int, len(requests))
 	for i, q := range requests {

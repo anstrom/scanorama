@@ -185,6 +185,21 @@ most.
 `pagination.total_items`, and the coverage counts) and saves the rank order
 through `PUT /admin/settings`.
 
+The writer supplies exact matches with both TCP port states for the expected
+OS labels. For hosts with an OS and a certificate, it saves any specified
+device type as an operator choice. This keeps the expected certificate hints
+independent of the OS fingerprint.
+
+Resolving a batch of detections takes nine statements for host facts,
+decisions, observations, classifier inputs and certificates. Smart Scan
+also opens a snapshot, selects hosts and closes the snapshot. With the
+two planner queries, this takes 14 statements at both inventory sizes.
+Device type refresh shares the six evidence queries with the OS resolver.
+It adds only the three reads for host facts, decisions and observations.
+An unchanged batch costs 11 statements including the transaction, up from
+8. A changed batch costs 24, up from 18. It reads again under lock and
+writes the result. Each pass also lists eligible hosts once.
+
 ## Hourly device type refresh
 
 With the same `INVENTORY_BENCH_DATABASE_URL` and `INVENTORY_BENCH_SIZE` as above,

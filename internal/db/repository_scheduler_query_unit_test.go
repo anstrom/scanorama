@@ -71,7 +71,8 @@ func TestScheduledScanHostQuery(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			query, args := scheduledScanHostQuery(tt.filter, evidenceWindow{})
+			query, args, err := scheduledScanHostQuery(tt.filter, evidenceWindow{}, nil)
+			assert.NoError(t, err)
 
 			for _, want := range tt.wantContains {
 				assert.Contains(t, query, want)
@@ -85,10 +86,11 @@ func TestScheduledScanHostQuery(t *testing.T) {
 // The network filter uses <<= (contained by or equal). Strict << matches
 // nothing for a /32 or /128 network, whose only host equals the network.
 func TestScheduledScanHostQuery_NetworkContainsOrEqual(t *testing.T) {
-	query, args := scheduledScanHostQuery(ScheduledScanFilter{
+	query, args, err := scheduledScanHostQuery(ScheduledScanFilter{
 		LiveHostsOnly: true,
 		Networks:      []string{"10.0.0.5/32", "192.168.1.0/24"},
-	}, evidenceWindow{})
+	}, evidenceWindow{}, nil)
+	assert.NoError(t, err)
 
 	assert.Contains(t, query, "AND (ip_address <<= $2 OR ip_address <<= $3)")
 	assert.NotContains(t, query, "ip_address << $")
