@@ -1143,6 +1143,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{hostId}/identity/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read host identity decision history */
+        get: operations["listHostDecisions"];
+        put?: never;
+        /**
+         * Select or reject a product, answer unknown or none, or revoke decisions
+         * @description Send supersedes even for the first decision ([]). OS selections require family and may include
+         *     version. Only software selections take edition and build.
+         */
+        post: operations["decideHostIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{hostId}/networks": {
         parameters: {
             query?: never;
@@ -4691,6 +4713,51 @@ export interface components {
              *     missing.services is counted among.
              */
             with_open_ports?: number;
+        };
+        "handlers.HostDecision": {
+            /** @enum {string} */
+            action: "select" | "reject" | "unknown" | "none" | "revoke";
+            build: string | null;
+            decided_at: string;
+            edition: string | null;
+            family: string | null;
+            id: string;
+            /** @enum {string|null} */
+            kind: "hardware" | "os" | "software" | null;
+            label: string | null;
+            product_id: string | null;
+            reason: string;
+            scope: components["schemas"]["identity.Scope"] | null;
+            /** @enum {string|null} */
+            state: "live" | "inactive" | "superseded" | "revoked" | null;
+            supersedes: string[];
+            version: string | null;
+        };
+        "handlers.HostDecisionConflict": {
+            current_decision_ids: string[];
+            error?: string;
+            message?: string;
+            request_id?: string;
+            timestamp?: string;
+        };
+        "handlers.HostDecisionRequest": {
+            /** @enum {string} */
+            action: "select" | "reject" | "unknown" | "none" | "revoke";
+            build?: string;
+            edition?: string;
+            /**
+             * @description Family is required for a manual OS selection.
+             * @enum {string}
+             */
+            family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
+            /** @enum {string} */
+            kind?: "hardware" | "os" | "software";
+            label?: string;
+            product_id?: string;
+            reason?: string;
+            scope?: components["schemas"]["identity.Scope"];
+            supersedes: string[];
+            version?: string;
         };
         "handlers.HostMDNSService": {
             model?: string;
@@ -11032,6 +11099,185 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listHostDecisions: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page, capped at 100 */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.PaginatedResponse"] & {
+                        data?: components["schemas"]["handlers.HostDecision"][];
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideHostIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Decision and the live decisions it replaces */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.HostDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostResponse"] & {
+                        snmp_data?: components["schemas"]["db.HostSNMPData"] & {
+                            interfaces?: components["schemas"]["db.SNMPInterface"][];
+                        };
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostDecisionConflict"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

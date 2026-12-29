@@ -47,10 +47,10 @@ type StoredDecision struct {
 	State identity.DecisionState
 }
 
-// Decide stores a decision and returns it with its ID and time. If it ends the OS
-// that an operator set or confirmed, the host shows the detected OS again, as when the
-// OS is reset. The errors are a validation error for an address that the host does not
-// have, not found for the host, or a DecisionConflictError.
+// Decide stores a decision and returns it with its ID and time. OS decisions
+// update the displayed OS under the same lock. The errors are a validation error
+// for an address that the host does not have, not found for the host, or a
+// DecisionConflictError.
 func (r *DecisionRepository) Decide(
 	ctx context.Context, hostID uuid.UUID, d identity.CheckedDecision,
 ) (*identity.OperatorDecision, error) {
@@ -59,20 +59,27 @@ func (r *DecisionRepository) Decide(
 		return nil, sanitizeDBError("begin decision", err)
 	}
 	defer rollbackTx(tx)
-	stored, unpinned, err := recordDecision(ctx, tx, hostID, d)
+	stored, restore, err := recordDecision(ctx, tx, hostID, d)
 	if err != nil {
 		return nil, err
 	}
 	hosts := NewHostRepository(r.db)
-	if unpinned {
-		if err := hosts.showDetectedOS(ctx, tx, []uuid.UUID{hostID}); err != nil {
-			return nil, err
+	switch {
+	case stored.IsOSPin():
+		os := ManualOS{
+			Family: stored.Release.Family, Name: d.OSName(), Version: stored.Release.Version, Reason: stored.Reason,
 		}
+		err = os.apply(ctx, tx, []uuid.UUID{hostID})
+	case restore:
+		err = hosts.showDetectedOS(ctx, tx, []uuid.UUID{hostID}, false)
+	}
+	if err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, sanitizeDBError("commit decision", err)
 	}
-	if unpinned {
+	if stored.IsOSPin() || restore {
 		hosts.reclassifyAfterOSChange(ctx, hostID)
 	}
 	return stored, nil
@@ -110,7 +117,7 @@ func decisionHistory(
 // host first, unless the caller has, so a caller that locks several hosts does
 // that beforehand in the order of their IDs (see MergeHosts).
 
-// recordDecision stores a decision and reports whether it ended the last OS pin.
+// recordDecision stores a decision and reports whether to refresh the detected OS.
 func recordDecision(
 	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, d identity.CheckedDecision,
 ) (*identity.OperatorDecision, bool, error) {
@@ -122,7 +129,7 @@ func recordDecision(
 	if err != nil {
 		return nil, false, err
 	}
-	return stored, host.unpinnedBy(stored), nil
+	return stored, host.refreshDetectionAfter(stored), nil
 }
 
 // recordOSPin stores a selected OS in place of the live pins of the host, whatever
@@ -188,18 +195,25 @@ func lockDecisionHost(ctx context.Context, tx *sqlx.Tx, id uuid.UUID) (*decision
 	return host, err
 }
 
-// unpinnedBy reports whether the decision ends the last live OS pin.
-func (h *decisionHost) unpinnedBy(d *identity.OperatorDecision) bool {
-	ended := false
+// A rejection or an undo can change the detection even without a pin.
+// Keep the manual fields when another pin survives.
+func (h *decisionHost) refreshDetectionAfter(d *identity.OperatorDecision) bool {
+	if d.IsOSPin() || (d.Action != identity.ActionRevoke && d.Kind != productcatalog.OS) {
+		return false
+	}
+	changed := d.Kind == productcatalog.OS
 	for i := range h.live {
-		if h.live[i].IsOSPin() {
-			if !slices.Contains(d.Supersedes, h.live[i].ID) {
-				return false
-			}
-			ended = true
+		old := &h.live[i]
+		if old.Kind != productcatalog.OS {
+			continue
+		}
+		if slices.Contains(d.Supersedes, old.ID) {
+			changed = true
+		} else if old.IsOSPin() {
+			return false
 		}
 	}
-	return ended
+	return changed
 }
 
 // record stores a new decision.

@@ -199,7 +199,7 @@ func (r *HostRepository) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *Man
 		return 0, sanitizeDBError("lock hosts for manual os", err)
 	}
 	if pin == nil {
-		if err := r.showDetectedOS(ctx, tx, hosts); err != nil {
+		if err := r.showDetectedOS(ctx, tx, hosts, true); err != nil {
 			return 0, err
 		}
 	} else if err := os.apply(ctx, tx, hosts); err != nil {

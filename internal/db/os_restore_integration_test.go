@@ -75,13 +75,13 @@ func TestOSPin_Ends(t *testing.T) {
 	}
 }
 
-// Only the end of the pin changes the OS that is shown.
+// A rejection hides the detection but leaves a different pin alone.
 func TestOSPin_OtherDecisions(t *testing.T) {
 	p := newPrecedence(t)
 	id := p.host("192.0.2.10")
 	require.True(t, p.detect(id, detection{osfamily.Linux, "Ubuntu", "", hoursAgo(1)}))
 	p.reject(id, "ubuntu")
-	assert.Equal(t, [3]string{osfamily.Linux, "Ubuntu", ""}, p.os(id), "without a pin")
+	assert.Equal(t, [3]string{}, p.os(id), "without a pin")
 	p.pin(id, appleTV)
 	p.reject(id, "debian")
 	assert.Equal(t, [3]string{osfamily.IOS, "tvOS", "manual"}, p.os(id), "another OS")
