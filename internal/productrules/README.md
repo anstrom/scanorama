@@ -2,7 +2,8 @@
 
 This package owns the built-in type scoring data and ordered service
 fingerprints. It has no dependency on the classifier, enrichment pipeline or
-[product evaluator](../products/README.md). Only the embedded, reviewed YAML can supply numeric weights. A community rule has a named strength and can supply
+[product inventory](../../docs/PRODUCT_INVENTORY.md). Only the embedded,
+reviewed YAML can supply numeric weights. A local rule can supply
 identity evidence independently. Never turn a product match into another
 contribution to a type score.
 
@@ -82,11 +83,10 @@ to check catalog coverage, classification parity and service matching.
 
 ## Catalog references
 
-[The inventory](inventory.yaml) maps trusted hints to the IDs returned by
-products.LoadEmbedded(). Product and platform YAML owns the display names,
-manufacturers and aliases. Entries marked "Type hint only" have no identity
-rules. A vendor or shared protocol can point to several records. The crosswalk
-documents those associations and never contributes points or candidate matches.
+[The inventory](inventory.yaml) documents how trusted hints relate to the
+[audited definitions](../productcatalog/testdata/disposition.csv). A vendor
+or shared protocol can point to several records. The inventory contributes
+neither points nor candidate matches.
 
 * Keywords apply wherever the literal occurs in Vendor, Text or Title.
   OIDs, ports and mDNS services refer to exact table keys.
@@ -99,22 +99,9 @@ documents those associations and never contributes points or candidate matches.
   software and protocols, independently of device product identity.
 
 When a trusted hint changes, update the corresponding references. The coverage
-test checks the keys and pattern examples against the live tables and resolves
-the IDs against the embedded catalog. Additional independent definitions do
-not need entries here.
-
-### Examples
-
-* [synology-dsm](../products/products/synology-dsm.yaml) overlaps NAS vendor,
-  text, title and hostname groups, OID 1.3.6.1.4.1.6574 and shared port 5000/tcp.
-  Only the product definition decides whether the stored evidence identifies DSM.
-* [mill-heaters](../products/products/mill-heaters.yaml) documents a product
-  with climate hints in vendor, title and hostname groups. The shared
-  [esp-idf](../products/platforms/esp-idf.yaml) platform has no dedicated type
-  rule. ESP32 and ESP8266 text hints can support IoT independently.
-* [network-services](../products/generic/network-services.yaml) shares the
-  SSH banner prefix with the OpenSSH service fingerprint. Generic port and
-  category hints remain separate from service identification.
+test checks the keys and pattern examples against the live tables.
+For example, an SSH banner can match a service fingerprint without
+identifying the host's hardware.
 
 ## Engine exceptions and versioning
 

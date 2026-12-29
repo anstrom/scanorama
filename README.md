@@ -137,11 +137,10 @@ Served directly by the binary at `http://127.0.0.1:8080`:
   what needs a decision (expiring TLS certificates, failed scans, hosts due for a deeper scan), recent
   scans, and device-type, OS and port breakdowns
 - **Hosts** — search and filter the inventory, inspect ports, banners and certificates, and
-  review scan history. Open **Overview → Product match** to compare the evidence for each
-  candidate without starting another scan.
-- **Products** — search the [recognition catalog](internal/products/README.md) by name, alias or manufacturer.
-  Select **With matching rules** to hide entries that only help classify device types.
-  With authentication enabled, the page also includes active private definitions.
+  review scan history. Open **Products** on a host to inspect evidence, record a choice,
+  reject a suggestion or undo a decision.
+- **Products** — search the [catalog](docs/PRODUCTS.md) for hardware, operating systems
+  and software. With authentication enabled, you can also preview [local rules](docs/LOCAL_RULES.md).
 - **Scans, Services & Ports** — launch scans, compare scan diffs, browse observed services, and
   look up the built-in port database
 - **Networks, Profiles, Groups, Exclusions, Admin** — manage networks, discovery runs,

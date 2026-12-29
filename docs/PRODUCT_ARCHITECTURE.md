@@ -46,10 +46,8 @@ decision and product directly. An exposure finding can reference the
 observed endpoint directly when the software is unknown.
 
 **Implementation status.** See [product inventory](PRODUCT_INVENTORY.md)
-for the staging implementation, supported products and API. The scoped
-path uses its own catalog, recognition rules and history. The previous
-device classifier remains available separately for existing product
-coverage. The examples below describe logical records. The implementation
+for supported products and the API. The inventory uses the scoped catalog,
+recognition rules and decision history. The examples below describe logical records. The implementation
 embeds assessments in current results and finding events and uses
 reviewed Go mappings for the first lifecycle provider.
 
