@@ -274,50 +274,6 @@ func TestHostRepository_ConfirmDeviceType(t *testing.T) {
 	assert.True(t, errors.IsConflict(err), "a manual type is not an inferred one: %v", err)
 }
 
-// TestConfirmedDeviceTypeMigration pins migration 078: a type confirmed before
-// it, stored as manual with a fixed reason, becomes confirmed; other manual ones
-// stay. The test re-runs the migration in a transaction it rolls back.
-func TestConfirmedDeviceTypeMigration(t *testing.T) {
-	database := connectTestDB(t)
-	ctx := context.Background()
-	migration, err := migrationFiles.ReadFile("078_confirmed_device_type.sql")
-	require.NoError(t, err)
-
-	tx, err := database.BeginTxx(ctx, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = tx.Rollback() })
-
-	insert := func(ip string, evidence any) (id string) {
-		require.NoError(t, tx.QueryRowContext(ctx, `
-			INSERT INTO hosts (ip_address, device_type, device_type_source, device_type_evidence)
-			VALUES ($1, 'nas', 'manual', $2::jsonb) RETURNING id`, ip, evidence).Scan(&id))
-		return id
-	}
-	confirmed := insert("198.18.78.1", `[{"source":"manual_reason","detail":"Confirmed by user","points":0}]`)
-	explained := insert("198.18.78.2", `[{"source":"manual_reason","detail":"SSH banner","points":0}]`)
-	unexplained := insert("198.18.78.3", nil)
-
-	_, err = tx.ExecContext(ctx, string(migration))
-	require.NoError(t, err)
-
-	for id, want := range map[string]struct {
-		source      string
-		hasEvidence bool
-	}{
-		confirmed:   {"confirmed", false},
-		explained:   {"manual", true},
-		unexplained: {"manual", false},
-	} {
-		var source string
-		var hasEvidence bool
-		require.NoError(t, tx.QueryRowContext(ctx,
-			`SELECT device_type_source, device_type_evidence IS NOT NULL FROM hosts WHERE id = $1`, id,
-		).Scan(&source, &hasEvidence))
-		assert.Equal(t, want.source, source)
-		assert.Equal(t, want.hasEvidence, hasEvidence)
-	}
-}
-
 func TestHardwareOverrideAndCurrentPorts(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)

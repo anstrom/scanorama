@@ -56,9 +56,13 @@ func TestBaselineStartup(t *testing.T) {
 			'device_id','product_confirmation_model','product_confirmation_id','product_confirmation_status',
 			'product_confirmation_reason','product_confirmed_at')`))
 	require.Empty(t, retired)
-	before := databaseDump(t, db, false)
+	var keys int
+	require.NoError(t, db.GetContext(ctx, &keys,
+		"SELECT (SELECT count(*) FROM api_keys) + (SELECT count(*) FROM api_key_roles)"))
+	require.Zero(t, keys, "a fresh install must not seed credentials")
+	before := databaseDump(t, db)
 	require.NoError(t, m.Up(ctx))
-	require.Equal(t, before, databaseDump(t, db, false))
+	require.Equal(t, before, databaseDump(t, db))
 	require.NoError(t, withFollowups(t, db).Up(ctx))
 	var id int
 	require.NoError(t, db.GetContext(ctx, &id, "SELECT id FROM example"))
@@ -71,11 +75,11 @@ func TestBaselineFailureRollsBackLedger(t *testing.T) {
 		t.Skip("requires PostgreSQL")
 	}
 	db := baselineDatabase(t)
-	before := databaseDump(t, db, false)
+	before := databaseDump(t, db)
 	m := NewMigrator(db.DB)
 	m.files = fstest.MapFS{baselineFile: {Data: []byte("CREATE TABLE partial(id int); SELECT 1/0")}}
 	require.ErrorContains(t, m.Up(t.Context()), "division by zero")
-	require.Equal(t, before, databaseDump(t, db, false))
+	require.Equal(t, before, databaseDump(t, db))
 	require.NoError(t, NewMigrator(db.DB).Up(t.Context()))
 }
 
@@ -194,7 +198,17 @@ func TestRefuseIncompatibleDatabase(t *testing.T) {
 			db := baselineDatabase(t)
 			switch tc.initial {
 			case "history":
-				require.NoError(t, newHistoryMigrator(db.DB).Up(ctx))
+				// The pre-release ledger had no relation inventory.
+				_, err := db.ExecContext(ctx, `
+                    CREATE TABLE schema_migrations (
+                        id SERIAL PRIMARY KEY, name VARCHAR(255) NOT NULL UNIQUE,
+                        applied_at TIMESTAMPTZ DEFAULT NOW(), checksum VARCHAR(64) NOT NULL
+                    );
+                    INSERT INTO schema_migrations (name, checksum)
+                    VALUES ('001_initial_schema','old'), ('002_host_targets','old');
+                    CREATE TABLE hosts (id int PRIMARY KEY);
+                    INSERT INTO hosts VALUES (42)`)
+				require.NoError(t, err)
 			case "baseline":
 				require.NoError(t, baselineOnly(t, db).Up(ctx))
 			case "later":
@@ -204,7 +218,7 @@ func TestRefuseIncompatibleDatabase(t *testing.T) {
 				_, err := db.ExecContext(ctx, tc.change)
 				require.NoError(t, err)
 			}
-			before := databaseDump(t, db, false)
+			before := databaseDump(t, db)
 			require.NotEmpty(t, before)
 			// Even a binary with pending migrations must stop before writing.
 			m := withFollowups(t, db)
@@ -214,11 +228,11 @@ func TestRefuseIncompatibleDatabase(t *testing.T) {
 			require.ErrorContains(t, err, "new empty database")
 			require.ErrorContains(t, err, "reinitialize")
 			require.NotContains(t, err.Error(), "back up")
-			require.Equal(t, before, databaseDump(t, db, false))
+			require.Equal(t, before, databaseDump(t, db))
 			statusErr := m.Status(ctx)
 			require.ErrorContains(t, statusErr, tc.want)
 			require.NotContains(t, statusErr.Error(), "back up")
-			require.Equal(t, before, databaseDump(t, db, false))
+			require.Equal(t, before, databaseDump(t, db))
 		})
 	}
 }
@@ -231,7 +245,7 @@ func TestRefuseNewerDatabase(t *testing.T) {
 	db := baselineDatabase(t)
 	require.NoError(t, withFollowups(t, db).Up(ctx))
 
-	before := databaseDump(t, db, false)
+	before := databaseDump(t, db)
 	require.NotEmpty(t, before)
 
 	older := baselineOnly(t, db)
@@ -242,12 +256,12 @@ func TestRefuseNewerDatabase(t *testing.T) {
 	require.ErrorContains(t, err, "left unchanged")
 	require.NotContains(t, err.Error(), "reinitialize")
 	require.NotContains(t, err.Error(), "back up")
-	require.Equal(t, before, databaseDump(t, db, false))
+	require.Equal(t, before, databaseDump(t, db))
 
 	statusErr := older.Status(ctx)
 	require.ErrorContains(t, statusErr, "newer than this Scanorama binary")
 	require.NotContains(t, statusErr.Error(), "reinitialize")
-	require.Equal(t, before, databaseDump(t, db, false))
+	require.Equal(t, before, databaseDump(t, db))
 }
 
 func TestBaselinePinsSearchPathToPublic(t *testing.T) {
@@ -467,15 +481,15 @@ func TestRefuseNumberingGap(t *testing.T) {
 			if preapplied {
 				require.NoError(t, baselineOnly(t, db).Up(ctx))
 			}
-			before := databaseDump(t, db, false)
+			before := databaseDump(t, db)
 			m := baselineOnly(t, db)
 			files := m.files.(fstest.MapFS)
 			files["003_gap.sql"] = &fstest.MapFile{Data: []byte("CREATE TABLE gap(id int PRIMARY KEY)")}
 
 			require.ErrorContains(t, m.Up(ctx), `expected migration 002, found "003_gap.sql"`)
-			require.Equal(t, before, databaseDump(t, db, false))
+			require.Equal(t, before, databaseDump(t, db))
 			require.ErrorContains(t, m.Status(ctx), `expected migration 002, found "003_gap.sql"`)
-			require.Equal(t, before, databaseDump(t, db, false))
+			require.Equal(t, before, databaseDump(t, db))
 		})
 	}
 }

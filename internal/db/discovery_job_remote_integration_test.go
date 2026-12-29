@@ -17,7 +17,7 @@ import (
 // a job the server creates is not remote.
 func TestDiscoveryJob_Remote(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewDiscoveryRepository(database)
 
 	local, err := repo.CreateDiscoveryJob(ctx, CreateDiscoveryJobInput{Networks: []string{"10.50.0.0/24"}})

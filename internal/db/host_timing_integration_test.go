@@ -12,39 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestHostTimingMigration(t *testing.T) {
-	database := connectTestDB(t)
-	ctx := context.Background()
-	tx, err := database.BeginTx(ctx)
-	require.NoError(t, err)
-	t.Cleanup(func() { rollbackTx(tx) })
-	hostID := uuid.New()
-	_, err = tx.ExecContext(ctx, `INSERT INTO hosts(id,ip_address) VALUES($1,'192.0.2.218')`, hostID)
-	require.NoError(t, err)
-	specs := []string{"1-80,50-100,80", "T:22,U:53", "", "99-1"}
-	for _, spec := range specs {
-		job := uuid.New()
-		_, err = tx.ExecContext(ctx, `INSERT INTO scan_jobs(id,status,started_at,completed_at,execution_details)
-            VALUES($1,'completed',now(),now(),jsonb_build_object('ports',$2::text))`, job, spec)
-		require.NoError(t, err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO port_scans(job_id,host_id,port,state,scan_duration_ms)
-            VALUES($1,$2,22,'open',20000),($1,$2,53,'closed',20000)`, job, hostID)
-		require.NoError(t, err)
-	}
-	migration, err := migrationFiles.ReadFile("059_host_scan_timings.sql")
-	require.NoError(t, err)
-	_, err = tx.ExecContext(ctx, string(migration))
-	require.NoError(t, err)
-	var rows, known, count, total int
-	err = tx.QueryRowContext(ctx, `SELECT count(*),count(port_count),sum(port_count),sum(duration_ms)
-        FROM host_scan_timings WHERE host_id=$1`, hostID).Scan(&rows, &known, &count, &total)
-	require.NoError(t, err)
-	assert.Equal(t, len(specs), rows)
-	assert.Equal(t, 1, known)
-	assert.Equal(t, 100, count)
-	assert.Equal(t, 20000*len(specs), total)
-}
-
 func TestHostTimingHistory(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
@@ -175,8 +142,7 @@ func TestSlowTargetIPs(t *testing.T) {
 // the flag, including when retention deletes the original job records.
 func TestServiceScanTiming(t *testing.T) {
 	t.Parallel()
-	f := newRetentionFixture(t)
-	migrator := applyMigrationsBefore(f.ctx, t, f.db, "095")
+	f := newMigratedRetentionFixture(t)
 	fast, slow := f.host("192.0.2.1"), f.host("192.0.2.2")
 	only, retained := f.host("192.0.2.3"), f.host("192.0.2.4")
 
@@ -193,9 +159,7 @@ func TestServiceScanTiming(t *testing.T) {
 	f.timing(service, only, 90000, 100)
 	// Earlier retention may have purged one host while others still use the job.
 	f.exec(`INSERT INTO retained_host_history
-		(host_id, first_job_id, timing_job_id, timing_completed_at, duration_ms, port_count)
-		SELECT $1, id, id, completed_at, 90000, 100 FROM scan_jobs WHERE id = $2`, retained, service)
-	require.NoError(t, migrator.Up(f.ctx))
+		(host_id, first_job_id) VALUES ($1,$2)`, retained, service)
 
 	check := func() {
 		t.Helper()

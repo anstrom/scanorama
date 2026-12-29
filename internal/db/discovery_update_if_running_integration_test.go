@@ -15,7 +15,7 @@ import (
 // A run that finishes after its job was stopped must not overwrite the stop.
 func TestUpdateDiscoveryJob_OnlyIfRunning(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewDiscoveryRepository(database)
 	job, err := repo.CreateDiscoveryJob(ctx, CreateDiscoveryJobInput{
 		Networks: []string{"192.0.2.0/29"}, Method: DiscoveryMethodPing,

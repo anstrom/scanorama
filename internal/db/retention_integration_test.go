@@ -20,19 +20,6 @@ type retentionFixture struct {
 	ctx  context.Context
 	db   *DB
 	repo *RetentionRepository
-	// migrated is false in a test that starts from an older schema.
-	migrated bool
-}
-
-func newRetentionFixture(t *testing.T) *retentionFixture {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("requires PostgreSQL")
-	}
-	database, cleanup, err := setupCleanMigrationDatabase(t.Context(), testDBConfig(), t)
-	require.NoError(t, err)
-	t.Cleanup(cleanup)
-	return &retentionFixture{t: t, ctx: t.Context(), db: database, repo: NewRetentionRepository(database)}
 }
 
 // newMigratedRetentionFixture starts from the current schema.
@@ -40,7 +27,7 @@ func newMigratedRetentionFixture(t *testing.T) *retentionFixture {
 	t.Helper()
 	database := newMigratedDatabase(t)
 	return &retentionFixture{
-		t: t, ctx: t.Context(), db: database, repo: NewRetentionRepository(database), migrated: true,
+		t: t, ctx: t.Context(), db: database, repo: NewRetentionRepository(database),
 	}
 }
 
@@ -84,9 +71,7 @@ func (f *retentionFixture) port(job, host uuid.UUID, port int, state, version st
 		    service_name, service_product, service_version, scanned_at)
 		SELECT id, $2, $3, $4, 'svc', 'Product', $5, COALESCE(started_at, NOW()) FROM scan_jobs WHERE id = $1`,
 		job, host, port, state, version)
-	if f.migrated {
-		f.originOfPorts()
-	}
+	f.originOfPorts()
 }
 
 // originOfPorts makes the stored results of the hosts ones that the scan found at
@@ -185,13 +170,10 @@ func (f *retentionFixture) inventory() inventory {
 
 const day = 24 // hours
 
-// TestRetentionUpgrade upgrades a database with history and saved limits: the
-// migration changes nothing, limits of 0 change nothing, and the first cleanup
-// keeps the inventory it would otherwise lose.
-func TestRetentionUpgrade(t *testing.T) {
-	t.Parallel() // each test has databases of its own
-	f := newRetentionFixture(t)
-	migrator := applyMigrationsBefore(f.ctx, t, f.db, "088")
+// The first cleanup preserves inventory and a second pass is a no-op.
+func TestRetentionPreservesInventory(t *testing.T) {
+	t.Parallel()
+	f := newMigratedRetentionFixture(t)
 
 	slow, fast := f.host("192.0.2.1"), f.host("192.0.2.2")
 	first := f.job("completed", 90*day, "")
@@ -205,18 +187,9 @@ func TestRetentionUpgrade(t *testing.T) {
 	unresolved := f.job("failed", 60*day, "")
 	f.exec(`UPDATE settings SET value = '30' WHERE key = 'retention.auto_purge_days'`)
 
-	for range 2 { // applying it twice is harmless
-		script, err := migrationFiles.ReadFile("089_scan_retention.sql")
-		require.NoError(t, err)
-		f.exec(string(script))
-	}
-	require.NoError(t, migrator.Up(f.ctx))
-
 	days, err := NewSettingsRepository(f.db).GetIntSetting(f.ctx, "retention.auto_purge_days")
 	require.NoError(t, err)
-	assert.Equal(t, 30, days, "the saved limit survives the upgrade")
-	assert.Zero(t, f.count(`SELECT COUNT(*) FROM settings WHERE key = 'scan.default_timing'`), "088 ran too")
-	assert.Equal(t, 4, f.count(`SELECT COUNT(*) FROM port_scans`), "the upgrade deletes nothing")
+	assert.Equal(t, 30, days)
 	assert.Zero(t, f.count(`SELECT COUNT(*) FROM retained_port_states`))
 	before := f.inventory()
 	require.Len(t, before.Hosts, 2)

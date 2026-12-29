@@ -39,7 +39,7 @@ func macsOf(t *testing.T, database *DB, id uuid.UUID) (mac, source, vendor strin
 // A scan that sees the MAC of a host without one stores it, as discovery does, so
 // that the next device to answer there can be told apart.
 func TestScanWrite_LearnsTheFirstMAC(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	for _, remote := range []bool{false, true} {
 		for _, tc := range []struct {
@@ -80,7 +80,7 @@ func TestScanWrite_LearnsTheFirstMAC(t *testing.T) {
 // A scan stores a MAC only once: it neither replaces the one a host has nor
 // clears it, and a value that is no MAC of a device is none.
 func TestScanWrite_KeepsTheStoredMAC(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	id, ip := seedScanHost(t, database, HostStatusDown, false)
 	_, err := database.ExecContext(ctx, recordKnownMAC, id)
@@ -97,7 +97,7 @@ func TestScanWrite_KeepsTheStoredMAC(t *testing.T) {
 // raises the conflict that discovery raises, so that an operator can tell whether
 // the device got another network card.
 func TestScanWrite_AnotherMACRaisesAConflict(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	repo := NewHostRepository(database)
 	id, ip := seedScanHost(t, database, HostStatusDown, false)
@@ -130,7 +130,7 @@ func TestScanWrite_AnotherMACRaisesAConflict(t *testing.T) {
 
 // What a scan saw before the host's MAC was replaced contradicts nothing.
 func TestScanWrite_MACOfAnEndedPeriodIsNoConflict(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	id, ip := seedScanHost(t, database, HostStatusDown, false)
 	scan := scanHere(t, database)
@@ -148,7 +148,7 @@ func TestScanWrite_MACOfAnEndedPeriodIsNoConflict(t *testing.T) {
 // A report from elsewhere can be of another segment with the same addresses. It
 // raises no conflict.
 func TestRemoteScanWrite_RaisesNoConflict(t *testing.T) {
-	database := migratedTestDB(t, "", nil)
+	database := migratedTestDB(t)
 	ctx := t.Context()
 	id, ip := seedScanHost(t, database, HostStatusDown, false)
 	_, err := scanOf(t, database, true).UpsertForScan(ctx, ip, HostStatusUp, "", otherDeviceMAC, time.Now())

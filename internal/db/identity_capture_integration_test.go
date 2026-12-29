@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -59,53 +57,6 @@ func TestIdentityCaptureLateReportAfterRetention(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, f.resolve(host).Identity.Software, 1)
 	assert.Len(t, report.History, 2)
-}
-
-func TestIdentityCaptureUpgrade(t *testing.T) {
-	f := newRetentionFixture(t)
-	migrator := applyMigrationsBefore(f.ctx, t, f.db, "096")
-	host := f.host("192.0.2.13")
-	first := f.job("completed", 2, "")
-	f.exec(`INSERT INTO port_scans
-		(job_id, host_id, port, protocol, state, service_product, service_version, scanned_at)
-		SELECT id, $2, 443, NULL, 'open', 'GitLab', '17.8.2', started_at FROM scan_jobs WHERE id = $1`, first, host)
-	f.port(f.job("completed", 1, ""), host, 443, "closed", "")
-	require.NoError(t, migrator.executeMigration(f.ctx, f.db.DB, "096_product_identity.sql"))
-	// A preview database can already have published the incorrect seed.
-	f.exec(`UPDATE schema_migrations SET name='095_product_identity' WHERE name='096_product_identity'`)
-	f.exec(`INSERT INTO identity_runs(observation_id,revision,claims) SELECT id,'preview','[]'
-		FROM identity_observations WHERE host_id=$1`, host)
-	require.NoError(t, migrator.Up(f.ctx))
-
-	report, err := NewIdentityRepository(f.db).Host(f.ctx, host, nil)
-	require.NoError(t, err)
-	assert.Empty(t, f.resolve(host).Identity.Software)
-	assert.Empty(t, report.Findings)
-	require.Len(t, report.History, 1, "no synthetic closure from a previous ownership period")
-	assert.Equal(t, "open", report.History[0].State)
-}
-
-func TestIdentityCaptureFreshSeed(t *testing.T) {
-	f := newRetentionFixture(t)
-	migrator := applyMigrationsBefore(f.ctx, t, f.db, "096")
-	host := f.host("192.0.2.14")
-	f.exec(`UPDATE hosts SET os_source='confirmed', os_name='Ubuntu', os_version='22.04',
-		os_detected_at=now() - interval '1 hour', os_details='{"name":"Debian","generation":"12"}' WHERE id=$1`, host)
-	first, last := f.job("completed", 2, ""), f.job("completed", 1, "")
-	f.port(first, host, 80, "open", "")
-	f.port(first, host, 443, "open", "")
-	f.port(last, host, 80, "filtered", "")
-	f.port(last, host, 443, "closed", "")
-	f.exec(`UPDATE port_scans SET protocol=NULL WHERE (port=80 AND job_id=$1) OR (port=443 AND job_id=$2)`,
-		first, last)
-	require.NoError(t, migrator.Up(f.ctx))
-
-	report, err := NewIdentityRepository(f.db).Host(f.ctx, host, nil)
-	require.NoError(t, err)
-	require.Len(t, report.History, 1)
-	assert.Equal(t, []identity.Evidence{{Signal: "os", Name: "Debian", Version: "12"}},
-		report.History[0].Evidence)
-	assert.Nil(t, f.resolve(host).Identity.OS.ProductID, "no known ownership period")
 }
 
 func TestIdentityCapturePinnedOS(t *testing.T) {
@@ -203,47 +154,6 @@ func TestIdentityCaptureResetManualOS(t *testing.T) {
 				assert.Nil(t, os.ProductID)
 			}
 		})
-	}
-}
-
-func TestIdentityCaptureResetAfterPreview(t *testing.T) {
-	f := newRetentionFixture(t)
-	migrator := applyMigrationsBefore(f.ctx, t, f.db, "096")
-	at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
-	old, preview := f.host("192.0.2.23"), f.host("192.0.2.24")
-	repo := NewHostRepository(f.db)
-	// The historical schema has no decisions for SetManualOS to store.
-	setOverride := func(id uuid.UUID, os ManualOS) {
-		t.Helper()
-		f.exec(setManualOSSQL, pq.Array([]uuid.UUID{id}), os.Family, os.Name, os.Version, "")
-	}
-	ubuntu := ManualOS{Family: "Linux", Name: "Ubuntu", Version: "22.04"}
-	f.exec(`UPDATE hosts SET os_family='Linux', os_name='Debian', os_version='12', os_detected_at=$1,
-		os_details='{"name":"Debian","generation":"12","os_family":"Linux"}' WHERE id IN ($2,$3)`, at, old, preview)
-	setOverride(old, ubuntu)
-	require.NoError(t, migrator.executeMigration(f.ctx, f.db.DB, "096_product_identity.sql"))
-	require.Zero(t, f.count(`SELECT COUNT(*) FROM identity_observations WHERE host_id=$1`, old))
-	setOverride(preview, ubuntu)
-	// Preview users may have changed their selection more than once.
-	// Clearing the last one must not bring back an earlier selection.
-	setOverride(preview, ManualOS{Family: "Linux", Name: "RouterOS", Version: "7"})
-	require.Equal(t, 1, f.count(`SELECT COUNT(*) FROM identity_observations
-		WHERE host_id=$1 AND state='' AND evidence->0->>'name'='Ubuntu'`, preview))
-	f.exec(`INSERT INTO identity_runs(observation_id,revision,claims)
-		SELECT id,'preview','[]' FROM identity_observations WHERE host_id=$1`, preview)
-	require.NoError(t, migrator.Up(f.ctx))
-
-	for _, id := range []uuid.UUID{old, preview} {
-		host, err := repo.SetManualOS(f.ctx, id, nil)
-		require.NoError(t, err)
-		// The preview observation has no address period. It stays in the old
-		// report, but cannot restore the host's OS without a new scan.
-		assert.Nil(t, host.OSName)
-		assert.Nil(t, host.OSSource)
-		report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
-		require.NoError(t, err)
-		assert.NotEmpty(t, report.History)
-		assert.Nil(t, f.resolve(id).Identity.OS.ProductID)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 
 func TestHostIgnoreScanningFilter(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewHostRepository(database)
 	a, b, c, d := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	_, err := database.ExecContext(ctx, `
@@ -46,7 +46,7 @@ func TestHostIgnoreScanningFilter(t *testing.T) {
 
 func TestHostScanningFlagsSurviveReload(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewHostRepository(database)
 	id := uuid.New()
 	_, err := database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address) VALUES ($1, '192.0.2.5')`, id)

@@ -120,8 +120,6 @@ func TestMergeHosts_KeepsTargetAddress(t *testing.T) {
 	}{
 		{"older", "gone", "up", &seen, &older, false},
 		{"tie", "gone", "up", &seen, &seen, false},
-		{"unknown source time", "gone", "up", &seen, nil, false},
-		{"unknown target time", "gone", "up", nil, &newer, false},
 		{"vacated", "gone", "up", &seen, &newer, true},
 		{"both up", "up", "up", &seen, &newer, false},
 		{"source down", "gone", "down", &seen, &newer, false},
@@ -131,18 +129,15 @@ func TestMergeHosts_KeepsTargetAddress(t *testing.T) {
 			ctx := t.Context()
 			target, source := uuid.New(), uuid.New()
 			const ip = "192.0.2.51"
-			// Only the old schema allows a missing last_seen. In those cases
-			// the stored bound ties the other host's sighting after backfill.
-			database := migratedTestDB(t, "094", func(database *DB) {
-				_, err := database.ExecContext(ctx, `
-					INSERT INTO hosts (id, ip_address, status, last_seen, ip_vacated, last_unobserved_seen_at)
-					VALUES ($1, $2, $3, $4, FALSE, COALESCE($4::timestamptz, $7::timestamptz)),
-					       ($5, '192.0.2.52', $6, $7, $8, COALESCE($7::timestamptz, $4::timestamptz))`,
-					target, ip, tc.targetStatus, tc.targetSeen, source, tc.sourceStatus, tc.sourceSeen, tc.vacated)
-				require.NoError(t, err)
-			})
+			database := migratedTestDB(t)
+			_, err := database.ExecContext(ctx, `
+     INSERT INTO hosts (id, ip_address, status, first_seen, last_seen, ip_vacated, last_unobserved_seen_at)
+     VALUES ($1, $2, $3, $4, $4, FALSE, $4),
+            ($5, '192.0.2.52', $6, $7, $7, $8, $7)`,
+				target, ip, tc.targetStatus, tc.targetSeen, source, tc.sourceStatus, tc.sourceSeen, tc.vacated)
+			require.NoError(t, err)
 			repo := NewHostRepository(database)
-			_, err := repo.MergeHosts(ctx, target, source)
+			_, err = repo.MergeHosts(ctx, target, source)
 			require.NoError(t, err)
 			host, err := repo.GetHost(ctx, target)
 			require.NoError(t, err)

@@ -12,8 +12,7 @@ import (
 // OS families stored in hosts.os_family. nmap's osfamily attribute mixes
 // operating systems ("Linux", "Windows") with product lines ("2-Series",
 // "Xbox 360", "VM Server"), so it is normalized to this small set before it
-// is stored. Migration 052_normalize_os_family.sql applies the same mapping
-// to rows stored before normalization; keep the two in step.
+// is stored.
 const (
 	Linux    = "Linux"
 	Windows  = "Windows"

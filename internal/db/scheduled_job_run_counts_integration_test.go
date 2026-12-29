@@ -16,7 +16,7 @@ import (
 // the schedule's status, duration, error and counters.
 func TestUpdateScheduledJobRun_Counts(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewSchedulerRepository(database)
 
 	id := uuid.New()
@@ -84,7 +84,7 @@ func TestUpdateScheduledJobRun_Counts(t *testing.T) {
 // duration and error its runs recorded.
 func TestGetSchedule_ReturnsRunCounts(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	id := uuid.New()
 	require.NoError(t, NewSchedulerRepository(database).InsertScheduledJob(ctx, &ScheduledJob{
 		ID: id, Name: "read-back", Type: ScheduledJobTypeScan, CronExpression: "0 2 * * *",

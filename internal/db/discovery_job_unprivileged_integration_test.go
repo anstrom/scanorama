@@ -18,7 +18,7 @@ import (
 // nmap ran without raw sockets, and every read returns it.
 func TestDiscoveryJob_Unprivileged(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewDiscoveryRepository(database)
 
 	job, err := repo.CreateDiscoveryJob(ctx, CreateDiscoveryJobInput{Networks: []string{"10.49.0.0/24"}})

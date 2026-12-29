@@ -20,26 +20,12 @@ import (
 // concurrentStarts is how many requests race to start discovery on one network.
 const concurrentStarts = 8
 
-// newDiscoveryScratchDB returns a scratch database with migrations applied up
-// to, not including, name ("" applies them all), and a pool large enough for
-// concurrent transactions.
-func newDiscoveryScratchDB(ctx context.Context, t *testing.T, name string) (*DB, *historyMigrator) {
+func newDiscoveryScratchDB(t *testing.T) *DB {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("skipping database test in short mode")
-	}
-	cfg := testDBConfig()
-	cfg.MaxOpenConns = concurrentStarts + 2
-	cfg.MaxIdleConns = concurrentStarts + 2
-	database, cleanup, err := setupCleanMigrationDatabase(ctx, cfg, t)
-	if err != nil {
-		t.Skipf("cannot set up scratch database: %v", err)
-	}
-	t.Cleanup(cleanup)
-	if name == "" {
-		name = "~" // sorts after every numbered migration
-	}
-	return database, applyMigrationsBefore(ctx, t, database, name)
+	database := newMigratedDatabase(t)
+	database.SetMaxOpenConns(concurrentStarts + 2)
+	database.SetMaxIdleConns(concurrentStarts + 2)
+	return database
 }
 
 func insertDiscoveryTestNetwork(ctx context.Context, t *testing.T, database *DB, name, cidr string) uuid.UUID {
@@ -57,7 +43,7 @@ func insertDiscoveryTestNetwork(ctx context.Context, t *testing.T, database *DB,
 // wrapping ErrDiscoveryAlreadyRunning and stay pending (#1307).
 func TestStartDiscoveryJob_OneRunningPerNetwork(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewDiscoveryRepository(database)
 
 	networkID := insertDiscoveryTestNetwork(ctx, t, database, "one-running", "10.46.0.0/24")
@@ -117,7 +103,7 @@ func TestStartDiscoveryJob_OneRunningPerNetwork(t *testing.T) {
 // has a running job, other networks and ad-hoc jobs are not limited.
 func TestSaveDiscoveryJob_OneRunningPerNetwork(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewDiscoveryRepository(database)
 
 	networkID := insertDiscoveryTestNetwork(ctx, t, database, "engine-a", "10.46.1.0/24")
@@ -156,60 +142,4 @@ func TestSaveDiscoveryJob_OneRunningPerNetwork(t *testing.T) {
 	first.CompletedAt = &now
 	require.NoError(t, repo.SaveDiscoveryJob(ctx, first))
 	require.NoError(t, repo.SaveDiscoveryJob(ctx, running("10.46.1.0/24", &networkID)))
-}
-
-// TestMigration046_OneRunningPerNetwork seeds networks that already have
-// several running jobs, applies 046 and checks that only the newest running
-// job per network is kept running.
-func TestMigration046_OneRunningPerNetwork(t *testing.T) {
-	ctx := context.Background()
-	const migration046 = "046_discovery_one_running_per_network.sql"
-	database, migrator := newDiscoveryScratchDB(ctx, t, migration046)
-
-	dupID := insertDiscoveryTestNetwork(ctx, t, database, "dup", "10.46.3.0/24")
-	singleID := insertDiscoveryTestNetwork(ctx, t, database, "single", "10.46.4.0/24")
-
-	insert := func(networkID *uuid.UUID, status string, age time.Duration) uuid.UUID {
-		id := uuid.New()
-		_, err := database.ExecContext(ctx, `
-			INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at)
-			VALUES ($1, $2, '10.46.3.0/24', 'ping', $3, $4)`,
-			id, networkID, status, time.Now().Add(-age))
-		require.NoError(t, err)
-		return id
-	}
-	oldest := insert(&dupID, "running", 3*time.Hour)
-	older := insert(&dupID, "running", 2*time.Hour)
-	newest := insert(&dupID, "running", time.Hour)
-	completed := insert(&dupID, "completed", 4*time.Hour)
-	single := insert(&singleID, "running", time.Hour)
-	adHocA := insert(nil, "running", 2*time.Hour)
-	adHocB := insert(nil, "running", time.Hour)
-
-	require.NoError(t, migrator.executeMigration(ctx, database.DB, migration046))
-	applyMigrationsAfter(ctx, t, database, migrator, migration046)
-
-	repo := NewDiscoveryRepository(database)
-	status := func(id uuid.UUID) (string, *string) {
-		job, err := repo.GetDiscoveryJob(ctx, id)
-		require.NoError(t, err)
-		return job.Status, job.ErrorMessage
-	}
-	for _, id := range []uuid.UUID{oldest, older} {
-		s, msg := status(id)
-		assert.Equal(t, DiscoveryJobStatusFailed, s)
-		require.NotNil(t, msg)
-		assert.Equal(t, "superseded by a newer discovery job on the same network", *msg)
-	}
-	for _, id := range []uuid.UUID{newest, single, adHocA, adHocB} {
-		s, msg := status(id)
-		assert.Equal(t, DiscoveryJobStatusRunning, s)
-		assert.Nil(t, msg)
-	}
-	s, _ := status(completed)
-	assert.Equal(t, DiscoveryJobStatusCompleted, s)
-
-	// The index is in place: a second running job on dup is refused.
-	pending := insert(&dupID, "pending", 0)
-	assert.ErrorIs(t, repo.StartDiscoveryJob(ctx, pending), ErrDiscoveryAlreadyRunning)
 }

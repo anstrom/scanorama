@@ -76,7 +76,7 @@ func (f *serviceFixture) banner(host uuid.UUID, port int, service, version, raw 
 func newServiceFixture(t *testing.T) (*serviceFixture, [4]uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	f := &serviceFixture{t: t, db: database}
 	f.netA = insertDiscoveryTestNetwork(ctx, t, database, "services-a", "10.91.0.0/24")
 	f.netB = insertDiscoveryTestNetwork(ctx, t, database, "services-b", "10.92.0.0/24")
@@ -364,7 +364,7 @@ func TestServiceInventoryDB_GetServiceSummary(t *testing.T) {
 // read out of banner version strings when nmap detected neither.
 func TestServiceInventoryDB_BannerDerivation(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	f := &serviceFixture{t: t, db: database}
 	f.netA = insertDiscoveryTestNetwork(ctx, t, database, "services-banners", "10.93.0.0/24")
 	f.jobOld = uuid.New()
@@ -419,7 +419,7 @@ func TestServiceInventoryDB_BannerDerivation(t *testing.T) {
 // lists and zero totals.
 func TestServiceInventoryDB_EmptyDatabase(t *testing.T) {
 	ctx := context.Background()
-	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	database := newDiscoveryScratchDB(t)
 	repo := NewServiceInventoryRepository(database)
 
 	groups, total, err := repo.ListServices(ctx, &ServiceListFilters{}, 0, 50)

@@ -21,9 +21,8 @@ func baselineDatabase(t *testing.T) *DB {
 	return db
 }
 
-// Use pg_dump for dependencies and ordering. No data ever enters a schema
-// dump. Only refusal tests request the full dump, including the ledger.
-func databaseDump(t *testing.T, db *DB, schemaOnly bool) string {
+// Compare the whole database, including ownership, data and the migration ledger.
+func databaseDump(t *testing.T, db *DB) string {
 	t.Helper()
 	var name string
 	require.NoError(t, db.GetContext(t.Context(), &name, "SELECT current_database()"))
@@ -31,18 +30,19 @@ func databaseDump(t *testing.T, db *DB, schemaOnly bool) string {
 	// A host client older than the server cannot dump it. Compose jobs
 	// already have a matching client in the postgres service.
 	program := "pg_dump"
-	args := []string{"--host", cfg.Host, "--port", strconv.Itoa(cfg.Port)}
-	if compose := os.Getenv("TEST_DB_COMPOSE"); compose != "" && !*writeBaseline {
+	args := make([]string, 0, 9)
+	compose := os.Getenv("TEST_DB_COMPOSE")
+	if compose == "" && os.Getenv("GITHUB_ACTIONS") == "true" {
+		compose = "../../docker/docker-compose.ci.yml"
+	}
+	if compose != "" {
 		program = "docker"
 		args = []string{"compose", "-f", compose, "exec", "-T", "-e", "PGPASSWORD",
 			"postgres", "pg_dump", "--host", "localhost", "--port", "5432"}
+	} else {
+		args = append(args, "--host", cfg.Host, "--port", strconv.Itoa(cfg.Port))
 	}
 	args = append(args, "--username", cfg.Username, "--dbname", name, "--no-password")
-	if schemaOnly {
-		args = append(args, "--schema-only", "--no-owner", "--no-privileges", "--no-tablespaces",
-			"--no-security-labels", "--no-publications", "--no-subscriptions",
-			"--exclude-table=public.schema_migrations", "--exclude-table=public.schema_migrations_id_seq")
-	}
 	cmd := exec.CommandContext(t.Context(), program, args...)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+cfg.Password, "PGSSLMODE=disable", "LC_ALL=C")
 	var stderr bytes.Buffer
@@ -50,18 +50,13 @@ func databaseDump(t *testing.T, db *DB, schemaOnly bool) string {
 	out, err := cmd.Output()
 	require.NoError(t, err, "pg_dump (use a client at least as new as the server): %s", stderr.String())
 
-	// Discard only the pg_dump envelope, including versions, session
-	// settings and the random psql \restrict / \unrestrict key.
-	dump := string(out)
-	start := strings.Index(dump, "--\n-- Name: ")
-	end := strings.LastIndex(dump, "--\n-- PostgreSQL database dump complete")
-	require.Positive(t, end)
-	if start < 0 { // empty database
-		require.NotContains(t, dump, "CREATE ")
-		return ""
+	// Recent pg_dump versions generate a random key on each invocation.
+	var dump strings.Builder
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if !strings.HasPrefix(line, "\\restrict ") && !strings.HasPrefix(line, "\\unrestrict ") {
+			dump.WriteString(line)
+			dump.WriteByte('\n')
+		}
 	}
-	body := dump[start:end]
-	body = strings.ReplaceAll(body, "\nSET default_tablespace = '';\n", "\n")
-	body = strings.ReplaceAll(body, "\nSET default_table_access_method = heap;\n", "\n")
-	return strings.TrimSpace(body) + "\n"
+	return dump.String()
 }

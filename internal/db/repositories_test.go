@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -1698,51 +1697,6 @@ func TestScanRepository_ListScans_SourceSearchAndResults(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, byName, 1)
 	assert.Equal(t, smart.ID, byName[0].ID)
-}
-
-func TestMigration051_BackfillsScheduledScanSource(t *testing.T) {
-	db := connectTestDB(t)
-	ctx := context.Background()
-	sqlText, err := os.ReadFile("051_backfill_scheduled_scan_source.sql")
-	require.NoError(t, err)
-
-	created := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-	insert := func(source *string, started *time.Time) uuid.UUID {
-		id := uuid.New()
-		status := "completed"
-		if started == nil {
-			status = "pending"
-		}
-		_, err := db.ExecContext(ctx,
-			`INSERT INTO scan_jobs (id, status, created_at, started_at, source) VALUES ($1, $2, $3, $4, $5)`,
-			id, status, created, started, source)
-		require.NoError(t, err)
-		t.Cleanup(func() { _, _ = db.ExecContext(context.Background(), `DELETE FROM scan_jobs WHERE id = $1`, id) })
-		return id
-	}
-	before, after := created.Add(-time.Minute), created.Add(time.Minute)
-	api, auto := ScanSourceAPI, ScanSourceAuto
-	scheduledRun := insert(nil, &before) // inserted after the run: started before created
-	apiScan := insert(nil, &after)       // queued, then started
-	neverStarted := insert(nil, nil)
-	autoRun := insert(&auto, &before) // already has a source
-	apiRun := insert(&api, &before)
-
-	_, err = db.ExecContext(ctx, string(sqlText))
-	require.NoError(t, err)
-
-	sourceOf := func(id uuid.UUID) *string {
-		var s *string
-		require.NoError(t, db.QueryRowContext(ctx, `SELECT source FROM scan_jobs WHERE id = $1`, id).Scan(&s))
-		return s
-	}
-	got := sourceOf(scheduledRun)
-	require.NotNil(t, got)
-	assert.Equal(t, ScanSourceScheduled, *got)
-	assert.Nil(t, sourceOf(apiScan), "started after it was created")
-	assert.Nil(t, sourceOf(neverStarted), "never started")
-	assert.Equal(t, ScanSourceAuto, *sourceOf(autoRun), "an existing source is kept")
-	assert.Equal(t, ScanSourceAPI, *sourceOf(apiRun), "an existing source is kept")
 }
 
 // ── Additional HostRepository tests ──────────────────────────────────────────
