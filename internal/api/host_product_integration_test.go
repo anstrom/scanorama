@@ -3,9 +3,13 @@
 package api
 
 import (
+	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/discovery"
 	"github.com/anstrom/scanorama/internal/oui"
 )
 
@@ -134,13 +139,13 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 	}
 	cases := []struct {
 		name, ip, mdns, hostname, hostnameSource, dnsType, dnsName string
-		deviceType, mdnsModel                                      string
+		deviceType, mdnsModel, accepted                            string
 		cert                                                       *certificateNames
 		want                                                       []string
 	}{
 		{
 			name: "advertised mDNS model", ip: "192.0.2.52", mdnsModel: "USW-Flex",
-			want: []string{"ubiquiti-usw-flex"},
+			accepted: "ubiquiti-usw-flex",
 		},
 		{
 			name: "mDNS name", ip: "192.0.2.30", mdns: "Phantom108dB-TEST456.local",
@@ -234,11 +239,17 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		}
 	}
 
-	// PTR and copied hostnames have no evidence period. Only current mDNS and verified names count.
+	// The copy of a PTR record in host_dns_records has no reliable lookup time.
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			answer := a.checkHardware(t, hosts[i])
 			assert.ElementsMatch(t, tc.want, suggestionIDs(answer))
+			if tc.accepted != "" {
+				assert.Equal(t, "accepted", answer["state"])
+				assert.Equal(t, tc.accepted, answer["product_id"])
+			} else {
+				assert.Nil(t, answer["product_id"])
+			}
 		})
 	}
 }
@@ -279,8 +290,8 @@ func TestHostProductIssuer(t *testing.T) {
 	}
 	check("hp-printers")
 	a.observeMDNSInfo(t, id, "192.0.2.211", db.MDNSInfo{Model: "USW-Flex"})
-	check()
-	assert.Equal(t, "conflicting", a.checkHardware(t, id)["suggestion_state"])
+	check("hp-printers")
+	assert.Equal(t, "ubiquiti-usw-flex", a.checkHardware(t, id)["product_id"])
 	// Expiring the observation leaves the display cache intact. The issuer
 	// must become usable again in both the list and the detail response.
 	a.exec(t, `UPDATE identity_observations SET observed_at=NOW()-INTERVAL '365 days'
@@ -331,11 +342,20 @@ func TestHostProductMDNSIdentifiers(t *testing.T) {
 	id := a.addHost(t, ip)
 	a.exec(t, `UPDATE hosts SET vendor = $2 WHERE id = $1`, id, oui.RandomizedLabel)
 	for code, want := range map[string]string{
-		"AppleTV14,1": "apple-tv-4k-3", "AppleTV99,1": "apple-tv", "iPhone15,4": "apple-iphone-15",
+		"AppleTV14,1": "apple-tv-4k-3", "iPhone15,4": "apple-iphone-15",
 	} {
 		a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Name: "Lounge.local", Model: code})
-		assert.Equal(t, []string{want}, suggestionIDs(a.checkHardware(t, id)))
+		answer := a.checkHardware(t, id)
+		assert.Equal(t, "accepted", answer["state"])
+		assert.Equal(t, want, answer["product_id"])
+		assert.Empty(t, suggestionIDs(answer))
 	}
+	a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Model: "AppleTV99,1"})
+	reported := a.checkHardware(t, id)
+	assert.Equal(t, "reported", reported["state"])
+	assert.Equal(t, "AppleTV99,1", reported["label"])
+	assert.Nil(t, reported["product_id"])
+	assert.Equal(t, "not-assessed", reported["support"])
 }
 
 func TestHostProductFamilyFallback(t *testing.T) {
@@ -385,4 +405,287 @@ func TestHostPlatformCertificate(t *testing.T) {
 	}}}, read())
 	a.exec(t, `UPDATE certificates SET origin.observed_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
 	require.Nil(t, read())
+}
+
+func (a *identityAPI) discoverAdapter(t *testing.T, ip, mac, vendor string) {
+	t.Helper()
+	_, err := db.NewDiscoveryRepository(a.database).RecordDiscoveredHost(t.Context(), &db.DiscoveredHost{
+		IPAddress: ip, MACAddress: mac, Vendor: vendor, Method: "arp", Status: "up",
+	}, "192.0.2.0/24", nil, false)
+	require.NoError(t, err)
+}
+
+func TestDeviceAnswerAcrossFilteredViews(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.94"
+	id := a.addHost(t, ip)
+	a.addHost(t, "192.0.2.95")
+	a.exec(t, `UPDATE hosts SET device_type='appliance' WHERE id=$1`, id)
+	a.discoverAdapter(t, ip, "02:00:5e:00:00:94", "Beijing Roborock Technology")
+	a.exec(t, `INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
+        VALUES ('reverse',$1,'roborock-vacuum-z9876.example',clock_timestamp())`, ip)
+	answer := a.checkHardware(t, id)
+	require.Equal(t, "accepted", answer["state"])
+	require.Equal(t, "roborock", answer["product_id"])
+	evidence := answer["evidence"].(map[string]any)
+	assert.Equal(t, "dns.reverse", evidence["source"])
+	assert.NotEmpty(t, evidence["adapter_observed_at"])
+	const filter = "?device_type=appliance"
+	list := a.requestProductJSON(t, http.MethodGet, "/hosts"+filter, nil)["data"].([]any)
+	require.Len(t, list, 1)
+	assert.Equal(t, answer, hardwareAnswer(list[0].(map[string]any)))
+	count := a.requestProductJSON(t, http.MethodGet, "/hosts/coverage"+filter, nil)
+	assert.Equal(t, float64(1), count["total"])
+	assert.Equal(t, float64(0), count["missing"].(map[string]any)["device_type"])
+	const export = "/hosts/export" + filter + "&format="
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal(a.serve(http.MethodGet, export+"json", identityTestKey, nil).Body.Bytes(), &rows))
+	require.Len(t, rows, 1)
+	assert.Equal(t, answer["label"], rows[0]["device"])
+	assert.Equal(t, answer["state"], rows[0]["device_state"])
+	csvRows, err := csv.NewReader(a.serve(http.MethodGet, export+"csv", identityTestKey, nil).Body).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, csvRows, 2)
+	assert.Equal(t, []string{answer["label"].(string), "accepted", "dns.reverse + mac-vendor", "empty"},
+		csvRows[1][13:])
+}
+
+func TestDeviceAnswerPrivateIdentifiers(t *testing.T) {
+	models := []string{"Serial_No: ZYX98", "SN_ZYX98", "SerialNumber_ZYX98", "Device_MAC_A1B2",
+		"S/N 12345678", "Serial Number: 1234567890", "SN: ABCD1234XYZ", "MAC 02 00 5E 00 53 42",
+		"Device-02005E-005342", "Serial: 123456-123456-123456",
+		"02:00:5e:00:53:42", "02005e005342", "02-00-5E-00-53-42", "0200.5e00.5342",
+		"02:00:5e:ff:fe:00:53:42", "02005efffe005342", "123456789012345678", "Bosch-TEST42-02005e005342",
+		"Miele-02005efffe005342", "Siemens-Oven-123456789012345678",
+		"SerialNo123456789012345678", "SerialNumber123456789012345678", "Device02005E005342", "Miele02005efffe005342",
+		"Sample123456789012Plus",
+		"SN123456789012345678", "S/N123456789012345678", "serial123456789012345678", "MAC02005E005342",
+		"Serial: 123456789012345678", "SN-123456789012345678", "s/n 123456789012345678", "mac:02:00:5e:00:53:42"}
+	for batch := range slices.Chunk(models, 12) {
+		a := newHostProductAPI(t)
+		const ip = "192.0.2.92"
+		id := a.addHost(t, ip)
+		for _, model := range batch {
+			a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Model: model})
+			encoded, err := json.Marshal(a.checkHardware(t, id))
+			require.NoError(t, err)
+			assert.NotContains(t, string(encoded), model)
+			for _, format := range []string{"csv", "json"} {
+				w := a.serve(http.MethodGet, "/hosts/export?format="+format, identityTestKey, nil)
+				require.Equal(t, http.StatusOK, w.Code)
+				assert.NotContains(t, w.Body.String(), model)
+			}
+		}
+	}
+}
+
+func TestDeviceAnswerShortModels(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.92"
+	id := a.addHost(t, ip)
+	for _, model := range []string{"12345", "AB12CD", "AX5400", "DS990+", "WH-1000XM5"} {
+		a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Model: model})
+		assert.Equal(t, model, a.checkHardware(t, id)["label"])
+	}
+}
+
+func TestDeviceAnswerHiddenConflict(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.44"
+	id := a.addHost(t, ip)
+	for _, model := range []string{"Sample & Co", "Speaker #2", "Device02005E005342", strings.Repeat("x", 121)} {
+		a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Conflict: []string{"iPhone15,4", model}})
+		got := a.checkHardware(t, id)
+		assert.Equal(t, "conflicting", got["suggestion_state"], model)
+		assert.Nil(t, got["product_id"])
+		assert.Equal(t, "not-assessed", got["support"])
+		encoded, err := json.Marshal(got)
+		require.NoError(t, err)
+		assert.NotContains(t, string(encoded), model)
+	}
+}
+
+func TestImportedSweepAdapter(t *testing.T) {
+	for _, mode := range []string{"mac-return", "fresh", "current", "address-return", "waiting", "local-wait", "move"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newHostProductAPI(t)
+			ip := "192.0.2.2"
+			const mac = "00:00:5e:00:53:12"
+			id := a.addHost(t, ip)
+			a.exec(t, "UPDATE hosts SET mac_address=$1, vendor='Denon' WHERE id=$2", mac, id)
+			started := time.Now().Add(-2 * time.Minute).Truncate(time.Second)
+			a.exec(t, "UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2", started.Add(-time.Hour), ip)
+			if mode == "move" {
+				ip = "192.0.2.3"
+			}
+			store := func() error {
+				if mode == "local-wait" {
+					repo := db.NewDiscoveryRepository(a.database)
+					_, err := repo.RecordDiscoveredHost(t.Context(), &db.DiscoveredHost{
+						IPAddress: ip, Method: "arp", Status: "up", MACAddress: mac, Vendor: "Denon",
+					}, "192.0.2.0/29", nil, true)
+					return err
+				}
+				return a.importAdapter(t, ip, mac, started)
+			}
+			switch mode {
+			case "mac-return":
+				a.exec(t, "UPDATE hosts SET mac_address='00:00:5e:00:53:88' WHERE id=$1", id)
+				a.exec(t, "UPDATE hosts SET mac_address=$1 WHERE id=$2", mac, id)
+			case "address-return":
+				a.exec(t, "UPDATE hosts SET ip_address='192.0.2.3' WHERE id=$1", id)
+				a.exec(t, "UPDATE hosts SET ip_address=$1 WHERE id=$2", ip, id)
+			case "fresh":
+				a.exec(t, "SELECT record_adapter_sighting($1,$2,'Denon',$3,NULL)",
+					ip, mac, started.Add(time.Minute))
+			}
+			if mode == "waiting" || mode == "local-wait" {
+				tx, err := a.database.BeginTx(t.Context())
+				require.NoError(t, err)
+				defer func() { _ = tx.Rollback() }()
+				var pid int
+				require.NoError(t, tx.QueryRowContext(t.Context(), "SELECT pg_backend_pid()").Scan(&pid))
+				_, err = tx.ExecContext(t.Context(), "UPDATE hosts SET mac_address='00:00:5e:00:53:88' WHERE id=$1", id)
+				require.NoError(t, err)
+				done := make(chan error, 1)
+				go func() { done <- store() }()
+				require.Eventually(t, func() bool {
+					var wait bool
+					return a.database.GetContext(t.Context(), &wait, `SELECT EXISTS(
+						SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))
+						AND query LIKE '%FOR UPDATE%')`, pid) == nil && wait
+				}, 5*time.Second, 10*time.Millisecond)
+				_, err = tx.ExecContext(t.Context(), "UPDATE hosts SET mac_address=$1 WHERE id=$2", mac, id)
+				require.NoError(t, err)
+				require.NoError(t, tx.Commit())
+				require.NoError(t, <-done)
+			} else {
+				require.NoError(t, store())
+			}
+			a.exec(t, `INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
+				VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, ip)
+			got := a.checkHardware(t, id)
+			switch mode {
+			case "current", "fresh", "move":
+				require.Equal(t, "accepted", got["state"])
+				evidence := got["evidence"].(map[string]any)
+				seen, err := time.Parse(time.RFC3339Nano, evidence["adapter_observed_at"].(string))
+				require.NoError(t, err)
+				if mode != "fresh" {
+					assert.True(t, seen.Equal(started), "got %v want %v", seen, started)
+				} else {
+					assert.True(t, seen.Equal(started.Add(time.Minute)))
+				}
+			default:
+				assert.Equal(t, "suggested", got["state"])
+			}
+		})
+	}
+}
+
+func (a *identityAPI) importAdapter(t *testing.T, ip, mac string, started time.Time) error {
+	xml := fmt.Sprintf(`<nmaprun scanner="nmap" start="%d"><host><status state="up" reason="arp-response"/>
+<address addr=%q addrtype="ipv4"/><address addr=%q addrtype="mac" vendor="Denon"/></host>
+<runstats><finished exit="success"/><hosts up="1" down="5" total="6"/></runstats></nmaprun>`, started.Unix(), ip, mac)
+	_, err := discovery.NewEngine(a.database).ImportReport(t.Context(), discovery.ImportInput{
+		Network: "192.0.2.0/29", Method: "arp", Partial: true, Report: []byte(xml),
+	})
+	return err
+}
+
+func TestDelayedSweepPreservesAdapter(t *testing.T) {
+	const ip, first, other = "192.0.2.2", "00:00:5e:00:53:12", "00:00:5e:00:53:13"
+	for _, mode := range []string{"conflict", "changed MAC"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newHostProductAPI(t)
+			id := a.addHost(t, ip)
+			started := time.Now().Truncate(time.Second).Add(-2 * time.Minute)
+			a.exec(t, "UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2", started.Add(-time.Hour), ip)
+			require.NoError(t, a.importAdapter(t, ip, first, started.Add(-time.Minute)))
+			require.NoError(t, a.importAdapter(t, ip, other, started.Add(time.Minute)))
+			if mode == "changed MAC" {
+				repo := db.NewHostRepository(a.database)
+				_, err := repo.ResolveHostMACConflict(t.Context(), id, other, db.MACConflictActionSameHost)
+				require.NoError(t, err)
+				a.discoverAdapter(t, ip, other, "Example Devices")
+			}
+			// Include MAC history and the pending conflict. A stale import must leave both intact.
+			state := func() string {
+				var row string
+				require.NoError(t, a.database.GetContext(t.Context(), &row, `SELECT row(h.mac_address,h.vendor,s.*,
+					(SELECT json_agg(m ORDER BY m.mac_address) FROM host_known_macs m WHERE m.host_id=h.id),
+					(SELECT json_agg(c) FROM host_mac_conflicts c WHERE c.host_id=h.id))::text
+					FROM hosts h JOIN adapter_sightings s ON s.host_id=h.id WHERE h.id=$1`, id))
+				return row
+			}
+			before := state()
+			require.Contains(t, before, other)
+			require.NoError(t, a.importAdapter(t, ip, first, started))
+			assert.Equal(t, before, state())
+			if mode == "conflict" {
+				require.NoError(t, a.importAdapter(t, ip, first, started.Add(90*time.Second)))
+				assert.NotContains(t, state(), other, "a later observation can clear the conflict")
+			}
+		})
+	}
+}
+
+func TestDisplayVendorCannotResolveModelConflict(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.2"
+	id := a.addHost(t, ip)
+	a.exec(t, "UPDATE hosts SET vendor='Ubiquiti Inc' WHERE id=$1", id)
+	a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Conflict: []string{"UDM-Pro", "iPhone15,4"}})
+	got := a.checkHardware(t, id)
+	assert.Equal(t, "conflicting", got["suggestion_state"])
+	assert.Nil(t, got["product_id"])
+}
+
+func TestAmbiguousSwitchName(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.41"
+	id := a.addHost(t, ip)
+	a.discoverAdapter(t, ip, "00:00:5e:00:53:41", "Ubiquiti Inc")
+	a.exec(t, `INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
+        VALUES ('reverse',$1,'USW-Flex-47.example',clock_timestamp())`, ip)
+	answer := a.checkHardware(t, id)
+	assert.Equal(t, "suggested", answer["state"])
+	assert.Nil(t, answer["product_id"])
+	assert.Equal(t, []string{"ubiquiti-usw-flex"}, suggestionIDs(answer))
+	assert.Equal(t, "not-assessed", answer["support"])
+	a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Model: "USW-Flex"})
+	assert.Equal(t, "ubiquiti-usw-flex", a.checkHardware(t, id)["product_id"])
+}
+
+func TestReceiverModelConflict(t *testing.T) {
+	a := newHostProductAPI(t)
+	const ip = "192.0.2.42"
+	id := a.addHost(t, ip)
+	repo := db.NewHostRepository(a.database)
+	snap, err := repo.MDNSSnapshot(t.Context())
+	require.NoError(t, err)
+	_, err = repo.SaveMDNSServices(t.Context(), ip, snap, time.Now(), []db.MDNSService{
+		{Type: "_airplay._tcp", Port: 7000, Model: "WiiM Pro Plus Receiver"},
+		{Type: "_raop._tcp", Port: 5000, Model: "WiiM Pro Plus Receiver"},
+		{Type: "_googlecast._tcp", Port: 8009, Model: "WiiM Pro Receiver"},
+	})
+	require.NoError(t, err)
+	a.exec(t, "UPDATE hosts SET vendor='Example Audio', device_type='tv_media' WHERE id=$1", id)
+	answer := a.checkHardware(t, id)
+	assert.Equal(t, "described", answer["state"])
+	assert.Equal(t, "Example Audio · TV / media", answer["label"])
+	assert.Equal(t, "conflicting", answer["suggestion_state"])
+	assert.Nil(t, answer["product_id"])
+	assert.Equal(t, "not-assessed", answer["support"])
+	suggestions := answer["suggestions"].([]any)
+	labels := make([]string, 0, len(suggestions))
+	for _, v := range suggestions {
+		labels = append(labels, v.(map[string]any)["label"].(string))
+	}
+	assert.ElementsMatch(t, []string{"WiiM Pro Plus", "WiiM Pro Receiver"}, labels)
+	a.requestProductJSON(t, http.MethodPost, "/hosts/"+id.String()+"/identity/decisions",
+		decisionBody("select", "wiim-pro-plus"))
+	accepted := a.checkHardware(t, id)
+	assert.Equal(t, "wiim-pro-plus", accepted["product_id"])
+	assert.Equal(t, "conflicting", accepted["suggestion_state"])
 }

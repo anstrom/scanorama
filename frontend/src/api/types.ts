@@ -1098,7 +1098,8 @@ export interface paths {
          * Export hosts as CSV or JSON
          * @description Streams all hosts matching the active filters as a file download.
          *     Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
-         *     open_port_count, device_type, notes, display_name, display_name_source.
+         *     open_port_count, device_type, notes, display_name, display_name_source,
+         *     device, device_state, device_source, device_suggestion_state.
          *     hostname is the stored hostname; display_name is the host's name as in the host list,
          *     or its IP address, with the source ip, when it has none.
          *     Uses chunked DB reads so large exports do not buffer in memory.
@@ -4330,7 +4331,7 @@ export interface components {
             completed_at?: string;
             created_at?: string;
             enabled?: boolean;
-            /** @description HostsFound counts saved sightings for remote imports and answers for server runs. */
+            /** @description HostsFound counts saved sightings, including updates to existing hosts. */
             hosts_found?: number;
             /** @description HostsReported counts answers after server exclusions for a completed remote import. */
             hosts_reported?: number;
@@ -5650,7 +5651,7 @@ export interface components {
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "disputed" | "none" | "unknown" | "unidentified";
+            state: "accepted" | "suggested" | "reported" | "described" | "disputed" | "none" | "unknown" | "unidentified";
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";
             suggestions: components["schemas"]["identity.Suggestion"][];
@@ -5658,6 +5659,8 @@ export interface components {
             support: "supported" | "ended" | "unknown" | "needs-review" | "not-assessed";
         };
         "identity.AnswerEvidence": {
+            /** @description AdapterObservedAt dates the independent vendor evidence behind a name. */
+            adapter_observed_at?: string;
             observed_at: string;
             source: string;
             /** @enum {string} */
@@ -5718,7 +5721,7 @@ export interface components {
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "disputed" | "none" | "unknown" | "unidentified";
+            state: "accepted" | "suggested" | "reported" | "described" | "disputed" | "none" | "unknown" | "unidentified";
             stated: string[];
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";
@@ -5771,7 +5774,7 @@ export interface components {
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "disputed" | "none" | "unknown" | "unidentified";
+            state: "accepted" | "suggested" | "reported" | "described" | "disputed" | "none" | "unknown" | "unidentified";
             stated: string[];
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";
@@ -10312,6 +10315,26 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["handlers.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["handlers.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -210,12 +210,12 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 
 	completed := db.DiscoveryJobStatusCompleted
 	now := time.Now().UTC()
-	hostsFound := summary.HostsFound
+	hostsFound := summary.HostsSaved
 	if _, updateErr := j.database.UpdateDiscoveryJob(dbCtx, j.jobID, db.UpdateDiscoveryJobInput{
 		Status:          &completed,
 		CompletedAt:     &now,
 		HostsDiscovered: &hostsFound,
-		HostsResponsive: &hostsFound,
+		HostsResponsive: &summary.HostsFound,
 		Unprivileged:    &summary.Unprivileged,
 		OnlyIfRunning:   true,
 	}); updateErr != nil {
@@ -259,7 +259,7 @@ type DiscoveryResponse struct {
 	Enabled   bool       `json:"enabled"`
 	Status    string     `json:"status" enums:"pending,running,completed,failed"`
 	Progress  float64    `json:"progress"`
-	// HostsFound counts saved sightings for remote imports and answers for server runs.
+	// HostsFound counts saved sightings, including updates to existing hosts.
 	HostsFound int `json:"hosts_found"`
 	// HostsReported counts answers after server exclusions for a completed remote import.
 	HostsReported *int `json:"hosts_reported,omitempty"`

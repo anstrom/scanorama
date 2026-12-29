@@ -585,9 +585,9 @@ func (r *identityReplay) expected(v any) string {
 func (r *identityReplay) checkIdentity(id uuid.UUID, want identityfixture.Identity, got json.RawMessage, msg ...any) {
 	r.t.Helper()
 	// The replay supplies a printer role and adapter companies for hint rules.
-	// These extra fields are visible when the example has no hardware answer.
+	// Show them even when two hints conflict and neither gives an answer.
 	hw := &want.Hardware
-	if hw.State == "unidentified" && hw.SuggestionState == "empty" {
+	if hw.State == "unidentified" {
 		var description string
 		require.NoError(r.t, r.database.QueryRowContext(r.t.Context(), `
 			SELECT CASE WHEN is_vip OR ip_vacated OR hardware_override = 'virtual' OR vendor IS NULL

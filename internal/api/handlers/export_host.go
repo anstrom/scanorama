@@ -16,6 +16,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -36,7 +37,8 @@ const (
 //	@Summary	Export hosts as CSV or JSON
 //	@Description	Streams all hosts matching the active filters as a file download.
 //	@Description	Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
-//	@Description	open_port_count, device_type, notes, display_name, display_name_source.
+//	@Description	open_port_count, device_type, notes, display_name, display_name_source,
+//	@Description	device, device_state, device_source, device_suggestion_state.
 //	@Description	hostname is the stored hostname; display_name is the host's name as in the host list,
 //	@Description	or its IP address, with the source ip, when it has none.
 //	@Description	Uses chunked DB reads so large exports do not buffer in memory.
@@ -60,6 +62,8 @@ const (
 //	@Security	ApiKeyAuth
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Router	/hosts/export [get]
 //	@ID	exportHosts
 func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
@@ -82,10 +86,35 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.streamHostExport(w, r, filters, format)
+}
+
+// Wait for the first resolved row before writing even the CSV header.
+// After the download starts, a failed page must break the stream so a
+// client cannot mistake a partial inventory for a complete one.
+func (h *HostHandler) streamHostExport(w http.ResponseWriter, r *http.Request, filters *db.HostFilters, format string) {
+	next, stop := iter.Pull2(h.exportRows(r.Context(), filters))
+	defer stop()
+	row, err, ok := next()
+	if err != nil {
+		w.Header().Del("Content-Disposition")
+		w.Header().Del("Content-Type")
+		h.identityError(w, r, err)
+		return
+	}
+	rows := func(yield func(*hostExportRow) bool) {
+		for ok && yield(row) {
+			row, err, ok = next()
+			if err != nil {
+				logRequestFailure(r.Context(), h.logger, err, "export hosts")
+				panic(http.ErrAbortHandler)
+			}
+		}
+	}
 	if format == exportFormatCSV {
-		h.exportHostsCSV(w, r.Context(), filters)
+		exportHostsCSV(w, rows)
 	} else {
-		h.exportHostsJSON(w, r.Context(), filters)
+		exportHostsJSON(w, rows)
 	}
 }
 
@@ -122,20 +151,20 @@ func beginExport(
 	return format, true
 }
 
-// exportPages yields the hosts matching filters, exportPageSize at a time. The
-// download has started by then, so an error is logged and ends it.
-func (h *HostHandler) exportPages(ctx context.Context, filters *db.HostFilters) iter.Seq[[]*db.Host] {
+// exportPages yields the hosts matching filters, exportPageSize at a time.
+func (h *HostHandler) exportPages(ctx context.Context, filters *db.HostFilters) iter.Seq2[[]*db.Host, error] {
 	if filters.SortBy == db.SortHostsByDisplayName {
 		return h.exportPagesByName(ctx, filters)
 	}
-	return func(yield func([]*db.Host) bool) {
+	return func(yield func([]*db.Host, error) bool) {
 		for offset := 0; ; offset += exportPageSize {
 			hosts, _, err := h.service.ListHosts(ctx, filters, offset, exportPageSize)
-			if err != nil {
-				logRequestFailure(ctx, h.logger, err, "export hosts read error", "offset", offset)
-				return
+			if err != nil || len(hosts) > 0 {
+				if !yield(hosts, err) {
+					return
+				}
 			}
-			if len(hosts) == 0 || !yield(hosts) || len(hosts) < exportPageSize {
+			if err != nil || len(hosts) < exportPageSize {
 				return
 			}
 		}
@@ -144,20 +173,16 @@ func (h *HostHandler) exportPages(ctx context.Context, filters *db.HostFilters) 
 
 // exportPagesByName orders the hosts once: ListHosts would resolve the names of
 // all of them again for each page.
-func (h *HostHandler) exportPagesByName(ctx context.Context, filters *db.HostFilters) iter.Seq[[]*db.Host] {
-	return func(yield func([]*db.Host) bool) {
+func (h *HostHandler) exportPagesByName(ctx context.Context, filters *db.HostFilters) iter.Seq2[[]*db.Host, error] {
+	return func(yield func([]*db.Host, error) bool) {
 		ids, err := h.service.ListHostIDsByName(ctx, filters)
 		if err != nil {
-			logRequestFailure(ctx, h.logger, err, "export hosts read error")
+			yield(nil, err)
 			return
 		}
 		for page := range slices.Chunk(ids, exportPageSize) {
 			hosts, err := h.service.ListHostsByID(ctx, page)
-			if err != nil {
-				logRequestFailure(ctx, h.logger, err, "export hosts read error")
-				return
-			}
-			if !yield(hosts) {
+			if !yield(hosts, err) || err != nil {
 				return
 			}
 		}
@@ -165,7 +190,7 @@ func (h *HostHandler) exportPagesByName(ctx context.Context, filters *db.HostFil
 }
 
 // exportHostsCSV streams hosts in CSV format, paging through the DB in chunks.
-func (h *HostHandler) exportHostsCSV(w http.ResponseWriter, ctx context.Context, filters *db.HostFilters) {
+func exportHostsCSV(w http.ResponseWriter, rows iter.Seq[*hostExportRow]) {
 	cw := csv.NewWriter(w)
 
 	// Write header row.
@@ -173,43 +198,66 @@ func (h *HostHandler) exportHostsCSV(w http.ResponseWriter, ctx context.Context,
 		"ip", exportColHostname, "mac", "vendor", "os",
 		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey, "notes",
 		// Scripts read columns by position: only ever add at the end.
-		"display_name", "display_name_source",
+		"display_name", "display_name_source", "device", "device_state", "device_source", "device_suggestion_state",
 	}
 	if err := cw.Write(header); err != nil {
 		return
 	}
 
-	for hosts := range h.exportPages(ctx, filters) {
-		for _, host := range hosts {
-			if err := cw.Write(hostToCSVRow(host, filters.NameRankOrder)); err != nil {
-				return
-			}
+	for row := range rows {
+		if err := cw.Write(row.csv()); err != nil {
+			return
 		}
-		cw.Flush()
 	}
-
 	cw.Flush()
 }
 
 // exportHostsJSON streams hosts as a JSON array, paging through the DB in chunks.
-func (h *HostHandler) exportHostsJSON(w http.ResponseWriter, ctx context.Context, filters *db.HostFilters) {
+func exportHostsJSON(w http.ResponseWriter, rows iter.Seq[*hostExportRow]) {
 	enc := json.NewEncoder(w)
 	_, _ = fmt.Fprint(w, "[")
 
 	first := true
-	for hosts := range h.exportPages(ctx, filters) {
-		for _, host := range hosts {
-			if !first {
-				_, _ = fmt.Fprint(w, ",")
-			}
-			first = false
-			if encErr := enc.Encode(hostToExportJSON(host, filters.NameRankOrder)); encErr != nil {
-				return
-			}
+	for row := range rows {
+		if !first {
+			_, _ = fmt.Fprint(w, ",")
+		}
+		first = false
+		if err := enc.Encode(row); err != nil {
+			return
 		}
 	}
 
 	_, _ = fmt.Fprint(w, "]")
+}
+
+// Use the same batched resolver as the list. Hosts deleted between reads
+// have no identity and are skipped, just as they are in the list.
+func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) iter.Seq2[*hostExportRow, error] {
+	return func(yield func(*hostExportRow, error) bool) {
+		for hosts, err := range h.exportPages(ctx, filters) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			found, err := h.resolveHosts(ctx, hosts)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			for _, host := range hosts {
+				id, ok := found[host.ID]
+				if !ok {
+					continue
+				}
+				row := hostToExportRow(host, filters.NameRankOrder)
+				row.setDevice(&id.Hardware)
+				if !yield(&row, nil) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // hostExportRow is the JSON shape for a single exported host.
@@ -226,9 +274,31 @@ type hostExportRow struct {
 	DeviceType    string `json:"device_type"`
 	Notes         string `json:"notes"`
 	db.HostName
+	Device                string `json:"device"`
+	DeviceState           string `json:"device_state"`
+	DeviceSource          string `json:"device_source"`
+	DeviceSuggestionState string `json:"device_suggestion_state"`
 }
 
-func hostToExportJSON(host *db.Host, rankOrder []string) hostExportRow {
+func (row *hostExportRow) setDevice(a *identity.Answer) {
+	row.DeviceState = string(a.State)
+	row.DeviceSuggestionState = string(a.SuggestionState)
+	row.Device = stringValue(a.Label)
+	if a.Source != nil {
+		row.DeviceSource = string(*a.Source)
+	}
+	if a.Evidence != nil && row.DeviceSource != string(identity.SourceOperator) {
+		row.DeviceSource = a.Evidence.Source
+		if a.Evidence.AdapterObservedAt != nil {
+			row.DeviceSource += " + " + db.SourceAdapter
+		}
+	}
+	if a.State == identity.AnswerSuggested && len(a.Suggestions) > 0 {
+		row.Device, row.DeviceSource = a.Suggestions[0].Label, a.Suggestions[0].Evidence.Source
+	}
+}
+
+func hostToExportRow(host *db.Host, rankOrder []string) hostExportRow {
 	name := services.HostDisplayName(host, rankOrder)
 	row := hostExportRow{
 		HostName:      db.HostName{DisplayName: name.Name, DisplayNameSource: string(name.Source)},
@@ -255,38 +325,12 @@ func hostToExportJSON(host *db.Host, rankOrder []string) hostExportRow {
 	return row
 }
 
-func hostToCSVRow(host *db.Host, rankOrder []string) []string {
-	hostname := ""
-	if host.Hostname != nil {
-		hostname = *host.Hostname
-	}
-	mac := ""
-	if host.MACAddress != nil {
-		mac = host.MACAddress.String()
-	}
-	vendor := ""
-	if host.Vendor != nil {
-		vendor = *host.Vendor
-	}
-	osFamily := ""
-	if host.OSFamily != nil {
-		osFamily = *host.OSFamily
-	}
-	name := services.HostDisplayName(host, rankOrder)
+func (row *hostExportRow) csv() []string {
 	return []string{
-		host.IPAddress.String(),
-		csvSafe(hostname),
-		mac,
-		csvSafe(vendor),
-		csvSafe(osFamily),
-		host.Status,
-		host.FirstSeen.UTC().Format(time.RFC3339),
-		host.LastSeen.UTC().Format(time.RFC3339),
-		strconv.Itoa(host.OpenPorts),
-		exportDeviceType(host),
-		csvSafe(stringValue(host.Notes)),
-		csvSafe(name.Name),
-		string(name.Source),
+		row.IP, csvSafe(row.Hostname), row.MAC, csvSafe(row.Vendor), csvSafe(row.OS),
+		row.Status, row.FirstSeen, row.LastSeen, strconv.Itoa(row.OpenPortCount), row.DeviceType, csvSafe(row.Notes),
+		csvSafe(row.DisplayName), row.DisplayNameSource,
+		csvSafe(row.Device), row.DeviceState, csvSafe(row.DeviceSource), row.DeviceSuggestionState,
 	}
 }
 

@@ -4708,7 +4708,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
+                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -4886,6 +4886,18 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -14838,7 +14850,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "hosts_found": {
-                    "description": "HostsFound counts saved sightings for remote imports and answers for server runs.",
+                    "description": "HostsFound counts saved sightings, including updates to existing hosts.",
                     "type": "integer"
                 },
                 "hosts_reported": {
@@ -18071,6 +18083,8 @@ const docTemplate = `{
                     "enum": [
                         "accepted",
                         "suggested",
+                        "reported",
+                        "described",
                         "disputed",
                         "none",
                         "unknown",
@@ -18112,6 +18126,10 @@ const docTemplate = `{
                 "state"
             ],
             "properties": {
+                "adapter_observed_at": {
+                    "description": "AdapterObservedAt dates the independent vendor evidence behind a name.",
+                    "type": "string"
+                },
                 "observed_at": {
                     "type": "string"
                 },
@@ -18355,6 +18373,8 @@ const docTemplate = `{
                     "enum": [
                         "accepted",
                         "suggested",
+                        "reported",
+                        "described",
                         "disputed",
                         "none",
                         "unknown",
@@ -18585,6 +18605,8 @@ const docTemplate = `{
                     "enum": [
                         "accepted",
                         "suggested",
+                        "reported",
+                        "described",
                         "disputed",
                         "none",
                         "unknown",

@@ -2022,8 +2022,8 @@ definitions:
       enabled:
         type: boolean
       hosts_found:
-        description: HostsFound counts saved sightings for remote imports and answers
-          for server runs.
+        description: HostsFound counts saved sightings, including updates to existing
+          hosts.
         type: integer
       hosts_reported:
         description: HostsReported counts answers after server exclusions for a completed
@@ -4502,6 +4502,8 @@ definitions:
         enum:
         - accepted
         - suggested
+        - reported
+        - described
         - disputed
         - none
         - unknown
@@ -4542,6 +4544,10 @@ definitions:
     type: object
   identity.AnswerEvidence:
     properties:
+      adapter_observed_at:
+        description: AdapterObservedAt dates the independent vendor evidence behind
+          a name.
+        type: string
       observed_at:
         type: string
       source:
@@ -4702,6 +4708,8 @@ definitions:
         enum:
         - accepted
         - suggested
+        - reported
+        - described
         - disputed
         - none
         - unknown
@@ -4865,6 +4873,8 @@ definitions:
         enum:
         - accepted
         - suggested
+        - reported
+        - described
         - disputed
         - none
         - unknown
@@ -10216,7 +10226,8 @@ paths:
       description: |-
         Streams all hosts matching the active filters as a file download.
         Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
-        open_port_count, device_type, notes, display_name, display_name_source.
+        open_port_count, device_type, notes, display_name, display_name_source,
+        device, device_state, device_source, device_suggestion_state.
         hostname is the stored hostname; display_name is the host's name as in the host list,
         or its IP address, with the source ip, when it has none.
         Uses chunked DB reads so large exports do not buffer in memory.
@@ -10361,6 +10372,14 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
