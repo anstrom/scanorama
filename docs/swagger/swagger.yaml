@@ -4913,6 +4913,40 @@ definitions:
     - scope
     - signal
     type: object
+  identity.RecognitionCondition:
+    properties:
+      field:
+        type: string
+      operator:
+        type: string
+      values:
+        items:
+          type: string
+        type: array
+    required:
+    - field
+    - operator
+    - values
+    type: object
+  identity.RecognitionPath:
+    properties:
+      conditions:
+        items:
+          $ref: '#/definitions/identity.RecognitionCondition'
+        type: array
+      scope:
+        type: string
+      signal:
+        type: string
+      source:
+        type: string
+      suggestion_only:
+        type: boolean
+    required:
+    - conditions
+    - source
+    - suggestion_only
+    type: object
   identity.Rejection:
     properties:
       decision_id:
@@ -5347,6 +5381,10 @@ definitions:
     properties:
       product:
         $ref: '#/definitions/services.CatalogProduct'
+      recognition:
+        items:
+          $ref: '#/definitions/identity.RecognitionPath'
+        type: array
       revision:
         type: string
       rules:
@@ -5359,6 +5397,7 @@ definitions:
         type: array
     required:
     - product
+    - recognition
     - revision
     - rules
     - structured_rules
@@ -5381,6 +5420,8 @@ definitions:
         items:
           type: string
         type: array
+      host_filter:
+        type: string
       id:
         type: string
       kind:
@@ -6992,6 +7033,31 @@ paths:
       summary: Preview a public rule contribution
       tags:
       - Catalog
+  /catalog/product-counts:
+    get:
+      operationId: catalogProductCounts
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: integer
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Count hosts by shown product, omitting zero counts
+      tags:
+      - Catalog
   /catalog/products:
     get:
       description: With authentication disabled only bundled products are visible.
@@ -8471,6 +8537,10 @@ paths:
         in: query
         name: os
         type: string
+      - description: Filter by shown catalog product ID
+        in: query
+        name: product
+        type: string
       - description: Filter by IP address or CIDR range
         in: query
         name: network
@@ -9862,6 +9932,10 @@ paths:
         in: query
         name: os
         type: string
+      - description: Filter by shown catalog product ID
+        in: query
+        name: product
+        type: string
       - description: 'With all_matching: filter by IP address or CIDR range'
         in: query
         name: network
@@ -9994,6 +10068,10 @@ paths:
       - description: 'With all_matching: filter by OS family'
         in: query
         name: os
+        type: string
+      - description: Filter by shown catalog product ID
+        in: query
+        name: product
         type: string
       - description: 'With all_matching: filter by IP address or CIDR range'
         in: query
@@ -10205,6 +10283,10 @@ paths:
         in: query
         name: os
         type: string
+      - description: Filter by shown catalog product ID
+        in: query
+        name: product
+        type: string
       - description: Filter by IP address or CIDR range
         in: query
         name: network
@@ -10372,6 +10454,10 @@ paths:
         in: query
         name: os
         type: string
+      - description: Filter by shown catalog product ID
+        in: query
+        name: product
+        type: string
       - description: Filter by IP address or CIDR range
         in: query
         name: network
@@ -10454,6 +10540,10 @@ paths:
           BSD); Unknown selects hosts with no OS family
         in: query
         name: os
+        type: string
+      - description: Filter by shown catalog product ID
+        in: query
+        name: product
         type: string
       - description: Filter by IP address or CIDR range
         in: query
@@ -14044,6 +14134,10 @@ paths:
       - description: 'With all_matching: filter by OS family'
         in: query
         name: os
+        type: string
+      - description: Filter by shown catalog product ID
+        in: query
+        name: product
         type: string
       - description: 'With all_matching: filter by IP address or CIDR range'
         in: query

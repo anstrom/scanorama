@@ -1497,6 +1497,46 @@ const docTemplate = `{
                 }
             }
         },
+        "/catalog/product-counts": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Count hosts by shown product, omitting zero counts",
+                "operationId": "catalogProductCounts",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "integer"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/catalog/products": {
             "get": {
                 "security": [
@@ -3625,6 +3665,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by shown catalog product ID",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Filter by IP address or CIDR range",
                         "name": "network",
                         "in": "query"
@@ -3991,6 +4037,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by shown catalog product ID",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "With all_matching: filter by IP address or CIDR range",
                         "name": "network",
                         "in": "query"
@@ -4162,6 +4214,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "With all_matching: filter by OS family",
                         "name": "os",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by shown catalog product ID",
+                        "name": "product",
                         "in": "query"
                     },
                     {
@@ -4445,6 +4503,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by shown catalog product ID",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Filter by IP address or CIDR range",
                         "name": "network",
                         "in": "query"
@@ -4668,6 +4732,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by shown catalog product ID",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Filter by IP address or CIDR range",
                         "name": "network",
                         "in": "query"
@@ -4775,6 +4845,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family",
                         "name": "os",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by shown catalog product ID",
+                        "name": "product",
                         "in": "query"
                     },
                     {
@@ -11759,6 +11835,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "With all_matching: filter by OS family",
                         "name": "os",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by shown catalog product ID",
+                        "name": "product",
                         "in": "query"
                     },
                     {
@@ -18905,6 +18987,56 @@ const docTemplate = `{
                 }
             }
         },
+        "identity.RecognitionCondition": {
+            "type": "object",
+            "required": [
+                "field",
+                "operator",
+                "values"
+            ],
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "operator": {
+                    "type": "string"
+                },
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "identity.RecognitionPath": {
+            "type": "object",
+            "required": [
+                "conditions",
+                "source",
+                "suggestion_only"
+            ],
+            "properties": {
+                "conditions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.RecognitionCondition"
+                    }
+                },
+                "scope": {
+                    "type": "string"
+                },
+                "signal": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "suggestion_only": {
+                    "type": "boolean"
+                }
+            }
+        },
         "identity.Rejection": {
             "type": "object",
             "required": [
@@ -19520,6 +19652,7 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "product",
+                "recognition",
                 "revision",
                 "rules",
                 "structured_rules"
@@ -19527,6 +19660,12 @@ const docTemplate = `{
             "properties": {
                 "product": {
                     "$ref": "#/definitions/services.CatalogProduct"
+                },
+                "recognition": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.RecognitionPath"
+                    }
                 },
                 "revision": {
                     "type": "string"
@@ -19581,6 +19720,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "host_filter": {
+                    "type": "string"
                 },
                 "id": {
                     "type": "string"

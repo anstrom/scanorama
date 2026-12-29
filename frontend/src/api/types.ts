@@ -408,6 +408,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/product-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count hosts by shown product, omitting zero counts */
+        get: operations["catalogProductCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog/products": {
         parameters: {
             query?: never;
@@ -5916,6 +5933,18 @@ export interface components {
             signal: string;
             version_from?: string;
         };
+        "identity.RecognitionCondition": {
+            field: string;
+            operator: string;
+            values: string[];
+        };
+        "identity.RecognitionPath": {
+            conditions: components["schemas"]["identity.RecognitionCondition"][];
+            scope?: string;
+            signal?: string;
+            source: string;
+            suggestion_only: boolean;
+        };
         "identity.Rejection": {
             decision_id: string;
             label: string;
@@ -6117,6 +6146,7 @@ export interface components {
         };
         "services.CatalogDetail": {
             product: components["schemas"]["services.CatalogProduct"];
+            recognition: components["schemas"]["identity.RecognitionPath"][];
             revision: string;
             rules: components["schemas"]["evidencerules.Rule"][];
             structured_rules: components["schemas"]["identity.ProductRule"][];
@@ -6127,6 +6157,7 @@ export interface components {
         };
         "services.CatalogProduct": {
             aliases: string[];
+            host_filter?: string;
             id: string;
             /** @enum {string} */
             kind: "hardware" | "os" | "software";
@@ -7873,6 +7904,46 @@ export interface operations {
             };
             /** @description Request Entity Too Large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    catalogProductCounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9773,6 +9844,8 @@ export interface operations {
                 max_confidence?: number;
                 /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
                 os?: string;
+                /** @description Filter by shown catalog product ID */
+                product?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
                 /** @description Leave out hosts whose last known address another host holds */
@@ -9986,6 +10059,8 @@ export interface operations {
                 max_confidence?: number;
                 /** @description With all_matching: filter by OS family */
                 os?: string;
+                /** @description Filter by shown catalog product ID */
+                product?: string;
                 /** @description With all_matching: filter by IP address or CIDR range */
                 network?: string;
                 /** @description With all_matching: filter by vendor */
@@ -10065,6 +10140,8 @@ export interface operations {
                 max_confidence?: number;
                 /** @description With all_matching: filter by OS family */
                 os?: string;
+                /** @description Filter by shown catalog product ID */
+                product?: string;
                 /** @description With all_matching: filter by IP address or CIDR range */
                 network?: string;
                 /** @description With all_matching: filter by vendor */
@@ -10248,6 +10325,8 @@ export interface operations {
                 max_confidence?: number;
                 /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
                 os?: string;
+                /** @description Filter by shown catalog product ID */
+                product?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
                 /** @description Leave out hosts whose last known address another host holds */
@@ -10374,6 +10453,8 @@ export interface operations {
                 max_confidence?: number;
                 /** @description Filter by OS family */
                 os?: string;
+                /** @description Filter by shown catalog product ID */
+                product?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
                 /** @description Filter by vendor, case-insensitive substring */
@@ -10454,6 +10535,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
                 os?: string;
+                /** @description Filter by shown catalog product ID */
+                product?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
                 /** @description Leave out hosts whose last known address another host holds */
@@ -16102,6 +16185,8 @@ export interface operations {
                 max_confidence?: number;
                 /** @description With all_matching: filter by OS family */
                 os?: string;
+                /** @description Filter by shown catalog product ID */
+                product?: string;
                 /** @description With all_matching: filter by IP address or CIDR range */
                 network?: string;
                 /** @description With all_matching: filter by vendor */
