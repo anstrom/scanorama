@@ -16,6 +16,15 @@ const baselineFile = "001_baseline.sql"
 
 const ledgerRelation = "r public.schema_migrations"
 
+const (
+	minPostgreSQLVersionNum = 150000
+	minPostgreSQLMajor      = 15
+)
+
+const serverVersionSQL = `
+	SELECT current_setting('server_version_num')::integer AS num,
+	       current_setting('server_version') AS version`
+
 // Record only the relations created by migrations so a missing or replaced
 // Scanorama object is caught while administrator-added views, tables, or
 // extensions remain allowed. Schema changes and the inventory commit together.
@@ -150,6 +159,24 @@ func classifyOperationalError(stage string, err error) error {
 	}
 	return fmt.Errorf("%s: %s", stage, operationalGuidance)
 }
+
+func (m *Migrator) checkServerVersion(ctx context.Context, conn migrationConn) error {
+	var server struct {
+		Num     int    `db:"num"`
+		Version string `db:"version"`
+	}
+	if err := conn.GetContext(ctx, &server, serverVersionSQL); err != nil {
+		return classifyOperationalError("check PostgreSQL version", err)
+	}
+	if server.Num < minPostgreSQLVersionNum {
+		return fmt.Errorf(
+			"PostgreSQL %s is not supported: Scanorama requires PostgreSQL %d or later; "+
+				"the existing database was left unchanged",
+			server.Version, minPostgreSQLMajor)
+	}
+	return nil
+}
+
 // checkHistory runs under the migration lock, before any DDL. Only an empty
 // database (containing no non-extension relations) or an exact prefix of this
 // release's history with all migration-owned relations intact may proceed.
@@ -158,6 +185,9 @@ func (m *Migrator) checkHistory(
 ) ([]Migration, []string, error) {
 	if len(files) == 0 || files[0] != baselineFile {
 		return nil, nil, fmt.Errorf("missing embedded %s", baselineFile)
+	}
+	if err := m.checkServerVersion(ctx, conn); err != nil {
+		return nil, nil, err
 	}
 	var found []dbRelation
 	if err := conn.SelectContext(ctx, &found, inspectRelationsSQL); err != nil {

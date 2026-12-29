@@ -31,6 +31,7 @@ func expectBaseline(mock sqlmock.Sqlmock, m *Migrator) {
 	relations := func() *sqlmock.Rows {
 		return sqlmock.NewRows([]string{"object"}).AddRow(ledgerRelation)
 	}
+	expectServerVersion(mock, testPGVersionNum, "15.20")
 	mock.ExpectQuery(inspectSQL).WillReturnRows(inspected())
 	mock.ExpectQuery(historySQL).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "applied_at", "checksum"}).
 		AddRow(1, "001_baseline", time.Now(), m.calculateChecksum(fixture)))

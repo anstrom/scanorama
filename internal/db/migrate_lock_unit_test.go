@@ -16,9 +16,17 @@ var (
 	tryLockSQL     = regexp.QuoteMeta("SELECT pg_try_advisory_lock($1)")
 	lockSQL        = regexp.QuoteMeta("SELECT pg_advisory_lock($1)")
 	unlockSQL      = regexp.QuoteMeta("SELECT pg_advisory_unlock($1)")
+	versionSQL     = regexp.QuoteMeta(serverVersionSQL)
 	inspectSQL     = regexp.QuoteMeta(inspectRelationsSQL)
 	relationObjSQL = regexp.QuoteMeta(relationObjectsSQL)
 )
+
+const testPGVersionNum = 150020
+
+func expectServerVersion(mock sqlmock.Sqlmock, num int, version string) {
+	mock.ExpectQuery(versionSQL).WillReturnRows(
+		sqlmock.NewRows([]string{"num", "version"}).AddRow(num, version))
+}
 
 func newMockMigrator(t *testing.T) (*Migrator, sqlmock.Sqlmock) {
 	t.Helper()
@@ -29,7 +37,9 @@ func newMockMigrator(t *testing.T) (*Migrator, sqlmock.Sqlmock) {
 }
 
 func expectStatusQueries(mock sqlmock.Sqlmock) {
-	mock.ExpectQuery(inspectSQL).WillReturnRows(sqlmock.NewRows([]string{"kind", "schema", "name", "from_extension"}))
+	expectServerVersion(mock, testPGVersionNum, "15.20")
+	mock.ExpectQuery(inspectSQL).WillReturnRows(
+		sqlmock.NewRows([]string{"kind", "schema", "name", "from_extension"}))
 }
 
 func TestMigratorStatus_TakesAndReleasesLock(t *testing.T) {
@@ -87,6 +97,7 @@ func TestMigratorStatus_UnlockErrorKeepsWorkError(t *testing.T) {
 
 	mock.ExpectQuery(tryLockSQL).WithArgs(migrationLockKey).
 		WillReturnRows(sqlmock.NewRows([]string{"pg_try_advisory_lock"}).AddRow(true))
+	expectServerVersion(mock, testPGVersionNum, "15.20")
 	mock.ExpectQuery(inspectSQL).WillReturnError(errors.New("permission denied"))
 	mock.ExpectExec(unlockSQL).WithArgs(migrationLockKey).WillReturnError(errors.New("connection reset"))
 
