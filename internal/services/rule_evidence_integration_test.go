@@ -390,18 +390,15 @@ rules: [{signal: http_title, operator: exact, pattern: Other player}]`}
 func TestStoredHostNames(t *testing.T) {
 	s := newStoredInventory(t)
 	id, other := s.host("192.0.2.10"), s.host("192.0.2.11")
-	device := uuid.New()
-	s.exec(`INSERT INTO devices(id,name) VALUES($1,'Shelf player')`, device)
-	s.exec(`INSERT INTO device_known_names(device_id,name,source) VALUES($1,'old-player.local','mdns')`, device)
 	s.exec(`UPDATE hosts SET hostname='player.example.test', mdns_name='player.local', custom_name='Kitchen player',
-		device_id=$2, device_type='tv_media', device_type_source='manual' WHERE id=$1`, id, device)
+		device_type='tv_media', device_type_source='manual' WHERE id=$1`, id)
 	s.exec(`INSERT INTO host_snmp_data(host_id,sys_name) VALUES($1,'player-snmp')`, id)
 	s.exec(`INSERT INTO host_dns_records(host_id,record_type,value) VALUES($1,'PTR','ptr.example.test')`, id)
 	s.exec(`INSERT INTO host_ip_history(host_id,ip_address,is_current) VALUES($1,'192.0.2.99',false)
 		ON CONFLICT DO NOTHING`, id)
 	host := s.evidence(id, time.Now())
 	names := slices.Compact(slices.Sorted(slices.Values(host.Names)))
-	assert.Equal(t, []string{"192.0.2.10", "192.0.2.99", "Kitchen player", "Shelf player", "old-player.local",
+	assert.Equal(t, []string{"192.0.2.10", "192.0.2.99", "Kitchen player",
 		"player-snmp", "player.example.test", "player.local", "ptr.example.test"}, names)
 	assert.True(t, host.UserDecided)
 	assert.Empty(t, host.Observations, "no name has a known time and owner of the address")

@@ -37,7 +37,7 @@ func (r *HostRepository) ListHostIDsAfter(ctx context.Context, after uuid.UUID, 
 type NamedEvidence struct {
 	*HostEvidence
 	Host    *Host    // as ListHostIdentities returns it
-	Aliases []string // every address the host had, and the names of its device
+	Aliases []string // every address the host had
 }
 
 // NamedEvidence reads HostEvidence and the names of the hosts from one snapshot,
@@ -76,12 +76,7 @@ func (r *HostRepository) NamedEvidence(
 
 func readHostAliases(ctx context.Context, q rowsQueryer, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT host_id, host(ip_address) AS alias FROM host_ip_history WHERE host_id = ANY($1::uuid[])
-		UNION
-		SELECT h.id, d.name FROM hosts h JOIN devices d ON d.id = h.device_id WHERE h.id = ANY($1::uuid[])
-		UNION
-		SELECT h.id, n.name FROM hosts h JOIN device_known_names n ON n.device_id = h.device_id
-		WHERE h.id = ANY($1::uuid[])
+		SELECT DISTINCT host_id, host(ip_address) AS alias FROM host_ip_history WHERE host_id = ANY($1::uuid[])
 		ORDER BY 1, 2`, pq.Array(ids))
 	if err != nil {
 		return nil, sanitizeDBError("list host aliases", err)
