@@ -124,10 +124,35 @@
                 "observation_id": "sample-2-1",
                 "subject": {
                   "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000002"
+                  "host_id": "00000000-0000-4000-8000-000000000002",
+                  "address": "192.0.2.2"
                 },
                 "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "os-detection",
+                "reported_by": "host-os",
+                "signal": "os_class",
+                "supporting": true
+              },
+              {
+                "observation_id": "sample-2-1",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000002",
+                  "address": "192.0.2.2"
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "host-os",
+                "signal": "os_family",
+                "supporting": true
+              },
+              {
+                "observation_id": "sample-2-1",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000002",
+                  "address": "192.0.2.2"
+                },
+                "observed_at": "2026-01-02T12:00:00Z",
+                "reported_by": "host-os",
                 "signal": "os_text"
               }
             ]
@@ -238,10 +263,35 @@
             "observation_id": "sample-2-1",
             "subject": {
               "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000002"
+              "host_id": "00000000-0000-4000-8000-000000000002",
+              "address": "192.0.2.2"
             },
             "observed_at": "2026-01-02T12:00:00Z",
-            "reported_by": "os-detection",
+            "reported_by": "host-os",
+            "signal": "os_class",
+            "supporting": true
+          },
+          {
+            "observation_id": "sample-2-1",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000002",
+              "address": "192.0.2.2"
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "host-os",
+            "signal": "os_family",
+            "supporting": true
+          },
+          {
+            "observation_id": "sample-2-1",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000002",
+              "address": "192.0.2.2"
+            },
+            "observed_at": "2026-01-02T12:00:00Z",
+            "reported_by": "host-os",
             "signal": "os_text"
           }
         ]
@@ -364,11 +414,34 @@
                 "observation_id": "sample-3-2",
                 "subject": {
                   "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000003"
+                  "host_id": "00000000-0000-4000-8000-000000000003",
+                  "address": "192.0.2.3"
                 },
                 "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "dns",
+                "reported_by": "dns.reverse",
                 "signal": "hostname"
+              },
+              {
+                "observation_id": "sample-3-3",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000003",
+                  "address": "192.0.2.3"
+                },
+                "observed_at": "2026-01-02T12:05:00Z",
+                "reported_by": "snmp",
+                "signal": "snmp_oid"
+              },
+              {
+                "observation_id": "sample-3-3",
+                "subject": {
+                  "scope": "local",
+                  "host_id": "00000000-0000-4000-8000-000000000003",
+                  "address": "192.0.2.3"
+                },
+                "observed_at": "2026-01-02T12:05:00Z",
+                "reported_by": "snmp",
+                "signal": "snmp_text"
               }
             ]
           }
@@ -417,11 +490,34 @@
             "observation_id": "sample-3-2",
             "subject": {
               "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000003"
+              "host_id": "00000000-0000-4000-8000-000000000003",
+              "address": "192.0.2.3"
             },
             "observed_at": "2026-01-02T12:00:00Z",
-            "reported_by": "dns",
+            "reported_by": "dns.reverse",
             "signal": "hostname"
+          },
+          {
+            "observation_id": "sample-3-3",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000003",
+              "address": "192.0.2.3"
+            },
+            "observed_at": "2026-01-02T12:05:00Z",
+            "reported_by": "snmp",
+            "signal": "snmp_oid"
+          },
+          {
+            "observation_id": "sample-3-3",
+            "subject": {
+              "scope": "local",
+              "host_id": "00000000-0000-4000-8000-000000000003",
+              "address": "192.0.2.3"
+            },
+            "observed_at": "2026-01-02T12:05:00Z",
+            "reported_by": "snmp",
+            "signal": "snmp_text"
           }
         ]
       }
@@ -457,10 +553,11 @@
                 "observation_id": "sample-4-1",
                 "subject": {
                   "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000004"
+                  "host_id": "00000000-0000-4000-8000-000000000004",
+                  "address": "192.0.2.4"
                 },
                 "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "dns",
+                "reported_by": "mdns.name",
                 "signal": "hostname"
               }
             ]
@@ -484,10 +581,11 @@
             "observation_id": "sample-4-1",
             "subject": {
               "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000004"
+              "host_id": "00000000-0000-4000-8000-000000000004",
+              "address": "192.0.2.4"
             },
             "observed_at": "2026-01-02T12:00:00Z",
-            "reported_by": "dns",
+            "reported_by": "mdns.name",
             "signal": "hostname"
           }
         ]
