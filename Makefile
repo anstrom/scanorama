@@ -291,6 +291,9 @@ test-unit: ## Run unit tests (no database needed)
 	@$(GOTEST) -short $(GO_PKGS)
 	@echo "✓ Unit tests passed"
 
+# Use the test server's own pg_dump for migration comparisons.
+test coverage: export TEST_DB_COMPOSE := $(abspath $(TEST_COMPOSE))
+
 .PHONY: test
 test: test-db-up ## Run all tests (starts test DB automatically)
 	@echo "Running all tests..."
