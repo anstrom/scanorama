@@ -235,6 +235,9 @@ func TestClassify_EveryTypeHasRules(t *testing.T) {
 	for _, prefix := range rules.Guest.GuestPrefixes {
 		reachable[Classify(Signals{MAC: prefix + ":00:53:01"}).Type] = true
 	}
+	for _, role := range []string{"cluster_address", "service_address"} {
+		reachable[Classify(Signals{KubernetesRole: role}).Type] = true
+	}
 	collect := func(w weights) {
 		for k := range w {
 			reachable[k] = true
@@ -411,7 +414,7 @@ func TestValid(t *testing.T) {
 
 func TestAll_ReturnsCopy(t *testing.T) {
 	a := All()
-	require.Len(t, a, 23)
+	require.Len(t, a, 25)
 	assert.Equal(t, Unknown, a[len(a)-1])
 	a[0] = "mutated"
 	assert.Equal(t, Printer, All()[0])
@@ -1338,6 +1341,38 @@ func TestClassify_VMGuests(t *testing.T) {
 			{Source: EvidencePort, Detail: "22/tcp", Points: 10},
 		}, got.Evidence)
 	})
+}
+
+func TestClassify_KubernetesRoles(t *testing.T) {
+	const guest = "Proxmox Server Solutions GmbH"
+	for _, role := range []string{"control_plane", "worker"} {
+		t.Run(role, func(t *testing.T) {
+			for _, tc := range []struct {
+				in             Signals
+				ordinary, node Type
+			}{
+				{Signals{Vendor: "Synology Incorporated"}, NAS, NAS},
+				{Signals{OpenPorts: ports(tcp(8006))}, Hypervisor, Hypervisor},
+				{Signals{Vendor: guest, OpenPorts: ports(tcp(22))}, VirtualMachine, Server},
+				{Signals{Vendor: guest, OSFamily: "Linux", OpenPorts: ports(tcp(22))}, Server, Server},
+				{Signals{}, Unknown, Server},
+			} {
+				require.Equal(t, tc.ordinary, Classify(tc.in).Type)
+				tc.in.KubernetesRole = role
+				tc.in.OpenPorts = append(tc.in.OpenPorts, cat(9100, "printer"))
+				got := Classify(tc.in)
+				assert.Equal(t, tc.node, got.Type)
+				assert.Zero(t, got.Scores[Printer])
+				if tc.node == Server {
+					require.NotEmpty(t, got.Evidence)
+					assert.Contains(t, got.Evidence[0].Detail, "Kubernetes")
+				}
+			}
+		})
+	}
+	for _, role := range []Type{ClusterAddress, ServiceAddress} {
+		assert.Equal(t, role, Classify(Signals{Vendor: "Synology Incorporated", KubernetesRole: string(role)}).Type)
+	}
 }
 
 // TestClassify_KubernetesNodes pins #1754. Ports carry the category the port

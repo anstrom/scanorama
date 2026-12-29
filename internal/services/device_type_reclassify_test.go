@@ -29,6 +29,7 @@ type fakeReclassifyRepo struct {
 	broken    bool
 	busy      []uuid.UUID
 	listErr   error
+	kubeErr   error
 	failing   map[uuid.UUID]bool
 	block     chan struct{}
 	started   chan struct{}
@@ -152,6 +153,8 @@ func newIDs(n int) []uuid.UUID {
 	return ids
 }
 
+func (f *fakeReclassifyRepo) RefreshKubernetes(context.Context, time.Time) error { return f.kubeErr }
+
 func (f *fakeReclassifyRepo) ListInferableHostIDs(context.Context) ([]uuid.UUID, error) {
 	f.listCalls++
 	return f.ids, f.listErr
@@ -198,6 +201,20 @@ func TestDeviceTypeRefresh_FailingHostsDoNotBlockLaterOnes(t *testing.T) {
 			assert.LessOrEqual(t, len(batch), 100)
 		}
 	})
+}
+
+func TestDeviceTypeRefresh_KubernetesFailure(t *testing.T) {
+	repo := &fakeReclassifyRepo{ids: newIDs(2), kubeErr: stderrors.New("snapshot failed")}
+	var log bytes.Buffer
+	r := NewDeviceTypeReclassifier(repo, slog.New(slog.NewTextHandler(&log, nil)))
+	require.NoError(t, r.RefreshAll(t.Context()))
+	assert.Equal(t, repo.ids, repo.refreshed)
+	assert.Contains(t, log.String(), "snapshot failed")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, r.RefreshAll(ctx), context.Canceled)
+	assert.Equal(t, 1, repo.listCalls)
 }
 
 func TestDeviceTypeRefresh_ResumesAfterDatabaseFailure(t *testing.T) {

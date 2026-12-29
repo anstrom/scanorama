@@ -1543,6 +1543,13 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 	addClearableStr("vip_reason", input.VIPReason)
 	if input.IsVIP != nil {
 		addArg("is_vip", *input.IsVIP)
+		addArg("vip_origin", input.vipOrigin())
+		if !*input.IsVIP {
+			setParts = append(setParts, "kubernetes_role = ''", "kubernetes_group = ''", "kubernetes_seen_at = NULL")
+			if input.VIPReason == nil {
+				setParts = append(setParts, "vip_reason = NULL")
+			}
+		}
 	}
 	addStr(filterFieldVendor, input.Vendor)
 	addStr(filterFieldStatus, input.Status)

@@ -47,6 +47,8 @@ const (
 	SmartHome      Type = "smart_home"
 	GameConsole    Type = "game_console"
 	VoIP           Type = "voip"
+	ClusterAddress Type = "cluster_address"
+	ServiceAddress Type = "service_address"
 	Unknown        Type = "unknown"
 )
 
@@ -199,7 +201,7 @@ func decode(data []byte, target any) error {
 var typeOrder = []Type{
 	Printer, Camera, NAS, Hypervisor, Firewall, Router, AccessPoint, Switch,
 	VoIP, GameConsole, TVMedia, Appliance, Climate, Energy, SmartHome, IoT, Phone, Tablet, Laptop,
-	Workstation, Server, VirtualMachine, Unknown,
+	Workstation, Server, VirtualMachine, ClusterAddress, ServiceAddress, Unknown,
 }
 
 // TypeOrder returns the classifier tie-break order.

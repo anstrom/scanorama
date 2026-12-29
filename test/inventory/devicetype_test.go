@@ -19,6 +19,10 @@ import (
 const osResolverReads = 3
 const classifierReads = 6
 
+// A refresh first reads the Kubernetes inventory once in a snapshot:
+// BEGIN, the query and ROLLBACK when nothing changed.
+const kubernetesReads = 3
+
 func refresher(database *db.DB) *services.DeviceTypeReclassifier {
 	return services.NewDeviceTypeReclassifier(db.NewHostRepository(database), slog.New(slog.DiscardHandler))
 }
@@ -39,6 +43,6 @@ func checkRefresh(t *testing.T, ctx context.Context, cfg *db.Config, size int) {
 	for _, cost := range []int{read + save, read} {
 		taken := recorder.record(func() { require.NoError(t, r.RefreshAll(ctx)) })
 		t.Logf("%d hosts: %d statements", size, len(taken))
-		assert.Len(t, taken, 1+batches*cost)
+		assert.Len(t, taken, 1+kubernetesReads+batches*cost)
 	}
 }

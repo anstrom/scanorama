@@ -1,5 +1,15 @@
 package db
 
+func (in UpdateHostInput) vipOrigin() string {
+	if !in.detectedVIP {
+		return vipUser
+	}
+	if *in.IsVIP {
+		return vipDetected
+	}
+	return ""
+}
+
 // Only use the OS as VM evidence when no other live address may own the NIC.
 // Evaluate against all hosts, independently of list filtering and pagination.
 const sharedMACSQL = `EXISTS (SELECT 1 FROM hosts peer

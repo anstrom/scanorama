@@ -1951,6 +1951,9 @@ func runBannerEnrichment(database *db.DB, hosts []Host) {
 		// Names on the certificates just stored settle display names; they
 		// get their own budget so a slow banner pass does not skip them.
 		certCtx, cancelCerts := context.WithTimeout(context.Background(), certNameTimeout)
+		if err := hostRepo.RefreshKubernetes(certCtx, time.Now()); err != nil {
+			logging.Warn("Kubernetes inventory refresh failed", "error", err)
+		}
 		verifyCertNames(certCtx, enrichment.NewCertNameVerifier(bannerRepo), targets)
 		cancelCerts()
 		// Update knowledge scores now that banners (service + enrichment factors) are stored.

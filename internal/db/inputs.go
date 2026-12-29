@@ -121,6 +121,7 @@ type UpdateHostInput struct {
 	IgnoreScanning        *bool
 	ExcludeScheduledScans *bool
 	IsVIP                 *bool
+	detectedVIP           bool
 	VIPReason             *string
 	Status                *string
 	// Tags replaces the host's entire tag list when non-nil.
