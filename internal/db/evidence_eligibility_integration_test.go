@@ -154,6 +154,18 @@ func (f *retentionFixture) observeWeb(id uuid.UUID, ip string, at time.Time) {
 	requireHeld(f.t)(hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)},
 		MDNSInfo{Name: mdnsNasName, Snapshot: snapshot, ObservedAt: at}))
 	f.snmp(id, ip, at)
+	f.detectOS(id, ip, at)
+}
+
+// detectOS stores the OS that a scan detected at a time.
+func (f *retentionFixture) detectOS(id uuid.UUID, ip string, at time.Time) {
+	f.t.Helper()
+	family, name, accuracy := "Linux", "Linux 4.4", 98
+	_, err := NewHostRepository(f.db).UpdateDetectedOS(f.ctx, ip, f.read(at), &Host{
+		ID: id, OSFamily: &family, OSName: &name, OSConfidence: &accuracy, OSDetectedAt: &at,
+		OSDetails: JSONB(`{"name":"Linux 4.4","device_class":"storage-misc","open_and_closed_tcp":true}`),
+	})
+	require.NoError(f.t, err)
 }
 
 // snmp stores an SNMP answer that the host gave at a time.
@@ -173,6 +185,17 @@ func (f *retentionFixture) hostInputs(id uuid.UUID) (snmp, name bool) {
 	assert.Equal(f.t, snmp, slices.Contains(sig.Hostnames, snmpNasName), "system name")
 	assert.Equal(f.t, sig.Hostnames, f.evidence(id).Hostnames, "preview input")
 	assert.Equal(f.t, name, f.products(id).MDNSName != "", "summary input")
+	system := devicetype.Signals{}
+	if name { // which ends with the same events as the OS
+		system = devicetype.Signals{OSFamily: "Linux", OSName: "Linux 4.4", OSAccuracy: 98,
+			OSDeviceClass: "storage-misc", OSPortEvidence: devicetype.OSPortsOpenAndClosed}
+	}
+	preview := f.evidence(id).Signals
+	for input, got := range map[string]*devicetype.Signals{"classifier": &sig, "preview": &preview} {
+		assert.Equal(f.t, system, devicetype.Signals{OSFamily: got.OSFamily, OSName: got.OSName,
+			OSAccuracy: got.OSAccuracy, OSDeviceClass: got.OSDeviceClass, OSPortEvidence: got.OSPortEvidence}, input)
+	}
+	assert.Equal(f.t, system.OSFamily, f.products(id).OSFamily, "summary OS")
 	return snmp, name
 }
 

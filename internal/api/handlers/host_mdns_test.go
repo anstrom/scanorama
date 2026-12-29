@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/products"
 	"github.com/anstrom/scanorama/internal/services"
 	"github.com/anstrom/scanorama/internal/structured"
@@ -63,6 +64,31 @@ func TestHardwareUsesOnlyCurrentMDNSName(t *testing.T) {
 	page.items[host.ID] = db.HostProducts{MDNSName: name}
 	require.Equal(t, "physical", h.hostToResponse(page.currentHost(host)).Hardware)
 	require.Equal(t, "unknown", h.hostToResponse((*hostProductPage)(nil).currentHost(host)).Hardware)
+}
+
+// So can the detected OS. The operator's OS counts without any evidence.
+func TestHardwareUsesOnlyCurrentOS(t *testing.T) {
+	vendor, family, source := "Proxmox Server Solutions GmbH", "Linux", "manual"
+	host := &db.Host{ID: uuid.New(), Vendor: &vendor, OSFamily: &family}
+	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts)}
+	h := new(HostHandler)
+	evidence := func() (sources []string) {
+		response := h.hostToResponse(page.currentHost(host))
+		require.Equal(t, family, response.OSFamily, "stays on display")
+		for _, e := range response.HardwareEvidence {
+			sources = append(sources, e.Source+" "+e.Detail)
+		}
+		return sources
+	}
+	require.Len(t, evidence(), 1, "only the vendor")
+	page.items[host.ID] = db.HostProducts{OSFamily: "Linux"}
+	require.Contains(t, evidence(), string(devicetype.EvidenceOSGuess)+" Linux")
+	page.items[host.ID] = db.HostProducts{OSFamily: "Windows"}
+	require.Len(t, evidence(), 1, "Windows is no guest system")
+	host.OSSource = &source
+	require.Contains(t, evidence(), string(devicetype.EvidenceOSManual)+" Linux")
+	page = nil
+	require.Contains(t, evidence(), string(devicetype.EvidenceOSManual)+" Linux")
 }
 
 func TestHardwareUsesNoHostnameOfAnAnswer(t *testing.T) {

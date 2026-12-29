@@ -38,12 +38,15 @@ func TestHostProductsBatch(t *testing.T) {
 	mock.ExpectQuery("SELECT cert.host_id").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery("SELECT hosts.id, mdns.name").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "at"}).AddRow(ids[1], "player.local", time.Now()))
+	mock.ExpectQuery("SELECT hosts.id, os.family").WithArgs(pq.Array(ids), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "family"}).AddRow(ids[1], "Linux"))
 	mock.ExpectCommit()
 	page, err = repo.hostProducts(t.Context(), ids, loadCatalog)
 	require.NoError(t, err)
 	assert.Equal(t, HostProducts{ConfirmedID: "devialet"}, page[ids[0]])
 	assert.True(t, page[ids[1]].Declined)
 	assert.Equal(t, "player.local", page[ids[1]].MDNSName)
+	assert.Equal(t, "Linux", page[ids[1]].OSFamily)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -73,6 +76,27 @@ func TestHostProductsQueryFailure(t *testing.T) {
 	mock.ExpectRollback()
 	_, err := NewIdentityRepository(database).HostProducts(t.Context(), []uuid.UUID{uuid.New()})
 	assert.ErrorIs(t, err, assert.AnError)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReadOSFamilies_Errors(t *testing.T) {
+	database, mock := newMockDB(t)
+	columns := []string{"id", "family"}
+	for name, rows := range map[string]*sqlmock.Rows{
+		"query": nil,
+		"scan":  sqlmock.NewRows(columns).AddRow("no host", "Linux"),
+		"rows":  sqlmock.NewRows(columns).AddRow(uuid.New(), "Linux").RowError(0, assert.AnError),
+	} {
+		query := mock.ExpectQuery("SELECT hosts.id, os.family")
+		if rows == nil {
+			query.WillReturnError(assert.AnError)
+		} else {
+			query.WillReturnRows(rows)
+		}
+		out := map[uuid.UUID]HostProducts{}
+		assert.Error(t, readOSFamilies(t.Context(), database, []uuid.UUID{uuid.New()}, evidenceWindow{}, out), name)
+		assert.Empty(t, out, name)
+	}
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

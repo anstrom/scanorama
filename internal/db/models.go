@@ -476,6 +476,9 @@ type Host struct {
 	// CurrentMDNSName is the mDNS name that may identify the host now (see
 	// HostProducts.MDNSName). MDNSName is for display.
 	CurrentMDNSName string `db:"-" json:"-"`
+	// CurrentOSFamily is the detected OS family that may identify the host now (see
+	// HostProducts.OSFamily). OSFamily is for display, unless OSSource is set.
+	CurrentOSFamily string `db:"-" json:"-"`
 	// DeviceType is the kind of device (see internal/devicetype). NULL means
 	// the host has not been classified yet.
 	DeviceType *string `db:"device_type" json:"device_type,omitempty"`

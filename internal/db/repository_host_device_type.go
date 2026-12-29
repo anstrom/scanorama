@@ -31,18 +31,18 @@ const maxBannerChars = 512
 const maxTitleChars = 200
 
 // deviceTypeHostQuery loads the scalar signals of each host. The current
-// device_type_source comes back too so callers can skip manual hosts. SNMP data and
-// the mDNS name count only while they are eligible, and a hostname that was taken from
-// one of them does not count by itself.
+// device_type_source comes back too so callers can skip manual hosts. SNMP data, the
+// mDNS name and a detected OS count only while they are eligible, and a hostname that
+// was taken from one of them does not count by itself.
 var deviceTypeHostQuery = `
 	SELECT
 		hosts.id,
 		COALESCE(hosts.vendor, ''),
-		COALESCE(hosts.os_family, ''),
-		COALESCE(hosts.os_name, ''),
-		COALESCE(hosts.os_confidence, 0),
-		COALESCE(hosts.os_details->>'device_class', ''),
-		COALESCE(hosts.os_details->>'open_and_closed_tcp', ''),
+		COALESCE(CASE WHEN ` + osPinnedSQL + ` THEN hosts.os_family ELSE os.family END, ''),
+		COALESCE(CASE WHEN ` + osPinnedSQL + ` THEN hosts.os_name ELSE os.name END, ''),
+		COALESCE(os.accuracy, 0),
+		COALESCE(os.device_class, ''),
+		COALESCE(os.open_and_closed_tcp, ''),
 		COALESCE(hosts.os_source, ''),
 		COALESCE(hosts.device_type, ''),
 		COALESCE(hosts.device_type_source, ''),
@@ -57,6 +57,7 @@ var deviceTypeHostQuery = `
 	LEFT JOIN host_snmp_data sd ON sd.host_id = hosts.id
 		AND ` + originAt("sd.origin", "'udp'", "161").eligible() + `
 	` + currentMDNSName + `
+	` + currentOS + `
 	WHERE hosts.id = ANY($1::uuid[])`
 
 // deviceTypePortsQuery returns the ports that are open or closed now
@@ -218,8 +219,8 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 	return out, nil
 }
 
-// osPortEvidenceFromDetails reads os_details.open_and_closed_tcp, which the
-// scanner writes; hosts scanned before it existed have none.
+// osPortEvidenceFromDetails reads the open_and_closed_tcp of a detection. A scanner
+// that does not tell it leaves it out.
 func osPortEvidenceFromDetails(v string) devicetype.OSPortEvidence {
 	switch v {
 	case "true":

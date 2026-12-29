@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -182,6 +183,47 @@ func TestOSDecisions_Concurrent(t *testing.T) {
 		require.Len(t, live, 1)
 		assert.Equal(t, catalog.OSTarget(p.os(id)[1]), live[0].Target)
 	}
+}
+
+// The operator's OS classifies a host whether a scan saw it or not, and in place of the
+// detected one. A reset clears an ineligible detection from the OS columns.
+func TestOSPin_ClassifierInput(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.10")
+	input := func() [2]string {
+		sig, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, value(p.source(id)) != "", sig.OSManual)
+		return [2]string{sig.OSFamily, sig.OSName}
+	}
+	p.pin(id, &ManualOS{Family: osfamily.BSD, Name: "OPNsense"})
+	assert.Equal(t, [2]string{osfamily.BSD, "OPNsense"}, input())
+	require.True(t, p.detect(id, detection{osfamily.Linux, "Ubuntu", "", hoursAgo(2)}))
+	assert.Equal(t, [2]string{osfamily.BSD, "OPNsense"}, input())
+	p.pin(id, nil)
+	assert.Equal(t, [2]string{osfamily.Linux, "Ubuntu"}, input())
+	_, err := p.hosts.ConfirmOS(p.ctx, id, SeenOS{Family: osfamily.Linux, Name: "Ubuntu"})
+	require.NoError(t, err)
+
+	// The address changes hands. What the operator confirmed stays.
+	p.exec(`UPDATE hosts SET ip_address = '192.0.2.20' WHERE id = $1`, id)
+	assert.Equal(t, [2]string{osfamily.Linux, "Ubuntu"}, input())
+	p.pin(id, nil)
+	assert.Equal(t, [3]string{}, p.os(id))
+	assert.Equal(t, [2]string{}, input())
+
+	// A newer detection that says nothing certain replaces the one before it.
+	require.True(t, p.detect(id, detection{osfamily.Linux, "Ubuntu", "", hoursAgo(1)}))
+	assert.Equal(t, [2]string{osfamily.Linux, "Ubuntu"}, input())
+	require.True(t, p.detect(id, detection{"", "", "", time.Now().UTC()}))
+	assert.Equal(t, [2]string{}, input())
+}
+
+func (p *precedence) source(id uuid.UUID) *string {
+	p.t.Helper()
+	host, err := p.hosts.GetHost(p.ctx, id)
+	require.NoError(p.t, err)
+	return host.OSSource
 }
 
 // A rejected OS is not detected any more. It can still be set by hand.

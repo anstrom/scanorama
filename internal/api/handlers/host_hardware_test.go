@@ -124,7 +124,7 @@ func TestHostHardwareRoundTrip(t *testing.T) {
 func TestLinuxGuestHardware(t *testing.T) {
 	h := &HostHandler{}
 	vendor, family := "Proxmox Server Solutions GmbH", "Linux"
-	host := &db.Host{Vendor: &vendor, OSFamily: &family}
+	host := &db.Host{Vendor: &vendor, OSFamily: &family, CurrentOSFamily: family}
 	assert.Equal(t, "virtual", h.hostToResponse(host).Hardware)
 	source := osSourceConfirmed
 	host.OSSource = &source
