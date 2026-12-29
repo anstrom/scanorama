@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectTablePagination } from "../test/pagination";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ExclusionsPage } from "./exclusions";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
@@ -90,6 +91,23 @@ beforeEach(() => {
 });
 
 describe("ExclusionsPage", () => {
+  it("pages the sorted exclusions and clamps after a deletion", async () => {
+    const data = Array.from({ length: 26 }, (_, i) => ({
+      id: String(i), excluded_cidr: "Range " + i, reason: "Reason " + i,
+    }));
+    mockUseGlobalExclusions.mockReturnValue(makeQueryResult({ data }));
+    const view = render(<ExclusionsPage />);
+    await expectTablePagination(data.length);
+    await userEvent.click(screen.getByLabelText("Next page"));
+    await userEvent.click(screen.getByText("Reason"));
+    expect(screen.getByText("Page 1 of 2")).toBeVisible();
+    await userEvent.click(screen.getByLabelText("Next page"));
+    mockUseGlobalExclusions.mockReturnValue(makeQueryResult({ data: data.slice(0, 25) }));
+    view.rerender(<ExclusionsPage />);
+    expect(screen.queryByLabelText("Rows per page")).toBeNull();
+    expect(screen.getAllByRole("row")).toHaveLength(26);
+  });
+
   // ── Loading state ────────────────────────────────────────────────────────
   it("renders skeleton rows while loading", () => {
     mockUseGlobalExclusions.mockReturnValue(

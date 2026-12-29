@@ -1,3 +1,4 @@
+import { useClientPagination } from "../../hooks/use-pagination";
 import { useState } from "react";
 import { ConfirmAction } from "../../components/confirm-action";
 import { KeyRound, LogOut, UserX, Users } from "lucide-react";
@@ -8,6 +9,7 @@ import {
   type WebSession,
 } from "../../api/hooks/use-sessions";
 import { Button } from "../../components/button";
+import { PaginationBar } from "../../components/pagination-bar";
 import { Skeleton } from "../../components/skeleton";
 import { useToast } from "../../components/toast-provider";
 import {
@@ -131,6 +133,7 @@ function SessionRow({ session }: { session: WebSession }) {
 
 export function SessionsCard() {
   const { data: sessions, isLoading, isError, error } = useSessions();
+  const { rows, pagination } = useClientPagination(sessions ?? []);
 
   return (
     <div className="bg-surface rounded-lg border border-border overflow-hidden">
@@ -178,11 +181,12 @@ export function SessionsCard() {
                     ))}
                   </tr>
                 ))}
-              {sessions?.map((s) => (
+              {rows.map((s) => (
                 <SessionRow key={s.id} session={s} />
               ))}
             </tbody>
           </table>
+          {pagination && <PaginationBar {...pagination} />}
         </div>
       )}
     </div>

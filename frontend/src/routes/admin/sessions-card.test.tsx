@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectTablePagination } from "../../test/pagination";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SessionsCard } from "./sessions-card";
 import { ToastProvider } from "../../components/toast-provider";
@@ -70,6 +71,14 @@ beforeEach(() => {
 });
 
 describe("SessionsCard", () => {
+  it("pages sessions while counting all active sessions", async () => {
+    const data = Array.from({ length: 32 }, (_, i) => ({ ...keySession, id: String(i) }));
+    mockUseSessions.mockReturnValue({ data } as ReturnType<typeof useSessions>);
+    setup();
+    await expectTablePagination(data.length);
+    expect(screen.getByText("32 active")).toBeVisible();
+  });
+
   it("lists sessions with user, username and role", () => {
     setup();
     expect(screen.getByText("Sessions")).toBeInTheDocument();

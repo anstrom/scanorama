@@ -1,6 +1,6 @@
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useCallback } from "react";
-import { usePagination } from "../hooks/use-pagination";
+import { useClientPagination, usePagination } from "../hooks/use-pagination";
 import { showPagination } from "../lib/pagination";
 import { X, Plus, Pencil, Trash2, Users, Search } from "lucide-react";
 import { ConfirmAction } from "../components/confirm-action";
@@ -445,8 +445,9 @@ export function GroupsPage() {
       )
     : groups;
 
+  const { rows, pagination, setPage } = useClientPagination(filteredGroups);
   const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
-    items: filteredGroups,
+    items: rows,
     onActivate: (group) => setSelectedGroupId(group.id),
   });
 
@@ -473,7 +474,10 @@ export function GroupsPage() {
               type="text"
               placeholder="Search groups…"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className={cn(
                 "w-full pl-8 pr-3 py-1.5 text-xs rounded border border-border",
                 "bg-surface text-text-primary placeholder:text-text-muted",
@@ -560,7 +564,7 @@ export function GroupsPage() {
                         </td>
                       </tr>
                     )
-                    : filteredGroups.map((group, idx) => (
+                    : rows.map((group, idx) => (
                       <tr
                         key={group.id}
                         {...rowProps(idx)}
@@ -615,6 +619,7 @@ export function GroupsPage() {
               </tbody>
             </table>
           </div>
+          {pagination && <PaginationBar {...pagination} />}
         </div>
       </div>
 
