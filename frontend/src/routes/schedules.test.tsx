@@ -360,6 +360,21 @@ describe("SchedulesPage — row data", () => {
 // ── Filter ────────────────────────────────────────────────────────────────────
 
 describe("SchedulesPage — pagination", () => {
+  it("requests the new size from page one and keeps the selector on a single page", async () => {
+    mockUseSchedules.mockImplementation((params) => makeUseSchedulesResult({
+      data: {
+        data: mockSchedules,
+        pagination: { total_items: 40, total_pages: params?.page_size === 25 ? 2 : 1 },
+      },
+    }));
+    render(<SchedulesPage />);
+    await userEvent.click(screen.getByLabelText("Next page"));
+    expect(mockUseSchedules.mock.lastCall?.[0]).toMatchObject({ page: 2, page_size: 25 });
+    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "100");
+    expect(mockUseSchedules.mock.lastCall?.[0]).toMatchObject({ page: 1, page_size: 100 });
+    expect(screen.getByLabelText("Rows per page")).toHaveValue("100");
+  });
+
   it("falls back to the last page when the open page is gone", async () => {
     let totalPages = 2;
     mockUseSchedules.mockImplementation((params) => {

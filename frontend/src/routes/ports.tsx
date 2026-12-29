@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { usePagination } from "../hooks/use-pagination";
+import { showPagination } from "../lib/pagination";
 import { Link } from "@tanstack/react-router";
 import { Search, X } from "lucide-react";
 import { usePorts, usePortCategories, usePortHostCounts } from "../api/hooks/use-ports";
@@ -180,7 +182,6 @@ function PortRow({ port, hostCount }: { port: PortDefinition; hostCount: number 
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-const PAGE_SIZE = 50;
 type PortSort = "port" | "protocol" | "service" | "category";
 
 export function PortsPage() {
@@ -188,7 +189,7 @@ export function PortsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [category, setCategory] = useState("");
   const [protocol, setProtocol] = useState("");
-  const [page, setPage] = useState(1);
+  const { page, pageSize, setPage, barProps } = usePagination(50);
   const [sortBy, setSortBy] = useState<PortSort>("port");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
 
@@ -201,7 +202,7 @@ export function PortsPage() {
     category,
     protocol,
     page,
-    page_size: PAGE_SIZE,
+    page_size: pageSize,
   });
 
   // Build a lookup map from "port/protocol" → host count.
@@ -221,7 +222,7 @@ export function PortsPage() {
       setPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [search, debouncedSearch]);
+  }, [search, debouncedSearch, setPage]);
 
   function handleCategoryChange(value: string) {
     setCategory(value);
@@ -328,12 +329,10 @@ export function PortsPage() {
       {/* Table */}
       <TableCard
         footer={
-          totalPages > 1 && (
+          showPagination(totalPages, total) && (
             <PaginationBar
-              page={page}
+              {...barProps}
               totalPages={totalPages}
-              onPrev={() => setPage((p) => Math.max(1, p - 1))}
-              onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
               className="pt-2"
             />
           )

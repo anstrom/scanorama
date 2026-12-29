@@ -640,6 +640,21 @@ describe("NetworksPage — sorting", () => {
 // ── Pagination ────────────────────────────────────────────────────────────────
 
 describe("NetworksPage — pagination", () => {
+  it("requests the new size from page one and keeps the selector on a single page", async () => {
+    mockUseNetworks.mockImplementation((params) => makeUseNetworksResult({
+      data: {
+        data: mockNetworks,
+        pagination: { total_items: 40, total_pages: params?.page_size === 25 ? 2 : 1 },
+      },
+    }));
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByLabelText("Next page"));
+    expect(mockUseNetworks.mock.lastCall?.[0]).toMatchObject({ page: 2, page_size: 25 });
+    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "100");
+    expect(mockUseNetworks.mock.lastCall?.[0]).toMatchObject({ page: 1, page_size: 100 });
+    expect(screen.getByLabelText("Rows per page")).toHaveValue("100");
+  });
+
   it("falls back to the last page when the open page is gone", async () => {
     let totalPages = 2;
     mockUseNetworks.mockImplementation((params) => {

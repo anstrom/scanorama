@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { usePagination } from "../hooks/use-pagination";
+import { showPagination } from "../lib/pagination";
 import { X, Plus, ArrowRight, GitCompare } from "lucide-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useToast } from "../components/toast-provider";
@@ -41,9 +43,6 @@ import { cn } from "../lib/utils";
 import type { components } from "../api/types";
 
 type DiscoveryJobResponse = components["schemas"]["handlers.DiscoveryResponse"];
-
-const PAGE_SIZE = 20;
-
 
 // ── Skeleton rows ─────────────────────────────────────────────────────────────
 
@@ -626,7 +625,7 @@ export function DiscoveryPage() {
   const openJob = (job?: string) =>
     void navigate({ to: "/discovery", search: { job }, resetScroll: false });
 
-  const [page, setPage] = useState(1);
+  const { page, pageSize, setPage, barProps } = usePagination();
   const [showCreate, setShowCreate] = useState(false);
 
   // Compare state
@@ -634,7 +633,7 @@ export function DiscoveryPage() {
   const [compareRunA, setCompareRunA] = useState("");
   const [compareRunB, setCompareRunB] = useState("");
 
-  const queryParams = { page, page_size: PAGE_SIZE };
+  const queryParams = { page, page_size: pageSize };
   const { data, isLoading, isFetching, isError } = useDiscoveryJobs(queryParams);
   usePageClamp(page, setPage, { data, isFetching });
 
@@ -869,14 +868,9 @@ export function DiscoveryPage() {
           </div>
 
           {/* Pagination */}
-          {!isLoading && shownPages > 1 && (
+          {!isLoading && showPagination(shownPages, pagination?.total_items ?? jobs.length) && (
             <div className="px-4 pb-3">
-              <PaginationBar
-                page={page}
-                totalPages={shownPages}
-                onPrev={() => setPage((p) => Math.max(1, p - 1))}
-                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-              />
+              <PaginationBar {...barProps} totalPages={shownPages} />
             </div>
           )}
         </div>

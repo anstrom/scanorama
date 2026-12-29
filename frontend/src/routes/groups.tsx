@@ -1,5 +1,7 @@
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useCallback } from "react";
+import { usePagination } from "../hooks/use-pagination";
+import { showPagination } from "../lib/pagination";
 import { X, Plus, Pencil, Trash2, Users, Search } from "lucide-react";
 import { ConfirmAction } from "../components/confirm-action";
 import { Button } from "../components/button";
@@ -195,18 +197,16 @@ interface GroupDetailPanelProps {
   onEdit: () => void;
 }
 
-const MEMBERS_PER_PAGE = 10;
-
 function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
   const { toast } = useToast();
-  const [memberPage, setMemberPage] = useState(1);
+  const { page, pageSize, setPage, barProps } = usePagination();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [memberSearch, setMemberSearch] = useState("");
   const search = memberSearch.trim();
 
   const { data: membersData, isLoading, isFetching, isError } = useGroupMembers(group.id, {
-    page: memberPage,
-    page_size: MEMBERS_PER_PAGE,
+    page,
+    page_size: pageSize,
     ...(search && { search }),
   });
   const { mutateAsync: deleteGroup, isPending: isDeleting } = useDeleteGroup();
@@ -219,9 +219,9 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
   const membersLoading = isLoading || (isFetching && members.length === 0);
   const totalMemberPages = membersData?.pagination?.total_pages ?? 0;
   const lastMemberPage = Math.max(1, totalMemberPages);
-  const shownMemberPages = shownPageCount(memberPage, totalMemberPages, isError);
-  if (membersData && !isFetching && memberPage > lastMemberPage) {
-    setMemberPage(lastMemberPage);
+  const shownMemberPages = shownPageCount(page, totalMemberPages, isError);
+  if (membersData && !isFetching && page > lastMemberPage) {
+    setPage(lastMemberPage);
   }
 
   async function handleDelete() {
@@ -316,7 +316,7 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
                 value={memberSearch}
                 onChange={(e) => {
                   setMemberSearch(e.target.value);
-                  setMemberPage(1);
+                  setPage(1);
                 }}
                 className={cn(
                   "w-full pl-7 pr-3 py-1 text-xs rounded border border-border",
@@ -378,12 +378,10 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
               </div>
             )}
 
-            {!membersLoading && shownMemberPages > 1 && (
+            {!membersLoading && showPagination(shownMemberPages, members.length) && (
               <PaginationBar
-                page={memberPage}
+                {...barProps}
                 totalPages={shownMemberPages}
-                onPrev={() => setMemberPage((p) => Math.max(1, p - 1))}
-                onNext={() => setMemberPage((p) => Math.min(totalMemberPages, p + 1))}
                 className="mt-3"
               />
             )}
