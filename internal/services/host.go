@@ -122,12 +122,8 @@ func (s *HostService) UpdateHost(ctx context.Context, id uuid.UUID, input db.Upd
 		return nil, err
 	}
 	input.OSFamily, input.OSName, input.OSVersion = nil, nil, nil
-	if !updateInputIsEmpty(input) {
-		if _, err := s.repo.UpdateHost(ctx, id, input); err != nil {
-			return nil, err
-		}
-	}
-	return s.repo.SetManualOS(ctx, id, os)
+	input.OS = os
+	return s.repo.UpdateHost(ctx, id, input)
 }
 
 // manualOSFromUpdate builds the manual OS an update's OS fields set.
@@ -158,14 +154,6 @@ func (s *HostService) manualOSFromUpdate(
 		return nil, err
 	}
 	return os, nil
-}
-
-// updateInputIsEmpty reports whether input changes no field.
-func updateInputIsEmpty(input db.UpdateHostInput) bool {
-	return input.Hostname == nil && input.Vendor == nil && input.OSFamily == nil && input.OSName == nil &&
-		input.OSVersion == nil && input.IgnoreScanning == nil && input.Status == nil && input.Tags == nil &&
-		input.Notes == nil && input.ExcludeScheduledScans == nil &&
-		input.IsVIP == nil && input.VIPReason == nil && input.HardwareOverride == nil
 }
 
 // AppendNotes adds text on a new line after a host's notes, keeping what other

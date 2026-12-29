@@ -18,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/macidentity"
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/oui"
@@ -98,14 +99,6 @@ func (r *HostRepository) remoteSeenAtArg() *time.Time {
 	}
 	return &r.remoteSeenAt
 }
-
-// manualOSDetailsSQL is the os_details a user-set OS leaves: the old reason is
-// dropped and nmap's confidence, which os_confidence loses, is kept in
-// accuracy unless the details have it already.
-const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason') || CASE
-		WHEN (os_source IN ('manual', 'confirmed')) IS NOT TRUE AND os_confidence IS NOT NULL
-		 AND NOT (COALESCE(os_details, '{}'::jsonb) ? 'accuracy')
-		THEN jsonb_build_object('accuracy', os_confidence) ELSE '{}'::jsonb END`
 
 // CreateOrUpdate creates a new host or updates existing one. An update leaves
 // discovery_count alone: only a sighting by discovery counts (see
@@ -425,7 +418,8 @@ const updateOSSQL = `
 // from the OS fields of host. It creates no host. read says who answered: an answer
 // that may not be the host's (see evidenceOwner) is not stored.
 //
-// Every detection becomes an observation, however late it arrives. The OS columns
+// Each detection reaching this writer for the host becomes an observation.
+// Late remote results can be discarded before this point. The OS columns
 // show the latest one: they change, and the result is true, unless the detection they
 // show is later than host.OSDetectedAt, which must be set. A clock that was ahead
 // does not block later detections: a stored time in the future gives way to any
@@ -942,6 +936,11 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 		return nil, err
 	}
 
+	pin, err := input.osPin()
+	if err != nil {
+		return nil, err
+	}
+
 	hostID := uuid.New()
 	now := time.Now().UTC()
 
@@ -971,7 +970,7 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	addStr("os_name", input.OSName)
 	addStr("os_version", input.OSVersion)
 	// An OS a user enters is a manual override, which scans keep.
-	if input.OSFamily != "" || input.OSName != "" || input.OSVersion != "" {
+	if pin != nil {
 		addStr("os_source", osSourceManual)
 	}
 	addStr(filterFieldStatus, input.Status)
@@ -987,8 +986,7 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 		strings.Join(columns, ", "),
 		strings.Join(placeholders, ", "))
 
-	_, err := r.db.ExecContext(ctx, query, args...)
-	if err != nil {
+	if err := r.insertHost(ctx, hostID, pin, query, args); err != nil {
 		// Check for PostgreSQL constraint violations.
 		if pqErr := pq.As(err, pqerror.UniqueViolation); pqErr != nil {
 			if pqErr.Constraint == "unique_ip_address" || pqErr.Constraint == "idx_hosts_current_ip" {
@@ -999,8 +997,32 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 		return nil, sanitizeDBError("create host", err)
 	}
 
-	// Return the created host.
+	if pin != nil {
+		r.reclassifyAfterOSChange(ctx, hostID)
+	}
 	return r.GetHost(ctx, hostID)
+}
+
+// insertHost stores a new host together with the decision for its OS, if there is one.
+func (r *HostRepository) insertHost(
+	ctx context.Context, id uuid.UUID, pin *identity.CheckedOSPin, query string, args []any,
+) error {
+	if pin == nil {
+		_, err := r.db.ExecContext(ctx, query, args...)
+		return err
+	}
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer rollbackTx(tx)
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return err
+	}
+	if _, err := recordOSPin(ctx, tx, id, *pin); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // fetchHostPorts retrieves the latest known state for each (port, protocol) pair
@@ -1263,8 +1285,11 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 
 // UpdateHost updates an existing host.
 func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input UpdateHostInput) (*Host, error) {
-	// Start a transaction.
-	tx, err := r.db.DB.BeginTx(ctx, nil)
+	pin, err := input.OS.pin()
+	if err != nil {
+		return nil, err
+	}
+	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
@@ -1279,17 +1304,66 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 	if err != nil {
 		return nil, sanitizeDBError("lock host for update", err)
 	}
-	if err := checkHostUpdate(ctx, tx, id, input); err != nil {
+	if err := checkHostUpdate(ctx, tx.Tx, id, input); err != nil {
 		return nil, err
 	}
 
+	if err := updateHostFields(ctx, tx.Tx, id, input); err != nil {
+		return nil, err
+	}
+	if pin != nil {
+		if err := input.OS.apply(ctx, tx, []uuid.UUID{id}); err != nil {
+			return nil, err
+		}
+		if _, err := recordOSPin(ctx, tx, id, *pin); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := updateVIPConflicts(ctx, tx.Tx, id, input.IsVIP, wasVIP); err != nil {
+		return nil, err
+	}
+
+	// Commit transaction.
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	if pin != nil {
+		r.reclassifyAfterOSChange(ctx, id)
+	}
+	return r.GetHost(ctx, id)
+}
+
+func updateVIPConflicts(ctx context.Context, tx *sql.Tx, id uuid.UUID, vip *bool, wasVIP bool) error {
+	switch {
+	case vip != nil && *vip:
+		if _, err := tx.ExecContext(ctx, `DELETE FROM host_mac_conflicts WHERE host_id = $1`, id); err != nil {
+			return sanitizeDBError("clear VIP MAC conflicts", err)
+		}
+	case vip != nil && wasVIP:
+		// Only the current MAC can identify the host once the address stops floating.
+		const pruneMACs = `DELETE FROM host_known_macs m USING hosts h
+			WHERE m.host_id = h.id AND h.id = $1 AND m.mac_address IS DISTINCT FROM h.mac_address`
+		if _, err := tx.ExecContext(ctx, pruneMACs, id); err != nil {
+			return sanitizeDBError("clear former VIP MACs", err)
+		}
+	}
+
+	return nil
+}
+
+func updateHostFields(ctx context.Context, tx *sql.Tx, id uuid.UUID, input UpdateHostInput) error {
 	// Build dynamic SET clause from non-nil pointer fields.
 	setParts, args := buildHostUpdateSet(input)
 	argIndex := len(args) + 1
 
 	// If no fields to update, return error.
 	if len(setParts) == 0 {
-		return nil, fmt.Errorf("no valid fields to update")
+		if input.OS != nil {
+			return nil
+		}
+		return fmt.Errorf("no valid fields to update")
 	}
 
 	// last_seen is left alone: an edit by a user is not an observation of the
@@ -1305,32 +1379,12 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 
 	args = append(args, id)
 
-	_, err = tx.ExecContext(ctx, updateQuery, args...)
+	_, err := tx.ExecContext(ctx, updateQuery, args...)
 	if err != nil {
-		return nil, sanitizeDBError("update host", err)
+		return sanitizeDBError("update host", err)
 	}
 
-	switch {
-	case input.IsVIP != nil && *input.IsVIP:
-		if _, err = tx.ExecContext(ctx, `DELETE FROM host_mac_conflicts WHERE host_id = $1`, id); err != nil {
-			return nil, sanitizeDBError("clear VIP MAC conflicts", err)
-		}
-	case input.IsVIP != nil && wasVIP:
-		// Only the current MAC can identify the host once the address stops floating.
-		const pruneMACs = `DELETE FROM host_known_macs m USING hosts h
-			WHERE m.host_id = h.id AND h.id = $1 AND m.mac_address IS DISTINCT FROM h.mac_address`
-		if _, err = tx.ExecContext(ctx, pruneMACs, id); err != nil {
-			return nil, sanitizeDBError("clear former VIP MACs", err)
-		}
-	}
-
-	// Commit transaction.
-	if err = tx.Commit(); err != nil {
-		return nil, fmt.Errorf("failed to commit transaction: %w", err)
-	}
-
-	// Retrieve and return the updated host.
-	return r.GetHost(ctx, id)
+	return nil
 }
 
 // checkHostUpdate checks input against what is stored for the host, whose row
@@ -1432,15 +1486,6 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 		addArg("is_vip", *input.IsVIP)
 	}
 	addStr(filterFieldVendor, input.Vendor)
-	addStr(filterFieldOSFamily, input.OSFamily)
-	addStr("os_name", input.OSName)
-	addStr("os_version", input.OSVersion)
-	// An OS a user saves is a manual override, which scans keep.
-	if input.OSFamily != nil || input.OSName != nil || input.OSVersion != nil {
-		// The reason a manual OS was set with no longer explains this one.
-		setParts = append(setParts, "os_source = '"+osSourceManual+"'", "os_confidence = NULL",
-			"os_details = "+manualOSDetailsSQL)
-	}
 	addStr(filterFieldStatus, input.Status)
 
 	if input.IgnoreScanning != nil {

@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	stderrors "errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,19 +68,93 @@ func (r *HostRepository) lockDetectedOS(ctx context.Context, tx *sqlx.Tx, catalo
 	if err != nil {
 		return detected, false, sanitizeDBError("lock host for os confirmation", err)
 	}
-	ids, window := []uuid.UUID{id}, r.db.evidenceWindow(time.Now())
+	answers, err := r.detectedSystems(ctx, tx, catalog, []uuid.UUID{id})
+	return answers[id].answer, manual, err
+}
+
+// detectedSystem keeps the ID of the scan so we can display its original name
+// and accuracy. Family and version come from the agreement between sources.
+type detectedSystem struct {
+	answer identity.OSAnswer
+	scan   string
+}
+
+func (r *HostRepository) detectedSystems(ctx context.Context, tx *sqlx.Tx, catalog *identity.Catalog,
+	ids []uuid.UUID,
+) (map[uuid.UUID]detectedSystem, error) {
+	window := r.db.evidenceWindow(time.Now())
 	hosts, err := readResolverHosts(ctx, tx, ids)
 	if err != nil {
-		return detected, false, err
+		return nil, err
 	}
 	live, err := liveDecisions(ctx, tx, ids)
 	if err != nil {
-		return detected, false, err
+		return nil, err
 	}
 	if err := hosts.readObserved(ctx, tx, ids, window, catalog); err != nil {
-		return detected, false, err
+		return nil, err
 	}
-	in := &hosts[id].ResolverInput
-	in.Decisions = live[id]
-	return catalog.DetectedOS(in, window.until, window.until.Sub(window.since)), manual, nil
+	out := make(map[uuid.UUID]detectedSystem, len(ids))
+	for id, h := range hosts {
+		h.Decisions = live[id]
+		answer := catalog.DetectedOS(&h.ResolverInput, window.until, window.until.Sub(window.since))
+		var scan string
+		if e := answer.Evidence; e != nil && e.Source == "host-os" {
+			// Of scans at the same time the one with the highest ID counts.
+			for i := range h.Reports {
+				report := &h.Reports[i]
+				if report.Source == e.Source && report.ObservedAt.Equal(e.ObservedAt) {
+					scan = max(scan, report.ID)
+				}
+			}
+		}
+		out[id] = detectedSystem{answer, scan}
+	}
+	return out, nil
+}
+
+// showDetectedOS restores the same eligible OS that confirmation sees. It runs
+// with the hosts locked. DetectedOS ignores pins but respects rejections, including
+// a rejection just written by Decide. Without an accepted answer the fields clear.
+func (r *HostRepository) showDetectedOS(ctx context.Context, tx *sqlx.Tx, ids []uuid.UUID) error {
+	catalog, err := identity.DefaultCatalog()
+	if err != nil {
+		return err
+	}
+	systems, err := r.detectedSystems(ctx, tx, catalog, ids)
+	if err != nil {
+		return err
+	}
+	type restoredOS struct {
+		ID      uuid.UUID  `json:"id"`
+		Scan    string     `json:"scan,omitempty"`
+		Family  *string    `json:"family"`
+		Name    *string    `json:"name"`
+		Version *string    `json:"version"`
+		At      *time.Time `json:"observed_at"`
+	}
+	rows := make([]restoredOS, 0, len(systems))
+	for id := range systems {
+		system := systems[id]
+		row := restoredOS{ID: id}
+		if a := system.answer; a.State == identity.AnswerAccepted {
+			row.Scan, row.Family, row.Name, row.Version = system.scan, a.Family, a.Label, a.Version
+			row.At = &a.Evidence.ObservedAt
+		}
+		rows = append(rows, row)
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return fmt.Errorf("encode detected OS: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `
+		UPDATE hosts h SET os_source = NULL, os_details = h.os_details - 'manual_reason',
+			os_family = d.family, os_name = NULLIF(COALESCE(o.evidence->0->>'name', d.name), ''),
+			os_version = d.version, os_confidence = (o.evidence->0->>'accuracy')::int,
+			os_detected_at = d.observed_at
+		FROM jsonb_to_recordset($1::jsonb) d(id uuid, scan uuid, family text, name text,
+			version text, observed_at timestamptz)
+		LEFT JOIN identity_observations o ON o.id = d.scan
+		WHERE h.id = d.id AND h.os_source IN ('manual', 'confirmed')`, string(data))
+	return sanitizeDBError("restore detected OS", err)
 }

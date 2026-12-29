@@ -310,19 +310,10 @@ func TestHostRepository_ManualOS_SurvivesScans(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Linux", *got.OSFamily)
 	assert.Equal(t, "Linux 5.4", *got.OSName)
-
-	// PUT /hosts/{id} with an OS also makes it manual.
-	family := "Windows"
-	got, err = repo.UpdateHost(ctx, stored.ID, UpdateHostInput{OSFamily: &family})
-	require.NoError(t, err)
-	require.NotNil(t, got.OSSource)
-	assert.Equal(t, "manual", *got.OSSource)
 }
 
-// TestHostRepository_ManualOS_LegacyHostRestores covers a host scanned
-// before scans stored the match name in os_details: setting a manual OS
-// saves the detected one there first, so "automatic" brings it back.
-func TestHostRepository_ManualOS_LegacyHostRestores(t *testing.T) {
+// Older columns and details alone are not eligible observations.
+func TestHostRepository_ManualOS_LegacyHostNeedsScan(t *testing.T) {
 	db := connectTestDB(t)
 	repo := NewHostRepository(db)
 	ctx := context.Background()
@@ -352,12 +343,9 @@ func TestHostRepository_ManualOS_LegacyHostRestores(t *testing.T) {
 	got, err := repo.SetManualOS(ctx, h.ID, nil)
 	require.NoError(t, err)
 	assert.Nil(t, got.OSSource)
-	require.NotNil(t, got.OSFamily)
-	assert.Equal(t, "Linux", *got.OSFamily)
-	require.NotNil(t, got.OSName)
-	assert.Equal(t, "Linux 4.15", *got.OSName)
-	require.NotNil(t, got.OSVersion)
-	assert.Equal(t, "4.X", *got.OSVersion)
+	assert.Nil(t, got.OSFamily)
+	assert.Nil(t, got.OSName)
+	assert.Nil(t, got.OSVersion)
 	var details map[string]any
 	require.NoError(t, json.Unmarshal(got.OSDetails, &details))
 	assert.Equal(t, "general purpose", details["device_class"], "the stored class is kept")
@@ -366,7 +354,7 @@ func TestHostRepository_ManualOS_LegacyHostRestores(t *testing.T) {
 // TestHostRepository_ManualOS_ClearsConfidence: nmap's confidence describes
 // the guess a manual OS replaces, so os_confidence is NULL while the OS is
 // manual, scans do not bring it back, and "automatic" restores it from
-// os_details.accuracy.
+// the eligible observation.
 func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 	db := connectTestDB(t)
 	repo := NewHostRepository(db)
@@ -385,8 +373,11 @@ func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 		family, name := "BSD", "FreeBSD 14.1"
 		details, err := json.Marshal(map[string]any{"name": name, "os_family": family, "accuracy": accuracy})
 		require.NoError(t, err)
+		snapshot, err := repo.ScanSnapshot(ctx)
+		require.NoError(t, err)
 		now := time.Now()
-		stored, err := repo.UpdateDetectedOS(ctx, ip.String(), EvidenceRead{}, &Host{ID: h.ID,
+		read := EvidenceRead{Snapshot: snapshot, ObservedAt: now}
+		stored, err := repo.UpdateDetectedOS(ctx, ip.String(), read, &Host{ID: h.ID,
 			OSFamily: &family, OSName: &name, OSConfidence: &accuracy, OSDetails: details, OSDetectedAt: &now})
 		require.NoError(t, err)
 		require.True(t, stored)
@@ -432,8 +423,7 @@ func TestHostRepository_UpdateHost_ManualOSKeepsConfidenceInDetails(t *testing.T
 	h.OSFamily, h.OSConfidence = &family, &acc
 	require.NoError(t, repo.CreateOrUpdate(ctx, h))
 
-	newFamily := "BSD"
-	got, err := repo.UpdateHost(ctx, h.ID, UpdateHostInput{OSFamily: &newFamily})
+	got, err := repo.SetManualOS(ctx, h.ID, &ManualOS{Family: "BSD"})
 	require.NoError(t, err)
 	assert.Nil(t, got.OSConfidence)
 	var details map[string]any
@@ -464,7 +454,8 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.ConfirmOS(ctx, h.ID, linux)
 	assert.True(t, errors.IsConflict(err), "no detected OS yet: %v", err)
-	assert.ErrorContains(t, err, "no detected OS")
+	assert.ErrorContains(t, err, "one current detection with an OS family")
+	assert.ErrorContains(t, err, "Scan again or set the OS by hand")
 
 	// The user saw Linux 4.x, and a scan has replaced it since.
 	scanReportsOS(t, repo, ip, "Linux", "Linux 5.4")

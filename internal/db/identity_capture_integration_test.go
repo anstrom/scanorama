@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -220,13 +221,10 @@ func TestIdentityCaptureResetAfterPreview(t *testing.T) {
 	at := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 	old, preview := f.host("192.0.2.23"), f.host("192.0.2.24")
 	repo := NewHostRepository(f.db)
-	// Seed the historical schema without SetManualOS's read of the current
-	// host columns. Exercise that read after the upgrade below.
+	// The historical schema has no decisions for SetManualOS to store.
 	setOverride := func(id uuid.UUID, os ManualOS) {
 		t.Helper()
-		n, err := repo.BulkSetOS(f.ctx, []uuid.UUID{id}, &os)
-		require.NoError(t, err)
-		require.EqualValues(t, 1, n)
+		f.exec(setManualOSSQL, pq.Array([]uuid.UUID{id}), os.Family, os.Name, os.Version, "")
 	}
 	ubuntu := ManualOS{Family: "Linux", Name: "Ubuntu", Version: "22.04"}
 	f.exec(`UPDATE hosts SET os_family='Linux', os_name='Debian', os_version='12', os_detected_at=$1,
@@ -247,8 +245,10 @@ func TestIdentityCaptureResetAfterPreview(t *testing.T) {
 	for _, id := range []uuid.UUID{old, preview} {
 		host, err := repo.SetManualOS(f.ctx, id, nil)
 		require.NoError(t, err)
-		require.NotNil(t, host.OSName)
-		assert.Equal(t, "Debian", *host.OSName)
+		// The preview observation has no address period. It stays in the old
+		// report, but cannot restore the host's OS without a new scan.
+		assert.Nil(t, host.OSName)
+		assert.Nil(t, host.OSSource)
 		report, err := NewIdentityRepository(f.db).Host(f.ctx, id, nil)
 		require.NoError(t, err)
 		require.Len(t, report.Current, 1)
