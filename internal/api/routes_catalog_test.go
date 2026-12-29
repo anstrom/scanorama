@@ -39,7 +39,7 @@ func routeObject(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 
 func TestCatalogRoutesAuthentication(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
-		srv, dir, mock := privateCatalogRouteServer(t, enabled, true)
+		srv, dir, mock := catalogRouteServer(t, enabled, true)
 		require.NoError(t, os.Mkdir(dir, 0o700))
 		data, err := os.ReadFile("../../test/fixtures/localrules/private-rules.json")
 		require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestCatalogRoutePermissions(t *testing.T) {
 }
 
 func testCatalogSession(t *testing.T, role string, allow bool) {
-	srv, dir, mock := privateCatalogRouteServer(t, true, allow)
+	srv, dir, mock := catalogRouteServer(t, true, allow)
 	canSave := allow && role == auth.RoleAdmin
 	const issuer = "https://idp.example/tenant"
 	const token = "catalog-session"
@@ -120,7 +120,7 @@ func testCatalogSession(t *testing.T, role string, allow bool) {
 
 func TestCatalogRouteConfirmation(t *testing.T) {
 	for _, allow := range []bool{false, true} {
-		srv, dir, mock := privateCatalogRouteServer(t, true, allow)
+		srv, dir, mock := catalogRouteServer(t, true, allow)
 		get := func(path string) *httptest.ResponseRecorder {
 			return catalogRouteRequest(t, srv, http.MethodGet, path, configCatalogKey, nil)
 		}
@@ -177,7 +177,7 @@ func TestCatalogRouteConfirmation(t *testing.T) {
 }
 
 func TestCatalogRoutesRetryOpen(t *testing.T) {
-	srv, dir, _ := privateCatalogRouteServer(t, true, true)
+	srv, dir, _ := catalogRouteServer(t, true, true)
 	require.NoError(t, os.WriteFile(dir, []byte("invalid directory"), 0o600))
 	for _, path := range []string{localPath, productPath} {
 		rec := catalogRouteRequest(t, srv, http.MethodGet, path, configCatalogKey, nil)
@@ -191,7 +191,7 @@ func TestCatalogRoutesRetryOpen(t *testing.T) {
 }
 
 func TestCatalogRoutesOpenOnceAfterAuthentication(t *testing.T) {
-	srv, dir, _ := privateCatalogRouteServer(t, true, true)
+	srv, dir, _ := catalogRouteServer(t, true, true)
 	router := mux.NewRouter()
 	opens := 0
 	open := func(work, admin string) (*evidencerules.Store, error) {
@@ -217,7 +217,7 @@ func TestCatalogRoutesOpenOnceAfterAuthentication(t *testing.T) {
 }
 
 func TestCatalogFirstReadSeesRulesInstalledAfterStartup(t *testing.T) {
-	srv, dir, _ := privateCatalogRouteServer(t, true, false)
+	srv, dir, _ := catalogRouteServer(t, true, false)
 	denied := catalogRouteRequest(t, srv, http.MethodGet, productPath, "", nil)
 	require.Equal(t, http.StatusUnauthorized, denied.Code)
 	require.NoError(t, os.Mkdir(dir, 0o700))
@@ -231,7 +231,7 @@ func TestCatalogFirstReadSeesRulesInstalledAfterStartup(t *testing.T) {
 }
 
 func TestCatalogContributionReadsInventoryWithoutOpeningRules(t *testing.T) {
-	srv, dir, mock := privateCatalogRouteServer(t, true, false)
+	srv, dir, mock := catalogRouteServer(t, true, false)
 	require.NoError(t, os.WriteFile(dir, []byte("invalid directory"), 0o600))
 	// The real service must reach the evidence reader even when the rule
 	// store is unavailable. A missing service also gives 503 but never begins.

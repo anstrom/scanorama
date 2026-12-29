@@ -11,8 +11,6 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
-	"github.com/anstrom/scanorama/internal/products"
-	"github.com/anstrom/scanorama/internal/services"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -105,25 +103,3 @@ func TestHardwareUsesNoHostnameOfAnAnswer(t *testing.T) {
 }
 
 // The name on display can also identify a product, but only while it counts.
-func TestProductsUseOnlyCurrentMDNSName(t *testing.T) {
-	catalog, err := products.LoadEmbedded()
-	require.NoError(t, err)
-	name := "Phantom 108 dB.local"
-	host := &db.Host{ID: uuid.New(), MDNSName: &name}
-	page := &hostProductPage{items: make(map[uuid.UUID]db.HostProducts),
-		catalog: func() *products.Catalog { return catalog }}
-	summary := func() []HostProductSummary {
-		current := page.currentHost(host)
-		inputs := services.HostIdentityInputs(current)
-		var resp HostResponse
-		page.apply(&resp, current, &inputs)
-		require.Equal(t, name, *inputs.MDNSName, "stays the name on display")
-		return resp.Products
-	}
-	require.Empty(t, summary())
-	page.items[host.ID] = db.HostProducts{MDNSName: name}
-	require.Len(t, summary(), 1)
-	require.Equal(t, "devialet", summary()[0].ProductID)
-	page.items[host.ID] = db.HostProducts{MDNSName: "printer.local"}
-	require.Empty(t, summary())
-}

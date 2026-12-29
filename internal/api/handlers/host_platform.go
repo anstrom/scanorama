@@ -1,0 +1,104 @@
+package handlers
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strconv"
+
+	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/identity"
+)
+
+// HostMDNSService is an advertised endpoint, not a verified open port.
+type HostMDNSService struct {
+	Type  string `json:"type" validate:"required"`
+	Port  uint16 `json:"port" validate:"required"`
+	Model string `json:"model,omitempty"`
+}
+
+func advertisedServices(item db.HostProducts) []HostMDNSService {
+	var rows []HostMDNSService
+	for _, reply := range item.Structured {
+		if reply.Source != "mdns.service" {
+			continue
+		}
+		port, err := strconv.ParseUint(reply.Fields["port"], 10, 16)
+		if err != nil || port == 0 || reply.Fields["type"] == "" {
+			continue
+		}
+		rows = append(rows, HostMDNSService{Type: reply.Fields["type"], Port: uint16(port),
+			Model: reply.Fields["model"]})
+	}
+	slices.SortFunc(rows, func(a, b HostMDNSService) int {
+		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Port, b.Port), cmp.Compare(a.Model, b.Model))
+	})
+	return slices.Compact(rows)
+}
+
+type hostProductReader interface {
+	HostProducts(context.Context, []uuid.UUID) (map[uuid.UUID]db.HostProducts, error)
+}
+
+// WithHostPlatform loads evidence for hardware form, platform hints and advertised services.
+func (h *HostHandler) WithHostPlatform(reader hostProductReader) *HostHandler {
+	h.platform = reader
+	return h
+}
+
+type hostProductPage struct {
+	items map[uuid.UUID]db.HostProducts
+}
+
+// currentHost supplies the same live evidence to hardware inference,
+// model matching and display. Never mutate the repository's display cache.
+func (page *hostProductPage) currentHost(host *db.Host) *db.Host {
+	var item db.HostProducts
+	if page != nil {
+		item = page.items[host.ID]
+	}
+	current := db.CurrentMDNSModel(item.Structured)
+	if current == "" && host.MDNSModel == nil && item.MDNSName == "" && item.OSFamily == "" &&
+		len(item.PlatformCertificates) == 0 {
+		return host
+	}
+	copyHost := *host
+	copyHost.PlatformCertificates, copyHost.CurrentMDNSName = item.PlatformCertificates, item.MDNSName
+	copyHost.CurrentOSFamily, copyHost.MDNSModel = item.OSFamily, nil
+	if current != "" {
+		copyHost.MDNSModel = &current
+	}
+	return &copyHost
+}
+
+func (page *hostProductPage) apply(resp *HostResponse, host *db.Host) {
+	if page == nil {
+		return
+	}
+	item := page.items[host.ID]
+	resp.MDNSServices = advertisedServices(item)
+	if len(item.CertIssuers) != 0 {
+		if rules, err := identity.DefaultDeviceRecognition(); err == nil {
+			company := rules.CorporationFor(stringValue(host.DeviceType), item.CertIssuers)
+			resp.IssuerOrganization, resp.RelatedBrands = company.Name, company.Brands
+		}
+	}
+}
+
+func (h *HostHandler) loadHostPlatform(ctx context.Context, hosts []*db.Host) *hostProductPage {
+	if h.platform == nil || len(hosts) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(hosts))
+	for i, host := range hosts {
+		ids[i] = host.ID
+	}
+	items, err := h.platform.HostProducts(ctx, ids)
+	if err != nil {
+		h.logger.WarnContext(ctx, "failed to load host platform evidence", "error", err)
+		return nil
+	}
+	return &hostProductPage{items: items}
+}

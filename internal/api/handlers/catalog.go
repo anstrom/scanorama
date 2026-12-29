@@ -48,7 +48,7 @@ type CatalogHandler struct {
 
 func (h *CatalogHandler) reader(w http.ResponseWriter, r *http.Request) CatalogReader {
 	w.Header().Set("Cache-Control", "no-store")
-	if caller, _ := privateCatalogCaller(r.Context()); h.AuthEnabled && caller == "" {
+	if caller, _ := identityCaller(r.Context()); h.AuthEnabled && caller == "" {
 		writeError(w, r, http.StatusUnauthorized, errors.New("catalog authentication required"))
 		return nil
 	}
@@ -141,14 +141,14 @@ func (h *CatalogHandler) Product(w http.ResponseWriter, r *http.Request) {
 // canSave applies the same opt-in and role policy to the list and confirmation.
 // Keys and sessions created from them carry no role.
 func (h *CatalogHandler) canSave(ctx context.Context) bool {
-	caller, role := privateCatalogCaller(ctx)
+	caller, role := identityCaller(ctx)
 	return h.AuthEnabled && h.AllowWrites && caller != "" &&
 		(role == "" || auth.RoleAllows(role, http.MethodPost, "/local-rules/confirm"))
 }
 
 func (h *CatalogHandler) caller(w http.ResponseWriter, r *http.Request, write bool) string {
 	w.Header().Set("Cache-Control", "no-store")
-	caller, _ := privateCatalogCaller(r.Context())
+	caller, _ := identityCaller(r.Context())
 	switch {
 	case !h.AuthEnabled:
 		writeError(w, r, http.StatusForbidden, errors.New("enable API authentication for rule operations"))
@@ -253,7 +253,7 @@ func (h *CatalogHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	}
 	var body localRulePreviewRequest
 	if err := parseJSON(r, &body); err != nil {
-		writePrivateCatalogParseError(w, r, err)
+		writeIdentityParseError(w, r, err)
 		return
 	}
 	if strings.TrimSpace(body.Revision) == "" || body.Action == "" ||
@@ -304,7 +304,7 @@ func (h *CatalogHandler) Confirm(w http.ResponseWriter, r *http.Request) {
 	}
 	var body localRuleConfirmRequest
 	if err := parseJSON(r, &body); err != nil {
-		writePrivateCatalogParseError(w, r, err)
+		writeIdentityParseError(w, r, err)
 		return
 	}
 	if strings.TrimSpace(body.Handle) == "" {
@@ -338,7 +338,7 @@ func (h *CatalogHandler) Contribution(w http.ResponseWriter, r *http.Request) {
 	}
 	var input services.RuleContributionRequest
 	if err := parseJSON(r, &input); err != nil {
-		writePrivateCatalogParseError(w, r, err)
+		writeIdentityParseError(w, r, err)
 		return
 	}
 	validKind := input.Kind == productcatalog.Hardware || input.Kind == productcatalog.OS ||
