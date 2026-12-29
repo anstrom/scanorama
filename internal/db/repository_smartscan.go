@@ -205,6 +205,7 @@ type HostFullTCPTiming struct {
 	HasTiming     bool
 	Slow          bool
 	PortCount     int
+	DurationMs    int
 	MsPerPort     float64
 	OpenCount     int
 	ClosedCount   int
@@ -219,14 +220,15 @@ func (r *SmartScanRepository) HostFullTCPTiming(
 ) (HostFullTCPTiming, error) {
 	var (
 		portCount sql.NullInt64
+		duration  sql.NullInt64
 		msPerPort sql.NullFloat64
 		slow      sql.NullBool
 	)
 	err := r.db.QueryRowContext(ctx, `
-		SELECT port_count, ms_per_port, slow
+		SELECT port_count, duration_ms, ms_per_port, slow
 		FROM latest_host_scan_timing
 		WHERE host_id = $1
-	`, hostID).Scan(&portCount, &msPerPort, &slow)
+	`, hostID).Scan(&portCount, &duration, &msPerPort, &slow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HostFullTCPTiming{}, nil
 	}
@@ -238,10 +240,11 @@ func (r *SmartScanRepository) HostFullTCPTiming(
 	}
 
 	out := HostFullTCPTiming{
-		HasTiming: true,
-		Slow:      slow.Bool,
-		PortCount: int(portCount.Int64),
-		MsPerPort: msPerPort.Float64,
+		HasTiming:  true,
+		Slow:       slow.Bool,
+		PortCount:  int(portCount.Int64),
+		DurationMs: int(duration.Int64),
+		MsPerPort:  msPerPort.Float64,
 	}
 
 	err = r.db.QueryRowContext(ctx, `

@@ -172,6 +172,8 @@ const (
 	// stageFullTCP scans all 65535 TCP ports on genuinely fast, non-filtered
 	// hosts when opt-in full TCP follow-ups are enabled or explicitly batched.
 	stageFullTCP = "full_tcp"
+	// stageTimingSample measures how fast a host answers, for full TCP eligibility.
+	stageTimingSample = "timing_sample"
 )
 
 // Device identification stage tuning.

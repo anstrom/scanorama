@@ -26,10 +26,10 @@ func TestSmartScanRepository_HostFullTCPTiming_Success(t *testing.T) {
 	repo := NewSmartScanRepository(database)
 	hostID := uuid.New()
 
-	mock.ExpectQuery(`SELECT port_count, ms_per_port, slow\s+FROM latest_host_scan_timing`).
+	mock.ExpectQuery(`SELECT port_count, duration_ms, ms_per_port, slow\s+FROM latest_host_scan_timing`).
 		WithArgs(hostID).
-		WillReturnRows(sqlmock.NewRows([]string{"port_count", "ms_per_port", "slow"}).
-			AddRow(100, 4.5, false))
+		WillReturnRows(sqlmock.NewRows([]string{"port_count", "duration_ms", "ms_per_port", "slow"}).
+			AddRow(100, 450, 4.5, false))
 	mock.ExpectQuery(`SELECT\s+COUNT\(\*\) FILTER \(WHERE state = 'open'\)`).
 		WithArgs(hostID).
 		WillReturnRows(sqlmock.NewRows([]string{"open_count", "closed_count", "filtered_count"}).
@@ -40,6 +40,7 @@ func TestSmartScanRepository_HostFullTCPTiming_Success(t *testing.T) {
 	assert.True(t, got.HasTiming)
 	assert.False(t, got.Slow)
 	assert.Equal(t, 100, got.PortCount)
+	assert.Equal(t, 450, got.DurationMs)
 	assert.InDelta(t, 4.5, got.MsPerPort, 0.001)
 	assert.Equal(t, 3, got.OpenCount)
 	assert.Equal(t, 95, got.ClosedCount)
@@ -69,8 +70,8 @@ func TestSmartScanRepository_HostFullTCPTiming_NullPortCountTreatedAsMissing(t *
 
 	mock.ExpectQuery(`FROM latest_host_scan_timing`).
 		WithArgs(hostID).
-		WillReturnRows(sqlmock.NewRows([]string{"port_count", "ms_per_port", "slow"}).
-			AddRow(nil, nil, nil))
+		WillReturnRows(sqlmock.NewRows([]string{"port_count", "duration_ms", "ms_per_port", "slow"}).
+			AddRow(nil, nil, nil, nil))
 
 	got, err := repo.HostFullTCPTiming(context.Background(), hostID)
 	require.NoError(t, err)

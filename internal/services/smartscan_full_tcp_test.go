@@ -72,7 +72,7 @@ func TestEvaluateFullTCP_EligibilityRules(t *testing.T) {
 			name: "ms_per_port above threshold is skipped even when not flagged slow",
 			host: func() *db.Host { return knownHost("10.20.0.5") },
 			timing: db.HostFullTCPTiming{
-				HasTiming: true, Slow: false, PortCount: 100, MsPerPort: 35,
+				HasTiming: true, Slow: false, PortCount: 100, DurationMs: 3500, MsPerPort: 35,
 			},
 			wantStage:  stageSkip,
 			wantSubstr: "ms/port",
@@ -196,6 +196,53 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 		assert.Equal(t, []string{"Smart Scan: 10.20.1.1 [full_tcp]"}, jobs.queued())
 		assert.WithinDuration(t, time.Now().Add(-30*24*time.Hour), checkedSince, time.Minute,
 			"full_tcp must check the configured 30-day cooldown, not the 24h auto window")
+	})
+
+	t.Run("host without a usable timing sample gets one port scan first", func(t *testing.T) {
+		for _, timing := range []db.HostFullTCPTiming{
+			{},
+			{HasTiming: true, PortCount: 6, DurationMs: 12, MsPerPort: 2},
+			// Over the limit only because nmap reports whole seconds.
+			{HasTiming: true, PortCount: 25, DurationMs: 1000, MsPerPort: 40},
+		} {
+			h := knownHost("10.20.1.2")
+			jobs := &fakeScanJobs{}
+			svc := newDedupeSvc(t, jobs, h)
+			h.KnowledgeScore = 100
+			var checkedSince time.Time
+			svc.stageTakenFn = func(ctx context.Context, name string, since time.Time) (bool, error) {
+				checkedSince = since
+				return jobs.taken(ctx, name, since)
+			}
+			var created db.CreateScanInput
+			svc.scanRepo = &mockSmartScanRepo{
+				createScanFn: func(ctx context.Context, in db.CreateScanInput) (*db.Scan, error) {
+					created = in
+					return jobs.createScan(ctx, in)
+				},
+			}
+			svc.inFlightFn = func(context.Context, string) (bool, error) { return false, nil }
+			svc.knowledgeFn = testKnowledge(true, true)
+			settings := &fakeSettingsReader{
+				bools: map[string]bool{SettingAutoFullTCP: false},
+				ints:  map[string]int{SettingFullTCPCooldownDays: 30},
+			}
+			svc.settingsRepo = settings
+			svc.fullTCPTimingFn = func(context.Context, uuid.UUID) (db.HostFullTCPTiming, error) {
+				return timing, nil
+			}
+			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+			assert.Empty(t, jobs.queued(), "the setting is off")
+			settings.bools[SettingAutoFullTCP] = true
+			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+			assert.Equal(t, []string{"Smart Scan: 10.20.1.2 [timing_sample]"}, jobs.queued())
+			assert.WithinDuration(t, time.Now().Add(-30*24*time.Hour), checkedSince, time.Minute)
+			assert.Equal(t, refreshPorts, created.Ports)
+			assert.Nil(t, created.ProfileID)
+			assert.False(t, created.OSDetection)
+			assert.Nil(t, created.RunOptions)
+		}
 	})
 
 	t.Run("low-score host with already-tried gap stage falls through to full_tcp", func(t *testing.T) {
