@@ -42,7 +42,7 @@ func dispositionRows(t *testing.T, name string) [][]string {
 
 // An omitted alias alone must not become a hostname suggestion.
 func TestEntriesForOmittedAliasesNeedIndependentEvidence(t *testing.T) {
-	hintIDs := bundledHintIDs(t)
+	// A reviewed service model is independent of a bare hostname.
 	r, err := DefaultDeviceRecognition()
 	require.NoError(t, err)
 	for _, row := range dispositionRows(t, "alias_disposition.csv") {
@@ -58,7 +58,10 @@ func TestEntriesForOmittedAliasesNeedIndependentEvidence(t *testing.T) {
 			continue
 		}
 		if row[2] == "port" {
-			require.NotContains(t, hintIDs, row[4])
+			for role := range r.brands {
+				require.NotContains(t, r.NameProducts(role, row[1], ""), row[4])
+				require.NotContains(t, r.CertificateProducts(role, "", []string{row[1]}, ""), row[4])
+			}
 		}
 	}
 }
