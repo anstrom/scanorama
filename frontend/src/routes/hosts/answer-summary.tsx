@@ -14,10 +14,12 @@ function CatalogNote({ target }: { target: Target }) {
 type Evidence = NonNullable<Answer["evidence"]>;
 
 function EvidenceLabel({ evidence, detailed }: { evidence: Evidence; detailed: boolean }) {
+  const source = evidence.source === "banner-grab" ? "Service banner"
+    : evidence.source === "nmap-script" ? "Nmap script banner" : evidence.source;
   return (
     <span className={evidence.state === "stale" ? "text-warning" : "text-text-muted"}>
       {evidence.state === "stale" && "Stale evidence · "}
-      {evidence.source}
+      {source}
       {detailed && <> · <time dateTime={evidence.observed_at}>{new Date(evidence.observed_at).toLocaleString()}</time></>}
     </span>
   );

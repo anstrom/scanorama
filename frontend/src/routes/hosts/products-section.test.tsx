@@ -134,6 +134,17 @@ it("requires an OS family even when the product is known", async () => {
   expect(put).not.toHaveBeenCalled();
 });
 
+it.each([["banner-grab", "Service banner"], ["nmap-script", "Nmap script banner"]])(
+  "identifies software evidence from %s", async (source, label) => {
+    const answer = identityCase("observation-contradicts-a-stated-version").software[0];
+    identity = { ...identity, software: [{
+      ...answer, source: "observed", evidence: { ...answer.evidence!, source },
+    }] };
+    await open();
+    expect(screen.getByText(new RegExp(label))).toBeVisible();
+  },
+);
+
 it("corrects a stated release at exactly the supplied endpoint", async () => {
   identity = identityCase("observation-contradicts-a-stated-version");
   await open();

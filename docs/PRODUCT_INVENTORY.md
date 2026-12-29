@@ -472,6 +472,16 @@ counts again. A report about a virtual host does not show that the port is open.
 hint about software says nothing about its version, edition or build, and neither
 does a private rule.
 
+An SSH greeting or an HTTP `Server` header can name catalog software on the
+address, transport and port that answered. For example, `nginx/1.24.0 (Ubuntu)`
+reports NGINX 1.24.0 there. It says nothing about the host OS, hardware or a
+server behind a proxy. A port guess or a version number alone cannot identify
+software. The evidence source is `banner-grab` (Service banner) or `nmap-script`
+(Nmap script banner). Scanorama reads the current banner without adding a
+history entry. When service detection and a banner identify the same product,
+the newest evidence supplies the release for that one answer. The same
+decisions, rejections and support checks apply to both sources.
+
 **Precedence.** These steps give the answer about one subject:
 
 1. The operator's decision or pinned OS is the answer. None and unknown also hide
