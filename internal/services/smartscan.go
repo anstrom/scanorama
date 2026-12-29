@@ -3,6 +3,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -57,6 +58,8 @@ type ScanStage struct {
 	// runOptions is the nmap tuning the stage takes from its profile
 	// (timing, -sV, scripts); nil for none.
 	runOptions *db.ScanRunOptions
+	// historyKey distinguishes a partial check within a public stage.
+	historyKey string
 }
 
 // SuggestionGroup aggregates hosts that share the same knowledge gap.
@@ -170,6 +173,7 @@ const (
 	stageRefresh       = "refresh"
 	// stageDeviceIdentification checks uncertain roles and router models.
 	stageDeviceIdentification = "device_identification"
+	uniFiModelCheck           = "unifi_model"
 	// stageFullTCP scans all 65535 TCP ports on genuinely fast, non-filtered
 	// hosts when opt-in full TCP follow-ups are enabled or explicitly batched.
 	stageFullTCP = "full_tcp"
@@ -526,7 +530,7 @@ func (s *scanPlan) evaluateHost(
 	}
 
 	switch {
-	case identify && !s.stageTriedRecently(ctx, host, stageDeviceIdentification):
+	case identify && !s.identificationTriedRecently(ctx, host):
 		return s.identificationFor(ctx, host), nil
 	case time.Since(host.LastSeen) > staleThreshold:
 		refresh := s.stageRefresh(ctx, host)
@@ -609,12 +613,22 @@ func (s *SmartScanService) stageInFlight(ctx context.Context, host *db.Host, sta
 	if s.inFlightFn == nil {
 		return false
 	}
-	inFlight, err := s.inFlightFn(ctx, smartScanName(host.IPAddress.String(), stage))
+	inFlight, err := s.scanInFlight(ctx, host.IPAddress.String(), stage)
 	if err != nil {
 		s.logger.Warn("Smart scan in-flight check failed", "host_id", host.ID, "stage", stage, "error", err)
 		return true
 	}
 	return inFlight
+}
+
+// Both identification jobs cover the discovery port. Keep the same
+// in-flight guard even if the host's confidence changes while queued.
+func (s *SmartScanService) scanInFlight(ctx context.Context, ip, stage string) (bool, error) {
+	active, err := s.inFlightFn(ctx, smartScanName(ip, stage))
+	if err != nil || active || stage != stageDeviceIdentification {
+		return active, err
+	}
+	return s.inFlightFn(ctx, smartScanName(ip, uniFiModelCheck))
 }
 
 // stageTriedRecently reports whether a smart scan of stage for the host is
@@ -641,20 +655,35 @@ func (s *scanPlan) evaluateDeviceIdentification(
 	if reason := skipReason(host, excluded); reason != "" {
 		return &ScanStage{Stage: stageSkip, Reason: reason}
 	}
-	if host.Status != "up" || !s.needsDeviceIdentification(host) ||
-		s.stageTriedRecently(ctx, host, stageDeviceIdentification) {
+	if host.Status != "up" || !s.needsDeviceIdentification(host) || s.identificationTriedRecently(ctx, host) {
 		return &ScanStage{Stage: stageSkip, Reason: "device type is known or was probed recently"}
 	}
 	return s.identificationFor(ctx, host)
 }
 
+func confidentRouter(host *db.Host) bool {
+	return host.DeviceType != nil && *host.DeviceType == string(devicetype.Router) &&
+		host.DeviceTypeConfidence != nil && *host.DeviceTypeConfidence >= deviceTypeLowConfidence
+}
+
+// Full identification covers the model check. A completed model check
+// cannot answer a later question about the device type.
+func (s *SmartScanService) identificationTriedRecently(ctx context.Context, host *db.Host) bool {
+	if s.stageTriedRecently(ctx, host, stageDeviceIdentification) {
+		return true
+	}
+	if confidentRouter(host) {
+		return s.stageTriedRecently(ctx, host, uniFiModelCheck)
+	}
+	return s.stageInFlight(ctx, host, uniFiModelCheck)
+}
+
 // For a confident router, only the discovery port is needed. Do not
 // repeat the full service and title checks used for uncertain types.
 func (s *SmartScanService) identificationFor(ctx context.Context, host *db.Host) *ScanStage {
-	if host.DeviceType != nil && *host.DeviceType == string(devicetype.Router) &&
-		host.DeviceTypeConfidence != nil && *host.DeviceTypeConfidence >= deviceTypeLowConfidence {
+	if confidentRouter(host) {
 		return &ScanStage{
-			Stage: stageDeviceIdentification, ScanType: scanTypeUDP,
+			Stage: stageDeviceIdentification, historyKey: uniFiModelCheck, ScanType: scanTypeUDP,
 			Ports: fmt.Sprint(ubiquiti.Plugin().UDPPort), Reason: "check for a UniFi gateway model",
 			runOptions: &db.ScanRunOptions{Timing: "polite"},
 		}
@@ -1126,7 +1155,7 @@ func (s *SmartScanService) queueBatchHost(
 	defer lock.Unlock()
 
 	if s.inFlightFn != nil {
-		inFlight, err := s.inFlightFn(ctx, smartScanName(ip, stage.Stage))
+		inFlight, err := s.scanInFlight(ctx, ip, stage.Stage)
 		if err != nil {
 			// Skipping one scan is cheaper than queuing a duplicate.
 			s.logger.Warn("Batch smart scan skipped: in-flight check failed",
@@ -1232,7 +1261,8 @@ func (s *SmartScanService) autoQueueStageWithWindow(
 			"host_id", id, "max_per_window", s.autoProgressMaxPerWin)
 		return false
 	}
-	if s.stageInFlight(ctx, host, stage.Stage) || s.stageTakenWithin(ctx, ip, stage.Stage, window) {
+	key := cmp.Or(stage.historyKey, stage.Stage)
+	if s.stageInFlight(ctx, host, stage.Stage) || s.stageTakenWithin(ctx, ip, key, window) {
 		s.logger.Debug("Auto-progression skipped: stage already queued or tried",
 			"host_id", id, "stage", stage.Stage)
 		return false
@@ -1487,7 +1517,7 @@ func (s *SmartScanService) createAndQueueScan(
 	if err := scanning.ValidateTargetFamilies(ip); err != nil {
 		return uuid.Nil, err
 	}
-	scanName := smartScanName(ip, stage.Stage)
+	scanName := smartScanName(ip, cmp.Or(stage.historyKey, stage.Stage))
 	src := source
 
 	input := db.CreateScanInput{
