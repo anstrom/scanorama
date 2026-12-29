@@ -1,5 +1,7 @@
 import type { LocalRule, Proposal, RuleList, RuleLookup } from "../../api/hooks/use-local-rules";
 import type { components } from "../../api/types";
+import { AnswerSummary } from "../hosts/answer-summary";
+import { scopeLabel, softwareRows, type Identity } from "../hosts/identity";
 
 export function Diagnostics({ items }: { items: RuleList["diagnostics"] }) {
   if (!items.length) return null;
@@ -46,22 +48,28 @@ function Match({ match }: { match: RuleLookup["matches"][number] }) {
   );
 }
 
+function HostAnswers({ identity, matches }: { identity: Identity; matches: RuleLookup["matches"] }) {
+  return (
+    <div className="space-y-2">
+      <div>Hardware<AnswerSummary answer={identity.hardware} device /></div>
+      <div>OS<AnswerSummary answer={identity.os} /></div>
+      {softwareRows(identity).map((answer, i) => (
+        <div key={i}>Software · {scopeLabel(answer.scope)}<AnswerSummary answer={answer} /></div>
+      ))}
+      <details>
+        <summary className="cursor-pointer text-accent">All matches ({matches.length})</summary>
+        <ul>{matches.map((m, i) => <Match key={i} match={m} />)}</ul>
+      </details>
+    </div>
+  );
+}
+
 export function HostRules({ lookup }: { lookup: RuleLookup }) {
   return (
     <div className="space-y-1 rounded border border-border p-2">
       <h4 className="font-medium text-text-primary">Current results for this host</h4>
-      {lookup.user_decided && <p>This host has a saved decision.</p>}
-      {!lookup.answers.length && <p>No suggestions.</p>}
-      {lookup.answers.map((answer, i) => (
-        <div key={i}>
-          {answer.kind === "os" ? "OS" : answer.kind} · {answer.state}
-          <ul>{answer.matches.map((m, j) => <Match key={j} match={m} />)}</ul>
-        </div>
-      ))}
-      <details>
-        <summary className="cursor-pointer text-accent">All matches ({lookup.matches.length})</summary>
-        <ul>{lookup.matches.map((m, i) => <Match key={i} match={m} />)}</ul>
-      </details>
+      {lookup.user_decided && <p>A user set this host’s device type.</p>}
+      <HostAnswers identity={lookup.identity} matches={lookup.matches} />
       {!!lookup.candidates.length && (
         <>
           <p>Candidates with supporting or shared evidence only</p>
@@ -76,7 +84,7 @@ export function HostRules({ lookup }: { lookup: RuleLookup }) {
   );
 }
 
-type Decision = components["schemas"]["services.RuleDecision"];
+type Decision = components["schemas"]["services.LocalRuleOutcome"];
 
 function productLabel(p: components["schemas"]["services.RuleProduct"]) {
   return [p.label, p.id, p.source, p.model, ...(p.models ?? [])].filter(Boolean).join(" · ");
@@ -85,12 +93,8 @@ function productLabel(p: components["schemas"]["services.RuleProduct"]) {
 function HostResult({ decision }: { decision: Decision }) {
   return (
     <>
-      {!decision.suggestions.length && <p>No suggestions.</p>}
-      {decision.suggestions.map((s, i) => (
-        <p key={i}>
-          {s.kind === "os" ? "OS" : s.kind} {s.endpoint} · {s.state} · {s.products.map(productLabel).join(", ")}
-        </p>
-      ))}
+      <HostAnswers identity={decision.identity} matches={decision.matches} />
+      {!!decision.models?.length && <p>Models · {decision.models.join(", ")}</p>}
       {decision.platforms.map((p) => <p key={p}>Platform · {p}</p>)}
       {decision.platform_products.map((p, i) => <p key={i}>Possible on {p.platform_id} · {productLabel(p)}</p>)}
       {decision.candidates.map((p, i) => <p key={i}>Candidate · {productLabel(p)}</p>)}
@@ -105,11 +109,11 @@ export function RuleResults({ proposal }: { proposal: Proposal }) {
       <div className="space-y-1 rounded border border-accent/30 bg-accent/5 p-3">
         <h3 className="font-medium">{impact.affected} of {impact.evaluated} hosts affected</h3>
         {target && <p>Other hosts affected · {impact.unrelated_affected}</p>}
-        <p>Hosts with saved decisions affected · {impact.user_decided_affected}</p>
+        <p>Affected hosts with a user-set device type · {impact.user_decided_affected}</p>
         <p>Hosts with new candidates · {impact.new_candidates}</p>
         {target && (
           <div className="space-y-1 border-t border-border pt-2">
-            <p className="font-medium">This host{target.user_decided && " · Has a saved decision"}</p>
+            <p className="font-medium">This host{target.user_decided && " · User-set device type"}</p>
             <p className="text-text-muted">Before</p>
             <HostResult decision={target.before} />
             <p className="text-text-muted">After</p>
