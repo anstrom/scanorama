@@ -919,7 +919,7 @@ describe("HomePage breakdowns", () => {
       }),
     );
     await renderWithRouter(<HomePage />);
-    const names = section("Operating systems")
+    const names = section("OS families")
       .getAllByRole("link")
       .map((l) => l.getAttribute("aria-label"));
     expect(names).toEqual([
@@ -942,7 +942,7 @@ describe("HomePage breakdowns", () => {
     mockQuery(useStatsSummary, undefined, loading);
     mockQuery(useScanActivity, [], loading);
     const first = await renderWithRouter(<HomePage />);
-    for (const name of ["Device types", "Operating systems", "Open ports", "Scans per day"]) {
+    for (const name of ["Device types", "OS families", "Open ports", "Scans per day"]) {
       expect(screen.getByRole("region", { name }).querySelector(".animate-pulse")).not.toBeNull();
     }
     first.unmount();
@@ -954,7 +954,7 @@ describe("HomePage breakdowns", () => {
     mockQuery(useScanActivity, [{ date: "Today", completed: 0, failed: 0, running: 0 }]);
     const second = await renderWithRouter(<HomePage />);
     expect(screen.getByText("No hosts yet.")).toBeInTheDocument();
-    expect(screen.getByText("No operating systems detected yet.")).toBeInTheDocument();
+    expect(screen.getByText("No OS families detected yet.")).toBeInTheDocument();
     expect(screen.getByText("No open ports found yet.")).toBeInTheDocument();
     expect(screen.getByText("No scans in the last 7 days.")).toBeInTheDocument();
     second.unmount();

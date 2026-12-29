@@ -82,11 +82,18 @@ import { gapStage } from "./hosts/coverage-filter";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
 import { HostnameCell } from "./hosts/hostname-cell";
+import { authGeneration, useAuth } from "../lib/auth";
 import { ProductsCell } from "./hosts/products-cell";
 import { ToolbarToggle } from "./hosts/toolbar-toggle";
 import { useHostPermissions } from "./hosts/use-host-permissions";
 
 export function HostsPage() {
+  const { authRequired } = useAuth();
+  if (authRequired) return null;
+  return <HostsView key={authGeneration()} />;
+}
+
+function HostsView() {
   // The list's filters, sort, page and the open host live in the URL (see
   // hosts/search.ts), so a view can be bookmarked and Back/Forward restore it.
   const search = useSearch({ from: "/hosts" });
@@ -495,6 +502,7 @@ export function HostsPage() {
             )}
             <ExportButton
               basePath="/api/v1/hosts/export"
+              description="The OS column contains OS family. Product identities are omitted."
               params={{ sort_by: sortBy, sort_order: sortOrder, ...filterParams }}
             />
             {!showCoverage && (

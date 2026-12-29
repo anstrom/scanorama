@@ -20,6 +20,7 @@ export function useHosts(
     queryKey: ["hosts", params],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/hosts", {
+        cache: "no-store",
         params: { query: params },
       });
       if (error) throw new ApiError(response.status, error);
@@ -33,6 +34,7 @@ export function useHost(id: string) {
     queryKey: ["hosts", id],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/hosts/{hostId}", {
+        cache: "no-store",
         params: { path: { hostId: id } },
       });
       if (error) throw new ApiError(response.status, error);

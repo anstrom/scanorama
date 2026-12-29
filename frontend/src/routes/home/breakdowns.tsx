@@ -242,11 +242,11 @@ export function Breakdowns({
         empty="No hosts yet."
       />
       <CountList
-        title="Operating systems"
+        title="OS families"
         rows={osRows(summary)}
         loading={loading}
-        error={error("operating systems")}
-        empty="No operating systems detected yet."
+        error={error("OS families")}
+        empty="No OS families detected yet."
       />
       <CountList
         title="Open ports"

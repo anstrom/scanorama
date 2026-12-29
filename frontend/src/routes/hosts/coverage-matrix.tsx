@@ -106,7 +106,7 @@ export function CoverageMatrix(props: CoverageMatrixProps) {
           <MatrixTh label="IP Address" sort={sort("ip_address")} />
           <MatrixTh label="Name" sort={sort("display_name")} gap={missingGap("name")} />
           <MatrixTh label="MAC / vendor" gap={missingGap("mac")} />
-          <MatrixTh label="OS" sort={sort("os_family")} gap={missingGap("os")} />
+          <MatrixTh label="OS family" sort={sort("os_family")} gap={missingGap("os")} />
           <MatrixTh label="Device type" sort={sort("device_type")} gap={missingGap("device_type")} />
           <MatrixTh
             label="Ports scanned"

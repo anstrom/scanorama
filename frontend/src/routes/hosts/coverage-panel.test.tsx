@@ -42,7 +42,7 @@ describe("CoveragePanel", () => {
     renderPanel();
     for (const name of [
       "Missing Name: 24 of 120 hosts",
-      "Missing OS: 9 of 120 hosts",
+      "Missing OS family: 9 of 120 hosts",
       "Missing Device type: 30 of 120 hosts",
       "Knowledge score 0–24: 8 of 120 hosts",
       "Knowledge score 75–100: 40 of 120 hosts",

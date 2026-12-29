@@ -1,6 +1,7 @@
 // Pieces of the hosts list: loading rows and cells.
 
-import { Check } from "lucide-react";
+import { AnswerSummary } from "./answer-summary";
+import { hostIdentity } from "./identity";
 import { Skeleton } from "../../components";
 import { Td } from "../../components/data-table";
 import { tableStyles } from "../../lib/table-styles";
@@ -103,30 +104,8 @@ export function SkeletonRows({
   );
 }
 
-/** The OS family, marked when a user set or confirmed it. */
 export function OSCell({ host }: { host: HostResponse }) {
-  const systems = [...new Set(host.products?.filter((p) => p.kind === "os").map((p) => p.name))];
-  if (!host.os_family) return <span className="text-text-muted">{systems.join(", ") || "—"}</span>;
-  return (
-    <span title={host.os_name ?? undefined}>
-      {host.os_family}
-      {host.os_source === "confirmed" && (
-        <Check
-          className="ml-1 inline h-3 w-3 text-text-muted"
-          role="img"
-          aria-label="confirmed"
-        />
-      )}
-      {host.os_source === "manual" && (
-        <span className="text-[10px] text-text-muted" aria-label="set manually">
-          {" "}·&nbsp;manual
-        </span>
-      )}
-      {systems.filter((name) => name !== host.os_family).map((name) => (
-        <span key={name} className="block text-[11px] text-text-muted">Observed · {name}</span>
-      ))}
-    </span>
-  );
+  return <div className="min-w-28 max-w-52"><AnswerSummary answer={hostIdentity(host).os} /></div>;
 }
 
 /** The confidence cell: a percentage for inferred types, else who settled the type. */

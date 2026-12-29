@@ -1073,7 +1073,7 @@ describe("HostsPage coverage", () => {
     expect(urlState.search).toEqual({ view: "coverage", status: "up" });
     expect(useHostCoverage).toHaveBeenCalledWith({ status: "up" }, true);
 
-    await userEvent.click(screen.getByRole("button", { name: "Missing OS: 9 of 58 hosts" }));
+    await userEvent.click(screen.getByRole("button", { name: "Missing OS family: 9 of 58 hosts" }));
     expect(urlState.search).toEqual({ view: "coverage", status: "up", filter: hostsFilter(missingOS) });
     const filter = JSON.stringify({ op: "AND", conditions: [missingOS] });
     expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ status: "up", filter }));

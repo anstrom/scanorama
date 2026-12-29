@@ -9,6 +9,7 @@ export interface ExportButtonProps {
   params: Record<string, string | number | boolean | undefined>;
   /** Button label (default: "Export"). */
   label?: string;
+  description?: string;
 }
 
 type ExportFormat = "csv" | "json";
@@ -41,6 +42,7 @@ export function ExportButton({
   basePath,
   params,
   label = "Export",
+  description,
 }: ExportButtonProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -76,13 +78,13 @@ export function ExportButton({
   );
 
   return (
-    <div ref={containerRef} className="relative inline-flex">
+    <div ref={containerRef} title={description} className="relative inline-flex">
       {/* Primary: Export CSV */}
       <button
         type="button"
         onClick={() => triggerDownload("csv")}
         className={cn(baseBtn, "rounded-r-none border-r-0")}
-        aria-label={`${label} CSV`}
+        aria-label={`${label} CSV`} aria-description={description}
       >
         <Download className="h-3.5 w-3.5 shrink-0" />
         {label}
@@ -93,7 +95,7 @@ export function ExportButton({
         type="button"
         onClick={() => setOpen((o) => !o)}
         className={cn(baseBtn, "rounded-l-none px-1.5")}
-        aria-label="Export format picker"
+        aria-label="Export format picker" aria-description={description}
         aria-haspopup="menu"
         aria-expanded={open}
       >
