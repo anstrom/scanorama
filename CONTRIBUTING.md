@@ -1,7 +1,8 @@
 # Contributing to Scanorama
 
-For a public product match, follow the [contributor and maintainer walkthrough](docs/PRODUCT_CONTRIBUTIONS.md).
-You can prepare and review the files without installing developer tools.
+Follow the [contributor and maintainer walkthrough](docs/PRODUCT_CONTRIBUTIONS.md) to review and submit
+a scoped product draft. You can review the exported files without installing developer tools. Maintainers
+refresh the catalog reference with `make product-docs` when accepting a new entry.
 
 ## Prerequisites
 

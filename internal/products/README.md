@@ -1,10 +1,5 @@
 # Product catalog definitions
 
-See the [generated list of supported products](../../docs/PRODUCTS.md).
-Public drafts include only the definition and its fixtures. After accepting a
-contribution, maintainers run `make product-docs` and commit the refreshed
-reference separately.
-
 This directory contains the recognition definitions. The separate
 [product catalog](../../docs/PRODUCT_MODEL.md) describes hardware, operating
 systems and software. Keep its entries outside these embedded directories.
@@ -203,30 +198,6 @@ Back up any separately managed administrator file alongside it.
 
 ## Check a public contribution offline
 
-From a clean, trusted checkout of the target branch with the Go toolchain
-and dependencies cached, run the following against a separate checkout
-containing the proposed files.
-
-```sh
-GOPROXY=off go run ./cmd/validate-contribution /path/to/candidate-repository
-```
-
-The binary embeds the trusted catalog, schema and corpus at build time.
-Building from the candidate would erase the difference. The check expects
-exactly one generated product addition or amendment and its new synthetic
-fixture file. It reproduces the public draft, including its eligibility and
-fixture checks, and compares both files byte for byte. Regenerate the pair
-if formatting, comments or the baseline changed. Existing fixtures must
-remain intact. Reviewers still verify the claimed identity and provenance.
-
-The pull request check builds from the base commit and reads catalog data
-from the proposed merge. It does not validate unrelated source code.
-
-On pull requests to main, CI requires this check when all changed paths
-are under `products/`, `platforms/`, `generic/` or `testdata/contributions/`
-in this directory. A definition or fixture submitted alone fails the check.
-Keep public contributions separate from code and documentation edits.
-
-Every change under `internal/products/` runs the backend suite. Changes to
-the schema, the shared regression corpus or a mix of code and data follow
-the engineering review path and do not require a generated two-file patch.
+The offline validator accepts drafts for the scoped catalog. See the
+[contribution walkthrough](../../docs/PRODUCT_CONTRIBUTIONS.md#maintainer-review)
+for the current public format and validator command.
