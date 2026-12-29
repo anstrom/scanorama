@@ -83,7 +83,8 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 // DNS-SD can advertise multiple instances of the same service on the same
 // port, and one lookup can return two models. Keep all claims from the latest
 // batch together, including conflicts.
-var currentPluginSQL = `
+func currentPluginQuery(scope string) string {
+	return `
 SELECT latest.* FROM (
 	SELECT rank() OVER (
 		PARTITION BY o.host_id,o.address,o.source,o.transport,o.port,o.virtual_host
@@ -93,10 +94,13 @@ SELECT latest.* FROM (
 		o.id,o.host_id,o.address,o.source,o.network_scope,o.transport,o.port,o.observed_at,
 		o.evidence,o.observed_mac,o.probe_state,o.period
 	FROM identity_observations o
-	WHERE o.host_id=ANY($1::uuid[]) AND o.observed_at > $2 AND o.observed_at <= $3
+	WHERE ` + scope + ` AND o.observed_at > $2 AND o.observed_at <= $3
 		AND (o.state='collected' OR (o.state='listed' AND o.source='mdns.types'))
 ) latest JOIN hosts ON hosts.id=latest.host_id
 WHERE latest.freshness=1 AND ` + latestObservation("latest.transport", "latest.port").eligible()
+}
+
+var currentPluginSQL = currentPluginQuery("o.host_id=ANY($1::uuid[])")
 
 // CurrentPluginObservations reads a consistent batch for lists and details.
 // Neither this read nor offline recognition can renew an observation.
