@@ -170,7 +170,8 @@ This command runs no nmap sweep and leaves host availability unchanged.
 `scanorama hosts` now prints the role and host UUID in place of the two OS columns.
 Below each row it shows hardware, OS and software by endpoint. Each answer carries the
 server's review state and support assessment. Suggestions, rejections and disputed choices
-have separate lines. An unknown role can accompany accepted hardware. The `--os` filter
+have separate lines. For unidentified hardware, `description` shows the maker and type
+when known. An unknown role can accompany accepted hardware. The `--os` filter
 still uses the inventory OS family. The displayed OS comes from the resolved identity.
 `hosts --mdns` shows the hardware answer alongside role and stored services. The advertised model stays with its service. Treat labels and service text
 as untrusted data.

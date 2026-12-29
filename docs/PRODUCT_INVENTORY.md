@@ -11,8 +11,8 @@ Keep the `/api/v1` prefix. Update generated clients from the [API schema](swagge
 | Previous operation or field | Replacement |
 | --- | --- |
 | `/devices`, `/devices/{id}`, attach or detach at `/devices/{id}/hosts/{host_id}`, host `device_id` and `device_name` | Use the host UUID and `/hosts/{id}`. Separate device records and attachments have no equivalent. |
-| Host `products[]`, `device_suggestions_disabled`, GET `/hosts/{id}/products` | Read `identity.hardware`, `identity.os` and `identity.software[]` on the host. Use each answer's `state`, `product_id`, `label`, `suggestion_state` and `suggestions`. Top-level `hardware` still means physical or virtual. |
-| PUT or DELETE `/hosts/{id}/product`, POST `/hosts/{id}/identities/manual` or `/hosts/{id}/identities/decisions` | POST [a decision](#host-identity-and-decisions) to `/hosts/{id}/identity/decisions`. Replace `confirmed` with `select`, use `reject` for one target or `none` or `unknown` for hardware. Undo with `revoke`. |
+| Host `products[]`, `device_suggestions_disabled`, GET `/hosts/{id}/products` | Read `identity.hardware`, `identity.os` and `identity.software[]` on the host. Use each answer's `state`, `product_id`, `label`, `description`, `suggestion_state` and `suggestions`. Top-level `hardware` still means physical or virtual. |
+| PUT or DELETE `/hosts/{id}/product`, POST `/hosts/{id}/identities/manual` or `/hosts/{id}/identities/decisions` | POST [a decision](#host-identity-and-decisions) to `/hosts/{id}/identity/decisions`. Replace `confirmed` with `select`, use `reject` for one target or `unknown` for hardware. Undo with `revoke`. |
 | GET `/hosts/{id}/identities` and observation import responses | Replace `current` with the host's `identity` and fetch `decisions` via GET `/hosts/{id}/identity/decisions`. Read observations directly in `history[]` without the `observation` wrapper or `claims`. Use `findings[].events[].decision_ids` to trace choices. The `claim_id` field is gone. |
 | GET `/products` or `/identity/catalog` | GET `/catalog/products` or `/catalog/products/{id}`. Use `vendor` for the manufacturer and check `kind` before selecting a product. |
 | `/private-catalog`, including `/hosts/{id}`, `/preview` and `/confirm` | Use the same suffixes under [`/local-rules`](LOCAL_RULES.md#api). Lookup returns scoped answers and `user_decided` in place of a single match and `manual`. |
@@ -335,9 +335,10 @@ means the device gave a model that no reviewed rule identified. Without a
 model or suggestion, **Device** shows the adapter maker and type when known.
 If the device reports different models, the maker and type stay visible
 beside **Conflicting evidence**. You can choose a model in the host details.
-These descriptions have no product ID or support status. **Unidentified**
-means no usable information remains. A saved decision takes priority.
-Scanorama reads stored evidence each time you open the inventory.
+The product stays unidentified even when a description is available.
+Without a description or conflicting reports, the UI shows **Unidentified**.
+A saved decision takes priority. Scanorama reads stored evidence each time
+you open the inventory.
 
 Migration 004 starts every existing host without a dated adapter sighting.
 Stored models are available immediately. A name alone stays a suggestion
@@ -355,9 +356,11 @@ The dashboard, coverage matrix, OS filter and sort use **OS family**. Follow
 a dashboard count to see the hosts in that family. Select the coverage count
 to find hosts missing the family. The matrix can show **Missing** alongside
 DSM when the product is known but the family is missing. In CSV and JSON
-host exports, `os` is the accepted family. The final column, `nmap_guess`,
+host exports, `os` is the accepted family. The `nmap_guess` column
 keeps the raw fingerprint separate. The device fields are `device`,
-`device_state`, `device_source` and `device_suggestion_state`. A suggestion
+`device_state`, `device_source`, `device_suggestion_state` and `device_description`.
+For unidentified hardware, `device` stays empty and `device_description`
+contains the maker and type when known. A suggestion
 carries its own label and source. Conflicting evidence sets
 `device_suggestion_state` to `conflicting` even with an operator's choice.
 If reading hosts or resolving identities fails before download, the server returns
@@ -384,8 +387,7 @@ as a label marked **Not in catalog**. If software was already saved under
 such a label on this endpoint, undo that choice before saving the matching
 catalog entry. Undo and save are separate actions.
 
-**Unknown** means you do not know the hardware.
-**None** means nothing fits. Both hide suggestions until changed or undone.
+**Unknown** hides hardware suggestions until you change or undo the decision.
 
 ## Review a product
 
@@ -545,9 +547,10 @@ Kinds never mix: a label or ID that also names software hides no software.
 
 | Field | Meaning |
 | --- | --- |
-| `state` | `accepted`, `suggested`, `disputed`, `none`, `unknown` or `unidentified`. Hardware can also be `reported` or `described`. |
-| `source` | `operator` or `observed`. Null if no answer is accepted, unless the operator answered none or unknown. |
-| `product_id`, `label` | Only accepted catalog products have an ID. A reported model or a description also has a label. Suggestions have their own fields. |
+| `state` | `accepted`, `suggested`, `disputed`, `unknown` or `unidentified`. Hardware can also be `reported`. |
+| `source` | `operator` or `observed`. Null if no answer is accepted, unless the operator answered `unknown`. |
+| `product_id`, `label` | Only accepted catalog products have an ID. The label names a product or reported model. Suggestions have their own fields. |
+| `description` | Maker and device type, included for unidentified hardware when either is known. |
 | `family` | OS family, for the OS only |
 | `version`, `edition`, `build` | Release details. The OS has only `version`. |
 | `stated` | For the OS and software: the details that the operator gave, such as `["version"]`. The others were observed. A client that edits one detail sends only the stated ones again. |
@@ -556,7 +559,7 @@ Kinds never mix: a label or ID that also names software hides no software.
 | `support` | `supported`, `ended`, `unknown`, `needs-review` or `not-assessed` |
 | `decision_ids` | Live decisions behind the answer, including OS pins |
 | `choices` | The different live choices of a disputed answer |
-| `suggestion_state` | `available`, `empty`, `hidden` by none or unknown, or `conflicting` |
+| `suggestion_state` | `available`, `empty`, `hidden` by `unknown`, or `conflicting` |
 | `suggestions` | Products or labels with fresh evidence that nobody accepted. `refines` marks a model of the accepted family. |
 | `rejected` | Rejected targets with the decision to undo |
 
@@ -601,8 +604,8 @@ decisions, rejections and support checks apply to both sources.
 
 **Precedence.** These steps give the answer about one subject:
 
-1. The operator's decision or pinned OS is the answer. None and unknown also hide
-   every suggestion, even while a merged choice disputes them.
+1. The operator's decision or pinned OS is the answer. `unknown` hides every
+   suggestion, even while a merged choice disputes it.
 2. Without one, structured observations are accepted if they agree, leaving out
    rejected targets. A family agrees with its own models, and the model is used.
 3. Remove the accepted product, its family and rejected targets from the other
@@ -707,20 +710,20 @@ supplies nothing. A detail that only one side has is no contradiction. Without
 such an observation, or if it doesn't have the detail either, the detail stays
 empty. For a pinned OS, the same applies to the family and version.
 
-**Decisions.** `POST /hosts/{id}/identity/decisions` takes one of five actions.
+**Decisions.** `POST /hosts/{id}/identity/decisions` takes one of four actions.
 
 | Action | Target | Effect |
 | --- | --- | --- |
 | `select` | Product or label, or an OS family | Accept it. Hardware and OS have one choice each, software one per product and endpoint. |
 | `reject` | Product or label | Hide only this target in this scope, also when it is observed again |
-| `unknown`, `none` | No target, hardware only | Two different answers: the operator doesn't know, or nothing fits. Both hide suggestions. |
+| `unknown` | No target, hardware only | The operator cannot identify the product. Hides suggestions. |
 | `revoke` | No target, only `supersedes` | Undo the named decisions |
 
 - A target is `scope`, `kind` and either `product_id` or `label`. It needs no
   observation or claim, so a hint can be rejected. Labels are compared without
   case and outer spaces. Only a manual OS pin matches a typed name to the catalog.
 - `supersedes` lists every live decision that the new one replaces: for `select`
-  of hardware or OS the live answers of that kind, for `unknown` and `none` the
+  of hardware or OS the live answers of that kind, for `unknown` the
   live hardware answers, and for any target
   a live decision about that same target, also an inactive one. The list is empty
   if there is none.
