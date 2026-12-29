@@ -20,6 +20,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/api/middleware"
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/services"
@@ -37,7 +38,8 @@ func TestCatalogRequiredFields(t *testing.T) {
 	for name, value := range map[string]any{
 		"evidencerules.ProductEntry":      evidencerules.ProductEntry{},
 		"evidencerules.Match":             evidencerules.Match{},
-		"evidencerules.Answer":            evidencerules.Answer{},
+		"services.LocalRuleLookup":        services.LocalRuleLookup{},
+		"services.LocalRuleOutcome":       services.LocalRuleOutcome{},
 		"evidencerules.Evidence":          evidencerules.Evidence{},
 		"evidencerules.SharedMatch":       evidencerules.SharedMatch{},
 		"evidencerules.PlatformProduct":   evidencerules.PlatformProduct{},
@@ -87,6 +89,24 @@ func (i *catalogInventory) RuleEvidence(_ context.Context, ids []uuid.UUID, _ ti
 		}
 	}
 	return result, nil
+}
+
+func (i *catalogInventory) RuleInputs(ctx context.Context, ids []uuid.UUID, at time.Time) (
+	*db.ResolverPage, map[uuid.UUID]services.HostRuleEvidence, error,
+) {
+	hosts, err := i.RuleEvidence(ctx, ids, at)
+	page := &db.ResolverPage{
+		At:    time.Date(2026, time.January, 2, 12, 30, 0, 0, time.UTC),
+		Hosts: make(map[uuid.UUID]*identity.ResolverInput),
+	}
+	for id, host := range hosts {
+		input := &identity.ResolverInput{}
+		if len(host.Observations) > 0 {
+			input.Host.Address = host.Observations[0].Subject.Address
+		}
+		page.Hosts[id] = input
+	}
+	return page, hosts, err
 }
 
 func catalogSample(t *testing.T, file string) []byte {

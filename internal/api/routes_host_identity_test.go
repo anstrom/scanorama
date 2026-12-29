@@ -21,7 +21,7 @@ func TestLocalRulesOpenErrorHidesPath(t *testing.T) {
 	cfg := createTestConfig()
 	cfg.Daemon.WorkDir = t.TempDir()
 	srv := &Server{config: cfg, logger: slog.New(slog.NewTextHandler(&log, nil))}
-	get := srv.localRules(services.NewRuleEvidenceReader(nil), func(work, _ string) (*evidencerules.Store, error) {
+	get := srv.localRules(services.NewLocalRuleReader(nil, nil), func(work, _ string) (*evidencerules.Store, error) {
 		return nil, &os.PathError{Op: "open", Path: work, Err: os.ErrPermission}
 	})
 	_, err := get()
@@ -50,7 +50,7 @@ func TestLocalRulesRetryRejectedFile(t *testing.T) {
 		cfg := createTestConfig()
 		cfg.Daemon.WorkDir = workDir
 		srv := &Server{config: cfg, logger: slog.New(slog.DiscardHandler)}
-		get := srv.localRules(services.NewRuleEvidenceReader(nil), evidencerules.OpenStore)
+		get := srv.localRules(services.NewLocalRuleReader(nil, nil), evidencerules.OpenStore)
 		known := func() bool {
 			rules, err := get()
 			require.NoError(t, err)

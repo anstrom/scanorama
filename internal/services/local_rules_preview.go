@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	scanerrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 const (
@@ -105,34 +107,72 @@ func (e *localRuleEffect) same(other *localRuleEffect) bool {
 	return a == b && e.digest == other.digest
 }
 
+// LocalRuleOutcome separates the host answer from the rules that matched.
+// Models are the choices offered for suggested hardware.
+type LocalRuleOutcome struct {
+	Identity identity.HostIdentity `json:"identity" validate:"required"`
+	Matches  []evidencerules.Match `json:"matches" validate:"required"`
+	Models   []string              `json:"models,omitempty"`
+	RuleOptions
+}
+
+func (p localRulePage) outcome(
+	ctx context.Context, id uuid.UUID, catalog *evidencerules.Catalog,
+) (LocalRuleOutcome, error) {
+	answer, result, err := p.resolve(ctx, id, catalog)
+	if err != nil {
+		return LocalRuleOutcome{}, err
+	}
+	out := LocalRuleOutcome{Identity: answer, Matches: result.Matches, RuleOptions: ruleOptions(catalog, &result)}
+	for _, suggestion := range answer.Hardware.Suggestions {
+		if suggestion.ProductID == nil {
+			continue
+		}
+		entry, _ := catalog.Product(*suggestion.ProductID)
+		if entry.Product.Model != "" {
+			out.Models = append(out.Models, entry.Product.Model)
+		}
+		out.Models = append(out.Models, entry.Models...)
+	}
+	return out, nil
+}
+
+// A match that loses to stronger evidence does not itself change the answer.
+func (o *LocalRuleOutcome) sameOutcome(other *LocalRuleOutcome) bool {
+	return reflect.DeepEqual(o.Identity, other.Identity) && slices.Equal(o.Models, other.Models) &&
+		o.samePlatforms(&other.RuleOptions)
+}
+
 func (s *LocalRuleService) effect(
 	ctx context.Context, target uuid.UUID, before, after *evidencerules.Catalog,
 ) (localRuleEffect, error) {
 	var effect localRuleEffect
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
-	err := eachHostRuleEvidence(ctx, s.evidence, s.now(), func(id uuid.UUID, host *HostRuleEvidence) error {
-		was, err := decideRules(ctx, before, host.Observations)
+	at := s.now()
+	err := eachRulePage(ctx, s.evidence, func(ids []uuid.UUID) error {
+		page, err := s.readPage(ctx, ids, at)
 		if err != nil {
 			return err
 		}
-		becomes, err := decideRules(ctx, after, host.Observations)
-		if err != nil {
-			return err
-		}
-		decision := LocalRuleTarget{HostID: id, Before: was, After: becomes, UserDecided: host.UserDecided}
-		if id == target {
-			effect.target = &decision
-		}
-		changed := !was.sameOutcome(&becomes)
-		effect.impact.record(changed, id != target, host.UserDecided)
-		if slices.ContainsFunc(becomes.Candidates, func(p RuleProduct) bool {
-			return !slices.ContainsFunc(was.Candidates, func(q RuleProduct) bool { return q.ID == p.ID })
-		}) {
-			effect.impact.NewCandidates++
-		}
-		if changed || id == target {
-			return encoder.Encode(decision)
+		for _, id := range ids {
+			if page.Hosts[id] == nil {
+				continue
+			}
+			was, err := page.outcome(ctx, id, before)
+			if err != nil {
+				return err
+			}
+			becomes, err := page.outcome(ctx, id, after)
+			if err != nil {
+				return err
+			}
+			decision := LocalRuleTarget{
+				HostID: id, Before: was, After: becomes, UserDecided: page.evidence[id].UserDecided,
+			}
+			if err := effect.record(encoder, target, &decision); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -144,6 +184,23 @@ func (s *LocalRuleService) effect(
 	}
 	effect.digest = hex.EncodeToString(digest.Sum(nil))
 	return effect, nil
+}
+
+func (e *localRuleEffect) record(encoder *json.Encoder, target uuid.UUID, d *LocalRuleTarget) error {
+	if d.HostID == target {
+		e.target = d
+	}
+	changed := !d.Before.sameOutcome(&d.After)
+	e.impact.record(changed, d.HostID != target, d.UserDecided)
+	if slices.ContainsFunc(d.After.Candidates, func(p RuleProduct) bool {
+		return !slices.ContainsFunc(d.Before.Candidates, func(q RuleProduct) bool { return q.ID == p.ID })
+	}) {
+		e.impact.NewCandidates++
+	}
+	if changed || d.HostID == target {
+		return encoder.Encode(d)
+	}
+	return nil
 }
 
 func (i *LocalRuleImpact) record(changed, unrelated, userDecided bool) {

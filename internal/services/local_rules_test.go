@@ -17,8 +17,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/db"
 	scanerrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 const localRuleSamples = "../../test/fixtures/localrules"
@@ -41,6 +43,7 @@ type sampleInventory struct {
 	times    []time.Time
 
 	afterRead func()
+	inputs    map[uuid.UUID]*identity.ResolverInput
 }
 
 func (s *sampleInventory) HostIDs(_ context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error) {
@@ -80,6 +83,24 @@ func (s *sampleInventory) RuleEvidence(
 	return found, s.readErr
 }
 
+func (s *sampleInventory) RuleInputs(ctx context.Context, ids []uuid.UUID, at time.Time) (
+	*db.ResolverPage, map[uuid.UUID]HostRuleEvidence, error,
+) {
+	hosts, err := s.RuleEvidence(ctx, ids, at)
+	page := &db.ResolverPage{At: at, Hosts: make(map[uuid.UUID]*identity.ResolverInput)}
+	for id, host := range hosts {
+		input := &identity.ResolverInput{}
+		if len(host.Observations) > 0 {
+			input.Host.Address = host.Observations[0].Subject.Address
+		}
+		if s.inputs[id] != nil {
+			input = s.inputs[id]
+		}
+		page.Hosts[id] = input
+	}
+	return page, hosts, err
+}
+
 func loadSampleInventory(t *testing.T) *sampleInventory {
 	t.Helper()
 	var file struct {
@@ -96,7 +117,9 @@ func loadSampleInventory(t *testing.T) *sampleInventory {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	require.NoError(t, decoder.Decode(&file))
-	inventory := &sampleInventory{hosts: make(map[uuid.UUID]HostRuleEvidence)}
+	inventory := &sampleInventory{
+		hosts: make(map[uuid.UUID]HostRuleEvidence), inputs: make(map[uuid.UUID]*identity.ResolverInput),
+	}
 	for _, host := range file.Hosts {
 		inventory.ids = append(inventory.ids, host.ID)
 		inventory.hosts[host.ID] = HostRuleEvidence{
@@ -214,30 +237,31 @@ func (s *localRuleSetup) checkSample(t *testing.T, name string, response any) {
 
 func TestLocalRuleLookupOnStoredEvidence(t *testing.T) {
 	setup := setupLocalRules(t)
-	type suggestion struct {
-		product string
-		source  evidencerules.Source
-	}
-	for host, want := range map[byte][]suggestion{
-		1: {{"wiim-pro", evidencerules.SourceBundled}},
-		2: {{"local-nas-os", evidencerules.SourceAdministrator}, {"local-wiki", evidencerules.SourcePrivate},
-			{"local-wiki", evidencerules.SourcePrivate}},
-		3: {{"", evidencerules.SourcePrivate}},
-		4: {{"apple-iphone-6", evidencerules.SourcePrivate}},
+	for host, want := range map[byte][]string{
+		1: {"wiim-pro"},
+		2: {"local-nas-os", "local-wiki", "local-wiki"},
+		3: {},
+		4: {"apple-iphone-6"},
 		5: {}, 6: {}, 7: {},
 	} {
 		lookup, err := setup.Lookup(t.Context(), sampleHost(host))
 		require.NoError(t, err)
-		got := make([]suggestion, 0)
-		for i := range lookup.Answers {
-			got = append(got, suggestion{lookup.Answers[i].ProductID(), lookup.Answers[i].Matches[0].Source})
+		got := make([]string, 0)
+		add := func(a identity.Answer) {
+			for _, suggestion := range a.Suggestions {
+				got = append(got, *suggestion.ProductID)
+			}
+		}
+		add(lookup.Identity.Hardware)
+		add(lookup.Identity.OS.Answer)
+		for _, app := range lookup.Identity.Software {
+			add(app.Answer)
 		}
 		assert.Equal(t, want, got, "host %d", host)
 		assert.Equal(t, host == 4, lookup.UserDecided)
-		encoded, err := json.Marshal(lookup)
-		require.NoError(t, err)
-		for _, forbidden := range []string{"accepted", "support\"", "supported", "assessment", "end_of_life"} {
-			assert.NotContains(t, string(encoded), forbidden)
+		if host == 3 {
+			assert.Equal(t, identity.SuggestionsConflicting, lookup.Identity.Hardware.SuggestionState)
+			assert.Len(t, lookup.Matches, 2)
 		}
 	}
 	_, err := setup.Lookup(t.Context(), uuid.Nil)
@@ -253,9 +277,8 @@ func TestLocalRulePreviewIsReadOnly(t *testing.T) {
 	proposal, err := setup.Preview(t.Context(), "user-1", request)
 	require.NoError(t, err)
 	assert.Equal(t, LocalRuleImpact{Evaluated: 7, Affected: 1}, proposal.Impact)
-	assert.Empty(t, proposal.Target.Before.Suggestions)
-	assert.Equal(t, []RuleProduct{{ID: "local-r9", Label: "Sample local-r9", Source: evidencerules.SourcePrivate}},
-		proposal.Target.After.Suggestions[0].Products)
+	assert.Empty(t, proposal.Target.Before.Identity.Hardware.Suggestions)
+	assert.Equal(t, "local-r9", *proposal.Target.After.Identity.Hardware.Suggestions[0].ProductID)
 	require.Len(t, proposal.Changes, 1)
 	assert.Nil(t, proposal.Changes[0].Before)
 	assert.Equal(t, request.Rule, proposal.Changes[0].After)
@@ -273,8 +296,8 @@ func TestLocalRulePreviewIsReadOnly(t *testing.T) {
 	lookup, err := setup.Lookup(t.Context(), sampleHost(6))
 	require.NoError(t, err)
 	assert.Equal(t, revision, lookup.Revision)
-	require.Len(t, lookup.Answers, 1)
-	assert.Equal(t, evidencerules.AnswerSuggested, lookup.Answers[0].State)
+	assert.Equal(t, identity.AnswerSuggested, lookup.Identity.Hardware.State)
+	assert.Equal(t, proposal.Target.After.Identity, lookup.Identity)
 
 	rollback, err := setup.Preview(t.Context(), "user-1",
 		LocalRuleRequest{Revision: setup.List().Revision, Action: LocalRuleRollback})
@@ -309,8 +332,8 @@ func TestLocalRuleActions(t *testing.T) {
 	assert.Len(t, run(LocalRuleDisableAll, "").Changes, 3)
 	lookup, err := setup.Lookup(t.Context(), sampleHost(2))
 	require.NoError(t, err)
-	require.Len(t, lookup.Answers, 1, "administrator rules stay active")
-	assert.Equal(t, "local-nas-os", lookup.Answers[0].ProductID())
+	require.Len(t, lookup.Identity.OS.Suggestions, 1, "administrator rules stay active")
+	assert.Equal(t, "local-nas-os", *lookup.Identity.OS.Suggestions[0].ProductID)
 	run(LocalRuleEnable, "local-hifi")
 
 	rule := titleRule("local-x", "X")
@@ -365,7 +388,7 @@ func TestPreviewReportsCandidates(t *testing.T) {
 	proposal, err := setup.Preview(t.Context(), "user-1", setup.upsert(rule, sampleHost(6)))
 	require.NoError(t, err)
 	assert.Equal(t, LocalRuleImpact{Evaluated: 7, NewCandidates: 1}, proposal.Impact)
-	assert.Empty(t, proposal.Target.After.Suggestions)
+	assert.Empty(t, proposal.Target.After.Identity.Hardware.Suggestions)
 	require.Len(t, proposal.Target.After.Candidates, 1)
 	assert.Equal(t, "local-x", proposal.Target.After.Candidates[0].ID)
 
@@ -377,7 +400,7 @@ func TestPreviewReportsCandidates(t *testing.T) {
 	proposal, err = setup.Preview(t.Context(), "user-1", setup.upsert(rule, sampleHost(6)))
 	require.NoError(t, err)
 	assert.Equal(t, LocalRuleImpact{Evaluated: 7, NewCandidates: 1}, proposal.Impact)
-	assert.Empty(t, proposal.Target.After.Suggestions)
+	assert.Empty(t, proposal.Target.After.Identity.Hardware.Suggestions)
 }
 
 func TestImpactCoversModelsAndPlatformLinks(t *testing.T) {
@@ -430,6 +453,13 @@ func TestConfirmRefusesAnotherEffect(t *testing.T) {
 			host := i.hosts[sampleHost(6)]
 			host.UserDecided = true
 			i.hosts[sampleHost(6)] = host
+		}, true},
+		"same matches and counts but a different host answer": {func(i *sampleInventory) {
+			choice := hardwareChoice("apple-iphone-15")
+			choice.ID = "choice"
+			i.inputs[sampleHost(6)] = &identity.ResolverInput{
+				Host: identity.HostFacts{Address: "192.0.2.6"}, Decisions: []identity.OperatorDecision{choice},
+			}
 		}, true},
 		"an unaffected host is new": {func(i *sampleInventory) { i.add(HostRuleEvidence{}) }, false},
 	} {
@@ -588,7 +618,7 @@ func TestLocalRuleListReportsAFailedReload(t *testing.T) {
 	assert.NotContains(t, list.Diagnostics[len(list.Diagnostics)-1].Message, "secret")
 	lookup, err := setup.Lookup(t.Context(), sampleHost(4))
 	require.NoError(t, err)
-	require.Len(t, lookup.Answers, 1, "the last valid rules stay active")
+	require.Len(t, lookup.Identity.Hardware.Suggestions, 1, "the last valid rules stay active")
 	_, err = setup.Preview(t.Context(), "user-1", setup.upsert(titleRule("local-x", "X"), uuid.Nil))
 	require.Error(t, err)
 	assert.Equal(t, "{secret", setup.stored(t))

@@ -31,8 +31,9 @@ type ResolverRules struct {
 // RuleMatcher finds products in the text evidence of a host, such as banners. Each
 // report has the endpoint and time of the evidence that identifies the product, and
 // the rule as its source. It only suggests: a strength other than hint counts as
-// private. For a host with an operator's choice it is called again with the evidence
+// private. For a host with an operator's choice it is called first with the evidence
 // from before the observation window, which tells when the product was last seen.
+// The call for the current window always comes last.
 type RuleMatcher func(host uuid.UUID, evidence *HostEvidence) ([]identity.Report, error)
 
 // ResolverPage has all that is known about some hosts at one time.

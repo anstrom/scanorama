@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -45,11 +46,12 @@ func benchmarkInventory(hosts int) *sampleInventory {
 	for i := range hosts {
 		observe := func(id string, port int, signals evidencerules.Signals) evidencerules.Observation {
 			o := evidencerules.Observation{
-				ID: id, Subject: identity.Subject{Scope: "local"}, ObservedAt: sampleNow, Source: "bench",
+				ID: id, Subject: identity.Subject{Scope: "local", Address: "192.0.2.1"},
+				ObservedAt: sampleNow, Source: "bench",
 				Signals: signals,
 			}
 			if port != 0 {
-				o.Subject.Address, o.Subject.Transport, o.Subject.Port = "192.0.2.1", "tcp", port
+				o.Subject.Transport, o.Subject.Port = "tcp", port
 			}
 			return o
 		}
@@ -83,6 +85,7 @@ func BenchmarkLocalRulePreview(b *testing.B) {
 	require.NoError(b, err)
 	require.NoError(b, store.Save(preview))
 	service := NewLocalRuleService(store, benchmarkInventory(5000))
+	service.now = func() time.Time { return sampleNow }
 	rules[0].YAML = strings.Replace(rules[0].YAML, "Product 0", "Product zero", 1)
 	b.ReportAllocs()
 	for b.Loop() {

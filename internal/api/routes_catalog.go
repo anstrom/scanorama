@@ -23,18 +23,18 @@ type (
 )
 
 // ruleEvidence is nil without a database.
-func (s *Server) ruleEvidence() services.RuleEvidenceReader {
+func (s *Server) ruleEvidence() services.LocalRuleReader {
 	if s.database == nil || s.database.DB == nil {
 		return nil
 	}
-	return services.NewRuleEvidenceReader(s.deps.hostRepo)
+	return services.NewLocalRuleReader(s.deps.hostRepo, s.identityRepository())
 }
 
 // localRules captures the work directory before the daemon can change it.
 // Retry failed opens, but retain one store and preview cache after success.
 // All routes share one accessor, so a saved rule applies to the next host
 // response. A rejected file is read again after ruleRetryInterval.
-func (s *Server) localRules(evidence services.RuleEvidenceReader, open openRuleStore) ruleAccessor {
+func (s *Server) localRules(evidence services.LocalRuleReader, open openRuleStore) ruleAccessor {
 	work := s.config.Daemon.WorkDir
 	var pathErr error
 	if work != "" {

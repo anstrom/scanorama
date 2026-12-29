@@ -14,6 +14,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/services"
@@ -42,6 +43,19 @@ func (catalogInventory) RuleEvidence(_ context.Context, ids []uuid.UUID, at time
 		}}}
 	}
 	return out, nil
+}
+
+func (i catalogInventory) RuleInputs(ctx context.Context, ids []uuid.UUID, at time.Time) (
+	*db.ResolverPage, map[uuid.UUID]services.HostRuleEvidence, error,
+) {
+	hosts, err := i.RuleEvidence(ctx, ids, at.Truncate(24*time.Hour))
+	page := &db.ResolverPage{At: at, Hosts: make(map[uuid.UUID]*identity.ResolverInput)}
+	for id, host := range hosts {
+		page.Hosts[id] = &identity.ResolverInput{
+			Host: identity.HostFacts{Address: host.Observations[0].Subject.Address},
+		}
+	}
+	return page, hosts, err
 }
 
 func catalogAPI(t *testing.T, dir string, allowWrites bool) http.Handler {
@@ -96,6 +110,9 @@ rules:
 		"rule": map[string]string{"id": ruleID, "yaml": definition},
 	})
 	require.Equal(t, float64(1), draft["impact"].(map[string]any)["user_decided_affected"])
+	after := draft["target"].(map[string]any)["after"].(map[string]any)
+	answer := after["identity"].(map[string]any)["hardware"].(map[string]any)
+	require.Equal(t, "suggested", answer["state"])
 	require.Empty(t, match())
 	require.NotEmpty(t, draft["handle"])
 	saved := invoke(confirmTool, map[string]any{"handle": draft["handle"]})

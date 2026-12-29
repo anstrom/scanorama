@@ -83,7 +83,8 @@ func newStoredInventory(t testing.TB) *storedInventory {
 	store, err := evidencerules.OpenStore(t.TempDir(), t.TempDir())
 	require.NoError(t, err)
 	hosts := db.NewHostRepository(database)
-	return &storedInventory{NewLocalRuleService(store, NewRuleEvidenceReader(hosts)), t, database, hosts}
+	reader := NewLocalRuleReader(hosts, db.NewIdentityRepository(database))
+	return &storedInventory{NewLocalRuleService(store, reader), t, database, hosts}
 }
 
 // withRules saves the rules, before there are hosts for them to affect.
@@ -517,6 +518,7 @@ rules: [{signal: http_title, operator: exact, pattern: %s}]`, id, id, title)}
 // countingInventory records the pages that a preview reads.
 type countingInventory struct {
 	*db.HostRepository
+	*db.IdentityRepository
 	lists int
 	pages []int
 	times []time.Time
@@ -527,11 +529,11 @@ func (c *countingInventory) ListHostIDsAfter(ctx context.Context, after uuid.UUI
 	return c.HostRepository.ListHostIDsAfter(ctx, after, limit)
 }
 
-func (c *countingInventory) NamedEvidence(
-	ctx context.Context, ids []uuid.UUID, at time.Time,
-) (map[uuid.UUID]*db.NamedEvidence, error) {
+func (c *countingInventory) ResolverInputs(
+	ctx context.Context, ids []uuid.UUID, at time.Time, rules db.ResolverRules,
+) (*db.ResolverPage, error) {
 	c.pages, c.times = append(c.pages, len(ids)), append(c.times, at)
-	return c.HostRepository.NamedEvidence(ctx, ids, at)
+	return c.IdentityRepository.ResolverInputs(ctx, ids, at, rules)
 }
 
 // A preview reads 5,000 hosts in pages, and judges all of them at one time.
@@ -545,8 +547,8 @@ func TestPreviewOfStoredHosts(t *testing.T) {
 			CASE WHEN (ip_address - '198.18.0.0'::inet) % $2 = 0 THEN 'Lab player' ELSE 'Something else' END,
 			ROW(ip_address,mac_address,now() - interval '1 hour',address_period(ip_address))::evidence_origin
 		FROM hosts`, storedPort, every)
-	inventory := &countingInventory{HostRepository: s.hosts}
-	s.LocalRuleService.evidence = NewRuleEvidenceReader(inventory)
+	inventory := &countingInventory{HostRepository: s.hosts, IdentityRepository: db.NewIdentityRepository(s.db)}
+	s.LocalRuleService.evidence = NewLocalRuleReader(inventory, inventory)
 
 	proposal, err := s.Preview(t.Context(), "user-1", LocalRuleRequest{
 		Action: LocalRuleUpsert, Rule: &storedRules[0], Revision: s.List().Revision,

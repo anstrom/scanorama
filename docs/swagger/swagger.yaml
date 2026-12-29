@@ -1343,27 +1343,6 @@ definitions:
     - saved
     - skipped
     type: object
-  evidencerules.Answer:
-    properties:
-      kind:
-        type: string
-      matches:
-        description: |-
-          Matches has the strongest matches only. They name one product unless the
-          answer is conflicting.
-        items:
-          $ref: '#/definitions/evidencerules.Match'
-        type: array
-      state:
-        type: string
-      subject:
-        $ref: '#/definitions/identity.Subject'
-    required:
-    - kind
-    - matches
-    - state
-    - subject
-    type: object
   evidencerules.ContributionFile:
     properties:
       content:
@@ -5564,14 +5543,12 @@ definitions:
     type: object
   services.LocalRuleLookup:
     properties:
-      answers:
-        items:
-          $ref: '#/definitions/evidencerules.Answer'
-        type: array
       candidates:
         items:
           $ref: '#/definitions/evidencerules.Match'
         type: array
+      identity:
+        $ref: '#/definitions/identity.HostIdentity'
       matches:
         items:
           $ref: '#/definitions/evidencerules.Match'
@@ -5589,13 +5566,48 @@ definitions:
       user_decided:
         type: boolean
     required:
-    - answers
     - candidates
+    - identity
     - matches
     - platform_products
     - revision
     - shared
     - user_decided
+    type: object
+  services.LocalRuleOutcome:
+    properties:
+      candidates:
+        description: |-
+          Candidates have only shared or supporting evidence, so they are not
+          suggested.
+        items:
+          $ref: '#/definitions/services.RuleProduct'
+        type: array
+      identity:
+        $ref: '#/definitions/identity.HostIdentity'
+      matches:
+        items:
+          $ref: '#/definitions/evidencerules.Match'
+        type: array
+      models:
+        items:
+          type: string
+        type: array
+      platform_products:
+        description: PlatformProducts are known to use one of the platforms.
+        items:
+          $ref: '#/definitions/services.RulePlatformProduct'
+        type: array
+      platforms:
+        items:
+          type: string
+        type: array
+    required:
+    - candidates
+    - identity
+    - matches
+    - platform_products
+    - platforms
     type: object
   services.LocalRuleProposal:
     properties:
@@ -5641,9 +5653,9 @@ definitions:
   services.LocalRuleTarget:
     properties:
       after:
-        $ref: '#/definitions/services.RuleDecision'
+        $ref: '#/definitions/services.LocalRuleOutcome'
       before:
-        $ref: '#/definitions/services.RuleDecision'
+        $ref: '#/definitions/services.LocalRuleOutcome'
       host_id:
         format: uuid
         type: string
@@ -5803,34 +5815,6 @@ definitions:
     - target
     - vendor
     type: object
-  services.RuleDecision:
-    properties:
-      candidates:
-        description: |-
-          Candidates have only shared or supporting evidence, so they are not
-          suggested.
-        items:
-          $ref: '#/definitions/services.RuleProduct'
-        type: array
-      platform_products:
-        description: PlatformProducts are known to use one of the platforms.
-        items:
-          $ref: '#/definitions/services.RulePlatformProduct'
-        type: array
-      platforms:
-        items:
-          type: string
-        type: array
-      suggestions:
-        items:
-          $ref: '#/definitions/services.RuleSuggestion'
-        type: array
-    required:
-    - candidates
-    - platform_products
-    - platforms
-    - suggestions
-    type: object
   services.RulePlatformProduct:
     properties:
       id:
@@ -5882,28 +5866,6 @@ definitions:
     - id
     - label
     - source
-    type: object
-  services.RuleSuggestion:
-    properties:
-      endpoint:
-        description: of software
-        type: string
-      kind:
-        enum:
-        - hardware
-        - os
-        - software
-        type: string
-      products:
-        items:
-          $ref: '#/definitions/services.RuleProduct'
-        type: array
-      state:
-        type: string
-    required:
-    - kind
-    - products
-    - state
     type: object
   services.ScanStage:
     properties:

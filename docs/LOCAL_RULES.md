@@ -15,7 +15,7 @@ and both use bundled data exclusively.
 | GET `/catalog/products` | One `{revision, products}` for client-side search and sort. Send the returned `ETag` in `If-None-Match` for a 304 when unchanged. |
 | GET `/catalog/products/{id}` | Canonical product ID. Returns `{revision, product, rules, structured_rules}` with public text and structured rules only. |
 | GET `/local-rules` | Reload files and return `{revision, rules, can_rollback, can_save, diagnostics, products}`. The required boolean `can_save` tells whether the server allows this caller to confirm. On a failed reload, show diagnostics alongside the last valid state. |
-| GET `/local-rules/hosts/{id}` | Host UUID. Returns `revision`, `answers`, `matches`, `candidates`, `shared`, `platform_products` and `user_decided`. |
+| GET `/local-rules/hosts/{id}` | Host UUID. Returns `revision`, `identity`, `matches`, `candidates`, `shared`, `platform_products` and `user_decided`. |
 | POST `/local-rules/preview` | Send `revision`, `action` and optionally a `target_host` UUID. Include `rule` for `upsert`, `rule_id` for `enable` or `disable`, neither for `disable-all` or `rollback`. Returns the changes, impact, diagnostics, optional target, revision, action, `handle` and `expires_at`. |
 | POST `/local-rules/confirm` | Send `{"handle":"…"}` with the same credential within five minutes. Returns `{"revision":"…"}`. Each handle works once. |
 | POST `/catalog/contributions/preview` | Send a host UUID in `target`, plus `kind`, `vendor`, `product` and `confirmed_public_identity: true`. Returns a decision, reason, missing evidence, privacy notice and optional product ID, impact, local names and export. |
@@ -239,7 +239,11 @@ is a candidate as well. The preview counts the hosts with new ones as `new_candi
 
 ## Preview and confirmation
 
-A preview evaluates all hosts and changes nothing. It counts the hosts that get another suggestion, another platform or
+Lookup returns the same `identity` as the host page. With `target_host`, compare `target.before.identity` and
+`target.after.identity` in the preview. Both use the same evidence and operator decisions. A rule can appear in
+`matches` even when stronger evidence wins. `user_decided` refers to the host’s device type.
+
+A preview evaluates all hosts and changes nothing. It counts the hosts that get another answer, another platform or
 possible product, or a product with other models. Confirming evaluates them again. If one of these counts or outcomes
 differs, for example because a scan found new evidence, nothing is saved and you need a new preview. New hosts that the
 change does not affect make no difference, and neither does it matter which hosts only have a new candidate.
