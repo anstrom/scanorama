@@ -12,6 +12,10 @@ import { useHostAlertRules } from "../api/hooks/use-alerts";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
 import { expectHighlighted, renderWithRouter, tabTo } from "../test/utils";
 
+vi.mock("../api/hooks/use-catalog", () => ({
+  useCatalog: () => ({ data: { products: [{ id: "gitlab", name: "GitLab" }] } }),
+}));
+
 vi.mock("../api/hooks/use-host-decisions", () => ({
   useDecideIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
@@ -388,6 +392,19 @@ describe("HostsPage URL state", () => {
     expect(within(screen.getByRole("table")).queryByText(/MAC conflicts|Scanning paused/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
     checkRows();
+  });
+
+  it("keeps product links scoped through paging and coverage and clears the filter", async () => {
+    urlState.reset({ product: "gitlab", page: 2, status: "up" });
+    manyPages();
+    await renderWithRouter(<HostsPage />, { path: "/hosts" });
+    expect(screen.getByText("GitLab")).toBeVisible();
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ product: "gitlab", page: 2 }));
+    await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
+    expect(useHostCoverage).toHaveBeenCalledWith({ status: "up", product: "gitlab" }, true);
+    await userEvent.click(screen.getByRole("button", { name: "Clear product filter" }));
+    expect(urlState.search).toEqual({ status: "up", view: "coverage" });
+    expect(mockUseHosts.mock.lastCall?.[0]).not.toHaveProperty("product");
   });
 
   it("filters pending MAC conflicts before paging and keeps the other filters", async () => {
