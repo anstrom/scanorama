@@ -15,9 +15,7 @@ import {
 
 type Handler = (msg: Partial<WsMessage>) => void;
 
-const INVENTORY = ["networks/address-map", "networks/stats", "hosts/changes", "stats/summary"];
-const SCAN_OUTCOMES = ["scans/failed", "scans/activity"];
-const DECISIONS = ["certificates/expiring", "smart-scan/profile-recommendations"];
+const INVENTORY = ["networks/address-map", "networks/stats", "hosts", "stats/summary"];
 
 function setup() {
   const handlers = new Map<string, Handler>();
@@ -56,29 +54,25 @@ afterEach(() => {
 });
 
 describe("useHomeRefresh", () => {
-  it("refetches the recent scans and that scan when a scan starts", () => {
+  it("refetches the map's running scans when a scan starts", () => {
     const { send, invalidate, flush } = setup();
     send("scan_update", { scan_id: "42", status: "running" });
     expect(invalidate).not.toHaveBeenCalled(); // waits for the delay
-    expect(flush()).toEqual(["scans/recent", "scans/detail/42", "scans/results/42"]);
+    expect(flush()).toEqual(["scans/running"]);
   });
 
   it("refetches what the results change a little later when a scan completes", () => {
     const { send, flush } = setup();
     send("scan_update", { scan_id: "42", status: "completed" });
-    expect(flush()).toEqual(["scans/recent", "scans/detail/42", "scans/results/42"]);
-    expect(flush(HOME_BUSY_REFRESH_DELAY_MS)).toEqual([
-      ...SCAN_OUTCOMES,
-      ...INVENTORY,
-      ...DECISIONS,
-    ]);
+    expect(flush()).toEqual(["scans/running"]);
+    expect(flush(HOME_BUSY_REFRESH_DELAY_MS)).toEqual(INVENTORY);
   });
 
-  it("refetches the failures, not the inventory, when a scan fails", () => {
+  it("skips the inventory when a scan fails", () => {
     const { send, flush } = setup();
     send("scan_update", { scan_id: "42", status: "failed" });
     flush();
-    expect(flush(HOME_BUSY_REFRESH_DELAY_MS)).toEqual(SCAN_OUTCOMES);
+    expect(flush(HOME_BUSY_REFRESH_DELAY_MS)).toEqual([]);
   });
 
   it("ignores progress, which repeats the status", () => {
@@ -91,12 +85,12 @@ describe("useHomeRefresh", () => {
     expect(flush(HOME_BUSY_REFRESH_DELAY_MS)).toEqual([]);
   });
 
-  it("refetches the inventory and failed discoveries when a discovery changes state", () => {
+  it("refetches the inventory when a discovery changes state", () => {
     const { send, flush } = setup();
     send("discovery_update", { job_id: "7", status: "running" });
-    expect(flush()).toEqual([...INVENTORY, "discovery/failed"]);
+    expect(flush()).toEqual(INVENTORY);
     send("discovery_update", { job_id: "7", status: "failed" });
-    expect(flush()).toEqual([...INVENTORY, "discovery/failed"]);
+    expect(flush()).toEqual(INVENTORY);
   });
 
   it("refetches once while host changes trickle in", () => {
@@ -117,12 +111,8 @@ describe("useHomeRefresh", () => {
       send("host_status_change", { host_id: `h${second}`, new_status: "up" });
       keys.push(...flush(1_000));
     }
-    // The detail and results of a scan are fetched only while its panel is open.
-    const lists = keys.filter((k) => !/^scans\/(detail|results)/.test(k));
-    expect(lists.length).toBeGreaterThan(0);
-    // "scans/recent" refetches both the recent and the running scans.
-    const requests = lists.length + lists.filter((k) => k === "scans/recent").length;
-    expect(requests).toBeLessThanOrEqual(90); // the default limit is 300 a minute
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.length).toBeLessThanOrEqual(90); // the default limit is 300 a minute
   });
 
   it("lets a running request finish when it refetches for host changes", () => {
@@ -144,7 +134,7 @@ describe("useHomeRefresh", () => {
     }
     const scan = fixture.find((m) => m.type === "scan_update")!.data as { scan_id: string };
     send("scan_update", { ...scan, status: "running" });
-    expect(flush()).toContain(`scans/detail/${scan.scan_id}`);
+    expect(flush()).toContain("scans/running");
   });
 
   it("stops listening and drops a pending refetch on unmount", () => {

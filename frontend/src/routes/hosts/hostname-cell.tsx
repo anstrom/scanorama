@@ -20,7 +20,7 @@ export function HostnameCell({
 }) {
   const { mutateAsync: updateHost } = useUpdateHost();
   const { toast } = useToast();
-  const name = host.display_name === host.ip_address ? undefined : hostDisplayName(host);
+  const name = hostDisplayName(host);
   const shown = name ?? "—";
   const title = host.hostname && host.hostname !== shown ? `${shown}\nHostname: ${host.hostname}` : shown;
 

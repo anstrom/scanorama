@@ -56,13 +56,10 @@ export {
   useScan,
   useCreateScan,
   useStartScan,
-  useRecentScans,
   useScanResults,
   useStopScan,
   useDeleteScan,
-  useScanActivity,
 } from "./use-scans";
-export { useExpiringCerts } from "./use-expiring-certs";
 export {
   useServices,
   useServiceHosts,
@@ -76,10 +73,6 @@ export type {
   ServiceSignal,
   ServiceSortColumn,
 } from "./use-services";
-export type {
-  ExpiringCertificate,
-  ExpiringCertificatesResponse,
-} from "./use-expiring-certs";
 export {
   useSmartScanStage,
   useSmartScanSuggestions,

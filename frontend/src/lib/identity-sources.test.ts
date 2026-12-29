@@ -28,6 +28,10 @@ describe("identitySourceLabel", () => {
 });
 
 describe("hostDisplayName", () => {
+  it("hides a repeated address even without a source", () => {
+    expect(hostDisplayName({ display_name: "192.0.2.12", ip_address: "192.0.2.12" })).toBeUndefined();
+  });
+
   it("is the display name", () => {
     expect(hostDisplayName({ display_name: "nas.example.test", display_name_source: "ptr" })).toBe("nas.example.test");
   });

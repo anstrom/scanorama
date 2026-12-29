@@ -1,32 +1,25 @@
 import { useState, type ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { Plus, ScanLine, ScanSearch } from "lucide-react";
-import { useStatsSummary } from "../api/hooks/use-dashboard";
+import { Link } from "@tanstack/react-router";
+import { Plus, ScanLine } from "lucide-react";
 import { useNetworkStats } from "../api/hooks/use-networks";
 import { useAddressMap, useHostChanges, type AddressMap } from "../api/hooks/use-overview";
-import { useRecentScans, useRunningScans } from "../api/hooks/use-scans";
+import { useRunningScans } from "../api/hooks/use-scans";
 import { AddNetworkModal } from "../components/add-network-modal";
 import { Button } from "../components/button";
-import { CreateDiscoveryModal } from "../components/create-discovery-modal";
 import { RunScanModal } from "../components/run-scan-modal";
 import { Skeleton } from "../components/skeleton";
 import { useHomeRefresh } from "../hooks/use-home-refresh";
-import { staleHostsFilter } from "../lib/filter-expr";
 import { useCan } from "../lib/permissions";
 import { formatRelativeTime } from "../lib/utils";
 import { MapLegend, Skyline } from "./home/address-map";
-import { Breakdowns } from "./home/breakdowns";
 import { ChangesSection } from "./home/changes-section";
-import { DecisionsSection } from "./home/decisions-section";
-import { HomeFooter } from "./home/home-footer";
-import { newHostsSearch } from "./home/host-links";
 import { LoadError } from "./home/parts";
 import { plural } from "./home/text";
 import { networksBeingScanned } from "./home/running-scans";
-import { ScanPanel } from "./home/scan-panel";
-import { ScansSection, type ScanResponse } from "./home/scans-section";
+import { DeviceTypes } from "./home/device-types";
+import { Unidentified } from "./home/unidentified";
 
-type Dialog = "scan" | "network" | "discovery";
+type Dialog = "scan" | "network";
 
 const headingLink =
   "rounded hover:underline underline-offset-4 decoration-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
@@ -79,17 +72,19 @@ function Hero({ title, text, actions, children }: {
 }) {
   return (
     // Reaches the edges of <main>, whose padding is p-4.
-    <section aria-label="Address map" className="-mx-4 -mt-4 bg-map-sky px-4 md:px-7 pt-6 pb-4">
-      <div className="flex flex-col lg:flex-row lg:items-start gap-4 lg:gap-6">
-        <div className="min-w-0">
-          <h2 className="text-2xl md:text-3xl leading-tight font-semibold [font-stretch:122%] text-text-primary">
-            {title}
-          </h2>
-          <p className="mt-1.5 text-sm text-text-secondary max-w-prose">{text}</p>
+    <section aria-label="Address map" className="-mx-4 -mt-4 bg-map-sky border-b border-border px-3.5 md:px-7 pt-4 md:pt-5 pb-4">
+      <div className="mx-auto max-w-[1140px]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-xl md:text-2xl leading-tight font-semibold tracking-[-0.015em] text-text-primary">
+              {title}
+            </h2>
+            <p className="mt-1 text-[13px] text-text-secondary max-w-prose">{text}</p>
+          </div>
+          {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
         </div>
-        {actions && <div className="flex flex-wrap gap-2 lg:ml-auto shrink-0">{actions}</div>}
+        {children}
       </div>
-      {children}
     </section>
   );
 }
@@ -97,8 +92,8 @@ function Hero({ title, text, actions, children }: {
 /** Two unlit buildings, to show what the map will look like. */
 function EmptySkyline() {
   return (
-    <div aria-hidden="true" className="mt-6 flex items-end justify-center gap-8 border-b border-map-gone">
-      {["h-50 w-34", "h-26 w-34", "h-14 w-34 max-sm:hidden", "h-8 w-34 max-md:hidden"].map((size) => (
+    <div aria-hidden="true" className="mt-4.5 flex items-end justify-center gap-8 border-b border-map-gone">
+      {["h-26 w-66", "h-26 w-34", "h-14 w-34 max-sm:hidden", "h-8 w-34 max-md:hidden"].map((size) => (
         <div key={size} className={`${size} border border-b-0 border-dashed border-map-gone`} />
       ))}
     </div>
@@ -108,8 +103,8 @@ function EmptySkyline() {
 function HeroSkeleton() {
   return (
     <Hero title={<Skeleton className="h-8 w-72 max-w-full" />} text={<Skeleton className="h-4 w-60" />}>
-      <div data-testid="map-loading" className="mt-6 flex items-end justify-center gap-8 border-b border-map-gone">
-        {["h-50 w-34", "h-26 w-34", "h-14 w-34 max-sm:hidden"].map((size) => (
+      <div data-testid="map-loading" className="mt-4.5 flex items-end justify-center gap-8 border-b border-map-gone">
+        {["h-26 w-66", "h-26 w-34", "h-14 w-34 max-sm:hidden"].map((size) => (
           <Skeleton key={size} className={`${size} rounded-none bg-map-wall`} />
         ))}
       </div>
@@ -119,34 +114,18 @@ function HeroSkeleton() {
 
 export function HomePage() {
   useHomeRefresh();
-  const navigate = useNavigate();
   const address = useAddressMap();
   const stats = useNetworkStats();
-  const recent = useRecentScans();
   const running = useRunningScans();
-  const summary = useStatsSummary();
   const canScan = useCan("POST", "/scans");
   const canAddNetwork = useCan("POST", "/networks");
-  const canDiscover = useCan("POST", "/discovery");
 
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [scanTargets, setScanTargets] = useState("");
-  const [selectedScan, setSelectedScan] = useState<ScanResponse | null>(null);
-
-  function scanAgain(targets: string[]) {
-    setScanTargets(targets.join(", "));
-    setDialog("scan");
-  }
-
   const map = address.data;
   const networks = map?.networks ?? [];
   const hosts = map ? hostTotal(map) : (stats.data?.hosts?.total ?? 0);
   const networkCount = map ? networks.length : (stats.data?.networks?.active ?? 0);
   const isEmpty = map !== undefined && networks.length === 0 && hosts === 0;
-  const isFirstRun = isEmpty && !recent.isLoading && !recent.data?.data?.length &&
-    !summary.data?.pending_mac_conflicts;
-  const staleCount = summary.data?.stale_host_count ?? 0;
-
   const addNetwork = (variant: "primary" | "secondary") =>
     canAddNetwork && (
       <Button variant={variant} icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setDialog("network")}>
@@ -191,53 +170,18 @@ export function HomePage() {
         </Hero>
       );
     }
-    const undiscovered = hosts === 0;
     return (
       <Hero
         title={headline}
         text={<Summary map={map} />}
-        actions={
-          <>
-            {undiscovered && canDiscover && (
-              <Button icon={<ScanSearch className="h-3.5 w-3.5" />} onClick={() => setDialog("discovery")}>
-                Discover hosts
-              </Button>
-            )}
-            {runScan(undiscovered ? "secondary" : "primary")}
-            {!undiscovered && (
-              <Button
-                variant="secondary"
-                onClick={() => void navigate({ to: "/hosts", search: newHostsSearch(map.new_since ?? "") })}
-              >
-                New hosts
-              </Button>
-            )}
-            {staleCount > 0 && (
-              // The cutoff comes from when the count was fetched, so the list
-              // matches the number on screen.
-              <Button
-                variant="secondary"
-                title="Not seen for 7 days and not marked gone"
-                onClick={() =>
-                  void navigate({
-                    to: "/hosts",
-                    search: { filter: staleHostsFilter(summary.dataUpdatedAt || undefined) },
-                  })
-                }
-              >
-                {plural(staleCount, "stale host")}
-              </Button>
-            )}
-          </>
-        }
+        actions={<>{addNetwork("secondary")}{runScan("secondary")}</>}
       >
-        <div className="mt-6">
+        <div className="mt-4.5">
           {networks.length > 0 ? (
             <Skyline networks={networks} scanning={networksBeingScanned(networks, running.data ?? [])} />
           ) : (
             <div className="flex flex-wrap items-center gap-3 text-sm text-text-secondary">
               <p>The map draws hosts on the networks they belong to. Add one to see them here.</p>
-              {addNetwork("secondary")}
             </div>
           )}
         </div>
@@ -247,52 +191,25 @@ export function HomePage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 md:space-y-6">
       {renderHero()}
-      <div className="md:px-3 space-y-9">
-        {isFirstRun ? (
-          <p className="text-sm text-text-secondary">
-            Changes, certificates and scan results appear below the map after the first discovery.
+      <div className="px-0 md:px-3 pb-6">
+        {isEmpty ? (
+          <p className="mx-auto max-w-[1140px] text-sm text-text-secondary">
+            Changes and device types appear below the map after the first discovery.
           </p>
         ) : (
-          <>
-            <Breakdowns
-              summary={summary.data}
-              loading={summary.isLoading}
-              isError={summary.isError}
-              onRetry={() => void summary.refetch()}
-            />
-            <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2 xl:grid-cols-[1.05fr_1.15fr_1fr]">
+          <div className="mx-auto grid max-w-[1140px] items-start gap-6 lg:gap-7 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-6">
               <ChangesSection />
-              <DecisionsSection onOpenScan={setSelectedScan} onScanAgain={scanAgain} />
-              <ScansSection onOpen={setSelectedScan} />
+              <Unidentified />
             </div>
-          </>
+            <DeviceTypes />
+          </div>
         )}
-        <HomeFooter
-          avgScanSeconds={summary.data?.avg_scan_duration_s}
-          globalExclusions={stats.data?.exclusions?.global}
-        />
       </div>
-
-      {selectedScan && (
-        <ScanPanel
-          chosen={selectedScan}
-          onClose={() => setSelectedScan(null)}
-          onScanAgain={scanAgain}
-        />
-      )}
-      {dialog === "scan" && (
-        <RunScanModal
-          initialTarget={scanTargets}
-          onClose={() => {
-            setDialog(null);
-            setScanTargets("");
-          }}
-        />
-      )}
+      {dialog === "scan" && <RunScanModal onClose={() => setDialog(null)} />}
       {dialog === "network" && <AddNetworkModal onClose={() => setDialog(null)} />}
-      {dialog === "discovery" && <CreateDiscoveryModal onClose={() => setDialog(null)} />}
     </div>
   );
 }

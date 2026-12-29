@@ -46,8 +46,13 @@ export function identitySourceLabel(source: string): string {
  * The name to show next to a host's address: its display name, or undefined
  * when it has none and the address stands in for it.
  */
-export function hostDisplayName(host: { display_name?: string; display_name_source?: string }): string | undefined {
-  return host.display_name_source === "ip" ? undefined : host.display_name || undefined;
+export function hostDisplayName(host: {
+  display_name?: string;
+  display_name_source?: string;
+  ip_address?: string;
+}): string | undefined {
+  if (host.display_name_source === "ip" || host.display_name === host.ip_address) return undefined;
+  return host.display_name || undefined;
 }
 
 const RECORD_TYPE_ORDER: Record<string, number> = { A: 0, AAAA: 0, CNAME: 1 };

@@ -6,14 +6,12 @@ import {
   useScans,
   useScan,
   ACTIVE_SCAN_POLL_MS,
-  useRecentScans,
   useRunningScans,
   useCreateScan,
   useStartScan,
   useScanResults,
   useStopScan,
   useDeleteScan,
-  useScanActivity,
 } from "./use-scans";
 
 vi.mock("../client", () => ({
@@ -301,81 +299,6 @@ describe("useScan", () => {
   });
 });
 
-// ── useRecentScans ────────────────────────────────────────────────────────────
-
-describe("useRecentScans", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("starts in a loading state", () => {
-    mockGet.mockReturnValue(new Promise(() => {}));
-    const { result } = renderHookWithQuery(() => useRecentScans());
-    expect(result.current.isLoading).toBe(true);
-  });
-
-  it("returns scan data on success", async () => {
-    mockGet.mockResolvedValue(
-      ok({ data: mockScans, pagination: mockPagination }),
-    );
-
-    const { result } = renderHookWithQuery(() => useRecentScans());
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    expect(result.current.data?.data).toHaveLength(2);
-    expect(result.current.data?.data?.[0].id).toBe("scan-1");
-  });
-
-  it("enters error state when api.GET returns an error", async () => {
-    mockGet.mockResolvedValue(fail("server error"));
-
-    const { result } = renderHookWithQuery(() => useRecentScans());
-    await waitFor(() => expect(result.current.isError).toBe(true));
-  });
-
-  it("defaults to page_size=5", async () => {
-    mockGet.mockResolvedValue(ok({ data: [], pagination: mockPagination }));
-
-    const { result } = renderHookWithQuery(() => useRecentScans());
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    expect(mockGet).toHaveBeenCalledWith(
-      "/scans",
-      expect.objectContaining({
-        params: { query: { page: 1, page_size: 5 } },
-      }),
-    );
-  });
-
-  it("forwards a custom limit as page_size", async () => {
-    mockGet.mockResolvedValue(ok({ data: [], pagination: mockPagination }));
-
-    const { result } = renderHookWithQuery(() => useRecentScans(3));
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    expect(mockGet).toHaveBeenCalledWith(
-      "/scans",
-      expect.objectContaining({
-        params: { query: { page: 1, page_size: 3 } },
-      }),
-    );
-  });
-
-  it("caches the result under the ['scans', 'recent', limit] query key", async () => {
-    mockGet.mockResolvedValue(
-      ok({ data: mockScans, pagination: mockPagination }),
-    );
-
-    const { result, queryClient } = renderHookWithQuery(() =>
-      useRecentScans(5),
-    );
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    const cached = queryClient.getQueryData(["scans", "recent", 5]);
-    expect(cached).toBeDefined();
-  });
-});
-
 // ── useRunningScans ───────────────────────────────────────────────────────────
 
 describe("useRunningScans", () => {
@@ -383,7 +306,7 @@ describe("useRunningScans", () => {
     vi.clearAllMocks();
   });
 
-  it("asks for running scans under the recent scans' key", async () => {
+  it("asks for running scans", async () => {
     mockGet.mockResolvedValue(ok({ data: mockScans, pagination: mockPagination }));
     const { result, queryClient } = renderHookWithQuery(() => useRunningScans());
     expect(result.current.isLoading).toBe(true);
@@ -392,7 +315,7 @@ describe("useRunningScans", () => {
     expect(mockGet).toHaveBeenCalledWith("/scans", {
       params: { query: { status: "running", page: 1, page_size: 100 } },
     });
-    expect(queryClient.getQueryData(["scans", "recent", "running"])).toEqual(mockScans);
+    expect(queryClient.getQueryData(["scans", "running"])).toEqual(mockScans);
   });
 
   it("reports an error", async () => {
@@ -830,61 +753,3 @@ describe("useDeleteScan", () => {
     );
   });
 });
-
-describe("useScanActivity", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("is loading before the request resolves", () => {
-    mockGet.mockReturnValue(new Promise(() => {}));
-    const { result } = renderHookWithQuery(() => useScanActivity());
-    expect(result.current.isLoading).toBe(true);
-    expect(result.current.data).toEqual([]);
-  });
-
-  it("requests a 7-day window and labels the days", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-14T12:00:00Z"));
-    mockGet.mockResolvedValue(
-      ok([
-        { date: "2026-12-12", completed: 3, failed: 1, running: 0 },
-        { date: "2026-12-13", completed: 0, failed: 0, running: 0 },
-        { date: "2026-12-14", completed: 5, failed: 2, running: 1 },
-      ]),
-    );
-
-    const { result } = renderHookWithQuery(() => useScanActivity());
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-    expect(mockGet).toHaveBeenCalledWith("/scans/activity", {
-      params: { query: { days: 7 } },
-    });
-    expect(result.current.data).toEqual([
-      { date: "Sat", completed: 3, failed: 1, running: 0 },
-      { date: "Sun", completed: 0, failed: 0, running: 0 },
-      { date: "Today", completed: 5, failed: 2, running: 1 },
-    ]);
-    vi.useRealTimers();
-  });
-
-  it("returns no days on error", async () => {
-    mockGet.mockResolvedValue(fail("boom"));
-    const { result } = renderHookWithQuery(() => useScanActivity());
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.data).toEqual([]);
-    expect(result.current.isError).toBe(true);
-  });
-  it("keeps the days that loaded before when a refetch fails", async () => {
-    mockGet.mockResolvedValueOnce(ok([{ date: "2026-12-12", completed: 3 }]));
-    const { result } = renderHookWithQuery(() => useScanActivity());
-    await waitFor(() => expect(result.current.data).toHaveLength(1));
-    mockGet.mockResolvedValue(fail("boom"));
-    act(() => result.current.refetch());
-    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
-    await act(async () => {}); // lets the failure reach the hook
-    expect(result.current.data).toHaveLength(1);
-    expect(result.current.isError).toBe(false);
-  });
-});
-

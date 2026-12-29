@@ -9,9 +9,6 @@ export type AddressMapNetwork = components["schemas"]["services.AddressMapNetwor
 export type AddressCell = components["schemas"]["services.AddressCell"];
 export type HostChange = components["schemas"]["services.HostChange"];
 
-/** Failures nothing has made up for yet; the server leaves out the rest. */
-const UNRESOLVED = { unresolved: true, page: 1, page_size: 100 };
-
 const OVERVIEW_POLL_MS = 60_000;
 
 /** Every active network with the state of its addresses. */
@@ -35,36 +32,6 @@ export function useHostChanges() {
       const { data, error, response } = await api.GET("/hosts/changes");
       if (error) throw new ApiError(response.status, error);
       return data;
-    },
-    refetchInterval: usePollInterval(OVERVIEW_POLL_MS),
-  });
-}
-
-/** Scans that failed in the last day and that no later scan made up for. */
-export function useFailedScans() {
-  return useQuery({
-    queryKey: ["scans", "failed"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/scans", {
-        params: { query: UNRESOLVED },
-      });
-      if (error) throw new ApiError(response.status, error);
-      return data.data ?? [];
-    },
-    refetchInterval: usePollInterval(OVERVIEW_POLL_MS),
-  });
-}
-
-/** The same for discoveries. */
-export function useFailedDiscoveries() {
-  return useQuery({
-    queryKey: ["discovery", "failed"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/discovery", {
-        params: { query: UNRESOLVED },
-      });
-      if (error) throw new ApiError(response.status, error);
-      return data.data ?? [];
     },
     refetchInterval: usePollInterval(OVERVIEW_POLL_MS),
   });
