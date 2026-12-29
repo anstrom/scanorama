@@ -129,6 +129,7 @@ dahua:
   keywords: ["dahua"]
   ports: ["37777/tcp"]
 daikin:
+  mdns: ["_dkapi._tcp"]
   keywords: ["daikin"]
   hostnames: ["daikin"]
 dd-wrt:
@@ -145,6 +146,7 @@ denon:
 develco:
   keywords: ["develco"]
 devialet:
+  mdns: ["_devialet-http._tcp"]
   keywords: ["devialet"]
   hostnames: ["phantom"]
 draytek:
@@ -215,7 +217,30 @@ generic:
     "windows server", "wireless ap"]
   oids: ["1.3.6.1.4.1.8072"]
   mdns: ["_ipp._tcp", "_ipps._tcp", "_pdl-datastream._tcp", "_printer._tcp", "_rfb._tcp",
-    "_rtsp._tcp", "_scanner._tcp", "_sip._udp", "_smb._tcp", "_uscan._tcp", "_workstation._tcp"]
+    "_rtsp._tcp", "_scanner._tcp", "_sip._udp", "_smb._tcp", "_uscan._tcp", "_workstation._tcp",
+    "_aicu-http._tcp", "_airgradient._tcp", "_airport._tcp", "_altruist._tcp",
+    "_amzn-alexa._tcp", "_appletv-v2._tcp", "_bangolufsen._tcp", "_bbxsrv._tcp",
+    "_bond._tcp", "_czc._tcp", "_daap._tcp", "_deako._tcp",
+    "_droplet._tcp", "_dvl-deviceapi._tcp", "_easylink._tcp", "_ecobee._tcp",
+    "_elg._tcp", "_elmax-ssl._tcp", "_enphase-envoy._tcp", "_fbx-api._tcp",
+    "_gasleser._tcp", "_gaspulse._tcp", "_haven._tcp", "_heos-audio._tcp",
+    "_homeconnect._tcp", "_homewizard._tcp", "_hscp._tcp", "_hwenergy._tcp",
+    "_indi-allsky._tcp", "_iometer._tcp", "_kiosker._tcp", "_kizbox._tcp",
+    "_kizboxdev._tcp", "_linkplay._tcp", "_lookin._tcp", "_lutron._tcp",
+    "_mass._tcp", "_mediaremotetv._tcp", "_meshcop._udp", "_miio._udp",
+    "_musc._tcp", "_mypv._tcp", "_nanoleafapi._tcp", "_nanoleafms._tcp",
+    "_nrgkick._tcp", "_nut._tcp", "_octoprint._tcp", "_openevse._tcp",
+    "_owserver._tcp", "_p1dongle._udp", "_philipstv_rpc._tcp", "_philipstv_s_rpc._tcp",
+    "_plexmediasvr._tcp", "_plugwise._tcp", "_powerhub._udp", "_powersensor._udp",
+    "_powerview-g3._tcp", "_powerview._tcp", "_prana._tcp", "_rabbitair._udp",
+    "_rio._tcp", "_ship._tcp", "_sideplay._tcp", "_slzb-06._tcp",
+    "_smoip._tcp", "_solarman._tcp", "_soundtouch._tcp", "_stream-magic._tcp",
+    "_stromleser._tcp", "_system-bridge._tcp", "_systemnexa2._tcp", "_tbk_vmc._tcp",
+    "_technove-stations._tcp", "_tlight._tcp", "_touch-able._tcp", "_tvm._tcp",
+    "_uzg-01._tcp", "_vege._tcp", "_viziocast._tcp", "_voice-support._tcp",
+    "_volumio._tcp", "_waermeleser._tcp", "_wasserleser._tcp", "_wattwaechter._tcp",
+    "_wled._tcp", "_wyoming._tcp", "_xbmc-jsonrpc-h._tcp", "_xzg._tcp",
+    "_zigate-zigbee-gateway._tcp", "_zigbee-coordinator._tcp", "_zigstar_gw._tcp", "_zwave-js-server._tcp"]
   ports: ["1194/udp", "135/tcp", "139/tcp", "1433/tcp", "161/udp", "179/tcp", "1883/tcp", "1900/udp",
     "2049/tcp", "21064/tcp", "22/tcp", "23/tcp", "25/tcp", "27017/tcp", "3260/tcp", "3306/tcp",
     "3389/tcp", "3689/tcp", "389/tcp", "445/tcp", "4500/udp", "500/udp", "502/tcp", "5060/tcp",
@@ -299,6 +324,7 @@ lg:
   keywords: ["lg electronics", "webos"]
   hostnames: ["lgwebos"]
 lifx:
+  mdns: ["_lifx._udp"]
   keywords: ["lifx"]
 lwip:
   keywords: ["lwip"]
@@ -323,6 +349,7 @@ microsoft-xbox:
   ports: ["3074/tcp", "3074/udp"]
   hostnames: ["xbox"]
 miele:
+  mdns: ["_mieleathome._tcp"]
   keywords: ["miele"]
   hostnames: ["miele"]
 mikrotik-routeros:
@@ -450,6 +477,7 @@ samsung-syncthru:
 samsung-tizen:
   keywords: ["tizen"]
 shelly:
+  mdns: ["_shelly._tcp"]
   keywords: ["allterco", "shelly"]
   hostnames: ["shelly"]
 signify-philips-hue:
@@ -465,6 +493,7 @@ snom:
   keywords: ["snom"]
   hostnames: ["snom"]
 solaredge:
+  mdns: ["_solaredge-modbus._tcp"]
   keywords: ["solaredge"]
   hostnames: ["solaredge"]
 sonicwall:

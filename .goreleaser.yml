@@ -31,6 +31,8 @@ archives:
     files:
       - README.md
       - LICENSE
+      - src: internal/productrules/LICENSE.home-assistant
+        dst: LICENSE.home-assistant
       # Everything deploy/install.sh needs, so an extracted tarball installs with
       # `sudo ./deploy/install.sh ./scanorama`.
       - deploy/install.sh
@@ -69,6 +71,12 @@ nfpms:
           - nmap
           - postgresql-server
     contents:
+      - src: internal/productrules/LICENSE.home-assistant
+        dst: /usr/share/doc/scanorama/LICENSE.home-assistant
+        packager: deb
+      - src: internal/productrules/LICENSE.home-assistant
+        dst: /usr/share/licenses/scanorama/LICENSE.home-assistant
+        packager: rpm
       - src: deploy/ensure-secret-key.sh
         dst: /usr/lib/scanorama/ensure-secret-key.sh
       - src: deploy/scanorama.service
@@ -89,6 +97,8 @@ dockers:
       - "ghcr.io/anstrom/scanorama:{{ .Tag }}"
       - "ghcr.io/anstrom/scanorama:v{{ .Major }}"
     dockerfile: Dockerfile.goreleaser
+    extra_files:
+      - internal/productrules/LICENSE.home-assistant
     goos: linux
     goarch: amd64
     use: buildx
@@ -102,6 +112,8 @@ dockers:
       - "ghcr.io/anstrom/scanorama:latest-arm64"
       - "ghcr.io/anstrom/scanorama:{{ .Tag }}-arm64"
     dockerfile: Dockerfile.goreleaser
+    extra_files:
+      - internal/productrules/LICENSE.home-assistant
     goos: linux
     goarch: arm64
     use: buildx

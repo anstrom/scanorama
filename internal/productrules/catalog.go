@@ -85,6 +85,7 @@ type Catalog struct {
 	Port                 map[string]Weights
 	Category             map[string]Weights
 	MDNS                 map[string]Weights
+	MDNSHints            map[string]Weights  `yaml:"mdns_hints"`
 	MDNSHardwareServices []string            `yaml:"mdns_hardware_services"`
 	MDNSModelKeys        map[string][]string `yaml:"mdns_model_keys"`
 	OID                  []OIDRule
@@ -167,6 +168,9 @@ var serviceRules []byte
 func Builtin() Catalog {
 	var c Catalog
 	if err := decode(deviceRules, &c); err != nil {
+		panic(fmt.Errorf("device.yaml: %w", err))
+	}
+	if err := c.loadMDNSHints(); err != nil {
 		panic(fmt.Errorf("device.yaml: %w", err))
 	}
 	if err := c.validate(); err != nil {

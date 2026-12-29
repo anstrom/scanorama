@@ -97,3 +97,31 @@ func TestStructuredRules(t *testing.T) {
 		})
 	}
 }
+
+func TestMDNSCatalog(t *testing.T) {
+	c := Builtin()
+	for _, service := range []string{"_http._tcp", "_https._tcp", "_api._tcp", "_api._udp", "_ssh._tcp", "_ws._tcp"} {
+		require.NotContains(t, c.MDNS, service)
+	}
+	for _, service := range []string{"_octoprint._tcp", "_plexmediasvr._tcp", "_xbmc-jsonrpc-h._tcp",
+		"_wyoming._tcp", "_mass._tcp", "_zwave-js-server._tcp", "_system-bridge._tcp"} {
+		require.Equal(t, Weights{}, c.MDNS[service], service)
+	}
+	for _, service := range []string{"bad", "_x._sctp", "_x._tcp.local.", "_x\n._tcp", "_-bad._udp", "_x.._tcp"} {
+		c.MDNS[service] = Weights{SmartHome: 10}
+		require.Error(t, c.validate(), service)
+		delete(c.MDNS, service)
+	}
+	c.MDNS["_example._tcp"] = nil
+	require.Error(t, c.validate())
+}
+
+func TestMDNSHintValidation(t *testing.T) {
+	for _, row := range []string{"'_ipp._tcp': {printer: 10}", "'_lab._tcp': {}", "'_lab._tcp': {bad: 10}",
+		"'_lab._tcp': {energy: 40}", "'_lab._tcp': {energy: 0}", "bad: {energy: 10}"} {
+		var c Catalog
+		raw := "mdns: {'_ipp._tcp': {printer: 50}}\nmdns_hints: {" + row + "}"
+		require.NoError(t, decode([]byte(raw), &c))
+		require.Error(t, c.loadMDNSHints(), row)
+	}
+}

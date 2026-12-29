@@ -1,6 +1,7 @@
 package devicetype
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1411,4 +1412,47 @@ func TestMDNSServicesRespectModelFamily(t *testing.T) {
 	assert.Equal(t, TVMedia, Classify(s).Type)
 	s.MDNSModel = "Receiver"
 	assert.Equal(t, TVMedia, Classify(s).Type)
+}
+
+func TestMDNSCorroboration(t *testing.T) {
+	for service, role := range map[string]Type{
+		"_homeconnect._tcp": Appliance, "_mieleathome._tcp": Appliance,
+		"_nanoleafapi._tcp": SmartHome, "_shelly._tcp": SmartHome,
+		"_heos-audio._tcp": TVMedia, "_openevse._tcp": Energy, "_ecobee._tcp": Climate,
+	} {
+		got := Classify(Signals{MDNSServices: []string{service, service}})
+		assert.Equal(t, Unknown, got.Type, service)
+		assert.Positive(t, got.Scores[role], service)
+	}
+	got := Classify(Signals{MDNSServices: []string{"_octoprint._tcp", "_plexmediasvr._tcp",
+		"_xbmc-jsonrpc-h._tcp", "_wyoming._tcp", "_unknown._tcp"}})
+	assert.Empty(t, got.Scores)
+	assert.Empty(t, got.Evidence)
+}
+
+func TestMDNSHintsDoNotStack(t *testing.T) {
+	const nas = "Synology Incorporated"
+	for _, tc := range []struct {
+		vendor   string
+		services []string
+		want     Type
+		scores   weights
+	}{
+		{"", []string{"_gasleser._tcp", "_gaspulse._tcp"}, Unknown, weights{Energy: 20}},
+		{nas, []string{"_gasleser._tcp", "_gaspulse._tcp", "_openevse._tcp"}, NAS, weights{NAS: 50, Energy: 20}},
+		{nas, []string{"_spotify-connect._tcp", "_smoip._tcp", "_stream-magic._tcp"},
+			NAS, weights{NAS: 50, TVMedia: 25}},
+		{nas, []string{"_airplay._tcp", "_mediaremotetv._tcp"}, NAS, weights{NAS: 50, TVMedia: 40}},
+		{"", []string{"_spotify-connect._tcp", "_musc._tcp"}, Unknown, weights{TVMedia: 25}},
+		{"", []string{"_solarman._tcp", "_shelly._tcp"}, Unknown, weights{Energy: 10, SmartHome: 15}},
+		{"", []string{"_solarman._tcp", "_gasleser._tcp", "_shelly._tcp"}, Unknown, weights{Energy: 20, SmartHome: 15}},
+		{"", []string{"_bbxsrv._tcp", "_plugwise._tcp", "_lutron._tcp", "_solaredge-modbus._tcp"}, Unknown, weights{}},
+	} {
+		for range 2 {
+			got := Classify(Signals{Vendor: tc.vendor, MDNSServices: tc.services})
+			assert.Equal(t, tc.want, got.Type, tc.services)
+			assert.Equal(t, tc.scores, weights(got.Scores), tc.services)
+			slices.Reverse(tc.services)
+		}
+	}
 }
