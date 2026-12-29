@@ -547,7 +547,8 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 		"open_ports", "total_ports_scanned", "scan_count",
 	)
 	listCols = append(listCols, hostCols[len(hostCols)-trailingCols:]...)
-	listCols = append(listCols, "open_port_keys", "os_source", "scan_duration_ms", "scan_port_count", "slow")
+	listCols = append(listCols, "open_port_keys", "os_source", "scan_duration_ms",
+		"scan_port_count", "slow", "pending_mac_conflicts")
 
 	// getHostCount runs first in ListHosts.
 	mock.ExpectQuery("SELECT COUNT").
@@ -574,7 +575,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				nil, nil, nil,                        // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
-				pq.StringArray{"22/tcp", "53/udp"}, "manual", 41000, 100, true, // os_source, scan_duration_ms
+				pq.StringArray{"22/tcp", "53/udp"}, "manual", 41000, 100, true, 0, // os_source, scan_duration_ms
 			))
 	// The page's DNS zone names load in one query after the rows.
 	mock.ExpectQuery("FROM dns_zone_records").

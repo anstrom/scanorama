@@ -375,18 +375,33 @@ describe("HostsPage URL state", () => {
   it("marks only paused hosts in the list and coverage view", async () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({
       data: { data: [
-        { id: "a", ip_address: "192.0.2.1", ignore_scanning: true },
+        { id: "a", ip_address: "192.0.2.1", ignore_scanning: true, pending_mac_conflicts: 2 },
         { id: "b", ip_address: "192.0.2.2", ignore_scanning: false, exclude_scheduled_scans: true },
       ] },
     }));
     await renderWithRouter(<HostsPage />, { path: "/hosts" });
     function checkRows() {
+      expect(screen.getByText("2 MAC conflicts")).toBeInTheDocument();
       expect(screen.getByRole("row", { name: /192\.0\.2\.1/ })).toHaveTextContent("Scanning paused");
       expect(screen.getByRole("row", { name: /192\.0\.2\.2/ })).not.toHaveTextContent("Scanning paused");
     }
     checkRows();
     await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
     checkRows();
+  });
+
+  it("filters pending MAC conflicts before paging and keeps the other filters", async () => {
+    urlState.reset({ page: 3, status: "up" });
+    manyPages();
+    await renderWithRouter(<HostsPage />, { path: "/hosts" });
+    const select = screen.getByRole("combobox", { name: "Filter by MAC conflicts" });
+    await userEvent.selectOptions(select, "pending");
+    expect(urlState.search).toEqual({ conflicts: "pending", status: "up" });
+    await userEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pending_mac: true }));
+    await userEvent.selectOptions(select, "");
+    expect(urlState.search).toEqual({ status: "up" });
+    expect(mockUseHosts.mock.lastCall?.[0]).not.toHaveProperty("pending_mac");
   });
 
   it("keeps the scanning filter across pages and counts, and clears it", async () => {

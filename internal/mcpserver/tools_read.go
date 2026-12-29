@@ -38,6 +38,7 @@ type hostPage struct {
 
 // ListHostsInput mirrors the GET /hosts filters.
 type ListHostsInput struct {
+	PendingMAC       *bool  `json:"pending_mac,omitempty" jsonschema:"whether hosts have pending MAC conflicts"`
 	Status           string `json:"status,omitempty" jsonschema:"only hosts with this status"`
 	DeviceType       string `json:"device_type,omitempty" jsonschema:"device type; unknown includes unclassified"`
 	DeviceTypeSource string `json:"device_type_source,omitempty" jsonschema:"where the device type came from"`
@@ -59,6 +60,7 @@ type HostIDInput struct {
 
 // UnidentifiedInput tunes list_unidentified_hosts.
 type UnidentifiedInput struct {
+	PendingMAC    *bool  `json:"pending_mac,omitempty" jsonschema:"whether hosts have pending MAC conflicts"`
 	MaxConfidence *int   `json:"max_confidence,omitempty" jsonschema:"inferred at or below this is low (default 50)"`
 	Network       string `json:"network,omitempty" jsonschema:"only hosts in this IP address or CIDR range"`
 	Limit         int    `json:"limit,omitempty" jsonschema:"hosts per page, at most 25 (default 10)"`
@@ -171,6 +173,9 @@ func (t *tools) listHosts(ctx context.Context, _ *mcp.CallToolRequest, in ListHo
 	*mcp.CallToolResult, any, error,
 ) {
 	q := url.Values{}
+	if in.PendingMAC != nil {
+		q.Set("pending_mac", strconv.FormatBool(*in.PendingMAC))
+	}
 	setIf(q, "status", in.Status)
 	setIf(q, keyDeviceType, in.DeviceType)
 	setIf(q, "device_type_source", in.DeviceTypeSource)
@@ -231,6 +236,7 @@ func (t *tools) getHost(ctx context.Context, _ *mcp.CallToolRequest, in HostIDIn
 
 // unidentifiedHost is one host in list_unidentified_hosts.
 type unidentifiedHost struct {
+	PendingMACConflicts  int                   `json:"pending_mac_conflicts,omitempty"`
 	ID                   string                `json:"id"`
 	IPAddress            string                `json:"ip_address"`
 	IPVacated            bool                  `json:"ip_vacated"`
@@ -271,6 +277,9 @@ func (t *tools) listUnidentified(ctx context.Context, _ *mcp.CallToolRequest, in
 	// first_seen never changes, so discovery running between two calls does not reorder the pages.
 	base := url.Values{keyPageSize: {strconv.Itoa(maxPageSize)}, "sort_by": {"first_seen"}, "sort_order": {"desc"}}
 	setIf(base, "network", in.Network)
+	if in.PendingMAC != nil {
+		base.Set("pending_mac", strconv.FormatBool(*in.PendingMAC))
+	}
 	unknownQ, lowQ := cloneValues(base), cloneValues(base)
 	unknownQ.Set(keyDeviceType, string(devicetype.Unknown))
 	// The classifier stores unknown as an inferred type too; leave those to the first group.
@@ -298,7 +307,8 @@ func (t *tools) listUnidentified(ctx context.Context, _ *mcp.CallToolRequest, in
 
 	seen := map[string]bool{}
 	hosts := make([]unidentifiedHost, 0, limit)
-	for _, id := range append(unknownIDs, lowIDs...) {
+	for _, row := range append(unknownIDs, lowIDs...) {
+		id := row.id
 		// A host identified between the two queries can be in both.
 		if seen[id] {
 			continue
@@ -308,7 +318,9 @@ func (t *tools) listUnidentified(ctx context.Context, _ *mcp.CallToolRequest, in
 		if err != nil {
 			return nil, nil, fmt.Errorf("host %s: %w", id, err)
 		}
-		hosts = append(hosts, compact(h))
+		item := compact(h)
+		item.PendingMACConflicts = row.pendingMACConflicts
+		hosts = append(hosts, item)
 	}
 	hint := ""
 	if page < totalPages {
@@ -351,13 +363,18 @@ func firstShare(n, first, second int) int {
 	return min(first, max((n+1)/2, n-second))
 }
 
-// hostIDs returns the IDs at positions [from, to) of the hosts matching q.
+type listedHost struct {
+	id                  string
+	pendingMACConflicts int
+}
+
+// hostIDs returns the IDs and pending counts at positions [from, to) of the hosts matching q.
 // q asks for maxPageSize hosts a page and block is its first page.
-func (t *tools) hostIDs(ctx context.Context, q url.Values, block hostPage, from, to int) ([]string, error) {
+func (t *tools) hostIDs(ctx context.Context, q url.Values, block hostPage, from, to int) ([]listedHost, error) {
 	if from >= to {
 		return nil, nil
 	}
-	ids := make([]string, 0, to-from)
+	ids := make([]listedHost, 0, to-from)
 	number := 1
 	for pos := from; pos < to; pos++ {
 		if want := pos/maxPageSize + 1; want != number {
@@ -373,7 +390,7 @@ func (t *tools) hostIDs(ctx context.Context, q url.Values, block hostPage, from,
 		if i >= len(block.Data) {
 			break
 		}
-		ids = append(ids, block.Data[i].ID)
+		ids = append(ids, listedHost{block.Data[i].ID, block.Data[i].PendingMACConflicts})
 	}
 	return ids, nil
 }

@@ -11,6 +11,7 @@ interface FilterControlsProps {
   search: string;
   onSearch: (text: string) => void;
   status: HostStatus | "all";
+  conflicts: HostsSearch["conflicts"];
   scanning: HostsSearch["scanning"];
   os: string;
   osFamilies: string[];
@@ -27,6 +28,7 @@ export function FilterControls({
   onSearch,
   status,
   scanning,
+  conflicts,
   os,
   osFamilies,
   deviceType,
@@ -77,6 +79,20 @@ export function FilterControls({
         <option value="">All scanning states</option>
         <option value="active">Active</option>
         <option value="paused">Paused</option>
+      </select>
+
+      <select
+        value={conflicts ?? ""}
+        onChange={(e) => {
+          const value = e.target.value;
+          onChange({ conflicts: value === "pending" || value === "none" ? value : undefined });
+        }}
+        className={controlStyles.field}
+        aria-label="Filter by MAC conflicts"
+      >
+        <option value="">Any MAC state</option>
+        <option value="pending">Pending MAC conflicts</option>
+        <option value="none">No MAC conflicts</option>
       </select>
 
       <select

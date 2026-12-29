@@ -88,6 +88,20 @@ func newFakeHostsAPI(t *testing.T, hosts ...hostRecord) (*fakeHostsAPI, *APIClie
 	return api, &APIClient{baseURL: server.URL, apiKey: "test-key", httpClient: server.Client(), userAgent: "test"}
 }
 
+func TestHostsList_PendingMAC(t *testing.T) {
+	host := hostSeen("192.0.2.5", "up", time.Hour)
+	host.PendingMACConflicts, host.IsIgnored = 2, true
+	api, client := newFakeHostsAPI(t, host, hostSeen("192.0.2.6", "up", time.Hour))
+	api.pageSize = 1
+	var out bytes.Buffer
+	require.NoError(t, hostsList(client, &out, HostFilters{PendingMAC: true}, hostsNow))
+	require.Len(t, api.queries, 2)
+	for _, q := range api.queries {
+		require.Contains(t, q, "pending_mac=true")
+	}
+	require.Contains(t, out.String(), "Pending MAC conflicts: 2")
+}
+
 func TestHostsList_TableAndSummary(t *testing.T) {
 	up := hostSeen("192.168.1.10", "up", 2*time.Hour)
 	up.DeviceType, up.OpenPorts, up.DiscoveryMethod = "unknown", 5, "arp"
@@ -348,7 +362,9 @@ func TestDisplayHostMDNS(t *testing.T) {
  {"ip_address":"192.0.2.7","unrecognized_mdns_types":["_lab._udp"]},
  {"ip_address":"192.0.2.6"}]`), &hosts))
 	var out bytes.Buffer
+	hosts[0].PendingMACConflicts = 2
 	displayHostMDNS(&out, hosts)
+	require.Contains(t, out.String(), "Pending MAC conflicts: 2")
 	require.Contains(t, out.String(), "Example Printer")
 	require.NotContains(t, out.String(), "Obsolete")
 	require.Contains(t, out.String(), "_ipp._tcp:631  Example Model")
@@ -362,7 +378,9 @@ func TestPlatformHintsOutput(t *testing.T) {
  {"name":"Kubernetes","role":"API server","shared_address":true,
  "evidence":["TLS SAN kubernetes.default"]}]}]`), &hosts))
 	var out bytes.Buffer
+	hosts[0].PendingMACConflicts = 2
 	displayPlatforms(&out, hosts)
+	require.Contains(t, out.String(), "Pending MAC conflicts: 2")
 	require.Contains(t, out.String(),
 		"Possible Kubernetes (API server) [VIP or shared MAC]  TLS SAN kubernetes.default")
 }

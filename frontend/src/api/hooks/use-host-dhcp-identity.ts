@@ -58,6 +58,7 @@ export function useResolveHostMACConflict() {
     },
     onSuccess: (_data, { action }) => {
       void qc.invalidateQueries({ queryKey: ["hosts"] });
+      void qc.invalidateQueries({ queryKey: ["stats"] });
       if (action === "new_host") {
         void qc.invalidateQueries({ queryKey: ["networks"] });
       }

@@ -44,6 +44,8 @@ export interface StatsSummary {
   hosts_by_os_family: OSFamilyCount[];
   top_ports: PortCount[];
   stale_host_count: number;
+  pending_mac_conflicts?: number;
+  hosts_with_mac_conflicts?: number;
   avg_scan_duration_s: number;
   avg_knowledge_score: number;
   knowledge_score_distribution: KnowledgeScoreDistribution;

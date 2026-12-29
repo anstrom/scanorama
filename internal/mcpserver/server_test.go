@@ -409,9 +409,11 @@ func TestGetHost_Errors(t *testing.T) {
 
 func TestListHosts_PassesFiltersAndWraps(t *testing.T) {
 	api := newFakeAPI(t)
+	host := hostJSON()
+	host["pending_mac_conflicts"] = 2
 	api.json("GET /api/v1/hosts", func() any {
 		return map[string]any{
-			"data":       []any{hostJSON()},
+			"data":       []any{host},
 			"pagination": map[string]any{"page": 2, "page_size": 10, "total_items": 11, "total_pages": 2},
 		}
 	})
@@ -419,7 +421,7 @@ func TestListHosts_PassesFiltersAndWraps(t *testing.T) {
 
 	res := call(t, cs, "list_hosts", map[string]any{
 		"device_type": "unknown", "max_confidence": 40, "network": "192.168.0.0/24", "page": 2, "page_size": 10,
-		"sort_by": "id", "sort_order": "asc",
+		"sort_by": "id", "sort_order": "asc", "pending_mac": true,
 	})
 	out := withNotice(t, res)
 	hosts := out["hosts"].([]any)
@@ -433,6 +435,8 @@ func TestListHosts_PassesFiltersAndWraps(t *testing.T) {
 	req := api.find(http.MethodGet, "/api/v1/hosts")
 	require.NotNil(t, req)
 	assert.Contains(t, req.Query, "device_type=unknown")
+	assert.Contains(t, req.Query, "pending_mac=true")
+	assert.EqualValues(t, 2, h["pending_mac_conflicts"])
 	assert.Contains(t, req.Query, "max_confidence=40")
 	assert.Contains(t, req.Query, "network=192.168.0.0%2F24")
 	assert.Contains(t, req.Query, "page=2")
@@ -451,9 +455,10 @@ func TestListUnidentifiedHosts_MergesAndSummarizes(t *testing.T) {
 	const otherID = "11111111-2222-3333-4444-555555555555"
 	api := newFakeAPI(t)
 	api.routes["GET /api/v1/hosts"] = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		assert.Equal(t, "true", r.URL.Query().Get("pending_mac"))
 		page := map[string]any{"pagination": map[string]any{"total_items": 40}}
 		if r.URL.Query().Get("device_type") == "unknown" {
-			page["data"] = []any{map[string]any{"id": testHostID}}
+			page["data"] = []any{map[string]any{"id": testHostID, "pending_mac_conflicts": 2}}
 		} else {
 			assert.Equal(t, "inferred", r.URL.Query().Get("device_type_source"))
 			assert.Equal(t, "30", r.URL.Query().Get("max_confidence"))
@@ -472,11 +477,14 @@ func TestListUnidentifiedHosts_MergesAndSummarizes(t *testing.T) {
 	})
 	cs := connect(t, api, Options{})
 
-	out := withNotice(t, call(t, cs, "list_unidentified_hosts", map[string]any{"max_confidence": 30}))
+	out := withNotice(t, call(t, cs, "list_unidentified_hosts", map[string]any{
+		"max_confidence": 30, "pending_mac": true,
+	}))
 	hosts := out["hosts"].([]any)
 	require.Len(t, hosts, 2, "a host in both lists is listed once")
 	first := hosts[0].(map[string]any)
 	assert.Equal(t, testHostID, first["id"])
+	assert.EqualValues(t, 2, first["pending_mac_conflicts"])
 	assert.NotContains(t, first, "os_family")
 	assert.NotContains(t, first, "os_accuracy")
 	assert.NotContains(t, first, "os_guess")

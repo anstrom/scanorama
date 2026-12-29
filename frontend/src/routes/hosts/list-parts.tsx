@@ -9,11 +9,14 @@ import { cn, formatRelativeTime } from "../../lib/utils";
 import { LOW_CONFIDENCE } from "./list-filters";
 import type { HostResponse } from "./types";
 
-export function ScanningPausedBadge() {
+export function HostAlertBadges({ host }: { host: HostResponse }) {
+  const count = host.pending_mac_conflicts ?? 0;
+  const badge = "block w-fit mt-1 rounded-full bg-warning/10 text-warning border border-warning/20 px-1.5 py-0.25 font-sans text-[10px]";
   return (
-    <span className="block w-fit mt-1 rounded-full bg-warning/10 text-warning border border-warning/20 px-1.5 py-0.25 font-sans text-[10px]">
-      Scanning paused
-    </span>
+    <>
+      {count > 0 && <span className={badge}>{count} MAC conflict{count === 1 ? "" : "s"}</span>}
+      {host.ignore_scanning && <span className={badge}>Scanning paused</span>}
+    </>
   );
 }
 

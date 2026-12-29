@@ -16,6 +16,7 @@ type StatsStore interface {
 	HostsByStatus(ctx context.Context) (map[string]int, error)
 	HostsByOSFamily(ctx context.Context) ([]db.OSFamilyCount, error)
 	TopOpenPorts(ctx context.Context) ([]db.PortCount, error)
+	MACConflictCounts(ctx context.Context) (int, int, error)
 	StaleHostCount(ctx context.Context) (int, error)
 	AvgScanDurationSeconds(ctx context.Context) (float64, error)
 	KnowledgeScoreStats(ctx context.Context) (db.KnowledgeScoreStats, error)
@@ -51,6 +52,8 @@ type StatsSummaryResponse struct {
 	// counted: those without a family count as "Unknown".
 	HostsByOSFamily            []OSFamilyCount            `json:"hosts_by_os_family"`
 	TopPorts                   []PortCount                `json:"top_ports"`
+	PendingMACConflicts        int                        `json:"pending_mac_conflicts"`
+	HostsWithMACConflicts      int                        `json:"hosts_with_mac_conflicts"`
 	StaleHostCount             int                        `json:"stale_host_count"`
 	AvgScanDurationS           float64                    `json:"avg_scan_duration_s"`
 	AvgKnowledgeScore          float64                    `json:"avg_knowledge_score"`
@@ -116,6 +119,10 @@ func (h *StatsHandler) summary(ctx context.Context) (*StatsSummaryResponse, erro
 	if err != nil {
 		return nil, err
 	}
+	reports, affected, err := h.store.MACConflictCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
 	staleCount, err := h.store.StaleHostCount(ctx)
 	if err != nil {
 		return nil, err
@@ -134,12 +141,14 @@ func (h *StatsHandler) summary(ctx context.Context) (*StatsSummaryResponse, erro
 	}
 
 	response := &StatsSummaryResponse{
-		HostsByStatus:     byStatus,
-		HostsByOSFamily:   make([]OSFamilyCount, 0, len(osFamilies)),
-		TopPorts:          make([]PortCount, 0, len(topPorts)),
-		StaleHostCount:    staleCount,
-		AvgScanDurationS:  avgDuration,
-		AvgKnowledgeScore: scores.Average,
+		HostsByStatus:         byStatus,
+		HostsByOSFamily:       make([]OSFamilyCount, 0, len(osFamilies)),
+		TopPorts:              make([]PortCount, 0, len(topPorts)),
+		StaleHostCount:        staleCount,
+		PendingMACConflicts:   reports,
+		HostsWithMACConflicts: affected,
+		AvgScanDurationS:      avgDuration,
+		AvgKnowledgeScore:     scores.Average,
 		KnowledgeScoreDistribution: KnowledgeScoreDistribution{
 			Band0to25:   scores.Band0to25,
 			Band25to50:  scores.Band25to50,

@@ -415,6 +415,8 @@ type Host struct {
 	IsVIP                 bool    `db:"is_vip" json:"is_vip"`
 	VIPReason             *string `db:"vip_reason" json:"vip_reason,omitempty"`
 	VIPHint               string  `db:"-" json:"vip_hint,omitempty"`
+	// PendingMACConflicts counts unresolved reports on a list row.
+	PendingMACConflicts int `db:"-" json:"pending_mac_conflicts,omitempty"`
 	// IPVacated is true when another host took over this host's last known IP.
 	IPVacated bool `db:"ip_vacated" json:"ip_vacated"`
 	// Tags is the list of user-defined labels assigned to this host.

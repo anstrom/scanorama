@@ -695,6 +695,7 @@ type HostFilters struct {
 	ExcludeVacated bool
 	// IgnoreScanning selects paused (true) or active (false) hosts. Nil includes both.
 	IgnoreScanning *bool
+	PendingMAC     *bool
 	// ExcludeIDs leaves out these hosts.
 	ExcludeIDs []uuid.UUID
 	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
@@ -862,7 +863,8 @@ func listHostsSelect(since, until, openPorts, scanCount string) string {
 			` + sharedMACSQL + ` AS shared_mac,
 			` + openPortKeysSQL(since, until) + ` AS open_port_keys,
 			h.os_source,
-			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
+			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false),
+			(SELECT COUNT(*) FROM host_mac_conflicts c WHERE c.host_id = h.id) AS pending_mac_conflicts
 	`
 }
 
@@ -1811,6 +1813,11 @@ func hostEqualityConditions(filters *HostFilters) []filterCondition {
 	if filters.ExcludeVacated {
 		conditions = append(conditions, filterCondition{"h.ip_vacated", false})
 	}
+	if filters.PendingMAC != nil {
+		conditions = append(conditions, filterCondition{
+			"EXISTS (SELECT FROM host_mac_conflicts c WHERE c.host_id = h.id)", *filters.PendingMAC,
+		})
+	}
 	if filters.IgnoreScanning != nil {
 		// The column is nullable. Host responses report NULL as false.
 		conditions = append(conditions, filterCondition{"COALESCE(h.ignore_scanning, false)", *filters.IgnoreScanning})
@@ -1978,6 +1985,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		pq.Array(&host.OpenPortKeys),
 		&vars.osSource,
 		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
+		&host.PendingMACConflicts,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan host row: %w", err)

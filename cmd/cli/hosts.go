@@ -46,6 +46,7 @@ var (
 	hostsOSFamily    string
 	hostsLastSeen    string
 	hostsShowIgnored bool
+	hostsPendingMAC  bool
 	hostsMDNS        bool
 )
 
@@ -97,6 +98,8 @@ func init() {
 
 	hostsCmd.Flags().BoolVar(&hostsPlatforms, "platforms", false, "Show possible platforms from stored observations")
 
+	hostsCmd.Flags().BoolVar(&hostsPendingMAC, "pending-mac", false,
+		"Show hosts with pending MAC conflicts, including ignored hosts")
 	hostsCmd.Flags().BoolVar(&hostsMDNS, "mdns", false, "Show stored mDNS services and hardware identity")
 	hostsCmd.MarkFlagsMutuallyExclusive("platforms", "mdns")
 	hostsCmd.Flags().StringVar(&hostsStatus, "status", "", "Filter by host status")
@@ -152,6 +155,7 @@ type HostFilters struct {
 	OSFamily    string
 	LastSeenDur time.Duration
 	ShowIgnored bool
+	PendingMAC  bool
 	MDNS        bool
 }
 
@@ -172,6 +176,8 @@ type hostRecord struct {
 	IPVacated       bool                      `json:"ip_vacated"` // another host holds the address now
 	OpenPorts       int                       `json:"open_ports"`
 	DiscoveryMethod string                    `json:"discovery_method"`
+
+	PendingMACConflicts int `json:"pending_mac_conflicts"`
 }
 
 func hostOSChoices() string {
@@ -180,7 +186,9 @@ func hostOSChoices() string {
 
 // buildHostsFilters validates the list flags and turns them into filters.
 func buildHostsFilters() (HostFilters, error) {
-	filters := HostFilters{Status: hostsStatus, OSFamily: hostsOSFamily, ShowIgnored: hostsShowIgnored}
+	filters := HostFilters{
+		Status: hostsStatus, OSFamily: hostsOSFamily, ShowIgnored: hostsShowIgnored, PendingMAC: hostsPendingMAC,
+	}
 
 	if hostsStatus != "" && !slices.Contains(db.HostStatuses, hostsStatus) {
 		return filters, fmt.Errorf("invalid status '%s'. Valid statuses: %s",
@@ -232,6 +240,9 @@ func fetchHosts(client *APIClient, filters HostFilters) ([]hostRecord, error) {
 		// A unique, unchanging sort key: last_seen moves while a discovery
 		// runs, which would repeat or skip hosts across pages.
 		query.Set("sort_by", "ip_address")
+		if filters.PendingMAC {
+			query.Set("pending_mac", "true")
+		}
 		if filters.Status != "" {
 			query.Set("status", filters.Status)
 		}
@@ -282,7 +293,7 @@ func filterHosts(hosts []hostRecord, filters HostFilters, now time.Time) []hostR
 		if filters.OSFamily != "" && !strings.EqualFold(host.OSFamily, filters.OSFamily) {
 			continue
 		}
-		if !filters.ShowIgnored && host.IsIgnored {
+		if !filters.ShowIgnored && !filters.PendingMAC && host.IsIgnored {
 			continue
 		}
 		if filters.LastSeenDur > 0 && (host.LastSeen == nil || host.LastSeen.Before(now.Add(-filters.LastSeenDur))) {
@@ -321,6 +332,7 @@ func displayHosts(out io.Writer, hosts []hostRecord, now time.Time) {
 		outf(out, "%-15s %-8s %-14s %-12s %-8s %-8d %-8s %s\n",
 			host.IP, host.Status, printable(host.DeviceType), lastSeen, host.DiscoveryMethod,
 			host.OpenPorts, ignored, host.ID)
+		displayPendingMAC(out, host)
 		displayIdentity(out, &host.Identity)
 	}
 
@@ -433,6 +445,12 @@ func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%dd", days)
 }
 
+func displayPendingMAC(out io.Writer, host *hostRecord) {
+	if host.PendingMACConflicts > 0 {
+		outf(out, "  Pending MAC conflicts: %d\n", host.PendingMACConflicts)
+	}
+}
+
 func displayHostMDNS(out io.Writer, hosts []hostRecord) {
 	count := 0
 	for i := range hosts {
@@ -442,6 +460,7 @@ func displayHostMDNS(out io.Writer, hosts []hostRecord) {
 		}
 		count++
 		outf(out, "%s  %s  role=%s\n", host.IP, host.Status, printable(host.DeviceType))
+		displayPendingMAC(out, host)
 		displayAnswer(out, "Hardware", &host.Identity.Hardware, "")
 		for _, s := range host.MDNSServices {
 			outf(out, "  %s:%d  %s\n", printable(s.Type), s.Port, printable(s.Model))
@@ -462,6 +481,7 @@ func displayPlatforms(out io.Writer, hosts []hostRecord) {
 		}
 		count++
 		outf(out, "%s  %s\n", h.IP, h.Status)
+		displayPendingMAC(out, h)
 		for _, hint := range h.PlatformHints {
 			label := hint.Name
 			if hint.Role != "" {
