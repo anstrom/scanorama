@@ -34,6 +34,13 @@ func (a *answered) software() SoftwareAnswer {
 // answer applies the precedence of the contract: the operator's decision first,
 // then observations that agree, and suggestions from what is left.
 func (v *view) answer(s subject) *answered {
+	// Reuse answers already assessed during fingerprint and guest checks.
+	if s.kind == productcatalog.OS && v.os != nil {
+		return v.os
+	}
+	if s.kind == productcatalog.Hardware && v.hardware != nil {
+		return v.hardware
+	}
 	k := v.known(s)
 	a := &answered{
 		Answer: Answer{

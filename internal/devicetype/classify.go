@@ -347,6 +347,13 @@ func osWeight(s Signals) (pct, maxPoints int) {
 	return acc, fuzzyOSCap
 }
 
+// OSMatchQuality distinguishes an unreliable fingerprint from a fuzzy
+// match and an exact match using the same rules as device classification.
+func OSMatchQuality(s Signals) (usable, exact bool) {
+	_, limit := osWeight(s)
+	return limit != unreliableOSCap, limit == noOSCap
+}
+
 // osPortEvidence decides whether the OS match had the open and closed TCP
 // port nmap needs. A recorded value wins. Otherwise no stored open TCP port
 // means nmap had none (open ports are always listed); a stored closed TCP
@@ -738,6 +745,15 @@ func MDNSModelName(model string) string {
 		}
 	}
 	return name
+}
+
+// ModelType applies the existing identifier and product keyword rules to
+// a hardware label without including any OS or port evidence.
+func ModelType(label string) Type {
+	t := newTally()
+	scoreMDNSModel(t, label)
+	scoreText(t, EvidenceMDNSModel, label, percent)
+	return pick(t).Type
 }
 
 // scoreMDNSModel scores the hardware identifier alone.

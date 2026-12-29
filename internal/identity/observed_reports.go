@@ -16,7 +16,14 @@ const (
 // ObservedItem is one item of a structured report. Only an OS has a family.
 type ObservedItem struct {
 	Evidence
-	Family string `json:"family"`
+	Family           string   `json:"family"`
+	Method           string   `json:"method"`
+	MatchNames       []string `json:"match_names,omitempty"`
+	Vendor           string   `json:"vendor"`
+	Accuracy         int      `json:"accuracy"`
+	DeviceClass      string   `json:"device_class"`
+	AmbiguousClasses bool     `json:"ambiguous_classes"`
+	OpenAndClosedTCP *bool    `json:"open_and_closed_tcp"`
 }
 
 // ObservedReports reads one structured report. Its period is left to the caller. A
@@ -34,13 +41,24 @@ func (c *Catalog) ObservedReports(o *Observation, items []ObservedItem) []Report
 		if kind == productcatalog.OS {
 			release.Family, release.Version = osfamily.Canonical(item.Family), strings.TrimSpace(release.Version)
 		}
+		var guess *ObservedItem
+		source := o.Source
+		if kind == productcatalog.OS && source == NmapSource {
+			if item.Method == smbSource {
+				source = item.Method
+			} else {
+				guess = item
+				target = c.versionedTarget(item.Name, target, &release)
+			}
+		}
 		reports = append(reports, Report{
-			ID: o.ID, Kind: kind, Target: target, Release: release, PackageSource: item.PackageSource,
+			Guess: guess,
+			ID:    o.ID, Kind: kind, Target: target, Release: release, PackageSource: item.PackageSource,
 			Endpoint: Endpoint{
 				Address: o.Subject.Address, Transport: o.Subject.Transport, Port: o.Subject.Port,
 				VirtualHost: o.Subject.VirtualHost,
 			},
-			Source: o.Source, Strength: StrengthObserved, ObservedAt: o.ObservedAt,
+			Source: source, Strength: StrengthObserved, ObservedAt: o.ObservedAt,
 		})
 	}
 	claims := c.Recognize(observation)

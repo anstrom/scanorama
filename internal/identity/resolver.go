@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/lifecycle"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -67,8 +68,10 @@ func (c *Catalog) ProductInfo(id string) (ProductInfo, bool) {
 
 // ResolverInput is everything known about one host.
 type ResolverInput struct {
+	GuestCheck          *devicetype.HardwareSignals // unresolved hardware form without an OS
 	Host                HostFacts
-	HardwareDescription string // maker and type, only for a host with no better answer
+	HardwareMaker       string // only for a physical candidate
+	HardwareDescription string // type, only for a host with no better answer
 	// Decisions has all decisions of the host or just the live ones.
 	Decisions []OperatorDecision
 	Reports   []Report
@@ -77,11 +80,15 @@ type ResolverInput struct {
 
 // HostFacts describes the host now.
 type HostFacts struct {
-	Address   string // empty if it has none
-	Period    int64  // in which the host has the address
-	Floating  bool   // several hosts can have the address
-	Virtual   bool   // it is a virtual machine
-	SharedMAC bool   // another active address has the same adapter
+	Address       string // empty if it has none
+	Period        int64  // in which the host has the address
+	Floating      bool   // several hosts can have the address
+	Virtual       bool   // it is a virtual machine
+	AdapterVendor string
+	DeviceType    devicetype.Type // only a confident or operator-set type
+	OpenPorts     []devicetype.Port
+	HasClosedTCP  bool
+	SharedMAC     bool // another active address has the same adapter
 }
 
 // PhysicalCandidate reports whether evidence can identify a physical device at this address.
@@ -116,8 +123,9 @@ func (s Strength) known() bool {
 // Report is what one source found at one time. Leave out a report whose period
 // is not known, and one that a pending MAC conflict puts in doubt.
 type Report struct {
-	ID   string // decides which of two reports of one source at the same time is newer
-	Kind productcatalog.Kind
+	Guess *ObservedItem // the raw nmap fingerprint, never modified
+	ID    string        // decides which of two reports of one source at the same time is newer
+	Kind  productcatalog.Kind
 	// Endpoint is where it was collected. A report about hardware or the OS can come
 	// from a port too.
 	Endpoint
@@ -163,14 +171,10 @@ func (r *Resolver) Resolve(in *ResolverInput, at time.Time) Resolution {
 	for _, s := range subjects {
 		software = append(software, v.answer(s).software())
 	}
-	hardware := v.answer(subject{kind: productcatalog.Hardware, scope: HostScope()}).Answer
-	if hardware.State == AnswerUnidentified && in.HardwareDescription != "" {
-		hardware.State, hardware.Label = AnswerDescribed, nullable(in.HardwareDescription)
-	}
 	return Resolution{
 		Identity: HostIdentity{
-			Hardware: hardware,
-			OS:       v.answer(subject{kind: productcatalog.OS, scope: HostScope()}).os(),
+			Hardware: v.hardware.Answer,
+			OS:       v.system(),
 			Software: software,
 		},
 		States: v.states,
@@ -181,10 +185,17 @@ func (r *Resolver) Resolve(in *ResolverInput, at time.Time) Resolution {
 // rejected ones too. The OS can be confirmed only if the answer is accepted and
 // has a family.
 func (r *Resolver) DetectedOS(in *ResolverInput, at time.Time) OSAnswer {
+	return r.detected(in, at).OS
+}
+
+func (r *Resolver) detected(in *ResolverInput, at time.Time) HostIdentity {
 	v := r.newView(in, at)
 	system := subject{kind: productcatalog.OS, scope: HostScope()}
-	v.known(system).answers = nil
-	return v.answer(system).os()
+	if k := v.known(system); len(k.answers) > 0 {
+		k.answers = nil
+		v.os = nil
+	}
+	return HostIdentity{Hardware: v.hardware.Answer, OS: v.system()}
 }
 
 // subject is a question that has one answer. target is set for software only,
@@ -210,6 +221,10 @@ type view struct {
 	ports    map[Endpoint]PortState
 	subjects map[subject]*knowledge
 	states   map[string]DecisionState
+	hardware *answered
+	os       *answered
+	guess    *ObservedItem
+	fullOS   bool
 }
 
 func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
@@ -223,7 +238,55 @@ func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
 	}
 	v.addReports(in.Reports)
 	v.addDecisions(in.Decisions)
+	v.filterOSGuesses()
+	// A guess checked against a device model must not then determine
+	// whether we trust that same model. Only an independently resolved
+	// OS can corroborate a virtual adapter.
+	if in.GuestCheck != nil {
+		v.os = v.answer(subject{kind: productcatalog.OS, scope: HostScope()})
+		if v.os.State == AnswerAccepted && (v.hardware == nil || v.os.Evidence.Source != NmapSource) {
+			signals := *in.GuestCheck
+			signals.OSFamily = v.os.release.Family
+			if devicetype.ClassifyHardware(signals).Hardware == devicetype.Virtual {
+				v.host.Virtual = true
+				v.hardware = nil // Reweigh any model used to rule out a mobile OS.
+			}
+		}
+	}
+	v.resolveHardware()
+	// Descriptions are for display only. They cannot validate an OS.
+	if v.hardware.State == AnswerUnidentified {
+		description := in.HardwareDescription
+		if v.host.PhysicalCandidate() && in.HardwareMaker != "" {
+			description = strings.TrimSuffix(in.HardwareMaker+" · "+description, " · ")
+		}
+		if description != "" {
+			v.hardware.State, v.hardware.Label = AnswerDescribed, nullable(description)
+		}
+	}
 	return v
+}
+
+// Mobile fingerprints need the hardware answer while they are being
+// checked. Other fingerprints leave it until the guest check is complete.
+func (v *view) resolveHardware() {
+	if v.hardware != nil {
+		return
+	}
+	s := subject{kind: productcatalog.Hardware, scope: HostScope()}
+	k := v.known(s)
+	// A mobile guess may be ruled out by this answer. Keep the original
+	// reports in case independent evidence then establishes a guest.
+	raw := k.reports
+	k.reports = make([]*Report, 0, len(raw))
+	for _, report := range raw {
+		r := *report
+		if v.weigh(&r) {
+			k.reports = append(k.reports, &r)
+		}
+	}
+	v.hardware = v.answer(s)
+	k.reports = raw
 }
 
 func (v *view) known(s subject) *knowledge {
@@ -268,6 +331,11 @@ func (v *view) addReports(reports []Report) {
 	current := make([]*Report, 0, len(reports))
 	for i := range reports {
 		report := reports[i]
+		// A reviewed rule reading nmap's text is neither an independent
+		// source nor a replacement for the underlying fingerprint.
+		if report.Source == NmapSource && report.Strength == StrengthHint {
+			continue
+		}
 		report.Endpoint = report.canonical()
 		if !report.Strength.known() || !v.current(report.Endpoint, report.Period) || report.ObservedAt.After(v.at) {
 			continue
@@ -297,17 +365,25 @@ func (v *view) addReports(reports []Report) {
 	for _, r := range current {
 		// One report can name several products. The newest one replaces what the source
 		// said before, also if it says nothing itself.
-		if r.compareAge(newest[by(r)]) == 0 && v.weigh(r) {
+		if r.compareAge(newest[by(r)]) == 0 && v.includeReport(r) {
 			k := v.known(subjectOf(r))
 			k.reports = append(k.reports, r)
 		}
 	}
 }
 
+// Hardware reports need the result of the guest check before weighing.
+func (v *view) includeReport(r *Report) bool {
+	return r.Kind == productcatalog.Hardware || v.weigh(r)
+}
+
 // weigh settles the strength of a report. It is false if the report says nothing.
 func (v *view) weigh(r *Report) bool {
 	if r.Strength == StrengthDevice || r.Strength == StrengthReported {
 		return v.weighDevice(r)
+	}
+	if r.Guess != nil && v.fresh(r.ObservedAt) {
+		v.guess = r.Guess
 	}
 	if r.Strength == StrengthVendor {
 		if r.Target.ProductID == "" || !v.host.PhysicalCandidate() {

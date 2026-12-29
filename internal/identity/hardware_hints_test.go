@@ -170,7 +170,7 @@ func TestObservedReports(t *testing.T) {
 	require.NoError(t, err)
 	at := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 	item := func(signal, name, version, family string) ObservedItem {
-		return ObservedItem{Evidence{Signal: signal, Name: name, Version: version}, family}
+		return ObservedItem{Evidence: Evidence{Signal: signal, Name: name, Version: version}, Family: family}
 	}
 	type summary struct {
 		kind    productcatalog.Kind

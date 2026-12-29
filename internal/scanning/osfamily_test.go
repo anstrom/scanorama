@@ -147,7 +147,7 @@ func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
 	// Empty strings clear the old guess.
 	anyArg := sqlmock.AnyArg()
 	expectOSDetection(mock, host.answeredAt).
-		WithArgs(row.ID, host.Address, nil, nil, nil, "", name, "", nil, anyArg, anyArg)
+		WithArgs(row.ID, host.Address, nil, nil, nil, "", name, "", nil, anyArg, anyArg, "nmap")
 	mock.ExpectExec(`UPDATE hosts SET .*ELSE NULLIF\(\$2, ''\) END.*ELSE NULLIF\(\$4, ''\) END`).
 		WithArgs(row.ID, "", name, "", nil, "nmap", anyArg, anyArg, anyArg).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -171,7 +171,7 @@ func TestPersistOSData_LeavesMACAndVendorOut(t *testing.T) {
 
 	anyArg := sqlmock.AnyArg()
 	expectOSDetection(mock, host.answeredAt).
-		WithArgs(row.ID, host.Address, nil, nil, nil, "linux", "Linux 6.1", "", nil, anyArg, anyArg)
+		WithArgs(row.ID, host.Address, nil, nil, nil, "linux", "Linux 6.1", "", nil, anyArg, anyArg, nil)
 	mock.ExpectExec(`UPDATE hosts SET os_family`).
 		WithArgs(row.ID, "linux", "Linux 6.1", "", nil, nil, anyArg, anyArg, anyArg).
 		WillReturnResult(sqlmock.NewResult(0, 1))

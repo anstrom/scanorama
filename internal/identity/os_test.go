@@ -42,7 +42,8 @@ func TestDetectedOS(t *testing.T) {
 	at := func(hours int, source, family, name, version string) Report {
 		reports := catalog.ObservedReports(&Observation{ID: source, Source: source,
 			Subject: Subject{Address: "192.0.2.1"}, ObservedAt: reportTime.Add(time.Duration(hours) * time.Hour),
-		}, []ObservedItem{{Evidence{Signal: "os", Name: name, Version: version}, family}})
+		}, []ObservedItem{{Evidence: Evidence{Signal: "os", Name: name, Version: version},
+			Family: family, Accuracy: 100, OpenAndClosedTCP: new(true)}})
 		require.Len(t, reports, 1)
 		reports[0].Period = 1
 		return reports[0]

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -118,4 +119,67 @@ func TestLocalRuleReportFailures(t *testing.T) {
 	setup.inventory.afterRead = cancel
 	_, err = setup.Reports(ctx, setup.inventory.ids, sampleNow)
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// A bundled rule describes what a service resembles. Even an exact title
+// can be served by a proxy running a different OS.
+func TestBundledOSHint(t *testing.T) {
+	catalog, err := identity.DefaultCatalog()
+	require.NoError(t, err)
+	const address = "192.0.2.19"
+	scan := func(ports bool) []identity.Report {
+		return catalog.ObservedReports(&identity.Observation{
+			Source: identity.NmapSource, Subject: identity.Subject{Address: address}, ObservedAt: sampleNow,
+		}, []identity.ObservedItem{{
+			Evidence: identity.Evidence{Signal: "os", Name: "Ubuntu"}, Family: "Linux",
+			Accuracy: 100, OpenAndClosedTCP: &ports,
+		}})
+	}
+	for _, tc := range []struct {
+		signal evidencerules.Signal
+		source string
+		port   int
+	}{
+		{evidencerules.SignalHTTPTitle, "banner-grab", 443},
+		{evidencerules.SignalHTTPServer, "banner-grab", 443},
+		{evidencerules.SignalServiceBanner, "banner-grab", 22},
+		{evidencerules.SignalTLSProduct, "tls", 443},
+		{evidencerules.SignalHostname, "dns.reverse", 0},
+		{evidencerules.SignalSNMPText, "snmp", 0},
+	} {
+		t.Run(string(tc.signal), func(t *testing.T) {
+			subject := identity.Subject{Address: address, Port: tc.port}
+			if tc.port != 0 {
+				subject.Transport = "tcp"
+			}
+			hints := matchReports(&evidencerules.Match{
+				Kind: productcatalog.OS, ProductID: "unifi-os", Source: evidencerules.SourceBundled,
+				Evidence: []evidencerules.Evidence{{Signal: tc.signal, Value: "UniFi OS", Subject: subject,
+					ReportedBy: tc.source, ObservationID: "example", ObservedAt: sampleNow}},
+			}, 0)
+			require.Len(t, hints, 1)
+			resolve := func(reports []identity.Report) identity.OSAnswer {
+				t.Helper()
+				in := &identity.ResolverInput{
+					Host: identity.HostFacts{Address: address}, Reports: append(hints, reports...),
+				}
+				got := catalog.DetectedOS(in, sampleNow, 0)
+				require.Len(t, got.Suggestions, 1)
+				assert.Equal(t, new("unifi-os"), got.Suggestions[0].ProductID)
+				assert.Equal(t, identity.StrengthHint, got.Suggestions[0].Source)
+				return got
+			}
+			for _, reports := range [][]identity.Report{nil, scan(false)} {
+				got := resolve(reports)
+				assert.Equal(t, identity.AnswerSuggested, got.State)
+				assert.Nil(t, got.ProductID)
+				assert.Nil(t, got.Label)
+				assert.Nil(t, got.Family)
+			}
+			got := resolve(scan(true))
+			assert.Equal(t, identity.AnswerAccepted, got.State)
+			assert.Equal(t, new("ubuntu"), got.ProductID)
+			assert.Equal(t, new("Linux"), got.Family)
+		})
+	}
 }
