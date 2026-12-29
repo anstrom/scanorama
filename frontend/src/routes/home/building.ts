@@ -8,20 +8,10 @@ const WINDOW_W = 6;
 const WINDOW_H = 9;
 const GONE_H = 3;
 export const PAD = 5;
-/** Windows per floor for up to a /24; larger networks get wider, not taller. */
+/** Eight floors for a /24. Keep large networks within 64 windows across. */
 const FLOOR = 16;
-const MAX_FLOORS = 16;
-/** One or two networks get low, wide buildings that fill the panel. */
-const FEW_NETWORKS = 2;
-const LOW_FLOORS = 8;
-const MAX_LOW_COLUMNS = 64;
-/** How far one or two buildings are enlarged: to this size, and never beyond the limit. */
-const SKYLINE_W = 960;
-const SKYLINE_H = 210;
-const MAX_SCALE = 1.75;
-/** Space on both sides of a building, and the least width its label needs. */
-export const BUILDING_MARGIN = 16;
-export const MIN_LABEL_WIDTH = 128;
+const FLOORS = 8;
+const MAX_COLUMNS = 64;
 
 export interface BuildingLayout {
   cells: number;
@@ -30,9 +20,8 @@ export interface BuildingLayout {
   height: number;
 }
 
-export function buildingLayout(cellCount: number, low = false): BuildingLayout {
-  const lowColumns = Math.ceil(cellCount / LOW_FLOORS);
-  const wide = low && lowColumns <= MAX_LOW_COLUMNS ? lowColumns : Math.ceil(cellCount / MAX_FLOORS);
+export function buildingLayout(cellCount: number): BuildingLayout {
+  const wide = Math.min(MAX_COLUMNS, Math.ceil(cellCount / FLOORS));
   const columns =
     cellCount <= FLOOR
       ? Math.max(cellCount, 1)
@@ -44,27 +33,6 @@ export function buildingLayout(cellCount: number, low = false): BuildingLayout {
     width: columns * PITCH_X + 2 * PAD,
     height: floors * PITCH_Y + 2 * PAD,
   };
-}
-
-export interface SkylineLayout {
-  few: boolean;
-  scale: number;
-  height: number;
-  buildings: BuildingLayout[];
-}
-
-/** The buildings of all networks; one or two are enlarged to fill the panel. */
-export function skylineLayout(cellCounts: readonly number[]): SkylineLayout {
-  const few = cellCounts.length <= FEW_NETWORKS;
-  const buildings = cellCounts.map((n) => buildingLayout(n, few));
-  const height = Math.max(0, ...buildings.map((b) => b.height));
-  const width = buildings.reduce(
-    (sum, b) => sum + Math.max(b.width, MIN_LABEL_WIDTH) + 2 * BUILDING_MARGIN,
-    0,
-  );
-  const fill = Math.min(SKYLINE_W / width, SKYLINE_H / height);
-  const scale = few ? Math.min(MAX_SCALE, Math.max(1, fill)) : 1;
-  return { few, scale, height: height * scale, buildings };
 }
 
 /** The top left corner of a window. */

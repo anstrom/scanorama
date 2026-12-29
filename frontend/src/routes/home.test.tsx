@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 import { deserializeFilter } from "../lib/filter-expr";
-import { createTestQueryClient, renderWithRouter } from "../test/utils";
+import { createTestQueryClient, renderWithRouter, tabTo } from "../test/utils";
 
 vi.mock("../api/hooks/use-system", () => ({ useVersion: vi.fn() }));
 vi.mock("../api/hooks/use-networks", () => ({ useNetworkStats: vi.fn() }));
@@ -303,7 +303,7 @@ describe("HomePage headline", () => {
 
 describe("HomePage address map", () => {
   const at = (cells: number, offset: number) => {
-    const { x, y } = windowPosition(buildingLayout(cells, true), offset);
+    const { x, y } = windowPosition(buildingLayout(cells), offset);
     return { clientX: x + 2, clientY: y + 2 }; // jsdom places every element at 0, 0
   };
   const building = (name: string) => screen.getByRole("img", { name: `Address map of ${name}` });
@@ -313,6 +313,19 @@ describe("HomePage address map", () => {
     expect(linkTarget("Office")).toMatchObject({ path: "/hosts", search: { net: "10.0.0.0/24" } });
     expect(screen.getByText("3 hosts, 1 new")).toBeInTheDocument();
     expect(screen.getByText("40 hosts, a window per /24")).toBeInTheDocument();
+  });
+
+  it("steps through occupied addresses without tabbing through every window", async () => {
+    const user = userEvent.setup();
+    await renderWithRouter(<HomePage />);
+    const window = screen.getByRole("link", { name: /nas, 10.0.0.5/ });
+    await tabTo(user, window);
+    await user.keyboard("{ArrowRight}");
+    expect(window).toHaveAccessibleName(/10.0.0.6/);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("First found this week");
+    expect(window).toHaveAttribute("href", "/hosts?hostId=h6");
+    await user.keyboard("{ArrowLeft}");
+    expect(window).toHaveAccessibleName(/nas, 10.0.0.5/);
   });
 
   it("marks a network with a running discovery", async () => {
@@ -347,7 +360,7 @@ describe("HomePage address map", () => {
   it("finds the window under the pointer in an enlarged building", async () => {
     await renderWithRouter(<HomePage />);
     const office = building("Office");
-    const { width } = buildingLayout(256, true);
+    const { width } = buildingLayout(256);
     vi.spyOn(office, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width * 1.5, 0));
     const { clientX, clientY } = at(256, 40);
     fireEvent.pointerMove(office, { clientX: clientX * 1.5, clientY: clientY * 1.5 });

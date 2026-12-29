@@ -1,13 +1,11 @@
-import { memo, useMemo, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { AddressCell, AddressMap, AddressMapNetwork } from "../../api/hooks/use-overview";
 import { cn } from "../../lib/utils";
 import {
-  BUILDING_MARGIN,
-  MIN_LABEL_WIDTH,
+  buildingLayout,
   cellAddress,
   offsetAt,
-  skylineLayout,
   windowPosition,
   windowsPath,
   type BuildingLayout,
@@ -138,22 +136,60 @@ function pointed(event: MouseEvent<SVGSVGElement>, layout: BuildingLayout) {
   return { box, scale, offset };
 }
 
+/** One tab stop per network, even when it has hundreds of occupied windows. */
+function WindowLink({ network, layout, onPoint }: {
+  network: AddressMapNetwork;
+  layout: BuildingLayout;
+  onPoint: (hover: Hover | null) => void;
+}) {
+  const link = useRef<HTMLAnchorElement>(null);
+  const [focused, setFocused] = useState(false);
+  const [index, setIndex] = useState(0);
+  const cells = network.cells ?? [];
+  const cell = cells[index] ?? cells[0];
+  const offset = cell?.offset ?? 0;
+  useLayoutEffect(() => {
+    if (!focused || !link.current) return;
+    // A wide building can scroll within the skyline as the selection moves.
+    link.current.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const { left, top } = link.current.getBoundingClientRect();
+    onPoint({ offset, left: Math.min(Math.max(left, TOOLTIP_MARGIN), window.innerWidth - TOOLTIP_MARGIN), top });
+  }, [focused, offset, onPoint]);
+  if (!cell) return null;
+  const { x, y } = windowPosition(layout, offset);
+  const description = describeCell(network, offset, cell);
+  return (
+    <Link
+      ref={link}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        onPoint(null);
+      }}
+      to="/hosts"
+      search={cell.host_id ? { hostId: cell.host_id } : { net: cell.address }}
+      className="absolute z-10 pointer-events-none h-[9px] w-1.5 focus-visible:outline-2 focus-visible:outline-text-primary"
+      style={{ left: x, top: y }}
+      aria-label={`${description?.title}, ${description?.detail}. Use left and right arrows to move between hosts.`}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const step = event.key === "ArrowLeft" ? -1 : 1;
+        setIndex((cells.indexOf(cell) + step + cells.length) % cells.length);
+      }}
+    />
+  );
+}
+
 function Building({
   network,
-  layout,
-  scale,
-  skyline,
-  shrinks,
   scanning,
 }: {
   network: AddressMapNetwork;
-  layout: BuildingLayout;
-  scale: number;
-  skyline: number;
-  shrinks: boolean;
   scanning: boolean;
 }) {
   const navigate = useNavigate();
+  const layout = useMemo(() => buildingLayout(network.cell_count ?? 0), [network.cell_count]);
   const [hover, setHover] = useState<Hover | null>(null);
   const cells = useMemo(
     () => new Map((network.cells ?? []).map((c) => [c.offset ?? 0, c])),
@@ -188,64 +224,53 @@ function Building({
   }
 
   return (
-    <li
-      className={cn("max-w-full", !shrinks && "shrink-0")}
-      style={{ minWidth: MIN_LABEL_WIDTH + 2 * BUILDING_MARGIN }}
-    >
-      {/* The ground reaches past the building on both sides; the list cuts it off. */}
-      <div
-        className={cn(
-          "relative flex items-end border-b border-map-gone px-4",
-          "lg:before:absolute lg:before:top-full lg:before:-inset-x-[100vw] lg:before:border-b lg:before:border-map-gone",
-          shrinks && "max-md:h-auto! before:absolute before:top-full before:-inset-x-[100vw] before:border-b before:border-map-gone",
-        )}
-        style={{ height: skyline + 1 }}
-      >
-        <svg
-          role="img"
-          aria-label={`Address map of ${name}`}
-          viewBox={`0 0 ${layout.width} ${layout.height}`}
-          width={layout.width * scale}
-          height={layout.height * scale}
-          data-no-transition
-          className={cn("block max-w-full h-auto", hovered && "cursor-pointer")}
-          onPointerMove={track}
-          onPointerLeave={() => setHover(null)}
-          onClick={open}
-        >
-          <Windows network={network} layout={layout} />
-          {activity !== null && <DigitalRain layout={layout} />}
-          {mark && (
-            <rect
-              x={mark.x - 1}
-              y={mark.y - 1}
-              width={8}
-              height={11}
-              className="fill-none stroke-text-primary"
-            />
-          )}
-          {activity !== null && (
-            <rect
-              width={3}
-              height={layout.height}
-              className="map-sweep fill-map-host opacity-50 pointer-events-none"
-              style={{ "--sweep-distance": `${layout.width - 3}px` } as React.CSSProperties}
-            />
-          )}
-        </svg>
+    <li className="shrink-0" style={{ width: Math.max(layout.width + 24, 184) }}>
+      <div className="flex h-(--ground) items-end border-b border-map-gone px-3">
+        <div className="relative">
+          <WindowLink network={network} layout={layout} onPoint={setHover} />
+          <svg
+            role="img"
+            aria-label={`Address map of ${name}`}
+            viewBox={`0 0 ${layout.width} ${layout.height}`}
+            width={layout.width}
+            height={layout.height}
+            data-no-transition
+            className={cn("block max-w-full h-auto", hovered && "cursor-pointer")}
+            onPointerMove={track}
+            onPointerLeave={() => setHover(null)}
+            onClick={open}
+          >
+            <Windows network={network} layout={layout} />
+            {activity !== null && <DigitalRain layout={layout} />}
+            {mark && (
+              <rect
+                x={mark.x - 1}
+                y={mark.y - 1}
+                width={8}
+                height={11}
+                className="fill-none stroke-text-primary"
+              />
+            )}
+            {activity !== null && (
+              <rect
+                width={3}
+                height={layout.height}
+                className="map-sweep fill-map-host opacity-50 pointer-events-none"
+                style={{ "--sweep-distance": `${layout.width - 3}px` } as React.CSSProperties}
+              />
+            )}
+          </svg>
+        </div>
       </div>
-      <div className="pt-2 pl-4 pr-1 text-xs text-text-secondary"
-        style={{ maxWidth: Math.max(layout.width * scale, MIN_LABEL_WIDTH) + 2 * BUILDING_MARGIN }}
-      >
+      <div className="pt-1 px-3 text-[11px] text-text-muted">
         <Link
           to="/hosts"
           search={{ net: network.cidr }}
-          className="block w-fit max-w-full truncate text-sm font-semibold [font-stretch:112%] text-text-primary hover:underline underline-offset-3 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+          className="block w-fit max-w-full truncate text-[13px] leading-7 font-semibold text-text-primary hover:underline underline-offset-3 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
         >
           {name}
         </Link>
-        <p className="break-all">{network.cidr}</p>
-        <p>{networkSummary(network)}</p>
+        <p><span className="font-mono break-all">{network.cidr}</span> · <span>{networkSummary(network)}</span></p>
         {activity !== null && <p>{activity}</p>}
       </div>
       {tooltip && hover && (
@@ -262,11 +287,7 @@ function Building({
   );
 }
 
-/**
- * Every network as a building, side by side and centered on one ground line.
- * Many networks scroll sideways on a narrow screen, where the list draws the
- * ground beside them; one or two shrink to fit.
- */
+/** Keep the windows legible by scrolling the skyline within the map. */
 export function Skyline({
   networks,
   scanning,
@@ -275,38 +296,16 @@ export function Skyline({
   /** IDs of the networks a scan is running on. */
   scanning: ReadonlySet<string>;
 }) {
-  const layout = useMemo(() => skylineLayout(networks.map((n) => n.cell_count ?? 0)), [networks]);
+  const height = Math.max(0, ...networks.map((n) => buildingLayout(n.cell_count ?? 0).height));
   return (
     <ul
       aria-label="Networks"
-      className={cn(
-        "flex gap-y-6 -mx-4 md:-mx-7 lg:mx-0 lg:justify-center lg:overflow-x-clip",
-        layout.few
-          ? "justify-center overflow-x-clip max-md:flex-wrap"
-          : cn(
-              "max-lg:overflow-x-auto max-lg:pb-2 md:max-lg:px-3 lg:flex-wrap",
-              "max-lg:before:grow max-lg:before:h-(--ground) max-lg:before:border-b max-lg:before:border-map-gone",
-              "max-lg:after:grow max-lg:after:h-(--ground) max-lg:after:border-b max-lg:after:border-map-gone",
-            ),
-      )}
-      style={{ "--ground": `${layout.height + 1}px` } as React.CSSProperties}
+      className="flex justify-center-safe gap-4 md:gap-7 overflow-x-auto pb-1"
+      style={{ "--ground": `${height + 1}px` } as React.CSSProperties}
     >
-      {networks.map((n, i) => {
-        const building = layout.buildings[i];
-        return (
-          building && (
-            <Building
-              key={n.id}
-              network={n}
-              layout={building}
-              scale={layout.scale}
-              skyline={layout.height}
-              shrinks={layout.few}
-              scanning={scanning.has(n.id ?? "")}
-            />
-          )
-        );
-      })}
+      {networks.map((network) => (
+        <Building key={network.id} network={network} scanning={scanning.has(network.id ?? "")} />
+      ))}
     </ul>
   );
 }
@@ -347,7 +346,7 @@ export function MapLegend({ map }: { map: AddressMap }) {
   ] as const;
 
   return (
-    <div className="mt-4 space-y-1.5 text-xs text-text-secondary">
+    <div className="mt-3.5 border-t border-border pt-2.5 space-y-1.5 text-xs text-text-secondary">
       <ul aria-label="Address map key" className="flex flex-wrap gap-x-5 gap-y-1.5">
         {entries.map(({ state, label, count = 0, search }) => (
           <KeyEntry key={state} state={state}>
