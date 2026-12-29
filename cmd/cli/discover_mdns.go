@@ -70,12 +70,23 @@ func browseMDNS(client *APIClient, out io.Writer, opts *discoverOptions, cidr st
 
 func printMDNSRows(out io.Writer, rows []dnssd.Service) int {
 	hosts := map[netip.Addr]bool{}
+	listings := 0
 	outf(out, "%-15s  %-25s  %5s  %s\n", "Address", "Service", "Port", "Advertised model")
 	for _, row := range rows {
 		hosts[row.Address] = true
+		if row.Port == 0 {
+			listings++
+			outf(out, "%-15s  %-25s  %5s  Unrecognized\n", row.Address, row.Type, "-")
+			continue
+		}
 		outf(out, "%-15s  %-25s  %5d  %s\n", row.Address, row.Type, row.Port, row.Model)
 	}
-	outf(out, "%d service endpoints on %d hosts.\n", len(rows), len(hosts))
+	if listings > 0 {
+		outf(out, "Hosts: %d  Service endpoints: %d  Unrecognized types: %d\n",
+			len(hosts), len(rows)-listings, listings)
+	} else {
+		outf(out, "%d service endpoints on %d hosts.\n", len(rows), len(hosts))
+	}
 	return len(hosts)
 }
 
@@ -93,6 +104,14 @@ func uploadMDNS(client *APIClient, out io.Writer, report *discovery.MDNSReport, 
 	}
 	if result.Saved < 0 || result.Skipped < 0 || result.Saved != hosts-result.Skipped {
 		return resp.unusable("has inconsistent mDNS host counts", nil)
+	}
+	if result.UnknownEndpoints < 0 || result.KnownListings < 0 ||
+		result.UnknownEndpoints > len(report.Services)-result.KnownListings {
+		return resp.unusable("has inconsistent mDNS service counts", nil)
+	}
+	if result.UnknownEndpoints > 0 || result.KnownListings > 0 {
+		outln(out, "Server catalog differs. Skipped service entries:")
+		outf(out, "Unknown endpoints: %d  Already known listings: %d\n", result.UnknownEndpoints, result.KnownListings)
 	}
 	outf(out, "mDNS import complete. Hosts saved %d, skipped %d.\n", result.Saved, result.Skipped)
 	return nil

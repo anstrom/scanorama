@@ -62,6 +62,7 @@ func TestLocalMDNSUpload(t *testing.T) {
 			{Address: netip.MustParseAddr("192.168.1.5"), Type: "_airplay._tcp", Port: 7000, Model: "Receiver"},
 			{Address: netip.MustParseAddr("192.168.1.5"), Type: "_googlecast._tcp", Port: 8009, Model: "Receiver Plus"},
 			{Address: netip.MustParseAddr("192.168.1.8"), Type: "_ipp._tcp", Port: 631},
+			{Address: netip.MustParseAddr("192.168.1.8"), Type: "_lab._udp"},
 		}, nil
 	}
 	var out bytes.Buffer
@@ -79,8 +80,12 @@ func TestLocalMDNSUpload(t *testing.T) {
 		map[string]any{"address": "192.168.1.5", "type": "_googlecast._tcp", "port": float64(8009),
 			"model": "Receiver Plus"},
 		map[string]any{"address": "192.168.1.8", "type": "_ipp._tcp", "port": float64(631)},
+		map[string]any{"address": "192.168.1.8", "type": "_lab._udp", "port": float64(0)},
 	}, body["services"])
-	require.Contains(t, out.String(), "3 service endpoints on 2 hosts")
+	require.Contains(t, out.String(), "Unrecognized")
+	require.Contains(t, out.String(), "Server catalog differs")
+	require.Contains(t, out.String(), "Unknown endpoints: 1  Already known listings: 1")
+	require.Contains(t, out.String(), "Hosts: 2  Service endpoints: 3  Unrecognized types: 1")
 	require.Contains(t, out.String(), "mDNS import complete. Hosts saved 1, skipped 1")
 	require.NotContains(t, api.calls, "POST /discovery/import")
 }
