@@ -4599,6 +4599,11 @@ export interface components {
             supersedes: string[];
             version?: string;
         };
+        "handlers.HostLink": {
+            display_name: string;
+            id: string;
+            ip_address: string;
+        };
         "handlers.HostMDNSService": {
             model?: string;
             port: number;
@@ -4773,6 +4778,8 @@ export interface components {
             /** @description LastPortScanPorts is how many ports that scan probed, absent when unknown. */
             last_port_scan_ports?: number;
             last_seen?: string;
+            /** @description LinkedHosts lists other confirmed interface addresses on the detail view only. */
+            linked_hosts?: components["schemas"]["handlers.HostLink"][];
             mac_address?: string;
             /**
              * @description MACSource says how the MAC was learned: arp on the scanner's segment,

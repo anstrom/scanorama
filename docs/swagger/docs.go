@@ -15468,6 +15468,25 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.HostLink": {
+            "type": "object",
+            "required": [
+                "display_name",
+                "id",
+                "ip_address"
+            ],
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.HostMDNSService": {
             "type": "object",
             "required": [
@@ -15819,6 +15838,13 @@ const docTemplate = `{
                 },
                 "last_seen": {
                     "type": "string"
+                },
+                "linked_hosts": {
+                    "description": "LinkedHosts lists other confirmed interface addresses on the detail view only.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.HostLink"
+                    }
                 },
                 "mac_address": {
                     "type": "string"
