@@ -18,6 +18,7 @@ import (
 	"github.com/anstrom/scanorama/internal/enrichment"
 	"github.com/anstrom/scanorama/internal/enrichment/plugins/ubiquiti"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
@@ -467,7 +468,7 @@ func (s *scanPlan) portExpansionHosts(
 		if family == "" || len(byFamily[family]) >= DefaultBatchLimit {
 			continue
 		}
-		if s.nextGapStage(ctx, host, needsDeviceIdentification(host)) == stagePortExpansion &&
+		if s.nextGapStage(ctx, host, s.needsDeviceIdentification(host)) == stagePortExpansion &&
 			!s.stageInFlight(ctx, host, stagePortExpansion) {
 			byFamily[family] = append(byFamily[family], host.ID.String())
 		}
@@ -510,7 +511,7 @@ func (s *scanPlan) evaluateHost(
 	}
 
 	host = s.profileHint(host)
-	identify := host.Status == "up" && needsDeviceIdentification(host)
+	identify := host.Status == "up" && s.needsDeviceIdentification(host)
 	switch gap := s.nextGapStage(ctx, host, identify); gap {
 	case stageOSDetection:
 		stage := s.stageOSDetection(ctx, host)
@@ -554,15 +555,22 @@ func (s *scanPlan) nextGapStage(ctx context.Context, host *db.Host, identify boo
 
 // A router can have a known role without a model. Keep this in sync
 // with needsIdentificationSQL for the count of excluded hosts.
-func needsDeviceIdentification(host *db.Host) bool {
+func (s *scanPlan) needsDeviceIdentification(host *db.Host) bool {
 	if host.DeviceTypeSource != nil && devicetype.UserDecided(*host.DeviceTypeSource) {
 		return false
 	}
 	if host.DeviceType == nil || *host.DeviceType == "" || *host.DeviceType == string(devicetype.Unknown) ||
-		*host.DeviceType == string(devicetype.Router) {
+		host.DeviceTypeConfidence == nil || *host.DeviceTypeConfidence < deviceTypeLowConfidence {
 		return true
 	}
-	return host.DeviceTypeConfidence == nil || *host.DeviceTypeConfidence < deviceTypeLowConfidence
+	if *host.DeviceType != string(devicetype.Router) {
+		return false
+	}
+	vendor := s.knowledge[host.ID].AdapterVendor
+	if vendor == "" && host.Vendor != nil {
+		vendor = *host.Vendor
+	}
+	return !identity.KnownVendor(vendor) || identity.VendorMatchesBrand(vendor, "Ubiquiti")
 }
 
 // gapStages returns the knowledge-gap stages that apply to the host, in the
@@ -627,13 +635,13 @@ func (s *SmartScanService) stageTriedRecently(ctx context.Context, host *db.Host
 
 // evaluateDeviceIdentification is evaluateHost for a batch limited to the
 // device_identification stage. Other gaps do not affect eligibility here.
-func (s *SmartScanService) evaluateDeviceIdentification(
+func (s *scanPlan) evaluateDeviceIdentification(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList,
 ) *ScanStage {
 	if reason := skipReason(host, excluded); reason != "" {
 		return &ScanStage{Stage: stageSkip, Reason: reason}
 	}
-	if host.Status != "up" || !needsDeviceIdentification(host) ||
+	if host.Status != "up" || !s.needsDeviceIdentification(host) ||
 		s.stageTriedRecently(ctx, host, stageDeviceIdentification) {
 		return &ScanStage{Stage: stageSkip, Reason: "device type is known or was probed recently"}
 	}
@@ -1443,7 +1451,7 @@ func (s *scanPlan) applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []
 		scoreMatch := filter.ScoreThreshold > 0 && h.KnowledgeScore < filter.ScoreThreshold
 		staleMatch := cutoff != nil && h.LastSeen.Before(*cutoff)
 		k := s.knowledge[h.ID]
-		if scoreMatch || staleMatch || (filter.FillGaps && (k.OSDue && !k.OSTaken || needsDeviceIdentification(h))) {
+		if scoreMatch || staleMatch || (filter.FillGaps && (k.OSDue && !k.OSTaken || s.needsDeviceIdentification(h))) {
 			out = append(out, h)
 		}
 	}

@@ -28,7 +28,7 @@ func IsSelectableStage(stage string) bool {
 // not it is the host's next gap. A host that may not be scanned is skipped;
 // evaluateBatchHost has already left out the ones that are not up. Device
 // identification keeps its eligibility and retry rules for selected hosts.
-func (s *SmartScanService) evaluateSelectedStage(
+func (s *scanPlan) evaluateSelectedStage(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList, stage string,
 ) *ScanStage {
 	if stage == stageDeviceIdentification {

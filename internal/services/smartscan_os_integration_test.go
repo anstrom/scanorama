@@ -4,6 +4,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 type recordFamily struct{ family string }
@@ -182,6 +184,61 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 	assert.Contains(t, queued, uncertain)
 	assert.NotContains(t, queued, tried)
 	assert.Equal(t, 2, result.Excluded, "both hosts left out of scheduled scans are counted")
+}
+
+// Compare the planner, default batch filter and SQL exclusion count over
+// the same hosts. No job is submitted.
+func TestRouterIdentificationScope(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger())
+	for i, tc := range []struct {
+		name, vendor, sighting, source string
+		confidence                     int
+		want                           string
+	}{
+		{"Ubiquiti", "Ubiquiti Networks Inc.", "", "inferred", 95, "udp"},
+		{"other vendor", "MikroTik", "", "inferred", 95, ""},
+		{"other adapter", "Ubiquiti", "Cisco Systems", "inferred", 95, ""},
+		{"current adapter", "Cisco", "UBIQUITI, Inc.", "inferred", 95, "udp"},
+		{"different word", "NotUbiquiti", "", "inferred", 95, ""},
+		{"no vendor", "", "", "inferred", 95, "udp"},
+		{"unknown", " Unknown ", "", "inferred", 95, "udp"},
+		{"randomized MAC", oui.RandomizedLabel, "", "inferred", 95, "udp"},
+		{"manual", "Ubiquiti", "", "manual", 95, ""},
+		{"confirmed", "Ubiquiti", "", "confirmed", 95, ""},
+		{"low confidence", "Cisco", "", "inferred", 49, "syn"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ip := fmt.Sprintf("192.0.2.%d", i+1)
+			id := s.host(ip)
+			s.exec(`UPDATE hosts SET device_type='router', device_type_source=$2, device_type_confidence=$3,
+				vendor=NULLIF($4,''), knowledge_score=100, os_family='Linux', os_source='manual',
+				exclude_scheduled_scans=true WHERE id=$1`, id, tc.source, tc.confidence, tc.vendor)
+			if tc.vendor == "" {
+				s.exec(`UPDATE hosts SET mac_address=NULL WHERE id=$1`, id)
+			}
+			if tc.sighting != "" {
+				s.exec(`SELECT record_adapter_sighting(ip_address, mac_address, $2, now(), NULL)
+					FROM hosts WHERE id=$1`, id, tc.sighting)
+			}
+			h, err := s.hosts.GetHost(ctx, id)
+			require.NoError(t, err)
+			hosts := []*db.Host{h}
+			plan, err := svc.plan(ctx, hosts)
+			require.NoError(t, err)
+			filter := BatchFilter{FillGaps: true, ScoreThreshold: 80, Stage: stageDeviceIdentification}
+			assert.Equal(t, tc.want != "", len(plan.applyKnowledgeFilter(hosts, filter)) == 1, "Go batch")
+			stage, err := plan.evaluateBatchHost(ctx, h, nil, filter)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, stage.ScanType, "direct stage")
+			skips, err := s.hosts.BatchSkips(ctx, db.HostFilters{
+				Network: ip, ScheduledScan: true, FillGaps: true,
+			}, filter.ScoreThreshold, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want != "", len(skips) == 1, "SQL exclusions")
+		})
+	}
 }
 
 func TestSmartScanPortEvidence(t *testing.T) {

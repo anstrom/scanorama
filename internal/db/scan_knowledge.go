@@ -7,6 +7,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 // Renew after 21 days of the default 30, leaving time for another run.
@@ -19,14 +21,22 @@ const IdentificationRetryInterval = 7 * 24 * time.Hour
 // still needs identification.
 const UncertainTypeConfidence = 50
 
-// Match Smart Scan's needsDeviceIdentification, including router model checks.
+// Match KnownVendor and VendorMatchesBrand in Smart Scan's router check.
+// A current sighting takes priority over the host's inventory vendor.
+const scanVendorSQL = `btrim(COALESCE(NULLIF(adapter.vendor, ''), hosts.vendor, ''), E' \t\n\r\f\013')`
+
 var needsIdentificationSQL = `((hosts.device_type_source IN ('manual', 'confirmed')) IS NOT TRUE
-	AND (COALESCE(hosts.device_type, '') IN ('', 'unknown', 'router')
+	AND (COALESCE(hosts.device_type, '') IN ('', 'unknown')
+		OR (hosts.device_type = 'router' AND (
+			lower(` + scanVendorSQL + `) IN ('', 'unknown')
+			OR ` + scanVendorSQL + ` = '` + oui.RandomizedLabel + `'
+			OR ` + scanVendorSQL + ` ~* '(^|[^[:alnum:]])ubiquiti([^[:alnum:]]|$)'))
 		OR COALESCE(hosts.device_type_confidence, 0) < ` + strconv.Itoa(UncertainTypeConfidence) + `))`
 
 // ScanKnowledge is what the planner knows about a host. An OS can be both
 // current and due for renewal.
 type ScanKnowledge struct {
+	AdapterVendor              string
 	Family, Name               *string
 	Accuracy                   *int
 	OSDue, OSTaken, OSInFlight bool
@@ -67,6 +77,7 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 	SELECT hosts.id, hosts.ip_address, hosts.status, hosts.ip_vacated, hosts.ignore_scanning,
 		hosts.knowledge_score, hosts.last_seen, hosts.exclude_scheduled_scans,
 		` + needsIdentificationSQL + ` AS needs_identification,
+		COALESCE(adapter.vendor, '') AS adapter_vendor,
 		` + currentFamilySQL + ` AS family, ` + currentNameSQL + ` AS name, ` + scanAccuracySQL + ` AS accuracy,
 		(NOT ` + osPinnedSQL + ` AND (` + noOSDetectionSQL + `
 			OR os.observed_at < ` + due + `)) AS os_due,
@@ -76,7 +87,8 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 			AND p.observed_at > ` + since + ` AND p.observed_at <= ` + until + ports + `) AS has_ports,
 		hosts.id IN (SELECT pb.host_id FROM port_banners pb JOIN hosts ON hosts.id = pb.host_id
 			WHERE pb.service <> '' AND NOT pb.service_guessed AND ` + banner + ` IS TRUE` + ports + `) AS has_services
-		FROM hosts ` + currentOSWithin(since, until) + hosts
+		FROM hosts ` + currentOSWithin(since, until) + currentAdapterJoin + `
+			AND adapter.observed_at > ` + since + ` AND adapter.observed_at <= ` + until + hosts
 }
 
 // Knowledge reads the entire selection in one statement, at one point in time.
@@ -86,7 +98,8 @@ func (r *SmartScanRepository) Knowledge(ctx context.Context, ids []uuid.UUID) (m
 		return out, nil
 	}
 	args := &sqlArgs{}
-	query := `SELECT id, family, name, accuracy, os_due, os_taken, os_in_flight, has_ports, has_services FROM (` +
+	query := `SELECT id, family, name, accuracy, os_due, os_taken, os_in_flight, has_ports, has_services,
+		adapter_vendor FROM (` +
 		scanKnowledgeSQL(args, r.db.evidenceWindow(time.Now()), ids) + `) h`
 	rows, err := r.db.QueryContext(ctx, query, args.values...)
 	if err != nil {
@@ -97,7 +110,7 @@ func (r *SmartScanRepository) Knowledge(ctx context.Context, ids []uuid.UUID) (m
 		var id uuid.UUID
 		var k ScanKnowledge
 		if err := rows.Scan(&id, &k.Family, &k.Name, &k.Accuracy,
-			&k.OSDue, &k.OSTaken, &k.OSInFlight, &k.HasOpenPorts, &k.HasServices); err != nil {
+			&k.OSDue, &k.OSTaken, &k.OSInFlight, &k.HasOpenPorts, &k.HasServices, &k.AdapterVendor); err != nil {
 			return nil, sanitizeDBError("scan host knowledge", err)
 		}
 		out[id] = k
