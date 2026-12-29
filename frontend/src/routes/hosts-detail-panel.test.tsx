@@ -668,6 +668,13 @@ describe("HostsPage", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("shows the type icon beside the label in the Type row", async () => {
+      const panel = await openPanel(/^Type /);
+      const row = within(panel).getByRole("button", { name: "Type Router" });
+      const value = within(row).getByText("Router");
+      expect(value.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    });
+
     it("shows the inferred device type with its confidence", async () => {
       const panel = await openPanel(/^Type /, technical);
       expect(
