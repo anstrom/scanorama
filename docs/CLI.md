@@ -201,7 +201,9 @@ read the host and its decisions again before replacing live IDs. Hidden decision
 their IDs in history, with null `kind`, `scope` and target details.
 
 For `change.json`, use the [local rule preview request](LOCAL_RULES.md#api) with the current
-revision. Check the impact before confirming with the same credential. Saving requires
+revision. Include `target_host` to compare the resolved identity before and after the change.
+Use `local-rules lookup` to see the current identity alongside matches and candidates.
+Check the impact before confirming with the same credential. Saving requires
 `api.allow_catalog_writes` and an authorized caller. A catalog mapping alone says nothing about
 installed support. See [contribution impact](PRODUCT_CONTRIBUTIONS.md#inspect-affected-hosts-locally)
 for the new `--kind`, `--vendor` and `--acknowledge-name` flags.

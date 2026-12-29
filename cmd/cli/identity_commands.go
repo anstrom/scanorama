@@ -77,7 +77,7 @@ func newRulesCommand() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return inventoryJSON(cmd, rulesPath, nil, "revision") },
 	}, &cobra.Command{
-		Use: "lookup HOST_UUID", Short: "Explain suggestions from stored evidence", Args: cobra.ExactArgs(1),
+		Use: "lookup HOST_UUID", Short: "Show resolved identity, rule matches and candidates", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := uuid.Parse(args[0])
 			if err != nil {
@@ -86,7 +86,7 @@ func newRulesCommand() *cobra.Command {
 			return inventoryJSON(cmd, rulesPath+"/hosts/"+id.String(), nil, "revision")
 		},
 	}, &cobra.Command{
-		Use: "preview FILE", Short: "Preview a JSON rule change at the listed revision", Args: cobra.ExactArgs(1),
+		Use: "preview FILE", Short: "Compare host identities for a JSON rule change", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			body, err := readRequestObject(cmd, args[0])
 			if err != nil {

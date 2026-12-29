@@ -38,8 +38,9 @@ func TestInventoryCommands(t *testing.T) {
 		{"catalog plex", "GET", "/catalog/products/plex", "", `{"revision":"r1","product":{"id":"plex"}}`, "plex"},
 		{"local-rules list", "GET", "/local-rules", "", `{"revision":"r1","rules":[]}`, "rules"},
 		{"local-rules lookup " + inventoryHost, "GET", "/local-rules" + host,
-			"", `{"revision":"r1","matches":[]}`, "matches"},
-		{"local-rules preview input.json", "POST", "/local-rules/preview", preview, `{"handle":"once"}`, "once"},
+			"", `{"revision":"r1","matches":[],"identity":{"hardware":{"state":"accepted"}}}`, "accepted"},
+		{"local-rules preview input.json", "POST", "/local-rules/preview", preview,
+			`{"handle":"once","target":{"after":{"identity":{"os":{"state":"accepted"}}}}}`, "accepted"},
 		{"local-rules confirm once", "POST", "/local-rules/confirm", `{"handle":"once"}`, `{"revision":"r2"}`, "r2"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {

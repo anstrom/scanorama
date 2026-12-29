@@ -87,7 +87,7 @@ These tools replace the previous private catalog tools. There are no aliases.
 | Removed | Replacement | Change |
 | --- | --- | --- |
 | `list_private_rules` | `list_local_rules` | Scoped entries and product versions, diagnostics and `can_save` |
-| `get_product_match` | `lookup_local_rules` | Scoped answers, matches, candidates, shared evidence and `user_decided` replace a single match and `manual` |
+| `get_product_match` | `lookup_local_rules` | Resolved `identity`, matches, candidates, shared evidence and `user_decided` replace a single match and `manual` |
 | `preview_private_rule` | `preview_local_rule` | Version 2 local rules. Check `user_decided_affected` in place of `manual_affected`, plus `new_candidates` |
 | `confirm_private_rule` | `confirm_local_rule` | Send the opaque, one-use handle of the approved preview |
 
@@ -120,10 +120,11 @@ catalog changes. Keep confirmation under manual approval in your client.
      - {signal: http_title, operator: exact, pattern: Studio player}
    ```
 
-3. Review changes, diagnostics, target and inventory impact. After approval send only `handle`
+3. Compare `target.before.identity` and `target.after.identity` alongside the rule matches.
+   Review changes, diagnostics and inventory impact. After approval send only `handle`
    to `confirm_local_rule` within five minutes using the same credential. On conflict, list
    and preview again and ask for fresh approval.
-4. Verify with `lookup_local_rules` and read `get_host` for the resolved inventory.
+4. Verify the resolved `identity`, matches and candidates with `lookup_local_rules`.
    Use `disable` or `enable` with `rule_id`, or `rollback` or `disable-all` without a rule.
    Each requires preview and approval. See [local rules](LOCAL_RULES.md) for format and recovery.
 
