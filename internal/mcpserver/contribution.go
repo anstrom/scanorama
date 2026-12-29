@@ -66,7 +66,7 @@ func (t *tools) previewContribution(ctx context.Context, _ *mcp.CallToolRequest,
 	if err != nil || !completeReport(&report, in) {
 		return nil, nil, errors.New("product preview unavailable. Request a fresh preview")
 	}
-	return result(map[string]any{"user_supplied": report}, true)
+	return userResult(report)
 }
 
 // Fail closed on partial or inconsistent responses, including version skew.

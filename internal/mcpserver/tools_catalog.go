@@ -4,31 +4,39 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
-const catalogPath = "/private-catalog"
+const localRulesPath = "/local-rules"
 
-type catalogOverride struct {
-	TargetID      string `json:"target_id"`
-	TargetVersion string `json:"target_version"`
+const productsPath = "/catalog/products"
+
+type catalogPageInput struct {
+	Page int `json:"page,omitempty" jsonschema:"page of 25 products, from 1"`
 }
 
-type catalogRule struct {
-	ID       string           `json:"id" jsonschema:"private storage ID starting with local-"`
-	YAML     string           `json:"yaml" jsonschema:"one complete v1 YAML product definition"`
-	Override *catalogOverride `json:"override,omitempty" jsonschema:"explicit pinned replacement only"`
+type localRulesInput struct {
+	Page int `json:"page,omitempty" jsonschema:"page of five rules and five local products, from 1"`
+}
+
+type catalogProductInput struct {
+	ProductID string `json:"product_id" jsonschema:"canonical catalog product ID"`
 }
 
 type catalogPreviewInput struct {
-	Revision   string       `json:"revision" jsonschema:"current revision from list_private_rules"`
-	Action     string       `json:"action"`
-	Rule       *catalogRule `json:"rule,omitempty" jsonschema:"required for upsert only"`
-	RuleID     string       `json:"rule_id,omitempty" jsonschema:"required for disable or enable only"`
-	TargetHost string       `json:"target_host,omitempty" jsonschema:"UUID of the intended host for impact reporting"`
+	Revision   string                   `json:"revision" jsonschema:"current revision from list_local_rules"`
+	Action     string                   `json:"action"`
+	Rule       *evidencerules.LocalRule `json:"rule,omitempty" jsonschema:"required for upsert only"`
+	RuleID     string                   `json:"rule_id,omitempty" jsonschema:"required for disable or enable only"`
+	TargetHost string                   `json:"target_host,omitempty" jsonschema:"intended host UUID"`
 }
 
 type catalogConfirmInput struct {
@@ -37,46 +45,47 @@ type catalogConfirmInput struct {
 
 func (t *tools) addCatalogTools(s *mcp.Server, writes bool) {
 	mcp.AddTool(s, &mcp.Tool{
-		Name: "list_private_rules", Annotations: readOnly("List private product rules"),
-		Description: "Read this installation's private rules, versions and diagnostics. Never publish private rules.",
-	}, t.listPrivateRules)
+		Name: "list_catalog_products", Annotations: readOnly("List scoped products"),
+		Description: "List hardware, OS and software choices. Lifecycle mapping alone says nothing about host support.",
+	}, t.listCatalogProducts)
 	mcp.AddTool(s, &mcp.Tool{
-		Name: "get_product_match", Annotations: readOnly("Look up product identification"),
-		Description: "Evaluate stored host evidence against the local catalog. Manual device labels stay unchanged.",
-	}, t.getProductMatch)
+		Name: "get_catalog_product", Annotations: readOnly("Read a catalog product"),
+		Description: "Read a product by canonical ID with its public rules. Local product names are private.",
+	}, t.getCatalogProduct)
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "list_local_rules", Annotations: readOnly("List private product rules"),
+		Description: "Read private rules and local products in pages of five each. Follow page up to total_pages. " +
+			"For bundled products use list_catalog_products. Never publish private rules.",
+	}, t.listLocalRules)
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "lookup_local_rules", Annotations: readOnly("Explain rules for a host"),
+		Description: "Explain rule suggestions and candidates. Use get_host for the resolved identity.",
+	}, t.lookupLocalRules)
 	approval := "Preview only. This session cannot save rules."
 	if writes {
 		approval = "Ask for approval before confirming the change."
 	}
 	mcp.AddTool(s, &mcp.Tool{
-		Name: "preview_private_rule", Annotations: readOnly("Preview a private catalog rule"),
-		Description: "Draft a reusable local product or platform rule without saving. " +
-			"For one host only, prefer a manual label. " +
-			"Use disable-all to suspend every private rule during recovery. " +
-			"Use the listed revision. YAML requires schema_version: 1, kind (product or platform), id, " +
-			"name, provenance and rules; kind: product also requires manufacturer. " +
-			"A platform rule never establishes a product. " +
-			"Set signal, operator (exact, contains, prefix, regex), pattern and strength (weak, moderate, strong). " +
-			"A strong hostname or http_title can identify a product. " +
-			"tls_product and http_server match only normalized tokens: wiim-pro or linkplay, " +
-			"and for http_server also esp-idf. " +
-			"For other devices use hostname, http_title, os_text or service_banner. " +
-			"For additions use the local- ID in YAML. For overrides use target_id in YAML. " +
-			"Supply target_host to distinguish unrelated matches. Show changes and manual-label warnings. " + approval,
+		Name: "preview_local_rule", Annotations: readOnly("Preview a private catalog rule"),
+		Description: "Preview a local rule change using the revision from list_local_rules. " +
+			"For upsert give rule.id starting with local- and rule.yaml with product (kind hardware, os or " +
+			"software, id, name, vendor), target, platform or generic. Example YAML: " +
+			"target: apple-iphone-6\nrules: [{signal: http_title, operator: exact, pattern: Example}]\n" +
+			"Supply target_host and review changes, diagnostics and impact. Rules only suggest products. " + approval,
 		InputSchema: schemaFor[catalogPreviewInput](func(p map[string]*jsonschema.Schema) {
 			p["action"].Enum = []any{"upsert", "disable", "disable-all", "enable", "rollback"}
 			p["revision"].MinLength = intPtr(1)
 		}),
-	}, t.previewPrivateRule)
+	}, t.previewLocalRule)
 	if writes {
 		mcp.AddTool(s, &mcp.Tool{
-			Name: "confirm_private_rule",
+			Name: "confirm_local_rule",
 			Annotations: &mcp.ToolAnnotations{
 				Title: "Save a private catalog change", DestructiveHint: destructive, OpenWorldHint: closedWorld,
 			},
 			Description: "Apply only the exact preview the user approved. Ask first. Never submit rules to GitHub. " +
 				"If expired or changed, preview again and obtain new approval.",
-		}, t.confirmPrivateRule)
+		}, t.confirmLocalRule)
 	}
 }
 
@@ -88,19 +97,47 @@ func (t *tools) catalogRequest(ctx context.Context, path string, body any) (*mcp
 	if body != nil {
 		method = http.MethodPost
 	}
-	if err := t.c.send(ctx, method, catalogPath+path, body, &out); err != nil {
+	if err := t.c.send(ctx, method, localRulesPath+path, body, &out); err != nil {
 		return nil, nil, err
 	}
-	return result(map[string]any{"user_supplied": out}, true)
+	return userResult(out)
 }
 
-func (t *tools) listPrivateRules(
-	ctx context.Context, _ *mcp.CallToolRequest, _ struct{},
+func (t *tools) listLocalRules(
+	ctx context.Context, _ *mcp.CallToolRequest, in localRulesInput,
 ) (*mcp.CallToolResult, any, error) {
-	return t.catalogRequest(ctx, "", nil)
+	var list services.LocalRuleList
+	if err := t.c.get(ctx, localRulesPath, nil, &list); err != nil {
+		return nil, nil, err
+	}
+	totalProducts := len(list.Products)
+	list.Products = slices.DeleteFunc(list.Products, func(p evidencerules.ProductEntry) bool {
+		return p.Source == evidencerules.SourceBundled
+	})
+	// Page both lists independently within one revision. A rule can target an
+	// existing product, and administrator products have no private rule.
+	const size = 5
+	rules, products := len(list.Rules), len(list.Products)
+	pages := (max(rules, products) + size - 1) / size
+	page := max(1, in.Page)
+	start := min(page-1, pages) * size
+	list.Rules = list.Rules[min(start, rules):min(start+size, rules)]
+	list.Products = list.Products[min(start, products):min(start+size, products)]
+	return userResult(struct {
+		services.LocalRuleList
+		Page                   int `json:"page"`
+		TotalPages             int `json:"total_pages"`
+		RulesOmitted           int `json:"rules_omitted"`
+		LocalProductsOmitted   int `json:"local_products_omitted"`
+		BundledProductsOmitted int `json:"bundled_products_omitted"`
+	}{
+		LocalRuleList: list, Page: page, TotalPages: pages,
+		RulesOmitted: rules - len(list.Rules), LocalProductsOmitted: products - len(list.Products),
+		BundledProductsOmitted: totalProducts - products,
+	})
 }
 
-func (t *tools) getProductMatch(
+func (t *tools) lookupLocalRules(
 	ctx context.Context, _ *mcp.CallToolRequest, in HostIDInput,
 ) (*mcp.CallToolResult, any, error) {
 	if err := validHostID(in.HostID); err != nil {
@@ -109,7 +146,7 @@ func (t *tools) getProductMatch(
 	return t.catalogRequest(ctx, "/hosts/"+in.HostID, nil)
 }
 
-func (t *tools) previewPrivateRule(
+func (t *tools) previewLocalRule(
 	ctx context.Context, _ *mcp.CallToolRequest, in catalogPreviewInput,
 ) (*mcp.CallToolResult, any, error) {
 	if in.TargetHost != "" {
@@ -120,7 +157,7 @@ func (t *tools) previewPrivateRule(
 	return t.catalogRequest(ctx, "/preview", in)
 }
 
-func (t *tools) confirmPrivateRule(
+func (t *tools) confirmLocalRule(
 	ctx context.Context, _ *mcp.CallToolRequest, in catalogConfirmInput,
 ) (*mcp.CallToolResult, any, error) {
 	if strings.TrimSpace(in.Handle) == "" {
@@ -130,4 +167,39 @@ func (t *tools) confirmPrivateRule(
 		return nil, nil, err
 	}
 	return t.catalogRequest(ctx, "/confirm", in)
+}
+
+func (t *tools) listCatalogProducts(ctx context.Context, _ *mcp.CallToolRequest, in catalogPageInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	const size = 25
+	var list services.CatalogList
+	if err := t.c.get(ctx, productsPath, nil, &list); err != nil {
+		return nil, nil, err
+	}
+	total := len(list.Products)
+	pages := (total + size - 1) / size
+	page := max(1, in.Page)
+	start := min(min(page-1, pages)*size, total)
+	list.Products = list.Products[start:min(start+size, total)]
+	return userResult(struct {
+		services.CatalogList
+		Page       int `json:"page"`
+		TotalPages int `json:"total_pages"`
+	}{list, page, pages})
+}
+
+var productIDPattern = regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$")
+
+func (t *tools) getCatalogProduct(ctx context.Context, _ *mcp.CallToolRequest, in catalogProductInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	if !productIDPattern.MatchString(in.ProductID) {
+		return nil, nil, errors.New("provide a canonical product ID")
+	}
+	var detail services.CatalogDetail
+	if err := t.c.get(ctx, productsPath+"/"+in.ProductID, nil, &detail); err != nil {
+		return nil, nil, err
+	}
+	return userResult(detail)
 }

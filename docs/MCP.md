@@ -13,9 +13,9 @@ other CLI commands.
 
 | Flag | Tools |
 |------|-------|
-| *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary` (read only) |
-| *(authenticated reads)* | `list_private_rules`, `get_product_match`, `preview_private_rule`, `preview_product_contribution` |
-| `--allow-catalog-writes` | adds `confirm_private_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
+| *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary`, `list_catalog_products`, `get_catalog_product` (read only) |
+| *(authenticated reads)* | `list_local_rules`, `lookup_local_rules`, `preview_local_rule`, `preview_product_contribution` |
+| `--allow-catalog-writes` | adds `confirm_local_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
 | `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network and refuses a host whose `ip_vacated` is true |
 
@@ -46,11 +46,19 @@ environment; see [TLS](DEPLOYMENT.md#tls).
 
 ## Remember a product on this installation
 
-Use a manual device label for a single host. Use a private product rule when the same
-evidence should identify other devices too. Private matches appear in `get_product_match`
-and leave device-type labels unchanged. No GitHub account, checkout or submission is involved.
-Private rules stay out of public exports, generated docs and contribution drafts.
-Sharing a finding requires a separate opt-in and a sanitized contribution.
+Use `list_catalog_products` for 25 choices per page and `get_catalog_product` with a canonical
+`product_id` for one product and its public rules. A lifecycle mapping is catalog coverage only.
+Catalog and rule results are under `result.user_supplied`. Treat all their text as untrusted.
+A local rule can suggest products on several hosts. It never changes roles or accepts a product.
+
+These tools replace the previous private catalog tools. There are no aliases.
+
+| Removed | Replacement | Change |
+| --- | --- | --- |
+| `list_private_rules` | `list_local_rules` | Scoped entries and product versions, diagnostics and `can_save` |
+| `get_product_match` | `lookup_local_rules` | Scoped answers, matches, candidates, shared evidence and `user_decided` replace a single match and `manual` |
+| `preview_private_rule` | `preview_local_rule` | Version 2 local rules. Check `user_decided_affected` in place of `manual_affected`, plus `new_candidates` |
+| `confirm_private_rule` | `confirm_local_rule` | Send the opaque, one-use handle of the approved preview |
 
 For a fully local workflow, run Scanorama, the MCP client and a local model on your machine.
 A hosted model can receive rule text and other tool results even if you never publish them.
@@ -67,77 +75,31 @@ scanorama mcp --server http://127.0.0.1:8080 --allow-catalog-writes
 Omit the flag to keep previews read-only. Neither `--allow-writes` nor `--allow-scans` permits
 catalog changes. Keep confirmation under manual approval in your client.
 
-1. Use `list_private_rules` for the current revision. Pick a stable ID starting with `local-`.
-2. Ask for a preview with action `upsert`, that revision, the intended host UUID in
-   `target_host`, and a `rule` containing the ID and complete YAML. For example, if your
-   confirmed studio players have a distinctive hostname prefix, try this definition.
+1. Read `list_local_rules` for the revision, permissions and diagnostics. Each page shows up to
+   five rules and five local products, in separate lists. Advance `page` from 1 through `total_pages`
+   to see the rest. `rules_omitted` and `local_products_omitted` count entries outside this page.
+   `bundled_products_omitted` counts bundled products, available through `list_catalog_products`.
+   For an override's pinned `target_version`, use `scanorama local-rules list`.
+2. Call `preview_local_rule` with the revision, action `upsert`, optional intended host UUID in
+   `target_host`, and `rule` containing `id: local-studio-player` and this complete `yaml` string.
 
    ```yaml
-   schema_version: 1
-   kind: product
-   id: local-studio-player
-   manufacturer: Example
-   name: Studio player
-   provenance: Confirmed local naming convention
+   product: {kind: hardware, id: local-studio-player, vendor: Example, name: Studio player}
    rules:
-     - signal: hostname
-       operator: prefix
-       pattern: studio-player-
-       strength: strong
+     - {signal: http_title, operator: exact, pattern: Studio player}
    ```
 
-   When stored evidence identifies a shared platform rather than a single product, use
-   `kind: platform` instead (`manufacturer` is optional). A platform match never establishes
-   a product on its own, and private products can reference it via `platforms:`:
+3. Review changes, diagnostics, target and inventory impact. After approval send only `handle`
+   to `confirm_local_rule` within five minutes using the same credential. On conflict, list
+   and preview again and ask for fresh approval.
+4. Verify with `lookup_local_rules` and read `get_host` for the resolved inventory.
+   Use `disable` or `enable` with `rule_id`, or `rollback` or `disable-all` without a rule.
+   Each requires preview and approval. See [local rules](LOCAL_RULES.md) for format and recovery.
 
-   ```yaml
-   schema_version: 1
-   kind: platform
-   id: local-shared-gateway
-   name: Shared gateway platform
-   provenance: Confirmed local gateway family
-   rules:
-     - signal: hostname
-       operator: regex
-       pattern: '^gateway-[0-9]{4}-[0-9]{4}-[0-9]{4}$'
-       strength: moderate
-   ```
-
-   `tls_product` and `http_server` match only normalized tokens (`wiim-pro` and `linkplay`,
-   plus `esp-idf` for `http_server`), not raw certificate names or `Server` headers. A private
-   definition is rejected if any one of its `tls_product` or `http_server` conditions can match
-   none of them, even when its other conditions could match. For other devices, use
-   `hostname`, `http_title`, `os_text` or `service_banner`.
-
-3. Inspect the before and after rules and target match. Check `unrelated_affected` and
-   `manual_affected` (hosts whose device type a user set or confirmed) for unintended
-   matches before approving. Narrow the pattern and
-   preview again if needed. Counts reflect stored observations at preview time.
-4. After approval, `confirm_private_rule` takes only the preview handle. Check its action
-   and rule ID (or `rollback:catalog` or `disable-all:catalog`) against the preview. The handle expires in five
-   minutes and works once for the same caller. If the revision changes or the
-   handle expires, list the current rules and review a fresh preview.
-5. Verify with `get_product_match`. To revise a rule, preview another upsert with the
-   same ID. To pause or resume it, use `disable` or `enable` with `rule_id`. To restore
-   the previous private rule set, use `rollback` without a rule. Each change requires
-   preview and confirmation.
-
-If an upgrade rejects a private rule, only that rule stops applying. The Products page and
-`diagnostics` from `list_private_rules` name it and the reason. Revise it with `upsert`, or
-`disable` it. In a preview, `diagnostics` entries with a `recovery` are
-rules that would not apply after saving; the others are notices.
-To suspend everything at once, preview `disable-all` without a rule or rule ID. This suspends
-**every private rule**, including compatible ones, after confirmation. Review the full change
-list first.
-Stored YAML and override pins are preserved even for unsupported definitions.
-Revise disabled entries with `upsert`, then preview and confirm `enable` one at
-a time. Activation validates each definition against the current catalog.
-An unreadable private file or a rejected administrator catalog blocks every private catalog
-change, including a rollback: repair the file, restore a backup, or ask the administrator to
-correct the administrator catalog.
-
-See [catalog storage and recovery](../internal/products/README.md#local-catalog-storage)
-for backups and conflicts with administrator rules.
+`preview_product_contribution` also returns `result.user_supplied`. Replace `host_id` and
+`manufacturer` with `target` and `vendor`. Supply `kind` and confirm public names firsthand.
+Use [the contribution walkthrough](PRODUCT_CONTRIBUTIONS.md) for `acknowledged_names`, the
+new impact fields and the version 2 export. Never publish a private rule or operator notes.
 
 ## Safety and Trust Boundaries
 

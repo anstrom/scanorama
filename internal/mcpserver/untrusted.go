@@ -136,3 +136,8 @@ func result(v any, withNotice bool) (*mcp.CallToolResult, any, error) {
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil, nil
 }
+
+// userResult keeps whole documents (including verbatim YAML) inside the trust boundary.
+func userResult(v any) (*mcp.CallToolResult, any, error) {
+	return result(map[string]any{"user_supplied": v}, true)
+}
