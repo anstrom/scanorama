@@ -178,8 +178,7 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 		jobs := &fakeScanJobs{}
 		svc := newDedupeSvc(t, jobs, h)
 		h.KnowledgeScore = 100
-		svc.hasOpenPortsFn = func(context.Context, uuid.UUID) (bool, error) { return true, nil }
-		svc.hasServicesFn = func(context.Context, uuid.UUID) (bool, error) { return true, nil }
+		svc.knowledgeFn = testKnowledge(true, true)
 		svc.settingsRepo = &fakeSettingsReader{
 			bools: map[string]bool{SettingAutoFullTCP: true},
 			ints:  map[string]int{SettingFullTCPCooldownDays: 30},
@@ -238,8 +237,7 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 		jobs := &fakeScanJobs{}
 		svc := newDedupeSvc(t, jobs, h)
 		h.KnowledgeScore = 100
-		svc.hasOpenPortsFn = func(context.Context, uuid.UUID) (bool, error) { return true, nil }
-		svc.hasServicesFn = func(context.Context, uuid.UUID) (bool, error) { return true, nil }
+		svc.knowledgeFn = testKnowledge(true, true)
 		svc.settingsRepo = &fakeSettingsReader{
 			bools: map[string]bool{SettingAutoFullTCP: false},
 		}

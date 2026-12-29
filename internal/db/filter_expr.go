@@ -355,7 +355,7 @@ func translateLeafExpr(
 	case filterFieldPortScanAge:
 		return translatePortScanAgeExpr(expr, startIdx)
 	case filterFieldSmartGap:
-		return translateSmartGapExpr(expr)
+		return translateSmartGapExpr(expr, startIdx)
 	case filterFieldHostID:
 		return translateHostIDExpr(expr, startIdx)
 	default:

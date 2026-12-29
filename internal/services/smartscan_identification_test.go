@@ -247,9 +247,9 @@ func TestEvaluateHost_DeviceIdentificationAfterTriedGapStages(t *testing.T) {
 			h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
 			return h
 		}, false, false, []string{stageOSDetection}, stageDeviceIdentification},
-		{"confident host without OS keeps os_detection even if tried recently", func() *db.Host {
+		{"confident host also waits after inconclusive OS detection", func() *db.Host {
 			return hostUp("10.0.9.13")
-		}, false, false, []string{stageOSDetection}, stageOSDetection},
+		}, false, false, []string{stageOSDetection}, stageSkip},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

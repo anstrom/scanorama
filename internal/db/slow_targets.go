@@ -90,17 +90,20 @@ type BatchSkip struct {
 func (r *HostRepository) BatchSkips(
 	ctx context.Context, f HostFilters, score int, staleBefore *time.Time,
 ) ([]BatchSkip, error) {
-	const query = `
-		SELECT h.id, h.ip_vacated FROM hosts h
+	window := r.db.evidenceWindow(time.Now())
+	args := &sqlArgs{values: []any{f.Network, osfamily.Canonical(f.OSFamily),
+		score, staleBefore, f.ScheduledScan, f.ExcludeSlow, f.RenewOS}}
+	query := `
+		SELECT h.id, h.ip_vacated FROM (` + scanKnowledgeSQL(args, window, nil) + `) h
 		WHERE h.status = 'up'
 		  AND ($1 = '' OR h.ip_address <<= NULLIF($1, '')::cidr)
-		  AND ($2 = '' OR h.os_family = $2)
-		  AND (($3 = 0 AND $4::timestamptz IS NULL) OR h.knowledge_score < $3 OR h.last_seen < $4)
+		  AND ($2 = '' OR h.family = $2)
+		  AND (($3 = 0 AND $4::timestamptz IS NULL) OR h.knowledge_score < $3 OR h.last_seen < $4
+		    OR ($7 AND h.os_due AND NOT h.os_taken))
 		  AND (h.ip_vacated OR ($5 AND h.exclude_scheduled_scans) OR ($6 AND EXISTS (
 		    SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)))
 		ORDER BY h.id`
-	rows, err := r.db.QueryContext(ctx, query, f.Network, osfamily.Canonical(f.OSFamily),
-		score, staleBefore, f.ScheduledScan, f.ExcludeSlow)
+	rows, err := r.db.QueryContext(ctx, query, args.values...)
 	if err != nil {
 		return nil, sanitizeDBError("list batch skips", err)
 	}

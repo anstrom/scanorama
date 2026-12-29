@@ -103,8 +103,7 @@ func newDedupeSvc(t *testing.T, jobs *fakeScanJobs, hosts ...*db.Host) *SmartSca
 		autoProgressEnabled:   true,
 		autoProgressThreshold: AutoProgressDefaultThreshold,
 		autoProgressWindow:    24 * time.Hour,
-		hasOpenPortsFn:        func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:         func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		knowledgeFn:           testKnowledge(false, false),
 		stageTakenFn:          jobs.taken,
 		// A dispatcher keeps createAndQueueScan from starting a real scan.
 		dispatcher: stubEnqueuer{},

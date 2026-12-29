@@ -31,9 +31,8 @@ func newBatchLimitService(n int, created *int) *SmartScanService {
 				return &db.Scan{ID: uuid.New()}, nil
 			},
 		},
-		logger:         discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		logger:      discardLogger(),
+		knowledgeFn: testKnowledge(false, false),
 	}
 }
 

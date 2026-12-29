@@ -21,8 +21,14 @@ func TestFilterExpr_SmartGap(t *testing.T) {
 			require.NoError(t, err)
 			sql, args, err := TranslateFilterExpr(expr, 1)
 			require.NoError(t, err)
-			assert.Equal(t, want, sql)
-			assert.Empty(t, args)
+			if gap == SmartGapStale {
+				assert.Equal(t, want, sql)
+				assert.Empty(t, args)
+			} else {
+				assert.Contains(t, sql, condition)
+				assert.Equal(t, cmp == "is_not", strings.HasSuffix(sql, " IS NOT TRUE"))
+				assert.NotEmpty(t, args)
+			}
 		}
 	}
 	for data, want := range map[string]string{

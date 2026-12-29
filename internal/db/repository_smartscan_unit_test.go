@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,28 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The statements the repository must send, pinned in full.
-var wantSuggestionCountsSQL = `
-	SELECT COUNT(*) FILTER (WHERE ` + smartNoOSInfoSQL + `) AS no_os_info,
-	COUNT(*) FILTER (WHERE ` + smartNoPortsSQL + `) AS no_ports,
-	COUNT(*) FILTER (WHERE ` + smartNoServicesSQL + `) AS no_services,
-	COUNT(*) FILTER (WHERE ` + smartStaleSQL + `) AS stale,
-	COUNT(*) FILTER (WHERE knowledge_score >= 80) AS well_known,
-	COUNT(*) AS total FROM hosts h WHERE NULLIF($1::text, '') IS NULL OR h.ip_address <<=
-	NULLIF($1::text, '')::inet`
-
-const wantUpHostsByOSFamilySQL = `
-	SELECT os_family, COUNT(*) AS host_count FROM hosts WHERE os_family IS NOT NULL AND os_family != ''
-	AND status = 'up' GROUP BY os_family ORDER BY host_count DESC`
-
 const wantAutoQueuedCountSQL = `
 	SELECT COUNT(*) FROM scan_jobs sj WHERE sj.source = $1 AND sj.execution_details->'scan_targets' @>
 	jsonb_build_array($2::text) AND sj.created_at >= $3`
 
 func TestSmartScanRepository_SuggestionCounts(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery(exactSQL(wantSuggestionCountsSQL)).
-		WithArgs("10.0.0.0/24").
+	mock.ExpectQuery("AS no_os_info.*AS no_ports.*AS no_services.*FROM hosts LEFT JOIN LATERAL").
 		WillReturnRows(sqlmock.NewRows(
 			[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
 		).AddRow(4, 3, 2, 1, 6, 20))
@@ -50,7 +36,7 @@ func TestSmartScanRepository_SuggestionCounts(t *testing.T) {
 func TestSmartScanRepository_SuggestionCounts_Error(t *testing.T) {
 	database, mock := newMockDB(t)
 	dbErr := errors.New("connection reset")
-	mock.ExpectQuery("FROM hosts h").WillReturnError(dbErr)
+	mock.ExpectQuery("FROM hosts").WillReturnError(dbErr)
 
 	_, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), "")
 
@@ -61,7 +47,7 @@ func TestSmartScanRepository_SuggestionCounts_Error(t *testing.T) {
 
 func TestSmartScanRepository_UpHostsByOSFamily(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery(exactSQL(wantUpHostsByOSFamilySQL)).
+	mock.ExpectQuery("FROM hosts LEFT JOIN LATERAL .* GROUP BY family ORDER BY host_count DESC").
 		WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}).AddRow("linux", 9).AddRow("windows", 2))
 
 	got, err := NewSmartScanRepository(database).UpHostsByOSFamily(context.Background())
@@ -203,33 +189,38 @@ func TestSmartScanRepository_FailUnqueuedScan(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestSmartScanRepository_HostChecks(t *testing.T) {
+func TestSmartScanRepository_Knowledge(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewSmartScanRepository(database)
-	hostID := uuid.New()
-	dbErr := errors.New("connection reset")
-
-	mock.ExpectQuery("SELECT 1 FROM \\(\\s+SELECT DISTINCT ON .*FROM port_observations.*\\) cps\\s+" +
-		"WHERE host_id = \\$1 AND state = 'open'").
-		WithArgs(hostID).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	open, err := repo.HostHasOpenPorts(context.Background(), hostID)
-	require.NoError(t, err)
-	assert.True(t, open)
-
-	mock.ExpectQuery("SELECT 1 FROM port_banners\\s+WHERE host_id = \\$1 " +
-		"AND service IS NOT NULL AND service != ''\\s+AND NOT service_guessed").
-		WithArgs(hostID).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	identified, err := repo.HostHasIdentifiedServices(context.Background(), hostID)
-	require.NoError(t, err)
-	assert.False(t, identified)
-
-	mock.ExpectQuery("FROM port_observations").WillReturnError(dbErr)
-	_, err = repo.HostHasOpenPorts(context.Background(), hostID)
-	require.ErrorIs(t, err, dbErr)
-
-	mock.ExpectQuery("FROM port_banners").WillReturnError(dbErr)
-	_, err = repo.HostHasIdentifiedServices(context.Background(), hostID)
-	require.ErrorIs(t, err, dbErr)
-
+	for _, n := range []int{1, 5000} {
+		ids := make([]uuid.UUID, n)
+		for i := range ids {
+			ids[i] = uuid.New()
+		}
+		mock.ExpectQuery("FROM hosts LEFT JOIN LATERAL .* WHERE hosts.id = ANY").
+			WillReturnRows(sqlmock.NewRows([]string{
+				"id", "family", "name", "accuracy", "due", "taken", "active", "ports", "services",
+			}).
+				AddRow(ids[0], "Linux", nil, 90, false, false, false, true, false))
+		got, err := repo.Knowledge(t.Context(), ids)
+		require.NoError(t, err)
+		assert.True(t, got[ids[0]].HasOpenPorts)
+		assert.False(t, got[ids[0]].HasServices)
+	}
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A single client statement can still scan the entire jobs table per host.
+// Both flags must use the same independent set of eligible job names.
+func TestScanKnowledgeReadsJobsOnce(t *testing.T) {
+	for _, ids := range [][]uuid.UUID{nil, {uuid.New()}} {
+		query := scanKnowledgeSQL(&sqlArgs{}, evidenceWindow{}, ids)
+		jobs, hosts, ok := strings.Cut(query, "SELECT hosts.id,")
+		require.True(t, ok)
+		assert.Contains(t, jobs, "os_jobs AS MATERIALIZED")
+		assert.Equal(t, 1, strings.Count(jobs, "FROM scan_jobs"))
+		assert.NotContains(t, hosts, "scan_jobs")
+		assert.Contains(t, hosts, "IN (SELECT name FROM os_jobs) AS os_taken")
+		assert.Contains(t, hosts, "IN (SELECT name FROM os_jobs WHERE in_flight) AS os_in_flight")
+	}
 }

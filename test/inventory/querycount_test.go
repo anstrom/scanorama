@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -58,7 +59,20 @@ func countStatements(t *testing.T, ctx context.Context, cfg *db.Config, size int
 	hosts := generate(size)
 	store(t, ctx, connect(t, ctx, cfg), hosts)
 	proxied, recorder := through(t, cfg)
-	c := newClient(t, connect(t, ctx, proxied))
+	database := connect(t, ctx, proxied)
+	ids, err := db.NewHostRepository(database).ListHostIDsAfter(ctx, uuid.Nil, size)
+	require.NoError(t, err)
+	require.Len(t, ids, size)
+	smart := db.NewSmartScanRepository(database)
+	statements := recorder.record(func() {
+		facts, err := smart.Knowledge(ctx, ids)
+		require.NoError(t, err)
+		require.Len(t, facts, size)
+		_, err = smart.SuggestionCounts(ctx, "")
+		require.NoError(t, err)
+	})
+	assert.Equal(t, 2, len(statements), "one evidence read and one suggestion count for %d hosts", size)
+	c := newClient(t, database)
 	taken := make([]int, len(requests))
 	for i, q := range requests {
 		serve := func() {

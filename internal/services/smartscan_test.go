@@ -128,20 +128,40 @@ func (m *mockSmartScanRepo) GetScanActivity(_ context.Context, _ time.Time) ([]d
 
 // ── test helpers ──────────────────────────────────────────────────────────────
 
-// newTestService creates a SmartScanService with injected has-open-ports and
-// has-services functions so tests never touch a real database.
+func testKnowledge(ports, services bool) func(context.Context, []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+	return func(_ context.Context, hosts []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		out := make(map[uuid.UUID]db.ScanKnowledge)
+		for _, h := range hosts {
+			k := db.ScanKnowledge{Family: h.OSFamily, Name: h.OSName, HasOpenPorts: ports, HasServices: services}
+			k.OSDue = !k.HasOS()
+			out[h.ID] = k
+		}
+		return out, nil
+	}
+}
+
 func newTestService(hasOpenPorts, hasServices bool) *SmartScanService {
-	svc := &SmartScanService{
-		profileManager: nil,
-		logger:         discardLogger(),
-	}
-	svc.hasOpenPortsFn = func(_ context.Context, _ uuid.UUID) (bool, error) {
-		return hasOpenPorts, nil
-	}
-	svc.hasServicesFn = func(_ context.Context, _ uuid.UUID) (bool, error) {
-		return hasServices, nil
+	svc := &SmartScanService{logger: discardLogger()}
+	svc.knowledgeFn = func(ctx context.Context, hosts []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		knowledge, err := testKnowledge(hasOpenPorts, hasServices)(ctx, hosts)
+		for _, host := range hosts {
+			k := knowledge[host.ID]
+			if k.OSDue {
+				k.OSTaken = svc.stageTriedRecently(ctx, host, stageOSDetection)
+				k.OSInFlight = svc.stageInFlight(ctx, host, stageOSDetection)
+				knowledge[host.ID] = k
+			}
+		}
+		return knowledge, err
 	}
 	return svc
+}
+
+func testPlan(t *testing.T, svc *SmartScanService, hosts []*db.Host) *scanPlan {
+	t.Helper()
+	plan, err := svc.plan(t.Context(), hosts)
+	require.NoError(t, err)
+	return plan
 }
 
 func strPtr(s string) *string { return &s }
@@ -316,24 +336,14 @@ func TestEvaluateHost_SkipWhenComplete(t *testing.T) {
 
 // ── EvaluateHost: DB error tolerance ─────────────────────────────────────────
 
-func TestEvaluateHost_FallsBackOnOpenPortsError(t *testing.T) {
-	// If the open-ports query fails, hasOpenPorts is treated as false.
-	// A host with OS but a failing ports query should route to port_expansion.
-	svc := &SmartScanService{
-		logger: discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) {
-			return false, errors.New("db error")
-		},
-		hasServicesFn: func(_ context.Context, _ uuid.UUID) (bool, error) {
-			return false, nil
-		},
+func TestEvaluateHost_KnowledgeError(t *testing.T) {
+	svc := newTestService(false, false)
+	svc.knowledgeFn = func(context.Context, []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		return nil, errors.New("db error")
 	}
-	host := hostUp("10.0.0.8")
-	host.OSFamily = strPtr("linux")
-
-	stage, err := svc.EvaluateHost(context.Background(), host)
-	require.NoError(t, err)
-	assert.Equal(t, "port_expansion", stage.Stage)
+	stage, err := svc.EvaluateHost(t.Context(), hostUp("10.0.0.8"))
+	require.ErrorContains(t, err, "db error")
+	assert.Nil(t, stage)
 }
 
 // ── EvaluateHost: identity enrichment ────────────────────────────────────────
@@ -589,11 +599,10 @@ func TestQueueBatch_RespectsLimit(t *testing.T) {
 	}
 
 	svc := &SmartScanService{
-		hostRepo:       hostRepo,
-		scanRepo:       scanRepo,
-		logger:         discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		hostRepo:    hostRepo,
+		scanRepo:    scanRepo,
+		logger:      discardLogger(),
+		knowledgeFn: testKnowledge(false, false),
 	}
 
 	result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 3})
@@ -621,11 +630,10 @@ func TestQueueBatch_StageFilter(t *testing.T) {
 	}
 
 	svc := &SmartScanService{
-		hostRepo:       hostRepo,
-		scanRepo:       scanRepo,
-		logger:         discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		hostRepo:    hostRepo,
+		scanRepo:    scanRepo,
+		logger:      discardLogger(),
+		knowledgeFn: testKnowledge(false, false),
 	}
 
 	result, err := svc.QueueBatch(context.Background(), BatchFilter{Stage: "port_expansion", Limit: 10})
@@ -691,11 +699,11 @@ func TestApplyKnowledgeFilter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.filter.ScoreThreshold == 0 && tt.filter.MaxStalenessHours == 0 {
 				// Both zero: guard in resolveHosts prevents the call; verify contract
-				got := applyKnowledgeFilter(all, tt.filter)
+				got := (&scanPlan{}).applyKnowledgeFilter(all, tt.filter)
 				assert.Empty(t, got, "both-zero filter should return no hosts (caller guards this)")
 				return
 			}
-			got := applyKnowledgeFilter(all, tt.filter)
+			got := (&scanPlan{}).applyKnowledgeFilter(all, tt.filter)
 			assert.Equal(t, tt.wantCount, len(got))
 			gotIDs := make(map[uuid.UUID]bool, len(got))
 			for _, h := range got {
@@ -765,11 +773,10 @@ func TestQueueBatch_ScoreThresholdFilter(t *testing.T) {
 		},
 	}
 	svc := &SmartScanService{
-		hostRepo:       hostRepo,
-		scanRepo:       scanRepo,
-		logger:         discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		hostRepo:    hostRepo,
+		scanRepo:    scanRepo,
+		logger:      discardLogger(),
+		knowledgeFn: testKnowledge(false, false),
 	}
 
 	result, err := svc.QueueBatch(context.Background(), BatchFilter{ScoreThreshold: 80, Limit: 10})
@@ -806,11 +813,10 @@ func TestQueueBatch_StalenessFilter(t *testing.T) {
 		},
 	}
 	svc := &SmartScanService{
-		hostRepo:       hostRepo,
-		scanRepo:       scanRepo,
-		logger:         discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		hostRepo:    hostRepo,
+		scanRepo:    scanRepo,
+		logger:      discardLogger(),
+		knowledgeFn: testKnowledge(false, false),
 	}
 
 	result, err := svc.QueueBatch(context.Background(), BatchFilter{MaxStalenessHours: 48, Limit: 10})
@@ -834,8 +840,7 @@ func newAutoProgressSvc(
 		autoProgressThreshold: threshold,
 		autoProgressMaxPerWin: maxPerWin,
 		autoProgressWindow:    24 * time.Hour,
-		hasOpenPortsFn:        func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:         func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		knowledgeFn:           testKnowledge(false, false),
 	}
 	return svc
 }
@@ -857,8 +862,7 @@ func TestReEvaluateHosts_AutoProgressionDisabled(t *testing.T) {
 		hostRepo:            hostRepo,
 		scanRepo:            scanRepo,
 		autoProgressEnabled: false, // disabled
-		hasOpenPortsFn:      func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:       func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		knowledgeFn:         testKnowledge(false, false),
 	}
 
 	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
@@ -900,8 +904,7 @@ func TestReEvaluateHosts_AutoProgressionSkipsSkipStage(t *testing.T) {
 	})
 	svc.hostRepo = hostRepo
 	// Force EvaluateHost to return skip by making port and service checks return true.
-	svc.hasOpenPortsFn = func(_ context.Context, _ uuid.UUID) (bool, error) { return true, nil }
-	svc.hasServicesFn = func(_ context.Context, _ uuid.UUID) (bool, error) { return true, nil }
+	svc.knowledgeFn = testKnowledge(true, true)
 
 	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
 	assert.Equal(t, 0, queued, "skip stage must not trigger a re-queue")
@@ -932,8 +935,9 @@ func TestGetSuggestions_PassesNetworkCIDRFilter(t *testing.T) {
 	for _, cidr := range []string{"", "192.168.1.0/24"} {
 		t.Run("cidr="+cidr, func(t *testing.T) {
 			database, mock := newSmartScanMockDB(t)
-			mock.ExpectQuery(`FROM hosts h\s+WHERE NULLIF\(\$1::text, ''\) IS NULL OR h.ip_address <<=`).
-				WithArgs(cidr).
+			mock.ExpectQuery(`WHERE NULLIF\(\$1::text, ''\) IS NULL OR h.ip_address <<=`).
+				WithArgs(cidr, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), false).
 				WillReturnRows(sqlmock.NewRows(
 					[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
 				).AddRow(1, 2, 3, 4, 5, 15))
@@ -1026,7 +1030,7 @@ func TestFilterByOSFamily_MatchesCaseInsensitive(t *testing.T) {
 		{ID: uuid.New(), OSFamily: nil, IPAddress: mustParseIP("10.0.0.4")},
 	}
 
-	got := filterByOSFamily(hosts, "Linux")
+	got := testPlan(t, newTestService(false, false), hosts).filterByOSFamily(hosts, "Linux")
 	require.Len(t, got, 1)
 	assert.Equal(t, hosts[0].ID, got[0].ID)
 }
@@ -1038,11 +1042,11 @@ func TestFilterByOSFamily_NormalizesFilterValue(t *testing.T) {
 		{ID: uuid.New(), OSFamily: strPtr("Linux"), IPAddress: mustParseIP("10.0.0.3")},
 	}
 
-	got := filterByOSFamily(hosts, "FreeBSD")
+	got := testPlan(t, newTestService(false, false), hosts).filterByOSFamily(hosts, "FreeBSD")
 	require.Len(t, got, 1, "a batch saved as FreeBSD must match hosts now stored as BSD")
 	assert.Equal(t, hosts[0].ID, got[0].ID)
 
-	got = filterByOSFamily(hosts, "Mac OS X")
+	got = testPlan(t, newTestService(false, false), hosts).filterByOSFamily(hosts, "Mac OS X")
 	require.Len(t, got, 1)
 	assert.Equal(t, hosts[1].ID, got[0].ID)
 }
@@ -1052,7 +1056,7 @@ func TestFilterByOSFamily_EmptyFamilyReturnsNone(t *testing.T) {
 	// filterByOSFamily is only called with non-empty filter values, but ensure
 	// the nil-check is robust.
 	hosts := []*db.Host{{ID: uuid.New(), OSFamily: nil, IPAddress: mustParseIP("10.0.0.1")}}
-	got := filterByOSFamily(hosts, "")
+	got := testPlan(t, newTestService(false, false), hosts).filterByOSFamily(hosts, "")
 	// nil-check: no os_family match for ""
 	assert.Empty(t, got)
 }
@@ -1130,8 +1134,12 @@ func TestGetProfileRecommendations_CountsOnlyQueueableHosts(t *testing.T) {
 			return hosts, int64(len(hosts)), nil
 		},
 	}
-	svc.hasOpenPortsFn = func(_ context.Context, id uuid.UUID) (bool, error) {
-		return id == scanned.ID, nil
+	svc.knowledgeFn = func(ctx context.Context, hosts []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		facts, err := testKnowledge(false, false)(ctx, hosts)
+		k := facts[scanned.ID]
+		k.HasOpenPorts = true
+		facts[scanned.ID] = k
+		return facts, err
 	}
 	svc.inFlightFn = func(_ context.Context, name string) (bool, error) {
 		return name == smartScanName(inFlight.IPAddress.String(), stagePortExpansion), nil
@@ -1164,7 +1172,7 @@ func TestPortExpansionHosts_RespectsDefaultBatchLimit(t *testing.T) {
 		hosts[i] = hostUp(fmt.Sprintf("192.0.2.%d", i+1))
 		hosts[i].OSFamily = strPtr("linux")
 	}
-	byFamily := svc.portExpansionHosts(context.Background(), hosts, nil)
+	byFamily := testPlan(t, svc, hosts).portExpansionHosts(t.Context(), hosts, nil)
 	require.Len(t, byFamily, 1)
 	assert.Len(t, byFamily["linux"], DefaultBatchLimit)
 }
@@ -1292,11 +1300,10 @@ func TestQueueBatch_FullQueueLeavesScansPending(t *testing.T) {
 				return hosts, int64(len(hosts)), nil
 			},
 		},
-		scanRepo:       scanRepo,
-		dispatcher:     d,
-		logger:         discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		scanRepo:    scanRepo,
+		dispatcher:  d,
+		logger:      discardLogger(),
+		knowledgeFn: testKnowledge(false, false),
 	}
 
 	result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
@@ -1343,7 +1350,7 @@ func TestGetProfileRecommendations_NamesCustomProfileForItsFamily(t *testing.T) 
 			return []*db.Host{host}, 1, nil
 		},
 	}
-	svc.hasOpenPortsFn = func(context.Context, uuid.UUID) (bool, error) { return false, nil }
+
 	svc.inFlightFn = func(context.Context, string) (bool, error) { return false, nil }
 	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) { return nil, nil }
 	rows := sqlmock.NewRows([]string{

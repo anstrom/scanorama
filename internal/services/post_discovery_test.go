@@ -67,12 +67,7 @@ func newPostDiscoveryTestSvc(
 		scanRepo:     &mockSmartScanRepo{createScanFn: jobs.createScan},
 		dispatcher:   stubEnqueuer{},
 		settingsRepo: settings,
-		hasOpenPortsFn: func(context.Context, uuid.UUID) (bool, error) {
-			return false, nil
-		},
-		hasServicesFn: func(context.Context, uuid.UUID) (bool, error) {
-			return false, nil
-		},
+		knowledgeFn:  testKnowledge(false, false),
 		stageTakenFn: jobs.taken,
 		hostByIPFn: func(_ context.Context, ip db.IPAddr) (*db.Host, error) {
 			if h, ok := hosts[ip.String()]; ok {
