@@ -162,3 +162,36 @@ func TestSmartScanStageTaken(t *testing.T) {
 		assert.False(t, taken, "a scan that never got queued must not block the stage")
 	})
 }
+
+// A name may have several qualifying jobs. One active job is enough to
+// keep the stage in flight, even if that job predates the retry window.
+func TestSmartScanBatchStageHistory(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	repo := NewSmartScanRepository(f.db)
+	const name = "Smart Scan: 192.0.2.1 [os_detection]"
+	id := f.host("192.0.2.1")
+	check := func(taken, active bool) {
+		t.Helper()
+		facts, err := repo.Knowledge(f.ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		require.Contains(t, facts, id)
+		assert.Equal(t, taken, facts[id].OSTaken)
+		assert.Equal(t, active, facts[id].OSInFlight)
+		counts, err := repo.SuggestionCounts(f.ctx, "")
+		require.NoError(t, err)
+		assert.Equal(t, 1, counts.Total)
+		assert.Equal(t, !taken, counts.NoOSInfo == 1)
+	}
+
+	f.job("completed", 240, name)
+	f.job("completed", 1, "Smart Scan: 192.0.2.1 [service_scan]")
+	f.job("running", 1, "Smart Scan: 192.0.2.2 [os_detection]")
+	failed := f.job("failed", 1, name)
+	f.exec(`UPDATE scan_jobs SET error_message = $2 WHERE id = $1`, failed, ScanShutdownMessage)
+	check(false, false)
+	f.job("completed", 1, name)
+	f.job("completed", 2, name)
+	check(true, false)
+	f.job("running", 240, name)
+	check(true, true)
+}

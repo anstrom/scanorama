@@ -168,14 +168,20 @@ func (s *SmartScanService) queueDiscoveredHosts(
 		return
 	}
 
+	eligible := filterEligibleDiscovered(reloaded, excluded)
+	plan, err := s.plan(ctx, eligible)
+	if err != nil {
+		s.logger.Warn("Post-discovery auto-scan skipped", "error", err)
+		return
+	}
 	queued := 0
-	for _, current := range filterEligibleDiscovered(reloaded, excluded) {
+	for _, current := range eligible {
 		if queued >= maxHosts {
 			s.logger.Info("Post-discovery auto-scan cap reached",
 				"queued", queued, "total_eligible", len(reloaded))
 			break
 		}
-		stage, err := s.evaluateHost(ctx, current, excluded)
+		stage, err := plan.evaluateHost(ctx, current, excluded)
 		if err != nil {
 			s.logger.Warn("Post-discovery stage evaluation failed", "host_id", current.ID, "error", err)
 			continue

@@ -1,0 +1,154 @@
+//go:build integration
+
+package services
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+type recordFamily struct{ family string }
+
+func (r *recordFamily) Resolve(_ context.Context, _ string, host *db.Host) string {
+	r.family = *host.OSFamily
+	return ""
+}
+
+// A stale display value must not suppress the next OS observation. No scan
+// runs: the dispatcher accepts the jobs without starting a worker.
+func TestSmartScanOSPlanning(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger())
+	const network = "192.0.2.0/24"
+	host := func(ip string, days int) uuid.UUID {
+		id := s.host(ip)
+		s.exec(`UPDATE hosts SET os_family='Windows', os_source='detected', os_detected_at=now(),
+			hostname='desk.example.com', hostname_source='manual', knowledge_score=100,
+			device_type='server', device_type_source='manual' WHERE id=$1`, id)
+		s.exec(`INSERT INTO identity_observations(host_id,address,observed_mac,period,source,state,evidence,observed_at)
+			SELECT id,ip_address,mac_address,address_period(ip_address),'host-os','',
+				'[{"signal":"os","family":"Linux","name":"Test OS","accuracy":93}]',
+				now() - make_interval(days => $2) FROM hosts WHERE id=$1`, id, days)
+		return id
+	}
+	manual, confirmed := host("192.0.2.1", 1), host("192.0.2.2", 40)
+	s.exec(`UPDATE hosts SET os_source='manual' WHERE id=$1`, manual)
+	s.exec(`UPDATE hosts SET os_source='confirmed' WHERE id=$1`, confirmed)
+	current, due := host("192.0.2.3", 20), host("192.0.2.4", 22)
+	expired, unknown := host("192.0.2.5", 31), host("192.0.2.6", 1)
+	s.exec(`UPDATE identity_observations SET period=NULL WHERE host_id=$1`, unknown)
+	vacated, conflict := host("192.0.2.7", 1), host("192.0.2.8", 1)
+	s.exec(`UPDATE hosts SET ip_vacated=true WHERE id=$1`, vacated)
+	s.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,$2)`, conflict, storedOtherMAC)
+	recent := host("192.0.2.9", 35)
+	s.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at,execution_details)
+		VALUES(gen_random_uuid(),'completed',now(),now(),now(),jsonb_build_object('name',$1::text))`,
+		smartScanName("192.0.2.9", stageOSDetection))
+
+	for id, want := range map[uuid.UUID]string{
+		manual: stagePortExpansion, confirmed: stagePortExpansion, current: stagePortExpansion,
+		due: stageOSDetection, expired: stageOSDetection, unknown: stageOSDetection, conflict: stageOSDetection,
+		vacated: stageSkip, recent: stageSkip,
+	} {
+		got, err := svc.EvaluateHostByID(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, want, got.Stage, got.Reason)
+		if id == due {
+			assert.Contains(t, got.Reason, "renewal")
+		}
+	}
+
+	hint := &recordFamily{}
+	svc.portListResolver = hint
+	for id, family := range map[uuid.UUID]string{due: "Linux", expired: "Windows"} {
+		_, err := svc.EvaluateHostByID(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, family, hint.family)
+	}
+	svc.portListResolver = nil
+	// The renewal point follows a configured observation window.
+	short := db.NewSmartScanRepository(s.db.WithObservationMaxAge(25 * 24 * time.Hour))
+	facts, err := short.Knowledge(ctx, []uuid.UUID{current, manual})
+	require.NoError(t, err)
+	assert.True(t, facts[current].OSDue)
+	assert.False(t, facts[manual].OSDue)
+
+	want := []uuid.UUID{due, expired, unknown, conflict}
+	counts, err := svc.GetSuggestions(ctx, network)
+	require.NoError(t, err)
+	require.Equal(t, len(want), counts.NoOSInfo.Count)
+	ids, err := s.hosts.ListHostIDs(ctx, &db.HostFilters{Network: network, Expr: &db.FilterExpr{
+		Field: "smart_gap", Cmp: "is", Value: db.SmartGapNoOSInfo}}, 0)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, want, ids)
+	queue := func(f BatchFilter) []uuid.UUID {
+		t.Helper()
+		f.NetworkCIDR = network
+		var queued []uuid.UUID
+		create := func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+			queued = append(queued, in.TargetHostIDs[in.Targets[0]])
+			return &db.Scan{ID: uuid.New()}, nil
+		}
+		svc.scanRepo = &mockSmartScanRepo{createScanFn: create}
+		result, err := svc.QueueBatch(ctx, f)
+		require.NoError(t, err)
+		assert.Equal(t, len(queued), result.Queued)
+		return queued
+	}
+	assert.ElementsMatch(t, want, queue(BatchFilter{Stage: stageOSDetection}))
+	assert.ElementsMatch(t, []uuid.UUID{current, due}, queue(BatchFilter{OSFamily: "linux"}))
+	assert.ElementsMatch(t, []uuid.UUID{manual, confirmed}, queue(BatchFilter{OSFamily: "windows"}))
+	schedule := BatchFilter{Source: db.ScanSourceScheduled, ScoreThreshold: 80}
+	assert.Empty(t, queue(schedule), "an explicit threshold stays strict")
+	schedule.RenewOS = true
+	s.exec(`UPDATE hosts SET exclude_scheduled_scans=true WHERE id=$1`, expired)
+	assert.ElementsMatch(t, []uuid.UUID{due, unknown, conflict}, queue(schedule))
+
+	// Profile selection may still use the displayed family as a hint.
+	repo := db.NewSchedulerRepository(s.db)
+	scheduled, err := repo.HostsForScheduledScan(ctx, db.ScheduledScanFilter{Networks: []string{network}})
+	require.NoError(t, err)
+	hints := map[uuid.UUID]string{}
+	for _, h := range scheduled {
+		hints[h.ID] = *h.OSFamily
+	}
+	assert.Equal(t, "Windows", hints[manual])
+	assert.Equal(t, "Linux", hints[current])
+	assert.Equal(t, "Windows", hints[unknown])
+	selected, err := repo.HostsForScheduledScan(ctx, db.ScheduledScanFilter{OSFamily: []string{"windows"}})
+	require.NoError(t, err)
+	assert.Len(t, selected, 2, "only operator answers qualify for Windows")
+}
+
+func TestSmartScanPortEvidence(t *testing.T) {
+	s := newStoredInventory(t)
+	id := s.host("192.0.2.10")
+	at := time.Now().Add(-time.Hour)
+	s.port(id, "open", at)
+	s.exec(`INSERT INTO port_banners(host_id,port,protocol,service,origin)
+		SELECT id,$2,'tcp','http',ROW(ip_address,mac_address,$3,address_period(ip_address))::evidence_origin
+		FROM hosts WHERE id=$1`, id, storedPort, at)
+	check := func(open, identified bool) {
+		t.Helper()
+		got, err := db.NewSmartScanRepository(s.db).Knowledge(t.Context(), []uuid.UUID{id})
+		require.NoError(t, err)
+		assert.Equal(t, open, got[id].HasOpenPorts)
+		assert.Equal(t, identified, got[id].HasServices)
+	}
+	check(true, true)
+	s.exec(`UPDATE port_banners SET origin.observed_at=now()-interval '31 days'`)
+	check(true, false)
+	s.exec(`UPDATE address_ports SET observed_at=now()-interval '31 days'`)
+	check(false, false)
+	s.exec(`UPDATE port_banners SET origin.observed_at=$1`, at)
+	s.port(id, "closed", time.Now())
+	check(false, false)
+}

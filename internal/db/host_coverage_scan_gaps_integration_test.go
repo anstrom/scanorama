@@ -187,6 +187,7 @@ func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
 	host := func(ip, osFamily, osName string, seenDaysAgo int, status string) uuid.UUID {
 		id := f.host(ip)
 		f.exec(`UPDATE hosts SET os_family = NULLIF($2, ''), os_name = NULLIF($3, ''),
+			os_source = CASE WHEN $2 <> '' OR $3 <> '' THEN 'manual' END,
 			last_seen = NOW() - make_interval(days => $4::int), status = $5 WHERE id = $1`,
 			id, osFamily, osName, seenDaysAgo, status)
 		return id
@@ -196,15 +197,16 @@ func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
 	host("198.18.60.2", "", "", 0, "down")            // not up, so not counted
 	host("198.18.60.3", "", "RouterOS", 0, "up")      // an OS name is enough; no ports
 	host("198.18.60.4", "Linux", "", 45, "up")        // no ports, stale
-	host("198.18.60.5", "Linux", "", 45, "gone")      // no ports; gone is not stale
+	host("198.18.60.5", "Linux", "", 45, "gone")      // gone hosts are skipped
 	open := host("198.18.60.6", "Linux", "", 0, "up") // open port, no banner
 	named := host("198.18.60.7", "Linux", "", 0, "up")
 	guessed := host("198.18.60.8", "Linux", "", 0, "up")
 	for _, id := range []uuid.UUID{open, named, guessed} {
 		f.port(job, id, 22, "open", "")
 	}
-	f.exec(`INSERT INTO port_banners (host_id, port, service, service_guessed)
-		VALUES ($1, 22, 'ssh', FALSE), ($2, 22, 'ssh', TRUE)`, named, guessed)
+	f.exec(`INSERT INTO port_banners (host_id, port, service, service_guessed, origin)
+		SELECT id, 22, 'ssh', id=$2, ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
+		FROM hosts WHERE id IN ($1,$2)`, named, guessed)
 	host("198.18.61.1", "", "", 90, "up") // outside the network
 
 	smart := NewSmartScanRepository(f.db)
@@ -226,7 +228,7 @@ func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
 		}
 		if network != "" {
 			assert.Equal(t, SmartScanSuggestionCounts{
-				NoOSInfo: 1, NoPorts: 3, NoServices: 2, Stale: 1, Total: 8,
+				NoOSInfo: 1, NoPorts: 2, NoServices: 2, Stale: 1, Total: 8,
 			}, counts)
 		}
 	}

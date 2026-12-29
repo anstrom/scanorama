@@ -101,9 +101,15 @@ func TestPortStateUsesLatestObservation(t *testing.T) {
 
 	t.Run("knowledge score and smart scan", func(t *testing.T) {
 		smart := NewSmartScanRepository(database)
-		has, err := smart.HostHasOpenPorts(ctx, id)
+		_, err := database.ExecContext(ctx, `UPDATE hosts SET os_source='manual' WHERE id=$1`, id)
 		require.NoError(t, err)
-		assert.True(t, has)
+		_, err = database.ExecContext(ctx, `UPDATE port_scans s SET origin=ROW(h.ip_address,h.mac_address,s.scanned_at,
+			address_period(h.ip_address))::evidence_origin, state=s.state
+			FROM hosts h WHERE s.host_id=h.id AND h.id=$1`, id)
+		require.NoError(t, err)
+		has, err := smart.Knowledge(ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		assert.True(t, has[id].HasOpenPorts)
 
 		// The latest scan finds the other port closed too: no port is open now.
 		_, err = database.ExecContext(ctx, `
@@ -112,9 +118,9 @@ func TestPortStateUsesLatestObservation(t *testing.T) {
 				ORDER BY scanned_at DESC LIMIT 1)`, id, portStillOpen)
 		require.NoError(t, err)
 
-		has, err = smart.HostHasOpenPorts(ctx, id)
+		has, err = smart.Knowledge(ctx, []uuid.UUID{id})
 		require.NoError(t, err)
-		assert.False(t, has)
+		assert.False(t, has[id].HasOpenPorts)
 
 		counts, err := smart.SuggestionCounts(ctx, ip)
 		require.NoError(t, err)

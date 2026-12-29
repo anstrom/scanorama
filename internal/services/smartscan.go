@@ -84,6 +84,7 @@ type BatchFilter struct {
 	OSFamily          string      // non-empty = only hosts whose os_family matches (case-insensitive)
 	Limit             int         // max hosts to queue; <= 0 = DefaultBatchLimit, capped at MaxBatchLimit
 	Source            string      // db.ScanSourceAPI / ScanSourceScheduled; defaults to ScanSourceAPI
+	RenewOS           bool        // allow OS detection despite the default schedule score threshold
 	ScoreThreshold    int         // 0 = no filter; >0 = only hosts with knowledge_score < threshold
 	MaxStalenessHours int         // 0 = no filter; >0 = only hosts not seen within N hours
 	// Selected makes the batch exactly HostIDs: an empty list queues nothing,
@@ -182,7 +183,7 @@ const (
 	// identificationRetryInterval is how long after a device identification
 	// scan the stage is not recommended again for the host: what the scan
 	// could not identify, a rerun soon after will not either.
-	identificationRetryInterval = 7 * 24 * time.Hour
+	identificationRetryInterval = db.IdentificationRetryInterval
 )
 
 // Stage-specific fallback port strings. Referenced by both SmartScanService
@@ -211,6 +212,12 @@ const (
 	AutoProgressDefaultWindowHours  = 24 // rolling window duration in hours
 )
 
+// A plan holds one read of the evidence for the entire selection.
+type scanPlan struct {
+	*SmartScanService
+	knowledge map[uuid.UUID]db.ScanKnowledge
+}
+
 // SmartScanService evaluates host knowledge gaps and queues targeted scans.
 type SmartScanService struct {
 	database       *db.DB
@@ -225,10 +232,7 @@ type SmartScanService struct {
 	// fleet history. Nil means hardcoded defaults are used (fail-open).
 	portListResolver portListResolverIface
 
-	// hasOpenPortsFn and hasServicesFn are called by EvaluateHost to check
-	// live host state. Replaced in tests to avoid a real database dependency.
-	hasOpenPortsFn func(ctx context.Context, hostID uuid.UUID) (bool, error)
-	hasServicesFn  func(ctx context.Context, hostID uuid.UUID) (bool, error)
+	knowledgeFn func(context.Context, []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error)
 
 	// exclusionsFn returns the network exclusions that apply to targets.
 	// Nil means no exclusions are checked; tests only.
@@ -328,8 +332,7 @@ func NewSmartScanService(
 		settingsRepo:   db.NewSettingsRepository(database),
 		logger:         logger.With("service", "smart_scan"),
 	}
-	svc.hasOpenPortsFn = svc.queryHasOpenPorts
-	svc.hasServicesFn = svc.queryHasServices
+	svc.knowledgeFn = svc.loadKnowledge
 	svc.exclusionsFn = db.NewNetworkRepository(database).ApplicableExclusions
 	svc.stageTakenFn = svc.smartRepo.SmartScanStageTaken
 	svc.inFlightFn = svc.smartRepo.SmartScanInFlight
@@ -358,7 +361,7 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 	return &SuggestionSummary{
 		NoOSInfo: SuggestionGroup{
 			Count:       noOS,
-			Description: "Hosts with no OS detection",
+			Description: "Hosts needing OS detection or renewal",
 			Action:      stageOSDetection,
 		},
 		NoPorts: SuggestionGroup{
@@ -405,7 +408,11 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 		return nil, err
 	}
 
-	families := s.portExpansionHosts(ctx, hosts, excluded)
+	plan, err := s.plan(ctx, hosts)
+	if err != nil {
+		return nil, err
+	}
+	families := plan.portExpansionHosts(ctx, hosts, excluded)
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("failed to evaluate hosts for profile recommendations: %w", err)
 	}
@@ -442,7 +449,7 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 
 // portExpansionHosts returns, per OS family, the hosts whose next scan stage is
 // port expansion.
-func (s *SmartScanService) portExpansionHosts(
+func (s *scanPlan) portExpansionHosts(
 	ctx context.Context, hosts []*db.Host, excluded db.ExclusionList,
 ) map[string][]string {
 	byFamily := make(map[string][]string)
@@ -450,10 +457,11 @@ func (s *SmartScanService) portExpansionHosts(
 		if ctx.Err() != nil {
 			break
 		}
-		if host.OSFamily == nil || skipReason(host, excluded) != "" {
+		osFamily := s.knowledge[host.ID].Family
+		if osFamily == nil || skipReason(host, excluded) != "" {
 			continue
 		}
-		family := strings.ToLower(osfamily.Canonical(*host.OSFamily))
+		family := strings.ToLower(osfamily.Canonical(*osFamily))
 		if family == "" || len(byFamily[family]) >= DefaultBatchLimit {
 			continue
 		}
@@ -481,12 +489,16 @@ func (s *SmartScanService) EvaluateHost(ctx context.Context, host *db.Host) (*Sc
 	if err != nil {
 		return nil, err
 	}
-	return s.evaluateHost(ctx, host, excluded)
+	plan, err := s.plan(ctx, []*db.Host{host})
+	if err != nil {
+		return nil, err
+	}
+	return plan.evaluateHost(ctx, host, excluded)
 }
 
 // evaluateHost is EvaluateHost with the exclusions that apply to host
 // already loaded, so batches load them once.
-func (s *SmartScanService) evaluateHost(
+func (s *scanPlan) evaluateHost(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList,
 ) (*ScanStage, error) {
 	// Hosts that are gone, ignored, excluded or without an address of their
@@ -495,10 +507,15 @@ func (s *SmartScanService) evaluateHost(
 		return &ScanStage{Stage: stageSkip, Reason: reason}, nil
 	}
 
+	host = s.profileHint(host)
 	identify := host.Status == "up" && needsDeviceIdentification(host)
 	switch gap := s.nextGapStage(ctx, host, identify); gap {
 	case stageOSDetection:
-		return s.stageOSDetection(ctx, host), nil
+		stage := s.stageOSDetection(ctx, host)
+		if s.knowledge[host.ID].HasOS() {
+			stage.Reason = "OS detection is due for renewal"
+		}
+		return stage, nil
 	case stageIdentityEnrichment:
 		return s.stageIdentityEnrichment(ctx, host), nil
 	case stagePortExpansion, stageServiceScan:
@@ -520,34 +537,17 @@ func (s *SmartScanService) evaluateHost(
 // nextGapStage selects the first applicable knowledge gap without resolving
 // scan options. Hosts with uncertain device types can advance past a gap
 // stage that finished recently so they can reach device identification.
-func (s *SmartScanService) nextGapStage(ctx context.Context, host *db.Host, identify bool) string {
-	hasOS := osFingerprintLabel(host) != ""
-	if !hasOS && host.Status == "up" && (!identify || !s.stageCompletedRecently(ctx, host, stageOSDetection)) {
+func (s *scanPlan) nextGapStage(ctx context.Context, host *db.Host, identify bool) string {
+	k := s.knowledge[host.ID]
+	if k.OSDue && host.Status == "up" && (!k.OSTaken || k.OSInFlight) {
 		return stageOSDetection
 	}
-	hasOpenPorts, hasServices := s.portKnowledge(ctx, host)
-	for _, gap := range gapStages(host, hasOS, hasOpenPorts, hasServices) {
+	for _, gap := range gapStages(host, k.HasOS(), k.HasOpenPorts, k.HasServices) {
 		if !identify || !s.stageCompletedRecently(ctx, host, gap) {
 			return gap
 		}
 	}
 	return ""
-}
-
-// portKnowledge reports whether the host has an open port and an identified
-// service. A failed check counts as no.
-func (s *SmartScanService) portKnowledge(ctx context.Context, host *db.Host) (hasOpenPorts, hasServices bool) {
-	hasOpenPorts, err := s.hasOpenPortsFn(ctx, host.ID)
-	if err != nil {
-		s.logger.Warn("Failed to check open ports", "host_id", host.ID, "error", err)
-		hasOpenPorts = false
-	}
-	hasServices, err = s.hasServicesFn(ctx, host.ID)
-	if err != nil {
-		s.logger.Warn("Failed to check service data", "host_id", host.ID, "error", err)
-		hasServices = false
-	}
-	return hasOpenPorts, hasServices
 }
 
 // needsDeviceIdentification reports whether the host's device type is
@@ -741,7 +741,7 @@ func (s *SmartScanService) stageOSDetection(ctx context.Context, host *db.Host) 
 		ScanType:    scanTypeSYN,
 		Ports:       ports,
 		OSDetection: true,
-		Reason:      "no OS information — running OS fingerprint scan",
+		Reason:      "no current OS information — running OS fingerprint scan",
 	}
 }
 
@@ -877,7 +877,11 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 	if reason := skipReason(host, excluded); reason != "" {
 		return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, reason)
 	}
-	stage := s.stageIdentityEnrichment(ctx, host)
+	plan, err := s.plan(ctx, []*db.Host{host})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	stage := s.stageIdentityEnrichment(ctx, plan.profileHint(host))
 	stage.runOptions.ExplicitIdentityRefresh = true
 	return s.createAndQueueScan(ctx, host, stage, db.ScanSourceAPI)
 }
@@ -894,18 +898,28 @@ func ValidateScanHosts(hosts []*db.Host) error {
 
 func (s *SmartScanService) batchTargets(
 	ctx context.Context, filter BatchFilter, result *BatchResult,
-) ([]*db.Host, error) {
+) (*scanPlan, []*db.Host, error) {
 	if err := scanning.ValidateTargetFamilies(filter.NetworkCIDR); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	hosts, err := s.resolveHosts(ctx, filter, result)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	plan, err := s.plan(ctx, hosts)
+	if err != nil {
+		return nil, nil, err
+	}
+	if filter.ScoreThreshold > 0 || filter.MaxStalenessHours > 0 {
+		hosts = plan.applyKnowledgeFilter(hosts, filter)
+	}
+	if filter.OSFamily != "" {
+		hosts = plan.filterByOSFamily(hosts, filter.OSFamily)
 	}
 	if err := ValidateScanHosts(hosts); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return hosts, nil
+	return plan, hosts, nil
 }
 
 // QueueBatch queues smart scans for all eligible hosts matching the filter.
@@ -925,7 +939,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	if filter.Selected && len(filter.HostIDs) == 0 {
 		return result, nil
 	}
-	hosts, err := s.batchTargets(ctx, filter, result)
+	plan, hosts, err := s.batchTargets(ctx, filter, result)
 	if err != nil {
 		return nil, err
 	}
@@ -939,7 +953,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			break
 		}
 
-		stage, err := s.evaluateBatchHost(ctx, host, excluded, filter)
+		stage, err := plan.evaluateBatchHost(ctx, host, excluded, filter)
 		if err != nil {
 			s.logger.Warn("Failed to evaluate host for batch smart scan",
 				"host_id", host.ID, "error", err)
@@ -1022,7 +1036,7 @@ func isBatchExclusion(reason string) bool {
 // device_identification stage asks for that stage directly, so hosts with
 // earlier gaps are reached too. A vacated host is skipped as such even when an
 // exclusion covers it too, as in BatchSkips.
-func (s *SmartScanService) evaluateBatchHost(
+func (s *scanPlan) evaluateBatchHost(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList, filter BatchFilter,
 ) (*ScanStage, error) {
 	if host.IPVacated {
@@ -1044,7 +1058,7 @@ func (s *SmartScanService) evaluateBatchHost(
 		return &ScanStage{Stage: stageSkip, Reason: reason}, nil
 	}
 	if filter.Selected && filter.Stage != "" {
-		return s.evaluateSelectedStage(ctx, host, excluded, filter.Stage), nil
+		return s.evaluateSelectedStage(ctx, s.profileHint(host), excluded, filter.Stage), nil
 	}
 	if filter.Stage == stageDeviceIdentification {
 		return s.evaluateDeviceIdentification(ctx, host, excluded), nil
@@ -1127,9 +1141,14 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 		s.logger.Warn("Post-scan stage evaluation skipped", "error", err)
 		return
 	}
+	plan, err := s.plan(ctx, hosts)
+	if err != nil {
+		s.logger.Warn("Post-scan stage evaluation skipped", "error", err)
+		return
+	}
 	for _, host := range hosts {
 		id := host.ID
-		stage, err := s.evaluateHost(ctx, host, excluded)
+		stage, err := plan.evaluateHost(ctx, host, excluded)
 		if err != nil {
 			continue
 		}
@@ -1281,27 +1300,45 @@ func (s *SmartScanService) loadExclusions(ctx context.Context, hosts []*db.Host)
 	return excluded, nil
 }
 
-// queryHasOpenPorts returns true if the host has at least one open port in port_scans.
-func (s *SmartScanService) queryHasOpenPorts(ctx context.Context, hostID uuid.UUID) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, hostHasServicesQueryTimeout)
-	defer cancel()
-
-	return s.smartRepo.HostHasOpenPorts(ctx, hostID)
+func (s *SmartScanService) loadKnowledge(
+	ctx context.Context, hosts []*db.Host,
+) (map[uuid.UUID]db.ScanKnowledge, error) {
+	ids := make([]uuid.UUID, len(hosts))
+	for i, host := range hosts {
+		ids[i] = host.ID
+	}
+	return s.smartRepo.Knowledge(ctx, ids)
 }
 
-// queryHasServices returns true if the host has at least one port_banners row
-// with a non-empty service name that was identified, not guessed from the port catalog.
-func (s *SmartScanService) queryHasServices(ctx context.Context, hostID uuid.UUID) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, hostHasServicesQueryTimeout)
-	defer cancel()
+func (s *SmartScanService) plan(ctx context.Context, hosts []*db.Host) (*scanPlan, error) {
+	plan := &scanPlan{SmartScanService: s}
+	if len(hosts) == 0 {
+		return plan, nil
+	}
+	knowledge, err := s.knowledgeFn(ctx, hosts)
+	if err != nil {
+		return nil, fmt.Errorf("read smart scan evidence: %w", err)
+	}
+	plan.knowledge = knowledge
+	return plan, nil
+}
 
-	return s.smartRepo.HostHasIdentifiedServices(ctx, hostID)
+// profileHint prefers the current answer. Only a profile or port choice
+// may fall back to what the host page still shows.
+func (s *scanPlan) profileHint(host *db.Host) *db.Host {
+	k := s.knowledge[host.ID]
+	if !k.HasOS() {
+		return host
+	}
+	hint := *host
+	hint.OSFamily, hint.OSName, hint.OSConfidence = k.Family, k.Name, k.Accuracy
+	return &hint
 }
 
 // resolveHosts returns the list of active hosts for a batch operation.
 // When filter.HostIDs is non-empty only those hosts are returned; otherwise
 // all up hosts are returned, capped at maxBatchHostsQuery.
-// ScoreThreshold and MaxStalenessHours are applied as post-query filters (OR logic).
+// The plan applies the score, staleness and OS filters after reading evidence.
 func (s *SmartScanService) resolveHosts(
 	ctx context.Context, filter BatchFilter, result *BatchResult,
 ) ([]*db.Host, error) {
@@ -1317,10 +1354,7 @@ func (s *SmartScanService) resolveHosts(
 			}
 			hosts = append(hosts, h)
 		}
-		if filter.ScoreThreshold <= 0 && filter.MaxStalenessHours <= 0 {
-			return hosts, nil
-		}
-		return applyKnowledgeFilter(hosts, filter), nil
+		return hosts, nil
 	}
 
 	// Decide which hosts are skipped in one read and leave exactly those out of
@@ -1331,6 +1365,7 @@ func (s *SmartScanService) resolveHosts(
 		Network:       filter.NetworkCIDR,
 		OSFamily:      filter.OSFamily,
 		ScheduledScan: filter.Source == db.ScanSourceScheduled,
+		RenewOS:       filter.RenewOS,
 		ExcludeSlow:   filter.ExcludeSlow,
 	}, filter.ScoreThreshold, batchCutoff(filter))
 	if err != nil {
@@ -1348,25 +1383,16 @@ func (s *SmartScanService) resolveHosts(
 		return nil, err
 	}
 
-	// Apply OS family filter in-memory — avoids a separate DB query since the
-	// full host list is already fetched and capped at maxBatchHostsQuery.
-	if filter.OSFamily != "" {
-		hosts = filterByOSFamily(hosts, filter.OSFamily)
-	}
-
-	if filter.ScoreThreshold <= 0 && filter.MaxStalenessHours <= 0 {
-		return hosts, nil
-	}
-	return applyKnowledgeFilter(hosts, filter), nil
+	return hosts, nil
 }
 
 // filterByOSFamily retains only hosts whose OS family matches the given value.
 // Both sides go through osfamily.Equal, so a filter saved before families
 // were normalized ("FreeBSD", "Mac OS X", "linux") still matches.
-func filterByOSFamily(hosts []*db.Host, family string) []*db.Host {
+func (s *scanPlan) filterByOSFamily(hosts []*db.Host, family string) []*db.Host {
 	out := make([]*db.Host, 0, len(hosts))
 	for _, h := range hosts {
-		if h.OSFamily != nil && *h.OSFamily != "" && osfamily.Equal(*h.OSFamily, family) {
+		if current := s.knowledge[h.ID].Family; current != nil && *current != "" && osfamily.Equal(*current, family) {
 			out = append(out, h)
 		}
 	}
@@ -1381,15 +1407,16 @@ func batchCutoff(filter BatchFilter) *time.Time {
 	return &cutoff
 }
 
-// applyKnowledgeFilter retains hosts that are below the score threshold OR
-// have not been seen within the staleness window. Either condition suffices.
-func applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []*db.Host {
+// A stale host or a score below threshold qualifies. The default schedule
+// also renews a missing or aging OS even if the stored score is still high.
+func (s *scanPlan) applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []*db.Host {
 	cutoff := batchCutoff(filter)
 	out := make([]*db.Host, 0, len(hosts))
 	for _, h := range hosts {
 		scoreMatch := filter.ScoreThreshold > 0 && h.KnowledgeScore < filter.ScoreThreshold
 		staleMatch := cutoff != nil && h.LastSeen.Before(*cutoff)
-		if scoreMatch || staleMatch {
+		k := s.knowledge[h.ID]
+		if scoreMatch || staleMatch || (filter.RenewOS && k.OSDue && !k.OSTaken) {
 			out = append(out, h)
 		}
 	}

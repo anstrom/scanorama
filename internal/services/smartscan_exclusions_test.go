@@ -60,11 +60,10 @@ func TestQueueBatch_SkipsExcludedHosts(t *testing.T) {
 	}
 	lookups := 0
 	svc := &SmartScanService{
-		hostRepo:       hostRepo,
-		scanRepo:       scanRepo,
-		logger:         discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		hostRepo:    hostRepo,
+		scanRepo:    scanRepo,
+		logger:      discardLogger(),
+		knowledgeFn: testKnowledge(false, false),
 		exclusionsFn: func(_ context.Context, targets []string) (db.ExclusionList, error) {
 			lookups++
 			assert.Equal(t, []string{"10.0.1.5", "10.0.1.250"}, targets)
@@ -93,9 +92,10 @@ func TestQueueBatch_ExclusionLookupFails(t *testing.T) {
 	}
 	lookupErr := errors.New("connection reset")
 	svc := &SmartScanService{
-		hostRepo: hostRepo,
-		scanRepo: &mockSmartScanRepo{},
-		logger:   discardLogger(),
+		hostRepo:    hostRepo,
+		knowledgeFn: testKnowledge(false, false),
+		scanRepo:    &mockSmartScanRepo{},
+		logger:      discardLogger(),
 		exclusionsFn: func(context.Context, []string) (db.ExclusionList, error) {
 			return nil, lookupErr
 		},
@@ -118,10 +118,9 @@ func TestReEvaluateHosts_DoesNotAutoQueueExcludedHosts(t *testing.T) {
 		hostRepo: &mockSmartHostRepo{
 			getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return excludedHost, nil },
 		},
-		scanRepo:       scanRepo,
-		logger:         discardLogger(),
-		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
-		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		scanRepo:    scanRepo,
+		logger:      discardLogger(),
+		knowledgeFn: testKnowledge(false, false),
 	}, "10.0.1.0/24")
 	svc.WithAutoProgression(AutoProgressDefaultThreshold, 0, 0)
 

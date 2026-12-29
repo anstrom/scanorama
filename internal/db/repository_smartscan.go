@@ -41,6 +41,8 @@ func (r *SmartScanRepository) SuggestionCounts(
 	ctx context.Context, networkCIDR string,
 ) (SmartScanSuggestionCounts, error) {
 	var c SmartScanSuggestionCounts
+	args := &sqlArgs{values: []any{networkCIDR}}
+	knowledge := scanKnowledgeSQL(args, r.db.evidenceWindow(time.Now()), nil)
 	// The conditions are compile-time constants and the network is bound.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	row := r.db.QueryRowContext(ctx, `
@@ -51,9 +53,9 @@ func (r *SmartScanRepository) SuggestionCounts(
 			COUNT(*) FILTER (WHERE `+smartStaleSQL+`)      AS stale,
 			COUNT(*) FILTER (WHERE knowledge_score >= 80)  AS well_known,
 			COUNT(*)                                       AS total
-		FROM hosts h
+		FROM (`+knowledge+`) h
 		WHERE NULLIF($1::text, '') IS NULL OR h.ip_address <<= NULLIF($1::text, '')::inet
-	`, networkCIDR)
+	`, args.values...)
 	if err := row.Scan(&c.NoOSInfo, &c.NoPorts, &c.NoServices, &c.Stale, &c.WellKnown, &c.Total); err != nil {
 		return SmartScanSuggestionCounts{}, fmt.Errorf("failed to query suggestion counts: %w", err)
 	}
@@ -63,12 +65,12 @@ func (r *SmartScanRepository) SuggestionCounts(
 // UpHostsByOSFamily returns the number of hosts that are up per OS family,
 // largest first. Hosts with no OS family are left out.
 func (r *SmartScanRepository) UpHostsByOSFamily(ctx context.Context) ([]OSFamilyCount, error) {
+	window := r.db.evidenceWindow(time.Now())
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT os_family, COUNT(*) AS host_count
-		FROM hosts
-		WHERE os_family IS NOT NULL AND os_family != '' AND status = 'up'
-		GROUP BY os_family
-		ORDER BY host_count DESC`)
+		SELECT family, COUNT(*) AS host_count
+		FROM (SELECT `+currentFamilySQL+` AS family FROM hosts `+currentOSWithin("$1", "$2")+`
+			WHERE status = 'up' AND NOT ip_vacated) h
+		WHERE family <> '' GROUP BY family ORDER BY host_count DESC`, window.since, window.until)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query OS family distribution: %w", err)
 	}
@@ -129,24 +131,37 @@ const UnqueuedSmartScanMessage = "smart scan could not be queued"
 // timeout is also inconclusive and leaves that stage eligible for a retry.
 func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name string, since time.Time) (bool, error) {
 	var taken bool
-	retryTimeout := strings.HasSuffix(name, " [device_identification]")
-	err := r.db.QueryRowContext(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM scan_jobs sj
-			WHERE sj.execution_details->>'name' = $1
-			  AND (sj.status = 'running'
-			    OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)
-			    OR (sj.created_at >= $2
-			      AND (sj.status = 'completed'
-			        OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($3, $4, $5, $6)
-			            AND (NOT $8 OR COALESCE(sj.error_message, '') NOT LIKE $7)))))
-		)
-	`, name, since, staleJobMessage, ScanShutdownMessage, UnqueuedSmartScanMessage,
-		UnqueuedScanMessage, "["+string(apierrors.CodeTimeout)+"] %", retryTimeout).Scan(&taken)
+	query, args := smartScanStageQuery(name, since)
+	err := r.db.QueryRowContext(ctx, query, args...).Scan(&taken)
 	if err != nil {
 		return false, fmt.Errorf("failed to check smart scan stage: %w", err)
 	}
 	return taken, nil
+}
+
+const activeStageSQL = "sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)"
+
+func smartScanStageQuery(name string, since time.Time) (query string, values []any) {
+	args := &sqlArgs{values: []any{name, since}}
+	taken := stageTakenSQL(args, "$2", strings.HasSuffix(name, " [device_identification]"))
+	return `SELECT EXISTS(
+			SELECT 1 FROM scan_jobs sj
+			WHERE sj.execution_details->>'name' = $1 AND ` + taken + `
+		)`, args.values
+}
+
+// stageTakenSQL is shared by the per-stage queue guard and the batch
+// reader. Failed jobs that never ran must not delay renewal.
+func stageTakenSQL(args *sqlArgs, since string, retryTimeout bool) string {
+	ignored := []string{args.add(staleJobMessage), args.add(ScanShutdownMessage),
+		args.add(UnqueuedSmartScanMessage), args.add(UnqueuedScanMessage)}
+	timeout := args.add("[" + string(apierrors.CodeTimeout) + "] %")
+	excluded, retry := strings.Join(ignored, ", "), args.add(retryTimeout)
+	return `(` + activeStageSQL + `
+		OR (sj.created_at >= ` + since + `
+		  AND (sj.status = 'completed'
+		    OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN (` + excluded + `)
+		      AND (NOT ` + retry + ` OR COALESCE(sj.error_message, '') NOT LIKE ` + timeout + `)))))`
 }
 
 // SmartScanInFlight reports whether the smart scan named name (one host and
@@ -158,10 +173,8 @@ func (r *SmartScanRepository) SmartScanInFlight(ctx context.Context, name string
 	err := r.db.QueryRowContext(ctx, `
 		SELECT EXISTS(
 			SELECT 1 FROM scan_jobs sj
-			WHERE sj.execution_details->>'name' = $1
-			  AND (sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL))
-		)
-	`, name).Scan(&inFlight)
+			WHERE sj.execution_details->>'name' = $1 AND (`+activeStageSQL+`)
+		)`, name).Scan(&inFlight)
 	if err != nil {
 		return false, fmt.Errorf("failed to check in-flight smart scan: %w", err)
 	}
@@ -182,34 +195,6 @@ func (r *SmartScanRepository) FailUnqueuedScan(ctx context.Context, id uuid.UUID
 		return fmt.Errorf("failed to mark unqueued smart scan failed: %w", err)
 	}
 	return nil
-}
-
-// HostHasOpenPorts reports whether the host has at least one port whose
-// latest state is open.
-func (r *SmartScanRepository) HostHasOpenPorts(ctx context.Context, hostID uuid.UUID) (bool, error) {
-	var exists bool
-	err := r.db.QueryRowContext(ctx,
-		`SELECT EXISTS(
-			SELECT 1 FROM `+currentPortScans+` cps
-			WHERE host_id = $1 AND state = 'open'
-		)`, hostID,
-	).Scan(&exists)
-	return exists, err
-}
-
-// HostHasIdentifiedServices reports whether the host has at least one port
-// banner with a service name that was identified, not guessed from the port
-// catalog.
-func (r *SmartScanRepository) HostHasIdentifiedServices(ctx context.Context, hostID uuid.UUID) (bool, error) {
-	var exists bool
-	err := r.db.QueryRowContext(ctx,
-		`SELECT EXISTS(
-			SELECT 1 FROM port_banners
-			WHERE host_id = $1 AND service IS NOT NULL AND service != ''
-			  AND NOT service_guessed
-		)`, hostID,
-	).Scan(&exists)
-	return exists, err
 }
 
 // HostFullTCPTiming summarizes the latest completed scan timing and current

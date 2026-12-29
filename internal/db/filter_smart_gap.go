@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/anstrom/scanorama/internal/identity"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -34,22 +37,18 @@ const SmartStaleDays = 30
 // maxFilterHostIDs caps the hosts one host_id condition may name.
 const maxFilterHostIDs = 100
 
-const smartHasOSSQL = "COALESCE(NULLIF(h.os_family, ''), h.os_name, '') <> ''"
-
-// hasOpenPortSQL reads the ports of all hosts once, instead of host by host (see
-// selectedPortsSQL).
-var hasOpenPortSQL = "h.id IN (SELECT host_id FROM " + currentPortScans + " cps WHERE state = 'open')"
-
-// Conditions of the smart scan suggestions, shared by the counts and the
-// filter, so a count is the number of hosts its filter lists.
-var (
-	smartNoOSInfoSQL   = "h.status = 'up' AND NOT " + smartHasOSSQL
-	smartNoPortsSQL    = smartHasOSSQL + " AND NOT " + hasOpenPortSQL
-	smartNoServicesSQL = hasOpenPortSQL + ` AND NOT EXISTS (SELECT 1 FROM port_banners pb
-		WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND pb.service <> '' AND NOT pb.service_guessed)`
-	smartStaleSQL = "h.last_seen < NOW() - INTERVAL '" + strconv.Itoa(SmartStaleDays) +
-		" days' AND h.status <> 'gone'"
+// The gap filters and suggestion counts use the same rows as stage planning.
+const (
+	smartEligibleSQL = "h.status = 'up' AND NOT h.ip_vacated AND NOT h.ignore_scanning"
+	smartNoOSInfoSQL = smartEligibleSQL + ` AND h.os_due AND NOT h.os_taken
+		AND NOT EXISTS (SELECT 1 FROM network_exclusions e LEFT JOIN networks n ON n.id = e.network_id
+		WHERE e.enabled AND e.excluded_cidr >>= h.ip_address AND (e.network_id IS NULL OR n.cidr >>= h.ip_address))`
+	smartNoPortsSQL    = smartEligibleSQL + " AND NOT h.os_due AND NOT h.has_ports"
+	smartNoServicesSQL = smartEligibleSQL + " AND h.has_ports AND NOT h.has_services"
 )
+
+var smartStaleSQL = "h.last_seen < NOW() - INTERVAL '" + strconv.Itoa(SmartStaleDays) +
+	" days' AND h.status <> 'gone'"
 
 var smartGapValues = []string{SmartGapNoOSInfo, SmartGapNoPorts, SmartGapNoServices, SmartGapStale}
 
@@ -82,16 +81,26 @@ func validateSmartGapExpr(expr *FilterExpr) error {
 	return validateIsOrIsNot(expr)
 }
 
-func translateSmartGapExpr(expr *FilterExpr) (sqlFrag string, args []interface{}, err error) {
+func translateSmartGapExpr(expr *FilterExpr, startIdx int) (sqlFrag string, args []interface{}, err error) {
 	condition, ok := smartGapSQL(expr.Value)
 	if !ok {
 		return "", nil, fmt.Errorf("unknown %s value %q", filterFieldSmartGap, expr.Value)
+	}
+	if expr.Value != SmartGapStale {
+		window := newEvidenceWindow(time.Now(), identity.Policy{})
+		if expr.window != nil {
+			window = *expr.window
+		}
+		params := &sqlArgs{values: make([]any, startIdx-1)}
+		knowledge := scanKnowledgeSQL(params, window, nil)
+		condition = "h.id IN (SELECT h.id FROM (" + knowledge + ") h WHERE " + condition + ")"
+		args = params.values[startIdx-1:]
 	}
 	sqlFrag = "(" + condition + ")"
 	if expr.Cmp == filterCmpIsNot {
 		sqlFrag += " IS NOT TRUE"
 	}
-	return sqlFrag, nil, nil
+	return sqlFrag, args, nil
 }
 
 // parseFilterHostIDs reads the comma-separated IDs of a host_id condition.
