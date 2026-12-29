@@ -26,7 +26,6 @@ const retired = "github.com/anstrom/scanorama/internal/products"
 // never add one. It is empty by #2166.
 var productImporters = []string{
 	"cmd/cli/contribution_impact.go",
-	"cmd/productdocs/main.go",
 	"internal/api/handlers/host_products.go",
 	"internal/api/handlers/private_catalog.go",
 	"internal/api/handlers/private_catalog_types.go",
