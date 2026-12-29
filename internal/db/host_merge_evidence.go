@@ -17,6 +17,12 @@ func preferSourceRead(column string) string {
 // answer make room for the whole source row. The ordinary host_id updates
 // then move it along with all noncolliding rows.
 var mergeEvidenceStatements = []struct{ name, query string }{
+	// Different jobs stay in history. Only a collision on the same
+	// scan's unique key can require displacing a result here.
+	{"choose merged port scans", `DELETE FROM port_scans t USING port_scans s, hosts
+		WHERE hosts.id = $1 AND t.host_id = $1 AND s.host_id = $2 AND t.job_id = s.job_id
+		  AND t.port = s.port AND t.protocol = s.protocol AND ` +
+		preferSourceRead("origin")},
 	{"choose merged certificates", `DELETE FROM certificates t USING certificates s, hosts
 		WHERE hosts.id = $1 AND t.host_id = $1 AND s.host_id = $2 AND t.port = s.port AND ` +
 		preferSourceRead("origin")},

@@ -90,3 +90,103 @@ func TestMergeHosts_PendingConflictKeepsReads(t *testing.T) {
 		assert.Equal(t, before.SNMPSysDescr, after.SNMPSysDescr)
 	})
 }
+
+// A more recent result from the other address must not mask a service,
+// whether either, both or neither scan has already expired.
+func TestMergeHosts_PortProducts(t *testing.T) {
+	f := newMergeFixture(t)
+	for _, purged := range []string{"neither", "both", "current", "other", "same job"} {
+		t.Run(purged, func(t *testing.T) {
+			f.mergeDirections(t, mergeRoleUp, mergeRoleStale, func(t *testing.T, m mergePair) {
+				at := time.Now().Truncate(time.Microsecond).Add(-2 * time.Hour)
+				require.True(t, f.store(m.a, mergeIPA, f.read(at), product(443, "GitLab")))
+				other := product(443, "nginx")
+				other.ServiceName = new("https")
+				require.True(t, f.store(m.b, mergeIPB, f.read(at.Add(time.Hour)), other, product(80, "nginx")))
+				if purged == "same job" {
+					f.exec(`UPDATE port_scans SET job_id=(SELECT job_id FROM port_scans WHERE host_id=$1)
+						WHERE host_id=$2`, m.a, m.b)
+				}
+				limits := RetentionLimits{MaxAgeDays: 1}
+				for name, id := range map[string]uuid.UUID{"current": m.a, "other": m.b} {
+					if purged == name || purged == "both" {
+						n, _, err := f.repo.PurgeHost(f.ctx, id, limits)
+						require.NoError(t, err)
+						require.Equal(t, 1, n)
+					}
+				}
+				f.merge(t, m.target, m.source)
+				check := func() {
+					t.Helper()
+					host, err := f.hosts.GetHost(f.ctx, m.target)
+					require.NoError(t, err)
+					require.Len(t, host.Ports, 2)
+					assert.Empty(t, host.Ports[0].Service)
+					assert.Equal(t, "http", host.Ports[1].Service)
+					assert.Equal(t, []string{"443/tcp http GitLab", "80/tcp unknown "}, f.services())
+					assert.Equal(t, 1, f.count(`SELECT count(*) FROM port_observations
+						WHERE host_id=$1 AND port=443 AND (origin).address=$2 AND (origin).observed_at=$3
+						  AND (origin).period=address_period($2)`, m.target, mergeIPA, at))
+					assert.Equal(t, 3, f.count(`SELECT count(*) FROM identity_observations
+						WHERE host_id=$1 AND source='port-scan'`, m.target))
+					products := f.products(m.target).Current
+					require.Len(t, products, 1)
+					assert.Equal(t, "GitLab", products[0].Name)
+				}
+				check()
+				f.purge(limits)
+				require.Zero(t, f.count(`SELECT count(*) FROM port_scans`))
+				check()
+			})
+		})
+	}
+}
+
+func TestMergeHosts_PortHistory(t *testing.T) {
+	f := newMergeFixture(t)
+	for _, retained := range []bool{false, true} {
+		t.Run(map[bool]string{false: "live", true: "retained"}[retained], func(t *testing.T) {
+			f.mergeDirections(t, mergeRoleUp, mergeRoleStale, func(t *testing.T, m mergePair) {
+				first := f.job("completed", 300*24, "first")
+				var opened time.Time
+				require.NoError(t, f.db.GetContext(f.ctx, &opened,
+					"SELECT started_at FROM scan_jobs WHERE id=$1", first))
+				f.port(first, m.b, 443, "open", "old")
+				f.port(f.job("completed", 60, "current"), m.a, 443, "open", "current")
+				for i := range 19 {
+					f.port(f.job("completed", 30+i, "other"), m.b, 443, "open", "other")
+				}
+				limits := RetentionLimits{MaxAgeDays: 1}
+				if retained {
+					f.purge(limits)
+				}
+				f.merge(t, m.target, m.source)
+				check := func() {
+					t.Helper()
+					assert.Equal(t, []string{"current"}, f.texts(t, `SELECT service_version FROM `+
+						hostPortsSQL("service_version")+` p WHERE host_id=$1 AND identifies`, m.target))
+				}
+				if !retained {
+					assert.Equal(t, 21, f.count(`SELECT count(*) FROM port_scans WHERE host_id=$1`, m.target))
+					check()
+					f.purge(limits)
+				}
+				check()
+				assert.Equal(t, 1, f.count(`SELECT count(*) FROM retained_port_states WHERE host_id=$1
+					AND first_open_job_id=$2 AND first_open_at=$3`, m.target, first, opened))
+			})
+		})
+	}
+}
+
+func TestMergeHosts_SameJobKeepsOwnedPort(t *testing.T) {
+	f := newMergeFixture(t)
+	f.mergeDirections(t, mergeRoleUp, mergeRoleStale, func(t *testing.T, m mergePair) {
+		job := f.job("completed", 2, "both")
+		f.port(job, m.a, 443, "open", "current")
+		f.port(job, m.b, 443, "open", "other")
+		f.merge(t, m.target, m.source)
+		assert.Equal(t, []string{"current"}, f.texts(t,
+			`SELECT service_version FROM port_scans WHERE host_id=$1 AND job_id=$2`, m.target, job))
+	})
+}
