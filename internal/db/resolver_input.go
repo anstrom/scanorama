@@ -480,6 +480,10 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 		if models := rules.Catalog.HardwareModels(target.Label); len(models) == 1 {
 			report.Target, report.Strength = identity.Target{ProductID: models[0]}, identity.StrengthDevice
 		}
+	case reply.Fields["model_code"] != "":
+		// Only an exact protocol rule can turn a code into a product.
+		// A code can coincide with another manufacturer's model name.
+		report.Target.Label, report.Strength = reply.Fields["model_code"], identity.StrengthReported
 	}
 	if report.Target.ProductID != "" {
 		if !rules.Devices.AcceptsProductVendor(report.Target.ProductID, vendor) {

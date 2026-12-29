@@ -56,6 +56,18 @@ devices:
         match:
           source: ubiquiti.discovery
           fields: {platform: UFP-UAP-B, chipset: MT7622_SOC, board: 'a620'}
+      # https://techspecs.ui.com/unifi/cloud-gateways/udr7
+      - id: unifi-udr7
+        product: ubiquiti-udr7
+        match: {source: ubiquiti.discovery, fields: {platform: UDR7}}
+      # https://techspecs.ui.com/unifi/cloud-gateways/udm-pro
+      - id: unifi-udm-pro
+        product: ubiquiti-udm-pro
+        match: {source: ubiquiti.discovery, fields: {platform: UDM-Pro}}
+      # https://tnware.github.io/unifi-controller-api/reference/devices/#udmpro
+      - id: unifi-udmpro
+        product: ubiquiti-udm-pro
+        match: {source: ubiquiti.discovery, fields: {platform: UDMPRO}}
   - device_id: wiim-pro
     brand_id: wiim
     brand: WiiM

@@ -1,0 +1,12 @@
+kind: hardware
+id: ubiquiti-udr7
+name: Dream Router 7
+vendor: Ubiquiti
+model: UDR7
+aliases: [UDR7, UniFi Dream Router 7]
+relations:
+  parent: ubiquiti
+  ships_with: [unifi-os]
+source:
+  provider: ubiquiti
+  revision: https://techspecs.ui.com/unifi/cloud-gateways/udr7
