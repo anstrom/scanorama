@@ -119,7 +119,8 @@ const wantStageTakenSQL = `
 	AND (sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)
 	OR (sj.created_at >= $2 AND (sj.status = 'completed'
 	OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($3, $4, $5, $6)
-	AND (NOT $8 OR COALESCE(sj.error_message, '') NOT LIKE $7))))) )`
+	AND (NOT $8 OR COALESCE(sj.error_message, '') NOT LIKE $7
+	OR sj.created_at >= NOW() - INTERVAL '1 day'))))) )`
 
 func TestSmartScanRepository_SmartScanStageTaken(t *testing.T) {
 	database, mock := newMockDB(t)

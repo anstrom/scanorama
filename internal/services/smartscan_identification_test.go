@@ -104,6 +104,33 @@ func TestEvaluateHost_DeviceIdentificationNotRepeatedWithinInterval(t *testing.T
 	}
 }
 
+// A refresh that left the host stale must not run again on every run of the
+// default schedule. Any other smart scan may repeat it.
+func TestEvaluateBatchHost_ScheduledRefreshNotRepeated(t *testing.T) {
+	host := knownHost("10.0.9.4")
+	host.LastSeen = time.Now().Add(-40 * 24 * time.Hour)
+	for _, tc := range []struct {
+		fillGaps, tried bool
+		want            string
+	}{
+		{true, false, stageRefresh},
+		{true, true, stageSkip},
+		{false, true, stageRefresh},
+	} {
+		svc := newTestService(true, true)
+		svc.stageTakenFn = func(_ context.Context, name string, since time.Time) (bool, error) {
+			assert.Equal(t, "Smart Scan: 10.0.9.4 [refresh]", name)
+			assert.WithinDuration(t, time.Now().Add(-identificationRetryInterval), since, time.Minute)
+			return tc.tried, nil
+		}
+		plan, err := svc.plan(t.Context(), []*db.Host{host})
+		require.NoError(t, err)
+		stage, err := plan.evaluateBatchHost(t.Context(), host, nil, BatchFilter{FillGaps: tc.fillGaps})
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, stage.Stage, stage.Reason)
+	}
+}
+
 func TestStageDeviceIdentification_DefaultsWithoutProfileManager(t *testing.T) {
 	svc := newTestService(true, true)
 

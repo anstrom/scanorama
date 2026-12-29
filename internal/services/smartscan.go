@@ -84,7 +84,7 @@ type BatchFilter struct {
 	OSFamily          string      // non-empty = only hosts whose os_family matches (case-insensitive)
 	Limit             int         // max hosts to queue; <= 0 = DefaultBatchLimit, capped at MaxBatchLimit
 	Source            string      // db.ScanSourceAPI / ScanSourceScheduled; defaults to ScanSourceAPI
-	RenewOS           bool        // allow OS detection despite the default schedule score threshold
+	FillGaps          bool        // also hosts due for OS detection or without a certain type, whatever their score
 	ScoreThreshold    int         // 0 = no filter; >0 = only hosts with knowledge_score < threshold
 	MaxStalenessHours int         // 0 = no filter; >0 = only hosts not seen within N hours
 	// Selected makes the batch exactly HostIDs: an empty list queues nothing,
@@ -179,7 +179,7 @@ const (
 	// deviceTypeLowConfidence is the classifier confidence below which a
 	// host's type is uncertain enough to probe for more evidence. One rule
 	// alone (a host name, a vendor) scores 40-49.
-	deviceTypeLowConfidence = 50
+	deviceTypeLowConfidence = db.UncertainTypeConfidence
 	// identificationRetryInterval is how long after a device identification
 	// scan the stage is not recommended again for the host: what the scan
 	// could not identify, a rerun soon after will not either.
@@ -1066,7 +1066,20 @@ func (s *scanPlan) evaluateBatchHost(
 	if filter.Stage == stageFullTCP {
 		return s.evaluateFullTCP(ctx, host, excluded), nil
 	}
-	return s.evaluateHost(ctx, host, excluded)
+	stage, err := s.evaluateHost(ctx, host, excluded)
+	if err != nil || !filter.FillGaps {
+		return stage, err
+	}
+	return s.limitRefresh(ctx, host, stage), nil
+}
+
+// limitRefresh skips a refresh tried recently. The default schedule takes an
+// unidentified host on every run, whatever its score.
+func (s *SmartScanService) limitRefresh(ctx context.Context, host *db.Host, stage *ScanStage) *ScanStage {
+	if stage.Stage == stageRefresh && s.stageTriedRecently(ctx, host, stageRefresh) {
+		return &ScanStage{Stage: stageSkip, Reason: "host was refreshed recently"}
+	}
+	return stage
 }
 
 // reasonStageInFlight explains why a batch skipped a host: a scan of the
@@ -1365,7 +1378,7 @@ func (s *SmartScanService) resolveHosts(
 		Network:       filter.NetworkCIDR,
 		OSFamily:      filter.OSFamily,
 		ScheduledScan: filter.Source == db.ScanSourceScheduled,
-		RenewOS:       filter.RenewOS,
+		FillGaps:      filter.FillGaps,
 		ExcludeSlow:   filter.ExcludeSlow,
 	}, filter.ScoreThreshold, batchCutoff(filter))
 	if err != nil {
@@ -1407,8 +1420,8 @@ func batchCutoff(filter BatchFilter) *time.Time {
 	return &cutoff
 }
 
-// A stale host or a score below threshold qualifies. The default schedule
-// also renews a missing or aging OS even if the stored score is still high.
+// A stale host or a score below threshold qualifies. The default schedule also
+// takes hosts with a high score that lack a current OS or a certain device type.
 func (s *scanPlan) applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []*db.Host {
 	cutoff := batchCutoff(filter)
 	out := make([]*db.Host, 0, len(hosts))
@@ -1416,7 +1429,7 @@ func (s *scanPlan) applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []
 		scoreMatch := filter.ScoreThreshold > 0 && h.KnowledgeScore < filter.ScoreThreshold
 		staleMatch := cutoff != nil && h.LastSeen.Before(*cutoff)
 		k := s.knowledge[h.ID]
-		if scoreMatch || staleMatch || (filter.RenewOS && k.OSDue && !k.OSTaken) {
+		if scoreMatch || staleMatch || (filter.FillGaps && (k.OSDue && !k.OSTaken || needsDeviceIdentification(h))) {
 			out = append(out, h)
 		}
 	}
