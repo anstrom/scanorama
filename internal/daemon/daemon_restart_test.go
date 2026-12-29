@@ -153,10 +153,7 @@ func TestReload_NewPortInUse_RollsBack(t *testing.T) {
 // The happy path: the new server is bound and running on the new port, and
 // the new configuration is applied.
 func TestReload_NewPort_SwapsServer(t *testing.T) {
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	newPort := free.Addr().(*net.TCPAddr).Port
-	require.NoError(t, free.Close())
+	newPort := freePort(t)
 
 	d := newTestDaemon(t)
 	d.config = loopbackAPIConfig()
