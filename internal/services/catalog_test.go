@@ -46,6 +46,8 @@ func TestCatalogView(t *testing.T) {
 	assert.Equal(t, products["local-hifi"], local.Product)
 	assert.Equal(t, []evidencerules.Rule{}, local.Rules)
 	assert.Empty(t, local.StructuredRules)
+	assert.NotNil(t, local.Recognition)
+	assert.Empty(t, local.Recognition)
 	// A suppressed rule remains public. Neither the replacement nor an
 	// extra private targeting rule changes the public details.
 	for _, id := range []string{"synology-dsm", "apple-iphone-6"} {
@@ -55,6 +57,7 @@ func TestCatalogView(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, public.Rules, active.Rules)
 		assert.Equal(t, public.StructuredRules, active.StructuredRules)
+		assert.Equal(t, public.Recognition, active.Recognition)
 		assert.NotEmpty(t, active.StructuredRules)
 	}
 	dsm, _ := view.Detail("synology-dsm")

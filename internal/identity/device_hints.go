@@ -39,6 +39,7 @@ type deviceRule struct {
 }
 
 type brandHint struct {
+	name           string // exact name, if supplied instead of a pattern
 	adapterVendors []string
 	deviceID       string
 	confirmFamily  bool

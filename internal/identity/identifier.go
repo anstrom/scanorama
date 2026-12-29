@@ -24,10 +24,15 @@ type identifierConfig struct {
 	}
 }
 
+type identifierModel struct {
+	ModelMatch
+	code string // preserve the catalog spelling alongside the normalized lookup key
+}
+
 type identifierFamily struct {
 	deviceID, source, field string
 	pattern                 *regexp.Regexp
-	models                  map[string]ModelMatch
+	models                  map[string]identifierModel
 	vendorAliases           []string
 }
 
@@ -37,7 +42,7 @@ func (f *identifierFamily) match(reply structured.Reply) (ModelMatch, bool) {
 		return ModelMatch{}, false
 	}
 	if model, found := f.models[f.key(value)]; found {
-		return model, true
+		return model.ModelMatch, true
 	}
 	return ModelMatch{DeviceID: f.deviceID}, f.pattern.MatchString(value)
 }
@@ -60,7 +65,7 @@ func (r *DeviceRecognition) addIdentifiers(id string, c *identifierConfig) error
 	}
 	family := identifierFamily{
 		deviceID: id, source: c.Source, field: c.Field, pattern: pattern,
-		models: make(map[string]ModelMatch), vendorAliases: c.VendorAliases,
+		models: make(map[string]identifierModel), vendorAliases: c.VendorAliases,
 	}
 	base := ModelMatch{DeviceID: id}
 	if err := r.bind(base, id); err != nil {
@@ -110,7 +115,7 @@ func (r *DeviceRecognition) bindIdentifiers(family *identifierFamily, c *identif
 			if !family.pattern.MatchString(code) || family.models[family.key(code)].DeviceID != "" {
 				return fmt.Errorf("invalid or duplicate identifier %q", code)
 			}
-			family.models[family.key(code)] = model
+			family.models[family.key(code)] = identifierModel{model, code}
 		}
 	}
 	return nil

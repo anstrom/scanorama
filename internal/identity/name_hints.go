@@ -43,7 +43,7 @@ func (r *DeviceRecognition) indexNames(hints []nameHint) error {
 			// Role-specific names also apply to verified certificate names.
 			// Use the existing brand and family confirmation paths.
 			r.brands[h.DeviceType] = append(r.brands[h.DeviceType], brandHint{
-				deviceID: h.Product, pattern: h.pattern,
+				deviceID: h.Product, pattern: h.pattern, name: h.Name,
 				adapterVendors: h.AdapterVendors, confirmFamily: h.ConfirmFamily,
 			})
 			continue

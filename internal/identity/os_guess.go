@@ -18,6 +18,8 @@ const NmapSource = "host-os"
 
 const smbSource = "smb"
 
+const contikiFingerprint = "Contiki OS"
+
 func (v *view) system() OSAnswer {
 	answer := v.answer(subject{kind: productcatalog.OS, scope: HostScope()}).os()
 	answer.NmapGuess = v.guess
@@ -86,7 +88,7 @@ func (c *Catalog) versionedTarget(name string, target Target, release *Release) 
 	short, _, _ := strings.Cut(name, " (")
 	base := releaseSuffix.ReplaceAllString(short, "")
 	version := strings.TrimSpace(strings.TrimPrefix(short, base))
-	if strings.EqualFold(name, "Contiki OS") {
+	if strings.EqualFold(name, contikiFingerprint) {
 		base = "Contiki"
 	} else if version == "" {
 		return target

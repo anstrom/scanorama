@@ -101,7 +101,8 @@ func TestCatalogProducts(t *testing.T) {
 		list: func() services.CatalogList { return list },
 		detail: func(id string) (services.CatalogDetail, bool) {
 			return services.CatalogDetail{Revision: list.Revision, Product: list.Products[0],
-				Rules: []evidencerules.Rule{}, StructuredRules: []identity.ProductRule{}}, id == "example"
+				Recognition: []identity.RecognitionPath{}, Rules: []evidencerules.Rule{},
+				StructuredRules: []identity.ProductRule{}}, id == "example"
 		},
 	}
 	r := mockCatalogRouter(&CatalogHandler{AuthEnabled: true,
@@ -130,6 +131,7 @@ func TestCatalogProducts(t *testing.T) {
 	assert.Equal(t, item, detail["product"])
 	assert.Equal(t, []any{}, detail["rules"])
 	assert.Equal(t, []any{}, detail["structured_rules"])
+	assert.Equal(t, []any{}, detail["recognition"])
 	assert.Equal(t, http.StatusBadRequest, catalogCall(r, "/products/Bad", "", "").Code)
 	assert.Equal(t, http.StatusNotFound, catalogCall(r, "/products/missing", "", "").Code)
 }
