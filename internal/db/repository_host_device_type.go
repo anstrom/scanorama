@@ -127,7 +127,7 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	return host.Signals, host.Source, nil
 }
 
-// DeviceTypeSignals gathers the classifier inputs of any number of hosts in four
+// DeviceTypeSignals gathers the classifier inputs of any number of hosts in five
 // queries. What was read from a host counts only when it is
 // eligible at the given time (see evidenceAt.eligible). A host that does not
 // exist is left out.
@@ -167,6 +167,9 @@ func readDeviceTypeSignals(ctx context.Context, tx rowsQueryer, ids []uuid.UUID,
 			sig.Replies = batch
 			sig.addStructured(structuredReplies(batch))
 		}
+	}
+	if err := readReverseNames(ctx, tx, ids, window, out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

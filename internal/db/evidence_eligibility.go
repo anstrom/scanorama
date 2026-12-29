@@ -181,7 +181,6 @@ func readCurrentCertificates(ctx context.Context, q rowsQueryer, ids []uuid.UUID
 type HostEvidence struct {
 	HostSignals
 	Certificates []*CurrentCertificate
-	ReverseNames []ObservedName
 }
 
 // HostEvidence reads all evidence that may identify the hosts at the given time
@@ -213,9 +212,6 @@ func readHostEvidence(
 	out := make(map[uuid.UUID]*HostEvidence, len(signals))
 	for id, host := range signals {
 		out[id] = &HostEvidence{HostSignals: *host}
-	}
-	if err := readReverseNames(ctx, q, ids, window, out); err != nil {
-		return nil, err
 	}
 	err = readCurrentCertificates(ctx, q, ids, window, func(id uuid.UUID, _ bool, cert *CurrentCertificate) {
 		if item := out[id]; item != nil {
@@ -249,6 +245,7 @@ type HostSignals struct {
 	Period         int64
 	Address        string
 	MDNS           ObservedName
+	ReverseNames   []ObservedName
 	Detection      OSDetection
 	SNMPObservedAt time.Time
 	Listeners      []Listener
@@ -369,4 +366,42 @@ func (s *HostSignals) addReads() {
 			s.HTTPTitles = append(s.HTTPTitles, title)
 		}
 	}
+}
+
+// DNSCacheRepository.Replace keeps just the newest answer for an address,
+// including failures. Each value has its own resolved_at. host_dns_records
+// dates the copy, which may come from a much older lookup. Only a lookup
+// after the current holder got the address can be assigned its period.
+var reverseNamesSQL = `
+	SELECT hosts.id, dns.resolved_value, dns.resolved_at
+	FROM hosts
+	JOIN address_periods ownership ON ownership.ip_address = hosts.ip_address
+	JOIN dns_cache dns ON dns.direction = 'reverse' AND dns.lookup_key = host(ownership.ip_address)
+	WHERE hosts.id = ANY($1::uuid[]) AND dns.last_error IS NULL AND dns.resolved_value <> ''
+	  AND dns.resolved_at > ownership.changed_at AND ` + (evidenceAt{
+	address: "ownership.ip_address", mac: "NULL::macaddr", observed: "dns.resolved_at",
+	period: "ownership.period", transport: "''", port: "0",
+}).eligible() + `
+	ORDER BY hosts.id, dns.resolved_at DESC, dns.resolved_value`
+
+func readReverseNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+	out map[uuid.UUID]*HostSignals,
+) error {
+	rows, err := q.QueryContext(ctx, reverseNamesSQL, pq.Array(ids), window.since, window.until)
+	if err != nil {
+		return sanitizeDBError("read reverse names", err)
+	}
+	defer closeRows(rows)
+	for rows.Next() {
+		var id uuid.UUID
+		var name ObservedName
+		if err := rows.Scan(&id, &name.Name, &name.ObservedAt); err != nil {
+			return sanitizeDBError("scan reverse name", err)
+		}
+		if h := out[id]; h != nil {
+			h.ReverseNames = append(h.ReverseNames, name)
+			h.Hostnames = append(h.Hostnames, name.Name)
+		}
+	}
+	return sanitizeDBError("iterate reverse names", rows.Err())
 }

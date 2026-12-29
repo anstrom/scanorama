@@ -109,8 +109,10 @@ hold:
 A host can be shown under a hostname that was taken from an mDNS or SNMP answer. That
 name stays on display, but only the answer itself can identify the host.
 For device type scoring, custom names and hostnames entered by a user count.
-Scanorama ignores copied PTR names and hostnames of unknown origin because it
-cannot tie them to a lookup time in the current address period.
+Reverse DNS names count for device type scoring and scoped rules when the
+lookup for the current address falls within the observation window and follows
+the start of the current address period. Copied PTR names and hostnames of
+unknown origin supply no evidence.
 
 An address begins a new period when it is retired, when another host takes it
 over and when its host's MAC is replaced. It also does when a host without a MAC
