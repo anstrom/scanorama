@@ -56,6 +56,7 @@ import { ScheduledExclusionSection } from "./scheduled-exclusion-section";
 import { AutomaticScanningSection } from "./automatic-scanning-section";
 import { HostNotesSection } from "./host-notes-section";
 import { MDNSServices } from "./mdns-services";
+import { LinkedHosts } from "./linked-hosts";
 import { MetaRow } from "./meta-row";
 import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
@@ -505,6 +506,7 @@ export function HostDetailPanel({
                   label="IP Address"
                   value={<span className="font-mono">{h.ip_address}</span>}
                 />
+                <LinkedHosts hosts={h.linked_hosts} />
 
                 <div className="flex gap-2 text-xs">
                   <span className="text-text-muted w-28 shrink-0">Hostname</span>

@@ -138,10 +138,17 @@ also covers the model. A completed model check does not delay full
 identification if confidence drops. A manual or confirmed type still
 skips this stage.
 
-The reply describes only the contacted address for inventory purposes.
-When another active address shares the MAC, the model remains a suggestion.
-Scanorama discards other interfaces, physical port details, remote access
-names, installation IDs and the unverified second version field.
+When a console reports its model code and up to 32 interfaces, Scanorama
+keeps private IPv4 and MAC pairs in configured networks with that reply.
+Both host pages show **Also at** when the other address has a current host
+with the reported MAC. Floating addresses and unresolved MAC conflicts
+do not qualify. The links disappear when the reply expires, a newer reply
+omits the address, or either network is removed.
+
+Each address keeps its own name and identity. When another active address
+shares the MAC, the model remains a suggestion. Scanorama discards public
+interface addresses, physical port details, remote access names, device and
+installation IDs, and the unverified second version field.
 
 ## Which evidence counts
 
