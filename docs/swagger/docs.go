@@ -3619,6 +3619,8 @@ const docTemplate = `{
                             "smart_home",
                             "game_console",
                             "voip",
+                            "cluster_address",
+                            "service_address",
                             "unknown"
                         ],
                         "type": "string",
@@ -3992,6 +3994,8 @@ const docTemplate = `{
                             "smart_home",
                             "game_console",
                             "voip",
+                            "cluster_address",
+                            "service_address",
                             "unknown"
                         ],
                         "type": "string",
@@ -4174,6 +4178,8 @@ const docTemplate = `{
                             "smart_home",
                             "game_console",
                             "voip",
+                            "cluster_address",
+                            "service_address",
                             "unknown"
                         ],
                         "type": "string",
@@ -4460,6 +4466,8 @@ const docTemplate = `{
                             "smart_home",
                             "game_console",
                             "voip",
+                            "cluster_address",
+                            "service_address",
                             "unknown"
                         ],
                         "type": "string",
@@ -4690,6 +4698,8 @@ const docTemplate = `{
                             "smart_home",
                             "game_console",
                             "voip",
+                            "cluster_address",
+                            "service_address",
                             "unknown"
                         ],
                         "type": "string",
@@ -4946,6 +4956,8 @@ const docTemplate = `{
                             "smart_home",
                             "game_console",
                             "voip",
+                            "cluster_address",
+                            "service_address",
                             "unknown"
                         ],
                         "type": "string",
@@ -11799,6 +11811,8 @@ const docTemplate = `{
                             "smart_home",
                             "game_console",
                             "voip",
+                            "cluster_address",
+                            "service_address",
                             "unknown"
                         ],
                         "type": "string",
@@ -14876,6 +14890,8 @@ const docTemplate = `{
                         "smart_home",
                         "game_console",
                         "voip",
+                        "cluster_address",
+                        "service_address",
                         "unknown"
                     ]
                 },
@@ -15184,6 +15200,8 @@ const docTemplate = `{
                         "smart_home",
                         "game_console",
                         "voip",
+                        "cluster_address",
+                        "service_address",
                         "unknown"
                     ],
                     "x-nullable": true
@@ -15913,6 +15931,8 @@ const docTemplate = `{
                         "smart_home",
                         "game_console",
                         "voip",
+                        "cluster_address",
+                        "service_address",
                         "unknown"
                     ]
                 },
@@ -16060,6 +16080,18 @@ const docTemplate = `{
                 },
                 "knowledge_score": {
                     "type": "integer"
+                },
+                "kubernetes": {
+                    "$ref": "#/definitions/handlers.KubernetesCluster"
+                },
+                "kubernetes_role": {
+                    "type": "string",
+                    "enum": [
+                        "control_plane",
+                        "worker",
+                        "cluster_address",
+                        "service_address"
+                    ]
                 },
                 "last_port_scan_at": {
                     "description": "LastPortScanAt is when the host was last port-scanned, absent if never.",
@@ -16254,6 +16286,13 @@ const docTemplate = `{
                     "description": "VIPHint is advisory evidence on host detail. It never sets IsVIP.",
                     "type": "string"
                 },
+                "vip_origin": {
+                    "type": "string",
+                    "enum": [
+                        "user",
+                        "detected"
+                    ]
+                },
                 "vip_reason": {
                     "type": "string"
                 }
@@ -16380,6 +16419,55 @@ const docTemplate = `{
                 },
                 "75_100": {
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.KubernetesCluster": {
+            "type": "object",
+            "required": [
+                "members"
+            ],
+            "properties": {
+                "answering_node": {
+                    "$ref": "#/definitions/handlers.HostLink"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.KubernetesLink"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.KubernetesLink": {
+            "type": "object",
+            "required": [
+                "display_name",
+                "id",
+                "ip_address",
+                "role"
+            ],
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "control_plane",
+                        "worker",
+                        "cluster_address",
+                        "service_address"
+                    ]
                 }
             }
         },

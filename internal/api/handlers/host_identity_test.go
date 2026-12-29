@@ -621,15 +621,41 @@ func TestGetHostEmptyLinkedHosts(t *testing.T) {
 }
 
 type linkedPlatform struct {
-	peers []db.LinkedHost
+	peers   []db.LinkedHost
+	members []db.KubernetesMember
 }
 
 func (linkedPlatform) HostPlatform(context.Context, []uuid.UUID) (map[uuid.UUID]db.HostPlatform, error) {
 	return nil, nil
 }
 
+func (p linkedPlatform) KubernetesMembers(context.Context, uuid.UUID) ([]db.KubernetesMember, error) {
+	return p.members, nil
+}
+
 func (p linkedPlatform) LinkedHosts(context.Context, uuid.UUID) ([]db.LinkedHost, error) {
 	return p.peers, nil
+}
+
+func TestGetKubernetesAddress(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	id, peer := uuid.New(), uuid.New()
+	host := makeHost(id, "192.0.2.1")
+	host.IsVIP, host.VIPOrigin, host.KubernetesRole = true, "detected", "cluster_address"
+	store.EXPECT().GetHost(gomock.Any(), id).Return(host, nil)
+	h.WithHostPlatform(linkedPlatform{members: []db.KubernetesMember{
+		{LinkedHost: db.LinkedHost{ID: id, IPAddress: "192.0.2.1"}, Role: "cluster_address"},
+		{LinkedHost: db.LinkedHost{ID: peer, IPAddress: "192.0.2.2"}, Role: "control_plane", Answers: true},
+	}})
+	h.WithHostNames(services.NewHostNamer(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(id)}}, nil))
+	raw := getHostJSON(t, h, id)
+	assert.Equal(t, "detected", raw["vip_origin"])
+	assert.Equal(t, "cluster_address", raw["kubernetes_role"])
+	cluster := raw["kubernetes"].(map[string]any)
+	assert.Equal(t, "new.example.test", cluster["name"])
+	assert.Len(t, cluster["members"], 1)
+	assert.Equal(t, peer.String(), cluster["answering_node"].(map[string]any)["id"])
 }
 
 func TestGetHostLinkedNames(t *testing.T) {

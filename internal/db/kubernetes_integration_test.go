@@ -79,6 +79,12 @@ func TestKubernetesFailover(t *testing.T) {
 	assert.Zero(t, f.count("SELECT count(*) FROM host_mac_conflicts"))
 	assert.Equal(t, 4, f.count("SELECT count(*) FROM hosts WHERE NOT ip_vacated"))
 	assert.Equal(t, 2, f.count("SELECT count(*) FROM hosts WHERE is_vip AND mac_address=$1", b))
+	members, err := NewIdentityRepository(f.db).KubernetesMembers(f.ctx, service)
+	require.NoError(t, err)
+	require.Len(t, members, 4)
+	for _, m := range members {
+		assert.Equal(t, m.ID == node2, m.Answers)
+	}
 	f.exec("DELETE FROM certificates")
 	require.NoError(t, r.RefreshKubernetes(f.ctx, time.Now()))
 	f.kubeCheck(api, clusterAddress, vipDetected, true)

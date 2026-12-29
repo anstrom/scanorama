@@ -1749,6 +1749,8 @@ definitions:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         type: string
       host_ids:
@@ -1995,6 +1997,8 @@ definitions:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         type: string
         x-nullable: true
@@ -2582,6 +2586,8 @@ definitions:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         type: string
       device_type_confidence:
@@ -2713,6 +2719,15 @@ definitions:
         type: string
       knowledge_score:
         type: integer
+      kubernetes:
+        $ref: '#/definitions/handlers.KubernetesCluster'
+      kubernetes_role:
+        enum:
+        - control_plane
+        - worker
+        - cluster_address
+        - service_address
+        type: string
       last_port_scan_at:
         description: LastPortScanAt is when the host was last port-scanned, absent
           if never.
@@ -2872,6 +2887,11 @@ definitions:
       vip_hint:
         description: VIPHint is advisory evidence on host detail. It never sets IsVIP.
         type: string
+      vip_origin:
+        enum:
+        - user
+        - detected
+        type: string
       vip_reason:
         type: string
     type: object
@@ -2983,6 +3003,40 @@ definitions:
         type: integer
       "75_100":
         type: integer
+    type: object
+  handlers.KubernetesCluster:
+    properties:
+      answering_node:
+        $ref: '#/definitions/handlers.HostLink'
+      members:
+        items:
+          $ref: '#/definitions/handlers.KubernetesLink'
+        type: array
+      name:
+        type: string
+    required:
+    - members
+    type: object
+  handlers.KubernetesLink:
+    properties:
+      display_name:
+        type: string
+      id:
+        type: string
+      ip_address:
+        type: string
+      role:
+        enum:
+        - control_plane
+        - worker
+        - cluster_address
+        - service_address
+        type: string
+    required:
+    - display_name
+    - id
+    - ip_address
+    - role
     type: object
   handlers.LogsResponse:
     properties:
@@ -8509,6 +8563,8 @@ paths:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         in: query
         name: device_type
@@ -9907,6 +9963,8 @@ paths:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         in: query
         name: device_type
@@ -10045,6 +10103,8 @@ paths:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         in: query
         name: device_type
@@ -10258,6 +10318,8 @@ paths:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         in: query
         name: device_type
@@ -10431,6 +10493,8 @@ paths:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         in: query
         name: device_type
@@ -10633,6 +10697,8 @@ paths:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         in: query
         name: device_type
@@ -14115,6 +14181,8 @@ paths:
         - smart_home
         - game_console
         - voip
+        - cluster_address
+        - service_address
         - unknown
         in: query
         name: device_type

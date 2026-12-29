@@ -42,6 +42,7 @@ func advertisedServices(item db.HostPlatform) []HostMDNSService {
 type hostPlatformReader interface {
 	HostPlatform(context.Context, []uuid.UUID) (map[uuid.UUID]db.HostPlatform, error)
 	LinkedHosts(context.Context, uuid.UUID) ([]db.LinkedHost, error)
+	KubernetesMembers(context.Context, uuid.UUID) ([]db.KubernetesMember, error)
 }
 
 // HostLink names another host without copying its identity to this one.

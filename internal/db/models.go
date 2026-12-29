@@ -413,6 +413,8 @@ type Host struct {
 	// ExcludeScheduledScans skips only scheduler-selected work.
 	ExcludeScheduledScans bool    `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
 	IsVIP                 bool    `db:"is_vip" json:"is_vip"`
+	VIPOrigin             string  `db:"vip_origin" json:"vip_origin,omitempty"`
+	KubernetesRole        string  `db:"kubernetes_role" json:"kubernetes_role,omitempty"`
 	VIPReason             *string `db:"vip_reason" json:"vip_reason,omitempty"`
 	VIPHint               string  `db:"-" json:"vip_hint,omitempty"`
 	// PendingMACConflicts counts unresolved reports on a list row.
