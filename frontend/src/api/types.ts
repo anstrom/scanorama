@@ -1099,7 +1099,7 @@ export interface paths {
          * @description Streams all hosts matching the active filters as a file download.
          *     Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
          *     open_port_count, device_type, notes, display_name, display_name_source,
-         *     device, device_state, device_source, device_suggestion_state.
+         *     device, device_state, device_source, device_suggestion_state, nmap_guess.
          *     hostname is the stored hostname; display_name is the host's name as in the host list,
          *     or its IP address, with the source ip, when it has none.
          *     Uses chunked DB reads so large exports do not buffer in memory.
@@ -4363,6 +4363,8 @@ export interface components {
             family?: string;
             generation?: string;
             name?: string;
+            /** @description OpenAndClosedTCP reports whether nmap had both ports. Older scans may omit it. */
+            open_and_closed_tcp?: boolean;
         };
         "handlers.DeviceTypeCount": {
             count?: number;
@@ -4380,7 +4382,7 @@ export interface components {
              * @description Source is the kind of signal.
              * @enum {string}
              */
-            source?: "os_guess" | "os_manual" | "vendor" | "mac_prefix" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "cert_issuer" | "openwrt" | "structured";
+            source?: "os_guess" | "os_report" | "os_manual" | "vendor" | "mac_prefix" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "cert_issuer" | "openwrt" | "structured";
         };
         "handlers.DeviceTypeRequest": {
             /**
@@ -4801,14 +4803,11 @@ export interface components {
              *     omitted when the OS is set manually or confirmed.
              */
             os_confidence?: number;
-            /**
-             * @description OSDetected is nmap's last OS match, kept while the OS is set
-             *     manually or confirmed; omitted when the OS is detected or nmap recorded no match.
-             */
+            /** @description OSDetected is nmap's guess. It is evidence even when no OS is accepted. */
             os_detected?: components["schemas"]["handlers.DetectedOSResponse"];
-            /** @description OSFamily is the broad OS family detected by nmap (e.g. "Linux", "Windows"). */
+            /** @description OSFamily is the accepted OS family, if known. */
             os_family?: string;
-            /** @description OSName is the full OS name returned by nmap (e.g. "Linux 5.15"). */
+            /** @description OSName is the accepted product or label. A family alone has no name. */
             os_name?: string;
             /**
              * @description OSReason is the reason given with a manual OS; omitted for a detected
@@ -4824,7 +4823,7 @@ export interface components {
             os_source?: "manual" | "confirmed";
             /** @description Deprecated: use OSName / OSVersion instead. */
             os_version?: string;
-            /** @description OSVersion is the OS generation / version string returned by nmap. */
+            /** @description OSVersion is the accepted OS generation or version. */
             os_version_detail?: string;
             /** @description PendingMACConflicts is present on list rows with unresolved MAC reports. */
             pending_mac_conflicts?: number;

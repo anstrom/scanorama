@@ -30,6 +30,7 @@ type EvidenceSource = NonNullable<components["schemas"]["handlers.DeviceTypeEvid
 /** How each evidence source reads in the panel ("from OS guess: ..."). */
 export const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   os_guess: "OS guess",
+  os_report: "OS report",
   os_manual: "OS set or confirmed",
   vendor: "MAC vendor",
   mac_prefix: "MAC prefix",

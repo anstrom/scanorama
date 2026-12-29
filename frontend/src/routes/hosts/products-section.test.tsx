@@ -51,6 +51,19 @@ beforeEach(() => {
   put.mockResolvedValue(ok({}));
 });
 
+it("keeps the raw nmap match separate from the OS answer", async () => {
+  get.mockResolvedValueOnce(ok({
+    id: "device", ip_address: "192.0.2.10", identity,
+    os_detected: { name: "Example storage device", confidence: 100, open_and_closed_tcp: false },
+  }));
+  await open();
+  expect(screen.getByRole("region", { name: "Products" })).toHaveTextContent(/Operating system.*Unidentified/);
+  expect(screen.getByText(/Nmap guess · Example storage device/)).toHaveTextContent(
+    "100% match · Missing an open or closed TCP port",
+  );
+  expect(screen.queryByText(/Accepted|Confirm OS/)).toBeNull();
+});
+
 it("never presents a suggestion as accepted and accepts it without looking up another product", async () => {
   await open();
   expect(screen.getByText(/Suggestion/)).toBeVisible();

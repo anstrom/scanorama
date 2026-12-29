@@ -200,11 +200,11 @@ type HostResponse struct {
 	OS string `json:"os,omitempty"`
 	// Deprecated: use OSName / OSVersion instead.
 	OSVersionLegacy string `json:"os_version,omitempty"`
-	// OSFamily is the broad OS family detected by nmap (e.g. "Linux", "Windows").
+	// OSFamily is the accepted OS family, if known.
 	OSFamily string `json:"os_family,omitempty"`
-	// OSName is the full OS name returned by nmap (e.g. "Linux 5.15").
+	// OSName is the accepted product or label. A family alone has no name.
 	OSName string `json:"os_name,omitempty"`
-	// OSVersion is the OS generation / version string returned by nmap.
+	// OSVersion is the accepted OS generation or version.
 	OSVersion string `json:"os_version_detail,omitempty"`
 	// OSConfidence is the nmap detection confidence percentage (0–100);
 	// omitted when the OS is set manually or confirmed.
@@ -213,8 +213,7 @@ type HostResponse struct {
 	// user confirmed the detected one; scans keep both. Omitted for a
 	// detected OS.
 	OSSource string `json:"os_source,omitempty" enums:"manual,confirmed"`
-	// OSDetected is nmap's last OS match, kept while the OS is set
-	// manually or confirmed; omitted when the OS is detected or nmap recorded no match.
+	// OSDetected is nmap's guess. It is evidence even when no OS is accepted.
 	OSDetected *DetectedOSResponse `json:"os_detected,omitempty"`
 	// OSReason is the reason given with a manual OS; omitted for a detected
 	// OS and a manual OS set without one.
@@ -329,6 +328,8 @@ type DetectedOSResponse struct {
 	Family     string `json:"family,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Generation string `json:"generation,omitempty"`
+	// OpenAndClosedTCP reports whether nmap had both ports. Older scans may omit it.
+	OpenAndClosedTCP *bool `json:"open_and_closed_tcp,omitempty"`
 	// Confidence is nmap's accuracy for the match (0-100).
 	Confidence *int `json:"confidence,omitempty"`
 }
@@ -336,7 +337,7 @@ type DetectedOSResponse struct {
 // DeviceTypeEvidenceResponse describes a device type or hardware signal.
 type DeviceTypeEvidenceResponse struct {
 	// Source is the kind of signal.
-	Source string `json:"source" enums:"os_guess,os_manual,vendor,mac_prefix,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,cert_issuer,openwrt,structured"` //nolint:lll // swagger enum list
+	Source string `json:"source" enums:"os_guess,os_report,os_manual,vendor,mac_prefix,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,cert_issuer,openwrt,structured"` //nolint:lll // swagger enum list
 	// Detail is the matched value: an OS match with its accuracy, a hostname,
 	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
 	Detail string `json:"detail"`
@@ -418,8 +419,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 			continue // deleted since the page was read
 		}
 		host = summaries.currentHost(host)
-		resp := h.hostToResponse(host)
-		resp.Identity = view
+		resp := h.identifiedHost(host, view)
 		inputs := services.HostIdentityInputs(host)
 		summaries.apply(&resp, host)
 		setDisplayName(&resp, inputs, filters.NameRankOrder)
@@ -1531,12 +1531,16 @@ func detectedOS(host *db.Host) *DetectedOSResponse {
 		return nil
 	}
 	var d struct {
+		Method     string `json:"method"`
 		Name       string `json:"name"`
 		OSFamily   string `json:"os_family"`
 		Generation string `json:"generation"`
 		Accuracy   *int   `json:"accuracy"`
 	}
 	if err := json.Unmarshal(host.OSDetails, &d); err != nil || (d.Name == "" && d.OSFamily == "") {
+		return nil
+	}
+	if d.Method == "smb" || d.Method == "" && host.OSMethod != nil && *host.OSMethod == "smb" {
 		return nil
 	}
 	// Details written before the accuracy was stored in them fall back to

@@ -360,7 +360,9 @@ func TestExportDeviceAnswers(t *testing.T) {
 			Suggestions: []identity.Suggestion{{
 				Label: "=Example", Evidence: identity.AnswerEvidence{Source: "dns.reverse"},
 			}}}
-		return map[uuid.UUID]identity.HostIdentity{host.ID: {Hardware: a}}, nil
+		os := identity.OSAnswer{Answer: identity.Answer{State: identity.AnswerUnidentified},
+			NmapGuess: &identity.ObservedItem{Evidence: identity.Evidence{Name: "=Example kernel"}, Family: "Linux"}}
+		return map[uuid.UUID]identity.HostIdentity{host.ID: {Hardware: a, OS: os}}, nil
 	}})
 	download := func(format string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -371,13 +373,18 @@ func TestExportDeviceAnswers(t *testing.T) {
 	var data []map[string]any
 	require.NoError(t, json.Unmarshal(download("json").Body.Bytes(), &data))
 	require.Len(t, data, 1)
+	assert.Empty(t, data[0]["os"])
+	assert.Equal(t, "=Example kernel", data[0]["nmap_guess"])
 	assert.Equal(t, "=Example", data[0]["device"])
 	assert.Equal(t, "suggested", data[0]["device_state"])
 	assert.Equal(t, "dns.reverse", data[0]["device_source"])
 	rows, err := csv.NewReader(download("csv").Body).ReadAll()
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
-	assert.Equal(t, []string{"'=Example", "suggested", "dns.reverse", "available"}, rows[1][13:])
+	assert.Equal(t, []string{"'=Example", "suggested", "dns.reverse", "available"}, rows[1][13:17])
+	assert.Equal(t, "nmap_guess", rows[0][17])
+	assert.Equal(t, "'=Example kernel", rows[1][17])
+	assert.Empty(t, rows[1][4])
 }
 
 func TestExportDeviceConflictAlongsideChoice(t *testing.T) {
@@ -388,7 +395,7 @@ func TestExportDeviceConflictAlongsideChoice(t *testing.T) {
 	encoded, err := json.Marshal(row)
 	require.NoError(t, err)
 	assert.Contains(t, string(encoded), `"device_suggestion_state":"conflicting"`)
-	assert.Equal(t, []string{label, "accepted", string(source), "conflicting"}, row.csv()[13:])
+	assert.Equal(t, []string{label, "accepted", string(source), "conflicting"}, row.csv()[13:17])
 }
 
 func TestExportHostFailure(t *testing.T) {

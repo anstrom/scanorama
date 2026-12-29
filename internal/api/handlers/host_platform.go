@@ -60,13 +60,13 @@ func (page *hostPlatformPage) currentHost(host *db.Host) *db.Host {
 		item = page.items[host.ID]
 	}
 	current := db.CurrentMDNSModel(item.Structured)
-	if current == "" && host.MDNSModel == nil && item.MDNSName == "" && item.OSFamily == "" &&
+	if current == "" && host.MDNSModel == nil && item.MDNSName == "" &&
 		len(item.PlatformCertificates) == 0 {
 		return host
 	}
 	copyHost := *host
 	copyHost.PlatformCertificates, copyHost.CurrentMDNSName = item.PlatformCertificates, item.MDNSName
-	copyHost.CurrentOSFamily, copyHost.MDNSModel = item.OSFamily, nil
+	copyHost.MDNSModel = nil
 	if current != "" {
 		copyHost.MDNSModel = &current
 	}

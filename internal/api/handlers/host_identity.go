@@ -268,6 +268,31 @@ func (h *HostHandler) resolveHosts(ctx context.Context, hosts []*db.Host) (map[u
 	return h.identities.Identities(ctx, ids, time.Now())
 }
 
+// identifiedHost keeps the compatibility fields in step with the answer.
+// A raw fingerprint has its own field and cannot supply missing release data.
+func (h *HostHandler) identifiedHost(host *db.Host, view identity.HostIdentity) HostResponse {
+	current := *host
+	a := &view.OS
+	current.CurrentOSFamily = stringValue(a.Family)
+	pinned := host.OSSource != nil && (*host.OSSource == osSourceManual || *host.OSSource == osSourceConfirmed)
+	detected := a.NmapGuess != nil || host.OSDetectedAt != nil || host.OSMethod != nil
+	if !pinned && (detected || a.State == identity.AnswerAccepted) {
+		current.OSFamily, current.OSName, current.OSVersion = a.Family, a.Label, a.Version
+		current.OSConfidence = a.ScanAccuracy()
+	}
+	resp := h.hostToResponse(&current)
+	resp.Identity = view
+	if g := a.NmapGuess; g != nil && (g.Name != "" || g.Family != "") {
+		resp.OSDetected = &DetectedOSResponse{
+			Family: g.Family, Name: g.Name, Generation: g.Version, OpenAndClosedTCP: g.OpenAndClosedTCP,
+		}
+		if g.Accuracy != 0 {
+			resp.OSDetected.Confidence = &g.Accuracy
+		}
+	}
+	return resp
+}
+
 // writeHost answers with a host that no list loaded, and reports whether it could. The
 // host has none of the names in the related tables: they are loaded here, so the display
 // name is the one that the other views show. Only a detail response lists them.
@@ -286,8 +311,7 @@ func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status i
 	}
 	summaries := h.loadHostPlatform(ctx, hosts)
 	host = summaries.currentHost(host)
-	resp := h.hostToResponse(host)
-	resp.Identity = view
+	resp := h.identifiedHost(host, view)
 	if detail && h.bannerRepo != nil {
 		if banners, err := h.bannerRepo.ListPortBanners(ctx, host.ID); err == nil && banners != nil {
 			resp.Banners = banners

@@ -300,7 +300,7 @@ func TestDetectedOS_PrefersTheAccuracyRecordedWithTheMatch(t *testing.T) {
 	stale := 100
 	got := detectedOS(&db.Host{
 		OSConfidence: &stale,
-		OSDetails:    db.JSONB(`{"name":"Windows 10","os_family":"Windows","method":"smb","accuracy":60}`),
+		OSDetails:    db.JSONB(`{"name":"Windows 10","os_family":"Windows","method":"nmap","accuracy":60}`),
 	})
 	require.NotNil(t, got)
 	require.NotNil(t, got.Confidence)
@@ -357,5 +357,15 @@ func TestHostHandler_OSNameLimit(t *testing.T) {
 			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 			assert.Contains(t, w.Body.String(), "OS name must be at most 120 characters")
 		})
+	}
+}
+
+func TestSMBIsNotANmapGuess(t *testing.T) {
+	for _, details := range []string{
+		`{"name":"Windows Server","method":"smb"}`, `{"name":"Windows Server"}`,
+	} {
+		var response HostResponse
+		populateOSFields(&response, &db.Host{OSSource: new("manual"), OSMethod: new("smb"), OSDetails: []byte(details)})
+		assert.Nil(t, response.OSDetected)
 	}
 }

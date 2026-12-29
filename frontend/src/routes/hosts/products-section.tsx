@@ -21,7 +21,7 @@ interface Conflict {
 
 export function ProductsSection({ hostId, host, readOnly, retry }: {
   hostId: string;
-  host: Pick<HostResponse, "identity" | "ip_address" | "ip_vacated">;
+  host: Pick<HostResponse, "identity" | "ip_address" | "ip_vacated" | "os_detected">;
   readOnly?: boolean;
   retry?: () => void;
 }) {
@@ -40,6 +40,7 @@ export function ProductsSection({ hostId, host, readOnly, retry }: {
   const opener = useRef<HTMLElement | null>(null);
   const identity = hostIdentity(host);
   const { hardware, os } = identity;
+  const guess = host.os_detected;
   const current = conflict?.kind === "hardware" ? hardware : conflict?.kind === "os" ? os : undefined;
 
   function start(kind: Kind, answer?: Answer, suggestion?: Target) {
@@ -116,6 +117,13 @@ export function ProductsSection({ hostId, host, readOnly, retry }: {
       <AnswerRow kind="hardware" answer={hardware} {...controls} />
       <h4 className="font-medium">Operating system</h4>
       <AnswerRow kind="os" answer={os} {...controls} />
+      {guess && (guess.name || guess.family) && (
+        <p className="text-text-muted">
+          Nmap guess · {guess.name || guess.family}
+          {guess.confidence != null && <> · {guess.confidence}% match</>}
+          {guess.open_and_closed_tcp === false && <> · Missing an open or closed TCP port</>}
+        </p>
+      )}
       <h4 className="font-medium">Software</h4>
       {!identity.software.length && <p>Unidentified</p>}
       {softwareRows(identity).map((answer, index) => (

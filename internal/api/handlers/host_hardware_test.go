@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 func TestHostHardware(t *testing.T) {
@@ -132,4 +134,15 @@ func TestLinuxGuestHardware(t *testing.T) {
 	assert.Equal(t, "os_manual", result.HardwareEvidence[1].Source)
 	host.SharedMAC = true
 	assert.Equal(t, "unknown", h.hostToResponse(host).Hardware)
+}
+
+func TestRejectedFamilyCannotSupportHardware(t *testing.T) {
+	h := new(HostHandler)
+	host := &db.Host{Vendor: new("Proxmox Server Solutions GmbH"), OSMethod: new("nmap"), CurrentOSFamily: "Linux"}
+	view := identity.HostIdentity{OS: identity.OSAnswer{Answer: identity.Answer{State: identity.AnswerUnidentified}}}
+	assert.Equal(t, "unknown", h.identifiedHost(host, view).Hardware)
+	host.OpenPortKeys = []string{"10250/tcp", "50000/tcp"}
+	assert.NotContains(t, fmt.Sprint(h.identifiedHost(host, view).PlatformHints), "Talos Linux")
+	view.OS.State, view.OS.Family = identity.AnswerAccepted, new("Linux")
+	assert.Contains(t, fmt.Sprint(h.identifiedHost(host, view).PlatformHints), "Talos Linux")
 }

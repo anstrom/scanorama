@@ -8,11 +8,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
@@ -38,7 +41,7 @@ const (
 //	@Description	Streams all hosts matching the active filters as a file download.
 //	@Description	Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
 //	@Description	open_port_count, device_type, notes, display_name, display_name_source,
-//	@Description	device, device_state, device_source, device_suggestion_state.
+//	@Description	device, device_state, device_source, device_suggestion_state, nmap_guess.
 //	@Description	hostname is the stored hostname; display_name is the host's name as in the host list,
 //	@Description	or its IP address, with the source ip, when it has none.
 //	@Description	Uses chunked DB reads so large exports do not buffer in memory.
@@ -201,6 +204,7 @@ func exportHostsCSV(w http.ResponseWriter, rows iter.Seq[*hostExportRow]) {
 		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey, "notes",
 		// Scripts read columns by position: only ever add at the end.
 		"display_name", "display_name_source", "device", "device_state", "device_source", "device_suggestion_state",
+		"nmap_guess",
 	}
 	if err := cw.Write(header); err != nil {
 		return
@@ -242,7 +246,7 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 				yield(nil, err)
 				return
 			}
-			found, err := h.resolveHosts(ctx, hosts)
+			found, err := h.exportDevices(ctx, hosts)
 			if err != nil {
 				yield(nil, err)
 				return
@@ -254,12 +258,45 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 				}
 				row := hostToExportRow(host, filters.NameRankOrder)
 				row.setDevice(&id.Hardware)
+				if id.OS.State == identity.AnswerAccepted || id.OS.NmapGuess != nil || host.OSMethod != nil {
+					row.OS = stringValue(id.OS.Family)
+				}
+				if guess := id.OS.NmapGuess; guess != nil {
+					row.NmapGuess = guess.Name
+					if row.NmapGuess == "" {
+						row.NmapGuess = guess.Family
+					}
+				}
 				if !yield(&row, nil) {
 					return
 				}
 			}
 		}
 	}
+}
+
+// Hosts without an OS observation, including pinned hosts, still need
+// their device answer from the batched identity reader.
+func (h *HostHandler) exportDevices(
+	ctx context.Context, hosts []*db.Host,
+) (map[uuid.UUID]identity.HostIdentity, error) {
+	found := make(map[uuid.UUID]identity.HostIdentity, len(hosts))
+	var remaining []*db.Host
+	for _, host := range hosts {
+		if device, ok := db.TakeExportDevice(ctx, host.ID); ok {
+			found[host.ID] = device
+		} else {
+			remaining = append(remaining, host)
+		}
+	}
+	if len(remaining) != 0 {
+		other, err := h.resolveHosts(ctx, remaining)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(found, other)
+	}
+	return found, nil
 }
 
 // hostExportRow is the JSON shape for a single exported host.
@@ -280,6 +317,7 @@ type hostExportRow struct {
 	DeviceState           string `json:"device_state"`
 	DeviceSource          string `json:"device_source"`
 	DeviceSuggestionState string `json:"device_suggestion_state"`
+	NmapGuess             string `json:"nmap_guess"`
 }
 
 func (row *hostExportRow) setDevice(a *identity.Answer) {
@@ -335,6 +373,7 @@ func (row *hostExportRow) csv() []string {
 		row.Status, row.FirstSeen, row.LastSeen, strconv.Itoa(row.OpenPortCount), row.DeviceType, csvSafe(row.Notes),
 		csvSafe(row.DisplayName), row.DisplayNameSource,
 		csvSafe(row.Device), row.DeviceState, csvSafe(row.DeviceSource), row.DeviceSuggestionState,
+		csvSafe(row.NmapGuess),
 	}
 }
 
