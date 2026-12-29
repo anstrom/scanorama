@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
@@ -71,6 +72,95 @@ func hostRow(t *testing.T, database *db.DB, ip string) (status, method string, m
 		`SELECT status, COALESCE(discovery_method, ''), mac_address::text, vendor
 		 FROM hosts WHERE ip_address = $1 AND NOT ip_vacated`, ip).Scan(&status, &method, &mac, &vendor))
 	return status, method, mac, vendor
+}
+
+func importVendor(t *testing.T, database *db.DB, cidr, ip, vendor string, started time.Time) *db.Host {
+	t.Helper()
+	report := fmt.Sprintf(`<nmaprun start="%d"><host><status state="up"/>
+		<address addr="%s" addrtype="ipv4"/>
+		<address addr="02:00:00:00:00:07" addrtype="mac" vendor="%s"/>
+		</host><runstats><finished exit="success"/><hosts up="1" down="5" total="6"/></runstats></nmaprun>`,
+		started.Unix(), ip, vendor)
+	job, err := NewEngine(database).ImportReport(t.Context(), ImportInput{
+		Network: cidr, Method: methodARP, Report: []byte(report),
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, job.HostsDiscovered, "the sighting must not have been skipped")
+	host, err := db.NewHostRepository(database).GetByIP(t.Context(), db.IPAddr{IP: net.ParseIP(ip)})
+	require.NoError(t, err)
+	return host
+}
+
+func checkAdapterVendor(t *testing.T, repo *db.HostRepository, id uuid.UUID, vendor string, started time.Time) {
+	t.Helper()
+	signals, err := repo.DeviceTypeSignals(t.Context(), []uuid.UUID{id}, time.Now())
+	require.NoError(t, err)
+	require.NotNil(t, signals[id])
+	adapter := signals[id].Adapter
+	assert.Equal(t, vendor, adapter.Vendor)
+	assert.True(t, adapter.ObservedAt.Equal(started), "the latest sweep must have refreshed the sighting")
+}
+
+func TestImportReport_RediscoveredVendor(t *testing.T) {
+	const (
+		old     = "MÃ¤rk Brother Labs"
+		escaped = "M&#xc3;&#xa4;rk Brother Labs"
+		want    = "Märk Brother Labs"
+	)
+	database := connectIntegrationDB(t)
+	repo := db.NewHostRepository(database)
+	for _, source := range []string{"inferred", "confirmed", "manual"} {
+		t.Run(source, func(t *testing.T) {
+			ctx := t.Context()
+			cidr, host := importNetwork(t, database)
+			// Reproduce an old sighting with literal text. "Brother" contributes
+			// printer evidence whose detail contains the full vendor name.
+			start := time.Now().Truncate(time.Second).Add(-4 * time.Minute)
+			before := importVendor(t, database, cidr, host(1), old, start)
+			require.Contains(t, string(before.DeviceTypeEvidence), old)
+			checkAdapterVendor(t, repo, before.ID, old, start)
+			// The address was assigned before the later sweeps began.
+			_, err := database.ExecContext(ctx,
+				"UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2", start, host(1))
+			require.NoError(t, err)
+			switch source {
+			case "confirmed":
+				_, err := repo.ConfirmDeviceType(ctx, before.ID, devicetype.Printer)
+				require.NoError(t, err)
+			case "manual":
+				role := devicetype.Server
+				_, err := repo.SetManualDeviceType(ctx, before.ID, &role, old)
+				require.NoError(t, err)
+			}
+			after := importVendor(t, database, cidr, host(1), escaped, start.Add(time.Minute))
+			require.Equal(t, before.ID, after.ID)
+			require.NotNil(t, after.Vendor)
+			assert.Equal(t, want, *after.Vendor)
+			checkAdapterVendor(t, repo, after.ID, want, start.Add(time.Minute))
+			require.NotNil(t, after.DeviceTypeSource)
+			assert.Equal(t, source, *after.DeviceTypeSource)
+			require.NotNil(t, after.DeviceType)
+			if source == "manual" {
+				assert.Equal(t, string(devicetype.Server), *after.DeviceType)
+				assert.Contains(t, string(after.DeviceTypeEvidence), old, "keep the operator's reason")
+				return
+			}
+			assert.Equal(t, string(devicetype.Printer), *after.DeviceType)
+			assert.Contains(t, string(after.DeviceTypeEvidence), want)
+			assert.NotContains(t, string(after.DeviceTypeEvidence), old)
+			if source == "confirmed" {
+				next := importVendor(t, database, cidr, host(1), "Other Labs", start.Add(2*time.Minute))
+				assert.Equal(t, after.DeviceTypeEvidence, next.DeviceTypeEvidence,
+					"an unrelated name change does not rewrite confirmed evidence")
+			} else {
+				// No maker for a locally administered MAC yields the randomized label.
+				next := importVendor(t, database, cidr, host(1), "", start.Add(2*time.Minute))
+				require.Equal(t, after.ID, next.ID)
+				assert.Equal(t, after.Vendor, next.Vendor)
+				checkAdapterVendor(t, repo, next.ID, want, start.Add(2*time.Minute))
+			}
+		})
+	}
 }
 
 func TestImportReport_StoresTheSweepAsARemoteDiscovery_Integration(t *testing.T) {

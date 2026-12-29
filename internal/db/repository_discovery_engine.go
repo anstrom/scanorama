@@ -150,7 +150,23 @@ func (r *DiscoveryRepository) HostExistsByIP(ctx context.Context, ip string) (bo
 // A new MAC replaces the vendor even if its maker is unknown.
 const discoveredVendorSQL = `vendor = CASE WHEN $5::macaddr IS NOT NULL AND $5::macaddr IS DISTINCT FROM mac_address
 				THEN $4
-				ELSE COALESCE(NULLIF($4, 'Randomized MAC'), vendor, $4) END,`
+				ELSE COALESCE(NULLIF($4, 'Randomized MAC'), vendor, $4) END,
+			` + discoveryVendorEvidenceSQL
+
+// Reclassification refreshes inferred roles but skips confirmed ones. For
+// the same adapter, correct a confirmed role's vendor detail only if the old
+// spelling exactly matches nmap's byte escaping of the newly observed name.
+// Never change the role, a manual reason, or evidence of a different vendor.
+const discoveryVendorEvidenceSQL = `device_type_evidence = CASE
+		WHEN device_type_source = 'confirmed' AND mac_address = $5::macaddr
+		 AND vendor <> $4 AND vendor = convert_from(convert_to($4::text, 'UTF8'), 'LATIN1')
+		 AND jsonb_typeof(device_type_evidence) = 'array'
+		THEN (SELECT COALESCE(jsonb_agg(CASE
+			WHEN item->>'source' = 'vendor' AND item->>'detail' = vendor
+			THEN jsonb_set(item, '{detail}', to_jsonb($4::text))
+			ELSE item END ORDER BY pos), '[]'::jsonb)
+			FROM jsonb_array_elements(device_type_evidence) WITH ORDINALITY AS entries(item, pos))
+		ELSE device_type_evidence END,`
 
 const updateDiscoveredHostSQL = `
 		UPDATE hosts SET
