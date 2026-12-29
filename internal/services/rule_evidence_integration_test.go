@@ -50,12 +50,12 @@ rules: [{signal: mdns_service, operator: exact, pattern: _lab._tcp}]`},
 // host there is, with services that read it.
 type storedInventory struct {
 	*LocalRuleService
-	t     *testing.T
+	t     testing.TB
 	db    *db.DB
 	hosts *db.HostRepository
 }
 
-func newStoredInventory(t *testing.T) *storedInventory {
+func newStoredInventory(t testing.TB) *storedInventory {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
