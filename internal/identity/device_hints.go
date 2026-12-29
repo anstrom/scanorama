@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -45,7 +44,6 @@ type brandHint struct {
 // DeviceRecognition binds name and structured hints to hardware IDs. The device ID is
 // retained for the existing confirmation API, which stores a brand and model.
 type DeviceRecognition struct {
-	hintModels   map[string][]string
 	brandIDs     map[string]string
 	families     []identifierFamily
 	structured   []structuredModelRule
@@ -132,9 +130,6 @@ func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product)
 	if err := r.indexCorporations(config.Corporations); err != nil {
 		return nil, err
 	}
-	// Snapshot the hint lists before adding manual-only and parent choices.
-	// indexChoices only appends labels, leaving each prefix immutable.
-	r.hintModels = maps.Clone(r.choices)
 	if err := r.indexChoices(); err != nil {
 		return nil, err
 	}
@@ -238,10 +233,6 @@ func (r *DeviceRecognition) Resolve(m ModelMatch) (Hardware, error) {
 	return Hardware{ID: p.ID, Vendor: p.Vendor, Model: p.Model, Parent: p.Relations.Parent, Family: p.Family}, nil
 }
 
-// HintModels returns only labels explicitly bound to this device by recognition rules.
-// The legacy browser uses this list to infer brands from names.
-func (r *DeviceRecognition) HintModels(id string) []string { return slices.Clone(r.hintModels[id]) }
-
 // Models lists picker labels in hint order followed by manual-only entries.
 func (r *DeviceRecognition) Models(id string) []string { return slices.Clone(r.choices[id]) }
 
@@ -296,9 +287,4 @@ func (r *DeviceRecognition) linkBrands() error {
 		}
 	}
 	return nil
-}
-
-// Covers reports whether a brand selection permits this more specific device.
-func (r *DeviceRecognition) Covers(brand, device string) bool {
-	return brand == device || (brand != "" && r.brandIDs[device] == brand)
 }
