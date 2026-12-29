@@ -84,6 +84,9 @@ func (r *recognitionRule) targetKind() productcatalog.Kind {
 			return productcatalog.Software
 		}
 	case scopeEndpoint, scopeListener, scopeRoute:
+		if r.Scope == scopeListener && r.Signal == "mdns-service" {
+			return productcatalog.Software
+		}
 		switch r.Signal {
 		case signalService, "software", "imported-application", "imported-server":
 			return productcatalog.Software

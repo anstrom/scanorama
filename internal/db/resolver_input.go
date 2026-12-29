@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -278,6 +279,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		host.Host.Virtual = host.virtual(found)
 		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
+		host.addAdvertisedSoftware(found, rules.Catalog)
 		host.addName(found, rules.Devices)
 		host.addCertificateOS(found, rules.Catalog)
 		host.addHints(found, rules)
@@ -307,6 +309,44 @@ func (h *resolverHost) addBannerProducts(id uuid.UUID, reads []PortRead, catalog
 			Signal: serviceSignal, Name: r.product, Version: r.productVersion,
 		}}
 		reports := catalog.ObservedReports(&o, []identity.ObservedItem{item})
+		for j := range reports {
+			h.add(&reports[j])
+		}
+	}
+}
+
+// A DNS-SD announcement cannot open a port. Require the same current
+// listener and a subsequent announcement, so reopening a port cannot
+// revive the previous occupant's advertisement.
+func (h *resolverHost) addAdvertisedSoftware(e *HostEvidence, catalog *identity.Catalog) {
+	for i := range e.Replies {
+		o := &e.Replies[i]
+		if o.Source != mdnsServiceSource {
+			continue
+		}
+		reply, ok := structured.FromFacts(o.Source, o.Facts)
+		if !ok {
+			continue
+		}
+		service := reply.Fields["type"]
+		_, transport, _ := strings.Cut(service, "._")
+		port, err := strconv.Atoi(reply.Fields["port"])
+		if err != nil || port <= 0 || strconv.Itoa(port) != reply.Fields["port"] {
+			continue
+		}
+		address := o.Target.Endpoint.Addr().String()
+		if !slices.ContainsFunc(e.Listeners, func(l Listener) bool {
+			return l.Port == port && l.Transport == transport && l.Address == address &&
+				!o.ObservedAt.Before(l.ObservedAt)
+		}) {
+			continue
+		}
+		observed := identity.Observation{
+			Source: o.Source, ObservedAt: o.ObservedAt, State: PortStateOpen,
+			Subject: identity.Subject{Address: address, Transport: transport, Port: port},
+		}
+		item := identity.ObservedItem{Evidence: identity.Evidence{Signal: "mdns-service", Name: service}}
+		reports := catalog.ObservedReports(&observed, []identity.ObservedItem{item})
 		for j := range reports {
 			h.add(&reports[j])
 		}
