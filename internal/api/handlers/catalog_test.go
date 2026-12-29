@@ -197,6 +197,7 @@ func TestLocalRuleOperations(t *testing.T) {
 		assert.Equal(t, []any{}, list[key])
 	}
 	assert.Equal(t, false, list["can_rollback"])
+	assert.Equal(t, true, list["can_save"])
 	lookup := catalogJSON(t, catalogCall(r, "/hosts/"+mockTarget, "", ""))
 	for _, key := range []string{"answers", "matches", "candidates", "shared", "platform_products"} {
 		assert.Equal(t, []any{}, lookup[key])

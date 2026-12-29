@@ -20090,6 +20090,7 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "can_rollback",
+                "can_save",
                 "diagnostics",
                 "products",
                 "revision",
@@ -20097,6 +20098,10 @@ const docTemplate = `{
             ],
             "properties": {
                 "can_rollback": {
+                    "type": "boolean"
+                },
+                "can_save": {
+                    "description": "CanSave is set by the API for the current caller. It describes permission only.",
                     "type": "boolean"
                 },
                 "diagnostics": {

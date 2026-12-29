@@ -138,18 +138,25 @@ func (h *CatalogHandler) Product(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, detail)
 }
 
+// canSave applies the same opt-in and role policy to the list and confirmation.
+// Keys and sessions created from them carry no role.
+func (h *CatalogHandler) canSave(ctx context.Context) bool {
+	caller, role := privateCatalogCaller(ctx)
+	return h.AuthEnabled && h.AllowWrites && caller != "" &&
+		(role == "" || auth.RoleAllows(role, http.MethodPost, "/local-rules/confirm"))
+}
+
 func (h *CatalogHandler) caller(w http.ResponseWriter, r *http.Request, write bool) string {
 	w.Header().Set("Cache-Control", "no-store")
-	caller, role := privateCatalogCaller(r.Context())
+	caller, _ := privateCatalogCaller(r.Context())
 	switch {
 	case !h.AuthEnabled:
 		writeError(w, r, http.StatusForbidden, errors.New("enable API authentication for rule operations"))
 	case caller == "":
 		writeError(w, r, http.StatusUnauthorized, errors.New("rule operations require authentication"))
-	case write && !h.AllowWrites:
-		writeError(w, r, http.StatusForbidden, errors.New("rule writes require api.allow_catalog_writes"))
-	case write && role != "" && role != auth.RoleAdmin:
-		writeError(w, r, http.StatusForbidden, errors.New("rule writes require an administrator session"))
+	case write && !h.canSave(r.Context()):
+		writeError(w, r, http.StatusForbidden,
+			errors.New("rule writes require api.allow_catalog_writes and an administrator session or API key"))
 	default:
 		return caller
 	}
@@ -184,7 +191,9 @@ func (h *CatalogHandler) local(
 // @ID listLocalRules
 func (h *CatalogHandler) ListRules(w http.ResponseWriter, r *http.Request) {
 	if svc, _ := h.local(w, r, false); svc != nil {
-		writeJSON(w, r, http.StatusOK, svc.List())
+		list := svc.List()
+		list.CanSave = h.canSave(r.Context())
+		writeJSON(w, r, http.StatusOK, list)
 	}
 }
 

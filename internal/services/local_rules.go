@@ -48,9 +48,11 @@ type LocalRuleDiagnostic struct {
 // LocalRuleList is the stored private rules and the products that rules can
 // name, for authorized callers only.
 type LocalRuleList struct {
-	Revision    string                       `json:"revision" validate:"required"`
-	Rules       []evidencerules.LocalRule    `json:"rules" validate:"required"`
-	CanRollback bool                         `json:"can_rollback" validate:"required"`
+	Revision    string                    `json:"revision" validate:"required"`
+	Rules       []evidencerules.LocalRule `json:"rules" validate:"required"`
+	CanRollback bool                      `json:"can_rollback" validate:"required"`
+	// CanSave is set by the API for the current caller. It describes permission only.
+	CanSave     bool                         `json:"can_save" validate:"required"`
 	Diagnostics []LocalRuleDiagnostic        `json:"diagnostics" validate:"required"`
 	Products    []evidencerules.ProductEntry `json:"products" validate:"required"`
 }

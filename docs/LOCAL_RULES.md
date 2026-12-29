@@ -17,7 +17,7 @@ and both use bundled data exclusively.
 | --- | --- |
 | GET `/catalog/products` | One `{revision, products}` for client-side search and sort. Send the returned `ETag` in `If-None-Match` for a 304 when unchanged. |
 | GET `/catalog/products/{id}` | Canonical product ID. Returns `{revision, product, rules, structured_rules}` with public text and structured rules only. |
-| GET `/local-rules` | Reload files and return `{revision, rules, can_rollback, diagnostics, products}`. On a failed reload, show the diagnostics alongside the last valid state. |
+| GET `/local-rules` | Reload files and return `{revision, rules, can_rollback, can_save, diagnostics, products}`. The required boolean `can_save` tells whether the server allows this caller to confirm. On a failed reload, show diagnostics alongside the last valid state. |
 | GET `/local-rules/hosts/{id}` | Host UUID. Returns `revision`, `answers`, `matches`, `candidates`, `shared`, `platform_products` and `user_decided`. |
 | POST `/local-rules/preview` | Send `revision`, `action` and optionally a `target_host` UUID. Include `rule` for `upsert`, `rule_id` for `enable` or `disable`, neither for `disable-all` or `rollback`. Returns the changes, impact, diagnostics, optional target, revision, action, `handle` and `expires_at`. |
 | POST `/local-rules/confirm` | Send `{"handle":"…"}` with the same credential within five minutes. Returns `{"revision":"…"}`. Each handle works once. |
