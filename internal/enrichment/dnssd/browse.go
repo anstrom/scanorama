@@ -21,7 +21,8 @@ import (
 	"github.com/anstrom/scanorama/internal/productrules"
 )
 
-// Service is a resolved advertisement, not a hardware identification.
+// Service is a resolved advertisement or, with port zero, an unrecognized
+// type listed by this responder. A listing does not establish an endpoint.
 type Service struct {
 	Address netip.Addr
 	Type    string
@@ -94,14 +95,32 @@ func Browse(ctx context.Context, cidr string, excluded func(net.IP) bool) ([]Ser
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	catalog := productrules.Builtin()
-	if err := query(conn, catalog.MDNS); err != nil {
+	return exchange(ctx, conn, prefix, excluded, productrules.Builtin())
+}
+
+// All questions share one budget, including writes. A large catalog cannot
+// extend the collection window or a caller's shorter deadline.
+func exchange(ctx context.Context, conn packetSocket, prefix netip.Prefix, excluded func(net.IP) bool,
+	catalog productrules.Catalog) ([]Service, error) {
+	deadline := time.Now().Add(browseWindow)
+	if until, ok := ctx.Deadline(); ok && until.Before(deadline) {
+		deadline = until
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		return nil, err
+	}
+	if err := query(ctx, conn, catalog.MDNS); err != nil {
 		return nil, err
 	}
 	return collect(ctx, conn, prefix, excluded, catalog)
 }
 
 const (
+	// MaxUnrecognizedTypes limits a responder's enumeration in a report.
+	MaxUnrecognizedTypes = 16
+	// MaxServices is the import limit across the entire link.
+	MaxServices   = 1024
+	enumeration   = "_services._dns-sd._udp"
 	multicastTTL  = 255
 	packetSize    = 9000
 	browseWindow  = 4 * time.Second
@@ -111,13 +130,25 @@ const (
 
 type packetSocket interface {
 	WriteToUDP([]byte, *net.UDPAddr) (int, error)
-	SetReadDeadline(time.Time) error
+	SetDeadline(time.Time) error
 	ReadFromUDPAddrPort([]byte) (int, netip.AddrPort, error)
 }
 
-func query(conn packetSocket, types map[string]productrules.Weights) error {
+func query(ctx context.Context, conn packetSocket, types map[string]productrules.Weights) error {
 	group := &net.UDPAddr{IP: net.ParseIP("224.0.0.251"), Port: 5353}
-	for _, service := range slices.Sorted(maps.Keys(types)) {
+	// Spread 132 questions over about 260 ms, leaving most of the shared
+	// window for late answers. UDP queues replies while we send.
+	const spacing = 2 * time.Millisecond
+	ticker := time.NewTicker(spacing)
+	defer ticker.Stop()
+	for i, service := range append(slices.Sorted(maps.Keys(types)), enumeration) {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-ticker.C:
+			}
+		}
 		q := new(dns.Msg).SetQuestion(service+".local.", dns.TypePTR)
 		q.RecursionDesired = false
 		b, err := q.Pack()
@@ -133,9 +164,6 @@ func query(conn packetSocket, types map[string]productrules.Weights) error {
 
 func collect(ctx context.Context, conn packetSocket, prefix netip.Prefix, excluded func(net.IP) bool,
 	catalog productrules.Catalog) ([]Service, error) {
-	if err := conn.SetReadDeadline(time.Now().Add(browseWindow)); err != nil {
-		return nil, err
-	}
 	answers := responses{}
 	buf := make([]byte, packetSize)
 	for range maxPackets {
@@ -156,33 +184,94 @@ func collect(ctx context.Context, conn packetSocket, prefix netip.Prefix, exclud
 		if msg.Unpack(buf[:n]) != nil || !msg.Response || msg.Rcode != dns.RcodeSuccess {
 			continue
 		}
-		answers.add(peer.Addr(), &msg)
+		answers.add(catalog, peer.Addr(), &msg)
 	}
 	return answers.services(catalog), nil
 }
 
 // A responder may split its DNS-SD records across packets. Never combine
 // records from different addresses or different browse windows.
-type responses map[netip.Addr][]dns.RR
+type responses map[netip.Addr]*peerAnswers
 
-func (a responses) add(peer netip.Addr, msg *dns.Msg) {
+type peerAnswers struct {
+	records []dns.RR
+	listed  map[string]bool
+}
+
+func (a responses) add(catalog productrules.Catalog, peer netip.Addr, msg *dns.Msg) {
 	const maxRecordsPerPeer = 512
-	if len(a[peer])+len(msg.Answer)+len(msg.Extra) > maxRecordsPerPeer {
+	if a[peer] == nil {
+		a[peer] = &peerAnswers{listed: make(map[string]bool)}
+	}
+	reply := a[peer]
+	sections := [][]dns.RR{msg.Answer, msg.Extra}
+	isEnumeration := func(rr dns.RR) bool {
+		return strings.EqualFold(rr.Header().Name, enumeration+".local.")
+	}
+	count := 0
+	for _, section := range sections {
+		for _, rr := range section {
+			if isEnumeration(rr) {
+				reply.list(catalog, rr)
+			} else {
+				count++
+			}
+		}
+	}
+	// Keep endpoint records together. A partial answer can lose the TXT
+	// model that distinguishes a laptop from a media receiver.
+	if len(reply.records)+count > maxRecordsPerPeer {
 		return
 	}
-	a[peer] = append(a[peer], msg.Answer...)
-	a[peer] = append(a[peer], msg.Extra...)
+	for _, section := range sections {
+		for _, rr := range section {
+			if !isEnumeration(rr) {
+				reply.records = append(reply.records, rr)
+			}
+		}
+	}
+}
+
+// A proxy can list services on behalf of other devices. Keep only bounded,
+// distinct names, without spending any of the endpoint record budget.
+func (r *peerAnswers) list(catalog productrules.Catalog, rr dns.RR) {
+	ptr, ok := rr.(*dns.PTR)
+	if !ok || ptr.Hdr.Class&0x7fff != dns.ClassINET {
+		return
+	}
+	name, local := strings.CutSuffix(strings.ToLower(ptr.Ptr), ".local.")
+	if _, known := catalog.MDNS[name]; !local || known || !productrules.ValidMDNSType(name) {
+		return
+	}
+	if ptr.Hdr.Ttl == 0 {
+		delete(r.listed, name)
+	} else if len(r.listed) < MaxUnrecognizedTypes {
+		r.listed[name] = true
+	}
 }
 
 func (a responses) services(catalog productrules.Catalog) []Service {
 	seen := map[Service]bool{}
-	for peer, records := range a {
-		for _, s := range resolve(records, peer, catalog) {
+	for peer, reply := range a {
+		for _, s := range resolve(reply.records, peer, catalog) {
 			seen[s] = true
 		}
 	}
+	// Keep resolved endpoints first so a flood of listings cannot crowd
+	// them out or cause the server to reject the entire report.
 	rows := slices.Collect(maps.Keys(seen))
 	slices.SortFunc(rows, compare)
+	if len(rows) >= MaxServices {
+		return rows[:MaxServices]
+	}
+	for _, peer := range slices.SortedFunc(maps.Keys(a), netip.Addr.Compare) {
+		for _, name := range slices.Sorted(maps.Keys(a[peer].listed)) {
+			rows = append(rows, Service{Address: peer, Type: name})
+			if len(rows) == MaxServices {
+				return rows
+			}
+		}
+	}
 	return rows
 }
 
