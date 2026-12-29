@@ -1,0 +1,5 @@
+target: openmediavault
+provenance: >-
+  https://github.com/openmediavault/openmediavault/blob/master/deb/openmediavault/workbench/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'openmediavault Workbench'}

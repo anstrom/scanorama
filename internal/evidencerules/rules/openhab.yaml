@@ -1,0 +1,5 @@
+target: openhab
+provenance: >-
+  https://github.com/openhab/openhab-webui/blob/main/bundles/org.openhab.ui/web/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'openHAB'}

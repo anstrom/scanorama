@@ -1,0 +1,5 @@
+target: homebridge
+provenance: >-
+  https://github.com/homebridge/homebridge-config-ui-x/blob/latest/ui/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Homebridge'}

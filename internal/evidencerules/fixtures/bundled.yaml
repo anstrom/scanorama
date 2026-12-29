@@ -77,3 +77,83 @@
     - {port: 80, signals: {http_title: [Welcome, Dashboard]}}
     - {signals: {os_text: [Embedded]}}
   suggested: []
+
+- name: home-assistant-positive
+  observations: [{port: 443, signals: {http_title: ['Home Assistant']}}]
+  suggested: [home-assistant]
+
+- name: home-assistant-near-miss
+  observations: [{port: 443, signals: {http_title: ['Home Assistant Community']}}]
+  suggested: []
+
+- name: homebridge-positive
+  observations: [{port: 443, signals: {http_title: ['Homebridge']}}]
+  suggested: [homebridge]
+
+- name: homebridge-near-miss
+  observations: [{port: 443, signals: {http_title: ['Homebridge Plugin']}}]
+  suggested: []
+
+- name: openhab-positive
+  observations: [{port: 443, signals: {http_title: ['openHAB']}}]
+  suggested: [openhab]
+
+- name: openhab-near-miss
+  observations: [{port: 443, signals: {http_title: ['openHAB Cloud']}}]
+  suggested: []
+
+- name: zigbee2mqtt-positive
+  observations: [{port: 443, signals: {http_title: ['Zigbee2MQTT']}}]
+  suggested: [zigbee2mqtt]
+
+- name: zigbee2mqtt-near-miss
+  observations: [{port: 443, signals: {http_title: ['Zigbee2MQTT Bridge']}}]
+  suggested: []
+
+- name: valetudo-positive
+  observations: [{port: 443, signals: {http_title: ['Valetudo']}}]
+  suggested: [valetudo]
+
+- name: valetudo-near-miss
+  observations: [{port: 443, signals: {http_title: ['Valetudo Map']}}]
+  suggested: []
+
+- name: openmediavault-positive
+  observations: [{port: 443, signals: {http_title: ['openmediavault Workbench']}}]
+  suggested: [openmediavault]
+
+- name: openmediavault-near-miss
+  observations: [{port: 443, signals: {http_title: ['Workbench']}}]
+  suggested: []
+
+- name: moode-positive
+  observations: [{port: 443, signals: {http_title: ['moOde Player']}}]
+  suggested: [moode]
+
+- name: moode-near-miss
+  observations: [{port: 443, signals: {http_title: ['moOde Player Guide']}}]
+  suggested: []
+
+- name: lyrion-positive
+  observations: [{port: 443, signals: {http_title: ['Lyrion Music Server']}}]
+  suggested: [lyrion]
+
+- name: lyrion-near-miss
+  observations: [{port: 443, signals: {http_title: ['Lyrion Music Server Help']}}]
+  suggested: []
+
+- name: proxmox-virtual-environment-positive
+  observations: [{port: 443, signals: {http_title: ['demo42 - Proxmox Virtual Environment']}}]
+  suggested: [proxmox-virtual-environment]
+
+- name: proxmox-virtual-environment-near-miss
+  observations: [{port: 443, signals: {http_title: ['demo42 - Proxmox Backup Server']}}]
+  suggested: []
+
+- name: asterisk-positive
+  observations: [{port: 5038, signals: {service_banner: ['Asterisk Call Manager/9.1.0']}}]
+  suggested: [asterisk]
+
+- name: asterisk-near-miss
+  observations: [{port: 5038, signals: {service_banner: ['Asterisk Call Manager/9.1.0 proxy']}}]
+  suggested: []

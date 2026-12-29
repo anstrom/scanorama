@@ -1,0 +1,6 @@
+target: lyrion
+provenance: >-
+  https://github.com/LMS-Community/slimserver/blob/HEAD/HTML/Default/index.html
+  https://github.com/LMS-Community/slimserver/blob/HEAD/strings.txt
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Lyrion Music Server'}

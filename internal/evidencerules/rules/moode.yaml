@@ -1,0 +1,6 @@
+target: moode
+provenance: >-
+  https://github.com/moode-player/moode/blob/develop/www/header.php
+  https://github.com/moode-player/moode/blob/develop/var/local/www/db/moode-sqlite3.db.sql
+rules:
+  - {signal: http_title, operator: exact, pattern: 'moOde Player'}

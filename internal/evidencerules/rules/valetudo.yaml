@@ -1,0 +1,5 @@
+target: valetudo
+provenance: >-
+  https://github.com/Hypfer/Valetudo/blob/master/frontend/public/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Valetudo'}
