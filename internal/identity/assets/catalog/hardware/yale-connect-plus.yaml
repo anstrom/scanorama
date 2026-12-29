@@ -1,0 +1,7 @@
+kind: hardware
+id: yale-connect-plus
+name: Yale Connect Plus
+vendor: Yale
+source:
+  provider: yale
+  revision: https://www.yalehome.com/au/en/support/product-support/smart-locks-support/yale-connect-plus-wi-fi-bridge

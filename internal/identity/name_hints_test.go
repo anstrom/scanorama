@@ -59,3 +59,52 @@ name_hints:
 		require.Error(t, err, rule)
 	}
 }
+
+func TestHomeAssistantNamePairs(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		product, name, similar string
+		macs                   []string
+	}{
+		{"airthings-hub", "Airthings-Hub", "airthings-hub-2",
+			[]string{"d0:14:11:90:53:42", "70:b3:d5:2a:03:42"}},
+		{"irobot-roomba", "Roomba-Lab42", "irobot-lab42",
+			[]string{"80:a5:89:00:53:42", "dc:f5:05:00:53:42", "20:4e:f6:00:53:42"}},
+		{"logitech-squeezebox", "Squeezebox", "squeezebox-server", []string{"00:04:20:00:53:42"}},
+		{"tesla-wall-connector", "TeslaWallConnector_Lab42", "TeslaWallConnector_",
+			[]string{"dc:44:27:10:53:42", "98:ed:5c:00:53:42", "4c:fc:aa:00:53:42"}},
+		{"velux-klf", "VELUX_KLF123", "velux_klfbackup", []string{"64:61:84:00:53:42"}},
+		{"yale-connect-plus", "Yale-Connect-Plus", "yale-connect", []string{"00:17:7a:00:53:42"}},
+	} {
+		t.Run(tc.product, func(t *testing.T) {
+			for _, mac := range tc.macs {
+				product, confirmed := r.ObservedName(tc.name+".example", r.Vendor(tc.product), mac, nil)
+				require.Equal(t, tc.product, product, mac)
+				require.False(t, confirmed, mac)
+				require.Empty(t, r.byID[product].Model)
+				for _, other := range []string{tc.similar, "x" + tc.name, "lab." + tc.name} {
+					id, _ := r.ObservedName(other, "", mac, nil)
+					require.Empty(t, id, other)
+				}
+			}
+			for _, mac := range []string{"", "02:00:5e:00:53:42", "invalid",
+				"dc:44:27:00:53:42", "70:b3:d5:2a:13:42", "d0:14:11:91:53:42"} {
+				id, _ := r.ObservedName(tc.name, r.Vendor(tc.product), mac, nil)
+				require.Empty(t, id, mac)
+			}
+		})
+	}
+}
+
+func BenchmarkObservedNames(b *testing.B) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(b, err)
+	names := []string{"lab.example", "roomba-test.example", "other.local", "plejd-gateway.local"}
+	b.ReportAllocs()
+	for b.Loop() {
+		for i := range 10000 {
+			r.ObservedName(names[i%len(names)], "", "80:a5:89:00:53:42", nil)
+		}
+	}
+}

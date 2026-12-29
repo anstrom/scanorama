@@ -13,7 +13,8 @@ NOTICE = "internal/productrules/LICENSE.home-assistant"
 class ReleaseTest(unittest.TestCase):
     def test_notice(self):
         text = (ROOT / NOTICE).read_text()
-        self.assertIn(COMMIT, text)
+        for source in ("zeroconf.py", "dhcp.py"):
+            self.assertIn(f"/blob/{COMMIT}/homeassistant/generated/{source}", text)
         self.assertIn("Home Assistant", text)
         self.assertIn("Apache License", text)
         self.assertIn("END OF TERMS AND CONDITIONS", text)
