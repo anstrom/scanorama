@@ -66,8 +66,11 @@ func TestEvidenceWithoutSignals(t *testing.T) {
 	}
 	inventory := &stubRuleInventory{host: stubbedHost(), evidence: db.HostEvidence{
 		HostSignals: db.HostSignals{
-			Period: 4,
-			Reads:  []db.PortRead{{EvidenceEndpoint: endpoint, Service: "https", ServiceGuessed: true}},
+			Period:    4,
+			Address:   "192.0.2.1",
+			MDNS:      db.ObservedName{Name: "copied"},
+			Detection: db.OSDetection{Name: "Unknown", Family: "Other", Class: "printer"},
+			Reads:     []db.PortRead{{EvidenceEndpoint: endpoint, Service: "https", ServiceGuessed: true}},
 			Replies: []probe.Observation{
 				{Source: "ubiquiti.discovery", ObservedAt: sampleNow, Facts: []capability.StoredFact{
 					fact("ubiquiti.discovery.platform", "Sample"),
@@ -77,10 +80,12 @@ func TestEvidenceWithoutSignals(t *testing.T) {
 				}, Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.1:0")}},
 			},
 		},
+		ReverseNames: []db.ObservedName{{Name: "undated"}},
 		Certificates: []*db.CurrentCertificate{{EvidenceEndpoint: endpoint, SubjectCN: "kitchen.example.test"}},
 	}}
 	inventory.evidence.Hostnames, inventory.evidence.Vendor = []string{"kitchen"}, "Example Labs"
 	inventory.evidence.OSName, inventory.evidence.SNMPSysDescr = "Sample OS", "Sample agent"
+	inventory.evidence.SNMPSysObjectID = ".1.3.6"
 	read := func() HostRuleEvidence {
 		hosts, err := NewRuleEvidenceReader(inventory).RuleEvidence(t.Context(), []uuid.UUID{sampleHost(1)}, sampleNow)
 		require.NoError(t, err)
@@ -114,4 +119,13 @@ func TestReadObservations(t *testing.T) {
 	assert.Empty(t, readObservation(db.PortRead{
 		Banner: strings.Repeat("ø", 511), HTTPTitle: strings.Repeat("ø", 199),
 	}).Cut)
+}
+
+func TestOversizedHostSignalDoesNotHideOtherEvidence(t *testing.T) {
+	host := &db.HostEvidence{}
+	host.Address, host.SNMPObservedAt = "192.0.2.1", sampleNow
+	host.SNMPSysDescr, host.SNMPSysObjectID = strings.Repeat("x", 4097), ".1.3.6"
+	observations := ruleObservations(sampleHost(1), host)
+	require.Len(t, observations, 1)
+	assert.Equal(t, evidencerules.Signals{evidencerules.SignalSNMPOID: {".1.3.6"}}, observations[0].Signals)
 }

@@ -3,12 +3,17 @@
 package services
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 var sensorRule = evidencerules.LocalRule{ID: "local-sensor", YAML: `
@@ -70,4 +75,168 @@ func BenchmarkStoredRulePreview(b *testing.B) {
 			}
 		})
 	}
+}
+
+// A detection survives a pin. Its three fields come from the same scan, and
+// both fields of the SNMP answer have the time of that answer alone.
+func TestStoredHostSignals(t *testing.T) {
+	s := newStoredInventory(t)
+	at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+	s.seedSensors(1, at)
+	ids, err := s.hosts.ListHostIDsAfter(t.Context(), uuid.Nil, 1)
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	id := ids[0]
+	s.exec(`UPDATE hosts SET os_source='manual', os_family='Other', os_name='Pinned',
+		hostname='typed', hostname_source='manual', mdns_name='copied'`)
+	s.exec(`UPDATE dns_cache SET resolved_at=$1`, at.Add(time.Minute))
+	s.exec(`UPDATE host_snmp_data SET origin.observed_at=$1`, at.Add(2*time.Minute))
+	proposal, err := s.Preview(t.Context(), "user", LocalRuleRequest{
+		Action: LocalRuleUpsert, Revision: s.List().Revision, Rule: &sensorRule, TargetHost: id,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, proposal.Impact.Affected)
+	require.NoError(t, s.Confirm(t.Context(), "user", proposal.Handle))
+
+	for _, source := range []string{"manual", "confirmed"} {
+		s.exec(`UPDATE hosts SET os_source=$1`, source)
+		lookup, err := s.Lookup(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, lookup.Matches, 1)
+		got := make([]string, 0, len(lookup.Matches[0].Evidence))
+		reads := make(map[string]string)
+		for _, e := range lookup.Matches[0].Evidence {
+			assert.Equal(t, "198.18.0.1", e.Subject.Address)
+			assert.Zero(t, e.Subject.Port)
+			reads[e.ObservationID] = e.ReportedBy
+			got = append(got, fmt.Sprintf("%s %s %s %s %t", e.ReportedBy, e.Signal, e.Value,
+				e.ObservedAt.Sub(at), e.Supporting))
+		}
+		assert.Len(t, reads, 4)
+		assert.ElementsMatch(t, []string{
+			"mdns.name hostname sensor-mdns.local 0s false", "dns.reverse hostname sensor-dns.example 1m0s false",
+			"host-os os_text Sensor OS 0s false", "host-os os_family Embedded 0s true",
+			"host-os os_class sensor 0s true",
+			"snmp snmp_text Lab sensor 2m0s false", "snmp snmp_oid .1.3.6.1.4.1.32473 2m0s false",
+		}, got)
+	}
+	reports, err := s.Reports(t.Context(), ids, time.Now())
+	require.NoError(t, err)
+	assert.Len(t, reports.Hosts[id], 4, "one report for each identifying read")
+	assert.Equal(t, identity.AnswerSuggested, s.identity(id, "198.18.0.1").Hardware.State)
+
+	// Older than the window, after its end, or no longer this address's owner.
+	assert.Empty(t, s.evidence(id, at.Add(31*storedDay)).Observations)
+	assert.Empty(t, s.evidence(id, at.Add(-time.Second)).Observations)
+	s.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,$2)`, id, storedOtherMAC)
+	assert.Empty(t, s.signals(id))
+	s.exec(`DELETE FROM host_mac_conflicts WHERE host_id=$1`, id)
+	s.exec(`UPDATE hosts SET mac_address=$1`, storedOtherMAC)
+	s.exec(`UPDATE hosts SET mac_address='02:00:00:00:00:01'`)
+	assert.Empty(t, s.signals(id), "an old period cannot revive, even with the original MAC")
+}
+
+func TestStoredHostReadBoundaries(t *testing.T) {
+	s := newStoredInventory(t)
+	at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+	s.seedSensors(1, at)
+	ids, err := s.hosts.ListHostIDsAfter(t.Context(), uuid.Nil, 1)
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	id := ids[0]
+	s.exec(`SELECT record_port_state(ROW(ip_address,mac_address,$1,address_period(ip_address))::evidence_origin,
+		161,'udp','closed',NULL,gen_random_uuid()) FROM hosts`, at.Add(time.Minute))
+	assert.Equal(t, []string{"dns.reverse hostname", "host-os os_class", "host-os os_family", "host-os os_text",
+		"mdns.name hostname"}, s.signals(id), "only SNMP has a port")
+
+	s.exec(`UPDATE dns_cache SET resolved_at=(SELECT changed_at FROM address_periods)`)
+	assert.NotContains(t, s.signals(id), "dns.reverse hostname", "the lookup must follow the change")
+	s.exec(`UPDATE identity_observations SET observed_mac=$1`, storedOtherMAC)
+	assert.Empty(t, s.signals(id))
+	s.exec(`UPDATE identity_observations SET observed_mac=NULL, period=NULL`)
+	assert.Empty(t, s.signals(id), "unknown origin")
+
+	// No detection, lookup or SNMP read with a time. Display values cannot date them.
+	s.exec(`UPDATE hosts SET os_name='Sensor OS', os_family='Embedded', os_source='confirmed', mdns_name='copied'`)
+	s.exec(`DELETE FROM address_ports`)
+	s.exec(`UPDATE host_snmp_data SET origin.observed_at=NULL`)
+	s.exec(`INSERT INTO host_dns_records(host_id,record_type,value) VALUES($1,'PTR','copied.example')`, id)
+	assert.Empty(t, s.signals(id))
+}
+
+func TestReverseRuleNamesFollowTheLastLookup(t *testing.T) {
+	s := newStoredInventory(t)
+	const ip = "192.0.2.19"
+	id := s.host(ip)
+	dns := db.NewDNSCacheRepository(s.db)
+	answer := db.DNSCacheAnswer{Direction: "reverse", LookupKey: ip, Values: []string{"old.example"}, TTLSeconds: 60}
+	require.NoError(t, dns.Replace(t.Context(), &answer))
+	assert.Equal(t, []string{"dns.reverse hostname"}, s.signals(id))
+	answer.Values = []string{"sensor-a.example", "sensor-b.example"}
+	require.NoError(t, dns.Replace(t.Context(), &answer))
+	observations := s.evidence(id, time.Now()).Observations
+	require.Len(t, observations, 2)
+	for i, name := range answer.Values {
+		assert.Equal(t, []string{name}, observations[i].Signals[evidencerules.SignalHostname])
+	}
+	// One pattern cannot span two names in the same lookup.
+	joined := evidencerules.LocalRule{ID: "local-joined", YAML: `
+product: {kind: hardware, id: local-joined, name: Joined, vendor: Example Labs}
+rules: [{signal: hostname, operator: regex, pattern: 'sensor-a.*sensor-b'}]`}
+	s.withRules(joined)
+	lookup, err := s.Lookup(t.Context(), id)
+	require.NoError(t, err)
+	assert.Empty(t, lookup.Matches)
+	failure := "timed out"
+	answer.Values, answer.LastError = nil, &failure
+	require.NoError(t, dns.Replace(t.Context(), &answer))
+	assert.Empty(t, s.signals(id))
+}
+
+func TestStoredDetectionAcrossRuleLayers(t *testing.T) {
+	s := newStoredInventory(t)
+	at := time.Now().Add(-time.Hour)
+	s.seedSensors(1, at)
+	s.exec(`UPDATE identity_observations SET evidence='[{"signal":"os","name":"Synology DiskStation DSM 7"}]'
+		WHERE source='host-os'`)
+	ids, err := s.hosts.ListHostIDsAfter(t.Context(), uuid.Nil, 1)
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	id := ids[0]
+	bundled, err := s.Lookup(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, bundled.Matches, 1)
+	assert.Equal(t, "synology-dsm", bundled.Matches[0].ProductID)
+	assert.Equal(t, evidencerules.SourceBundled, bundled.Matches[0].Source)
+	// Same detection under the sample administrator override and a private rule.
+	setup := setupLocalRules(t)
+	s.LocalRuleService = NewLocalRuleService(setup.store, NewRuleEvidenceReader(s.hosts))
+	s.withRules(evidencerules.LocalRule{ID: "local-site", YAML: `
+product: {kind: os, id: local-site, name: Site OS, vendor: Example Labs}
+rules: [{signal: os_text, operator: contains, pattern: DiskStation}]`})
+	lookup, err := s.Lookup(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, lookup.Matches, 2)
+	assert.Equal(t, evidencerules.SourceAdministrator, lookup.Matches[0].Source)
+	assert.Equal(t, evidencerules.SourcePrivate, lookup.Matches[1].Source)
+	for _, match := range lookup.Matches {
+		assert.Equal(t, bundled.Matches[0].Evidence, match.Evidence)
+	}
+	require.Len(t, lookup.Answers, 1)
+	assert.Equal(t, evidencerules.AnswerConflicting, lookup.Answers[0].State)
+
+	// Contribution impact uses the public rules, including the same detection.
+	s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(t.Context(), "198.18.0.1",
+		s.banner(id, at, "", "Example Labs Orbit R9")))
+	request := orbitContribution()
+	request.Target = id
+	contributions := NewRuleContributionService(s.LocalRuleService.evidence)
+	report, err := contributions.Report(t.Context(), request)
+	require.NoError(t, err)
+	require.NotNil(t, report.Export)
+	_, results, err := contributions.Impact(t.Context(), request, report.Export.Patch)
+	require.NoError(t, err)
+	require.Len(t, results.Target.Before.Suggestions, 1)
+	assert.Equal(t, "synology-dsm", results.Target.Before.Suggestions[0].Products[0].ID)
+	require.Len(t, results.Target.After.Suggestions, 2)
 }

@@ -32,9 +32,7 @@ type ruleInventory interface {
 type storedRuleEvidence struct{ hosts ruleInventory }
 
 // NewRuleEvidenceReader reads the evidence that db.HostRepository.HostEvidence
-// finds eligible. A host name, the MAC vendor, the OS and SNMP values are stored
-// without the time and the owner of the address they came from, so rules on them
-// match nothing yet (docs/LOCAL_RULES.md).
+// finds eligible. Display names and aliases are only for contribution checks.
 func NewRuleEvidenceReader(hosts ruleInventory) RuleEvidenceReader {
 	return storedRuleEvidence{hosts: hosts}
 }
@@ -52,6 +50,9 @@ func (s storedRuleEvidence) RuleEvidence(
 	}
 	out := make(map[uuid.UUID]HostRuleEvidence, len(hosts))
 	for id, stored := range hosts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		out[id] = HostRuleEvidence{
 			Observations: ruleObservations(id, stored.HostEvidence),
 			Period:       stored.Period,
@@ -98,7 +99,44 @@ func ruleObservations(id uuid.UUID, host *db.HostEvidence) []evidencerules.Obser
 			Source: reply.Source, Address: reply.Target.Endpoint.Addr().String(), ObservedAt: reply.ObservedAt,
 		}, evidencerules.Observation{Signals: replySignals(reply)})
 	}
+	addHostReads(host, add)
 	return observations
+}
+
+// The SNMP port determines eligibility in the repository. Like the OS,
+// its description and OID describe the host as a whole.
+func addHostReads(host *db.HostEvidence, add func(*db.EvidenceEndpoint, evidencerules.Observation)) {
+	emit := func(source string, at time.Time, signals evidencerules.Signals) {
+		if at.IsZero() || host.Address == "" {
+			return
+		}
+		add(&db.EvidenceEndpoint{Source: source, Address: host.Address, ObservedAt: at},
+			evidencerules.Observation{Signals: signals})
+	}
+	name := func(source string, n db.ObservedName) {
+		signals := make(evidencerules.Signals)
+		signals.AddText(evidencerules.SignalHostname, n.Name)
+		emit(source, n.ObservedAt, signals)
+	}
+	if !host.MDNS.ObservedAt.IsZero() {
+		name("mdns.name", host.MDNS)
+	}
+	for _, ptr := range host.ReverseNames {
+		name("dns.reverse", ptr)
+	}
+	if os := host.Detection; !os.ObservedAt.IsZero() {
+		signals := make(evidencerules.Signals)
+		signals.AddText(evidencerules.SignalOSText, os.Name)
+		signals.AddText(evidencerules.SignalOSFamily, os.Family)
+		signals.AddText(evidencerules.SignalOSClass, os.Class)
+		emit("host-os", os.ObservedAt, signals)
+	}
+	if !host.SNMPObservedAt.IsZero() {
+		signals := make(evidencerules.Signals)
+		signals.AddText(evidencerules.SignalSNMPText, host.SNMPSysDescr)
+		signals.AddText(evidencerules.SignalSNMPOID, host.SNMPSysObjectID)
+		emit("snmp", host.SNMPObservedAt, signals)
+	}
 }
 
 func listenerSignals(port *db.Listener) evidencerules.Signals {

@@ -72,6 +72,15 @@ var signalPolicies = map[Signal]signalPolicy{
 // Signals holds the values of one observation by signal.
 type Signals map[Signal][]string
 
+// AddText keeps a complete stored value. Some columns (such as sysDescr)
+// have no length limit. An oversized value must neither invalidate the
+// host nor match an exact pattern on a truncated prefix.
+func (s Signals) AddText(signal Signal, value string) {
+	if value != "" && len(value) <= maxValueBytes {
+		s[signal] = append(s[signal], value)
+	}
+}
+
 const (
 	maxIdentityBytes = 128
 	maxHeaderBytes   = 16 << 10
