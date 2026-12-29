@@ -75,6 +75,7 @@ func (h *HostHandler) WithHostProducts(reader hostProductReader, catalog *Produc
 type hostProductPage struct {
 	items       map[uuid.UUID]db.HostProducts
 	catalog     func() *products.Catalog
+	publicOnly  bool
 	recognition *identity.DeviceRecognition
 }
 
@@ -152,14 +153,15 @@ func (h *HostHandler) loadHostProducts(ctx context.Context, hosts []*db.Host) *h
 		h.logger.WarnContext(ctx, "failed to load host products", "error", err)
 		return nil
 	}
-	return &hostProductPage{items: items, catalog: sync.OnceValue(func() *products.Catalog {
-		catalog, err := loader.catalog.Catalog()
-		if err != nil {
-			h.logger.WarnContext(ctx, "product catalog unavailable")
-			return nil
-		}
-		return catalog
-	})}
+	return &hostProductPage{items: items, publicOnly: !loader.catalog.AuthEnabled,
+		catalog: sync.OnceValue(func() *products.Catalog {
+			catalog, err := loader.catalog.Catalog()
+			if err != nil {
+				h.logger.WarnContext(ctx, "product catalog unavailable")
+				return nil
+			}
+			return catalog
+		})}
 }
 
 func (page *hostProductPage) forHost(host *db.Host, inputs *services.IdentityInputs) []HostProductSummary {
@@ -211,6 +213,15 @@ func (page *hostProductPage) device(
 		return HostProductSummary{}
 	}
 	catalog := page.catalog()
+	if page.publicOnly && item.ConfirmedID != "" {
+		// An ID that the bundled catalog doesn't have can name a private product.
+		if catalog == nil {
+			return HostProductSummary{}
+		}
+		if _, ok := catalog.FindProduct(item.ConfirmedID); !ok {
+			return HostProductSummary{}
+		}
+	}
 	if catalog != nil && item.Model == "" {
 		if inferred := page.detectHardware(catalog, &item, inputs, hints); inferred.ProductID != "" {
 			return inferred

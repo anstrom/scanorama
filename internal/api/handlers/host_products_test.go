@@ -110,9 +110,7 @@ func TestHostProductSummariesUnavailable(t *testing.T) {
 	assert.Zero(t, calls, "an anonymous request must not load private product data")
 	catalog.AuthEnabled = false
 	assert.Equal(t, []any{}, read(), "a product query failure keeps the host readable")
-	assert.Equal(t, []any{map[string]any{
-		"kind": "device", "product_id": "local-device", "name": "local-device", "model": "Custom",
-	}}, read())
+	assert.Equal(t, []any{}, read(), "a saved private ID stays hidden when authentication is disabled")
 }
 
 func TestHostProductInferredSummary(t *testing.T) {
