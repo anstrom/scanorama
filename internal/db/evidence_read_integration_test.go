@@ -349,7 +349,7 @@ func TestHostEvidenceReadsOneState(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	ids := []uuid.UUID{id}
-	signals, err := readDeviceTypeSignals(f.ctx, tx, ids, window)
+	signals, err := readDeviceTypeSignals(f.ctx, tx, ids, window, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, signals[id].HTTPTitles)
 	f.listener(id, webPort, "closed", time.Now().Add(-time.Minute))

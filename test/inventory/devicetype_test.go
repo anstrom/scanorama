@@ -22,7 +22,7 @@ func refresher(database *db.DB) *services.DeviceTypeReclassifier {
 func checkRefresh(t *testing.T, ctx context.Context, cfg *db.Config, size int) {
 	t.Helper()
 	// Saving rereads the same signals under lock, then writes the result.
-	const batch, read = 100, 7
+	const batch, read = 100, 8
 	const save = read + 2
 	batches := (size + batch - 1) / batch
 	proxied, recorder := through(t, cfg)

@@ -30,6 +30,7 @@ strings for regexes so backslashes reach Go unchanged.
 | Group | Interpretation |
 | --- | --- |
 | `vendor`, `text`, `title` | Whole words in registry names, descriptive text and web titles |
+| `cert_issuer` | Exact TLS issuer common names, case-insensitive, once per row across current certificates outside VIPs |
 | `os_family`, `os_class` | Normalized OS family and device class |
 | `port`, `category`, `mdns` | Protocol-specific ports, categories and service types |
 | `structured` | Exact fields from a single reviewed protocol reply |
@@ -95,7 +96,7 @@ to check catalog coverage, classification parity and service matching.
 or shared protocol can point to several records. The inventory contributes
 neither points nor candidate matches.
 
-* Keywords apply wherever the literal occurs in Vendor, Text or Title.
+* Keywords cover Vendor, Text, Title and CertIssuer.
   OIDs, ports and mDNS services refer to exact table keys.
 * Hostnames and models are synthetic examples for the regexes. The exact
   MacModels table belongs to `apple-mac`. OSFamily's iOS hint is shared by

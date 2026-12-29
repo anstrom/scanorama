@@ -139,7 +139,7 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	return host.Signals, host.Source, nil
 }
 
-// DeviceTypeSignals gathers the classifier inputs of any number of hosts in five
+// DeviceTypeSignals gathers the classifier inputs of any number of hosts in six
 // queries. What was read from a host counts only when it is
 // eligible at the given time (see evidenceAt.eligible). A host that does not
 // exist is left out.
@@ -155,10 +155,12 @@ func (r *HostRepository) DeviceTypeSignals(
 		return nil, sanitizeDBError("begin device type signals read", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	return readDeviceTypeSignals(ctx, tx, ids, window)
+	return readDeviceTypeSignals(ctx, tx, ids, window, nil)
 }
 
+// Keep the full certificates only for callers that need the underlying evidence.
 func readDeviceTypeSignals(ctx context.Context, tx rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+	certs map[uuid.UUID][]*CurrentCertificate,
 ) (map[uuid.UUID]*HostSignals, error) {
 	out, err := readHostSignals(ctx, tx, ids, window)
 	if err != nil {
@@ -181,6 +183,18 @@ func readDeviceTypeSignals(ctx context.Context, tx rowsQueryer, ids []uuid.UUID,
 		}
 	}
 	if err := readReverseNames(ctx, tx, ids, window, out); err != nil {
+		return nil, err
+	}
+	err = readCurrentCertificates(ctx, tx, ids, window, func(id uuid.UUID, vip bool, cert *CurrentCertificate) {
+		// A floating address can present another host's certificate.
+		if sig := out[id]; sig != nil && !vip && cert.Issuer != "" {
+			sig.CertIssuers = append(sig.CertIssuers, cert.Issuer)
+		}
+		if certs != nil {
+			certs[id] = append(certs[id], cert)
+		}
+	})
+	if err != nil {
 		return nil, err
 	}
 	return out, nil

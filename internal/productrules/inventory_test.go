@@ -50,7 +50,7 @@ func checkLookups(t *testing.T, covered references) {
 	c := productrules.Builtin()
 	var keywords []string
 	oids := make([]string, 0, len(c.OID))
-	for _, row := range slices.Concat(c.Vendor, c.Text, c.Title) {
+	for _, row := range slices.Concat(c.Vendor, c.Text, c.Title, c.CertIssuer) {
 		keywords = append(keywords, row.Keywords...)
 	}
 	for _, row := range c.OID {

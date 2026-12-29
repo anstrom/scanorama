@@ -68,7 +68,7 @@ func expectRefreshed(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectCommit()
 }
 
-// expectSignalQueries queues the five signal queries for one host.
+// expectSignalQueries queues the six signal queries for one host.
 func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -96,6 +96,7 @@ func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 				"HP Color LaserJet MFP M281fdw", nil, "", ""))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 }
 
 func TestLoadDeviceTypeSignals_Success(t *testing.T) {
@@ -178,6 +179,7 @@ func TestLoadDeviceTypeSignals_NotFound(t *testing.T) {
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectRollback()
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
@@ -597,6 +599,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectRollback()
 
 	sig, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)

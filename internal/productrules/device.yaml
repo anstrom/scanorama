@@ -208,6 +208,14 @@ vendor:
   - keywords: ['avaya', 'mitel', 'gigaset']
     add: {voip: 45}
 
+cert_issuer:
+  # Smart home gateways: https://www.overkiz.com/en/product/gateways/
+  # The published issuer has O=Overkiz and CN=Overkiz Device Server CA.
+  # https://github.com/Somfy-Developer/Somfy-TaHoma-Developer-Mode/issues/7
+  # The shorter issuer name "Overkiz" comes from issue #2228.
+  - keywords: ['Overkiz', 'Overkiz Device Server CA']
+    add: {smart_home: 60}
+
 text:
   # Routers.
   # MikroTik RouterOS, not a misspelling of "routers".

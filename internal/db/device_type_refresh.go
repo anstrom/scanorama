@@ -122,7 +122,7 @@ func (r *HostRepository) refreshDeviceTypes(
 	if err != nil || len(inferable) == 0 {
 		return done, err
 	}
-	signals, err := readDeviceTypeSignals(ctx, tx, inferable, r.db.evidenceWindow(now()))
+	signals, err := readDeviceTypeSignals(ctx, tx, inferable, r.db.evidenceWindow(now()), nil)
 	if err != nil {
 		return done, err
 	}

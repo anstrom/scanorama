@@ -43,6 +43,7 @@ export const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   snmp_sysdescr: "SNMP description",
   snmp_sysobjectid: "SNMP object ID",
   http_title: "web page title",
+  cert_issuer: "TLS certificate issuer",
   structured: "device protocol",
   openwrt: "OpenWrt",
 };

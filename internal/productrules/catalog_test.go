@@ -29,6 +29,8 @@ func TestRejectInvalidCatalog(t *testing.T) {
 		"unknown type":            func(c *Catalog) { c.Vendor[0].Add["invalid"] = 50 },
 		"zero weight":             func(c *Catalog) { c.Vendor[0].Add[Camera] = 0 },
 		"empty keyword":           func(c *Catalog) { c.Vendor[0].Keywords = []string{" "} },
+		"empty issuer":            func(c *Catalog) { c.CertIssuer[0].Keywords = nil },
+		"invalid issuer score":    func(c *Catalog) { c.CertIssuer[0].Add[SmartHome] = 101 },
 		"empty exclusion":         func(c *Catalog) { c.Vendor[0].Exclude = []string{" "} },
 		"text exclusion":          func(c *Catalog) { c.Text[0].Exclude = []string{"example"} },
 		"unrelated component":     func(c *Catalog) { c.Vendor[0].IncludesText = []string{"lwip"} },

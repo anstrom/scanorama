@@ -85,6 +85,8 @@ type Signals struct {
 	Banners []string
 	// HTTPTitles holds the page titles of the host's web servers.
 	HTTPTitles []string
+	// CertIssuers holds issuer common names of current TLS certificates on non-VIP addresses.
+	CertIssuers []string
 	// Structured holds current, validated replies, one observation per entry.
 	Structured []structured.Reply
 }
@@ -123,6 +125,7 @@ const (
 	EvidenceSNMPOID    EvidenceSource = "snmp_sysobjectid"
 	EvidenceStructured EvidenceSource = "structured"
 	EvidenceHTTPTitle  EvidenceSource = "http_title"
+	EvidenceCertIssuer EvidenceSource = "cert_issuer"
 	EvidenceOpenWrt    EvidenceSource = "openwrt"
 	// EvidenceManualReason is not a classifier signal: it holds the reason
 	// given with a manual device type, the only evidence a manual type keeps.
@@ -236,6 +239,7 @@ func classify(s Signals, rows []productrules.StructuredRule) Result {
 	t := newTally()
 	openWrt := hasOpenWrtEvidence(s)
 	guest := scoreVendor(t, s.Vendor)
+	scoreCertIssuers(t, s.CertIssuers)
 	scoreOS(t, s, openWrt)
 	scoreText(t, EvidenceSNMPDescr, s.SNMPSysDescr, percent)
 	matched := scoreStructured(t, s.Structured, rows)
