@@ -4,7 +4,7 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 
-225 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+228 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -117,6 +117,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | go-eCharger | go-echarger | go-e | — | — | — |
 | Google Chromecast | google-chromecast | Google | Google Cast | — | — |
 | Google Home | google-home | Google | — | — | — |
+| Google Nest Audio | google-nest-audio | Google | — | Nest Audio | — |
 | Google Pixel | google-pixel | Google | Pixel | — | — |
 | HP Jetdirect | hp-jetdirect | HP | JetDirect | — | — |
 | HP Printers | hp-printers | HP | LaserJet, OfficeJet, DeskJet, PageWide | — | — |
@@ -140,6 +141,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | Roborock Robot Vacuum | roborock | Roborock | — | — | — |
 | Samsung Galaxy Z Flip3 5G | samsung-galaxy-z-flip3-5g | Samsung | — | Galaxy Z Flip3 5G | — |
 | Samsung Galaxy | samsung-galaxy | Samsung | Galaxy | — | — |
+| Philips Hue Bridge v2 | signify-hue-bridge-v2 | Signify | BSB002 | Hue Bridge v2 | — |
 | Signify Philips Hue | signify-philips-hue | Signify | Hue Bridge | — | — |
 | SMA Sunny Boy | sma-sunny-boy | SMA Solar | Sunny Boy | — | — |
 | SMA Sunny WebBox | sma-sunny-webbox | SMA Solar | Sunny WebBox | — | — |
@@ -156,6 +158,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | Switch Flex | ubiquiti-usw-flex | Ubiquiti | — | USW-Flex | — |
 | Ubiquiti | ubiquiti | Ubiquiti | — | — | — |
 | Valve Steam Deck | valve-steam-deck | Valve | Steam Deck | — | — |
+| WiiM Pro Plus | wiim-pro-plus | WiiM | — | WiiM Pro Plus | — |
 | WiiM Pro | wiim-pro | WiiM | — | WiiM Pro | — |
 | WiiM | wiim | WiiM | — | — | — |
 | Xiaomi Redmi | xiaomi-redmi | Xiaomi | Redmi | — | — |

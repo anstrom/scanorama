@@ -32,6 +32,7 @@ func TestReplyTarget(t *testing.T) {
 		"unknown code of a model": {mdnsDevice("iPhone99,9"), "Apple", Target{ProductID: "apple-iphone"}},
 		"another manufacturer":    {mdnsDevice("iPhone15,4"), "Example Networks", Target{}},
 		"model name":              {mdnsDevice("WiiM Pro"), "", Target{ProductID: "wiim-pro"}},
+		"model with a suffix":     {mdnsDevice("WiiM Pro Plus Receiver"), "", Target{ProductID: "wiim-pro-plus"}},
 		"unlisted model":          {mdnsDevice("MacBookPro18,3"), "Apple", Target{Label: "MacBookPro18,3"}},
 		"model with a color":      {mdnsDevice("iMac21,1@ECOLOR=226,226,224"), "", Target{Label: "iMac21,1"}},
 		"no label":                {mdnsDevice(strings.Repeat("x", 121)), "", Target{}},
@@ -40,6 +41,27 @@ func TestReplyTarget(t *testing.T) {
 			"type": "_ipp._tcp", "model": "WiiM Pro"}}, "", Target{}},
 	} {
 		assert.Equal(t, tc.want, r.ReplyTarget(tc.reply, tc.vendor), name)
+	}
+}
+
+func TestReplyTargetOfService(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for _, tc := range []struct{ service, model, vendor, want string }{
+		{"_airplay._tcp", "Denon AVC-X4800H", "D&M Holdings", "denon-avc-x4800h"},
+		{"_airplay._tcp", "Phantom 108 dB", "Liteon Technology", "devialet-phantom-108-db"},
+		{"_airplay._tcp", "WiiM Pro Plus Receiver", "Ampak Technology", "wiim-pro-plus"},
+		{"_hap._tcp", "BSB002", "Philips Lighting BV", "signify-hue-bridge-v2"},
+		{"_googlecast._tcp", "Nest Audio", "Google", "google-nest-audio"},
+		{"_ipp._tcp", "Denon AVC-X4800H", "", ""},
+		{"_googlecast._tcp", "WiiM Pro Receiver", "", ""},
+		{"_hap._tcp", "BSB00", "", ""},
+		{"_airplay._tcp", "Unlisted Speaker", "", ""},
+	} {
+		reply := structured.Reply{Source: "mdns.service", Fields: map[string]string{
+			"type": tc.service, "model": tc.model, "port": "7000",
+		}}
+		assert.Equal(t, Target{ProductID: tc.want}, r.ReplyTarget(reply, tc.vendor), tc.service+" "+tc.model)
 	}
 }
 

@@ -1,0 +1,7 @@
+kind: hardware
+id: google-nest-audio
+name: Google Nest Audio
+vendor: Google
+model: Nest Audio
+source:
+  provider: scanorama

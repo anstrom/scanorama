@@ -86,7 +86,10 @@ matching rule, even if several endpoints report the same values. When a title
 repeats the same keyword for that role, only the higher score counts. The
 [model catalog](../internal/identity/assets/device_hints.yaml) accepts
 `structured_hints` only for sources reviewed to report host hardware.
-An ordinary service response cannot suggest a host model.
+An ordinary service response cannot suggest a host model. The one exception
+is an advertised mDNS service (`mdns.service`): a rule must name both its `type`
+and its `model`. Never add one for a type that can describe another device, such
+as `_ipp._tcp`, where a print server advertises the models of its printers.
 
 For example, this synthetic entry under a device uses a test-only source.
 A second model can use a different board value and hardware catalog ID.

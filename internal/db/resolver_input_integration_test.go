@@ -282,6 +282,10 @@ func TestResolverInputHints(t *testing.T) {
 			g.advertise(ip, now, MDNSService{Type: "_ipp._tcp", Port: 631, Model: "HP LaserJet"},
 				MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2"})
 		}, []string{"mdns.service|hint||apple-tv-4k-1|", "mdns.service|hint|||"}},
+		{"reviewed service models", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
+			g.advertise(ip, now, MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "Denon AVC-X4800H"},
+				MDNSService{Type: "_ipp._tcp", Port: 631, Model: "Denon AVC-X4800H"})
+		}, []string{"mdns.service|hint||denon-avc-x4800h|", "mdns.service|hint|||"}},
 		{"issuer", "device_type='printer'", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.certificate(id, ip, "printer.example", "HP Inc.")
 		}, []string{"certificate|hint|443/tcp|hp-printers|"}},

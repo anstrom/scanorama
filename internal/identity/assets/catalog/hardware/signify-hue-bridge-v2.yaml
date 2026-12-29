@@ -1,0 +1,9 @@
+kind: hardware
+id: signify-hue-bridge-v2
+name: Philips Hue Bridge v2
+vendor: Signify
+model: Hue Bridge v2
+aliases: [BSB002]
+relations: {parent: signify-philips-hue}
+source:
+  provider: scanorama

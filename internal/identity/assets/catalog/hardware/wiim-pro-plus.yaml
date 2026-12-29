@@ -1,0 +1,8 @@
+kind: hardware
+id: wiim-pro-plus
+name: WiiM Pro Plus
+vendor: WiiM
+model: WiiM Pro Plus
+relations: {parent: wiim}
+source:
+  provider: scanorama
