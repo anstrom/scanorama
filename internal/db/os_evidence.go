@@ -20,6 +20,11 @@ const (
 	identityScope = "local"
 	// osPinnedSQL holds for a host whose OS an operator set or confirmed.
 	osPinnedSQL = `COALESCE(os_source IN ('manual', 'confirmed'), FALSE)`
+	// For host queries joined to currentOS, prefer the operator's answer.
+	currentFamilySQL = "CASE WHEN " + osPinnedSQL + " THEN hosts.os_family ELSE os.family END"
+	currentNameSQL   = "CASE WHEN " + osPinnedSQL + " THEN hosts.os_name ELSE os.name END"
+	scanAccuracySQL  = "CASE WHEN " + osPinnedSQL + " THEN hosts.os_confidence ELSE os.accuracy END"
+	noOSDetectionSQL = "COALESCE(NULLIF(os.family, ''), os.name, '') = ''"
 )
 
 // insertOSDetectionSQL is the only writer of host-os observations. Each has one item.
@@ -50,18 +55,22 @@ func insertOSDetection(ctx context.Context, tx *sqlx.Tx, ip string, read Evidenc
 // evidenceAt.eligible. os has the latest detection at the address of the host, and
 // nothing if it is not eligible. The OS columns are only for display, unless
 // osPinnedSQL holds: then they have the operator's answer.
-var currentOS = `LEFT JOIN LATERAL (
+var currentOS = currentOSWithin("$2", "$3")
+
+func currentOSWithin(since, until string) string {
+	return `LEFT JOIN LATERAL (
 		SELECT latest.observed_at, latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
 		       (latest.evidence->0->>'accuracy')::int AS accuracy, latest.evidence->0->>'device_class' AS device_class,
 		       latest.evidence->0->>'open_and_closed_tcp' AS open_and_closed_tcp
 		FROM (
 			SELECT o.* FROM identity_observations o
 			WHERE o.host_id = hosts.id AND o.address = hosts.ip_address AND o.state = ''
-			  AND o.source = 'host-os' AND o.observed_at <= $3
+			  AND o.source = 'host-os' AND o.observed_at <= ` + until + `
 			ORDER BY o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC LIMIT 1
 		) latest
-		WHERE ` + latestObservation("''", "0").eligible() + `
+		WHERE ` + latestObservation("''", "0").eligibleWithin(since, until) + `
 	) os ON true`
+}
 
 // lockDetectedOS locks a host and returns the answer of the resolver about its OS
 // without the operator's pins. manual is true if the shown OS was set by hand.

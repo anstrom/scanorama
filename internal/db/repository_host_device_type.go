@@ -49,8 +49,8 @@ var deviceTypeHostQuery = `
 	SELECT
 		hosts.id,
 		COALESCE(hosts.vendor, ''),
-		COALESCE(CASE WHEN ` + osPinnedSQL + ` THEN hosts.os_family ELSE os.family END, ''),
-		COALESCE(CASE WHEN ` + osPinnedSQL + ` THEN hosts.os_name ELSE os.name END, ''),
+		COALESCE(` + currentFamilySQL + `, ''),
+		COALESCE(` + currentNameSQL + `, ''),
 		COALESCE(os.accuracy, 0),
 		COALESCE(os.device_class, ''),
 		COALESCE(os.open_and_closed_tcp, ''),
