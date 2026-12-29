@@ -47,11 +47,13 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 			query(`DISTINCT ON`, rows(10, nil)),
 			query(`mdns.name`, rows(3, nil)),
 			query(`host_snmp_data`, rows(len(deviceTypeHostCols), func(id uuid.UUID) []driver.Value {
-				return []driver.Value{id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0}
+				return []driver.Value{id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
+					"192.0.2.1", nil, nil, nil, "", ""}
 			})),
 			query(`FROM current_ports`, rows(1, nil)),
 			query(`FROM port_banners`, rows(1, nil)),
 			query(`state='collected'`, rows(1, nil)),
+			query(`JOIN dns_cache`, rows(3, nil)),
 			query(`FROM certificates`, rows(1, nil)))
 	}
 	return queries

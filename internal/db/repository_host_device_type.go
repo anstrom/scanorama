@@ -54,7 +54,9 @@ var deviceTypeHostQuery = `
 		COALESCE(sd.sys_descr, ''),
 		COALESCE(sd.sys_object_id, ''),
 		COALESCE(sd.sys_name, ''),
-		COALESCE(address_period(hosts.ip_address), 0)
+		COALESCE(address_period(hosts.ip_address), 0), host(hosts.ip_address),
+		mdns.observed_at, (sd.origin).observed_at, os.observed_at,
+		COALESCE(os.name, ''), COALESCE(os.family, '')
 	FROM hosts
 	LEFT JOIN host_snmp_data sd ON sd.host_id = hosts.id
 		AND ` + originAt("sd.origin", "'udp'", "161").eligible() + `
@@ -190,16 +192,19 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 	out := make(map[uuid.UUID]*HostSignals, len(ids))
 	for rows.Next() {
 		var id uuid.UUID
-		var hostname, mdnsName, customName, sysName, portEvidence, osSource string
+		var hostname, customName, sysName, portEvidence, osSource string
+		var mdnsAt, snmpAt, detectedAt sql.NullTime
 		sig := &HostSignals{}
 		if err := rows.Scan(
 			&id, &sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
 			&osSource, &sig.Type, &sig.Source, &sig.confidence, &sig.evidence,
-			&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
-			&sig.Period,
+			&hostname, &sig.MDNS.Name, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
+			&sig.Period, &sig.Address, &mdnsAt, &snmpAt, &detectedAt, &sig.Detection.Name, &sig.Detection.Family,
 		); err != nil {
 			return nil, fmt.Errorf("scan device type signals: %w", err)
 		}
+		sig.MDNS.ObservedAt, sig.SNMPObservedAt = mdnsAt.Time, snmpAt.Time
+		sig.Detection.ObservedAt, sig.Detection.Class = detectedAt.Time, sig.OSDeviceClass
 		sig.OSPortEvidence = osPortEvidenceFromDetails(portEvidence)
 		if osSource == osSourceManual || osSource == osSourceConfirmed {
 			// A user set or confirmed the OS: it is reliable, and nmap's accuracy
@@ -208,7 +213,7 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 			sig.OSAccuracy = 0
 			sig.OSDeviceClass = ""
 		}
-		for _, n := range []string{hostname, mdnsName, customName, sysName} {
+		for _, n := range []string{hostname, sig.MDNS.Name, customName, sysName} {
 			if n != "" {
 				sig.Hostnames = append(sig.Hostnames, n)
 			}

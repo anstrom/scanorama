@@ -24,7 +24,7 @@ type MDNSInfo struct {
 }
 
 // mdnsNameSource is the source of the observations of a host's mDNS name. It is no
-// registered capability: a name is read by currentMDNSName, not matched by rules.
+// registered capability: a name is read by currentMDNSName.
 const mdnsNameSource = "mdns.name"
 
 // currentMDNSName is a lateral join for a query of hosts with the arguments of

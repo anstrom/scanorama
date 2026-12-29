@@ -181,11 +181,12 @@ func readCurrentCertificates(ctx context.Context, q rowsQueryer, ids []uuid.UUID
 type HostEvidence struct {
 	HostSignals
 	Certificates []*CurrentCertificate
+	ReverseNames []ObservedName
 }
 
 // HostEvidence reads all evidence that may identify the hosts at the given time
 // (see evidenceAt.eligible): the classifier inputs with the reads and replies they
-// come from, and certificates. It takes five queries for any number of hosts,
+// come from, certificates and reverse DNS. It takes six queries for any number of hosts,
 // which all see the same data. A host that does not exist is left out.
 func (r *HostRepository) HostEvidence(
 	ctx context.Context, ids []uuid.UUID, at time.Time,
@@ -213,6 +214,9 @@ func readHostEvidence(
 	for id, host := range signals {
 		out[id] = &HostEvidence{HostSignals: *host}
 	}
+	if err := readReverseNames(ctx, q, ids, window, out); err != nil {
+		return nil, err
+	}
 	err = readCurrentCertificates(ctx, q, ids, window, func(id uuid.UUID, _ bool, cert *CurrentCertificate) {
 		if item := out[id]; item != nil {
 			item.Certificates = append(item.Certificates, cert)
@@ -224,18 +228,34 @@ func readHostEvidence(
 	return out, nil
 }
 
+// ObservedName retains the time of the lookup, independent of later uses of the name.
+type ObservedName struct {
+	Name       string
+	ObservedAt time.Time
+}
+
+// OSDetection is a scan's answer, even when the classifier uses a pinned OS.
+type OSDetection struct {
+	Name, Family, Class string
+	ObservedAt          time.Time
+}
+
 // HostSignals are the classifier inputs of a host. Listeners, Reads and Replies
 // are the eligible observations behind them, each with the endpoint it came from.
 type HostSignals struct {
 	devicetype.Signals
 	// Period is the current one of the host's address. All eligible evidence is of
 	// this period.
-	Period    int64
-	Listeners []Listener
-	Reads     []PortRead
-	Replies   []probe.Observation
-	Type      devicetype.Type // the current device_type, "" when unset
-	Source    string          // the current device_type_source, "" when unset
+	Period         int64
+	Address        string
+	MDNS           ObservedName
+	Detection      OSDetection
+	SNMPObservedAt time.Time
+	Listeners      []Listener
+	Reads          []PortRead
+	Replies        []probe.Observation
+	Type           devicetype.Type // the current device_type, "" when unset
+	Source         string          // the current device_type_source, "" when unset
 
 	// What is stored with Type.
 	confidence sql.NullInt64
