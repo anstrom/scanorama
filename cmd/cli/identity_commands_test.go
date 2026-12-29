@@ -117,7 +117,7 @@ func TestInvalidDecisionFiles(t *testing.T) {
 	defer server.Close()
 	badJSON := runDecisionFile(t, server.URL, `{"action":`)
 	require.Contains(t, badJSON.stderr, "expected one JSON request object")
-	unknown := runDecisionFile(t, server.URL, `{"action":"none","supersedes":[],"typo":true}`)
+	unknown := runDecisionFile(t, server.URL, `{"action":"unknown","supersedes":[],"typo":true}`)
 	require.Contains(t, unknown.stderr, "unknown field")
 	noFamily := runDecisionFile(t, server.URL,
 		`{"action":"select","kind":"os","scope":{"type":"host"},"product_id":"ubuntu","supersedes":[]}`)
