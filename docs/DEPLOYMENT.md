@@ -325,7 +325,7 @@ password, and `database.ssl_mode` to `require` in `/etc/scanorama/config.yaml`.
 
 ### Migrations
 
-#### Fresh installation (1.0 draft)
+#### Fresh installation
 
 Use a dedicated empty database owned by the Scanorama role on **PostgreSQL 15
 or later** (startup refuses older servers before changing anything). Make the
@@ -342,7 +342,7 @@ Administrator-added extensions, views or tables do not block startup.
 #### Breaking change for pre-release installations
 
 There is no in-place upgrade from the pre-release history (through migration
-104 in this draft). Stop the old service before replacing the package or binary.
+106). Stop the old service before replacing the package or binary.
 Scanorama refuses to start against a pre-release database, leaving the old
 database unchanged so it can be kept for the old binary. Create a new empty
 database owned by the Scanorama role — for example,
