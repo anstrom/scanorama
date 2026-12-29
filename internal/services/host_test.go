@@ -977,16 +977,13 @@ func TestHostService_BulkSetOS(t *testing.T) {
 func TestHostService_UpdateHost_OSIsAManualOverride(t *testing.T) {
 	id := uuid.New()
 
-	t.Run("os and os_version go through SetManualOS, other fields through UpdateHost", func(t *testing.T) {
+	t.Run("the OS and notes go through one update", func(t *testing.T) {
 		var updated *db.UpdateHostInput
 		var setOS *db.ManualOS
 		repo := &mockHostRepo{
 			updateHostFn: func(_ context.Context, _ uuid.UUID, in db.UpdateHostInput) (*db.Host, error) {
 				updated = &in
-				return &db.Host{ID: id}, nil
-			},
-			setOSFn: func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
-				setOS = os
+				setOS = in.OS
 				return &db.Host{ID: id}, nil
 			},
 		}
@@ -1002,12 +999,14 @@ func TestHostService_UpdateHost_OSIsAManualOverride(t *testing.T) {
 			"the family is normalized and an omitted version is cleared")
 	})
 
-	t.Run("os alone clears nmap's name and skips the plain update", func(t *testing.T) {
+	t.Run("os alone clears nmap's name in one update", func(t *testing.T) {
 		var setOS *db.ManualOS
-		repo := &mockHostRepo{setOSFn: func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
-			setOS = os
-			return &db.Host{ID: id}, nil
-		}}
+		repo := &mockHostRepo{
+			updateHostFn: func(_ context.Context, _ uuid.UUID, in db.UpdateHostInput) (*db.Host, error) {
+				setOS = in.OS
+				return &db.Host{ID: id}, nil
+			},
+		}
 		family := "Windows"
 		_, err := NewHostService(repo, slog.Default()).UpdateHost(context.Background(), id,
 			db.UpdateHostInput{OSFamily: &family})
@@ -1022,8 +1021,8 @@ func TestHostService_UpdateHost_OSIsAManualOverride(t *testing.T) {
 			getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) {
 				return &db.Host{ID: id, OSFamily: &current}, nil
 			},
-			setOSFn: func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
-				setOS = os
+			updateHostFn: func(_ context.Context, _ uuid.UUID, in db.UpdateHostInput) (*db.Host, error) {
+				setOS = in.OS
 				return &db.Host{ID: id}, nil
 			},
 		}

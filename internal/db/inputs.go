@@ -109,8 +109,12 @@ type UpdateHostInput struct {
 	HardwareOverride *string // empty restores automatic inference
 	// Hostname sets the hostname when non-nil, as one a user entered; a pointer
 	// to "" clears it.
-	Hostname              *string
-	Vendor                *string
+	Hostname *string
+	Vendor   *string
+	// OS sets the OS by hand, as SetManualOS does, together with the other fields.
+	OS *ManualOS
+	// The OS fields are what a client sent. HostService.UpdateHost makes them the OS
+	// above, and HostRepository.UpdateHost does not store them.
 	OSFamily              *string
 	OSName                *string
 	OSVersion             *string

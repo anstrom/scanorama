@@ -495,7 +495,7 @@ func TestDecisionsFollowTheCallersTransaction(t *testing.T) {
 	stop := assert.AnError
 	for name, change := range map[string]func(tx *sqlx.Tx) error{
 		"decision": func(tx *sqlx.Tx) error {
-			_, err := recordDecision(f.ctx, tx, host, checkedLabels(hardwareChoice("a")))
+			_, _, err := recordDecision(f.ctx, tx, host, checkedLabels(hardwareChoice("a")))
 			return err
 		},
 		"pin": func(tx *sqlx.Tx) error {
@@ -755,7 +755,7 @@ func TestDecisionAndMergeHosts(t *testing.T) {
 	tx, err := f.db.BeginTx(ctx)
 	require.NoError(t, err)
 	defer rollbackTx(tx)
-	stored, err := recordDecision(ctx, tx, target, checkedLabels(hardwareChoice("a")))
+	stored, _, err := recordDecision(ctx, tx, target, checkedLabels(hardwareChoice("a")))
 	require.NoError(t, err)
 	merged := f.startMerge(ctx, target, source)
 	f.waitForLock(ctx, t, 1)

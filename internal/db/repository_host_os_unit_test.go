@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,49 +14,77 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 )
+
+// expectOSDecisions expects that a change of the OS of a host locks the host and reads
+// its live decisions, which are none.
+func expectOSDecisions(mock sqlmock.Sqlmock, id uuid.UUID) {
+	mock.ExpectQuery(`FROM hosts WHERE id = \$1 FOR NO KEY UPDATE`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"address"}).AddRow("192.0.2.1"))
+	mock.ExpectQuery(`FROM identity_decisions`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+}
+
+// expectOSPin expects that a decision is stored that pins an OS.
+func expectOSPin(mock sqlmock.Sqlmock, id uuid.UUID, target identity.Target, family, reason string) {
+	expectOSDecisions(mock, id)
+	mock.ExpectExec(`INSERT INTO identity_decisions`).WithArgs(sqlmock.AnyArg(), id, "select", "os", "", "", 0, "",
+		target.ProductID, target.Label, family, "", "", "", false, reason, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	for _, statement := range []string{
+		`INSERT INTO identity_decision_supersedes`, `DELETE FROM identity_live_decisions`,
+		`INSERT INTO identity_live_decisions`,
+	} {
+		mock.ExpectExec(statement).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+}
+
+func expectLockedHosts(mock sqlmock.Sqlmock, ids ...uuid.UUID) {
+	rows := sqlmock.NewRows([]string{"id"})
+	for _, id := range ids {
+		rows.AddRow(id)
+	}
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id FROM hosts .* ORDER BY id FOR NO KEY UPDATE`).WillReturnRows(rows)
+}
 
 func TestBulkSetOS_SetsManualAndReclassifies(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
+	expectLockedHosts(mock, id)
 	mock.ExpectExec(`SET os_details = \(COALESCE\(CASE.*jsonb_build_object.*- 'manual_reason'.*`+
+		`jsonb_build_object\('manual_reason', NULLIF\(\$5::text, ''\)\).*`+
 		`os_family = \$2, os_name = NULLIF\(\$3, ''\), os_version = NULLIF\(\$4, ''\), os_source = 'manual'`).
-		WithArgs(pq.Array([]uuid.UUID{id}), "iOS", "Apple tvOS", "", "").
+		WithArgs(pq.Array([]uuid.UUID{id}), "iOS", "tvOS", "", "AirPlay receiver").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectOSPin(mock, id, identity.Target{ProductID: "apple-tvos"}, "iOS", "AirPlay receiver")
+	mock.ExpectCommit()
 	expectSignals(mock, id, "inferred")
 	mock.ExpectExec(`device_type_source = 'inferred'`).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	n, err := NewHostRepository(db).BulkSetOS(context.Background(), []uuid.UUID{id},
-		&ManualOS{Family: "iOS", Name: "Apple tvOS"})
+		&ManualOS{Family: "iOS", Name: "tvOS", Reason: "AirPlay receiver"})
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, n)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestBulkSetOS_StoresTheReason(t *testing.T) {
-	db, mock := newMockDB(t)
-	id := uuid.New()
-	mock.ExpectExec(`jsonb_build_object\('manual_reason', NULLIF\(\$5::text, ''\)\)`).
-		WithArgs(pq.Array([]uuid.UUID{id}), "iOS", "Apple tvOS", "", "AirPlay receiver").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	expectSignals(mock, id, "inferred")
-	mock.ExpectExec(`device_type_source = 'inferred'`).WillReturnResult(sqlmock.NewResult(0, 1))
-
-	_, err := NewHostRepository(db).BulkSetOS(context.Background(), []uuid.UUID{id},
-		&ManualOS{Family: "iOS", Name: "Apple tvOS", Reason: "AirPlay receiver"})
-	require.NoError(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
+func expectOSReports(mock sqlmock.Sqlmock) {
+	queries := []string{`LEFT JOIN address_periods`, `FROM identity_decisions`, `FROM identity_observations`}
+	for _, query := range queries {
+		mock.ExpectQuery(query).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	}
 }
 
 func TestBulkSetOS_AutomaticRestoresDetectedValues(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectExec(`os_details = CASE WHEN os_source IN \('manual', 'confirmed'\)\s+` +
-		`THEN os_details - 'manual_reason'.*` +
-		`os_family\s+= CASE WHEN os_source IN \('manual', 'confirmed'\)\s+THEN os_details->>'os_family'.*` +
-		`os_source\s+= NULL`).
-		WithArgs(pq.Array([]uuid.UUID{id})).
+	expectLockedHosts(mock, id)
+	expectOSReports(mock)
+	mock.ExpectExec(`os_source = NULL, os_details = h.os_details - 'manual_reason'.*FROM jsonb_to_recordset`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectOSDecisions(mock, id) // no pin to end
+	mock.ExpectCommit()
 	expectSignals(mock, id, "inferred")
 	mock.ExpectExec(`device_type_source = 'inferred'`).WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -68,7 +97,10 @@ func TestBulkSetOS_AutomaticRestoresDetectedValues(t *testing.T) {
 func TestBulkSetOS_ReclassifyFailureIsNotAnError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
+	expectLockedHosts(mock, id)
 	mock.ExpectExec(`os_source = 'manual'`).WillReturnResult(sqlmock.NewResult(0, 1))
+	expectOSPin(mock, id, identity.Target{}, "Linux", "")
+	mock.ExpectCommit()
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
@@ -78,18 +110,70 @@ func TestBulkSetOS_ReclassifyFailureIsNotAnError(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// A failure at any step changes no host.
 func TestBulkSetOS_DBError(t *testing.T) {
-	db, mock := newMockDB(t)
-	mock.ExpectExec(`UPDATE hosts`).WillReturnError(sql.ErrConnDone)
+	for _, fails := range []string{"begin", "lock", "update", "decision", "commit"} {
+		t.Run(fails, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			id := uuid.New()
+			switch fails {
+			case "begin":
+				mock.ExpectBegin().WillReturnError(sql.ErrConnDone)
+			case "lock":
+				mock.ExpectBegin()
+				mock.ExpectQuery(`SELECT id FROM hosts`).WillReturnError(sql.ErrConnDone)
+			case "update":
+				expectLockedHosts(mock, id)
+				expectOSReports(mock)
+				mock.ExpectExec(`UPDATE hosts`).WillReturnError(sql.ErrConnDone)
+			default:
+				expectLockedHosts(mock, id)
+				expectOSReports(mock)
+				mock.ExpectExec(`UPDATE hosts`).WillReturnResult(sqlmock.NewResult(0, 1))
+				if fails == "decision" {
+					mock.ExpectQuery(`FROM hosts WHERE id = \$1 FOR NO KEY UPDATE`).WillReturnError(sql.ErrConnDone)
+				} else {
+					expectOSDecisions(mock, id)
+					mock.ExpectCommit().WillReturnError(sql.ErrConnDone)
+				}
+			}
+			if fails != "begin" && fails != "commit" {
+				mock.ExpectRollback()
+			}
+			n, err := NewHostRepository(db).BulkSetOS(context.Background(), []uuid.UUID{id}, nil)
+			require.Error(t, err)
+			assert.Zero(t, n)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
 
-	_, err := NewHostRepository(db).BulkSetOS(context.Background(), []uuid.UUID{uuid.New()}, nil)
-	require.Error(t, err)
+// What can't be a decision is refused before anything is written.
+func TestManualOS_Invalid(t *testing.T) {
+	db, mock := newMockDB(t)
+	repo, long := NewHostRepository(db), strings.Repeat("x", 121)
+	for name, os := range map[string]ManualOS{
+		"unknown family": {Family: "Plan 9"},
+		"no family":      {Name: "Debian"},
+		"long name":      {Family: "Linux", Name: long},
+	} {
+		_, err := repo.BulkSetOS(t.Context(), []uuid.UUID{uuid.New()}, &os)
+		assert.True(t, errors.IsCode(err, errors.CodeValidation), "set %s: %v", name, err)
+		_, err = repo.ConfirmOS(t.Context(), uuid.New(), SeenOS{Family: os.Family, Name: os.Name})
+		assert.True(t, errors.IsCode(err, errors.CodeValidation), "confirm %s: %v", name, err)
+		_, err = repo.CreateHost(t.Context(),
+			CreateHostInput{IPAddress: "192.0.2.1", OSFamily: os.Family, OSName: os.Name})
+		assert.True(t, errors.IsCode(err, errors.CodeValidation), "create %s: %v", name, err)
+	}
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestSetManualOS_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
+	expectLockedHosts(mock)
 	mock.ExpectExec(`os_source = 'manual'`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 
 	_, err := NewHostRepository(db).SetManualOS(context.Background(), id, &ManualOS{Family: "Linux"})
 	assert.True(t, errors.IsNotFound(err))
@@ -159,9 +243,9 @@ func TestUpdateDetectedOS_NeedsDetectionTime(t *testing.T) {
 // A failure at any step leaves the OS as it was.
 func TestConfirmOS_DBError(t *testing.T) {
 	const lock, host, decisions = `FOR NO KEY UPDATE`, `LEFT JOIN address_periods`, `FROM identity_decisions`
-	const read, write = `FROM identity_observations`, `os_source = 'confirmed'`
+	const read, write, pin = `FROM identity_observations`, `os_source = 'confirmed'`, "pin"
 	steps := []string{lock, host, decisions, read, write}
-	for _, fails := range append(steps, "commit") {
+	for _, fails := range append(steps, pin, "commit") {
 		t.Run(fails, func(t *testing.T) {
 			db, mock := newMockDB(t)
 			id := uuid.New()
@@ -191,9 +275,17 @@ func TestConfirmOS_DBError(t *testing.T) {
 					break
 				}
 			}
-			if fails == "commit" {
+			switch fails {
+			case pin:
+				mock.ExpectQuery(`FROM hosts WHERE id = \$1 FOR NO KEY UPDATE`).WillReturnError(sql.ErrConnDone)
+			case "commit":
+				expectOSDecisions(mock, id)
+				for range 4 {
+					mock.ExpectExec(`identity_`).WillReturnResult(sqlmock.NewResult(0, 1))
+				}
 				mock.ExpectCommit().WillReturnError(sql.ErrConnDone)
-			} else {
+			}
+			if fails != "commit" {
 				mock.ExpectRollback()
 			}
 			_, err := NewHostRepository(db).ConfirmOS(context.Background(), id, SeenOS{Family: "Linux"})

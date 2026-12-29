@@ -16,7 +16,6 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/osfamily"
-	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // detection is a stored host-os observation.
@@ -158,7 +157,12 @@ func TestOSCapture_Detections(t *testing.T) {
 				assert.Equal(t, [3]string{newest.Family, newest.Name, ""}, p.os(id))
 				host, err := p.hosts.GetHost(p.ctx, id)
 				require.NoError(t, err)
-				assert.True(t, newest.At.Equal(*host.OSDetectedAt), "a reset keeps the time of the detection")
+				if pinned && newest.Family == "" && newest.Name == "" {
+					assert.Nil(t, host.OSDetectedAt, "no accepted OS to restore")
+				} else {
+					require.NotNil(t, host.OSDetectedAt)
+					assert.True(t, newest.At.Equal(*host.OSDetectedAt), "a reset keeps the time of the detection")
+				}
 			})
 		}
 	}
@@ -317,23 +321,6 @@ func TestConfirmOS_Sources(t *testing.T) {
 				[4]string{value(host.OSFamily), value(host.OSName), value(host.OSVersion), value(host.OSSource)})
 		})
 	}
-}
-
-// A rejected OS is not detected any more. It can still be pinned.
-func TestConfirmOS_Rejected(t *testing.T) {
-	p := newPrecedence(t)
-	id := p.host("192.0.2.10")
-	require.True(t, p.detect(id, detection{osfamily.Linux, "Ubuntu", "", hoursAgo(1)}))
-	checked, err := identity.CheckDecision(identity.OperatorDecision{
-		Action: identity.ActionReject, Kind: productcatalog.OS, Scope: identity.HostScope(),
-		Target: identity.Target{ProductID: "ubuntu"},
-	}, testIdentityCatalog(t).ProductInfo)
-	require.NoError(t, err)
-	_, err = NewDecisionRepository(p.db).Decide(p.ctx, id, checked)
-	require.NoError(t, err)
-	_, err = p.hosts.ConfirmOS(p.ctx, id, SeenOS{Family: osfamily.Linux, Name: "Ubuntu"})
-	require.True(t, errors.IsConflict(err), "%v", err)
-	assert.ErrorContains(t, err, "no detected OS")
 }
 
 func testIdentityCatalog(t *testing.T) *identity.Catalog {

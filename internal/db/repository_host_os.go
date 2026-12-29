@@ -2,15 +2,15 @@ package db
 
 import (
 	"context"
-	"database/sql"
-	"fmt"
 	"log/slog"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // ManualOS is an operating system set by a user. Family is a normalized
@@ -37,7 +37,7 @@ const (
 	// keepDetectedOSSQL is the os_details a user's decision on the OS leaves,
 	// without the reason of an earlier one. It saves the detected OS there
 	// when it is missing (hosts scanned before scans recorded the match name
-	// there), so "automatic" can restore it later. nmap's confidence is saved
+	// there), for display alongside the pin. nmap's confidence is saved
 	// as os_details.accuracy the same way, since both statements below clear
 	// os_confidence: it describes the detection, not the user's decision.
 	keepDetectedOSSQL = `(COALESCE(CASE
@@ -69,24 +69,6 @@ const (
 		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''),
 		    os_source = 'confirmed', os_confidence = NULL
 		WHERE id = $1`
-	// clearManualOSSQL hands a manual or confirmed OS back to detection: the values
-	// come from nmap's last match in os_details, or stay empty until the
-	// next scan when it recorded none, and the reason is dropped. Detected
-	// rows are left alone.
-	clearManualOSSQL = `
-		UPDATE hosts
-		SET os_details = CASE WHEN os_source IN ('manual', 'confirmed')
-		        THEN os_details - 'manual_reason' ELSE os_details END,
-		    os_family = CASE WHEN os_source IN ('manual', 'confirmed')
-		        THEN os_details->>'os_family' ELSE os_family END,
-		    os_name = CASE WHEN os_source IN ('manual', 'confirmed')
-		        THEN os_details->>'name' ELSE os_name END,
-		    os_version = CASE WHEN os_source IN ('manual', 'confirmed')
-		        THEN os_details->>'generation' ELSE os_version END,
-		    os_confidence = CASE WHEN os_source IN ('manual', 'confirmed')
-		        THEN (os_details->>'accuracy')::int ELSE os_confidence END,
-		    os_source = NULL
-		WHERE id = ANY($1::uuid[])`
 )
 
 // SetManualOS sets a user-chosen OS on a host, which later scans keep, or,
@@ -114,6 +96,10 @@ func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID, seen S
 	if err != nil {
 		return nil, err
 	}
+	pin, err := checkOSPin(catalog, &ManualOS{Family: seen.Family, Name: seen.Name, Version: seen.Version}, true)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
 		return nil, sanitizeDBError("begin os confirmation", err)
@@ -124,14 +110,18 @@ func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID, seen S
 	if err != nil {
 		return nil, err
 	}
+	const guidance = "Confirming requires one current detection with an OS family. Scan again or set the OS by hand."
 	if manual || detected.State != identity.AnswerAccepted || detected.Family == nil {
-		return nil, errors.ErrConflictWithReason("host", "it has no detected OS to confirm")
+		return nil, errors.ErrConflictWithReason("host", "There is no detected OS to confirm. "+guidance)
 	}
 	if !catalog.ShowsOS(&detected, identity.OS(seen)) {
-		return nil, errors.ErrConflictWithReason("host", "its OS has changed; check the new one before confirming it")
+		return nil, errors.ErrConflictWithReason("host", "The OS has changed. "+guidance)
 	}
 	if _, err := tx.ExecContext(ctx, confirmOSSQL, hostID, seen.Family, seen.Name, seen.Version); err != nil {
 		return nil, sanitizeDBError("confirm os", err)
+	}
+	if _, err := recordOSPin(ctx, tx, hostID, pin); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, sanitizeDBError("commit os confirmation", err)
@@ -149,33 +139,87 @@ func (r *HostRepository) reclassifyAfterOSChange(ctx context.Context, hostID uui
 	}
 }
 
+// checkOSPin turns an operator's OS into the decision that is stored for it. Its
+// errors have CodeValidation.
+func checkOSPin(catalog *identity.Catalog, os *ManualOS, confirmed bool) (identity.CheckedOSPin, error) {
+	return identity.CheckOSPin(identity.OperatorDecision{
+		Action: identity.ActionSelect, Kind: productcatalog.OS, Scope: identity.HostScope(),
+		Target: catalog.OSTarget(os.Name), Release: identity.Release{Family: os.Family, Version: os.Version},
+		Confirmed: confirmed, Reason: os.Reason,
+	}, catalog.ProductInfo)
+}
+
+// osPin is the decision for the OS of a new host, nil if none is given.
+func (i *CreateHostInput) osPin() (*identity.CheckedOSPin, error) {
+	os := ManualOS{Family: i.OSFamily, Name: i.OSName, Version: i.OSVersion}
+	if os == (ManualOS{}) {
+		return nil, nil
+	}
+	return os.pin()
+}
+
+func (os *ManualOS) pin() (*identity.CheckedOSPin, error) {
+	if os == nil {
+		return nil, nil
+	}
+	catalog, err := identity.DefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	pin, err := checkOSPin(catalog, os, false)
+	return &pin, err
+}
+
+func (os *ManualOS) apply(ctx context.Context, tx *sqlx.Tx, ids []uuid.UUID) error {
+	_, err := tx.ExecContext(ctx, setManualOSSQL, pq.Array(ids), os.Family, os.Name, os.Version, os.Reason)
+	return sanitizeDBError("set manual os", err)
+}
+
 // BulkSetOS sets a manual OS on every listed host, or clears the override
-// when os is nil, and reclassifies their device types. Returns how many of
-// the hosts exist.
+// when os is nil, and reclassifies their device types. Each host gets its own
+// decision, together with the change of the OS: either all hosts change or none.
+// Returns how many of the hosts exist.
 func (r *HostRepository) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *ManualOS) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	var (
-		res sql.Result
-		err error
-	)
-	if os != nil {
-		res, err = r.db.ExecContext(ctx, setManualOSSQL, pq.Array(ids), os.Family, os.Name, os.Version, os.Reason)
-	} else {
-		res, err = r.db.ExecContext(ctx, clearManualOSSQL, pq.Array(ids))
-	}
+	pin, err := os.pin()
 	if err != nil {
-		return 0, sanitizeDBError("set manual os", err)
+		return 0, err
 	}
-	n, err := res.RowsAffected()
+	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("set manual os: rows affected: %w", err)
+		return 0, sanitizeDBError("begin manual os", err)
 	}
-	if n > 0 {
-		for _, id := range ids {
-			r.reclassifyAfterOSChange(ctx, id)
+	defer rollbackTx(tx)
+	// In this order, so that two bulk changes of the same hosts wait instead of blocking each other.
+	var hosts []uuid.UUID
+	if err := tx.SelectContext(ctx, &hosts, `SELECT id FROM hosts WHERE id = ANY($1::uuid[])
+		ORDER BY id FOR NO KEY UPDATE`, pq.Array(ids)); err != nil {
+		return 0, sanitizeDBError("lock hosts for manual os", err)
+	}
+	if pin == nil {
+		if err := r.showDetectedOS(ctx, tx, hosts); err != nil {
+			return 0, err
+		}
+	} else if err := os.apply(ctx, tx, hosts); err != nil {
+		return 0, err
+	}
+	for _, id := range hosts {
+		if pin == nil {
+			_, err = resetOSPins(ctx, tx, id)
+		} else {
+			_, err = recordOSPin(ctx, tx, id, *pin)
+		}
+		if err != nil {
+			return 0, err
 		}
 	}
-	return n, nil
+	if err := tx.Commit(); err != nil {
+		return 0, sanitizeDBError("commit manual os", err)
+	}
+	for _, id := range hosts {
+		r.reclassifyAfterOSChange(ctx, id)
+	}
+	return int64(len(hosts)), nil
 }
