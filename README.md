@@ -88,7 +88,7 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
 
 ## Quick Start
 
-Scanorama runs natively on Linux with **PostgreSQL 14+** and **nmap 7.80+**.
+Scanorama runs natively on Linux with **PostgreSQL 15+** and **nmap 7.80+**.
 
 ### Install a release package (`.deb` / `.rpm`)
 
@@ -118,7 +118,8 @@ sudo make install    # installs systemd unit, /etc/scanorama, nmap setcap, and D
 ```
 
 Open `http://127.0.0.1:8080` for the web UI and `http://127.0.0.1:8080/swagger/` for the API docs.
-Database migrations run automatically on startup.
+Database migrations run automatically on startup. **1.0 draft** — pre-release databases
+require a [fresh installation](docs/DEPLOYMENT.md#migrations) on PostgreSQL 15 or later.
 
 > **Privileges:** Scanorama itself runs as an unprivileged `scanorama` user. Packages and
 > `make install` grant `CAP_NET_RAW` / `CAP_NET_ADMIN` to the `nmap` binary so SYN scans, OS

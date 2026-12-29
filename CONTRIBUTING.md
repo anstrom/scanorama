@@ -172,10 +172,21 @@ format is `[]` and not `null`.
 
 ## Database changes
 
-- Add a migration as the next numbered file in `internal/db/` (`NNN_description.sql`). Each number
-  is used once; check `main` for the current highest number before opening the pull request.
-- Migrations are forward-only and run automatically on startup. Write them to be re-runnable
-  (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`).
+For the 1.0 draft, freeze the pre-release SQL with the database owners after #2166.
+Extend `retiredObjects` in `internal/db/baseline_integration_test.go`, then run
+`scripts/generate-baseline.sh` twice with PostgreSQL 15 tools on PATH.
+It replays `internal/db/*.sql` in a private cluster. Verify identical output and run
+`TestBaselineFromHistory` against a disposable integration server with a matching
+`pg_dump`. Record the final migration number and tested revision for #2167, then
+remove the pre-release SQL files, the history migrator and the generator in the
+last commit of that PR.
+
+- After 1.0, leave `001_baseline.sql` and every shipped migration unchanged. Add the
+  next file under `internal/db/migrations/`, starting with `002_description.sql`.
+  Check `main` for the next number. Gaps and duplicates fail validation.
+- Write forward-only SQL that runs inside one transaction. The runner records its
+  checksum at commit. Test both an empty database and an upgrade from the previous
+  release with existing rows, then verify a second start makes no changes.
 - A `NOT NULL` column added to an existing table needs a default or a backfill.
 - All database access goes through the repositories in `internal/db`.
 
