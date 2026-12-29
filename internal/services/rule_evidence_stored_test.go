@@ -17,7 +17,30 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
 )
+
+func TestUniFiTitleOnlySuggestsOS(t *testing.T) {
+	catalog, err := BundledIdentityCatalog(t.Context())
+	require.NoError(t, err)
+	endpoint := db.EvidenceEndpoint{
+		Source: db.SourceBannerGrab, Address: "192.0.2.31", Transport: "tcp", Port: 443, ObservedAt: sampleNow,
+	}
+	host := &db.HostEvidence{}
+	host.Reads = []db.PortRead{{EvidenceEndpoint: endpoint, HTTPTitle: "UniFi OS"}}
+	reports, err := catalog.Rules.Match(sampleHost(1), host)
+	require.NoError(t, err)
+	in := identity.ResolverInput{Host: identity.HostFacts{Address: endpoint.Address}, Reports: reports}
+	resolver := identity.Resolver{Products: catalog.Products}
+	got := resolver.Resolve(&in, sampleNow).Identity
+	require.Equal(t, identity.AnswerSuggested, got.OS.State)
+	assert.Nil(t, got.OS.ProductID)
+	assert.Nil(t, got.OS.Version)
+	require.Len(t, got.OS.Suggestions, 1)
+	assert.Equal(t, "unifi-os", *got.OS.Suggestions[0].ProductID)
+	assert.Equal(t, identity.AnswerUnidentified, got.Hardware.State)
+	assert.Empty(t, got.Software)
+}
 
 // stubRuleInventory is an inventory of one host.
 type stubRuleInventory struct {
