@@ -1,0 +1,7 @@
+target: cisco-ip-phone
+# The two ciscoProducts Unified Wireless IP Phone IDs (7921G and 7920).
+provenance: >-
+  https://github.com/cisco/cisco-mibs/blob/7ef6a5a42b1b8cde755705b96bcc405d38d05b8f/v2/CISCO-SMI.my
+  https://github.com/cisco/cisco-mibs/blob/7ef6a5a42b1b8cde755705b96bcc405d38d05b8f/v2/CISCO-PRODUCTS-MIB.my
+rules:
+  - {signal: snmp_oid, operator: regex, pattern: '^\.?1\.3\.6\.1\.4\.1\.9\.1\.(?:802|803)$'}

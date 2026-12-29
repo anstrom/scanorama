@@ -1,0 +1,16 @@
+target: netgear-prosafe
+# ProSafe Smart Switches and M4100 models. Other switches share both branches.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/mibs/netgear/NETGEAR-REF-MIB
+  https://www.downloads.netgear.com/files/GDC/GS108Tv2/GS108Tv2_QIGprt_01Jan10.pdf
+  https://www.downloads.netgear.com/files/GDC/GS724Tv2/enus_ds_gs724t.pdf
+  https://www.downloads.netgear.com/files/GDC/GS724TR/gs724tr_gs748tr_ds_28april08.pdf
+  https://www.netgear.com/de/images/GS716Tv3_GS724Tv4%20_GS748Tv5_DS_21Jan1422-25785.pdf
+  https://www.downloads.netgear.com/files/GDC/M4100/M4100_HIG_20Nov2013.pdf
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/netgear.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/netgear_3.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/netgear_gs324tp.snmprec
+rules:
+  - {signal: snmp_oid, operator: regex, pattern: '^\.?1\.3\.6\.1\.4\.1\.4526\.100\.4\.(?:5|1[238]|3[123])$'}
+  - {signal: snmp_oid, operator: regex, pattern: '^\.?1\.3\.6\.1\.4\.1\.4526\.100\.11\.(?:1[6-9]|2[0-7])$'}
+  - {signal: snmp_text, operator: regex, pattern: '(?i)^(?:[FGX]S[0-9]{3}[A-Z0-9]*|M[0-9]{4}-[A-Z0-9-]+) ProSafe [0-9]+-port .*Switch\b'}
