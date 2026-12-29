@@ -73,6 +73,17 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
   30-day evidence window and waits seven days after an inconclusive attempt. A default schedule
   includes missing or due OS detections even at a high knowledge score. If you set a score
   threshold, the schedule keeps your score and staleness filters.
+- **Inventory refresh** — send `POST /api/v1/refresh` with an empty body for all active
+  networks or with `{"network_id":"<uuid>"}` for one. The server discovers the networks, then
+  runs Smart Scans on eligible hosts, including newly discovered ones. Each stage gets one
+  attempt per host, even if it fails or leaves a gap. The refresh waits for existing jobs and
+  counts only the scans it queues. If the queue rejects a host's scan, the server logs a
+  warning, leaves the scan counters unchanged, and continues with other hosts.
+  You can close the browser while the refresh runs.
+  Use `GET /api/v1/refresh` for progress and `DELETE /api/v1/refresh` to stop queuing work.
+  Jobs already submitted finish normally. Starting and stopping require scan permission.
+  One refresh can run at a time, with a 24-hour timeout. The server keeps the current or last
+  run in memory. Restarting clears that status and does not resume the refresh.
 - **Remote scans and discovery** — `scanorama scan --local` and `scanorama discover --local` run
   nmap on the machine they are started on, such as a laptop in a segment the server cannot reach,
   and send the report to the server; a remote discovery brings the segment's MAC addresses

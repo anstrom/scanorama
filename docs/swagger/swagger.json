@@ -8821,6 +8821,146 @@
                 }
             }
         },
+        "/refresh": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The server holds the last run in memory. A restart returns it to idle.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Smart Scan"
+                ],
+                "summary": "Get inventory refresh status",
+                "operationId": "getRefresh",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.RefreshStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Discover, then queue Smart Scans until no new stage is needed. Only one refresh may run at a time.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Smart Scan"
+                ],
+                "summary": "Refresh inventory on all active networks or one network",
+                "operationId": "startRefresh",
+                "parameters": [
+                    {
+                        "description": "Omit for all active networks",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RefreshRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/services.RefreshStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid input or inactive network",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Unknown network",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Refresh already running",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Smart Scan"
+                ],
+                "summary": "Stop queuing work for the inventory refresh",
+                "operationId": "stopRefresh",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.RefreshStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/scans": {
             "get": {
                 "security": [
@@ -16616,6 +16756,15 @@
                 }
             }
         },
+        "handlers.RefreshRequest": {
+            "type": "object",
+            "properties": {
+                "network_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
         "handlers.RenameNetworkRequest": {
             "type": "object",
             "required": [
@@ -19917,6 +20066,55 @@
                 },
                 "profile_name": {
                     "type": "string"
+                }
+            }
+        },
+        "services.RefreshStatus": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "network_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "networks_done": {
+                    "type": "integer"
+                },
+                "networks_failed": {
+                    "type": "integer"
+                },
+                "networks_total": {
+                    "type": "integer"
+                },
+                "scans_done": {
+                    "type": "integer"
+                },
+                "scans_failed": {
+                    "type": "integer"
+                },
+                "scans_queued": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "idle",
+                        "discovering",
+                        "scanning",
+                        "done",
+                        "stopped",
+                        "failed"
+                    ]
                 }
             }
         },

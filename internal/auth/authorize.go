@@ -58,6 +58,10 @@ func RoleAllows(role, method, path string) bool {
 			return role == RoleAdmin
 		}
 	}
+	// DELETE stops the producer, just like a POST to a scan stop route.
+	if path == "/refresh" && (method == http.MethodPost || method == http.MethodDelete) {
+		return r.HasPermission(ResourceScans, PermissionWrite)
+	}
 	action := actionForMethod(method)
 	if action == PermissionRead {
 		return true

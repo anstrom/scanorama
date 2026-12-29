@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -1039,86 +1040,85 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 		handleDatabaseError(w, r, err, "get", "network", h.logger)
 		return
 	}
-	network := nwe.Network
-
-	if status, err := checkNetworkDiscoverable(network); err != nil {
-		writeError(w, r, status, err)
+	job, status, err := h.launchDiscovery(r.Context(), nwe.Network, false)
+	if err != nil {
+		if status == http.StatusInternalServerError {
+			handleInternalError(w, r, h.logger, err, "failed to start discovery job", "network_id", networkID)
+		} else {
+			writeError(w, r, status, err)
+		}
 		return
 	}
+	h.logger.Info("Network discovery started", "request_id", requestID, "network_id", networkID,
+		"job_id", job.ID, "cidr", job.Network.String(), "method", job.Method)
+	writeJSON(w, r, http.StatusAccepted, discoveryJobToResponse(job))
+	if h.metrics != nil {
+		h.metrics.Counter("api_network_discovery_started_total", nil)
+	}
+}
 
+// DiscoverForRefresh waits for queue capacity and for this discovery's
+// completion. Canceling the wait leaves an accepted job with its worker.
+func (h *NetworkHandler) DiscoverForRefresh(ctx context.Context, network *db.Network) error {
+	if h.engine == nil || h.scanQueue == nil {
+		return fmt.Errorf("discovery is unavailable")
+	}
+	job, _, err := h.launchDiscovery(ctx, network, true)
+	if err != nil {
+		return err
+	}
+	if job.Status != db.DiscoveryJobStatusCompleted {
+		return fmt.Errorf("discovery ended with status %s", job.Status)
+	}
+	return nil
+}
+
+func (h *NetworkHandler) launchDiscovery(
+	ctx context.Context, network *db.Network, wait bool,
+) (*db.DiscoveryJob, int, error) {
+	if status, err := checkNetworkDiscoverable(network); err != nil {
+		return nil, status, err
+	}
 	cidr := network.CIDR.String()
 	method := network.DiscoveryMethod
 	if method == "" {
 		method = db.DiscoveryMethodTCP
 	}
-
-	// Create the discovery job.
-	job, err := h.discoveryStore.CreateDiscoveryJob(r.Context(), db.CreateDiscoveryJobInput{
-		Networks:  []string{cidr},
-		Method:    method,
-		NetworkID: &networkID,
+	job, err := h.discoveryStore.CreateDiscoveryJob(ctx, db.CreateDiscoveryJobInput{
+		Networks: []string{cidr}, Method: method, NetworkID: &network.ID,
 	})
 	if err != nil {
-		handleInternalError(w, r, h.logger, err, "failed to create discovery job", "network_id", networkID)
-		return
+		return nil, http.StatusInternalServerError, fmt.Errorf("create discovery job: %w", err)
 	}
-
-	// Transition the job to running.
-	if status, err := h.startNetworkDiscoveryJob(r.Context(), job.ID, network); err != nil {
-		if status == http.StatusInternalServerError {
-			handleInternalError(w, r, h.logger, err, "failed to start discovery job", "job_id", job.ID)
-			return
+	if status, err := h.startNetworkDiscoveryJob(ctx, job.ID, network); err != nil {
+		if wait && status == http.StatusConflict {
+			return nil, status, db.ErrDiscoveryAlreadyRunning
 		}
-		writeError(w, r, status, err)
-		return
+		return nil, status, err
 	}
-
-	// If an engine is wired up, run the actual nmap scan in the background.
 	if h.engine != nil {
-		ctx, done := h.runs.Register(job.ID)
-		djob := &discoveryJob{
-			id:        job.ID.String(),
-			jobID:     job.ID,
-			network:   cidr,
-			method:    method,
-			engine:    h.engine,
-			database:  h.discoveryStore,
-			logger:    h.logger,
-			cancelCtx: ctx,
-			cleanup:   done,
-		}
-
-		if err := h.submitDiscoveryJob(r.Context(), djob); err != nil {
+		run, done := h.runs.Register(job.ID)
+		djob := &discoveryJob{id: job.ID.String(), jobID: job.ID, network: cidr, method: method,
+			engine: h.engine, database: h.discoveryStore, logger: h.logger, cancelCtx: run, cleanup: done}
+		if err := h.submitDiscoveryJob(ctx, djob, wait); err != nil {
 			done()
-			h.logger.Error("Failed to submit network discovery job to queue",
-				"request_id", requestID, "job_id", job.ID, "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, err)
-			return
+			return nil, http.StatusServiceUnavailable, err
+		}
+		if wait {
+			select {
+			case <-ctx.Done():
+				return nil, 0, ctx.Err()
+			case <-run.Done():
+			}
 		}
 	} else {
-		h.logger.Warn("No discovery engine configured — job marked running but no scan will execute",
-			"request_id", requestID, "job_id", job.ID)
+		h.logger.Warn("No discovery engine configured — job marked running but no scan will execute", "job_id", job.ID)
 	}
-
-	// Return the freshly-started job.
-	updated, err := h.discoveryStore.GetDiscoveryJob(r.Context(), job.ID)
+	updated, err := h.discoveryStore.GetDiscoveryJob(ctx, job.ID)
 	if err != nil {
-		handleInternalError(w, r, h.logger, err, "failed to retrieve started discovery job")
-		return
+		return nil, http.StatusInternalServerError, fmt.Errorf("retrieve started discovery job: %w", err)
 	}
-
-	h.logger.Info("Network discovery started",
-		"request_id", requestID,
-		"network_id", networkID,
-		"job_id", job.ID,
-		"cidr", cidr,
-		"method", method)
-
-	writeJSON(w, r, http.StatusAccepted, discoveryJobToResponse(updated))
-
-	if h.metrics != nil {
-		h.metrics.Counter("api_network_discovery_started_total", nil)
-	}
+	return updated, 0, nil
 }
 
 // startNetworkDiscoveryJob moves the job just created for network to running.
@@ -1164,7 +1164,7 @@ func checkNetworkDiscoverable(network *db.Network) (int, error) {
 // submitDiscoveryJob routes djob to the scan queue if one is configured, or
 // falls back to a bare goroutine. On queue-submission failure it reverts the
 // DB row and returns an error; the caller writes the HTTP response.
-func (h *NetworkHandler) submitDiscoveryJob(ctx context.Context, djob *discoveryJob) error {
+func (h *NetworkHandler) submitDiscoveryJob(ctx context.Context, djob *discoveryJob, wait bool) error {
 	if h.scanQueue == nil {
 		go func() {
 			err := djob.Execute(context.Background())
@@ -1174,8 +1174,17 @@ func (h *NetworkHandler) submitDiscoveryJob(ctx context.Context, djob *discovery
 		}()
 		return nil
 	}
-	if err := h.scanQueue.Submit(djob); err != nil {
-		_ = h.discoveryStore.StopDiscoveryJob(ctx, djob.jobID, errDiscoveryQueueUnavailable)
+	var err error
+	if wait {
+		err = h.scanQueue.SubmitWait(ctx, djob)
+	} else {
+		err = h.scanQueue.Submit(djob)
+	}
+	if err != nil {
+		const cleanupTimeout = 5 * time.Second
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		_ = h.discoveryStore.StopDiscoveryJob(cleanup, djob.jobID, errDiscoveryQueueUnavailable)
 		return fmt.Errorf("job queue unavailable, please try again later")
 	}
 	return nil
