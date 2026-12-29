@@ -12,11 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests record what a merge does today, including what looks wrong. They
-// passed before the merge policies were extracted (#2097) and must keep passing
-// unchanged until an issue changes an outcome on purpose. TestMergeHosts_Known
-// tests hold the outcomes reported as bugs for #2160.
-
 // Where a column of the merged host comes from.
 const (
 	fromTarget  = "target"
@@ -568,12 +563,9 @@ func TestMergeHosts_PortCollision(t *testing.T) {
 	}
 }
 
-// The tests below hold outcomes that look wrong. A change to one of them
-// belongs to #2160.
-
-// The certificate at the address the merged host has is dropped for one from the
-// address it left. That one no longer counts (#2156), so none does.
-func TestMergeHosts_KnownCertificateOfLeftAddress(t *testing.T) {
+// The evidence of the adopted address wins even when the target vacated
+// its own address before either certificate was read.
+func TestMergeHosts_AdoptedCertificate(t *testing.T) {
 	f := newMergeFixture(t)
 	identities := NewIdentityRepository(f.db)
 	issuers := func(t *testing.T, id uuid.UUID) []string {
@@ -597,9 +589,9 @@ func TestMergeHosts_KnownCertificateOfLeftAddress(t *testing.T) {
 	f.merge(t, target, source)
 
 	assert.Equal(t, mergeIPB, f.address(t, target).IP)
-	assert.Empty(t, issuers(t, target))
-	assert.Equal(t, 1, f.count(`SELECT count(*) FROM certificates WHERE host_id = $1 AND subject_cn = 'left'`, target))
-	assert.Zero(t, f.count(`SELECT count(*) FROM certificates WHERE subject_cn = 'printer'`))
+	assert.Equal(t, []string{"HP Inc"}, issuers(t, target))
+	assert.Zero(t, f.count(`SELECT count(*) FROM certificates WHERE host_id = $1 AND subject_cn = 'left'`, target))
+	assert.Equal(t, 1, f.count(`SELECT count(*) FROM certificates WHERE subject_cn = 'printer'`))
 }
 
 // Retiring one address leaves a certificate read at the address the host still has

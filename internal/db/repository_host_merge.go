@@ -59,13 +59,14 @@ func (r *HostRepository) MergeHosts(
 	if err := mergeHostHistoryAndMACs(ctx, tx, target, source, plan.address); err != nil {
 		return nil, err
 	}
-	if err := mergeHostChildTables(ctx, tx, targetID, sourceID); err != nil {
-		return nil, err
-	}
 	if err := mergeHostIdentity(ctx, tx, target, source, plan.address); err != nil {
 		return nil, err
 	}
 	if err := mergeHostFields(ctx, tx, target, source, plan); err != nil {
+		return nil, err
+	}
+
+	if err := mergeHostChildTables(ctx, tx, targetID, sourceID); err != nil {
 		return nil, err
 	}
 
@@ -184,15 +185,16 @@ func mergeHostHistoryAndMACs(
 	return nil
 }
 
-// mergeHostChildTables moves the rows about source to target. Where a table can
-// hold only one row for a key, such as a port, and both have one, target's stays
-// and source's is deleted with it. That is so even when target takes source's
-// address and its own row is about the address it leaves (#2160).
-//
-// What is retained of expired scans is combined instead, whichever host it is
-// from (mergeRetainedStatements): the latest state of each port, the first scan
-// and the latest timing.
-func mergeHostChildTables(ctx context.Context, tx *sqlx.Tx, targetID, sourceID uuid.UUID) error {
+// mergeHostChildTables runs after the target has its address and MAC conflicts,
+// so it can choose between colliding reads by ownership.
+func mergeHostChildTables(
+	ctx context.Context, tx *sqlx.Tx, targetID, sourceID uuid.UUID,
+) error {
+	for _, stmt := range mergeEvidenceStatements {
+		if _, err := tx.ExecContext(ctx, stmt.query, targetID, sourceID); err != nil {
+			return sanitizeDBError(stmt.name, err)
+		}
+	}
 	statements := []struct {
 		name  string
 		query string
