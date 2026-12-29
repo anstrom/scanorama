@@ -351,7 +351,7 @@ func history(h *replayedHost, states map[string]identity.DecisionState) []identi
 }
 
 // TestDecisionsGiveEveryRequestExample checks what the domain rules make of every
-// write in the contract. Status codes that need HTTP belong to #2162.
+// write in the contract. Status codes that need HTTP are checked in internal/api.
 func TestDecisionsGiveEveryRequestExample(t *testing.T) {
 	set, err := identityfixture.Load()
 	require.NoError(t, err)
