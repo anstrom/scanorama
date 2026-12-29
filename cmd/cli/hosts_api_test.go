@@ -90,7 +90,7 @@ func newFakeHostsAPI(t *testing.T, hosts ...hostRecord) (*fakeHostsAPI, *APIClie
 
 func TestHostsList_TableAndSummary(t *testing.T) {
 	up := hostSeen("192.168.1.10", "up", 2*time.Hour)
-	up.OSFamily, up.OSName, up.OpenPorts, up.DiscoveryMethod = "linux", "Ubuntu 24.04 LTS with a long name", 5, "arp"
+	up.DeviceType, up.OpenPorts, up.DiscoveryMethod = "unknown", 5, "arp"
 	down := hostSeen("192.168.1.11", "down", 30*time.Hour)
 	ignored := hostSeen("192.168.1.12", "up", time.Hour)
 	ignored.IsIgnored = true
@@ -103,8 +103,8 @@ func TestHostsList_TableAndSummary(t *testing.T) {
 	assert.Contains(t, got, "Found 3 host(s)")
 	assert.Contains(t, got, "192.168.1.10")
 	assert.Contains(t, got, "arp")
-	assert.Contains(t, got, "unknown", "a host without an OS family is listed as unknown")
-	assert.NotContains(t, got, "with a long name", "long OS names are cut")
+	assert.Contains(t, got, "unknown", "the role is shown independently")
+	assert.Contains(t, got, up.ID)
 	assert.Contains(t, got, "YES")
 	assert.Contains(t, got, "Summary: 2 up, 1 down, 1 ignored")
 }
@@ -342,12 +342,14 @@ func TestHostsOSFlag(t *testing.T) {
 func TestDisplayHostMDNS(t *testing.T) {
 	var hosts []hostRecord
 	require.NoError(t, json.Unmarshal([]byte(`[
- {"ip_address":"192.0.2.5","device_type":"printer","products":[{"kind":"device","name":"Example Printer"}],
+ {"ip_address":"192.0.2.5","device_type":"printer","products":[{"kind":"device","name":"Obsolete"}],
+ "identity":{"hardware":{"state":"accepted","label":"Example Printer","source":"operator","scope":{"type":"host"}}},
  "mdns_services":[{"type":"_ipp._tcp","port":631,"model":"Example Model"}]},
  {"ip_address":"192.0.2.6"}]`), &hosts))
 	var out bytes.Buffer
 	displayHostMDNS(&out, hosts)
 	require.Contains(t, out.String(), "Example Printer")
+	require.NotContains(t, out.String(), "Obsolete")
 	require.Contains(t, out.String(), "_ipp._tcp:631  Example Model")
 	require.NotContains(t, out.String(), "192.0.2.6")
 }

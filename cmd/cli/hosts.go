@@ -19,13 +19,13 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 const (
 	// Host management constants.
 	hostsSeparatorLength = 100 // characters for host list separator
-	maxOSNameLength      = 18  // max OS name length before truncation
 	ipAddressParts       = 4   // expected parts in IP address
 	hoursPerDay          = 24  // hours in a day for duration calculation
 
@@ -97,7 +97,7 @@ func init() {
 
 	hostsCmd.Flags().BoolVar(&hostsPlatforms, "platforms", false, "Show possible platforms from stored observations")
 
-	hostsCmd.Flags().BoolVar(&hostsMDNS, "mdns", false, "Show stored mDNS services and device matches")
+	hostsCmd.Flags().BoolVar(&hostsMDNS, "mdns", false, "Show stored mDNS services and hardware identity")
 	hostsCmd.MarkFlagsMutuallyExclusive("platforms", "mdns")
 	hostsCmd.Flags().StringVar(&hostsStatus, "status", "", "Filter by host status")
 	hostsCmd.Flags().StringVar(&hostsOSFamily, "os", "", "Filter by OS family: "+hostOSChoices())
@@ -157,23 +157,19 @@ type HostFilters struct {
 
 // hostRecord is the part of a host the hosts commands read from the API.
 type hostRecord struct {
-	PlatformHints []devicetype.PlatformHint `json:"platform_hints"`
-	MDNSServices  []db.MDNSService          `json:"mdns_services"`
-	DeviceType    string                    `json:"device_type"`
-	Products      []struct {
-		Kind string `json:"kind"`
-		Name string `json:"name"`
-	} `json:"products"`
-	ID              string     `json:"id"`
-	IP              string     `json:"ip_address"`
-	Status          string     `json:"status"`
-	OSFamily        string     `json:"os_family"`
-	OSName          string     `json:"os_name"`
-	LastSeen        *time.Time `json:"last_seen"`
-	IsIgnored       bool       `json:"ignore_scanning"`
-	IPVacated       bool       `json:"ip_vacated"` // another host holds the address now
-	OpenPorts       int        `json:"open_ports"`
-	DiscoveryMethod string     `json:"discovery_method"`
+	PlatformHints   []devicetype.PlatformHint `json:"platform_hints"`
+	MDNSServices    []db.MDNSService          `json:"mdns_services"`
+	DeviceType      string                    `json:"device_type"`
+	Identity        identity.HostIdentity     `json:"identity"`
+	ID              string                    `json:"id"`
+	IP              string                    `json:"ip_address"`
+	Status          string                    `json:"status"`
+	OSFamily        string                    `json:"os_family"`
+	LastSeen        *time.Time                `json:"last_seen"`
+	IsIgnored       bool                      `json:"ignore_scanning"`
+	IPVacated       bool                      `json:"ip_vacated"` // another host holds the address now
+	OpenPorts       int                       `json:"open_ports"`
+	DiscoveryMethod string                    `json:"discovery_method"`
 }
 
 func hostOSChoices() string {
@@ -302,8 +298,8 @@ func displayHosts(out io.Writer, hosts []hostRecord, now time.Time) {
 	}
 
 	outf(out, "Found %d host(s):\n\n", len(hosts))
-	outf(out, "%-15s %-8s %-12s %-20s %-12s %-8s %-8s %s\n",
-		"IP Address", "Status", "OS Family", "OS Name", "Last Seen", "Method", "Ports", "Ignored")
+	outf(out, "%-15s %-8s %-14s %-12s %-8s %-8s %-8s %s\n",
+		"IP Address", "Status", "Role", "Last Seen", "Method", "Ports", "Ignored", "Host ID")
 	outln(out, strings.Repeat("-", hostsSeparatorLength))
 
 	statusCounts := map[string]int{}
@@ -319,15 +315,11 @@ func displayHosts(out io.Writer, hosts []hostRecord, now time.Time) {
 			ignored = "YES"
 			ignoredCount++
 		}
-		osName := host.OSName
-		if osName == "" {
-			osName = "Unknown"
-		}
 		statusCounts[host.Status]++
-
-		outf(out, "%-15s %-8s %-12s %-20s %-12s %-8s %-8d %s\n",
-			host.IP, host.Status, host.OSFamily, truncateText(osName, maxOSNameLength),
-			lastSeen, host.DiscoveryMethod, host.OpenPorts, ignored)
+		outf(out, "%-15s %-8s %-14s %-12s %-8s %-8d %-8s %s\n",
+			host.IP, host.Status, printable(host.DeviceType), lastSeen, host.DiscoveryMethod,
+			host.OpenPorts, ignored, host.ID)
+		displayIdentity(out, &host.Identity)
 	}
 
 	outf(out, "\nSummary: %d up, %d down", statusCounts[hostStatusUp], statusCounts[hostStatusDown])
@@ -447,15 +439,10 @@ func displayHostMDNS(out io.Writer, hosts []hostRecord) {
 			continue
 		}
 		count++
-		outf(out, "%s  %s  %s", host.IP, host.Status, host.DeviceType)
-		for _, product := range host.Products {
-			if product.Kind == "device" {
-				outf(out, "  %s", product.Name)
-			}
-		}
-		outln(out, "")
+		outf(out, "%s  %s  role=%s\n", host.IP, host.Status, printable(host.DeviceType))
+		displayAnswer(out, "Hardware", &host.Identity.Hardware, "")
 		for _, s := range host.MDNSServices {
-			outf(out, "  %s:%d  %s\n", s.Type, s.Port, s.Model)
+			outf(out, "  %s:%d  %s\n", printable(s.Type), s.Port, printable(s.Model))
 		}
 	}
 	outf(out, "%d hosts with stored mDNS services.\n", count)

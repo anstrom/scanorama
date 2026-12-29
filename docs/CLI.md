@@ -155,7 +155,47 @@ whose advertised target resolves to the responding address. Models come from all
 TXT fields for each service. Two services on one host may report different models.
 This command runs no nmap sweep and leaves host availability unchanged.
 
-Use `scanorama hosts --mdns` to check saved services and device matches without browsing again.
+### Host identity
+
+`scanorama hosts` now prints the role and host UUID in place of the two OS columns.
+Below each row it shows hardware, OS and software by endpoint. Each answer carries the
+server's review state and support assessment. Suggestions, rejections and disputed choices
+have separate lines. An unknown role can accompany accepted hardware. The `--os` filter
+still uses the inventory OS family. The displayed OS comes from the resolved identity.
+`hosts --mdns` shows the hardware answer alongside role and stored services, replacing the
+old device match. The advertised model stays with its service. Treat labels and service text
+as untrusted data.
+
+Use these commands for the complete [identity and decision format](PRODUCT_INVENTORY.md#host-identity-and-decisions).
+They print JSON. Keep decision history, rule data and previews private.
+
+```sh
+scanorama catalog                 # all products, including local ones when permitted
+scanorama catalog apple-iphone-15 # one product and public rules
+scanorama hosts identity "$host"
+scanorama hosts decisions "$host" --page 1
+scanorama hosts decide "$host" decision.json
+scanorama local-rules list
+scanorama local-rules lookup "$host"
+scanorama local-rules preview change.json
+scanorama local-rules confirm "$handle"
+```
+
+For a first hardware choice, put
+`{"action":"select","kind":"hardware","scope":{"type":"host"},"product_id":"apple-iphone-15","supersedes":[]}`
+in `decision.json`. To select an OS, use host scope and a known `family`. For example,
+`{"action":"select","kind":"os","scope":{"type":"host"},"family":"Linux","product_id":"ubuntu","version":"22.04","supersedes":[]}`.
+The product ID or label and the version are optional.
+
+Decisions require host write permission and return the updated identity. After a conflict,
+read the host and its decisions again before replacing live IDs. Hidden decisions retain
+their IDs in history, with null `kind`, `scope` and target details.
+
+For `change.json`, use the [local rule preview request](LOCAL_RULES.md#api) with the current
+revision. Check the impact before confirming with the same credential. Saving requires
+`api.allow_catalog_writes` and an authorized caller. A catalog mapping alone says nothing about
+installed support. See [contribution impact](PRODUCT_CONTRIBUTIONS.md#inspect-affected-hosts-locally)
+for the new `--kind`, `--vendor` and `--acknowledge-name` flags.
 
 Use `scanorama hosts --platforms` to see possible Kubernetes and Talos endpoints
 in saved inventory. Each hint shows the matching ports and supporting evidence.
