@@ -10,6 +10,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	scanerrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
@@ -28,7 +29,15 @@ type IdentityCatalog struct {
 
 // BundledIdentityCatalog is the catalog without any product or rule of this
 // installation.
-func BundledIdentityCatalog(context.Context) (*IdentityCatalog, error) {
+func BundledIdentityCatalog(ctx context.Context) (*IdentityCatalog, error) {
+	rules, err := evidencerules.LoadBundled()
+	if err != nil {
+		return nil, err
+	}
+	return identityCatalog(ctx, rules)
+}
+
+func identityCatalog(ctx context.Context, rules *evidencerules.Catalog) (*IdentityCatalog, error) {
 	catalog, err := identity.DefaultCatalog()
 	if err != nil {
 		return nil, err
@@ -38,7 +47,8 @@ func BundledIdentityCatalog(context.Context) (*IdentityCatalog, error) {
 		return nil, err
 	}
 	return &IdentityCatalog{
-		Products: catalog.ProductInfo, Rules: db.ResolverRules{Catalog: catalog, Devices: devices},
+		Products: ruleProductLookup(rules),
+		Rules:    db.ResolverRules{Catalog: catalog, Devices: devices, Match: hostRuleMatcher(ctx, rules)},
 	}, nil
 }
 
@@ -157,7 +167,8 @@ func (s *HostIdentityService) History(
 	states := page.Resolver(catalog.Products).Resolve(page.Hosts[host], page.At).States
 	records := make([]DecisionRecord, 0, len(stored))
 	for i := range stored {
-		record := DecisionRecord{StoredDecision: stored[i], Label: catalog.Products.Label(stored[i].Target)}
+		record := DecisionRecord{StoredDecision: stored[i]}
+		record.Label = catalog.Products.Label(record.Kind, record.Target)
 		if record.State == identity.DecisionLive {
 			record.State = states[record.ID] // live or inactive
 		}

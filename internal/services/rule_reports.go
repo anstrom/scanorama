@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 )
@@ -40,21 +41,55 @@ func (s *LocalRuleService) Reports(ctx context.Context, ids []uuid.UUID, at time
 		if err := ctx.Err(); err != nil {
 			return LocalRuleReports{}, err
 		}
-		result, err := catalog.Evaluate(host.Observations)
+		found, err := evaluateRules(catalog, host.Observations, host.Period, true)
 		if err != nil {
-			return LocalRuleReports{}, errors.New("the stored evidence is not usable by the rules")
+			return LocalRuleReports{}, err
 		}
-		for i := range result.Matches {
-			if result.Matches[i].Source != evidencerules.SourceBundled {
-				reports.Hosts[id] = append(reports.Hosts[id], matchReports(&result.Matches[i], host.Period)...)
-			}
+		if len(found) != 0 {
+			reports.Hosts[id] = found
 		}
 	}
 	return reports, nil
 }
 
+// IdentityCatalog binds the lookup and the matcher to one active revision. The
+// repository supplies each evidence window from its own snapshot and sets the
+// address period on the reports. A match never needs another database read.
+func (s *LocalRuleService) IdentityCatalog(ctx context.Context) (*IdentityCatalog, error) {
+	return identityCatalog(ctx, s.store.Snapshot().Catalog)
+}
+
+func hostRuleMatcher(ctx context.Context, catalog *evidencerules.Catalog) db.RuleMatcher {
+	return func(id uuid.UUID, evidence *db.HostEvidence) ([]identity.Report, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return evaluateRules(catalog, ruleObservations(id, evidence), 0, false)
+	}
+}
+
+func evaluateRules(
+	catalog *evidencerules.Catalog, observations []evidencerules.Observation, period int64, localOnly bool,
+) ([]identity.Report, error) {
+	if len(observations) == 0 {
+		return nil, nil
+	}
+	result, err := catalog.Evaluate(observations)
+	if err != nil {
+		return nil, errors.New("the stored evidence is not usable by the rules")
+	}
+	var found []identity.Report
+	for i := range result.Matches {
+		if !localOnly || result.Matches[i].Source != evidencerules.SourceBundled {
+			found = append(found, matchReports(&result.Matches[i], period)...)
+		}
+	}
+	return found, nil
+}
+
 // matchReports has a report for each observation that identifies the product. The
-// rule is the source: another rule that disagrees is a conflict, not an update.
+// public source is the observation. Local rules use their own IDs internally so
+// that rules that disagree conflict, and the resolver hides those IDs.
 func matchReports(match *evidencerules.Match, period int64) []identity.Report {
 	reports := make([]identity.Report, 0, len(match.Evidence))
 	for i := range match.Evidence {
@@ -62,12 +97,16 @@ func matchReports(match *evidencerules.Match, period int64) []identity.Report {
 		if e.Shared || e.Supporting {
 			continue
 		}
+		source, strength := match.RuleID, identity.StrengthPrivate
+		if match.Source == evidencerules.SourceBundled {
+			source, strength = e.ReportedBy, identity.StrengthHint
+		}
 		reports = append(reports, identity.Report{
 			ID: e.ObservationID, Kind: match.Kind, Period: period,
 			Endpoint: identity.Endpoint{Address: e.Subject.Address, Transport: e.Subject.Transport,
 				Port: e.Subject.Port, VirtualHost: e.Subject.VirtualHost},
 			Target: identity.Target{ProductID: match.ProductID},
-			Source: match.RuleID, Strength: identity.StrengthPrivate, ObservedAt: e.ObservedAt,
+			Source: source, Strength: strength, ObservedAt: e.ObservedAt,
 		})
 	}
 	return slices.Compact(reports) // two values of one observation
