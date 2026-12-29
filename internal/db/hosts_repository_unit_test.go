@@ -683,7 +683,7 @@ func TestListHosts_OrdersTiesByID(t *testing.T) {
 			db, mock := newMockDB(t)
 			mock.ExpectQuery("SELECT COUNT").
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-			mock.ExpectQuery(`ORDER BY \S+ (ASC|DESC) NULLS LAST, h\.id LIMIT`).
+			mock.ExpectQuery(`ORDER BY sort_value (ASC|DESC) NULLS LAST, h\.id LIMIT`).
 				WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 			_, _, err := NewHostRepository(db).ListHosts(
@@ -699,7 +699,7 @@ func TestListHosts_SortsByID(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT COUNT").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery(`ORDER BY h\.id ASC NULLS LAST LIMIT`).
+	mock.ExpectQuery(`h\.id AS sort_value .*ORDER BY sort_value ASC NULLS LAST LIMIT`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 	_, _, err := NewHostRepository(db).ListHosts(

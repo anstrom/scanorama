@@ -487,7 +487,6 @@ func (r *HostRepository) listHostIDs(
 	if extra != "" {
 		whereClause = appendWhere(whereClause, extra)
 	}
-	// The join matches getHostCount, so expressions on port data still work.
 	query := `SELECT h.id FROM hosts h
 		LEFT JOIN port_scans ps ON h.id = ps.host_id
 		` + whereClause + `
