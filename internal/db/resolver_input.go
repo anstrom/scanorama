@@ -134,29 +134,18 @@ func (r *IdentityRepository) readResolverInputs(
 
 type resolverHosts map[uuid.UUID]*resolverHost
 
-// resolverHost is the input of a host with what its form and adapter are told by.
+// resolverHost is the input of a host with the inputs for its hardware form.
 type resolverHost struct {
 	identity.ResolverInput
-	answer      string // the hardware form the operator set, or ""
-	form        devicetype.HardwareSignals
-	adapterSeen time.Time // zero if not in this period
+	answer string // the hardware form the operator set, or ""
+	form   devicetype.HardwareSignals
 }
 
-// Only a port result or collected reply in this period with the same known
-// MAC dates the adapter. The host's last answer may be from a retired address.
 const resolverHostsSQL = `
 	SELECT h.id, CASE WHEN h.ip_vacated THEN '' ELSE host(h.ip_address) END, COALESCE(held.period, 0),
 	       h.is_vip, h.ip_vacated, COALESCE(h.hardware_override, ''), COALESCE(h.mac_address::text, ''),
 	       CASE WHEN h.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(h.hostname, '') END, ` +
-	sharedMACSQL + `,
-	       (SELECT GREATEST(
-	           (SELECT max(p.observed_at) FROM address_ports p
-	            WHERE p.ip_address = h.ip_address AND p.period = held.period AND p.mac = h.mac_address),
-	           (SELECT max(o.observed_at) FROM identity_observations o
-	            WHERE o.host_id = h.id AND o.address = h.ip_address AND o.state = 'collected'
-	              AND o.period = held.period AND o.observed_mac = h.mac_address))
-	        FROM hosts WHERE hosts.id = h.id AND NOT h.ip_vacated AND h.mac_address IS NOT NULL
-	          AND (` + noMACConflictSQL + `))
+	sharedMACSQL + `
 	FROM hosts h
 	LEFT JOIN address_periods held ON held.ip_address = h.ip_address
 	WHERE h.id = ANY($1::uuid[])`
@@ -173,12 +162,11 @@ func readResolverHosts(
 	for rows.Next() {
 		var id uuid.UUID
 		h := &resolverHost{}
-		var seen sql.NullTime
 		if err := rows.Scan(&id, &h.Host.Address, &h.Host.Period, &h.Host.Floating, &h.form.Vacated, &h.answer,
-			&h.form.MAC, &h.form.Hostname, &h.form.SharedMAC, &seen); err != nil {
+			&h.form.MAC, &h.form.Hostname, &h.form.SharedMAC); err != nil {
 			return nil, sanitizeDBError("read host to identify", err)
 		}
-		h.form.VIP, h.adapterSeen = h.Host.Floating, seen.Time
+		h.form.VIP = h.Host.Floating
 		hosts[id] = h
 	}
 	return hosts, sanitizeDBError("read hosts to identify", rows.Err())
@@ -247,7 +235,7 @@ func (hosts resolverHosts) readReports(
 		}
 		host.Host.Virtual = host.virtual(found)
 		host.addName(found, rules.Devices)
-		host.addHints(found, window, rules.Devices)
+		host.addHints(found, rules.Devices)
 		if err := host.addMatches(id, found, rules.Match); err != nil {
 			return err
 		}
@@ -369,7 +357,7 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 
 // addHints adds the hardware that reviewed hints name for the evidence. The hostname is
 // not among it: nothing tells in which period it was collected.
-func (h *resolverHost) addHints(e *HostEvidence, window evidenceWindow, devices *identity.DeviceRecognition) {
+func (h *resolverHost) addHints(e *HostEvidence, devices *identity.DeviceRecognition) {
 	role := string(e.Type)
 	for i := range e.Replies {
 		// One that names no product still replaces what the source said before.
@@ -386,11 +374,11 @@ func (h *resolverHost) addHints(e *HostEvidence, window evidenceWindow, devices 
 		}
 	}
 	h.addCompany(e, devices)
-	if product := devices.AdapterProduct(role, e.Vendor); product != "" && window.contains(h.adapterSeen) {
+	if product := devices.AdapterProduct(role, e.Vendor); product != "" && !e.AdapterSeen.IsZero() {
 		h.add(&identity.Report{
 			Kind: productcatalog.Hardware, Endpoint: identity.Endpoint{Address: h.Host.Address},
 			Target: identity.Target{ProductID: product}, Source: SourceAdapter, Strength: identity.StrengthVendor,
-			ObservedAt: h.adapterSeen,
+			ObservedAt: e.AdapterSeen,
 		})
 	}
 }

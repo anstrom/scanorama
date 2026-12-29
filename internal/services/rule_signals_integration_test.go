@@ -4,6 +4,7 @@ package services
 
 import (
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -112,18 +113,24 @@ func TestStoredHostSignals(t *testing.T) {
 			got = append(got, fmt.Sprintf("%s %s %s %s %t", e.ReportedBy, e.Signal, e.Value,
 				e.ObservedAt.Sub(at), e.Supporting))
 		}
-		assert.Len(t, reads, 4)
+		assert.Len(t, reads, 5)
 		assert.ElementsMatch(t, []string{
 			"mdns.name hostname sensor-mdns.local 0s false", "dns.reverse hostname sensor-dns.example 1m0s false",
 			"host-os os_text Sensor OS 0s false", "host-os os_family Embedded 0s true",
-			"host-os os_class sensor 0s true",
+			"host-os os_class sensor 0s true", "mac-vendor mac_vendor Example Labs 0s true",
 			"snmp snmp_text Lab sensor 2m0s false", "snmp snmp_oid .1.3.6.1.4.1.32473 2m0s false",
 		}, got)
 	}
 	reports, err := s.Reports(t.Context(), ids, time.Now())
 	require.NoError(t, err)
 	assert.Len(t, reports.Hosts[id], 4, "one report for each identifying read")
-	assert.Equal(t, identity.AnswerSuggested, s.identity(id, "198.18.0.1").Hardware.State)
+	service := NewHostIdentityService(db.NewIdentityRepository(s.db), db.NewDecisionRepository(s.db), s.IdentityCatalog)
+	identities, err := service.Identities(t.Context(), ids, time.Now())
+	require.NoError(t, err)
+	hardware := identities[id].Hardware
+	assert.Equal(t, identity.AnswerSuggested, hardware.State)
+	require.Len(t, hardware.Suggestions, 1)
+	assert.Equal(t, sensorRule.ID, *hardware.Suggestions[0].ProductID)
 
 	// Older than the window, after its end, or no longer this address's owner.
 	assert.Empty(t, s.evidence(id, at.Add(31*storedDay)).Observations)
@@ -147,10 +154,11 @@ func TestStoredHostReadBoundaries(t *testing.T) {
 	s.exec(`SELECT record_port_state(ROW(ip_address,mac_address,$1,address_period(ip_address))::evidence_origin,
 		161,'udp','closed',NULL,gen_random_uuid()) FROM hosts`, at.Add(time.Minute))
 	assert.Equal(t, []string{"dns.reverse hostname", "host-os os_class", "host-os os_family", "host-os os_text",
-		"mdns.name hostname"}, s.signals(id), "only SNMP has a port")
+		"mac-vendor mac_vendor", "mdns.name hostname"}, s.signals(id), "only SNMP has a port")
 
 	s.exec(`UPDATE dns_cache SET resolved_at=(SELECT changed_at FROM address_periods)`)
 	assert.NotContains(t, s.signals(id), "dns.reverse hostname", "the lookup must follow the change")
+	s.exec(`UPDATE address_ports SET mac=$1`, storedOtherMAC)
 	s.exec(`UPDATE identity_observations SET observed_mac=$1`, storedOtherMAC)
 	assert.Empty(t, s.signals(id))
 	s.exec(`UPDATE identity_observations SET observed_mac=NULL, period=NULL`)
@@ -239,4 +247,38 @@ rules: [{signal: os_text, operator: contains, pattern: DiskStation}]`})
 	require.Len(t, results.Target.Before.Suggestions, 1)
 	assert.Equal(t, "synology-dsm", results.Target.Before.Suggestions[0].Products[0].ID)
 	require.Len(t, results.Target.After.Suggestions, 2)
+}
+
+// A closed port also dates the adapter. The state says nothing about the
+// product, and a different device's result cannot renew the vendor.
+func TestStoredVendorOnlySupports(t *testing.T) {
+	s := newStoredInventory(t).withRules(sensorRule)
+	id := s.host("192.0.2.38")
+	s.exec(`UPDATE hosts SET vendor='Example Labs', last_observed_at=now(), last_unobserved_seen_at=NULL`)
+	at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+	assert.Empty(t, s.signals(id), "last_observed_at alone cannot date the adapter")
+	s.port(id, "closed", at)
+	lookup, err := s.Lookup(t.Context(), id)
+	require.NoError(t, err)
+	assert.Empty(t, lookup.Matches)
+	assert.Empty(t, lookup.Answers)
+	require.Len(t, lookup.Candidates, 1)
+	require.Len(t, lookup.Candidates[0].Evidence, 1)
+	seen := lookup.Candidates[0].Evidence[0]
+	assert.Equal(t, evidencerules.SignalMACVendor, seen.Signal)
+	assert.True(t, seen.Supporting)
+	assert.Equal(t, at, seen.ObservedAt)
+	s.exec(`UPDATE address_ports SET mac=NULL`)
+	assert.Empty(t, s.signals(id))
+	s.exec(`UPDATE address_ports SET mac=$1`, storedOtherMAC)
+	assert.Empty(t, s.signals(id))
+
+	// The latest collected reply with the host's MAC can date it too.
+	read := s.began(at.Add(time.Minute))
+	s.saved(s.hosts.UpdateMDNSInfo(t.Context(), id, db.IPAddr{IP: net.ParseIP("192.0.2.38")},
+		db.MDNSInfo{Name: "other.local", Snapshot: read.Snapshot, ObservedAt: read.ObservedAt}))
+	lookup, err = s.Lookup(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, lookup.Candidates, 1)
+	assert.Equal(t, read.ObservedAt, lookup.Candidates[0].Evidence[0].ObservedAt)
 }

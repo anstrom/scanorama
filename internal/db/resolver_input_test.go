@@ -33,8 +33,8 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 	queries := make([]func(sqlmock.Sqlmock) *sqlmock.ExpectedQuery, 0, 16)
 	queries = append(queries,
 		query(`FROM identity_schedules`, sqlmock.NewRows([]string{"snapshot"})),
-		query(`LEFT JOIN address_periods held`, rows(10, func(id uuid.UUID) []driver.Value {
-			return []driver.Value{id, "192.0.2.1", 1, false, false, "", "", "", false, nil}
+		query(`LEFT JOIN address_periods held`, rows(9, func(id uuid.UUID) []driver.Value {
+			return []driver.Value{id, "192.0.2.1", 1, false, false, "", "", "", false}
 		})),
 		query(`FROM identity_decisions d`, rows(19, func(id uuid.UUID) []driver.Value {
 			return []driver.Value{id, uuid.NewString(), "select", "hardware", "", "", 0, "", "apple-iphone", "", "",
@@ -47,7 +47,7 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 			query(`DISTINCT ON`, rows(10, nil)),
 			query(`host_snmp_data`, rows(len(deviceTypeHostCols), func(id uuid.UUID) []driver.Value {
 				return []driver.Value{id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
-					"192.0.2.1", nil, nil, nil, "", ""}
+					"192.0.2.1", nil, nil, nil, "", "", nil}
 			})),
 			query(`FROM current_ports`, rows(1, nil)),
 			query(`FROM port_banners`, rows(1, nil)),
