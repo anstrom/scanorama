@@ -4738,7 +4738,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, nmap_guess.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
+                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, nmap_guess, device_description.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -5277,7 +5277,7 @@ const docTemplate = `{
                 "tags": [
                     "Hosts"
                 ],
-                "summary": "Select or reject a product, answer unknown or none, or revoke decisions",
+                "summary": "Select or reject a product, answer unknown, or revoke decisions",
                 "operationId": "decideHostIdentity",
                 "parameters": [
                     {
@@ -15303,7 +15303,6 @@ const docTemplate = `{
                         "select",
                         "reject",
                         "unknown",
-                        "none",
                         "revoke"
                     ]
                 },
@@ -15414,7 +15413,6 @@ const docTemplate = `{
                         "select",
                         "reject",
                         "unknown",
-                        "none",
                         "revoke"
                     ]
                 },
@@ -18273,6 +18271,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "description": {
+                    "type": "string"
+                },
                 "evidence": {
                     "allOf": [
                         {
@@ -18312,9 +18313,7 @@ const docTemplate = `{
                         "accepted",
                         "suggested",
                         "reported",
-                        "described",
                         "disputed",
-                        "none",
                         "unknown",
                         "unidentified"
                     ]
@@ -18437,7 +18436,6 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "accepted",
-                        "none",
                         "unknown"
                     ]
                 },
@@ -18583,6 +18581,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "description": {
+                    "type": "string"
+                },
                 "evidence": {
                     "allOf": [
                         {
@@ -18626,9 +18627,7 @@ const docTemplate = `{
                         "accepted",
                         "suggested",
                         "reported",
-                        "described",
                         "disputed",
-                        "none",
                         "unknown",
                         "unidentified"
                     ]
@@ -18815,6 +18814,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "description": {
+                    "type": "string"
+                },
                 "edition": {
                     "type": "string",
                     "x-nullable": true
@@ -18858,9 +18860,7 @@ const docTemplate = `{
                         "accepted",
                         "suggested",
                         "reported",
-                        "described",
                         "disputed",
-                        "none",
                         "unknown",
                         "unidentified"
                     ]
