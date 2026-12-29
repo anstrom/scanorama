@@ -60,7 +60,8 @@ func newHostHandlerWithMock(t *testing.T) (*HostHandler, *mocks.MockHostServicer
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	store := mocks.NewMockHostServicer(ctrl)
-	h := NewHostHandler(store, createTestLogger(), metrics.NewRegistry())
+	h := NewHostHandler(store, createTestLogger(), metrics.NewRegistry()).
+		WithHostIdentities(mockHostIdentities{})
 	return h, store, ctrl
 }
 

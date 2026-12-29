@@ -108,7 +108,7 @@ func (h *HostHandler) applyTagsOp(
 		handleDatabaseError(w, r, err, "get", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // ReplaceHostTags handles PUT /api/v1/hosts/{id}/tags.
@@ -128,6 +128,7 @@ func (h *HostHandler) applyTagsOp(
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId}/tags [put]
 //	@ID	replaceHostTags
@@ -152,6 +153,7 @@ func (h *HostHandler) ReplaceHostTags(w http.ResponseWriter, r *http.Request) {
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId}/tags [post]
 //	@ID	addHostTags
@@ -174,6 +176,7 @@ func (h *HostHandler) AddHostTags(w http.ResponseWriter, r *http.Request) {
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId}/tags [delete]
 //	@ID	deleteHostTags
@@ -200,7 +203,7 @@ func (h *HostHandler) DeleteHostTags(w http.ResponseWriter, r *http.Request) {
 		handleDatabaseError(w, r, err, "get", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // BulkUpdateTags handles POST /api/v1/hosts/bulk/tags.

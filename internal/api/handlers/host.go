@@ -4,7 +4,6 @@
 package handlers
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -21,6 +20,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/services"
@@ -67,6 +67,7 @@ type HostHandler struct {
 	// smartScan runs POST /smart-scan/trigger-filtered; optional.
 	smartScan        SmartScanBatchQueuer
 	productSummaries *hostProductLoader
+	identities       HostIdentityServicer
 }
 
 // WithBannerRepository sets an optional banner/certificate repository for
@@ -184,6 +185,8 @@ type HostUpdateRequest struct {
 
 // HostResponse represents a host response.
 type HostResponse struct {
+	// Identity is what the host is: its hardware, OS and software. Every response has it.
+	Identity      identity.HostIdentity     `json:"identity"`
 	PlatformHints []devicetype.PlatformHint `json:"platform_hints,omitempty"`
 	ID            string                    `json:"id"`
 	IPAddress     string                    `json:"ip_address"`
@@ -377,6 +380,7 @@ type NameCandidateResponse struct {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts [get]
 //	@ID	listHosts
@@ -385,35 +389,41 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	rankOrder := h.ranking.Order(r.Context())
-	var summaries *hostProductPage
-	listOp := &ListOperation[*db.Host, *db.HostFilters]{
-		EntityType: entityTypeHosts,
-		MetricName: "api_hosts_listed_total",
-		Logger:     h.logger,
-		Metrics:    h.metrics,
-		GetFilters: func(r *http.Request) *db.HostFilters {
-			filters := h.getHostFilters(r)
-			filters.NameRankOrder = rankOrder
-			return filters
-		},
-		ListFromDB: func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error) {
-			hosts, total, err := h.service.ListHosts(ctx, filters, offset, limit)
-			if err == nil {
-				summaries = h.loadHostProducts(ctx, hosts)
-			}
-			return hosts, total, err
-		},
-		ToResponse: func(host *db.Host) interface{} {
-			host = summaries.currentHost(host)
-			resp := h.hostToResponse(host)
-			inputs := services.HostIdentityInputs(host)
-			summaries.apply(&resp, host, &inputs)
-			setDisplayName(&resp, inputs, rankOrder)
-			return resp
-		},
+	params, err := getPaginationParams(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
 	}
-	listOp.Execute(w, r)
+	ctx := r.Context()
+	filters := h.getHostFilters(r)
+	filters.NameRankOrder = h.ranking.Order(ctx)
+	hosts, total, err := h.service.ListHosts(ctx, filters, params.Offset, params.PageSize)
+	if err != nil {
+		handleDatabaseError(w, r, err, "list", entityTypeHosts, h.logger)
+		return
+	}
+	identities, err := h.resolveHosts(ctx, hosts)
+	if err != nil {
+		h.identityError(w, r, err)
+		return
+	}
+	summaries := h.loadHostProducts(ctx, hosts)
+	rows := make([]HostResponse, 0, len(hosts))
+	for _, host := range hosts {
+		view, ok := identities[host.ID]
+		if !ok {
+			continue // deleted since the page was read
+		}
+		host = summaries.currentHost(host)
+		resp := h.hostToResponse(host)
+		resp.Identity = view
+		inputs := services.HostIdentityInputs(host)
+		summaries.apply(&resp, host, &inputs)
+		setDisplayName(&resp, inputs, filters.NameRankOrder)
+		rows = append(rows, resp)
+	}
+	writePaginatedResponse(w, r, rows, params, total)
+	recordCRUDMetric(h.metrics, "api_hosts_listed_total", map[string]string{responseKeyStatus: statusSuccess})
 }
 
 // CreateHost handles POST /api/v1/hosts - create a new host.
@@ -429,6 +439,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts [post]
 //	@ID	createHost
@@ -461,19 +472,17 @@ func (h *HostHandler) CreateHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := h.singleHostResponse(r.Context(), host)
-
+	// The host is stored, also if its response fails.
 	h.logger.Info("Host created successfully",
 		"request_id", requestID,
-		"host_id", response.ID,
-		"host_ip", response.IPAddress)
-
-	writeJSON(w, r, http.StatusCreated, response)
+		"host_id", host.ID,
+		"host_ip", host.IPAddress)
 
 	// Record metrics
 	if h.metrics != nil {
 		h.metrics.Counter("api_hosts_created_total", nil)
 	}
+	h.writeHost(w, r, http.StatusCreated, host, false)
 }
 
 // GetHost handles GET /api/v1/hosts/{id} - get a specific host.
@@ -488,6 +497,7 @@ func (h *HostHandler) CreateHost(w http.ResponseWriter, r *http.Request) {
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId} [get]
 //	@ID	getHost
@@ -498,38 +508,19 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crudOp := &CRUDOperation[db.Host]{
-		EntityType: entityTypeHost,
-		Logger:     h.logger,
-		Metrics:    h.metrics,
+	h.writeHostDetail(w, r, hostID)
+}
+
+// writeHostDetail answers with all that is known about one host.
+func (h *HostHandler) writeHostDetail(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	host, err := h.service.GetHost(r.Context(), id)
+	if err != nil {
+		handleDatabaseError(w, r, err, "get", entityTypeHost, h.logger)
+		return
 	}
-	crudOp.ExecuteGet(w, r, hostID,
-		h.service.GetHost,
-		func(host *db.Host) interface{} {
-			summaries := h.loadHostProducts(r.Context(), []*db.Host{host})
-			host = summaries.currentHost(host)
-			resp := h.hostToResponse(host)
-			if h.bannerRepo != nil {
-				if banners, bErr := h.bannerRepo.ListPortBanners(r.Context(), hostID); bErr == nil && banners != nil {
-					resp.Banners = banners
-				}
-			}
-			rel := h.loadIdentityRelations(r.Context(), hostID)
-			inputs := fullIdentityInputs(host, rel)
-			summaries.apply(&resp, host, &inputs)
-			resp.DNSRecords = rel.dnsRecords
-			resp.DNSZoneRecords = rel.dnsZoneRecords
-			resp.SNMPData = rel.snmp
-			if rel.certs != nil {
-				resp.Certificates = rel.certs
-			}
-			// Resolve display_name from the full candidate set now that the
-			// related-table data is loaded, and populate name_candidates for
-			// the Identity tab.
-			augmentWithFullIdentity(&resp, inputs, h.ranking.Order(r.Context()))
-			return resp
-		},
-		"api_hosts_retrieved_total")
+	if h.writeHost(w, r, http.StatusOK, host, true) {
+		recordCRUDMetric(h.metrics, "api_hosts_retrieved_total", nil)
+	}
 }
 
 // UpdateHost handles PUT /api/v1/hosts/{id} - update a host.
@@ -550,37 +541,41 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId} [put]
 //	@ID	updateHost
 func (h *HostHandler) UpdateHost(w http.ResponseWriter, r *http.Request) {
-	UpdateEntity[db.Host, db.UpdateHostInput](
-		w, r,
-		entityTypeHost,
-		h.logger,
-		h.metrics,
-		func(r *http.Request) (db.UpdateHostInput, error) {
-			var req HostUpdateRequest
-			if err := parseJSON(r, &req); err != nil {
-				return db.UpdateHostInput{}, err
-			}
-			if err := validateHostUpdateRequest(&req); err != nil {
-				return db.UpdateHostInput{}, err
-			}
-			input := h.requestToUpdateHost(&req)
-			// Reject bodies that would change nothing, e.g. {} or only the
-			// compatibility fields, instead of failing in the DB layer.
-			if hostUpdateIsEmpty(&input) {
-				return db.UpdateHostInput{}, errors.NewScanError(errors.CodeValidation,
-					"no updatable fields in request")
-			}
-			return input, nil
-		},
-		h.service.UpdateHost,
-		func(host *db.Host) interface{} {
-			return h.singleHostResponse(r.Context(), host)
-		},
-		"api_hosts_updated_total")
+	id, err := extractUUIDFromPath(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	var req HostUpdateRequest
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if err := validateHostUpdateRequest(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	input := h.requestToUpdateHost(&req)
+	// Reject bodies that would change nothing, e.g. {} or only the
+	// compatibility fields, instead of failing in the DB layer.
+	if hostUpdateIsEmpty(&input) {
+		writeError(w, r, http.StatusBadRequest,
+			errors.NewScanError(errors.CodeValidation, "no updatable fields in request"))
+		return
+	}
+	host, err := h.service.UpdateHost(r.Context(), id, input)
+	if err != nil {
+		handleDatabaseError(w, r, err, "update", entityTypeHost, h.logger)
+		return
+	}
+	h.logger.Info("Host updated successfully", "request_id", getRequestIDFromContext(r.Context()), "host_id", id)
+	recordCRUDMetric(h.metrics, "api_hosts_updated_total", nil)
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // AppendNotesRequest is the body of POST /hosts/{id}/notes.
@@ -604,6 +599,7 @@ type AppendNotesRequest struct {
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId}/notes [post]
 //	@ID	appendHostNotes
@@ -632,7 +628,7 @@ func (h *HostHandler) AppendHostNotes(w http.ResponseWriter, r *http.Request) {
 		handleDatabaseError(w, r, err, "append to the notes of", entityTypeHost, h.logger.With("host_id", hostID))
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // CustomNameRequest is the body of PATCH /hosts/{id}/custom-name.
@@ -660,6 +656,7 @@ const maxCustomNameLength = 255
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{id}/custom-name [patch]
 //	@ID	updateHostCustomName
@@ -702,7 +699,7 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // DeviceTypeRequest is the body of PUT /hosts/{id}/device-type.
@@ -913,7 +910,7 @@ func (h *HostHandler) confirmDeviceType(
 		handleDatabaseError(w, r, err, "confirm device type of", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // SetDeviceType handles PUT /api/v1/hosts/{id}/device-type.
@@ -934,6 +931,7 @@ func (h *HostHandler) confirmDeviceType(
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	409 {object} ErrorResponse "Confirm: the host has no inferred type, or another one than sent"
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{id}/device-type [put]
 //	@ID	setHostDeviceType
@@ -983,7 +981,7 @@ func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // populateDeviceTypeFields copies the device type columns into the response,

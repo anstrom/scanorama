@@ -69,6 +69,8 @@ type Server struct {
 	// oidcHandler serves the OIDC endpoints; maintenance prunes its rate
 	// limits.
 	oidcHandler *apihandlers.OIDCHandler
+	// hostHandler serves the host routes. Tests give it identities of their own.
+	hostHandler *apihandlers.HostHandler
 
 	// imports waits, at Stop, for the imported scans whose results are being
 	// stored; nil uses the scan service.

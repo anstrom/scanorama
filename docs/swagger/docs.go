@@ -3740,6 +3740,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -3799,6 +3805,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4964,6 +4976,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -5037,6 +5055,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -5227,6 +5251,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -5389,6 +5419,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -5459,6 +5495,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -5526,6 +5568,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -5655,6 +5703,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -5733,6 +5787,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -5796,6 +5856,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -6450,6 +6516,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -15995,6 +16067,14 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "identity": {
+                    "description": "Identity is what the host is: its hardware, OS and software. Every response has it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.HostIdentity"
+                        }
+                    ]
+                },
                 "ignore_scanning": {
                     "description": "IgnoreScanning is true when the host is excluded from automatic scans.",
                     "type": "boolean"
@@ -18778,6 +18858,179 @@ const docTemplate = `{
                 }
             }
         },
+        "identity.Answer": {
+            "type": "object",
+            "required": [
+                "choices",
+                "decision_ids",
+                "evidence",
+                "label",
+                "product_id",
+                "rejected",
+                "scope",
+                "source",
+                "state",
+                "suggestion_state",
+                "suggestions",
+                "support"
+            ],
+            "properties": {
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Choice"
+                    }
+                },
+                "decision_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "evidence": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.AnswerEvidence"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "label": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "product_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "rejected": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Rejection"
+                    }
+                },
+                "scope": {
+                    "$ref": "#/definitions/identity.Scope"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "operator",
+                        "observed"
+                    ],
+                    "x-nullable": true
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "accepted",
+                        "suggested",
+                        "disputed",
+                        "none",
+                        "unknown",
+                        "unidentified"
+                    ]
+                },
+                "suggestion_state": {
+                    "type": "string",
+                    "enum": [
+                        "available",
+                        "empty",
+                        "hidden",
+                        "conflicting"
+                    ]
+                },
+                "suggestions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Suggestion"
+                    }
+                },
+                "support": {
+                    "type": "string",
+                    "enum": [
+                        "supported",
+                        "ended",
+                        "unknown",
+                        "needs-review",
+                        "not-assessed"
+                    ]
+                }
+            }
+        },
+        "identity.AnswerEvidence": {
+            "type": "object",
+            "required": [
+                "observed_at",
+                "source",
+                "state"
+            ],
+            "properties": {
+                "observed_at": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "fresh",
+                        "stale"
+                    ]
+                }
+            }
+        },
+        "identity.Choice": {
+            "type": "object",
+            "required": [
+                "build",
+                "decision_id",
+                "edition",
+                "family",
+                "label",
+                "product_id",
+                "state",
+                "version"
+            ],
+            "properties": {
+                "build": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "decision_id": {
+                    "type": "string"
+                },
+                "edition": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "family": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "label": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "product_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "accepted",
+                        "none",
+                        "unknown"
+                    ]
+                },
+                "version": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
         "identity.Claim": {
             "type": "object",
             "properties": {
@@ -19012,6 +19265,146 @@ const docTemplate = `{
                 }
             }
         },
+        "identity.HostIdentity": {
+            "type": "object",
+            "required": [
+                "hardware",
+                "os",
+                "software"
+            ],
+            "properties": {
+                "hardware": {
+                    "$ref": "#/definitions/identity.Answer"
+                },
+                "os": {
+                    "$ref": "#/definitions/identity.OSAnswer"
+                },
+                "software": {
+                    "description": "one per product and endpoint",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.SoftwareAnswer"
+                    }
+                }
+            }
+        },
+        "identity.OSAnswer": {
+            "type": "object",
+            "required": [
+                "choices",
+                "decision_ids",
+                "evidence",
+                "family",
+                "label",
+                "product_id",
+                "rejected",
+                "scope",
+                "source",
+                "state",
+                "stated",
+                "suggestion_state",
+                "suggestions",
+                "support",
+                "version"
+            ],
+            "properties": {
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Choice"
+                    }
+                },
+                "decision_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "evidence": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.AnswerEvidence"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "family": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "label": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "product_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "rejected": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Rejection"
+                    }
+                },
+                "scope": {
+                    "$ref": "#/definitions/identity.Scope"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "operator",
+                        "observed"
+                    ],
+                    "x-nullable": true
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "accepted",
+                        "suggested",
+                        "disputed",
+                        "none",
+                        "unknown",
+                        "unidentified"
+                    ]
+                },
+                "stated": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "suggestion_state": {
+                    "type": "string",
+                    "enum": [
+                        "available",
+                        "empty",
+                        "hidden",
+                        "conflicting"
+                    ]
+                },
+                "suggestions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Suggestion"
+                    }
+                },
+                "support": {
+                    "type": "string",
+                    "enum": [
+                        "supported",
+                        "ended",
+                        "unknown",
+                        "needs-review",
+                        "not-assessed"
+                    ]
+                },
+                "version": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
         "identity.Observation": {
             "type": "object",
             "properties": {
@@ -19090,6 +19483,175 @@ const docTemplate = `{
                 }
             }
         },
+        "identity.Rejection": {
+            "type": "object",
+            "required": [
+                "decision_id",
+                "label",
+                "product_id"
+            ],
+            "properties": {
+                "decision_id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
+        "identity.Scope": {
+            "type": "object",
+            "required": [
+                "type"
+            ],
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "transport": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "host",
+                        "endpoint"
+                    ]
+                },
+                "virtual_host": {
+                    "type": "string"
+                }
+            }
+        },
+        "identity.SoftwareAnswer": {
+            "type": "object",
+            "required": [
+                "build",
+                "choices",
+                "decision_ids",
+                "edition",
+                "evidence",
+                "label",
+                "product_id",
+                "rejected",
+                "scope",
+                "source",
+                "state",
+                "stated",
+                "suggestion_state",
+                "suggestions",
+                "support",
+                "version"
+            ],
+            "properties": {
+                "build": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Choice"
+                    }
+                },
+                "decision_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "edition": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "evidence": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.AnswerEvidence"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "label": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "product_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "rejected": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Rejection"
+                    }
+                },
+                "scope": {
+                    "$ref": "#/definitions/identity.Scope"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "operator",
+                        "observed"
+                    ],
+                    "x-nullable": true
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "accepted",
+                        "suggested",
+                        "disputed",
+                        "none",
+                        "unknown",
+                        "unidentified"
+                    ]
+                },
+                "stated": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "suggestion_state": {
+                    "type": "string",
+                    "enum": [
+                        "available",
+                        "empty",
+                        "hidden",
+                        "conflicting"
+                    ]
+                },
+                "suggestions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.Suggestion"
+                    }
+                },
+                "support": {
+                    "type": "string",
+                    "enum": [
+                        "supported",
+                        "ended",
+                        "unknown",
+                        "needs-review",
+                        "not-assessed"
+                    ]
+                },
+                "version": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
         "identity.Subject": {
             "type": "object",
             "properties": {
@@ -19110,6 +19672,39 @@ const docTemplate = `{
                 },
                 "virtual_host": {
                     "type": "string"
+                }
+            }
+        },
+        "identity.Suggestion": {
+            "type": "object",
+            "required": [
+                "evidence",
+                "label",
+                "product_id",
+                "refines",
+                "source"
+            ],
+            "properties": {
+                "evidence": {
+                    "$ref": "#/definitions/identity.AnswerEvidence"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "refines": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "observed",
+                        "hint",
+                        "private"
+                    ]
                 }
             }
         },

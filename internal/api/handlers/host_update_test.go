@@ -43,7 +43,8 @@ func (m *captureUpdateHostServicer) UpdateHost(
 
 func putHost(t *testing.T, svc HostServicer, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	handler := NewHostHandler(svc, createTestLogger(), metrics.NewRegistry())
+	handler := NewHostHandler(svc, createTestLogger(), metrics.NewRegistry()).
+		WithHostIdentities(mockHostIdentities{})
 	id := uuid.New().String()
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/hosts/"+id, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

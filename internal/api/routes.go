@@ -87,7 +87,9 @@ func (s *Server) setupRoutes() {
 
 	d := s.deps
 	scanHandler := s.newScanHandler()
-	hostHandler := s.newHostHandler()
+	localRules := s.localRules(s.ruleEvidence(), evidencerules.OpenStore)
+	hostHandler := s.newHostHandler().WithHostIdentities(s.hostIdentityService(localRules))
+	s.hostHandler = hostHandler
 	discoveryHandler := apihandlers.NewDiscoveryHandler(d.discoveryRepo, s.logger, s.metrics).
 		WithEngine(s.discoveryEngine).
 		WithHostNames(d.hostNames)
@@ -132,7 +134,7 @@ func (s *Server) setupRoutes() {
 
 	s.setupSmartScanRoutes(api, smartScanHandler)
 	s.setupScanRoutes(api, scanHandler.WithHostNames(d.hostNames))
-	s.setupHostRoutes(api, hostHandler.WithSmartScanQueuer(smartScanSvc))
+	s.setupHostRoutes(api, hostHandler.WithSmartScanQueuer(smartScanSvc), localRules)
 	s.setupIdentityRoutes(api)
 	s.setupTagRoutes(api, hostHandler)
 	s.setupGroupRoutes(api, groupHandler)
@@ -314,9 +316,9 @@ func (s *Server) setupOverviewRoutes(api *mux.Router) {
 }
 
 // setupHostRoutes registers host CRUD endpoints.
-func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
+func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler, localRules ruleAccessor) {
 	s.setupPrivateCatalogRoutes(api, h)
-	s.setupCatalogRoutes(api, evidencerules.OpenStore)
+	s.setupCatalogRoutes(api, localRules)
 	s.setupOverviewRoutes(api)
 	api.HandleFunc("/products/contributions/preview", apihandlers.PreviewContribution(
 		services.NewContributionService(s.deps.hostRepo), s.authenticator.Enabled())).Methods("POST")

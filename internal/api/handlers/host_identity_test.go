@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +15,7 @@ import (
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +23,9 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 type mockHostDNSZoneRecordLister struct {
@@ -456,4 +463,126 @@ func TestCertSubjectsPreferVerifiedThenSAN(t *testing.T) {
 	assert.Equal(t, "legacy.example.com", got[2].Name)
 	assert.Equal(t, "cn", got[2].Kind)
 	assert.Equal(t, "only.example.com", got[3].Name)
+}
+
+type mockHostIdentities struct {
+	resolve func([]uuid.UUID) (map[uuid.UUID]identity.HostIdentity, error)
+}
+
+func (m mockHostIdentities) Identities(
+	_ context.Context, ids []uuid.UUID, _ time.Time,
+) (map[uuid.UUID]identity.HostIdentity, error) {
+	if m.resolve != nil {
+		return m.resolve(ids)
+	}
+	found := make(map[uuid.UUID]identity.HostIdentity)
+	for _, id := range ids {
+		found[id] = (&identity.Resolver{}).Resolve(&identity.ResolverInput{}, time.Now()).Identity
+	}
+	return found, nil
+}
+
+func TestHostIdentityPage(t *testing.T) {
+	for _, count := range []int{1, 50, 500} {
+		h, hosts, _ := newHostHandlerWithMock(t)
+		page := make([]*db.Host, count)
+		ids := make([]uuid.UUID, count)
+		for i := range page {
+			ids[i] = uuid.New()
+			page[i] = makeHost(ids[i], "192.0.2.1")
+		}
+		// Even if a page exceeds the HTTP cap, resolution remains a single batch.
+		hosts.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 50).Return(page, int64(count), nil)
+		calls := 0
+		h.WithHostIdentities(mockHostIdentities{resolve: func(
+			got []uuid.UUID,
+		) (map[uuid.UUID]identity.HostIdentity, error) {
+			calls++
+			require.Equal(t, ids, got)
+			out, err := (mockHostIdentities{}).Identities(t.Context(), got, time.Now())
+			for id, view := range out {
+				view.Hardware.DecisionIDs = []string{id.String()}
+				out[id] = view
+			}
+			return out, err
+		}})
+		router := mux.NewRouter()
+		router.HandleFunc("/hosts", h.ListHosts)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/hosts", nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, 1, calls)
+		var response struct{ Data []map[string]any }
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+		require.Len(t, response.Data, count)
+		for _, row := range response.Data {
+			answer := row["identity"].(map[string]any)["hardware"].(map[string]any)
+			assert.Equal(t, []any{row["id"]}, answer["decision_ids"])
+		}
+	}
+}
+
+func TestHostsRequireIdentity(t *testing.T) {
+	h, hosts, _ := newHostHandlerWithMock(t)
+	host := makeHost(uuid.New(), "192.0.2.1")
+	router := mux.NewRouter()
+	router.HandleFunc("/hosts", h.ListHosts)
+	router.HandleFunc("/hosts/{id}", h.GetHost)
+	for _, tc := range []struct {
+		err          error
+		list, detail int
+	}{
+		{services.ErrIdentityCatalogUnavailable, 503, 503},
+		{services.ErrHostRepositoryUnavailable, 503, 503},
+		{fmt.Errorf("hidden"), 500, 500},
+		{nil, 200, 404}, // the host was deleted since it was read
+	} {
+		h.WithHostIdentities(mockHostIdentities{resolve: func(
+			[]uuid.UUID,
+		) (map[uuid.UUID]identity.HostIdentity, error) {
+			return nil, tc.err
+		}})
+		hosts.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 50).Return([]*db.Host{host}, int64(1), nil)
+		hosts.EXPECT().GetHost(gomock.Any(), host.ID).Return(host, nil)
+		for path, status := range map[string]int{"/hosts": tc.list, "/hosts/" + host.ID.String(): tc.detail} {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			assert.Equal(t, status, w.Code)
+			assert.NotContains(t, w.Body.String(), "hidden")
+			assert.NotContains(t, w.Body.String(), host.IPAddress.String(), "no host without its identity")
+			if status == http.StatusOK {
+				assert.Contains(t, w.Body.String(), `"data":[]`)
+			}
+		}
+	}
+}
+
+// The change is stored by then, so the log tells of it.
+func TestHostChangeWithoutIdentity(t *testing.T) {
+	_, hosts, _ := newHostHandlerWithMock(t)
+	var log bytes.Buffer
+	h := NewHostHandler(hosts, slog.New(slog.NewTextHandler(&log, nil)), metrics.NewRegistry()).
+		WithHostIdentities(mockHostIdentities{resolve: func(
+			[]uuid.UUID,
+		) (map[uuid.UUID]identity.HostIdentity, error) {
+			return nil, services.ErrHostRepositoryUnavailable
+		}})
+	host := makeHost(uuid.New(), "192.0.2.1")
+	hosts.EXPECT().CreateHost(gomock.Any(), gomock.Any()).Return(host, nil)
+	w := httptest.NewRecorder()
+	h.CreateHost(w, httptest.NewRequest(http.MethodPost, "/hosts", strings.NewReader(`{"ip_address":"192.0.2.1"}`)))
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), host.ID.String(), "no host without its identity")
+	assert.Contains(t, log.String(), "Host created successfully")
+	assert.Contains(t, log.String(), host.ID.String())
+
+	log.Reset()
+	hosts.EXPECT().UpdateHost(gomock.Any(), host.ID, gomock.Any()).Return(host, nil)
+	router, _ := routerWithID(http.MethodPut, "/hosts/{id}", h.UpdateHost)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/hosts/"+host.ID.String(),
+		strings.NewReader(`{"notes":"checked"}`)))
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	assert.Contains(t, log.String(), "Host updated successfully")
+	assert.Contains(t, log.String(), host.ID.String())
 }

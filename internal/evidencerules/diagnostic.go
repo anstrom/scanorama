@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"syscall"
 )
 
@@ -17,6 +18,12 @@ type Diagnostic struct {
 	reason   string
 	// layer marks a whole layer that was rejected, not a single entry.
 	layer bool
+}
+
+// LayerFailed reports whether the rules of a whole layer could not be read, at the start
+// or by the last reload.
+func (s *Snapshot) LayerFailed() bool {
+	return slices.ContainsFunc(s.Diagnostics, func(d Diagnostic) bool { return d.layer })
 }
 
 // Validation errors can include arbitrary YAML and filesystem paths. Only

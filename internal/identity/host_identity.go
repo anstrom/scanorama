@@ -4,9 +4,9 @@ import "time"
 
 // HostIdentity is what a host is: the identity object of every host response.
 type HostIdentity struct {
-	Hardware Answer           `json:"hardware"`
-	OS       OSAnswer         `json:"os"`
-	Software []SoftwareAnswer `json:"software"` // one per product and endpoint
+	Hardware Answer           `json:"hardware" validate:"required"`
+	OS       OSAnswer         `json:"os" validate:"required"`
+	Software []SoftwareAnswer `json:"software" validate:"required"` // one per product and endpoint
 }
 
 // AnswerState tells how well a subject is known.
@@ -53,36 +53,36 @@ const (
 // Answer is what is known about one subject. ProductID, Label, Source and
 // Evidence describe an accepted answer only, never a suggestion.
 type Answer struct {
-	State           AnswerState     `json:"state"`
-	Source          *AnswerSource   `json:"source"`
-	ProductID       *string         `json:"product_id"`
-	Label           *string         `json:"label"`
-	Scope           Scope           `json:"scope"`
-	Evidence        *AnswerEvidence `json:"evidence"`
-	Support         SupportState    `json:"support"`
-	DecisionIDs     []string        `json:"decision_ids"`
-	Choices         []Choice        `json:"choices"`
-	SuggestionState SuggestionState `json:"suggestion_state"`
-	Suggestions     []Suggestion    `json:"suggestions"`
-	Rejected        []Rejection     `json:"rejected"`
+	State           AnswerState     `json:"state" validate:"required" enums:"accepted,suggested,disputed,none,unknown,unidentified"` //nolint:lll // Swagger enum
+	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed"`            //nolint:lll // Swagger enum
+	ProductID       *string         `json:"product_id" validate:"required" extensions:"x-nullable"`
+	Label           *string         `json:"label" validate:"required" extensions:"x-nullable"`
+	Scope           Scope           `json:"scope" validate:"required"`
+	Evidence        *AnswerEvidence `json:"evidence" validate:"required" extensions:"x-nullable"`
+	Support         SupportState    `json:"support" validate:"required" enums:"supported,ended,unknown,needs-review,not-assessed"` //nolint:lll // Swagger enum
+	DecisionIDs     []string        `json:"decision_ids" validate:"required"`
+	Choices         []Choice        `json:"choices" validate:"required"`
+	SuggestionState SuggestionState `json:"suggestion_state" validate:"required" enums:"available,empty,hidden,conflicting"` //nolint:lll // Swagger enum
+	Suggestions     []Suggestion    `json:"suggestions" validate:"required"`
+	Rejected        []Rejection     `json:"rejected" validate:"required"`
 }
 
 // OSAnswer is the answer about the OS. Stated names the details that the
 // operator gave. The others were observed.
 type OSAnswer struct {
 	Answer
-	Family  *string  `json:"family"`
-	Version *string  `json:"version"`
-	Stated  []string `json:"stated"`
+	Family  *string  `json:"family" validate:"required" extensions:"x-nullable"`
+	Version *string  `json:"version" validate:"required" extensions:"x-nullable"`
+	Stated  []string `json:"stated" validate:"required"`
 }
 
 // SoftwareAnswer is the answer about one product on one endpoint.
 type SoftwareAnswer struct {
 	Answer
-	Version *string  `json:"version"`
-	Edition *string  `json:"edition"`
-	Build   *string  `json:"build"`
-	Stated  []string `json:"stated"`
+	Version *string  `json:"version" validate:"required" extensions:"x-nullable"`
+	Edition *string  `json:"edition" validate:"required" extensions:"x-nullable"`
+	Build   *string  `json:"build" validate:"required" extensions:"x-nullable"`
+	Stated  []string `json:"stated" validate:"required"`
 }
 
 // EvidenceState tells whether evidence is recent enough to assess support.
@@ -96,39 +96,39 @@ const (
 // AnswerEvidence is the newest support for an answer. ObservedAt is when it was
 // observed or stated, never when it was stored, merged or reviewed.
 type AnswerEvidence struct {
-	State      EvidenceState `json:"state"`
-	ObservedAt time.Time     `json:"observed_at"`
-	Source     string        `json:"source"`
+	State      EvidenceState `json:"state" validate:"required" enums:"fresh,stale"`
+	ObservedAt time.Time     `json:"observed_at" validate:"required"`
+	Source     string        `json:"source" validate:"required"`
 }
 
 // Choice is a live answer that another one, or a rejection, contradicts. Its
 // state is accepted, none or unknown.
 type Choice struct {
-	State      AnswerState `json:"state"`
-	ProductID  *string     `json:"product_id"`
-	Label      *string     `json:"label"`
-	Family     *string     `json:"family"`
-	Version    *string     `json:"version"`
-	Edition    *string     `json:"edition"`
-	Build      *string     `json:"build"`
-	DecisionID string      `json:"decision_id"`
+	State      AnswerState `json:"state" validate:"required" enums:"accepted,none,unknown"`
+	ProductID  *string     `json:"product_id" validate:"required" extensions:"x-nullable"`
+	Label      *string     `json:"label" validate:"required" extensions:"x-nullable"`
+	Family     *string     `json:"family" validate:"required" extensions:"x-nullable"`
+	Version    *string     `json:"version" validate:"required" extensions:"x-nullable"`
+	Edition    *string     `json:"edition" validate:"required" extensions:"x-nullable"`
+	Build      *string     `json:"build" validate:"required" extensions:"x-nullable"`
+	DecisionID string      `json:"decision_id" validate:"required"`
 }
 
 // Suggestion is a target that the evidence points to and nobody accepted. Refines
 // marks a model of the accepted family.
 type Suggestion struct {
-	ProductID *string        `json:"product_id"`
-	Label     string         `json:"label"`
-	Source    Strength       `json:"source"`
-	Evidence  AnswerEvidence `json:"evidence"`
-	Refines   bool           `json:"refines"`
+	ProductID *string        `json:"product_id" validate:"required" extensions:"x-nullable"`
+	Label     string         `json:"label" validate:"required"`
+	Source    Strength       `json:"source" validate:"required" enums:"observed,hint,private"`
+	Evidence  AnswerEvidence `json:"evidence" validate:"required"`
+	Refines   bool           `json:"refines" validate:"required"`
 }
 
 // Rejection is a hidden target and the decision that hides it.
 type Rejection struct {
-	ProductID  *string `json:"product_id"`
-	Label      string  `json:"label"`
-	DecisionID string  `json:"decision_id"`
+	ProductID  *string `json:"product_id" validate:"required" extensions:"x-nullable"`
+	Label      string  `json:"label" validate:"required"`
+	DecisionID string  `json:"decision_id" validate:"required"`
 }
 
 // nullable is nil for an empty value, which responses show as null.

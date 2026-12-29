@@ -33,7 +33,7 @@ const (
 
 // Scope is what a decision or an answer is about.
 type Scope struct {
-	Type ScopeType `json:"type"`
+	Type ScopeType `json:"type" validate:"required" enums:"host,endpoint"`
 	Endpoint
 }
 

@@ -2540,6 +2540,11 @@ definitions:
         type: string
       id:
         type: string
+      identity:
+        allOf:
+        - $ref: '#/definitions/identity.HostIdentity'
+        description: 'Identity is what the host is: its hardware, OS and software.
+          Every response has it.'
       ignore_scanning:
         description: IgnoreScanning is true when the host is excluded from automatic
           scans.
@@ -4634,6 +4639,134 @@ definitions:
       timestamp:
         type: string
     type: object
+  identity.Answer:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/identity.Choice'
+        type: array
+      decision_ids:
+        items:
+          type: string
+        type: array
+      evidence:
+        allOf:
+        - $ref: '#/definitions/identity.AnswerEvidence'
+        x-nullable: true
+      label:
+        type: string
+        x-nullable: true
+      product_id:
+        type: string
+        x-nullable: true
+      rejected:
+        items:
+          $ref: '#/definitions/identity.Rejection'
+        type: array
+      scope:
+        $ref: '#/definitions/identity.Scope'
+      source:
+        enum:
+        - operator
+        - observed
+        type: string
+        x-nullable: true
+      state:
+        enum:
+        - accepted
+        - suggested
+        - disputed
+        - none
+        - unknown
+        - unidentified
+        type: string
+      suggestion_state:
+        enum:
+        - available
+        - empty
+        - hidden
+        - conflicting
+        type: string
+      suggestions:
+        items:
+          $ref: '#/definitions/identity.Suggestion'
+        type: array
+      support:
+        enum:
+        - supported
+        - ended
+        - unknown
+        - needs-review
+        - not-assessed
+        type: string
+    required:
+    - choices
+    - decision_ids
+    - evidence
+    - label
+    - product_id
+    - rejected
+    - scope
+    - source
+    - state
+    - suggestion_state
+    - suggestions
+    - support
+    type: object
+  identity.AnswerEvidence:
+    properties:
+      observed_at:
+        type: string
+      source:
+        type: string
+      state:
+        enum:
+        - fresh
+        - stale
+        type: string
+    required:
+    - observed_at
+    - source
+    - state
+    type: object
+  identity.Choice:
+    properties:
+      build:
+        type: string
+        x-nullable: true
+      decision_id:
+        type: string
+      edition:
+        type: string
+        x-nullable: true
+      family:
+        type: string
+        x-nullable: true
+      label:
+        type: string
+        x-nullable: true
+      product_id:
+        type: string
+        x-nullable: true
+      state:
+        enum:
+        - accepted
+        - none
+        - unknown
+        type: string
+      version:
+        type: string
+        x-nullable: true
+    required:
+    - build
+    - decision_id
+    - edition
+    - family
+    - label
+    - product_id
+    - state
+    - version
+    type: object
   identity.Claim:
     properties:
       automatic:
@@ -4788,6 +4921,109 @@ definitions:
       version:
         type: string
     type: object
+  identity.HostIdentity:
+    properties:
+      hardware:
+        $ref: '#/definitions/identity.Answer'
+      os:
+        $ref: '#/definitions/identity.OSAnswer'
+      software:
+        description: one per product and endpoint
+        items:
+          $ref: '#/definitions/identity.SoftwareAnswer'
+        type: array
+    required:
+    - hardware
+    - os
+    - software
+    type: object
+  identity.OSAnswer:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/identity.Choice'
+        type: array
+      decision_ids:
+        items:
+          type: string
+        type: array
+      evidence:
+        allOf:
+        - $ref: '#/definitions/identity.AnswerEvidence'
+        x-nullable: true
+      family:
+        type: string
+        x-nullable: true
+      label:
+        type: string
+        x-nullable: true
+      product_id:
+        type: string
+        x-nullable: true
+      rejected:
+        items:
+          $ref: '#/definitions/identity.Rejection'
+        type: array
+      scope:
+        $ref: '#/definitions/identity.Scope'
+      source:
+        enum:
+        - operator
+        - observed
+        type: string
+        x-nullable: true
+      state:
+        enum:
+        - accepted
+        - suggested
+        - disputed
+        - none
+        - unknown
+        - unidentified
+        type: string
+      stated:
+        items:
+          type: string
+        type: array
+      suggestion_state:
+        enum:
+        - available
+        - empty
+        - hidden
+        - conflicting
+        type: string
+      suggestions:
+        items:
+          $ref: '#/definitions/identity.Suggestion'
+        type: array
+      support:
+        enum:
+        - supported
+        - ended
+        - unknown
+        - needs-review
+        - not-assessed
+        type: string
+      version:
+        type: string
+        x-nullable: true
+    required:
+    - choices
+    - decision_ids
+    - evidence
+    - family
+    - label
+    - product_id
+    - rejected
+    - scope
+    - source
+    - state
+    - stated
+    - suggestion_state
+    - suggestions
+    - support
+    - version
+    type: object
   identity.Observation:
     properties:
       evidence:
@@ -4840,6 +5076,129 @@ definitions:
       revision:
         type: string
     type: object
+  identity.Rejection:
+    properties:
+      decision_id:
+        type: string
+      label:
+        type: string
+      product_id:
+        type: string
+        x-nullable: true
+    required:
+    - decision_id
+    - label
+    - product_id
+    type: object
+  identity.Scope:
+    properties:
+      address:
+        type: string
+      port:
+        type: integer
+      transport:
+        type: string
+      type:
+        enum:
+        - host
+        - endpoint
+        type: string
+      virtual_host:
+        type: string
+    required:
+    - type
+    type: object
+  identity.SoftwareAnswer:
+    properties:
+      build:
+        type: string
+        x-nullable: true
+      choices:
+        items:
+          $ref: '#/definitions/identity.Choice'
+        type: array
+      decision_ids:
+        items:
+          type: string
+        type: array
+      edition:
+        type: string
+        x-nullable: true
+      evidence:
+        allOf:
+        - $ref: '#/definitions/identity.AnswerEvidence'
+        x-nullable: true
+      label:
+        type: string
+        x-nullable: true
+      product_id:
+        type: string
+        x-nullable: true
+      rejected:
+        items:
+          $ref: '#/definitions/identity.Rejection'
+        type: array
+      scope:
+        $ref: '#/definitions/identity.Scope'
+      source:
+        enum:
+        - operator
+        - observed
+        type: string
+        x-nullable: true
+      state:
+        enum:
+        - accepted
+        - suggested
+        - disputed
+        - none
+        - unknown
+        - unidentified
+        type: string
+      stated:
+        items:
+          type: string
+        type: array
+      suggestion_state:
+        enum:
+        - available
+        - empty
+        - hidden
+        - conflicting
+        type: string
+      suggestions:
+        items:
+          $ref: '#/definitions/identity.Suggestion'
+        type: array
+      support:
+        enum:
+        - supported
+        - ended
+        - unknown
+        - needs-review
+        - not-assessed
+        type: string
+      version:
+        type: string
+        x-nullable: true
+    required:
+    - build
+    - choices
+    - decision_ids
+    - edition
+    - evidence
+    - label
+    - product_id
+    - rejected
+    - scope
+    - source
+    - state
+    - stated
+    - suggestion_state
+    - suggestions
+    - support
+    - version
+    type: object
   identity.Subject:
     properties:
       address:
@@ -4854,6 +5213,30 @@ definitions:
         type: string
       virtual_host:
         type: string
+    type: object
+  identity.Suggestion:
+    properties:
+      evidence:
+        $ref: '#/definitions/identity.AnswerEvidence'
+      label:
+        type: string
+      product_id:
+        type: string
+        x-nullable: true
+      refines:
+        type: boolean
+      source:
+        enum:
+        - observed
+        - hint
+        - private
+        type: string
+    required:
+    - evidence
+    - label
+    - product_id
+    - refines
+    - source
     type: object
   lifecycle.Mapping:
     properties:
@@ -8535,6 +8918,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List hosts
@@ -8573,6 +8960,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
@@ -8660,6 +9051,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get host
@@ -8712,6 +9107,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
@@ -8803,6 +9202,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
@@ -8910,6 +9313,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Remove tags from a host
@@ -8959,6 +9366,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Add tags to a host
@@ -9006,6 +9417,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
@@ -9092,6 +9507,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Set or clear a host's custom display name
@@ -9148,6 +9567,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Set, confirm or clear a host's device type
@@ -9192,6 +9615,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
@@ -9633,6 +10060,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:

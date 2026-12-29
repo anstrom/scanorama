@@ -4873,6 +4873,8 @@ export interface components {
              */
             hostname_source?: "manual" | "ptr" | "mdns" | "snmp" | "cert";
             id?: string;
+            /** @description Identity is what the host is: its hardware, OS and software. Every response has it. */
+            identity?: components["schemas"]["identity.HostIdentity"];
             /** @description IgnoreScanning is true when the host is excluded from automatic scans. */
             ignore_scanning?: boolean;
             ip_address?: string;
@@ -5993,6 +5995,41 @@ export interface components {
             status_code?: number;
             timestamp?: string;
         };
+        "identity.Answer": {
+            choices: components["schemas"]["identity.Choice"][];
+            decision_ids: string[];
+            evidence: components["schemas"]["identity.AnswerEvidence"] | null;
+            label: string | null;
+            product_id: string | null;
+            rejected: components["schemas"]["identity.Rejection"][];
+            scope: components["schemas"]["identity.Scope"];
+            /** @enum {string|null} */
+            source: "operator" | "observed" | null;
+            /** @enum {string} */
+            state: "accepted" | "suggested" | "disputed" | "none" | "unknown" | "unidentified";
+            /** @enum {string} */
+            suggestion_state: "available" | "empty" | "hidden" | "conflicting";
+            suggestions: components["schemas"]["identity.Suggestion"][];
+            /** @enum {string} */
+            support: "supported" | "ended" | "unknown" | "needs-review" | "not-assessed";
+        };
+        "identity.AnswerEvidence": {
+            observed_at: string;
+            source: string;
+            /** @enum {string} */
+            state: "fresh" | "stale";
+        };
+        "identity.Choice": {
+            build: string | null;
+            decision_id: string;
+            edition: string | null;
+            family: string | null;
+            label: string | null;
+            product_id: string | null;
+            /** @enum {string} */
+            state: "accepted" | "none" | "unknown";
+            version: string | null;
+        };
         "identity.Claim": {
             automatic?: string;
             build?: string;
@@ -6070,6 +6107,33 @@ export interface components {
             state?: string;
             version?: string;
         };
+        "identity.HostIdentity": {
+            hardware: components["schemas"]["identity.Answer"];
+            os: components["schemas"]["identity.OSAnswer"];
+            /** @description one per product and endpoint */
+            software: components["schemas"]["identity.SoftwareAnswer"][];
+        };
+        "identity.OSAnswer": {
+            choices: components["schemas"]["identity.Choice"][];
+            decision_ids: string[];
+            evidence: components["schemas"]["identity.AnswerEvidence"] | null;
+            family: string | null;
+            label: string | null;
+            product_id: string | null;
+            rejected: components["schemas"]["identity.Rejection"][];
+            scope: components["schemas"]["identity.Scope"];
+            /** @enum {string|null} */
+            source: "operator" | "observed" | null;
+            /** @enum {string} */
+            state: "accepted" | "suggested" | "disputed" | "none" | "unknown" | "unidentified";
+            stated: string[];
+            /** @enum {string} */
+            suggestion_state: "available" | "empty" | "hidden" | "conflicting";
+            suggestions: components["schemas"]["identity.Suggestion"][];
+            /** @enum {string} */
+            support: "supported" | "ended" | "unknown" | "needs-review" | "not-assessed";
+            version: string | null;
+        };
         "identity.Observation": {
             evidence?: components["schemas"]["identity.Evidence"][];
             id?: string;
@@ -6093,6 +6157,41 @@ export interface components {
             observation?: components["schemas"]["identity.Observation"];
             revision?: string;
         };
+        "identity.Rejection": {
+            decision_id: string;
+            label: string;
+            product_id: string | null;
+        };
+        "identity.Scope": {
+            address?: string;
+            port?: number;
+            transport?: string;
+            /** @enum {string} */
+            type: "host" | "endpoint";
+            virtual_host?: string;
+        };
+        "identity.SoftwareAnswer": {
+            build: string | null;
+            choices: components["schemas"]["identity.Choice"][];
+            decision_ids: string[];
+            edition: string | null;
+            evidence: components["schemas"]["identity.AnswerEvidence"] | null;
+            label: string | null;
+            product_id: string | null;
+            rejected: components["schemas"]["identity.Rejection"][];
+            scope: components["schemas"]["identity.Scope"];
+            /** @enum {string|null} */
+            source: "operator" | "observed" | null;
+            /** @enum {string} */
+            state: "accepted" | "suggested" | "disputed" | "none" | "unknown" | "unidentified";
+            stated: string[];
+            /** @enum {string} */
+            suggestion_state: "available" | "empty" | "hidden" | "conflicting";
+            suggestions: components["schemas"]["identity.Suggestion"][];
+            /** @enum {string} */
+            support: "supported" | "ended" | "unknown" | "needs-review" | "not-assessed";
+            version: string | null;
+        };
         "identity.Subject": {
             address?: string;
             host_id?: string;
@@ -6100,6 +6199,14 @@ export interface components {
             scope?: string;
             transport?: string;
             virtual_host?: string;
+        };
+        "identity.Suggestion": {
+            evidence: components["schemas"]["identity.AnswerEvidence"];
+            label: string;
+            product_id: string | null;
+            refines: boolean;
+            /** @enum {string} */
+            source: "observed" | "hint" | "private";
         };
         "lifecycle.Mapping": {
             cycle?: string;
@@ -10050,6 +10157,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     createHost: {
@@ -10104,6 +10220,15 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10761,6 +10886,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     updateHost: {
@@ -10827,6 +10961,15 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11014,6 +11157,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     getHostScans: {
@@ -11139,6 +11291,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     addHostTags: {
@@ -11198,6 +11359,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     deleteHostTags: {
@@ -11250,6 +11420,15 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11371,6 +11550,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     setHostDeviceType: {
@@ -11444,6 +11632,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     reclassifyHostDeviceType: {
@@ -11505,6 +11702,15 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11828,6 +12034,15 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
