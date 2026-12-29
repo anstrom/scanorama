@@ -286,7 +286,8 @@ func cloneWithGitlink(t *testing.T, baseline string, patch *evidencerules.Contri
 }
 
 // cleanGitEnv strips GIT_* variables that git hooks export so nested git
-// commands operate only on the temporary repository.
+// commands operate only on the temporary repository. A commit starts maintenance in
+// the background, which removes loose objects while a clone is copying them.
 func cleanGitEnv(home string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
@@ -294,7 +295,8 @@ func cleanGitEnv(home string) []string {
 			env = append(env, kv)
 		}
 	}
-	return append(env, "GIT_CONFIG_NOSYSTEM=1", "HOME="+home)
+	return append(env, "GIT_CONFIG_NOSYSTEM=1", "HOME="+home,
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false")
 }
 
 func draftFixture(t *testing.T) (string, *evidencerules.ContributionPatch) {
