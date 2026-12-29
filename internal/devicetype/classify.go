@@ -42,7 +42,8 @@ type Port struct {
 // Signals is everything the classifier knows about one host. Every field is
 // optional; missing data simply scores nothing.
 type Signals struct {
-	OpenPorts []Port
+	KubernetesRole string
+	OpenPorts      []Port
 	// Vendor is the MAC OUI vendor name.
 	Vendor                     string
 	MAC, HardwareOverride      string
@@ -244,6 +245,18 @@ func Classify(s Signals) Result {
 }
 
 func classify(s Signals, rows []productrules.StructuredRule) Result {
+	if s.KubernetesRole == string(ClusterAddress) || s.KubernetesRole == string(ServiceAddress) {
+		return kubernetesType(s.KubernetesRole)
+	}
+	node := s.KubernetesRole == "control_plane" || s.KubernetesRole == "worker"
+	result := classifyDevice(s, rows, node)
+	if node && (result.Type == Unknown || result.Type == VirtualMachine || result.Type == Server) {
+		return kubernetesType(s.KubernetesRole)
+	}
+	return result
+}
+
+func classifyDevice(s Signals, rows []productrules.StructuredRule, node bool) Result {
 	t := newTally()
 	openWrt := hasOpenWrtEvidence(s)
 	guest := scoreVendor(t, s.Vendor)
@@ -256,7 +269,7 @@ func classify(s Signals, rows []productrules.StructuredRule) Result {
 		t.addPoints(EvidenceVendor, s.Vendor, IoT, rules.ComponentPoints-c.points)
 	}
 	scoreSysObjectID(t, s.SNMPSysObjectID)
-	scorePorts(t, s.OpenPorts)
+	scorePorts(t, s.OpenPorts, node)
 	modelTypes := scoreMDNSModel(t, s.MDNSModel)
 	scoreMDNS(t, s.MDNSServices, modelTypes)
 	scoreHostnames(t, s.Hostnames)
@@ -622,12 +635,15 @@ const (
 // and each category once per host. A port scores the higher of its port rule
 // and its category, not the sum: a category adds only the points its ports'
 // rules did not already add for the same type.
-func scorePorts(t *tally, ports []Port) {
+func scorePorts(t *tally, ports []Port, node bool) {
 	ports = significantPorts(ports)
 	minRule := map[string]map[Type]int{} // category -> type -> lowest rule points among its ports
 	categories := make([]string, 0)
 	for _, p := range ports {
 		key := portKey(p)
+		if node && key == "9100/tcp" {
+			continue // Node exporter.
+		}
 		rule := rules.Port[key]
 		if rule != nil {
 			t.add(EvidencePort, key, rule, percent)

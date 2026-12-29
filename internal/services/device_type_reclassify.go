@@ -18,6 +18,7 @@ import (
 // deviceTypeReclassifyRepository is the part of db.HostRepository used to
 // reclassify many hosts.
 type deviceTypeReclassifyRepository interface {
+	RefreshKubernetes(ctx context.Context, at time.Time) error
 	hostNameLister
 	ListReclassifiableHostIDs(ctx context.Context, filters *db.HostFilters) ([]uuid.UUID, error)
 	RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error
@@ -118,6 +119,9 @@ func (r *DeviceTypeReclassifier) run(ids []uuid.UUID) {
 		r.mu.Unlock()
 	}()
 
+	if err := r.repo.RefreshKubernetes(r.ctx, r.now()); err != nil {
+		r.logger.Warn("Kubernetes inventory refresh failed", "error", err)
+	}
 	classified, failed := 0, 0
 	for _, id := range ids {
 		if err := r.ctx.Err(); err != nil {
@@ -170,6 +174,12 @@ func (r *DeviceTypeReclassifier) Run(ctx context.Context) {
 // A host that fails is logged and left for the next pass. When the database is the
 // cause, the pass ends, and the next one goes on after the last host it tried.
 func (r *DeviceTypeReclassifier) RefreshAll(ctx context.Context) error {
+	if err := r.repo.RefreshKubernetes(ctx, r.now()); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.logger.Warn("Kubernetes inventory refresh failed", "error", err)
+	}
 	ids, err := r.repo.ListInferableHostIDs(ctx)
 	if err != nil {
 		return err

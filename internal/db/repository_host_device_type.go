@@ -69,7 +69,7 @@ var deviceTypeHostQuery = `
 		COALESCE(adapter.mac::text, ''), COALESCE(adapter.vendor, ''),
 		os.observed_at IS NOT NULL OR ` + hasOSObservation + `,
 		CASE WHEN os.fingerprint IS NOT NULL THEN
-			jsonb_build_object('at', os.checked_at, 'guess', os.fingerprint) END,
+			jsonb_build_object('at', os.checked_at, 'guess', os.fingerprint) END, hosts.kubernetes_role,
 		COALESCE(hosts.mac_address::text, ''), hosts.is_vip, hosts.ip_vacated, COALESCE(hosts.hardware_override, ''),
 		CASE WHEN hosts.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(hosts.hostname, '') END
 	FROM hosts
@@ -296,7 +296,7 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 			&osSource, &sig.Type, &sig.Source, &sig.confidence, &sig.evidence,
 			&hostname, &sig.MDNS.Name, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
 			&sig.Period, &sig.Address, &mdnsAt, &snmpAt, &detectedAt, &sig.Detection.Name, &sig.Detection.Family,
-			&adapterSeen, &sig.Adapter.MAC, &sig.Adapter.Vendor, &sig.hasOSReport, &newer,
+			&adapterSeen, &sig.Adapter.MAC, &sig.Adapter.Vendor, &sig.hasOSReport, &newer, &sig.KubernetesRole,
 			&sig.MAC, &sig.VIP, &sig.Vacated, &sig.HardwareOverride, &sig.HardwareHostname,
 		); err != nil {
 			return nil, fmt.Errorf("scan device type signals: %w", err)

@@ -862,7 +862,7 @@ func TestUpdateHost_VIPCleanupFailureRollsBack(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT is_vip FROM hosts").WithArgs(id).
 		WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
-	mock.ExpectExec("UPDATE hosts SET is_vip").WithArgs(true, id).
+	mock.ExpectExec("UPDATE hosts SET is_vip").WithArgs(true, vipUser, id).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("DELETE FROM host_mac_conflicts").WithArgs(id).WillReturnError(context.Canceled)
 	mock.ExpectRollback()

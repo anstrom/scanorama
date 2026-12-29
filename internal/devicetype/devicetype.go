@@ -34,6 +34,8 @@ const (
 	SmartHome      = productrules.SmartHome
 	GameConsole    = productrules.GameConsole
 	VoIP           = productrules.VoIP
+	ClusterAddress = productrules.ClusterAddress
+	ServiceAddress = productrules.ServiceAddress
 	Unknown        = productrules.Unknown
 )
 

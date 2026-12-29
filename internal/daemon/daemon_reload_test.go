@@ -90,6 +90,9 @@ func TestInitAPIServer_Disabled_KeepsDeviceTypes(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	mock.ExpectQuery(`vendor IS NULL OR vendor = ''`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	mock.ExpectBegin()
+	mock.ExpectQuery("WITH certs AS MATERIALIZED").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectRollback()
 	mock.ExpectQuery(`SELECT id FROM hosts WHERE .*device_type_source.* ORDER BY id`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
@@ -121,6 +124,9 @@ func TestRestartAPIServer_HandsOverDeviceTypes(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = sqlDB.Close() })
 		mock.ExpectQuery(`vendor IS NULL OR vendor = ''`).WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+		mock.ExpectBegin()
+		mock.ExpectQuery("WITH certs AS MATERIALIZED").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		mock.ExpectRollback()
 		mock.ExpectQuery(`SELECT id FROM hosts WHERE .*device_type_source.* ORDER BY id`).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}))
 		d.database = &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
