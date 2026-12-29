@@ -91,6 +91,7 @@ type HostIdentityService struct {
 	inputs    resolverInputs
 	decisions hostDecisions
 	catalog   func(context.Context) (*IdentityCatalog, error)
+	fallback  func(context.Context) (*IdentityCatalog, error)
 }
 
 // NewHostIdentityService creates a HostIdentityService. The policy of inputs limits
@@ -108,14 +109,30 @@ func NewHostIdentityService(
 	return s
 }
 
+// WithReadFallback sets the catalog that Identities uses while the active one is not
+// available, so that broken local rules hide no host. Decisions and their history still
+// fail then: they could name a product that only the active catalog knows.
+func (s *HostIdentityService) WithReadFallback(
+	catalog func(context.Context) (*IdentityCatalog, error),
+) *HostIdentityService {
+	s.fallback = catalog
+	return s
+}
+
 func (s *HostIdentityService) ready(ctx context.Context) (*IdentityCatalog, error) {
+	return s.readyWith(ctx, s.catalog)
+}
+
+func (s *HostIdentityService) readyWith(
+	ctx context.Context, source func(context.Context) (*IdentityCatalog, error),
+) (*IdentityCatalog, error) {
 	if s.inputs == nil || s.decisions == nil {
 		return nil, ErrHostRepositoryUnavailable
 	}
-	if s.catalog == nil {
+	if source == nil {
 		return nil, ErrIdentityCatalogUnavailable
 	}
-	catalog, err := s.catalog(ctx)
+	catalog, err := source(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrIdentityCatalogUnavailable, err)
 	}
@@ -131,6 +148,9 @@ func (s *HostIdentityService) Identities(
 	ctx context.Context, ids []uuid.UUID, at time.Time,
 ) (map[uuid.UUID]identity.HostIdentity, error) {
 	catalog, err := s.ready(ctx)
+	if errors.Is(err, ErrIdentityCatalogUnavailable) && s.fallback != nil {
+		catalog, err = s.readyWith(ctx, s.fallback)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +197,7 @@ type DecisionRecord struct {
 }
 
 // History gives a part of the decisions of a host, newest first, and how many there
-// are. The caller has checked that offset and limit are not negative (#2162).
+// are. The caller has checked that offset and limit are not negative.
 func (s *HostIdentityService) History(
 	ctx context.Context, host uuid.UUID, at time.Time, offset, limit int,
 ) ([]DecisionRecord, int, error) {
