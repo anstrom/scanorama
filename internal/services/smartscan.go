@@ -613,7 +613,7 @@ func (s *SmartScanService) stageInFlight(ctx context.Context, host *db.Host, sta
 	if s.inFlightFn == nil {
 		return false
 	}
-	inFlight, err := s.scanInFlight(ctx, host.IPAddress.String(), stage)
+	inFlight, err := stageCovered(ctx, host.IPAddress.String(), stage, s.inFlightFn)
 	if err != nil {
 		s.logger.Warn("Smart scan in-flight check failed", "host_id", host.ID, "stage", stage, "error", err)
 		return true
@@ -623,12 +623,14 @@ func (s *SmartScanService) stageInFlight(ctx context.Context, host *db.Host, sta
 
 // Both identification jobs cover the discovery port. Keep the same
 // in-flight guard even if the host's confidence changes while queued.
-func (s *SmartScanService) scanInFlight(ctx context.Context, ip, stage string) (bool, error) {
-	active, err := s.inFlightFn(ctx, smartScanName(ip, stage))
+func stageCovered(
+	ctx context.Context, ip, stage string, check func(context.Context, string) (bool, error),
+) (bool, error) {
+	active, err := check(ctx, smartScanName(ip, stage))
 	if err != nil || active || stage != stageDeviceIdentification {
 		return active, err
 	}
-	return s.inFlightFn(ctx, smartScanName(ip, uniFiModelCheck))
+	return check(ctx, smartScanName(ip, uniFiModelCheck))
 }
 
 // stageTriedRecently reports whether a smart scan of stage for the host is
@@ -1136,36 +1138,38 @@ func (s *SmartScanService) queueBatchHost(
 	ctx context.Context, host *db.Host, stage *ScanStage, source string,
 ) (BatchDetailEntry, bool) {
 	entry := BatchDetailEntry{HostID: host.ID.String(), Stage: stage.Stage}
-	ip := host.IPAddress.String()
-
-	mu, _ := s.autoQueueLocks.LoadOrStore(ip, &sync.Mutex{})
-	lock := mu.(*sync.Mutex)
-	lock.Lock()
-	defer lock.Unlock()
-
-	if s.inFlightFn != nil {
-		inFlight, err := s.scanInFlight(ctx, ip, stage.Stage)
-		if err != nil {
-			// Skipping one scan is cheaper than queuing a duplicate.
-			s.logger.Warn("Batch smart scan skipped: in-flight check failed",
-				"host_id", host.ID, "stage", stage.Stage, "error", err)
-			entry.Reason = err.Error()
-			return entry, false
-		}
-		if inFlight {
-			entry.Reason = reasonStageInFlight
-			return entry, false
-		}
-	}
-
-	scanID, err := s.createAndQueueScan(ctx, host, stage, source)
+	id, err := s.queueBatchStage(ctx, host, stage, source, s.inFlightFn)
 	if err != nil {
 		s.logger.Warn("Failed to queue smart scan for host", "host_id", host.ID, "error", err)
 		entry.Reason = err.Error()
 		return entry, false
 	}
-	entry.ScanID = scanID.String()
+	if id == uuid.Nil {
+		entry.Reason = reasonStageInFlight
+		return entry, false
+	}
+	entry.ScanID = id.String()
 	return entry, true
+}
+
+// queueBatchStage checks coverage and creates the job under the same lock
+// as auto-progression. A nil ID means another scan already covers the stage.
+func (s *SmartScanService) queueBatchStage(
+	ctx context.Context, host *db.Host, stage *ScanStage, source string,
+	check func(context.Context, string) (bool, error),
+) (uuid.UUID, error) {
+	ip := host.IPAddress.String()
+	mu, _ := s.autoQueueLocks.LoadOrStore(ip, &sync.Mutex{})
+	lock := mu.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+	if check != nil {
+		covered, err := stageCovered(ctx, ip, stage.Stage, check)
+		if err != nil || covered {
+			return uuid.Nil, err
+		}
+	}
+	return s.createAndQueueScan(ctx, host, stage, source)
 }
 
 // ReEvaluateHosts is the PostScanHook callback. It recalculates knowledge

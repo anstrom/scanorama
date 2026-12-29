@@ -1677,7 +1677,11 @@ const hostScansFromWhere = `
 			SELECT 1 FROM port_scans ps WHERE ps.job_id = sj.id AND ps.host_id = $1
 		)
 		OR (
-			NOT COALESCE((sj.execution_details->'run_options'->'excluded_ips')
+			` + scanTargetsHostSQL + `
+		)`
+
+// scanTargetsHostSQL matches the actual targets, including subnet scans and exclusions.
+const scanTargetsHostSQL = `NOT COALESCE((sj.execution_details->'run_options'->'excluded_ips')
                 @> jsonb_build_array(host(h.ip_address)), false)
 			AND (
 				EXISTS (
@@ -1698,15 +1702,14 @@ const hostScansFromWhere = `
 					AND sj.execution_details->'scan_targets' IS NULL
 					AND n.cidr >>= h.ip_address
 				)
-			)
-		)`
+			)`
+
+const hostScansCountSQL = `SELECT COUNT(*)` + hostScansFromWhere
 
 // getHostScansCount gets total count of scans that included a specific host.
 func (r *HostRepository) getHostScansCount(ctx context.Context, hostID uuid.UUID) (int64, error) {
-	countQuery := `SELECT COUNT(*)` + hostScansFromWhere
-
 	var total int64
-	err := r.db.QueryRowContext(ctx, countQuery, hostID).Scan(&total)
+	err := r.db.QueryRowContext(ctx, hostScansCountSQL, hostID).Scan(&total)
 	if err != nil {
 		return 0, sanitizeDBError("get host scans count", err)
 	}
