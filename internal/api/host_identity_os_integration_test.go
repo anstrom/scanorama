@@ -3,6 +3,8 @@
 package api
 
 import (
+	"encoding/csv"
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -136,4 +138,52 @@ func TestHostIdentityOSDetection(t *testing.T) {
 	manual := check(post(pin), "Debian", "manual")
 	undo := decisionBody("revoke", "", manual["decision_ids"].([]any)[0].(string))
 	assert.Equal(t, detected, check(post(undo), name, ""))
+}
+
+func TestHostIdentityNmapGuess(t *testing.T) {
+	a := newIdentityAPI(t).withServer(t, true, t.TempDir())
+	const ip = "192.0.2.17"
+	id := a.addHost(t, ip)
+	repo := db.NewHostRepository(a.database)
+	snapshot, err := repo.ScanSnapshot(t.Context())
+	require.NoError(t, err)
+	at := time.Now()
+	const raw = "Example appliance (Linux 4.14)"
+	ok, err := repo.UpdateDetectedOS(t.Context(), ip, db.EvidenceRead{Snapshot: snapshot, ObservedAt: at},
+		&db.Host{ID: id, OSDetectedAt: &at, OSFamily: new("Embedded"), OSName: new(raw), OSVersion: new("4.14"),
+			OSDetails: db.JSONB(`{"open_and_closed_tcp":true,"device_class":"storage misc"}`), OSConfidence: new(100)})
+	require.NoError(t, err)
+	require.True(t, ok)
+	view := a.checkOS(t, "/hosts/"+id.String(), identityTestKey, nil)
+	assert.Equal(t, "Linux", view["os_family"])
+	assert.Equal(t, "Linux", view["os"])
+	for _, key := range []string{"os_name", "os_confidence", "os_version", "os_version_detail"} {
+		assert.Nil(t, view[key], key)
+	}
+	guess := view["os_detected"].(map[string]any)
+	assert.Equal(t, raw, guess["name"])
+	assert.Equal(t, true, guess["open_and_closed_tcp"])
+	answer := view["answer"].(map[string]any)
+	assert.Equal(t, "Linux", answer["family"])
+	assert.Nil(t, answer["label"])
+	for _, format := range []string{"csv", "json"} {
+		w := a.serve(http.MethodGet, "/hosts/export?os=Linux&format="+format, identityTestKey, nil)
+		require.Equal(t, http.StatusOK, w.Code)
+		if format == "csv" {
+			rows, err := csv.NewReader(w.Body).ReadAll()
+			require.NoError(t, err)
+			require.Len(t, rows, 2)
+			require.Len(t, rows[0], 18)
+			assert.Equal(t, "os", rows[0][4])
+			assert.Equal(t, "Linux", rows[1][4])
+			assert.Equal(t, "nmap_guess", rows[0][17])
+			assert.Equal(t, raw, rows[1][17])
+			continue
+		}
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
+		require.Len(t, rows, 1)
+		assert.Equal(t, "Linux", rows[0]["os"])
+		assert.Equal(t, raw, rows[0]["nmap_guess"])
+	}
 }

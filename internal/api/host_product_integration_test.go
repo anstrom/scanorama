@@ -447,7 +447,8 @@ func TestDeviceAnswerAcrossFilteredViews(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, csvRows, 2)
 	assert.Equal(t, []string{answer["label"].(string), "accepted", "dns.reverse + mac-vendor", "empty"},
-		csvRows[1][13:])
+		csvRows[1][13:17])
+	assert.Empty(t, csvRows[1][17])
 }
 
 func TestDeviceAnswerPrivateIdentifiers(t *testing.T) {

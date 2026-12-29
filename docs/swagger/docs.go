@@ -4738,7 +4738,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
+                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, nmap_guess.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -14862,6 +14862,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "open_and_closed_tcp": {
+                    "description": "OpenAndClosedTCP reports whether nmap had both ports. Older scans may omit it.",
+                    "type": "boolean"
                 }
             }
         },
@@ -14892,6 +14896,7 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "os_guess",
+                        "os_report",
                         "os_manual",
                         "vendor",
                         "mac_prefix",
@@ -15868,7 +15873,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "os_detected": {
-                    "description": "OSDetected is nmap's last OS match, kept while the OS is set\nmanually or confirmed; omitted when the OS is detected or nmap recorded no match.",
+                    "description": "OSDetected is nmap's guess. It is evidence even when no OS is accepted.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handlers.DetectedOSResponse"
@@ -15876,11 +15881,11 @@ const docTemplate = `{
                     ]
                 },
                 "os_family": {
-                    "description": "OSFamily is the broad OS family detected by nmap (e.g. \"Linux\", \"Windows\").",
+                    "description": "OSFamily is the accepted OS family, if known.",
                     "type": "string"
                 },
                 "os_name": {
-                    "description": "OSName is the full OS name returned by nmap (e.g. \"Linux 5.15\").",
+                    "description": "OSName is the accepted product or label. A family alone has no name.",
                     "type": "string"
                 },
                 "os_reason": {
@@ -15900,7 +15905,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "os_version_detail": {
-                    "description": "OSVersion is the OS generation / version string returned by nmap.",
+                    "description": "OSVersion is the accepted OS generation or version.",
                     "type": "string"
                 },
                 "pending_mac_conflicts": {

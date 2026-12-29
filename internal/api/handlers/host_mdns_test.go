@@ -12,6 +12,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -69,24 +70,21 @@ func TestHardwareUsesOnlyCurrentMDNSName(t *testing.T) {
 func TestHardwareUsesOnlyCurrentOS(t *testing.T) {
 	vendor, family, source := "Proxmox Server Solutions GmbH", "Linux", "manual"
 	host := &db.Host{ID: uuid.New(), Vendor: &vendor, OSFamily: &family}
-	page := &hostPlatformPage{items: make(map[uuid.UUID]db.HostPlatform)}
 	h := new(HostHandler)
+	view := identity.HostIdentity{}
 	evidence := func() (sources []string) {
-		response := h.hostToResponse(page.currentHost(host))
-		require.Equal(t, family, response.OSFamily, "stays on display")
+		response := h.identifiedHost(host, view)
 		for _, e := range response.HardwareEvidence {
 			sources = append(sources, e.Source+" "+e.Detail)
 		}
 		return sources
 	}
 	require.Len(t, evidence(), 1, "only the vendor")
-	page.items[host.ID] = db.HostPlatform{OSFamily: "Linux"}
+	view.OS.State, view.OS.Family = identity.AnswerAccepted, &family
 	require.Contains(t, evidence(), string(devicetype.EvidenceOSGuess)+" Linux")
-	page.items[host.ID] = db.HostPlatform{OSFamily: "Windows"}
+	view.OS.Family = new("Windows")
 	require.Len(t, evidence(), 1, "Windows is no guest system")
 	host.OSSource = &source
-	require.Contains(t, evidence(), string(devicetype.EvidenceOSManual)+" Linux")
-	page = nil
 	require.Contains(t, evidence(), string(devicetype.EvidenceOSManual)+" Linux")
 }
 
