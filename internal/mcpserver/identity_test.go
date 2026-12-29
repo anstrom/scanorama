@@ -92,7 +92,7 @@ func TestDecisionRequiresSupersedes(t *testing.T) {
 	// Exercise the handler independently of the SDK's required-field check.
 	var in decisionInput
 	in.HostID = testHostID
-	in.Decision.Action = identity.ActionNone
+	in.Decision.Action = identity.ActionUnknown
 	in.Decision.Kind = "hardware"
 	in.Decision.Scope = &identity.Scope{Type: identity.ScopeHost}
 	_, _, err := (&tools{}).decideIdentity(t.Context(), nil, in)
@@ -188,15 +188,20 @@ func TestDecisionHistoryAndConflict(t *testing.T) {
 }
 
 func TestDeviceDescriptionsRemainUntrusted(t *testing.T) {
-	for _, state := range []identity.AnswerState{identity.AnswerReported, identity.AnswerDescribed} {
-		label := "Example Reader"
+	for _, answer := range []identity.Answer{
+		{State: identity.AnswerReported, Label: new("Example Reader")},
+		{State: identity.AnswerUnidentified, Description: new("Example · Printer")},
+	} {
 		host := handlers.HostResponse{}
-		host.Identity.Hardware = identity.Answer{State: state, Label: &label, Support: identity.SupportNotAssessed}
+		host.Identity.Hardware = answer
+		if answer.Description != nil {
+			host.Identity.Hardware.Description = new("Example\n· Printer")
+		}
 		for _, id := range []*identity.HostIdentity{
 			compact(&host).Untrusted.Identity, summarize(&host).Untrusted.Identity,
 			detail(&host, nil).Untrusted.Identity,
 		} {
-			require.Equal(t, host.Identity.Hardware, id.Hardware)
+			require.Equal(t, answer, id.Hardware)
 		}
 	}
 }

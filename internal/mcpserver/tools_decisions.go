@@ -62,7 +62,7 @@ func (t *tools) addDecisionTools(s *mcp.Server, writes bool) {
 			"port and optional virtual_host. OS select requires family and optionally takes a product_id or " +
 			"label and a version. " +
 			"Software select allows version, edition and build. " +
-			"Hardware also allows unknown or none. Always supply supersedes with the live IDs replaced, or []. " +
+			"Hardware also allows unknown. Always supply supersedes with the live IDs replaced, or []. " +
 			"For revoke send only action and supersedes. On conflict read the host and ask again before retrying.",
 	}, t.decideIdentity)
 }
