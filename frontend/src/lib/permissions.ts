@@ -101,6 +101,9 @@ export function roleAllows(
     return false;
   }
   if (isAdminOnlyPath(path)) return role === "admin";
+  if (method === "POST" && (path === "/local-rules/preview" || path === "/catalog/contributions/preview")) {
+    return true;
+  }
   const action = actionForMethod(method);
   if (action === "read" || role === "admin") return true;
   if (role === "readonly") return false;
