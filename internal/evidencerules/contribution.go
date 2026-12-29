@@ -79,19 +79,19 @@ func (d *ContributionDraft) Candidate() *Catalog { return d.candidate }
 
 // ContributionPatch is a set of complete files relative to the repository root.
 type ContributionPatch struct {
-	Version            int                `json:"version"`
-	BaseRulesHash      string             `json:"base_rules_hash"`
-	CandidateRulesHash string             `json:"candidate_rules_hash"`
-	Provenance         string             `json:"provenance"`
-	Files              []ContributionFile `json:"files"`
-	PRTitle            string             `json:"pr_title"`
-	PRDescription      string             `json:"pr_body"`
+	Version            int                `json:"version" validate:"required"`
+	BaseRulesHash      string             `json:"base_rules_hash" validate:"required"`
+	CandidateRulesHash string             `json:"candidate_rules_hash" validate:"required"`
+	Provenance         string             `json:"provenance" validate:"required"`
+	Files              []ContributionFile `json:"files" validate:"required"`
+	PRTitle            string             `json:"pr_title" validate:"required"`
+	PRDescription      string             `json:"pr_body" validate:"required"`
 }
 
 // ContributionFile is one complete file of a data-only contribution.
 type ContributionFile struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
+	Path    string `json:"path" validate:"required"`
+	Content string `json:"content" validate:"required"`
 }
 
 const (

@@ -3,8 +3,40 @@
 Local rules suggest a product from text that a device shows, such as a page title. They belong to one installation
 and never leave it. Everything here works offline.
 
-> **Not in use yet.** The API, web UI, CLI and MCP tools still read the
-> [previous private rules](PRODUCTS.md). They switch to this format with #2162, #2163 and #2164.
+> The scoped API below uses this format. The [previous private rules](PRODUCTS.md) and their
+> endpoints remain available while the UI, CLI and MCP clients switch.
+
+## API
+
+Paths are relative to `/api/v1`. All authenticated roles and API keys can read and preview.
+Only confirmation writes. It requires `api.allow_catalog_writes` and an admin session, an API key
+or a session created from a key. With authentication disabled, only the two product reads work
+and both use bundled data exclusively.
+
+| Operation | Request and successful response |
+| --- | --- |
+| GET `/catalog/products` | One `{revision, products}` for client-side search and sort. Send the returned `ETag` in `If-None-Match` for a 304 when unchanged. |
+| GET `/catalog/products/{id}` | Canonical product ID. Returns `{revision, product, rules, structured_rules}` with public text and structured rules only. |
+| GET `/local-rules` | Reload files and return `{revision, rules, can_rollback, diagnostics, products}`. On a failed reload, show the diagnostics alongside the last valid state. |
+| GET `/local-rules/hosts/{id}` | Host UUID. Returns `revision`, `answers`, `matches`, `candidates`, `shared`, `platform_products` and `user_decided`. |
+| POST `/local-rules/preview` | Send `revision`, `action` and optionally a `target_host` UUID. Include `rule` for `upsert`, `rule_id` for `enable` or `disable`, neither for `disable-all` or `rollback`. Returns the changes, impact, diagnostics, optional target, revision, action, `handle` and `expires_at`. |
+| POST `/local-rules/confirm` | Send `{"handle":"…"}` with the same credential within five minutes. Returns `{"revision":"…"}`. Each handle works once. |
+| POST `/catalog/contributions/preview` | Send a host UUID in `target`, plus `kind`, `vendor`, `product` and `confirmed_public_identity: true`. Returns a decision, reason, missing evidence, privacy notice and optional product ID, impact, local names and export. |
+
+Each product summary has `id`, `kind` (hardware, os or software), `name`, `vendor`, `aliases`, `models`,
+optional `parent`, `source` (bundled, administrator or private) and `lifecycle`. The latter describes
+mapping coverage (`mapped`, optional `provider_product`, `milestone` and `cycle`). Assessing support for
+an installation requires the host's release and a current schedule.
+
+See the [recorded responses](../test/fixtures/localrules) for examples. If a contribution returns
+`local_names` without `export`, ask the user to verify those public labels before resending the same
+request with exactly those labels in `acknowledged_names`. Only `export` is for sharing.
+
+POST bodies must be one JSON object within `api.max_request_size`. The API returns 400 for invalid
+input or unknown fields, 401 for missing credentials, 403 for disabled or denied operations, 404
+for a missing host or product, 409 for a stale revision, unavailable rollback or expired, consumed
+or changed preview, 413 for an oversized body, 429 for too many live previews and 503 for an
+unavailable store, catalog or inventory. After a 409, list the rules and preview again.
 
 ## What a rule can do
 
@@ -203,7 +235,8 @@ change does not affect make no difference, and neither does it matter which host
 
 The previous format is not converted. Scanorama reports such a file, leaves it unchanged and uses none of its rules:
 
-- `products.d/catalog.json` is reported until you move it away. Rules in `rules.json` work beside it.
+- Keep `products.d/catalog.json` in place while the previous endpoints still use it. The scoped catalog
+  reports its presence and reads only `rules.json`. The files can coexist.
 - Previous content in `rules.json` blocks changes until you move the file away, so that nothing overwrites it.
 - An entry with `schema_version` is refused.
 

@@ -33,9 +33,9 @@ const (
 // Rule matches one value of one signal. It has no weight, and it never changes
 // the score of a device type.
 type Rule struct {
-	Signal   Signal   `json:"signal" yaml:"signal"`
-	Operator Operator `json:"operator" yaml:"operator"`
-	Pattern  string   `json:"pattern" yaml:"pattern"`
+	Signal   Signal   `json:"signal" yaml:"signal" validate:"required"`
+	Operator Operator `json:"operator" yaml:"operator" validate:"required"`
+	Pattern  string   `json:"pattern" yaml:"pattern" validate:"required"`
 }
 
 type compiledRule struct {

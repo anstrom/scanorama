@@ -11,14 +11,14 @@ import (
 // and recognition rules are deliberately absent from the list.
 type CatalogProduct struct {
 	ID        string               `json:"id" validate:"required"`
-	Kind      productcatalog.Kind  `json:"kind" validate:"required"`
+	Kind      productcatalog.Kind  `json:"kind" validate:"required" enums:"hardware,os,software"`
 	Name      string               `json:"name" validate:"required"`
 	Vendor    string               `json:"vendor" validate:"required"`
 	Aliases   []string             `json:"aliases" validate:"required"`
 	Models    []string             `json:"models" validate:"required"`
 	Parent    string               `json:"parent,omitempty"`
 	Lifecycle lifecycle.Mapping    `json:"lifecycle" validate:"required"`
-	Source    evidencerules.Source `json:"source" validate:"required"`
+	Source    evidencerules.Source `json:"source" validate:"required" enums:"bundled,administrator,private"`
 }
 
 type CatalogList struct {

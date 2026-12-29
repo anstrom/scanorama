@@ -13,16 +13,16 @@ import (
 // local product in the same entry. TargetVersion pins the bundled product and
 // rules that the author reviewed.
 type Override struct {
-	TargetID      string `json:"target_id"`
-	TargetVersion string `json:"target_version"`
+	TargetID      string `json:"target_id" validate:"required"`
+	TargetVersion string `json:"target_version" validate:"required"`
 }
 
 // LocalRule is one stored entry of an administrator or a private catalog. The
 // YAML defines a product, extends an existing one or describes shared evidence.
 // See docs/LOCAL_RULES.md.
 type LocalRule struct {
-	ID       string    `json:"id"`
-	YAML     string    `json:"yaml"`
+	ID       string    `json:"id" validate:"required"`
+	YAML     string    `json:"yaml" validate:"required"`
 	Override *Override `json:"override,omitempty"`
 	Disabled bool      `json:"disabled,omitempty"`
 }

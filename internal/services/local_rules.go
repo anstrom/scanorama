@@ -40,73 +40,73 @@ type LocalRuleRequest struct {
 // LocalRuleDiagnostic is safe to show to authorized callers. Without a recovery
 // it is only a notice.
 type LocalRuleDiagnostic struct {
-	Source   evidencerules.Source `json:"source"`
-	Message  string               `json:"message"`
+	Source   evidencerules.Source `json:"source" validate:"required" enums:"bundled,administrator,private"`
+	Message  string               `json:"message" validate:"required"`
 	Recovery string               `json:"recovery,omitempty"`
 }
 
 // LocalRuleList is the stored private rules and the products that rules can
 // name, for authorized callers only.
 type LocalRuleList struct {
-	Revision    string                       `json:"revision"`
-	Rules       []evidencerules.LocalRule    `json:"rules"`
-	CanRollback bool                         `json:"can_rollback"`
-	Diagnostics []LocalRuleDiagnostic        `json:"diagnostics"`
-	Products    []evidencerules.ProductEntry `json:"products"`
+	Revision    string                       `json:"revision" validate:"required"`
+	Rules       []evidencerules.LocalRule    `json:"rules" validate:"required"`
+	CanRollback bool                         `json:"can_rollback" validate:"required"`
+	Diagnostics []LocalRuleDiagnostic        `json:"diagnostics" validate:"required"`
+	Products    []evidencerules.ProductEntry `json:"products" validate:"required"`
 }
 
 // LocalRuleChange is one private rule that the action modifies.
 type LocalRuleChange struct {
-	ID     string                   `json:"id"`
+	ID     string                   `json:"id" validate:"required"`
 	Before *evidencerules.LocalRule `json:"before,omitempty"`
 	After  *evidencerules.LocalRule `json:"after,omitempty"`
 }
 
 // LocalRuleTarget is the outcome for the requested host.
 type LocalRuleTarget struct {
-	HostID      uuid.UUID    `json:"host_id"`
-	Before      RuleDecision `json:"before"`
-	After       RuleDecision `json:"after"`
-	UserDecided bool         `json:"user_decided"`
+	HostID      uuid.UUID    `json:"host_id" validate:"required" format:"uuid"`
+	Before      RuleDecision `json:"before" validate:"required"`
+	After       RuleDecision `json:"after" validate:"required"`
+	UserDecided bool         `json:"user_decided" validate:"required"`
 }
 
 // LocalRuleImpact counts the stored hosts that get another suggestion, platform
 // or product of a platform, or one with other models. UserDecidedAffected are
 // those whose device type a user decided.
 type LocalRuleImpact struct {
-	Evaluated           int `json:"evaluated"`
-	Affected            int `json:"affected"`
-	UnrelatedAffected   int `json:"unrelated_affected"`
-	UserDecidedAffected int `json:"user_decided_affected"`
+	Evaluated           int `json:"evaluated" validate:"required"`
+	Affected            int `json:"affected" validate:"required"`
+	UnrelatedAffected   int `json:"unrelated_affected" validate:"required"`
+	UserDecidedAffected int `json:"user_decided_affected" validate:"required"`
 	// NewCandidates counts the hosts where a rule newly matches only shared or
 	// supporting evidence. The rule suggests nothing there.
-	NewCandidates int `json:"new_candidates"`
+	NewCandidates int `json:"new_candidates" validate:"required"`
 }
 
 // LocalRuleProposal is the exact change that the caller can confirm.
 type LocalRuleProposal struct {
-	Handle    string            `json:"handle"`
-	ExpiresAt time.Time         `json:"expires_at"`
-	Revision  string            `json:"revision"`
-	Action    LocalRuleAction   `json:"action"`
-	Changes   []LocalRuleChange `json:"changes"`
+	Handle    string            `json:"handle" validate:"required"`
+	ExpiresAt time.Time         `json:"expires_at" validate:"required" format:"date-time"`
+	Revision  string            `json:"revision" validate:"required"`
+	Action    LocalRuleAction   `json:"action" validate:"required" enums:"upsert,disable,disable-all,enable,rollback"`
+	Changes   []LocalRuleChange `json:"changes" validate:"required"`
 	Target    *LocalRuleTarget  `json:"target,omitempty"`
-	Impact    LocalRuleImpact   `json:"impact"`
+	Impact    LocalRuleImpact   `json:"impact" validate:"required"`
 	// Diagnostics describes the catalog after saving. An entry with a recovery
 	// is a rule that would not take effect.
-	Diagnostics []LocalRuleDiagnostic `json:"diagnostics"`
+	Diagnostics []LocalRuleDiagnostic `json:"diagnostics" validate:"required"`
 }
 
 // LocalRuleLookup explains what the active rules make of one host. Candidates
 // have only shared or supporting evidence.
 type LocalRuleLookup struct {
-	Revision         string                          `json:"revision"`
-	Answers          []evidencerules.Answer          `json:"answers"`
-	Matches          []evidencerules.Match           `json:"matches"`
-	Candidates       []evidencerules.Match           `json:"candidates"`
-	Shared           []evidencerules.SharedMatch     `json:"shared"`
-	PlatformProducts []evidencerules.PlatformProduct `json:"platform_products"`
-	UserDecided      bool                            `json:"user_decided"`
+	Revision         string                          `json:"revision" validate:"required"`
+	Answers          []evidencerules.Answer          `json:"answers" validate:"required"`
+	Matches          []evidencerules.Match           `json:"matches" validate:"required"`
+	Candidates       []evidencerules.Match           `json:"candidates" validate:"required"`
+	Shared           []evidencerules.SharedMatch     `json:"shared" validate:"required"`
+	PlatformProducts []evidencerules.PlatformProduct `json:"platform_products" validate:"required"`
+	UserDecided      bool                            `json:"user_decided" validate:"required"`
 }
 
 // LocalRuleService previews and saves private rules. Callers pass an
