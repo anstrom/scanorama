@@ -1,0 +1,263 @@
+{
+  "list": {
+    "revision": "93abc0d5386d2c7f8462b293e96b39ed92893e19722d7aff495b828c7682065d",
+    "products": [
+      {
+        "id": "apple-iphone",
+        "kind": "hardware",
+        "name": "iPhone",
+        "vendor": "Apple",
+        "aliases": [
+          "Apple iPhone"
+        ],
+        "models": [
+          "18 Pro",
+          "18 Pro Max",
+          "Duo",
+          "17 Pro",
+          "17 Pro Max",
+          "17",
+          "Air",
+          "17e",
+          "16 Pro",
+          "16 Pro Max",
+          "16",
+          "16 Plus",
+          "16e",
+          "15 Pro",
+          "15 Pro Max",
+          "14 Pro",
+          "14 Pro Max",
+          "15",
+          "15 Plus",
+          "13 Pro",
+          "13 Pro Max",
+          "13 mini",
+          "13",
+          "SE (3rd generation)",
+          "14",
+          "14 Plus",
+          "12 mini",
+          "12",
+          "12 Pro",
+          "12 Pro Max",
+          "11",
+          "11 Pro",
+          "11 Pro Max",
+          "SE (2nd generation)",
+          "XS",
+          "XS Max",
+          "XR",
+          "8",
+          "8 Plus",
+          "X",
+          "7",
+          "7 Plus",
+          "6s",
+          "6s Plus",
+          "SE (1st generation)",
+          "6 Plus",
+          "6",
+          "5s",
+          "5",
+          "5c",
+          "4s",
+          "4",
+          "3GS",
+          "(1st generation)",
+          "3G"
+        ],
+        "lifecycle": {
+          "mapped": false
+        },
+        "source": "bundled"
+      },
+      {
+        "id": "apple-iphone-6",
+        "kind": "hardware",
+        "name": "iPhone 6",
+        "vendor": "Apple",
+        "aliases": [
+          "Apple iPhone 6"
+        ],
+        "models": [
+          "6"
+        ],
+        "parent": "apple-iphone",
+        "lifecycle": {
+          "mapped": true,
+          "provider_product": "iphone",
+          "milestone": "device-support",
+          "cycle": "6"
+        },
+        "source": "bundled"
+      },
+      {
+        "id": "avm-fritz-os",
+        "kind": "os",
+        "name": "FRITZ!OS",
+        "vendor": "AVM",
+        "aliases": [],
+        "models": [],
+        "lifecycle": {
+          "mapped": false
+        },
+        "source": "bundled"
+      },
+      {
+        "id": "devialet-phantom",
+        "kind": "hardware",
+        "name": "Devialet Phantom",
+        "vendor": "Devialet",
+        "aliases": [
+          "Phantom"
+        ],
+        "models": [],
+        "lifecycle": {
+          "mapped": false
+        },
+        "source": "bundled"
+      },
+      {
+        "id": "gitlab",
+        "kind": "software",
+        "name": "GitLab",
+        "vendor": "GitLab",
+        "aliases": [],
+        "models": [],
+        "lifecycle": {
+          "mapped": true,
+          "provider_product": "gitlab",
+          "milestone": "maintenance-support"
+        },
+        "source": "bundled"
+      },
+      {
+        "id": "synology-dsm",
+        "kind": "os",
+        "name": "DSM",
+        "vendor": "Synology",
+        "aliases": [
+          "Synology DSM",
+          "DiskStation Manager",
+          "Synology DiskStation Manager"
+        ],
+        "models": [],
+        "lifecycle": {
+          "mapped": false
+        },
+        "source": "bundled"
+      }
+    ]
+  },
+  "details": [
+    {
+      "revision": "93abc0d5386d2c7f8462b293e96b39ed92893e19722d7aff495b828c7682065d",
+      "product": {
+        "id": "apple-iphone-6",
+        "kind": "hardware",
+        "name": "iPhone 6",
+        "vendor": "Apple",
+        "aliases": [
+          "Apple iPhone 6"
+        ],
+        "models": [
+          "6"
+        ],
+        "parent": "apple-iphone",
+        "lifecycle": {
+          "mapped": true,
+          "provider_product": "iphone",
+          "milestone": "device-support",
+          "cycle": "6"
+        },
+        "source": "bundled"
+      },
+      "rules": [],
+      "structured_rules": [
+        {
+          "scope": "host",
+          "signal": "hardware",
+          "field": "name",
+          "exact": "iPhone 6",
+          "version_from": "version",
+          "edition_from": "edition",
+          "build_from": "build"
+        },
+        {
+          "scope": "host",
+          "signal": "hardware",
+          "field": "name",
+          "exact": "Apple iPhone 6",
+          "version_from": "version",
+          "edition_from": "edition",
+          "build_from": "build"
+        }
+      ]
+    },
+    {
+      "revision": "93abc0d5386d2c7f8462b293e96b39ed92893e19722d7aff495b828c7682065d",
+      "product": {
+        "id": "synology-dsm",
+        "kind": "os",
+        "name": "DSM",
+        "vendor": "Synology",
+        "aliases": [
+          "Synology DSM",
+          "DiskStation Manager",
+          "Synology DiskStation Manager"
+        ],
+        "models": [],
+        "lifecycle": {
+          "mapped": false
+        },
+        "source": "bundled"
+      },
+      "rules": [
+        {
+          "signal": "os_text",
+          "operator": "contains",
+          "pattern": "Synology DiskStation"
+        }
+      ],
+      "structured_rules": [
+        {
+          "scope": "host",
+          "signal": "os",
+          "field": "name",
+          "exact": "DSM",
+          "version_from": "version",
+          "edition_from": "edition",
+          "build_from": "build"
+        },
+        {
+          "scope": "host",
+          "signal": "os",
+          "field": "name",
+          "exact": "Synology DSM",
+          "version_from": "version",
+          "edition_from": "edition",
+          "build_from": "build"
+        },
+        {
+          "scope": "host",
+          "signal": "os",
+          "field": "name",
+          "exact": "DiskStation Manager",
+          "version_from": "version",
+          "edition_from": "edition",
+          "build_from": "build"
+        },
+        {
+          "scope": "host",
+          "signal": "os",
+          "field": "name",
+          "exact": "Synology DiskStation Manager",
+          "version_from": "version",
+          "edition_from": "edition",
+          "build_from": "build"
+        }
+      ]
+    }
+  ]
+}

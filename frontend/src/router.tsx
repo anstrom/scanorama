@@ -135,10 +135,11 @@ const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/products",
   validateSearch: z.object({
+    // ProductsPage checks the source and replaces old non-bundled URLs.
     id: textParam,
-    q: textParam,
-    kind: enumParam(["product", "platform", "generic"]),
-    rules: z.boolean().optional().catch(undefined),
+    kind: enumParam(["hardware", "os", "software"]),
+    sort: enumParam(["name", "kind", "vendor", "source"]),
+    order: enumParam(["asc", "desc"]),
     page: positiveIntParam,
   }),
   component: ProductsPage,

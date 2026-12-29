@@ -17,8 +17,7 @@ import {
   PanelLeftOpen,
   LogOut,
 } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
-import { authGeneration, getAuthState, subscribe, useAuth } from "../../lib/auth";
+import { useAuth } from "../../lib/auth";
 import { signOut } from "../../api/session";
 import { useToast } from "../toast-provider";
 
@@ -79,24 +78,11 @@ export function Sidebar() {
   // no hashchange event, so a hash listener left the old page highlighted.
   const currentPath = useRouterState({ select: (st) => st.location.pathname });
   const { signedIn, signingOut } = useAuth();
-  const queryClient = useQueryClient();
   const { toast } = useToast();
 
   async function handleSignOut() {
-    // Security fix: a polling 401 can confirm logout before DELETE finishes.
-    // Clear the cache at that transition, before another user can sign in.
-    const gen = authGeneration();
-    const unsubscribe = subscribe(() => {
-      if (authGeneration() === gen) return;
-      unsubscribe();
-      if (getAuthState().authRequired) queryClient.clear();
-    });
-    try {
-      const result = await signOut();
-      if (result && !result.ok) toast.error(result.message);
-    } finally {
-      unsubscribe();
-    }
+    const result = await signOut();
+    if (result && !result.ok) toast.error(result.message);
   }
 
   function renderNavItems(items: NavItem[]) {
