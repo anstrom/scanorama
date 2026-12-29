@@ -4,6 +4,36 @@ On **Hosts**, read **Device**, **OS** and **Software** separately. Open a host
 and go to **Products** for the evidence, decisions and history. The table and
 details use the same [host identity](#host-identity-and-decisions).
 
+## Pre-1.0 client changes
+
+Keep the `/api/v1` prefix. Update generated clients from the [API schema](swagger/swagger.json).
+
+| Previous operation or field | Replacement |
+| --- | --- |
+| `/devices`, `/devices/{id}`, attach or detach at `/devices/{id}/hosts/{host_id}`, host `device_id` and `device_name` | Use the host UUID and `/hosts/{id}`. Separate device records and attachments have no equivalent. |
+| Host `products[]`, `device_suggestions_disabled`, GET `/hosts/{id}/products` | Read `identity.hardware`, `identity.os` and `identity.software[]` on the host. Use each answer's `state`, `product_id`, `label`, `suggestion_state` and `suggestions`. Top-level `hardware` still means physical or virtual. |
+| PUT or DELETE `/hosts/{id}/product`, POST `/hosts/{id}/identities/manual` or `/hosts/{id}/identities/decisions` | POST [a decision](#host-identity-and-decisions) to `/hosts/{id}/identity/decisions`. Replace `confirmed` with `select`, use `reject` for one target or `none` or `unknown` for hardware. Undo with `revoke`. |
+| GET `/hosts/{id}/identities` and observation import responses | Replace `current` with the host's `identity` and fetch `decisions` via GET `/hosts/{id}/identity/decisions`. Read observations directly in `history[]` without the `observation` wrapper or `claims`. Use `findings[].events[].decision_ids` to trace choices. The `claim_id` field is gone. |
+| GET `/products` or `/identity/catalog` | GET `/catalog/products` or `/catalog/products/{id}`. Use `vendor` for the manufacturer and check `kind` before selecting a product. |
+| `/private-catalog`, including `/hosts/{id}`, `/preview` and `/confirm` | Use the same suffixes under [`/local-rules`](LOCAL_RULES.md#api). Lookup returns scoped answers and `user_decided` in place of a single match and `manual`. |
+| POST `/products/contributions/preview` | POST `/catalog/contributions/preview`. Both this and MCP `preview_product_contribution` take `target` and `vendor` in place of `host_id` and `manufacturer`, plus `kind`. Review the [new export](PRODUCT_CONTRIBUTIONS.md) before sharing. |
+
+For a selection, send `kind`, host or endpoint `scope` and a product's own
+`product_id` or an unlisted `label`. An OS selection also needs `family`.
+Replace `verdict` and `basis_observation` with `action` and a `supersedes`
+array of decision IDs, empty for a first choice.
+
+**CLI.** Use [`hosts identity`, `hosts decisions` and `hosts decide`](CLI.md#host-identity)
+for JSON. The `hosts` table now shows role and UUID with answers below each row.
+For `contribution-impact`, replace `--manufacturer` with `--vendor`, supply `--kind`
+and repeat `--acknowledge-name` for each acknowledged public label.
+
+**MCP.** Read [`untrusted.identity`](MCP.md#host-identity-and-decisions) on host
+results in place of separate OS fields. Use `list_identity_decisions` for history
+and `decide_host_identity` to write. Replace `get_product_match` with `lookup_local_rules`
+and `list_private_rules`, `preview_private_rule` and `confirm_private_rule` with
+[`list_local_rules`, `preview_local_rule` and `confirm_local_rule`](MCP.md#remember-a-product-on-this-installation).
+
 ## Plugin observations
 
 The [local collection engine](PRODUCT_ARCHITECTURE.md#collecting-device-evidence-after-a-local-scan)
