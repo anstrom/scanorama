@@ -232,6 +232,27 @@ func TestMergeHosts_ListenerTimes(t *testing.T) {
 	})
 }
 
+func TestMergeHosts_RetiredAdapter(t *testing.T) {
+	f := newMergeFixture(t)
+	devices, err := identity.LoadDeviceRecognition([]byte(`version: 1
+devices:
+  - device_id: hp-printers
+    brand: HP
+    brand_hints: [{product: hp-printers, source: adapter_vendor, device_type: printer, pattern: 'Example Adapters'}]
+`))
+	require.NoError(t, err)
+	rules := defaultRules(t)
+	rules.Devices = devices
+	const seen = ", device_type='printer', last_observed_at=now(), last_unobserved_seen_at=NULL"
+	const old = mergeRoleStale + seen + ", vendor='Example Adapters'"
+	f.mergeDirections(t, mergeRoleUp+seen, old, func(t *testing.T, m mergePair) {
+		assert.Empty(t, f.reported(m.a, rules))
+		require.Equal(t, []string{"mac-vendor|vendor||hp-printers|"}, f.reported(m.b, rules))
+		f.merge(t, m.target, m.source)
+		assert.Empty(t, f.reported(m.target, rules))
+	})
+}
+
 func TestMergeHosts_PortHistory(t *testing.T) {
 	f := newMergeFixture(t)
 	for _, retained := range []bool{false, true} {

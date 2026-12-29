@@ -249,7 +249,7 @@ func TestMergeHosts_FieldPrecedence(t *testing.T) {
 			product_confirmation_reason = 'not listed'`, b, b},
 
 		{"vendor", "both", `vendor = 'A'`, `vendor = 'B'`, a, b},
-		{"vendor", "one empty", `vendor = 'A'`, `vendor = ''`, a, a},
+		{"vendor", "one empty", `vendor = 'A'`, `vendor = ''`, a, b},
 		{"mDNS name", "both", `mdns_name = 'a.local'`, `mdns_name = 'b.local'`, a, b},
 		{"mDNS name", "one empty", `mdns_name = 'a.local'`, `mdns_name = ''`, a, a},
 		{"mDNS model", "both", `mdns_model = 'A'`, `mdns_model = 'B'`, a, b},
