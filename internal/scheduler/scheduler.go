@@ -1408,6 +1408,7 @@ func (s *Scheduler) runSmartScanJob(jobID uuid.UUID, config SmartScanJobConfig) 
 		Limit:             config.Limit,
 		Source:            db.ScanSourceScheduled,
 		ScoreThreshold:    smartScanScoreThreshold(config.ScoreThreshold),
+		RenewOS:           config.ScoreThreshold <= 0,
 		MaxStalenessHours: config.MaxStalenessHours,
 	}
 

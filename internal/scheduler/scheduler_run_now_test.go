@@ -117,4 +117,5 @@ func TestExecuteSmartScanJob_DefaultScoreThreshold(t *testing.T) {
 	s.executeSmartScanJob(jobID, SmartScanJobConfig{})
 
 	assert.Equal(t, defaultSmartScanScoreThreshold, got.ScoreThreshold)
+	assert.True(t, got.RenewOS)
 }

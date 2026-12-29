@@ -125,6 +125,7 @@ func TestExecuteSmartScanJob_PassesCorrectBatchFilter(t *testing.T) {
 
 	assert.Equal(t, db.ScanSourceScheduled, batcher.lastFilter.Source)
 	assert.Equal(t, 65, batcher.lastFilter.ScoreThreshold)
+	assert.False(t, batcher.lastFilter.RenewOS)
 	assert.Equal(t, 48, batcher.lastFilter.MaxStalenessHours)
 	assert.Equal(t, "10.0.0.0/8", batcher.lastFilter.NetworkCIDR)
 	assert.Equal(t, 25, batcher.lastFilter.Limit)
