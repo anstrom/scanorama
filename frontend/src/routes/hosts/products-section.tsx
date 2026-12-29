@@ -48,7 +48,9 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   const opener = useRef<HTMLElement | null>(null);
   const identity = hostIdentity(host);
   const { hardware, os } = identity;
-  const detectedOS = host.os_detected;
+  const raw = host.os_detected;
+  const detectedOS = os.state === "accepted" && os.label && (raw?.name || raw?.family) === os.family
+    ? undefined : raw;
   const current = conflict?.kind === "hardware" ? hardware : conflict?.kind === "os" ? os : undefined;
 
   function start(kind: Kind, answer?: Answer, suggestion?: Target) {
@@ -231,6 +233,9 @@ function explanation(answer: Answer, guess: ReturnType<typeof bestGuess>) {
   const evidence = guess.evidence;
   const seen = evidence && new Date(evidence.observed_at).toDateString() === new Date().toDateString()
     ? " Seen today." : "";
+  if (evidence?.source === "certificate" && answer.product_id === "talos-linux") {
+    return "The TLS certificate on TCP port 50000 names both talos and talos.default." + seen;
+  }
   if (evidence?.source === "host-os") return "Our best guess, from the network scan." + seen;
   if (evidence?.source === "dns.reverse") return "Our best guess, from the network name." + seen;
   if (!evidence && answer.state !== "reported") return "Our best guess from the information available.";
