@@ -1,0 +1,8 @@
+kind: software
+id: envoy-proxy
+name: Envoy
+vendor: Envoy Project
+subtype: daemon
+source:
+  provider: envoy-proxy
+  revision: https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/filters/network/http_connection_manager/v3/http_connection_manager.proto

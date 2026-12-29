@@ -32,6 +32,10 @@ func TestBannerProducts(t *testing.T) {
 	grab(PortBanner{Port: 2222, Service: strPtr("OpenSSH"), RawBanner: strPtr("SSH-2.0-dropbear_2022.83 example")})
 	grab(PortBanner{Port: 80, Service: strPtr("http"), Version: strPtr("nginx/1.24.0 (Ubuntu)")})
 	grab(PortBanner{Port: 443, HTTPResponseHeaders: JSONB(`{"Server":"nginx","X-Powered-By":"GitLab"}`)})
+	grab(PortBanner{Port: 8080, HTTPResponseHeaders: JSONB(`{"Server":"lighttpd/1.4.75"}`)})
+	grab(PortBanner{Port: 8081, HTTPResponseHeaders: JSONB(`{"Server":"envoy"}`)})
+	grab(PortBanner{Port: 8082, HTTPResponseHeaders: JSONB(`{"Server":"lighttpd-test/1.4.75"}`)})
+	grab(PortBanner{Port: 8083, HTTPResponseHeaders: JSONB(`{"Server":"envoy-test"}`)})
 	script := &PortBanner{HostID: id, Protocol: ProtocolTCP, Port: 2223, Read: f.read(at),
 		RawBanner: strPtr("SSH-2.0-OpenSSH_8.9p1 Ubuntu")}
 	requireHeld(t)(NewBannerRepository(f.db).UpsertNSEPortData(f.ctx, ip, script))
@@ -39,7 +43,7 @@ func TestBannerProducts(t *testing.T) {
 	got := f.resolve(id).Identity
 	assert.Equal(t, identity.AnswerUnidentified, got.OS.State)
 	assert.Equal(t, identity.AnswerUnidentified, got.Hardware.State)
-	require.Len(t, got.Software, 5)
+	require.Len(t, got.Software, 7)
 	for i, want := range []struct {
 		port            int
 		product, source string
@@ -50,6 +54,8 @@ func TestBannerProducts(t *testing.T) {
 		{443, "nginx", SourceBannerGrab, nil},
 		{2222, "dropbear", SourceBannerGrab, strPtr("2022.83")},
 		{2223, "openbsd-openssh", SourceNmapScript, strPtr("8.9p1")},
+		{8080, "lighttpd", SourceBannerGrab, strPtr("1.4.75")},
+		{8081, "envoy-proxy", SourceBannerGrab, nil},
 	} {
 		a := got.Software[i]
 		assert.Equal(t, identity.AnswerAccepted, a.State)

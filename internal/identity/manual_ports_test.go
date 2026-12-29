@@ -56,6 +56,14 @@ func checkManualPort(t *testing.T, c *Catalog, p *productcatalog.Product) {
 		require.Empty(t, c.Recognize(o), name)
 		o.Subject.Port, o.State = 443, "open"
 		o.Evidence[0].Signal = "service"
+		// The Enphase alias is also the name of an unrelated HTTP proxy.
+		if p.ID == "enphase-iq-gateway" && name == "Envoy" {
+			claims := c.Recognize(o)
+			require.Len(t, claims, 1)
+			require.Equal(t, "envoy-proxy", claims[0].Product)
+			require.Equal(t, "software", claims[0].Kind)
+			continue
+		}
 		require.Empty(t, c.Recognize(o), name)
 	}
 	d := OperatorDecision{Action: ActionSelect, Kind: p.Kind, Scope: HostScope(), Target: Target{ProductID: p.ID}}
