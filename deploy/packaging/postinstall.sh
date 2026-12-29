@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # nfpm postinstall: create the service account, fix config ownership, grant nmap
-# the raw-socket capability, bootstrap the local database, and (on a fresh
+# its network capabilities, bootstrap the local database, and (on a fresh
 # install) enable and start the service. Idempotent.
 set -e
 
@@ -40,16 +40,12 @@ if [ -f "${CONF_FILE}" ]; then
   chmod 0640 "${CONF_FILE}"
 fi
 
-# Let nmap open raw sockets (SYN/ACK/UDP scans) while scanorama stays unprivileged.
-if command -v setcap >/dev/null 2>&1 && command -v nmap >/dev/null 2>&1; then
-  setcap cap_net_raw,cap_net_admin+eip "$(command -v nmap)" || true
-fi
-
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
 fi
 
 # Inspect the reloaded unit before provisioning a key or restarting the service.
+sh /usr/lib/scanorama/set-nmap-capabilities.sh || true
 sh /usr/lib/scanorama/ensure-secret-key.sh /etc/scanorama/env scanorama.service
 
 # Detect an upgrade vs a fresh install. nfpm passes the package manager's native

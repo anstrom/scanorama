@@ -249,9 +249,17 @@ func vfsCaps(revision uint32, effective bool, permitted uint64) []byte {
 	return b
 }
 
-func TestParseFileCaps(t *testing.T) {
-	const netAdminRaw = 1<<12 | 1<<13 // setcap cap_net_raw,cap_net_admin+eip
+func TestUnprivilegedWarning(t *testing.T) {
+	assert.Contains(t, unprivilegedWarning, "grant nmap cap_net_raw,cap_net_admin,cap_net_bind_service+eip")
+}
 
+// Linux file capability masks before and after low-port binding was enabled.
+const (
+	netAdminRaw = 1<<capNetAdmin | 1<<capNetRaw
+	installCaps = netAdminRaw | 1<<capNetBindService
+)
+
+func TestParseFileCaps(t *testing.T) {
 	caps, err := parseFileCaps(vfsCaps(0x02000000, true, netAdminRaw))
 	require.NoError(t, err)
 	assert.Equal(t, fileCaps{permitted: netAdminRaw, effective: true}, caps)
@@ -282,6 +290,7 @@ func TestParseProcStatus(t *testing.T) {
 func TestNmapRawSocketAccess(t *testing.T) {
 	const allCaps = 0x1ffffffffff
 	netRaw := fileCaps{permitted: 1 << capNetRaw, effective: true}
+	adminOnly := fileCaps{permitted: 1 << capNetAdmin, effective: true}
 	tests := []struct {
 		name string
 		proc procCaps
@@ -291,7 +300,7 @@ func TestNmapRawSocketAccess(t *testing.T) {
 		{"setcap install", procCaps{bounding: allCaps}, &netRaw, true},
 		{"ambient capability", procCaps{ambient: 1 << capNetRaw}, nil, true},
 		{"no file capabilities", procCaps{bounding: allCaps}, nil, false},
-		{"other capabilities only", procCaps{bounding: allCaps}, &fileCaps{permitted: 1 << 12, effective: true}, false},
+		{"other capabilities only", procCaps{bounding: allCaps}, &adminOnly, false},
 		{"not effective", procCaps{bounding: allCaps}, &fileCaps{permitted: 1 << capNetRaw}, false},
 		{"no_new_privs", procCaps{bounding: allCaps, noNewPrivs: true}, &netRaw, false},
 		{"dropped from bounding set", procCaps{bounding: allCaps &^ (1 << capNetRaw)}, &netRaw, false},
@@ -305,8 +314,30 @@ func TestNmapRawSocketAccess(t *testing.T) {
 	}
 }
 
-// fakeLinux is a setcap install as the scanorama user: nmap has
-// cap_net_raw,cap_net_admin+eip and nothing restricts it.
+func TestNmapCannotStartOutsideBoundingSet(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		bounding, ambient uint64
+		missing           string
+	}{
+		{"old unit", netAdminRaw, 0, "CAP_NET_BIND_SERVICE"},
+		{"old ambient unit", netAdminRaw, netAdminRaw, "CAP_NET_BIND_SERVICE"},
+		{"missing admin", installCaps &^ (1 << capNetAdmin), 0, "CAP_NET_ADMIN"},
+		{"missing raw", installCaps &^ (1 << capNetRaw), 0, "CAP_NET_RAW"},
+		{"missing both", 1 << capNetRaw, 0, "CAP_NET_BIND_SERVICE, CAP_NET_ADMIN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proc := procCaps{bounding: tc.bounding, ambient: tc.ambient}
+			file := &fileCaps{permitted: installCaps, effective: true}
+			got := nmapRawSocketAccess(proc, file, "/usr/bin/nmap")
+			assert.False(t, got.Available)
+			assert.Contains(t, got.Reason, "cannot start")
+			assert.Contains(t, got.Reason, tc.missing)
+		})
+	}
+}
+
+// fakeLinux models the file capabilities granted by the installer.
 func fakeLinux() linuxSystem {
 	return linuxSystem{
 		euid: func() int { return 999 },
@@ -315,7 +346,7 @@ func fakeLinux() linuxSystem {
 		},
 		lookPath: func(string) (string, error) { return "/usr/bin/nmap", nil },
 		fileCaps: func(string) ([]byte, error) {
-			return vfsCaps(0x02000000, true, 1<<12|1<<capNetRaw), nil
+			return vfsCaps(0x02000000, true, installCaps), nil
 		},
 	}
 }
@@ -328,6 +359,12 @@ func TestLinuxRawSocketAccess(t *testing.T) {
 		reason string
 	}{
 		{"setcap install", func(*linuxSystem) {}, true, "has cap_net_raw"},
+		{"older install without cap_net_bind_service", func(s *linuxSystem) {
+			s.processStatus = func() ([]byte, error) {
+				return []byte("CapBnd:\t0000000000003000\nCapAmb:\t0\n"), nil
+			}
+			s.fileCaps = func(string) ([]byte, error) { return vfsCaps(0x02000000, true, netAdminRaw), nil }
+		}, true, "has cap_net_raw"},
 		{"root", func(s *linuxSystem) {
 			s.euid = func() int { return 0 }
 			s.processStatus = func() ([]byte, error) { return nil, os.ErrPermission }

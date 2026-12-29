@@ -40,7 +40,8 @@ nmap --version
 
 > **Important:** SYN scans (`syn`, `stealth`, `aggressive`, `comprehensive` scan types) require
 > nmap to run as root or with `CAP_NET_RAW` and `CAP_NET_ADMIN` Linux capabilities.
-> `connect`-type scans do not need elevated privileges.
+> `connect`-type scans do not need elevated privileges. Some service checks also use
+> `CAP_NET_BIND_SERVICE` to bind source ports below 1024.
 
 ### Getting a current nmap
 
@@ -68,12 +69,12 @@ make && sudo make install                               # installs /usr/local/bi
 ```
 
 nmap builds its bundled copies of libpcap, libpcre, liblua and libdnet when the system has none.
-Then make sure the service finds the new binary and that it can open raw sockets:
+Then make sure the service finds the new binary and that it has the required capabilities.
 
 - `/usr/local/bin` comes before `/usr/bin` in systemd's default `PATH`, so the new nmap wins. You
   can also remove the distro package (`sudo apt-get remove nmap`).
 - File capabilities belong to a binary, so grant them to the new one:
-  `sudo setcap cap_net_raw,cap_net_admin+eip /usr/local/bin/nmap` (see
+  `sudo setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip /usr/local/bin/nmap` (see
   [nmap Privileges](#nmap-privileges)).
 - Restart scanorama. The startup log line `Using nmap` shows the path and version it found.
 
@@ -377,6 +378,21 @@ retrying. An older binary refuses to start against a database migrated by a
 newer release, leaving it unchanged. See
 [Database changes](../CONTRIBUTING.md#database-changes) for authors.
 
+The installer and both package formats reapply nmap's file capabilities on upgrade
+when `setcap` and `nmap` are available. If your systemd unit or a drop-in sets a custom
+`CapabilityBoundingSet`, include `CAP_NET_BIND_SERVICE` alongside `CAP_NET_RAW` and
+`CAP_NET_ADMIN`. Otherwise Linux can refuse to start nmap with the new file capabilities.
+When systemd reports that the unit excludes `CAP_NET_BIND_SERVICE`, the installer keeps the
+previous two capabilities and prints a warning. Scans continue with the same limitations.
+
+After changing the unit, run `sudo systemctl daemon-reload`. To apply the new capability
+after that change, a manual upgrade, or an nmap replacement, run the following command
+before restarting Scanorama.
+
+```sh
+sudo setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip "$(command -v nmap)"
+```
+
 ---
 
 ## Running Scanorama
@@ -430,8 +446,8 @@ the install script described in Option B. All three install methods below use th
 
 Each release publishes Debian and RPM packages that install the binary to `/usr/bin/scanorama`, drop in
 the systemd unit and a default `/etc/scanorama/config.yaml`, create the `scanorama` system user, and grant
-the nmap binary raw-socket capability. The package depends on `nmap` and PostgreSQL (`postgresql` on
-Debian, `postgresql-server` on RHEL) and pulls them in automatically.
+the nmap binary access to raw sockets and low source ports. The package pulls in `nmap` and
+PostgreSQL (`postgresql` on Debian, `postgresql-server` on RHEL) automatically.
 
 ```sh
 # Debian / Ubuntu
@@ -452,7 +468,7 @@ postgresql`, then `sudo -u postgres scanorama setup` and `sudo systemctl enable
 
 If you installed from the `.tar.gz`, run the bundled installer as root. It is idempotent and performs the
 same steps as the package: creates the service user, lays out `/etc/scanorama` and `/var/lib/scanorama`,
-installs the binary and unit, installs a default config, sets the nmap capability, and — when a local
+installs the binary and unit, installs a default config, sets the nmap capabilities, and — when a local
 PostgreSQL is running — bootstraps the database and starts the service.
 
 ```sh
@@ -462,7 +478,7 @@ sudo ./deploy/install.sh ./scanorama
 #### Option C — Manual
 
 Copy the binary to `/usr/bin/scanorama`, install [`deploy/scanorama.service`](../deploy/scanorama.service)
-to `/etc/systemd/system/`, and create the `scanorama` user, directories, and nmap capability yourself —
+to `/etc/systemd/system/`, and create the `scanorama` user, directories, and nmap capabilities yourself —
 `deploy/install.sh` documents the exact commands.
 
 #### Start it
@@ -487,7 +503,7 @@ in `/etc/scanorama/config.yaml` before starting.
 >
 > SYN/ACK/UDP scans need raw sockets: the package and install script `setcap` the **nmap** binary for you
 > (see [nmap Privileges](#nmap-privileges)). The unit also ships a commented `AmbientCapabilities`
-> alternative if you prefer to grant the capability to the service instead.
+> alternative if you prefer to grant the capabilities to the service instead.
 
 ---
 
@@ -545,20 +561,25 @@ below) and passes `--privileged` when it does. Without it, discovery runs nmap `
 TCP connect probes, no MAC addresses. It logs a warning and marks the discovery job `unprivileged`.
 The check runs once per process, so restart scanorama after changing nmap's capabilities.
 
+Service detection uses `CAP_NET_BIND_SERVICE` for the RPC check (source ports 512–1023) and
+the IKE check (source port 500). Without it, scans still run and raw-socket detection is unchanged.
+On hosts that restrict these ports, the RPC check can fail and some VPN gateways may ignore
+the IKE check from a different port.
+
 **Recommended approach:** Run the daemon as a dedicated non-root user (`scanorama`) and grant the
 **nmap** binary the capabilities. scanorama never needs elevated privileges itself — it executes `nmap`
 as a child process, and only that child requires raw-socket access:
 
 ```sh
-sudo setcap cap_net_raw,cap_net_admin+eip "$(command -v nmap)"
+sudo setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip "$(command -v nmap)"
 ```
 
 > **Do not** `setcap` the `scanorama` binary. File capabilities on `scanorama` are *not* ambient, so
 > they are not inherited by the `nmap` child process — and they are cleared if the daemon switches to
-> an unprivileged user. Grant the capability to `nmap` as above, **or** use
-> `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN` in the systemd unit (shown above); ambient
-> capabilities *are* preserved across `exec` and inherited by the nmap child. Either way the
-> `scanorama` process stays unprivileged. Do not run the daemon as root in production.
+> an unprivileged user. File capabilities apply to anyone who can execute that copy of `nmap`.
+> Alternatively, the commented `AmbientCapabilities` and `CapabilityBoundingSet` lines in
+> [the systemd unit](../deploy/scanorama.service) grant `CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE`
+> to the service itself and its children. Do not run the daemon as root in production.
 
 ### API Authentication
 
@@ -761,10 +782,9 @@ Set `logging.level: debug` to see detailed per-request and per-scan traces. For 
 
 ### nmap scans fail with "permission denied"
 
-- The scan type requires raw socket access. Either:
-  - Switch to `scan_mode: connect` in config, or
-  - Grant capabilities to the **nmap** binary: `sudo setcap cap_net_raw,cap_net_admin+eip "$(command -v nmap)"`
-    (not the `scanorama` binary — see [nmap Privileges](#nmap-privileges))
+- For raw socket errors, switch to `scan_mode: connect` or restore nmap's file capabilities.
+- For a service detection warning about binding a port below 1024, check whether nmap has
+  `CAP_NET_BIND_SERVICE`. See [nmap Privileges](#nmap-privileges) for the full command.
 
 ### nmap not found
 

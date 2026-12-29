@@ -63,16 +63,13 @@ else
   info "Keeping existing config ${CONF_FILE}"
 fi
 
-if command -v setcap >/dev/null 2>&1 && command -v nmap >/dev/null 2>&1; then
-  info "Granting raw-socket capability to the nmap binary"
-  setcap cap_net_raw,cap_net_admin+eip "$(command -v nmap)"
-else
-  echo "warning: setcap or nmap missing — SYN/ACK/UDP scans stay unavailable until you run:" >&2
-  echo "         setcap cap_net_raw,cap_net_admin+eip \"\$(command -v nmap)\"" >&2
+if command -v systemctl >/dev/null 2>&1; then
+  info "Reloading systemd"
+  systemctl daemon-reload
 fi
 
-info "Reloading systemd"
-systemctl daemon-reload
+info "Setting nmap network capabilities"
+sh "${SCRIPT_DIR}/set-nmap-capabilities.sh"
 sh "${SCRIPT_DIR}/ensure-secret-key.sh" "${CONF_DIR}/env" scanorama.service
 
 # Bootstrap the database via peer auth (the scanorama role authenticates as the
