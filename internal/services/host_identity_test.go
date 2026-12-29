@@ -198,6 +198,35 @@ func TestHostIdentityErrors(t *testing.T) {
 	}
 }
 
+// Broken local rules leave the hosts readable, but nothing that names a local product.
+func TestHostIdentityReadFallback(t *testing.T) {
+	id := uuid.New()
+	d := hardwareChoice("local-player")
+	d.ID = "d1"
+	service := identityServiceOf(&fakeDecisionStore{
+		inputs: func([]uuid.UUID, time.Time) (*db.ResolverPage, error) {
+			return &db.ResolverPage{Hosts: map[uuid.UUID]*identity.ResolverInput{
+				id: {Decisions: []identity.OperatorDecision{d}},
+			}}, nil
+		},
+	}).WithReadFallback(BundledIdentityCatalog)
+	service.catalog = func(context.Context) (*IdentityCatalog, error) { return nil, assert.AnError }
+
+	found, err := service.Identities(t.Context(), []uuid.UUID{id}, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, identity.AnswerAccepted, found[id].Hardware.State, "the decision still counts")
+	assert.Equal(t, "local-player", *found[id].Hardware.ProductID)
+
+	_, err = service.Decide(t.Context(), id, hardwareChoice("apple-iphone-15"))
+	require.ErrorIs(t, err, ErrIdentityCatalogUnavailable)
+	_, _, err = service.History(t.Context(), id, time.Now(), 0, 1)
+	require.ErrorIs(t, err, ErrIdentityCatalogUnavailable)
+
+	service.fallback = func(context.Context) (*IdentityCatalog, error) { return nil, assert.AnError }
+	_, err = service.Identities(t.Context(), []uuid.UUID{id}, time.Now())
+	require.ErrorIs(t, err, ErrIdentityCatalogUnavailable)
+}
+
 func TestPublicIdentityHidesStoredLocalProduct(t *testing.T) {
 	id := uuid.New()
 	d := hardwareChoice("local-player")
