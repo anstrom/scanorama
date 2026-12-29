@@ -45,8 +45,9 @@ import (
 //     that was detected, whichever record has it. Of two detected values the one
 //     that says more wins (see osClaim and deviceTypeClaim). On a tie, also
 //     between two users' values, the target's stays.
-//   - Product and hardware answers: the target's if it has one, else the
-//     source's. "none" and "unknown" are answers.
+//   - Hardware form and legacy product answers: the target's if it has one,
+//     else the source's. A live hardware decision replaces the legacy answer
+//     after the decisions have moved under both locks.
 //   - Custom name, vendor and mDNS values: the target's unless it is missing.
 //   - A name without a visible character is missing. A host left with only such
 //     names has none.
