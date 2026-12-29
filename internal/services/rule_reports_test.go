@@ -31,7 +31,7 @@ func TestLocalRuleReports(t *testing.T) {
 	for id, host := range reports.Hosts {
 		for i := range host {
 			assert.Equal(t, identity.StrengthPrivate, host[i].Strength)
-			got[id] = append(got[id], summary{host[i].Target.ProductID, host[i].Source, host[i].Port})
+			got[id] = append(got[id], summary{host[i].Target.ProductID, host[i].Service, host[i].Port})
 		}
 	}
 	assert.Equal(t, map[uuid.UUID][]summary{
@@ -182,4 +182,26 @@ func TestBundledOSHint(t *testing.T) {
 			assert.Equal(t, new("Linux"), got.Family)
 		})
 	}
+}
+
+func TestLocalRuleCountsObservationSources(t *testing.T) {
+	setup := setupLocalRules(t)
+	id := sampleHost(3)
+	reports, err := setup.Reports(t.Context(), []uuid.UUID{id}, sampleNow)
+	require.NoError(t, err)
+	found := reports.Hosts[id]
+	require.Len(t, found, 3)
+	// Two rules reading one newer HTTP response cannot outvote DNS and SNMP.
+	found[0].ObservedAt = sampleNow
+	another := found[0]
+	another.Service = "another-rule"
+	in := identity.ResolverInput{
+		Host:    identity.HostFacts{Address: another.Address, Period: another.Period},
+		Reports: append(found, another),
+	}
+	r := identity.Resolver{Products: reports.Products}
+	got := r.Resolve(&in, sampleNow).Identity.Hardware
+	require.Len(t, got.Suggestions, 2)
+	assert.Equal(t, new("local-lab-sensor"), got.Suggestions[0].ProductID)
+	assert.Equal(t, "private", got.Suggestions[0].Evidence.Source)
 }
