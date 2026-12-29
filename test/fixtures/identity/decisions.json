@@ -3836,7 +3836,7 @@
       "issues": [2156],
       "hosts": [{"id": "laptop", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "laptop", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "reported", "kind": "hardware", "label": "MacBookPro18,3"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "laptop", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "reported", "kind": "hardware", "label": "ExampleBook18,3"},
         {"at": "2026-01-02T12:00:00Z", "type": "advertise", "host": "laptop", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "service": {"type": "_ipp._tcp", "port": 631, "model": "HP LaserJet"}}
       ],
       "checks": [
@@ -3848,7 +3848,7 @@
               "state": "reported",
               "source": null,
               "product_id": null,
-              "label": "MacBookPro18,3",
+              "label": "ExampleBook18,3",
               "scope": {"type": "host"},
               "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "mdns.device"},
               "support": "not-assessed",

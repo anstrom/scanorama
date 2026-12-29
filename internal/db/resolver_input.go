@@ -615,6 +615,19 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 		}
 	}
 	h.add(report)
+	if report.Strength == identity.StrengthReported {
+		h.addReportedFamily(o, reply, service, vendor, rules.Devices)
+	}
+}
+
+func (h *resolverHost) addReportedFamily(o *probe.Observation, reply structured.Reply, service, vendor string,
+	devices *identity.DeviceRecognition,
+) {
+	if id := devices.ReportedFamily(reply, vendor); id != "" {
+		hint := hardwareAt(replyEndpoint(o), identity.Target{ProductID: id}, identity.StrengthHint)
+		hint.Service = service
+		h.add(hint)
+	}
 }
 
 func (h *resolverHost) addCertificateOS(e *HostEvidence, catalog *identity.Catalog) {

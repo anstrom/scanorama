@@ -169,6 +169,34 @@ func defaultRules(t *testing.T) ResolverRules {
 	return ResolverRules{Catalog: catalog, Devices: devices}
 }
 
+func TestReportedFamilyPreservesModel(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	answer := func(model, vendor string) identity.Answer {
+		h := &resolverHost{}
+		h.Host.Address = "192.0.2.42"
+		o := probe.Observation{Source: mdnsDeviceSource, ObservedAt: now,
+			Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")},
+			Facts:  []capability.StoredFact{mdnsFact("mdns.device.model", model)}}
+		h.addReply(&o, vendor, rules)
+		return resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
+	}
+	for _, tc := range []struct{ model, similar, product string }{
+		{"MacBookPro21,7", "MacBookPro21,7X", "apple-mac"},
+		{"iPad22,3", "iPad22", "apple-ipad"},
+		{"Watch16,2", "Watch16,0", "apple-watch"},
+	} {
+		got := answer(tc.model, "Apple")
+		require.Equal(t, identity.AnswerReported, got.State)
+		require.Equal(t, tc.model, *got.Label)
+		require.Len(t, got.Suggestions, 1)
+		require.Equal(t, tc.product, *got.Suggestions[0].ProductID)
+		require.Empty(t, answer(tc.similar, "Apple").Suggestions)
+		require.Empty(t, answer(tc.model, "Example Networks").Suggestions)
+	}
+}
+
 func TestUniFiConsoleAnswer(t *testing.T) {
 	rules := defaultRules(t)
 	now := time.Now().UTC()
