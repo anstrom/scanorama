@@ -1,5 +1,10 @@
 # Contribute a product match
 
+Public contributions use the scoped catalog and bundled evidence rules. The preview and impact commands
+shown here still use the previous catalog until the client migration in #2164. Use their reports for
+local review. If an export names paths under `internal/products`, ask a maintainer to prepare a scoped
+draft before submitting it.
+
 ## Before requesting a preview
 
 Ask the owner to state the **public manufacturer and product** and confirm both
@@ -66,14 +71,19 @@ inferred type. The manual label stays in place.
 **Keep this output private.** It contains host UUIDs and observed values.
 Do not paste it into an assistant conversation or pull request.
 
-## Review and submit without a checkout
+## Review and submit a scoped draft
+
+A scoped export contains a rule at `internal/evidencerules/rules/<id>.yaml` and a synthetic fixture file
+in `internal/evidencerules/fixtures/contributions/`. A new product also has a catalog entry at
+`internal/identity/assets/catalog/<kind>/<id>.yaml`, where the kind is `hardware`, `os` or `software`.
+An amendment keeps the existing catalog entry and appends an exact HTTP-title rule.
 
 1. Have the assistant show the **exact diff**, commit message, destination,
    PR title and body, privacy checks and impact. Inspect every line for
    private identifiers even if the label checks passed. Confirm the claim
    and the synthetic examples. Declining ends the workflow.
 2. Save `export.patch` locally. It includes complete file contents, paths,
-   provenance, patch and schema versions, base and candidate rules hashes
+   provenance, a patch version, base and candidate rules hashes
    and suggested PR text. You can hand these files to a maintainer yourself.
    Never paste the whole tool conversation or inventory into a PR.
 3. In your own GitHub client or browser, inspect the destination
@@ -81,7 +91,7 @@ Do not paste it into an assistant conversation or pull request.
    Create a branch from main in your fork. Open that branch in github.dev
    by pressing `.` on the repository page. Create or replace
    each file at its exact path with its decoded content, preserving whitespace
-   and final newlines. In Source Control, stage both files. Compare both staged diffs
+   and final newlines. In Source Control, stage all exported files. Compare the staged diff
    against `export.diff`, which uses the server's embedded baseline.
 4. **Any file edit or baseline mismatch invalidates the preview.** Regenerate on a
    server with the current catalog and repeat review. Never merge edits into
@@ -97,21 +107,35 @@ Do not paste it into an assistant conversation or pull request.
 ## Maintainer review
 
 Check the public identity and firsthand provenance independently. Synthetic
-fixtures demonstrate behavior but cannot verify a device's claim. Review only
-the product addition or amendment and its paired fixtures. Run the
-[offline validator](../internal/products/README.md#check-a-public-contribution-offline)
-from the trusted base against the candidate and inspect the read-only PR check.
-Review overlaps, ambiguous matches, changed outcomes and privacy before merging.
+fixtures exercise a positive, a near miss, and insufficient evidence. Review
+overlaps, ambiguous matches, changed outcomes and privacy before merging.
 
-For a counterexample to an existing definition, reproduce the false positive
-with minimal synthetic signals. In a separate maintainer regression change,
-add a named case to [the catalog corpus](../internal/products/testdata/catalog-fixtures.yaml)
-with the expected product (empty if unresolved), platforms and independent
-device type. Narrow the offending rule and rerun the full corpus, preserving
-existing positives. The generated contribution path accepts only the exact
-file pair and cannot carry arbitrary fixture edits.
+From the root of a clean, trusted checkout of the PR base, with Go and its
+dependencies cached, run this against a separate clean checkout of the proposed
+merge:
 
-Verify a fresh installation with the accepted catalog recognizes the positive
-and leaves the near miss and insufficient evidence unresolved. Track refresh
-of inferred hosts in [#1479](https://github.com/anstrom/scanorama/issues/1479).
-Preserve manual classifications during refresh.
+```sh
+GOPROXY=off go run -mod=readonly ./cmd/validate-contribution . /path/to/candidate-repository
+```
+
+The offline validator checks the entire checkout except its top-level Git metadata.
+The binary embeds the reviewed catalog, exclusion list, rules and fixtures.
+It regenerates the draft with the same public label checks and compares the
+two or three files byte for byte. It limits data to 64 KiB per file and rejects
+symlinks, executable data, edits outside its data paths and the previous format.
+Files from the candidate are read as data using the code built from the base.
+If the baseline or exported files have changed, request a fresh draft.
+
+CI runs the offline check on data-only pull requests. Keep the submitted
+draft separate from documentation and code changes. For a new catalog entry,
+maintainers verify the data-only draft first, then commit the output of
+`make product-docs` alongside the accepted patch. The reference freshness
+test remains required, so the initial data-only PR reports a stale reference
+until the maintainer commits that update. A maintainer's data-only correction
+needs a change to `docs/PRODUCTS.md` or a test in the same pull request;
+otherwise the strict draft check applies.
+
+For a counterexample to an existing rule, add a minimal synthetic case to the
+[bundled fixture corpus](../internal/evidencerules/fixtures/bundled.yaml) in a
+maintainer change. Include the expected suggested products and shared platforms,
+then narrow the rule and rerun the corpus while preserving existing positives.

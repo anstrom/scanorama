@@ -139,7 +139,7 @@ Served directly by the binary at `http://127.0.0.1:8080`:
 - **Hosts** — search and filter the inventory, inspect ports, banners and certificates, and
   review scan history. Open **Overview → Product match** to compare the evidence for each
   candidate without starting another scan.
-- **Products** — search the [built-in catalog](docs/PRODUCTS.md) by name, alias or manufacturer.
+- **Products** — search the [recognition catalog](internal/products/README.md) by name, alias or manufacturer.
   Select **With matching rules** to hide entries that only help classify device types.
   With authentication enabled, the page also includes active private definitions.
 - **Scans, Services & Ports** — launch scans, compare scan diffs, browse observed services, and
@@ -188,8 +188,8 @@ how a rule would affect the stored inventory. You can choose either path indepen
   and model firsthand, `preview_product_contribution` can prepare a YAML definition and
   synthetic test cases for an exact, distinctive HTTP title. MCP reports aggregate impact. To inspect
   individual hosts, run [`scanorama contribution-impact`](docs/PRODUCT_CONTRIBUTIONS.md#inspect-affected-hosts-locally)
-  with the saved patch and local database access. You review and publish the patch separately
-  through your GitHub client.
+  with the saved patch and local database access. The walkthrough explains how to review
+  and submit a scoped catalog draft through your GitHub client.
 
 A hosted assistant can receive inventory details even if you never publish a patch.
 See [MCP setup and privacy](docs/MCP.md) before connecting a client.
@@ -230,7 +230,7 @@ structure, commit conventions, and testing rules.
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every config setting, environment variables, OIDC / Microsoft Entra ID SSO, validation, reloading |
 | [docs/CLI.md](docs/CLI.md) | CLI commands, REST API & WebSockets, and advanced filter syntax |
 | [docs/MCP.md](docs/MCP.md) | MCP server setup for Claude Desktop / Claude Code, flags, tools, and trust boundaries |
-| [Supported products](docs/PRODUCTS.md) | Built-in product and platform rules, supported signals, and device-type hints |
+| [Supported products](docs/PRODUCTS.md) | Scoped hardware, operating system, and software catalog with aliases, models, and known support dates |
 | [Product contributions](docs/PRODUCT_CONTRIBUTIONS.md) | Preview a patch, inspect local impact, and submit or review a contribution |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Local development, Docker dev/test stacks, project structure, commit format, linting, and tests |
 | `/swagger/` | Interactive OpenAPI documentation served by any running Scanorama instance |

@@ -3,7 +3,8 @@
 Local rules suggest a product from text that a device shows, such as a page title. They belong to one installation
 and never leave it. Everything here works offline.
 
-> The scoped API below uses this format. The [previous private rules](PRODUCTS.md) and their
+> The scoped API below uses this format. The
+> [previous private rules](../internal/products/README.md#local-catalog-storage) and their
 > endpoints remain available while the UI, CLI and MCP clients switch.
 
 ## API
@@ -263,3 +264,6 @@ the vendor uses them in public. The acknowledgment is not part of the files for 
 **These checks are only a safety net.** They cannot recognize everything that is private: the name of a person can look
 like a model, and so can a serial number that is short, or split by spaces or hyphens. You must read the whole draft
 before you share it with anyone. Scanorama publishes nothing: you open the pull request yourself.
+
+See [offline validation and maintainer review](PRODUCT_CONTRIBUTIONS.md#maintainer-review) for the
+scoped draft files and the checks that run before a change is accepted.
