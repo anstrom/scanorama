@@ -351,9 +351,10 @@ left out. Sources that name different systems leave nothing to confirm, and
 neither does a newest report without an OS family. The version is empty if they
 report the same OS at the same time with different versions.
 
-The device type, the hardware form and rule previews use the OS that the operator
-set, or else a detected one from a report that still counts. The OS columns can show
-an older detection.
+The device type and hardware form use the OS that the operator set, or else a
+detected one from a report that still counts. Scoped local rules and their previews
+use only the eligible detection, even while an OS is pinned. The OS columns can
+show an older detection.
 
 A host counts as missing its OS as long as the OS family is unknown. This applies to
 the coverage counts and to every filter. If a source names the OS but no family, as

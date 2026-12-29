@@ -110,6 +110,11 @@ product:
   model: R2 # optional
 rules:
   - {signal: hostname, operator: prefix, pattern: lab-sensor-}
+  - {signal: snmp_text, operator: exact, pattern: Example Labs sensor}
+  - {signal: snmp_oid, operator: exact, pattern: '.1.3.6.1.4.1.32473.1'}
+  - {signal: os_text, operator: exact, pattern: Example Sensor OS}
+  - {signal: os_family, operator: exact, pattern: Embedded}
+  - {signal: os_class, operator: exact, pattern: sensor}
 ```
 
 The fields of `product` are those of the [product catalog](PRODUCT_MODEL.md), without `source` and `relations`. Rules
@@ -187,8 +192,8 @@ and accepted identities are not affected.
 
 | Signal | Belongs to | Value |
 |--------|------------|-------|
-| `hostname` | host | A host name |
-| `os_text` | host | The OS name from a scan |
+| `hostname` | host | A name from mDNS or reverse DNS (PTR) |
+| `os_text` | host | The detected OS name from a scan |
 | `snmp_text`, `snmp_oid` | host | SNMP system description and object ID |
 | `mdns_service` | host | An announced service type |
 | `http_title` | endpoint | A page title |
@@ -215,9 +220,15 @@ since. Each read of a port counts on its own. Scanorama compares the first 200 c
 of a banner. An `exact` rule does not match a value that reaches this limit, because the rest of it is not known.
 A service name that Scanorama only derived from the port number is not evidence.
 
-> **Not read yet:** `hostname`, `mac_vendor`, `os_text`, `os_family`, `os_class`, `snmp_text` and `snmp_oid`. Scanorama
-> stores them without the time or the device they came from, so it cannot tell whether they still count. Rules on them
-> are valid, but match nothing.
+A name counts at the time of its own lookup. Reverse DNS uses the latest answer for the current address,
+looked up after the host acquired it. A typed name or a copy in the display fields supplies no evidence.
+The three OS signals come from the same detection, even when an operator has set or confirmed a different OS.
+The SNMP description and object ID come from one response on UDP 161. Closing that port ends the response.
+A future read or a read without a time or origin never counts.
+
+In the sensor example, the hostname, SNMP description, object ID and OS name are alternatives. Each pattern
+matches one value. A pattern cannot start in one name and finish in another. The OS family and class can
+support a match, but even together they cannot identify the sensor.
 
 Operators are `exact`, `prefix`, `contains` and `regex`. The first three are case-sensitive. A pattern can have 256
 bytes, and a regular expression no large repetitions. A rule has no weight: one matching rule that is not supporting is
