@@ -262,7 +262,7 @@ func TestMDNSEnricher_SkipsUnownedInstances(t *testing.T) {
 func TestMDNSEnricher_FriendlyDeviceInfo(t *testing.T) {
 	const (
 		service  = "_airplay._tcp.local."
-		friendly = `Andreas\'s\ MacBook\ Pro.`
+		friendly = `Alex\'s\ MacBook\ Pro.`
 	)
 	port := serveMDNS(t, func(q dns.Question, resp *dns.Msg) bool {
 		switch q.Name {

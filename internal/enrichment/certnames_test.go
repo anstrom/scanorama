@@ -68,17 +68,17 @@ func certWith(port int, cn string, sans ...string) *db.Certificate {
 
 func TestCertNameVerifier_VerifyHost(t *testing.T) {
 	const hostIP = "10.0.0.60"
-	// scanorama.s6.synkope.io has an A record for the host;
-	// scanorama.synkope.io is a CNAME for it.
+	// scanorama.s6.example.com has an A record for the host;
+	// scanorama.example.com is a CNAME for it.
 	lookups := func() *fakeHostLookup {
 		return &fakeHostLookup{addrs: map[string][]string{
-			"scanorama.s6.synkope.io": {hostIP},
-			"scanorama.synkope.io":    {hostIP},
-			"other.example.com":       {"203.0.113.7"},
-			"dual.example.com":        {"2001:db8::1", hostIP},
+			"scanorama.s6.example.com": {hostIP},
+			"scanorama.example.com":    {hostIP},
+			"other.example.com":        {"203.0.113.7"},
+			"dual.example.com":         {"2001:db8::1", hostIP},
 		}}
 	}
-	cnames := fakeCNAMELookup{"scanorama.synkope.io": "scanorama.s6.synkope.io."}
+	cnames := fakeCNAMELookup{"scanorama.example.com": "scanorama.s6.example.com."}
 
 	tests := map[string]struct {
 		certs []*db.Certificate
@@ -86,9 +86,9 @@ func TestCertNameVerifier_VerifyHost(t *testing.T) {
 	}{
 		"direct names before aliases, the CN once": {
 			certs: []*db.Certificate{
-				certWith(443, "scanorama.synkope.io", "scanorama.synkope.io", "scanorama.s6.synkope.io"),
+				certWith(443, "scanorama.example.com", "scanorama.example.com", "scanorama.s6.example.com"),
 			},
-			want: map[int][]string{443: {"scanorama.s6.synkope.io", "scanorama.synkope.io"}},
+			want: map[int][]string{443: {"scanorama.s6.example.com", "scanorama.example.com"}},
 		},
 		"a name resolving elsewhere or nowhere is left out": {
 			certs: []*db.Certificate{certWith(443, "other.example.com", "missing.example.com")},
@@ -99,15 +99,15 @@ func TestCertNameVerifier_VerifyHost(t *testing.T) {
 			want:  map[int][]string{8443: {"dual.example.com"}},
 		},
 		"case and trailing dot are normalized": {
-			certs: []*db.Certificate{certWith(443, "Scanorama.S6.Synkope.IO.")},
-			want:  map[int][]string{443: {"scanorama.s6.synkope.io"}},
+			certs: []*db.Certificate{certWith(443, "Scanorama.S6.Example.COM.")},
+			want:  map[int][]string{443: {"scanorama.s6.example.com"}},
 		},
 		"each certificate is recorded on its own port": {
 			certs: []*db.Certificate{
-				certWith(443, "scanorama.s6.synkope.io"),
+				certWith(443, "scanorama.s6.example.com"),
 				certWith(9443, "other.example.com"),
 			},
-			want: map[int][]string{443: {"scanorama.s6.synkope.io"}, 9443: {}},
+			want: map[int][]string{443: {"scanorama.s6.example.com"}, 9443: {}},
 		},
 	}
 	for name, tc := range tests {
@@ -152,12 +152,12 @@ func TestCertNameVerifier_NoRecordsIsAnAnswer(t *testing.T) {
 // asked; that says nothing about the name in DNS, so the result is kept.
 func TestCertNameVerifier_LoopbackOnlyAnswerKeepsEarlierResult(t *testing.T) {
 	store := &fakeCertNameStore{certs: []*db.Certificate{
-		certWith(443, "scanorama.s6.synkope.io"),
+		certWith(443, "scanorama.s6.example.com"),
 		certWith(8443, "web.example.com"),
 	}}
 	hosts := &fakeHostLookup{addrs: map[string][]string{
-		"scanorama.s6.synkope.io": {"127.0.1.1"},
-		"web.example.com":         {"127.0.0.1", "10.0.0.60"},
+		"scanorama.s6.example.com": {"127.0.1.1"},
+		"web.example.com":          {"127.0.0.1", "10.0.0.60"},
 	}}
 
 	require.NoError(t, NewCertNameVerifier(store).WithLookups(hosts, fakeCNAMELookup{}).

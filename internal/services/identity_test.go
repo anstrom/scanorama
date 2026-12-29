@@ -334,12 +334,12 @@ func TestResolveDisplayName_VerifiedCertNameWins(t *testing.T) {
 		PTRRecords:     []PTRObservation{{Name: "scanorama"}},
 		CertSubjects: []CertSubject{
 			{Name: "unchecked.example.com", Kind: "cn"},
-			{Name: "scanorama.s6.synkope.io", Kind: "san", ForwardMatchesIP: true, Checked: true},
+			{Name: "scanorama.s6.example.com", Kind: "san", ForwardMatchesIP: true, Checked: true},
 		},
 	}
 
 	r := ResolveDisplayName(in, DefaultIdentityRankOrder)
-	assert.Equal(t, "scanorama.s6.synkope.io", r.Name)
+	assert.Equal(t, "scanorama.s6.example.com", r.Name)
 	assert.Equal(t, SourceCert, r.Source)
 	assert.InDelta(t, confidenceCert, r.Confidence, 0.0001)
 

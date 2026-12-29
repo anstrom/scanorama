@@ -865,7 +865,7 @@ hostname:
   - pattern: 'homeassistant|home-assistant|google-?home|shelly|tasmota|esphome|smartthings|(?:^|[^a-z])(?:echo|alexa|nest|hue|hass|tuya|sonoff|wemo|homey|plejd)(?:[^a-z]|$)'
     add: {smart_home: 45}
   # Appliances. Home Connect devices are named <BRAND>-<model>-<hex>
-  # ("GAGGENAU-RB472305-68A40E8C1865") and Miele devices Miele-<id>. Brand
+  # ("GAGGENAU-RB472305-68A40E005303") and Miele devices Miele-<id>. Brand
   # names are defaults at 45; the kind of appliance scores more.
   - pattern: '^(?:bosch|siemens|gaggenau|neff|thermador|miele|electrolux|aeg|whirlpool)-|(?:^|[^a-z])(?:miele|gaggenau|thermador|electrolux|whirlpool)(?:[^a-z]|$)'
     add: {appliance: 45}

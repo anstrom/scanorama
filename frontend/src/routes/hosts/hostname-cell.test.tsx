@@ -29,14 +29,14 @@ describe("HostnameCell", () => {
       <HostnameCell
         host={host({
           hostname: "scanorama",
-          display_name: "scanorama.s6.synkope.io",
+          display_name: "scanorama.s6.example.com",
           display_name_source: source,
         })}
         editable={false}
       />,
     );
-    const name = screen.getByText("scanorama.s6.synkope.io");
-    expect(name).toHaveAttribute("title", "scanorama.s6.synkope.io\nHostname: scanorama");
+    const name = screen.getByText("scanorama.s6.example.com");
+    expect(name).toHaveAttribute("title", "scanorama.s6.example.com\nHostname: scanorama");
     expect(screen.queryByText("scanorama")).not.toBeInTheDocument();
   });
 
@@ -111,15 +111,15 @@ describe("HostnameCell", () => {
       <HostnameCell
         host={host({
           hostname: "scanorama",
-          display_name: "scanorama.s6.synkope.io",
+          display_name: "scanorama.s6.example.com",
           display_name_source: "cert",
         })}
         editable
       />,
     );
     const shown = screen.getByRole("button", { name: "Edit" });
-    expect(shown).toHaveTextContent("scanorama.s6.synkope.io");
-    expect(shown).toHaveAttribute("title", "scanorama.s6.synkope.io\nHostname: scanorama");
+    expect(shown).toHaveTextContent("scanorama.s6.example.com");
+    expect(shown).toHaveAttribute("title", "scanorama.s6.example.com\nHostname: scanorama");
 
     await userEvent.click(shown);
     // The column shows another name than the one edited, so the editor says which it is.
