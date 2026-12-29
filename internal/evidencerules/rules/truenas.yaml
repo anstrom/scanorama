@@ -1,0 +1,5 @@
+target: truenas
+provenance: >-
+  https://github.com/truenas/middleware/blob/master/src/middlewared/middlewared/etc_files/local/snmpd.conf.mako
+rules:
+  - {signal: snmp_oid, operator: regex, pattern: '^\.?1\.3\.6\.1\.4\.1\.50536\.3\.[12]$'}

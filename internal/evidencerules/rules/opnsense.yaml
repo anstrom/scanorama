@@ -1,0 +1,5 @@
+target: opnsense
+provenance: >-
+  https://github.com/opnsense/core/blob/master/src/www/authgui.inc
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Login | OPNsense'}

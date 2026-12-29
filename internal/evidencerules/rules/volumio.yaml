@@ -1,0 +1,5 @@
+target: volumio
+provenance: >-
+  https://github.com/home-assistant/core/blob/dev/homeassistant/components/volumio/manifest.json
+rules:
+  - {signal: mdns_service, operator: exact, pattern: '_volumio._tcp'}
