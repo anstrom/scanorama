@@ -100,8 +100,9 @@ Checks for a comparison with the final build:
   without changing either digest.
 - Check each kind separately. Hardware selections use canonical model IDs
   (`devialet-dione`, `ubiquiti-usw-flex`). A certificate hint can appear
-  alongside a different selection. None and unknown hide suggestions. An
-  uncataloged OS retains its label. A rejected product remains in the
+  alongside a different selection. The writer stores both declined answers
+  in the fixed workload as `unknown`, which hides suggestions. An uncataloged
+  OS retains its label. A rejected product remains in the
   rejection list for its TCP endpoint, outside accepted software.
 - Keep the name, order, pagination and count expectations. Check again that a
   saved rank order takes effect.

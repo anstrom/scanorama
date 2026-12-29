@@ -696,9 +696,8 @@ func TestStoredHardwareDecisions(t *testing.T) {
 		target, state, product string
 	}{
 		{"", "", "accepted", "apple-iphone-15"},
-		{identity.ActionReject, "apple-iphone-15", "described", ""},
+		{identity.ActionReject, "apple-iphone-15", "unidentified", ""},
 		{identity.ActionSelect, "apple-iphone-13", "accepted", "apple-iphone-13"},
-		{identity.ActionNone, "", "none", ""},
 		{identity.ActionUnknown, "", "unknown", ""},
 	} {
 		ip := fmt.Sprintf("192.0.2.%d", i+1)
@@ -721,12 +720,12 @@ func TestStoredHardwareDecisions(t *testing.T) {
 
 func TestStoredHardwareLabels(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
-	for i, tc := range []struct{ model, state, label string }{
-		{"Example Pad 42", "reported", "Example Pad 42"},
-		{"<b>Example</b>", "described", "Acme · Access point"},
-		{"Untrusted\u202etext", "described", "Acme · Access point"},
-		{strings.Repeat("x", 121), "described", "Acme · Access point"},
-		{"", "described", "Acme · Access point"},
+	for i, tc := range []struct{ model, state, label, description string }{
+		{"Example Pad 42", "reported", "Example Pad 42", ""},
+		{"<b>Example</b>", "unidentified", "", "Acme · Access point"},
+		{"Untrusted\u202etext", "unidentified", "", "Acme · Access point"},
+		{strings.Repeat("x", 121), "unidentified", "", "Acme · Access point"},
+		{"", "unidentified", "", "Acme · Access point"},
 	} {
 		ip := fmt.Sprintf("192.0.2.%d", i+1)
 		id := f.host(ip)
@@ -737,6 +736,7 @@ func TestStoredHardwareLabels(t *testing.T) {
 		a := f.resolve(id).Identity.Hardware
 		assert.Equal(t, tc.state, string(a.State))
 		assert.Equal(t, tc.label, valueOrEmpty(a.Label))
+		assert.Equal(t, tc.description, valueOrEmpty(a.Description))
 		assert.Nil(t, a.ProductID)
 		assert.Equal(t, identity.SupportNotAssessed, a.Support)
 		assert.Empty(t, a.Suggestions)
@@ -982,5 +982,7 @@ func TestGuestDescriptionOmitsAdapterVendor(t *testing.T) {
 		OSConfidence: new(100), OSDetectedAt: &f.read, OSDetails: JSONB(`{"open_and_closed_tcp":true}`),
 	}))
 	got := f.resolve(f.id).Identity
-	assert.Equal(t, new("Server"), got.Hardware.Label)
+	assert.Equal(t, identity.AnswerUnidentified, got.Hardware.State)
+	assert.Nil(t, got.Hardware.Label)
+	assert.Equal(t, new("Server"), got.Hardware.Description)
 }

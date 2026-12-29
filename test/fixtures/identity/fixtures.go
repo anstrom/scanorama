@@ -219,6 +219,7 @@ type Answer struct {
 	Source          *string      `json:"source"`
 	ProductID       *string      `json:"product_id"`
 	Label           *string      `json:"label"`
+	Description     *string      `json:"description,omitempty"`
 	Scope           Scope        `json:"scope"`
 	Evidence        *Evidence    `json:"evidence"`
 	Support         string       `json:"support"`

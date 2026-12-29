@@ -13,7 +13,7 @@ import (
 
 // HostDecisionRequest names the affected live decisions, even when there are none.
 type HostDecisionRequest struct {
-	Action    identity.DecisionAction `json:"action" validate:"required" enums:"select,reject,unknown,none,revoke"`
+	Action    identity.DecisionAction `json:"action" validate:"required" enums:"select,reject,unknown,revoke"`
 	Kind      productcatalog.Kind     `json:"kind,omitempty" enums:"hardware,os,software"`
 	Scope     identity.Scope          `json:"scope,omitempty"`
 	ProductID string                  `json:"product_id,omitempty"`
@@ -30,7 +30,7 @@ type HostDecisionRequest struct {
 // HostDecision is a history entry. A revocation has no target or state.
 type HostDecision struct {
 	ID         string                  `json:"id" validate:"required"`
-	Action     identity.DecisionAction `json:"action" validate:"required" enums:"select,reject,unknown,none,revoke"`
+	Action     identity.DecisionAction `json:"action" validate:"required" enums:"select,reject,unknown,revoke"`
 	Kind       *productcatalog.Kind    `json:"kind" validate:"required" extensions:"x-nullable" enums:"hardware,os,software"` //nolint:lll // Swagger enum
 	Scope      *identity.Scope         `json:"scope" validate:"required" extensions:"x-nullable"`
 	ProductID  *string                 `json:"product_id" validate:"required" extensions:"x-nullable"`
@@ -53,7 +53,7 @@ type HostDecisionConflict struct {
 
 // DecideHostIdentity records a decision and returns the updated host.
 //
-//	@Summary	Select or reject a product, answer unknown or none, or revoke decisions
+//	@Summary	Select or reject a product, answer unknown, or revoke decisions
 //	@Description	Send supersedes even for the first decision ([]). OS selections require family and may include
 //	@Description	version. Only software selections take edition and build.
 //	@Tags	Hosts

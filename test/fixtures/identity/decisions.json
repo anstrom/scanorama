@@ -1271,20 +1271,16 @@
       ]
     },
     {
-      "name": "unknown-and-none",
-      "rule": "Unknown and none are different answers. Both hide suggestions, also ones observed later.",
+      "name": "unknown-hides-suggestions",
+      "rule": "Unknown hides suggestions, including later observations.",
       "issues": [2158],
       "hosts": [
-        {"id": "device-a", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
-        {"id": "device-b", "address": "192.0.2.11", "form": "physical", "virtual_address": false}
+        {"id": "device-a", "address": "192.0.2.10", "form": "physical", "virtual_address": false}
       ],
       "events": [
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "device-a", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "device-b", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
         {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "device-a", "id": "d1", "decision": {"action": "unknown", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []}},
-        {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "device-b", "id": "d2", "decision": {"action": "none", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []}},
-        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "device-a", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
-        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "device-b", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.11", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "device-a", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
       ],
       "checks": [
         {
@@ -1309,35 +1305,12 @@
             "software": []
           },
           "decisions": [{"id": "d1", "action": "unknown", "state": "live", "reason": ""}]
-        },
-        {
-          "at": "2026-01-05T12:00:00Z",
-          "host": "device-b",
-          "identity": {
-            "hardware": {
-              "state": "none",
-              "source": "operator",
-              "product_id": null,
-              "label": null,
-              "scope": {"type": "host"},
-              "evidence": null,
-              "support": "not-assessed",
-              "decision_ids": ["d2"],
-              "choices": [],
-              "suggestion_state": "hidden",
-              "suggestions": [],
-              "rejected": []
-            },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "software": []
-          },
-          "decisions": [{"id": "d2", "action": "none", "state": "live", "reason": ""}]
         }
       ]
     },
     {
-      "name": "merge-unknown-with-none",
-      "rule": "A merge that joins unknown and none is disputed and still hides suggestions, until both are undone.",
+      "name": "merge-unknown-answers",
+      "rule": "Two unknown answers agree and hide suggestions until both are undone.",
       "issues": [2158, 2160],
       "hosts": [
         {"id": "phone-a", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
@@ -1346,7 +1319,7 @@
       "events": [
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "phone-a", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
         {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "phone-a", "id": "d1", "decision": {"action": "unknown", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []}},
-        {"at": "2026-01-04T12:00:00Z", "type": "decide", "host": "phone-b", "id": "d2", "decision": {"action": "none", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []}},
+        {"at": "2026-01-04T12:00:00Z", "type": "decide", "host": "phone-b", "id": "d2", "decision": {"action": "unknown", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []}},
         {"at": "2026-01-05T12:00:00Z", "type": "merge", "host": "phone-a", "source_host": "phone-b", "address": "192.0.2.10"},
         {"at": "2026-01-07T12:00:00Z", "type": "decide", "host": "phone-a", "id": "d3", "decision": {"action": "revoke", "supersedes": ["d1"]}},
         {"at": "2026-01-09T12:00:00Z", "type": "decide", "host": "phone-a", "id": "d4", "decision": {"action": "revoke", "supersedes": ["d2"]}}
@@ -1357,36 +1330,15 @@
           "host": "phone-a",
           "identity": {
             "hardware": {
-              "state": "disputed",
-              "source": null,
+              "state": "unknown",
+              "source": "operator",
               "product_id": null,
               "label": null,
               "scope": {"type": "host"},
               "evidence": null,
               "support": "not-assessed",
               "decision_ids": ["d1", "d2"],
-              "choices": [
-                {
-                  "state": "unknown",
-                  "product_id": null,
-                  "label": null,
-                  "family": null,
-                  "version": null,
-                  "edition": null,
-                  "build": null,
-                  "decision_id": "d1"
-                },
-                {
-                  "state": "none",
-                  "product_id": null,
-                  "label": null,
-                  "family": null,
-                  "version": null,
-                  "edition": null,
-                  "build": null,
-                  "decision_id": "d2"
-                }
-              ],
+              "choices": [],
               "suggestion_state": "hidden",
               "suggestions": [],
               "rejected": []
@@ -1395,7 +1347,7 @@
             "software": []
           },
           "decisions": [
-            {"id": "d2", "action": "none", "state": "live", "reason": ""},
+            {"id": "d2", "action": "unknown", "state": "live", "reason": ""},
             {"id": "d1", "action": "unknown", "state": "live", "reason": ""}
           ]
         },
@@ -1404,7 +1356,7 @@
           "host": "phone-a",
           "identity": {
             "hardware": {
-              "state": "none",
+              "state": "unknown",
               "source": "operator",
               "product_id": null,
               "label": null,
@@ -1422,7 +1374,7 @@
           },
           "decisions": [
             {"id": "d3", "action": "revoke", "state": null, "reason": ""},
-            {"id": "d2", "action": "none", "state": "live", "reason": ""},
+            {"id": "d2", "action": "unknown", "state": "live", "reason": ""},
             {"id": "d1", "action": "unknown", "state": "revoked", "reason": ""}
           ]
         },
@@ -1458,7 +1410,7 @@
           "decisions": [
             {"id": "d4", "action": "revoke", "state": null, "reason": ""},
             {"id": "d3", "action": "revoke", "state": null, "reason": ""},
-            {"id": "d2", "action": "none", "state": "revoked", "reason": ""},
+            {"id": "d2", "action": "unknown", "state": "revoked", "reason": ""},
             {"id": "d1", "action": "unknown", "state": "revoked", "reason": ""}
           ]
         }
@@ -1565,8 +1517,8 @@
       ]
     },
     {
-      "name": "merge-none-with-choice",
-      "rule": "None hides suggestions while a choice disputes it. They return when a new choice supersedes both.",
+      "name": "replace-merged-unknown-and-choice",
+      "rule": "Unknown hides suggestions while a choice disputes it. They return when a new choice supersedes both.",
       "issues": [2158, 2160],
       "hosts": [
         {"id": "phone-a", "address": "192.0.2.10", "form": "physical", "virtual_address": false},
@@ -1574,7 +1526,7 @@
       ],
       "events": [
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "phone-a", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
-        {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "phone-a", "id": "d1", "decision": {"action": "none", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []}},
+        {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "phone-a", "id": "d1", "decision": {"action": "unknown", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []}},
         {"at": "2026-01-04T12:00:00Z", "type": "decide", "host": "phone-b", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}},
         {"at": "2026-01-05T12:00:00Z", "type": "merge", "host": "phone-a", "source_host": "phone-b", "address": "192.0.2.10"},
         {"at": "2026-01-07T12:00:00Z", "type": "decide", "host": "phone-a", "id": "d3", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": ["d1", "d2"]}}
@@ -1595,7 +1547,7 @@
               "decision_ids": ["d1", "d2"],
               "choices": [
                 {
-                  "state": "none",
+                  "state": "unknown",
                   "product_id": null,
                   "label": null,
                   "family": null,
@@ -1624,7 +1576,7 @@
           },
           "decisions": [
             {"id": "d2", "action": "select", "state": "live", "reason": ""},
-            {"id": "d1", "action": "none", "state": "live", "reason": ""}
+            {"id": "d1", "action": "unknown", "state": "live", "reason": ""}
           ]
         },
         {
@@ -1659,7 +1611,7 @@
           "decisions": [
             {"id": "d3", "action": "select", "state": "live", "reason": ""},
             {"id": "d2", "action": "select", "state": "superseded", "reason": ""},
-            {"id": "d1", "action": "none", "state": "superseded", "reason": ""}
+            {"id": "d1", "action": "unknown", "state": "superseded", "reason": ""}
           ]
         }
       ]

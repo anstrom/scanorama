@@ -646,45 +646,6 @@
       }
     },
     {
-      "name": "answer-none",
-      "rule": "None of the offered products fits. No target is sent.",
-      "now": "2026-01-13T12:00:00Z",
-      "host": "device",
-      "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
-      "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
-      ],
-      "auth": {"enabled": true, "credential": "session", "role": "admin"},
-      "new_decision_id": "new",
-      "method": "POST",
-      "path": "/api/v1/hosts/{id}/identity/decisions",
-      "body": {"action": "none", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []},
-      "response": {
-        "status": 200,
-        "body": {
-          "id": "device",
-          "identity": {
-            "hardware": {
-              "state": "none",
-              "source": "operator",
-              "product_id": null,
-              "label": null,
-              "scope": {"type": "host"},
-              "evidence": null,
-              "support": "not-assessed",
-              "decision_ids": ["new"],
-              "choices": [],
-              "suggestion_state": "hidden",
-              "suggestions": [],
-              "rejected": []
-            },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "software": []
-          }
-        }
-      }
-    },
-    {
       "name": "select-unlisted-label",
       "rule": "Select hardware the catalog does not list.",
       "now": "2026-01-13T12:00:00Z",
@@ -1851,7 +1812,7 @@
     },
     {
       "name": "unknown-action",
-      "rule": "The action must be one of the five.",
+      "rule": "The action must be one of the four.",
       "now": "2026-01-13T12:00:00Z",
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
@@ -1859,12 +1820,12 @@
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "method": "POST",
       "path": "/api/v1/hosts/{id}/identity/decisions",
-      "body": {"action": "confirm", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "body": {"action": "none", "kind": "hardware", "scope": {"type": "host"}, "supersedes": []},
       "response": {
         "status": 400,
         "body": {
           "error": "Bad Request",
-          "message": "action must be select, reject, unknown, none or revoke",
+          "message": "action must be select, reject, unknown or revoke",
           "timestamp": "2026-01-13T12:00:00Z",
           "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
         }
@@ -1961,8 +1922,8 @@
       }
     },
     {
-      "name": "none-for-software",
-      "rule": "None and unknown answer the single hardware question only.",
+      "name": "unknown-for-software",
+      "rule": "Unknown answers the single hardware question only.",
       "now": "2026-01-13T12:00:00Z",
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
@@ -1971,7 +1932,7 @@
       "method": "POST",
       "path": "/api/v1/hosts/{id}/identity/decisions",
       "body": {
-        "action": "none",
+        "action": "unknown",
         "kind": "software",
         "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 443},
         "supersedes": []
@@ -1980,7 +1941,7 @@
         "status": 400,
         "body": {
           "error": "Bad Request",
-          "message": "none and unknown answer the hardware question only",
+          "message": "unknown answers the hardware question only",
           "timestamp": "2026-01-13T12:00:00Z",
           "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
         }
@@ -2057,8 +2018,8 @@
       }
     },
     {
-      "name": "target-with-none",
-      "rule": "None takes no target.",
+      "name": "target-with-unknown",
+      "rule": "Unknown takes no target.",
       "now": "2026-01-13T12:00:00Z",
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
@@ -2066,12 +2027,12 @@
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "method": "POST",
       "path": "/api/v1/hosts/{id}/identity/decisions",
-      "body": {"action": "none", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
+      "body": {"action": "unknown", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-6", "supersedes": []},
       "response": {
         "status": 400,
         "body": {
           "error": "Bad Request",
-          "message": "none takes no product_id or label",
+          "message": "unknown takes no product_id or label",
           "timestamp": "2026-01-13T12:00:00Z",
           "request_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
         }

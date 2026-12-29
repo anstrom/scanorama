@@ -59,7 +59,7 @@ func (v *view) answer(s subject) *answered {
 	hidden := false
 	for _, d := range k.answers {
 		a.DecisionIDs = append(a.DecisionIDs, d.ID)
-		hidden = hidden || d.Action != ActionSelect
+		hidden = hidden || d.Action == ActionUnknown
 	}
 	switch {
 	case len(k.answers) == 0:
@@ -69,7 +69,7 @@ func (v *view) answer(s subject) *answered {
 			a.Choices = append(a.Choices, v.choice(d))
 		}
 	case hidden:
-		a.State, a.Source = AnswerState(k.answers[0].Action), nullable(SourceOperator)
+		a.State, a.Source = AnswerUnknown, nullable(SourceOperator)
 	default:
 		v.acceptChoice(a, k)
 	}
@@ -94,7 +94,7 @@ func (k *knowledge) disputed() bool {
 
 func (v *view) choice(d *OperatorDecision) Choice {
 	c := Choice{
-		State: AnswerState(d.Action), DecisionID: d.ID, ProductID: nullable(d.Target.ProductID),
+		State: AnswerUnknown, DecisionID: d.ID, ProductID: nullable(d.Target.ProductID),
 		Label: nullable(v.Products.Label(d.Kind, d.Target)), Family: nullable(d.Release.Family),
 		Version: nullable(d.Release.Version),
 		Edition: nullable(d.Release.Edition), Build: nullable(d.Release.Build),

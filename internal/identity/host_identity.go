@@ -15,10 +15,8 @@ type AnswerState string
 const (
 	AnswerAccepted     AnswerState = "accepted"
 	AnswerSuggested    AnswerState = "suggested"
-	AnswerReported     AnswerState = "reported"  // device model outside the catalog
-	AnswerDescribed    AnswerState = "described" // maker or device type only
+	AnswerReported     AnswerState = "reported" // device model outside the catalog
 	AnswerDisputed     AnswerState = "disputed"
-	AnswerNone         AnswerState = "none"
 	AnswerUnknown      AnswerState = "unknown"
 	AnswerUnidentified AnswerState = "unidentified"
 )
@@ -48,18 +46,19 @@ type SuggestionState string
 const (
 	SuggestionsAvailable   SuggestionState = "available"
 	SuggestionsEmpty       SuggestionState = "empty"
-	SuggestionsHidden      SuggestionState = "hidden" // by none or unknown
+	SuggestionsHidden      SuggestionState = "hidden" // by the operator
 	SuggestionsConflicting SuggestionState = "conflicting"
 )
 
 // Answer is what is known about one subject. Only an accepted product has a
-// ProductID. Reported models and descriptions have a Label but no support
-// assessment. A suggestion always stays in Suggestions.
+// ProductID. Label names a product or reported model. Description gives the
+// maker and type of unidentified hardware when known. A suggestion always stays in Suggestions.
 type Answer struct {
-	State           AnswerState     `json:"state" validate:"required" enums:"accepted,suggested,reported,described,disputed,none,unknown,unidentified"` //nolint:lll // Swagger enum
-	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed"`                               //nolint:lll // Swagger enum
+	State           AnswerState     `json:"state" validate:"required" enums:"accepted,suggested,reported,disputed,unknown,unidentified"` //nolint:lll // Swagger enum
+	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed"`                //nolint:lll // Swagger enum
 	ProductID       *string         `json:"product_id" validate:"required" extensions:"x-nullable"`
 	Label           *string         `json:"label" validate:"required" extensions:"x-nullable"`
+	Description     *string         `json:"description,omitempty"`
 	Scope           Scope           `json:"scope" validate:"required"`
 	Evidence        *AnswerEvidence `json:"evidence" validate:"required" extensions:"x-nullable"`
 	Support         SupportState    `json:"support" validate:"required" enums:"supported,ended,unknown,needs-review,not-assessed"` //nolint:lll // Swagger enum
@@ -113,9 +112,9 @@ type AnswerEvidence struct {
 }
 
 // Choice is a live answer that another one, or a rejection, contradicts. Its
-// state is accepted, none or unknown.
+// state is accepted or unknown.
 type Choice struct {
-	State      AnswerState `json:"state" validate:"required" enums:"accepted,none,unknown"`
+	State      AnswerState `json:"state" validate:"required" enums:"accepted,unknown"`
 	ProductID  *string     `json:"product_id" validate:"required" extensions:"x-nullable"`
 	Label      *string     `json:"label" validate:"required" extensions:"x-nullable"`
 	Family     *string     `json:"family" validate:"required" extensions:"x-nullable"`

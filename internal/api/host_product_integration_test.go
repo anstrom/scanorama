@@ -92,7 +92,6 @@ func TestHostModelDecisions(t *testing.T) {
 		{"select", "devialet-phantom-i-108-db", "", "accepted"},
 		{"select", "", "Unlisted speaker", "accepted"},
 		{"unknown", "", "", "unknown"},
-		{"none", "", "", "none"},
 		{"revoke", "", "", "suggested"},
 	} {
 		body := decisionBody(tc.action, tc.product, live...)
@@ -111,7 +110,7 @@ func TestHostModelDecisions(t *testing.T) {
 			assert.Equal(t, tc.label, hardware["label"])
 		}
 		switch tc.action {
-		case "none", "unknown":
+		case "unknown":
 			assert.Equal(t, "hidden", hardware["suggestion_state"])
 		case "revoke":
 			assert.Equal(t, []string{hint}, suggestionIDs(hardware))
@@ -303,7 +302,7 @@ func TestHostProductIssuer(t *testing.T) {
  WHERE host_id=$1`, id)
 	check()
 	a.exec(t, `UPDATE certificates SET origin.observed_at=NOW() WHERE host_id=$1`, id)
-	a.requestProductJSON(t, http.MethodPost, path+"/identity/decisions", decisionBody("none", ""))
+	a.requestProductJSON(t, http.MethodPost, path+"/identity/decisions", decisionBody("unknown", ""))
 	check()
 }
 
@@ -700,8 +699,9 @@ func TestReceiverModelConflict(t *testing.T) {
 	require.NoError(t, err)
 	a.exec(t, "UPDATE hosts SET vendor='Example Audio', device_type='tv_media' WHERE id=$1", id)
 	answer := a.checkHardware(t, id)
-	assert.Equal(t, "described", answer["state"])
-	assert.Equal(t, "Example Audio · TV / media", answer["label"])
+	assert.Equal(t, "unidentified", answer["state"])
+	assert.Nil(t, answer["label"])
+	assert.Equal(t, "Example Audio · TV / media", answer["description"])
 	assert.Equal(t, "conflicting", answer["suggestion_state"])
 	assert.Nil(t, answer["product_id"])
 	assert.Equal(t, "not-assessed", answer["support"])
