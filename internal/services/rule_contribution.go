@@ -123,7 +123,7 @@ func (s *RuleContributionService) draft(
 	if err != nil {
 		return draftedContribution{}, err
 	}
-	draft, err := evidencerules.DraftContribution(evidencerules.ContributionInput{
+	draft, err := evidencerules.DraftContributionContext(ctx, evidencerules.ContributionInput{
 		Kind: request.Kind, Vendor: request.Vendor, Product: request.Product,
 		ConfirmedPublicIdentity: request.ConfirmedPublicIdentity, Observations: host.Observations,
 	})
@@ -236,10 +236,10 @@ func (s *RuleContributionService) compare(
 		draft.localNames = slices.Compact(draft.localNames)
 		result := LocalContributionResult{HostID: id, UserDecided: host.UserDecided}
 		var err error
-		if result.Before, err = decideRules(baseline, host.Observations); err != nil {
+		if result.Before, err = decideRules(ctx, baseline, host.Observations); err != nil {
 			return err
 		}
-		if result.After, err = decideRules(draft.Candidate(), host.Observations); err != nil {
+		if result.After, err = decideRules(ctx, draft.Candidate(), host.Observations); err != nil {
 			return err
 		}
 		changed := impact.record(&result, id == draft.target)

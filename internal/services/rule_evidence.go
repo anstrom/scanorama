@@ -166,12 +166,25 @@ type RulePlatformProduct struct {
 	PlatformSource evidencerules.Source `json:"platform_source" validate:"required"`
 }
 
-func decideRules(
-	catalog *evidencerules.Catalog, observations []evidencerules.Observation,
-) (RuleDecision, error) {
-	result, err := catalog.Evaluate(observations)
+func evaluateStoredRules(
+	ctx context.Context, catalog *evidencerules.Catalog, observations []evidencerules.Observation,
+) (evidencerules.Result, error) {
+	result, err := catalog.EvaluateContext(ctx, observations)
 	if err != nil {
-		return RuleDecision{}, errors.New("the stored evidence is not usable by the rules")
+		if ctx.Err() != nil {
+			return evidencerules.Result{}, ctx.Err()
+		}
+		return evidencerules.Result{}, errors.New("the stored evidence is not usable by the rules")
+	}
+	return result, nil
+}
+
+func decideRules(
+	ctx context.Context, catalog *evidencerules.Catalog, observations []evidencerules.Observation,
+) (RuleDecision, error) {
+	result, err := evaluateStoredRules(ctx, catalog, observations)
+	if err != nil {
+		return RuleDecision{}, err
 	}
 	decision := RuleDecision{
 		Suggestions: make([]RuleSuggestion, 0), Platforms: make([]string, 0),

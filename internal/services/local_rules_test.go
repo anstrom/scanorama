@@ -567,6 +567,12 @@ func TestRuleEvidenceFailures(t *testing.T) {
 	})
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Zero(t, visited)
+
+	// Single-host operations must also propagate cancellation after the read.
+	_, err = setup.Lookup(ctx, sampleHost(1))
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = NewRuleContributionService(setup.inventory).Report(ctx, orbitContribution())
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestLocalRuleListReportsAFailedReload(t *testing.T) {

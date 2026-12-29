@@ -108,7 +108,7 @@ func TestDraftAmendment(t *testing.T) {
 		product := source.bundle.entries[id].Product
 		label := publicTitle(product.Vendor, product.Name)
 		input := contributionInput(product.Kind, product.Vendor, product.Name, label)
-		draft, err := source.draft(input)
+		draft, err := source.draft(t.Context(), input)
 		require.NoError(t, err)
 		require.Equal(t, ContributionAmend, draft.Decision, draft.Reason)
 		assert.Equal(t, id, draft.ProductID)
@@ -123,7 +123,8 @@ func TestDraftAmendment(t *testing.T) {
 		_, err = source.validate(repositoryOf(source, draft.Patch.Files))
 		require.NoError(t, err)
 	}
-	draft, err := source.draft(contributionInput(productcatalog.Hardware, "Acme", "Acme-ReaderPlus", "Acme-ReaderPlus"))
+	draft, err := source.draft(t.Context(),
+		contributionInput(productcatalog.Hardware, "Acme", "Acme-ReaderPlus", "Acme-ReaderPlus"))
 	require.NoError(t, err)
 	require.Equal(t, ContributionAmend, draft.Decision, draft.Reason)
 	_, err = source.validate(repositoryOf(source, draft.Patch.Files))

@@ -2,6 +2,7 @@ package evidencerules
 
 import (
 	"cmp"
+	"context"
 	"maps"
 	"slices"
 	"time"
@@ -93,24 +94,40 @@ type observedValue struct {
 // Evaluate matches each observation on its own. All of them must belong to one
 // host. An observation that puts a signal in the wrong place is an error.
 func (c *Catalog) Evaluate(observations []Observation) (Result, error) {
+	return c.EvaluateContext(context.Background(), observations)
+}
+
+// EvaluateContext also stops within a host, including when a single rule
+// has to compare thousands of values.
+func (c *Catalog) EvaluateContext(ctx context.Context, observations []Observation) (Result, error) {
 	result := Result{Matches: []Match{}, Candidates: []Match{}, Shared: []SharedMatch{}}
-	if err := validateObservations(observations); err != nil {
+	if err := validateObservations(ctx, observations); err != nil {
 		return result, err
 	}
 	var values []observedValue
 	for i := range observations {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
 		values = append(values, observations[i].values()...)
 	}
 	for i := range c.definitions {
 		if def := &c.definitions[i]; def.shared != nil {
-			result.addShared(def, values)
+			if err := result.addShared(ctx, def, values); err != nil {
+				return Result{}, err
+			}
 		}
 	}
 	for i := range c.definitions {
 		if def := &c.definitions[i]; def.productID != "" {
 			product := c.products[def.productID].Product
-			result.addProduct(def, &product, values)
+			if err := result.addProduct(ctx, def, &product, values); err != nil {
+				return Result{}, err
+			}
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
 	slices.SortFunc(result.Matches, compareMatches)
 	slices.SortFunc(result.Candidates, compareMatches)
@@ -145,9 +162,14 @@ func (o *Observation) values() []observedValue {
 	return values
 }
 
-func (r *Result) addShared(def *definition, values []observedValue) {
+const cancelInterval = 64
+
+func (r *Result) addShared(ctx context.Context, def *definition, values []observedValue) error {
 	var evidence []Evidence
 	for i := range values {
+		if i%cancelInterval == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		v := &values[i]
 		if !def.matches(v, v.Value) && !def.matches(v, v.raw) {
 			continue
@@ -162,13 +184,19 @@ func (r *Result) addShared(def *definition, values []observedValue) {
 		match.Products = append([]string{}, match.Products...)
 		r.Shared = append(r.Shared, match)
 	}
+	return nil
 }
 
 // addProduct groups the evidence of one definition: by host for hardware and an
 // OS, and by endpoint for software.
-func (r *Result) addProduct(def *definition, product *productcatalog.Product, values []observedValue) {
+func (r *Result) addProduct(
+	ctx context.Context, def *definition, product *productcatalog.Product, values []observedValue,
+) error {
 	var groups []Match
 	for i := range values {
+		if i%cancelInterval == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		v := &values[i]
 		if !def.matches(v, v.Value) {
 			continue
@@ -195,9 +223,10 @@ func (r *Result) addProduct(def *definition, product *productcatalog.Product, va
 	identified := slices.DeleteFunc(slices.Clone(groups), func(m Match) bool { return !m.identified() })
 	if len(identified) > 0 {
 		r.Matches = append(r.Matches, identified...)
-		return
+		return nil
 	}
 	r.Candidates = append(r.Candidates, groups...)
+	return nil
 }
 
 // shareHostEvidence lists what the host says about software with every endpoint
