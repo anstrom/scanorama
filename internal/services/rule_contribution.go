@@ -20,11 +20,11 @@ var ErrRuleContributionChanged = errors.New("the contribution is missing or has 
 
 // RuleContributionRequest accepts a public identity, never observations.
 type RuleContributionRequest struct {
-	Target                  uuid.UUID           `json:"target"`
-	Kind                    productcatalog.Kind `json:"kind"`
-	Vendor                  string              `json:"vendor"`
-	Product                 string              `json:"product"`
-	ConfirmedPublicIdentity bool                `json:"confirmed_public_identity"`
+	Target                  uuid.UUID           `json:"target" validate:"required" format:"uuid"`
+	Kind                    productcatalog.Kind `json:"kind" validate:"required" enums:"hardware,os,software"`
+	Vendor                  string              `json:"vendor" validate:"required"`
+	Product                 string              `json:"product" validate:"required"`
+	ConfirmedPublicIdentity bool                `json:"confirmed_public_identity" validate:"required"`
 	// AcknowledgedNames must be exactly the LocalNames of a refused report. The
 	// user confirms with them that these names are public.
 	AcknowledgedNames []string `json:"acknowledged_names,omitempty"`
@@ -33,36 +33,37 @@ type RuleContributionRequest struct {
 // RuleContributionImpact has counts only. UserDecidedAffected overlaps the
 // other two.
 type RuleContributionImpact struct {
-	Evaluated           int      `json:"evaluated"`
-	TargetChanges       int      `json:"target_changes"`
-	UnrelatedChanges    int      `json:"unrelated_changes"`
-	UserDecidedAffected int      `json:"user_decided_affected"`
-	Warnings            []string `json:"warnings"`
+	Evaluated           int      `json:"evaluated" validate:"required"`
+	TargetChanges       int      `json:"target_changes" validate:"required"`
+	UnrelatedChanges    int      `json:"unrelated_changes" validate:"required"`
+	UserDecidedAffected int      `json:"user_decided_affected" validate:"required"`
+	Warnings            []string `json:"warnings" validate:"required"`
 }
 
 // RuleContributionReport describes a draft to the user. It holds no host,
 // observation or private rule. Only Export is meant for publication.
 type RuleContributionReport struct {
-	Decision        evidencerules.ContributionDecision `json:"decision"`
-	Reason          string                             `json:"reason"`
-	MissingEvidence string                             `json:"missing_evidence"`
+	// Decision is new, amend, already-covered or keep-local.
+	Decision        evidencerules.ContributionDecision `json:"decision" validate:"required"`
+	Reason          string                             `json:"reason" validate:"required"`
+	MissingEvidence string                             `json:"missing_evidence" validate:"required"`
 	ProductID       string                             `json:"product_id,omitempty"`
 	// LocalNames are the confirmed names that hosts in the inventory also have.
 	// Without an export, they still need an acknowledgment. With one, the user
 	// gave it.
 	LocalNames []string                `json:"local_names,omitempty"`
-	Privacy    string                  `json:"privacy"`
+	Privacy    string                  `json:"privacy" validate:"required"`
 	Impact     *RuleContributionImpact `json:"impact,omitempty"`
 	Export     *RuleContributionExport `json:"export,omitempty"`
 }
 
 // RuleContributionExport contains only public files and publication instructions.
 type RuleContributionExport struct {
-	Patch         *evidencerules.ContributionPatch `json:"patch"`
-	Diff          string                           `json:"diff"`
-	CommitMessage string                           `json:"commit_message"`
-	Destination   string                           `json:"destination"`
-	Instructions  string                           `json:"instructions"`
+	Patch         *evidencerules.ContributionPatch `json:"patch" validate:"required"`
+	Diff          string                           `json:"diff" validate:"required"`
+	CommitMessage string                           `json:"commit_message" validate:"required"`
+	Destination   string                           `json:"destination" validate:"required"`
+	Instructions  string                           `json:"instructions" validate:"required"`
 }
 
 // maxContributionResults limits the hosts that Impact lists. The counts cover all.

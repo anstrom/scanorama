@@ -388,6 +388,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/contributions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a public rule contribution
+         * @description If local_names needs confirmation, repeat with those exact acknowledged_names.
+         */
+        post: operations["previewRuleContribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scoped products
+         * @description With authentication disabled only bundled products are visible.
+         */
+        get: operations["listCatalogProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a scoped product and its bundled recognition rules */
+        get: operations["getCatalogProduct"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/certificates/expiring": {
         parameters: {
             query?: never;
@@ -1852,6 +1909,77 @@ export interface paths {
         get: operations["getLiveness"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List private rules, diagnostics and available targets */
+        get: operations["listLocalRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-rules/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a private rule preview
+         * @description Requires api.allow_catalog_writes and administrator access for role sessions.
+         */
+        post: operations["confirmLocalRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-rules/hosts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Explain evidence rule matches for a host */
+        get: operations["lookupLocalRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a private rule change against stored evidence */
+        post: operations["previewLocalRules"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4065,6 +4193,126 @@ export interface components {
             saved: number;
             skipped: number;
         };
+        "evidencerules.Answer": {
+            kind: string;
+            /**
+             * @description Matches has the strongest matches only. They name one product unless the
+             *     answer is conflicting.
+             */
+            matches: components["schemas"]["evidencerules.Match"][];
+            state: string;
+            subject: components["schemas"]["identity.Subject"];
+        };
+        "evidencerules.ContributionFile": {
+            content: string;
+            path: string;
+        };
+        "evidencerules.ContributionPatch": {
+            base_rules_hash: string;
+            candidate_rules_hash: string;
+            files: components["schemas"]["evidencerules.ContributionFile"][];
+            pr_body: string;
+            pr_title: string;
+            provenance: string;
+            version: number;
+        };
+        "evidencerules.Evidence": {
+            observation_id: string;
+            observed_at: string;
+            reported_by: string;
+            /** @description Shared evidence also belongs to a platform or a generic rule. */
+            shared?: boolean;
+            signal: string;
+            /** @description as observed */
+            subject: components["schemas"]["identity.Subject"];
+            /**
+             * @description Supporting evidence never identifies a product, such as an open port, or for
+             *     software anything that describes the whole host.
+             */
+            supporting?: boolean;
+        };
+        "evidencerules.LocalRule": {
+            disabled?: boolean;
+            id: string;
+            override?: components["schemas"]["evidencerules.Override"];
+            yaml: string;
+        };
+        "evidencerules.Match": {
+            evidence: components["schemas"]["evidencerules.Evidence"][];
+            kind: string;
+            label: string;
+            product_id: string;
+            /** @description local entry or bundled product */
+            rule_id: string;
+            source: string;
+            /**
+             * @description Subject is the host for hardware and an OS, and the observed endpoint for
+             *     software.
+             */
+            subject: components["schemas"]["identity.Subject"];
+        };
+        "evidencerules.Override": {
+            target_id: string;
+            target_version: string;
+        };
+        "evidencerules.PlatformProduct": {
+            /**
+             * @description Models are the choices of a local product. A selected one is a private
+             *     label of this product, never a bundled model.
+             */
+            models?: string[];
+            /**
+             * @description OverriddenBy is the owner of the local product that takes the place of the
+             *     suggestions for this one.
+             */
+            overridden_by?: string;
+            platform_id: string;
+            platform_source: string;
+            product: components["schemas"]["productcatalog.Product"];
+            source: string;
+            /**
+             * @description Version covers the product, its models and its rules in this package. An
+             *     override names the version it was written for. It does not cover how
+             *     internal/identity recognizes the product or its device hints, which an
+             *     override leaves alone.
+             */
+            version: string;
+        };
+        "evidencerules.ProductEntry": {
+            /**
+             * @description Models are the choices of a local product. A selected one is a private
+             *     label of this product, never a bundled model.
+             */
+            models?: string[];
+            /**
+             * @description OverriddenBy is the owner of the local product that takes the place of the
+             *     suggestions for this one.
+             */
+            overridden_by?: string;
+            product: components["schemas"]["productcatalog.Product"];
+            source: string;
+            /**
+             * @description Version covers the product, its models and its rules in this package. An
+             *     override names the version it was written for. It does not cover how
+             *     internal/identity recognizes the product or its device hints, which an
+             *     override leaves alone.
+             */
+            version: string;
+        };
+        "evidencerules.Rule": {
+            operator: string;
+            pattern: string;
+            signal: string;
+        };
+        "evidencerules.SharedMatch": {
+            evidence: components["schemas"]["evidencerules.Evidence"][];
+            id: string;
+            kind: string;
+            name: string;
+            /** @description known to use it */
+            products: string[];
+            source: string;
+        };
         "handlers.ActivityEvent": {
             data?: components["schemas"]["handlers.ActivityEventData"];
             request_id?: string;
@@ -5509,6 +5757,21 @@ export interface components {
             product: string;
             version?: string;
         };
+        "handlers.localRuleConfirmRequest": {
+            handle: string;
+        };
+        "handlers.localRuleConfirmResponse": {
+            revision: string;
+        };
+        "handlers.localRulePreviewRequest": {
+            /** @enum {string} */
+            action: "upsert" | "disable" | "disable-all" | "enable" | "rollback";
+            revision: string;
+            rule?: components["schemas"]["evidencerules.LocalRule"];
+            rule_id?: string;
+            /** Format: uuid */
+            target_host?: string;
+        };
         "handlers.networkScanRequest": {
             /** @description ExcludeSlow leaves slow hosts out of this run's active host selection. */
             exclude_slow?: boolean;
@@ -5815,6 +6078,16 @@ export interface components {
             state?: string;
             subject?: components["schemas"]["identity.Subject"];
         };
+        "identity.ProductRule": {
+            build_from?: string;
+            component?: string;
+            edition_from?: string;
+            exact: string;
+            field: string;
+            scope: string;
+            signal: string;
+            version_from?: string;
+        };
         "identity.Record": {
             claims?: components["schemas"]["identity.Claim"][];
             observation?: components["schemas"]["identity.Observation"];
@@ -5827,6 +6100,12 @@ export interface components {
             scope?: string;
             transport?: string;
             virtual_host?: string;
+        };
+        "lifecycle.Mapping": {
+            cycle?: string;
+            mapped: boolean;
+            milestone?: string;
+            provider_product?: string;
         };
         "lifecycle.Release": {
             cycle?: string;
@@ -6036,6 +6315,29 @@ export interface components {
             /** @description Vacated counts the skipped hosts whose address another host holds. */
             vacated?: number;
         };
+        "services.CatalogDetail": {
+            product: components["schemas"]["services.CatalogProduct"];
+            revision: string;
+            rules: components["schemas"]["evidencerules.Rule"][];
+            structured_rules: components["schemas"]["identity.ProductRule"][];
+        };
+        "services.CatalogList": {
+            products: components["schemas"]["services.CatalogProduct"][];
+            revision: string;
+        };
+        "services.CatalogProduct": {
+            aliases: string[];
+            id: string;
+            /** @enum {string} */
+            kind: "hardware" | "os" | "software";
+            lifecycle: components["schemas"]["lifecycle.Mapping"];
+            models: string[];
+            name: string;
+            parent?: string;
+            /** @enum {string} */
+            source: "bundled" | "administrator" | "private";
+            vendor: string;
+        };
         "services.ContributionExport": {
             commit_message?: string;
             destination?: string;
@@ -6097,6 +6399,67 @@ export interface components {
             returned_count?: number;
             since?: string;
         };
+        "services.LocalRuleChange": {
+            after?: components["schemas"]["evidencerules.LocalRule"];
+            before?: components["schemas"]["evidencerules.LocalRule"];
+            id: string;
+        };
+        "services.LocalRuleDiagnostic": {
+            message: string;
+            recovery?: string;
+            /** @enum {string} */
+            source: "bundled" | "administrator" | "private";
+        };
+        "services.LocalRuleImpact": {
+            affected: number;
+            evaluated: number;
+            /**
+             * @description NewCandidates counts the hosts where a rule newly matches only shared or
+             *     supporting evidence. The rule suggests nothing there.
+             */
+            new_candidates: number;
+            unrelated_affected: number;
+            user_decided_affected: number;
+        };
+        "services.LocalRuleList": {
+            can_rollback: boolean;
+            diagnostics: components["schemas"]["services.LocalRuleDiagnostic"][];
+            products: components["schemas"]["evidencerules.ProductEntry"][];
+            revision: string;
+            rules: components["schemas"]["evidencerules.LocalRule"][];
+        };
+        "services.LocalRuleLookup": {
+            answers: components["schemas"]["evidencerules.Answer"][];
+            candidates: components["schemas"]["evidencerules.Match"][];
+            matches: components["schemas"]["evidencerules.Match"][];
+            platform_products: components["schemas"]["evidencerules.PlatformProduct"][];
+            revision: string;
+            shared: components["schemas"]["evidencerules.SharedMatch"][];
+            user_decided: boolean;
+        };
+        "services.LocalRuleProposal": {
+            /** @enum {string} */
+            action: "upsert" | "disable" | "disable-all" | "enable" | "rollback";
+            changes: components["schemas"]["services.LocalRuleChange"][];
+            /**
+             * @description Diagnostics describes the catalog after saving. An entry with a recovery
+             *     is a rule that would not take effect.
+             */
+            diagnostics: components["schemas"]["services.LocalRuleDiagnostic"][];
+            /** Format: date-time */
+            expires_at: string;
+            handle: string;
+            impact: components["schemas"]["services.LocalRuleImpact"];
+            revision: string;
+            target?: components["schemas"]["services.LocalRuleTarget"];
+        };
+        "services.LocalRuleTarget": {
+            after: components["schemas"]["services.RuleDecision"];
+            before: components["schemas"]["services.RuleDecision"];
+            /** Format: uuid */
+            host_id: string;
+            user_decided: boolean;
+        };
         "services.NetworkCounts": {
             active?: number;
             scan_enabled?: number;
@@ -6121,6 +6484,87 @@ export interface components {
             os_family?: string;
             profile_id?: string;
             profile_name?: string;
+        };
+        "services.RuleContributionExport": {
+            commit_message: string;
+            destination: string;
+            diff: string;
+            instructions: string;
+            patch: components["schemas"]["evidencerules.ContributionPatch"];
+        };
+        "services.RuleContributionImpact": {
+            evaluated: number;
+            target_changes: number;
+            unrelated_changes: number;
+            user_decided_affected: number;
+            warnings: string[];
+        };
+        "services.RuleContributionReport": {
+            /** @description Decision is new, amend, already-covered or keep-local. */
+            decision: string;
+            export?: components["schemas"]["services.RuleContributionExport"];
+            impact?: components["schemas"]["services.RuleContributionImpact"];
+            /**
+             * @description LocalNames are the confirmed names that hosts in the inventory also have.
+             *     Without an export, they still need an acknowledgment. With one, the user
+             *     gave it.
+             */
+            local_names?: string[];
+            missing_evidence: string;
+            privacy: string;
+            product_id?: string;
+            reason: string;
+        };
+        "services.RuleContributionRequest": {
+            /**
+             * @description AcknowledgedNames must be exactly the LocalNames of a refused report. The
+             *     user confirms with them that these names are public.
+             */
+            acknowledged_names?: string[];
+            confirmed_public_identity: boolean;
+            /** @enum {string} */
+            kind: "hardware" | "os" | "software";
+            product: string;
+            /** Format: uuid */
+            target: string;
+            vendor: string;
+        };
+        "services.RuleDecision": {
+            /**
+             * @description Candidates have only shared or supporting evidence, so they are not
+             *     suggested.
+             */
+            candidates: components["schemas"]["services.RuleProduct"][];
+            /** @description PlatformProducts are known to use one of the platforms. */
+            platform_products: components["schemas"]["services.RulePlatformProduct"][];
+            platforms: string[];
+            suggestions: components["schemas"]["services.RuleSuggestion"][];
+        };
+        "services.RulePlatformProduct": {
+            id: string;
+            label: string;
+            model?: string;
+            models?: string[];
+            platform_id: string;
+            platform_source: string;
+            /** @enum {string} */
+            source: "bundled" | "administrator" | "private";
+        };
+        "services.RuleProduct": {
+            id: string;
+            label: string;
+            model?: string;
+            models?: string[];
+            /** @enum {string} */
+            source: "bundled" | "administrator" | "private";
+        };
+        "services.RuleSuggestion": {
+            /** @description of software */
+            endpoint?: string;
+            /** @enum {string} */
+            kind: "hardware" | "os" | "software";
+            products: components["schemas"]["services.RuleProduct"][];
+            state: string;
         };
         "services.ScanStage": {
             /** @description OSDetection is whether to enable OS fingerprinting. */
@@ -7578,6 +8022,194 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewRuleContribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Target and confirmed public identity */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["services.RuleContributionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.RuleContributionReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCatalogProducts: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description ETag of a previous list */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Validator for this list */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.CatalogList"];
+                };
+            };
+            /** @description Unchanged */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCatalogProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Canonical product ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.CatalogDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -11486,6 +12118,306 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLocalRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.LocalRuleList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmLocalRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Preview handle */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.localRuleConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.localRuleConfirmResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    lookupLocalRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.LocalRuleLookup"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLocalRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Action against a listed revision */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.localRulePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.LocalRuleProposal"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

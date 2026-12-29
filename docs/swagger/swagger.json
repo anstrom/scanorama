@@ -1414,6 +1414,195 @@
                 }
             }
         },
+        "/catalog/contributions/preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "If local_names needs confirmation, repeat with those exact acknowledged_names.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Preview a public rule contribution",
+                "operationId": "previewRuleContribution",
+                "parameters": [
+                    {
+                        "description": "Target and confirmed public identity",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/services.RuleContributionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.RuleContributionReport"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/catalog/products": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "With authentication disabled only bundled products are visible.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "List scoped products",
+                "operationId": "listCatalogProducts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ETag of a previous list",
+                        "name": "If-None-Match",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.CatalogList"
+                        },
+                        "headers": {
+                            "ETag": {
+                                "type": "string",
+                                "description": "Validator for this list"
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "Unchanged"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/catalog/products/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Get a scoped product and its bundled recognition rules",
+                "operationId": "getCatalogProduct",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Canonical product ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.CatalogDetail"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/certificates/expiring": {
             "get": {
                 "security": [
@@ -6528,6 +6717,283 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/local-rules": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Local rules"
+                ],
+                "summary": "List private rules, diagnostics and available targets",
+                "operationId": "listLocalRules",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.LocalRuleList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/local-rules/confirm": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Requires api.allow_catalog_writes and administrator access for role sessions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Local rules"
+                ],
+                "summary": "Confirm a private rule preview",
+                "operationId": "confirmLocalRules",
+                "parameters": [
+                    {
+                        "description": "Preview handle",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.localRuleConfirmRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.localRuleConfirmResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/local-rules/hosts/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Local rules"
+                ],
+                "summary": "Explain evidence rule matches for a host",
+                "operationId": "lookupLocalRules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.LocalRuleLookup"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/local-rules/preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Local rules"
+                ],
+                "summary": "Preview a private rule change against stored evidence",
+                "operationId": "previewLocalRules",
+                "parameters": [
+                    {
+                        "description": "Action against a listed revision",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.localRulePreviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.LocalRuleProposal"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -13943,6 +14409,333 @@
                 }
             }
         },
+        "evidencerules.Answer": {
+            "type": "object",
+            "required": [
+                "kind",
+                "matches",
+                "state",
+                "subject"
+            ],
+            "properties": {
+                "kind": {
+                    "type": "string"
+                },
+                "matches": {
+                    "description": "Matches has the strongest matches only. They name one product unless the\nanswer is conflicting.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.Match"
+                    }
+                },
+                "state": {
+                    "type": "string"
+                },
+                "subject": {
+                    "$ref": "#/definitions/identity.Subject"
+                }
+            }
+        },
+        "evidencerules.ContributionFile": {
+            "type": "object",
+            "required": [
+                "content",
+                "path"
+            ],
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "evidencerules.ContributionPatch": {
+            "type": "object",
+            "required": [
+                "base_rules_hash",
+                "candidate_rules_hash",
+                "files",
+                "pr_body",
+                "pr_title",
+                "provenance",
+                "version"
+            ],
+            "properties": {
+                "base_rules_hash": {
+                    "type": "string"
+                },
+                "candidate_rules_hash": {
+                    "type": "string"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.ContributionFile"
+                    }
+                },
+                "pr_body": {
+                    "type": "string"
+                },
+                "pr_title": {
+                    "type": "string"
+                },
+                "provenance": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "evidencerules.Evidence": {
+            "type": "object",
+            "required": [
+                "observation_id",
+                "observed_at",
+                "reported_by",
+                "signal",
+                "subject"
+            ],
+            "properties": {
+                "observation_id": {
+                    "type": "string"
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "reported_by": {
+                    "type": "string"
+                },
+                "shared": {
+                    "description": "Shared evidence also belongs to a platform or a generic rule.",
+                    "type": "boolean"
+                },
+                "signal": {
+                    "type": "string"
+                },
+                "subject": {
+                    "description": "as observed",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.Subject"
+                        }
+                    ]
+                },
+                "supporting": {
+                    "description": "Supporting evidence never identifies a product, such as an open port, or for\nsoftware anything that describes the whole host.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "evidencerules.LocalRule": {
+            "type": "object",
+            "required": [
+                "id",
+                "yaml"
+            ],
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "override": {
+                    "$ref": "#/definitions/evidencerules.Override"
+                },
+                "yaml": {
+                    "type": "string"
+                }
+            }
+        },
+        "evidencerules.Match": {
+            "type": "object",
+            "required": [
+                "evidence",
+                "kind",
+                "label",
+                "product_id",
+                "rule_id",
+                "source",
+                "subject"
+            ],
+            "properties": {
+                "evidence": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.Evidence"
+                    }
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "rule_id": {
+                    "description": "local entry or bundled product",
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "subject": {
+                    "description": "Subject is the host for hardware and an OS, and the observed endpoint for\nsoftware.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.Subject"
+                        }
+                    ]
+                }
+            }
+        },
+        "evidencerules.Override": {
+            "type": "object",
+            "required": [
+                "target_id",
+                "target_version"
+            ],
+            "properties": {
+                "target_id": {
+                    "type": "string"
+                },
+                "target_version": {
+                    "type": "string"
+                }
+            }
+        },
+        "evidencerules.PlatformProduct": {
+            "type": "object",
+            "required": [
+                "platform_id",
+                "platform_source",
+                "product",
+                "source",
+                "version"
+            ],
+            "properties": {
+                "models": {
+                    "description": "Models are the choices of a local product. A selected one is a private\nlabel of this product, never a bundled model.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "overridden_by": {
+                    "description": "OverriddenBy is the owner of the local product that takes the place of the\nsuggestions for this one.",
+                    "type": "string"
+                },
+                "platform_id": {
+                    "type": "string"
+                },
+                "platform_source": {
+                    "type": "string"
+                },
+                "product": {
+                    "$ref": "#/definitions/productcatalog.Product"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "version": {
+                    "description": "Version covers the product, its models and its rules in this package. An\noverride names the version it was written for. It does not cover how\ninternal/identity recognizes the product or its device hints, which an\noverride leaves alone.",
+                    "type": "string"
+                }
+            }
+        },
+        "evidencerules.ProductEntry": {
+            "type": "object",
+            "required": [
+                "product",
+                "source",
+                "version"
+            ],
+            "properties": {
+                "models": {
+                    "description": "Models are the choices of a local product. A selected one is a private\nlabel of this product, never a bundled model.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "overridden_by": {
+                    "description": "OverriddenBy is the owner of the local product that takes the place of the\nsuggestions for this one.",
+                    "type": "string"
+                },
+                "product": {
+                    "$ref": "#/definitions/productcatalog.Product"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "version": {
+                    "description": "Version covers the product, its models and its rules in this package. An\noverride names the version it was written for. It does not cover how\ninternal/identity recognizes the product or its device hints, which an\noverride leaves alone.",
+                    "type": "string"
+                }
+            }
+        },
+        "evidencerules.Rule": {
+            "type": "object",
+            "required": [
+                "operator",
+                "pattern",
+                "signal"
+            ],
+            "properties": {
+                "operator": {
+                    "type": "string"
+                },
+                "pattern": {
+                    "type": "string"
+                },
+                "signal": {
+                    "type": "string"
+                }
+            }
+        },
+        "evidencerules.SharedMatch": {
+            "type": "object",
+            "required": [
+                "evidence",
+                "id",
+                "kind",
+                "name",
+                "products",
+                "source"
+            ],
+            "properties": {
+                "evidence": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.Evidence"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "products": {
+                    "description": "known to use it",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.ActivityEvent": {
             "type": "object",
             "properties": {
@@ -17328,6 +18121,60 @@
                 }
             }
         },
+        "handlers.localRuleConfirmRequest": {
+            "type": "object",
+            "required": [
+                "handle"
+            ],
+            "properties": {
+                "handle": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.localRuleConfirmResponse": {
+            "type": "object",
+            "required": [
+                "revision"
+            ],
+            "properties": {
+                "revision": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.localRulePreviewRequest": {
+            "type": "object",
+            "required": [
+                "action",
+                "revision"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "upsert",
+                        "disable",
+                        "disable-all",
+                        "enable",
+                        "rollback"
+                    ]
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "rule": {
+                    "$ref": "#/definitions/evidencerules.LocalRule"
+                },
+                "rule_id": {
+                    "type": "string"
+                },
+                "target_host": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
         "handlers.networkScanRequest": {
             "type": "object",
             "properties": {
@@ -18184,6 +19031,41 @@
                 }
             }
         },
+        "identity.ProductRule": {
+            "type": "object",
+            "required": [
+                "exact",
+                "field",
+                "scope",
+                "signal"
+            ],
+            "properties": {
+                "build_from": {
+                    "type": "string"
+                },
+                "component": {
+                    "type": "string"
+                },
+                "edition_from": {
+                    "type": "string"
+                },
+                "exact": {
+                    "type": "string"
+                },
+                "field": {
+                    "type": "string"
+                },
+                "scope": {
+                    "type": "string"
+                },
+                "signal": {
+                    "type": "string"
+                },
+                "version_from": {
+                    "type": "string"
+                }
+            }
+        },
         "identity.Record": {
             "type": "object",
             "properties": {
@@ -18220,6 +19102,26 @@
                     "type": "string"
                 },
                 "virtual_host": {
+                    "type": "string"
+                }
+            }
+        },
+        "lifecycle.Mapping": {
+            "type": "object",
+            "required": [
+                "mapped"
+            ],
+            "properties": {
+                "cycle": {
+                    "type": "string"
+                },
+                "mapped": {
+                    "type": "boolean"
+                },
+                "milestone": {
+                    "type": "string"
+                },
+                "provider_product": {
                     "type": "string"
                 }
             }
@@ -18825,6 +19727,111 @@
                 }
             }
         },
+        "services.CatalogDetail": {
+            "type": "object",
+            "required": [
+                "product",
+                "revision",
+                "rules",
+                "structured_rules"
+            ],
+            "properties": {
+                "product": {
+                    "$ref": "#/definitions/services.CatalogProduct"
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.Rule"
+                    }
+                },
+                "structured_rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/identity.ProductRule"
+                    }
+                }
+            }
+        },
+        "services.CatalogList": {
+            "type": "object",
+            "required": [
+                "products",
+                "revision"
+            ],
+            "properties": {
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.CatalogProduct"
+                    }
+                },
+                "revision": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.CatalogProduct": {
+            "type": "object",
+            "required": [
+                "aliases",
+                "id",
+                "kind",
+                "lifecycle",
+                "models",
+                "name",
+                "source",
+                "vendor"
+            ],
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "hardware",
+                        "os",
+                        "software"
+                    ]
+                },
+                "lifecycle": {
+                    "$ref": "#/definitions/lifecycle.Mapping"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "parent": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "bundled",
+                        "administrator",
+                        "private"
+                    ]
+                },
+                "vendor": {
+                    "type": "string"
+                }
+            }
+        },
         "services.ContributionExport": {
             "type": "object",
             "properties": {
@@ -19004,6 +20011,237 @@
                 }
             }
         },
+        "services.LocalRuleChange": {
+            "type": "object",
+            "required": [
+                "id"
+            ],
+            "properties": {
+                "after": {
+                    "$ref": "#/definitions/evidencerules.LocalRule"
+                },
+                "before": {
+                    "$ref": "#/definitions/evidencerules.LocalRule"
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.LocalRuleDiagnostic": {
+            "type": "object",
+            "required": [
+                "message",
+                "source"
+            ],
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "recovery": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "bundled",
+                        "administrator",
+                        "private"
+                    ]
+                }
+            }
+        },
+        "services.LocalRuleImpact": {
+            "type": "object",
+            "required": [
+                "affected",
+                "evaluated",
+                "new_candidates",
+                "unrelated_affected",
+                "user_decided_affected"
+            ],
+            "properties": {
+                "affected": {
+                    "type": "integer"
+                },
+                "evaluated": {
+                    "type": "integer"
+                },
+                "new_candidates": {
+                    "description": "NewCandidates counts the hosts where a rule newly matches only shared or\nsupporting evidence. The rule suggests nothing there.",
+                    "type": "integer"
+                },
+                "unrelated_affected": {
+                    "type": "integer"
+                },
+                "user_decided_affected": {
+                    "type": "integer"
+                }
+            }
+        },
+        "services.LocalRuleList": {
+            "type": "object",
+            "required": [
+                "can_rollback",
+                "diagnostics",
+                "products",
+                "revision",
+                "rules"
+            ],
+            "properties": {
+                "can_rollback": {
+                    "type": "boolean"
+                },
+                "diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.LocalRuleDiagnostic"
+                    }
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.ProductEntry"
+                    }
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.LocalRule"
+                    }
+                }
+            }
+        },
+        "services.LocalRuleLookup": {
+            "type": "object",
+            "required": [
+                "answers",
+                "candidates",
+                "matches",
+                "platform_products",
+                "revision",
+                "shared",
+                "user_decided"
+            ],
+            "properties": {
+                "answers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.Answer"
+                    }
+                },
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.Match"
+                    }
+                },
+                "matches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.Match"
+                    }
+                },
+                "platform_products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.PlatformProduct"
+                    }
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "shared": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.SharedMatch"
+                    }
+                },
+                "user_decided": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "services.LocalRuleProposal": {
+            "type": "object",
+            "required": [
+                "action",
+                "changes",
+                "diagnostics",
+                "expires_at",
+                "handle",
+                "impact",
+                "revision"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "upsert",
+                        "disable",
+                        "disable-all",
+                        "enable",
+                        "rollback"
+                    ]
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.LocalRuleChange"
+                    }
+                },
+                "diagnostics": {
+                    "description": "Diagnostics describes the catalog after saving. An entry with a recovery\nis a rule that would not take effect.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.LocalRuleDiagnostic"
+                    }
+                },
+                "expires_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "handle": {
+                    "type": "string"
+                },
+                "impact": {
+                    "$ref": "#/definitions/services.LocalRuleImpact"
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "target": {
+                    "$ref": "#/definitions/services.LocalRuleTarget"
+                }
+            }
+        },
+        "services.LocalRuleTarget": {
+            "type": "object",
+            "required": [
+                "after",
+                "before",
+                "host_id",
+                "user_decided"
+            ],
+            "properties": {
+                "after": {
+                    "$ref": "#/definitions/services.RuleDecision"
+                },
+                "before": {
+                    "$ref": "#/definitions/services.RuleDecision"
+                },
+                "host_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "user_decided": {
+                    "type": "boolean"
+                }
+            }
+        },
         "services.NetworkCounts": {
             "type": "object",
             "properties": {
@@ -19068,6 +20306,285 @@
                     "type": "string"
                 },
                 "profile_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.RuleContributionExport": {
+            "type": "object",
+            "required": [
+                "commit_message",
+                "destination",
+                "diff",
+                "instructions",
+                "patch"
+            ],
+            "properties": {
+                "commit_message": {
+                    "type": "string"
+                },
+                "destination": {
+                    "type": "string"
+                },
+                "diff": {
+                    "type": "string"
+                },
+                "instructions": {
+                    "type": "string"
+                },
+                "patch": {
+                    "$ref": "#/definitions/evidencerules.ContributionPatch"
+                }
+            }
+        },
+        "services.RuleContributionImpact": {
+            "type": "object",
+            "required": [
+                "evaluated",
+                "target_changes",
+                "unrelated_changes",
+                "user_decided_affected",
+                "warnings"
+            ],
+            "properties": {
+                "evaluated": {
+                    "type": "integer"
+                },
+                "target_changes": {
+                    "type": "integer"
+                },
+                "unrelated_changes": {
+                    "type": "integer"
+                },
+                "user_decided_affected": {
+                    "type": "integer"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "services.RuleContributionReport": {
+            "type": "object",
+            "required": [
+                "decision",
+                "missing_evidence",
+                "privacy",
+                "reason"
+            ],
+            "properties": {
+                "decision": {
+                    "description": "Decision is new, amend, already-covered or keep-local.",
+                    "type": "string"
+                },
+                "export": {
+                    "$ref": "#/definitions/services.RuleContributionExport"
+                },
+                "impact": {
+                    "$ref": "#/definitions/services.RuleContributionImpact"
+                },
+                "local_names": {
+                    "description": "LocalNames are the confirmed names that hosts in the inventory also have.\nWithout an export, they still need an acknowledgment. With one, the user\ngave it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "missing_evidence": {
+                    "type": "string"
+                },
+                "privacy": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.RuleContributionRequest": {
+            "type": "object",
+            "required": [
+                "confirmed_public_identity",
+                "kind",
+                "product",
+                "target",
+                "vendor"
+            ],
+            "properties": {
+                "acknowledged_names": {
+                    "description": "AcknowledgedNames must be exactly the LocalNames of a refused report. The\nuser confirms with them that these names are public.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "confirmed_public_identity": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "hardware",
+                        "os",
+                        "software"
+                    ]
+                },
+                "product": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "vendor": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.RuleDecision": {
+            "type": "object",
+            "required": [
+                "candidates",
+                "platform_products",
+                "platforms",
+                "suggestions"
+            ],
+            "properties": {
+                "candidates": {
+                    "description": "Candidates have only shared or supporting evidence, so they are not\nsuggested.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.RuleProduct"
+                    }
+                },
+                "platform_products": {
+                    "description": "PlatformProducts are known to use one of the platforms.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.RulePlatformProduct"
+                    }
+                },
+                "platforms": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "suggestions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.RuleSuggestion"
+                    }
+                }
+            }
+        },
+        "services.RulePlatformProduct": {
+            "type": "object",
+            "required": [
+                "id",
+                "label",
+                "platform_id",
+                "platform_source",
+                "source"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "platform_id": {
+                    "type": "string"
+                },
+                "platform_source": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "bundled",
+                        "administrator",
+                        "private"
+                    ]
+                }
+            }
+        },
+        "services.RuleProduct": {
+            "type": "object",
+            "required": [
+                "id",
+                "label",
+                "source"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "bundled",
+                        "administrator",
+                        "private"
+                    ]
+                }
+            }
+        },
+        "services.RuleSuggestion": {
+            "type": "object",
+            "required": [
+                "kind",
+                "products",
+                "state"
+            ],
+            "properties": {
+                "endpoint": {
+                    "description": "of software",
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "hardware",
+                        "os",
+                        "software"
+                    ]
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.RuleProduct"
+                    }
+                },
+                "state": {
                     "type": "string"
                 }
             }

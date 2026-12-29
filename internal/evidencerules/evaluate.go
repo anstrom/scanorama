@@ -19,11 +19,11 @@ func (s Source) outranks(other Source) bool {
 // Evidence is one observed value that a rule matched. The value is device text
 // for local inspection and isn't part of a response.
 type Evidence struct {
-	ObservationID string           `json:"observation_id"`
-	Subject       identity.Subject `json:"subject"` // as observed
-	ObservedAt    time.Time        `json:"observed_at"`
-	ReportedBy    string           `json:"reported_by"`
-	Signal        Signal           `json:"signal"`
+	ObservationID string           `json:"observation_id" validate:"required"`
+	Subject       identity.Subject `json:"subject" validate:"required"` // as observed
+	ObservedAt    time.Time        `json:"observed_at" validate:"required"`
+	ReportedBy    string           `json:"reported_by" validate:"required"`
+	Signal        Signal           `json:"signal" validate:"required"`
 	// Shared evidence also belongs to a platform or a generic rule.
 	Shared bool `json:"shared,omitempty"`
 	// Supporting evidence never identifies a product, such as an open port, or for
@@ -37,15 +37,15 @@ func (e *Evidence) identifies() bool { return !e.Shared && !e.Supporting }
 // Match suggests one product, or names a candidate. It is never an accepted
 // identity.
 type Match struct {
-	ProductID string              `json:"product_id"`
-	Label     string              `json:"label"`
-	Kind      productcatalog.Kind `json:"kind"`
-	Source    Source              `json:"source"`
-	RuleID    string              `json:"rule_id"` // the local entry, or the product of a bundled rule
+	ProductID string              `json:"product_id" validate:"required"`
+	Label     string              `json:"label" validate:"required"`
+	Kind      productcatalog.Kind `json:"kind" validate:"required"`
+	Source    Source              `json:"source" validate:"required"`
+	RuleID    string              `json:"rule_id" validate:"required"` // local entry or bundled product
 	// Subject is the host for hardware and an OS, and the observed endpoint for
 	// software.
-	Subject  identity.Subject `json:"subject"`
-	Evidence []Evidence       `json:"evidence"`
+	Subject  identity.Subject `json:"subject" validate:"required"`
+	Evidence []Evidence       `json:"evidence" validate:"required"`
 }
 
 func (m *Match) identified() bool {
@@ -67,7 +67,7 @@ func (m *Match) ObservedAt() time.Time {
 // SharedMatch is evidence of a platform or a generic rule.
 type SharedMatch struct {
 	Shared
-	Evidence []Evidence `json:"evidence"`
+	Evidence []Evidence `json:"evidence" validate:"required"`
 }
 
 // Result holds what the rules make of one host's observations.
@@ -247,12 +247,12 @@ const (
 // Answer is what the evidence rules alone suggest for one subject. Structured
 // observations and operator decisions take precedence over it.
 type Answer struct {
-	Kind    productcatalog.Kind `json:"kind"`
-	Subject identity.Subject    `json:"subject"`
-	State   AnswerState         `json:"state"`
+	Kind    productcatalog.Kind `json:"kind" validate:"required"`
+	Subject identity.Subject    `json:"subject" validate:"required"`
+	State   AnswerState         `json:"state" validate:"required"`
 	// Matches has the strongest matches only. They name one product unless the
 	// answer is conflicting.
-	Matches []Match `json:"matches"`
+	Matches []Match `json:"matches" validate:"required"`
 }
 
 // ProductID is the suggested product, or "" for a conflicting answer.
@@ -312,8 +312,8 @@ func (a *Answer) resolve(parents map[string]string) {
 // which does not make the link reviewed.
 type PlatformProduct struct {
 	ProductEntry
-	PlatformID     string `json:"platform_id"`
-	PlatformSource Source `json:"platform_source"`
+	PlatformID     string `json:"platform_id" validate:"required"`
+	PlatformSource Source `json:"platform_source" validate:"required"`
 }
 
 // PlatformProducts lists the products known to use a matched platform while no

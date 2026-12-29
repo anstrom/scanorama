@@ -124,13 +124,13 @@ func eachHostRuleEvidence(
 // RuleDecision is what the evidence rules alone suggest for one host. Nothing
 // in it is accepted or assessed for support.
 type RuleDecision struct {
-	Suggestions []RuleSuggestion `json:"suggestions"`
-	Platforms   []string         `json:"platforms"`
+	Suggestions []RuleSuggestion `json:"suggestions" validate:"required"`
+	Platforms   []string         `json:"platforms" validate:"required"`
 	// PlatformProducts are known to use one of the platforms.
-	PlatformProducts []RulePlatformProduct `json:"platform_products"`
+	PlatformProducts []RulePlatformProduct `json:"platform_products" validate:"required"`
 	// Candidates have only shared or supporting evidence, so they are not
 	// suggested.
-	Candidates []RuleProduct `json:"candidates"`
+	Candidates []RuleProduct `json:"candidates" validate:"required"`
 }
 
 // sameOutcome ignores the candidates, which have no effect.
@@ -142,18 +142,18 @@ func (d *RuleDecision) sameOutcome(other *RuleDecision) bool {
 // RuleSuggestion is the outcome for one subject. It names several products only
 // when they conflict.
 type RuleSuggestion struct {
-	Kind     string                    `json:"kind"`
+	Kind     string                    `json:"kind" validate:"required" enums:"hardware,os,software"`
 	Endpoint string                    `json:"endpoint,omitempty"` // of software
-	State    evidencerules.AnswerState `json:"state"`
-	Products []RuleProduct             `json:"products"`
+	State    evidencerules.AnswerState `json:"state" validate:"required"`
+	Products []RuleProduct             `json:"products" validate:"required"`
 }
 
 // RuleProduct is a product and the owner of the rule that names it. Models are
 // the choices of a local product.
 type RuleProduct struct {
-	ID     string               `json:"id"`
-	Label  string               `json:"label"`
-	Source evidencerules.Source `json:"source"`
+	ID     string               `json:"id" validate:"required"`
+	Label  string               `json:"label" validate:"required"`
+	Source evidencerules.Source `json:"source" validate:"required" enums:"bundled,administrator,private"`
 	Model  string               `json:"model,omitempty"`
 	Models []string             `json:"models,omitempty"`
 }
@@ -162,8 +162,8 @@ type RuleProduct struct {
 // owner of each.
 type RulePlatformProduct struct {
 	RuleProduct
-	PlatformID     string               `json:"platform_id"`
-	PlatformSource evidencerules.Source `json:"platform_source"`
+	PlatformID     string               `json:"platform_id" validate:"required"`
+	PlatformSource evidencerules.Source `json:"platform_source" validate:"required"`
 }
 
 func decideRules(

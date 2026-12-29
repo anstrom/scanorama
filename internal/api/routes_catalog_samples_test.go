@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,8 +21,38 @@ import (
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/services"
 )
+
+// A zero value leaves out every optional field in these response types.
+// Compare the wire keys with Swagger, including embedded fields.
+func TestCatalogRequiredFields(t *testing.T) {
+	data, err := os.ReadFile("../../docs/swagger/swagger.json")
+	require.NoError(t, err)
+	var spec struct {
+		Definitions map[string]struct{ Required []string }
+	}
+	require.NoError(t, json.Unmarshal(data, &spec))
+	for name, value := range map[string]any{
+		"evidencerules.ProductEntry":      evidencerules.ProductEntry{},
+		"evidencerules.Match":             evidencerules.Match{},
+		"evidencerules.Answer":            evidencerules.Answer{},
+		"evidencerules.Evidence":          evidencerules.Evidence{},
+		"evidencerules.SharedMatch":       evidencerules.SharedMatch{},
+		"evidencerules.PlatformProduct":   evidencerules.PlatformProduct{},
+		"evidencerules.ContributionPatch": evidencerules.ContributionPatch{},
+		"evidencerules.ContributionFile":  evidencerules.ContributionFile{},
+		"identity.ProductRule":            identity.ProductRule{},
+		"services.LocalRuleList":          services.LocalRuleList{},
+	} {
+		encoded, err := json.Marshal(value)
+		require.NoError(t, err)
+		var fields map[string]any
+		require.NoError(t, json.Unmarshal(encoded, &fields))
+		assert.ElementsMatch(t, slices.Collect(maps.Keys(fields)), spec.Definitions[name].Required, name)
+	}
+}
 
 // Exercise the real service-to-HTTP boundary with the recorded synthetic inventory.
 type catalogInventory struct {

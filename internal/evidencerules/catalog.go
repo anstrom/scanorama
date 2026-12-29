@@ -63,17 +63,17 @@ const (
 // Shared describes a platform or generic text that many products have in common.
 // Evidence of it is reported on its own and never suggests a product.
 type Shared struct {
-	ID       string     `json:"id" yaml:"id"`
-	Kind     SharedKind `json:"kind" yaml:"kind"`
-	Name     string     `json:"name" yaml:"name"`
-	Source   Source     `json:"source" yaml:"-"`
-	Products []string   `json:"products" yaml:"products"` // known to use it
+	ID       string     `json:"id" yaml:"id" validate:"required"`
+	Kind     SharedKind `json:"kind" yaml:"kind" validate:"required"`
+	Name     string     `json:"name" yaml:"name" validate:"required"`
+	Source   Source     `json:"source" yaml:"-" validate:"required"`
+	Products []string   `json:"products" yaml:"products" validate:"required"` // known to use it
 }
 
 // ProductEntry is a product that rules can suggest.
 type ProductEntry struct {
-	Product productcatalog.Product `json:"product"`
-	Source  Source                 `json:"source"`
+	Product productcatalog.Product `json:"product" validate:"required"`
+	Source  Source                 `json:"source" validate:"required"`
 	// Models are the choices of a local product. A selected one is a private
 	// label of this product, never a bundled model.
 	Models []string `json:"models,omitempty"`
@@ -81,7 +81,7 @@ type ProductEntry struct {
 	// override names the version it was written for. It does not cover how
 	// internal/identity recognizes the product or its device hints, which an
 	// override leaves alone.
-	Version string `json:"version"`
+	Version string `json:"version" validate:"required"`
 	// OverriddenBy is the owner of the local product that takes the place of the
 	// suggestions for this one.
 	OverriddenBy Source `json:"overridden_by,omitempty"`

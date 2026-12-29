@@ -98,10 +98,10 @@ func (c *Catalog) Products() []productcatalog.Product {
 // ProductRule describes how a structured observation identifies one product.
 // Only the release bindings of that product are included.
 type ProductRule struct {
-	Scope       string `json:"scope"`
-	Signal      string `json:"signal"`
-	Field       string `json:"field"`
-	Exact       string `json:"exact"`
+	Scope       string `json:"scope" validate:"required"`
+	Signal      string `json:"signal" validate:"required"`
+	Field       string `json:"field" validate:"required"`
+	Exact       string `json:"exact" validate:"required"`
 	Component   string `json:"component,omitempty"`
 	VersionFrom string `json:"version_from,omitempty"`
 	EditionFrom string `json:"edition_from,omitempty"`

@@ -1270,6 +1270,255 @@ definitions:
     - saved
     - skipped
     type: object
+  evidencerules.Answer:
+    properties:
+      kind:
+        type: string
+      matches:
+        description: |-
+          Matches has the strongest matches only. They name one product unless the
+          answer is conflicting.
+        items:
+          $ref: '#/definitions/evidencerules.Match'
+        type: array
+      state:
+        type: string
+      subject:
+        $ref: '#/definitions/identity.Subject'
+    required:
+    - kind
+    - matches
+    - state
+    - subject
+    type: object
+  evidencerules.ContributionFile:
+    properties:
+      content:
+        type: string
+      path:
+        type: string
+    required:
+    - content
+    - path
+    type: object
+  evidencerules.ContributionPatch:
+    properties:
+      base_rules_hash:
+        type: string
+      candidate_rules_hash:
+        type: string
+      files:
+        items:
+          $ref: '#/definitions/evidencerules.ContributionFile'
+        type: array
+      pr_body:
+        type: string
+      pr_title:
+        type: string
+      provenance:
+        type: string
+      version:
+        type: integer
+    required:
+    - base_rules_hash
+    - candidate_rules_hash
+    - files
+    - pr_body
+    - pr_title
+    - provenance
+    - version
+    type: object
+  evidencerules.Evidence:
+    properties:
+      observation_id:
+        type: string
+      observed_at:
+        type: string
+      reported_by:
+        type: string
+      shared:
+        description: Shared evidence also belongs to a platform or a generic rule.
+        type: boolean
+      signal:
+        type: string
+      subject:
+        allOf:
+        - $ref: '#/definitions/identity.Subject'
+        description: as observed
+      supporting:
+        description: |-
+          Supporting evidence never identifies a product, such as an open port, or for
+          software anything that describes the whole host.
+        type: boolean
+    required:
+    - observation_id
+    - observed_at
+    - reported_by
+    - signal
+    - subject
+    type: object
+  evidencerules.LocalRule:
+    properties:
+      disabled:
+        type: boolean
+      id:
+        type: string
+      override:
+        $ref: '#/definitions/evidencerules.Override'
+      yaml:
+        type: string
+    required:
+    - id
+    - yaml
+    type: object
+  evidencerules.Match:
+    properties:
+      evidence:
+        items:
+          $ref: '#/definitions/evidencerules.Evidence'
+        type: array
+      kind:
+        type: string
+      label:
+        type: string
+      product_id:
+        type: string
+      rule_id:
+        description: local entry or bundled product
+        type: string
+      source:
+        type: string
+      subject:
+        allOf:
+        - $ref: '#/definitions/identity.Subject'
+        description: |-
+          Subject is the host for hardware and an OS, and the observed endpoint for
+          software.
+    required:
+    - evidence
+    - kind
+    - label
+    - product_id
+    - rule_id
+    - source
+    - subject
+    type: object
+  evidencerules.Override:
+    properties:
+      target_id:
+        type: string
+      target_version:
+        type: string
+    required:
+    - target_id
+    - target_version
+    type: object
+  evidencerules.PlatformProduct:
+    properties:
+      models:
+        description: |-
+          Models are the choices of a local product. A selected one is a private
+          label of this product, never a bundled model.
+        items:
+          type: string
+        type: array
+      overridden_by:
+        description: |-
+          OverriddenBy is the owner of the local product that takes the place of the
+          suggestions for this one.
+        type: string
+      platform_id:
+        type: string
+      platform_source:
+        type: string
+      product:
+        $ref: '#/definitions/productcatalog.Product'
+      source:
+        type: string
+      version:
+        description: |-
+          Version covers the product, its models and its rules in this package. An
+          override names the version it was written for. It does not cover how
+          internal/identity recognizes the product or its device hints, which an
+          override leaves alone.
+        type: string
+    required:
+    - platform_id
+    - platform_source
+    - product
+    - source
+    - version
+    type: object
+  evidencerules.ProductEntry:
+    properties:
+      models:
+        description: |-
+          Models are the choices of a local product. A selected one is a private
+          label of this product, never a bundled model.
+        items:
+          type: string
+        type: array
+      overridden_by:
+        description: |-
+          OverriddenBy is the owner of the local product that takes the place of the
+          suggestions for this one.
+        type: string
+      product:
+        $ref: '#/definitions/productcatalog.Product'
+      source:
+        type: string
+      version:
+        description: |-
+          Version covers the product, its models and its rules in this package. An
+          override names the version it was written for. It does not cover how
+          internal/identity recognizes the product or its device hints, which an
+          override leaves alone.
+        type: string
+    required:
+    - product
+    - source
+    - version
+    type: object
+  evidencerules.Rule:
+    properties:
+      operator:
+        type: string
+      pattern:
+        type: string
+      signal:
+        type: string
+    required:
+    - operator
+    - pattern
+    - signal
+    type: object
+  evidencerules.SharedMatch:
+    properties:
+      evidence:
+        items:
+          $ref: '#/definitions/evidencerules.Evidence'
+        type: array
+      id:
+        type: string
+      kind:
+        type: string
+      name:
+        type: string
+      products:
+        description: known to use it
+        items:
+          type: string
+        type: array
+      source:
+        type: string
+    required:
+    - evidence
+    - id
+    - kind
+    - name
+    - products
+    - source
+    type: object
   handlers.ActivityEvent:
     properties:
       data:
@@ -3921,6 +4170,43 @@ definitions:
     required:
     - product
     type: object
+  handlers.localRuleConfirmRequest:
+    properties:
+      handle:
+        type: string
+    required:
+    - handle
+    type: object
+  handlers.localRuleConfirmResponse:
+    properties:
+      revision:
+        type: string
+    required:
+    - revision
+    type: object
+  handlers.localRulePreviewRequest:
+    properties:
+      action:
+        enum:
+        - upsert
+        - disable
+        - disable-all
+        - enable
+        - rollback
+        type: string
+      revision:
+        type: string
+      rule:
+        $ref: '#/definitions/evidencerules.LocalRule'
+      rule_id:
+        type: string
+      target_host:
+        format: uuid
+        type: string
+    required:
+    - action
+    - revision
+    type: object
   handlers.networkScanRequest:
     properties:
       exclude_slow:
@@ -4519,6 +4805,30 @@ definitions:
       subject:
         $ref: '#/definitions/identity.Subject'
     type: object
+  identity.ProductRule:
+    properties:
+      build_from:
+        type: string
+      component:
+        type: string
+      edition_from:
+        type: string
+      exact:
+        type: string
+      field:
+        type: string
+      scope:
+        type: string
+      signal:
+        type: string
+      version_from:
+        type: string
+    required:
+    - exact
+    - field
+    - scope
+    - signal
+    type: object
   identity.Record:
     properties:
       claims:
@@ -4544,6 +4854,19 @@ definitions:
         type: string
       virtual_host:
         type: string
+    type: object
+  lifecycle.Mapping:
+    properties:
+      cycle:
+        type: string
+      mapped:
+        type: boolean
+      milestone:
+        type: string
+      provider_product:
+        type: string
+    required:
+    - mapped
     type: object
   lifecycle.Release:
     properties:
@@ -4965,6 +5288,80 @@ definitions:
         description: Vacated counts the skipped hosts whose address another host holds.
         type: integer
     type: object
+  services.CatalogDetail:
+    properties:
+      product:
+        $ref: '#/definitions/services.CatalogProduct'
+      revision:
+        type: string
+      rules:
+        items:
+          $ref: '#/definitions/evidencerules.Rule'
+        type: array
+      structured_rules:
+        items:
+          $ref: '#/definitions/identity.ProductRule'
+        type: array
+    required:
+    - product
+    - revision
+    - rules
+    - structured_rules
+    type: object
+  services.CatalogList:
+    properties:
+      products:
+        items:
+          $ref: '#/definitions/services.CatalogProduct'
+        type: array
+      revision:
+        type: string
+    required:
+    - products
+    - revision
+    type: object
+  services.CatalogProduct:
+    properties:
+      aliases:
+        items:
+          type: string
+        type: array
+      id:
+        type: string
+      kind:
+        enum:
+        - hardware
+        - os
+        - software
+        type: string
+      lifecycle:
+        $ref: '#/definitions/lifecycle.Mapping'
+      models:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+      parent:
+        type: string
+      source:
+        enum:
+        - bundled
+        - administrator
+        - private
+        type: string
+      vendor:
+        type: string
+    required:
+    - aliases
+    - id
+    - kind
+    - lifecycle
+    - models
+    - name
+    - source
+    - vendor
+    type: object
   services.ContributionExport:
     properties:
       commit_message:
@@ -5083,6 +5480,173 @@ definitions:
       since:
         type: string
     type: object
+  services.LocalRuleChange:
+    properties:
+      after:
+        $ref: '#/definitions/evidencerules.LocalRule'
+      before:
+        $ref: '#/definitions/evidencerules.LocalRule'
+      id:
+        type: string
+    required:
+    - id
+    type: object
+  services.LocalRuleDiagnostic:
+    properties:
+      message:
+        type: string
+      recovery:
+        type: string
+      source:
+        enum:
+        - bundled
+        - administrator
+        - private
+        type: string
+    required:
+    - message
+    - source
+    type: object
+  services.LocalRuleImpact:
+    properties:
+      affected:
+        type: integer
+      evaluated:
+        type: integer
+      new_candidates:
+        description: |-
+          NewCandidates counts the hosts where a rule newly matches only shared or
+          supporting evidence. The rule suggests nothing there.
+        type: integer
+      unrelated_affected:
+        type: integer
+      user_decided_affected:
+        type: integer
+    required:
+    - affected
+    - evaluated
+    - new_candidates
+    - unrelated_affected
+    - user_decided_affected
+    type: object
+  services.LocalRuleList:
+    properties:
+      can_rollback:
+        type: boolean
+      diagnostics:
+        items:
+          $ref: '#/definitions/services.LocalRuleDiagnostic'
+        type: array
+      products:
+        items:
+          $ref: '#/definitions/evidencerules.ProductEntry'
+        type: array
+      revision:
+        type: string
+      rules:
+        items:
+          $ref: '#/definitions/evidencerules.LocalRule'
+        type: array
+    required:
+    - can_rollback
+    - diagnostics
+    - products
+    - revision
+    - rules
+    type: object
+  services.LocalRuleLookup:
+    properties:
+      answers:
+        items:
+          $ref: '#/definitions/evidencerules.Answer'
+        type: array
+      candidates:
+        items:
+          $ref: '#/definitions/evidencerules.Match'
+        type: array
+      matches:
+        items:
+          $ref: '#/definitions/evidencerules.Match'
+        type: array
+      platform_products:
+        items:
+          $ref: '#/definitions/evidencerules.PlatformProduct'
+        type: array
+      revision:
+        type: string
+      shared:
+        items:
+          $ref: '#/definitions/evidencerules.SharedMatch'
+        type: array
+      user_decided:
+        type: boolean
+    required:
+    - answers
+    - candidates
+    - matches
+    - platform_products
+    - revision
+    - shared
+    - user_decided
+    type: object
+  services.LocalRuleProposal:
+    properties:
+      action:
+        enum:
+        - upsert
+        - disable
+        - disable-all
+        - enable
+        - rollback
+        type: string
+      changes:
+        items:
+          $ref: '#/definitions/services.LocalRuleChange'
+        type: array
+      diagnostics:
+        description: |-
+          Diagnostics describes the catalog after saving. An entry with a recovery
+          is a rule that would not take effect.
+        items:
+          $ref: '#/definitions/services.LocalRuleDiagnostic'
+        type: array
+      expires_at:
+        format: date-time
+        type: string
+      handle:
+        type: string
+      impact:
+        $ref: '#/definitions/services.LocalRuleImpact'
+      revision:
+        type: string
+      target:
+        $ref: '#/definitions/services.LocalRuleTarget'
+    required:
+    - action
+    - changes
+    - diagnostics
+    - expires_at
+    - handle
+    - impact
+    - revision
+    type: object
+  services.LocalRuleTarget:
+    properties:
+      after:
+        $ref: '#/definitions/services.RuleDecision'
+      before:
+        $ref: '#/definitions/services.RuleDecision'
+      host_id:
+        format: uuid
+        type: string
+      user_decided:
+        type: boolean
+    required:
+    - after
+    - before
+    - host_id
+    - user_decided
+    type: object
   services.NetworkCounts:
     properties:
       active:
@@ -5128,6 +5692,210 @@ definitions:
         type: string
       profile_name:
         type: string
+    type: object
+  services.RuleContributionExport:
+    properties:
+      commit_message:
+        type: string
+      destination:
+        type: string
+      diff:
+        type: string
+      instructions:
+        type: string
+      patch:
+        $ref: '#/definitions/evidencerules.ContributionPatch'
+    required:
+    - commit_message
+    - destination
+    - diff
+    - instructions
+    - patch
+    type: object
+  services.RuleContributionImpact:
+    properties:
+      evaluated:
+        type: integer
+      target_changes:
+        type: integer
+      unrelated_changes:
+        type: integer
+      user_decided_affected:
+        type: integer
+      warnings:
+        items:
+          type: string
+        type: array
+    required:
+    - evaluated
+    - target_changes
+    - unrelated_changes
+    - user_decided_affected
+    - warnings
+    type: object
+  services.RuleContributionReport:
+    properties:
+      decision:
+        description: Decision is new, amend, already-covered or keep-local.
+        type: string
+      export:
+        $ref: '#/definitions/services.RuleContributionExport'
+      impact:
+        $ref: '#/definitions/services.RuleContributionImpact'
+      local_names:
+        description: |-
+          LocalNames are the confirmed names that hosts in the inventory also have.
+          Without an export, they still need an acknowledgment. With one, the user
+          gave it.
+        items:
+          type: string
+        type: array
+      missing_evidence:
+        type: string
+      privacy:
+        type: string
+      product_id:
+        type: string
+      reason:
+        type: string
+    required:
+    - decision
+    - missing_evidence
+    - privacy
+    - reason
+    type: object
+  services.RuleContributionRequest:
+    properties:
+      acknowledged_names:
+        description: |-
+          AcknowledgedNames must be exactly the LocalNames of a refused report. The
+          user confirms with them that these names are public.
+        items:
+          type: string
+        type: array
+      confirmed_public_identity:
+        type: boolean
+      kind:
+        enum:
+        - hardware
+        - os
+        - software
+        type: string
+      product:
+        type: string
+      target:
+        format: uuid
+        type: string
+      vendor:
+        type: string
+    required:
+    - confirmed_public_identity
+    - kind
+    - product
+    - target
+    - vendor
+    type: object
+  services.RuleDecision:
+    properties:
+      candidates:
+        description: |-
+          Candidates have only shared or supporting evidence, so they are not
+          suggested.
+        items:
+          $ref: '#/definitions/services.RuleProduct'
+        type: array
+      platform_products:
+        description: PlatformProducts are known to use one of the platforms.
+        items:
+          $ref: '#/definitions/services.RulePlatformProduct'
+        type: array
+      platforms:
+        items:
+          type: string
+        type: array
+      suggestions:
+        items:
+          $ref: '#/definitions/services.RuleSuggestion'
+        type: array
+    required:
+    - candidates
+    - platform_products
+    - platforms
+    - suggestions
+    type: object
+  services.RulePlatformProduct:
+    properties:
+      id:
+        type: string
+      label:
+        type: string
+      model:
+        type: string
+      models:
+        items:
+          type: string
+        type: array
+      platform_id:
+        type: string
+      platform_source:
+        type: string
+      source:
+        enum:
+        - bundled
+        - administrator
+        - private
+        type: string
+    required:
+    - id
+    - label
+    - platform_id
+    - platform_source
+    - source
+    type: object
+  services.RuleProduct:
+    properties:
+      id:
+        type: string
+      label:
+        type: string
+      model:
+        type: string
+      models:
+        items:
+          type: string
+        type: array
+      source:
+        enum:
+        - bundled
+        - administrator
+        - private
+        type: string
+    required:
+    - id
+    - label
+    - source
+    type: object
+  services.RuleSuggestion:
+    properties:
+      endpoint:
+        description: of software
+        type: string
+      kind:
+        enum:
+        - hardware
+        - os
+        - software
+        type: string
+      products:
+        items:
+          $ref: '#/definitions/services.RuleProduct'
+        type: array
+      state:
+        type: string
+    required:
+    - kind
+    - products
+    - state
     type: object
   services.ScanStage:
     properties:
@@ -6144,6 +6912,127 @@ paths:
       summary: Revoke a web UI session
       tags:
       - Auth
+  /catalog/contributions/preview:
+    post:
+      consumes:
+      - application/json
+      description: If local_names needs confirmation, repeat with those exact acknowledged_names.
+      operationId: previewRuleContribution
+      parameters:
+      - description: Target and confirmed public identity
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/services.RuleContributionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.RuleContributionReport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview a public rule contribution
+      tags:
+      - Catalog
+  /catalog/products:
+    get:
+      description: With authentication disabled only bundled products are visible.
+      operationId: listCatalogProducts
+      parameters:
+      - description: ETag of a previous list
+        in: header
+        name: If-None-Match
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          headers:
+            ETag:
+              description: Validator for this list
+              type: string
+          schema:
+            $ref: '#/definitions/services.CatalogList'
+        "304":
+          description: Unchanged
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List scoped products
+      tags:
+      - Catalog
+  /catalog/products/{id}:
+    get:
+      operationId: getCatalogProduct
+      parameters:
+      - description: Canonical product ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.CatalogDetail'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a scoped product and its bundled recognition rules
+      tags:
+      - Catalog
   /certificates/expiring:
     get:
       description: |-
@@ -9704,6 +10593,185 @@ paths:
       summary: Liveness check
       tags:
       - System
+  /local-rules:
+    get:
+      operationId: listLocalRules
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.LocalRuleList'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List private rules, diagnostics and available targets
+      tags:
+      - Local rules
+  /local-rules/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Requires api.allow_catalog_writes and administrator access for
+        role sessions.
+      operationId: confirmLocalRules
+      parameters:
+      - description: Preview handle
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.localRuleConfirmRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.localRuleConfirmResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Confirm a private rule preview
+      tags:
+      - Local rules
+  /local-rules/hosts/{id}:
+    get:
+      operationId: lookupLocalRules
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.LocalRuleLookup'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Explain evidence rule matches for a host
+      tags:
+      - Local rules
+  /local-rules/preview:
+    post:
+      consumes:
+      - application/json
+      operationId: previewLocalRules
+      parameters:
+      - description: Action against a listed revision
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.localRulePreviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.LocalRuleProposal'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview a private rule change against stored evidence
+      tags:
+      - Local rules
   /metrics:
     get:
       description: Returns Prometheus metrics for monitoring
