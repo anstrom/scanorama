@@ -28,6 +28,7 @@ type HostProducts struct {
 	// do not identify its product.
 	CertDNSNames []string `json:"-"`
 	MDNSName     string   `json:"-"` // The eligible one (see evidenceAt.eligible).
+	OSFamily     string   `json:"-"` // The eligible detected one, also if the operator's differs.
 	Declined     bool     // The operator answered none or unknown.
 	ConfirmedID  string
 	Model        string
@@ -109,15 +110,52 @@ func (r *IdentityRepository) hostProducts(ctx context.Context, ids []uuid.UUID,
 	if err := readCertificateEvidence(ctx, tx, ids, window, out); err != nil {
 		return nil, fmt.Errorf("read certificate evidence: %w", err)
 	}
-	err = readMDNSNames(ctx, tx, ids, window, func(id uuid.UUID, name string, _ time.Time) {
+	if err := readHostValues(ctx, tx, ids, window, out); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}
+
+// readHostValues adds what hosts told about themselves without a port.
+func readHostValues(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+	out map[uuid.UUID]HostProducts,
+) error {
+	err := readMDNSNames(ctx, q, ids, window, func(id uuid.UUID, name string, _ time.Time) {
 		item := out[id]
 		item.MDNSName = name
 		out[id] = item
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return out, tx.Commit()
+	return readOSFamilies(ctx, q, ids, window, out)
+}
+
+var currentOSFamiliesSQL = `SELECT hosts.id, os.family FROM hosts ` + currentOS + `
+	WHERE hosts.id = ANY($1::uuid[]) AND os.family <> ''`
+
+func readOSFamilies(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+	out map[uuid.UUID]HostProducts,
+) error {
+	rows, err := q.QueryContext(ctx, currentOSFamiliesSQL, pq.Array(ids), window.since, window.until)
+	if err != nil {
+		return sanitizeDBError("read detected os families", err)
+	}
+	defer closeRows(rows)
+	for rows.Next() {
+		var id uuid.UUID
+		var family string
+		if err := rows.Scan(&id, &family); err != nil {
+			return fmt.Errorf("scan detected os family: %w", err)
+		}
+		item := out[id]
+		item.OSFamily = family
+		out[id] = item
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate detected os families: %w", err)
+	}
+	return nil
 }
 
 var currentMDNSNamesSQL = `SELECT hosts.id, mdns.name, mdns.observed_at FROM hosts ` + currentMDNSName + `

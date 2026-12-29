@@ -56,6 +56,23 @@ func insertOSDetection(ctx context.Context, tx *sqlx.Tx, ip string, read Evidenc
 	return id, at, err
 }
 
+// currentOS is a lateral join for a query of hosts with the arguments of
+// evidenceAt.eligible. os has the latest detection at the address of the host, and
+// nothing if it is not eligible. The OS columns are only for display, unless
+// osPinnedSQL holds: then they have the operator's answer.
+var currentOS = `LEFT JOIN LATERAL (
+		SELECT latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
+		       (latest.evidence->0->>'accuracy')::int AS accuracy, latest.evidence->0->>'device_class' AS device_class,
+		       latest.evidence->0->>'open_and_closed_tcp' AS open_and_closed_tcp
+		FROM (
+			SELECT o.* FROM identity_observations o
+			WHERE o.host_id = hosts.id AND o.address = hosts.ip_address AND o.state = ''
+			  AND o.source = 'host-os' AND o.observed_at <= $3
+			ORDER BY o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC LIMIT 1
+		) latest
+		WHERE ` + latestObservation("''", "0").eligible() + `
+	) os ON true`
+
 // lockDetectedOS locks a host and returns the answer of the resolver about its OS
 // without the operator's pins. manual is true if the shown OS was set by hand.
 func (r *HostRepository) lockDetectedOS(ctx context.Context, tx *sqlx.Tx, catalog *identity.Catalog, id uuid.UUID,

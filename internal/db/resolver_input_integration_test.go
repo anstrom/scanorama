@@ -107,7 +107,7 @@ func TestResolverInputHostFacts(t *testing.T) {
 		at(3, "ip_vacated=true"): {},
 		at(4, "is_vip=true"):     {Address: "192.0.2.4", Floating: true},
 	}
-	const guest = "vendor='VMware, Inc.', os_family='Linux'"
+	const guest = "vendor='VMware, Inc.', os_family='Linux', os_source='manual'"
 	want[at(5, guest)] = identity.HostFacts{Address: "192.0.2.5", Virtual: true}
 	want[at(6, guest+", hardware_override='physical'")] = identity.HostFacts{Address: "192.0.2.6"}
 	want[at(7, "hardware_override='virtual'")] = identity.HostFacts{Address: "192.0.2.7", Virtual: true}
@@ -172,7 +172,8 @@ func TestResolverInputMDNSName(t *testing.T) {
 			g.t = t
 			ip := fmt.Sprintf("192.0.2.%d", i+1)
 			id := g.host(ip)
-			g.exec(`UPDATE hosts SET vendor = 'VMware, Inc.', os_family = 'Linux' WHERE id = $1`, id)
+			g.exec(`UPDATE hosts SET vendor = 'VMware, Inc.', os_family = 'Linux', os_source = 'manual'
+				WHERE id = $1`, id)
 			g.exec(`UPDATE address_periods SET changed_at = $1`, now.Add(-60*24*time.Hour))
 			tc.store(&g, id, ip)
 			assert.Equal(t, tc.want, g.reported(id, defaultRules(t)))
