@@ -3927,6 +3927,7 @@ export interface components {
         "discovery.MDNSEndpoint": {
             address: string;
             model?: string;
+            /** @description Port must be present. Zero denotes a DNS-SD listing without a model. */
             port: number;
             type: string;
         };
@@ -3937,8 +3938,12 @@ export interface components {
             snapshot: string;
         };
         "discovery.MDNSResult": {
+            /** @description KnownListings counts bare listings the server requires a resolved endpoint for. */
+            known_listings?: number;
             saved: number;
             skipped: number;
+            /** @description UnknownEndpoints counts endpoints the server does not browse. */
+            unknown_endpoints?: number;
         };
         "evidencerules.Answer": {
             kind: string;
@@ -4719,6 +4724,8 @@ export interface components {
             /** @description Tags are the user-defined tags, in lowercase. */
             tags?: string[];
             timeout_count?: number;
+            /** @description UnrecognizedMDNSTypes were listed by this responder without verified endpoints. */
+            unrecognized_mdns_types?: string[];
             updated_at?: string;
             vendor?: string;
             /** @description VIPHint is advisory evidence on host detail. It never sets IsVIP. */
