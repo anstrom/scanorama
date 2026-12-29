@@ -16,7 +16,7 @@ import (
 )
 
 // Type is a host device type. The set is fixed and mirrored by the CHECK
-// constraint in migration 040_host_device_type.sql.
+// constraint in migration 007_virtual_machine.sql.
 type Type string
 
 // The device types. Unknown is assigned when no type scores above Threshold.
@@ -25,28 +25,29 @@ type Type string
 // chargers, solar inverters, home batteries and energy meters. SmartHome
 // keeps hubs, bridges, plugs and voice assistants.
 const (
-	Router      Type = "router"
-	Switch      Type = "switch"
-	AccessPoint Type = "access_point"
-	Firewall    Type = "firewall"
-	Server      Type = "server"
-	Workstation Type = "workstation"
-	Laptop      Type = "laptop"
-	Hypervisor  Type = "hypervisor"
-	NAS         Type = "nas"
-	Printer     Type = "printer"
-	Camera      Type = "camera"
-	Phone       Type = "phone"
-	Tablet      Type = "tablet"
-	TVMedia     Type = "tv_media"
-	Appliance   Type = "appliance"
-	Climate     Type = "climate"
-	Energy      Type = "energy"
-	IoT         Type = "iot"
-	SmartHome   Type = "smart_home"
-	GameConsole Type = "game_console"
-	VoIP        Type = "voip"
-	Unknown     Type = "unknown"
+	Router         Type = "router"
+	Switch         Type = "switch"
+	AccessPoint    Type = "access_point"
+	Firewall       Type = "firewall"
+	Server         Type = "server"
+	Workstation    Type = "workstation"
+	Laptop         Type = "laptop"
+	VirtualMachine Type = "virtual_machine"
+	Hypervisor     Type = "hypervisor"
+	NAS            Type = "nas"
+	Printer        Type = "printer"
+	Camera         Type = "camera"
+	Phone          Type = "phone"
+	Tablet         Type = "tablet"
+	TVMedia        Type = "tv_media"
+	Appliance      Type = "appliance"
+	Climate        Type = "climate"
+	Energy         Type = "energy"
+	IoT            Type = "iot"
+	SmartHome      Type = "smart_home"
+	GameConsole    Type = "game_console"
+	VoIP           Type = "voip"
+	Unknown        Type = "unknown"
 )
 
 // Rule tables for the classifier. Each entry adds points to one or more types
@@ -145,6 +146,7 @@ type GuestRules struct {
 	HostPorts       []string `yaml:"host_ports"`
 	HostCategories  []string `yaml:"host_categories"`
 	WebBanners      []string `yaml:"web_banners"`
+	GuestPrefixes   []string `yaml:"guest_prefixes"`
 	VirtualPrefixes []string `yaml:"virtual_prefixes"`
 	NICPoints       int      `yaml:"nic_points"`
 	ServicePoints   int      `yaml:"service_points"`
@@ -197,7 +199,7 @@ func decode(data []byte, target any) error {
 var typeOrder = []Type{
 	Printer, Camera, NAS, Hypervisor, Firewall, Router, AccessPoint, Switch,
 	VoIP, GameConsole, TVMedia, Appliance, Climate, Energy, SmartHome, IoT, Phone, Tablet, Laptop,
-	Workstation, Server, Unknown,
+	Workstation, Server, VirtualMachine, Unknown,
 }
 
 // TypeOrder returns the classifier tie-break order.

@@ -69,17 +69,18 @@ func TestEvidenceView_EverySource(t *testing.T) {
 		devicetype.EvidenceOpenWrt:      true,
 		devicetype.EvidenceCertIssuer:   true, // catalog name only
 
-		devicetype.EvidenceOSGuess:      false,
-		devicetype.EvidenceOSReport:     false,
-		devicetype.EvidenceOSManual:     false,
-		devicetype.EvidenceHostname:     false,
-		devicetype.EvidenceMDNS:         false,
-		devicetype.EvidenceMDNSModel:    false,
-		devicetype.EvidenceBanner:       false,
-		devicetype.EvidenceSNMPDescr:    false,
-		devicetype.EvidenceSNMPOID:      false,
-		devicetype.EvidenceHTTPTitle:    false,
-		devicetype.EvidenceManualReason: false,
+		devicetype.EvidenceOSGuess:        false,
+		devicetype.EvidenceOSReport:       false,
+		devicetype.EvidenceOSManual:       false,
+		devicetype.EvidenceHardwareManual: false,
+		devicetype.EvidenceHostname:       false,
+		devicetype.EvidenceMDNS:           false,
+		devicetype.EvidenceMDNSModel:      false,
+		devicetype.EvidenceBanner:         false,
+		devicetype.EvidenceSNMPDescr:      false,
+		devicetype.EvidenceSNMPOID:        false,
+		devicetype.EvidenceHTTPTitle:      false,
+		devicetype.EvidenceManualReason:   false,
 	}
 	sources := declaredEvidenceSources(t)
 	require.Len(t, sources, len(plain))

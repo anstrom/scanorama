@@ -44,7 +44,10 @@ type Port struct {
 type Signals struct {
 	OpenPorts []Port
 	// Vendor is the MAC OUI vendor name.
-	Vendor string
+	Vendor                     string
+	MAC, HardwareOverride      string
+	HardwareHostname, MDNSName string
+	VIP, Vacated               bool
 	// OSFamily, OSName, OSAccuracy and OSDeviceClass come from nmap OS
 	// detection: the normalized family, the best match's name, its accuracy
 	// (0-100; 0 when unknown) and the osclass type ("router", "printer",
@@ -112,14 +115,15 @@ type EvidenceSource string
 
 // Evidence sources.
 const (
-	EvidenceOSGuess      EvidenceSource = "os_guess"
-	EvidenceOSReport     EvidenceSource = "os_report"
-	EvidenceOSManual     EvidenceSource = "os_manual"
-	EvidenceVendor       EvidenceSource = "vendor"
-	EvidenceMACPrefix    EvidenceSource = "mac_prefix"
-	EvidenceHostname     EvidenceSource = "hostname"
-	EvidencePort         EvidenceSource = "port"
-	EvidencePortCategory EvidenceSource = "port_category"
+	EvidenceOSGuess        EvidenceSource = "os_guess"
+	EvidenceOSReport       EvidenceSource = "os_report"
+	EvidenceOSManual       EvidenceSource = "os_manual"
+	EvidenceVendor         EvidenceSource = "vendor"
+	EvidenceHardwareManual EvidenceSource = "hardware_manual"
+	EvidenceMACPrefix      EvidenceSource = "mac_prefix"
+	EvidenceHostname       EvidenceSource = "hostname"
+	EvidencePort           EvidenceSource = "port"
+	EvidencePortCategory   EvidenceSource = "port_category"
 	// EvidenceClosedPort is a port that was probed and found closed.
 	EvidenceClosedPort EvidenceSource = "closed_port"
 	EvidenceMDNS       EvidenceSource = "mdns"
@@ -266,7 +270,34 @@ func classify(s Signals, rows []productrules.StructuredRule) Result {
 	if guest {
 		scoreVMGuest(t, s)
 	}
-	return pick(t)
+	result := pick(t)
+	if result.Type == Unknown && !s.VIP && !s.Vacated && (s.Vendor != "" || s.MAC != "" || s.HardwareOverride != "") {
+		result.guestFallback(s)
+	}
+	return result
+}
+
+// A hardware score never competes with a role that met the threshold.
+func (r *Result) guestFallback(s Signals) {
+	if s.HardwareOverride != "" {
+		if s.HardwareOverride == Virtual {
+			r.Type, r.Confidence = VirtualMachine, Threshold
+			r.Evidence = []Evidence{{Source: EvidenceHardwareManual, Detail: Virtual, Points: Threshold}}
+			r.Scores[r.Type] = r.Confidence
+		}
+		return
+	}
+	form := HardwareSignals{
+		MAC: s.MAC, Vendor: s.Vendor, OSFamily: s.OSFamily, OSManual: s.OSManual,
+		MDNSModel: s.MDNSModel, MDNSName: s.MDNSName, Hostname: s.HardwareHostname,
+	}
+	for _, p := range s.OpenPorts {
+		form.OpenPorts = append(form.OpenPorts, portKey(p))
+	}
+	if hw := ClassifyHardware(form); hw.Hardware == Virtual {
+		r.Type, r.Confidence, r.Evidence = VirtualMachine, hw.Confidence, hw.Evidence
+		r.Scores[r.Type] = hw.Confidence
+	}
 }
 
 // scoreVendor reports whether a virtual NIC carries a server hint. A
@@ -894,7 +925,7 @@ func scoreVMGuest(t *tally, s Signals) {
 	if family == "windows" {
 		return
 	}
-	if !slices.ContainsFunc(t.evidence[Server], isHostEvidence) {
+	if s.VIP || s.Vacated || !slices.ContainsFunc(t.evidence[Server], isHostEvidence) {
 		if t.scores[Server] >= Threshold {
 			t.scores[Server] = Threshold - 1
 		}

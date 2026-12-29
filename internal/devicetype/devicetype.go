@@ -12,28 +12,29 @@ type Type = productrules.Type
 
 // Device types in the built-in recognition catalog.
 const (
-	Router      = productrules.Router
-	Switch      = productrules.Switch
-	AccessPoint = productrules.AccessPoint
-	Firewall    = productrules.Firewall
-	Server      = productrules.Server
-	Workstation = productrules.Workstation
-	Laptop      = productrules.Laptop
-	Hypervisor  = productrules.Hypervisor
-	NAS         = productrules.NAS
-	Printer     = productrules.Printer
-	Camera      = productrules.Camera
-	Phone       = productrules.Phone
-	Tablet      = productrules.Tablet
-	TVMedia     = productrules.TVMedia
-	Appliance   = productrules.Appliance
-	Climate     = productrules.Climate
-	Energy      = productrules.Energy
-	IoT         = productrules.IoT
-	SmartHome   = productrules.SmartHome
-	GameConsole = productrules.GameConsole
-	VoIP        = productrules.VoIP
-	Unknown     = productrules.Unknown
+	Router         = productrules.Router
+	Switch         = productrules.Switch
+	AccessPoint    = productrules.AccessPoint
+	Firewall       = productrules.Firewall
+	Server         = productrules.Server
+	Workstation    = productrules.Workstation
+	Laptop         = productrules.Laptop
+	VirtualMachine = productrules.VirtualMachine
+	Hypervisor     = productrules.Hypervisor
+	NAS            = productrules.NAS
+	Printer        = productrules.Printer
+	Camera         = productrules.Camera
+	Phone          = productrules.Phone
+	Tablet         = productrules.Tablet
+	TVMedia        = productrules.TVMedia
+	Appliance      = productrules.Appliance
+	Climate        = productrules.Climate
+	Energy         = productrules.Energy
+	IoT            = productrules.IoT
+	SmartHome      = productrules.SmartHome
+	GameConsole    = productrules.GameConsole
+	VoIP           = productrules.VoIP
+	Unknown        = productrules.Unknown
 )
 
 // Source records where a host's device type came from.
