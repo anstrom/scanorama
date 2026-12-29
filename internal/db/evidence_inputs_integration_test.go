@@ -53,12 +53,12 @@ func TestWaitingMDNSLookupKeepsTheDisplay(t *testing.T) {
 	assert.Equal(t, "new.local", *host.MDNSName)
 }
 
-// The stored hostname can come from an mDNS or SNMP answer that no longer counts, so
-// only the answers themselves are inputs of the classifier.
+// Only a typed hostname counts on its own. A copied answer has no lookup time
+// or address period, so the classifier needs the original observation.
 func TestHostnameOfAnAnswerDoesNotClassify(t *testing.T) {
 	f := newRetentionFixture(t).migrate()
 	id := f.host("192.0.2.155")
-	for source, counts := range map[string]bool{"mdns": false, "snmp": false, "ptr": true, "manual": true, "": true} {
+	for source, counts := range map[string]bool{"mdns": false, "snmp": false, "ptr": false, "manual": true, "": false} {
 		f.exec(`UPDATE hosts SET hostname = 'officejet-printer', hostname_source = NULLIF($2, '')
 			WHERE id = $1`, id, source)
 		assert.Equal(t, counts, len(f.signals(id).Hostnames) > 0, "source %q", source)

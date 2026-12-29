@@ -46,8 +46,8 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 		queries = append(queries,
 			query(`DISTINCT ON`, rows(10, nil)),
 			query(`mdns.name`, rows(3, nil)),
-			query(`host_snmp_data`, rows(17, func(id uuid.UUID) []driver.Value {
-				return []driver.Value{id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", 0}
+			query(`host_snmp_data`, rows(len(deviceTypeHostCols), func(id uuid.UUID) []driver.Value {
+				return []driver.Value{id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0}
 			})),
 			query(`FROM current_ports`, rows(1, nil)),
 			query(`FROM port_banners`, rows(1, nil)),

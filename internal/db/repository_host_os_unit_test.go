@@ -59,8 +59,7 @@ func TestBulkSetOS_SetsManualAndReclassifies(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectOSPin(mock, id, identity.Target{ProductID: "apple-tvos"}, "iOS", "AirPlay receiver")
 	mock.ExpectCommit()
-	expectSignals(mock, id, "inferred")
-	mock.ExpectExec(`device_type_source = 'inferred'`).WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRefreshed(mock, id, "inferred")
 
 	n, err := NewHostRepository(db).BulkSetOS(context.Background(), []uuid.UUID{id},
 		&ManualOS{Family: "iOS", Name: "tvOS", Reason: "AirPlay receiver"})
@@ -85,8 +84,7 @@ func TestBulkSetOS_AutomaticRestoresDetectedValues(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectOSDecisions(mock, id) // no pin to end
 	mock.ExpectCommit()
-	expectSignals(mock, id, "inferred")
-	mock.ExpectExec(`device_type_source = 'inferred'`).WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRefreshed(mock, id, "inferred")
 
 	n, err := NewHostRepository(db).BulkSetOS(context.Background(), []uuid.UUID{id}, nil)
 	require.NoError(t, err)
@@ -101,9 +99,7 @@ func TestBulkSetOS_ReclassifyFailureIsNotAnError(t *testing.T) {
 	mock.ExpectExec(`os_source = 'manual'`).WillReturnResult(sqlmock.NewResult(0, 1))
 	expectOSPin(mock, id, identity.Target{}, "Linux", "")
 	mock.ExpectCommit()
-	mock.ExpectBegin()
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
-	mock.ExpectRollback()
+	mock.ExpectBegin().WillReturnError(sql.ErrConnDone)
 
 	_, err := NewHostRepository(db).BulkSetOS(context.Background(), []uuid.UUID{id}, &ManualOS{Family: "Linux"})
 	require.NoError(t, err, "the OS was saved")

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 
 var deviceTypeHostCols = []string{
 	"id", "vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
-	"os_source", "device_type", "device_type_source",
+	"os_source", "device_type", "device_type_source", "device_type_confidence", "device_type_evidence",
 	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name", "period",
 }
 
@@ -36,13 +37,42 @@ var (
 
 var portsFoundAt = time.Date(2026, 5, 1, 11, 0, 0, 0, time.UTC)
 
-// expectSignals queues the four signal queries for one host.
+// expectSignals queues the read of the signals of one host.
 func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectBegin()
+	expectSignalQueries(mock, id, source)
+	mock.ExpectRollback()
+}
+
+// expectClassified queues a refresh of one host up to the UPDATE.
+func expectClassified(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
+	expectLocked(mock, id, source)
+	expectSignalQueries(mock, id, source)
+}
+
+// expectLocked queues the start of a refresh, which finds and locks one host.
+func expectLocked(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM hosts\s+WHERE id = ANY\(\$1::uuid\[\]\) ORDER BY id FOR NO KEY UPDATE$`).
+		WithArgs(pq.Array([]uuid.UUID{id})).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "source"}).AddRow(id, source))
+}
+
+// expectRefreshed queues a refresh of one host that infers a printer.
+func expectRefreshed(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
+	expectClassified(mock, id, source)
+	mock.ExpectExec(`UPDATE hosts\s+SET device_type = v.type,\s+device_type_source = 'inferred'`).
+		WithArgs(inferredArg{id: id, typ: "printer"}).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+}
+
+// expectSignalQueries queues the four signal queries for one host.
+func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
-			id, "HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", "", source,
+			id, "HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", "", source, nil, nil,
 			"npi1a2b3c", "", "Office printer",
 			"HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "", 3,
 		))
@@ -62,7 +92,6 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 			AddRow(id, SourceNmapScript, "192.0.2.1", "tcp", 443, time.Now(), "", false, "", "",
 				"HP Color LaserJet MFP M281fdw", nil))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
-	mock.ExpectRollback()
 }
 
 func TestLoadDeviceTypeSignals_Success(t *testing.T) {
@@ -124,7 +153,7 @@ func TestLoadDeviceTypeSignals_BannerQueryError(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
-			AddRow(id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", 0))
+			AddRow(id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
@@ -157,7 +186,7 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
-			AddRow(id, "", "", "", 0, "", "", "", "", "", "", "", "", "", "", "", 0))
+			AddRow(id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
 
@@ -169,17 +198,31 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 func TestRefreshDeviceType_WritesInferredType(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	expectSignals(mock, id, "")
-	mock.ExpectExec(`UPDATE hosts\s+SET device_type = \$2,\s+device_type_source = 'inferred'.*`+
-		`\(device_type_source IN \('manual', 'confirmed'\)\) IS NOT TRUE`).
-		WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRefreshed(mock, id, "")
 
 	require.NoError(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// evidenceArg matches the device_type_evidence argument of the UPDATE.
+// inferredArg matches the classifications argument of the UPDATE when it holds one
+// host with this type and, if set, this evidence.
+type inferredArg struct {
+	id       uuid.UUID
+	typ      devicetype.Type
+	evidence *devicetype.Evidence
+}
+
+func (a inferredArg) Match(v driver.Value) bool {
+	j, ok := v.(string)
+	var got []inferredDeviceType
+	if !ok || json.Unmarshal([]byte(j), &got) != nil || len(got) != 1 {
+		return false
+	}
+	return got[0].ID == a.id && got[0].Type == a.typ &&
+		(a.evidence == nil || slices.Contains(got[0].Evidence, *a.evidence))
+}
+
+// evidenceArg matches the evidence argument of a manual type.
 type evidenceArg struct {
 	t    *testing.T
 	want devicetype.Evidence
@@ -200,12 +243,13 @@ func (a evidenceArg) Match(v driver.Value) bool {
 func TestRefreshDeviceType_StoresEvidence(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	expectSignals(mock, id, "inferred")
+	expectClassified(mock, id, "inferred")
 	// The fuzzy (97%) OS guess is capped below the threshold.
-	want := devicetype.Evidence{Source: devicetype.EvidenceOSGuess, Detail: "HP LaserJet (97%)", Points: 30}
-	mock.ExpectExec(`device_type_evidence = \$4`).
-		WithArgs(id, "printer", sqlmock.AnyArg(), evidenceArg{t: t, want: want}).
+	want := &devicetype.Evidence{Source: devicetype.EvidenceOSGuess, Detail: "HP LaserJet (97%)", Points: 30}
+	mock.ExpectExec(`device_type_evidence = v.evidence`).
+		WithArgs(inferredArg{id: id, typ: "printer", evidence: want}).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	require.NoError(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -220,30 +264,51 @@ func TestOSPortEvidenceFromDetails(t *testing.T) {
 func TestRefreshDeviceType_SkipsManual(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	expectSignals(mock, id, "manual")
-	// No UPDATE expected: a manual type is never overwritten.
+	expectLocked(mock, id, "manual")
+	mock.ExpectRollback() // without an UPDATE
 
 	require.NoError(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestRefreshDeviceType_UpdateError(t *testing.T) {
-	db, mock := newMockDB(t)
+func TestRefreshDeviceType_Errors(t *testing.T) {
 	id := uuid.New()
-	expectSignals(mock, id, "inferred")
-	mock.ExpectExec(`UPDATE hosts`).WillReturnError(sql.ErrConnDone)
-
-	require.Error(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
-	assert.NoError(t, mock.ExpectationsWereMet())
+	for name, expect := range map[string]func(sqlmock.Sqlmock){
+		"begin": func(m sqlmock.Sqlmock) { m.ExpectBegin().WillReturnError(sql.ErrConnDone) },
+		"lock": func(m sqlmock.Sqlmock) {
+			m.ExpectBegin()
+			m.ExpectQuery(`FOR NO KEY UPDATE`).WillReturnError(sql.ErrConnDone)
+			m.ExpectRollback()
+		},
+		"signals": func(m sqlmock.Sqlmock) {
+			expectLocked(m, id, "inferred")
+			m.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
+			m.ExpectRollback()
+		},
+		"update": func(m sqlmock.Sqlmock) {
+			expectClassified(m, id, "inferred")
+			m.ExpectExec(`UPDATE hosts`).WillReturnError(sql.ErrConnDone)
+			m.ExpectRollback()
+		},
+		"commit": func(m sqlmock.Sqlmock) {
+			expectClassified(m, id, "inferred")
+			m.ExpectExec(`UPDATE hosts`).WillReturnResult(sqlmock.NewResult(0, 1))
+			m.ExpectCommit().WillReturnError(sql.ErrConnDone)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			expect(mock)
+			require.Error(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestReclassifyDeviceType_WritesInferredType(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	expectSignals(mock, id, "inferred")
-	mock.ExpectExec(`UPDATE hosts`).
-		WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRefreshed(mock, id, "inferred")
 
 	require.NoError(t, NewHostRepository(db).ReclassifyDeviceType(context.Background(), id))
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -252,7 +317,8 @@ func TestReclassifyDeviceType_WritesInferredType(t *testing.T) {
 func TestReclassifyDeviceType_ManualIsConflict(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	expectSignals(mock, id, "manual")
+	expectLocked(mock, id, "manual")
+	mock.ExpectRollback()
 
 	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), id)
 	require.Error(t, err)
@@ -260,29 +326,13 @@ func TestReclassifyDeviceType_ManualIsConflict(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestReclassifyDeviceType_ManualSavedMeanwhileIsConflict(t *testing.T) {
-	db, mock := newMockDB(t)
-	id := uuid.New()
-	expectSignals(mock, id, "inferred")
-	// The UPDATE's own manual guard matched no row.
-	mock.ExpectExec(`UPDATE hosts`).WillReturnResult(sqlmock.NewResult(0, 0))
-
-	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), id)
-	assert.True(t, errors.IsConflict(err))
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
 func TestReclassifyDeviceType_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
-	id := uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnRows(sqlmock.NewRows(deviceTypeHostCols))
-	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
-	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
-	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectQuery(`FOR NO KEY UPDATE`).WillReturnRows(sqlmock.NewRows([]string{"id", "source"}))
 	mock.ExpectRollback()
 
-	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), id)
+	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), uuid.New())
 	assert.True(t, errors.IsNotFound(err))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -311,17 +361,37 @@ func TestSetManualDeviceType_DBError(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestListUnclassifiedHostIDs_EmptyIsNotNil(t *testing.T) {
+func TestListInferableHostIDs(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`WHERE device_type_source IS NULL`).
-		WithArgs(10).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	ids, err := NewHostRepository(db).ListUnclassifiedHostIDs(context.Background(), 10)
+	mock.ExpectQuery(`FROM hosts.*IS NOT TRUE\s+ORDER BY id`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	ids, err := NewHostRepository(db).ListInferableHostIDs(t.Context())
 	require.NoError(t, err)
-	assert.NotNil(t, ids)
-	assert.Empty(t, ids)
+	assert.Equal(t, []uuid.UUID{}, ids)
+
+	mock.ExpectQuery(`FROM hosts`).WillReturnError(sql.ErrConnDone)
+	_, err = NewHostRepository(db).ListInferableHostIDs(t.Context())
+	require.ErrorIs(t, err, sql.ErrConnDone)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// Each step of a batch can fail, before and after it takes the lock.
+func TestRefreshDeviceTypes_Errors(t *testing.T) {
+	id := uuid.New()
+	for name, expect := range map[string]func(sqlmock.Sqlmock){
+		"read": func(m sqlmock.Sqlmock) { m.ExpectBegin().WillReturnError(sql.ErrConnDone) },
+		"save": func(m sqlmock.Sqlmock) {
+			expectSignals(m, id, "")
+			m.ExpectBegin().WillReturnError(sql.ErrConnDone)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			expect(mock)
+			_, _, err := NewHostRepository(db).RefreshDeviceTypes(t.Context(), []uuid.UUID{id}, time.Now)
+			require.ErrorIs(t, err, sql.ErrConnDone)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestBuildHostFilters_DeviceType(t *testing.T) {
@@ -399,10 +469,7 @@ func TestSetManualDeviceType_ClearReinfers(t *testing.T) {
 	mock.ExpectExec(`SET device_type = NULL, device_type_source = NULL`).
 		WithArgs(pq.Array([]uuid.UUID{id})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	expectSignals(mock, id, "")
-	mock.ExpectExec(`device_type_source = 'inferred'`).
-		WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRefreshed(mock, id, "")
 	expectGetHost(mock, id, "printer", "inferred", 60)
 
 	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil, "")
@@ -418,9 +485,7 @@ func TestSetManualDeviceType_ClearSucceedsWhenReinferenceFails(t *testing.T) {
 	mock.ExpectExec(`SET device_type = NULL, device_type_source = NULL`).
 		WithArgs(pq.Array([]uuid.UUID{id})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectBegin()
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
-	mock.ExpectRollback()
+	mock.ExpectBegin().WillReturnError(sql.ErrConnDone)
 	expectGetHost(mock, id, nil, nil, nil)
 
 	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil, "")
@@ -451,10 +516,7 @@ func TestBulkSetDeviceType_AutomaticClearsAndReclassifiesEach(t *testing.T) {
 		WithArgs(pq.Array([]uuid.UUID{a, b})).
 		WillReturnResult(sqlmock.NewResult(0, 2))
 	for _, id := range []uuid.UUID{a, b} {
-		expectSignals(mock, id, "")
-		mock.ExpectExec(`device_type_source = 'inferred'`).
-			WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
-			WillReturnResult(sqlmock.NewResult(0, 1))
+		expectRefreshed(mock, id, "")
 	}
 
 	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), []uuid.UUID{a, b}, nil, "")
@@ -521,7 +583,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
-			id, "Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "", "inferred",
+			id, "Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "", "inferred", nil, nil,
 			"stua", "", "", "", "", "", 0,
 		))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
