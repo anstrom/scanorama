@@ -56,8 +56,8 @@ func (f *identifierFamily) key(value string) string {
 
 func (r *DeviceRecognition) addIdentifiers(id string, c *identifierConfig) error {
 	_, ok := capability.Field(c.Source, c.Field)
-	if !ok || !capability.ReportsHardware(c.Source) || len(c.Models) == 0 {
-		return fmt.Errorf("expected reviewed hardware field and identifier models")
+	if !ok || !capability.ReportsHardware(c.Source) {
+		return fmt.Errorf("expected reviewed hardware field")
 	}
 	pattern, err := regexp.Compile(`\A(?:` + c.Pattern + `)\z`)
 	if err != nil || pattern.MatchString("") {
@@ -89,6 +89,19 @@ func (r *DeviceRecognition) addIdentifiers(id string, c *identifierConfig) error
 	}
 	r.families = append(r.families, family)
 	return nil
+}
+
+// ReportedFamily suggests a family without replacing a device's more
+// specific model label. An exact catalog model has its own answer.
+func (r *DeviceRecognition) ReportedFamily(reply structured.Reply, vendor string) string {
+	if !reply.ReportsHardware() {
+		return ""
+	}
+	match, _, ok := r.StructuredModel([]structured.Reply{reply})
+	if !ok || match.Model != "" || !r.AcceptsVendor(match.DeviceID, vendor) {
+		return ""
+	}
+	return r.HardwareID(match)
 }
 
 // IsFamily distinguishes product families from manufacturer-only hints.

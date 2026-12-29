@@ -140,13 +140,13 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "reported", "kind": "hardware", "label": "MacBookPro18,3"}
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "reported", "kind": "hardware", "label": "ExampleBook18,3"}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "new_decision_id": "new",
       "method": "POST",
       "path": "/api/v1/hosts/{id}/identity/decisions",
-      "body": {"action": "reject", "kind": "hardware", "scope": {"type": "host"}, "label": "MacBookPro18,3", "supersedes": []},
+      "body": {"action": "reject", "kind": "hardware", "scope": {"type": "host"}, "label": "ExampleBook18,3", "supersedes": []},
       "response": {
         "status": 200,
         "body": {
@@ -164,7 +164,7 @@
               "choices": [],
               "suggestion_state": "empty",
               "suggestions": [],
-              "rejected": [{"product_id": null, "label": "MacBookPro18,3", "decision_id": "new"}]
+              "rejected": [{"product_id": null, "label": "ExampleBook18,3", "decision_id": "new"}]
             },
             "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []

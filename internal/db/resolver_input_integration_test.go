@@ -277,7 +277,7 @@ func TestResolverInputHints(t *testing.T) {
 		}, []string{"mdns.device|device||apple-iphone-15|"}},
 		{"unlisted device model", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.mdns(id, ip, "MacBookPro18,3", now)
-		}, []string{"mdns.device|reported||MacBookPro18,3|"}},
+		}, []string{"mdns.device|hint||apple-mac|", "mdns.device|reported||MacBookPro18,3|"}},
 		{"advertised services", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.advertise(ip, now, MDNSService{Type: "_ipp._tcp", Port: 631, Model: "HP LaserJet"},
 				MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2"})
@@ -842,6 +842,20 @@ func TestStoredHardwareOwnership(t *testing.T) {
 		f.exec("UPDATE hosts SET "+change+" WHERE id=$1", host)
 		check(host)
 	}
+}
+
+func TestReportedFamilyWithSharedPrinter(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip, code = "192.0.2.120", "MacBookPro18,3"
+	id := f.host(ip)
+	f.mdns(id, ip, code, time.Now())
+	f.advertise(ip, time.Now(), MDNSService{Type: "_ipp._tcp", Port: 631, Model: "HP LaserJet"})
+	a := f.resolve(id).Identity.Hardware
+	assert.Equal(t, identity.AnswerReported, a.State)
+	assert.Equal(t, code, valueOrEmpty(a.Label))
+	assert.Nil(t, a.ProductID)
+	require.Len(t, a.Suggestions, 1)
+	assert.Equal(t, "apple-mac", valueOrEmpty(a.Suggestions[0].ProductID))
 }
 
 func TestDeviceAndServiceModelAgreement(t *testing.T) {
