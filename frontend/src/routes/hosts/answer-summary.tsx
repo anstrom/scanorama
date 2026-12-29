@@ -23,12 +23,13 @@ function EvidenceLabel({ evidence, detailed }: { evidence: Evidence; detailed: b
   );
 }
 
-export function AnswerSummary({ answer, detailed = false, actions, suggestionActions, undo }: {
+export function AnswerSummary({ answer, detailed = false, countedFamily, actions, suggestionActions, undo }: {
   answer: Answer;
   detailed?: boolean;
+  countedFamily?: string;
   actions?: ReactNode;
   suggestionActions?: (item: Answer["suggestions"][number]) => ReactNode;
-  undo?: (id: string) => ReactNode;
+  undo?: (id: string, description: string) => ReactNode;
 }) {
   const label = answerLabel(answer);
   return (
@@ -38,10 +39,10 @@ export function AnswerSummary({ answer, detailed = false, actions, suggestionAct
           <span className={answer.state === "disputed" ? "text-warning" : undefined}>{label}</span>
           <CatalogNote target={answer} />
           {"version" in answer && releaseLabel(answer) && <> · {releaseLabel(answer)}</>}
-          {"family" in answer && answer.family && answer.label && <> · {answer.family} family</>}
+          {"family" in answer && answer.family && answer.family !== countedFamily && answer.label && <> · {answer.family} family</>}
           {answer.state === "accepted" && (
             <div className="text-[11px] text-text-muted">
-              Accepted · {answer.source === "operator" ? "operator" : "observed"}
+              Accepted{answer.source !== answer.evidence?.source && ` · ${answer.source}`}
               {support[answer.support] && <> · <span className={answer.support === "ended" ? "text-danger" : undefined}>
                 {support[answer.support]}
               </span></>}
@@ -55,7 +56,7 @@ export function AnswerSummary({ answer, detailed = false, actions, suggestionAct
       {answer.choices.map((choice) => (
         <div key={choice.decision_id}>
           Choice · {[choice.label ?? choice.family ?? choice.state, choice.label && choice.family, releaseLabel(choice), catalogNote(choice)].filter(Boolean).join(" · ")}
-          {undo?.(choice.decision_id)}
+          {undo?.(choice.decision_id, choice.label ?? choice.family ?? choice.state)}
         </div>
       ))}
       {actions}
@@ -71,7 +72,7 @@ export function AnswerSummary({ answer, detailed = false, actions, suggestionAct
       ))}
       {answer.rejected.map((item) => (
         <div key={item.decision_id} className="text-text-muted">
-          Rejected · {item.label}<CatalogNote target={item} />{undo?.(item.decision_id)}
+          Rejected · {item.label}<CatalogNote target={item} />{undo?.(item.decision_id, `rejection of ${item.label}`)}
         </div>
       ))}
     </div>

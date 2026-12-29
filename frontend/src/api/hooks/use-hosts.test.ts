@@ -961,23 +961,6 @@ describe("useReclassifyAllDeviceTypes", () => {
 describe("useSetHostOS", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("puts a manual OS", async () => {
-    mockPut.mockResolvedValue(putOk({ ...mockHost, os_source: "manual" }));
-    const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
-
-    await actHook(async () => {
-      await result.current.mutateAsync({
-        hostId: "host-1",
-        os: { family: "iOS", name: "Apple tvOS", version: "17" },
-      });
-    });
-
-    expect(mockPut).toHaveBeenCalledWith("/hosts/{id}/os", {
-      params: { path: { id: "host-1" } },
-      body: { family: "iOS", name: "Apple tvOS", version: "17" },
-    });
-  });
-
   it("confirms the detected OS", async () => {
     mockPut.mockResolvedValue(putOk({ ...mockHost, os_source: "confirmed" }));
     const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
@@ -1015,23 +998,6 @@ describe("useSetHostOS", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["hosts"] });
   });
 
-  it("sends the reason with a manual OS", async () => {
-    mockPut.mockResolvedValue(putOk(mockHost));
-    const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
-
-    await actHook(async () => {
-      await result.current.mutateAsync({
-        hostId: "host-1",
-        os: { family: "Linux", reason: "SSH banner" },
-      });
-    });
-
-    expect(mockPut).toHaveBeenCalledWith(
-      "/hosts/{id}/os",
-      expect.objectContaining({ body: { family: "Linux", reason: "SSH banner" } }),
-    );
-  });
-
   it("sends automatic to restore the detected OS", async () => {
     mockPut.mockResolvedValue(putOk(mockHost));
     const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
@@ -1055,7 +1021,7 @@ describe("useSetHostOS", () => {
     const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
     await actHook(async () => {
       await expect(
-        result.current.mutateAsync({ hostId: "host-1", os: { family: "Linux" } }),
+        result.current.mutateAsync({ hostId: "host-1", os: { confirm: true, family: "Linux" } }),
       ).rejects.toThrow("unknown OS family");
     });
   });

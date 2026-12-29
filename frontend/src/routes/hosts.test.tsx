@@ -9,18 +9,8 @@ import { markSessionKnown, resetAuthForTests } from "../lib/auth";
 import { identityCase } from "../test/identity";
 import { useUpdateHostTags } from "../api/hooks/use-tags";
 
-vi.mock("../api/hooks/use-identities", () => ({
-  useHostIdentities: () => ({ data: undefined, isLoading: false, isError: false }),
-  useIdentityCatalog: () => ({ data: undefined, isLoading: false, isError: false }),
+vi.mock("../api/hooks/use-host-decisions", () => ({
   useDecideIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useAddManualIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
-}));
-
-vi.mock("../api/hooks/use-products", () => ({
-  useProducts: () => ({ data: undefined }),
-  useHostProducts: vi.fn(() => ({ data: undefined, isLoading: false, isError: false })),
-  useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock("../api/hooks/use-hosts", () => ({

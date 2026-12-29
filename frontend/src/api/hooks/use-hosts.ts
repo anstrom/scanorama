@@ -235,7 +235,7 @@ export type OSOverride =
  * the user saw, and it is kept as confirmed.
  */
 export type HostOSChange =
-  | OSOverride
+  | "automatic"
   | { confirm: true; family: string; name?: string; version?: string };
 
 function hostOSBody(os: HostOSChange) {
@@ -269,9 +269,11 @@ export function bulkScope(scope: BulkHostScope): {
 }
 
 /** Invalidates what a device type or OS change affects. */
-function invalidateClassification(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ["hosts"] });
-  queryClient.invalidateQueries({ queryKey: ["stats"] });
+export function invalidateClassification(queryClient: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+    queryClient.invalidateQueries({ queryKey: ["stats"] }),
+  ]);
 }
 
 // useReclassifyDeviceType re-runs the device type classifier for one host
@@ -335,7 +337,7 @@ export function useReclassifyAllDeviceTypes() {
   });
 }
 
-// useSetHostOS sets a manual OS on a host, confirms the detected one, or restores
+// useSetHostOS confirms the detected OS or restores
 // the detected one with "automatic", via PUT /hosts/{id}/os. The device type is
 // reclassified too. Confirming answers 409 when the host has another OS by now,
 // so an error also refreshes what is shown.

@@ -8,7 +8,6 @@ import { getErrorMessage, isNotFound } from "../../api/errors";
 import {
   ScanLine,
   X,
-  Monitor,
   Trash2,
   Activity,
   Plus,
@@ -46,8 +45,6 @@ import { useHostSmartScanPreview } from "../../hooks/use-smart-scan-preview";
 import { InlineEditText } from "../../components/inline-edit-text";
 import { DeviceTypeEditor } from "../../components/device-type-editor";
 import { ProductsSection } from "./products-section";
-import { OSEditor } from "../../components/os-editor";
-import { PlatformHints } from "./platform-hints";
 import { HardwareSection } from "./hardware-section";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
@@ -89,7 +86,7 @@ export function HostDetailPanel({
   listNav,
 }: {
   certPort?: number;
-  host: HostResponse;
+  host: Partial<HostResponse>;
   onClose: () => void;
   onScan: (ip: string) => void;
   /** A smart scan was queued for this host; receives the new scan ID. */
@@ -100,7 +97,7 @@ export function HostDetailPanel({
   /** Steps through the hosts of the list the panel was opened from. */
   listNav?: HostListNav;
 }) {
-  const { data: full, isLoading, isError, error } = useHost(host.id ?? "");
+  const { data: full, isLoading, isError, error, refetch } = useHost(host.id ?? "");
   const h = (full ?? host) as HostWithDetails;
   // Reference time for certificate urgency, refreshed every minute.
   const now = useNow();
@@ -448,40 +445,10 @@ export function HostDetailPanel({
             )}
           </section>
 
-          <PlatformHints host={h} />
           <HardwareSection host={h} loading={isLoading} canEdit={canEditHost && !!full} />
 
-          {h.id && <ProductsSection hostId={h.id} host={h} />}
-
-          {/* Operating system */}
-          <section>
-            <h3 className="text-xs font-medium text-text-primary mb-3 flex items-center gap-1.5">
-              <Monitor className="h-3.5 w-3.5 text-text-muted" />
-              Operating system
-            </h3>
-            {isLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="flex gap-2">
-                    <Skeleton className="h-3 w-28 shrink-0" />
-                    <Skeleton className="h-3 w-40" />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <OSEditor
-                key={`${h.id}|${h.os_family}|${h.os_name}|${h.os_version_detail}|${h.os_source}`}
-                hostId={h.id ?? ""}
-                family={h.os_family}
-                name={h.os_name}
-                version={h.os_version_detail}
-                source={h.os_source}
-                confidence={h.os_confidence}
-                detected={h.os_detected}
-                reason={h.os_reason}
-              />
-            )}
-          </section>
+          {h.id && <ProductsSection key={h.id} hostId={h.id} host={h} readOnly={!full}
+            retry={isError ? () => void refetch() : undefined} />}
 
           {/* Identity */}
           <section>
@@ -574,7 +541,7 @@ export function HostDetailPanel({
                     ) : undefined
                   }
                 />
-                {h.mdns_model && <MetaRow label="Model" value={h.mdns_model} />}
+                {h.mdns_model && <MetaRow label="Reported mDNS model" value={h.mdns_model} />}
                 <MDNSServices host={h} />
                 {(h.dns_zone_records?.length ?? 0) > 0 && (
                   <div className="flex gap-2 text-xs">

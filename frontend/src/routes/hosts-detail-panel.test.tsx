@@ -1,3 +1,4 @@
+import { identityCase } from "../test/identity";
 import { clearUnsavedNotesForTests } from "./hosts/unsaved-notes";
 import { useState, type ReactNode } from "react";
 import { useHostScanRefresh } from "../hooks/use-host-scan-refresh";
@@ -13,18 +14,8 @@ import { useUpdateHostTags } from "../api/hooks/use-tags";
 import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
 import { deferred, refetchable, renderWithRouter } from "../test/utils";
 
-vi.mock("../api/hooks/use-identities", () => ({
-  useHostIdentities: () => ({ data: undefined, isLoading: false, isError: false }),
-  useIdentityCatalog: () => ({ data: undefined, isLoading: false, isError: false }),
+vi.mock("../api/hooks/use-host-decisions", () => ({
   useDecideIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useAddManualIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
-}));
-
-vi.mock("../api/hooks/use-products", () => ({
-  useProducts: () => ({ data: undefined }),
-  useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
-  useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock("../api/hooks/use-hosts", () => ({
@@ -506,7 +497,7 @@ describe("HostsPage", () => {
       );
       const panel = await openPanel();
       const identity = within(panel).getByRole("heading", { name: /Identity/ }).closest("section")!;
-      expect(within(identity).getByText("Model")).toBeInTheDocument();
+      expect(within(identity).getByText("Reported mDNS model")).toBeInTheDocument();
       expect(within(identity).getByText("MacBookPro18,3")).toBeInTheDocument();
     });
 
@@ -687,10 +678,13 @@ describe("HostsPage", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("displays OS family and name from the full host response", async () => {
+    it("displays OS product and version from the resolved host", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, identity: identityCase("one-entry-per-kind-and-subject") },
+      }));
       const panel = await openPanel();
-      expect(within(panel).getByText("Linux")).toBeInTheDocument();
-      expect(within(panel).getByText("Linux 5.4")).toBeInTheDocument();
+      expect(within(panel).getByText("DSM")).toBeInTheDocument();
+      expect(within(panel).queryByText("Linux 5.4")).not.toBeInTheDocument();
     });
 
     it("renders 'Member of' section when host belongs to networks", async () => {
@@ -733,26 +727,6 @@ describe("HostsPage", () => {
       const panel = await openPanel();
       expect(within(panel).getByText("Operating system")).toBeInTheDocument();
       expect(within(panel).getByRole("button", { name: /set os/i })).toBeInTheDocument();
-    });
-
-    it("marks a manual OS and shows nmap's guess beside it", async () => {
-      mockUseHost.mockReturnValue(
-        makeUseHostResult({
-          data: {
-            ...mockFullHost,
-            os_family: "iOS",
-            os_name: "Apple tvOS",
-            os_source: "manual",
-            os_detected: { family: "Embedded", name: "Microsoft Xbox 360 Dashboard" },
-          } as unknown as typeof mockFullHost,
-        }),
-      );
-      const panel = await openPanel();
-      expect(within(panel).getByText("set manually")).toBeInTheDocument();
-      expect(
-        within(panel).getByText("nmap guessed: Microsoft Xbox 360 Dashboard (Embedded)"),
-      ).toBeInTheDocument();
-      expect(within(panel).getByRole("button", { name: "Automatic" })).toBeInTheDocument();
     });
 
     it("shows open ports from the full host response", async () => {
@@ -1474,7 +1448,7 @@ describe("HostsPage", () => {
         data: { ...mockFullHost, hardware: "unknown", hardware_source: "inferred", hardware_confidence: 0, ...signals },
       }));
       const panel = within(await openPanel());
-      expect(within(panel.getByRole("region", { name: "Hardware" })).getByText(explanation)).toBeInTheDocument();
+      expect(within(panel.getByRole("region", { name: "Hardware form" })).getByText(explanation)).toBeInTheDocument();
     });
 
     it("restores automatic hardware detection from an explicit unknown override", async () => {

@@ -19,7 +19,7 @@ const empty: Identity = {
 
 // The wire contract always includes identity. The generated type also covers
 // partial hosts (e.g. opening a deep link before the detail request resolves).
-export function hostIdentity(host: HostResponse): Identity {
+export function hostIdentity(host: Pick<HostResponse, "identity">): Identity {
   return host.identity ?? empty;
 }
 
@@ -46,7 +46,7 @@ export function releaseLabel(value: {
 
 export function answerLabel(answer: Answer) {
   switch (answer.state) {
-    case "accepted": return answer.label || ("family" in answer && answer.family) || "Accepted";
+    case "accepted": return answer.label ?? ("family" in answer ? answer.family : null) ?? "Accepted";
     case "disputed": return "Conflict";
     case "unknown": return "Unknown";
     case "none": return "None";
