@@ -354,7 +354,7 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const name = screen.getByText(hostname);
     expect(name).toHaveAttribute("title", hostname);
-    expect(name.parentElement).toHaveClass("max-w-64", "[&>button:first-child]:truncate");
+    expect(name.parentElement).toHaveClass("max-w-52", "[&>button:first-child]:truncate");
   });
 
   it("renders the search input", () => {
@@ -434,32 +434,19 @@ describe("HostsPage", () => {
   });
 
   // ── Table structure ───────────────────────────────────────────
-  it("renders all column headers", () => {
+  async function showColumns(...names: string[]) {
+    const toggle = screen.getByRole("button", { name: /toggle columns/i });
+    await userEvent.click(toggle);
+    for (const name of names) await userEvent.click(screen.getByRole("menuitemcheckbox", { name, checked: false }));
+    await userEvent.click(toggle);
+  }
+
+  it("starts with seven data columns and keeps the table on one line", () => {
     render(<HostsPage />);
-    expect(
-      screen.getByRole("columnheader", { name: "IP Address" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Name" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Status" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "MAC Address" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Open Ports" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Last Seen" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Scans" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "OS" }),
-    ).toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader").slice(1, -1).map((th) => th.textContent)).toEqual([
+      "Address", "Name", "Type", "Device", "OS", "Ports", "Last seen",
+    ]);
+    expect(screen.getByRole("table")).toHaveClass("whitespace-nowrap");
   });
 
   it("renders a row for each host", () => {
@@ -483,21 +470,23 @@ describe("HostsPage", () => {
     expect(screen.getByText("server.local")).toBeInTheDocument();
   });
 
-  it("renders StatusBadge for each host", () => {
+  it("keeps status accessible in the address cell", () => {
     render(<HostsPage />);
-    expect(screen.getByText("up")).toBeInTheDocument();
+    expect(screen.getByTitle("up").closest("td")).toHaveTextContent("up");
     expect(screen.getByText("down")).toBeInTheDocument();
     expect(screen.getByText("unknown")).toBeInTheDocument();
   });
 
-  it("renders MAC addresses when present", () => {
+  it("renders MAC addresses when present", async () => {
     render(<HostsPage />);
+    await showColumns("MAC Address");
     expect(screen.getByText("AA:BB:CC:DD:EE:FF")).toBeInTheDocument();
     expect(screen.getByText("11:22:33:44:55:66")).toBeInTheDocument();
   });
 
-  it("renders scan counts when present", () => {
+  it("renders scan counts when present", async () => {
     render(<HostsPage />);
+    await showColumns("Scans");
     expect(screen.getByText("5")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
   });
@@ -510,25 +499,26 @@ describe("HostsPage", () => {
 
   // ── Device column ───────────────────────────────────────────
 
-  it("keeps accepted hardware, OS and software in their own columns", () => {
+  it("keeps accepted hardware, OS and software in their own columns", async () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
       { ...mockHosts[0], identity: identityCase("one-entry-per-kind-and-subject") },
       { ...mockHosts[1], identity: identityCase("operator-choice-over-fresh-hint"), hardware: "virtual" },
       { ...mockHosts[2], is_vip: true, ip_vacated: true, vendor: "Apple", mdns_model: "Old model" },
     ] } }));
     render(<HostsPage />);
+    await showColumns("Software", "Vendor");
     const rows = screen.getAllByRole("row").slice(1);
     const cell = (index: number, column: string) => within(rows[index]).getAllByRole("cell")[columnIndex(column)];
     expect(cell(0, "Device")).toHaveTextContent("DiskStation");
-    expect(cell(0, "OS")).toHaveTextContent("DSM · 7.2");
-    expect(cell(0, "Software")).toHaveTextContent(/Plex Media Server.*32400/);
+    expect(cell(0, "OS")).toHaveTextContent("DSM");
+    expect(cell(0, "Software")).toHaveTextContent(/^Plex Media Server$/);
     expect(cell(0, "Device")).not.toHaveTextContent(/Plex|DSM/);
-    expect(cell(1, "Device")).toHaveTextContent(/iPhone 6.*Accepted.*Support ended.*iPhone 15.*Suggestion/);
-    expect(cell(2, "Device")).toHaveTextContent(/^Unidentified$/);
+    expect(cell(1, "Device")).toHaveTextContent(/^iPhone 6$/);
+    expect(cell(2, "Device")).toHaveTextContent(/^—$/);
     expect(cell(2, "Vendor")).toHaveTextContent("Apple");
   });
 
-  it("leads with the device name and shows independent evidence below it", () => {
+  it("shows only the device name for both answers and guesses", () => {
     const base = identityCase("hint-only");
     const hardware = {
       ...base.hardware, state: "accepted", label: "Example Reader", source: "observed",
@@ -543,36 +533,29 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const devices = screen.getAllByRole("row").slice(1).map((row) =>
       within(row).getAllByRole("cell")[columnIndex("Device")]);
-    expect(devices[0]).toHaveTextContent(/^Example Reader.*Accepted.*Reverse DNS.*adapter vendor/);
-    expect(devices[1]).toHaveTextContent(/^iPhone 15.*Suggestion/);
+    expect(devices[0]).toHaveTextContent(/^Example Reader$/);
+    expect(devices[1]).toHaveTextContent(/^iPhone 15$/);
   });
 
-  it("wraps long OS answers inside their column", () => {
-    const identity = identityCase("one-entry-per-kind-and-subject");
+  it("truncates long OS answers with a tooltip", () => {
+    const identity = structuredClone(identityCase("one-entry-per-kind-and-subject"));
     identity.os.label = "Example gateway with a long detected name (Linux 4.19)";
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{ ...mockHosts[0], identity }] } }));
     render(<HostsPage />);
     const os = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[columnIndex("OS")];
     expect(os).toHaveTextContent(identity.os.label);
-    // jsdom has no layout. Without wrapping, the text covers the next columns.
-    expect(os).not.toHaveClass("whitespace-nowrap");
+    expect(within(os).getByTitle(identity.os.label)).toHaveClass("truncate");
   });
 
-  it("expands separate virtual hosts without opening details", async () => {
+  it("keeps endpoint details and rejected software out of the list", async () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [
       { ...mockHosts[0], identity: identityCase("different-virtual-hosts-are-independent") },
     ] } }));
     render(<HostsPage />);
+    await showColumns("Software");
     const software = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[columnIndex("Software")];
-    expect(software).toHaveTextContent("app.example.test");
-    expect(software).not.toHaveTextContent("www.example.test");
-    const disclosure = within(software).getByRole("button", { name: "+1 more product" });
-    await userEvent.click(disclosure);
-    expect(software).toHaveTextContent(/Rejected.*www.example.test/);
-    expect(disclosure).toHaveFocus();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await userEvent.click(disclosure);
-    expect(software).not.toHaveTextContent("www.example.test");
+    expect(software).toHaveTextContent(/^nginx$/i);
+    expect(within(software).queryByRole("button")).toBeNull();
   });
 
   it("lets the column menu hide and restore products", async () => {
@@ -607,7 +590,7 @@ describe("HostsPage", () => {
     const rows = screen.getAllByRole("row");
 
     const cells = within(rows[1]).getAllByRole("cell");
-    expect(cells[columnIndex("Open Ports")]).toHaveTextContent("3");
+    expect(cells[columnIndex("Ports")]).toHaveTextContent("3");
   });
 
   it("shows 0 when a host has observed ports but none open", () => {
@@ -621,7 +604,7 @@ describe("HostsPage", () => {
     );
     render(<HostsPage />);
     const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells[columnIndex("Open Ports")]).toHaveTextContent("0");
+    expect(cells[columnIndex("Ports")]).toHaveTextContent("0");
   });
 
   it("shows em-dash for open ports when open_ports is missing", () => {
@@ -629,7 +612,7 @@ describe("HostsPage", () => {
     const rows = screen.getAllByRole("row");
     // host-3 has no open_ports
     const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[columnIndex("Open Ports")]).toHaveTextContent("—");
+    expect(cells[columnIndex("Ports")]).toHaveTextContent("—");
   });
 
   // ── Device type column ────────────────────────────────────────
@@ -639,20 +622,19 @@ describe("HostsPage", () => {
     const rows = screen.getAllByRole("row");
     const cells = within(rows[1]).getAllByRole("cell");
     // host-1 is a manually set router
-    expect(cells[4]).toHaveTextContent("Router");
-    expect(cells[4]).toHaveTextContent("manual");
+    expect(cells[columnIndex("Type")]).toHaveTextContent(/^Router$/);
   });
 
-  it("labels hosts without a device type as Unknown", () => {
+  it("uses a dash for missing types", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[4]).toHaveTextContent("Unknown");
+    expect(cells[columnIndex("Type")]).toHaveTextContent("—");
   });
 
   // ── Confidence column and classification filter ───────────────
 
-  it("shows inferred confidence, flags low confidence and marks manual types", () => {
+  it("shows inferred confidence, flags low confidence and marks manual types", async () => {
     mockUseHosts.mockReturnValue(
       makeUseHostsResult({
         data: {
@@ -668,6 +650,7 @@ describe("HostsPage", () => {
       }),
     );
     render(<HostsPage />);
+    await showColumns("Confidence");
     const confidence = (row: number) =>
       within(screen.getAllByRole("row")[row]).getAllByRole("cell")[columnIndex("Confidence")];
     expect(confidence(1)).toHaveTextContent("85%");
@@ -678,7 +661,7 @@ describe("HostsPage", () => {
     expect(confidence(5)).toHaveTextContent("0%");
   });
 
-  it("shows average response time, without a slow badge above 100 ms", () => {
+  it("shows average response time, without a slow badge above 100 ms", async () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({
       data: {
         data: [0, 100, 101, undefined].map((ms, i) => ({
@@ -688,6 +671,7 @@ describe("HostsPage", () => {
       },
     }));
     render(<HostsPage />);
+    await showColumns("Avg RTT");
     const index = columnIndex("Avg RTT");
     const speeds = screen.getAllByRole("row").slice(1).map(
       (row) => within(row).getAllByRole("cell")[index].textContent,
@@ -701,6 +685,7 @@ describe("HostsPage", () => {
         automatic_tags: ["slow-scan"], tags: ["printer"]}, mockHosts[1]] },
     }));
     render(<HostsPage />);
+    await showColumns("Tags");
     expect(screen.queryByRole("columnheader", { name: "Scan time" })).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Time/port" })).not.toBeInTheDocument();
     expect(screen.queryByText("12.0 s")).not.toBeInTheDocument();
@@ -732,6 +717,7 @@ describe("HostsPage", () => {
   });
 
   it.each([
+    ["scan_count", "Scans", "5"],
     ["knowledge_score", "Score", "40"],
     ["last_port_scan", "Port scanned", "Never"],
   ])("shows the hidden column the list is sorted by: %s", async (sort, header, cell) => {
@@ -748,8 +734,21 @@ describe("HostsPage", () => {
     );
   });
 
+  it("honors an explicit column choice when the URL sort changes", async () => {
+    urlState.reset({ sort: "response_time_avg_ms" });
+    render(<HostsPage />);
+    expect(screen.getByRole("columnheader", { name: "Avg RTT" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /toggle columns/i }));
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Avg RTT", checked: true }));
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Vendor", checked: false }));
+    await userEvent.click(screen.getByRole("columnheader", { name: "Name" }));
+    expect(screen.queryByRole("columnheader", { name: "Avg RTT" })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Vendor" })).toBeVisible();
+  });
+
   it("sorts Avg RTT slowest first, then fastest first", async () => {
     render(<HostsPage />);
+    await showColumns("Avg RTT");
     for (const order of ["desc", "asc"]) {
       await userEvent.click(screen.getByRole("columnheader", { name: "Avg RTT" }));
       expect(mockUseHosts).toHaveBeenLastCalledWith(
@@ -760,6 +759,7 @@ describe("HostsPage", () => {
 
   it("sorts by confidence", async () => {
     render(<HostsPage />);
+    await showColumns("Confidence");
     await userEvent.click(screen.getByRole("columnheader", { name: "Confidence" }));
     expect(mockUseHosts).toHaveBeenLastCalledWith(
       expect.objectContaining({ sort_by: "device_type_confidence" }),
@@ -801,8 +801,9 @@ describe("HostsPage", () => {
     expect(cells[2]).toHaveTextContent("—");
   });
 
-  it("shows em-dash for missing MAC address", () => {
+  it("shows em-dash for missing MAC address", async () => {
     render(<HostsPage />);
+    await showColumns("MAC Address");
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
     expect(cells[columnIndex("MAC Address")]).toHaveTextContent("—");
@@ -812,18 +813,19 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[columnIndex("Open Ports")]).toHaveTextContent("—");
+    expect(cells[columnIndex("Ports")]).toHaveTextContent("—");
   });
 
   it("shows em-dash for missing last_seen", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[columnIndex("Last Seen")]).toHaveTextContent("—");
+    expect(cells[columnIndex("Last seen")]).toHaveTextContent("—");
   });
 
-  it("shows em-dash for missing scan_count", () => {
+  it("shows em-dash for missing scan_count", async () => {
     render(<HostsPage />);
+    await showColumns("Scans");
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
     expect(cells[columnIndex("Scans")]).toHaveTextContent("—");
@@ -840,7 +842,7 @@ describe("HostsPage", () => {
 
   it("calls useHosts with updated sort_by when a sortable header is clicked", async () => {
     render(<HostsPage />);
-    const ipHeader = screen.getByRole("columnheader", { name: "IP Address" });
+    const ipHeader = screen.getByRole("columnheader", { name: "Address" });
     await userEvent.click(ipHeader);
     expect(mockUseHosts).toHaveBeenCalledWith(
       expect.objectContaining({ sort_by: "ip_address", sort_order: "desc" }),
@@ -849,7 +851,7 @@ describe("HostsPage", () => {
 
   it("toggles sort_order when the active sort column is clicked again", async () => {
     render(<HostsPage />);
-    const ipHeader = screen.getByRole("columnheader", { name: "IP Address" });
+    const ipHeader = screen.getByRole("columnheader", { name: "Address" });
     await userEvent.click(ipHeader);
     await userEvent.click(ipHeader);
     expect(mockUseHosts).toHaveBeenCalledWith(
@@ -865,10 +867,10 @@ describe("HostsPage", () => {
     );
   });
 
-  it("calls useHosts with sort_by open_ports when Open Ports header is clicked", async () => {
+  it("calls useHosts with sort_by open_ports when Ports header is clicked", async () => {
     render(<HostsPage />);
     await userEvent.click(
-      screen.getByRole("columnheader", { name: "Open Ports" }),
+      screen.getByRole("columnheader", { name: "Ports" }),
     );
     expect(mockUseHosts).toHaveBeenCalledWith(
       expect.objectContaining({ sort_by: "open_ports", sort_order: "desc" }),
@@ -877,6 +879,7 @@ describe("HostsPage", () => {
 
   it("calls useHosts with sort_by scan_count when Scans header is clicked", async () => {
     render(<HostsPage />);
+    await showColumns("Scans");
     await userEvent.click(screen.getByRole("columnheader", { name: "Scans" }));
     expect(mockUseHosts).toHaveBeenCalledWith(
       expect.objectContaining({ sort_by: "scan_count", sort_order: "desc" }),

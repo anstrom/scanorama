@@ -48,9 +48,9 @@ import { serializeFilter } from "../lib/filter-expr";
 import { useActiveFilter } from "./hosts/use-active-filter";
 import { useTags } from "../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../api/hooks/use-groups";
-import { DeviceTypeBadge } from "../components/device-type-badge";
+import { typeLabel } from "./hosts/identity";
 import { isDeviceType, type DeviceType } from "../lib/device-types";
-import { ConfidenceCell, HostTags, OSCell, PortScanCell, HostAlertBadges, SkeletonRows } from "./hosts/list-parts";
+import { ConfidenceCell, HostTags, PortScanCell, SkeletonRows } from "./hosts/list-parts";
 import {
   BulkDeleteDialog,
   BulkDeviceTypeDialog,
@@ -153,18 +153,13 @@ function HostsView() {
     setAllMatchingKey(null);
     setBulkDialog((open) => (open === "delete" || open === "smart_scan" ? null : open));
   }, []);
-  const [chosenColVis, setColVis] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(
-      HOST_COLUMNS.map((c) => [
-        c.key,
-        c.key === "portTime" && sortBy === "scan_ms_per_port"
-          ? true
-          : (c.defaultVisible ?? true),
-      ]),
-    ),
-  );
+  // Column choices live for this visit. A bookmarked sort reveals its
+  // column until the user explicitly chooses to hide it.
+  const [chosenColVis, setColVis] = useState<Record<string, boolean>>({});
   const sortedColumn = SORTED_COLUMNS[sortBy];
-  const colVis = sortedColumn ? { ...chosenColVis, [sortedColumn]: true } : chosenColVis;
+  const colVis = Object.fromEntries(HOST_COLUMNS.map((c) => [
+    c.key, chosenColVis[c.key] ?? (c.key === sortedColumn || c.defaultVisible !== false),
+  ]));
   const [showFilterBuilder, setShowFilterBuilder] = useState(activeFilter !== null);
   const { mutateAsync: bulkDeleteHosts, isPending: isBulkDeleting } =
     useBulkDeleteHosts();
@@ -327,11 +322,11 @@ function HostsView() {
     });
   }, []);
 
-  const toggleCol = useCallback((key: string) => {
+  function toggleCol(key: string) {
     const col = HOST_COLUMNS.find((c) => c.key === key);
     if (col?.alwaysVisible) return;
-    setColVis((prev) => ({ ...prev, [key]: !prev[key] }));
-  }, []);
+    setColVis((prev) => ({ ...prev, [key]: !colVis[key] }));
+  }
 
   const handleApplyFilter = useCallback(
     (filter: FilterGroup | null) => void updateSearch({ filter: serializeFilter(filter) }),
@@ -627,7 +622,7 @@ function HostsView() {
                 }}
               />
             ) : (
-            <DataTable>
+            <DataTable className="whitespace-nowrap">
               <TableHead>
                 <Th className={tableStyles.checkCell}>
                   {canSelect && <input
@@ -644,7 +639,7 @@ function HostsView() {
                   />}
                 </Th>
                 <SortTh
-                  label="IP Address"
+                  label="Address"
                   column="ip_address"
                   sortBy={sortBy}
                   sortOrder={sortOrder}
@@ -659,13 +654,9 @@ function HostsView() {
                     onSort={handleSort}
                   />
                 )}
-                <SortTh
-                  label="Status"
-                  column="status"
-                  sortBy={sortBy}
-                  sortOrder={sortOrder}
-                  onSort={handleSort}
-                />
+                {colVis.status && (
+                  <SortTh label="Status" column="status" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                )}
                 {colVis.device_type && (
                   <SortTh
                     label="Type"
@@ -722,7 +713,7 @@ function HostsView() {
                 )}
                 {colVis.ports && (
                   <SortTh
-                    label="Open Ports"
+                    label="Ports"
                     column="open_ports"
                     sortBy={sortBy}
                     sortOrder={sortOrder}
@@ -734,7 +725,7 @@ function HostsView() {
                 )}
                 {colVis.last_seen && (
                   <SortTh
-                    label="Last Seen"
+                    label="Last seen"
                     column="last_seen"
                     sortBy={sortBy}
                     sortOrder={sortOrder}
@@ -803,20 +794,15 @@ function HostsView() {
                           />}
                         </Td>
                         <Td className="font-mono text-text-primary whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span>{host.ip_address ?? "—"}</span>
-                            {host.is_vip && (
-                              <span title="Floating VIP / cluster address" className="font-sans rounded-full bg-accent/10 text-accent border border-accent/20 px-1.5 py-0.25 text-[10px]">
-                                VIP
-                              </span>
-                            )}
-                            {host.ip_vacated && (
-                              <span title="Another host took over this IP" className="font-sans rounded-full bg-warning/10 text-warning border border-warning/20 px-1.5 py-0.25 text-[10px]">
-                                IP vacated
-                              </span>
-                            )}
+                          <span className="flex max-w-44 items-center gap-2">
+                            <span title={host.status ?? "unknown"} className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              host.status === "up" ? "bg-success" : host.status === "down" ? "bg-danger" : "bg-text-muted",
+                            )}>
+                              <span className="sr-only">{host.status ?? "unknown"}</span>
+                            </span>
+                            <span title={host.ip_address} className="truncate">{host.ip_address ?? "—"}</span>
                           </span>
-                          <HostAlertBadges host={host} />
                         </Td>
                         {colVis.hostname && (
                           <Td
@@ -825,19 +811,13 @@ function HostsView() {
                             <HostnameCell host={host} editable={canEditHosts} />
                           </Td>
                         )}
-                        <Td>
-                          <StatusBadge status={host.status ?? "unknown"} />
-                        </Td>
+                        {colVis.status && <Td><StatusBadge status={host.status ?? "unknown"} /></Td>}
                         {colVis.device_type && (
-                          <Td>
-                            <DeviceTypeBadge
-                              type={host.device_type}
-                              source={host.device_type_source}
-                              confidence={host.device_type_confidence}
-                            />
+                          <Td className={host.device_type && host.device_type !== "unknown" ? "text-text-secondary" : "text-text-muted"}>
+                            {typeLabel(host.device_type)}
                           </Td>
                         )}
-                        {colVis.products && <ProductsCell host={host} />}
+                        {colVis.products && <ProductsCell host={host} kind="hardware" />}
                         {colVis.confidence && (
                           <Td>
                             <ConfidenceCell host={host} />
@@ -862,12 +842,8 @@ function HostsView() {
                             </span>
                           </Td>
                         )}
-                        {colVis.os && (
-                          <Td className="text-text-secondary">
-                            <OSCell host={host} />
-                          </Td>
-                        )}
-                        {colVis.software && <ProductsCell host={host} software />}
+                        {colVis.os && <ProductsCell host={host} kind="os" />}
+                        {colVis.software && <ProductsCell host={host} kind="software" />}
                         {colVis.mac && (
                           <Td className="font-mono text-text-muted whitespace-nowrap">
                             {host.mac_address ?? "—"}
@@ -875,7 +851,7 @@ function HostsView() {
                         )}
                         {colVis.vendor && (
                           <Td className="text-text-muted whitespace-nowrap">
-                            {(host as HostWithDetails).vendor ?? "—"}
+                            <span className="block max-w-52 truncate" title={host.vendor}>{host.vendor ?? "—"}</span>
                           </Td>
                         )}
                         {colVis.ports && (
