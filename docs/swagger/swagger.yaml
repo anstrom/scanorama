@@ -2265,7 +2265,6 @@ definitions:
         - select
         - reject
         - unknown
-        - none
         - revoke
         type: string
       build:
@@ -2355,7 +2354,6 @@ definitions:
         - select
         - reject
         - unknown
-        - none
         - revoke
         type: string
       build:
@@ -4552,6 +4550,8 @@ definitions:
         items:
           type: string
         type: array
+      description:
+        type: string
       evidence:
         allOf:
         - $ref: '#/definitions/identity.AnswerEvidence'
@@ -4579,9 +4579,7 @@ definitions:
         - accepted
         - suggested
         - reported
-        - described
         - disputed
-        - none
         - unknown
         - unidentified
         type: string
@@ -4676,7 +4674,6 @@ definitions:
       state:
         enum:
         - accepted
-        - none
         - unknown
         type: string
       version:
@@ -4771,6 +4768,8 @@ definitions:
         items:
           type: string
         type: array
+      description:
+        type: string
       evidence:
         allOf:
         - $ref: '#/definitions/identity.AnswerEvidence'
@@ -4801,9 +4800,7 @@ definitions:
         - accepted
         - suggested
         - reported
-        - described
         - disputed
-        - none
         - unknown
         - unidentified
         type: string
@@ -4936,6 +4933,8 @@ definitions:
         items:
           type: string
         type: array
+      description:
+        type: string
       edition:
         type: string
         x-nullable: true
@@ -4966,9 +4965,7 @@ definitions:
         - accepted
         - suggested
         - reported
-        - described
         - disputed
-        - none
         - unknown
         - unidentified
         type: string
@@ -8840,7 +8837,7 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Select or reject a product, answer unknown or none, or revoke decisions
+      summary: Select or reject a product, answer unknown, or revoke decisions
       tags:
       - Hosts
   /hosts/{hostId}/networks:
@@ -10371,7 +10368,7 @@ paths:
         Streams all hosts matching the active filters as a file download.
         Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
         open_port_count, device_type, notes, display_name, display_name_source,
-        device, device_state, device_source, device_suggestion_state, nmap_guess.
+        device, device_state, device_source, device_suggestion_state, nmap_guess, device_description.
         hostname is the stored hostname; display_name is the host's name as in the host list,
         or its IP address, with the source ip, when it has none.
         Uses chunked DB reads so large exports do not buffer in memory.

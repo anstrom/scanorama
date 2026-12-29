@@ -1099,7 +1099,7 @@ export interface paths {
          * @description Streams all hosts matching the active filters as a file download.
          *     Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
          *     open_port_count, device_type, notes, display_name, display_name_source,
-         *     device, device_state, device_source, device_suggestion_state, nmap_guess.
+         *     device, device_state, device_source, device_suggestion_state, nmap_guess, device_description.
          *     hostname is the stored hostname; display_name is the host's name as in the host list,
          *     or its IP address, with the source ip, when it has none.
          *     Uses chunked DB reads so large exports do not buffer in memory.
@@ -1155,7 +1155,7 @@ export interface paths {
         get: operations["listHostDecisions"];
         put?: never;
         /**
-         * Select or reject a product, answer unknown or none, or revoke decisions
+         * Select or reject a product, answer unknown, or revoke decisions
          * @description Send supersedes even for the first decision ([]). OS selections require family and may include
          *     version. Only software selections take edition and build.
          */
@@ -4556,7 +4556,7 @@ export interface components {
         };
         "handlers.HostDecision": {
             /** @enum {string} */
-            action: "select" | "reject" | "unknown" | "none" | "revoke";
+            action: "select" | "reject" | "unknown" | "revoke";
             build: string | null;
             decided_at: string;
             edition: string | null;
@@ -4582,7 +4582,7 @@ export interface components {
         };
         "handlers.HostDecisionRequest": {
             /** @enum {string} */
-            action: "select" | "reject" | "unknown" | "none" | "revoke";
+            action: "select" | "reject" | "unknown" | "revoke";
             build?: string;
             edition?: string;
             /**
@@ -5766,6 +5766,7 @@ export interface components {
         "identity.Answer": {
             choices: components["schemas"]["identity.Choice"][];
             decision_ids: string[];
+            description?: string;
             evidence: components["schemas"]["identity.AnswerEvidence"] | null;
             label: string | null;
             product_id: string | null;
@@ -5774,7 +5775,7 @@ export interface components {
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "reported" | "described" | "disputed" | "none" | "unknown" | "unidentified";
+            state: "accepted" | "suggested" | "reported" | "disputed" | "unknown" | "unidentified";
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";
             suggestions: components["schemas"]["identity.Suggestion"][];
@@ -5804,7 +5805,7 @@ export interface components {
             label: string | null;
             product_id: string | null;
             /** @enum {string} */
-            state: "accepted" | "none" | "unknown";
+            state: "accepted" | "unknown";
             version: string | null;
         };
         "identity.Evidence": {
@@ -5842,6 +5843,7 @@ export interface components {
         "identity.OSAnswer": {
             choices: components["schemas"]["identity.Choice"][];
             decision_ids: string[];
+            description?: string;
             evidence: components["schemas"]["identity.AnswerEvidence"] | null;
             family: string | null;
             label: string | null;
@@ -5851,7 +5853,7 @@ export interface components {
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "reported" | "described" | "disputed" | "none" | "unknown" | "unidentified";
+            state: "accepted" | "suggested" | "reported" | "disputed" | "unknown" | "unidentified";
             stated: string[];
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";
@@ -5895,6 +5897,7 @@ export interface components {
             build: string | null;
             choices: components["schemas"]["identity.Choice"][];
             decision_ids: string[];
+            description?: string;
             edition: string | null;
             evidence: components["schemas"]["identity.AnswerEvidence"] | null;
             label: string | null;
@@ -5904,7 +5907,7 @@ export interface components {
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "reported" | "described" | "disputed" | "none" | "unknown" | "unidentified";
+            state: "accepted" | "suggested" | "reported" | "disputed" | "unknown" | "unidentified";
             stated: string[];
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";

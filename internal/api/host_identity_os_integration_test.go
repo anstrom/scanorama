@@ -166,6 +166,7 @@ func TestHostIdentityNmapGuess(t *testing.T) {
 	answer := view["answer"].(map[string]any)
 	assert.Equal(t, "Linux", answer["family"])
 	assert.Nil(t, answer["label"])
+	a.exec(t, "UPDATE hosts SET vendor='Example', device_type='printer' WHERE id=$1", id)
 	for _, format := range []string{"csv", "json"} {
 		w := a.serve(http.MethodGet, "/hosts/export?os=Linux&format="+format, identityTestKey, nil)
 		require.Equal(t, http.StatusOK, w.Code)
@@ -173,11 +174,14 @@ func TestHostIdentityNmapGuess(t *testing.T) {
 			rows, err := csv.NewReader(w.Body).ReadAll()
 			require.NoError(t, err)
 			require.Len(t, rows, 2)
-			require.Len(t, rows[0], 18)
+			require.Len(t, rows[0], 19)
 			assert.Equal(t, "os", rows[0][4])
 			assert.Equal(t, "Linux", rows[1][4])
 			assert.Equal(t, "nmap_guess", rows[0][17])
 			assert.Equal(t, raw, rows[1][17])
+			assert.Empty(t, rows[1][13])
+			assert.Equal(t, "device_description", rows[0][18])
+			assert.Equal(t, "Example · Printer", rows[1][18])
 			continue
 		}
 		var rows []map[string]any
@@ -185,5 +189,7 @@ func TestHostIdentityNmapGuess(t *testing.T) {
 		require.Len(t, rows, 1)
 		assert.Equal(t, "Linux", rows[0]["os"])
 		assert.Equal(t, raw, rows[0]["nmap_guess"])
+		assert.Equal(t, "", rows[0]["device"])
+		assert.Equal(t, "Example · Printer", rows[0]["device_description"])
 	}
 }

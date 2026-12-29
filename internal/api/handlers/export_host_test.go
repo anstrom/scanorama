@@ -382,9 +382,22 @@ func TestExportDeviceAnswers(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	assert.Equal(t, []string{"'=Example", "suggested", "dns.reverse", "available"}, rows[1][13:17])
-	assert.Equal(t, "nmap_guess", rows[0][17])
+	assert.Equal(t, []string{"nmap_guess", "device_description"}, rows[0][17:])
 	assert.Equal(t, "'=Example kernel", rows[1][17])
 	assert.Empty(t, rows[1][4])
+}
+
+func TestExportUnidentifiedDevice(t *testing.T) {
+	var row hostExportRow
+	row.setDevice(&identity.Answer{State: identity.AnswerUnidentified, Description: new("=Example · Printer"),
+		SuggestionState: identity.SuggestionsConflicting})
+	encoded, err := json.Marshal(row)
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(encoded, &fields))
+	assert.Equal(t, "", fields["device"])
+	assert.Equal(t, "=Example · Printer", fields["device_description"])
+	assert.Equal(t, []string{"", "unidentified", "", "conflicting", "", "'=Example · Printer"}, row.csv()[13:])
 }
 
 func TestExportDeviceConflictAlongsideChoice(t *testing.T) {
