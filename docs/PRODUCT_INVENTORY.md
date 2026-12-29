@@ -112,6 +112,9 @@ hold:
 
 A host can be shown under a hostname that was taken from an mDNS or SNMP answer. That
 name stays on display, but only the answer itself can identify the host.
+For device type scoring, custom names and hostnames entered by a user count.
+Scanorama ignores copied PTR names and hostnames of unknown origin because it
+cannot tie them to a lookup time in the current address period.
 
 An address begins a new period when it is retired, when another host takes it
 over and when its host's MAC is replaced. It also does when a host without a MAC
@@ -181,8 +184,14 @@ model open, also when they come from a direct lookup of the host.
 The rule applies to IPv4 and IPv6 addresses. Only IPv4 hosts have structured
 replies: the UDP collectors, mDNS import and nmap targets do not support IPv6.
 
-A saved device type does not change at the moment its evidence expires. It
-changes the next time Scanorama scores the host, for example after a scan.
+At startup and every hour, Scanorama checks all inferred and unclassified
+device types in batches. This picks up changes to the rules, the observation
+window and the evidence, even if a host has not been scanned again. Independent
+evidence can keep a type while its confidence and supporting details change.
+
+Scanorama only locks hosts whose results differ, checks them again under the
+lock and saves changes. A failed host is logged and tried again next time.
+The API server runs the pass, or the daemon does when the API is disabled.
 
 ## Certificate evidence
 
@@ -397,7 +406,6 @@ replace them:
   hardware choices, as disputed. If both hosts have a device product, the one
   of the removed host is lost. If both have a certificate or banner at one port,
   the one of the address that stays can be lost (#2160).
-- An inferred device type outlives its evidence until the next refresh (#2161).
 
 ### What the times mean
 
@@ -519,10 +527,10 @@ is the newest of the decision itself and any report of the same product that
 still counts. When that is 30 days old, support needs a review. A report keeps
 its own time. A detected answer without fresh evidence disappears.
 
-An inferred role is recomputed within one hour of its last supporting evidence
-expiring. Only evidence that supports the role keeps it, so neither a saved or
-selected product nor an unrelated match does. The examples show a role with a
-single signal. Manual and confirmed roles stay.
+While Scanorama runs, an inferred role follows its evidence within about
+an hour plus the length of one pass. Only evidence that supports the role
+keeps it. A saved or selected product or an unrelated match cannot keep it.
+Manual and confirmed roles stay.
 
 **The same time.** A port reported open and closed at the same time is closed. If a
 source records one value per read, the higher of two observation IDs is the newer
