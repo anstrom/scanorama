@@ -33,6 +33,10 @@ devices:
       - devialet-dione
       - devialet-mania
       - devialet-phantom-108-db
+    structured_hints:
+      - id: phantom-108-db-airplay
+        product: devialet-phantom-108-db
+        match: {source: mdns.service, fields: {type: _airplay._tcp, model: Phantom 108 dB}}
   - device_id: ubiquiti
     brand: Ubiquiti
     brand_hints:
@@ -53,6 +57,17 @@ devices:
     brand: WiiM
     model_hints:
       - wiim-pro
+  # Its Cast service names the shorter "WiiM Pro Receiver", so only AirPlay counts.
+  - device_id: wiim-pro-plus
+    brand_id: wiim
+    brand: WiiM
+    structured_hints:
+      - id: wiim-pro-plus-airplay
+        product: wiim-pro-plus
+        match: {source: mdns.service, fields: {type: _airplay._tcp, model: WiiM Pro Plus Receiver}}
+      - id: wiim-pro-plus-device
+        product: wiim-pro-plus
+        match: {source: mdns.device, fields: {model: WiiM Pro Plus Receiver}}
   - device_id: wiim
     brand: WiiM
     brand_hints:
@@ -63,6 +78,10 @@ devices:
       - denon-avc-x4800h
     brand_hints:
       - {product: denon, device_type: tv_media, pattern: 'Denon[-_](?:AVC|AVR)[-_][a-z0-9]+'}
+    structured_hints:
+      - id: denon-avc-x4800h-airplay
+        product: denon-avc-x4800h
+        match: {source: mdns.service, fields: {type: _airplay._tcp, model: Denon AVC-X4800H}}
   - device_id: marantz
     brand: Marantz
     brand_hints:
@@ -184,3 +203,16 @@ devices:
         pattern: 'galaxy[-_](?:z[-_])?(?:flip|fold|[asmf])[0-9]{1,3}(?:[-_](?:5g|ultra|plus|fe))*'
     model_hints:
       - samsung-galaxy-z-flip3-5g
+  - device_id: signify-philips-hue
+    brand: Signify
+    structured_hints:
+      # BSB002 is the model ID of the square bridge.
+      - id: hue-bridge-v2-homekit
+        product: signify-hue-bridge-v2
+        match: {source: mdns.service, fields: {type: _hap._tcp, model: BSB002}}
+  - device_id: google-nest-audio
+    brand: Google
+    structured_hints:
+      - id: nest-audio-cast
+        product: google-nest-audio
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Nest Audio}}

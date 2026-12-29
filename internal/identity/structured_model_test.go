@@ -99,6 +99,21 @@ func TestInvalidStructuredHints(t *testing.T) {
 	}
 }
 
+func TestServiceHintNeedsTypeAndModel(t *testing.T) {
+	const first = "          source: lab.device\n          fields: {platform: sample, chipset: demo, board: first}\n"
+	for fields, valid := range map[string]bool{
+		"{type: _airplay._tcp, model: Sample}": true,
+		"{model: Sample}":                      false,
+		"{type: _airplay._tcp}":                false,
+	} {
+		data := strings.Replace(structuredDevices, first,
+			"          source: mdns.service\n          fields: "+fields+"\n", 1)
+		require.NotEqual(t, structuredDevices, data)
+		_, err := LoadDeviceRecognition([]byte(data))
+		assert.Equal(t, valid, err == nil, "%s: %v", fields, err)
+	}
+}
+
 func TestUniFiBoardHint(t *testing.T) {
 	r, err := DefaultDeviceRecognition()
 	require.NoError(t, err)

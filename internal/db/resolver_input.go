@@ -450,8 +450,8 @@ func replyEndpoint(o *probe.Observation) *EvidenceEndpoint {
 }
 
 // hardwareReply is what a reply says about the host itself, and the service it
-// advertises, if any. The model of a service counts only if the service is one of the
-// device.
+// advertises, if any. A hardware identifier counts as one of the device. Any other
+// model of a service stays with it, where only a reviewed rule can use it.
 func hardwareReply(o *probe.Observation) (reply structured.Reply, service string, ok bool) {
 	reply, ok = structured.FromFacts(o.Source, o.Facts)
 	if !ok || reply.ReportsHardware() {
@@ -460,6 +460,8 @@ func hardwareReply(o *probe.Observation) (reply structured.Reply, service string
 	if reply.Source == mdnsServiceSource {
 		service = reply.Fields["type"] + ":" + reply.Fields["port"]
 	}
-	fields := map[string]string{"model": hardwareModel(&reply)}
-	return structured.Reply{Source: mdnsDeviceSource, Fields: fields}, service, true
+	if model := hardwareModel(&reply); model != "" {
+		reply = structured.Reply{Source: mdnsDeviceSource, Fields: map[string]string{"model": model}}
+	}
+	return reply, service, true
 }

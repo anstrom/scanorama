@@ -85,8 +85,14 @@
     "Mania",
     "Phantom 108 dB"
   ],
+  "google-nest-audio": [
+    "Nest Audio"
+  ],
   "samsung": [
     "Galaxy Z Flip3 5G"
+  ],
+  "signify-philips-hue": [
+    "Hue Bridge v2"
   ],
   "ubiquiti": [
     "USW-Flex",
@@ -95,5 +101,8 @@
   ],
   "wiim-pro": [
     "WiiM Pro"
+  ],
+  "wiim-pro-plus": [
+    "WiiM Pro Plus"
   ]
 }

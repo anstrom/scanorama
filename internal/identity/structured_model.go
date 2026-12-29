@@ -29,7 +29,7 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 	if err := hint.Match.Validate(); err != nil {
 		return err
 	}
-	if !hint.Match.ReportsHardware() {
+	if !hint.Match.ReportsHardware() && !namesServiceModel(hint.Match) {
 		return errors.New("source cannot identify host hardware")
 	}
 	p := r.byID[hint.Product]
@@ -56,6 +56,12 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 	}
 	r.structured = append(r.structured, structuredModelRule{id, hint.Match, m})
 	return nil
+}
+
+// namesServiceModel accepts a rule for an advertised service only if it reviews the
+// type together with the model: a print server advertises the models of its printers.
+func namesServiceModel(m structured.Match) bool {
+	return m.Source == "mdns.service" && m.Fields["type"] != "" && m.Fields["model"] != ""
 }
 
 // StructuredModel considers complete current replies from one host. A false
