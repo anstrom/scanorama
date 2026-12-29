@@ -140,10 +140,12 @@ type Evidence struct {
 }
 
 type compiledRule struct {
-	re       *regexp.Regexp
-	exclude  *regexp.Regexp
-	add      weights
-	hardware string
+	re               *regexp.Regexp
+	exclude          *regexp.Regexp
+	includesText     []string
+	includesHostname []string
+	add              weights
+	hardware         string
 }
 
 var (
@@ -158,6 +160,8 @@ func compileKeywordRules(rules []productrules.KeywordRule) []compiledRule {
 	out := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
 		row := compiledRule{re: keywordPattern(r.Keywords), add: r.Add, hardware: r.Hardware}
+		row.includesText = r.IncludesText
+		row.includesHostname = r.IncludesHostname
 		if len(r.Exclude) > 0 {
 			row.exclude = keywordPattern(r.Exclude)
 		}
@@ -192,8 +196,9 @@ type scores map[Type]int
 // tally accumulates points per type and remembers which signal added them,
 // so the winning type can be explained.
 type tally struct {
-	scores   scores
-	evidence map[Type][]Evidence
+	scores    scores
+	evidence  map[Type][]Evidence
+	component *componentHint
 }
 
 func newTally() *tally {
@@ -235,6 +240,9 @@ func classify(s Signals, rows []productrules.StructuredRule) Result {
 	scoreText(t, EvidenceSNMPDescr, s.SNMPSysDescr, percent)
 	matched := scoreStructured(t, s.Structured, rows)
 	scoreBannersAndTitles(t, s.Banners, s.HTTPTitles, openWrt, matched)
+	if c := t.component; c != nil && c.matched {
+		t.addPoints(EvidenceVendor, s.Vendor, IoT, rules.ComponentPoints-c.points)
+	}
 	scoreSysObjectID(t, s.SNMPSysObjectID)
 	scorePorts(t, s.OpenPorts)
 	modelTypes := scoreMDNSModel(t, s.MDNSModel)
@@ -264,6 +272,9 @@ func scoreVendor(t *tally, vendor string) bool {
 	for _, r := range compiledVendorRules {
 		if r.matchesVendor(vendor) {
 			t.add(EvidenceVendor, vendor, r.add, percent)
+			if len(r.includesText) > 0 {
+				t.component = &componentHint{text: r.includesText, names: r.includesHostname, points: r.add[IoT]}
+			}
 			guest = guest || (r.hardware == Virtual && r.add[Server] > 0)
 		}
 	}
@@ -372,6 +383,7 @@ func osPortEvidence(s Signals) portEvidence {
 // not count it as a router.
 func scoreOS(t *tally, s Signals, openWrt bool) {
 	raw := newTally()
+	raw.component = t.component
 	scoreText(raw, EvidenceOSGuess, withoutOpenWrt(s.OSName, openWrt), percent)
 	if w, ok := rules.OSClass[strings.ToLower(strings.TrimSpace(s.OSDeviceClass))]; ok {
 		raw.add(EvidenceOSGuess, "", w, percent)
@@ -424,7 +436,12 @@ func scoreText(t *tally, src EvidenceSource, text string, pct int) {
 	}
 	for _, r := range compiledTextRules {
 		if m := r.re.FindString(text); m != "" {
-			t.add(src, strings.TrimFunc(m, isNotWordRune), r.add, pct)
+			keyword := strings.TrimFunc(m, isNotWordRune)
+			if c := t.component; c != nil && slices.Contains(c.text, strings.ToLower(keyword)) {
+				c.matched = true
+				continue
+			}
+			t.add(src, keyword, r.add, pct)
 		}
 	}
 }
@@ -714,7 +731,11 @@ func scoreHostnames(t *tally, names []string) {
 	}
 	for _, r := range compiledHostnameRules {
 		for _, n := range labels {
-			if r.re.MatchString(n) {
+			label := n
+			if r.add[IoT] > 0 && t.component != nil {
+				label = t.component.withoutChipNames(n)
+			}
+			if r.re.MatchString(label) {
 				t.add(EvidenceHostname, n, r.add, percent)
 				break
 			}

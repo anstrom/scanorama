@@ -64,6 +64,7 @@ type Catalog struct {
 	Platforms            []PlatformRule
 	Version              int
 	PhysicalNamePoints   int `yaml:"physical_name_points"`
+	ComponentPoints      int `yaml:"component_points"`
 	Guest                GuestRules
 	PhysicalNames        []string `yaml:"physical_names"`
 	MacModelPoints       int      `yaml:"mac_model_points"`
@@ -111,10 +112,12 @@ type StructuredRule struct {
 
 // KeywordRule matches whole words in a single signal, case-insensitively.
 type KeywordRule struct {
-	Keywords []string
-	Exclude  []string `json:",omitempty"` // whole vendor phrases that would match a shorter keyword
-	Add      Weights
-	Hardware string `json:",omitempty"`
+	Keywords         []string
+	Exclude          []string `json:",omitempty"`
+	IncludesText     []string `yaml:"includes_text" json:",omitempty"`
+	IncludesHostname []string `yaml:"includes_hostname" json:",omitempty"`
+	Add              Weights
+	Hardware         string `json:",omitempty"`
 }
 
 // PatternRule is a case-insensitive expression for a model or hostname.

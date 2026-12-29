@@ -18,6 +18,11 @@ catalog can change the built-in weights.
 Each keyword row scores once per signal, even if multiple aliases match.
 Separate rows can accumulate. A vendor row can list whole phrases in
 `exclude` to skip companies that share a keyword with another vendor.
+A component vendor's `includes_text` lists IoT keywords that corroborate the
+vendor in an OS name, SNMP description or banner. The first match raises the
+vendor score to at least `component_points` once across all sources.
+`includes_hostname` lists chip names to ignore in IoT hostname patterns
+when that vendor matches. Other words in the same name still count.
 Model patterns and service fingerprints use
 the first match. Preserve order when adding rules. Use single-quoted YAML
 strings for regexes so backslashes reach Go unchanged.

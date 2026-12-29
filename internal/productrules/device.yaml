@@ -179,15 +179,24 @@ vendor:
   - keywords: ['amazon technologies']
     add: {smart_home: 25, tv_media: 20}
   # Generic IoT.
+  # The chip and its bundled TCP/IP stack identify the same component.
+  # https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/lwip.html
   - keywords: ['espressif']
+    includes_text: ['espressif', 'esp8266', 'esp32', 'lwip']
+    includes_hostname: ['esp', 'espressif']
     add: {iot: 40, smart_home: 10}
   - keywords: ['american power conversion', 'schneider electric']
     add: {iot: 35}
   - keywords: ['texas instruments', 'silicon labs', 'silicon laboratories']
+    # TI application report SPNA248 (TM4C129x Ethernet Applications for lwIP).
+    # https://docs.silabs.com/wiseconnect/latest/wifi-siwx917-ncp-throughput-application-note/network-stack
+    includes_text: ['lwip']
     add: {iot: 25}
   - keywords: ['murata']
     # Industrial machinery: https://machinetools.muratec.net/en/company
     exclude: ['murata machinery']
+    # Murata Type1LD AWS Quick Start Guide (N1-5284), FreeRTOS-lwIP example.
+    includes_text: ['lwip']
     add: {iot: 20}
   - keywords: ['raspberry pi']
     add: {iot: 20, server: 15}
@@ -913,6 +922,7 @@ hostname:
     add: {voip: 40}
 
 # Composite rules combine these signals in the Go classifier.
+component_points: 40
 mac_model_points: 90
 lockdown_port: 62078/tcp
 macos_pattern: '(?:^|\W)(?:macos|mac os x|os x)(?:\W|$)'

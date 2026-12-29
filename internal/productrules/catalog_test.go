@@ -31,11 +31,18 @@ func TestRejectInvalidCatalog(t *testing.T) {
 		"empty keyword":           func(c *Catalog) { c.Vendor[0].Keywords = []string{" "} },
 		"empty exclusion":         func(c *Catalog) { c.Vendor[0].Exclude = []string{" "} },
 		"text exclusion":          func(c *Catalog) { c.Text[0].Exclude = []string{"example"} },
-		"bad prefix":              func(c *Catalog) { c.Guest.VirtualPrefixes = []string{"ab:cd"} },
-		"bad composite port":      func(c *Catalog) { c.Guest.WebPorts = []string{"65536/tcp"} },
-		"bad pattern":             func(c *Catalog) { c.Hostname[0].Pattern = "[" },
-		"empty match":             func(c *Catalog) { c.MDNSModel[0].Pattern = ".*" },
-		"unsupported output":      func(c *Catalog) { c.Text[0].Hardware = "virtual" },
+		"unrelated component":     func(c *Catalog) { c.Vendor[0].IncludesText = []string{"lwip"} },
+		"zero component score":    func(c *Catalog) { c.ComponentPoints = 0 },
+		"unrelated host word":     func(c *Catalog) { c.Vendor[0].IncludesHostname = []string{"esp"} },
+		"unknown component": func(c *Catalog) {
+			c.Vendor[0].Add = Weights{IoT: 40}
+			c.Vendor[0].IncludesText = []string{"missing"}
+		},
+		"bad prefix":         func(c *Catalog) { c.Guest.VirtualPrefixes = []string{"ab:cd"} },
+		"bad composite port": func(c *Catalog) { c.Guest.WebPorts = []string{"65536/tcp"} },
+		"bad pattern":        func(c *Catalog) { c.Hostname[0].Pattern = "[" },
+		"empty match":        func(c *Catalog) { c.MDNSModel[0].Pattern = ".*" },
+		"unsupported output": func(c *Catalog) { c.Text[0].Hardware = "virtual" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := Builtin()
