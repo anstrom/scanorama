@@ -45,7 +45,7 @@ func baselineDatabase(t *testing.T) *DB {
 func replayHistory(t *testing.T) *DB {
 	t.Helper()
 	db := baselineDatabase(t)
-	require.NoError(t, NewMigrator(db.DB).Up(t.Context()))
+	require.NoError(t, newHistoryMigrator(db.DB).Up(t.Context()))
 	return db
 }
 
@@ -186,10 +186,7 @@ func TestBaselineFromHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(checkedIn), "COMMENT ON EXTENSION")
 	target := baselineDatabase(t)
-	content, err := os.ReadFile(baselinePath)
-	require.NoError(t, err)
-	_, err = target.ExecContext(t.Context(), string(content))
-	require.NoError(t, err)
+	require.NoError(t, NewMigrator(target.DB).executeMigration(t.Context(), target.DB, baselineFile))
 	// PostgreSQL rewrites some array casts in CHECK constraints on
 	// restore. Round-trip the reference DDL once through the same server
 	// so both sides have the same representation, without ignoring casts.

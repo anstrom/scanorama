@@ -88,13 +88,6 @@ func TestMergeHosts_EveryColumn(t *testing.T) {
 					f.set(target, gone)
 				}
 				from, to := f.row(t, source), f.row(t, target)
-				// Unused until #748 omits these columns from the baseline.
-				for _, unused := range []string{
-					"device_id", "product_confirmation_status", "product_confirmation_id",
-					"product_confirmation_model", "product_confirmation_reason", "product_confirmed_at",
-				} {
-					delete(to, unused)
-				}
 				require.Equal(t, sortedKeys(mergedColumns), sortedKeys(to), "each column needs a merge rule")
 				f.merge(t, target, source)
 				got := f.row(t, target)

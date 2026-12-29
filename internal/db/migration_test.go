@@ -6,6 +6,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -39,34 +40,7 @@ func TestMigrationSystem(t *testing.T) {
 	defer db.Close()
 
 	// Test migration system
-	migrator := &Migrator{db: db.DB}
-
-	t.Run("migrations_table_creation", func(t *testing.T) {
-		err := migrator.ensureMigrationsTable(ctx, db.DB)
-		if err != nil {
-			t.Fatalf("Failed to create migrations table: %v", err)
-		}
-
-		// Verify migrations table exists with correct schema
-		var tableName string
-		query := "SELECT table_name FROM information_schema.tables WHERE table_name = 'schema_migrations'"
-		err = db.QueryRow(query).Scan(&tableName)
-		if err != nil {
-			t.Fatalf("Migrations table was not created: %v", err)
-		}
-
-		// Verify required columns exist
-		requiredColumns := []string{"id", "name", "applied_at", "checksum"}
-		for _, col := range requiredColumns {
-			var columnName string
-			query := `SELECT column_name FROM information_schema.columns
-					  WHERE table_name = 'schema_migrations' AND column_name = $1`
-			err = db.QueryRow(query, col).Scan(&columnName)
-			if err != nil {
-				t.Errorf("Required column '%s' missing from schema_migrations table", col)
-			}
-		}
-	})
+	migrator := NewMigrator(db.DB)
 
 	t.Run("migration_files_validation", func(t *testing.T) {
 		files, err := migrator.getMigrationFiles()
@@ -82,7 +56,7 @@ func TestMigrationSystem(t *testing.T) {
 
 		// Validate each migration file can be read
 		for _, file := range files {
-			content, err := migrationFiles.ReadFile(file)
+			content, err := fs.ReadFile(migrator.files, file)
 			if err != nil {
 				t.Errorf("Cannot read migration file %s: %v", file, err)
 			}
@@ -99,7 +73,7 @@ func TestMigrationSystem(t *testing.T) {
 		}
 
 		// Verify all migrations were recorded
-		applied, err := migrator.getAppliedMigrations(ctx, db.DB)
+		applied, err := readRecordedMigrations(ctx, db)
 		if err != nil {
 			t.Fatalf("Failed to get applied migrations: %v", err)
 		}
@@ -125,6 +99,28 @@ func TestMigrationSystem(t *testing.T) {
 		t.Logf("Successfully applied %d migrations", len(applied))
 	})
 
+	t.Run("migrations_table_creation", func(t *testing.T) {
+		// Verify migrations table exists with correct schema
+		var tableName string
+		query := "SELECT table_name FROM information_schema.tables WHERE table_name = 'schema_migrations'"
+		err := db.QueryRow(query).Scan(&tableName)
+		if err != nil {
+			t.Fatalf("Migrations table was not created: %v", err)
+		}
+
+		// Verify required columns exist
+		requiredColumns := []string{"id", "name", "applied_at", "checksum", "relations"}
+		for _, col := range requiredColumns {
+			var columnName string
+			query := `SELECT column_name FROM information_schema.columns
+					  WHERE table_name = 'schema_migrations' AND column_name = $1`
+			err = db.QueryRow(query, col).Scan(&columnName)
+			if err != nil {
+				t.Errorf("Required column '%s' missing from schema_migrations table", col)
+			}
+		}
+	})
+
 	t.Run("migration_idempotency", func(t *testing.T) {
 		// Run migrations again - should be no-op
 		err := migrator.Up(ctx)
@@ -133,7 +129,7 @@ func TestMigrationSystem(t *testing.T) {
 		}
 
 		// Verify migration count didn't change
-		applied, err := migrator.getAppliedMigrations(ctx, db.DB)
+		applied, err := readRecordedMigrations(ctx, db)
 		if err != nil {
 			t.Fatalf("Failed to get applied migrations after second run: %v", err)
 		}
@@ -166,14 +162,14 @@ func TestMigrationChecksums(t *testing.T) {
 	defer db.Close()
 
 	// Apply migrations to the clean database
-	migrator := &Migrator{db: db.DB}
+	migrator := NewMigrator(db.DB)
 	err = migrator.Up(ctx)
 	if err != nil {
 		t.Fatalf("Failed to apply migrations: %v", err)
 	}
 
 	// Get applied migrations
-	applied, err := migrator.getAppliedMigrations(ctx, db.DB)
+	applied, err := readRecordedMigrations(ctx, db)
 	if err != nil {
 		t.Fatalf("Failed to get applied migrations: %v", err)
 	}
@@ -234,7 +230,7 @@ func TestMigrationRollbackSafety(t *testing.T) {
 	defer db.Close()
 
 	// Apply migrations to the clean database
-	migrator := &Migrator{db: db.DB}
+	migrator := NewMigrator(db.DB)
 	err = migrator.Up(ctx)
 	if err != nil {
 		t.Fatalf("Failed to apply migrations: %v", err)
@@ -400,4 +396,16 @@ func dropMigrationDatabase(t *testing.T, adminConfig *Config, name string) {
 	if _, err := adminDB.ExecContext(ctx, "DROP DATABASE IF EXISTS "+name); err != nil {
 		t.Logf("Warning: Could not clean up test database %s: %v", name, err)
 	}
+}
+
+func readRecordedMigrations(ctx context.Context, db *DB) (map[string]Migration, error) {
+	var rows []Migration
+	if err := db.SelectContext(ctx, &rows, historySQL); err != nil {
+		return nil, err
+	}
+	out := make(map[string]Migration, len(rows))
+	for _, row := range rows {
+		out[row.Name] = row
+	}
+	return out, nil
 }

@@ -36,8 +36,8 @@ func TestProductIdentityPreviewMigration(t *testing.T) {
 			if tc.recorded {
 				rows.AddRow(3, current, time.Now(), checksum)
 			}
-			mock.ExpectQuery(selectMigsSQL).WillReturnRows(rows)
-			applied, err := m.getAppliedMigrations(t.Context(), m.db)
+			mock.ExpectQuery("SELECT id, name, applied_at, checksum FROM schema_migrations").WillReturnRows(rows)
+			applied, err := newHistoryMigrator(m.db).getAppliedMigrations(t.Context(), m.db)
 			require.NoError(t, err)
 			assert.NoError(t, mock.ExpectationsWereMet())
 			assert.Contains(t, applied, "095_service_scan_timing")

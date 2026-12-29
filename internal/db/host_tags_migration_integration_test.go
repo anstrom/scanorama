@@ -24,7 +24,7 @@ const hostTagsMigration = "084"
 // beforeHostTagsMigration returns a database of its own with every migration
 // before hostTagsMigration applied. The column refuses NULL, but the migration
 // must not depend on it.
-func beforeHostTagsMigration(ctx context.Context, t *testing.T) (*DB, *Migrator) {
+func beforeHostTagsMigration(ctx context.Context, t *testing.T) (*DB, *historyMigrator) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
@@ -43,7 +43,7 @@ func beforeHostTagsMigration(ctx context.Context, t *testing.T) (*DB, *Migrator)
 // onlyHostTagsMigration records the later migrations as applied, so Up runs
 // hostTagsMigration alone and a test sees which hosts that one writes. A later
 // migration rewrites every host. The schema then lacks what they add.
-func onlyHostTagsMigration(ctx context.Context, t *testing.T, database *DB, migrator *Migrator) {
+func onlyHostTagsMigration(ctx context.Context, t *testing.T, database *DB, migrator *historyMigrator) {
 	t.Helper()
 	files, err := migrator.getMigrationFiles()
 	require.NoError(t, err)
@@ -212,7 +212,8 @@ func TestHostTagsMigration_FailureChangesNothing(t *testing.T) {
 	cfg := *testDBConfig()
 	cfg.Database = name
 	started, err := ConnectAndMigrate(ctx, &cfg)
-	require.ErrorContains(t, err, "refuse_boom")
+	require.ErrorContains(t, err, "001_initial_schema")
+	require.ErrorContains(t, migrator.Up(ctx), "refuse_boom")
 	require.Nil(t, started, "there is no database to serve from")
 	assert.Zero(t, count(folded))
 	assert.Equal(t, hosts, count(unfolded))
@@ -254,7 +255,7 @@ func TestHostTagsMigration_TwoProcessesAtOnce(t *testing.T) {
 
 // startMigrating runs the migration in the background and returns once it waits
 // for a lock.
-func startMigrating(ctx context.Context, t *testing.T, database *DB, migrator *Migrator) <-chan error {
+func startMigrating(ctx context.Context, t *testing.T, database *DB, migrator *historyMigrator) <-chan error {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- migrator.Up(ctx) }()
@@ -293,7 +294,7 @@ func TestHostTagsMigration_WaitsForAWriter(t *testing.T) {
 			defer func() { _ = writer.Rollback() }()
 			_, err = writer.ExecContext(ctx, `UPDATE hosts SET tags = '{Late}' WHERE id = $1`, id)
 			require.NoError(t, err)
-			done := startMigrating(ctx, t, database, NewMigrator(later.DB))
+			done := startMigrating(ctx, t, database, newHistoryMigrator(later.DB))
 			require.NoError(t, writer.Commit())
 
 			require.NoError(t, <-done)

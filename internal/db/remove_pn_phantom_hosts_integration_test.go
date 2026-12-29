@@ -30,7 +30,7 @@ func TestMigration044_RemovesPnPhantomHosts(t *testing.T) {
 	t.Cleanup(cleanup)
 
 	const migration044 = "044_remove_pn_phantom_hosts.sql"
-	migrator := &Migrator{db: database.DB}
+	migrator := newHistoryMigrator(database.DB)
 	require.NoError(t, migrator.ensureMigrationsTable(ctx, database.DB))
 	files, err := migrator.getMigrationFiles()
 	require.NoError(t, err)
