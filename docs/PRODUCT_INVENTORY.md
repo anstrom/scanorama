@@ -123,6 +123,19 @@ Evidence and port states belong to the period they were read in. Getting the
 address back does not bring them back, whatever their times say. Merging two host
 records does not end the period of the address that survives.
 
+When both records have a certificate or SNMP answer, the one from the
+surviving address, period and adapter wins, even if a pending MAC conflict
+temporarily hides it. The banner grabber's read and the script output are
+chosen separately, even when they share a row. If neither belongs to the
+current owner, the target keeps its copy. A vendor from the retired address
+never supplies an adapter hint.
+
+Scans from different jobs stay in history. If both records have a result
+for the same port and protocol in the same job, the current owner's result
+wins. Port lists and retention prefer the current owner's results, even if
+an older period has a later timestamp. Retention keeps the earliest opening
+across all periods. Product observations and review history stay.
+
 The state of a port follows the same rule: the newest observation of the current
 period counts, in whatever order results are stored. If the times are equal, closed
 wins over open, and open over filtered. Scans, closures that nmap summarizes and
@@ -348,10 +361,10 @@ The first source that has a value wins, except in the scoped inventory.
 | Answer | Sources | Clearing the operator's value | Merging two hosts |
 | --- | --- | --- | --- |
 | Display name | Custom name, typed hostname, the [name sources](CONFIGURATION.md#settings-on-the-admin-page) in the saved order, hostname without a known source, address | The next source applies | The surviving host's names win, but a missing name is filled in and a typed hostname replaces a detected one |
-| OS | Set or confirmed by an operator, newest detection | The eligible detection returns with its time, or the fields clear | The operator's value wins over a detected one, then the more complete one, then the surviving host's |
-| Device type (role) | Manual or confirmed, inferred from current evidence | The type is inferred again | As for the OS |
+| OS | Set or confirmed by an operator, newest detection | The eligible detection returns with its time, or the fields clear | Both pins stay live. The OS columns show the surviving host's pin, then the other host's pin, then the detection at the surviving address. |
+| Device type (role) | Manual or confirmed, inferred from current evidence | The type is inferred again | The operator's value wins, then the more complete one, then the surviving host's |
 | Hardware form (physical or virtual) | Operator's override, inferred on each read | Inferred again | The surviving host's override, then the other one |
-| Device product (`PUT /hosts/{id}/product`) | Operator's answer, including none and unknown, then hints read from current evidence | Hints apply again. The answer isn't kept. | The surviving host's answer wins as a whole. Without one, the other host's applies. |
+| Device product (`PUT /hosts/{id}/product`) | Operator's answer, including none and unknown, then hints read from current evidence | Hints apply again. The answer isn't kept. | A live hardware choice clears the legacy field. Otherwise the surviving host's answer wins, then the other host's. |
 | Scoped hardware, OS and software (`/identities`) | Operator's decisions and claims from observations of the last 30 days. They are disputed if they differ. | Claims apply again. Decisions are kept. | Observations and decisions of both hosts are joined. Different choices are disputed. |
 
 A detected OS is evidence, and the OS that an operator set or confirmed is not.
@@ -393,17 +406,15 @@ replace them. The `identity` object of a host already follows the agreed rules:
 - The scoped inventory shows a pinned OS without its time and can't review it. A
   version that the operator left out stays empty. Outside the catalog the OS shows
   only in the OS columns (#2162).
-- Merging hosts doesn't move the decisions about their OS (#2160).
-- After a merge, the OS columns and the scoped inventory can name different
-  detected systems (#2160).
 - A scoped choice leaves the host summary after 30 days. The same model saved
   as the device product stays (#2162).
 - A cleared scoped choice returns as a candidate, and a model hint can't be
   rejected (#2162).
-- After a merge, the scoped inventory lists only the newest of two different
-  hardware choices, as disputed. If both hosts have a device product, the one
-  of the removed host is lost. If both have a certificate or banner at one port,
-  the one of the address that stays can be lost (#2160).
+- When both hosts have only legacy device product answers, a merge loses
+  the removed host's product and reason (#2166).
+- The legacy scoped inventory lists only the newest of two different hardware
+  choices as disputed. The decision history used by the new identity object
+  keeps both choices, with the reason and time of each.
 
 ### What the times mean
 
@@ -429,11 +440,11 @@ and platform hints use.
 
 These rules give the `identity` object of a host, including its detected or pinned
 OS. The older fields and operations keep the current rules above until #2166
-removes them. Decisions of a host merged into another (#2160) take no part yet. The
-[examples](../test/fixtures/identity) show them as JSON: `rules.json` lists the
-examples each rule needs, `decisions.json` gives the events on a host and the
-answer that follows, and `requests.json` gives requests with their status and
-response body. Go tests can load them with `identityfixture.Load`.
+removes them. The [examples](../test/fixtures/identity) show the rules as JSON.
+`rules.json` lists the examples each rule needs. `decisions.json` gives the
+events on a host and the answer that follows. `requests.json` gives requests
+with their status and response body. Go tests can load them with
+`identityfixture.Load`.
 
 Every host response gets an `identity` object with one answer for `hardware`, one
 for `os` and a list for `software`. A software entry stands for one product on
