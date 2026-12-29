@@ -41,6 +41,7 @@ import { countSummary, describeGroupAdd, formatRelativeTime } from "../lib/utils
 import { cn } from "../lib/utils";
 import { ColumnToggle } from "../components/column-toggle";
 import { ExportButton } from "../components/export-button";
+import { DEFAULT_PAGE_SIZE } from "../lib/pagination";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
 import { FilterBuilder } from "../components/filter-builder";
 import type { FilterGroup } from "../lib/filter-expr";
@@ -64,9 +65,7 @@ import {
 } from "./hosts/list-filters";
 import {
   DEFAULT_HOST_ORDER,
-  DEFAULT_HOST_PAGE_SIZE,
   DEFAULT_HOST_SORT,
-  HOST_PAGE_SIZES,
   patchHostsSearch,
   type HostsSearch,
 } from "./hosts/search";
@@ -115,7 +114,7 @@ function HostsView() {
     [navigate],
   );
   const page = search.page ?? 1;
-  const pageSize = search.size ?? DEFAULT_HOST_PAGE_SIZE;
+  const pageSize = search.size ?? DEFAULT_PAGE_SIZE;
   const statusFilter = search.status ?? "all";
   const debouncedSearch = search.q ?? "";
   const sortBy: HostSortColumn = search.sort ?? DEFAULT_HOST_SORT;
@@ -584,7 +583,6 @@ function HostsView() {
                 onNext={() => void updateSearch({ page: Math.min(totalPages, page + 1) })}
                 summary={countSummary(totalMatching, isFiltered ? unfilteredTotal : undefined, "host")}
                 pageSize={pageSize}
-                pageSizes={HOST_PAGE_SIZES}
                 onPageSizeChange={(size) => void updateSearch({ size })}
                 className="pt-2"
               />

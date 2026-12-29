@@ -4,7 +4,8 @@ import { z } from "../../lib/zod";
 import type { HostSortColumn } from "../../api/hooks/use-hosts";
 import { parseFilterParam } from "../../lib/filter-expr";
 import { isDeviceType } from "../../lib/device-types";
-import { compact, enumParam, positiveIntParam, textParam } from "../../lib/url-state";
+import { DEFAULT_PAGE_SIZE } from "../../lib/pagination";
+import { compact, enumParam, pageSizeParam, positiveIntParam, textParam } from "../../lib/url-state";
 
 export const HOST_STATUSES = ["up", "down", "unknown", "gone"] as const;
 export type HostStatus = (typeof HOST_STATUSES)[number];
@@ -14,7 +15,6 @@ export function isHostStatus(v: unknown): v is HostStatus {
 }
 
 export const HOST_CLASSIFICATIONS = ["low", "inferred", "confirmed", "manual", "unclassified"] as const;
-export const HOST_PAGE_SIZES = [25, 50, 100] as const;
 export const HOST_SORT_COLUMNS = [
   "ip_address",
   "display_name",
@@ -37,7 +37,6 @@ export const HOST_SORT_COLUMNS = [
 
 export const DEFAULT_HOST_SORT: HostSortColumn = "last_seen";
 export const DEFAULT_HOST_ORDER = "desc";
-export const DEFAULT_HOST_PAGE_SIZE = HOST_PAGE_SIZES[0];
 
 /**
  * Search params of /hosts. Short keys, and only non-default values appear:
@@ -66,11 +65,7 @@ export const hostsSearchSchema = z.object({
   sort: z.preprocess((v) => (v === "hostname" ? "display_name" : v), enumParam(HOST_SORT_COLUMNS)),
   order: enumParam(["asc", "desc"] as const),
   page: positiveIntParam,
-  size: z
-    .number()
-    .refine((n) => (HOST_PAGE_SIZES as readonly number[]).includes(n))
-    .optional()
-    .catch(undefined),
+  size: pageSizeParam,
 });
 
 export type HostsSearch = z.infer<typeof hostsSearchSchema>;
@@ -99,7 +94,7 @@ export function pruneHostsSearch(s: HostsSearch): HostsSearch {
     sort: defaultSort ? undefined : s.sort,
     order: defaultSort ? undefined : s.order,
     page: s.page === 1 ? undefined : s.page,
-    size: s.size === DEFAULT_HOST_PAGE_SIZE ? undefined : s.size,
+    size: s.size === DEFAULT_PAGE_SIZE ? undefined : s.size,
     q: s.q || undefined,
     os: s.os || undefined,
     vendor: s.vendor || undefined,

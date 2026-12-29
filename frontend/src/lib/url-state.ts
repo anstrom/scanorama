@@ -6,6 +6,7 @@
 // never adds an entry per keystroke. Defaults are omitted from the URL.
 
 import { useEffect, useState } from "react";
+import { PAGE_SIZES } from "./pagination";
 import { z } from "./zod";
 
 /** How long typed text rests before it is written to the URL. */
@@ -27,6 +28,11 @@ export const textParam = z
 
 /** A positive integer search param. */
 export const positiveIntParam = z.number().int().min(1).optional().catch(undefined);
+
+export const pageSizeParam = z.number()
+  .refine((n) => (PAGE_SIZES as readonly number[]).includes(n))
+  .optional()
+  .catch(undefined);
 
 /** An optional enum search param; any other value falls back to the default. */
 export function enumParam<const T extends readonly [string, ...string[]]>(values: T) {

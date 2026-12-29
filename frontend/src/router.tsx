@@ -8,7 +8,7 @@ import {
 import { z } from "./lib/zod";
 import { RootLayout } from "./components/layout/root-layout";
 import { MAIN_SCROLL_ID } from "./lib/scroll";
-import { enumParam, positiveIntParam, textParam } from "./lib/url-state";
+import { enumParam, pageSizeParam, positiveIntParam, textParam } from "./lib/url-state";
 import { HomePage } from "./routes/home";
 import { ScansPage } from "./routes/scans";
 import { HostsPage } from "./routes/hosts";
@@ -36,6 +36,7 @@ const homeRoute = createRoute({
 });
 
 const scansSearchSchema = z.object({
+  size: pageSizeParam,
   page: z.coerce.number().int().positive().optional().catch(undefined),
   status: z.enum(["pending", "running", "completed", "failed"]).optional().catch(undefined),
   scan: z.string().uuid().optional().catch(undefined),
@@ -141,6 +142,7 @@ const productsRoute = createRoute({
     sort: enumParam(["name", "kind", "vendor", "source"]),
     order: enumParam(["asc", "desc"]),
     page: positiveIntParam,
+    size: pageSizeParam,
   }),
   component: ProductsPage,
 });

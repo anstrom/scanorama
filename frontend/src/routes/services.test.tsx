@@ -814,7 +814,7 @@ describe("ServicesPage URL state", () => {
 
   it("falls back to the defaults for invalid values in the URL", async () => {
     await renderServices(
-      "/services?protocol=icmp&network=not-an-id&attention=boring&sort=password&order=up&page=0",
+      "/services?protocol=icmp&network=not-an-id&attention=boring&sort=password&order=up&page=0&size=51",
     );
     expect(lastListParams()).toMatchObject({
       network_id: undefined,
@@ -823,6 +823,7 @@ describe("ServicesPage URL state", () => {
       sort_by: "host_count",
       sort_order: "desc",
       page: 1,
+      page_size: 50,
     });
   });
 
@@ -890,6 +891,25 @@ describe("ServicesPage URL state", () => {
     await click(screen.getByRole("columnheader", { name: "Last seen" }));
     expect(urlSearch(router)).toEqual({ sort: "last_seen", order: "desc" });
     expect(lastListParams()).toMatchObject({ sort_by: "last_seen", sort_order: "desc" });
+  });
+
+  it("restores the page size from the URL and collapses the row on a size change", async () => {
+    mockUseServices.mockImplementation((params) => servicesResult({
+      data: { data: GROUPS, pagination: {
+        total_items: 45, total_pages: params?.page_size === 25 ? 2 : 1,
+      } },
+    }));
+    const { router } = await renderServices("/services?size=25&page=2&open=telnet%7C%7C");
+    expect(lastListParams()).toMatchObject({ page: 2, page_size: 25 });
+    const size = screen.getByLabelText("Rows per page");
+    await change(size, { target: { value: "100" } });
+    expect(lastListParams()).toMatchObject({ page: 1, page_size: 100 });
+    expect(urlSearch(router)).toEqual({ size: 100 });
+    expect(screen.getByText("Page 1 of 1")).toBeVisible();
+    await change(size, { target: { value: "50" } });
+    expect(urlSearch(router)).toEqual({});
+    await back(router);
+    expect(lastListParams()).toMatchObject({ page: 1, page_size: 100 });
   });
 
   it("puts the page in the URL", async () => {

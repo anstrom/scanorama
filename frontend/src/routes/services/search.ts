@@ -2,7 +2,7 @@
 
 import { z } from "../../lib/zod";
 import type { ServiceSignal, ServiceSortColumn } from "../../api/hooks/use-services";
-import { compact, enumParam, positiveIntParam, textParam } from "../../lib/url-state";
+import { compact, enumParam, pageSizeParam, positiveIntParam, textParam } from "../../lib/url-state";
 
 export const SERVICE_SIGNAL_IDS = [
   "cleartext",
@@ -22,12 +22,13 @@ export const SERVICE_SORT_COLUMNS = [
 ] as const satisfies readonly ServiceSortColumn[];
 
 export const DEFAULT_SERVICE_SORT: ServiceSortColumn = "host_count";
+export const DEFAULT_SERVICE_PAGE_SIZE = 50;
 export const DEFAULT_SERVICE_ORDER = "desc";
 
 /**
  * Search params of /services. Only non-default values appear: q (free-text
  * search), service, product, version, port (as typed), protocol, network (an
- * ID), attention, sort, order, page and open (the expanded row's key). Invalid
+ * ID), attention, sort, order, page, size and open (the expanded row's key). Invalid
  * values fall back to the default.
  */
 export const servicesSearchSchema = z.object({
@@ -42,6 +43,7 @@ export const servicesSearchSchema = z.object({
   sort: enumParam(SERVICE_SORT_COLUMNS),
   order: enumParam(["asc", "desc"] as const),
   page: positiveIntParam,
+  size: pageSizeParam,
   open: textParam,
 });
 
@@ -68,6 +70,7 @@ export function pruneServicesSearch(s: ServicesSearch): ServicesSearch {
     ...s,
     sort: defaultSort ? undefined : s.sort,
     order: defaultSort ? undefined : s.order,
+    size: s.size === DEFAULT_SERVICE_PAGE_SIZE ? undefined : s.size,
     page: s.page === 1 ? undefined : s.page,
     q: s.q || undefined,
     service: s.service || undefined,
@@ -88,7 +91,8 @@ export function patchServicesSearch(
 ): ServicesSearch {
   const next = { ...prev, ...patch };
   const narrows = NARROWING_KEYS.some((k) => k in patch) || "sort" in patch || "order" in patch;
-  if (narrows && !("page" in patch)) next.page = undefined;
-  if ((narrows || "page" in patch) && !("open" in patch)) next.open = undefined;
+  const resetPage = narrows || "size" in patch;
+  if (resetPage && !("page" in patch)) next.page = undefined;
+  if ((resetPage || "page" in patch) && !("open" in patch)) next.open = undefined;
   return pruneServicesSearch(next);
 }

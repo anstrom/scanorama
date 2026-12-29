@@ -1109,6 +1109,14 @@ describe("ScansPage", () => {
       expect.objectContaining({ page: 1, page_size: 50, status: "completed" }),
     );
     expect(size).toHaveValue("50");
+    expect(url.search).toEqual({ status: "completed", size: 50 });
+    act(() => url.back());
+    expect(size).toHaveValue("25");
+    expect(screen.getByText("Page 2 of 2")).toBeVisible();
+    act(() => url.forward());
+    expect(size).toHaveValue("50");
+    await userEvent.selectOptions(size, "25");
+    expect(url.search).toEqual({ status: "completed" });
   });
 
   it("shows pagination when there are multiple pages", () => {
