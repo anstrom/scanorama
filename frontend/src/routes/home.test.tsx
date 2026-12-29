@@ -9,6 +9,7 @@ vi.mock("../api/hooks/use-networks", () => ({ useNetworkStats: vi.fn() }));
 vi.mock("../api/hooks/use-scans", () => ({ useRunningScans: vi.fn() }));
 vi.mock("../api/hooks/use-overview", () => ({ useAddressMap: vi.fn(), useHostChanges: vi.fn() }));
 vi.mock("../api/hooks/use-dashboard", () => ({ useStatsSummary: vi.fn() }));
+vi.mock("../api/hooks/use-host-coverage", () => ({ useHostCoverage: vi.fn() }));
 vi.mock("../api/hooks/use-hosts", () => ({ useHosts: vi.fn() }));
 vi.mock("../api/hooks/use-refresh", () => ({ useRefresh: vi.fn() }));
 vi.mock("../hooks/use-home-refresh", () => ({ useHomeRefresh: vi.fn() }));
@@ -32,6 +33,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }));
 
 import { useStatsSummary } from "../api/hooks/use-dashboard";
+import { useHostCoverage } from "../api/hooks/use-host-coverage";
 import { useHosts } from "../api/hooks/use-hosts";
 import { useNetworkStats } from "../api/hooks/use-networks";
 import { useAddressMap, useHostChanges } from "../api/hooks/use-overview";
@@ -124,6 +126,7 @@ function mockRefresh(status: RefreshStatus, options = {}) {
 
 function setupDefaultMocks() {
   mockRefresh({ state: "idle" });
+  mockQuery(useHostCoverage, { total: 3, missing: { device_type: 1 } });
   mockQuery(useHosts, { data: [], pagination: { total_items: 0 } });
   mockQuery(useNetworkStats, {
     networks: { total: 6, active: 5 },
@@ -207,6 +210,36 @@ describe("HomePage headline", () => {
     mockQuery(useStatsSummary, summary({ hosts_with_mac_conflicts: 2 }));
     const { container } = await renderWithRouter(<HomePage />);
     expect(container).not.toHaveTextContent(/needs? attention|all clear|normal day|healthy|alert|conflict|confidence|evidence|certificate|duration|scans per day|recent scans|build time/i);
+  });
+});
+
+describe("HomePage online identification", () => {
+  it.each([
+    [61, 12, "49 of 61 online hosts identified", { status: "up", type: "unknown" }],
+    [61, 0, "All 61 online hosts identified", { status: "up" }],
+    [1, 1, "0 of 1 online host identified", { status: "up", type: "unknown" }],
+    [1, 0, "1 online host identified", { status: "up" }],
+  ] as const)("links %s online hosts with %s unknown to the matching list", async (total, unknown, label, search) => {
+    mockQuery(useHostCoverage, { total, missing: { device_type: unknown } });
+    await renderWithRouter(<HomePage />);
+    expect(useHostCoverage).toHaveBeenCalledWith({ status: "up" });
+    expect(linkTarget(label)).toEqual({ path: "/hosts", search, filter: null });
+  });
+
+  it.each([
+    ["loading", undefined, loading],
+    ["a failed update", { total: 61, missing: { device_type: 12 } }, failed],
+    ["no online hosts", { total: 0, missing: { device_type: 0 } }, {}],
+    ["missing counts", { total: 5 }, {}],
+    ["too many unknown hosts", { total: 3, missing: { device_type: 4 } }, {}],
+    ["a negative count", { total: 3, missing: { device_type: -1 } }, {}],
+  ] as const)("keeps the headline and summary without the line during %s", async (_reason, data, state) => {
+    mockQuery(useHostCoverage, data, state);
+    await renderWithRouter(<HomePage />);
+    const hero = section("Address map");
+    expect(hero.queryByText(/online hosts? identified/)).not.toBeInTheDocument();
+    expect(hero.getByRole("heading", { name: "45 hosts on 2 networks" })).toBeInTheDocument();
+    expect(hero.getByText(/Last discovery 3h ago/)).toBeInTheDocument();
   });
 });
 
