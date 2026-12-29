@@ -17,6 +17,7 @@ import (
 
 func openTestStore(t *testing.T, workDir, adminDir string) *Store {
 	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(workDir, localDirName), privateDirMode))
 	store, err := openStore(syntheticBundle(t), workDir, adminDir)
 	require.NoError(t, err)
 	return store
@@ -136,7 +137,9 @@ func TestOldFormatFilesAreRefusedAndKept(t *testing.T) {
 		for i, owner := range []Source{SourceAdministrator, SourcePrivate} {
 			assert.Equal(t, owner, view.Diagnostics[i].Source)
 			assert.Contains(t, view.Diagnostics[i].SafeMessage(), "previous private rule format")
-			assert.Contains(t, view.Diagnostics[i].SafeMessage(), "left unchanged")
+			assert.Contains(t, view.Diagnostics[i].SafeMessage(), "unchanged")
+			assert.Contains(t, view.Diagnostics[i].Recovery, "Keep catalog.json in place")
+			assert.NotContains(t, view.Diagnostics[i].Recovery, "move")
 			assert.Contains(t, view.Diagnostics[i].Recovery, "docs/LOCAL_RULES.md")
 		}
 		assert.Empty(t, view.Private)
@@ -578,6 +581,96 @@ func TestDiagnosticsDoNotQuoteEntries(t *testing.T) {
 	assert.Equal(t, "permission denied",
 		FailureReason(&os.PathError{Path: "/secret/path", Op: "open", Err: syscall.EACCES}))
 	assert.NotContains(t, FailureReason(fmt.Errorf("secret")), "secret")
+}
+
+func TestStoreDefersDirectoryUntilSave(t *testing.T) {
+	work := t.TempDir()
+	store, err := openStore(syntheticBundle(t), work, "")
+	require.NoError(t, err)
+	require.NoError(t, store.Reload())
+	preview, err := store.Preview(store.Snapshot().Revision, []LocalRule{localProduct("local-a", "A")})
+	require.NoError(t, err)
+	assert.NoDirExists(t, filepath.Join(work, localDirName))
+	revision, err := store.SaveRevision(preview)
+	require.NoError(t, err)
+	assert.Equal(t, store.Snapshot().Revision, revision)
+	assert.NotEqual(t, preview.revision, revision)
+	assert.FileExists(t, statePath(work))
+}
+
+func TestStoreRequiresWorkDirectory(t *testing.T) {
+	work := filepath.Join(t.TempDir(), "absent")
+	_, err := openStore(syntheticBundle(t), work, "")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.NoDirExists(t, work)
+}
+
+func TestStoreRetainsRulesAfterDirectoryRemoval(t *testing.T) {
+	work := t.TempDir()
+	writeState(t, work, savedRules{Rules: []LocalRule{localProduct("local-a", "A")}})
+	store, err := openStore(syntheticBundle(t), work, "")
+	require.NoError(t, err)
+	before := store.Snapshot()
+	preview, err := store.Preview(before.Revision, nil)
+	require.NoError(t, err)
+	dir := filepath.Join(work, localDirName)
+	require.NoError(t, os.Rename(dir, filepath.Join(work, "detached")))
+	require.ErrorIs(t, store.Reload(), os.ErrNotExist)
+	assert.Same(t, before.Catalog, store.Snapshot().Catalog)
+	assert.Equal(t, "local-a", suggestion(t, store.Snapshot().Catalog, "A"))
+	require.ErrorIs(t, store.Save(preview), os.ErrNotExist)
+	assert.NoDirExists(t, dir)
+}
+
+func TestStoreRejectsAdministratorAlias(t *testing.T) {
+	work := t.TempDir()
+	admin := filepath.Join(t.TempDir(), "admin")
+	store := openTestStore(t, work, admin)
+	before := store.Snapshot()
+	preview, err := store.Preview(before.Revision, []LocalRule{localProduct("local-a", "A")})
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(filepath.Join(work, localDirName), admin))
+	_, err = openStore(syntheticBundle(t), work, admin)
+	require.ErrorIs(t, err, errSameDirectory)
+	require.ErrorIs(t, store.Reload(), errSameDirectory)
+	assert.Same(t, before.Catalog, store.Snapshot().Catalog)
+	assert.Equal(t, []string{errSameDirectory.Error()}, messages(store.Snapshot().Diagnostics))
+	assert.Equal(t, errSameDirectory.Error(), FailureReason(fmt.Errorf("private path: %w", errSameDirectory)))
+	_, err = store.Preview(before.Revision, nil)
+	require.ErrorIs(t, err, errSameDirectory)
+	require.ErrorIs(t, store.Save(preview), errSameDirectory)
+	assert.Empty(t, fileNames(t, work))
+}
+
+func TestStoreRejectsAliasBeforeCreation(t *testing.T) {
+	for _, stage := range []string{"open", "before save", "dangling link before save"} {
+		t.Run(stage, func(t *testing.T) {
+			work := t.TempDir()
+			parent := filepath.Join(t.TempDir(), "alias")
+			admin := filepath.Join(parent, localDirName)
+			if stage == "open" {
+				require.NoError(t, os.Symlink(work, parent))
+				_, err := openStore(syntheticBundle(t), work, admin)
+				assert.ErrorIs(t, err, errSameDirectory)
+			} else {
+				store, err := openStore(syntheticBundle(t), work, admin)
+				require.NoError(t, err)
+				preview, err := store.Preview(store.Snapshot().Revision, []LocalRule{localProduct("local-a", "A")})
+				require.NoError(t, err)
+				if stage == "before save" {
+					require.NoError(t, os.Symlink(work, parent))
+					assert.ErrorIs(t, store.Save(preview), errSameDirectory)
+				} else {
+					require.NoError(t, os.Mkdir(parent, privateDirMode))
+					require.NoError(t, os.Symlink(filepath.Join(work, localDirName), admin))
+					assert.ErrorIs(t, store.Save(preview), errBrokenLink)
+				}
+			}
+			files, err := os.ReadDir(work)
+			require.NoError(t, err)
+			assert.Empty(t, files)
+		})
+	}
 }
 
 func TestOpenStoreUsesTheBundledRules(t *testing.T) {

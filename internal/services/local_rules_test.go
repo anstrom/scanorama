@@ -120,8 +120,7 @@ func setupLocalRules(t *testing.T) *localRuleSetup {
 	overridden, ok := bundled.Product("synology-dsm")
 	require.True(t, ok)
 	work, admin := t.TempDir(), t.TempDir()
-	_, err = evidencerules.OpenStore(work, admin) // creates the private directory
-	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(filepath.Join(work, "products.d"), 0o700))
 	state := filepath.Join(work, "products.d", "rules.json")
 	for name, target := range map[string]string{
 		"administrator-rules.json": filepath.Join(admin, "rules.json"), "private-rules.json": state,
