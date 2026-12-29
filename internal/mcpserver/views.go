@@ -55,6 +55,7 @@ type userSupplied struct {
 
 // untrustedHost includes device text and the mixed sources of identity labels.
 type untrustedHost struct {
+	LinkedHosts []handlers.HostLink `json:"linked_hosts,omitempty"`
 	identityView
 	UnrecognizedMDNSTypes []string `json:"unrecognized_mdns_types,omitempty"`
 
@@ -273,6 +274,12 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 		u = &untrustedHost{}
 	}
 	u.MDNSModel = cleanPtr(h.MDNSModel)
+	if h.LinkedHosts != nil {
+		for _, peer := range *h.LinkedHosts {
+			peer.DisplayName = clean(peer.DisplayName)
+			u.LinkedHosts = append(u.LinkedHosts, peer)
+		}
+	}
 	u.UnrecognizedMDNSTypes = cleanAll(h.UnrecognizedMDNSTypes)
 	u.NameCandidates = nameCandidates(h.NameCandidates)
 	for _, r := range h.DNSRecords {
