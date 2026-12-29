@@ -1,0 +1,7 @@
+target: sma-sunny-webbox
+# The recorded frameset uses this exact HTML title.
+provenance: >-
+  https://files.sma.de/downloads/SWebBox-BA-en-36.pdf
+  https://www.developpez.net/forums/d1165603/php/langage/recuperer-page-externe-protegee-passe/
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Sunny WebBox'}

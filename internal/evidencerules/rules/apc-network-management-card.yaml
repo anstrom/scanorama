@@ -1,0 +1,8 @@
+target: apc-network-management-card
+# NMC2 and NMC3 start sysDescr with the same card and firmware fields.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/apc_smt750x-nmc2.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/apc_smtl1000-nmc3.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/apc_ap7998b.snmprec
+rules:
+  - {signal: snmp_text, operator: prefix, pattern: 'APC Web/SNMP Management Card (MB:v'}

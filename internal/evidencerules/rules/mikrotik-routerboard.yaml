@@ -1,0 +1,11 @@
+target: mikrotik-routerboard
+# RouterOS also runs on CCR and CRS products with the same object ID.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/routeros_rb750gr3.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/routeros_rb952ui.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/routeros_rb5009-7206.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/routeros_station.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/routeros_rblhgr.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/routeros_crs317-7142-a.snmprec
+rules:
+  - {signal: snmp_text, operator: regex, pattern: '^RouterOS RB(?:[A-Za-z]*[0-9][A-Za-z0-9+-]*|[A-Za-z]+-[0-9][A-Za-z0-9+-]*|LHGR)$'}

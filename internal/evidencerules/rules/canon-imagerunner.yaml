@@ -1,0 +1,8 @@
+target: canon-imagerunner
+# Match the reported ADVANCE family. Other Canon printers share its object ID.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/canonprinter_ir-adv.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/canonprinter_d1180.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/canonprinter_lbp.snmprec
+rules:
+  - {signal: snmp_text, operator: regex, pattern: '^Canon iR-ADV C[0-9]{4} /P$'}

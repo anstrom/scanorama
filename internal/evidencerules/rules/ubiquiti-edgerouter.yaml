@@ -1,0 +1,8 @@
+target: ubiquiti-edgerouter
+# The OLT can also report EdgeOS and the same sysObjectID.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/edgeos_erl.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/edgeos.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/edgeosolt.snmprec
+rules:
+  - {signal: snmp_text, operator: exact, pattern: 'EdgeRouter Lite'}

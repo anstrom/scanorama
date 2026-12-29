@@ -1,0 +1,5 @@
+target: signify-philips-hue
+provenance: >-
+  https://github.com/home-assistant/core/blob/dev/homeassistant/components/hue/manifest.json
+rules:
+  - {signal: mdns_service, operator: exact, pattern: '_hue._tcp'}
