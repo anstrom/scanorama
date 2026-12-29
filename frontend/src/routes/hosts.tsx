@@ -860,7 +860,7 @@ function HostsView() {
                           </Td>
                         )}
                         {colVis.os && (
-                          <Td className="text-text-secondary whitespace-nowrap">
+                          <Td className="text-text-secondary">
                             <OSCell host={host} />
                           </Td>
                         )}

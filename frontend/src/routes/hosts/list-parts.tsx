@@ -105,7 +105,7 @@ export function SkeletonRows({
 }
 
 export function OSCell({ host }: { host: HostResponse }) {
-  return <div className="min-w-28 max-w-52"><AnswerSummary answer={hostIdentity(host).os} /></div>;
+  return <div className="min-w-44 max-w-64"><AnswerSummary answer={hostIdentity(host).os} /></div>;
 }
 
 /** The confidence cell: a percentage for inferred types, else who settled the type. */
