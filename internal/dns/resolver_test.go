@@ -106,7 +106,7 @@ func expectCacheWrite(mock sqlmock.Sqlmock, args ...driver.Value) {
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 	write := mock.ExpectExec("INSERT INTO dns_cache").WillReturnResult(sqlmock.NewResult(0, 1))
 	if len(args) > 0 {
-		write.WithArgs(args...)
+		write.WithArgs(append(args, sqlmock.AnyArg())...)
 	}
 	mock.ExpectCommit()
 }
@@ -1138,4 +1138,25 @@ func newTestResolver(
 		r.lookupAddrFn = lookupAddrFn
 	}
 	return r
+}
+
+func TestReverseLookupCachedWithStartTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		database, mock := newMockDB(t)
+		r := New(database)
+		const ip = "192.0.2.70"
+		r.lookupAddrFn = func(context.Context, string) ([]string, error) {
+			time.Sleep(time.Second)
+			return []string{"example.test."}, nil
+		}
+		started := time.Now().UTC()
+		res := r.lookup(t.Context(), DirectionReverse, ip)
+		mock.ExpectBegin()
+		mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("INSERT INTO dns_cache").WithArgs("reverse", ip, pq.Array([]string{"example.test"}),
+			sqlmock.AnyArg(), nil, sqlmock.AnyArg(), started).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+		r.store(t.Context(), res, false)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }

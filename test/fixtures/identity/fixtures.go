@@ -212,8 +212,8 @@ type Identity struct {
 	Software []SoftwareAnswer `json:"software"`
 }
 
-// Answer is what is known about one subject. ProductID, Label, Source and
-// Evidence describe an accepted answer only, never a suggestion.
+// Answer is what is known about one subject. A reported model has a label
+// and evidence without an accepted product. Suggestions stay separate.
 type Answer struct {
 	State           string       `json:"state"`
 	Source          *string      `json:"source"`

@@ -29,13 +29,14 @@ rules:
   - {signal: mac_vendor, operator: exact, pattern: Example Labs}`}
 
 // seedSensors gives every host two independent names, a detection, an SNMP
-// response and a port observation with the host's MAC.
+// response, a port observation and an adapter sighting.
 func (s *storedInventory) seedSensors(count int, at time.Time) {
 	s.t.Helper()
-	s.exec(`INSERT INTO hosts(id,ip_address,mac_address,vendor,status)
+	s.exec(`INSERT INTO hosts(id,ip_address,mac_address,vendor,status,mac_source)
 		SELECT gen_random_uuid(), '198.18.0.0'::inet + n, ('02' || lpad(to_hex(n),10,'0'))::macaddr,
-		       'Example Labs', 'up' FROM generate_series(1,$1::int) n`, count)
+		       'Example Labs', 'up','arp' FROM generate_series(1,$1::int) n`, count)
 	s.exec(`UPDATE address_periods SET changed_at = $1::timestamptz - interval '1 hour'`, at)
+	s.exec(`SELECT record_adapter_sighting(ip_address,mac_address,vendor,$1,pg_current_snapshot()) FROM hosts`, at)
 	s.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
 		SELECT 'reverse', host(ip_address), 'sensor-dns.example', $1 FROM hosts`, at)
 	s.exec(`INSERT INTO identity_observations
@@ -159,6 +160,7 @@ func TestStoredHostReadBoundaries(t *testing.T) {
 	s.exec(`UPDATE dns_cache SET resolved_at=(SELECT changed_at FROM address_periods)`)
 	assert.NotContains(t, s.signals(id), "dns.reverse hostname", "the lookup must follow the change")
 	s.exec(`UPDATE address_ports SET mac=$1`, storedOtherMAC)
+	s.exec(`DELETE FROM adapter_sightings`)
 	s.exec(`UPDATE identity_observations SET observed_mac=$1`, storedOtherMAC)
 	assert.Empty(t, s.signals(id))
 	s.exec(`UPDATE identity_observations SET observed_mac=NULL, period=NULL`)
@@ -177,7 +179,8 @@ func TestReverseRuleNamesFollowTheLastLookup(t *testing.T) {
 	const ip = "192.0.2.19"
 	id := s.host(ip)
 	dns := db.NewDNSCacheRepository(s.db)
-	answer := db.DNSCacheAnswer{Direction: "reverse", LookupKey: ip, Values: []string{"old.example"}, TTLSeconds: 60}
+	answer := db.DNSCacheAnswer{StartedAt: time.Now(), Direction: "reverse", LookupKey: ip,
+		Values: []string{"old.example"}, TTLSeconds: 60}
 	require.NoError(t, dns.Replace(t.Context(), &answer))
 	assert.Equal(t, []string{"dns.reverse hostname"}, s.signals(id))
 	answer.Values = []string{"sensor-a.example", "sensor-b.example"}
@@ -249,8 +252,8 @@ rules: [{signal: os_text, operator: contains, pattern: DiskStation}]`})
 	require.Len(t, results.Target.After.Suggestions, 2)
 }
 
-// A closed port also dates the adapter. The state says nothing about the
-// product, and a different device's result cannot renew the vendor.
+// A port result may copy the stored adapter. Only a separate MAC sighting
+// supplies the vendor as supporting evidence.
 func TestStoredVendorOnlySupports(t *testing.T) {
 	s := newStoredInventory(t).withRules(sensorRule)
 	id := s.host("192.0.2.38")
@@ -258,6 +261,10 @@ func TestStoredVendorOnlySupports(t *testing.T) {
 	at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
 	assert.Empty(t, s.signals(id), "last_observed_at alone cannot date the adapter")
 	s.port(id, "closed", at)
+	assert.Empty(t, s.signals(id))
+	s.exec(`UPDATE address_periods SET changed_at=$1`, at.Add(-time.Hour))
+	s.exec(`UPDATE hosts SET mac_source='arp'`)
+	s.exec(`SELECT record_adapter_sighting(ip_address,mac_address,vendor,$1,pg_current_snapshot()) FROM hosts`, at)
 	lookup, err := s.Lookup(t.Context(), id)
 	require.NoError(t, err)
 	assert.Empty(t, lookup.Matches)
@@ -268,17 +275,14 @@ func TestStoredVendorOnlySupports(t *testing.T) {
 	assert.Equal(t, evidencerules.SignalMACVendor, seen.Signal)
 	assert.True(t, seen.Supporting)
 	assert.Equal(t, at, seen.ObservedAt)
-	s.exec(`UPDATE address_ports SET mac=NULL`)
-	assert.Empty(t, s.signals(id))
-	s.exec(`UPDATE address_ports SET mac=$1`, storedOtherMAC)
+	s.exec(`UPDATE hosts SET mac_address=$1`, storedOtherMAC)
 	assert.Empty(t, s.signals(id))
 
-	// The latest collected reply with the host's MAC can date it too.
+	// Saving a name copies the stored MAC. It cannot date the adapter.
 	read := s.began(at.Add(time.Minute))
 	s.saved(s.hosts.UpdateMDNSInfo(t.Context(), id, db.IPAddr{IP: net.ParseIP("192.0.2.38")},
 		db.MDNSInfo{Name: "other.local", Snapshot: read.Snapshot, ObservedAt: read.ObservedAt}))
 	lookup, err = s.Lookup(t.Context(), id)
 	require.NoError(t, err)
-	require.Len(t, lookup.Candidates, 1)
-	assert.Equal(t, read.ObservedAt, lookup.Candidates[0].Evidence[0].ObservedAt)
+	assert.Empty(t, lookup.Candidates)
 }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -17,6 +18,8 @@ import (
 // loop can reconcile sweep-order dependencies without losing replacement hosts
 // or emitting spurious mid-sweep status transitions.
 type SightingOutcome struct {
+	// Skipped means newer host state prevented a write.
+	Skipped bool
 	// Created is true when a brand-new host row was inserted (false for
 	// existing host updates, DHCP moves, and MAC conflicts).
 	Created bool
@@ -51,6 +54,12 @@ func (r *DiscoveryRepository) RecordDiscoveredHost(
 	ambiguousIPs []string,
 	allowMACMove bool,
 ) (SightingOutcome, error) {
+	if h.SweepStarted.IsZero() {
+		// A single observation outside a sweep starts before any lock wait or retry.
+		observation := *h
+		observation.SweepStarted = time.Now()
+		h = &observation
+	}
 	incomingMAC := strings.ToLower(strings.TrimSpace(h.MACAddress))
 	const maxAttempts = 3
 	for range maxAttempts {
@@ -79,20 +88,40 @@ func (r *DiscoveryRepository) recordSighting(
 		return SightingOutcome{}, err
 	}
 
+	if incomingMAC != "" || h.Vendor != "" {
+		stale, err := sighting.changedSince(ctx, tx, h.SweepStarted)
+		if err != nil || stale {
+			return SightingOutcome{Skipped: stale}, err
+		}
+	}
 	var outcome SightingOutcome
 	if sighting.incumbent != nil {
 		outcome, err = recordSightingAtOccupiedIP(ctx, tx, sighting, h, incomingMAC)
 	} else {
-		outcome, err = r.recordSightingAtFreeIP(ctx, tx, h, incomingMAC, sweepCIDR, ambiguousIPs, allowMACMove)
+		outcome, err = recordSightingAtFreeIP(ctx, tx, h, incomingMAC, sighting.mover)
 	}
 	if err != nil {
 		return SightingOutcome{}, err
 	}
 
+	// The write above holds the host lock and has run the ownership triggers.
+	if h.observed() && incomingMAC != "" && !outcome.RecordedConflict {
+		if err := h.recordAdapter(ctx, tx); err != nil {
+			return SightingOutcome{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return SightingOutcome{}, sanitizeDBError("commit record discovered host", err)
 	}
 	return outcome, nil
+}
+
+func (h *DiscoveredHost) recordAdapter(ctx context.Context, tx *sqlx.Tx) error {
+	const q = `SELECT record_adapter_sighting($1,$2,$3,$4,NULL)`
+	if _, err := tx.ExecContext(ctx, q, h.IPAddress, h.MACAddress, h.Vendor, h.SweepStarted); err != nil {
+		return sanitizeDBError("record discovered adapter", err)
+	}
+	return nil
 }
 
 // MarkVacatedHostsGone sets status = 'gone' on any host from hostIDs that
@@ -127,6 +156,39 @@ type sightingHosts struct {
 	mover     *movableHost
 }
 
+func (s sightingHosts) ids() []uuid.UUID {
+	var ids []uuid.UUID
+	if s.incumbent != nil {
+		ids = append(ids, s.incumbent.id)
+	}
+	if s.mover != nil {
+		ids = append(ids, s.mover.ID)
+	}
+	return ids
+}
+
+// Check both locked participants in a fresh statement before the sweep
+// itself starts a new period or resolves a conflict. A vacated host no
+// longer owns its old address (the other half of a DHCP swap).
+func (s sightingHosts) changedSince(ctx context.Context, tx *sqlx.Tx, start time.Time) (bool, error) {
+	ids := s.ids()
+	if len(ids) == 0 {
+		return false, nil
+	}
+	const q = `SELECT EXISTS (
+	    SELECT 1 FROM hosts h
+	    JOIN address_periods p ON p.ip_address = h.ip_address
+	    LEFT JOIN adapter_sightings a ON a.host_id = h.id AND a.address = h.ip_address AND a.period = p.period
+	    WHERE h.id = ANY($1::uuid[]) AND NOT h.ip_vacated
+	    AND (p.changed_at >= $2 OR a.observed_at > $2 OR EXISTS (
+	        SELECT 1 FROM host_mac_conflicts c WHERE c.host_id = h.id AND c.last_seen > $2)))`
+	var newer bool
+	if err := tx.GetContext(ctx, &newer, q, pq.Array(ids), start); err != nil {
+		return false, sanitizeDBError("check discovery ownership", err)
+	}
+	return newer, nil
+}
+
 // With moves disabled only the incumbent needs a lock. Otherwise first identify
 // the possible pair without locking either row, then lock in the same UUID order
 // as host merges and group membership changes.
@@ -134,14 +196,15 @@ func lockSightingHosts(
 	ctx context.Context, tx *sqlx.Tx, ip, mac, sweepCIDR string, ambiguousIPs []string, allowMACMove bool,
 ) (sightingHosts, error) {
 	before, err := lookupSightingHosts(ctx, tx, ip, mac, sweepCIDR, ambiguousIPs, allowMACMove)
-	if err != nil || !allowMACMove || before.incumbent == nil {
+	if err != nil || !allowMACMove {
+		return before, err
+	}
+	if before.incumbent == nil {
+		before.mover, err = findUniqueMovableHostByMAC(ctx, tx, mac, nil, sweepCIDR, ambiguousIPs)
 		return before, err
 	}
 
-	ids := []uuid.UUID{before.incumbent.id}
-	if before.mover != nil {
-		ids = append(ids, before.mover.ID)
-	}
+	ids := before.ids()
 	const lock = `SELECT id FROM hosts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`
 	var locked []uuid.UUID
 	if err := tx.SelectContext(ctx, &locked, lock, pq.Array(ids)); err != nil {
@@ -209,39 +272,29 @@ func recordSightingAtOccupiedIP(
 	// Unknown or ineligible conflicting MAC: keep incumbent untouched and record conflict.
 	const upsertConflict = `
 		INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor, mac_source, first_seen, last_seen)
-		VALUES ($1, $2::macaddr, NULLIF($3, ''), $4, NOW(), NOW())
+		VALUES ($1, $2::macaddr, NULLIF($3, ''), $4, $5, $5)
 		ON CONFLICT (host_id, reported_mac) DO UPDATE SET
-			last_seen  = NOW(),
+			last_seen  = EXCLUDED.last_seen,
 			vendor     = COALESCE(NULLIF(EXCLUDED.vendor, ''), host_mac_conflicts.vendor),
 			-- A MAC seen locally is local, whoever reported it first.
 			mac_source = EXCLUDED.mac_source`
-	if _, err := tx.ExecContext(ctx, upsertConflict, incumbent.id, incomingMAC, h.Vendor, MACSourceARP); err != nil {
+	if _, err := tx.ExecContext(ctx, upsertConflict,
+		incumbent.id, incomingMAC, h.Vendor, MACSourceARP, h.SweepStarted); err != nil {
 		return SightingOutcome{}, sanitizeDBError("record host mac conflict", err)
 	}
 	return SightingOutcome{RecordedConflict: true}, nil
 }
 
-func (r *DiscoveryRepository) recordSightingAtFreeIP(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	h *DiscoveredHost,
-	incomingMAC, sweepCIDR string,
-	ambiguousIPs []string,
-	allowMACMove bool,
+func recordSightingAtFreeIP(
+	ctx context.Context, tx *sqlx.Tx, h *DiscoveredHost, incomingMAC string, mover *movableHost,
 ) (SightingOutcome, error) {
-	if allowMACMove {
-		mover, err := findUniqueMovableHostByMAC(ctx, tx, incomingMAC, nil, sweepCIDR, ambiguousIPs)
-		if err != nil {
+	if mover != nil {
+		if err := moveHostToIP(ctx, tx, mover.ID, mover.IP, h, incomingMAC); err != nil {
 			return SightingOutcome{}, err
 		}
-		if mover != nil {
-			if err := moveHostToIP(ctx, tx, mover.ID, mover.IP, h, incomingMAC); err != nil {
-				return SightingOutcome{}, err
-			}
-			slog.Info("host moved to new IP via MAC match",
-				"host_id", mover.ID, "old_ip", mover.IP, "new_ip", h.IPAddress, "mac", incomingMAC)
-			return SightingOutcome{MovedFromIP: mover.IP}, nil
-		}
+		slog.Info("host moved to new IP via MAC match",
+			"host_id", mover.ID, "old_ip", mover.IP, "new_ip", h.IPAddress, "mac", incomingMAC)
+		return SightingOutcome{MovedFromIP: mover.IP}, nil
 	}
 
 	var id uuid.UUID
@@ -397,7 +450,7 @@ func moveHostToIP(
 			discovery_method = $3,
 			last_seen = NOW(),
 			discovery_count = COALESCE(discovery_count, 0) + 1,
-			vendor = COALESCE($4, vendor),
+			` + discoveredVendorSQL + `
 			mac_address = COALESCE($5::macaddr, mac_address),
 			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 			timeout_count = 0,

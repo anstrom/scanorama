@@ -241,7 +241,7 @@ type HostSignals struct {
 	ReverseNames   []ObservedName
 	Detection      OSDetection
 	SNMPObservedAt time.Time
-	AdapterSeen    time.Time // zero without a report of the current MAC in the window
+	Adapter        AdapterSighting
 	Listeners      []Listener
 	Reads          []PortRead
 	Replies        []probe.Observation
@@ -414,4 +414,11 @@ func readReverseNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, windo
 		}
 	}
 	return sanitizeDBError("iterate reverse names", rows.Err())
+}
+
+// AdapterSighting is one direct observation in the current address period.
+// The vendor saved for display may have a different origin.
+type AdapterSighting struct {
+	MAC, Vendor string
+	ObservedAt  time.Time
 }

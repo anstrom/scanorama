@@ -15,6 +15,8 @@ corporations:
     issuers: [Sound United]
     device_type: tv_media
     brands: [Denon, Marantz, Bowers & Wilkins, Polk Audio, Definitive Technology, HEOS, Classé, Boston Acoustics]
+# Only complete family identifiers can confirm a family. Open-ended brand
+# patterns only suggest. List uncataloged siblings under ambiguous_models.
 devices:
   - device_id: devialet
     brand: Devialet
@@ -44,8 +46,10 @@ devices:
     model_hints:
       - ubiquiti-usw-flex
       - ubiquiti-udm-pro
+    # Longer models outside the catalog include USW-Flex-Mini and UDM-Pro-Max.
+    ambiguous_models: [ubiquiti-usw-flex, ubiquiti-udm-pro]
     structured_hints:
-      # A U6-LR boot log reports MT7622 board a620. Treat this as a suggestion.
+      # A U6-LR boot log reports MT7622 board a620. Match all three fields together.
       # https://community.ui.com/questions/U6-LR-Dead-after-Firmware-Update-Uboot-not-responding-to-Keyboard/5034e308-abe7-448b-8967-7710d5a57516
       - id: unifi-u6-lr
         product: ubiquiti-u6-lr
@@ -57,7 +61,7 @@ devices:
     brand: WiiM
     model_hints:
       - wiim-pro
-  # Its Cast service names the shorter "WiiM Pro Receiver", so only AirPlay counts.
+  # Only the full receiver name identifies the Plus. Cast may report a shorter name.
   - device_id: wiim-pro-plus
     brand_id: wiim
     brand: WiiM
@@ -90,6 +94,7 @@ devices:
     brand: HP
     brand_hints:
       - product: hp-printers
+        confirm_family: true
         device_type: printer
         pattern: 'HPI[0-9a-f]{6}'
       - product: hp-printers
@@ -100,6 +105,7 @@ devices:
     brand: LG
     brand_hints:
       - product: lg-webos-tv
+        confirm_family: true
         device_type: tv_media
         pattern: 'LG[-_ ]?webOS[-_ ]?TV'
   # https://appledb.dev/device-selection/Apple-TV.html
@@ -187,12 +193,14 @@ devices:
     brand: Athom
     brand_hints:
       - product: athom-homey
+        confirm_family: true
         device_type: smart_home
         pattern: 'homey-[a-f0-9]{24}'
   - device_id: roborock
     brand: Roborock
     brand_hints:
       - product: roborock
+        confirm_family: true
         device_type: appliance
         pattern: 'roborock-vacuum-[a-z][0-9]{1,4}'
   - device_id: samsung

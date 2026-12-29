@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 // enrichment_host locks and returns the host only if it still holds the
@@ -113,21 +115,28 @@ func lockEvidenceOwner(ctx context.Context, q queryExecer, host uuid.UUID, ip st
 	return owner, origin, true, nil
 }
 
-// LateReportOwner returns the host that a late report of ip belongs to: the one that
-// owns the read (see evidenceOwner), if its MAC is the one that answered or neither is
-// known. A late report leaves the MAC of the host as it is, so with only one of them
-// known nothing would tell the next device apart. It returns uuid.Nil for no host. The
-// owner can change until the report is stored, which checks it again.
-func (r *HostRepository) LateReportOwner(ctx context.Context, ip string, read EvidenceRead) (uuid.UUID, error) {
-	owner, origin, held, err := lockEvidenceOwner(ctx, r.db, uuid.Nil, ip, read)
-	if err != nil || !held || !origin.Valid {
-		return uuid.Nil, err
+// RecordLateSighting returns the owner of a late report and dates a matching
+// adapter under the same lock. A report can still supply ports when neither
+// MAC is known, but cannot teach a host a MAC or change its status.
+func (r *HostRepository) RecordLateSighting(ctx context.Context, ip string, read EvidenceRead) (uuid.UUID, error) {
+	// FOR UPDATE returns the current row even if another writer learned
+	// the first MAC while evidence_owner waited. Compare only after that.
+	const query = withEvidence + `, current_host AS (
+		SELECT h.id, h.mac_address, (held.origin).observed_at AS seen
+		FROM held JOIN hosts h ON h.id = held.id
+		WHERE (held.origin).observed_at IS NOT NULL
+		FOR UPDATE OF h
+	), matched AS (
+		SELECT id, seen FROM current_host WHERE mac_address IS NOT DISTINCT FROM $4::macaddr
+	)
+	SELECT id FROM matched CROSS JOIN LATERAL record_adapter_sighting($2,$4,$6,matched.seen,$3)`
+	var owner uuid.UUID
+	err := r.db.GetContext(ctx, &owner, query, evidenceArgs(uuid.Nil, ip, read, time.Now(), oui.VendorFor(read.MAC))...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return uuid.Nil, nil
 	}
-	var same bool
-	err = r.db.GetContext(ctx, &same, `SELECT EXISTS (SELECT 1 FROM hosts
-		WHERE id = $1 AND mac_address IS NOT DISTINCT FROM $2::macaddr)`, owner, read.mac())
-	if err != nil || !same {
-		return uuid.Nil, sanitizeDBError("compare the MAC of a late report", err)
+	if err != nil {
+		return uuid.Nil, sanitizeDBError("record late scan sighting", err)
 	}
 	return owner, nil
 }

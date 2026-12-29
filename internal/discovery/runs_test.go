@@ -143,7 +143,7 @@ func TestDiscover_StopDuringBatch(t *testing.T) {
 		require.NoError(t, engine.runs.Stop(id, func() error { return nil }))
 
 		found := []Result{{IPAddress: net.ParseIP("192.0.2.1")}, {IPAddress: net.ParseIP("192.0.2.2")}}
-		_, saved, err := engine.saveDiscoveredHostsInNetwork(run.ctx, "192.0.2.0/30", found)
+		_, saved, err := engine.saveDiscoveredHostsInNetwork(run.ctx, "192.0.2.0/30", found, time.Time{})
 		assert.Zero(t, saved)
 		assert.ErrorIs(t, err, context.Canceled, "abort the batch instead of collecting per-host errors")
 

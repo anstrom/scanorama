@@ -538,9 +538,10 @@ func TestPrepareImport_LeavesWhatTheServerLearnedAfterTheScan(t *testing.T) {
 						($1, 80, 'tcp', address_period($1), 'open', '2025-06-01', gen_random_uuid(), NULL)`, tc.ip)
 				require.NoError(t, err)
 			}
-			// What is computed from the ports may change.
+			// Ports can change computed fields. A matching adapter has its own sighting time.
 			row := func() (text string) {
-				require.NoError(t, database.QueryRowContext(ctx, `SELECT (to_jsonb(h) - 'knowledge_score'
+				require.NoError(t, database.QueryRowContext(ctx, `
+					SELECT (to_jsonb(h) - 'knowledge_score'
 					- 'device_type' - 'device_type_source' - 'device_type_confidence' - 'device_type_evidence')::text
 					FROM hosts h WHERE id = $1`, id).Scan(&text))
 				return text
@@ -629,6 +630,7 @@ func TestPrepareImport_DropsALateReportOfAnUncertainOwner(t *testing.T) {
 			require.NoError(t, database.QueryRowContext(ctx,
 				`SELECT COUNT(*) FROM port_scans WHERE host_id = $1`, id).Scan(&ports))
 			assert.Zero(t, ports)
+			assert.True(t, evidenceOf(t, database, id).Adapter.ObservedAt.IsZero())
 		})
 	}
 }

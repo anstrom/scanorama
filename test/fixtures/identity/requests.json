@@ -8,7 +8,7 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "new_decision_id": "new",
@@ -43,7 +43,7 @@
                   "product_id": "apple-iphone-15",
                   "label": "iPhone 15",
                   "source": "hint",
-                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.device"},
+                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.name"},
                   "refines": false
                 }
               ],
@@ -62,7 +62,7 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "new_decision_id": "new",
@@ -101,7 +101,7 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "new_decision_id": "new",
@@ -140,7 +140,7 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "label": "MacBookPro18,3"}
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "reported", "kind": "hardware", "label": "MacBookPro18,3"}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "new_decision_id": "new",
@@ -203,7 +203,7 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
         {"at": "2026-01-12T12:00:00Z", "type": "decide", "host": "device", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-13", "supersedes": []}}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
@@ -232,7 +232,7 @@
                   "product_id": "apple-iphone-15",
                   "label": "iPhone 15",
                   "source": "hint",
-                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.device"},
+                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.name"},
                   "refines": false
                 }
               ],
@@ -613,7 +613,7 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "new_decision_id": "new",
@@ -652,7 +652,7 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "admin"},
       "new_decision_id": "new",
@@ -2609,7 +2609,7 @@
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.device", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
+        {"at": "2026-01-11T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-11T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"}
       ],
       "auth": {"enabled": true, "credential": "session", "role": "readonly"},
       "method": "GET",
@@ -2635,7 +2635,7 @@
                   "product_id": "apple-iphone-15",
                   "label": "iPhone 15",
                   "source": "hint",
-                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.device"},
+                  "evidence": {"state": "fresh", "observed_at": "2026-01-11T12:00:00Z", "source": "mdns.name"},
                   "refines": false
                 }
               ],

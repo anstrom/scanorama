@@ -816,7 +816,8 @@ func (l *log) observed(a *result, at time.Time, reports []*report, chosen, rejec
 		for _, r := range reports {
 			skip := r.in(rejected) || r.in(chosen) || r.family != "" && len(chosen) != 0 ||
 				slices.ContainsFunc(chosen, func(t target) bool { return l.above(r.target, t) })
-			if r.level == strength && isFresh(at, *r.ObservedAt) && !skip {
+			matches := r.level == strength || strength == "observed" && r.level == "reported"
+			if matches && isFresh(at, *r.ObservedAt) && !skip {
 				found = append(found, r)
 			}
 		}
@@ -842,6 +843,12 @@ func (l *log) observed(a *result, at time.Time, reports []*report, chosen, rejec
 			}
 		}
 		evidence := newest.evidence(at)
+		if newest.level == "reported" {
+			if a.State == unidentified {
+				a.State, a.Label, a.Evidence = "reported", optional(newest.label), &evidence
+			}
+			continue
+		}
 		if strength == "observed" && a.State == unidentified {
 			a.State, a.Source = accepted, optional("observed")
 			a.ProductID, a.Label = optional(newest.id), optional(newest.label)

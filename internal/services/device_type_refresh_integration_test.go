@@ -139,8 +139,11 @@ func (s *storedInventory) replay(hosts map[string]uuid.UUID, set *identityfixtur
 		require.NoError(s.t, err)
 		_, err = db.NewDecisionRepository(s.db).Decide(ctx, id, checked)
 		require.NoError(s.t, err)
-	case e.Type == "observe" && e.Source == "mdns.device":
-		s.phone(id, e.Address, *e.ObservedAt)
+	case e.Type == "observe" && e.Source == "mdns.name":
+		snapshot, err := s.hosts.MDNSSnapshot(ctx)
+		require.NoError(s.t, err)
+		s.saved(s.hosts.UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(e.Address)},
+			db.MDNSInfo{Name: "lab-" + e.ProductID + ".local", Snapshot: snapshot, ObservedAt: *e.ObservedAt}))
 	case e.Type == "observe":
 		s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(ctx, e.Address, s.banner(id, *e.ObservedAt, "", e.Label)))
 	default:

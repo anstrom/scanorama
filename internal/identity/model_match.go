@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // ModelMatch identifies a single catalog model, without retaining the observed name.
@@ -16,6 +18,18 @@ func (r *DeviceRecognition) indexModel(match ModelMatch, vendor string) {
 	brand, key := modelKey(vendor), modelKey(match.Model)
 	if key == "" || key == brand || strings.Trim(key, "0123456789") == "" {
 		return
+	}
+	// Include manual and structured-only products when checking for a
+	// longer model from this maker. They may have no name hint of their own.
+	id := r.HardwareID(match)
+	for _, other := range r.byID {
+		if other.Kind != productcatalog.Hardware || !strings.EqualFold(other.Vendor, vendor) || other.ID == id {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimPrefix(modelKey(other.Model), brand), strings.TrimPrefix(key, brand)) {
+			r.ambiguous[id] = true
+			break
+		}
 	}
 	addModelKey(r.models, key, match)
 	if brand != "" && !strings.HasPrefix(key, brand) {
@@ -49,22 +63,27 @@ var deviceSuffix = regexp.MustCompile(`(?i)[-_](\d+|[a-z0-9]{6,})$`)
 // ModelCandidates looks only at the device label, never at its DNS domain.
 // A full model takes precedence over treating its last token as an instance.
 func (r *DeviceRecognition) ModelCandidates(name string) []ModelMatch {
-	label, _, _ := strings.Cut(strings.TrimSpace(name), ".")
-	key := modelKey(label)
-	if match, found := r.models[key]; found {
-		return slices.Clone(match)
-	}
-	var shorter string
-	if suffix := deviceSuffix.FindString(label); strings.ContainsAny(suffix, "0123456789") {
-		shorter = strings.TrimSuffix(label, suffix)
-		if match, found := r.models[modelKey(shorter)]; found {
-			return slices.Clone(match)
-		}
+	matches, label, shorter := r.exactModels(name)
+	if len(matches) > 0 {
+		return slices.Clone(matches)
 	}
 	if matches := r.closeModel(label); len(matches) > 0 {
 		return matches
 	}
 	return r.closeModel(shorter)
+}
+
+// exactModels also returns the labels to try for a spelling suggestion.
+func (r *DeviceRecognition) exactModels(name string) (matches []ModelMatch, label, shorter string) {
+	label, _, _ = strings.Cut(strings.TrimSpace(name), ".")
+	matches = r.models[modelKey(label)]
+	if len(matches) == 0 {
+		if suffix := deviceSuffix.FindString(label); strings.ContainsAny(suffix, "0123456789") {
+			shorter = strings.TrimSuffix(label, suffix)
+			matches = r.models[modelKey(shorter)]
+		}
+	}
+	return matches, label, shorter
 }
 
 // Permit one interior letter typo only in a long name. Preserve token

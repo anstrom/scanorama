@@ -274,18 +274,18 @@ func TestResolverInputHints(t *testing.T) {
 	}{
 		{"device model", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.mdns(id, ip, "iPhone15,4", now)
-		}, []string{"mdns.device|hint||apple-iphone-15|"}},
+		}, []string{"mdns.device|device||apple-iphone-15|"}},
 		{"unlisted device model", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.mdns(id, ip, "MacBookPro18,3", now)
-		}, []string{"mdns.device|hint||MacBookPro18,3|"}},
+		}, []string{"mdns.device|reported||MacBookPro18,3|"}},
 		{"advertised services", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.advertise(ip, now, MDNSService{Type: "_ipp._tcp", Port: 631, Model: "HP LaserJet"},
 				MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2"})
-		}, []string{"mdns.service|hint||apple-tv-4k-1|", "mdns.service|hint|||"}},
+		}, []string{"mdns.service|device||apple-tv-4k-1|", "mdns.service|hint|||"}},
 		{"reviewed service models", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.advertise(ip, now, MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "Denon AVC-X4800H"},
 				MDNSService{Type: "_ipp._tcp", Port: 631, Model: "Denon AVC-X4800H"})
-		}, []string{"mdns.service|hint||denon-avc-x4800h|", "mdns.service|hint|||"}},
+		}, []string{"mdns.service|device||denon-avc-x4800h|", "mdns.service|hint|||"}},
 		{"issuer", "device_type='printer'", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.certificate(id, ip, "printer.example", "HP Inc.")
 		}, []string{"certificate|hint|443/tcp|hp-printers|"}},
@@ -302,11 +302,12 @@ func TestResolverInputHints(t *testing.T) {
 			snapshot, err := hosts.MDNSSnapshot(g.ctx)
 			require.NoError(g.t, err)
 			_, err = hosts.UpdateMDNSInfo(g.ctx, id, IPAddr{IP: net.ParseIP(ip)}, MDNSInfo{
-				Conflict: [2]string{"iPhone14,5", "iPhone15,4"}, Snapshot: snapshot, ObservedAt: now})
+				Conflict: []string{"iPhone14,5", "iPhone15,4"}, Snapshot: snapshot, ObservedAt: now})
 			require.NoError(g.t, err)
-		}, []string{"mdns.device|hint||apple-iphone-13|", "mdns.device|hint||apple-iphone-15|"}},
-		{"a reply that names no product", "vendor='Example Networks'", defaultRules(t),
+		}, []string{"mdns.device|device||apple-iphone-13|", "mdns.device|device||apple-iphone-15|"}},
+		{"model excluded by the observed maker", "mac_address='02:00:5e:00:53:58'", defaultRules(t),
 			func(g *retentionFixture, id uuid.UUID, ip string) {
+				g.exec("SELECT record_adapter_sighting($1,'02:00:5e:00:53:58','Example Networks',now(),NULL)", ip)
 				g.mdns(id, ip, "iPhone15,4", now)
 			}, []string{"mdns.device|hint|||"}},
 		{"adapter without a report", seen + "vendor='Example Adapters', mac_address='02:00:00:00:00:01'",
@@ -317,7 +318,7 @@ func TestResolverInputHints(t *testing.T) {
 			}, []string{}},
 		{"adapter", seen + "vendor='Example Adapters', mac_address='02:00:00:00:00:01'", adapters,
 			func(g *retentionFixture, id uuid.UUID, ip string) {
-				g.scanned(id, ip, g.read(now), 443, "open")
+				g.exec("SELECT record_adapter_sighting($1,'02:00:00:00:00:01','Example Adapters',now(),NULL)", ip)
 			}, []string{"mac-vendor|vendor||hp-printers|"}},
 		{"adapter without a hint", seen + "vendor='Example'", adapters, nil,
 			[]string{}},
@@ -395,9 +396,9 @@ func TestResolvedModelOfAdvertisedServices(t *testing.T) {
 			identity.SuggestionsConflicting, []string{}},
 		{"two ports disagree", with(airplay, first), MDNSService{Type: airplay.Type, Port: 7001, Model: second},
 			identity.SuggestionsConflicting, []string{}},
-		{"two services agree", with(airplay, first), with(raop, first), identity.SuggestionsAvailable,
+		{"two services agree", with(airplay, first), with(raop, first), identity.SuggestionsEmpty,
 			[]string{"apple-tv-4k-1"}},
-		{"one service changed", with(airplay, second), with(airplay, first), identity.SuggestionsAvailable,
+		{"one service changed", with(airplay, second), with(airplay, first), identity.SuggestionsEmpty,
 			[]string{"apple-tv-4k-1"}},
 		{"one service no longer names a model", with(airplay, first), airplay, identity.SuggestionsEmpty, []string{}},
 	} {
@@ -412,7 +413,15 @@ func TestResolvedModelOfAdvertisedServices(t *testing.T) {
 			g.advertise(ip, now.Add(-time.Second), tc.later)
 			hardware := g.resolve(id).Identity.Hardware
 			assert.Equal(t, tc.state, hardware.SuggestionState)
-			assert.Equal(t, tc.want, suggested(&hardware))
+			if tc.state == identity.SuggestionsConflicting {
+				assert.ElementsMatch(t, []string{"apple-tv-4k-1", "apple-tv-4k-2"}, suggested(&hardware))
+			} else {
+				assert.Empty(t, hardware.Suggestions)
+			}
+			if len(tc.want) > 0 {
+				assert.Equal(t, identity.AnswerAccepted, hardware.State)
+				assert.Equal(t, tc.want[0], valueOrEmpty(hardware.ProductID))
+			}
 			assert.Equal(t, len(tc.want) > 0, g.evidence(id).MDNSModel != "", "the classifier agrees")
 		})
 	}
@@ -422,15 +431,29 @@ func TestResolvedModelOfAdvertisedServices(t *testing.T) {
 // decide nothing.
 func TestResolvedModelsOfOneBrowse(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
-	const ip = "192.0.2.1"
-	id := f.host(ip)
-	hosts := NewHostRepository(f.db)
-	snapshot, err := hosts.MDNSSnapshot(f.ctx)
-	require.NoError(t, err)
-	_, err = hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)}, MDNSInfo{
-		Conflict: [2]string{"iPhone14,5", "iPhone15,4"}, Snapshot: snapshot, ObservedAt: time.Now()})
-	require.NoError(t, err)
-	assert.Equal(t, identity.SuggestionsConflicting, f.resolve(id).Identity.Hardware.SuggestionState)
+	for i, other := range []string{"iPhone14,5", "ExamplePad18,3"} {
+		ip := fmt.Sprintf("192.0.2.%d", i+1)
+		id := f.host(ip)
+		hosts := NewHostRepository(f.db)
+		snapshot, err := hosts.MDNSSnapshot(f.ctx)
+		require.NoError(t, err)
+		_, err = hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)}, MDNSInfo{
+			Conflict: []string{other, "iPhone15,4"}, Snapshot: snapshot, ObservedAt: time.Now()})
+		require.NoError(t, err)
+		a := f.resolve(id).Identity.Hardware
+		assert.Equal(t, identity.SuggestionsConflicting, a.SuggestionState)
+		assert.Nil(t, a.ProductID)
+		assert.Equal(t, identity.SupportNotAssessed, a.Support)
+		f.choose(id, identity.OperatorDecision{Action: identity.ActionSelect, Kind: productcatalog.Hardware,
+			Scope: identity.HostScope(), Target: identity.Target{ProductID: "apple-iphone-15"}})
+		chosen := f.resolve(id).Identity.Hardware
+		assert.Equal(t, identity.AnswerAccepted, chosen.State)
+		assert.Equal(t, "apple-iphone-15", valueOrEmpty(chosen.ProductID))
+		assert.Equal(t, identity.SuggestionsConflicting, chosen.SuggestionState)
+		require.Len(t, a.Suggestions, 2)
+		require.Len(t, chosen.Suggestions, 1)
+		assert.Equal(t, []string{"iPhone 13", "ExamplePad18,3"}[i], chosen.Suggestions[0].Label)
+	}
 }
 
 // The company behind a certificate is a guess for a host about which nothing else is
@@ -459,9 +482,9 @@ func TestResolvedCompanyOfACertificate(t *testing.T) {
 			g.importHardware(id, ip, "DiskStation", now)
 			g.choose(id, reject("synology-diskstation"))
 		}, []string{"wiim"}},
-		{"beside a hint", func(g *retentionFixture, id uuid.UUID, ip string) {
+		{"beside a device model", func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.mdns(id, ip, "WiiM Pro", now)
-		}, []string{"wiim-pro"}},
+		}, []string{}},
 		{"beside a choice", func(g *retentionFixture, id uuid.UUID, _ string) {
 			g.choose(id, identity.OperatorDecision{Action: identity.ActionSelect, Kind: productcatalog.Hardware,
 				Scope: identity.HostScope(), Target: identity.Target{ProductID: "apple-iphone-15"}})
@@ -594,4 +617,203 @@ func utcPorts(ports []identity.PortState) []identity.PortState {
 		ports[i].OpenedAt, ports[i].ClosedAt = ports[i].OpenedAt.UTC(), ports[i].ClosedAt.UTC()
 	}
 	return ports
+}
+
+// scanAdapter records the MAC the scan actually saw, separately from port results.
+func (f *retentionFixture) scanAdapter(ip, mac string, at time.Time) {
+	f.t.Helper()
+	_, err := scanHere(f.t, f.db).UpsertForScan(f.ctx, IPAddr{IP: net.ParseIP(ip)}, HostStatusUp, "", mac, at)
+	require.NoError(f.t, err)
+}
+
+func TestStoredHardwareNames(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.48"
+	id := f.host(ip)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	f.exec(`UPDATE hosts SET device_type='appliance', device_type_confidence=95,
+        device_type_source='inferred', vendor='Example Networks', mac_address='02:00:5e:00:00:48' WHERE id=$1`, id)
+	f.exec(`UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2`, at.Add(-time.Hour), ip)
+	f.scanned(id, ip, f.read(at.Add(-time.Minute)), 443, "open")
+	f.exec(`INSERT INTO dns_cache(direction, lookup_key, resolved_value, resolved_at)
+        VALUES ('reverse',$1,'roborock-vacuum-z9876.example',$2)`, ip, at)
+	answer := func() identity.Answer { return f.resolve(id).Identity.Hardware }
+	weak := answer()
+	assert.Equal(t, identity.AnswerSuggested, weak.State)
+	assert.Equal(t, []string{"roborock"}, suggested(&weak))
+	assert.Equal(t, identity.SupportNotAssessed, weak.Support)
+
+	f.exec(`UPDATE hosts SET vendor='Beijing Roborock Technology', mac_source='arp' WHERE id=$1`, id)
+	f.exec(`INSERT INTO host_known_macs(host_id,mac_address,first_seen,last_seen)
+        SELECT id,mac_address,now()-interval '90 days',now()-interval '90 days' FROM hosts WHERE id=$1`, id)
+	assert.Equal(t, identity.AnswerSuggested, answer().State, "a routed scan did not see the adapter")
+	seen := at.Add(-time.Second)
+	f.exec("SELECT record_adapter_sighting($1,'02:00:5e:00:00:48','Beijing Roborock Technology',$2,NULL)", ip, seen)
+	strong := answer()
+	assert.Equal(t, identity.AnswerAccepted, strong.State)
+	assert.Equal(t, "roborock", valueOrEmpty(strong.ProductID))
+	if assert.NotNil(t, strong.Evidence) {
+		assert.Equal(t, "dns.reverse", strong.Evidence.Source)
+		assert.Equal(t, at, strong.Evidence.ObservedAt)
+		assert.Equal(t, &seen, strong.Evidence.AdapterObservedAt)
+	}
+	f.exec(`UPDATE hosts SET vendor='Example Networks' WHERE id=$1`, id)
+	assert.Equal(t, identity.AnswerAccepted, answer().State, "a display edit cannot change a sighting")
+	f.exec("SELECT record_adapter_sighting($1,'02:00:5e:00:00:48','Example Networks',now(),NULL)", ip)
+	assert.Equal(t, identity.AnswerSuggested, answer().State, "a fresh adapter disagrees")
+	f.exec(`UPDATE hosts SET vendor='Beijing Roborock Technology' WHERE id=$1`, id)
+	f.reclaim(id)
+	changed := answer()
+	assert.Nil(t, changed.ProductID)
+	assert.Empty(t, changed.Suggestions)
+}
+
+func TestStoredHardwareDecisions(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	for i, tc := range []struct {
+		action                 identity.DecisionAction
+		target, state, product string
+	}{
+		{"", "", "accepted", "apple-iphone-15"},
+		{identity.ActionReject, "apple-iphone-15", "described", ""},
+		{identity.ActionSelect, "apple-iphone-13", "accepted", "apple-iphone-13"},
+		{identity.ActionNone, "", "none", ""},
+		{identity.ActionUnknown, "", "unknown", ""},
+	} {
+		ip := fmt.Sprintf("192.0.2.%d", i+1)
+		id := f.host(ip)
+		f.mdns(id, ip, "iPhone15,4", time.Now())
+		f.exec(`UPDATE hosts SET device_type='phone' WHERE id=$1`, id)
+		if tc.action != "" {
+			f.choose(id, identity.OperatorDecision{Action: tc.action, Kind: productcatalog.Hardware,
+				Scope: identity.HostScope(), Target: identity.Target{ProductID: tc.target}})
+		}
+		a := f.resolve(id).Identity.Hardware
+		assert.Equal(t, tc.state, string(a.State), tc.action)
+		assert.Equal(t, tc.product, valueOrEmpty(a.ProductID), tc.action)
+		if tc.product == "" {
+			assert.Empty(t, a.Suggestions)
+			assert.Equal(t, identity.SupportNotAssessed, a.Support)
+		}
+	}
+}
+
+func TestStoredHardwareLabels(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	for i, tc := range []struct{ model, state, label string }{
+		{"Example Pad 42", "reported", "Example Pad 42"},
+		{"<b>Example</b>", "described", "Acme · Access point"},
+		{"Untrusted\u202etext", "described", "Acme · Access point"},
+		{strings.Repeat("x", 121), "described", "Acme · Access point"},
+		{"", "described", "Acme · Access point"},
+	} {
+		ip := fmt.Sprintf("192.0.2.%d", i+1)
+		id := f.host(ip)
+		if tc.model != "" {
+			f.mdns(id, ip, tc.model, time.Now())
+		}
+		f.exec(`UPDATE hosts SET vendor='Acme', device_type='access_point' WHERE id=$1`, id)
+		a := f.resolve(id).Identity.Hardware
+		assert.Equal(t, tc.state, string(a.State))
+		assert.Equal(t, tc.label, valueOrEmpty(a.Label))
+		assert.Nil(t, a.ProductID)
+		assert.Equal(t, identity.SupportNotAssessed, a.Support)
+		assert.Empty(t, a.Suggestions)
+	}
+	assert.Equal(t, identity.AnswerUnidentified, f.resolve(f.host("192.0.2.99")).Identity.Hardware.State)
+}
+
+func valueOrEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func TestStoredHardwareAdapterDate(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip, mac, vendor = "192.0.2.55", "02:00:5e:00:53:55", "Beijing Roborock Technology"
+	id := f.host(ip)
+	f.exec(`UPDATE hosts SET vendor=$2,mac_address=$3,device_type='appliance' WHERE id=$1`, id, vendor, mac)
+	f.exec(`UPDATE address_periods SET changed_at=now()-interval '100 days'`)
+	f.listener(id, 443, "open", time.Now().Add(-90*24*time.Hour))
+	read := f.read(time.Now())
+	saved, err := NewHostRepository(f.db).UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)},
+		MDNSInfo{Name: "roborock-vacuum-z9876.local", Snapshot: read.Snapshot, ObservedAt: read.ObservedAt})
+	require.NoError(t, err)
+	require.True(t, saved)
+	assert.Equal(t, identity.AnswerSuggested, f.resolve(id).Identity.Hardware.State)
+	_, err = NewDiscoveryRepository(f.db).RecordDiscoveredHost(f.ctx, &DiscoveredHost{
+		IPAddress: ip, MACAddress: mac, Vendor: vendor, Method: "arp", Status: "up",
+	}, "192.0.2.0/24", nil, false)
+	require.NoError(t, err)
+	assert.Equal(t, identity.AnswerAccepted, f.resolve(id).Identity.Hardware.State)
+	f.reclaim(id)
+	assert.True(t, f.evidence(id).Adapter.ObservedAt.IsZero())
+}
+
+func TestStoredHardwareModelAliases(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.56"
+	id := f.host(ip)
+	const mac = "00:00:5e:00:53:56"
+	f.exec(`UPDATE hosts SET mac_address=$2 WHERE id=$1`, id, mac)
+	f.exec("SELECT record_adapter_sighting($1,$2,'Example Networks',now(),NULL)", ip, mac)
+	for _, model := range []string{"iPhone15,4", "iPhone 15"} {
+		f.mdns(id, ip, model, time.Now())
+		a := f.resolve(id).Identity.Hardware
+		assert.Nil(t, a.ProductID, model)
+		assert.Equal(t, identity.SupportNotAssessed, a.Support)
+	}
+	f.exec("SELECT record_adapter_sighting($1,$2,'Apple, Inc.',now(),NULL)", ip, mac)
+	assert.Equal(t, identity.AnswerAccepted, f.resolve(id).Identity.Hardware.State)
+}
+
+func TestStoredHardwareFirstDiscovery(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.57"
+	_, err := NewDiscoveryRepository(f.db).RecordDiscoveredHost(f.ctx, &DiscoveredHost{
+		IPAddress: ip, MACAddress: "02:00:5e:00:53:57",
+		Vendor: "Beijing Roborock Technology", Method: "arp", Status: "up",
+	}, "192.0.2.0/24", nil, false)
+	require.NoError(t, err)
+	var id uuid.UUID
+	require.NoError(t, f.db.QueryRowContext(f.ctx,
+		"UPDATE hosts SET device_type='appliance' WHERE ip_address=$1 RETURNING id", ip).Scan(&id))
+	f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
+        VALUES ('reverse',$1,'roborock-vacuum-z9876.example',clock_timestamp())`, ip)
+	a := f.resolve(id).Identity.Hardware
+	require.Equal(t, identity.AnswerAccepted, a.State)
+	assert.Equal(t, "roborock", valueOrEmpty(a.ProductID))
+	f.reclaim(id)
+	assert.True(t, f.evidence(id).Adapter.ObservedAt.IsZero())
+}
+
+func TestDeviceAndServiceModelAgreement(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	for i, tc := range []struct{ device, service, want string }{
+		{"WiiM Pro", "WiiM Pro", "wiim-pro"},
+		{"WiiM Pro Plus Receiver", "WiiM Pro Plus", "wiim-pro-plus"},
+		{"AppleTV3,1", "AppleTV3,1@ECOLOR=1,2,3", "apple-tv-3"},
+		{"iPhone15,4@ECOLOR=1,2,3", "iPhone15,4", "apple-iphone-15"},
+		{"iPhone15,4", "AT&T TV", ""},
+		{"iPhone15,4", "iphone15,4", "apple-iphone-15"},
+	} {
+		ip := fmt.Sprintf("192.0.2.%d", 120+i)
+		id := f.host(ip)
+		f.mdns(id, ip, tc.device, time.Now())
+		f.advertise(ip, time.Now(), MDNSService{Type: "_airplay._tcp", Port: 7000, Model: tc.service})
+		a := f.resolve(id).Identity.Hardware
+		assert.Equal(t, tc.want, valueOrEmpty(a.ProductID), tc.device)
+		if tc.want == "" {
+			assert.Equal(t, identity.SuggestionsConflicting, a.SuggestionState)
+		}
+	}
+	for _, suffix := range []string{"bad", "256,0,0", "1,2", "1,2,3more"} {
+		const ip = "192.0.2.129"
+		id := f.host(ip)
+		f.mdns(id, ip, "Synology DS923+@ECOLOR="+suffix, time.Now())
+		assert.Nil(t, f.resolve(id).Identity.Hardware.ProductID, suffix)
+		f.exec("DELETE FROM hosts WHERE id=$1", id)
+	}
 }

@@ -3,6 +3,7 @@ package identity
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/lifecycle"
@@ -143,7 +144,7 @@ func (v *view) acceptChoice(a *answered, k *knowledge) {
 			continue
 		}
 		if r.ObservedAt.After(evidence.ObservedAt) {
-			evidence.ObservedAt, evidence.Source = r.ObservedAt, r.shownSource()
+			evidence = r.evidence()
 		}
 		if r.Strength != StrengthObserved || !v.fresh(r.ObservedAt) {
 			continue
@@ -237,6 +238,45 @@ func (v *view) accept(
 	}
 }
 
+// A saved choice settles the answer, but a report that agrees with it
+// still counts when checking whether the device gave conflicting models.
+func (v *view) conflictWithChoice(k *knowledge, rejected []Target) []*Report {
+	if len(k.answers) == 0 || k.answers[0].Kind != productcatalog.Hardware {
+		return nil
+	}
+	claims := v.unsettled(k.reports, StrengthObserved, nil, rejected)
+	if len(claims) > 1 && slices.ContainsFunc(claims, claims[0].disagrees) {
+		return claims
+	}
+	return nil
+}
+
+// Keep one selectable suggestion per distinct device claim. Unsafe text
+// still prevents acceptance but must not appear in the response.
+func (v *view) markConflict(a *answered, claims []*Report, chosen []Target, strength Strength) {
+	a.SuggestionState = SuggestionsConflicting
+	if claims[0].Kind != productcatalog.Hardware || strength != StrengthObserved {
+		return
+	}
+	seen := make(map[Target]bool)
+	for _, target := range chosen {
+		seen[target.key()] = true
+	}
+	for _, r := range claims {
+		key := r.Target.key()
+		if seen[key] || r.Strength == StrengthReported && !validReportedModel(r.Target.Label) {
+			continue
+		}
+		seen[key] = true
+		evidence := r.evidence()
+		evidence.State = EvidenceFresh
+		a.Suggestions = append(a.Suggestions, Suggestion{
+			ProductID: nullable(r.Target.ProductID), Label: v.Products.Label(r.Kind, r.Target),
+			Evidence: evidence, Source: StrengthObserved,
+		})
+	}
+}
+
 // addObserved accepts what the observations agree on, if the operator has no
 // answer, and suggests what the strongest of the other reports agree on. Reports
 // that conflict end the search: weaker ones are not used in their place. The company
@@ -246,7 +286,12 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 	for _, d := range k.answers {
 		chosen = append(chosen, d.Target)
 	}
-	for _, strength := range []Strength{StrengthObserved, StrengthHint, StrengthPrivate, StrengthCompany} {
+	if claims := v.conflictWithChoice(k, rejected); claims != nil {
+		v.markConflict(a, claims, chosen, StrengthObserved)
+		return
+	}
+	strengths := []Strength{StrengthObserved, StrengthHint, StrengthPrivate, StrengthCompany}
+	for _, strength := range strengths {
 		if strength == StrengthCompany && a.State != AnswerUnidentified {
 			return
 		}
@@ -257,10 +302,14 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 		newest := found[0]
 		target := newest.Target
 		if slices.ContainsFunc(found, newest.disagrees) {
-			a.SuggestionState = SuggestionsConflicting
+			v.markConflict(a, found, chosen, strength)
 			return
 		}
-		evidence := AnswerEvidence{ObservedAt: newest.ObservedAt, Source: newest.shownSource()}
+		evidence := newest.evidence()
+		if newest.Strength == StrengthReported {
+			a.addReported(target.Label, evidence)
+			continue
+		}
 		if strength == StrengthObserved && a.State == AnswerUnidentified {
 			v.accept(a, newest.Kind, target, SourceObserved, newestRelease(found), evidence)
 			chosen = append(chosen, target)
@@ -283,6 +332,23 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 	}
 }
 
+// Apply the display rules only after comparing all the device's claims.
+func (a *answered) addReported(model string, evidence AnswerEvidence) {
+	if a.State != AnswerUnidentified || !validReportedModel(model) {
+		return
+	}
+	evidence.State = EvidenceFresh
+	a.State, a.Label, a.Evidence = AnswerReported, nullable(model), &evidence
+}
+
+func (r *Report) evidence() AnswerEvidence {
+	evidence := AnswerEvidence{ObservedAt: r.ObservedAt, Source: r.shownSource()}
+	if !r.AdapterSeen.IsZero() {
+		evidence.AdapterObservedAt = &r.AdapterSeen
+	}
+	return evidence
+}
+
 // name is what a decision or a report names: a target or, without one, just the
 // family of an OS.
 type name struct {
@@ -301,6 +367,11 @@ func (r *Report) disagrees(other *Report) bool {
 	return nameOf(r.Target, r.Release) != nameOf(other.Target, other.Release)
 }
 
+func (v *view) sameModel(label string, other *Report) bool {
+	return strings.EqualFold(label, other.ReportedModel) ||
+		strings.EqualFold(label, v.Products.product(other.Kind, other.Target).Name)
+}
+
 // unsettled returns the fresh reports of a strength, without the chosen products,
 // their families and rejected targets. A family agrees with its own models, so it
 // is left out beside one. So is an OS family without a name beside an OS of it.
@@ -308,7 +379,10 @@ func (v *view) unsettled(reports []*Report, strength Strength, chosen, rejected 
 	var found []*Report
 	for _, r := range reports {
 		is := func(t Target) bool { return t.key() == r.Target.key() }
-		if r.Strength == strength && v.fresh(r.ObservedAt) && !slices.ContainsFunc(rejected, is) &&
+		// An unmapped model can contradict a catalog match. Compare both
+		// before accepting either, regardless of which was seen first.
+		matches := r.Strength == strength || strength == StrengthObserved && r.Strength == StrengthReported
+		if matches && v.fresh(r.ObservedAt) && !slices.ContainsFunc(rejected, is) &&
 			!slices.ContainsFunc(chosen, func(t Target) bool {
 				return is(t) || is(Target{}) || v.inFamily(r.Kind, t, r.Target)
 			}) {
@@ -318,6 +392,11 @@ func (v *view) unsettled(reports []*Report, strength Strength, chosen, rejected 
 	all := slices.Clone(found)
 	return slices.DeleteFunc(found, func(r *Report) bool {
 		return slices.ContainsFunc(all, func(other *Report) bool {
+			// A service may give the catalog name of a product that a
+			// reviewed protocol code identifies in another reply.
+			if r.Strength == StrengthReported && other.Target.ProductID != "" {
+				return v.sameModel(r.Target.Label, other)
+			}
 			nameless := r.Target.key() == (Target{}) && other.Target.key() != (Target{})
 			return v.inFamily(r.Kind, other.Target, r.Target) ||
 				nameless && !r.Release.details().contradicts(details{other.Release.Family})

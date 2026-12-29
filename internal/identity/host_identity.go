@@ -15,6 +15,8 @@ type AnswerState string
 const (
 	AnswerAccepted     AnswerState = "accepted"
 	AnswerSuggested    AnswerState = "suggested"
+	AnswerReported     AnswerState = "reported"  // device model outside the catalog
+	AnswerDescribed    AnswerState = "described" // maker or device type only
 	AnswerDisputed     AnswerState = "disputed"
 	AnswerNone         AnswerState = "none"
 	AnswerUnknown      AnswerState = "unknown"
@@ -50,11 +52,12 @@ const (
 	SuggestionsConflicting SuggestionState = "conflicting"
 )
 
-// Answer is what is known about one subject. ProductID, Label, Source and
-// Evidence describe an accepted answer only, never a suggestion.
+// Answer is what is known about one subject. Only an accepted product has a
+// ProductID. Reported models and descriptions have a Label but no support
+// assessment. A suggestion always stays in Suggestions.
 type Answer struct {
-	State           AnswerState     `json:"state" validate:"required" enums:"accepted,suggested,disputed,none,unknown,unidentified"` //nolint:lll // Swagger enum
-	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed"`            //nolint:lll // Swagger enum
+	State           AnswerState     `json:"state" validate:"required" enums:"accepted,suggested,reported,described,disputed,none,unknown,unidentified"` //nolint:lll // Swagger enum
+	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed"`                               //nolint:lll // Swagger enum
 	ProductID       *string         `json:"product_id" validate:"required" extensions:"x-nullable"`
 	Label           *string         `json:"label" validate:"required" extensions:"x-nullable"`
 	Scope           Scope           `json:"scope" validate:"required"`
@@ -96,9 +99,11 @@ const (
 // AnswerEvidence is the newest support for an answer. ObservedAt is when it was
 // observed or stated, never when it was stored, merged or reviewed.
 type AnswerEvidence struct {
-	State      EvidenceState `json:"state" validate:"required" enums:"fresh,stale"`
-	ObservedAt time.Time     `json:"observed_at" validate:"required"`
-	Source     string        `json:"source" validate:"required"`
+	// AdapterObservedAt dates the independent vendor evidence behind a name.
+	AdapterObservedAt *time.Time    `json:"adapter_observed_at,omitempty"`
+	State             EvidenceState `json:"state" validate:"required" enums:"fresh,stale"`
+	ObservedAt        time.Time     `json:"observed_at" validate:"required"`
+	Source            string        `json:"source" validate:"required"`
 }
 
 // Choice is a live answer that another one, or a rejection, contradicts. Its

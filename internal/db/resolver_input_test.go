@@ -85,7 +85,7 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 			query(`DISTINCT ON`, rows(10, nil)),
 			query(`host_snmp_data`, rows(len(deviceTypeHostCols), func(id uuid.UUID) []driver.Value {
 				return []driver.Value{id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
-					"192.0.2.1", nil, nil, nil, "", "", nil}
+					"192.0.2.1", nil, nil, nil, "", "", nil, "", ""}
 			})),
 			query(`FROM current_ports`, rows(1, nil)),
 			query(`FROM port_banners`, rows(1, nil)),
@@ -158,4 +158,71 @@ func defaultRules(t *testing.T) ResolverRules {
 	devices, err := identity.DefaultDeviceRecognition()
 	require.NoError(t, err)
 	return ResolverRules{Catalog: catalog, Devices: devices}
+}
+
+func TestSNMPModelNeedsExactReviewedProduct(t *testing.T) {
+	rules := defaultRules(t)
+	for _, tc := range []struct{ description, want string }{
+		{"Synology DS923+", "synology-ds923-plus"},
+		{"Example service on Synology DS923+", ""},
+		{"DiskStation", ""},
+	} {
+		h := &resolverHost{}
+		h.Host.Address = "192.0.2.50"
+		e := &HostEvidence{}
+		e.SNMPSysDescr, e.SNMPObservedAt = tc.description, time.Now()
+		h.addHints(e, rules)
+		if tc.want == "" {
+			assert.Empty(t, h.Reports)
+			continue
+		}
+		if assert.Len(t, h.Reports, 1) {
+			assert.Equal(t, tc.want, h.Reports[0].Target.ProductID)
+			assert.Equal(t, "snmp", h.Reports[0].Source)
+		}
+	}
+}
+
+func TestSNMPModelVendor(t *testing.T) {
+	rules := defaultRules(t)
+	h := &resolverHost{}
+	h.Host.Address = "192.0.2.50"
+	e := &HostEvidence{}
+	e.SNMPSysDescr, e.SNMPObservedAt = "iPhone 15", time.Now()
+	e.Adapter = AdapterSighting{MAC: "00:00:5e:00:53:50", Vendor: "Example Networks", ObservedAt: e.SNMPObservedAt}
+	h.addHints(e, rules)
+	assert.Empty(t, h.Reports)
+	e.Adapter.Vendor = "Apple"
+	h.addHints(e, rules)
+	require.Len(t, h.Reports, 1)
+	assert.Equal(t, "apple-iphone-15", h.Reports[0].Target.ProductID)
+}
+
+func TestIndependentDeviceNames(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	page := ResolverPage{At: now}
+	resolver := page.Resolver(rules.Catalog.ProductInfo)
+	first := ObservedName{Name: "Phantom-Gold.example", ObservedAt: now.Add(-time.Hour)}
+	second := ObservedName{Name: "Phantom-Silver.example", ObservedAt: now.Add(-time.Minute)}
+	answer := func(mdns ObservedName, seen time.Time, names ...ObservedName) identity.Answer {
+		h := &resolverHost{}
+		h.Host.Address = "192.0.2.14"
+		e := &HostEvidence{}
+		e.Adapter = AdapterSighting{MAC: "00:00:5e:00:53:14", Vendor: "Devialet", ObservedAt: seen}
+		e.MDNS, e.ReverseNames = mdns, names
+		h.addName(e, rules.Devices)
+		return resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
+	}
+	assert.Equal(t, identity.AnswerSuggested, answer(first, time.Time{}).State)
+	assert.Equal(t, identity.AnswerSuggested, answer(first, now.Add(-31*24*time.Hour)).State)
+	a := answer(first, now)
+	require.Equal(t, identity.AnswerAccepted, a.State)
+	assert.Equal(t, "mdns.name", a.Evidence.Source)
+	assert.Equal(t, first.ObservedAt, a.Evidence.ObservedAt)
+	for _, conflict := range []identity.Answer{answer(first, now, second), answer(ObservedName{}, now, first, second)} {
+		assert.Equal(t, identity.SuggestionsConflicting, conflict.SuggestionState)
+		assert.Nil(t, conflict.ProductID)
+		assert.Equal(t, identity.SupportNotAssessed, conflict.Support)
+	}
 }

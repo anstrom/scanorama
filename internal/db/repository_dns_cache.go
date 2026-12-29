@@ -27,6 +27,7 @@ type DNSCacheEntry struct {
 // has no records or, with a LastError, the lookup failed. The TTL of such an
 // answer doubles each time it follows an expired one, up to MaxTTLSeconds.
 type DNSCacheAnswer struct {
+	StartedAt     time.Time // when the lookup began, before the address could change hands
 	Direction     string
 	LookupKey     string
 	Values        []string
@@ -171,7 +172,7 @@ func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer
 		)
 		INSERT INTO dns_cache
 		    (direction, lookup_key, resolved_value, resolved_at, ttl_seconds, last_error)
-		SELECT $1::text, $2::text, v, NOW() - (MIN(n) - 1) * interval '1 microsecond', $4::int, $5::text
+		SELECT $1::text, $2::text, v, $7::timestamptz - (MIN(n) - 1) * interval '1 microsecond', $4::int, $5::text
 		FROM unnest($3::text[]) WITH ORDINALITY AS answer(v, n)
 		GROUP BY v
 		ON CONFLICT ON CONSTRAINT uq_dns_cache_entry DO UPDATE SET
@@ -198,7 +199,7 @@ func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer
 	}
 	if _, err := tx.ExecContext(ctx, query,
 		answer.Direction, answer.LookupKey, pq.Array(values), answer.TTLSeconds, answer.LastError,
-		answer.MaxTTLSeconds,
+		answer.MaxTTLSeconds, answer.StartedAt,
 	); err != nil {
 		return fmt.Errorf("replace dns cache entries: %w", err)
 	}

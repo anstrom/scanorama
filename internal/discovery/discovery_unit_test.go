@@ -705,14 +705,20 @@ func expectRecordInsert(mock sqlmock.Sqlmock, ip string, withMAC bool) {
 		mock.ExpectExec(`INSERT INTO host_known_macs`).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 	}
+	if withMAC {
+		mock.ExpectExec("SELECT record_adapter_sighting").WillReturnResult(sqlmock.NewResult(0, 1))
+	}
 	mock.ExpectCommit()
 }
 
-func expectRecordUpdate(mock sqlmock.Sqlmock, ip string, existingID uuid.UUID) {
+func expectRecordUpdate(mock sqlmock.Sqlmock, ip string, existingID uuid.UUID, withVendor bool) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).
 		WithArgs(ip).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(existingID, nil, false))
+	if withVendor {
+		expectCurrentSweep(mock)
+	}
 	mock.ExpectExec(`UPDATE hosts SET`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).
@@ -745,7 +751,7 @@ func TestSaveDiscoveredHosts_ExistingHost_Updated(t *testing.T) {
 	ctx := context.Background()
 
 	ip := net.ParseIP("10.0.0.5")
-	expectRecordUpdate(mock, "10.0.0.5", uuid.New())
+	expectRecordUpdate(mock, "10.0.0.5", uuid.New(), false)
 
 	results := []Result{
 		{
@@ -780,6 +786,7 @@ func TestSaveDiscoveredHostsInNetwork_SharedMACSkipsMove(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`INSERT INTO host_known_macs`).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("SELECT record_adapter_sighting").WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 	}
 
@@ -787,7 +794,7 @@ func TestSaveDiscoveredHostsInNetwork_SharedMACSkipsMove(t *testing.T) {
 		{IPAddress: net.ParseIP("192.168.1.10"), Status: "up", Method: "arp", MACAddress: sharedMAC},
 		{IPAddress: net.ParseIP("192.168.1.11"), Status: "up", Method: "arp", MACAddress: sharedMAC},
 	}
-	newIPs, saved, err := engine.saveDiscoveredHostsInNetwork(ctx, "192.168.1.0/24", results)
+	newIPs, saved, err := engine.saveDiscoveredHostsInNetwork(ctx, "192.168.1.0/24", results, time.Time{})
 	require.NoError(t, err)
 	assert.Equal(t, len(results), saved)
 	assert.Len(t, newIPs, 2)
@@ -801,7 +808,7 @@ func TestSaveDiscoveredHostsInNetwork_SharedMACSkipsMove(t *testing.T) {
 func TestSaveDiscoveredHostsInNetwork_ReconcilesDisplacedReplacement(t *testing.T) {
 	engine, mock := newEngine(t)
 	results := expectDisplacedReplacement(mock, nil)
-	newIPs, saved, err := engine.saveDiscoveredHostsInNetwork(t.Context(), "192.0.2.0/24", results)
+	newIPs, saved, err := engine.saveDiscoveredHostsInNetwork(t.Context(), "192.0.2.0/24", results, time.Time{})
 	require.NoError(t, err)
 	assert.Equal(t, len(results), saved)
 	// Only the replacement is new. The replay does not add a third sighting.
@@ -838,7 +845,8 @@ func expectDisplacedReplacement(mock sqlmock.Sqlmock, replayErr error) []Result 
 	mock.ExpectQuery("SELECT id FROM hosts WHERE id = ANY.*ORDER BY id FOR UPDATE").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(hostAID))
 	expectLookup()
-	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(hostAID, macB, "", db.MACSourceARP).
+	expectCurrentSweep(mock)
+	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(hostAID, macB, "", db.MACSourceARP, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -848,6 +856,7 @@ func expectDisplacedReplacement(mock sqlmock.Sqlmock, replayErr error) []Result 
 		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}))
 	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}).AddRow(hostAID, ipOld))
+	expectCurrentSweep(mock)
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(hostAID, ipOld, false).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(hostAID).
@@ -860,6 +869,7 @@ func expectDisplacedReplacement(mock sqlmock.Sqlmock, replayErr error) []Result 
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`DELETE FROM host_mac_conflicts WHERE host_id = \$1`).WithArgs(hostAID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("SELECT record_adapter_sighting").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
 	// 3. Reconciliation replays (ipOld, macB) now that ipOld is free.
@@ -879,6 +889,7 @@ func expectDisplacedReplacement(mock sqlmock.Sqlmock, replayErr error) []Result 
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostBID, macB).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("SELECT record_adapter_sighting").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
 	return results
@@ -1133,7 +1144,7 @@ func TestSaveDiscoveredHosts_WithVendorAndRTT_Updated(t *testing.T) {
 	ctx := context.Background()
 
 	ip := net.ParseIP("10.10.10.2")
-	expectRecordUpdate(mock, "10.10.10.2", uuid.New())
+	expectRecordUpdate(mock, "10.10.10.2", uuid.New(), true)
 
 	results := []Result{
 		{
@@ -1160,7 +1171,7 @@ func TestSaveDiscoveredHosts_EmptyVendorAndZeroRTT(t *testing.T) {
 	ip2 := net.ParseIP("10.10.10.4")
 
 	expectRecordInsert(mock, "10.10.10.3", false)
-	expectRecordUpdate(mock, "10.10.10.4", uuid.New())
+	expectRecordUpdate(mock, "10.10.10.4", uuid.New(), false)
 
 	results := []Result{
 		{IPAddress: ip1, Status: "up", Method: "ping"},
@@ -1291,9 +1302,10 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 			"id", "vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
 			"os_source", "device_type", "device_type_source", "device_type_confidence", "device_type_evidence",
 			"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name", "period",
-			"address", "mdns_at", "snmp_at", "os_at", "detected_name", "detected_family", "adapter_seen",
+			"address", "mdns_at", "snmp_at", "os_at", "detected_name", "detected_family",
+			"adapter_seen", "adapter_mac", "adapter_vendor",
 		}).AddRow(id, "Synology Incorporated", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
-			"192.168.1.50", nil, nil, nil, "", "", nil))
+			"192.168.1.50", nil, nil, nil, "", "", nil, "", ""))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`SELECT host_id,host`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
@@ -1308,4 +1320,26 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},
 	})
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestLocalSweepBoundary(t *testing.T) {
+	var probe time.Time
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		probe = time.Now()
+		return &nmap.Run{Hosts: []nmap.Host{{
+			Addresses: []nmap.Address{{Addr: "192.0.2.1", AddrType: "ipv4"}}, Status: nmap.Status{State: "up"},
+		}}}, nil, nil
+	})
+	before := time.Now()
+	found, err := NewEngine(nil).discoverHosts(t.Context(), uuid.New(),
+		mustParseCIDR("192.0.2.0/30"), 2, &Config{Method: methodARP})
+	require.NoError(t, err)
+	require.Len(t, found.hosts, 1)
+	assert.False(t, found.started.Before(before))
+	assert.False(t, found.started.After(probe))
+}
+
+func expectCurrentSweep(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("SELECT EXISTS .*FROM hosts h JOIN address_periods").
+		WillReturnRows(sqlmock.NewRows([]string{"newer"}).AddRow(false))
 }

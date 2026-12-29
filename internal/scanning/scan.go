@@ -1469,8 +1469,8 @@ func normaliseToCIDR(ctx context.Context, target string) string {
 // hostStatusFromNmap) says nothing about the host, so nothing is written.
 // In all of these cases it returns a nil host and no port scans.
 //
-// The report of a remote scan can be older than what is known of the host. Then only
-// its ports are stored, which have an order of their own.
+// The report of a remote scan can be older than what is known of the host. Its ports
+// and matching adapter sighting have their own observation times.
 func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostRepository,
 	host *Host, jobID uuid.UUID) (*db.Host, []*db.PortScan, error) {
 	ipAddr := db.IPAddr{IP: net.ParseIP(host.Address)}
@@ -1511,7 +1511,7 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 	// Persist OS detection data when nmap returned results.
 	host.late = held
 	if held {
-		logging.Info("Storing only the ports of a scan: the host is known more recently", "address", host.Address)
+		logging.Info("Storing late scan evidence without replacing newer host data", "address", host.Address)
 	} else if host.OSName != "" || host.OSFamily != "" || len(host.ambiguousClasses) > 0 {
 		persistOSData(ctx, hostRepo, dbHost, host)
 	}
@@ -1531,12 +1531,12 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 // ownerOfHeldResults returns the host whose ports a remote scan found although
 // UpsertForScan held it, which means that the report is only late. It returns nil when
 // the host was held because the results may be another device's (see
-// db.HostRepository.LateReportOwner), or have no time.
+// db.HostRepository.RecordLateSighting), or have no time.
 func ownerOfHeldResults(ctx context.Context, hostRepo *db.HostRepository, host *Host) (*db.Host, error) {
 	if !host.remote {
 		return nil, nil
 	}
-	owner, err := hostRepo.LateReportOwner(ctx, host.Address, host.evidenceRead(host.answeredAt))
+	owner, err := hostRepo.RecordLateSighting(ctx, host.Address, host.evidenceRead(host.answeredAt))
 	if err != nil || owner == uuid.Nil {
 		return nil, err
 	}

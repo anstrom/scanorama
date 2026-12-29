@@ -29,7 +29,7 @@ const wantLockRouterARPHostSQL = `
 
 const wantSetRouterARPMACSQL = `
 	UPDATE hosts SET
-		vendor = CASE WHEN $3 <> '' THEN $3 WHEN mac_address IS NULL THEN vendor ELSE NULL END,
+		vendor = CASE WHEN $3 <> '' THEN $3 WHEN mac_address = $2::macaddr THEN vendor ELSE NULL END,
 		mac_address = $2::macaddr, mac_source = $4
 	WHERE id = $1`
 

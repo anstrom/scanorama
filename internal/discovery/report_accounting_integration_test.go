@@ -3,6 +3,7 @@
 package discovery
 
 import (
+	"net"
 	"testing"
 	"time"
 
@@ -11,6 +12,29 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 )
+
+func TestStaleSightingCountsAsResponsiveOnly(t *testing.T) {
+	ctx := t.Context()
+	database := connectIntegrationDB(t)
+	cidr, host := importNetwork(t, database)
+	repo := db.NewDiscoveryRepository(database)
+	require.NoError(t, repo.InsertDiscoveredHost(ctx, &db.DiscoveredHost{IPAddress: host(1),
+		Status: db.HostStatusUp, Method: methodARP, MACAddress: "00:00:5e:00:53:41"}))
+	started := time.Now().Add(-time.Minute)
+	const adapter = "00:00:5e:00:53:42"
+	engine := NewEngine(database)
+	job, err := engine.ImportReport(ctx, ImportInput{
+		Network: cidr, Method: methodARP, Report: sweepXML(started, host(1)+" "+adapter),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, job.HostsResponsive)
+	assert.Zero(t, job.HostsDiscovered)
+	_, saved, err := engine.saveDiscoveredHostsInNetwork(ctx, cidr, []Result{{
+		IPAddress: net.ParseIP(host(1)), MACAddress: adapter, Method: methodARP, Status: "up",
+	}}, started)
+	require.NoError(t, err)
+	assert.Zero(t, saved)
+}
 
 func TestImportReport_FailedHostLookup(t *testing.T) {
 	ctx := t.Context()

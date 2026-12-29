@@ -84,9 +84,8 @@ func (r HostRepository) ForScan(snapshot string, selected uuid.UUID) *HostReposi
 // stored again after a failed attempt. Without seenAt nothing says how old the
 // result is, and a known host is held.
 //
-// All this is about the host. The ports of a late report are stored all the same when
-// it is certain whose they are (see EvidenceOwner), and take their place by the time
-// at which they were found.
+// The ports and matching adapter of a late report have their own times.
+// RecordLateSighting checks who held the address when the scan ran.
 func (r HostRepository) ForRemoteScan(snapshot string, seenAt time.Time) *HostRepository {
 	r.scanSnapshot, r.selectedHost, r.remoteScan, r.remoteSeenAt = snapshot, uuid.Nil, true, seenAt
 	return &r
@@ -134,7 +133,7 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			mac_source = CASE
 				WHEN EXCLUDED.mac_address IS NOT NULL AND EXCLUDED.mac_address IS DISTINCT FROM hosts.mac_address
 				THEN 'arp' ELSE hosts.mac_source END,
-			vendor = CASE WHEN hosts.is_vip AND EXCLUDED.mac_address IS NOT NULL
+			vendor = CASE WHEN EXCLUDED.mac_address IS NOT NULL
 				AND EXCLUDED.mac_address IS DISTINCT FROM hosts.mac_address THEN EXCLUDED.vendor
 				ELSE COALESCE(EXCLUDED.vendor, hosts.vendor) END,
 			-- A manual or confirmed OS survives scans; os_details still records nmap's match.
@@ -284,10 +283,11 @@ const upsertForScanSQL = `
 				ELSE EXCLUDED.hostname_source END,
 			-- Only a host without a MAC learns the one that answered.
 			mac_address = COALESCE(hosts.mac_address, EXCLUDED.mac_address),
-			mac_source = CASE WHEN hosts.mac_address IS NULL AND EXCLUDED.mac_address IS NOT NULL
+			mac_source = CASE WHEN hosts.mac_address IS NULL OR
+				(hosts.mac_source IS NULL AND hosts.mac_address = EXCLUDED.mac_address)
 				THEN EXCLUDED.mac_source ELSE hosts.mac_source END,
-			vendor = CASE WHEN hosts.mac_address IS NULL
-				THEN COALESCE(EXCLUDED.vendor, hosts.vendor) ELSE hosts.vendor END
+			vendor = CASE WHEN hosts.mac_address IS NULL AND EXCLUDED.mac_address IS NOT NULL
+				THEN EXCLUDED.vendor ELSE hosts.vendor END
 		-- An insert racing a first discovery must never update its winner.
 		WHERE hosts.id = (SELECT owner FROM eligible)
 			-- The report of a scan another machine ran ($9) replaces no status or summary
@@ -303,10 +303,14 @@ const upsertForScanSQL = `
 			discovery_method, response_time_ms, ignore_scanning,
 			first_seen, last_seen, status, hostname_source, is_vip
 		), known AS (
-			INSERT INTO host_known_macs (host_id, mac_address)
+			-- MAC history is independent of the current address.
 			-- The MAC of a floating address is that of its current node.
-			SELECT id, mac_address FROM stored WHERE mac_address = $4::macaddr AND NOT is_vip
-			ON CONFLICT DO NOTHING
+			INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
+			SELECT id, mac_address, $10, $10 FROM stored
+			WHERE mac_address = $4::macaddr AND NOT is_vip AND $10::timestamptz IS NOT NULL
+			ON CONFLICT (host_id, mac_address) DO UPDATE
+			SET first_seen = LEAST(host_known_macs.first_seen, EXCLUDED.first_seen),
+				last_seen = GREATEST(host_known_macs.last_seen, EXCLUDED.last_seen)
 		)
 		SELECT id, ip_address, hostname, mac_address, vendor,
 			os_family, os_name, os_version, os_confidence,
@@ -314,6 +318,8 @@ const upsertForScanSQL = `
 			discovery_method, response_time_ms, ignore_scanning,
 			first_seen, last_seen, status, hostname_source
 		FROM stored
+		CROSS JOIN LATERAL record_adapter_sighting(stored.ip_address, $4, $11,
+			CASE WHEN $7 <> '' THEN $10 END, NULLIF($7, '')::pg_snapshot)
 	`
 
 func (r *HostRepository) upsertForScan(

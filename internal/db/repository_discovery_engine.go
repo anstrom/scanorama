@@ -21,6 +21,7 @@ type DiscoveredHost struct {
 	Vendor         string
 	MACAddress     string
 	ResponseTimeMS int
+	SweepStarted   time.Time // start of the local or imported sweep
 }
 
 // args returns the statement arguments shared by the insert and the update.
@@ -146,14 +147,18 @@ func (r *DiscoveryRepository) HostExistsByIP(ctx context.Context, ip string) (bo
 	return existingID != "", nil
 }
 
+// A new MAC replaces the vendor even if its maker is unknown.
+const discoveredVendorSQL = `vendor = CASE WHEN $5::macaddr IS NOT NULL AND $5::macaddr IS DISTINCT FROM mac_address
+				THEN $4
+				ELSE COALESCE(NULLIF($4, 'Randomized MAC'), vendor, $4) END,`
+
 const updateDiscoveredHostSQL = `
 		UPDATE hosts SET
 			status = $2,
 			discovery_method = $3,
 			last_seen = NOW(),
 			discovery_count = COALESCE(discovery_count, 0) + 1,
-			vendor = CASE WHEN is_vip AND $5::macaddr IS NOT NULL AND $5::macaddr IS DISTINCT FROM mac_address
-				THEN $4 ELSE COALESCE($4, vendor) END,
+			` + discoveredVendorSQL + `
 			mac_address = COALESCE($5::macaddr, mac_address),
 			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 			timeout_count = 0,

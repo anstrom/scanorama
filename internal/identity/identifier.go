@@ -33,13 +33,20 @@ type identifierFamily struct {
 
 func (f *identifierFamily) match(reply structured.Reply) (ModelMatch, bool) {
 	value := reply.Fields[f.field]
-	if reply.Source != f.source || value == "" || !f.pattern.MatchString(value) {
+	if reply.Source != f.source || value == "" {
 		return ModelMatch{}, false
 	}
-	if model, found := f.models[value]; found {
+	if model, found := f.models[f.key(value)]; found {
 		return model, true
 	}
-	return ModelMatch{DeviceID: f.deviceID}, true
+	return ModelMatch{DeviceID: f.deviceID}, f.pattern.MatchString(value)
+}
+
+func (f *identifierFamily) key(value string) string {
+	if f.source == "mdns.device" {
+		return strings.ToLower(value)
+	}
+	return value
 }
 
 func (r *DeviceRecognition) addIdentifiers(id string, c *identifierConfig) error {
@@ -100,10 +107,10 @@ func (r *DeviceRecognition) bindIdentifiers(family *identifierFamily, c *identif
 			return fmt.Errorf("invalid identifier target %q", row.Product)
 		}
 		for _, code := range row.Values {
-			if !family.pattern.MatchString(code) || family.models[code].DeviceID != "" {
+			if !family.pattern.MatchString(code) || family.models[family.key(code)].DeviceID != "" {
 				return fmt.Errorf("invalid or duplicate identifier %q", code)
 			}
-			family.models[code] = model
+			family.models[family.key(code)] = model
 		}
 	}
 	return nil

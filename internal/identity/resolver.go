@@ -67,7 +67,8 @@ func (c *Catalog) ProductInfo(id string) (ProductInfo, bool) {
 
 // ResolverInput is everything known about one host.
 type ResolverInput struct {
-	Host HostFacts
+	Host                HostFacts
+	HardwareDescription string // maker and type, only for a host with no better answer
 	// Decisions has all decisions of the host or just the live ones.
 	Decisions []OperatorDecision
 	Reports   []Report
@@ -76,16 +77,24 @@ type ResolverInput struct {
 
 // HostFacts describes the host now.
 type HostFacts struct {
-	Address  string // empty if it has none
-	Period   int64  // in which the host has the address
-	Floating bool   // several hosts can have the address
-	Virtual  bool   // it is a virtual machine
+	Address   string // empty if it has none
+	Period    int64  // in which the host has the address
+	Floating  bool   // several hosts can have the address
+	Virtual   bool   // it is a virtual machine
+	SharedMAC bool   // another active address has the same adapter
+}
+
+// PhysicalCandidate reports whether evidence can identify a physical device at this address.
+func (h HostFacts) PhysicalCandidate() bool {
+	return h.Address != "" && !h.Virtual && !h.Floating && !h.SharedMAC
 }
 
 // Strength is how much a report proves.
 type Strength string
 
 const (
+	StrengthDevice   Strength = "device"   // reviewed model or independently corroborated name
+	StrengthReported Strength = "reported" // a device's own unrecognized model
 	StrengthObserved Strength = "observed" // a structured report
 	StrengthHint     Strength = "hint"     // a reviewed rule
 	StrengthPrivate  Strength = "private"  // a rule of this installation
@@ -101,7 +110,7 @@ const (
 
 func (s Strength) known() bool {
 	return s == StrengthObserved || s == StrengthHint || s == StrengthPrivate || s == StrengthVendor ||
-		s == StrengthCompany
+		s == StrengthCompany || s == StrengthDevice || s == StrengthReported
 }
 
 // Report is what one source found at one time. Leave out a report whose period
@@ -115,11 +124,14 @@ type Report struct {
 	Period  int64  // of the address
 	Target  Target // empty for an observation of just an OS family
 	Release Release
+	// ReportedModel is the original model behind a reviewed product, for comparing claims only.
+	ReportedModel string
 	// PackageSource is where the software was packaged, "" for its own vendor.
 	PackageSource string
 	Source        string
-	// Service is the advertised service that the report is about, if any. A source
-	// reports about each one separately.
+	AdapterSeen   time.Time // set for a name supported by the adapter vendor
+	// Service separates independent observations of one source, such as
+	// multiple advertised services or products in the current PTR set.
 	Service    string
 	Strength   Strength
 	ObservedAt time.Time
@@ -150,9 +162,13 @@ func (r *Resolver) Resolve(in *ResolverInput, at time.Time) Resolution {
 	for _, s := range subjects {
 		software = append(software, v.answer(s).software())
 	}
+	hardware := v.answer(subject{kind: productcatalog.Hardware, scope: HostScope()}).Answer
+	if hardware.State == AnswerUnidentified && in.HardwareDescription != "" {
+		hardware.State, hardware.Label = AnswerDescribed, nullable(in.HardwareDescription)
+	}
 	return Resolution{
 		Identity: HostIdentity{
-			Hardware: v.answer(subject{kind: productcatalog.Hardware, scope: HostScope()}).Answer,
+			Hardware: hardware,
 			OS:       v.answer(subject{kind: productcatalog.OS, scope: HostScope()}).os(),
 			Software: software,
 		},
@@ -289,8 +305,11 @@ func (v *view) addReports(reports []Report) {
 
 // weigh settles the strength of a report. It is false if the report says nothing.
 func (v *view) weigh(r *Report) bool {
+	if r.Strength == StrengthDevice || r.Strength == StrengthReported {
+		return v.weighDevice(r)
+	}
 	if r.Strength == StrengthVendor {
-		if r.Target.ProductID == "" || v.host.Floating || v.host.Virtual {
+		if r.Target.ProductID == "" || !v.host.PhysicalCandidate() {
 			return false
 		}
 		r.Strength = StrengthHint
@@ -303,6 +322,24 @@ func (v *view) weigh(r *Report) bool {
 	}
 	hint := r.Strength == StrengthHint || r.Strength == StrengthCompany
 	return !hint || !v.Products.product(r.Kind, r.Target).Overridden
+}
+
+// Reviewed device evidence still respects local replacements. A name loses
+// its corroboration when the independent observation of the adapter expires.
+func (v *view) weighDevice(r *Report) bool {
+	if r.Strength == StrengthReported {
+		return r.Kind == productcatalog.Hardware && r.Target.ProductID == "" && r.Target.Label != ""
+	}
+	p := v.Products.product(productcatalog.Hardware, r.Target)
+	if r.Kind != productcatalog.Hardware || p.Name == "" || p.Private || p.Overridden {
+		return false
+	}
+	r.Strength = StrengthObserved
+	seen := r.AdapterSeen
+	if !seen.IsZero() && (v.host.Virtual || v.host.Floating || seen.After(v.at) || !v.fresh(seen)) {
+		r.Strength, r.AdapterSeen = StrengthHint, time.Time{}
+	}
+	return true
 }
 
 func subjectOf(r *Report) subject {

@@ -52,12 +52,17 @@ func (o *recordingObserver) waitFinished(t *testing.T) finishedCall {
 
 // discoverWithFakeNmap runs Discover against a fake nmap that runs body and
 // returns what the observer saw.
-func discoverWithFakeNmap(t *testing.T, body string) (*recordingObserver, *db.DiscoveryJob, finishedCall) {
+func discoverWithFakeNmap(t *testing.T, body string, replies ...string) (
+	*recordingObserver, *db.DiscoveryJob, finishedCall,
+) {
 	t.Helper()
 	database, mock := newMockDB(t)
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectExec(discoverJobInsert).WillReturnResult(sqlmock.NewResult(1, 1)) // created
 	expectRunStart(mock)
+	for _, ip := range replies {
+		expectKnownHostSeen(mock, ip)
+	}
 	mock.ExpectExec(discoverJobInsert).WillReturnResult(sqlmock.NewResult(1, 1)) // finalized
 
 	engine := NewEngine(database)
@@ -66,7 +71,7 @@ func discoverWithFakeNmap(t *testing.T, body string) (*recordingObserver, *db.Di
 	obs := newRecordingObserver()
 	engine.SetJobObserver(obs)
 
-	job, err := engine.Discover(context.Background(), &Config{Network: "10.9.8.0/30", Method: methodPing})
+	job, err := engine.Discover(context.Background(), &Config{Network: "192.0.2.0/30", Method: methodPing})
 	require.NoError(t, err)
 	call := obs.waitFinished(t)
 	assert.False(t, engine.Runs().Running(job.ID), "completed and failed runs must both unregister")
@@ -76,8 +81,8 @@ func discoverWithFakeNmap(t *testing.T, body string) (*recordingObserver, *db.Di
 
 func TestDiscover_ReportsStartAndCompletion(t *testing.T) {
 	xml := `<?xml version="1.0"?><nmaprun>` +
-		`<host><status state="up"/><address addr="10.9.8.1" addrtype="ipv4"/></host></nmaprun>`
-	obs, job, call := discoverWithFakeNmap(t, "printf '%s' '"+xml+"'")
+		`<host><status state="up"/><address addr="192.0.2.1" addrtype="ipv4"/></host></nmaprun>`
+	obs, job, call := discoverWithFakeNmap(t, "printf '%s' '"+xml+"'", "192.0.2.1")
 
 	require.Len(t, obs.started, 1)
 	assert.Equal(t, job.ID, obs.started[0].ID)
@@ -109,7 +114,7 @@ func TestRunDiscovery_CancelledContextReportsError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	job := &db.DiscoveryJob{Network: db.NetworkAddr{IPNet: mustParseCIDR("10.9.8.0/30")}, Status: "running"}
+	job := &db.DiscoveryJob{Network: db.NetworkAddr{IPNet: mustParseCIDR("192.0.2.0/30")}, Status: "running"}
 	engine.runDiscovery(engine.runs.start(ctx, job.ID), job, &Config{Method: methodPing})
 
 	call := obs.waitFinished(t)

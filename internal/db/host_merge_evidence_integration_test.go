@@ -232,14 +232,90 @@ func TestMergeHosts_RetiredAdapter(t *testing.T) {
 	const seen = ", device_type='printer', mac_address='02:00:00:00:00:a1'"
 	const old = mergeRoleStale + seen + ", vendor='Example Adapters'"
 	f.mergeDirections(t, mergeRoleUp+seen, old, func(t *testing.T, m mergePair) {
-		read := f.read(time.Now().UTC().Truncate(time.Microsecond))
-		require.True(t, f.scanned(m.a, mergeIPA, read, 80, "closed"))
-		require.True(t, f.scanned(m.b, mergeIPB, read, 80, "closed"))
+		f.set(m.b, "mac_source='arp'")
+		f.exec("SELECT record_adapter_sighting(ip_address,mac_address,vendor,now(),NULL) FROM hosts WHERE id=$1", m.b)
+		f.exec(`INSERT INTO host_known_macs(host_id,mac_address) SELECT id,mac_address FROM hosts WHERE id=$1`, m.b)
 		assert.Empty(t, f.reported(m.a, rules))
 		require.Equal(t, []string{"mac-vendor|vendor||hp-printers|"}, f.reported(m.b, rules))
 		f.merge(t, m.target, m.source)
 		assert.Empty(t, f.reported(m.target, rules))
 	})
+}
+
+func TestMergeHosts_AdapterAtKeptAddress(t *testing.T) {
+	f := newMergeFixture(t)
+	const mac, vendor = "02:00:5e:00:53:42", "Beijing Roborock Technology"
+	const adapter = ", mac_address='" + mac + "', mac_source='arp'"
+	const live = mergeRoleUp + adapter + ", device_type='appliance', vendor='" + vendor + "'"
+	for _, tc := range []struct {
+		name     string
+		age      time.Duration
+		accepted bool
+	}{
+		{"no sighting at kept address", 0, false},
+		{"only retired address fresh", 90 * 24 * time.Hour, false},
+		{"both fresh but retired address newer", 3 * time.Hour, true},
+		{"same time", 2 * time.Hour, true},
+		{"kept address newer", time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.mergeDirections(t, live, mergeRoleStale+adapter, func(t *testing.T, m mergePair) {
+				at := time.Now().UTC().Truncate(time.Microsecond)
+				f.exec(`UPDATE address_periods SET changed_at=$1`, at.Add(-100*24*time.Hour))
+				seen := at.Add(-tc.age)
+				if tc.age != 0 {
+					f.scanAdapter(mergeIPA, mac, seen)
+					f.exec("UPDATE adapter_sightings SET vendor=$1 WHERE host_id=$2", vendor, m.a)
+				}
+				f.scanAdapter(mergeIPB, mac, at.Add(-2*time.Hour))
+				// A stays up and holds the address in either merge direction.
+				f.set(m.b, "status='gone'")
+				f.exec(`DELETE FROM dns_cache WHERE lookup_key=$1`, mergeIPA)
+				f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
+					VALUES ('reverse',$1,'roborock-vacuum-z9876.example',$2)`, mergeIPA, at)
+				f.merge(t, m.target, m.source)
+				answer := func() identity.Answer { return f.resolve(m.target).Identity.Hardware }
+				// DHCP still needs the full history, even if the only sighting
+				// came from the retired address.
+				other := at.Add(-2 * time.Hour)
+				first, last := other, other
+				if tc.age != 0 && seen.Before(first) {
+					first = seen
+				}
+				if tc.age != 0 && seen.After(last) {
+					last = seen
+				}
+				assert.Equal(t, 1, f.count(`SELECT count(*) FROM host_known_macs
+					WHERE host_id=$1 AND mac_address=$2 AND first_seen=$3 AND last_seen=$4`,
+					m.target, mac, first, last))
+				got := answer()
+				if tc.accepted && m.target == m.a {
+					require.Equal(t, identity.AnswerAccepted, got.State)
+					require.NotNil(t, got.Evidence)
+					assert.Equal(t, &seen, got.Evidence.AdapterObservedAt)
+				} else {
+					assert.Equal(t, identity.AnswerSuggested, got.State)
+					assert.Equal(t, []string{"roborock"}, suggested(&got))
+					assert.Equal(t, identity.SupportNotAssessed, got.Support)
+				}
+				// A third record with no MAC must not turn host activity
+				// into a new sighting of the adapter.
+				third := f.record(t, "192.0.2.30", mergeRoleStale)
+				f.merge(t, m.target, third)
+				assert.Equal(t, got, answer())
+				_, err := NewDiscoveryRepository(f.db).RecordDiscoveredHost(f.ctx, &DiscoveredHost{
+					IPAddress: mergeIPA, MACAddress: mac, Vendor: vendor, Method: "arp", Status: "up",
+				}, "192.0.2.0/24", nil, false)
+				require.NoError(t, err)
+				after := answer()
+				require.Equal(t, identity.AnswerAccepted, after.State)
+				assert.Equal(t, "roborock", valueOrEmpty(after.ProductID))
+				require.NotNil(t, after.Evidence)
+				require.NotNil(t, after.Evidence.AdapterObservedAt)
+				assert.True(t, after.Evidence.AdapterObservedAt.After(at))
+			})
+		})
+	}
 }
 
 func TestMergeHosts_AdapterTime(t *testing.T) {
@@ -265,23 +341,30 @@ func TestMergeHosts_AdapterTime(t *testing.T) {
 				assert.Equal(t, []time.Time{want}, times)
 			}
 		}
+		f.exec(`UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2`, at.Add(-time.Hour), mergeIPA)
 		read := f.read(at)
 		read.MAC = "02:00:00:00:00:a1"
+		f.scanAdapter(mergeIPA, read.MAC, at)
+		f.exec("UPDATE adapter_sightings SET vendor=$1 WHERE host_id=$2", "Example Adapters", m.a)
 		require.True(t, f.scanned(m.a, mergeIPA, read, 443, "closed"))
 		check(m.a, at)
 		f.merge(t, m.target, m.source)
-		check(m.target, at)
+		check(m.target, into(m, at, time.Time{}))
 		// A late remote answer for this period is still usable, even
 		// though it predates the other host's last answer.
 		late := f.read(at.Add(time.Minute))
 		late.MAC = read.MAC
-		owner, err := f.hosts.LateReportOwner(f.ctx, mergeIPA, late)
+		owner, err := f.hosts.RecordLateSighting(f.ctx, mergeIPA, late)
 		require.NoError(t, err)
 		require.Equal(t, m.target, owner)
 		require.True(t, f.scanned(owner, mergeIPA, late, 80, "closed"))
-		check(owner, late.ObservedAt)
+		// A randomized MAC label preserves a maker already seen on this
+		// adapter. A merge cannot transfer one from the retired host.
+		want := into(m, late.ObservedAt, time.Time{})
+		check(owner, want)
+		assert.True(t, f.evidence(owner).Adapter.ObservedAt.Equal(late.ObservedAt))
 		f.mdns(owner, mergeIPA, "iPhone15,4", at.Add(2*time.Minute))
-		check(owner, at.Add(2*time.Minute))
+		check(owner, want)
 		f.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES ($1,'02:00:00:00:00:b1')`, owner)
 		check(owner, time.Time{})
 		f.exec(`DELETE FROM host_mac_conflicts WHERE host_id=$1`, owner)

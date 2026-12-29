@@ -422,6 +422,7 @@ func (r *Resolver) do(sfKey string, fn func() ([]string, error)) ([]string, erro
 // values, ErrNoRecords when DNS answered that there are none, and another
 // error when the lookup failed.
 type lookupResult struct {
+	startedAt time.Time
 	direction Direction
 	key       string
 	values    []string
@@ -456,6 +457,9 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 			lookupFn = r.net.LookupAddr
 		}
 	}
+	// A reverse lookup belongs to the holder at the start of the lookup.
+	// The address can change hands before this result reaches the cache.
+	startedAt := time.Now().UTC().Truncate(time.Microsecond)
 	values, err := lookupFn(ctx, key)
 
 	if dir == DirectionReverse {
@@ -469,7 +473,7 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 		values = names
 	}
 
-	res := lookupResult{direction: dir, key: key}
+	res := lookupResult{direction: dir, key: key, startedAt: startedAt}
 	switch {
 	case isNoRecords(err), err == nil && len(values) == 0:
 		res.err = ErrNoRecords
@@ -487,6 +491,7 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 // is only logged.
 func (r *Resolver) store(ctx context.Context, res lookupResult, resolvedBefore bool) {
 	answer := db.DNSCacheAnswer{
+		StartedAt: res.startedAt,
 		Direction: string(res.direction),
 		LookupKey: res.key,
 		Values:    res.values,
