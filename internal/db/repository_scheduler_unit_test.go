@@ -34,12 +34,6 @@ const wantInsertScheduledJobSQL = `
 	INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, enabled, last_run, next_run,
 	created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 
-const wantScheduledScanHostsSQL = `
-	SELECT id, ip_address, hostname, mac_address, vendor, os_family, os_name, os_version, os_confidence,
-	os_detected_at, os_method, os_details, discovery_method, response_time_ms, discovery_count,
-	ignore_scanning, first_seen, last_seen, status FROM hosts WHERE ignore_scanning = false
-    AND exclude_scheduled_scans = false AND ip_vacated = false`
-
 func scheduledJobRow(id uuid.UUID, name string) []driver.Value {
 	return []driver.Value{
 		id.String(), name, ScheduledJobTypeScan, "0 * * * *", []byte(`{}`), true, nil, nil, time.Now(),
@@ -267,9 +261,9 @@ func TestSchedulerRepository_HostsForScheduledScan(t *testing.T) {
 	}
 	now := time.Now()
 
-	mock.ExpectQuery(exactSQL(wantScheduledScanHostsSQL+
-		" AND status = $1 AND (ip_address <<= $2) ORDER BY last_seen DESC")).
-		WithArgs(HostStatusUp, "10.0.0.0/24").
+	mock.ExpectQuery(`FROM hosts LEFT JOIN LATERAL .*`+
+		` AND status = \$1 AND \(ip_address <<= \$2\) ORDER BY last_seen DESC`).
+		WithArgs(HostStatusUp, "10.0.0.0/24", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(hostCols).AddRow(
 			uuid.New().String(), "10.0.0.5", nil, nil, nil, nil, nil, nil,
 			nil, nil, nil, nil, nil, nil, 1, false, now, now, HostStatusUp,
@@ -292,7 +286,7 @@ func TestSchedulerRepository_HostsForScheduledScan(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to scan host")
 
-	mock.ExpectQuery(exactSQL(wantScheduledScanHostsSQL + " ORDER BY last_seen DESC")).
+	mock.ExpectQuery("FROM hosts LEFT JOIN LATERAL .* ORDER BY last_seen DESC").
 		WillReturnRows(sqlmock.NewRows(hostCols).
 			AddRow(uuid.New().String(), "10.0.0.5", nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil, nil, 1, false, now, now, HostStatusUp).

@@ -12,6 +12,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // ScheduledScanFilter selects the hosts a scheduled scan job targets. Hosts
@@ -193,20 +194,26 @@ func (r *SchedulerRepository) UpdateScheduledJobRun(ctx context.Context, jobID u
 }
 
 // scheduledScanHostQuery builds the host selection query for f.
-func scheduledScanHostQuery(f ScheduledScanFilter) (query string, args []any) {
+func scheduledScanHostQuery(f ScheduledScanFilter, window evidenceWindow) (query string, args []any) {
+	filters, values := addScheduledScanFilters("", nil, f)
+	params := &sqlArgs{values: values}
+	join := currentOSWithin(params.add(window.since), params.add(window.until))
+	// The family filter is about the current OS. Only the profile chosen
+	// after selection may use the displayed OS as a last resort.
 	query = `
-		SELECT id, ip_address, hostname, mac_address, vendor, os_family, os_name, os_version,
-		       os_confidence, os_detected_at, os_method, os_details, discovery_method,
+		SELECT id, ip_address, hostname, mac_address, vendor,
+		       CASE WHEN use_hint THEN os_family ELSE current_family END,
+		       CASE WHEN use_hint THEN os_name ELSE current_name END, os_version,
+		       CASE WHEN use_hint THEN os_confidence ELSE current_accuracy END,
+		       os_detected_at, os_method, os_details, discovery_method,
 		       response_time_ms, discovery_count, ignore_scanning, first_seen, last_seen, status
-		FROM hosts
-		WHERE ignore_scanning = false AND exclude_scheduled_scans = false AND ip_vacated = false
-	`
-	args = []any{}
-
-	query, args = addScheduledScanFilters(query, args, f)
-	query += " ORDER BY last_seen DESC"
-
-	return query, args
+		FROM (SELECT hosts.*, ` + currentFamilySQL + ` AS current_family, ` + currentNameSQL + ` AS current_name,
+			` + scanAccuracySQL + ` AS current_accuracy,
+			NOT ` + osPinnedSQL + ` AND ` + noOSDetectionSQL + ` AS use_hint
+			FROM hosts ` + join + `) h
+		WHERE ignore_scanning = false AND exclude_scheduled_scans = false AND ip_vacated = false` +
+		filters + " ORDER BY last_seen DESC"
+	return query, params.values
 }
 
 // addScheduledScanFilters appends one condition per active filter to query.
@@ -230,12 +237,12 @@ func addScheduledScanFilters(
 		argCount++
 		// Hosts store a normalized family ("Linux", "BSD"); a schedule may
 		// say "linux" or a name from before normalization ("FreeBSD").
-		query += fmt.Sprintf(" AND LOWER(os_family) = ANY($%d)", argCount)
+		query += fmt.Sprintf(" AND LOWER(current_family) = ANY($%d)", argCount)
 		families := make([]string, len(f.OSFamily))
 		for i, family := range f.OSFamily {
 			families[i] = strings.ToLower(osfamily.Canonical(family))
 		}
-		args = append(args, families)
+		args = append(args, pq.Array(families))
 	}
 
 	if len(f.Networks) > 0 {
@@ -253,7 +260,7 @@ func addScheduledScanFilters(
 
 // HostsForScheduledScan returns the hosts matching f, most recently seen first.
 func (r *SchedulerRepository) HostsForScheduledScan(ctx context.Context, f ScheduledScanFilter) ([]*Host, error) {
-	query, args := scheduledScanHostQuery(f)
+	query, args := scheduledScanHostQuery(f, r.db.evidenceWindow(time.Now()))
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
