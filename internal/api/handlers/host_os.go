@@ -93,6 +93,7 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	409 {object} ErrorResponse "Confirm: the host has no detected OS, or another one than sent"
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{id}/os [put]
 //	@ID	setHostOS
@@ -123,7 +124,7 @@ func (h *HostHandler) SetHostOS(w http.ResponseWriter, r *http.Request) {
 		handleDatabaseError(w, r, err, "set OS of", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // BulkHostOSRequest is the body of POST /hosts/bulk/os.

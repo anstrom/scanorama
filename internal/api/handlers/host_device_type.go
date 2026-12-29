@@ -50,6 +50,7 @@ const deviceTypeAutomatic = "automatic"
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{id}/device-type/reclassify [post]
 //	@ID	reclassifyHostDeviceType
@@ -65,7 +66,7 @@ func (h *HostHandler) ReclassifyDeviceType(w http.ResponseWriter, r *http.Reques
 		handleDatabaseError(w, r, err, "reclassify", entityTypeHost, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, h.singleHostResponse(r.Context(), host))
+	h.writeHost(w, r, http.StatusOK, host, false)
 }
 
 // BulkDeviceTypeRequest is the body of POST /hosts/bulk/device-type.

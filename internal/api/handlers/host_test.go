@@ -43,7 +43,8 @@ func setupHostHandlerTest(t *testing.T) (*HostHandler, *db.DB, func()) {
 
 	logger := createTestLogger()
 	metricsRegistry := metrics.NewRegistry()
-	handler := NewHostHandler(services.NewHostService(db.NewHostRepository(database), logger), logger, metricsRegistry)
+	handler := NewHostHandler(services.NewHostService(db.NewHostRepository(database), logger), logger, metricsRegistry).
+		WithHostIdentities(mockHostIdentities{})
 
 	// Clean up any leftover test data (hostname-based and hardcoded IPs used in integration tests)
 	_, _ = database.Exec(`DELETE FROM hosts WHERE hostname LIKE 'HostTest%'`)

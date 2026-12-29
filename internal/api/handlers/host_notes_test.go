@@ -25,7 +25,8 @@ func postNotes(t *testing.T, svc HostServicer, id, body string) (status int, raw
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/"+id+"/notes", strings.NewReader(body))
 	req = mux.SetURLVars(req, map[string]string{"id": id})
 	w := httptest.NewRecorder()
-	NewHostHandler(svc, createTestLogger(), metrics.NewRegistry()).AppendHostNotes(w, req)
+	NewHostHandler(svc, createTestLogger(), metrics.NewRegistry()).
+		WithHostIdentities(mockHostIdentities{}).AppendHostNotes(w, req)
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
 	return w.Code, raw
 }

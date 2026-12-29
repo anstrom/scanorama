@@ -32,7 +32,8 @@ func TestBulkSlowFiltersMatchHostList(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	hosts := db.NewHostRepository(database)
 	logger := createTestLogger()
-	h := NewHostHandler(services.NewHostService(hosts, logger), logger, metrics.NewRegistry())
+	h := NewHostHandler(services.NewHostService(hosts, logger), logger, metrics.NewRegistry()).
+		WithHostIdentities(mockHostIdentities{})
 
 	for _, tc := range []struct {
 		name, filter  string

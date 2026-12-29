@@ -194,12 +194,13 @@ func TestCatalogRoutesOpenOnceAfterAuthentication(t *testing.T) {
 	srv, dir, _ := privateCatalogRouteServer(t, true, true)
 	router := mux.NewRouter()
 	opens := 0
-	srv.setupCatalogRoutes(router, func(work, admin string) (*evidencerules.Store, error) {
+	open := func(work, admin string) (*evidencerules.Store, error) {
 		opens++
 		assert.Equal(t, filepath.Dir(dir), work)
 		assert.Equal(t, evidencerules.AdministratorDir, admin)
 		return evidencerules.OpenStore(work, t.TempDir())
-	})
+	}
+	srv.setupCatalogRoutes(router, srv.localRules(srv.ruleEvidence(), open))
 	require.Zero(t, opens)
 	req := httptest.NewRequest(http.MethodGet, "/catalog/products", nil)
 	rec := httptest.NewRecorder()

@@ -2,11 +2,16 @@ package handlers
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	scanerrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -205,17 +210,90 @@ func (h *HostHandler) loadIdentityRelations(ctx context.Context, hostID uuid.UUI
 	return rel
 }
 
-// singleHostResponse is hostToResponse for a host that was not loaded by a
-// list, which has none of the names in the related tables: it loads them, so
-// the response to a change has the display name the other views show.
-func (h *HostHandler) singleHostResponse(ctx context.Context, host *db.Host) HostResponse {
-	summaries := h.loadHostProducts(ctx, []*db.Host{host})
+var errHostNotFound = errors.New("host not found")
+
+// HostIdentityServicer identifies hosts.
+type HostIdentityServicer interface {
+	Identities(context.Context, []uuid.UUID, time.Time) (map[uuid.UUID]identity.HostIdentity, error)
+}
+
+// WithHostIdentities shares one resolver between host reads and writes.
+func (h *HostHandler) WithHostIdentities(service HostIdentityServicer) *HostHandler {
+	h.identities = service
+	return h
+}
+
+// identityError answers with the status that an error of the identity service stands for.
+func (h *HostHandler) identityError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, services.ErrIdentityCatalogUnavailable):
+		writeError(w, r, http.StatusServiceUnavailable, services.ErrIdentityCatalogUnavailable)
+	case errors.Is(err, services.ErrHostRepositoryUnavailable):
+		writeError(w, r, http.StatusServiceUnavailable, services.ErrHostRepositoryUnavailable)
+	case scanerrors.IsNotFound(err):
+		writeError(w, r, http.StatusNotFound, errHostNotFound)
+	case scanerrors.IsCode(err, scanerrors.CodeValidation):
+		writeError(w, r, http.StatusBadRequest, err)
+	case clientCanceled(r.Context(), err):
+		w.WriteHeader(statusClientClosedRequest)
+	default:
+		h.logger.ErrorContext(r.Context(), "host identity failed", "error", err, "cause", errorCause(err))
+		writeError(w, r, http.StatusInternalServerError, errors.New("host identity failed"))
+	}
+}
+
+// resolveHosts identifies all hosts with one read. A host that was deleted since it
+// was loaded has no entry.
+func (h *HostHandler) resolveHosts(ctx context.Context, hosts []*db.Host) (map[uuid.UUID]identity.HostIdentity, error) {
+	if h.identities == nil {
+		return nil, services.ErrHostRepositoryUnavailable
+	}
+	ids := make([]uuid.UUID, len(hosts))
+	for i, host := range hosts {
+		ids[i] = host.ID
+	}
+	return h.identities.Identities(ctx, ids, time.Now())
+}
+
+// writeHost answers with a host that no list loaded, and reports whether it could. The
+// host has none of the names in the related tables: they are loaded here, so the display
+// name is the one that the other views show. Only a detail response lists them.
+func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status int, host *db.Host, detail bool) bool {
+	ctx := r.Context()
+	hosts := []*db.Host{host}
+	found, err := h.resolveHosts(ctx, hosts)
+	if err != nil {
+		h.identityError(w, r, err)
+		return false
+	}
+	view, ok := found[host.ID]
+	if !ok {
+		writeError(w, r, http.StatusNotFound, errHostNotFound)
+		return false
+	}
+	summaries := h.loadHostProducts(ctx, hosts)
 	host = summaries.currentHost(host)
-	inputs := fullIdentityInputs(host, h.loadIdentityRelations(ctx, host.ID))
 	resp := h.hostToResponse(host)
+	resp.Identity = view
+	if detail && h.bannerRepo != nil {
+		if banners, err := h.bannerRepo.ListPortBanners(ctx, host.ID); err == nil && banners != nil {
+			resp.Banners = banners
+		}
+	}
+	rel := h.loadIdentityRelations(ctx, host.ID)
+	inputs := fullIdentityInputs(host, rel)
 	summaries.apply(&resp, host, &inputs)
-	setDisplayName(&resp, inputs, h.ranking.Order(ctx))
-	return resp
+	if detail {
+		resp.DNSRecords, resp.DNSZoneRecords, resp.SNMPData = rel.dnsRecords, rel.dnsZoneRecords, rel.snmp
+		if rel.certs != nil {
+			resp.Certificates = rel.certs
+		}
+		augmentWithFullIdentity(&resp, inputs, h.ranking.Order(ctx))
+	} else {
+		setDisplayName(&resp, inputs, h.ranking.Order(ctx))
+	}
+	writeJSON(w, r, status, resp)
+	return true
 }
 
 // setDisplayName resolves the display name from inputs onto the response.

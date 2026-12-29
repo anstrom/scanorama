@@ -57,7 +57,8 @@ func TestListHosts_IgnoreScanning(t *testing.T) {
 				host.IgnoreScanning = *f.IgnoreScanning
 				return []*db.Host{host}, 2, nil
 			}}
-			h := NewHostHandler(svc, createTestLogger(), metrics.NewRegistry())
+			h := NewHostHandler(svc, createTestLogger(), metrics.NewRegistry()).
+				WithHostIdentities(mockHostIdentities{})
 			router := mux.NewRouter()
 			router.HandleFunc("/hosts", h.ListHosts).Methods(http.MethodGet)
 			w := httptest.NewRecorder()

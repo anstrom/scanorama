@@ -58,7 +58,7 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 }
 
 func TestResolverInputs_QueriesDoNotGrowWithHosts(t *testing.T) {
-	for _, count := range []int{1, 50} {
+	for _, count := range []int{1, 50, 500} {
 		database, mock := newMockDB(t)
 		ids := make([]uuid.UUID, count)
 		for i := range ids {
