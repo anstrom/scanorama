@@ -26,9 +26,9 @@ const (
 )
 
 // startMaintenance runs the periodic housekeeping: deactivating expired API
-// keys, deleting expired scan history, refreshing stale DNS cache entries,
-// syncing DNS zones that are due and pruning the OIDC sign-in rate limits. It
-// runs until stopMaintenance.
+// keys, deleting expired scan history, refreshing stale DNS cache entries and
+// inferred device types, syncing DNS zones that are due and pruning the OIDC
+// sign-in rate limits. It runs until stopMaintenance.
 func (s *Server) startMaintenance(ctx context.Context) {
 	if s.database == nil {
 		return
@@ -69,6 +69,14 @@ func (s *Server) startMaintenance(ctx context.Context) {
 		defer s.maintenanceWG.Done()
 		runPeriodic(mctx, s.logger, "scan history cleanup", retentionInterval, retention.Purge)
 	}()
+
+	if s.reclassifier != nil {
+		s.maintenanceWG.Add(1)
+		go func() {
+			defer s.maintenanceWG.Done()
+			s.keepDeviceTypes(mctx)
+		}()
+	}
 
 	if s.dnsResolver != nil {
 		s.maintenanceWG.Add(1)

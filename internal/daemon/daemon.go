@@ -76,10 +76,13 @@ type Daemon struct {
 	// cleanup waits on it so the server has drained before the database is
 	// closed.
 	apiWG sync.WaitGroup
-	// backgroundWG tracks one-off background work that uses the database
-	// (the device type backfill); cleanup waits for it before closing the
+	// backgroundWG tracks background work that uses the database (device
+	// types without an API server); cleanup waits for it before closing the
 	// database.
 	backgroundWG sync.WaitGroup
+	// stopDeviceTypes ends what startDeviceTypes started and waits for it; nil when
+	// that does not run. Start sets it, and reloads once ready is set.
+	stopDeviceTypes func()
 	// reloadMu serializes SIGHUP reloads with each other and with run's
 	// initial API server launch, so at most one server is ever live.
 	reloadMu sync.Mutex
@@ -538,34 +541,36 @@ func (d *Daemon) initDatabase() error {
 	return nil
 }
 
-// startDeviceTypeBackfill classifies, in the background, every host without
-// a device type. api.Server runs the same backfill when it starts; this
-// covers a daemon with the API disabled, so a migration that clears
-// inferred types (053_device_type_evidence.sql) is followed by
-// reclassification whichever way the daemon runs.
-func (d *Daemon) startDeviceTypeBackfill() {
+// startDeviceTypes keeps inferred device types up to date in the background, with
+// the settings in cfg, until stopDeviceTypes or the daemon stops. An API server does
+// this itself, so it is for a daemon without one. It does nothing once the daemon is
+// stopping.
+func (d *Daemon) startDeviceTypes(cfg *config.Config) {
 	oui.Init("") // load the vendor table now so the log names its sources up front
-	database := d.getDatabase().WithObservationMaxAge(d.getConfig().API.Lifecycle.ObservationMaxAge)
-	if database == nil {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.database == nil || d.closed || d.ctx.Err() != nil {
 		return
+	}
+	repo := db.NewHostRepository(d.database.WithObservationMaxAge(cfg.API.Lifecycle.ObservationMaxAge))
+	ctx, cancel := context.WithCancel(d.ctx)
+	done := make(chan struct{})
+	d.stopDeviceTypes = func() {
+		cancel()
+		<-done
 	}
 	d.backgroundWG.Add(1)
 	go func() {
 		defer d.backgroundWG.Done()
-		repo := db.NewHostRepository(database)
-		if n, err := services.BackfillVendors(d.ctx, repo, oui.RegistryVendor, slog.Default()); err != nil {
+		defer close(done)
+		defer cancel()
+		// The vendors come first, since they are evidence.
+		if n, err := services.BackfillVendors(ctx, repo, oui.RegistryVendor, slog.Default()); err != nil {
 			d.logger.Printf("Vendor backfill stopped early after %d hosts: %v", n, err)
 		} else if n > 0 {
 			d.logger.Printf("Vendor backfill complete: %d hosts", n)
 		}
-		n, err := services.BackfillDeviceTypes(d.ctx, db.NewHostRepository(database), slog.Default())
-		if err != nil {
-			d.logger.Printf("Device type backfill stopped early after %d hosts: %v", n, err)
-			return
-		}
-		if n > 0 {
-			d.logger.Printf("Device type backfill complete: %d hosts classified", n)
-		}
+		services.NewDeviceTypeReclassifier(repo, slog.Default()).Run(ctx)
 	}()
 }
 
@@ -574,7 +579,7 @@ func (d *Daemon) initAPIServer() error {
 	cfg := d.getConfig()
 	if !cfg.IsAPIEnabled() {
 		d.logger.Println("API server disabled, skipping initialization")
-		d.startDeviceTypeBackfill()
+		d.startDeviceTypes(cfg)
 		return nil
 	}
 
@@ -935,8 +940,14 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config, opts ...api.Option) 
 		_ = oldSrv.Stop() // created but never launched (SIGHUP during startup)
 	}
 
+	if d.stopDeviceTypes != nil {
+		d.stopDeviceTypes() // a server does this work itself
+		d.stopDeviceTypes = nil
+	}
+
 	// Start new API server if enabled
 	if !newConfig.API.Enabled {
+		d.startDeviceTypes(newConfig)
 		return nil
 	}
 
@@ -948,10 +959,12 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config, opts ...api.Option) 
 		return err // shutting down: nothing to bring back
 	}
 	if oldSrv == nil {
+		d.startDeviceTypes(prevConfig)
 		return err // there was no server to bring back
 	}
 	// Its certificate files may be gone or replaced since it loaded them.
 	if rbErr := d.startAPIServerWith(prevConfig, api.WithCertificate(oldSrv.Certificate())); rbErr != nil {
+		d.startDeviceTypes(prevConfig)
 		return fmt.Errorf("%w; restoring the previous API server also failed, the API is down: %w", err, rbErr)
 	}
 	d.logger.Printf("Restored API server on previous settings (%s)", prevConfig.GetAPIAddress())

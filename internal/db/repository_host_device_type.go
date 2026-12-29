@@ -454,33 +454,6 @@ func (r *HostRepository) setDeviceType(
 	return n, nil
 }
 
-// ListUnclassifiedHostIDs returns up to limit hosts that have never been
-// classified, most recently seen first. Used to backfill existing hosts.
-func (r *HostRepository) ListUnclassifiedHostIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT id FROM hosts
-		WHERE device_type_source IS NULL
-		ORDER BY last_seen DESC
-		LIMIT $1`, limit)
-	if err != nil {
-		return nil, sanitizeDBError("list unclassified hosts", err)
-	}
-	defer closeRows(rows)
-
-	ids := make([]uuid.UUID, 0)
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan host id: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate host ids: %w", err)
-	}
-	return ids, nil
-}
-
 // ListReclassifiableHostIDs returns every host matching filters whose device
 // type no user decided on (inferred or never classified), most recently seen
 // first. filters takes the same fields as ListHosts; sorting and paging

@@ -81,15 +81,16 @@ func TestInitAPIServer_Disabled_ReturnsNil(t *testing.T) {
 	assert.Nil(t, d.apiServer, "apiServer must remain nil when API is disabled")
 }
 
-// With the API disabled no api.Server runs the device type backfill, so the
-// daemon must: migration 053 clears inferred types and relies on it.
-func TestInitAPIServer_Disabled_RunsDeviceTypeBackfill(t *testing.T) {
+// With the API disabled no api.Server looks after device types, so the daemon must:
+// migration 053 clears inferred types and relies on the backfill, and inferred types
+// follow their evidence.
+func TestInitAPIServer_Disabled_KeepsDeviceTypes(t *testing.T) {
 	sqlDB, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	mock.ExpectQuery(`vendor IS NULL OR vendor = ''`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
-	mock.ExpectQuery(`WHERE device_type_source IS NULL`).
+	mock.ExpectQuery(`SELECT id FROM hosts WHERE .*device_type_source.* ORDER BY id`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 	d := newSilentDaemon(t)
@@ -98,7 +99,58 @@ func TestInitAPIServer_Disabled_RunsDeviceTypeBackfill(t *testing.T) {
 
 	require.NoError(t, d.initAPIServer())
 	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil },
-		time.Second, 10*time.Millisecond, "the backfill must list unclassified hosts")
+		time.Second, 10*time.Millisecond, "the first refresh lists its hosts")
+	d.cancel()
+	d.backgroundWG.Wait()
+}
+
+// Exactly one of the API server and the daemon looks after device types, also after a
+// reload that enables or disables the API or fails to.
+func TestRestartAPIServer_HandsOverDeviceTypes(t *testing.T) {
+	d := newSilentDaemon(t)
+	t.Cleanup(func() {
+		d.cancel()
+		d.backgroundWG.Wait()
+	})
+	disabled := &config.Config{}
+	d.config = disabled
+	// passed returns once the daemon did a first pass over a database of its own.
+	passed := func(do func()) {
+		t.Helper()
+		sqlDB, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = sqlDB.Close() })
+		mock.ExpectQuery(`vendor IS NULL OR vendor = ''`).WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+		mock.ExpectQuery(`SELECT id FROM hosts WHERE .*device_type_source.* ORDER BY id`).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		d.database = &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
+		do()
+		assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, time.Second, time.Millisecond)
+	}
+	passed(func() { require.NoError(t, d.initAPIServer()) })
+
+	d.database = nil // the server is not what this is about
+	require.NoError(t, d.restartAPIServer(loopbackAPIConfig()))
+	assert.Nil(t, d.stopDeviceTypes)
+	d.backgroundWG.Wait() // the daemon's own passes have ended
+
+	d.config = loopbackAPIConfig()
+	passed(func() { require.NoError(t, d.restartAPIServer(disabled)) })
+
+	d.config = disabled
+	broken := loopbackAPIConfig()
+	broken.API.Host = "192.0.2.1" // not an address of this machine
+	passed(func() { require.Error(t, d.restartAPIServer(broken)) })
+
+	d.config = broken
+	d.apiServer = newAPIServer(t)
+	passed(func() { require.ErrorContains(t, d.restartAPIServer(broken), "the API is down") })
+}
+
+func TestDiffConfig_ObservationWindowWithoutAPI(t *testing.T) {
+	running, next := &config.Config{}, &config.Config{}
+	next.API.Lifecycle.ObservationMaxAge = time.Hour
+	assert.Contains(t, diffConfig(running, next)[effectServer], observationWindowKey)
 }
 
 // Cleanup must wait for background work such as the device type backfill

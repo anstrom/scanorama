@@ -126,12 +126,13 @@ func diffConfig(running, next *config.Config) configChanges {
 	}
 
 	// Without the API there is no server to rebuild: only turning it off has
-	// an effect now.
+	// an effect now, and the observation window, which the daemon itself uses then
+	// (see startDeviceTypes).
 	waiting := slices.Concat(c[effectServer], c[effectApplied])
 	delete(c, effectServer)
 	delete(c, effectApplied)
 	for _, key := range waiting {
-		if key == apiEnabledKey {
+		if key == apiEnabledKey || key == observationWindowKey {
 			c.add(effectServer, key, true)
 		} else {
 			c.add(effectAPIOff, key, true)
@@ -140,7 +141,10 @@ func diffConfig(running, next *config.Config) configChanges {
 	return c
 }
 
-const apiEnabledKey = "api.enabled"
+const (
+	apiEnabledKey        = "api.enabled"
+	observationWindowKey = "api.lifecycle.observation_max_age"
+)
 
 // walkSettings calls visit for every setting in the config structs a and b,
 // with its dotted YAML key.

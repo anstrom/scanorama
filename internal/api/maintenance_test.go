@@ -96,6 +96,29 @@ func TestStartMaintenance_SyncsDueDNSZones(t *testing.T) {
 	s.stopMaintenance(context.Background())
 }
 
+// The first pass of the device type refresh runs at the start.
+func TestStartMaintenance_RefreshesDeviceTypes(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = mockDB.Close() })
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectExec(`UPDATE api_keys`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`vendor IS NULL OR vendor = ''`).WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	mock.ExpectQuery(`SELECT id FROM hosts WHERE .*device_type_source.* ORDER BY id`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	database := &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}
+	logger := slog.New(slog.DiscardHandler)
+	s := &Server{
+		database: database, logger: logger,
+		deps:         &wiring{hostRepo: db.NewHostRepository(database)},
+		reclassifier: services.NewDeviceTypeReclassifier(db.NewHostRepository(database), logger),
+	}
+	s.startMaintenance(context.Background())
+	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)
+	s.stopMaintenance(context.Background())
+}
+
 // TestStartMaintenance_ReadsRetentionLimits checks that the scan history
 // cleanup runs at the start and deletes nothing with the default limits.
 func TestStartMaintenance_ReadsRetentionLimits(t *testing.T) {
