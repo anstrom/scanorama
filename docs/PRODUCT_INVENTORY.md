@@ -355,7 +355,8 @@ The dashboard, coverage matrix, OS filter and sort use **OS family**. Follow
 a dashboard count to see the hosts in that family. Select the coverage count
 to find hosts missing the family. The matrix can show **Missing** alongside
 DSM when the product is known but the family is missing. In CSV and JSON
-host exports, the OS field is the family. The last four fields are `device`,
+host exports, `os` is the accepted family. The final column, `nmap_guess`,
+keeps the raw fingerprint separate. The device fields are `device`,
 `device_state`, `device_source` and `device_suggestion_state`. A suggestion
 carries its own label and source. Conflicting evidence sets
 `device_suggestion_state` to `conflicting` even with an operator's choice.
@@ -419,12 +420,65 @@ See the [decision rules](#agreed-rules-for-operator-decisions) for hardware, OS 
 | Answer | Sources | Clearing the operator's value | Merging two hosts |
 | --- | --- | --- | --- |
 | Display name | Custom name, typed hostname, the [name sources](CONFIGURATION.md#settings-on-the-admin-page) in the saved order, hostname without a known source, address | The next source applies | The surviving host's names win, but a missing name is filled in and a typed hostname replaces a detected one |
-| OS | Set or confirmed by an operator, newest detection | The eligible detection returns with its time, or the fields clear | Both pins stay live. The OS columns show the surviving host's pin, then the other host's pin, then the detection at the surviving address. |
+| OS | Set or confirmed by an operator, then the eligible OS evidence below | The eligible detection returns with its time, or the fields clear | Both pins stay live. The OS columns show the surviving host's pin, then the other host's pin, then the detection at the surviving address. |
 | Device type (role) | Manual or confirmed, inferred from current evidence | The type is inferred again | The operator's value wins, then the more complete one, then the surviving host's |
 | Hardware form (physical or virtual) | Operator's override, inferred on each read | Inferred again | The surviving host's override, then the other one |
 | Hardware, OS and software (`identity`) | Operator decisions, then current observations and suggestions | The remaining decisions and evidence apply. History stays available. | Both hosts keep their decisions on the surviving host. Conflicting live choices are disputed. |
 
-A detected OS is evidence, and the OS that an operator set or confirmed is not.
+### How Scanorama chooses an OS
+
+An operator's choice comes first. A direct OS report normally takes
+priority over an nmap fingerprint. The operator can reject the report.
+A newer exact match for a different family can replace an older SMB
+reply after an OS change.
+
+An evidence rule can only suggest an OS. A page title, server
+header, certificate or name may belong to a service behind a proxy. Such
+a hint cannot replace a usable fingerprint.
+A rule that reads the fingerprint itself cannot confirm it.
+
+Nmap compares TCP behavior with known devices. Host details show the original
+match as **Nmap guess**. The API keeps it in `os_detected`. A 100% match can
+still name a different device with the same network stack.
+
+- A scan that lacked an open or a closed TCP port supplies no OS. For older
+  scans, Scanorama checks the stored TCP ports. Without an open port it uses
+  nothing. With an open port it can use at most the family. Stored ports
+  may come from different scans.
+- Scanorama keeps the OS family from a usable match unless the evidence
+  contradicts it. An unfamiliar release name does not erase the family.
+  Only an exact match with both ports can name a system.
+- A device name can supply only its kernel family. For
+  example, a storage device running Linux 4.14 contributes **Linux**. A
+  network stack such as lwIP supplies no OS. A known router operating
+  system can keep its product and version. A compatible kernel or
+  release name in parentheses can help identify an OS. For example,
+  **Android 11 (Linux 4.19)** identifies Android 11 on an exact match.
+- If several releases tie, Scanorama keeps only their common family.
+  A device name in the tie cannot confirm a mobile OS or macOS.
+- Scanorama records a Windows report only if the SMB reply names Windows
+  and the LAN manager does not identify Samba. Rules can read the OS name
+  and family even when nmap found no match.
+- Device classification uses the original name, class and accuracy of
+  an accepted fingerprint. A device match contributes only the accepted
+  kernel family. A zero accuracy match contributes nothing. A product
+  such as OpenWrt uses its own version, never the kernel generation.
+- Scanorama checks the product against its family. Android can use a
+  Linux kernel. Ubuntu cannot be a Windows release.
+- Scanorama checks mobile OS guesses against hardware, the adapter
+  vendor and the device type. Only phones, tablets, TV and media devices,
+  and hosts of unknown type can keep a mobile OS guess.
+  Scanorama first uses independent evidence, such as services and an
+  operator's choices. Only an accepted OS
+  can help identify a virtual machine or suggest a platform. A model
+  advertised to a virtual machine remains a suggestion.
+
+These rules apply when Scanorama reads stored observations. No new scan is
+needed. Smart Scan uses the most recent SMB report or OS detection attempt
+to decide when to check again. A scan that found no match on a host that
+was up still counts. Smart Scan can check for open ports in the meantime.
+
+A detected OS is evidence. An operator's choice is a decision.
 Scans keep recording detections while the OS is pinned. Late remote results can
 be discarded before the OS is recorded. The newest report of each source
 replaces its earlier ones, also if it names no OS. In the scoped inventory a
@@ -439,14 +493,14 @@ stores no decision. OS names can have up to 120 characters after trimming.
 Confirming requires one current detection with an OS family. If confirmation
 fails, scan again or set the OS by hand. The report must be less than 30 days
 old and from the current ownership period of the address. Rejected systems are
-left out. Sources that name different systems leave nothing to confirm, and
-neither does a newest report without an OS family. The version is empty if they
+left out. Equally strong reports that disagree leave nothing to confirm.
+An answer without an OS family cannot be confirmed. The version is empty if they
 report the same OS at the same time with different versions.
 
 The device type and hardware form use the OS that the operator set, or else a
 detected one from a report that still counts. Scoped local rules and their previews
-use only the eligible detection, even while an OS is pinned. The OS columns can
-show an older detection.
+use the eligible detection even while an OS is pinned. The host list, OS filters,
+counts and exports use the accepted family.
 
 A host counts as missing its OS as long as the OS family is unknown. This applies to
 the coverage counts and to every filter. If a source names the OS but no family, as
