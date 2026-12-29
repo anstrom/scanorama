@@ -154,3 +154,13 @@ func TestHardwareView(t *testing.T) {
 	require.NotNil(t, d.HardwareEvidence[0].Untrusted)
 	assert.Equal(t, "iPhone", d.HardwareEvidence[0].Untrusted.Detail)
 }
+
+func TestDetailLinkedHostsAreUntrusted(t *testing.T) {
+	h := &handlers.HostResponse{LinkedHosts: &[]handlers.HostLink{
+		{ID: "peer", IPAddress: "198.51.100.2", DisplayName: "Lab\nconsole"},
+	}}
+	d := detail(h, nil)
+	require.Len(t, d.Untrusted.LinkedHosts, 1)
+	assert.Equal(t, "Lab console", d.Untrusted.LinkedHosts[0].DisplayName)
+	assert.Equal(t, "Lab\nconsole", (*h.LinkedHosts)[0].DisplayName)
+}
