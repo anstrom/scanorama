@@ -3,11 +3,13 @@ package services
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -15,7 +17,9 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/profiles"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // knownHost is an up host with an OS, a usable name and, from the test
@@ -217,7 +221,8 @@ func TestStageDeviceIdentification_DefaultsWithoutProfileManager(t *testing.T) {
 	assert.False(t, stage.OSDetection)
 	assert.Nil(t, stage.ProfileID)
 	require.NotNil(t, stage.runOptions)
-	assert.Equal(t, "polite", stage.runOptions.Timing)
+	assert.Equal(t, "normal", stage.runOptions.Timing)
+	assert.Equal(t, 10, stage.runOptions.MaxRatePPS)
 	assert.True(t, stage.runOptions.ServiceDetection)
 	assert.Equal(t, []string{"http-title"}, stage.runOptions.Scripts)
 }
@@ -234,7 +239,8 @@ func TestStageDeviceIdentification_UsesBuiltInProfile(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(profileCols).AddRow(
 			db.DeviceIdentificationProfileID, "Device identification", "", pq.StringArray{}, pq.StringArray{},
 			"T:80", "syn", "polite", pq.StringArray{"http-title"},
-			[]byte(`{"os_detection": false, "service_detection": true}`), 0, true, time.Now(), time.Now(),
+			[]byte(`{"os_detection": false, "service_detection": true, "max_rate_pps": 3}`),
+			0, true, time.Now(), time.Now(),
 		))
 	svc := newTestService(true, true)
 	svc.profileManager = profiles.NewManager(database)
@@ -246,6 +252,7 @@ func TestStageDeviceIdentification_UsesBuiltInProfile(t *testing.T) {
 		"the ports come from the classifier, so a new rule is probed before the profile is updated")
 	require.NotNil(t, stage.runOptions)
 	assert.Equal(t, "polite", stage.runOptions.Timing)
+	assert.Equal(t, 3, stage.runOptions.MaxRatePPS)
 	assert.True(t, stage.runOptions.ServiceDetection)
 	assert.Equal(t, []string{"http-title"}, stage.runOptions.Scripts)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -260,6 +267,8 @@ func TestStageDeviceIdentification_MissingProfileFallsBack(t *testing.T) {
 	stage := svc.stageDeviceIdentification(context.Background())
 	assert.Nil(t, stage.ProfileID, "no profile row to attribute the scan to")
 	require.NotNil(t, stage.runOptions)
+	assert.Equal(t, "normal", stage.runOptions.Timing)
+	assert.Equal(t, 10, stage.runOptions.MaxRatePPS)
 	assert.True(t, stage.runOptions.ServiceDetection)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -290,7 +299,61 @@ func TestQueueSmartScan_DeviceIdentificationCarriesRunOptions(t *testing.T) {
 	assert.False(t, got.OSDetection)
 	require.NotNil(t, got.RunOptions)
 	assert.True(t, got.RunOptions.ServiceDetection)
-	assert.Equal(t, "polite", got.RunOptions.Timing)
+	assert.Equal(t, "normal", got.RunOptions.Timing)
+	assert.Equal(t, 10, got.RunOptions.MaxRatePPS)
+}
+
+func TestDeviceIdentificationKeepsEvidenceAndTiming(t *testing.T) {
+	const report = `<nmaprun>
+<host starttime="1767225600" endtime="1767225722"><status state="up"/>
+<address addr="192.0.2.17" addrtype="ipv4"/><ports>
+<extraports state="filtered" count="81"/>
+<port protocol="tcp" portid="80"><state state="open"/><service name="http" version="1.2"/>
+<script id="http-title" output="Example thermostat"/></port>
+<port protocol="udp" portid="161"><state state="open"/><service name="snmp"/></port>
+<port protocol="udp" portid="500"><state state="open|filtered"/></port>
+</ports></host><runstats><hosts up="1" down="0" total="1"/></runstats></nmaprun>`
+	var calls [][]string
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
+		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+		require.NoError(t, err)
+		calls = append(calls, scanner.Args())
+		run := &nmap.Run{}
+		return run, nil, nmap.Parse([]byte(report), run)
+	})
+	stage := newTestService(true, true).stageDeviceIdentification(t.Context())
+	cfg := scanning.ConfigFromScan(&db.Scan{
+		Targets: []string{"192.0.2.17"}, ScanType: stage.ScanType, Ports: stage.Ports, RunOptions: stage.runOptions,
+	}, "")
+	result, err := scanning.RunScanWithContext(t.Context(), cfg, nil)
+	require.NoError(t, err)
+	require.Len(t, calls, 1)
+	args := calls[0]
+	assert.Contains(t, args, devicetype.IdentificationPortSpec())
+	for _, flag := range []string{"-T3", "-sS", "-sU", "-sV", "--script=http-title"} {
+		assert.Contains(t, args, flag)
+	}
+	for _, flag := range []string{"-T2", "--min-rate", "--max-retries", "--script-timeout", "--scan-delay",
+		"--version-light", "--version-intensity", "--min-hostgroup", "--max-hostgroup"} {
+		assert.NotContains(t, args, flag)
+	}
+	for flag, value := range map[string]string{"--max-rate": "10", "--host-timeout": "900000ms"} {
+		i := slices.Index(args, flag)
+		require.NotEqual(t, -1, i)
+		require.Greater(t, len(args), i+1)
+		assert.Equal(t, value, args[i+1])
+	}
+	require.Len(t, result.Hosts, 1)
+	host := result.Hosts[0]
+	require.NotNil(t, host.ScanDurationMs)
+	assert.Equal(t, 122000, *host.ScanDurationMs)
+	assert.Equal(t, 84, host.PortCount)
+	require.Len(t, host.Ports, 3)
+	require.NotNil(t, host.Ports[0].NSE)
+	assert.Equal(t, "Example thermostat", host.Ports[0].NSE.HTTPTitle)
+	assert.Equal(t, "1.2", host.Ports[0].Version)
+	assert.Equal(t, "snmp", host.Ports[1].Service)
+	assert.Equal(t, "filtered", host.Ports[2].State)
 }
 
 // takenStages returns a stageTakenFn that reports the named stages as taken.
@@ -454,7 +517,8 @@ func TestStageDeviceIdentification_IgnoresNonBuiltInProfile(t *testing.T) {
 	assert.Nil(t, stage.ProfileID, "a user profile holding the id is not the built-in one")
 	assert.Equal(t, scanTypeSYN, stage.ScanType)
 	require.NotNil(t, stage.runOptions)
-	assert.Equal(t, "polite", stage.runOptions.Timing)
+	assert.Equal(t, "normal", stage.runOptions.Timing)
+	assert.Equal(t, 10, stage.runOptions.MaxRatePPS)
 	assert.True(t, stage.runOptions.ServiceDetection)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

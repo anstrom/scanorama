@@ -703,7 +703,8 @@ func (s *SmartScanService) stageDeviceIdentification(ctx context.Context) *ScanS
 		Ports:    devicetype.IdentificationPortSpec(),
 		Reason:   "device type unknown or uncertain — probing identifying ports",
 		runOptions: &db.ScanRunOptions{
-			Timing:           "polite",
+			Timing:           db.ScanTimingNormal,
+			MaxRatePPS:       db.IdentificationMaxRatePPS,
 			ServiceDetection: true,
 			Scripts:          []string{"http-title"},
 		},

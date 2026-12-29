@@ -14,6 +14,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/oui"
+	"github.com/anstrom/scanorama/internal/profiles"
 )
 
 type recordFamily struct{ family string }
@@ -239,6 +240,41 @@ func TestRouterIdentificationScope(t *testing.T) {
 			assert.Equal(t, tc.want != "", len(skips) == 1, "SQL exclusions")
 		})
 	}
+}
+
+func TestDeviceIdentificationTimingHistory(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	svc := NewSmartScanService(s.db, profiles.NewManager(s.db), stubEnqueuer{}, discardLogger())
+	hosts := db.NewHostRepository(s.db)
+	host, err := hosts.GetHost(ctx, s.host("192.0.2.17"))
+	require.NoError(t, err)
+	id, err := svc.createAndQueueScan(ctx, host, svc.stageDeviceIdentification(ctx), db.ScanSourceScheduled)
+	require.NoError(t, err)
+	scans := db.NewScanRepository(s.db)
+	job, err := scans.GetScan(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, job.ProfileID)
+	assert.Equal(t, db.DeviceIdentificationProfileID, *job.ProfileID)
+	require.NotNil(t, job.RunOptions)
+	assert.Equal(t, "normal", job.RunOptions.Timing)
+	assert.Equal(t, 10, job.RunOptions.MaxRatePPS)
+	assert.True(t, job.RunOptions.ServiceDetection)
+
+	// Simulate a long service scan. History keeps the sample, but it cannot
+	// establish that the host answers ordinary port scans slowly.
+	require.NoError(t, scans.StartScan(ctx, id))
+	require.NoError(t, db.NewScanJobRepository(s.db).RecordHostTiming(ctx, id, host.ID, 122000, 84))
+	require.NoError(t, scans.CompleteScan(ctx, id))
+	history, _, err := hosts.GetHostScans(ctx, host.ID, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	assert.Equal(t, intPtr(122000), history[0].HostDurationMs)
+	assert.Equal(t, intPtr(84), history[0].HostPortCount)
+	after, err := hosts.GetHost(ctx, host.ID)
+	require.NoError(t, err)
+	assert.False(t, after.SlowScan)
+	assert.Nil(t, after.ScanDurationMs)
 }
 
 func TestSmartScanPortEvidence(t *testing.T) {
