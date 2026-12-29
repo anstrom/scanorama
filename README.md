@@ -68,7 +68,11 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
 - **Six scan types** — `connect` (unprivileged), `syn`, `ack`, `udp`, `aggressive`, and
   `comprehensive`, with optional service/version detection, plus **scan diffs** to see port changes
   between scans
-- **Smart Scan** — identifies knowledge gaps per host and queues targeted follow-up scans
+- **Smart Scan** — identifies knowledge gaps per host and queues targeted follow-up scans.
+  An OS you set or confirm stays known. Smart Scan renews a detection after 21 days of the default
+  30-day evidence window and waits seven days after an inconclusive attempt. A default schedule
+  includes missing or due OS detections even at a high knowledge score. If you set a score
+  threshold, the schedule keeps your score and staleness filters.
 - **Remote scans and discovery** — `scanorama scan --local` and `scanorama discover --local` run
   nmap on the machine they are started on, such as a laptop in a segment the server cannot reach,
   and send the report to the server; a remote discovery brings the segment's MAC addresses
