@@ -43,6 +43,19 @@ func TestSchemaAfterMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to apply migrations: %v", err)
 	}
+	t.Run("retired inventory objects", func(t *testing.T) {
+		var retired bool
+		err := db.QueryRowContext(ctx, `SELECT
+   EXISTS (SELECT FROM unnest(ARRAY['identity_open_ports','identity_retired_by_address',
+    'active_hosts','network_summary','host_summary','network_summary_mv']) AS name
+    WHERE to_regclass(name) IS NOT NULL)
+   OR to_regprocedure('materialize_identity_closures(uuid)') IS NOT NULL
+   OR to_regprocedure('refresh_summary_views()') IS NOT NULL
+   OR to_regprocedure('cleanup_old_scan_data(integer)') IS NOT NULL`).Scan(&retired)
+		if err != nil || retired {
+			t.Fatalf("check for retired inventory objects: present=%v, err=%v", retired, err)
+		}
+	})
 
 	// Query all user tables that exist after migrations
 	// This is dynamic and will adapt as the schema grows
@@ -111,14 +124,6 @@ func TestSchemaAfterMigrations(t *testing.T) {
 			{
 				"port_scans table with host_id and state columns",
 				"SELECT id, host_id, port, protocol, state, service_name FROM port_scans LIMIT 0",
-			},
-			{
-				"active_hosts view exists and is queryable",
-				"SELECT ip_address FROM active_hosts LIMIT 0",
-			},
-			{
-				"network_summary view exists for dashboard",
-				"SELECT target_name FROM network_summary LIMIT 0",
 			},
 		}
 

@@ -1338,7 +1338,7 @@ func TestDiscoveryJobRepository_DeleteDiscoveryJob_NotFound(t *testing.T) {
 
 // ── Host repository (extended) ────────────────────────────────────────────────
 
-func TestHostRepository_GetActiveHosts(t *testing.T) {
+func TestHostRepository_ListActiveHosts(t *testing.T) {
 	db := connectTestDB(t)
 
 	ctx := context.Background()
@@ -1356,7 +1356,7 @@ func TestHostRepository_GetActiveHosts(t *testing.T) {
 		_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = $1::inet", "203.0.113.50")
 	})
 
-	hosts, err := repo.GetActiveHosts(ctx)
+	hosts, _, err := repo.ListHosts(ctx, &HostFilters{Status: HostStatusUp, Search: ip.String()}, 0, 10)
 	require.NoError(t, err)
 
 	var found bool
@@ -1367,7 +1367,7 @@ func TestHostRepository_GetActiveHosts(t *testing.T) {
 			break
 		}
 	}
-	assert.True(t, found, "newly inserted host should appear in GetActiveHosts")
+	assert.True(t, found, "newly inserted host should appear in ListActiveHosts")
 }
 
 func TestHostRepository_ListHosts(t *testing.T) {

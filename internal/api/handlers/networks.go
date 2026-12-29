@@ -1391,8 +1391,7 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 		return
 	}
 	network := nwe.Network
-	// A scan target must be active with scanning enabled (as in the
-	// network_summary view); POST /networks/{id}/disable clears both.
+	// POST /networks/{id}/disable clears both flags.
 	if !network.IsActive || !network.ScanEnabled {
 		writeError(w, r, http.StatusConflict,
 			fmt.Errorf("network %q is disabled or has scanning disabled; enable it before scanning", network.Name))

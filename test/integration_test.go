@@ -361,7 +361,7 @@ func TestDatabaseQueries(t *testing.T) {
 
 	t.Run("QueryActiveHosts", func(t *testing.T) {
 		hostRepo := db.NewHostRepository(database)
-		hosts, err := hostRepo.GetActiveHosts(ctx)
+		hosts, _, err := hostRepo.ListHosts(ctx, &db.HostFilters{Status: db.HostStatusUp}, 0, 1000)
 		require.NoError(t, err)
 
 		var found bool
@@ -656,8 +656,8 @@ func TestDatabaseQueriesOnly(t *testing.T) {
 	hostRepo := db.NewHostRepository(database)
 	require.NotNil(t, hostRepo)
 
-	hosts, err := hostRepo.GetActiveHosts(ctx)
-	require.NoError(t, err, "GetActiveHosts must not error on an empty or populated DB")
+	hosts, _, err := hostRepo.ListHosts(ctx, &db.HostFilters{Status: db.HostStatusUp}, 0, 1000)
+	require.NoError(t, err, "ListHosts must not error on an empty or populated DB")
 	t.Logf("TestDatabaseQueriesOnly: %d active hosts", len(hosts))
 
 	// Verify networks table is queryable.

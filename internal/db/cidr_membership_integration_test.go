@@ -57,15 +57,6 @@ func TestCIDRMembership_IncludesNetworkAddress(t *testing.T) {
 		assert.Equal(t, 1, active)
 	})
 
-	t.Run("network_summary counts the host", func(t *testing.T) {
-		var total, active int
-		require.NoError(t, database.QueryRowContext(ctx,
-			`SELECT total_hosts, active_hosts FROM network_summary WHERE network = $1`, networkCIDR,
-		).Scan(&total, &active))
-		assert.Equal(t, 1, total)
-		assert.Equal(t, 1, active)
-	})
-
 	t.Run("is_ip_excluded honors a /32 exclusion", func(t *testing.T) {
 		_, err := database.ExecContext(ctx,
 			`INSERT INTO network_exclusions (network_id, excluded_cidr) VALUES ($1, $2::cidr)`,

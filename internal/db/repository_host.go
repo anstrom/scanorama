@@ -666,21 +666,6 @@ func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) 
 	return &host, nil
 }
 
-// GetActiveHosts retrieves all active hosts.
-func (r *HostRepository) GetActiveHosts(ctx context.Context) ([]*ActiveHost, error) {
-	var hosts []*ActiveHost
-	query := `
-		SELECT *
-		FROM active_hosts
-		ORDER BY ip_address`
-
-	if err := r.db.SelectContext(ctx, &hosts, query); err != nil {
-		return nil, sanitizeDBError("get active hosts", err)
-	}
-
-	return hosts, nil
-}
-
 // HostFilters represents filters for listing hosts.
 type HostFilters struct {
 	// Apply batch exclusions before pagination so skipped hosts don't consume the query limit.
