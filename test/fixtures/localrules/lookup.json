@@ -353,7 +353,7 @@
     "revision": "sample-revision",
     "identity": {
       "hardware": {
-        "state": "unidentified",
+        "state": "suggested",
         "source": null,
         "product_id": null,
         "label": null,
@@ -365,7 +365,30 @@
         "decision_ids": [],
         "choices": [],
         "suggestion_state": "conflicting",
-        "suggestions": [],
+        "suggestions": [
+          {
+            "product_id": "local-lab-sensor",
+            "label": "Lab sensor",
+            "source": "private",
+            "evidence": {
+              "state": "fresh",
+              "observed_at": "2026-01-02T12:05:00Z",
+              "source": "private"
+            },
+            "refines": false
+          },
+          {
+            "product_id": "local-hifi",
+            "label": "Sample Hi-Fi",
+            "source": "private",
+            "evidence": {
+              "state": "fresh",
+              "observed_at": "2026-01-02T12:00:00Z",
+              "source": "private"
+            },
+            "refines": false
+          }
+        ],
         "rejected": []
       },
       "os": {

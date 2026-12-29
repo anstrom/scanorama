@@ -835,7 +835,7 @@ func (l *log) observed(a *result, at time.Time, reports []*report, chosen, rejec
 		newest := found[0]
 		for _, r := range found {
 			if !r.same(newest.target) {
-				a.SuggestionState = "conflicting"
+				l.conflictingReports(a, at, found, strength)
 				return
 			}
 			if r.later(newest.Event) {
@@ -864,6 +864,28 @@ func (l *log) observed(a *result, at time.Time, reports []*report, chosen, rejec
 		a.Suggestions = append(a.Suggestions, Suggestion{optional(newest.id), newest.label, strength, evidence,
 			a.State == accepted && l.above(chosen[0], newest.target)})
 		return
+	}
+}
+
+// The conflict examples each have two independent reports, one per
+// candidate. Check the shared parent and the order of both alternatives.
+func (l *log) conflictingReports(a *result, at time.Time, pair []*report, strength string) {
+	a.SuggestionState = "conflicting"
+	slices.SortFunc(pair, func(x, y *report) int {
+		return cmp.Or(y.ObservedAt.Compare(*x.ObservedAt), strings.Compare(x.Source, y.Source))
+	})
+	first := pair[0]
+	if parent := l.set.Products[first.id].Parent; parent != nil && l.above(target{id: *parent}, pair[1].target) {
+		a.Suggestions = append(a.Suggestions, Suggestion{parent, l.set.Products[*parent].Name,
+			strength, first.evidence(at), false})
+	}
+	for _, r := range pair {
+		if r.level == "reported" && strings.ContainsAny(r.label, "<>") {
+			continue
+		}
+		a.State = suggested
+		a.Suggestions = append(a.Suggestions, Suggestion{optional(r.id), cmp.Or(r.label, r.family),
+			strength, r.evidence(at), false})
 	}
 }
 

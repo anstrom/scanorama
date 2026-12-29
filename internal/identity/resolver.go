@@ -455,7 +455,8 @@ func (r *Report) compareAge(other *Report) int {
 // so the name of the source orders reports of the same time.
 func compareReports(a, b *Report) int {
 	return cmp.Or(b.ObservedAt.Compare(a.ObservedAt), strings.Compare(a.shownSource(), b.shownSource()),
-		strings.Compare(a.Target.ProductID, b.Target.ProductID), strings.Compare(a.Target.Label, b.Target.Label))
+		strings.Compare(a.Target.ProductID, b.Target.ProductID), strings.Compare(a.Target.Label, b.Target.Label),
+		strings.Compare(a.Release.Family, b.Release.Family), a.AdapterSeen.Compare(b.AdapterSeen))
 }
 
 // shownSource never names a private rule.

@@ -296,9 +296,11 @@ func (v *view) contradictsMobileOS(system string) bool {
 	if label := v.hardware.Label; label != nil {
 		return v.mobileConflict(system, v.hardware.ProductID, *label)
 	}
-	return slices.ContainsFunc(v.hardware.Suggestions, func(s Suggestion) bool {
-		return v.mobileConflict(system, s.ProductID, s.Label)
-	})
+	if v.hardware.State == AnswerSuggested && len(v.hardware.Suggestions) > 0 {
+		best := v.hardware.Suggestions[0]
+		return v.mobileConflict(system, best.ProductID, best.Label)
+	}
+	return false
 }
 
 func (v *view) mobileConflict(system string, id *string, label string) bool {

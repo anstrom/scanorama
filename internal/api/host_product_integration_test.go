@@ -192,7 +192,8 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 			cert: &certificateNames{commonName: router, verified: []string{router}},
 		},
 		{
-			name: "certificate conflicts with mDNS and PTR", ip: "192.0.2.46",
+			name: "certificate and mDNS tie without a dated PTR", ip: "192.0.2.46",
+			want: []string{"ubiquiti", "ubiquiti-usw-flex", "ubiquiti-udm-pro"},
 			mdns: "UDM-Pro.local", dnsType: "PTR", dnsName: router,
 			cert: &certificateNames{commonName: switchName, verified: []string{switchName}},
 		},
@@ -243,6 +244,10 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			answer := a.checkHardware(t, hosts[i])
 			assert.ElementsMatch(t, tc.want, suggestionIDs(answer))
+			if len(tc.want) > 1 {
+				assert.Equal(t, tc.want[0], suggestionIDs(answer)[0])
+				assert.Equal(t, "suggested", answer["state"])
+			}
 			if tc.accepted != "" {
 				assert.Equal(t, "accepted", answer["state"])
 				assert.Equal(t, tc.accepted, answer["product_id"])
@@ -524,6 +529,8 @@ func TestDeviceAnswerHiddenConflict(t *testing.T) {
 		a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Conflict: []string{"iPhone15,4", model}})
 		got := a.checkHardware(t, id)
 		assert.Equal(t, "conflicting", got["suggestion_state"], model)
+		assert.Equal(t, "suggested", got["state"])
+		assert.Equal(t, []string{"apple-iphone-15"}, suggestionIDs(got))
 		assert.Nil(t, got["product_id"])
 		assert.Equal(t, "not-assessed", got["support"])
 		encoded, err := json.Marshal(got)
@@ -699,9 +706,8 @@ func TestReceiverModelConflict(t *testing.T) {
 	require.NoError(t, err)
 	a.exec(t, "UPDATE hosts SET vendor='Example Audio', device_type='tv_media' WHERE id=$1", id)
 	answer := a.checkHardware(t, id)
-	assert.Equal(t, "unidentified", answer["state"])
+	assert.Equal(t, "suggested", answer["state"])
 	assert.Nil(t, answer["label"])
-	assert.Equal(t, "Example Audio · TV / media", answer["description"])
 	assert.Equal(t, "conflicting", answer["suggestion_state"])
 	assert.Nil(t, answer["product_id"])
 	assert.Equal(t, "not-assessed", answer["support"])
@@ -710,7 +716,7 @@ func TestReceiverModelConflict(t *testing.T) {
 	for _, v := range suggestions {
 		labels = append(labels, v.(map[string]any)["label"].(string))
 	}
-	assert.ElementsMatch(t, []string{"WiiM Pro Plus", "WiiM Pro Receiver"}, labels)
+	assert.Equal(t, []string{"WiiM Pro Plus", "WiiM Pro Receiver"}, labels)
 	a.requestProductJSON(t, http.MethodPost, "/hosts/"+id.String()+"/identity/decisions",
 		decisionBody("select", "wiim-pro-plus"))
 	accepted := a.checkHardware(t, id)
