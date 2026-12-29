@@ -189,7 +189,7 @@ claude mcp add scanorama --env SCANORAMA_API_KEY_FILE="$HOME/.config/scanorama/a
 Read `untrusted.identity` in `get_host` for hardware, OS and software by endpoint.
 Use `list_catalog_products` and `get_catalog_product` to check the product ID. For one host,
 review `list_identity_decisions` and approve a change with `decide_host_identity` (`--allow-writes`).
-With authentication enabled, `lookup_local_rules` explains rule suggestions. You can also
+With authentication enabled, `lookup_local_rules` shows the host identity and matching rules. You can also
 preview a reusable rule or a public contribution independently.
 
 - **[Remember it privately](docs/MCP.md#remember-a-product-on-this-installation)** — use the

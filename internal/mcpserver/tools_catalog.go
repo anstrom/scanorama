@@ -59,7 +59,7 @@ func (t *tools) addCatalogTools(s *mcp.Server, writes bool) {
 	}, t.listLocalRules)
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "lookup_local_rules", Annotations: readOnly("Explain rules for a host"),
-		Description: "Explain rule suggestions and candidates. Use get_host for the resolved identity.",
+		Description: "Show the resolved host identity alongside rule matches and candidates.",
 	}, t.lookupLocalRules)
 	approval := "Preview only. This session cannot save rules."
 	if writes {
@@ -71,7 +71,7 @@ func (t *tools) addCatalogTools(s *mcp.Server, writes bool) {
 			"For upsert give rule.id starting with local- and rule.yaml with product (kind hardware, os or " +
 			"software, id, name, vendor), target, platform or generic. Example YAML: " +
 			"target: apple-iphone-6\nrules: [{signal: http_title, operator: exact, pattern: Example}]\n" +
-			"Supply target_host and review changes, diagnostics and impact. Rules only suggest products. " + approval,
+			"Supply target_host to compare resolved identities. Review changes, diagnostics and impact. " + approval,
 		InputSchema: schemaFor[catalogPreviewInput](func(p map[string]*jsonschema.Schema) {
 			p["action"].Enum = []any{"upsert", "disable", "disable-all", "enable", "rollback"}
 			p["revision"].MinLength = intPtr(1)
