@@ -23,7 +23,7 @@ const concurrentStarts = 8
 // newDiscoveryScratchDB returns a scratch database with migrations applied up
 // to, not including, name ("" applies them all), and a pool large enough for
 // concurrent transactions.
-func newDiscoveryScratchDB(ctx context.Context, t *testing.T, name string) (*DB, *Migrator) {
+func newDiscoveryScratchDB(ctx context.Context, t *testing.T, name string) (*DB, *historyMigrator) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping database test in short mode")

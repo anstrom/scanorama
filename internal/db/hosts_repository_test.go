@@ -31,22 +31,15 @@ func connectTestDB(t *testing.T) *DB {
 	cfg := testDBConfig()
 	host, port, name := cfg.Host, cfg.Port, cfg.Database
 
-	// Try ConnectAndMigrate first (fresh DB). If migrations fail because the
-	// schema was already applied by another package's test run in the same
-	// `go test -p 1 ./...` invocation, fall back to a plain Connect.
-	db, err := ConnectAndMigrate(context.Background(), cfg)
+	db, err := Connect(t.Context(), cfg)
 	if err != nil {
-		db, err = Connect(context.Background(), cfg)
-		if err != nil {
-			t.Skipf("skipping — could not connect to test database (%s:%d/%s): %v",
-				host, port, name, err)
-			return nil
-		}
+		t.Skipf("skipping — could not connect to test database (%s:%d/%s): %v", host, port, name, err)
 	}
 	// Close through t.Cleanup, not a caller's defer: cleanups run last-in-
 	// first-out, so every cleanup a test registers after connecting still
 	// has an open connection.
 	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, NewMigrator(db.DB).Up(t.Context()))
 	return db
 }
 

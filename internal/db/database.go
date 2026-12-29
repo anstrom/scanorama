@@ -180,9 +180,11 @@ func DefaultConfig() Config {
 }
 
 // dsn builds the lib/pq connection string. Never log it: it holds the password.
+// Pin search_path to public so role- or database-level search_path overrides
+// never redirect application queries away from Scanorama's schema.
 func (config *Config) dsn() string {
 	return fmt.Sprintf(
-		"host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
+		"host=%s port=%d dbname=%s user=%s password=%s sslmode=%s search_path=public",
 		quoteDSNValue(config.Host), config.Port, quoteDSNValue(config.Database),
 		quoteDSNValue(config.Username), quoteDSNValue(config.Password), quoteDSNValue(config.SSLMode),
 	)

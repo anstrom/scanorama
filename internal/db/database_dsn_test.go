@@ -34,6 +34,7 @@ func TestConfigDSNKeepsValues(t *testing.T) {
 			assert.Equal(t, cfg.Database, parsed.Database)
 			assert.Equal(t, cfg.Username, parsed.User)
 			assert.Equal(t, pq.SSLMode("disable"), parsed.SSLMode)
+			assert.Equal(t, "public", parsed.Runtime["search_path"])
 			assert.NotContains(t, parsed.Runtime, "horse")
 		})
 	}

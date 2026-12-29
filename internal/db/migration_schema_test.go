@@ -38,7 +38,7 @@ func TestSchemaAfterMigrations(t *testing.T) {
 	defer db.Close()
 
 	// Apply migrations to the clean database
-	migrator := &Migrator{db: db.DB}
+	migrator := NewMigrator(db.DB)
 	err = migrator.Up(ctx)
 	if err != nil {
 		t.Fatalf("Failed to apply migrations: %v", err)
@@ -207,7 +207,7 @@ func TestSchemaValidationReport(t *testing.T) {
 	defer db.Close()
 
 	// Apply migrations to the clean database
-	migrator := &Migrator{db: db.DB}
+	migrator := NewMigrator(db.DB)
 	err = migrator.Up(ctx)
 	if err != nil {
 		t.Fatalf("Failed to apply migrations: %v", err)
@@ -352,7 +352,7 @@ func TestAutomatedQueryValidation(t *testing.T) {
 	defer db.Close()
 
 	// Apply migrations to the clean database
-	migrator := &Migrator{db: db.DB}
+	migrator := NewMigrator(db.DB)
 	err = migrator.Up(ctx)
 	if err != nil {
 		t.Fatalf("Failed to apply migrations: %v", err)
@@ -759,7 +759,7 @@ func TestCriticalQueriesAfterMigration(t *testing.T) {
 	defer db.Close()
 
 	// Apply migrations to the clean database
-	migrator := &Migrator{db: db.DB}
+	migrator := NewMigrator(db.DB)
 	err = migrator.Up(ctx)
 	if err != nil {
 		t.Fatalf("Failed to apply migrations: %v", err)

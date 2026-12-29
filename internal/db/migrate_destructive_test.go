@@ -20,7 +20,7 @@ const lastUnguardedMigration = 100
 // columns are left out of the #748 baseline and never dropped by a migration.
 // #748 removes this guard.
 func TestNewMigrationsKeepData(t *testing.T) {
-	files, err := newTestMigrator().getMigrationFiles()
+	files, err := newHistoryMigrator(nil).getMigrationFiles()
 	require.NoError(t, err)
 
 	for _, file := range files {

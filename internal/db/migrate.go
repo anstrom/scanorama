@@ -12,16 +12,15 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 )
 
-//go:embed *.sql
-var migrationFiles embed.FS
+//go:embed migrations/*.sql
+var releaseFiles embed.FS
 
 // Migration represents a database migration.
 type Migration struct {
@@ -33,7 +32,11 @@ type Migration struct {
 
 // Migrator handles database migrations.
 type Migrator struct {
-	db *sqlx.DB
+	db             *sqlx.DB
+	files          fs.FS
+	steps          map[string]migrationStep
+	recordSQL      string
+	trackRelations bool
 }
 
 // migrationLockKey is the pg_advisory_lock key that serializes migration runs
@@ -45,94 +48,35 @@ const migrationLockKey int64 = 0x7363616e6d696772
 const migrationUnlockTimeout = 10 * time.Second
 
 // migrationConn is the subset of *sqlx.DB / *sqlx.Conn the migrator needs.
-// Up, Status and Reset pass a pinned *sqlx.Conn so every statement runs on the
+// Up and Status pass a pinned *sqlx.Conn so every statement runs on the
 // backend that holds the advisory lock.
 type migrationConn interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	GetContext(ctx context.Context, dest any, query string, args ...any) error
 	SelectContext(ctx context.Context, dest any, query string, args ...any) error
 	BeginTxx(ctx context.Context, opts *sql.TxOptions) (*sqlx.Tx, error)
 }
 
 // NewMigrator creates a new migrator instance.
 func NewMigrator(db *sqlx.DB) *Migrator {
-	return &Migrator{db: db}
-}
-
-// ensureMigrationsTable creates the migrations tracking table if it doesn't exist.
-func (m *Migrator) ensureMigrationsTable(ctx context.Context, conn migrationConn) error {
-	query := `
-		CREATE TABLE IF NOT EXISTS schema_migrations (
-			id SERIAL PRIMARY KEY,
-			name VARCHAR(255) NOT NULL UNIQUE,
-			applied_at TIMESTAMPTZ DEFAULT NOW(),
-			checksum VARCHAR(64) NOT NULL
-		)`
-
-	_, err := conn.ExecContext(ctx, query)
+	files, err := fs.Sub(releaseFiles, "migrations")
 	if err != nil {
-		return fmt.Errorf("failed to create migrations table: %w", err)
+		panic(err)
 	}
-
-	return nil
-}
-
-// getAppliedMigrations returns a list of already applied migrations.
-func (m *Migrator) getAppliedMigrations(ctx context.Context, conn migrationConn) (map[string]Migration, error) {
-	var migrations []Migration
-	query := `SELECT id, name, applied_at, checksum FROM schema_migrations ORDER BY id`
-
-	err := conn.SelectContext(ctx, &migrations, query)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get applied migrations: %w", err)
-	}
-
-	applied := make(map[string]Migration)
-	for _, migration := range migrations {
-		applied[migration.Name] = migration
-	}
-
-	// The preview shipped as 095 before service scan timing took that number.
-	// Treat the identical migration as applied without replaying its backfill.
-	const current = "096_product_identity"
-	_, recorded := applied[current]
-	if preview, ok := applied["095_product_identity"]; ok && !recorded {
-		content, err := migrationFiles.ReadFile(current + ".sql")
-		if err != nil {
-			return nil, fmt.Errorf("read product identity migration: %w", err)
-		}
-		if preview.Checksum == m.calculateChecksum(string(content)) {
-			preview.Name = current
-			applied[current] = preview
-		}
-	}
-
-	return applied, nil
+	return &Migrator{db: db, files: files, recordSQL: recordMigration, trackRelations: true}
 }
 
 // getMigrationFiles returns a sorted list of migration files.
 func (m *Migrator) getMigrationFiles() ([]string, error) {
-	var files []string
-
-	err := fs.WalkDir(migrationFiles, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		if d.IsDir() {
-			return nil
-		}
-
-		if strings.HasSuffix(path, ".sql") {
-			files = append(files, path)
-		}
-
-		return nil
-	})
+	files, err := fs.Glob(m.files, "*.sql")
 	if err != nil {
-		return nil, fmt.Errorf("failed to read migration files: %w", err)
+		return nil, fmt.Errorf("read migration files: %w", err)
 	}
-
-	sort.Strings(files)
+	for i, file := range files {
+		if !strings.HasPrefix(file, fmt.Sprintf("%03d_", i+1)) {
+			return nil, fmt.Errorf("expected migration %03d, found %q", i+1, file)
+		}
+	}
 	return files, nil
 }
 
@@ -143,7 +87,7 @@ func (m *Migrator) calculateChecksum(content string) string {
 }
 
 // needsGoStep marks a migration file that does only part of the work: it must
-// not be applied without its entry in migrationSteps.
+// not be applied without a registered step.
 const needsGoStep = "-- needs-go-step:"
 
 // migrationStep changes stored data in the transaction of its migration, after
@@ -151,27 +95,29 @@ const needsGoStep = "-- needs-go-step:"
 // transaction is committed.
 type migrationStep func(ctx context.Context, tx *sqlx.Tx) (report func(), err error)
 
-// migrationSteps are the steps by the name of their migration.
-var migrationSteps = map[string]migrationStep{
-	"084_normalize_host_tags": normalizeStoredHostTags,
-}
-
 // executeMigration executes a single migration file and its step, if it has
 // one, and records them. All of it is one transaction: a migration that fails
 // or is interrupted changes nothing and runs again on the next start.
 func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, filename string) error {
-	content, err := migrationFiles.ReadFile(filename)
+	_, err := m.executeMigrationWithInventory(ctx, conn, filename, nil)
+	return err
+}
+
+func (m *Migrator) executeMigrationWithInventory(
+	ctx context.Context, conn migrationConn, filename string, prevOwned []string,
+) ([]string, error) {
+	content, err := fs.ReadFile(m.files, filename)
 	if err != nil {
-		return fmt.Errorf("failed to read migration file %s: %w", filename, err)
+		return nil, fmt.Errorf("failed to read migration file %s: %w", filename, err)
 	}
 
 	contentStr := string(content)
 	checksum := m.calculateChecksum(contentStr)
 
 	migrationName := strings.TrimSuffix(filepath.Base(filename), ".sql")
-	step := migrationSteps[migrationName]
+	step := m.steps[migrationName]
 	if step == nil && strings.Contains(contentStr, needsGoStep) {
-		return fmt.Errorf("migration %s has no Go step registered", filename)
+		return nil, fmt.Errorf("migration %s has no Go step registered", filename)
 	}
 
 	// Start transaction. A database can default to a stricter isolation level,
@@ -179,40 +125,78 @@ func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, fil
 	// waits for a lock would then not see what was committed meanwhile.
 	tx, err := conn.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// Pin search_path inside the migration transaction so unqualified DDL never
+	// lands in a role- or database-default schema outside public.
+	if _, err := tx.ExecContext(ctx, "SET LOCAL search_path = public"); err != nil {
+		return nil, fmt.Errorf("pin migration search_path: %w", err)
+	}
+
+	var before []string
+	if m.trackRelations {
+		var rows []relationRow
+		if err := tx.SelectContext(ctx, &rows, relationObjectsSQL); err != nil {
+			return nil, fmt.Errorf("snapshot relations before %s: %w", filename, err)
+		}
+		before = formatRelationRows(rows)
+	}
+
+	// Create the ledger in the same transaction as the baseline. A failed
+	// first start leaves the database empty and safe to retry.
+	if filename == baselineFile {
+		if _, err := tx.ExecContext(ctx, createLedger); err != nil {
+			return nil, fmt.Errorf("create migration ledger: %w", err)
+		}
+	}
 
 	// Execute the migration
 	_, err = tx.ExecContext(ctx, contentStr)
 	if err != nil {
-		return fmt.Errorf("failed to execute migration %s: %w", filename, err)
+		return nil, fmt.Errorf("failed to execute migration %s: %w", filename, err)
 	}
 
 	report := func() {}
 	if step != nil {
 		if report, err = step(ctx, tx); err != nil {
-			return fmt.Errorf("failed to execute the step of migration %s: %w", filename, err)
+			return nil, fmt.Errorf("failed to execute the step of migration %s: %w", filename, err)
 		}
 	}
 
-	// Record the migration
-	insertQuery := `
-		INSERT INTO schema_migrations (name, checksum)
-		VALUES ($1, $2)`
-
-	_, err = tx.ExecContext(ctx, insertQuery, migrationName, checksum)
+	nextOwned, err := m.recordAppliedMigration(ctx, tx, filename, migrationName, checksum, prevOwned, before)
 	if err != nil {
-		return fmt.Errorf("failed to record migration %s: %w", filename, err)
+		return nil, err
 	}
 
 	// Commit transaction
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit migration %s: %w", filename, err)
+		return nil, fmt.Errorf("failed to commit migration %s: %w", filename, err)
 	}
 	report()
 
-	return nil
+	return nextOwned, nil
+}
+
+func (m *Migrator) recordAppliedMigration(
+	ctx context.Context, tx *sqlx.Tx, filename, migrationName, checksum string, prevOwned, before []string,
+) ([]string, error) {
+	if !m.trackRelations {
+		if _, err := tx.ExecContext(ctx, m.recordSQL, migrationName, checksum); err != nil {
+			return nil, fmt.Errorf("failed to record migration %s: %w", filename, err)
+		}
+		return nil, nil
+	}
+	var afterRows []relationRow
+	if err := tx.SelectContext(ctx, &afterRows, relationObjectsSQL); err != nil {
+		return nil, fmt.Errorf("snapshot relations after %s: %w", filename, err)
+	}
+	nextOwned := updateOwnedRelations(prevOwned, before, formatRelationRows(afterRows))
+	if _, err := tx.ExecContext(ctx, m.recordSQL, migrationName, checksum, pq.Array(nextOwned)); err != nil {
+		return nil, fmt.Errorf("failed to record migration %s: %w", filename, err)
+	}
+	return nextOwned, nil
 }
 
 // withMigrationLock pins one connection, takes the session-level migration
@@ -284,149 +268,82 @@ func (m *Migrator) Up(ctx context.Context) error {
 }
 
 func (m *Migrator) up(ctx context.Context, conn migrationConn) error {
-	// Ensure migrations table exists
-	if err := m.ensureMigrationsTable(ctx, conn); err != nil {
-		return err
-	}
-
-	// Get applied migrations
-	applied, err := m.getAppliedMigrations(ctx, conn)
-	if err != nil {
-		return err
-	}
-
-	// Get migration files
 	files, err := m.getMigrationFiles()
 	if err != nil {
 		return err
 	}
-
-	// Execute pending migrations
-	for _, file := range files {
-		migrationName := strings.TrimSuffix(filepath.Base(file), ".sql")
-
-		if _, exists := applied[migrationName]; exists {
-			slog.Debug("migration already applied, skipping", "migration", migrationName)
+	applied, owned, err := m.checkHistory(ctx, conn, files)
+	if err != nil {
+		return err
+	}
+	for i, file := range files {
+		name := strings.TrimSuffix(file, ".sql")
+		if i < len(applied) {
+			slog.Debug("migration already applied, skipping", "migration", name)
 			continue
 		}
-
-		slog.Info("applying migration", "migration", migrationName)
-		if err := m.executeMigration(ctx, conn, file); err != nil {
-			return fmt.Errorf("migration %s failed: %w", migrationName, err)
+		slog.Info("applying migration", "migration", name)
+		owned, err = m.executeMigrationWithInventory(ctx, conn, file, owned)
+		if err != nil {
+			return fmt.Errorf("migration %s failed: %w", name, err)
 		}
-		slog.Info("migration applied", "migration", migrationName)
+		slog.Info("migration applied", "migration", name)
 	}
-
 	return nil
 }
 
-// Status shows the current migration status.
-func (m *Migrator) Status(ctx context.Context) error {
-	var applied map[string]Migration
-	err := m.withMigrationLock(ctx, func(conn *sqlx.Conn) error {
-		if err := m.ensureMigrationsTable(ctx, conn); err != nil {
-			return err
-		}
-		var err error
-		applied, err = m.getAppliedMigrations(ctx, conn)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-
-	// Get migration files
+// CheckCompatible verifies under the migration lock that the database is
+// initialized at this release's schema without making any changes.
+func (m *Migrator) CheckCompatible(ctx context.Context) error {
 	files, err := m.getMigrationFiles()
 	if err != nil {
 		return err
 	}
-
-	fmt.Println("Migration Status:")
-	fmt.Println("=================")
-
-	for _, file := range files {
-		migrationName := strings.TrimSuffix(filepath.Base(file), ".sql")
-
-		if migration, exists := applied[migrationName]; exists {
-			fmt.Printf("✓ %s (applied at %s)\n", migrationName, migration.AppliedAt.Format("2006-01-02 15:04:05"))
-		} else {
-			fmt.Printf("✗ %s (pending)\n", migrationName)
-		}
-	}
-
-	return nil
-}
-
-// Reset drops all tables and re-runs migrations (USE WITH CAUTION).
-func (m *Migrator) Reset(ctx context.Context) error {
-	fmt.Println("WARNING: This will drop all tables and data!")
-	fmt.Println("This operation cannot be undone.")
-
-	// Hold the lock across drop and re-migrate so no other migrator runs
-	// against a half-dropped schema.
 	return m.withMigrationLock(ctx, func(conn *sqlx.Conn) error {
-		if err := dropPublicSchemaObjects(ctx, conn); err != nil {
+		applied, _, err := m.checkHistory(ctx, conn, files)
+		if err != nil {
 			return err
 		}
-		fmt.Println("All tables dropped successfully")
-		return m.up(ctx, conn)
+		if len(applied) == 0 {
+			return fmt.Errorf(
+				"database is not initialized (%s has not been applied): start Scanorama to initialize the schema",
+				strings.TrimSuffix(baselineFile, ".sql"))
+		}
+		if len(applied) < len(files) {
+			latest := strings.TrimSuffix(files[len(files)-1], ".sql")
+			return fmt.Errorf(
+				"database has pending migrations (applied %s, latest is %s): start Scanorama to apply them",
+				applied[len(applied)-1].Name, latest)
+		}
+		return nil
 	})
 }
 
-// dropPublicSchemaObjects drops all user-defined objects in the public schema
-// dynamically so Reset stays correct as new migrations add tables, views, or
-// types.
-func dropPublicSchemaObjects(ctx context.Context, conn migrationConn) error {
-	tx, err := conn.BeginTxx(ctx, nil)
+// Status reads the same validated history as Up, even on an empty database.
+func (m *Migrator) Status(ctx context.Context) error {
+	files, err := m.getMigrationFiles()
 	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
+		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-
-	_, err = tx.ExecContext(ctx, `
-		DO $$
-		DECLARE r TEXT;
-		BEGIN
-			FOR r IN
-				SELECT quote_ident(tablename)
-				FROM pg_tables
-				WHERE schemaname = 'public'
-			LOOP
-				EXECUTE 'DROP TABLE IF EXISTS ' || r || ' CASCADE';
-			END LOOP;
-			FOR r IN
-				SELECT quote_ident(matviewname)
-				FROM pg_matviews
-				WHERE schemaname = 'public'
-			LOOP
-				EXECUTE 'DROP MATERIALIZED VIEW IF EXISTS ' || r || ' CASCADE';
-			END LOOP;
-			FOR r IN
-				SELECT quote_ident(viewname)
-				FROM pg_views
-				WHERE schemaname = 'public'
-			LOOP
-				EXECUTE 'DROP VIEW IF EXISTS ' || r || ' CASCADE';
-			END LOOP;
-			FOR r IN
-				SELECT quote_ident(t.typname)
-				FROM pg_type t
-				JOIN pg_namespace n ON t.typnamespace = n.oid
-				WHERE n.nspname = 'public'
-				AND t.typtype = 'e'
-			LOOP
-				EXECUTE 'DROP TYPE IF EXISTS ' || r || ' CASCADE';
-			END LOOP;
-		END $$;
-	`)
+	var applied []Migration
+	err = m.withMigrationLock(ctx, func(conn *sqlx.Conn) error {
+		var err error
+		applied, _, err = m.checkHistory(ctx, conn, files)
+		return err
+	})
 	if err != nil {
-		return fmt.Errorf("failed to drop schema objects: %w", err)
+		return err
 	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit reset: %w", err)
+	fmt.Println("Migration Status:")
+	fmt.Println("=================")
+	for i, file := range files {
+		name := strings.TrimSuffix(file, ".sql")
+		if i < len(applied) {
+			fmt.Printf("✓ %s (applied at %s)\n", name, applied[i].AppliedAt.Format("2006-01-02 15:04:05"))
+		} else {
+			fmt.Printf("✗ %s (pending)\n", name)
+		}
 	}
-
 	return nil
 }
 

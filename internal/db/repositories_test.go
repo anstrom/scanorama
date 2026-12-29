@@ -2049,65 +2049,6 @@ func TestHostRepository_GetHostNetworks(t *testing.T) {
 	assert.Empty(t, empty)
 }
 
-// ── Migrator tests ────────────────────────────────────────────────────────────
-
-func TestMigrator_Reset(t *testing.T) {
-	ctx := context.Background()
-
-	// Reset drops every schema object, so run it on a throwaway database:
-	// on the shared test database it would pull tables out from under tests
-	// running concurrently in other packages.
-	configs := getTestConfigs()
-	if len(configs) == 0 {
-		t.Skip("No test database configuration available")
-	}
-	db, cleanup, err := setupCleanMigrationDatabase(ctx, &configs[0], t)
-	if err != nil {
-		t.Skipf("Cannot setup clean migration database: %v", err)
-	}
-	defer cleanup()
-
-	m := NewMigrator(db.DB)
-	require.NoError(t, m.Up(ctx))
-
-	// A table no migration creates: it must not survive the drop.
-	_, err = db.ExecContext(ctx, "CREATE TABLE reset_marker (id int)")
-	require.NoError(t, err)
-
-	// Reset drops all schema objects and immediately re-applies all migrations
-	// via the internal up(), so the schema is fully restored on return.
-	require.NoError(t, m.Reset(ctx))
-
-	var markerExists bool
-	require.NoError(t, db.GetContext(ctx, &markerExists, "SELECT to_regclass('public.reset_marker') IS NOT NULL"))
-	assert.False(t, markerExists, "Reset must drop every table in the public schema")
-
-	// Reset must release the migration lock.
-	conn, err := db.Connx(ctx)
-	require.NoError(t, err)
-	defer conn.Close()
-	var acquired bool
-	require.NoError(t, conn.GetContext(ctx, &acquired, "SELECT pg_try_advisory_lock($1)", migrationLockKey))
-	assert.True(t, acquired, "migration lock still held after Reset")
-	_, err = conn.ExecContext(ctx, "SELECT pg_advisory_unlock($1)", migrationLockKey)
-	require.NoError(t, err)
-
-	// After Reset the internal Up() has re-created every table.
-	// Verify the networks table is present and all migrations are recorded.
-	var exists bool
-	err = db.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT FROM information_schema.tables WHERE table_name='networks' AND table_schema='public')").
-		Scan(&exists)
-	require.NoError(t, err)
-	assert.True(t, exists, "networks table should exist after Reset (Up is called internally)")
-
-	// All migrations should be present in schema_migrations.
-	var count int
-	err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&count)
-	require.NoError(t, err)
-	assert.Greater(t, count, 0, "schema_migrations should be populated after Reset")
-}
-
 // A scan on a CIDR whose networks row already exists keeps its own ports and
 // scan type instead of reading the network's (#1202).
 func TestScanRepository_CreateScan_ExistingNetworkKeepsScanSettings(t *testing.T) {

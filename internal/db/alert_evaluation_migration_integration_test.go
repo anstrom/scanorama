@@ -26,7 +26,7 @@ func TestAlertEvaluationMigration(t *testing.T) {
 		t.Skipf("cannot set up a clean migration database: %v", err)
 	}
 	t.Cleanup(cleanup)
-	require.NoError(t, (&Migrator{db: database.DB}).Up(ctx))
+	require.NoError(t, NewMigrator(database.DB).Up(ctx))
 	_, err = database.ExecContext(ctx, `ALTER TABLE host_status_events DROP COLUMN alert_evaluated_at`)
 	require.NoError(t, err)
 

@@ -16,9 +16,9 @@ import (
 // applyMigrationsBefore applies every migration that sorts before name to a
 // scratch database and returns the migrator, so the test can seed rows and
 // then apply name itself.
-func applyMigrationsBefore(ctx context.Context, t *testing.T, database *DB, name string) *Migrator {
+func applyMigrationsBefore(ctx context.Context, t *testing.T, database *DB, name string) *historyMigrator {
 	t.Helper()
-	migrator := &Migrator{db: database.DB}
+	migrator := newHistoryMigrator(database.DB)
 	require.NoError(t, migrator.ensureMigrationsTable(ctx, database.DB))
 	files, err := migrator.getMigrationFiles()
 	require.NoError(t, err)
@@ -34,7 +34,7 @@ func applyMigrationsBefore(ctx context.Context, t *testing.T, database *DB, name
 // applyMigrationsAfter applies every migration that sorts after name, so the
 // repository code, which reads the current schema, can run against a scratch
 // database migrated step by step.
-func applyMigrationsAfter(ctx context.Context, t *testing.T, database *DB, migrator *Migrator, name string) {
+func applyMigrationsAfter(ctx context.Context, t *testing.T, database *DB, migrator *historyMigrator, name string) {
 	t.Helper()
 	files, err := migrator.getMigrationFiles()
 	require.NoError(t, err)

@@ -15,14 +15,6 @@ import (
 
 func TestHostInventoryWithoutDevices(t *testing.T) {
 	a := newHostProductAPI(t)
-	// Only in this scratch database. Remove these renames when #748 omits
-	// the unused tables and column from the baseline.
-	a.exec(t, `ALTER TABLE device_known_names RENAME TO unused_names;
-		ALTER TABLE device_known_macs RENAME TO unused_macs;
-		ALTER TABLE device_suggestions RENAME TO unused_suggestions;
-		ALTER TABLE devices RENAME TO unused_devices;
-		ALTER TABLE hosts RENAME COLUMN device_id TO unused_id`)
-
 	const ip = "192.0.2.41"
 	hosts := db.NewHostRepository(a.database)
 	target, err := hosts.CreateHost(t.Context(), db.CreateHostInput{IPAddress: ip, Status: db.HostStatusUp})

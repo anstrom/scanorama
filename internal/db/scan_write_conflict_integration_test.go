@@ -48,7 +48,7 @@ func migratedTestDB(t *testing.T, before string, seed func(*DB)) *DB {
 	database, cleanup, err := setupCleanMigrationDatabase(ctx, testDBConfig(), t)
 	require.NoError(t, err)
 	t.Cleanup(cleanup)
-	migrator := &Migrator{db: database.DB}
+	var migrator interface{ Up(context.Context) error } = NewMigrator(database.DB)
 	if before != "" {
 		migrator = applyMigrationsBefore(ctx, t, database, before)
 		seed(database)

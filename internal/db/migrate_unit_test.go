@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -18,7 +19,7 @@ import (
 // newTestMigrator returns a Migrator with a nil DB, sufficient for testing
 // methods that don't touch the database.
 func newTestMigrator() *Migrator {
-	return &Migrator{db: nil}
+	return NewMigrator(nil)
 }
 
 // ----------------------------------------------------------------------------
@@ -111,7 +112,7 @@ func TestGetMigrationFiles(t *testing.T) {
 
 	t.Run("all files are readable from embed", func(t *testing.T) {
 		for _, f := range files {
-			content, err := migrationFiles.ReadFile(f)
+			content, err := fs.ReadFile(m.files, f)
 			require.NoErrorf(t, err, "should be able to read embedded file %q", f)
 			assert.NotEmpty(t, content, "embedded file %q should not be empty", f)
 		}
@@ -155,10 +156,13 @@ func TestMigrationFileNamingConvention(t *testing.T) {
 		assertMigrationSequence(t, files)
 	})
 
-	t.Run("steps and the files that need them match", func(t *testing.T) {
+	t.Run("historical Go steps match", func(t *testing.T) {
+		m := newHistoryMigrator(nil)
+		files, err := m.getMigrationFiles()
+		require.NoError(t, err)
 		var needed []string
 		for _, f := range files {
-			content, err := migrationFiles.ReadFile(f)
+			content, err := fs.ReadFile(m.files, f)
 			require.NoError(t, err)
 			if strings.Contains(string(content), needsGoStep) {
 				needed = append(needed, strings.TrimSuffix(f, ".sql"))
@@ -174,7 +178,7 @@ func TestMigrationFileNamingConvention(t *testing.T) {
 		delete(migrationSteps, name)
 		t.Cleanup(func() { migrationSteps[name] = step })
 		// Without a connection: it must fail before it starts a transaction.
-		err := m.executeMigration(context.Background(), nil, name+".sql")
+		err := newHistoryMigrator(nil).executeMigration(context.Background(), nil, name+".sql")
 		assert.ErrorContains(t, err, "no Go step registered")
 	})
 
@@ -205,7 +209,7 @@ func TestMigrationContentSanity(t *testing.T) {
 	t.Run("each file contains SQL keywords", func(t *testing.T) {
 		sqlKeywords := []string{"CREATE", "ALTER", "INSERT", "DROP", "UPDATE", "--"}
 		for _, f := range files {
-			content, err := migrationFiles.ReadFile(f)
+			content, err := fs.ReadFile(m.files, f)
 			require.NoErrorf(t, err, "could not read %q", f)
 
 			upper := strings.ToUpper(string(content))
@@ -223,7 +227,7 @@ func TestMigrationContentSanity(t *testing.T) {
 
 	t.Run("checksums are stable across calls", func(t *testing.T) {
 		for _, f := range files {
-			content, err := migrationFiles.ReadFile(f)
+			content, err := fs.ReadFile(m.files, f)
 			require.NoError(t, err)
 
 			s := string(content)
@@ -237,7 +241,7 @@ func TestMigrationContentSanity(t *testing.T) {
 	t.Run("each file has a unique checksum", func(t *testing.T) {
 		seen := make(map[string]string)
 		for _, f := range files {
-			content, err := migrationFiles.ReadFile(f)
+			content, err := fs.ReadFile(m.files, f)
 			require.NoError(t, err)
 
 			checksum := m.calculateChecksum(string(content))

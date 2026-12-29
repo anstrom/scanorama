@@ -32,7 +32,7 @@ func TestMigration042_RemovesNeverUpHosts(t *testing.T) {
 	t.Cleanup(cleanup)
 
 	const migration042 = "042_remove_never_up_hosts.sql"
-	migrator := &Migrator{db: database.DB}
+	migrator := newHistoryMigrator(database.DB)
 	require.NoError(t, migrator.ensureMigrationsTable(ctx, database.DB))
 	files, err := migrator.getMigrationFiles()
 	require.NoError(t, err)

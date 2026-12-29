@@ -13,11 +13,11 @@ import (
 )
 
 var (
-	tryLockSQL    = regexp.QuoteMeta("SELECT pg_try_advisory_lock($1)")
-	lockSQL       = regexp.QuoteMeta("SELECT pg_advisory_lock($1)")
-	unlockSQL     = regexp.QuoteMeta("SELECT pg_advisory_unlock($1)")
-	createMigsSQL = regexp.QuoteMeta("CREATE TABLE IF NOT EXISTS schema_migrations")
-	selectMigsSQL = regexp.QuoteMeta("SELECT id, name, applied_at, checksum FROM schema_migrations")
+	tryLockSQL     = regexp.QuoteMeta("SELECT pg_try_advisory_lock($1)")
+	lockSQL        = regexp.QuoteMeta("SELECT pg_advisory_lock($1)")
+	unlockSQL      = regexp.QuoteMeta("SELECT pg_advisory_unlock($1)")
+	inspectSQL     = regexp.QuoteMeta(inspectRelationsSQL)
+	relationObjSQL = regexp.QuoteMeta(relationObjectsSQL)
 )
 
 func newMockMigrator(t *testing.T) (*Migrator, sqlmock.Sqlmock) {
@@ -29,9 +29,7 @@ func newMockMigrator(t *testing.T) (*Migrator, sqlmock.Sqlmock) {
 }
 
 func expectStatusQueries(mock sqlmock.Sqlmock) {
-	mock.ExpectExec(createMigsSQL).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(selectMigsSQL).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "applied_at", "checksum"}))
+	mock.ExpectQuery(inspectSQL).WillReturnRows(sqlmock.NewRows([]string{"kind", "schema", "name", "from_extension"}))
 }
 
 func TestMigratorStatus_TakesAndReleasesLock(t *testing.T) {
@@ -89,12 +87,12 @@ func TestMigratorStatus_UnlockErrorKeepsWorkError(t *testing.T) {
 
 	mock.ExpectQuery(tryLockSQL).WithArgs(migrationLockKey).
 		WillReturnRows(sqlmock.NewRows([]string{"pg_try_advisory_lock"}).AddRow(true))
-	mock.ExpectExec(createMigsSQL).WillReturnError(errors.New("permission denied"))
+	mock.ExpectQuery(inspectSQL).WillReturnError(errors.New("permission denied"))
 	mock.ExpectExec(unlockSQL).WithArgs(migrationLockKey).WillReturnError(errors.New("connection reset"))
 
 	err := m.Status(context.Background())
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to create migrations table")
+	assert.Contains(t, err.Error(), "inspect database relations")
 	assert.Contains(t, err.Error(), "failed to release migration lock")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
