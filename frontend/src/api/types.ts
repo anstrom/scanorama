@@ -4261,7 +4261,7 @@ export interface components {
              * @description Source is the kind of signal.
              * @enum {string}
              */
-            source?: "os_guess" | "os_manual" | "vendor" | "mac_prefix" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt" | "structured";
+            source?: "os_guess" | "os_manual" | "vendor" | "mac_prefix" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "cert_issuer" | "openwrt" | "structured";
         };
         "handlers.DeviceTypeRequest": {
             /**

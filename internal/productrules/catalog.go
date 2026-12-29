@@ -75,6 +75,7 @@ type Catalog struct {
 	MacPoints            int      `yaml:"mac_points"`
 	OpenWrt              OpenWrtRules
 	Vendor               []KeywordRule
+	CertIssuer           []KeywordRule `yaml:"cert_issuer"`
 	Text                 []KeywordRule
 	Title                []KeywordRule
 	Structured           []StructuredRule
@@ -110,7 +111,7 @@ type StructuredRule struct {
 	Add   Weights
 }
 
-// KeywordRule matches whole words in a single signal, case-insensitively.
+// KeywordRule matches whole words (whole names for certificate issuers), case-insensitively.
 type KeywordRule struct {
 	Keywords         []string
 	Exclude          []string `json:",omitempty"`

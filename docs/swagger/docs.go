@@ -14691,6 +14691,7 @@ const docTemplate = `{
                         "snmp_sysdescr",
                         "snmp_sysobjectid",
                         "http_title",
+                        "cert_issuer",
                         "openwrt",
                         "structured"
                     ]

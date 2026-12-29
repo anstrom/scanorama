@@ -144,6 +144,7 @@ var generatedEvidence = map[devicetype.EvidenceSource]bool{
 	devicetype.EvidenceClosedPort:   true, // a constant
 	devicetype.EvidenceStructured:   true, // reviewed source and rule IDs only
 	devicetype.EvidenceOpenWrt:      true, // a constant
+	devicetype.EvidenceCertIssuer:   true, // catalog name only
 }
 
 func evidenceViews(entries []handlers.DeviceTypeEvidenceResponse) []evidence {

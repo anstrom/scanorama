@@ -168,7 +168,9 @@ func (c Catalog) validateComponents() error {
 }
 
 func (c Catalog) validateKeywords() error {
-	for name, rows := range map[string][]KeywordRule{vendorGroup: c.Vendor, "text": c.Text, "title": c.Title} {
+	for name, rows := range map[string][]KeywordRule{
+		vendorGroup: c.Vendor, "text": c.Text, "title": c.Title, "cert_issuer": c.CertIssuer,
+	} {
 		if len(rows) == 0 {
 			return fmt.Errorf("empty %s rules", name)
 		}

@@ -43,6 +43,8 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 		mock.ExpectQuery(`JOIN dns_cache`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "at"}))
+		mock.ExpectQuery(`FROM certificates`).WithArgs(pq.Array(ids), since, at).
+			WillReturnRows(sqlmock.NewRows(currentCertCols))
 		mock.ExpectRollback()
 
 		got, err := NewHostRepository(db).DeviceTypeSignals(t.Context(), ids, at)
@@ -100,6 +102,7 @@ func TestHostEvidence_OneReadForAllHosts(t *testing.T) {
 		for _, id := range ids {
 			require.Len(t, got[id].Certificates, 1)
 			assert.Equal(t, id.String(), got[id].Certificates[0].SubjectCN)
+			assert.Equal(t, []string{"CA"}, got[id].CertIssuers)
 			assert.Equal(t, devicetype.Printer, got[id].Type)
 			assert.Equal(t, "manual", got[id].Source)
 		}

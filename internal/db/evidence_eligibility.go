@@ -205,21 +205,14 @@ func (r *HostRepository) HostEvidence(
 func readHostEvidence(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
 ) (map[uuid.UUID]*HostEvidence, error) {
-	signals, err := readDeviceTypeSignals(ctx, q, ids, window)
+	certs := make(map[uuid.UUID][]*CurrentCertificate)
+	signals, err := readDeviceTypeSignals(ctx, q, ids, window, certs)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[uuid.UUID]*HostEvidence, len(signals))
 	for id, host := range signals {
-		out[id] = &HostEvidence{HostSignals: *host}
-	}
-	err = readCurrentCertificates(ctx, q, ids, window, func(id uuid.UUID, _ bool, cert *CurrentCertificate) {
-		if item := out[id]; item != nil {
-			item.Certificates = append(item.Certificates, cert)
-		}
-	})
-	if err != nil {
-		return nil, err
+		out[id] = &HostEvidence{HostSignals: *host, Certificates: certs[id]}
 	}
 	return out, nil
 }
