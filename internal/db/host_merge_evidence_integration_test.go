@@ -211,6 +211,27 @@ func TestMergeHosts_VirtualHosts(t *testing.T) {
 	})
 }
 
+func TestMergeHosts_ListenerTimes(t *testing.T) {
+	f := newMergeFixture(t)
+	f.mergeDirections(t, mergeRoleUp, mergeRoleStale, func(t *testing.T, m mergePair) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		f.decided(t, m.a, softwareChoice(mergeIPA, "Current", 443))
+		f.listener(m.a, 443, "closed", now.Add(-3*time.Hour))
+		f.listener(m.a, 443, "open", now.Add(-2*time.Hour))
+		f.listener(m.b, 443, "closed", now.Add(-time.Hour))
+		before := f.input(m.a, defaultRules(t))
+		want := []identity.PortState{{
+			Endpoint: identity.Endpoint{Address: mergeIPA, Transport: ProtocolTCP, Port: 443},
+			Period:   before.Host.Period, OpenedAt: now.Add(-2 * time.Hour), ClosedAt: now.Add(-3 * time.Hour),
+		}}
+		require.Equal(t, want, utcPorts(before.Ports))
+		f.merge(t, m.target, m.source)
+		assert.Equal(t, want, utcPorts(f.input(m.target, defaultRules(t)).Ports))
+		f.purge(RetentionLimits{MaxAgeDays: 1})
+		assert.Equal(t, want, utcPorts(f.input(m.target, defaultRules(t)).Ports))
+	})
+}
+
 func TestMergeHosts_PortHistory(t *testing.T) {
 	f := newMergeFixture(t)
 	for _, retained := range []bool{false, true} {
