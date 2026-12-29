@@ -62,7 +62,7 @@ func browseMDNS(client *APIClient, out io.Writer, opts *discoverOptions, cidr st
 	}
 	for _, row := range rows {
 		report.Services = append(report.Services, discovery.MDNSEndpoint{
-			Address: row.Address.String(), Type: row.Type, Port: row.Port, Model: row.Model,
+			Address: row.Address.String(), Type: row.Type, Port: &row.Port, Model: row.Model,
 		})
 	}
 	return uploadMDNS(client, out, &report, hosts)
