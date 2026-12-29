@@ -1,0 +1,5 @@
+target: home-assistant
+provenance: >-
+  https://github.com/home-assistant/frontend/blob/dev/src/html/index.html.template
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Home Assistant'}

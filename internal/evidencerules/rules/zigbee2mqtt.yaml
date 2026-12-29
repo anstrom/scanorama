@@ -1,0 +1,5 @@
+target: zigbee2mqtt
+provenance: >-
+  https://github.com/nurikk/zigbee2mqtt-frontend/blob/master/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Zigbee2MQTT'}

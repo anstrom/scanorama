@@ -1,0 +1,5 @@
+target: proxmox-virtual-environment
+provenance: >-
+  https://github.com/proxmox/pve-manager/blob/master/www/index.html.tpl
+rules:
+  - {signal: http_title, operator: regex, pattern: '^[A-Za-z0-9][A-Za-z0-9-]{0,62} - Proxmox Virtual Environment$'}
