@@ -1,4 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { usePagination } from "../../hooks/use-pagination";
+import { showPagination } from "../../lib/pagination";
 import { Plus, X, Pencil, Play, Clock } from "lucide-react";
 import { SortHeader } from "../../components/sort-header";
 import type { SortOrder } from "../../components/sort-header";
@@ -34,8 +36,6 @@ import { useTableKeyNav } from "../../hooks/use-table-key-nav";
 import { SCHEDULE_TYPE_LABELS, type ScheduleResponse } from "./constants";
 import { LastErrorIndicator, RunsSummary } from "./schedule-run-stats";
 import { formatLastDuration, lastErrorOf } from "./schedule-run-format";
-
-const PAGE_SIZE = 25;
 
 // ── Column definitions ────────────────────────────────────────────────────────
 
@@ -562,7 +562,7 @@ export function ScheduleDetailPanel({
 // ── All-networks schedules section ────────────────────────────────────────────
 
 export function SchedulesSection() {
-  const [page, setPage] = useState(1);
+  const { page, pageSize, setPage, barProps } = usePagination();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortBy, setSortBy] = useState("name");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
@@ -594,12 +594,12 @@ export function SchedulesSection() {
       }
       setPage(1);
     },
-    [sortBy],
+    [sortBy, setPage],
   );
 
   const queryParams = {
     page,
-    page_size: PAGE_SIZE,
+    page_size: pageSize,
     sort_by: sortBy,
     sort_order: sortOrder,
     ...(statusFilter === "enabled" ? { enabled: true } : {}),
@@ -869,14 +869,9 @@ export function SchedulesSection() {
         </div>
 
         {/* Pagination */}
-        {!isLoading && schedules.length > 0 && totalPages > 1 && (
+        {!isLoading && schedules.length > 0 && showPagination(totalPages, pagination?.total_items ?? schedules.length) && (
           <div className="px-4 pb-3">
-            <PaginationBar
-              page={page}
-              totalPages={totalPages}
-              onPrev={() => setPage((p) => Math.max(1, p - 1))}
-              onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-            />
+            <PaginationBar {...barProps} totalPages={totalPages} />
           </div>
         )}
       </div>

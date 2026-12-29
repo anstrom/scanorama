@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { usePagination } from "../../hooks/use-pagination";
+import { showPagination } from "../../lib/pagination";
 import { Link } from "@tanstack/react-router";
 import { Pencil, X } from "lucide-react";
 import { Button } from "../../components/button";
@@ -23,7 +25,6 @@ import { formatSyncInterval, isAzureProvider } from "./dns-zone-format";
 import { describeSync } from "./dns-zone-format";
 import { DNSZoneSyncButton, type DNSZoneSyncOutcome } from "./dns-zone-sync-button";
 
-const RECORDS_PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
 const RECORD_TYPES: DNSZoneRecordType[] = ["A", "AAAA", "CNAME", "TXT", "SRV"];
 
@@ -47,7 +48,7 @@ const selectClass = cn(
 // ── Records ───────────────────────────────────────────────────────────────────
 
 function DNSZoneRecordsSection({ zoneId }: { zoneId: string }) {
-  const [page, setPage] = useState(1);
+  const { page, pageSize, setPage, barProps } = usePagination();
   const [match, setMatch] = useState<MatchFilter>("all");
   const [type, setType] = useState<"" | DNSZoneRecordType>("");
   const [search, setSearch] = useState("");
@@ -72,7 +73,7 @@ function DNSZoneRecordsSection({ zoneId }: { zoneId: string }) {
 
   const params: DNSZoneRecordParams = {
     page,
-    page_size: RECORDS_PAGE_SIZE,
+    page_size: pageSize,
     ...(match !== "all" ? { matched: match === "matched" } : {}),
     ...(type ? { type } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
@@ -200,13 +201,8 @@ function DNSZoneRecordsSection({ zoneId }: { zoneId: string }) {
           </tbody>
         </table>
       </div>
-      {!isLoading && records.length > 0 && totalPages > 1 && (
-        <PaginationBar
-          page={page}
-          totalPages={totalPages}
-          onPrev={() => setPage((p) => Math.max(1, p - 1))}
-          onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-        />
+      {!isLoading && records.length > 0 && showPagination(totalPages, total ?? records.length) && (
+        <PaginationBar {...barProps} totalPages={totalPages} />
       )}
     </section>
   );

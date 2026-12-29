@@ -505,6 +505,12 @@ describe("DNSZoneDetailPanel record pages", () => {
     await userEvent.type(panel.getByRole("searchbox", { name: "Search records" }), " ");
   }
 
+  it("requests the first page of records at the chosen size", async () => {
+    const panel = await openLastOfThreePages();
+    await userEvent.selectOptions(panel.getByLabelText("Rows per page"), "100");
+    expect(mockUseDNSZoneRecords.mock.lastCall?.[1]).toMatchObject({ page: 1, page_size: 100 });
+  });
+
   it("goes to the last page left when a sync drops records", async () => {
     const panel = await openLastOfThreePages();
     await syncTo(panel, 30);

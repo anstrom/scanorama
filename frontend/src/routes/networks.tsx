@@ -1,4 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { usePagination } from "../hooks/use-pagination";
+import { showPagination } from "../lib/pagination";
 import { Plus } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
@@ -17,7 +19,6 @@ import { tableStyles } from "../lib/table-styles";
 import {
   DISCOVERY_METHOD_LABELS,
   type NetworkResponse,
-  PAGE_SIZE,
 } from "./networks/constants";
 import { DiscoverySection } from "./networks/discovery-section";
 import { DNSZonesSection } from "./networks/dns-zones-section";
@@ -28,7 +29,7 @@ import { NetworkActiveBadge, NetworkSkeletonRows } from "./networks/shared";
 // ── Networks page ─────────────────────────────────────────────────────────────
 
 export function NetworksPage() {
-  const [page, setPage] = useState(1);
+  const { page, pageSize, setPage, barProps } = usePagination();
   const [showInactive, setShowInactive] = useState(false);
   const [nameSearch, setNameSearch] = useState("");
   const [debouncedName, setDebouncedName] = useState("");
@@ -51,7 +52,7 @@ export function NetworksPage() {
       }
       setPage(1);
     },
-    [sortBy],
+    [sortBy, setPage],
   );
 
   const handleNameInput = useCallback((value: string) => {
@@ -61,11 +62,11 @@ export function NetworksPage() {
       setDebouncedName(value);
       setPage(1);
     }, 300);
-  }, []);
+  }, [setPage]);
 
   const queryParams = {
     page,
-    page_size: PAGE_SIZE,
+    page_size: pageSize,
     sort_by: sortBy,
     sort_order: sortOrder,
     ...(showInactive ? { show_inactive: true } : {}),
@@ -262,13 +263,8 @@ export function NetworksPage() {
         </div>
 
         {/* Pagination */}
-        {!isLoading && shownPages > 1 && (
-          <PaginationBar
-            page={page}
-            totalPages={shownPages}
-            onPrev={() => setPage((p) => Math.max(1, p - 1))}
-            onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-          />
+        {!isLoading && showPagination(shownPages, pagination?.total_items ?? sortedNetworks.length) && (
+          <PaginationBar {...barProps} totalPages={shownPages} />
         )}
       </div>
 

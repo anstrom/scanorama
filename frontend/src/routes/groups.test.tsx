@@ -22,25 +22,6 @@ vi.mock("../components/toast-provider", () => ({
   }),
 }));
 
-vi.mock("../components", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../components")>();
-  return {
-    ...actual,
-    PaginationBar: ({ page, totalPages, onPrev, onNext }: {
-      page: number;
-      totalPages: number;
-      onPrev: () => void;
-      onNext: () => void;
-    }) => (
-      <div>
-        {`Page ${page} of ${totalPages}`}
-        <button onClick={onPrev}>Previous page</button>
-        <button onClick={onNext}>Next page</button>
-      </div>
-    ),
-  };
-});
-
 import {
   useGroups,
   useGroupMembers,
@@ -285,6 +266,19 @@ describe("GroupsPage — detail panel", () => {
     expect(within(panel).getByText("192.168.1.1")).toBeInTheDocument();
   });
 
+  it("returns to the first member page with the chosen size", async () => {
+    mockUseGroupMembers.mockReturnValue(makeUseGroupMembersResult({
+      data: { data: mockMembers, pagination: { total_pages: 2, total: 40 } },
+    }));
+    render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production").closest("tr")!);
+    const panel = within(screen.getByRole("dialog", { name: /group details/i }));
+    await userEvent.click(panel.getByLabelText("Next page"));
+    expect(mockUseGroupMembers.mock.lastCall?.[1]).toEqual({ page: 2, page_size: 25 });
+    await userEvent.selectOptions(panel.getByLabelText("Rows per page"), "100");
+    expect(mockUseGroupMembers.mock.lastCall?.[1]).toEqual({ page: 1, page_size: 100 });
+  });
+
   it("asks the API to search the full membership from page one", async () => {
     const remote = { ...mockMembers[0], id: "later", ip_address: "192.0.2.90", display_name: "switch-later" };
     mockUseGroupMembers.mockImplementation((_id, params) => makeUseGroupMembersResult({
@@ -299,7 +293,7 @@ describe("GroupsPage — detail panel", () => {
     await userEvent.click(panel.getByRole("button", { name: /next page/i }));
     await userEvent.type(panel.getByRole("textbox", { name: "Search members" }), "switch-later");
     expect(mockUseGroupMembers).toHaveBeenCalledWith(expect.any(String), {
-      page: 1, page_size: 10, search: "switch-later",
+      page: 1, page_size: 25, search: "switch-later",
     });
     expect(panel.getByText("192.0.2.90")).toBeInTheDocument();
   });
@@ -321,7 +315,7 @@ describe("GroupsPage — detail panel", () => {
     await userEvent.click(screen.getByText("Production").closest("tr")!);
     const panel = within(screen.getByRole("dialog", { name: /group details/i }));
     await userEvent.click(panel.getByRole("button", { name: /next page/i }));
-    expect(mockUseGroupMembers).toHaveBeenLastCalledWith("g1", { page: 2, page_size: 10 });
+    expect(mockUseGroupMembers).toHaveBeenLastCalledWith("g1", { page: 2, page_size: 25 });
     expect(panel.queryByText("No members in this group.")).not.toBeInTheDocument();
     refetching = false;
     view.rerender(<GroupsPage />);
@@ -345,7 +339,7 @@ describe("GroupsPage — detail panel", () => {
     await userEvent.click(panel.getByRole("button", { name: "Remove 192.0.2.90 from group" }));
     removed = true;
     view.rerender(<GroupsPage />);
-    expect(mockUseGroupMembers).toHaveBeenLastCalledWith(expect.any(String), { page: 1, page_size: 10 });
+    expect(mockUseGroupMembers).toHaveBeenLastCalledWith(expect.any(String), { page: 1, page_size: 25 });
     expect(panel.getByText("192.168.1.1")).toBeInTheDocument();
   });
 

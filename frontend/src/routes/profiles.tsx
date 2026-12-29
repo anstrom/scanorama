@@ -1,4 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { usePagination } from "../hooks/use-pagination";
+import { showPagination } from "../lib/pagination";
 import { Plus, Pencil, Trash2, X, SlidersHorizontal, Copy } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
@@ -26,8 +28,6 @@ type ProfileResponse = components["schemas"]["handlers.ProfileResponse"] & {
   /** true when this is a built-in template profile (read-only, cannot be edited or deleted) */
   default?: boolean;
 };
-
-const PAGE_SIZE = 25;
 
 // ── Column definitions ────────────────────────────────────────────────────────
 
@@ -439,7 +439,7 @@ function ProfileDetailPanel({
 // ── Profiles page ─────────────────────────────────────────────────────────────
 
 export function ProfilesPage() {
-  const [page, setPage] = useState(1);
+  const { page, pageSize, setPage, barProps } = usePagination();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sortBy, setSortBy] = useState("name");
@@ -482,7 +482,7 @@ export function ProfilesPage() {
       }
       setPage(1);
     },
-    [sortBy],
+    [sortBy, setPage],
   );
 
   // Debounce name search
@@ -496,12 +496,12 @@ export function ProfilesPage() {
         setPage(1);
       }, 300);
     },
-    [],
+    [setPage],
   );
 
   const { data, isLoading, isFetching, isError } = useProfiles({
     page,
-    page_size: PAGE_SIZE,
+    page_size: pageSize,
     sort_by: sortBy,
     sort_order: sortOrder,
     ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
@@ -702,13 +702,8 @@ export function ProfilesPage() {
       </div>
 
       {/* Pagination */}
-      {!isLoading && shownPages > 1 && (
-        <PaginationBar
-          page={page}
-          totalPages={shownPages}
-          onPrev={() => setPage((p) => Math.max(1, p - 1))}
-          onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-        />
+      {!isLoading && showPagination(shownPages, pagination?.total_items ?? profiles.length) && (
+        <PaginationBar {...barProps} totalPages={shownPages} />
       )}
 
       {/* Profile detail panel */}

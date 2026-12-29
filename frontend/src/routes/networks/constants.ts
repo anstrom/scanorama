@@ -6,7 +6,6 @@ export type NetworkExclusionResponse =
 export type DiscoveryJobResponse = components["schemas"]["handlers.DiscoveryResponse"];
 export type ScheduleResponse = components["schemas"]["handlers.ScheduleResponse"];
 
-export const PAGE_SIZE = 25;
 export const DISCOVERY_PAGE_SIZE = 10;
 
 export const SCHEDULE_TYPE_LABELS: Record<string, string> = {

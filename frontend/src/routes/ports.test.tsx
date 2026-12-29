@@ -206,7 +206,7 @@ describe("PortsPage", () => {
     );
   });
 
-  it("pages forward and back with the pagination bar", async () => {
+  it("requests page one at the new size after paging forward", async () => {
     await renderWithRouter(<PortsPage />);
     expect(screen.getByText("Page 1 of 4")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
@@ -214,6 +214,10 @@ describe("PortsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(mockUsePorts).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 2, page_size: 50 }),
+    );
+    fireEvent.change(screen.getByLabelText("Rows per page"), { target: { value: "100" } });
+    expect(mockUsePorts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, page_size: 100 }),
     );
   });
 

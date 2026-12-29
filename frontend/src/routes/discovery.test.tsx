@@ -98,7 +98,7 @@ function makeUseDiscoveryJobsResult(overrides = {}) {
   return {
     data: {
       data: mockJobs,
-      pagination: { page: 1, page_size: 20, total_items: 3, total_pages: 1 },
+      pagination: { page: 1, page_size: 25, total_items: 3, total_pages: 1 },
     },
     isLoading: false,
     ...overrides,
@@ -191,7 +191,7 @@ describe("DiscoveryPage", () => {
           data: [],
           pagination: {
             page: 1,
-            page_size: 20,
+            page_size: 25,
             total_items: 0,
             total_pages: 1,
           },
@@ -391,7 +391,7 @@ describe("DiscoveryPage", () => {
               last_error: "stopped by user",
             },
           ],
-          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
         },
       }),
     );
@@ -418,7 +418,7 @@ describe("DiscoveryPage", () => {
       makeUseDiscoveryJobsResult({
         data: {
           data: [{ ...mockJobs[0], unprivileged: true }],
-          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
         },
       }),
     );
@@ -448,7 +448,7 @@ describe("DiscoveryPage", () => {
       makeUseDiscoveryJobsResult({
         data: {
           data: [{ ...mockJobs[0], remote: true, unprivileged: true }],
-          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
         },
       }),
     );
@@ -590,6 +590,21 @@ describe("DiscoveryPage", () => {
 
   // ── Pagination ────────────────────────────────────────────────
 
+  it("requests the new size from page one and keeps the selector on a single page", async () => {
+    mockUseDiscoveryJobs.mockImplementation((params) => makeUseDiscoveryJobsResult({
+      data: {
+        data: mockJobs,
+        pagination: { total_items: 40, total_pages: params?.page_size === 25 ? 2 : 1 },
+      },
+    }));
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getByLabelText("Next page"));
+    expect(mockUseDiscoveryJobs.mock.lastCall?.[0]).toMatchObject({ page: 2, page_size: 25 });
+    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "100");
+    expect(mockUseDiscoveryJobs.mock.lastCall?.[0]).toMatchObject({ page: 1, page_size: 100 });
+    expect(screen.getByLabelText("Rows per page")).toHaveValue("100");
+  });
+
   it("shows pagination when there are multiple pages", () => {
     mockUseDiscoveryJobs.mockReturnValue(
       makeUseDiscoveryJobsResult({
@@ -597,8 +612,8 @@ describe("DiscoveryPage", () => {
           data: mockJobs,
           pagination: {
             page: 1,
-            page_size: 20,
-            total_items: 45,
+            page_size: 25,
+            total_items: 65,
             total_pages: 3,
           },
         },
@@ -957,7 +972,7 @@ describe("DiscoveryPage — ?job= deep link", () => {
       makeUseDiscoveryJobsResult({
         data: {
           data: [mockJobs[0], { ...mockJobs[0], id: "job-4", name: "Lab Discovery" }],
-          pagination: { page: 1, page_size: 20, total_items: 2, total_pages: 1 },
+          pagination: { page: 1, page_size: 25, total_items: 2, total_pages: 1 },
         },
       }),
     );
@@ -1025,7 +1040,7 @@ describe("DiscoveryPage — failed load", () => {
         ? makeUseDiscoveryJobsResult({
             data: {
               data: mockJobs,
-              pagination: { page: 1, page_size: 20, total_items: 40, total_pages: 2 },
+              pagination: { page: 1, page_size: 25, total_items: 40, total_pages: 2 },
             },
           })
         : makeUseDiscoveryJobsResult({ data: undefined, isError: true }),
@@ -1047,7 +1062,7 @@ describe("DiscoveryPage — failed load", () => {
       return makeUseDiscoveryJobsResult({
         data: {
           data: page <= totalPages ? mockJobs : [],
-          pagination: { page, page_size: 20, total_items: totalPages * 20, total_pages: totalPages },
+          pagination: { page, page_size: 25, total_items: totalPages * 25, total_pages: totalPages },
         },
       });
     });
