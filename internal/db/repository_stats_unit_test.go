@@ -38,7 +38,7 @@ func TestStatsRepository_HostsByStatus_Empty(t *testing.T) {
 
 func expectNoOSObservations(mock sqlmock.Sqlmock) {
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT hosts.id FROM hosts WHERE NOT COALESCE").
+	mock.ExpectQuery("SELECT hosts.id FROM hosts WHERE .*os_source").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectRollback()
 }

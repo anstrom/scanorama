@@ -867,6 +867,7 @@ func listHostsSelect(since, until, openPorts, scanCount string) string {
 			` + openPortKeysSQL(since, until) + ` AS open_port_keys,
 			h.os_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false),
+			h.vip_origin, h.kubernetes_role,
 			(SELECT COUNT(*) FROM host_mac_conflicts c WHERE c.host_id = h.id) AS pending_mac_conflicts
 	`
 }
@@ -1193,7 +1194,8 @@ var getHostQuery = `
 			` + vipHintSQL + ` AS vip_hint,
 			h.os_source,
 			h.mac_source,
-			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
+			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false),
+			h.vip_origin, h.kubernetes_role
 		FROM hosts h
 		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
 		WHERE h.id = $1
@@ -1310,6 +1312,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.osSource,
 		&vars.macSource,
 		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
+		&host.VIPOrigin, &host.KubernetesRole,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
@@ -2024,6 +2027,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		pq.Array(&host.OpenPortKeys),
 		&vars.osSource,
 		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
+		&host.VIPOrigin, &host.KubernetesRole,
 		&host.PendingMACConflicts,
 	)
 	if err != nil {

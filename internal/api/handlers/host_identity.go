@@ -327,6 +327,11 @@ func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status i
 			return false
 		}
 		resp.LinkedHosts = &links
+		resp.Kubernetes, err = h.cluster(ctx, host)
+		if err != nil {
+			h.identityError(w, r, err)
+			return false
+		}
 		resp.DNSRecords, resp.DNSZoneRecords, resp.SNMPData = rel.dnsRecords, rel.dnsZoneRecords, rel.snmp
 		if rel.certs != nil {
 			resp.Certificates = rel.certs

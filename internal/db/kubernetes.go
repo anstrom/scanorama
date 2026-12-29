@@ -40,6 +40,10 @@ type membership struct {
 	seen        time.Time
 }
 
+func (h *Host) IsClusterAddress() bool {
+	return h.KubernetesRole == clusterAddress || h.KubernetesRole == serviceAddress
+}
+
 func (m membership) address() bool {
 	return m.role == clusterAddress || m.role == serviceAddress
 }

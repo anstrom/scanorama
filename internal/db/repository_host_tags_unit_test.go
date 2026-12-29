@@ -456,7 +456,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				nil,     // open_port_keys
 				nil, "", // device_type_evidence, vip_hint
-				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
+				nil, nil, nil, nil, false, "", "", // os_source, mac_source, scan timing
 			))
 
 	// fetchHostPorts — no ports.
@@ -507,7 +507,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				nil,     // open_port_keys
 				nil, "", // device_type_evidence, vip_hint
-				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
+				nil, nil, nil, nil, false, "", "", // os_source, mac_source, scan timing
 			))
 
 	mock.ExpectQuery("SELECT DISTINCT").
@@ -543,14 +543,14 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	// device_type, device_type_source, device_type_confidence, hardware_override, shared_mac
 	// The list query does not select device_type_evidence, vip_hint or mac_source (GetHost only).
 	const trailingCols = 11
-	hostCols := getHostColumns[:len(getHostColumns)-8]
+	hostCols := getHostColumns[:len(getHostColumns)-10]
 	hostBaseCols := hostCols[:len(hostCols)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
 		"open_ports", "total_ports_scanned", "scan_count",
 	)
 	listCols = append(listCols, hostCols[len(hostCols)-trailingCols:]...)
 	listCols = append(listCols, "open_port_keys", "os_source", "scan_duration_ms",
-		"scan_port_count", "slow", "pending_mac_conflicts")
+		"scan_port_count", "slow", "vip_origin", "kubernetes_role", "pending_mac_conflicts")
 
 	// getHostCount runs first in ListHosts.
 	mock.ExpectQuery("SELECT COUNT").
@@ -577,7 +577,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				nil, nil, nil,                        // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
-				pq.StringArray{"22/tcp", "53/udp"}, "manual", 41000, 100, true, 0, // os_source, scan_duration_ms
+				pq.StringArray{"22/tcp", "53/udp"}, "manual", 41000, 100, true, "", "", 0,
 			))
 	expectNoOSObservations(mock)
 	// The page's DNS zone names load in one query after the rows.

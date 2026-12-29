@@ -104,6 +104,7 @@ func TestStartMaintenance_RefreshesDeviceTypes(t *testing.T) {
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectExec(`UPDATE api_keys`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`vendor IS NULL OR vendor = ''`).WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	expectKubernetesRefresh(mock)
 	mock.ExpectQuery(`SELECT id FROM hosts WHERE .*device_type_source.* ORDER BY id`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
@@ -119,6 +120,12 @@ func TestStartMaintenance_RefreshesDeviceTypes(t *testing.T) {
 	s.stopMaintenance(context.Background())
 }
 
+func expectKubernetesRefresh(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("WITH certs AS MATERIALIZED").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectRollback()
+}
+
 func TestRefreshInventory_RolesBeforeSupport(t *testing.T) {
 	mockDB, mock, err := sqlmock.New()
 	require.NoError(t, err)
@@ -129,6 +136,7 @@ func TestRefreshInventory_RolesBeforeSupport(t *testing.T) {
 		reclassifier: services.NewDeviceTypeReclassifier(db.NewHostRepository(database), slog.Default()),
 	}
 	for _, fail := range []bool{false, true} {
+		expectKubernetesRefresh(mock)
 		roles := mock.ExpectQuery("SELECT id FROM hosts WHERE .*device_type_source.* ORDER BY id")
 		if fail {
 			roles.WillReturnError(errors.New("role read failed"))

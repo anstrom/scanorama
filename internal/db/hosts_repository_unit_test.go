@@ -704,7 +704,7 @@ var getHostColumns = []string{
 	"device_type", "device_type_source", "device_type_confidence", "hardware_override", "shared_mac",
 	"open_port_keys",
 	"device_type_evidence", "vip_hint",
-	"os_source", "mac_source", "scan_duration_ms", "scan_port_count", "slow",
+	"os_source", "mac_source", "scan_duration_ms", "scan_port_count", "slow", "vip_origin", "kubernetes_role",
 }
 
 func TestGetHost_Success(t *testing.T) {
@@ -751,7 +751,7 @@ func TestGetHost_Success(t *testing.T) {
 			"printer", "inferred", 85, nil, false, // device_type, device_type_source, device_type_confidence
 			pq.StringArray{"9100/tcp"},                                    // open_port_keys
 			[]byte(`[{"source":"port","detail":"9100/tcp","points":25}]`), // device_type_evidence
-			"", "manual", "arp_router", 42000, 100, true, // os_source, mac_source, scan timing
+			"", "manual", "arp_router", 42000, 100, true, "", "", // os_source, mac_source, scan timing
 		))
 
 	// fetchHostPorts — return empty result set (no ports for this host).

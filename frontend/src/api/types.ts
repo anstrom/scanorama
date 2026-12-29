@@ -4313,7 +4313,7 @@ export interface components {
              *     or "automatic", which clears the overrides and reclassifies the hosts.
              * @enum {string}
              */
-            device_type?: "automatic" | "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            device_type?: "automatic" | "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
             /** @description HostIDs lists the hosts to change, at most 500. */
             host_ids?: string[];
             /**
@@ -4434,7 +4434,7 @@ export interface components {
              */
             confirm?: boolean;
             /** @enum {string|null} */
-            device_type: "automatic" | "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown" | null;
+            device_type: "automatic" | "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown" | null;
             /**
              * @description Reason says why the type was chosen; it is kept with the manual type
              *     and returned as device_type_reason. Only with a device type.
@@ -4738,7 +4738,7 @@ export interface components {
              *     has not been classified or no type scored high enough.
              * @enum {string}
              */
-            device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
             /**
              * @description DeviceTypeConfidence is the classifier's 0-100 score for inferred types;
              *     omitted for manual and confirmed types.
@@ -4815,6 +4815,9 @@ export interface components {
             /** @description IssuerOrganization and RelatedBrands describe a portfolio, not a confirmed manufacturer. */
             issuer_organization?: string;
             knowledge_score?: number;
+            kubernetes?: components["schemas"]["handlers.KubernetesCluster"];
+            /** @enum {string} */
+            kubernetes_role?: "control_plane" | "worker" | "cluster_address" | "service_address";
             /** @description LastPortScanAt is when the host was last port-scanned, absent if never. */
             last_port_scan_at?: string;
             /** @description LastPortScanPorts is how many ports that scan probed, absent when unknown. */
@@ -4901,6 +4904,8 @@ export interface components {
             vendor?: string;
             /** @description VIPHint is advisory evidence on host detail. It never sets IsVIP. */
             vip_hint?: string;
+            /** @enum {string} */
+            vip_origin?: "user" | "detected";
             vip_reason?: string;
         };
         "handlers.HostUpdateRequest": {
@@ -4973,6 +4978,18 @@ export interface components {
             "25_50"?: number;
             "50_75"?: number;
             "75_100"?: number;
+        };
+        "handlers.KubernetesCluster": {
+            answering_node?: components["schemas"]["handlers.HostLink"];
+            members: components["schemas"]["handlers.KubernetesLink"][];
+            name?: string;
+        };
+        "handlers.KubernetesLink": {
+            display_name: string;
+            id: string;
+            ip_address: string;
+            /** @enum {string} */
+            role: "control_plane" | "worker" | "cluster_address" | "service_address";
         };
         "handlers.LogsResponse": {
             data?: components["schemas"]["logging.LogEntry"][];
@@ -9833,7 +9850,7 @@ export interface operations {
                 /** @description Filter by status */
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
-                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
                 /** @description Select hosts with (true) or without (false) pending MAC conflicts */
                 pending_mac?: boolean;
                 /** @description Select paused (true) or active (false) hosts */
@@ -10048,7 +10065,7 @@ export interface operations {
                 /** @description With all_matching: filter by status */
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
-                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
                 /** @description With all_matching: select hosts with (true) or without (false) pending MAC conflicts */
                 pending_mac?: boolean;
                 /** @description With all_matching: select paused (true) or active (false) hosts */
@@ -10129,7 +10146,7 @@ export interface operations {
                 /** @description With all_matching: filter by status */
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
-                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
                 /** @description With all_matching: select hosts with (true) or without (false) pending MAC conflicts */
                 pending_mac?: boolean;
                 /** @description With all_matching: select paused (true) or active (false) hosts */
@@ -10314,7 +10331,7 @@ export interface operations {
                 /** @description Filter by status */
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
-                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
                 /** @description Select hosts with (true) or without (false) pending MAC conflicts */
                 pending_mac?: boolean;
                 /** @description Select paused (true) or active (false) hosts */
@@ -10442,7 +10459,7 @@ export interface operations {
                 /** @description Filter by status */
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
-                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
                 /** @description Select hosts with (true) or without (false) pending MAC conflicts */
                 pending_mac?: boolean;
                 /** @description Select paused (true) or active (false) hosts */
@@ -10550,7 +10567,7 @@ export interface operations {
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Filter by device type; unknown includes unclassified hosts */
-                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
                 /** @description Select hosts with (true) or without (false) pending MAC conflicts */
                 pending_mac?: boolean;
                 /** @description Select paused (true) or active (false) hosts */
@@ -16174,7 +16191,7 @@ export interface operations {
                 /** @description With all_matching: filter by status */
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
-                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "virtual_machine" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "cluster_address" | "service_address" | "unknown";
                 /** @description With all_matching: select hosts with (true) or without (false) pending MAC conflicts */
                 pending_mac?: boolean;
                 /** @description With all_matching: select paused (true) or active (false) hosts */

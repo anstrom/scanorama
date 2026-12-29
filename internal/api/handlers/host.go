@@ -264,7 +264,12 @@ type HostResponse struct {
 	IsVIP     bool    `json:"is_vip"`
 	VIPReason *string `json:"vip_reason,omitempty"`
 	// VIPHint is advisory evidence on host detail. It never sets IsVIP.
-	VIPHint string `json:"vip_hint,omitempty"`
+	VIPHint   string `json:"vip_hint,omitempty"`
+	VIPOrigin string `json:"vip_origin,omitempty" enums:"user,detected"`
+
+	KubernetesRole string `json:"kubernetes_role,omitempty" enums:"control_plane,worker,cluster_address,service_address"` //nolint:lll // swagger enum list
+
+	Kubernetes *KubernetesCluster `json:"kubernetes,omitempty"`
 	// PendingMACConflicts is present on list rows with unresolved MAC reports.
 	PendingMACConflicts int `json:"pending_mac_conflicts,omitempty"`
 	// IPVacated is true when another host took over this host's last known IP.
@@ -304,7 +309,7 @@ type HostResponse struct {
 	HardwareEvidence   []DeviceTypeEvidenceResponse `json:"hardware_evidence,omitempty"`
 	// DeviceType is the kind of device. Always set; "unknown" when the host
 	// has not been classified or no type scored high enough.
-	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,cluster_address,service_address,unknown"` //nolint:lll // swagger enum list
 	// DeviceTypeSource is "inferred" (classifier), "confirmed" (inferred, and
 	// a user agreed) or "manual" (user override); omitted for hosts that have
 	// not been classified yet.
@@ -368,7 +373,7 @@ type NameCandidateResponse struct {
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
-//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,cluster_address,service_address,unknown)
 //	@Param	pending_mac query bool false "Select hosts with (true) or without (false) pending MAC conflicts"
 //	@Param	ignore_scanning query bool false "Select paused (true) or active (false) hosts"
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
@@ -713,7 +718,7 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 // A device type sets a manual override; null or "automatic" clears it, handing the host
 // back to the classifier.
 type DeviceTypeRequest struct {
-	DeviceType *string `json:"device_type" binding:"required" extensions:"x-nullable" enums:"automatic,router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	DeviceType *string `json:"device_type" binding:"required" extensions:"x-nullable" enums:"automatic,router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,cluster_address,service_address,unknown"` //nolint:lll // swagger enum list
 	// Reason says why the type was chosen; it is kept with the manual type
 	// and returned as device_type_reason. Only with a device type.
 	Reason string `json:"reason,omitempty" maxLength:"500"`
@@ -1648,6 +1653,8 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		IgnoreScanning:        host.IgnoreScanning,
 		ExcludeScheduledScans: host.ExcludeScheduledScans,
 		IsVIP:                 host.IsVIP,
+		VIPOrigin:             host.VIPOrigin,
+		KubernetesRole:        host.KubernetesRole,
 		VIPReason:             host.VIPReason,
 		VIPHint:               host.VIPHint,
 		IPVacated:             host.IPVacated,
@@ -1668,8 +1675,9 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	}
 	populateDeviceTypeFields(&response, host)
 
-	// Populate all OS fields individually so the frontend can display each one.
-	populateOSFields(&response, host)
+	if !host.IsClusterAddress() {
+		populateOSFields(&response, host)
+	}
 
 	// Set last seen time
 	response.LastSeen = &host.LastSeen
@@ -1702,7 +1710,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	if host.PreviousStatus != nil {
 		response.PreviousStatus = *host.PreviousStatus
 	}
-	if host.Vendor != nil {
+	if host.Vendor != nil && !host.IsClusterAddress() {
 		response.Vendor = *host.Vendor
 	}
 	populateHardwareFields(&response, host)
@@ -1718,6 +1726,10 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 // The list and the details use the same inputs. OpenPortKeys are open now, while
 // Ports is the history of the host.
 func populateHardwareFields(r *HostResponse, host *db.Host) {
+	if host.IsClusterAddress() {
+		r.Hardware = "unknown"
+		return
+	}
 	signals := devicetype.HardwareSignals{
 		Vendor: r.Vendor, MAC: r.MACAddress, Hostname: r.Hostname, VIP: host.IsVIP, Vacated: host.IPVacated,
 		OpenPorts: host.OpenPortKeys, Hypervisor: r.DeviceType == string(devicetype.Hypervisor),

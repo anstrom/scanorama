@@ -112,6 +112,8 @@ type hostDetail struct {
 	hostSummary
 	// IsVIP marks a floating address, whose MAC may change at a failover.
 	IsVIP              bool       `json:"is_vip,omitempty"`
+	VIPOrigin          string     `json:"vip_origin,omitempty"`
+	KubernetesRole     string     `json:"kubernetes_role,omitempty"`
 	FirstSeen          time.Time  `json:"first_seen"`
 	IgnoreScanning     bool       `json:"ignore_scanning"`
 	KnowledgeScore     int        `json:"knowledge_score"`
@@ -231,6 +233,8 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 		HardwareEvidence:   evidenceViews(h.HardwareEvidence),
 		DeviceTypeEvidence: evidenceViews(h.DeviceTypeEvidence),
 		IsVIP:              h.IsVIP,
+		VIPOrigin:          h.VIPOrigin,
+		KubernetesRole:     h.KubernetesRole,
 		FirstSeen:          h.FirstSeen,
 		IgnoreScanning:     h.IgnoreScanning,
 		KnowledgeScore:     h.KnowledgeScore,
