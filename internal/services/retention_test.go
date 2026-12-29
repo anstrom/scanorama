@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -227,20 +228,23 @@ func TestRetentionPurge_Cancellation(t *testing.T) {
 // TestRetentionPurge_ShortRunsReachEveryHost gives each run time for one host
 // only: consecutive runs reach them all in turn, and start over after the last.
 func TestRetentionPurge_ShortRunsReachEveryHost(t *testing.T) {
-	repo := newFakeRetentionRepo(4)
-	var reached []uuid.UUID
-	repo.purgeHook = func(ctx context.Context, id uuid.UUID) error {
-		reached = append(reached, id)
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	service := newTestRetentionService(repo, retentionTestSettings("30", "0"))
-	service.runLimit = 50 * time.Millisecond
-	for range 6 {
-		require.NoError(t, service.Purge(t.Context()))
-	}
-	assert.Equal(t, append(slices.Clone(repo.hosts), repo.hosts[:2]...), reached)
-	assert.Equal(t, 6, repo.jobCalls)
+	synctest.Test(t, func(t *testing.T) {
+		repo := newFakeRetentionRepo(4)
+		var reached []uuid.UUID
+		repo.purgeHook = func(ctx context.Context, id uuid.UUID) error {
+			reached = append(reached, id)
+			// Advance to the host deadline, leaving the rest of the run for jobs.
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		service := newTestRetentionService(repo, retentionTestSettings("30", "0"))
+		for run := range 6 {
+			require.NoError(t, service.Purge(t.Context()))
+			require.Len(t, reached, run+1)
+			assert.Equal(t, repo.hosts[run%len(repo.hosts)], reached[run])
+			assert.Equal(t, run+1, repo.jobCalls)
+		}
+	})
 }
 
 // TestRetentionPurge_FrontFailuresStarveNothing has more hosts that always
