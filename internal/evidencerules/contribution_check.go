@@ -2,6 +2,7 @@ package evidencerules
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -130,7 +131,7 @@ func (s *contributionSource) reproduce(changes map[string][]byte, product produc
 		}
 	}
 	example := fixture{Observations: []fixtureData{{Port: 1, Signals: Signals{SignalHTTPTitle: {title}}}}}
-	draft, err := s.draft(ContributionInput{
+	draft, err := s.draft(context.Background(), ContributionInput{
 		ConfirmedPublicIdentity: true, Kind: product.Kind, Vendor: product.Vendor, Product: product.Name,
 		Observations: example.observations(),
 	})

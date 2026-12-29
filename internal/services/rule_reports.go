@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -41,7 +40,7 @@ func (s *LocalRuleService) Reports(ctx context.Context, ids []uuid.UUID, at time
 		if err := ctx.Err(); err != nil {
 			return LocalRuleReports{}, err
 		}
-		found, err := evaluateRules(catalog, host.Observations, host.Period, true)
+		found, err := evaluateRules(ctx, catalog, host.Observations, host.Period, true)
 		if err != nil {
 			return LocalRuleReports{}, err
 		}
@@ -64,19 +63,20 @@ func hostRuleMatcher(ctx context.Context, catalog *evidencerules.Catalog) db.Rul
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		return evaluateRules(catalog, ruleObservations(id, evidence), 0, false)
+		return evaluateRules(ctx, catalog, ruleObservations(id, evidence), 0, false)
 	}
 }
 
 func evaluateRules(
-	catalog *evidencerules.Catalog, observations []evidencerules.Observation, period int64, localOnly bool,
+	ctx context.Context, catalog *evidencerules.Catalog, observations []evidencerules.Observation,
+	period int64, localOnly bool,
 ) ([]identity.Report, error) {
 	if len(observations) == 0 {
 		return nil, nil
 	}
-	result, err := catalog.Evaluate(observations)
+	result, err := evaluateStoredRules(ctx, catalog, observations)
 	if err != nil {
-		return nil, errors.New("the stored evidence is not usable by the rules")
+		return nil, err
 	}
 	var found []identity.Report
 	for i := range result.Matches {

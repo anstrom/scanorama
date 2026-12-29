@@ -1,6 +1,7 @@
 package evidencerules
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -523,4 +524,34 @@ rules: [{signal: http_title, operator: %s, pattern: Lab player}]`, tc.operator)}
 		_, answers = evaluate(t, catalog, whole)
 		assert.Equal(t, tc.found, len(answers) == 1, tc.operator)
 	}
+}
+
+// Cancel deterministically during one pass over the values of a single host.
+type cancelDuringMatch struct {
+	context.Context
+	cancel    context.CancelFunc
+	remaining int
+}
+
+func (c *cancelDuringMatch) Err() error {
+	c.remaining--
+	if c.remaining == 0 {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestCancelDuringRuleMatch(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	values := make([]string, maxObservationValues)
+	for i := range values {
+		values[i] = fmt.Sprintf("sensor-%d", i)
+	}
+	catalog := syntheticBundle(t).catalog
+	// One validation, one conversion, then repeated checks in the first rule.
+	countdown := &cancelDuringMatch{ctx, cancel, 4}
+	result, err := catalog.EvaluateContext(countdown, []Observation{onHost("dns", Signals{SignalHostname: values})})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, result.Matches)
 }

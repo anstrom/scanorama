@@ -1,6 +1,7 @@
 package evidencerules
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -94,10 +95,13 @@ func (o *Observation) validateEndpoint() error {
 	return nil
 }
 
-func validateObservations(observations []Observation) error {
+func validateObservations(ctx context.Context, observations []Observation) error {
 	seen := make(map[string]bool, len(observations))
 	for i := range observations {
 		o := &observations[i]
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := o.validate(); err != nil {
 			return fmt.Errorf("observation %d: %w", i, err)
 		}

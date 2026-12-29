@@ -112,11 +112,11 @@ func (s *LocalRuleService) effect(
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
 	err := eachHostRuleEvidence(ctx, s.evidence, s.now(), func(id uuid.UUID, host *HostRuleEvidence) error {
-		was, err := decideRules(before, host.Observations)
+		was, err := decideRules(ctx, before, host.Observations)
 		if err != nil {
 			return err
 		}
-		becomes, err := decideRules(after, host.Observations)
+		becomes, err := decideRules(ctx, after, host.Observations)
 		if err != nil {
 			return err
 		}

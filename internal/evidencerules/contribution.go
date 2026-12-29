@@ -1,6 +1,7 @@
 package evidencerules
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"net/netip"
@@ -170,25 +171,33 @@ func newContributionSource(b *bundle, catalog, rules, fixtures fs.FS) (*contribu
 // local rules, writes no files and submits nothing. Before anyone sees the
 // files, the caller must compare LocalNames with the whole inventory.
 func DraftContribution(input ContributionInput) (ContributionDraft, error) {
+	return DraftContributionContext(context.Background(), input)
+}
+
+// DraftContributionContext stops matching the inventory when the request ends.
+func DraftContributionContext(ctx context.Context, input ContributionInput) (ContributionDraft, error) {
 	source, err := bundledSource()
 	if err != nil {
 		return ContributionDraft{}, err
 	}
-	return source.draft(input)
+	return source.draft(ctx, input)
 }
 
 func keepLocal(reason, missing string) ContributionDraft {
 	return ContributionDraft{Decision: ContributionKeepLocal, Reason: reason, MissingEvidence: missing}
 }
 
-func (s *contributionSource) draft(input ContributionInput) (ContributionDraft, error) {
+func (s *contributionSource) draft(ctx context.Context, input ContributionInput) (ContributionDraft, error) {
 	if !input.ConfirmedPublicIdentity || !validPublicIdentity(input.Vendor, input.Product) ||
 		!validKind(input.Kind) {
 		return keepLocal("A public kind, vendor and product name are required.",
 			"Confirm the kind and short public vendor and product names separately from device observations."), nil
 	}
-	result, err := s.bundle.catalog.Evaluate(input.Observations)
+	result, err := s.bundle.catalog.EvaluateContext(ctx, input.Observations)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ContributionDraft{}, ctx.Err()
+		}
 		return ContributionDraft{}, errors.New("cannot evaluate the stored evidence")
 	}
 	product, ambiguous := s.findProduct(&input)
@@ -210,12 +219,14 @@ func (s *contributionSource) draft(input ContributionInput) (ContributionDraft, 
 			"Supply a stored HTTP title exactly matching the confirmed public vendor and product."), nil
 	}
 	if product.ID != "" {
-		return s.build(&product, title, input.Observations, ContributionAmend)
+		return s.build(ctx, &product, title, input.Observations, ContributionAmend)
 	}
-	return s.draftProduct(&input, title)
+	return s.draftProduct(ctx, &input, title)
 }
 
-func (s *contributionSource) draftProduct(input *ContributionInput, title string) (ContributionDraft, error) {
+func (s *contributionSource) draftProduct(
+	ctx context.Context, input *ContributionInput, title string,
+) (ContributionDraft, error) {
 	product := productcatalog.Product{
 		Kind: input.Kind, ID: publicID(title), Name: input.Product, Vendor: input.Vendor,
 		Source: productcatalog.Source{Provider: contributionProvider},
@@ -229,7 +240,7 @@ func (s *contributionSource) draftProduct(input *ContributionInput, title string
 		return keepLocal("The proposed public product collides with an existing one.",
 			"Choose the existing public product identity or confirm its distinct public name."), nil
 	}
-	draft, err := s.build(&product, title, input.Observations, ContributionNew)
+	draft, err := s.build(ctx, &product, title, input.Observations, ContributionNew)
 	draft.labels = s.newLabels(input.Vendor, input.Product, title)
 	return draft, err
 }
@@ -301,14 +312,18 @@ func hasTitle(observations []Observation, expected string) bool {
 }
 
 func (s *contributionSource) build(
-	product *productcatalog.Product, title string, observations []Observation, decision ContributionDecision,
+	ctx context.Context, product *productcatalog.Product, title string, observations []Observation,
+	decision ContributionDecision,
 ) (ContributionDraft, error) {
 	files, candidate, err := s.proposal(product, title, decision)
 	if err != nil {
 		return ContributionDraft{}, err
 	}
-	result, err := candidate.Evaluate(observations)
+	result, err := candidate.EvaluateContext(ctx, observations)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ContributionDraft{}, ctx.Err()
+		}
 		return ContributionDraft{}, errors.New("cannot evaluate the proposed rule")
 	}
 	if found, conflicting := suggestedProduct(&result, product.Kind, product.ID); !found || conflicting {

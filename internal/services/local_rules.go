@@ -224,9 +224,9 @@ func (s *LocalRuleService) Lookup(ctx context.Context, hostID uuid.UUID) (LocalR
 		return LocalRuleLookup{}, err
 	}
 	snapshot := s.store.Snapshot()
-	result, err := snapshot.Catalog.Evaluate(host.Observations)
+	result, err := evaluateStoredRules(ctx, snapshot.Catalog, host.Observations)
 	if err != nil {
-		return LocalRuleLookup{}, errors.New("the stored evidence is not usable by the rules")
+		return LocalRuleLookup{}, err
 	}
 	return LocalRuleLookup{
 		Revision: snapshot.Revision, Answers: result.Answers(), Matches: result.Matches,
