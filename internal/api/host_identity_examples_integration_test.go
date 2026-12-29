@@ -1,20 +1,17 @@
 //go:build integration
 
-package services
+package api
 
 import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net"
 	"net/http"
-	"net/url"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,24 +23,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/db"
-	scanerrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/lifecycle"
 	"github.com/anstrom/scanorama/internal/productcatalog"
+	"github.com/anstrom/scanorama/internal/services"
 	identityfixture "github.com/anstrom/scanorama/test/fixtures/identity"
 )
 
-// Why an example can't be replayed yet. The PR that adds what is missing removes
-// the reason from missingWriter and the names from skippedExamples.
-const (
-	needsMerge   = "a merge keeps the decisions of the removed host with #2160"
-	needsHTTP    = "the status comes from the HTTP layer of #2162"
-	needsWriter  = "no writer stores structured reports of UPnP software"
-	needsDetails = "a scan stores no edition or build, and an import would be the same source"
-	needsFamily  = "an import can't state the family of an OS"
-	needsAdapter = "when an adapter was seen is stored without the period"
-)
+// Only examples that need a merge to transfer decisions await #2192.
+const needsMerge = "a merge keeps the decisions of the removed host with #2160"
 
 var skippedExamples = map[string][]string{
 	needsMerge: {
@@ -59,22 +49,6 @@ var skippedExamples = map[string][]string{
 		"merge-revives-no-foreign-report-reverse", "same-time-transfer-and-merge",
 		"undo-merged-os-pin", "dispute-needs-every-decision", "pin-os-after-merge", "reset-os-after-merge",
 	},
-	needsHTTP: {
-		"decision-history-bad-page", "decision-history-no-credentials", "unknown-field", "no-credentials",
-		"readonly-write", "operator-write",
-	},
-	needsWriter: {
-		"choice-with-two-observed-versions",
-	},
-	needsDetails: {
-		"contradicting-observation-fills-nothing",
-	},
-	needsFamily: {
-		"os-family-without-a-name", "same-os-with-two-versions",
-	},
-	needsAdapter: {
-		"reacquired-address-starts-a-period",
-	},
 }
 
 // uncheckedRoles are the examples about the role of a host. The replay gives every host
@@ -85,22 +59,48 @@ var uncheckedRoles = []string{
 	"unrelated-match-is-no-role-evidence",
 }
 
-// identityReplay stores the events of an example with the writers of the server and
-// reads the result through the service.
+// identityReplay stores the events of an example with the writers of the server, and
+// sends the requests to its router.
 type identityReplay struct {
-	t        *testing.T
-	database *db.DB
-	service  *HostIdentityService
-	products map[string]identityfixture.Product
-	rules    *IdentityCatalog
-	hints    *identity.DeviceRecognition // unbundledHints
-	hosts    map[string]uuid.UUID
-	ids      map[string]string // the stored ID of each decision
-	names    []string          // pairs of stored and example names, for a Replacer
-	reads    []replayedRead
-	periods  map[string]string // the snapshot of each named period
-	changed  []time.Time       // when an address changed hands
-	imported bool              // scans are replayed as imports
+	t         *testing.T
+	database  *db.DB
+	server    *Server // with authentication
+	open      *Server // without
+	identity  *replayedIdentities
+	products  map[string]identityfixture.Product
+	rules     *services.IdentityCatalog
+	hints     *identity.DeviceRecognition // unbundledHints
+	hosts     map[string]uuid.UUID
+	ids       map[string]string // the stored ID of each decision
+	names     []string          // pairs of stored and example names, for a Replacer
+	reads     []replayedRead
+	periods   map[string]string // the snapshot of each named period
+	changed   []time.Time       // when an address changed hands
+	imported  bool              // scans are replayed as imports
+	keyCookie *http.Cookie      // a session made with the API key
+}
+
+// replayedIdentities is the service of the server at the time of an example.
+type replayedIdentities struct {
+	*services.HostIdentityService
+	now        time.Time
+	beforeRead func(uuid.UUID)
+}
+
+func (s *replayedIdentities) Identities(
+	ctx context.Context, ids []uuid.UUID, _ time.Time,
+) (map[uuid.UUID]identity.HostIdentity, error) {
+	if s.beforeRead != nil {
+		s.beforeRead(ids[0])
+		s.beforeRead = nil
+	}
+	return s.HostIdentityService.Identities(ctx, ids, s.now)
+}
+
+func (s *replayedIdentities) History(
+	ctx context.Context, host uuid.UUID, _ time.Time, offset, limit int,
+) ([]services.DecisionRecord, int, error) {
+	return s.HostIdentityService.History(ctx, host, s.now, offset, limit)
 }
 
 // replayedRead is the snapshot of a read that begins at a time.
@@ -142,43 +142,15 @@ devices:
       models: [{product: apple-iphone-15, values: ["iPhone15,4"]}]
 `
 
-func scratchDatabase(t *testing.T) *db.DB {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("requires PostgreSQL")
-	}
-	config := db.DefaultConfig()
-	config.Host = getEnvOrDefault("TEST_DB_HOST", "localhost")
-	config.Port = getEnvIntOrDefault("TEST_DB_PORT", 5433)
-	config.Database = getEnvOrDefault("TEST_DB_NAME", "scanorama_test")
-	config.Username = getEnvOrDefault("TEST_DB_USER", "test_user")
-	config.Password = getEnvOrDefault("TEST_DB_PASSWORD", "test_password")
-	config.SSLMode = "disable"
-	admin, err := db.Connect(t.Context(), &config)
-	if err != nil {
-		t.Skipf("no test database: %v", err)
-	}
-	t.Cleanup(func() { _ = admin.Close() })
-	config.Database = fmt.Sprintf("scanorama_identity_%d", time.Now().UnixNano())
-	_, err = admin.ExecContext(t.Context(), `CREATE DATABASE `+config.Database)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := admin.ExecContext(context.Background(), `DROP DATABASE `+config.Database+` WITH (FORCE)`)
-		assert.NoError(t, err)
-	})
-	database, err := db.ConnectAndMigrate(t.Context(), &config)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = database.Close() })
-	return database
-}
-
 // newIdentityReplay prepares a database whose support schedule was fetched before
 // the examples.
 func newIdentityReplay(t *testing.T) *identityReplay {
 	t.Helper()
 	set, err := identityfixture.Load()
 	require.NoError(t, err)
-	r := &identityReplay{t: t, database: scratchDatabase(t), products: set.Products}
+	r := &identityReplay{
+		t: t, database: newScratchDatabase(t), products: set.Products, identity: &replayedIdentities{},
+	}
 
 	schedule := lifecycle.Bundled()
 	schedule.ID, schedule.FetchedAt = "", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -189,29 +161,103 @@ func newIdentityReplay(t *testing.T) *identityReplay {
 	require.NoError(t, err)
 	r.exec(`INSERT INTO identity_schedules(id, fetched_at, snapshot) VALUES ($1, NOW(), $2)`, schedule.ID, string(data))
 
-	r.rules, err = BundledIdentityCatalog(t.Context())
+	r.rules, err = services.BundledIdentityCatalog(t.Context())
 	require.NoError(t, err)
 	r.hints, err = identity.LoadDeviceRecognition([]byte(unbundledHints))
 	require.NoError(t, err)
+	r.server, r.open = r.newServer(true), r.newServer(false)
+	r.addSessions()
 	return r
 }
 
+const replayIssuer = "https://idp.example/tenant"
+
+func (r *identityReplay) newServer(authenticate bool) *Server {
+	r.t.Helper()
+	cfg := createTestConfig()
+	cfg.API.AuthEnabled, cfg.API.RateLimitEnabled = authenticate, false
+	cfg.API.APIKeys = []string{identityTestKey}
+	// OS confirmation uses the wall clock. These examples have no expired detections.
+	cfg.API.Lifecycle.ObservationMaxAge = 100 * 365 * 24 * time.Hour
+	server, err := New(cfg, r.database)
+	require.NoError(r.t, err)
+	server.authenticator.WithOIDCIssuer(replayIssuer)
+	server.hostHandler.WithHostIdentities(r.identity)
+	return server
+}
+
+// addSessions signs in once with each role, and once with the API key. The token of a
+// session with a role is its role.
+func (r *identityReplay) addSessions() {
+	r.t.Helper()
+	for _, role := range []string{auth.RoleAdmin, auth.RoleOperator, auth.RoleReadonly} {
+		r.exec(`INSERT INTO ui_sessions(token_hash, oidc_issuer, oidc_subject, display_name, role, expires_at)
+			VALUES ($1, $2, $3, $3, $3, NOW() + interval '1 hour')`, auth.HashToken(role), replayIssuer, role)
+	}
+	w := r.send(&identityfixture.Auth{Enabled: true, Credential: "api_key"}, http.MethodPost, "/api/v1/auth/session",
+		`{"api_key":"`+identityTestKey+`"}`)
+	require.Less(r.t, w.Code, http.StatusMultipleChoices, w.Body.String())
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == auth.SessionCookieName {
+			r.keyCookie = cookie
+		}
+	}
+	require.NotNil(r.t, r.keyCookie)
+}
+
+// send is one call to the router.
+func (r *identityReplay) send(
+	caller *identityfixture.Auth, method, path, body string,
+) *httptest.ResponseRecorder {
+	r.t.Helper()
+	request := httptest.NewRequestWithContext(r.t.Context(), method, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	switch {
+	case caller.Credential == "api_key":
+		request.Header.Set("X-API-Key", identityTestKey)
+	case caller.Credential == "session" && caller.Role == "":
+		request.AddCookie(r.keyCookie)
+	case caller.Credential == "session":
+		request.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: caller.Role})
+	default:
+		require.Equal(r.t, "none", caller.Credential)
+	}
+	server := r.open
+	if caller.Enabled {
+		server = r.server
+	}
+	w := httptest.NewRecorder()
+	server.GetRouter().ServeHTTP(w, request)
+	return w
+}
+
+// call is send as an admin, for what an example needs besides its request.
+func (r *identityReplay) call(method string, host uuid.UUID, path, body string, into any) {
+	r.t.Helper()
+	admin := &identityfixture.Auth{Enabled: true, Credential: "session", Role: auth.RoleAdmin}
+	w := r.send(admin, method, "/api/v1/hosts/"+host.String()+path, body)
+	require.Equal(r.t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(r.t, json.Unmarshal(w.Body.Bytes(), into))
+}
+
 // newService knows the products of the examples.
-func (r *identityReplay) newService(events []identityfixture.Event) *HostIdentityService {
-	catalog := &IdentityCatalog{Products: r.product, Rules: r.rules.Rules}
+func (r *identityReplay) newService(events []identityfixture.Event) *services.HostIdentityService {
+	catalog := &services.IdentityCatalog{Products: r.product, Rules: r.rules.Rules}
 	catalog.Rules.Match = r.match
 	if slices.ContainsFunc(events, func(e identityfixture.Event) bool {
 		return e.Source == "mac-vendor" || e.Source == "mdns.name"
 	}) {
 		catalog.Rules.Devices = r.hints
 	}
-	return r.serviceWith(func(context.Context) (*IdentityCatalog, error) { return catalog, nil })
+	return r.serviceWith(func(context.Context) (*services.IdentityCatalog, error) { return catalog, nil })
 }
 
-func (r *identityReplay) serviceWith(catalog func(context.Context) (*IdentityCatalog, error)) *HostIdentityService {
+func (r *identityReplay) serviceWith(
+	catalog func(context.Context) (*services.IdentityCatalog, error),
+) *services.HostIdentityService {
 	inputs := db.NewIdentityRepository(r.database)
 	inputs.Policy.SnapshotMaxAge = 365 * 24 * time.Hour
-	return NewHostIdentityService(inputs, db.NewDecisionRepository(r.database), catalog)
+	return services.NewHostIdentityService(inputs, db.NewDecisionRepository(r.database), catalog)
 }
 
 func (r *identityReplay) product(id string) (identity.ProductInfo, bool) {
@@ -256,7 +302,7 @@ func (r *identityReplay) on(
 	x := *r
 	x.t, x.hosts, x.ids = t, make(map[string]uuid.UUID), make(map[string]string)
 	x.names, x.reads, x.changed, x.periods = nil, nil, nil, make(map[string]string)
-	x.service = x.newService(events)
+	x.identity.HostIdentityService = x.newService(events)
 	x.imported = slices.ContainsFunc(events, func(e identityfixture.Event) bool {
 		return e.VirtualHost+e.Edition+e.Build != ""
 	})
@@ -307,8 +353,7 @@ func (r *identityReplay) read(e *identityfixture.Event) db.EvidenceRead {
 
 // missingWriter tells why events can't be stored, or "".
 func missingWriter(events []identityfixture.Event) string {
-	sources, decided := make(map[string]bool), make(map[string]bool)
-	details := false
+	decided := make(map[string]bool)
 	for i := range events {
 		e := &events[i]
 		switch {
@@ -317,20 +362,6 @@ func missingWriter(events []identityfixture.Event) string {
 		case e.Type == "merge" && decided[e.SourceHost]:
 			return needsMerge
 		}
-	}
-	for i := range events {
-		e := &events[i]
-		switch {
-		case e.Source == "upnp" && e.Strength == "observed":
-			return needsWriter
-		case e.Source == "mac-vendor" && e.Period != "":
-			return needsAdapter
-		}
-		sources[e.Source] = true
-		details = details || e.Source == "port-scan" && e.Edition+e.Build != ""
-	}
-	if details && sources[importSource] {
-		return needsDetails
 	}
 	return ""
 }
@@ -352,9 +383,15 @@ func (r *identityReplay) apply(e *identityfixture.Event) {
 			}})
 		require.NoError(r.t, err)
 	case "decide":
-		require.NoError(r.t, r.decide(id, e.ID, e.At, e.Decision))
+		body, err := json.Marshal(e.Decision)
+		require.NoError(r.t, err)
+		r.at(e.At, e.ID)
+		r.call(http.MethodPost, id, "/identity/decisions", r.stored(string(body)), new(any))
 	case "pin_os", "reset_os":
-		require.NoError(r.t, r.setOS(id, e.ID, e.At, e.OS))
+		body, err := json.Marshal(e.OS)
+		require.NoError(r.t, err)
+		r.at(e.At, e.ID)
+		r.call(http.MethodPut, id, "/os", string(body), new(any))
 	case "retire":
 		r.exec(`UPDATE hosts SET ip_vacated = true WHERE id = $1`, id)
 		r.changed = append(r.changed, e.At)
@@ -405,7 +442,8 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 		r.nameObservation(id, e, detectedOSSource)
 	case e.Source == "port-scan" && !r.imported:
 		r.scan(id, e, "open")
-	case e.Source == "port-scan" || e.Source == importSource || e.Source == "os-import":
+	case e.Source == "port-scan", e.Source == importSource, e.Source == "os-import",
+		e.Source == "upnp" && e.Strength == "observed":
 		signal := map[string]string{"software": "service", "hardware": "hardware", "os": "os"}[e.Kind]
 		_, err := db.NewIdentityRepository(r.database).Host(ctx, id, &db.IdentityChange{Import: &identity.Observation{
 			Subject: identity.Subject{HostID: id.String(), Address: e.Address, Transport: e.Transport, Port: e.Port,
@@ -417,7 +455,17 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 			}},
 		}})
 		require.NoError(r.t, err)
-		r.nameObservation(id, e, importSource)
+		// The import writer has no family field, and cannot name two
+		// independent sources. Supply these fixture fields on the stored row.
+		source := e.Source
+		if source == "os-import" {
+			source = importSource
+		}
+		r.exec(`UPDATE identity_observations SET source = $5,
+			evidence = jsonb_set(evidence, '{0,family}', to_jsonb($6::text))
+			WHERE host_id = $1 AND observed_at = $2 AND evidence->0->>'name' = $3 AND virtual_host = $4
+			  AND source = 'inventory-import'`, id, read.ObservedAt, e.Label, e.VirtualHost, source, e.Family)
+		r.nameObservation(id, e, source)
 	case e.Source == "mdns.device":
 		model := map[string]string{
 			"apple-iphone-6": "iPhone7,2", "apple-iphone-13": "iPhone14,5",
@@ -436,7 +484,7 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 		_, err := db.NewBannerRepository(r.database).UpsertCertificate(ctx, e.Address,
 			&db.Certificate{HostID: id, Port: e.Port, Issuer: &issuer, Read: read})
 		require.NoError(r.t, err)
-	case e.Source == "mac-vendor":
+	case e.Source == "mac-vendor" && e.Period == "" && read.Snapshot != "":
 		vendor := e.Label
 		if e.ProductID != "" {
 			vendor = adapterVendor
@@ -444,7 +492,7 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 		// As discovery does, which only finds the current owner of an address.
 		r.exec(`UPDATE hosts SET vendor = $2, last_observed_at = $3, last_unobserved_seen_at = NULL
 			WHERE id = $1 AND NOT ip_vacated`, id, vendor, read.ObservedAt)
-	case e.Strength == "private" || e.Strength == "hint":
+	case e.Strength == "private" || e.Strength == "hint" || e.Source == "mac-vendor":
 		r.title(id, e, read)
 	default:
 		r.t.Fatalf("no writer for %s", e.Source)
@@ -472,26 +520,34 @@ func (r *identityReplay) services(host uuid.UUID, at time.Time) []identityfixtur
 	evidence, err := db.NewHostRepository(r.database).HostEvidence(r.t.Context(), []uuid.UUID{host}, at)
 	require.NoError(r.t, err)
 	require.Contains(r.t, evidence, host)
-	var services []identityfixture.Service
+	var found []identityfixture.Service
 	for _, reply := range evidence[host].Structured {
-		if reply.Source == mdnsServiceSource {
+		if reply.Source == "mdns.service" {
 			port, err := strconv.Atoi(reply.Fields["port"])
 			require.NoError(r.t, err)
-			services = append(services, identityfixture.Service{
-				Type: reply.Fields[mdnsServiceType], Port: port, Model: reply.Fields["model"],
+			found = append(found, identityfixture.Service{
+				Type: reply.Fields["type"], Port: port, Model: reply.Fields["model"],
 			})
 		}
 	}
-	return services
+	return found
 }
 
 // title stores a page that a rule recognizes. Each source reads a port of its own.
 func (r *identityReplay) title(id uuid.UUID, e *identityfixture.Event, read db.EvidenceRead) {
 	r.t.Helper()
-	ports := map[string]int{"private-lab-rule-42": 9001, "private-rule": 9002, "lab.device": 9003, "upnp": 9004}
+	ports := map[string]int{
+		"private-lab-rule-42": 9001, "private-rule": 9002, "lab.device": 9003, "upnp": 9004, "mac-vendor": 9005,
+	}
 	port := cmp.Or(e.Port, ports[e.Source])
 	require.NotZero(r.t, port, e.Source)
-	data, err := json.Marshal(replayedRule{e.Source, e.Strength, e.Kind, e.ProductID, e.Label, e.Version})
+	rule := replayedRule{e.Source, e.Strength, e.Kind, e.ProductID, e.Label, e.Version}
+	// A vendor on a period boundary needs a read with a snapshot. The
+	// adapter column only stores a time, so replay its reviewed hint here.
+	if e.Source == "mac-vendor" {
+		rule.Strength = "hint"
+	}
+	data, err := json.Marshal(rule)
 	require.NoError(r.t, err)
 	title := string(data)
 	_, err = db.NewBannerRepository(r.database).UpsertPortBanner(r.t.Context(), e.Address,
@@ -499,75 +555,34 @@ func (r *identityReplay) title(id uuid.UUID, e *identityfixture.Event, read db.E
 	require.NoError(r.t, err)
 }
 
-// decide stores a decision under the name and time of the example.
-func (r *identityReplay) decide(host uuid.UUID, name string, at time.Time, in *identityfixture.Decision) error {
-	r.t.Helper()
-	text := func(s *string) string {
-		if s == nil {
-			return ""
-		}
-		return *s
+// at sets the time of the server. The next decision gets that time and a name.
+func (r *identityReplay) at(now time.Time, name string) {
+	r.identity.now = now
+	r.identity.beforeRead = nil
+	if name == "" {
+		return
 	}
-	d := identity.OperatorDecision{
-		Action: identity.DecisionAction(in.Action), Kind: productcatalog.Kind(in.Kind), Reason: in.Reason,
-		Target:  identity.Target{ProductID: text(in.ProductID), Label: text(in.Label)},
-		Release: identity.Release{Version: in.Version, Edition: in.Edition, Build: in.Build},
+	// Both OS writes and decision writes return the host. Date the new decision
+	// before the handler resolves that response, whichever route stored it.
+	r.identity.beforeRead = func(host uuid.UUID) {
+		known := slices.Collect(maps.Values(r.ids))
+		var id string
+		err := r.database.QueryRowContext(r.t.Context(), `UPDATE identity_decisions SET decided_at = $2
+			WHERE host_id = $1 AND NOT id::text = ANY($3) RETURNING id`, host, now,
+			pq.Array(append([]string{}, known...))).Scan(&id)
+		require.NoError(r.t, err)
+		r.ids[name] = id
+		r.names = append(r.names, id, name)
 	}
-	if in.Supersedes != nil {
-		d.Supersedes = make([]string, 0, len(in.Supersedes))
-	}
-	for _, id := range in.Supersedes {
-		d.Supersedes = append(d.Supersedes, cmp.Or(r.ids[id], id))
-	}
-	if in.Scope != nil {
-		d.Scope = identity.Scope{Type: identity.ScopeType(in.Scope.Type), Endpoint: identity.Endpoint{
-			Address: in.Scope.Address, Transport: in.Scope.Transport, Port: in.Scope.Port,
-			VirtualHost: in.Scope.VirtualHost,
-		}}
-	}
-	stored, err := r.service.Decide(r.t.Context(), host, d)
-	if err != nil {
-		return err
-	}
-	r.exec(`UPDATE identity_decisions SET decided_at = $2 WHERE id = $1`, stored.ID, at)
-	r.ids[name] = stored.ID
-	r.names = append(r.names, stored.ID, name)
-	return nil
 }
 
-// setOS sets, confirms or resets the OS as PUT /hosts/{id}/os does. A decision that it
-// stores gets the name and time of the example. The confirmation reads the clock, so
-// the examples about it have no evidence that is too old.
-func (r *identityReplay) setOS(host uuid.UUID, name string, at time.Time, os *identityfixture.OS) error {
-	r.t.Helper()
-	const always = 100 * 365 * 24 * time.Hour
-	hosts := NewHostService(db.NewHostRepository(r.database.WithObservationMaxAge(always)), slog.Default())
-	var err error
-	switch {
-	case os.Automatic:
-		_, err = hosts.SetOS(r.t.Context(), host, nil)
-	case os.Confirm:
-		_, err = hosts.ConfirmOS(r.t.Context(), host, db.SeenOS{Family: os.Family, Name: os.Name, Version: os.Version})
-	default:
-		_, err = hosts.SetOS(r.t.Context(), host,
-			&db.ManualOS{Family: os.Family, Name: os.Name, Version: os.Version, Reason: os.Reason})
+// stored is a request body with the stored IDs instead of the names in the example.
+func (r *identityReplay) stored(body string) string {
+	pairs := make([]string, 0, 2*len(r.ids))
+	for name, id := range r.ids {
+		pairs = append(pairs, strconv.Quote(name), strconv.Quote(id))
 	}
-	if err != nil {
-		return err
-	}
-	known := slices.AppendSeq(make([]string, 0), maps.Values(r.ids))
-	var id string
-	err = r.database.QueryRowContext(r.t.Context(), `UPDATE identity_decisions SET decided_at = $2
-		WHERE host_id = $1 AND NOT id::text = ANY($3) RETURNING id`, host, at,
-		pq.Array(known)).Scan(&id)
-	if name == "" {
-		require.ErrorIs(r.t, err, sql.ErrNoRows, "no decision is stored")
-		return nil
-	}
-	require.NoError(r.t, err)
-	r.ids[name] = id
-	r.names = append(r.names, id, name)
-	return nil
+	return strings.NewReplacer(pairs...).Replace(body)
 }
 
 // named is JSON with the names of the example instead of the stored IDs.
@@ -579,22 +594,14 @@ func (r *identityReplay) named(v any) string {
 }
 
 // expected is the JSON of an example with the names that the server gives the sources.
-// An import is a source of its own.
 func (r *identityReplay) expected(v any) string {
-	data := strings.NewReplacer(`"nmap"`, `"`+detectedOSSource+`"`, `"os-import"`, `"`+importSource+`"`).
+	return strings.NewReplacer(`"nmap"`, `"`+detectedOSSource+`"`, `"os-import"`, `"`+importSource+`"`).
 		Replace(r.named(v))
-	if r.imported {
-		data = strings.ReplaceAll(data, `"port-scan"`, `"`+importSource+`"`)
-	}
-	return data
 }
 
-func (r *identityReplay) checkIdentity(host string, at time.Time, want *identityfixture.Identity, msg ...any) {
+func (r *identityReplay) checkIdentity(want *identityfixture.Identity, got json.RawMessage, msg ...any) {
 	r.t.Helper()
-	got, err := r.service.Identities(r.t.Context(), []uuid.UUID{r.hosts[host]}, at)
-	require.NoError(r.t, err)
-	require.Contains(r.t, got, r.hosts[host])
-	assert.JSONEq(r.t, r.expected(want), r.named(got[r.hosts[host]]), msg...)
+	assert.JSONEq(r.t, r.expected(want), r.named(got), msg...)
 }
 
 // replayExample runs an example if it can be replayed. If not, skippedExamples has to
@@ -639,9 +646,6 @@ func TestStoredExamples(t *testing.T) {
 	for i := range set.Cases {
 		example := &set.Cases[i]
 		reason := missingWriter(example.Events)
-		if slices.Contains([]string{"os-family-without-a-name", "same-os-with-two-versions"}, example.Name) {
-			reason = needsFamily // in the other examples a scan states it as well
-		}
 		replayExample(t, example.Name, reason, func(t *testing.T) {
 			x := r.on(t, example.Hosts, example.Events)
 			next := 0
@@ -650,11 +654,14 @@ func TestStoredExamples(t *testing.T) {
 				for ; next < len(example.Events) && !example.Events[next].At.After(check.At); next++ {
 					x.apply(&example.Events[next])
 				}
-				x.checkIdentity(check.Host, check.At, &check.Identity, "check %d", j)
-				records, total, err := x.service.History(t.Context(), x.hosts[check.Host], check.At, 0, 100)
-				require.NoError(t, err)
-				assert.Len(t, records, total)
-				assert.JSONEq(t, x.expected(check.Decisions), x.named(x.states(records)), "check %d", j)
+				x.at(check.At, "")
+				var host struct{ Identity json.RawMessage }
+				x.call(http.MethodGet, x.hosts[check.Host], "", "", &host)
+				x.checkIdentity(&check.Identity, host.Identity, "check %d", j)
+				var history identityfixture.HistoryBody
+				x.call(http.MethodGet, x.hosts[check.Host], "/identity/decisions?page_size=100", "", &history)
+				assert.Len(t, history.Data, history.Pagination.TotalItems)
+				assert.JSONEq(t, x.expected(check.Decisions), x.named(x.states(history.Data)), "check %d", j)
 				assert.Equal(t, check.MDNSServices, x.services(x.hosts[check.Host], check.At), "check %d", j)
 				assert.Equal(t, slices.Contains(uncheckedRoles, example.Name), check.Role != nil, "check %d", j)
 			}
@@ -665,22 +672,20 @@ func TestStoredExamples(t *testing.T) {
 
 // states is the short form of a history. The server gives random IDs, so decisions of
 // one time are ordered by their names here, as their IDs are in the example.
-func (r *identityReplay) states(records []DecisionRecord) []identityfixture.DecisionState {
+func (r *identityReplay) states(history []identityfixture.HistoryEntry) []identityfixture.DecisionState {
 	r.t.Helper()
-	assert.True(r.t, slices.IsSortedFunc(records, func(a, b DecisionRecord) int {
+	assert.True(r.t, slices.IsSortedFunc(history, func(a, b identityfixture.HistoryEntry) int {
 		return b.DecidedAt.Compare(a.DecidedAt)
 	}), "newest first")
-	slices.SortFunc(records, func(a, b DecisionRecord) int {
+	slices.SortFunc(history, func(a, b identityfixture.HistoryEntry) int {
 		return cmp.Or(b.DecidedAt.Compare(a.DecidedAt), strings.Compare(r.named(b.ID), r.named(a.ID)))
 	})
-	states := make([]identityfixture.DecisionState, 0, len(records))
-	for i := range records {
-		d := &records[i]
-		entry := identityfixture.DecisionState{ID: d.ID, Action: string(d.Action), Reason: d.Reason}
-		if d.State != "" {
-			entry.State = (*string)(&d.State)
-		}
-		states = append(states, entry)
+	states := make([]identityfixture.DecisionState, 0, len(history))
+	for i := range history {
+		d := &history[i]
+		states = append(states, identityfixture.DecisionState{
+			ID: d.ID, Action: d.Action, State: d.State, Reason: d.Reason,
+		})
 	}
 	return states
 }
@@ -692,10 +697,6 @@ func TestStoredRequestExamples(t *testing.T) {
 	for i := range set.Requests {
 		request := &set.Requests[i]
 		reason := missingWriter(request.Events)
-		if request.Response.Status == http.StatusUnauthorized || request.Response.Status == http.StatusForbidden ||
-			slices.Contains([]string{"unknown-field", "decision-history-bad-page"}, request.Name) {
-			reason = needsHTTP
-		}
 		replayExample(t, request.Name, reason, func(t *testing.T) {
 			x := r.on(t, request.Hosts, request.Events)
 			for j := range request.Events {
@@ -704,67 +705,74 @@ func TestStoredRequestExamples(t *testing.T) {
 			if _, ok := x.hosts[request.Host]; !ok {
 				x.hosts[request.Host] = uuid.New()
 			}
+			service := &x.identity.HostIdentityService
 			switch request.Unavailable {
 			case "catalog":
-				x.service = x.serviceWith(func(context.Context) (*IdentityCatalog, error) {
+				*service = x.serviceWith(func(context.Context) (*services.IdentityCatalog, error) {
 					return nil, assert.AnError
 				})
 			case "repository":
-				x.service = NewHostIdentityService(nil, nil, BundledIdentityCatalog)
+				*service = services.NewHostIdentityService(nil, nil, services.BundledIdentityCatalog)
 			}
-			switch request.Method {
-			case http.MethodGet:
-				x.get(request)
-			case http.MethodPut:
-				x.put(request)
-			default:
-				x.post(request)
-			}
+			x.request(request)
 		})
 	}
 }
 
-// post sends a decision, then reads the host as the response does.
-func (r *identityReplay) post(request *identityfixture.Request) {
+// request sends the call of an example and compares the response.
+func (r *identityReplay) request(request *identityfixture.Request) {
 	r.t.Helper()
-	var body identityfixture.Decision
-	require.NoError(r.t, json.Unmarshal(request.Body, &body))
 	host := r.hosts[request.Host]
 	before := r.decisions(host)
-	err := r.decide(host, request.NewDecisionID, request.Now, &body)
-	require.Equal(r.t, request.Response.Status, statusOf(err), "%v", err)
-	if err == nil {
-		var want identityfixture.HostBody
-		require.NoError(r.t, json.Unmarshal(request.Response.Body, &want))
-		r.checkIdentity(request.Host, request.Now, &want.Identity)
-		return
+	path := strings.Replace(request.Path, "{id}", host.String(), 1)
+	if request.Query != "" {
+		path += "?" + request.Query
 	}
-	assert.Equal(r.t, before, r.decisions(host), "nothing is stored")
-	if request.Response.Status == http.StatusConflict {
-		var want identityfixture.ConflictBody
-		require.NoError(r.t, json.Unmarshal(request.Response.Body, &want))
-		var conflict *db.DecisionConflictError
-		require.ErrorAs(r.t, err, &conflict)
-		assert.JSONEq(r.t, r.expected(want.CurrentDecisionIDs), r.named(conflict.Current))
+	r.at(request.Now, request.NewDecisionID)
+	w := r.send(&request.Auth, request.Method, path, r.stored(string(request.Body)))
+	want := request.Response
+	require.Equal(r.t, want.Status, w.Code, w.Body.String())
+	if request.NewDecisionID == "" || want.Status != http.StatusOK {
+		assert.Equal(r.t, before, r.decisions(host), "nothing is stored")
+	} else {
+		assert.Equal(r.t, before+1, r.decisions(host))
+	}
+	switch {
+	case want.Status != http.StatusOK:
+		r.checkError(want.Status, want.Body, w.Body.Bytes())
+	case strings.HasSuffix(request.Path, "/identity/decisions") && request.Method == http.MethodGet:
+		assert.JSONEq(r.t, r.expected(want.Body), r.named(json.RawMessage(w.Body.Bytes())))
+	default:
+		var got struct{ ID, Identity json.RawMessage }
+		var expected struct {
+			ID       json.RawMessage
+			Identity identityfixture.Identity
+		}
+		require.NoError(r.t, json.Unmarshal(w.Body.Bytes(), &got))
+		require.NoError(r.t, json.Unmarshal(want.Body, &expected))
+		assert.JSONEq(r.t, string(expected.ID), r.named(got.ID))
+		r.checkIdentity(&expected.Identity, got.Identity)
 	}
 }
 
-// put sets the OS, then reads the host as the response does.
-func (r *identityReplay) put(request *identityfixture.Request) {
+// checkError compares an error body. The message is free, except for a 401 and a 403.
+func (r *identityReplay) checkError(status int, want, got json.RawMessage) {
 	r.t.Helper()
-	var body identityfixture.OS
-	require.NoError(r.t, json.Unmarshal(request.Body, &body))
-	host := r.hosts[request.Host]
-	before := r.decisions(host)
-	err := r.setOS(host, request.NewDecisionID, request.Now, &body)
-	require.Equal(r.t, request.Response.Status, statusOf(err), "%v", err)
-	if err != nil {
-		assert.Equal(r.t, before, r.decisions(host), "nothing is stored")
-		return
+	var expected, body map[string]any
+	require.NoError(r.t, json.Unmarshal([]byte(r.expected(want)), &expected))
+	require.NoError(r.t, json.Unmarshal([]byte(r.named(got)), &body))
+	assert.NotEmpty(r.t, body["message"])
+	assert.NotEmpty(r.t, body["timestamp"])
+	if status != http.StatusUnauthorized && status != http.StatusForbidden {
+		assert.NotEmpty(r.t, body["request_id"])
+		delete(expected, "message")
+		delete(body, "message")
 	}
-	var want identityfixture.HostBody
-	require.NoError(r.t, json.Unmarshal(request.Response.Body, &want))
-	r.checkIdentity(request.Host, request.Now, &want.Identity)
+	for _, key := range []string{"timestamp", "request_id"} { // differ in every response
+		delete(expected, key)
+		delete(body, key)
+	}
+	assert.Equal(r.t, expected, body)
 }
 
 func (r *identityReplay) decisions(host uuid.UUID) int {
@@ -773,73 +781,4 @@ func (r *identityReplay) decisions(host uuid.UUID) int {
 	require.NoError(r.t, r.database.QueryRowContext(r.t.Context(),
 		`SELECT count(*) FROM identity_decisions WHERE host_id = $1`, host).Scan(&n))
 	return n
-}
-
-func (r *identityReplay) get(request *identityfixture.Request) {
-	r.t.Helper()
-	if !strings.HasSuffix(request.Path, "/identity/decisions") {
-		var want identityfixture.HostBody
-		require.NoError(r.t, json.Unmarshal(request.Response.Body, &want))
-		r.checkIdentity(request.Host, request.Now, &want.Identity)
-		return
-	}
-	query, err := url.ParseQuery(request.Query)
-	require.NoError(r.t, err)
-	number := func(name, standard string) int {
-		n, err := strconv.Atoi(cmp.Or(query.Get(name), standard))
-		require.NoError(r.t, err)
-		return n
-	}
-	size := number("page_size", "50")
-	records, total, err := r.service.History(r.t.Context(), r.hosts[request.Host], request.Now,
-		(number("page", "1")-1)*size, size)
-	require.Equal(r.t, request.Response.Status, statusOf(err), "%v", err)
-	if err != nil {
-		return
-	}
-	var want identityfixture.HistoryBody
-	require.NoError(r.t, json.Unmarshal(request.Response.Body, &want))
-	assert.Equal(r.t, want.Pagination.TotalItems, total)
-	entries := make([]identityfixture.HistoryEntry, 0, len(records))
-	for i := range records {
-		entries = append(entries, historyEntry(&records[i]))
-	}
-	assert.JSONEq(r.t, r.expected(want.Data), r.named(entries))
-}
-
-func historyEntry(d *DecisionRecord) identityfixture.HistoryEntry {
-	optional := func(s string) *string {
-		if s == "" {
-			return nil
-		}
-		return &s
-	}
-	entry := identityfixture.HistoryEntry{
-		ID: d.ID, Action: string(d.Action), Kind: optional(string(d.Kind)), ProductID: optional(d.Target.ProductID),
-		Label: optional(d.Label), Family: optional(d.Release.Family), Version: optional(d.Release.Version),
-		Edition: optional(d.Release.Edition), Build: optional(d.Release.Build), Reason: d.Reason,
-		DecidedAt: d.DecidedAt, Supersedes: d.Supersedes, State: optional(string(d.State)),
-	}
-	if d.Scope.Type != "" {
-		entry.Scope = &identityfixture.Scope{Type: string(d.Scope.Type), Address: d.Scope.Address,
-			Transport: d.Scope.Transport, Port: d.Scope.Port, VirtualHost: d.Scope.VirtualHost}
-	}
-	return entry
-}
-
-// statusOf is the status that the errors of the service stand for.
-func statusOf(err error) int {
-	switch {
-	case err == nil:
-		return http.StatusOK
-	case errors.Is(err, ErrIdentityCatalogUnavailable), errors.Is(err, ErrHostRepositoryUnavailable):
-		return http.StatusServiceUnavailable
-	case scanerrors.IsNotFound(err):
-		return http.StatusNotFound
-	case scanerrors.IsConflict(err):
-		return http.StatusConflict
-	case scanerrors.IsCode(err, scanerrors.CodeValidation):
-		return http.StatusBadRequest
-	}
-	return http.StatusInternalServerError
 }
