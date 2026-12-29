@@ -226,10 +226,44 @@ decisions. Accept a version only if the same report explicitly binds it to
 that product or an operator verifies it for this observation. Other signals
 produce candidates until a reviewed rule establishes equivalent evidence.
 
-- A host has at most one accepted primary hardware identity and one primary
-  OS at a time. A directly supported model refines its parent. Competing
-  sibling models remain candidates. Vendor and shared platform clues alone
-  cannot settle either slot.
+- A host has at most one accepted hardware identity and one accepted OS.
+  A model refines its parent. Conflicting observations need review even
+  when one is newer. An operator decision takes priority.
+- Accept a reviewed match on a structured device model. Also accept a
+  complete, unambiguous model name or reviewed family identifier when
+  the current adapter vendor independently agrees on the product or brand.
+  Check longer models from the same maker, including structured-only
+  products and known variants outside the catalog. Instance suffixes
+  disqualify a name. Keep the maker and type during a device conflict.
+  Offer each distinct safe model for review without assessing support.
+  Migration 004 starts `adapter_sightings` empty.
+  Discovery and port scans record the observed MAC, vendor and time in
+  one row for the host, address and period. Port scans check the scan
+  snapshot. Local and imported discovery use the sweep start. Lock the
+  hosts first. Skip a result if a newer address period, sighting or MAC
+  conflict exists. A move made by this result counts immediately.
+  A later sighting can keep the vendor only for the same MAC at that
+  address in that period. At equal times prefer a known maker. Only a
+  current sighting can confirm a name or rule out a competing model.
+  Merges combine MAC histories without transferring sightings.
+  Date reverse DNS from the start of the lookup. Check the address period
+  and observation window for both sources. Do not infer physical hardware
+  on virtual machines, floating addresses or hosts that share an adapter.
+  Apply the same vendor restrictions to model codes and catalog aliases.
+  Private rules, names alone and certificate hints can only suggest.
+- Accept reviewed inventory imports such as UniFi discovery directly.
+  These imports bypass the adapter check.
+- A complete appliance name can give a maker and model or type outside the
+  catalog. Corroborate it with the vendor or an embedded MAC that matches
+  the current holder. Discard the serial number and address. The accepted
+  label has no product ID and cannot open a support finding.
+- Keep every distinct model from an mDNS browse. Compare current model
+  reports even when an operator has chosen one of the products. An unknown
+  model can contradict a catalog match. Reject addresses and serial numbers
+  in model fields. Show other unknown models as bounded plain text. Without
+  a better answer, describe the device by maker and role. Neither state
+  creates a product ID or a lifecycle finding. Resolve stored evidence on
+  read so changes apply without another scan.
 - Software products coexist by default. Outputs can name an exclusive
   `component` within a subject. Two interpretations of the same web server
   slot compete. A web server and an application occupy different slots.
