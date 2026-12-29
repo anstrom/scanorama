@@ -108,6 +108,7 @@ type BulkDeviceTypeResponse struct {
 //	@Param	device_type_source query string false "With all_matching: filter by device type source" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "With all_matching: inferred hosts at or below this confidence" minimum(0) maximum(100)
 //	@Param	os query string false "With all_matching: filter by OS family"
+//	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
 //	@Param	vendor query string false "With all_matching: filter by vendor"
 //	@Param	search query string false "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host"
@@ -251,6 +252,7 @@ type ReclassifyAllResponse struct {
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family"
+//	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host"

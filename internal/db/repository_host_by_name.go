@@ -133,6 +133,18 @@ func (r *HostRepository) hostConditions(
 	current := *filters
 	current.Expr = filters.Expr.within(r.db.evidenceWindow(time.Now()))
 	where, args = buildHostFilters(&current)
+	if filters.Product != "" {
+		products, err := r.productHosts(ctx)
+		if err != nil {
+			return "", nil, false, err
+		}
+		ids := products[filters.Product]
+		if len(ids) == 0 {
+			return "", nil, true, nil
+		}
+		args = append(args, pq.Array(ids))
+		where = appendWhere(where, fmt.Sprintf("h.id = ANY($%d::uuid[])", len(args)))
+	}
 	if len(filters.SlowTargets) == 0 && filters.SlowScanID == nil {
 		return where, args, false, nil
 	}

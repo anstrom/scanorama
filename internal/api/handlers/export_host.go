@@ -50,6 +50,7 @@ const (
 //	@Param	format      query  string  false  "Output format: csv (default) or json"  Enums(csv,json)
 //	@Param	status      query  string  false  "Filter by host status" Enums(up,down,unknown,gone)
 //	@Param	os          query  string  false  "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
+//	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network     query  string  false  "Filter by IP address or CIDR range"
 //	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
 //	@Param	vendor      query  string  false  "Filter by vendor, case-insensitive substring"

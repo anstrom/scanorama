@@ -59,6 +59,7 @@ type HostMissingCounts struct {
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
+//	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
 //	@Param	slow_scan_id query string false "Count slow hosts among the targets of a stored scan" format(uuid)

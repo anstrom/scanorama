@@ -684,6 +684,7 @@ type HostFilters struct {
 	SlowTargets   []string // Restrict the list to slow hosts among these targets.
 	Status        string
 	OSFamily      string
+	Product       string // shown catalog product, on the host or any endpoint
 	Network       string
 	Search        string // searches ip_address and hostname
 	SortBy        string // column to sort by: see validHostSortColumns
