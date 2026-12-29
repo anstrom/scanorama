@@ -27,9 +27,22 @@ ZEROCONF = {"_Lamp._tcp.local.": [{"domain":"lamp"}], "_hint._tcp.local.": [{"do
         self.assertEqual(missing(sources, catalog), {
             "mdns": {"_hub._udp": [{"domain":"shared", "name":"hub*"}, {"domain":"other"}]},
             "hostname_mac": [{"domain":"lamp", "hostname":"lamp-*", "macaddress":"020000*"}],
+            "hostname_mac_overlap": [],
             "hostname_suggestions": [{"domain":"switch", "hostname":"hub*"}],
             "ssdp": {"hub": [{"manufacturer":"Example", "st":"urn:example"}]},
         })
+
+    def test_paired_names(self):
+        exact = {"domain": "lab", "hostname": "lab-one", "macaddress": "02005E0*"}
+        broad = {"domain": "lab", "hostname": "lab-*", "macaddress": "02005E*"}
+        other = dict(exact, macaddress="02005E1*")
+        sources = {"zeroconf": "ZEROCONF = {}", "ssdp": "SSDP = {}",
+                   "dhcp": f"DHCP = {[exact, broad, other]}"}
+        hints = [{"name": "lab-one", "mac_prefixes": ["02005e0"]},
+                 {"pattern": "^lab-[0-9]+$", "mac_prefixes": ["02005e"]}]
+        result = missing(sources, {"hostname": []}, hints)
+        self.assertEqual(result["hostname_mac"], [other])
+        self.assertEqual(result["hostname_mac_overlap"], [broad])
 
     def test_no_execution(self):
         self.assertEqual(assignment("raise RuntimeError()\nDHCP = []", "DHCP"), [])

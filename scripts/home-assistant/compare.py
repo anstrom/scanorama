@@ -16,6 +16,7 @@ import re
 import yaml
 
 CATALOG = Path(__file__).resolve().parents[2] / "internal/productrules/device.yaml"
+HINTS = CATALOG.parents[1] / "identity/assets/device_hints.yaml"
 # The attribution shipped with the catalog is the single source of the pin.
 NOTICE = CATALOG.with_name("LICENSE.home-assistant")
 pin = re.search(r"/blob/([0-9a-f]{40})/homeassistant/generated/zeroconf\.py", NOTICE.read_text(encoding="utf-8"))
@@ -50,7 +51,7 @@ def covered(hostname, patterns):
     return any(p in (prefix, "^" + prefix, "^" + prefix + ".*$") for p in patterns)
 
 
-def missing(sources, catalog):
+def missing(sources, catalog, hints=()):
     services = assignment(sources["zeroconf"], "ZEROCONF")
     mdns = {}
     for name, matches in services.items():
@@ -58,20 +59,38 @@ def missing(sources, catalog):
         if service not in catalog["mdns"] and service not in catalog.get("mdns_hints", {}):
             mdns.setdefault(service, []).extend(matches)
 
-    # The catalog has neither combined DHCP predicates nor SSDP predicates.
-    # A hostname match alone cannot cover a conjunction. Skip MAC-only rows.
-    pairs, suggestions = [], []
+    # A hostname alone cannot cover a conjunction. Only subtract exact
+    # pairs. Report possible overlaps with stricter label patterns separately.
+    exact = set()
+    patterns_by_mac = {}
+    for hint in hints:
+        for prefix in hint.get("mac_prefixes", []):
+            mac = prefix + "*"
+            if "name" in hint:
+                exact.add((hint["name"].lower(), mac))
+            else:
+                patterns_by_mac.setdefault(mac, []).append(hint["pattern"])
+    pairs, overlap, suggestions = [], [], []
     patterns = {row["pattern"] for row in catalog["hostname"]}
     for row in assignment(sources["dhcp"], "DHCP"):
         if not row.get("hostname"):
             continue
         if row.get("macaddress"):
-            pairs.append(row)
+            name, mac = row["hostname"].lower(), row["macaddress"].lower()
+            if (name, mac) in exact:
+                continue
+            if re.fullmatch(r"[a-z0-9_-]+\*", name) and any(
+                p.startswith("^" + name[:-1]) for p in patterns_by_mac.get(mac, ())
+            ):
+                overlap.append(row)
+            else:
+                pairs.append(row)
         elif not covered(row["hostname"].lower(), patterns):
             suggestions.append(row)
     return {
         "mdns": mdns,
         "hostname_mac": pairs,
+        "hostname_mac_overlap": overlap,
         "hostname_suggestions": suggestions,
         "ssdp": assignment(sources["ssdp"], "SSDP"),
     }
@@ -89,7 +108,8 @@ def main(argv=None):
         }
     except OSError as error:
         parser.error(f"cannot read {error.filename}: {error.strerror}")
-    report = missing(sources, yaml.safe_load(CATALOG.read_text(encoding="utf-8")))
+    hints = yaml.safe_load(HINTS.read_text(encoding="utf-8"))
+    report = missing(sources, yaml.safe_load(CATALOG.read_text(encoding="utf-8")), hints["name_hints"])
     print(json.dumps({"commit": COMMIT, **report}, indent=2, sort_keys=True))
 
 
