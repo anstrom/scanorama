@@ -170,7 +170,7 @@ func TestInventoryProductKinds(t *testing.T) {
 	a.request(http.MethodPut, path+"/os", map[string]string{"family": "Linux", "name": "DSM"}, http.StatusOK)
 	coverage(0)
 
-	// Rejecting the accepted model also dismisses a matching hint from mDNS.
+	// Rejecting the selected model also suppresses its automatic mDNS match.
 	snapshot, err := hosts.MDNSSnapshot(t.Context())
 	require.NoError(t, err)
 	saved, err := hosts.UpdateMDNSInfo(t.Context(), host.ID, host.IPAddress, db.MDNSInfo{
@@ -186,7 +186,8 @@ func TestInventoryProductKinds(t *testing.T) {
 	require.Equal(t, rejected, decoded[handlers.HostResponse](t, a.get(path)).Identity.Hardware)
 	undo := map[string]any{"action": "revoke", "supersedes": []string{rejected.Rejected[0].DecisionID}}
 	restored := decoded[handlers.HostResponse](t, a.post(path+decisionsPath, undo)).Identity.Hardware
-	require.Equal(t, identity.AnswerSuggested, restored.State)
-	require.Len(t, restored.Suggestions, 1)
-	require.Equal(t, "wiim-pro", *restored.Suggestions[0].ProductID)
+	require.Equal(t, identity.AnswerAccepted, restored.State)
+	require.Equal(t, identity.SourceObserved, *restored.Source)
+	require.Equal(t, "wiim-pro", *restored.ProductID)
+	require.Empty(t, restored.Suggestions)
 }

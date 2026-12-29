@@ -226,6 +226,8 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 type RunSummary struct {
 	// HostsFound is the number of hosts that answered.
 	HostsFound int
+	// HostsSaved excludes skipped sightings and failed writes.
+	HostsSaved int
 	// Unprivileged is set when nmap ran without raw sockets, so the run sent
 	// TCP connect probes only and collected no MAC addresses.
 	Unprivileged bool
@@ -271,9 +273,9 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 		return summary, nil // no targets or no results
 	}
 
-	_, _ = e.recordResults(ctx, *ipnet, cfg.Method, found, runID) // Local runs count answers even on write errors.
+	summary.HostsSaved, _ = e.recordResults(ctx, *ipnet, cfg.Method, found, runID)
 
-	slog.Info("discovery completed", "hosts_discovered", summary.HostsFound)
+	slog.Info("discovery completed", "hosts_discovered", summary.HostsSaved, "hosts_responsive", summary.HostsFound)
 	return summary, nil
 }
 
@@ -306,13 +308,13 @@ func (e *Engine) recordResults(
 			sweepCIDR = ipnet.String()
 		}
 		var saveErr error
-		newIPs, saved, saveErr = e.saveDiscoveredHostsInNetwork(ctx, sweepCIDR, found)
+		newIPs, saved, saveErr = e.saveDiscoveredHostsInNetwork(ctx, sweepCIDR, found, result.started)
 		if saveErr != nil {
 			slog.Warn("failed to save some discovered hosts", "error", saveErr)
 		} else {
 			slog.Info("saved discovered hosts to database", "count", saved)
 		}
-		if result.remote && saved < len(found) {
+		if result.remote && saveErr != nil {
 			// A failed write must not look like a skip for newer state.
 			return saved, ErrImportHostWrite
 		}
@@ -483,7 +485,7 @@ type sweep struct {
 	// this server learned of a host after started stays, and nothing that
 	// follows reaches out to the hosts from here.
 	remote  bool
-	started time.Time
+	started time.Time // start of either a local or an imported sweep
 	// silent is set when nmap finished normally and could probe every target,
 	// and none of them answered. Without it, a sweep with no hosts has failed.
 	silent bool
@@ -527,6 +529,7 @@ func (e *Engine) discoverHosts(
 		stage = "nmap"
 		result, err = e.nmapScan(ctx, ipnet, maxHosts, cfg, excluded)
 	}
+	result.started = start
 	result.excluded = excluded
 	return result, err
 }
@@ -664,8 +667,7 @@ func (e *Engine) runDiscovery(run *run, job *db.DiscoveryJob, config *Config) {
 
 	run.record(func() {
 		job.HostsResponsive = len(found.hosts)
-		job.HostsDiscovered = len(found.hosts)
-		_, _ = e.recordResults(ctx, job.Network.IPNet, config.Method, found, job.ID)
+		job.HostsDiscovered, _ = e.recordResults(ctx, job.Network.IPNet, config.Method, found, job.ID)
 		slog.Info("discovery completed", "hosts_discovered", job.HostsDiscovered)
 	})
 }
@@ -1178,7 +1180,7 @@ func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result) erro
 // returns the IP addresses of newly inserted hosts (excluding existing updated
 // hosts, DHCP moves, and any failed inserts).
 func (e *Engine) saveDiscoveredHostsTrackNew(ctx context.Context, results []Result) ([]net.IP, error) {
-	newIPs, _, err := e.saveDiscoveredHostsInNetwork(ctx, "", results)
+	newIPs, _, err := e.saveDiscoveredHostsInNetwork(ctx, "", results, time.Time{})
 	return newIPs, err
 }
 
@@ -1207,7 +1209,7 @@ func sweepIPsWithoutMAC(results []Result) []string {
 // automatic DHCP host moves. It returns new IPs and the count of committed
 // sightings. Replaying a displaced sighting does not count it twice.
 func (e *Engine) saveDiscoveredHostsInNetwork(
-	ctx context.Context, sweepCIDR string, results []Result,
+	ctx context.Context, sweepCIDR string, results []Result, started time.Time,
 ) ([]net.IP, int, error) {
 	if len(results) == 0 {
 		return nil, 0, nil
@@ -1232,6 +1234,7 @@ func (e *Engine) saveDiscoveredHostsInNetwork(
 		result := results[i]
 		host := &db.DiscoveredHost{
 			IPAddress:      result.IPAddress.String(),
+			SweepStarted:   started,
 			Status:         result.Status,
 			Method:         result.Method,
 			Vendor:         result.Vendor,
@@ -1243,6 +1246,9 @@ func (e *Engine) saveDiscoveredHostsInNetwork(
 		if err != nil {
 			slog.Warn("failed to save discovered host", "ip", result.IPAddress, "error", err)
 			saveErrors = append(saveErrors, fmt.Sprintf("failed to save host %s: %v", result.IPAddress, err))
+			continue
+		}
+		if outcome.Skipped {
 			continue
 		}
 		saved++
@@ -1265,11 +1271,11 @@ func (e *Engine) saveDiscoveredHostsInNetwork(
 		}
 	}
 
-	reconcileNewIPs, reconcileVacated, reconcileErrs := reconcileDisplacedSightings(
+	reconcileNewIPs, reconcileVacated, skipped, reconcileErrs := reconcileDisplacedSightings(
 		ctx, repo, sweepCIDR, ambiguousIPs, movedFromIPs, conflictedByIP)
 	// Moving the original host erased its conflict. Each distinct old IP
-	// is replayed once, so each failed replay loses one counted sighting.
-	saved -= len(reconcileErrs)
+	// is replayed once, so each skipped or failed replay loses one counted sighting.
+	saved -= skipped + len(reconcileErrs)
 	newIPs = append(newIPs, reconcileNewIPs...)
 	vacatedIDs = append(vacatedIDs, reconcileVacated...)
 	saveErrors = append(saveErrors, reconcileErrs...)
@@ -1307,7 +1313,7 @@ func reconcileDisplacedSightings(
 	ambiguousIPs []string,
 	movedFromIPs []string,
 	conflictedByIP map[string]conflictedSighting,
-) (newIPs []net.IP, vacatedIDs []uuid.UUID, errs []string) {
+) (newIPs []net.IP, vacatedIDs []uuid.UUID, skipped int, errs []string) {
 	for _, oldIP := range movedFromIPs {
 		if context.Cause(ctx) == errStoppedByUser {
 			break
@@ -1324,6 +1330,10 @@ func reconcileDisplacedSightings(
 			errs = append(errs, fmt.Sprintf("failed to save host %s: %v", sighting.host.IPAddress, err))
 			continue
 		}
+		if outcome.Skipped {
+			skipped++
+			continue
+		}
 		if outcome.Created && sighting.ip != nil {
 			newIPs = append(newIPs, sighting.ip)
 		}
@@ -1331,5 +1341,5 @@ func reconcileDisplacedSightings(
 			vacatedIDs = append(vacatedIDs, outcome.VacatedHostID)
 		}
 	}
-	return newIPs, vacatedIDs, errs
+	return newIPs, vacatedIDs, skipped, errs
 }

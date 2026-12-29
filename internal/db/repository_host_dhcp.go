@@ -173,7 +173,7 @@ func applySameHostResolution(
 		    -- The old MAC's vendor does not name the new one.
 		    vendor      = CASE
 		        WHEN $3 <> '' THEN $3
-		        WHEN mac_address IS NULL THEN vendor
+		        WHEN mac_address = $2::macaddr THEN vendor
 		        ELSE NULL
 		    END
 		WHERE id = $1`

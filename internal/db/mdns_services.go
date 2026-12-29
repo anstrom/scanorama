@@ -149,8 +149,8 @@ func (r *HostRepository) SaveMDNSServices(ctx context.Context, ip, snapshot stri
 	// The virtual host separates advertised service types even when both use
 	// one port (IPP and IPPS). The host assertion keeps port and transport at
 	// their defaults, since DNS-SD does not establish a port state.
-	// A listing retains the MAC for ownership checks, but is not a collected
-	// reply that can date the adapter (adapterSeenSQL).
+	// Listings and service replies copy the MAC for ownership checks.
+	// Only discovery and port scans write adapter sightings.
 	// Keep just one bounded enumeration per host. The owner lock serializes
 	// replacement. A missing or out-of-order listing never clears newer data.
 	result, err := tx.ExecContext(ctx, `

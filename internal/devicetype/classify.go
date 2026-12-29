@@ -702,27 +702,47 @@ func scoreMDNS(t *tally, services []string, modelTypes weights) {
 	}
 }
 
+// MDNSHardwareService says whether a model can describe the device itself.
+// A print queue, for example, may describe a different host.
+func MDNSHardwareService(service string) bool {
+	return slices.Contains(rules.MDNSHardwareServices, service)
+}
+
 // MDNSHardwareModel requires both an eligible service and a recognized
 // hardware identifier. Free-form models remain service metadata.
 func MDNSHardwareModel(service, model string) bool {
-	return slices.Contains(rules.MDNSHardwareServices, service) && len(scoreMDNSModel(newTally(), model)) > 0
+	return MDNSHardwareService(service) && len(scoreMDNSModel(newTally(), model)) > 0
 }
 
 // SameMDNSHardware reports whether two models have the same hardware identifier.
 func SameMDNSHardware(a, b string) bool {
-	return strings.EqualFold(hardwareIdentifier(a), hardwareIdentifier(b))
+	return strings.EqualFold(MDNSModelName(a), MDNSModelName(b))
 }
 
-// hardwareIdentifier drops the color some Macs append to their model, as in
-// "iMac21,1@ECOLOR=226,226,224".
-func hardwareIdentifier(model string) string {
-	id, _, _ := strings.Cut(strings.TrimSpace(model), "@")
-	return id
+// MDNSModelName strips only a complete RGB suffix from a device model.
+// Preserve malformed values for conflict detection.
+func MDNSModelName(model string) string {
+	model = strings.TrimSpace(model)
+	name, color, found := strings.Cut(model, "@ECOLOR=")
+	if !found || name == "" {
+		return model
+	}
+	const channels, digits = 3, 3
+	parts := strings.Split(color, ",")
+	if len(parts) != channels {
+		return model
+	}
+	for _, part := range parts {
+		if _, err := strconv.ParseUint(part, 10, 8); err != nil || len(part) > digits {
+			return model
+		}
+	}
+	return name
 }
 
 // scoreMDNSModel scores the hardware identifier alone.
 func scoreMDNSModel(t *tally, model string) weights {
-	model = hardwareIdentifier(model)
+	model = MDNSModelName(model)
 	if kind, ok := rules.MacModels[strings.ToLower(model)]; ok {
 		w := weights{kind: rules.MacModelPoints}
 		t.add(EvidenceMDNSModel, model, w, percent)

@@ -47,8 +47,9 @@ func TestHardwarePrefixes(t *testing.T) {
 }
 
 func TestPhysicalHardware(t *testing.T) {
+	assert.Equal(t, HardwareUnknown, ClassifyHardware(HardwareSignals{MDNSModel: "iMac21,1@ECOLOR=bad"}).Hardware)
 	for _, s := range []HardwareSignals{
-		{MDNSModel: "iPhone15,2"}, {MDNSModel: "iMac21,1@ECOLOR=45"},
+		{MDNSModel: "iPhone15,2"}, {MDNSModel: "iMac21,1@ECOLOR=45,22,1"},
 		{MDNSName: "iPhone 15 Pro.local."}, {Hostname: "Galaxy Z Flip3 5G.LOCAL"},
 		{Hostname: "Galaxy-Z-Flip3-5G.local"}, {MDNSName: "iphone.local."},
 	} {

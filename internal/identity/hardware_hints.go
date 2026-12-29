@@ -1,9 +1,14 @@
 package identity
 
 import (
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -16,23 +21,101 @@ import (
 // catalog is a label. A reply that names a model of another manufacturer than that of
 // the adapter comes from software.
 func (r *DeviceRecognition) ReplyTarget(reply structured.Reply, vendor string) Target {
+	model := devicetype.MDNSModelName(reply.Fields["model"])
+	if model != reply.Fields["model"] {
+		reply.Fields = maps.Clone(reply.Fields)
+		reply.Fields["model"] = model
+	}
 	match, _, consistent := r.StructuredModel([]structured.Reply{reply})
 	switch {
 	case !consistent || !r.AcceptsVendor(match.DeviceID, vendor):
 		return Target{}
-	case match.DeviceID != "":
+	case match.Model != "":
 		return Target{ProductID: r.HardwareID(match)}
-	case !reply.ReportsHardware():
+	case !reply.ReportsHardware() &&
+		(reply.Source != "mdns.service" || !devicetype.MDNSHardwareService(reply.Fields["type"])):
 		return Target{}
 	}
-	if products := r.appendModel(nil, reply.Fields["model"], vendor); len(products) > 0 {
-		return Target{ProductID: products[0]}
+	// The same exact model may appear on the device and its services.
+	// Hostname shortcuts never apply here.
+	if models := r.models[modelKey(model)]; len(models) == 1 {
+		return Target{ProductID: r.HardwareID(models[0])}
 	}
-	model, _, _ := strings.Cut(reply.Fields["model"], "@") // the color of some Macs
-	if model = strings.TrimSpace(model); !validLabel(model) {
-		return Target{}
-	}
+	// Keep even a model that cannot be shown. It can still contradict
+	// another report. The resolver validates the text before display.
 	return Target{Label: model}
+}
+
+// AcceptsProductVendor checks the reviewed family restrictions even when
+// a catalog alias supplies the product instead of a protocol identifier.
+func (r *DeviceRecognition) AcceptsProductVendor(product, vendor string) bool {
+	for p := r.byID[product]; p != nil; p = r.byID[p.Relations.Parent] {
+		if !r.AcceptsVendor(p.ID, vendor) {
+			return false
+		}
+	}
+	return true
+}
+
+var modelText = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._+,()/:-]*$`)
+
+// A model field can contain a labeled serial or an embedded MAC.
+// Ignore punctuation when looking for long identifier runs.
+var (
+	identifierLabel = regexp.MustCompile(`(?i)\b(?:s/?n|serial(?:\s*(?:no|number))?|mac(?:\s*address)?)\b`)
+	identifierRun   = regexp.MustCompile(`(?i)[a-f0-9]{12}`)
+)
+
+func validReportedModel(model string) bool {
+	if !validLabel(model) || !modelText.MatchString(model) ||
+		identifierLabel.MatchString(strings.ReplaceAll(model, "_", " ")) {
+		return false
+	}
+	compact := strings.Map(func(c rune) rune {
+		if unicode.IsLetter(c) || unicode.IsNumber(c) {
+			return c
+		}
+		return -1
+	}, model)
+	return !identifierRun.MatchString(compact)
+}
+
+// CorroboratesName requires a reviewed adapter mapping or the catalog brand
+// as a whole word in the adapter maker. A typo match alone is never enough.
+func (r *DeviceRecognition) CorroboratesName(role, name, vendor, product string) bool {
+	p := r.byID[product]
+	if p == nil || !KnownVendor(vendor) {
+		return false
+	}
+	label, _, _ := strings.Cut(strings.TrimSpace(name), ".")
+	if p.Model != "" {
+		// ModelCandidates can strip an instance suffix or correct a typo.
+		// Only the complete label can confirm a model.
+		if r.ambiguous[product] || strings.Trim(label, "-_ ") != label {
+			return false
+		}
+		matches := r.models[modelKey(label)]
+		if !slices.ContainsFunc(matches, func(m ModelMatch) bool { return r.HardwareID(m) == product }) {
+			return false
+		}
+	} else if !slices.ContainsFunc(r.brands[role], func(h brandHint) bool {
+		return h.confirmFamily && h.pattern.MatchString(label) &&
+			r.HardwareID(ModelMatch{DeviceID: h.deviceID}) == product
+	}) {
+		return false
+	}
+	if adapter := r.AdapterProduct(role, vendor); adapter != "" {
+		return adapter == product || adapter == p.Relations.Parent
+	}
+	words := strings.FieldsFunc(vendor, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+	return slices.ContainsFunc(words, func(word string) bool { return strings.EqualFold(word, p.Vendor) }) ||
+		strings.EqualFold(strings.TrimSpace(vendor), p.Vendor)
+}
+
+// KnownVendor excludes the display labels used when a MAC has no maker.
+func KnownVendor(vendor string) bool {
+	vendor = strings.TrimSpace(vendor)
+	return vendor != "" && !oui.IsPlaceholder(vendor) && !strings.EqualFold(vendor, "unknown")
 }
 
 // CertificateProducts reads the issuer of a certificate and its names, which have to
@@ -101,4 +184,17 @@ func (r *DeviceRecognition) appendProduct(products []string, m ModelMatch) []str
 		return products
 	}
 	return append(products, hardware.ID)
+}
+
+// HardwareModels matches an entire model against the catalog's reviewed
+// hardware names. A family name on its own is not a model.
+func (c *Catalog) HardwareModels(value string) []string {
+	var models []string
+	claims := c.Recognize(Observation{Evidence: []Evidence{{Signal: hardwareSignal, Name: value}}})
+	for i := range claims {
+		if p := c.byID[claims[i].Product]; p.Model != "" {
+			models = append(models, p.ID)
+		}
+	}
+	return models
 }

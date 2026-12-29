@@ -13,9 +13,9 @@ import (
 // MDNSInfo holds the non-empty observations from one mDNS lookup.
 type MDNSInfo struct {
 	Name, Model, OSXVersion string
-	// Conflict holds two hardware models the host reported that contradict each
-	// other. Model is empty then.
-	Conflict [2]string
+	// Conflict holds all distinct model claims when the host gave more
+	// than one. Model is empty until the resolver compares their products.
+	Conflict []string
 	// Snapshot is the ownership boundary before this batch of lookups, and
 	// ObservedAt when the lookup began. Without both neither the name nor the model
 	// is evidence.
@@ -53,10 +53,15 @@ func laterMDNSReply(source string) string {
 			  AND (o.observed_at <= (held.origin).observed_at) IS NOT TRUE)`
 }
 
+// Empty reports whether the lookup returned no observations.
+func (i *MDNSInfo) Empty() bool {
+	return i.Name == "" && i.Model == "" && i.OSXVersion == "" && len(i.Conflict) == 0
+}
+
 // models returns the claims of the lookup about the host's model.
 func (i *MDNSInfo) models() []string {
-	if i.Conflict != [2]string{} {
-		return i.Conflict[:]
+	if len(i.Conflict) > 0 {
+		return i.Conflict
 	}
 	if i.Model != "" {
 		return []string{i.Model}

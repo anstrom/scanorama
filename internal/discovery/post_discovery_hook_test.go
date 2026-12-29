@@ -29,7 +29,7 @@ func TestSaveDiscoveredHosts_ReturnsOnlyNewlyInsertedIPs(t *testing.T) {
 	engine := NewEngine(database)
 
 	// Host 1: already exists -> update, NOT returned in newIPs.
-	expectRecordUpdate(mock, "10.1.0.1", uuid.New())
+	expectRecordUpdate(mock, "10.1.0.1", uuid.New(), false)
 
 	// Host 2: brand new -> insert succeeds -> returned in newIPs.
 	expectRecordInsert(mock, "10.1.0.2", false)
@@ -104,7 +104,7 @@ func TestRecordResults_InvokesSweepHookForRange(t *testing.T) {
 	t.Cleanup(func() { SetSweepHook(nil) })
 
 	// An existing host: no new IPs, yet the sweep hook still fires.
-	expectRecordUpdate(mock, "10.4.0.5", uuid.New())
+	expectRecordUpdate(mock, "10.4.0.5", uuid.New(), false)
 
 	_, ipnet, err := net.ParseCIDR("10.4.0.0/24")
 	require.NoError(t, err)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -168,6 +169,7 @@ func readResolverHosts(
 			return nil, sanitizeDBError("read host to identify", err)
 		}
 		h.form.VIP = h.Host.Floating
+		h.Host.SharedMAC = h.form.SharedMAC
 		hosts[id] = h
 	}
 	return hosts, sanitizeDBError("read hosts to identify", rows.Err())
@@ -237,7 +239,7 @@ func (hosts resolverHosts) readReports(
 		host.Host.Virtual = host.virtual(found)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
 		host.addName(found, rules.Devices)
-		host.addHints(found, rules.Devices)
+		host.addHints(found, rules)
 		if err := host.addMatches(id, found, rules.Match); err != nil {
 			return err
 		}
@@ -374,38 +376,123 @@ func (h *resolverHost) virtual(e *HostEvidence) bool {
 	return devicetype.ClassifyHardware(signals).Hardware == devicetype.Virtual
 }
 
-// addName adds the hardware that reviewed hints name for the mDNS name.
-func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognition) {
-	at := &EvidenceEndpoint{Source: mdnsNameSource, Address: h.Host.Address, ObservedAt: e.MDNS.ObservedAt.UTC()}
-	for _, product := range devices.NameProducts(string(e.Type), e.MDNS.Name, e.Vendor) {
-		h.add(hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint))
-	}
-}
+const reverseNameSource = "dns.reverse"
 
-// addHints adds the hardware that reviewed hints name for the evidence. The hostname is
-// not among it: nothing tells in which period it was collected.
-func (h *resolverHost) addHints(e *HostEvidence, devices *identity.DeviceRecognition) {
+// Only names with a known observation time in this address period count.
+// A PTR lookup and an mDNS announcement have independent lifetimes.
+func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognition) {
 	role := string(e.Type)
-	for i := range e.Replies {
-		// One that names no product still replaces what the source said before.
-		if reply, service, ok := hardwareReply(&e.Replies[i]); ok {
-			target := devices.ReplyTarget(reply, e.Vendor)
-			report := hardwareAt(replyEndpoint(&e.Replies[i]), target, identity.StrengthHint)
-			report.Service = service
+	add := func(source string, name ObservedName) {
+		if name.ObservedAt.IsZero() || name.Name == "" {
+			return
+		}
+		at := &EvidenceEndpoint{Source: source, Address: h.Host.Address, ObservedAt: name.ObservedAt}
+		for _, product := range devices.NameProducts(role, name.Name, e.Adapter.Vendor) {
+			report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint)
+			// The current PTR set can contain several names with different
+			// lookup times. None replaces another product in that set.
+			if source == reverseNameSource {
+				report.Service = product
+			}
+			if !e.Adapter.ObservedAt.IsZero() && devices.CorroboratesName(role, name.Name, e.Adapter.Vendor, product) {
+				report.Strength, report.AdapterSeen = identity.StrengthDevice, e.Adapter.ObservedAt.UTC()
+			}
 			h.add(report)
 		}
 	}
+	add(mdnsNameSource, e.MDNS)
+	for _, name := range e.ReverseNames {
+		add(reverseNameSource, name)
+	}
+}
+
+// Keep a display description separate from reports and product decisions.
+func (h *resolverHost) describe(e *HostEvidence) string {
+	var known []string
+	if h.Host.PhysicalCandidate() && identity.KnownVendor(e.Vendor) {
+		known = append(known, strings.TrimSpace(e.Vendor))
+	}
+	if role := string(e.Type); devicetype.Valid(role) && e.Type != devicetype.Unknown {
+		label := map[devicetype.Type]string{
+			devicetype.NAS: "NAS", devicetype.TVMedia: "TV / media",
+			devicetype.IoT: "IoT", devicetype.VoIP: "VoIP phone",
+		}[e.Type]
+		if label == "" {
+			label = strings.ToUpper(role[:1]) + strings.ReplaceAll(role[1:], "_", " ")
+		}
+		known = append(known, label)
+	}
+	return strings.Join(known, " · ")
+}
+
+// An SNMP description can contain arbitrary text. Only a complete, exact
+// hardware model from the reviewed catalog rules can identify the device.
+func (h *resolverHost) addSNMP(e *HostEvidence, rules ResolverRules) {
+	if e.SNMPObservedAt.IsZero() || e.SNMPSysDescr == "" {
+		return
+	}
+	at := &EvidenceEndpoint{Source: "snmp", Address: h.Host.Address, ObservedAt: e.SNMPObservedAt}
+	for _, product := range rules.Catalog.HardwareModels(e.SNMPSysDescr) {
+		if !rules.Devices.AcceptsProductVendor(product, e.Adapter.Vendor) {
+			continue
+		}
+		h.add(hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthDevice))
+	}
+}
+
+func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules ResolverRules) {
+	reply, service, ok := hardwareReply(o)
+	if !ok {
+		return
+	}
+	target := rules.Devices.ReplyTarget(reply, vendor)
+	// An unrecognized reply still replaces the previous one from this service.
+	report := hardwareAt(replyEndpoint(o), target, identity.StrengthHint)
+	report.Service = service
+	switch {
+	case target.ProductID != "":
+		report.Strength = identity.StrengthDevice
+	case reply.Source == mdnsServiceSource && reply.Fields["type"] == "_googlecast._tcp" &&
+		reply.Fields["model"] != "" && target.Label == "":
+		// Cast may report a shorter model than AirPlay. Keep it as a
+		// claim without turning an unreviewed Cast model into a product.
+		report.Strength = identity.StrengthReported
+		report.Target.Label = devicetype.MDNSModelName(reply.Fields["model"])
+	case target.Label != "":
+		report.Strength = identity.StrengthReported
+		if models := rules.Catalog.HardwareModels(target.Label); len(models) == 1 {
+			report.Target, report.Strength = identity.Target{ProductID: models[0]}, identity.StrengthDevice
+		}
+	}
+	if report.Target.ProductID != "" {
+		if !rules.Devices.AcceptsProductVendor(report.Target.ProductID, vendor) {
+			report.Target = identity.Target{}
+		} else {
+			report.ReportedModel = devicetype.MDNSModelName(reply.Fields["model"])
+		}
+	}
+	h.add(report)
+}
+
+func (h *resolverHost) addHints(e *HostEvidence, rules ResolverRules) {
+	devices := rules.Devices
+	role := string(e.Type)
+	h.HardwareDescription = h.describe(e)
+	h.addSNMP(e, rules)
+	for i := range e.Replies {
+		h.addReply(&e.Replies[i], e.Adapter.Vendor, rules)
+	}
 	for _, cert := range e.Certificates {
-		for _, product := range devices.CertificateProducts(role, h.issuer(cert), cert.DNSNames, e.Vendor) {
+		for _, product := range devices.CertificateProducts(role, h.issuer(cert), cert.DNSNames, e.Adapter.Vendor) {
 			h.add(hardwareAt(&cert.EvidenceEndpoint, identity.Target{ProductID: product}, identity.StrengthHint))
 		}
 	}
 	h.addCompany(e, devices)
-	if product := devices.AdapterProduct(role, e.Vendor); product != "" && !e.AdapterSeen.IsZero() {
+	if product := devices.AdapterProduct(role, e.Adapter.Vendor); product != "" && !e.Adapter.ObservedAt.IsZero() {
 		h.add(&identity.Report{
 			Kind: productcatalog.Hardware, Endpoint: identity.Endpoint{Address: h.Host.Address},
 			Target: identity.Target{ProductID: product}, Source: SourceAdapter, Strength: identity.StrengthVendor,
-			ObservedAt: e.AdapterSeen,
+			ObservedAt: e.Adapter.ObservedAt,
 		})
 	}
 }

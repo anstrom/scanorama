@@ -386,3 +386,94 @@ func TestScanTimesHaveOnePrecision(t *testing.T) {
 		assert.Equal(t, first, row)
 	}
 }
+
+func TestPrepareImport_LateAdapterSighting(t *testing.T) {
+	database := setupTestDB(t)
+	early := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour)
+	late := early.Add(time.Hour)
+	for i, tc := range []struct {
+		name, earlierMAC, laterMAC string
+		want                       time.Time
+	}{
+		{"late report fills a gap", deviceA, "", early},
+		{"no MAC on either scan", "", "", time.Time{}},
+		{"newer sighting stays", deviceA, deviceA, late},
+		{"different MAC", deviceB, "", time.Time{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ip := fmt.Sprintf("192.0.2.%d", 151+i)
+			_, err := database.ExecContext(t.Context(), `INSERT INTO hosts(ip_address,status,mac_address)
+				VALUES ($1,'up',$2)`, ip, deviceA)
+			require.NoError(t, err)
+			store := func(mac string, at time.Time, port int) {
+				run := fmt.Sprintf(`start="%d"`, at.Unix())
+				importReport(t, database, ip, deviceReport(ip, mac, run, openPort(port)))
+			}
+			store(tc.laterMAC, late, 80)
+			store(tc.earlierMAC, early, 443)
+			id := hostAt(t, database, ip)
+			got := evidenceOf(t, database, id).Adapter.ObservedAt
+			assert.True(t, tc.want.Equal(got), "want %v, got %v", tc.want, got)
+			var latest time.Time
+			require.NoError(t, database.GetContext(t.Context(), &latest,
+				"SELECT last_port_scan_at FROM hosts WHERE id=$1", id))
+			assert.True(t, late.Equal(latest))
+		})
+	}
+}
+
+// The import starts its statement before the other transaction commits.
+// Its adapter check must see the ownership period after the lock wait.
+func TestRemoteAdapterAfterLockWait(t *testing.T) {
+	database := setupTestDB(t)
+	database.SetMaxOpenConns(5)
+	ctx := t.Context()
+	for _, tc := range []struct{ name, ip, initial string }{
+		{"changed adapter", "192.0.2.201", deviceB},
+		{"newer sighting", "192.0.2.202", deviceA},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := database.ExecContext(ctx,
+				"INSERT INTO hosts(ip_address,status,mac_address) VALUES ($1,'up',$2)", tc.ip, tc.initial)
+			require.NoError(t, err)
+			at := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour)
+			cfg := remoteScanConfig()
+			cfg.Targets = []string{tc.ip}
+			report := deviceReport(tc.ip, deviceA, fmt.Sprintf(`start="%d"`, at.Unix()), openPort(443))
+			imported, err := PrepareImport(ctx, database, cfg, report, scanSnapshot(t, database))
+			require.NoError(t, err)
+			tx, err := database.BeginTx(ctx)
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback() }()
+			var pid int
+			require.NoError(t, tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid))
+			var want time.Time
+			if tc.initial == deviceA {
+				want = at.Add(time.Hour)
+				_, err = tx.ExecContext(ctx,
+					"SELECT record_adapter_sighting($1,$2,NULL,$3,pg_current_snapshot())", tc.ip, deviceA, want)
+			} else {
+				_, err = tx.ExecContext(ctx,
+					"UPDATE hosts SET mac_address=$2,vendor='Example Networks' WHERE ip_address=$1", tc.ip, deviceA)
+			}
+			require.NoError(t, err)
+			done := make(chan error, 1)
+			go func() {
+				finish, err := imported.store(ctx)
+				if err == nil {
+					finish()
+				}
+				done <- err
+			}()
+			require.Eventually(t, func() bool {
+				var blocked bool
+				return database.GetContext(ctx, &blocked, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+					WHERE $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%scan_sighting_owner%')`, pid) == nil && blocked
+			}, 6*time.Second, 10*time.Millisecond)
+			require.NoError(t, tx.Commit())
+			require.NoError(t, <-done)
+			got := evidenceOf(t, database, hostAt(t, database, tc.ip)).Adapter.ObservedAt
+			assert.True(t, want.Equal(got), "want %v, got %v", want, got)
+		})
+	}
+}

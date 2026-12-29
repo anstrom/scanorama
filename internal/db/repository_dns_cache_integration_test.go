@@ -30,6 +30,7 @@ func TestDNSCacheReplace_Integration(t *testing.T) {
 	replace := func(key string, lastErr *string, values ...string) {
 		t.Helper()
 		require.NoError(t, repo.Replace(ctx, &DNSCacheAnswer{
+			StartedAt: time.Now(),
 			Direction: "forward", LookupKey: key, Values: values, TTLSeconds: 60, LastError: lastErr,
 		}))
 	}
@@ -89,6 +90,7 @@ func TestDNSCacheReplaceConcurrent_Integration(t *testing.T) {
 			wg.Go(func() {
 				<-start
 				errs[i] = repo.Replace(ctx, &DNSCacheAnswer{
+					StartedAt: time.Now(),
 					Direction: "forward", LookupKey: key, Values: values, TTLSeconds: 60,
 				})
 			})
@@ -118,6 +120,7 @@ func TestDNSCacheBackOff_Integration(t *testing.T) {
 	ttlAfter := func(ttl, maxTTL int, values ...string) int {
 		t.Helper()
 		require.NoError(t, repo.Replace(ctx, &DNSCacheAnswer{
+			StartedAt: time.Now(),
 			Direction: "forward", LookupKey: key, Values: values, TTLSeconds: ttl, MaxTTLSeconds: maxTTL,
 		}))
 		entries, err := repo.List(ctx, "forward", key)
@@ -230,4 +233,24 @@ func TestDNSCacheKeysInUse_Integration(t *testing.T) {
 		{"reverse", "100.64.249.10"}, {"forward", lowerHostname}, {"forward", lowerPTR},
 		{"reverse", "100.64.249.12"}, {"forward", missingName},
 	}, kept, "entries of current hosts and recent ones stay")
+}
+
+func TestReverseLookupAcrossAddressChange(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.70"
+	id := f.host(ip)
+	repo := NewDNSCacheRepository(f.db)
+	answer := DNSCacheAnswer{Direction: "reverse", LookupKey: ip, Values: []string{"previous.example"}, TTLSeconds: 60,
+		StartedAt: time.Now()}
+	f.reclaim(id)
+	require.NoError(t, repo.Replace(f.ctx, &answer))
+	assert.Empty(t, f.evidence(id).ReverseNames)
+	answer.StartedAt = time.Now().UTC().Truncate(time.Microsecond)
+	answer.Values = []string{"current.example"}
+	require.NoError(t, repo.Replace(f.ctx, &answer))
+	names := f.evidence(id).ReverseNames
+	require.Len(t, names, 1)
+	got := names[0]
+	assert.Equal(t, "current.example", got.Name)
+	assert.True(t, answer.StartedAt.Equal(got.ObservedAt))
 }

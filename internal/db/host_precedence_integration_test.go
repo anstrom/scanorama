@@ -191,17 +191,21 @@ func TestPrecedence_DeviceType(t *testing.T) {
 	assert.Equal(t, [2]string{"nas", "inferred"}, p.role(id), "clearing infers again and restores no earlier choice")
 }
 
-func TestPrecedence_RejectModelHint(t *testing.T) {
+func TestPrecedence_RejectReportedModel(t *testing.T) {
 	p := newPrecedence(t)
 	ip := IPAddr{IP: net.ParseIP("192.0.2.10")}
 	id := p.host(ip.String())
 	p.advertise(id, ip, "iPhone15,4")
 	before := p.resolve(id).Identity.Hardware
-	require.Equal(t, []string{"apple-iphone-15"}, suggested(&before))
+	require.Equal(t, identity.AnswerAccepted, before.State)
+	require.Equal(t, "apple-iphone-15", value(before.ProductID))
+	require.Empty(t, before.Suggestions)
 	d := hardwareChoice("")
 	d.Action, d.Target.ProductID = identity.ActionReject, "apple-iphone-15"
 	p.choose(id, d)
 	after := p.resolve(id).Identity.Hardware
+	assert.Nil(t, after.ProductID)
+	assert.Equal(t, identity.SupportNotAssessed, after.Support)
 	assert.Empty(t, after.Suggestions)
 	assert.Len(t, after.Rejected, 1)
 }

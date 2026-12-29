@@ -132,7 +132,7 @@ func planMerge(target, source *mergeRecord) (mergePlan, error) {
 	address := planMergeAddress(target, source)
 	return mergePlan{
 		address: address,
-		fields:  planMergeFields(target, source, address.from),
+		fields:  planMergeFields(target, source, address),
 		tags:    tags,
 	}, nil
 }
@@ -188,17 +188,24 @@ func adoptsAddress(target, source *mergeRecord) bool {
 // that only make sense together.
 type mergeFieldPlan struct {
 	hostname, customName, os, deviceType, hardware mergeSide
-	mdnsName, mdnsModel, mdnsOSXVersion            mergeSide
+	mdnsName, mdnsModel, mdnsOSXVersion, vendor    mergeSide
 }
 
-func planMergeFields(target, source *mergeRecord, address mergeSide) mergeFieldPlan {
-	os := address
+func planMergeFields(target, source *mergeRecord, address mergeAddressPlan) mergeFieldPlan {
+	// If a missing MAC comes from the retired address, neither vendor
+	// identifies a current adapter at the kept address.
+	vendor := address.from
+	if address.from != address.mac && (target.hasMAC() || source.hasMAC()) {
+		vendor = mergeNeither
+	}
+	os := address.from
 	if target.pinnedOS() {
 		os = mergeTarget
 	} else if source.pinnedOS() {
 		os = mergeSource
 	}
 	return mergeFieldPlan{
+		vendor:         vendor,
 		hostname:       strongerName(target.hostnameClaim(), source.hostnameClaim()),
 		customName:     strongerName(target.customNameClaim(), source.customNameClaim()),
 		os:             os,

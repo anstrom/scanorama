@@ -214,7 +214,7 @@ func TestUnicastMDNSEvidence(t *testing.T) {
 	assert.Equal(t, 1, f.count(`SELECT count(*) FROM identity_observations
 		WHERE host_id = $1 AND state = 'collected' AND observed_at = $2`, id, read), "the time of the read")
 
-	update(MDNSInfo{Conflict: [2]string{macBookCode, "AppleTV6,2"}, ObservedAt: now.Add(-time.Minute)})
+	update(MDNSInfo{Conflict: []string{macBookCode, "AppleTV6,2"}, ObservedAt: now.Add(-time.Minute)})
 	assert.Empty(t, f.signals(id).MDNSModel)
 	assert.Equal(t, 3, replies(), "both claims stay available for inspection")
 	assert.Equal(t, 1, f.count(`SELECT count(*) FROM hosts WHERE id = $1 AND mdns_model IS NULL`, id))
@@ -280,14 +280,24 @@ func TestMDNSListingDoesNotRenewAdapter(t *testing.T) {
 		t.Helper()
 		rows, err := hosts.DeviceTypeSignals(f.ctx, []uuid.UUID{id}, time.Now())
 		require.NoError(t, err)
-		return rows[id].AdapterSeen
+		return rows[id].Adapter.ObservedAt
 	}
+	list := func(service string) {
+		t.Helper()
+		snapshot, err := hosts.MDNSSnapshot(f.ctx)
+		require.NoError(t, err)
+		saved, err := hosts.SaveMDNSServices(f.ctx, ip, snapshot, time.Now(), []MDNSService{{Type: service}})
+		require.NoError(t, err)
+		require.True(t, saved)
+		require.Equal(t, []string{service}, f.products(id).UnrecognizedMDNSTypes)
+	}
+	list("_example._udp")
+	require.Zero(t, f.count("SELECT count(*) FROM adapter_sightings WHERE host_id=$1", id))
+	require.True(t, seen().IsZero())
+
+	f.exec("SELECT record_adapter_sighting($1,'02:00:00:00:00:57','Example',now(),NULL)", ip)
 	before := seen()
-	snapshot, err := hosts.MDNSSnapshot(f.ctx)
-	require.NoError(t, err)
-	saved, err := hosts.SaveMDNSServices(f.ctx, ip, snapshot, time.Now(), []MDNSService{{Type: "_example._udp"}})
-	require.NoError(t, err)
-	require.True(t, saved)
-	require.Equal(t, []string{"_example._udp"}, f.products(id).UnrecognizedMDNSTypes)
+	require.False(t, before.IsZero())
+	list("_another._udp")
 	require.Equal(t, before, seen())
 }

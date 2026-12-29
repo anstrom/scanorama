@@ -80,7 +80,7 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 		airplay                []string
 		raop                   []string
 		wantModel, wantVersion string
-		wantConflict           [2]string
+		wantConflict           []string
 	}{
 		{
 			name:    "services agree",
@@ -89,14 +89,19 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 			wantModel: "MacBookPro18,3", wantVersion: "23",
 		},
 		{
+			name:   "reviewed service names and device codes both count",
+			direct: []string{"model=WiiM Pro Plus Receiver"}, airplay: []string{"model=AppleTV6,2"},
+			wantConflict: []string{"WiiM Pro Plus Receiver", "AppleTV6,2"},
+		},
+		{
 			name:    "different hardware gives no model",
 			airplay: []string{"model=MacBookPro18,3"}, raop: []string{"am=AppleTV6,2"},
-			wantConflict: [2]string{"MacBookPro18,3", "AppleTV6,2"},
+			wantConflict: []string{"MacBookPro18,3", "AppleTV6,2"},
 		},
 		{
 			name:   "different hardware in device-info gives no model",
 			direct: []string{"model=MacBookPro18,3", "osxvers=23"}, airplay: []string{"model=AppleTV11,1"},
-			wantVersion: "23", wantConflict: [2]string{"MacBookPro18,3", "AppleTV11,1"},
+			wantVersion: "23", wantConflict: []string{"MacBookPro18,3", "AppleTV11,1"},
 		},
 		{
 			name:   "AirPlay PTR with additional TXT",

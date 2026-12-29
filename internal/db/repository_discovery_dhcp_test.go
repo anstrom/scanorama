@@ -28,6 +28,7 @@ func TestDiscoveryRepository_RecordDiscoveredHost_MovesByMAC(t *testing.T) {
 	// Unique existing host owns mac in the swept subnet.
 	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}).AddRow(moverID, oldIP))
+	expectCurrentSweep(mock)
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, oldIP, false).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(moverID).
@@ -41,6 +42,7 @@ func TestDiscoveryRepository_RecordDiscoveredHost_MovesByMAC(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`DELETE FROM host_mac_conflicts WHERE host_id = \$1`).WithArgs(moverID).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("SELECT record_adapter_sighting").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
 	outcome, err := repo.RecordDiscoveredHost(context.Background(), &DiscoveredHost{
@@ -83,7 +85,9 @@ func TestDiscoveryRepository_RecordDiscoveredHost_UnknownMACConflict(t *testing.
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(incumbentID))
 	expectLookup()
 	// Conflict recorded; incumbent hosts row is NOT overwritten.
-	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(incumbentID, reportedMAC, "Dell", MACSourceARP).
+	expectCurrentSweep(mock)
+	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).
+		WithArgs(incumbentID, reportedMAC, "Dell", MACSourceARP, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -127,6 +131,7 @@ func TestDiscoveryRepository_RecordDiscoveredHost_ReusedIPSwap(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(incumbentID).AddRow(moverID))
 	expectLookup()
 	// Vacate incumbent without flipping status mid-sweep.
+	expectCurrentSweep(mock)
 	mock.ExpectExec(`UPDATE hosts SET ip_vacated = TRUE WHERE id = \$1`).WithArgs(incumbentID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(incumbentID).
@@ -145,6 +150,7 @@ func TestDiscoveryRepository_RecordDiscoveredHost_ReusedIPSwap(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`DELETE FROM host_mac_conflicts WHERE host_id = \$1`).WithArgs(moverID).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("SELECT record_adapter_sighting").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
 	outcome, err := repo.RecordDiscoveredHost(context.Background(), &DiscoveredHost{
@@ -192,12 +198,14 @@ func TestRecordDiscoveredHost_VIPFollowsIP(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 	expectLookup()
 	// No lookup for a movable node and no conflict insert, even with moves enabled.
+	expectCurrentSweep(mock)
 	mock.ExpectExec("UPDATE hosts SET status").
 		WithArgs(id, HostStatusUp, DiscoveryMethodARP, "Beta", mac, nil, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO host_ip_history").WithArgs(id, ip, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	// Backing node MACs are observations only, never VIP identity.
+		// Backing node MACs are observations only, never VIP identity.
+	mock.ExpectExec("SELECT record_adapter_sighting").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	out, err := NewDiscoveryRepository(database).RecordDiscoveredHost(context.Background(), &DiscoveredHost{
 		IPAddress: ip, MACAddress: mac, Status: HostStatusUp, Method: DiscoveryMethodARP, Vendor: "Beta",
@@ -216,6 +224,7 @@ func TestRecordDiscoveredHost_OwnMACEndsConflicts(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery("SELECT id, mac_address::text, is_vip FROM hosts").WithArgs(ip).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(id, mac, false))
+		expectCurrentSweep(mock)
 		mock.ExpectExec("UPDATE hosts SET").WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec("INSERT INTO host_ip_history").WithArgs(id, ip, true).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -233,6 +242,7 @@ func TestRecordDiscoveredHost_OwnMACEndsConflicts(t *testing.T) {
 	t.Run("deletes them", func(t *testing.T) {
 		database, mock := newMockDB(t)
 		expectSighting(mock).WillReturnResult(sqlmock.NewResult(0, 2))
+		mock.ExpectExec("SELECT record_adapter_sighting").WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 		require.NoError(t, record(database))
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -245,4 +255,9 @@ func TestRecordDiscoveredHost_OwnMACEndsConflicts(t *testing.T) {
 		require.ErrorIs(t, record(database), errNetworkRepo)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+func expectCurrentSweep(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("SELECT EXISTS .*FROM hosts h JOIN address_periods").
+		WillReturnRows(sqlmock.NewRows([]string{"newer"}).AddRow(false))
 }

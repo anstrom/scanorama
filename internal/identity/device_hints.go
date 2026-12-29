@@ -26,19 +26,22 @@ type deviceRule struct {
 	DeviceID        string            `yaml:"device_id"`
 	Brand           string            `yaml:"brand"`
 	ModelHints      []string          `yaml:"model_hints"`
+	AmbiguousModels []string          `yaml:"ambiguous_models"`
 	Identifiers     *identifierConfig `yaml:"identifiers"`
 	StructuredHints []structuredHint  `yaml:"structured_hints"`
 	BrandHints      []struct {
-		Product    string `yaml:"product"`
-		Source     string `yaml:"source"`
-		DeviceType string `yaml:"device_type"`
-		Pattern    string `yaml:"pattern"`
+		Product       string `yaml:"product"`
+		Source        string `yaml:"source"`
+		DeviceType    string `yaml:"device_type"`
+		Pattern       string `yaml:"pattern"`
+		ConfirmFamily bool   `yaml:"confirm_family"`
 	} `yaml:"brand_hints"`
 }
 
 type brandHint struct {
-	deviceID string
-	pattern  *regexp.Regexp
+	deviceID      string
+	confirmFamily bool
+	pattern       *regexp.Regexp
 }
 
 // DeviceRecognition binds name and structured hints to hardware IDs. The device ID is
@@ -49,6 +52,7 @@ type DeviceRecognition struct {
 	structured   []structuredModelRule
 	byID         map[string]*productcatalog.Product
 	models       map[string][]ModelMatch
+	ambiguous    map[string]bool // model names shared with longer variants
 	brands       map[string][]brandHint
 	issuers      map[string][]brandHint
 	adapters     map[string][]brandHint
@@ -107,9 +111,10 @@ func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product)
 		return nil, errors.New("expected one version 1 device hint set")
 	}
 	r := &DeviceRecognition{
-		brandIDs: make(map[string]string),
-		byID:     byID,
-		models:   make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
+		brandIDs:  make(map[string]string),
+		byID:      byID,
+		ambiguous: make(map[string]bool),
+		models:    make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
 		issuers: make(map[string][]brandHint), adapters: make(map[string][]brandHint),
 		targets: make(map[ModelMatch]string), choices: make(map[string][]string), vendors: make(map[string]string),
 	}
@@ -144,6 +149,12 @@ func (r *DeviceRecognition) addRule(rule *deviceRule) error {
 	}
 	if err := r.addBrandHints(rule); err != nil {
 		return err
+	}
+	for _, product := range rule.AmbiguousModels {
+		if !slices.Contains(rule.ModelHints, product) {
+			return fmt.Errorf("unknown ambiguous model hint %q", product)
+		}
+		r.ambiguous[product] = true
 	}
 	for _, product := range rule.ModelHints {
 		match, err := r.bindModel(id, product)
@@ -192,7 +203,9 @@ func (r *DeviceRecognition) addBrandHints(rule *deviceRule) error {
 		default:
 			return fmt.Errorf("invalid brand source %q", hint.Source)
 		}
-		index[hint.DeviceType] = append(index[hint.DeviceType], brandHint{id, pattern})
+		index[hint.DeviceType] = append(index[hint.DeviceType], brandHint{
+			deviceID: id, pattern: pattern, confirmFamily: hint.ConfirmFamily,
+		})
 	}
 	return nil
 }

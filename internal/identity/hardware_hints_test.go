@@ -29,13 +29,13 @@ func TestReplyTarget(t *testing.T) {
 		want   Target
 	}{
 		"model code":              {mdnsDevice("iPhone15,4"), "", Target{ProductID: "apple-iphone-15"}},
-		"unknown code of a model": {mdnsDevice("iPhone99,9"), "Apple", Target{ProductID: "apple-iphone"}},
+		"unknown code of a model": {mdnsDevice("iPhone99,9"), "Apple", Target{Label: "iPhone99,9"}},
 		"another manufacturer":    {mdnsDevice("iPhone15,4"), "Example Networks", Target{}},
 		"model name":              {mdnsDevice("WiiM Pro"), "", Target{ProductID: "wiim-pro"}},
 		"model with a suffix":     {mdnsDevice("WiiM Pro Plus Receiver"), "", Target{ProductID: "wiim-pro-plus"}},
 		"unlisted model":          {mdnsDevice("MacBookPro18,3"), "Apple", Target{Label: "MacBookPro18,3"}},
 		"model with a color":      {mdnsDevice("iMac21,1@ECOLOR=226,226,224"), "", Target{Label: "iMac21,1"}},
-		"no label":                {mdnsDevice(strings.Repeat("x", 121)), "", Target{}},
+		"comparison only":         {mdnsDevice(strings.Repeat("x", 121)), "", Target{Label: strings.Repeat("x", 121)}},
 		"several fields":          {unifi, "Ubiquiti", Target{ProductID: "ubiquiti-u6-lr"}},
 		"a service": {structured.Reply{Source: "mdns.service", Fields: map[string]string{
 			"type": "_ipp._tcp", "model": "WiiM Pro"}}, "", Target{}},
@@ -56,13 +56,23 @@ func TestReplyTargetOfService(t *testing.T) {
 		{"_ipp._tcp", "Denon AVC-X4800H", "", ""},
 		{"_googlecast._tcp", "WiiM Pro Receiver", "", ""},
 		{"_hap._tcp", "BSB00", "", ""},
-		{"_airplay._tcp", "Unlisted Speaker", "", ""},
 	} {
 		reply := structured.Reply{Source: "mdns.service", Fields: map[string]string{
 			"type": tc.service, "model": tc.model, "port": "7000",
 		}}
 		assert.Equal(t, Target{ProductID: tc.want}, r.ReplyTarget(reply, tc.vendor), tc.service+" "+tc.model)
 	}
+}
+
+func TestUnlistedServiceModel(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	reply := structured.Reply{Source: "mdns.service", Fields: map[string]string{
+		"type": "_airplay._tcp", "model": "Example Speaker",
+	}}
+	assert.Equal(t, Target{Label: "Example Speaker"}, r.ReplyTarget(reply, ""))
+	reply.Fields["type"] = "_ipp._tcp"
+	assert.Empty(t, r.ReplyTarget(reply, ""))
 }
 
 func TestNameProducts(t *testing.T) {
@@ -88,6 +98,10 @@ func TestNameProducts(t *testing.T) {
 	assert.Empty(t, lab.NameProducts("", "SmartSpeoker", ""))
 	assert.Equal(t, []string{"beta-speaker"}, lab.NameProducts("", "SmartSpeoker", "Beta"))
 	assert.Equal(t, []string{"beta-reader"}, lab.NameProducts("", "Beta-ReaderPlus", ""))
+	assert.False(t, lab.CorroboratesName("", "Beta-ReaderPlus-2.example", "Beta Labs", "beta-reader"))
+	assert.True(t, lab.CorroboratesName("", "Beta-ReaderPlus.example", "Beta Labs", "beta-reader"))
+	assert.False(t, lab.CorroboratesName("", "Beta-ReaderPlus.example", "Alphabeta Labs", "beta-reader"))
+	assert.False(t, lab.CorroboratesName("", "SmartSpeoker", "Beta", "beta-speaker"))
 }
 
 func TestCertificateProducts(t *testing.T) {
@@ -208,5 +222,48 @@ func TestObservedReports(t *testing.T) {
 			got = append(got, summary{r.Kind, r.Target, r.Release})
 		}
 		assert.Equal(t, tc.want, got, name)
+	}
+}
+
+func TestBundledNameConfirmation(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	seen := make(map[string]bool)
+	for key, matches := range r.models {
+		for _, match := range matches {
+			id := r.HardwareID(match)
+			p := r.byID[id]
+			seen[id] = true
+			ambiguous := id == "ubiquiti-usw-flex" || id == "ubiquiti-udm-pro" || id == "wiim-pro"
+			assert.Equal(t, !ambiguous, r.CorroboratesName("", key+".example", p.Vendor, id), id)
+			for _, suffix := range []string{"-2", " (2)", "2", "-2.5G", "-Mini", "-Plus", "-Pro", "-Max", "-LAB123"} {
+				name := key + suffix + ".example"
+				assert.False(t, r.CorroboratesName("", name, p.Vendor, id), name)
+			}
+		}
+	}
+	assert.Len(t, seen, 19)
+}
+
+func TestFamilyNameConfirmation(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		role, name, product string
+		confirm             bool
+	}{
+		{"tv_media", "Denon-AVC-X4800H2", "denon", false},
+		{"tv_media", "Marantz-Lab-2", "marantz", false},
+		{"phone", "Galaxy-Z-Flip88-Plus", "samsung-galaxy", false},
+		{"appliance", "roborock-vacuum-z9876", "roborock", true},
+		{"smart_home", "homey-0123456789abcdef01234567", "athom-homey", true},
+		{"printer", "HPIABC123", "hp-printers", true},
+		{"tv_media", "LG-webOS-TV", "lg-webos-tv", true},
+	} {
+		for _, suffix := range []string{"", "-2", " (2)", "2", "-Mini", "-Plus", "-Max"} {
+			name := tc.name + suffix + ".example"
+			vendor := r.byID[tc.product].Vendor
+			assert.Equal(t, tc.confirm && suffix == "", r.CorroboratesName(tc.role, name, vendor, tc.product), name)
+		}
 	}
 }

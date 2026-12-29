@@ -138,9 +138,8 @@ func TestPlanMerge_Tags(t *testing.T) {
 	assert.True(t, apierrors.IsCode(err, apierrors.CodeValidation))
 }
 
-// An entry whose plan field is never set would store NULL without an error. Only
-// names have a rule that gives neither record's value, and these records have
-// names.
+// An entry whose plan field is never set would store NULL without an error.
+// These records have names and neither borrows a MAC.
 func TestMergeColumns_HaveADecision(t *testing.T) {
 	named := mergeRecord{HasHostname: true, HasCustomName: true}
 	adopting := mergeRecord{HasHostname: true, HasCustomName: true, IPVacated: true}

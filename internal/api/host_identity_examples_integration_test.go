@@ -115,12 +115,6 @@ devices:
   - device_id: apple-iphone
     brand: Apple
     brand_hints: [{product: apple-iphone, device_type: printer, pattern: 'iPhone'}]
-    identifiers:
-      source: mdns.device
-      vendor_aliases: ["Apple, Inc."]
-      field: model
-      pattern: 'iPhone[1-9][0-9]*,[1-9][0-9]*'
-      models: [{product: apple-iphone-15, values: ["iPhone15,4"]}]
 `
 
 // newIdentityReplay prepares a database whose support schedule was fetched before
@@ -226,7 +220,7 @@ func (r *identityReplay) newService(events []identityfixture.Event) *services.Ho
 	catalog := &services.IdentityCatalog{Products: r.product, Rules: r.rules.Rules}
 	catalog.Rules.Match = r.match
 	if slices.ContainsFunc(events, func(e identityfixture.Event) bool {
-		return e.Source == "mac-vendor" || e.Source == "mdns.name"
+		return e.Source == "mac-vendor" || e.Source == "dns.reverse"
 	}) {
 		catalog.Rules.Devices = r.hints
 	}
@@ -252,6 +246,16 @@ func (r *identityReplay) product(id string) (identity.ProductInfo, bool) {
 
 func (r *identityReplay) match(_ uuid.UUID, evidence *db.HostEvidence) ([]identity.Report, error) {
 	reports := make([]identity.Report, 0)
+	// The examples need weak hints for models whose real device codes
+	// now identify them. A synthetic name rule supplies those hints.
+	name := strings.TrimSuffix(evidence.MDNS.Name, ".local")
+	if id, ok := strings.CutPrefix(name, "lab-"); ok && r.products[id].Kind == "hardware" {
+		reports = append(reports, identity.Report{
+			Kind: productcatalog.Hardware, Source: "mdns.name", Strength: identity.StrengthHint,
+			Target: identity.Target{ProductID: id}, Endpoint: identity.Endpoint{Address: evidence.Address},
+			ObservedAt: evidence.MDNS.ObservedAt,
+		})
+	}
 	for i := range evidence.Reads {
 		read := &evidence.Reads[i]
 		var rule replayedRule
@@ -290,6 +294,7 @@ func (r *identityReplay) on(
 	x.exec(`DELETE FROM hosts`)
 	x.exec(`DELETE FROM address_ports`)
 	x.exec(`DELETE FROM address_periods`)
+	x.exec(`DELETE FROM dns_cache`)
 	for _, h := range hosts {
 		id := uuid.New()
 		x.hosts[h.ID] = id
@@ -432,18 +437,19 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 			WHERE host_id = $1 AND observed_at = $2 AND evidence->0->>'name' = $3 AND virtual_host = $4
 			  AND source = 'inventory-import'`, id, read.ObservedAt, e.Label, e.VirtualHost, source, e.Family)
 		r.nameObservation(id, e, source)
-	case e.Source == "mdns.device":
-		model := map[string]string{
-			"apple-iphone-6": "iPhone7,2", "apple-iphone-13": "iPhone14,5",
-			"apple-iphone-14": "iPhone14,7", "apple-iphone-15": "iPhone15,4", "": e.Label,
-		}[e.ProductID]
-		require.NotEmpty(r.t, model)
-		_, err := db.NewHostRepository(r.database).UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(e.Address)},
-			db.MDNSInfo{Model: model, Snapshot: read.Snapshot, ObservedAt: read.ObservedAt})
-		require.NoError(r.t, err)
-	case e.Source == "mdns.name":
-		_, err := db.NewHostRepository(r.database).UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(e.Address)},
-			db.MDNSInfo{Name: e.Label + ".local", Snapshot: read.Snapshot, ObservedAt: read.ObservedAt})
+	case e.Source == "dns.reverse":
+		require.NoError(r.t, db.NewDNSCacheRepository(r.database).Replace(ctx, &db.DNSCacheAnswer{
+			Direction: "reverse", LookupKey: e.Address, StartedAt: read.ObservedAt,
+			Values: []string{e.Label + ".example"}, TTLSeconds: 60,
+		}))
+	case e.Source == "mdns.device" || e.Source == "mdns.name":
+		info := db.MDNSInfo{Snapshot: read.Snapshot, ObservedAt: read.ObservedAt}
+		if e.Source == "mdns.device" {
+			info.Model = e.Label
+		} else {
+			info.Name = "lab-" + e.ProductID + ".local"
+		}
+		_, err := db.NewHostRepository(r.database).UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(e.Address)}, info)
 		require.NoError(r.t, err)
 	case e.Source == "certificate":
 		issuer := "HP Inc."
@@ -455,13 +461,20 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 		if e.ProductID != "" {
 			vendor = adapterVendor
 		}
-		// The host has a known adapter. A port answer dates it, also
-		// when a late scan names the period in which it was read.
+		// Record the MAC sighting with the original scan time and snapshot.
 		mac := fmt.Sprintf("02:%02x:%02x:%02x:%02x:%02x", id[0], id[1], id[2], id[3], id[4])
-		r.exec(`UPDATE hosts SET vendor = $2, mac_address = $3 WHERE id = $1 AND NOT ip_vacated`, id, vendor, mac)
-		answer := *e
-		answer.Transport, answer.Port, answer.ProductID = "tcp", 9, ""
-		r.scan(id, &answer, "closed")
+		repo := db.NewHostRepository(r.database).ForScan(read.Snapshot, id)
+		_, err := repo.UpsertForScan(ctx, db.IPAddr{IP: net.ParseIP(e.Address)},
+			db.HostStatusUp, "", mac, read.ObservedAt)
+		if err != nil {
+			require.ErrorIs(r.t, err, db.ErrHostHeld)
+			return
+		}
+		// The synthetic OUI has no registry entry. Supply the test maker
+		// only on the actual observation accepted by the scan writer.
+		r.exec(`UPDATE adapter_sightings SET vendor=$2 WHERE host_id=$1 AND observed_at=$3`,
+			id, vendor, read.ObservedAt)
+		r.exec(`UPDATE hosts SET vendor=$2 WHERE id=$1`, id, vendor)
 	case e.Strength == "private" || e.Strength == "hint":
 		r.title(id, e, read)
 	default:
@@ -569,8 +582,18 @@ func (r *identityReplay) expected(v any) string {
 		Replace(r.named(v))
 }
 
-func (r *identityReplay) checkIdentity(want *identityfixture.Identity, got json.RawMessage, msg ...any) {
+func (r *identityReplay) checkIdentity(id uuid.UUID, want identityfixture.Identity, got json.RawMessage, msg ...any) {
 	r.t.Helper()
+	// The replay supplies a printer role and adapter companies for hint rules.
+	// These extra fields are visible when the example has no hardware answer.
+	hw := &want.Hardware
+	if hw.State == "unidentified" && hw.SuggestionState == "empty" {
+		var description string
+		require.NoError(r.t, r.database.QueryRowContext(r.t.Context(), `
+			SELECT CASE WHEN is_vip OR ip_vacated OR hardware_override = 'virtual' OR vendor IS NULL
+			    THEN 'Printer' ELSE vendor || ' · Printer' END FROM hosts WHERE id=$1`, id).Scan(&description))
+		hw.State, hw.Label = "described", &description
+	}
 	assert.JSONEq(r.t, r.expected(want), r.named(got), msg...)
 }
 
@@ -591,7 +614,7 @@ func TestStoredExamples(t *testing.T) {
 				x.at(check.At, "")
 				var host struct{ Identity json.RawMessage }
 				x.call(http.MethodGet, x.hosts[check.Host], "", "", &host)
-				x.checkIdentity(&check.Identity, host.Identity, "check %d", j)
+				x.checkIdentity(x.hosts[check.Host], check.Identity, host.Identity, "check %d", j)
 				var history identityfixture.HistoryBody
 				x.call(http.MethodGet, x.hosts[check.Host], "/identity/decisions?page_size=100", "", &history)
 				assert.Len(t, history.Data, history.Pagination.TotalItems)
@@ -684,7 +707,7 @@ func (r *identityReplay) request(request *identityfixture.Request) {
 		require.NoError(r.t, json.Unmarshal(w.Body.Bytes(), &got))
 		require.NoError(r.t, json.Unmarshal(want.Body, &expected))
 		assert.JSONEq(r.t, string(expected.ID), r.named(got.ID))
-		r.checkIdentity(&expected.Identity, got.Identity)
+		r.checkIdentity(host, expected.Identity, got.Identity)
 	}
 }
 

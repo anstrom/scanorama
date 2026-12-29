@@ -139,7 +139,7 @@ func TestHostRepository_ResolveHostMACConflict_SameHostClearsStaleVendor(t *test
 	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostID, oldMAC).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`(?s)UPDATE hosts\s+SET mac_address .*WHEN \$3 <> '' THEN \$3\s+`+
-		`WHEN mac_address IS NULL THEN vendor\s+ELSE NULL`).
+		`WHEN mac_address = \$2::macaddr THEN vendor\s+ELSE NULL`).
 		WithArgs(hostID, newMAC, "", MACSourceARP).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostID, newMAC).

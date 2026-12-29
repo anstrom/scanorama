@@ -492,3 +492,26 @@ func TestProductInfoIsBundled(t *testing.T) {
 	_, ok = catalog.ProductInfo("no-such-product")
 	assert.False(t, ok)
 }
+
+func TestDeviceEvidenceAndFindings(t *testing.T) {
+	model := hardwareReport(testIPhone6, "mdns.device", StrengthDevice)
+	name := hardwareReport("apple-iphone-15", "dns.reverse", StrengthDevice)
+	name.ObservedAt = resolvedAt.Add(-2 * time.Hour)
+	private := hardwareReport(testIPhone6, "local", StrengthPrivate)
+	weak := hardwareReport(testIPhone6, "dns.reverse", StrengthHint)
+	for _, tc := range []struct {
+		name    string
+		reports []Report
+		want    int
+	}{
+		{"reviewed model", []Report{model}, 1},
+		{"conflict", []Report{model, name}, 0},
+		{"weak name", []Report{weak}, 0},
+		{"local rule", []Report{private}, 0},
+	} {
+		r, assessed := testResolver(t)
+		got := r.Findings(testInput(tc.reports...), resolvedAt, "example", nil)
+		assert.Len(t, got, tc.want, tc.name)
+		assert.Len(t, *assessed, tc.want, tc.name)
+	}
+}

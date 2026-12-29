@@ -30,17 +30,6 @@ const maxBannerChars = 512
 // maxTitleChars bounds each HTTP page title fed to the classifier.
 const maxTitleChars = 200
 
-// Only a port result or collected reply in this period with the same known
-// MAC dates the adapter. The host's last answer may be from a retired address.
-const adapterSeenSQL = `(SELECT GREATEST(
-	           (SELECT max(p.observed_at) FROM address_ports p
-	            WHERE p.ip_address = h.ip_address AND p.period = held.period AND p.mac = h.mac_address),
-	           (SELECT max(o.observed_at) FROM identity_observations o
-	            WHERE o.host_id = h.id AND o.address = h.ip_address AND o.state = 'collected'
-	              AND o.period = held.period AND o.observed_mac = h.mac_address))
-	        FROM hosts h WHERE hosts.id = h.id AND NOT h.ip_vacated AND h.mac_address IS NOT NULL
-	          AND (` + noMACConflictSQL + `))`
-
 // deviceTypeHostQuery loads each host's scalar signals and saved classification.
 // SNMP data, the mDNS name and a detected OS count only while eligible. Only a
 // typed hostname counts on its own. A cached DNS answer can predate the current
@@ -67,11 +56,15 @@ var deviceTypeHostQuery = `
 		COALESCE(sd.sys_name, ''),
 		COALESCE(held.period, 0), host(hosts.ip_address),
 		mdns.observed_at, (sd.origin).observed_at, os.observed_at,
-		COALESCE(os.name, ''), COALESCE(os.family, ''), ` + adapterSeenSQL + `
+		COALESCE(os.name, ''), COALESCE(os.family, ''), adapter.observed_at,
+		COALESCE(adapter.mac::text, ''), COALESCE(adapter.vendor, '')
 	FROM hosts
 	LEFT JOIN host_snmp_data sd ON sd.host_id = hosts.id
 		AND ` + originAt("sd.origin", "'udp'", "161").eligible() + `
 	LEFT JOIN address_periods held ON held.ip_address = hosts.ip_address
+	LEFT JOIN adapter_sightings adapter ON adapter.host_id = hosts.id AND adapter.address = held.ip_address
+		AND adapter.period = held.period AND adapter.mac = hosts.mac_address
+		AND NOT hosts.ip_vacated AND NOT hosts.is_vip AND (` + noMACConflictSQL + `)
 	` + currentMDNSName + `
 	` + currentOS + `
 	WHERE hosts.id = ANY($1::uuid[])`
@@ -229,12 +222,14 @@ func readHostSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 			&osSource, &sig.Type, &sig.Source, &sig.confidence, &sig.evidence,
 			&hostname, &sig.MDNS.Name, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
 			&sig.Period, &sig.Address, &mdnsAt, &snmpAt, &detectedAt, &sig.Detection.Name, &sig.Detection.Family,
-			&adapterSeen,
+			&adapterSeen, &sig.Adapter.MAC, &sig.Adapter.Vendor,
 		); err != nil {
 			return nil, fmt.Errorf("scan device type signals: %w", err)
 		}
 		if window.contains(adapterSeen.Time) {
-			sig.AdapterSeen = adapterSeen.Time
+			sig.Adapter.ObservedAt = adapterSeen.Time
+		} else {
+			sig.Adapter = AdapterSighting{}
 		}
 		sig.MDNS.ObservedAt, sig.SNMPObservedAt = mdnsAt.Time, snmpAt.Time
 		sig.Detection.ObservedAt, sig.Detection.Class = detectedAt.Time, sig.OSDeviceClass

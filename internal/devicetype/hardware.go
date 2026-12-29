@@ -115,7 +115,7 @@ func virtualNIC(vendor string, mac net.HardwareAddr) (Evidence, bool) {
 }
 
 func physicalDevice(s HardwareSignals) (Evidence, bool) {
-	model, _, _ := strings.Cut(strings.TrimSpace(s.MDNSModel), "@")
+	model := MDNSModelName(s.MDNSModel)
 	if _, ok := rules.MacModels[strings.ToLower(model)]; ok {
 		return Evidence{Source: EvidenceMDNSModel, Detail: model, Points: rules.MacModelPoints}, true
 	}

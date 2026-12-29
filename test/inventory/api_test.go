@@ -311,9 +311,17 @@ func checkHardware(t *testing.T, h *Host, a *identity.Answer) {
 		require.Nil(t, a.ProductID)
 		require.Nil(t, a.Source)
 		state := identity.AnswerUnidentified
-		if hint != "" {
+		switch {
+		case hint != "":
 			state = identity.AnswerSuggested
+		case h.Vendor != "" || h.DeviceType != "":
+			state = identity.AnswerDescribed
+			require.NotEmpty(t, value(a.Label))
+			if h.Vendor != "" {
+				require.Contains(t, value(a.Label), h.Vendor)
+			}
 		}
+		require.Equal(t, identity.SupportNotAssessed, a.Support)
 		require.Equal(t, state, a.State)
 	}
 	if h.Review.Answer != "" {

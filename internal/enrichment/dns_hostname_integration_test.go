@@ -80,6 +80,7 @@ func newPTRHostIn(t *testing.T, database *db.DB, hostname, source string) *ptrHo
 func (h *ptrHost) cache(name string) {
 	h.t.Helper()
 	answer := &db.DNSCacheAnswer{
+		StartedAt: time.Now(),
 		Direction: string(internaldns.DirectionReverse), LookupKey: h.ip, TTLSeconds: 3600, MaxTTLSeconds: 3600,
 	}
 	if name != "" {
