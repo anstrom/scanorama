@@ -1,8 +1,10 @@
 # Inventory benchmark
 
 Measures host sorting, the missing-name filter and coverage on a synthetic
-inventory, through the API server's router with product summaries (#2100).
-#2167 repeats it on the final build and compares.
+inventory through the API server's router (#2100). Two additional scenarios
+measure `GET /hosts/{id}` for host index 2 (a rescan, OpenSSH, GitLab and
+mDNS) and `GET /stats/summary` for the dashboard. These are single API
+requests, excluding other requests and rendering in the browser.
 
 Normal CI runs only two things from this directory: a test that pins the
 digest of the logical inventory, and an integration test that a host page and
@@ -68,12 +70,21 @@ The baseline is the production code of
 `dcb4240e0607741540c463e8aef4e49ea0e5fec4` with the test files of the commit
 before the last one of pull request 2181, `FETCH_HEAD~1`. The last commit
 makes the writer store the origin of evidence, which the schema has since
-migration 102 and the baseline does not have. Use the tests in this checkout for the final build.
+migration 102 and the baseline does not have. Use the tests in this
+checkout for the final build.
 
 ```bash
 git fetch origin pull/2181/head
 git worktree add --detach ../inventory-baseline dcb4240e0607741540c463e8aef4e49ea0e5fec4
 git -C ../inventory-baseline checkout FETCH_HEAD~1 -- test/inventory
+```
+
+To include `detail` and `dashboard` on the baseline, apply just the change
+that adds those two requests. Run this from the final checkout. The baseline
+keeps its original writer, expectations and list scenarios.
+
+```bash
+git diff baaeb288 HEAD -- test/inventory/bench_test.go | git -C ../inventory-baseline apply
 ```
 
 Checks for a comparison with the final build:

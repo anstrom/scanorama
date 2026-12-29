@@ -88,9 +88,22 @@ func benchServer(t *testing.T, ctx context.Context) (*db.DB, db.Config) {
 }
 
 type scenario struct {
-	name  string
-	query query
-	total int // hosts the request has to report
+	name     string
+	detailID string
+	query    query
+	total    int // hosts the request has to report
+}
+
+const dashboard = "dashboard"
+
+func (s scenario) path() string {
+	if s.detailID != "" {
+		return "/hosts/" + s.detailID
+	}
+	if s.name == dashboard {
+		return "/stats/summary"
+	}
+	return s.query.path()
 }
 
 // scenarios are the measured requests. Later pages are from the middle of the
@@ -137,7 +150,11 @@ func scenarios(hosts []*Host) []scenario {
 			s.query.page = max(2, (s.total+pageSize-1)/pageSize/2)
 		}
 	}
-	return list
+	// Host 2 has two recognized services, a rescan and mDNS advertisements.
+	if len(hosts) > 2 {
+		list = append(list, scenario{name: "detail", detailID: hosts[2].ID, total: 1})
+	}
+	return append(list, scenario{name: dashboard, total: len(hosts)})
 }
 
 // measurement is one scenario with a number of concurrent clients.
@@ -186,7 +203,7 @@ func statusMiB(field string) float64 {
 
 func (c *client) measure(t *testing.T, s scenario, clients int, cfg settings) measurement {
 	t.Helper()
-	path := s.query.path()
+	path := s.path()
 	// Every response has to be as long as one made alone: a failed product
 	// summary, for one, still answers 200.
 	length := c.do(http.MethodGet, path, "").Body.Len()
@@ -264,7 +281,7 @@ func profile(t *testing.T, c *client, recorder *proxy, s scenario) ([]statementP
 	t.Helper()
 	const rounds = 5
 	serve := func() {
-		require.Equal(t, http.StatusOK, c.do(http.MethodGet, s.query.path(), "").Code, s.query.path())
+		require.Equal(t, http.StatusOK, c.do(http.MethodGet, s.path(), "").Code, s.path())
 	}
 	serve()
 	runs := make([][]statement, rounds)
@@ -450,6 +467,21 @@ func composition(hosts []*Host) map[string]int {
 // checkTotal makes sure a measured request answers for the hosts it should.
 func checkTotal(t *testing.T, c *client, s scenario) {
 	t.Helper()
+	if s.detailID != "" || s.name == dashboard {
+		w := c.do(http.MethodGet, s.path(), "")
+		require.Equal(t, http.StatusOK, w.Code, s.path())
+		var result struct {
+			ID       string         `json:"id"`
+			ByStatus map[string]int `json:"hosts_by_status"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+		if s.detailID != "" {
+			require.Equal(t, s.detailID, result.ID)
+		} else {
+			require.Equal(t, s.total, result.ByStatus["up"]+result.ByStatus["down"])
+		}
+		return
+	}
 	if s.query.coverage {
 		require.Equal(t, s.total, c.coverage(t, s.query).Total, s.name)
 		return
