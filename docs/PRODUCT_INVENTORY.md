@@ -1,12 +1,8 @@
 # Product inventory
 
-On **Hosts**, read **Device**, **OS** and **Software** separately. Select the
-count in a cell to expand additional products of the same kind.
-Open a host and go to **Products** to see details. Each inventory row describes
-either the host or one address, transport, port and optional virtual host.
-GitLab and NGINX can appear together on a route. Their versions and support
-assessments are independent. A previous version labeled as history cannot
-trigger a new support warning.
+On **Hosts**, read **Device**, **OS** and **Software** separately. Open a host
+and go to **Products** for the evidence, decisions and history. The table and
+details use the same [host identity](#host-identity-and-decisions).
 
 ## Plugin observations
 
@@ -256,96 +252,63 @@ the catalog vendor and those aliases. Lifecycle support requires its own
 
 ## Read a host’s inventory
 
-The **Device** column shows a device selection or hardware identity. Without
-a match it shows **Linux virtual machine** for a Linux guest, **Virtual machine**
-for other virtual hosts, or a
-distinct reported mDNS model with its source. Otherwise it shows a dash.
-Friendly names stay in **Name** and network adapter vendors stay in **Vendor**.
-A recognized virtual adapter and Linux together can identify a VM even
-without SSH. The OS fallback skips shared MACs, VIPs, vacated addresses,
-hypervisor management ports and conflicting physical device evidence.
-The adapter vendor alone cannot establish virtualization or a hardware brand.
-The **OS** and **Software** columns show what runs on that host. Open the
-host to see endpoint services grouped separately from host-wide software.
-For example, an SSH banner can identify OpenSSH on port 22. Its vendor
-belongs to the SSH software and says nothing about who made the hardware.
+**Device** shows the hardware answer. **Type** describes the device’s role,
+such as a router. **Hardware form** in the details says whether the host is
+physical or virtual. **Vendor** identifies the network adapter. A vendor or a
+reported mDNS model alone does not fill in **Device**.
 
-A whole hostname label plus a compatible device type can identify a family
-without establishing its retail model. A Roborock vacuum label can suggest
-**Roborock Robot Vacuum** while the model remains open. Choose **Add product**,
-search for a known hardware family, then **Choose model** to type an unlisted
-model. This saves a host-specific answer and leaves the shared catalog intact.
+**OS** shows the operating system and **Software** lists products by address,
+port, transport and virtual host. For example, DSM belongs under **OS** and
+Plex Media Server on TCP port 32400 belongs under **Software**. Select the
+count in **Software** to see the other entries.
+
+The dashboard, coverage matrix, OS filter and sort use **OS family**. Follow
+a dashboard count to see the hosts in that family. Select the coverage count
+to find hosts missing the family. The matrix can show **Missing** alongside
+DSM when the product is known but the family is missing. In CSV and JSON
+host exports, the OS field is the family. Those downloads omit product identities.
+
+An accepted answer comes first. A suggestion is a possibility. **Conflict**
+means live decisions disagree. **Conflicting evidence** means reports disagree.
+Rejected products are marked separately. Support appears only when supplied
+by the server. **Stale evidence** means a saved answer remains in place even
+though the evidence needs review.
 
 ## Choose a device model
 
-Select **Choose model** beside a suggested brand or confirmed device. For
-Devialet, select a model from the list or type one. Then select **Save model**.
-You can also use **Add product** to search for Devialet or a model name.
+Open **Products** in the host details and select **Set hardware** or **Change
+hardware**. Search the catalog or select a **Product family** to narrow the
+list. Select the family itself or a model in **Catalog product** and save.
+Accepting a suggestion for the same product records the same choice.
 
-Scanorama checks mDNS names and advertised models, reverse DNS (PTR) names and TLS certificate
-names that resolve back to the host. It matches the first DNS label against
-the [device recognition hints](../internal/identity/assets/device_hints.yaml).
-The host list and details show the source.
+With **Enter an unlisted name**, an exact name or alias of a product of the
+same kind selects that catalog entry. Case and outer spaces do not matter.
+If several entries match, choose one. Otherwise an unmatched name is saved
+as a label marked **Not in catalog**. If software was already saved under
+such a label on this endpoint, undo that choice before saving the matching
+catalog entry. Undo and save are separate actions.
 
-Each hint points to a stable [hardware ID](../internal/identity/assets/catalog/hardware).
-Scanorama validates the hints against the scoped catalog at load time. The
-picker and the matcher read each model label from the same hardware entry.
-For example, the label `USW-Flex` points to `ubiquiti-usw-flex`.
-The API returns this ID as `hardware_product_id`. The existing `product_id`
-remains the key for a saved device answer. An administrator or private
-replacement of that key keeps its own choices and skips the bundled hints.
-An inferred name match never writes an inventory claim or confirmation.
-
-- A printer named `HPIABC123` matches the HP printer naming pattern. The
-  host shows **HP** and leaves the model blank. Select **Choose model** to
-  supply it. The same name on an unrelated device type is insufficient.
-- `USW-Flex-2` identifies **Ubiquiti USW-Flex**. A complete model name takes
-  priority over interpreting a trailing number as a device number.
-- `Phantom108dB-ABC123.local` identifies **Devialet Phantom 108 dB**. The
-  name leaves the generation open. Use **Override model** to save a more
-  specific choice like **Phantom I 108 dB**.
-
-Put a selectable model in the hardware catalog. Use `relations.parent`
-to make it selectable under its family. A shared vendor does not link two
-entries. List only hardware IDs under `model_hints` to enable name matching.
-Identifier codes and structured rules also reference hardware IDs and do
-not enable name matching. For example, a saved WiiM Pro under
-`wiim` resolves to `wiim-pro`. The legacy `/products` picker lists WiiM Pro
-under `wiim-pro` alone because the browser treats labels as name hints.
-
-Matching ignores case and common separators. A name of at least ten characters
-can have one mistyped letter inside a word. Model numbers must match.
-If several brands share a model name, a confirmed brand or a matching
-printer name can narrow the choices. The network adapter vendor can break a
-remaining tie if it matches exactly one manufacturer. Conflicting models or
-unresolved ties require manual selection. A saved model always takes priority.
-
-Weaker clues such as an unattributed hostname can suggest a brand and move
-likely models to the top of the picker. You can still choose another model
-or type one. These suggestions stay unsaved until you select **Save model**.
-
-Use **Edit model** to change the model. To remove just the model, empty the
-field and select **Clear model**. The device and its note stay confirmed.
-If the name still identifies the model, the detected value reappears.
-The model belongs to this host and survives rescans. It does not change the
-automatic match or lifecycle findings.
+**Unknown** means you do not know the hardware.
+**None** means nothing fits. Both hide suggestions until changed or undone.
 
 ## Review a product
 
-- **Add product** records a host observation and confirms the selected
-  product. Enter a version only if you know it. Version decisions attach to
-  that observation. Changing a hardware model replaces the previous manual
-  selection in the same slot.
-- **Confirm**, **Reject**, **Unsure** and **Undo** record review decisions.
-  A confirmation on one virtual host has no effect on another virtual host.
-  An identity confirmation alone cannot verify an uncertain version.
-- **Device product match** opens the separate host classifier. Its result
-  and private rules remain available while the scoped catalog grows. The
-  classifier's single match does not drive lifecycle findings.
+- Select **Reject** to dismiss just that product in its scope.
+- Select **Set OS** or **Change OS** and choose an OS family. A product or
+  unlisted name and a version are optional. **Confirm OS** keeps the displayed
+  detection. **Automatic** hands the choice back to detection.
+- Select **Add software** and enter the port, transport and optional virtual
+  host. Use **Change software** to correct a release. Only details a person
+  supplied are prefilled. Selecting a different product adds another entry.
+- Open **Decision history** to review earlier decisions or undo a live or
+  inactive one. Undo leaves any superseded decision in history. If someone
+  else changed the answer while you were editing, review the refreshed
+  answer before saving again. Your draft stays open.
 
-The [catalog](../internal/identity/assets/catalog) contains hardware, operating systems and software. [Recognition rules](../internal/identity/assets/rules.yaml) use
-exact structured names and reviewed aliases. A host with no open ports can
-still have manually confirmed products. No additional probes run.
+Administrators may decide. Operator and readonly sessions can read decisions.
+When authentication is off, the catalog offers bundled products only. Reasons
+are hidden and **Private choice** conceals a local product and its endpoint.
+That decision can still be undone.
 
 ## Where each answer comes from
 
@@ -356,7 +319,9 @@ decides which name is shown and nothing else.
 
 ### Current rules
 
-The first source that has a value wins, except in the scoped inventory.
+The following table describes the original fields and endpoints. The Hosts
+page uses the [decision rules](#agreed-rules-for-operator-decisions) below
+for hardware products, OS and software.
 
 | Answer | Sources | Clearing the operator's value | Merging two hosts |
 | --- | --- | --- | --- |
