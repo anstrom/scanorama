@@ -149,7 +149,8 @@ func identifyHostScan(cfg *scanning.ScanConfig, config *ScanJobConfig, host *db.
 // last_seen timestamp is older than MaxStalenessHours.
 type SmartScanJobConfig struct {
 	// ScoreThreshold re-queues hosts with knowledge_score < threshold.
-	// Defaults to 80 when zero.
+	// When zero, defaults to 80 and also takes hosts with a higher score that
+	// lack a current OS or a certain device type.
 	ScoreThreshold int `json:"score_threshold,omitempty"`
 	// MaxStalenessHours re-queues hosts not seen within this many hours.
 	// Ignored when zero.
@@ -1408,7 +1409,7 @@ func (s *Scheduler) runSmartScanJob(jobID uuid.UUID, config SmartScanJobConfig) 
 		Limit:             config.Limit,
 		Source:            db.ScanSourceScheduled,
 		ScoreThreshold:    smartScanScoreThreshold(config.ScoreThreshold),
-		RenewOS:           config.ScoreThreshold <= 0,
+		FillGaps:          config.ScoreThreshold <= 0,
 		MaxStalenessHours: config.MaxStalenessHours,
 	}
 

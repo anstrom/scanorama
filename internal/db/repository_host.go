@@ -670,7 +670,7 @@ func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) 
 type HostFilters struct {
 	// Apply batch exclusions before pagination so skipped hosts don't consume the query limit.
 	ScheduledScan bool
-	RenewOS       bool // the default schedule also includes hosts due for OS detection
+	FillGaps      bool // also include hosts due for OS detection or without a certain device type
 	ExcludeSlow   bool
 	SlowScanID    *uuid.UUID
 	SlowTargets   []string // Restrict the list to slow hosts among these targets.

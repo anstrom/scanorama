@@ -128,7 +128,7 @@ const UnqueuedSmartScanMessage = "smart scan could not be queued"
 // to run, so they say nothing about the stage; the same goes for scans a
 // graceful shutdown killed (ScanShutdownMessage) or that the dispatcher
 // failed for never being queued (UnqueuedScanMessage). A device identification
-// timeout is also inconclusive and leaves that stage eligible for a retry.
+// timeout is also inconclusive, but likely to happen again: it counts for a day.
 func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name string, since time.Time) (bool, error) {
 	var taken bool
 	query, args := smartScanStageQuery(name, since)
@@ -161,7 +161,8 @@ func stageTakenSQL(args *sqlArgs, since string, retryTimeout bool) string {
 		OR (sj.created_at >= ` + since + `
 		  AND (sj.status = 'completed'
 		    OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN (` + excluded + `)
-		      AND (NOT ` + retry + ` OR COALESCE(sj.error_message, '') NOT LIKE ` + timeout + `)))))`
+		      AND (NOT ` + retry + ` OR COALESCE(sj.error_message, '') NOT LIKE ` + timeout + `
+		        OR sj.created_at >= NOW() - INTERVAL '1 day')))))`
 }
 
 // SmartScanInFlight reports whether the smart scan named name (one host and

@@ -108,7 +108,7 @@ func TestSmartScanOSPlanning(t *testing.T) {
 	assert.ElementsMatch(t, []uuid.UUID{manual, confirmed}, queue(BatchFilter{OSFamily: "windows"}))
 	schedule := BatchFilter{Source: db.ScanSourceScheduled, ScoreThreshold: 80}
 	assert.Empty(t, queue(schedule), "an explicit threshold stays strict")
-	schedule.RenewOS = true
+	schedule.FillGaps = true
 	s.exec(`UPDATE hosts SET exclude_scheduled_scans=true WHERE id=$1`, expired)
 	assert.ElementsMatch(t, []uuid.UUID{due, unknown, conflict}, queue(schedule))
 
@@ -126,6 +126,58 @@ func TestSmartScanOSPlanning(t *testing.T) {
 	selected, err := repo.HostsForScheduledScan(ctx, db.ScheduledScanFilter{OSFamily: []string{"windows"}})
 	require.NoError(t, err)
 	assert.Len(t, selected, 2, "only operator answers qualify for Windows")
+}
+
+// A schedule without a threshold of its own also takes a well-known host whose
+// device type is still open, until an identification scan has run.
+func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
+	s := newStoredInventory(t)
+	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger())
+	host := func(ip, set string) uuid.UUID {
+		id := s.host(ip)
+		s.exec(`UPDATE hosts SET hostname='desk.example.com', hostname_source='manual', knowledge_score=100,
+			`+set+` WHERE id=$1`, id)
+		s.exec(`INSERT INTO identity_observations(host_id,address,observed_mac,period,source,state,evidence,observed_at)
+			SELECT id,ip_address,mac_address,address_period(ip_address),'host-os','',
+				'[{"signal":"os","family":"Linux","name":"Test OS","accuracy":93}]', now() FROM hosts WHERE id=$1`, id)
+		for _, stage := range []string{stagePortExpansion, stageServiceScan} {
+			s.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at,execution_details)
+				VALUES(gen_random_uuid(),'completed',now(),now(),now(),jsonb_build_object('name',$1::text))`,
+				smartScanName(ip, stage))
+		}
+		return id
+	}
+	open := host("192.0.2.1", "device_type='unknown', device_type_source=NULL")
+	uncertain := host("192.0.2.2", "device_type='server', device_type_source='inferred', device_type_confidence=49")
+	host("192.0.2.3", "device_type='server', device_type_source='inferred', device_type_confidence=50")
+	host("192.0.2.4", "device_type='unknown', device_type_source='manual'")
+	host("192.0.2.5", "device_type='unknown', device_type_source=NULL, exclude_scheduled_scans=true")
+	tried := host("192.0.2.6", "device_type='unknown', device_type_source=NULL")
+	s.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at,execution_details)
+		VALUES(gen_random_uuid(),'completed',now(),now(),now(),jsonb_build_object('name',$1::text))`,
+		smartScanName("192.0.2.6", stageDeviceIdentification))
+	queue := func(fillGaps bool) (map[uuid.UUID]string, *BatchResult) {
+		t.Helper()
+		queued := make(map[uuid.UUID]string)
+		svc.scanRepo = &mockSmartScanRepo{createScanFn: func(
+			_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+			queued[in.TargetHostIDs[in.Targets[0]]] = in.Ports
+			return &db.Scan{ID: uuid.New()}, nil
+		}}
+		result, err := svc.QueueBatch(t.Context(), BatchFilter{
+			NetworkCIDR: "192.0.2.0/24", Source: db.ScanSourceScheduled, ScoreThreshold: 80, FillGaps: fillGaps,
+		})
+		require.NoError(t, err)
+		return queued, result
+	}
+	queued, _ := queue(false)
+	assert.Empty(t, queued, "an explicit threshold stays strict")
+	queued, result := queue(true)
+	assert.Len(t, queued, 2)
+	assert.Contains(t, queued[open], "6443")
+	assert.Contains(t, queued, uncertain)
+	assert.NotContains(t, queued, tried)
+	assert.Equal(t, 1, result.Excluded, "the host left out of scheduled scans is counted")
 }
 
 func TestSmartScanPortEvidence(t *testing.T) {

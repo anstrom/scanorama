@@ -632,7 +632,7 @@ export function ScheduleFormModal({
                 onChange={setScoreThreshold}
                 min={0}
                 max={100}
-                hint={`Re-scan hosts whose knowledge score is below this. Empty or 0: ${DEFAULT_SCORE_THRESHOLD}.`}
+                hint={`Re-scan hosts whose knowledge score is below this. Empty or 0: ${DEFAULT_SCORE_THRESHOLD}, plus hosts not identified yet.`}
               />
               <NumberField
                 id={`${id}-staleness`}

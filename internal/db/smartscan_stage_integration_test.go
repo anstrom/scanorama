@@ -26,7 +26,7 @@ func TestSmartScanStageTaken(t *testing.T) {
 
 	// A run-unique stage keeps the names apart from any other rows.
 	run := uuid.New().String()[:8]
-	since := time.Now().Add(-24 * time.Hour)
+	since := time.Now().Add(-26 * time.Hour)
 	var ids []uuid.UUID
 	t.Cleanup(func() {
 		_, _ = database.ExecContext(context.Background(),
@@ -63,6 +63,7 @@ func TestSmartScanStageTaken(t *testing.T) {
 		return id
 	}
 	old := time.Now().Add(-48 * time.Hour)
+	dayOld := time.Now().Add(-25 * time.Hour)
 	recent := time.Now().Add(-time.Minute)
 
 	for _, r := range []row{
@@ -72,7 +73,9 @@ func TestSmartScanStageTaken(t *testing.T) {
 		{stage: "done-auto-recent", status: ScanJobStatusCompleted, source: ScanSourceAuto, created: recent},
 		{stage: "failed-auto-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
 			errMsg: "no usable scan results"},
-		{stage: "device_identification", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+		{stage: "a [device_identification", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+			errMsg: "[TIMEOUT] scan operation timed out"},
+		{stage: "b [device_identification", status: ScanJobStatusFailed, source: ScanSourceAuto, created: dayOld,
 			errMsg: "[TIMEOUT] scan operation timed out"},
 		{stage: "os_detection", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
 			errMsg: "[TIMEOUT] scan operation timed out"},
@@ -103,7 +106,8 @@ func TestSmartScanStageTaken(t *testing.T) {
 		"running-auto":               true,
 		"done-auto-recent":           true,
 		"failed-auto-recent":         true,
-		"device_identification":      false,
+		"a [device_identification":   true,  // a timeout holds the stage for a day
+		"b [device_identification":   false, // and no longer, whatever the window
 		"os_detection":               true,
 		"failed-null-msg-recent":     true,
 		"failed-shutdown-recent":     false,
