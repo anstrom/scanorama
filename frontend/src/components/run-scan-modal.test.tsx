@@ -1128,7 +1128,7 @@ describe("RunScanModal slow targets", () => {
     const checkbox = screen.getByRole("checkbox", { name: "Exclude slow targets" });
     expect(checkbox).not.toBeChecked();
     expect(screen.getByText("192.0.2.9")).toBeInTheDocument();
-    expect(screen.getByText("1 slow target · latest measured scan without service detection")).toBeInTheDocument();
+    expect(screen.getByText("1 slow target · latest measured scan without service or OS detection")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Select profile"), "p2");
     expect(screen.getByRole("alert")).toHaveTextContent("may time out");
     await user.type(screen.getByLabelText("Ports override"), "1-999");

@@ -5,6 +5,7 @@ package db
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -138,7 +139,7 @@ func TestSlowTargetIPs(t *testing.T) {
 	}
 }
 
-// A service scan can be slow even on a fast host. It must not set or clear
+// Service and OS detection can be slow even on a fast host. They must not set or clear
 // the flag, including when retention deletes the original job records.
 func TestServiceScanTiming(t *testing.T) {
 	t.Parallel()
@@ -157,9 +158,21 @@ func TestServiceScanTiming(t *testing.T) {
 	f.timing(service, fast, 90000, 100)
 	f.timing(service, slow, 1000, 100)
 	f.timing(service, only, 90000, 100)
+	osScan := f.job("completed", 45*day, "OS detection")
+	f.exec(`UPDATE scan_jobs SET execution_details = '{"scan_type":"syn","os_detection":true}' WHERE id = $1`, osScan)
+	f.timing(osScan, fast, 12000, 7)
+	f.timing(osScan, slow, 1000, 100)
+	f.timing(osScan, only, 12000, 7)
 	// Earlier retention may have purged one host while others still use the job.
 	f.exec(`INSERT INTO retained_host_history
-		(host_id, first_job_id) VALUES ($1,$2)`, retained, service)
+		(host_id, first_job_id, timing_job_id, timing_completed_at, duration_ms, port_count)
+		VALUES ($1, $2, $3, NOW(), 12000, 7)`, retained, service, osScan)
+	// The upgrade clears a timing that was kept before OS detection stopped counting.
+	migration, err := releaseFiles.ReadFile("migrations/002_fixed_cost_scan_timing.sql")
+	require.NoError(t, err)
+	_, update, found := strings.Cut(string(migration), "UPDATE retained_host_history")
+	require.True(t, found)
+	f.exec("UPDATE retained_host_history" + update)
 
 	check := func() {
 		t.Helper()
@@ -180,9 +193,10 @@ func TestServiceScanTiming(t *testing.T) {
 	hosts := NewHostRepository(f.db)
 	history, _, err := hosts.GetHostScans(f.ctx, fast, 0, 10)
 	require.NoError(t, err)
-	require.Len(t, history, 2)
-	assert.Equal(t, service, history[0].ID)
-	assert.Equal(t, intPtr(90000), history[0].HostDurationMs)
+	require.Len(t, history, 3)
+	assert.Equal(t, osScan, history[0].ID)
+	assert.Equal(t, service, history[1].ID)
+	assert.Equal(t, intPtr(90000), history[1].HostDurationMs)
 	_, total, err := hosts.ListHosts(f.ctx, &HostFilters{SlowTargets: []string{"192.0.2.0/24"}}, 0, 10)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), total)
@@ -197,7 +211,7 @@ func TestServiceScanTiming(t *testing.T) {
 		check()
 	}
 	_, deleted := f.purge(RetentionLimits{MaxAgeDays: 30})
-	require.Equal(t, 4, deleted)
+	require.Equal(t, 5, deleted)
 	check()
 	assert.Equal(t, 1, f.count(`SELECT count(*) FROM retained_host_history WHERE first_job_id = $1`, service))
 }

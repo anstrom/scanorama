@@ -141,13 +141,13 @@ function TimeoutTargets({ scanId }: { scanId: string }) {
         <p>Could not load target timings.</p>
       ) : !data?.total ? (
         <p>
-          No matching hosts are flagged as slow. Scans with service detection do not count toward this flag.
+          No matching hosts are flagged as slow. Scans with service or OS detection do not count toward this flag.
           This run may have timed out before it saved measurements.
         </p>
       ) : (
         <>
           <p>
-            These targets were slow in their latest measured scan without service detection.
+            These targets were slow in their latest measured scan without service or OS detection.
             That alone cannot establish the cause of this timeout.
           </p>
           <ul className="space-y-1">
