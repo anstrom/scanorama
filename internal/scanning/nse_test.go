@@ -379,3 +379,18 @@ func TestConvertHost_DropsTitlesOfOtherEndpoints(t *testing.T) {
 		})
 	}
 }
+
+func TestSambaDoesNotReportWindows(t *testing.T) {
+	for _, tc := range []struct{ os, manager string }{
+		{"Unix", "Samba 4"}, {"Unix", ""}, {"Windows 6.1", "sAmBa 4.18"}, {"Unknown", ""},
+	} {
+		for _, h := range []*Host{{}, {OSName: "Ubuntu", OSFamily: "Linux", OSMethod: osMethodNmap, OSAccuracy: 100}} {
+			before := *h
+			applySSBOSDiscovery(&nmap.Script{Elements: []nmap.Element{
+				{Key: "os", Value: tc.os}, {Key: "lanmanager", Value: tc.manager}, {Key: "domain", Value: "LAB"},
+			}}, h)
+			before.SMBDomain = "LAB"
+			assert.Equal(t, before, *h, tc.os)
+		}
+	}
+}

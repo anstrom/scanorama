@@ -230,6 +230,17 @@ func TestApplyOSData_KeepsNmapClassInOSDetails(t *testing.T) {
 	assert.NotContains(t, raw, "generation", "empty fields are omitted")
 }
 
+func TestSMBAlongsideEmptyFingerprint(t *testing.T) {
+	h := Host{Status: db.HostStatusUp, OSName: "Windows Server", OSFamily: osfamily.Windows,
+		OSMethod: osMethodSMB, OSAccuracy: 60}
+	h.recordOSAttempt(true)
+	assert.Equal(t, osMethodNmap, h.OSMethod)
+	assert.Empty(t, h.OSName)
+	assert.Empty(t, h.OSFamily)
+	assert.Zero(t, h.OSAccuracy)
+	assert.JSONEq(t, `{"method":"nmap","smb_os":"Windows Server","smb_family":"Windows"}`, string(marshalOSDetails(&h)))
+}
+
 func TestApplyOSData_SMBReplacesAnOlderNmapMatch(t *testing.T) {
 	// #1411: an SMB-only detection used to leave os_details alone, so the
 	// panel showed SMB's OS next to an older nmap match.

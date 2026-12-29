@@ -132,6 +132,6 @@ func TestStoreHostResults_OSDetectedAt(t *testing.T) {
 	restored, err := hostRepo.SetManualOS(ctx, id, nil)
 	require.NoError(t, err)
 	require.NotNil(t, restored.OSName)
-	assert.Equal(t, "Linux 6.1", *restored.OSName)
-	requireTime(fourth, restored, "automatic")
+	assert.Equal(t, "Windows 10", *restored.OSName)
+	requireTime(second, restored, "automatic restores the direct SMB detection")
 }

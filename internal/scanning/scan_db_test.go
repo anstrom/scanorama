@@ -422,7 +422,7 @@ func TestPersistOSData_KeepsHostnameChangedSinceUpsert(t *testing.T) {
 
 	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux",
 		answeredAt: time.Now()})
-	got, err := hostRepo.GetHost(ctx, snapshot.ID)
+	got, err := hostRepo.GetByIP(ctx, ipAddr)
 	require.NoError(t, err)
 	require.NotNil(t, got.Hostname)
 	assert.Equal(t, typed, *got.Hostname)
@@ -436,7 +436,7 @@ func TestPersistOSData_KeepsHostnameChangedSinceUpsert(t *testing.T) {
 	require.NoError(t, err)
 	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux",
 		answeredAt: time.Now()})
-	got, err = hostRepo.GetHost(ctx, snapshot.ID)
+	got, err = hostRepo.GetByIP(ctx, ipAddr)
 	require.NoError(t, err)
 	assert.Nil(t, got.Hostname, "a removed hostname stays removed")
 }
@@ -482,7 +482,7 @@ func TestPersistOSData_KeepsMACChangedSinceUpsert(t *testing.T) {
 	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux",
 		answeredAt: time.Now()})
 
-	got, err := hostRepo.GetHost(ctx, created.ID)
+	got, err := hostRepo.GetByIP(ctx, ipAddr)
 	require.NoError(t, err)
 	require.NotNil(t, got.MACAddress)
 	assert.Equal(t, macB, got.MACAddress.String(), "the OS write keeps the MAC set since the scan read the host")

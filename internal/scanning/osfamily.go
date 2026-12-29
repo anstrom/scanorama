@@ -15,6 +15,43 @@ const (
 	osMethodSMB  = "smb"
 )
 
+// Equal top matches are alternatives. Keep their names for inspection,
+// and a family only if every top match identifies the same one.
+func applyNmapMatches(host *Host, h *nmap.Host, folded []foldedPorts) {
+	if len(h.OS.Matches) == 0 {
+		return
+	}
+	best := 0
+	for i := range h.OS.Matches {
+		best = max(best, h.OS.Matches[i].Accuracy)
+	}
+	host.OSMethod, host.OSAccuracy = osMethodNmap, best
+	host.OSPortEvidence = new(osPortEvidence(h, folded))
+	var names []string
+	for i := range h.OS.Matches {
+		m := &h.OS.Matches[i]
+		if m.Accuracy != best {
+			continue
+		}
+		if len(names) == 0 {
+			host.OSName = m.Name
+			applyNmapClasses(host, m.Classes)
+		} else {
+			next := Host{OSName: m.Name}
+			applyNmapClasses(&next, m.Classes)
+			if next.OSFamily != host.OSFamily {
+				host.OSFamily = ""
+			}
+			host.OSVersion, host.OSVendor, host.OSDeviceClass, host.OSRawFamily = "", "", "", ""
+		}
+		names = append(names, m.Name)
+	}
+	if len(names) > 1 {
+		host.tiedNames = names
+		host.OSName = strings.Join(names, " or ")
+	}
+}
+
 // applyNmapClasses keeps the first class per normalized family. A fingerprint
 // can describe both an appliance and its underlying OS, in either order.
 func applyNmapClasses(host *Host, classes []nmap.OSClass) {
@@ -75,6 +112,9 @@ type osClassDetails struct {
 // from here. Every detection rewrites the whole object, so an SMB result
 // does not sit next to an older nmap match.
 type osDetails struct {
+	MatchNames       []string         `json:"match_names,omitempty"`
+	SMB              string           `json:"smb_os,omitempty"`
+	SMBFamily        string           `json:"smb_family,omitempty"`
 	Name             string           `json:"name,omitempty"`
 	OSFamily         string           `json:"os_family,omitempty"`
 	Method           string           `json:"method,omitempty"`
@@ -90,10 +130,17 @@ type osDetails struct {
 	OpenAndClosedTCP *bool `json:"open_and_closed_tcp,omitempty"`
 }
 
+func (h *Host) hasOSReport() bool {
+	return h.OSMethod == osMethodNmap || h.OSName != "" || h.OSFamily != "" || len(h.ambiguousClasses) > 0
+}
+
 // marshalOSDetails returns the os_details JSON for host, or nil when the
-// scan detected no OS.
+// scan made no attempt to detect the OS.
 func marshalOSDetails(host *Host) []byte {
 	d := osDetails{
+		MatchNames:       host.tiedNames,
+		SMB:              host.smbOS,
+		SMBFamily:        host.smbFamily,
 		Name:             host.OSName,
 		OSFamily:         host.OSFamily,
 		Method:           host.OSMethod,
@@ -106,7 +153,8 @@ func marshalOSDetails(host *Host) []byte {
 		Classes:          host.ambiguousClasses,
 		OpenAndClosedTCP: host.OSPortEvidence,
 	}
-	if d.Name == "" && d.OSFamily == "" && d.Vendor == "" && d.Family == "" && d.DeviceClass == "" &&
+	if d.Method != osMethodNmap &&
+		d.Name == "" && d.OSFamily == "" && d.Vendor == "" && d.Family == "" && d.DeviceClass == "" &&
 		d.Generation == "" && len(d.Classes) == 0 && d.OpenAndClosedTCP == nil {
 		return nil
 	}

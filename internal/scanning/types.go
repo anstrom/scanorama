@@ -341,6 +341,9 @@ type Host struct {
 	OSDeviceClass string
 	// ambiguousClasses holds all candidate classes for conflicting OS families.
 	ambiguousClasses []osClassDetails
+	tiedNames        []string
+	smbOS            string
+	smbFamily        string
 	// OSMethod says how the OS was detected: "nmap" or "smb".
 	OSMethod string
 	// OSPortEvidence is whether nmap had an open and a closed TCP port for

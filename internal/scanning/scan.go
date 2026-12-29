@@ -865,22 +865,7 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	}
 	dropForeignTitles(host)
 
-	// Capture OS detection data from the best match (highest accuracy).
-	// This must run before parseHostScripts so that applySSBOSDiscovery can
-	// check host.OSAccuracy and refuse to overwrite a real nmap fingerprint.
-	if len(h.OS.Matches) > 0 {
-		best := h.OS.Matches[0]
-		host.OSName = best.Name
-		host.OSAccuracy = best.Accuracy
-		host.OSMethod = osMethodNmap
-		reliable := osPortEvidence(h, folded)
-		host.OSPortEvidence = &reliable
-		applyNmapClasses(host, best.Classes)
-	}
-
-	// Apply host-level NSE scripts (smb-os-discovery, nbstat) after OS detection
-	// so that applySSBOSDiscovery correctly checks host.OSAccuracy before
-	// deciding whether to apply SMB-derived OS data.
+	applyNmapMatches(host, h, folded)
 	parseHostScripts(h.HostScripts, host)
 
 	setHostTimes(host, h)
@@ -1079,7 +1064,9 @@ func storeResults(
 	bindScanOwners(result, config.TargetHostIDs)
 	pluginPorts := config.Probes.UDPPorts()
 	for i := range result.Hosts {
-		result.Hosts[i].pluginPorts = pluginPorts
+		host := &result.Hosts[i]
+		host.pluginPorts = pluginPorts
+		host.recordOSAttempt(config.OSDetection)
 	}
 	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
 	err = stderrors.Join(statsErr, err)
@@ -1512,7 +1499,7 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 	host.late = held
 	if held {
 		logging.Info("Storing late scan evidence without replacing newer host data", "address", host.Address)
-	} else if host.OSName != "" || host.OSFamily != "" || len(host.ambiguousClasses) > 0 {
+	} else if host.hasOSReport() {
 		persistOSData(ctx, hostRepo, dbHost, host)
 	}
 
@@ -1663,13 +1650,26 @@ func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.
 	}
 }
 
+// Record a completed attempt even if there was no matching fingerprint.
+func (h *Host) recordOSAttempt(requested bool) {
+	if !requested || h.Status != db.HostStatusUp || h.OSMethod == osMethodNmap {
+		return
+	}
+	if h.OSMethod == osMethodSMB {
+		// SMB answered but the requested fingerprint had no match.
+		h.smbOS, h.smbFamily = h.OSName, h.OSFamily
+		h.OSName, h.OSFamily, h.OSAccuracy = "", "", 0
+	}
+	h.OSMethod = osMethodNmap
+}
+
 // applyOSData copies the OS detection fields of a scan Host onto dbHost.
 // A detection replaces the family, name and version together, so an empty one
 // clears what the previous detection left: UpdateDetectedOS stores NULL for an
 // empty string and protects manual overrides separately. Without a detection
 // dbHost's values are left alone.
 func applyOSData(dbHost *db.Host, host *Host) {
-	if host.OSFamily != "" || host.OSName != "" || len(host.ambiguousClasses) > 0 {
+	if host.hasOSReport() {
 		dbHost.OSFamily = &host.OSFamily
 		dbHost.OSName = &host.OSName
 		dbHost.OSVersion = &host.OSVersion
