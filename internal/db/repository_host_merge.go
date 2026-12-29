@@ -26,18 +26,9 @@ import (
 //     looks again at what the other one committed.
 //  2. The rows about the two hosts. A transaction that locks such a row and
 //     then a host, if only through a foreign key, is out of order.
-//  3. The rows that triggers on hosts keep for other hosts too: an address in
-//     scan_address_changes, only when a host takes it or gives it up, and then
-//     the host counts of the networks around the address.
-//
-// Only step 1 rules out a deadlock, and only between transactions that keep to
-// it. Statements that update many hosts at once, such as MarkVacatedHostsGone,
-// lock them in the order they find them. Step 3 is an order within a statement,
-// not across a transaction. A merge changes the two hosts in turn, so it can lock
-// an address for one while it holds networks for the other, and write MAC
-// conflicts, which are of step 2, in between. Two merges that move hosts between
-// the same two networks in opposite directions can therefore deadlock.
-// PostgreSQL then ends one of the two, which leaves its hosts as they were.
+//  3. The networks whose counts the two hosts' triggers update, in ID order,
+//     before changing either host. Otherwise two disjoint pairs crossing
+//     the same networks in opposite directions can deadlock.
 func (r *HostRepository) MergeHosts(
 	ctx context.Context, targetID, sourceID uuid.UUID,
 ) (*MergeHostResult, error) {
@@ -370,6 +361,11 @@ var mergeHostSQL = func() string {
 func mergeHostFields(
 	ctx context.Context, tx *sqlx.Tx, target, source *mergeRecord, plan mergePlan,
 ) error {
+	const lockNetworks = `SELECT FROM networks WHERE $1::inet <<= cidr OR $2::inet <<= cidr
+		ORDER BY id FOR NO KEY UPDATE`
+	if _, err := tx.ExecContext(ctx, lockNetworks, target.IP, source.IP); err != nil {
+		return sanitizeDBError("lock network counts for merge", err)
+	}
 	adopts := plan.address.adoptsSource()
 	if adopts {
 		// Two hosts cannot hold one address, not even within a statement.

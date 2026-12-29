@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"net"
 	"testing"
 	"time"
 
@@ -208,16 +209,16 @@ func (f *mergeFixture) lockRows(ctx context.Context, t *testing.T, query string,
 	return held
 }
 
-// waiting returns the sessions blocked by pid once there are n of them.
-func (f *mergeFixture) waiting(ctx context.Context, t *testing.T, pid, n int) []int64 {
+// waiting returns the session blocked by pid once it starts waiting.
+func (f *mergeFixture) waiting(ctx context.Context, t *testing.T, pid int) int {
 	t.Helper()
 	var blocked pq.Int64Array
 	require.Eventually(t, func() bool {
 		err := f.db.QueryRowContext(ctx, `SELECT COALESCE(array_agg(pid), '{}') FROM pg_stat_activity
 			WHERE $1 = ANY(pg_blocking_pids(pid))`, pid).Scan(&blocked)
-		return err == nil && len(blocked) == n
-	}, 15*time.Second, 2*time.Millisecond, "expected %d sessions to wait for %d", n, pid)
-	return blocked
+		return err == nil && len(blocked) == 1
+	}, 15*time.Second, 2*time.Millisecond, "expected a session to wait for %d", pid)
+	return int(blocked[0])
 }
 
 func (f *mergeFixture) startMerge(ctx context.Context, target, source uuid.UUID) <-chan error {
@@ -263,7 +264,7 @@ func TestMergeHosts_LocksLowerIDFirst(t *testing.T) {
 		t.Cleanup(func() { f.exec(`DELETE FROM hosts`) })
 		held := f.lockRows(ctx, t, `SELECT FROM hosts WHERE id = $1`, mergeLowID)
 		merged := f.startMerge(ctx, target, source)
-		f.waiting(ctx, t, held.pid, 1)
+		f.waiting(ctx, t, held.pid)
 		_, err := f.db.ExecContext(ctx, `SELECT FROM hosts WHERE id = $1 FOR UPDATE NOWAIT`, mergeHighID)
 		require.NoError(t, err, "the merge must not hold the higher ID")
 		held.release()
@@ -285,14 +286,14 @@ func TestMergeHosts_DiscoverySwapWaits(t *testing.T) {
 				t.Cleanup(func() { f.exec(`DELETE FROM hosts`) })
 				held := f.lockRows(ctx, t, `SELECT FROM host_ip_history WHERE host_id = $1`, target)
 				merged := f.startMerge(ctx, target, source)
-				merge := f.waiting(ctx, t, held.pid, 1)[0]
+				merge := f.waiting(ctx, t, held.pid)
 				// The other record's MAC answers at the address that survives.
 				mac := mergeMACB
 				if tc.wantIP == mergeIPB {
 					mac = mergeMACA
 				}
 				seen := f.startSighting(ctx, tc.wantIP, mac)
-				f.waiting(ctx, t, int(merge), 1)
+				f.waiting(ctx, t, merge)
 				held.release()
 
 				require.NoError(t, <-merged)
@@ -326,9 +327,9 @@ func TestMergeHosts_WaitsForDiscoverySwap(t *testing.T) {
 				t.Cleanup(func() { f.exec(`DELETE FROM hosts`) })
 				held := f.lockRows(ctx, t, `SELECT FROM host_ip_history WHERE host_id = $1`, incumbent)
 				seen := f.startSighting(ctx, mergeIPA, mergeMACB)
-				discovery := f.waiting(ctx, t, held.pid, 1)[0]
+				discovery := f.waiting(ctx, t, held.pid)
 				merged := f.startMerge(ctx, target, source)
-				f.waiting(ctx, t, int(discovery), 1)
+				f.waiting(ctx, t, discovery)
 				held.release()
 
 				got := <-seen
@@ -356,9 +357,9 @@ func TestMergeHosts_OppositeMerges(t *testing.T) {
 		t.Cleanup(func() { f.exec(`DELETE FROM hosts`) })
 		held := f.lockRows(ctx, t, `SELECT FROM host_ip_history WHERE host_id = $1`, target)
 		first := f.startMerge(ctx, target, source)
-		merge := f.waiting(ctx, t, held.pid, 1)[0]
+		merge := f.waiting(ctx, t, held.pid)
 		second := f.startMerge(ctx, source, target)
-		f.waiting(ctx, t, int(merge), 1)
+		f.waiting(ctx, t, merge)
 		held.release()
 
 		require.NoError(t, <-first)
@@ -367,11 +368,9 @@ func TestMergeHosts_OppositeMerges(t *testing.T) {
 	})
 }
 
-// The order covers hosts, not the rows their triggers update. Two merges that
-// each move a host between the same two networks, in opposite directions, take
-// the host counts of the networks in opposite orders. PostgreSQL ends one,
-// which leaves its pair as it was and can be repeated. Reported for #2160.
-func TestMergeHosts_KnownNetworkCountDeadlock(t *testing.T) {
+// Moving hosts across the same two networks in opposite directions used
+// to deadlock when the triggers took the counts in opposite orders.
+func TestMergeHosts_NetworkCounts(t *testing.T) {
 	f, ctx := newMergeRace(t)
 	f.exec(`INSERT INTO networks (name, cidr) VALUES ('x', '192.0.2.0/24'), ('y', '198.51.100.0/24')`)
 	const x1, x2, y1, y2 = "192.0.2.51", "192.0.2.52", "198.51.100.51", "198.51.100.52"
@@ -379,23 +378,66 @@ func TestMergeHosts_KnownNetworkCountDeadlock(t *testing.T) {
 		{f.record(t, y1, mergeRoleStale), f.record(t, x1, mergeRoleUp)},
 		{f.record(t, x2, mergeRoleStale), f.record(t, y2, mergeRoleUp)},
 	}
-	// Each merge has released its source's address, and so counted the network
-	// of the source, when it gets to this row for the target's.
-	held := f.lockRows(ctx, t, `SELECT FROM scan_address_changes WHERE ip_address IN ($1, $2)`, y1, x2)
-	first, second := f.startMerge(ctx, pairs[0][0], pairs[0][1]), f.startMerge(ctx, pairs[1][0], pairs[1][1])
-	f.waiting(ctx, t, held.pid, 2)
+	// Stop the first merge at its target after releasing its source. The
+	// second must already wait for it before either trigger can take a count.
+	held := f.lockRows(ctx, t, `SELECT FROM scan_address_changes WHERE ip_address = $1`, y1)
+	first := f.startMerge(ctx, pairs[0][0], pairs[0][1])
+	merge := f.waiting(ctx, t, held.pid)
+	second := f.startMerge(ctx, pairs[1][0], pairs[1][1])
+	f.waiting(ctx, t, merge)
 	held.release()
-
-	errs := []error{<-first, <-second}
-	failed := 0
-	if errs[1] != nil {
-		failed = 1
-	}
-	ended := pq.As(errs[failed])
-	require.NotNil(t, ended, "%v", errs[failed])
-	assert.Equal(t, "deadlock_detected", ended.Code.Name())
-	require.NoError(t, errs[1-failed])
-	assert.Equal(t, 2, f.count(`SELECT count(*) FROM hosts WHERE id IN ($1, $2)`, pairs[failed][0], pairs[failed][1]))
-	f.merge(t, pairs[failed][0], pairs[failed][1])
+	require.NoError(t, <-first)
+	require.NoError(t, <-second)
 	assert.Equal(t, []string{"x 1", "y 1"}, f.texts(t, `SELECT name || ' ' || host_count FROM networks ORDER BY name`))
+}
+
+// A writer that looked up the live host before the merge waits for it. If
+// the host ID changed, the same address alone does not authorize a write.
+func TestMergeHosts_EvidenceWriterWaits(t *testing.T) {
+	f, ctx := newMergeRace(t)
+	for _, writer := range []string{"ports", "mdns"} {
+		t.Run(writer, func(t *testing.T) {
+			eachMergeOrder(t, func(t *testing.T, target, source uuid.UUID) {
+				live, old := uuid.MustParse(mergeLowID), uuid.MustParse(mergeHighID)
+				f.raceRecord(t, live, mergeIPA, mergeMACA, "")
+				f.raceRecord(t, old, mergeIPB, mergeMACB, mergeRoleStale)
+				t.Cleanup(func() { f.exec(`DELETE FROM hosts`) })
+				read := f.read(time.Now().Truncate(time.Microsecond))
+				job := f.job("completed", 1, "merge")
+				held := f.lockRows(ctx, t, `SELECT FROM host_ip_history WHERE host_id = $1`, target)
+				merged := f.startMerge(ctx, target, source)
+				merge := f.waiting(ctx, t, held.pid)
+				type result struct {
+					ok  bool
+					err error
+				}
+				done := make(chan result, 1)
+				go func() {
+					var r result
+					if writer == "ports" {
+						scan := product(443, "GitLab")
+						scan.JobID, scan.Protocol = job, ProtocolTCP
+						r.ok, r.err = NewPortScanRepository(f.db).CreateBatch(ctx, live, mergeIPA,
+							read, []*PortScan{&scan})
+					} else {
+						r.ok, r.err = f.hosts.UpdateMDNSInfo(ctx, live, IPAddr{IP: net.ParseIP(mergeIPA)},
+							MDNSInfo{Name: "printer.local", ObservedAt: read.ObservedAt, Snapshot: read.Snapshot})
+					}
+					done <- r
+				}()
+				f.waiting(ctx, t, merge)
+				held.release()
+				require.NoError(t, <-merged)
+				got := <-done
+				require.NoError(t, got.err)
+				assert.Equal(t, target == live, got.ok)
+				want := 0
+				if target == live {
+					want = 1
+				}
+				assert.Equal(t, want, f.count(`SELECT count(*) FROM identity_observations
+					WHERE host_id = $1 AND source IN ('port-scan', 'mdns.name')`, target))
+			})
+		})
+	}
 }
