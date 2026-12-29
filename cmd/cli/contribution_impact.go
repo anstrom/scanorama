@@ -9,14 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/products"
+	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -24,13 +24,13 @@ func init() {
 	rootCmd.AddCommand(newImpactCommand(loadImpact))
 }
 
-type impactReader func(context.Context, services.ContributionRequest, *products.ContributionPatch) (
-	services.ContributionSummary, []services.LocalContributionImpact, error,
+type impactReader func(context.Context, services.RuleContributionRequest, *evidencerules.ContributionPatch) (
+	services.RuleContributionImpact, services.LocalContributionResults, error,
 )
 
 func newImpactCommand(read impactReader) *cobra.Command {
-	var req services.ContributionRequest
-	var path string
+	var req services.RuleContributionRequest
+	var path, kind string
 	cmd := &cobra.Command{
 		Use:   "contribution-impact HOST_UUID",
 		Short: "Inspect a saved product patch against local inventory without applying it",
@@ -42,10 +42,15 @@ func newImpactCommand(read impactReader) *cobra.Command {
 			if err != nil || id == uuid.Nil {
 				return errors.New("provide a valid inventory host UUID")
 			}
-			req.Target = id
-			if !req.ConfirmedPublicIdentity || strings.TrimSpace(req.Manufacturer) == "" ||
+			req.Target, req.Kind = id, productcatalog.Kind(kind)
+			switch req.Kind {
+			case productcatalog.Hardware, productcatalog.OS, productcatalog.Software:
+			default:
+				return errors.New("require --kind hardware, os or software")
+			}
+			if !req.ConfirmedPublicIdentity || strings.TrimSpace(req.Vendor) == "" ||
 				strings.TrimSpace(req.Product) == "" {
-				return errors.New("require --manufacturer, --product and --confirm-public-identity")
+				return errors.New("require --vendor, --product and --confirm-public-identity")
 			}
 			patch, err := readImpactPatch(path)
 			if err != nil {
@@ -53,24 +58,27 @@ func newImpactCommand(read impactReader) *cobra.Command {
 			}
 			summary, rows, err := read(cmd.Context(), req, patch)
 			if err != nil {
-				if errors.Is(err, services.ErrContributionChanged) {
+				if errors.Is(err, services.ErrRuleContributionChanged) {
 					return fmt.Errorf("rerun preview_product_contribution: %w", err)
 				}
 				return fmt.Errorf("preview contribution: %w", err)
 			}
-			return printImpact(cmd.OutOrStdout(), id, summary, rows)
+			return printImpact(cmd.OutOrStdout(), summary, rows)
 		},
 	}
 	flags := cmd.Flags()
 	flags.StringVar(&path, "patch", "", "JSON file containing only export.patch from the preview")
-	flags.StringVar(&req.Manufacturer, "manufacturer", "", "Public manufacturer used in the preview")
+	flags.StringVar(&kind, "kind", "", "Public product kind: hardware, os or software")
+	flags.StringArrayVar(&req.AcknowledgedNames, "acknowledge-name", nil,
+		"Exact public name acknowledged in the preview (repeat for each)")
+	flags.StringVar(&req.Vendor, "vendor", "", "Public vendor used in the preview")
 	flags.StringVar(&req.Product, "product", "", "Public product used in the preview")
 	flags.BoolVar(&req.ConfirmedPublicIdentity, "confirm-public-identity", false,
 		"Confirm the public identity firsthand")
 	return cmd
 }
 
-func readImpactPatch(path string) (*products.ContributionPatch, error) {
+func readImpactPatch(path string) (*evidencerules.ContributionPatch, error) {
 	if path == "" {
 		return nil, errors.New("provide --patch with the saved export.patch JSON file")
 	}
@@ -80,86 +88,72 @@ func readImpactPatch(path string) (*products.ContributionPatch, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	var patch products.ContributionPatch
+	var patch evidencerules.ContributionPatch
 	if dec.Decode(&patch) != nil || dec.Decode(new(any)) != io.EOF || len(patch.Files) == 0 {
 		return nil, errors.New("expected a single export.patch JSON object with files")
 	}
 	return &patch, nil
 }
 
-func loadImpact(ctx context.Context, req services.ContributionRequest, patch *products.ContributionPatch) (
-	services.ContributionSummary, []services.LocalContributionImpact, error,
+func loadImpact(ctx context.Context, req services.RuleContributionRequest, patch *evidencerules.ContributionPatch) (
+	services.RuleContributionImpact, services.LocalContributionResults, error,
 ) {
 	database, err := setupDatabaseConnection()
 	if err != nil {
-		return services.ContributionSummary{}, nil, err
+		return services.RuleContributionImpact{}, services.LocalContributionResults{}, err
 	}
 	defer func() { _ = database.Close() }()
-	service := services.NewContributionService(db.NewHostRepository(database))
-	preview, err := service.Preview(ctx, req, patch)
-	if err != nil {
-		return services.ContributionSummary{}, nil, err
-	}
-	summary, err := preview.SummaryFor(patch)
-	if err != nil {
-		return services.ContributionSummary{}, nil, err
-	}
-	return summary, preview.LocalResults(), nil
+	reader := services.NewRuleEvidenceReader(db.NewHostRepository(database))
+	return services.NewRuleContributionService(reader).Impact(ctx, req, patch)
 }
 
-func printImpact(out io.Writer, target uuid.UUID, summary services.ContributionSummary,
-	rows []services.LocalContributionImpact) error {
+func printImpact(out io.Writer, summary services.RuleContributionImpact, rows services.LocalContributionResults) error {
 	var b strings.Builder
 	b.WriteString("Private inventory preview — do not share. No changes saved.\n")
-	fmt.Fprintf(&b, "Evaluated %d hosts. Target changes %d, other changes %d, manual disagreements %d.\n",
-		summary.Evaluated, summary.TargetChanges, summary.UnrelatedChanges, summary.ManualDisagreements)
+	fmt.Fprintf(&b, "Evaluated %d hosts. Target changes %d, other changes %d, user-decided roles affected %d.\n",
+		summary.Evaluated, summary.TargetChanges, summary.UnrelatedChanges, summary.UserDecidedAffected)
 	if summary.TargetChanges == 0 && summary.UnrelatedChanges == 0 {
-		b.WriteString("No stored product matches would change.\n")
+		b.WriteString("No stored rule outcomes would change.\n")
 	}
-	for i := range rows {
-		row := &rows[i]
-		label := "Other host"
-		if row.HostID == target {
-			label = "Target"
-		} else if reflect.DeepEqual(row.Before, row.After) {
-			continue
-		}
-		fmt.Fprintf(&b, "\n%s %s\n", label, row.HostID)
-		writeMatch(&b, "Before", row.Before)
-		writeMatch(&b, "After", row.After)
-		fmt.Fprintf(&b, "  Inferred type (unchanged) %s, confidence %d/100, score %d\n",
-			row.Inference.Type, row.Inference.Confidence, row.Inference.Scores[row.Inference.Type])
-		for _, e := range row.Inference.Evidence {
-			fmt.Fprintf(&b, "    %s %q (%+d)\n", e.Source, e.Detail, e.Points)
-		}
-		if row.ManualType != "" {
-			fmt.Fprintf(&b, "  Manual type %q preserved", row.ManualType)
-			if row.ManualDisagreement {
-				b.WriteString(" — MANUAL CONFLICT: disagrees with inference")
-			}
-			b.WriteByte('\n')
-		}
+	writeImpactHost(&b, "Target", &rows.Target)
+	for i := range rows.Changed {
+		writeImpactHost(&b, "Other host", &rows.Changed[i])
+	}
+	if rows.Truncated {
+		fmt.Fprintf(&b, "Showing only the first %d other changed hosts.\n", len(rows.Changed))
 	}
 	_, err := io.WriteString(out, b.String())
 	return err
 }
 
-func writeMatch(b *strings.Builder, label string, eval products.Evaluation) {
-	name := eval.ProductID
-	if eval.Ambiguous {
-		name = "competing candidates"
-	} else if name == "" {
-		name = "unresolved"
-	}
-	fmt.Fprintf(b, "  %s: %s\n", label, name)
-	writeEvidence(b, "Candidate", eval.ProductCandidates)
-	writeEvidence(b, "Platform", eval.PlatformMatches)
+func writeImpactHost(b *strings.Builder, label string, row *services.LocalContributionResult) {
+	fmt.Fprintf(b, "\n%s %s (user-decided role: %t)\n", label, row.HostID, row.UserDecided)
+	writeOutcome(b, "Before", &row.Before)
+	writeOutcome(b, "After", &row.After)
 }
 
-func writeEvidence(b *strings.Builder, label string, matches []products.Match) {
-	for _, m := range matches {
-		for _, e := range m.Evidence {
-			fmt.Fprintf(b, "    %s %s via %s %q\n", label, m.ID, e.Rule.Signal, e.Value)
+func writeOutcome(b *strings.Builder, label string, d *services.RuleDecision) {
+	fmt.Fprintf(b, "  %s:\n", label)
+	if len(d.Suggestions) == 0 {
+		b.WriteString("    No suggestions\n")
+	}
+	for _, s := range d.Suggestions {
+		fmt.Fprintf(b, "    %s %s", s.Kind, s.State)
+		if s.Endpoint != "" {
+			fmt.Fprintf(b, " on %q", s.Endpoint)
 		}
+		for _, p := range s.Products {
+			fmt.Fprintf(b, " %s (%s)", p.ID, p.Source)
+		}
+		b.WriteByte('\n')
+	}
+	for _, id := range d.Platforms {
+		fmt.Fprintf(b, "    Platform %s\n", id)
+	}
+	for _, p := range d.PlatformProducts {
+		fmt.Fprintf(b, "    Possible %s via %s\n", p.ID, p.PlatformID)
+	}
+	for _, p := range d.Candidates {
+		fmt.Fprintf(b, "    Candidate %s (%s)\n", p.ID, p.Source)
 	}
 }

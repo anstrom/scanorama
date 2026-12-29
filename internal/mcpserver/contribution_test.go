@@ -1,61 +1,50 @@
 package mcpserver
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"net/http"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-const previewRoute = "POST /api/v1/products/contributions/preview"
+const previewRoute = "POST /api/v1/catalog/contributions/preview"
 
 func contributionArgs() map[string]any {
-	return map[string]any{"host_id": testHostID, "manufacturer": "Acme", "product": "Echo",
+	return map[string]any{"target": testHostID, "kind": "hardware", "vendor": "Example Labs", "product": "Orbit R9",
 		"confirmed_public_identity": true}
 }
 
-func exampleExportPatch() map[string]any {
-	fixture := fmt.Sprintf("internal/products/testdata/contributions/acme-echo-http-%x.yaml",
-		sha256.Sum256([]byte("Acme Echo")))
-	return map[string]any{
-		"version": 1, "schema_version": 1, "base_rules_hash": "base", "candidate_rules_hash": "candidate",
-		"provenance": "confirmed", "pr_title": "Echo", "pr_body": "fixtures",
-		"files": []map[string]string{
-			{"path": "internal/products/products/acme-echo.yaml", "content": "example"},
-			{"path": fixture, "content": "fixtures"},
-		},
-	}
-}
-
-func exampleContribution(patch map[string]any) map[string]any {
-	return map[string]any{
-		"decision": "new", "product_id": "acme-echo", "privacy": "checks passed", "reason": "exact title",
-		"host_id": testHostID,
-		"impact":  map[string]any{"validated": true, "warnings": []string{"other matches"}, "hosts": injection},
-		"export": map[string]any{"diff": "+example", "destination": "main", "commit_message": "recognize Echo",
-			"instructions": "fork", "patch": patch},
-	}
+func exampleContribution(t *testing.T) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile("../../test/fixtures/localrules/contribution.json")
+	require.NoError(t, err)
+	var report map[string]any
+	require.NoError(t, json.Unmarshal(data, &report))
+	report["host_id"] = testHostID
+	report["impact"].(map[string]any)["hosts"] = injection
+	report["export"].(map[string]any)["notes"] = injection
+	report["export"].(map[string]any)["private_rule"] = injection
+	return report
 }
 
 func TestIncompleteContributionExport(t *testing.T) {
-	for _, field := range []string{"version", "schema_version", "base_rules_hash", "candidate_rules_hash",
+	for _, field := range []string{"version", "base_rules_hash", "candidate_rules_hash",
 		"provenance", "files", "missing fixture", "empty file", "wrong path", "product_id"} {
 		t.Run(field, func(t *testing.T) {
-			patch := exampleExportPatch()
-			files := patch["files"].([]map[string]string)
-			report := exampleContribution(patch)
+			report := exampleContribution(t)
+			patch := report["export"].(map[string]any)["patch"].(map[string]any)
+			files := patch["files"].([]any)
 			switch field {
 			case "product_id":
 				delete(report, field)
 			case "missing fixture":
 				patch["files"] = files[:1]
 			case "empty file":
-				files[1]["content"] = ""
+				files[1].(map[string]any)["content"] = ""
 			case "wrong path":
-				files[0]["path"] = "other.yaml"
+				files[0].(map[string]any)["path"] = "other.yaml"
 			default:
 				delete(patch, field)
 			}
@@ -63,14 +52,15 @@ func TestIncompleteContributionExport(t *testing.T) {
 			api.json(previewRoute, func() any { return report })
 			res := call(t, connect(t, api, Options{}), contributionTool, contributionArgs())
 			require.True(t, res.IsError)
-			require.NotContains(t, text(t, res), "+example")
+			require.NotContains(t, text(t, res), "diff --git")
 		})
 	}
 }
 
 func TestContributionTool(t *testing.T) {
 	api := newFakeAPI(t)
-	api.json(previewRoute, func() any { return exampleContribution(exampleExportPatch()) })
+	report := exampleContribution(t)
+	api.json(previewRoute, func() any { return report })
 	cs := connect(t, api, Options{})
 	tools, err := cs.ListTools(t.Context(), nil)
 	require.NoError(t, err)
@@ -84,12 +74,12 @@ func TestContributionTool(t *testing.T) {
 	}
 	args := contributionArgs()
 	res := call(t, cs, contributionTool, args)
-	out := withNotice(t, res)
+	out := withNotice(t, res)["user_supplied"].(map[string]any)
 	require.NotContains(t, text(t, res), injection)
 	require.NotContains(t, text(t, res), testHostID)
 	require.Equal(t, "new", out["decision"])
 	require.Contains(t, out["export"], "diff")
-	require.Contains(t, text(t, res), "other matches")
+	require.Equal(t, float64(7), out["impact"].(map[string]any)["evaluated"])
 	requests := api.writes()
 	require.Len(t, requests, 1)
 	expected, err := json.Marshal(args)
@@ -109,7 +99,8 @@ func TestContributionToolRefusal(t *testing.T) {
 		stub.json(previewRoute, func() any {
 			return map[string]any{"decision": decision, "reason": "no change", "privacy": "no files"}
 		})
-		out := withNotice(t, call(t, connect(t, stub, Options{}), contributionTool, contributionArgs()))
+		cs := connect(t, stub, Options{})
+		out := withNotice(t, call(t, cs, contributionTool, contributionArgs()))["user_supplied"].(map[string]any)
 		require.Equal(t, decision, out["decision"])
 		require.NotContains(t, out, "export")
 	}
@@ -136,4 +127,20 @@ func TestContributionToolErrors(t *testing.T) {
 		require.Contains(t, text(t, res), message)
 		require.NotContains(t, text(t, res), "export")
 	}
+}
+
+func TestContributionAcknowledgment(t *testing.T) {
+	api := newFakeAPI(t)
+	api.json(previewRoute, func() any {
+		return map[string]any{"decision": "keep-local", "reason": "also a host name", "privacy": "no files",
+			"local_names": []string{"Orbit R9"}}
+	})
+	cs := connect(t, api, Options{})
+	args := contributionArgs()
+	out := withNotice(t, call(t, cs, contributionTool, args))["user_supplied"].(map[string]any)
+	require.NotContains(t, out, "export")
+	require.Len(t, api.writes(), 1)
+	args["acknowledged_names"] = out["local_names"]
+	withNotice(t, call(t, cs, contributionTool, args))
+	require.Contains(t, api.writes()[1].Body, "acknowledged_names")
 }
