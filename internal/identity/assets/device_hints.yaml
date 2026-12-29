@@ -17,6 +17,39 @@ corporations:
     brands: [Denon, Marantz, Bowers & Wilkins, Polk Audio, Definitive Technology, HEOS, Classé, Boston Acoustics]
 # Match a complete first label on an observed mDNS or reverse DNS name.
 name_hints:
+  # Only suggest these families with a current adapter from the same maker.
+  # https://www.raspberrypi.com/documentation/computers/remote-access.html
+  - product: raspberry-pi
+    name: raspberrypi
+    adapter_vendors: [Raspberry Pi Foundation, Raspberry Pi Trading Ltd, Raspberry Pi (Trading) Ltd]
+  # https://github.com/tailscale-dev/tailscale-dev/blob/main/data/blog/strawberry-jam-steam-deck.mdx
+  - product: valve-steam-deck
+    name: steamdeck
+    adapter_vendors: [Valve Corporation]
+  # The last three bytes must agree with the observed Espressif adapter.
+  # https://github.com/esp8266/Arduino/blob/master/doc/esp8266wifi/station-class.rst
+  - product: espressif-esp8266
+    pattern: '^esp_(?P<mac>[0-9a-f]{6})$'
+    adapter_vendors: [Espressif Inc., Espressif Systems (Singapore) Pte. Ltd]
+  # Arduino's target name plus three bytes identifies at most the chip family.
+  # https://github.com/espressif/arduino-esp32/blob/master/libraries/Network/src/NetworkManager.cpp
+  # https://github.com/espressif/esp-idf/blob/master/Kconfig
+  - product: espressif-esp32
+    pattern: '^esp32(?:s2|s3|c2|c3)?-[0-9a-f]{6}$'
+    adapter_vendors: [Espressif Inc., Espressif Systems (Singapore) Pte. Ltd]
+  # Narrow Home Assistant's name globs and require a maker. See internal/productrules/LICENSE.home-assistant.
+  # https://github.com/home-assistant/core/blob/68d39055ca6a8875d727f7a27bfdc6a856778362/homeassistant/generated/dhcp.py#L871-L882
+  - product: sony-playstation
+    pattern: '^(?:ps3|ps[45]-[a-z0-9]+)$'
+    adapter_vendors: [Sony Computer Entertainment America, Sony Interactive Entertainment Inc.]
+  # https://github.com/home-assistant/core/blob/68d39055ca6a8875d727f7a27bfdc6a856778362/homeassistant/generated/dhcp.py#L887-L898
+  - product: tesla-powerwall
+    pattern: '^teslapw_[a-z0-9]+$'
+    adapter_vendors: [Tesla Inc, "Tesla,Inc."]
+  # https://github.com/home-assistant/core/blob/68d39055ca6a8875d727f7a27bfdc6a856778362/homeassistant/generated/dhcp.py#L1743-L1746
+  - product: microsoft-xbox
+    name: xbox
+    adapter_vendors: [Microsoft Corporation]
   # https://support.enphase.com/s/article/How-do-I-access-the-Gateway-s-local-interface
   # Envoy also names a proxy. Numbered copies only suggest.
   - product: enphase-iq-gateway
