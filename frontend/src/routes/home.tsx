@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Plus, ScanLine } from "lucide-react";
+import { Plus, RefreshCw, ScanLine } from "lucide-react";
 import { useNetworkStats } from "../api/hooks/use-networks";
 import { useAddressMap, useHostChanges, type AddressMap } from "../api/hooks/use-overview";
+import { useRefresh } from "../api/hooks/use-refresh";
 import { useRunningScans } from "../api/hooks/use-scans";
 import { AddNetworkModal } from "../components/add-network-modal";
 import { Button } from "../components/button";
@@ -14,6 +15,7 @@ import { formatRelativeTime } from "../lib/utils";
 import { MapLegend, Skyline } from "./home/address-map";
 import { ChangesSection } from "./home/changes-section";
 import { LoadError } from "./home/parts";
+import { RefreshLine } from "./home/refresh-line";
 import { plural } from "./home/text";
 import { networksBeingScanned } from "./home/running-scans";
 import { DeviceTypes } from "./home/device-types";
@@ -64,10 +66,11 @@ function Summary({ map }: { map: AddressMap }) {
   return sentences.join(" ");
 }
 
-function Hero({ title, text, actions, children }: {
+function Hero({ title, text, actions, status, children }: {
   title: ReactNode;
   text: ReactNode;
   actions?: ReactNode;
+  status?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -80,6 +83,7 @@ function Hero({ title, text, actions, children }: {
               {title}
             </h2>
             <p className="mt-1 text-[13px] text-text-secondary max-w-prose">{text}</p>
+            {status}
           </div>
           {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
         </div>
@@ -113,7 +117,6 @@ function HeroSkeleton() {
 }
 
 export function HomePage() {
-  useHomeRefresh();
   const address = useAddressMap();
   const stats = useNetworkStats();
   const running = useRunningScans();
@@ -126,6 +129,9 @@ export function HomePage() {
   const hosts = map ? hostTotal(map) : (stats.data?.hosts?.total ?? 0);
   const networkCount = map ? networks.length : (stats.data?.networks?.active ?? 0);
   const isEmpty = map !== undefined && networks.length === 0 && hosts === 0;
+  const refresh = useRefresh(canScan && !isEmpty);
+  useHomeRefresh(refresh.running, refresh.status?.finished_at);
+  const status = canScan && <RefreshLine refresh={refresh} />;
   const addNetwork = (variant: "primary" | "secondary") =>
     canAddNetwork && (
       <Button variant={variant} icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setDialog("network")}>
@@ -150,7 +156,7 @@ export function HomePage() {
     if (address.isLoading) return <HeroSkeleton />;
     if (!map) {
       return (
-        <Hero title={stats.data ? headline : "Address map"} text="" actions={runScan("primary")}>
+        <Hero title={stats.data ? headline : "Address map"} text="" status={status} actions={runScan("primary")}>
           <LoadError
             className="mt-4 text-sm"
             message="Could not load the address map."
@@ -174,11 +180,31 @@ export function HomePage() {
       <Hero
         title={headline}
         text={<Summary map={map} />}
-        actions={<>{addNetwork("secondary")}{runScan("secondary")}</>}
+        status={status}
+        actions={
+          <>
+            {canScan && networks.length > 0 && (
+              <Button
+                icon={<RefreshCw className="size-3.5" />}
+                disabled={refresh.disabled}
+                onClick={() => refresh.start()}
+              >
+                Refresh all
+              </Button>
+            )}
+            {addNetwork("secondary")}
+            {runScan("secondary")}
+          </>
+        }
       >
         <div className="mt-4.5">
           {networks.length > 0 ? (
-            <Skyline networks={networks} scanning={networksBeingScanned(networks, running.data ?? [])} />
+            <Skyline
+              networks={networks}
+              scanning={networksBeingScanned(networks, running.data ?? [])}
+              onRefresh={canScan ? refresh.start : undefined}
+              disabled={refresh.disabled}
+            />
           ) : (
             <div className="flex flex-wrap items-center gap-3 text-sm text-text-secondary">
               <p>The map draws hosts on the networks they belong to. Add one to see them here.</p>
