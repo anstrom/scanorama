@@ -904,8 +904,9 @@ func setHostTimes(host *Host, h *nmap.Host) {
 	if start.Unix() > 0 {
 		host.startedAt = start
 	}
-	if !start.IsZero() && !end.IsZero() && end.After(start) {
-		ms := int(end.Sub(start).Milliseconds())
+	if start.Unix() > 0 && !end.Before(start) {
+		// nmap reports whole seconds, so a fast host starts and ends in the same one.
+		ms := int(max(end.Sub(start), time.Second).Milliseconds())
 		host.ScanDurationMs = &ms
 	}
 }

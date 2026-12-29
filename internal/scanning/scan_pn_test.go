@@ -287,3 +287,19 @@ func TestHostTimingIncludesSummarizedPorts(t *testing.T) {
 	assert.Equal(t, 1000, host.PortCount)
 	assert.Nil(t, convertNmapHost(parsePnHost(t, pnXMLOneOpen)).ScanDurationMs)
 }
+
+// nmap reports whole seconds. A scan within one second still says the host is fast.
+func TestHostTimingOfFastHost(t *testing.T) {
+	for times, want := range map[string]*int{
+		`starttime="100" endtime="100"`: new(1000),
+		`starttime="100" endtime="101"`: new(1000),
+		`starttime="100" endtime="99"`:  nil,
+		`starttime="0" endtime="0"`:     nil,
+		`endtime="100"`:                 nil,
+	} {
+		host := convertNmapHost(parsePnHost(t, `<host `+times+`>
+        <status state="up"/><address addr="192.0.2.10" addrtype="ipv4"/>
+        <ports><port protocol="tcp" portid="22"><state state="open"/></port></ports></host>`))
+		assert.Equal(t, want, host.ScanDurationMs, times)
+	}
+}
