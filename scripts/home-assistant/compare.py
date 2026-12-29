@@ -15,8 +15,13 @@ import re
 
 import yaml
 
-COMMIT = "68d39055ca6a8875d727f7a27bfdc6a856778362"
 CATALOG = Path(__file__).resolve().parents[2] / "internal/productrules/device.yaml"
+# The attribution shipped with the catalog is the single source of the pin.
+NOTICE = CATALOG.with_name("LICENSE.home-assistant")
+pin = re.search(r"/blob/([0-9a-f]{40})/homeassistant/generated/zeroconf\.py", NOTICE.read_text(encoding="utf-8"))
+if not pin:
+    raise SystemExit(f"Missing Home Assistant commit in {NOTICE}")
+COMMIT = pin.group(1)
 
 
 def assignment(source, name):
@@ -50,7 +55,7 @@ def missing(sources, catalog):
     mdns = {}
     for name, matches in services.items():
         service = name.lower().removesuffix(".local.")
-        if service not in catalog["mdns"]:
+        if service not in catalog["mdns"] and service not in catalog.get("mdns_hints", {}):
             mdns.setdefault(service, []).extend(matches)
 
     # The catalog has neither combined DHCP predicates nor SSDP predicates.

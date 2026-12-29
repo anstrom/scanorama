@@ -664,6 +664,119 @@ mdns:
   '_uscan._tcp': {printer: 40}
   '_workstation._tcp': {workstation: 30}
 
+  # Reviewed Home Assistant service names. See README.md and LICENSE.home-assistant.
+  # Empty mappings are browse-only. No entry assigns a maker or product.
+  # Software, media libraries, servers and add-ons
+  '_daap._tcp': {}
+  '_indi-allsky._tcp': {}
+  '_kiosker._tcp': {}
+  '_mass._tcp': {}
+  '_nut._tcp': {}
+  '_octoprint._tcp': {}
+  '_owserver._tcp': {}
+  '_plexmediasvr._tcp': {}
+  '_system-bridge._tcp': {}
+  '_touch-able._tcp': {}
+  '_voice-support._tcp': {}
+  '_volumio._tcp': {}
+  '_wled._tcp': {}
+  '_wyoming._tcp': {}
+  '_xbmc-jsonrpc-h._tcp': {}
+  '_zwave-js-server._tcp': {}
+  # Shared protocols, gateways or matches that need name or TXT checks
+  '_amzn-alexa._tcp': {}
+  '_czc._tcp': {}
+  '_dvl-deviceapi._tcp': {}
+  '_easylink._tcp': {}
+  '_kizbox._tcp': {}
+  '_kizboxdev._tcp': {}
+  '_meshcop._udp': {}
+  '_miio._udp': {}
+  '_ship._tcp': {}
+  '_sideplay._tcp': {}
+  '_slzb-06._tcp': {}
+  '_uzg-01._tcp': {}
+  '_xzg._tcp': {}
+  '_zigate-zigbee-gateway._tcp': {}
+  '_zigbee-coordinator._tcp': {}
+  '_zigstar_gw._tcp': {}
+  # Insufficient evidence for a single device role
+  '_aicu-http._tcp': {}
+  '_airport._tcp': {}
+  '_droplet._tcp': {}
+  '_elg._tcp': {}
+  '_elmax-ssl._tcp': {}
+  '_fbx-api._tcp': {}
+  '_homewizard._tcp': {}
+  '_hscp._tcp': {}
+  '_nanoleafms._tcp': {}
+  '_powerhub._udp': {}
+  '_tbk_vmc._tcp': {}
+  '_tvm._tcp': {}
+  '_vege._tcp': {}
+  '_wasserleser._tcp': {}
+  '_bbxsrv._tcp': {}
+  '_plugwise._tcp': {}
+  '_lutron._tcp': {}
+  '_mediaremotetv._tcp': {}
+  '_solaredge-modbus._tcp': {}
+
+# Only the strongest hint per role counts, and only without an established mDNS score.
+mdns_hints:
+  # Appliance control
+  '_homeconnect._tcp': {appliance: 25}
+  '_mieleathome._tcp': {appliance: 25}
+  # Climate control
+  '_dkapi._tcp': {climate: 20}
+  '_ecobee._tcp': {climate: 20}
+  '_prana._tcp': {climate: 20}
+  '_rabbitair._udp': {climate: 20}
+  # Energy meters, chargers and solar equipment
+  '_enphase-envoy._tcp': {energy: 20}
+  '_gasleser._tcp': {energy: 20}
+  '_gaspulse._tcp': {energy: 20}
+  '_hwenergy._tcp': {energy: 20}
+  '_iometer._tcp': {energy: 20}
+  '_mypv._tcp': {energy: 20}
+  '_nrgkick._tcp': {energy: 20}
+  '_openevse._tcp': {energy: 20}
+  '_p1dongle._udp': {energy: 20}
+  '_powersensor._udp': {energy: 20}
+  '_solarman._tcp': {energy: 10}
+  '_stromleser._tcp': {energy: 20}
+  '_technove-stations._tcp': {energy: 20}
+  '_waermeleser._tcp': {energy: 20}
+  '_wattwaechter._tcp': {energy: 20}
+  # Lighting, shades, switches and bridges
+  '_bond._tcp': {smart_home: 15}
+  '_deako._tcp': {smart_home: 15}
+  '_lifx._udp': {smart_home: 15}
+  '_lookin._tcp': {smart_home: 15}
+  '_nanoleafapi._tcp': {smart_home: 15}
+  '_powerview-g3._tcp': {smart_home: 15}
+  '_powerview._tcp': {smart_home: 15}
+  '_shelly._tcp': {smart_home: 15}
+  '_systemnexa2._tcp': {smart_home: 15}
+  '_tlight._tcp': {smart_home: 15}
+  # Audio or TV control, including shared protocols
+  '_appletv-v2._tcp': {tv_media: 15}
+  '_bangolufsen._tcp': {tv_media: 15}
+  '_devialet-http._tcp': {tv_media: 15}
+  '_heos-audio._tcp': {tv_media: 15}
+  '_linkplay._tcp': {tv_media: 15}
+  '_musc._tcp': {tv_media: 15}
+  '_philipstv_rpc._tcp': {tv_media: 15}
+  '_philipstv_s_rpc._tcp': {tv_media: 15}
+  '_rio._tcp': {tv_media: 15}
+  '_smoip._tcp': {tv_media: 15}
+  '_soundtouch._tcp': {tv_media: 15}
+  '_stream-magic._tcp': {tv_media: 15}
+  '_viziocast._tcp': {tv_media: 15}
+  # Environmental sensors
+  '_airgradient._tcp': {iot: 15}
+  '_altruist._tcp': {iot: 15}
+  '_haven._tcp': {iot: 15}
+
 oid:
   # Cisco
   - prefix: '1.3.6.1.4.1.9'

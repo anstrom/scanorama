@@ -18,11 +18,12 @@ class CompareTest(unittest.TestCase):
                 {"domain":"ignored", "registered_devices":True},
                 {"domain":"adapter", "macaddress":"020001*"}]""",
             "zeroconf": """HOMEKIT = {}
-ZEROCONF = {"_Lamp._tcp.local.": [{"domain":"lamp"}],
+ZEROCONF = {"_Lamp._tcp.local.": [{"domain":"lamp"}], "_hint._tcp.local.": [{"domain":"hint"}],
             "_Hub._udp.local.": [{"domain":"shared", "name":"hub*"}, {"domain":"other"}]}""",
             "ssdp": 'SSDP = {"hub": [{"manufacturer":"Example", "st":"urn:example"}]}',
         }
-        catalog = {"mdns": {"_lamp._tcp": {}}, "hostname": [{"pattern": "^lamp-"}]}
+        catalog = {"mdns": {"_lamp._tcp": {}}, "mdns_hints": {"_hint._tcp": {"iot": 15}},
+                   "hostname": [{"pattern": "^lamp-"}]}
         self.assertEqual(missing(sources, catalog), {
             "mdns": {"_hub._udp": [{"domain":"shared", "name":"hub*"}, {"domain":"other"}]},
             "hostname_mac": [{"domain":"lamp", "hostname":"lamp-*", "macaddress":"020000*"}],

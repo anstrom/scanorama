@@ -127,3 +127,43 @@ Bump engineRevision in [rules.go](../devicetype/rules.go) for algorithm changes
 outside those inputs. Service fingerprints and products.Catalog.RulesHash()
 are independent of scoring a given set of stored signals. Continue to use
 devicetype.ShouldApply to preserve manual types.
+
+## Home Assistant discovery data
+
+The marked mDNS rows in [device.yaml](device.yaml) adapt service names
+from Home Assistant Core's `homeassistant/generated/zeroconf.py`. The
+[Apache 2.0 notice](LICENSE.home-assistant) credits the Home Assistant
+contributors and pins the source commit used by the comparison tool.
+Scanorama lowercases the selected names, removes the local domain and
+supplies its own weights. An explicit `{}` asks for the service without
+scoring it. The loader includes `mdns_hints` in the same browse table and
+rejects duplicates and hints reaching the classification threshold. Per role
+the strongest hint counts once, only when ordinary mDNS services give that
+role no points. No integration match implies a maker or product.
+
+From the repository root, use Python 3.10+ with PyYAML and curl to fetch
+the three files at that commit and compare them locally.
+
+```sh
+(
+  set -eu
+  directory="$(mktemp -d)"
+  commit="$(python3 scripts/home-assistant/compare.py --commit)"
+  for file in dhcp.py zeroconf.py ssdp.py; do
+    curl -fsSL --output "$directory/$file" \
+      "https://raw.githubusercontent.com/home-assistant/core/$commit/homeassistant/generated/$file"
+  done
+  python3 scripts/home-assistant/compare.py "$directory"
+)
+```
+
+For an existing checkout, pass its `homeassistant/generated` directory
+directly. The tool reads only local files and prints JSON. The `commit`
+field identifies the catalog pin. The tool cannot verify the revision of
+the supplied files.
+
+The tool reads literal assignments. It keeps integration filters for review,
+skips MAC-only and registration entries, and subtracts catalog service keys
+and simple matching hostname patterns. Complex glob and regex overlaps need
+manual review. There are no paired DHCP or SSDP predicates in this catalog.
+Neither the build nor Scanorama runs this tool.

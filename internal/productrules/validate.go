@@ -77,7 +77,45 @@ func validLookup(s string) bool {
 	return s != "" && s == strings.ToLower(strings.TrimSpace(s))
 }
 
+// Allow underscores inside service names used in practice, but never
+// instance labels, escapes or domains. DNS labels are at most 63 bytes.
+var serviceType = regexp.MustCompile(`^_[a-z0-9]([a-z0-9_-]{0,60}[a-z0-9])?\._(tcp|udp)$`)
+
+// ValidMDNSType checks a normalized DNS-SD service type without its domain.
+func ValidMDNSType(name string) bool {
+	return serviceType.MatchString(name)
+}
+
+// Threshold is the minimum score for a device type decision.
+const Threshold = 40
+
+// Merge hints into the browse table once, retaining their scoring policy.
+func (c *Catalog) loadMDNSHints() error {
+	for name, w := range c.MDNSHints {
+		_, duplicate := c.MDNS[name]
+		if duplicate || !ValidMDNSType(name) || !validWeights(w) || c.MDNS == nil {
+			return fmt.Errorf("invalid or duplicate mDNS hint %q", name)
+		}
+		for _, points := range w {
+			if points >= Threshold {
+				return fmt.Errorf("mDNS hint %q reaches the classification threshold", name)
+			}
+		}
+		c.MDNS[name] = w
+	}
+	return nil
+}
+
 func (c Catalog) validateMDNSKeys() error {
+	for service, weights := range c.MDNS {
+		// Only an explicit empty mapping opts into browsing without scoring.
+		if !ValidMDNSType(service) || weights == nil || len(weights) > 0 && !validWeights(weights) {
+			return fmt.Errorf("invalid mdns entry %q", service)
+		}
+	}
+	if len(c.MDNS) == 0 {
+		return fmt.Errorf("empty mdns")
+	}
 	for _, service := range c.MDNSHardwareServices {
 		if len(c.MDNSModelKeys[service]) == 0 {
 			return fmt.Errorf("missing mDNS model keys for %q", service)
@@ -100,7 +138,7 @@ func (c Catalog) validateTables() error {
 		return err
 	}
 	for name, table := range map[string]map[string]Weights{
-		"port": c.Port, "category": c.Category, "mdns": c.MDNS, "os_family": c.OSFamily, "os_class": c.OSClass,
+		"port": c.Port, "category": c.Category, "os_family": c.OSFamily, "os_class": c.OSClass,
 	} {
 		if len(table) == 0 {
 			return fmt.Errorf("empty %s", name)

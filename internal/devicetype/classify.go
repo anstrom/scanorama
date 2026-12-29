@@ -16,7 +16,7 @@ import (
 // Threshold is the minimum score the best type needs; below it the host is
 // classified Unknown. One strong signal (a printer-only port, a camera
 // vendor) reaches it alone; weak signals (Linux, SSH) need corroboration.
-const Threshold = 40
+const Threshold = productrules.Threshold
 
 // maxConfidence caps the reported confidence.
 const maxConfidence = 100
@@ -669,20 +669,35 @@ func normaliseService(s string) string {
 
 func scoreMDNS(t *tally, services []string, modelTypes weights) {
 	seen := make(map[string]bool, len(services))
+	established := make(map[Type]bool)
+	best := make(map[Type]Evidence)
 	for _, svc := range services {
 		key := normaliseService(svc)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		if w, ok := rules.MDNS[key]; ok {
-			// A service can support a known model family, but running a
-			// receiver on a computer does not turn it into a media appliance.
-			for typ, pts := range w {
-				if len(modelTypes) == 0 || modelTypes[typ] > 0 {
-					t.addPoints(EvidenceMDNS, key, typ, pts)
-				}
+		for typ, pts := range rules.MDNS[key] {
+			// A receiver on a known computer does not make it a media appliance.
+			if len(modelTypes) > 0 && modelTypes[typ] == 0 {
+				continue
 			}
+			if _, hint := rules.MDNSHints[key]; !hint {
+				established[typ] = true
+				t.addPoints(EvidenceMDNS, key, typ, pts)
+				continue
+			}
+			// A proxy can publish many related services. Break ties by name
+			// so evidence does not depend on response order.
+			prev := best[typ]
+			if pts > prev.Points || pts == prev.Points && key < prev.Detail {
+				best[typ] = Evidence{Source: EvidenceMDNS, Detail: key, Points: pts}
+			}
+		}
+	}
+	for typ, hint := range best {
+		if !established[typ] {
+			t.addPoints(EvidenceMDNS, hint.Detail, typ, hint.Points)
 		}
 	}
 }
