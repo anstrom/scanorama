@@ -70,42 +70,52 @@ func TestCatalogRoutesAuthentication(t *testing.T) {
 
 func TestCatalogRoutePermissions(t *testing.T) {
 	for _, role := range []string{auth.RoleReadonly, auth.RoleOperator, auth.RoleAdmin} {
-		t.Run(role, func(t *testing.T) {
-			srv, dir, mock := privateCatalogRouteServer(t, true, true)
-			const issuer = "https://idp.example/tenant"
-			const token = "catalog-session"
-			srv.authenticator.WithOIDCIssuer(issuer)
-			sessionID := uuid.NewString()
-			for _, tc := range []struct {
-				method, path string
-				want         int
-			}{
-				{http.MethodGet, productPath, 200}, {http.MethodGet, productPath + "/wiim-pro", 200},
-				{http.MethodGet, localPath, 200}, {http.MethodGet, localPath + "/hosts/bad", 400},
-				{http.MethodPost, localPath + "/preview", 400}, {http.MethodPost, contributionPath, 400},
-				{http.MethodPost, localPath + "/confirm", 409},
-			} {
-				now := time.Now()
-				mock.ExpectQuery("FROM ui_sessions").WithArgs(sqlmock.AnyArg(), auth.HashToken(token)).
-					WillReturnRows(sqlmock.NewRows([]string{"id", "api_key_id", "name", "config_key_hash",
-						"oidc_issuer",
-						"oidc_subject", "display_name", "preferred_username", "role", "created_at", "expires_at"}).
-						AddRow(sessionID, nil, nil, nil, issuer, "example", "Example", nil,
-							role, now, now.Add(time.Hour)))
-				req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(`{"handle":"absent"}`))
-				req.Header.Set("Content-Type", "application/json")
-				req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
-				rec := httptest.NewRecorder()
-				srv.GetRouter().ServeHTTP(rec, req)
-				if tc.path == localPath+"/confirm" && role != auth.RoleAdmin {
-					tc.want = http.StatusForbidden
-				}
-				assert.Equal(t, tc.want, rec.Code, tc.path)
-			}
-			assert.NoDirExists(t, dir)
-			require.NoError(t, mock.ExpectationsWereMet())
-		})
+		for name, allow := range map[string]bool{"enabled": true, "disabled": false} {
+			t.Run(role+"/"+name, func(t *testing.T) {
+				testCatalogSession(t, role, allow)
+			})
+		}
 	}
+}
+
+func testCatalogSession(t *testing.T, role string, allow bool) {
+	srv, dir, mock := privateCatalogRouteServer(t, true, allow)
+	canSave := allow && role == auth.RoleAdmin
+	const issuer = "https://idp.example/tenant"
+	const token = "catalog-session"
+	srv.authenticator.WithOIDCIssuer(issuer)
+	sessionID := uuid.NewString()
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, productPath, 200}, {http.MethodGet, productPath + "/wiim-pro", 200},
+		{http.MethodGet, localPath, 200}, {http.MethodGet, localPath + "/hosts/bad", 400},
+		{http.MethodPost, localPath + "/preview", 400}, {http.MethodPost, contributionPath, 400},
+		{http.MethodPost, localPath + "/confirm", 409},
+	} {
+		now := time.Now()
+		mock.ExpectQuery("FROM ui_sessions").WithArgs(sqlmock.AnyArg(), auth.HashToken(token)).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "api_key_id", "name", "config_key_hash",
+				"oidc_issuer",
+				"oidc_subject", "display_name", "preferred_username", "role", "created_at", "expires_at"}).
+				AddRow(sessionID, nil, nil, nil, issuer, "example", "Example", nil,
+					role, now, now.Add(time.Hour)))
+		req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(`{"handle":"absent"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+		rec := httptest.NewRecorder()
+		srv.GetRouter().ServeHTTP(rec, req)
+		if tc.path == localPath {
+			assert.Equal(t, canSave, routeObject(t, rec)["can_save"])
+		}
+		if tc.path == localPath+"/confirm" && !canSave {
+			tc.want = http.StatusForbidden
+		}
+		assert.Equal(t, tc.want, rec.Code, tc.path)
+	}
+	assert.NoDirExists(t, dir)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestCatalogRouteConfirmation(t *testing.T) {
@@ -116,6 +126,7 @@ func TestCatalogRouteConfirmation(t *testing.T) {
 		}
 		before := get(productPath)
 		list := routeObject(t, get(localPath))
+		assert.Equal(t, allow, list["can_save"])
 		assert.Equal(t, routeObject(t, before)["revision"], list["revision"])
 		assert.Equal(t, []any{}, list["rules"])
 		assert.Equal(t, []any{}, list["diagnostics"])

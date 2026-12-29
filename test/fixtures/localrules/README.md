@@ -9,7 +9,8 @@ addresses and IDs are made up; only the product IDs come from the bundled catalo
 | `administrator-rules.json`, `private-rules.json` | `products.d/rules.json` of each layer |
 | `list.json`, `preview.json`, `lookup.json`, `contribution.json` | The responses of the services for this data |
 
-`list.json` leaves out bundled products that no rule overrides. Timestamps and the preview handle are fixed.
+`list.json` shows a reader with saving disabled and leaves out bundled products that no rule overrides.
+Timestamps and the preview handle are fixed.
 Revisions, versions and hashes depend on the whole bundled catalog, so placeholders such as `sample-version` take
 their place.
 

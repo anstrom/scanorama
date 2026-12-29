@@ -6423,6 +6423,8 @@ export interface components {
         };
         "services.LocalRuleList": {
             can_rollback: boolean;
+            /** @description CanSave is set by the API for the current caller. It describes permission only. */
+            can_save: boolean;
             diagnostics: components["schemas"]["services.LocalRuleDiagnostic"][];
             products: components["schemas"]["evidencerules.ProductEntry"][];
             revision: string;
