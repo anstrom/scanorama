@@ -8,6 +8,7 @@ import type {
 } from "../../api/hooks/use-identities";
 import { createQueryWrapper, renderWithRouter } from "../../test/utils";
 import type { HostWithDetails } from "./types";
+import localList from "../../../../test/fixtures/localrules/list.json";
 import { ProductsSection } from "./products-section";
 
 const { identities, catalog, decide, decideHook, add, can, toast, legacy, saveDevice, deviceCatalog } =
@@ -35,6 +36,15 @@ vi.mock("../../api/hooks/use-products", () => ({
   useSetHostProduct: () => ({ mutateAsync: saveDevice, isPending: false }),
   useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
+const { auth, lookup, contribute } = vi.hoisted(() => ({
+  auth: vi.fn(), lookup: vi.fn(), contribute: vi.fn(),
+}));
+vi.mock("../../lib/auth", () => ({ useAuth: auth }));
+vi.mock("../../api/hooks/use-local-rules", () => ({
+  useLocalRules: () => ({ data: localList }),
+  useHostRules: lookup,
+}));
+vi.mock("../../api/hooks/use-rule-contribution", () => ({ useRuleContribution: contribute }));
 vi.mock("../../lib/permissions", () => ({ useCan: can }));
 vi.mock("../../components/toast-provider", () => ({
   ToastProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -121,6 +131,9 @@ const row = (name: RegExp) => screen.getByRole("listitem", { name });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.mockReturnValue({ signedIn: false });
+  lookup.mockReturnValue({ isLoading: true });
+  contribute.mockReturnValue({ isPending: false });
   can.mockReturnValue(true);
   deviceCatalog.mockReturnValue({ data: { products: [{
     kind: "product", id: "devialet", name: "Devialet", manufacturer: "Devialet",
@@ -486,6 +499,23 @@ describe("manual product", () => {
     await userEvent.type(screen.getByRole("searchbox"), "x");
     expect(screen.getByText(text)).toBeInTheDocument();
   });
+});
+
+it("opens rule tools for this host only when signed in", async () => {
+  auth.mockReturnValue({ signedIn: true });
+  can.mockReturnValue(false);
+  await render();
+  expect(lookup).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Local rules" }));
+  expect(lookup).toHaveBeenCalledWith("one", localList.revision);
+  await userEvent.click(screen.getByRole("button", { name: "Contribute a rule" }));
+  expect(screen.getByLabelText("Public product name")).toHaveValue("");
+});
+
+it("hides rule tools with authentication off", async () => {
+  await render();
+  expect(screen.queryByText("Local rules")).toBeNull();
+  expect(screen.queryByText("Contribute a rule")).toBeNull();
 });
 
 it("keeps the device match available, loaded only when opened", async () => {

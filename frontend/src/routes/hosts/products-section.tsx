@@ -14,6 +14,7 @@ import {
 } from "../../api/hooks/use-identities";
 import { Button, Skeleton } from "../../components";
 import { useToast } from "../../components/toast-provider";
+import { Contribution } from "../products/contribution";
 import { LocalRules } from "../products/local-rules";
 import { useAuth } from "../../lib/auth";
 import { useCan } from "../../lib/permissions";
@@ -604,9 +605,14 @@ function HostProducts({ hostId, host }: ProductsProps) {
         </Disclosure>
       )}
       {signedIn && (
-        <Disclosure label="Local rules">
-          <LocalRules hostId={hostId} />
-        </Disclosure>
+        <>
+          <Disclosure label="Local rules">
+            <LocalRules hostId={hostId} />
+          </Disclosure>
+          <Disclosure label="Contribute a rule">
+            <Contribution hostId={hostId} />
+          </Disclosure>
+        </>
       )}
     </section>
   );
