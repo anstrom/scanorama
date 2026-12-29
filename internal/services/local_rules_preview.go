@@ -137,6 +137,35 @@ func (p localRulePage) outcome(
 	return out, nil
 }
 
+// forImpact keeps the resolved answer and which rules matched, independent of
+// observation order and repeat sightings. Only the response needs the original
+// times and the per-read evidence behind each match.
+func (o LocalRuleOutcome) forImpact() LocalRuleOutcome {
+	o.Matches = slices.Clone(o.Matches)
+	for i := range o.Matches {
+		o.Matches[i].Evidence = nil
+	}
+	ignoreTimes := func(a *identity.Answer) {
+		if a.Evidence != nil {
+			e := *a.Evidence
+			e.ObservedAt, e.AdapterObservedAt = time.Time{}, nil
+			a.Evidence = &e
+		}
+		a.Suggestions = slices.Clone(a.Suggestions)
+		for i := range a.Suggestions {
+			e := &a.Suggestions[i].Evidence
+			e.ObservedAt, e.AdapterObservedAt = time.Time{}, nil
+		}
+	}
+	ignoreTimes(&o.Identity.Hardware)
+	ignoreTimes(&o.Identity.OS.Answer)
+	o.Identity.Software = slices.Clone(o.Identity.Software)
+	for i := range o.Identity.Software {
+		ignoreTimes(&o.Identity.Software[i].Answer)
+	}
+	return o
+}
+
 // A match that loses to stronger evidence does not itself change the answer.
 func (o *LocalRuleOutcome) sameOutcome(other *LocalRuleOutcome) bool {
 	return reflect.DeepEqual(o.Identity, other.Identity) && slices.Equal(o.Models, other.Models) &&
@@ -186,10 +215,12 @@ func (s *LocalRuleService) effect(
 	return effect, nil
 }
 
-func (e *localRuleEffect) record(encoder *json.Encoder, target uuid.UUID, d *LocalRuleTarget) error {
-	if d.HostID == target {
-		e.target = d
+func (e *localRuleEffect) record(encoder *json.Encoder, target uuid.UUID, decision *LocalRuleTarget) error {
+	if decision.HostID == target {
+		e.target = decision
 	}
+	d := *decision
+	d.Before, d.After = d.Before.forImpact(), d.After.forImpact()
 	changed := !d.Before.sameOutcome(&d.After)
 	e.impact.record(changed, d.HostID != target, d.UserDecided)
 	if slices.ContainsFunc(d.After.Candidates, func(p RuleProduct) bool {
@@ -198,7 +229,7 @@ func (e *localRuleEffect) record(encoder *json.Encoder, target uuid.UUID, d *Loc
 		e.impact.NewCandidates++
 	}
 	if changed || d.HostID == target {
-		return encoder.Encode(d)
+		return encoder.Encode(&d)
 	}
 	return nil
 }
