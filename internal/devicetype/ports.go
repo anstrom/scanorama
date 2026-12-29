@@ -1,18 +1,27 @@
 package devicetype
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-// IdentificationPorts returns every port the classifier has a port rule for,
-// once each: TCP ports first, then UDP, each in ascending order. A scan of
-// these ports collects all the port evidence the classifier can use, and the
+// IdentificationPorts returns every port the classifier has a port rule, node
+// rule or platform rule for, once each: TCP ports first, then UDP, each in
+// ascending order. A scan of these ports collects all the port evidence the classifier can use, and the
 // set follows the rules, so a new port rule is probed without further changes.
 func IdentificationPorts() []Port {
-	out := make([]Port, 0, len(rules.Port))
-	for key := range rules.Port {
+	keys := slices.Collect(maps.Keys(rules.Port))
+	keys = append(keys, rules.NodePorts...)
+	for i := range rules.Platforms {
+		keys = append(keys, rules.Platforms[i].Ports...)
+	}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	out := make([]Port, 0, len(keys))
+	for _, key := range keys {
 		num, proto, ok := strings.Cut(key, "/")
 		if !ok {
 			continue

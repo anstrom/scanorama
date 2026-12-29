@@ -12,19 +12,27 @@ import (
 // the classifier has a rule for is in the identification set, and the set
 // holds nothing else.
 func TestIdentificationPorts_CoversEveryPortRule(t *testing.T) {
-	got := IdentificationPorts()
-	keys := make(map[string]bool, len(got))
-	for _, p := range got {
-		key := portKey(p)
-		assert.False(t, keys[key], "%s listed twice", key)
-		keys[key] = true
-		_, ok := rules.Port[key]
-		assert.True(t, ok, "%s has no port rule", key)
-	}
+	want := make(map[string]bool)
 	for key := range rules.Port {
-		assert.True(t, keys[key], "port rule %s is missing from IdentificationPorts", key)
+		want[key] = true
 	}
-	assert.Len(t, got, len(rules.Port))
+	for _, key := range rules.NodePorts {
+		want[key] = true
+	}
+	for _, r := range rules.Platforms {
+		for _, key := range r.Ports {
+			want[key] = true
+		}
+	}
+	got := make(map[string]bool)
+	for _, p := range IdentificationPorts() {
+		assert.False(t, got[portKey(p)], "%s listed twice", portKey(p))
+		got[portKey(p)] = true
+	}
+	assert.Equal(t, want, got)
+	for _, key := range []string{"6443/tcp", "10250/tcp", "50000/tcp"} {
+		assert.True(t, got[key], "%s identifies a cluster node", key)
+	}
 }
 
 func TestIdentificationPorts_SortedTCPThenUDP(t *testing.T) {
