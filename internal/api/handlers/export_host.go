@@ -258,8 +258,9 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 				}
 				row := hostToExportRow(host, filters.NameRankOrder)
 				row.setDevice(&id.Hardware)
-				if id.OS.State == identity.AnswerAccepted || id.OS.NmapGuess != nil || host.OSMethod != nil {
-					row.OS = stringValue(id.OS.Family)
+				if id.OS.State == identity.AnswerAccepted || id.OS.State == identity.AnswerSuggested ||
+					id.OS.NmapGuess != nil || host.OSMethod != nil {
+					row.OS = stringValue(id.OS.DisplayFamily())
 				}
 				if guess := id.OS.NmapGuess; guess != nil {
 					row.NmapGuess = guess.Name

@@ -461,3 +461,54 @@ func TestExportHostFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestHostAndExportUseLeadingSuggestions(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	const address = "192.0.2.55"
+	host := sampleHost(address)
+	host.ID = uuid.New()
+	catalog, err := identity.DefaultCatalog()
+	require.NoError(t, err)
+	at := time.Now()
+	in := identity.ResolverInput{Host: identity.HostFacts{Address: address}}
+	for i, family := range []string{"Linux", "Linux", "Windows"} {
+		source := fmt.Sprintf("source-%d", i)
+		device := "wiim-pro"
+		if family == "Windows" {
+			device = "apple-iphone-6"
+		}
+		r := identity.Report{Endpoint: identity.Endpoint{Address: address}, Source: source, ObservedAt: at,
+			Kind: "os", Strength: identity.StrengthObserved, Release: identity.Release{Family: family}}
+		in.Reports = append(in.Reports, r)
+		r.Kind, r.Target.ProductID, r.Release = "hardware", device, identity.Release{}
+		in.Reports = append(in.Reports, r)
+	}
+	view := identity.ProductLookup(catalog.ProductInfo).DetectedDevice(&in, at, 0)
+	response := h.identifiedHost(host, view)
+	assert.Equal(t, "Linux", response.OSFamily)
+	assert.Nil(t, response.OSConfidence)
+	assert.Nil(t, response.Identity.OS.Family)
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
+		Return([]*db.Host{host}, int64(1), nil).Times(2)
+	h.WithHostIdentities(mockHostIdentities{resolve: func([]uuid.UUID) (map[uuid.UUID]identity.HostIdentity, error) {
+		return map[uuid.UUID]identity.HostIdentity{host.ID: view}, nil
+	}})
+	download := func(format string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ExportHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format="+format, nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		return w
+	}
+	var data []map[string]any
+	require.NoError(t, json.Unmarshal(download("json").Body.Bytes(), &data))
+	require.Len(t, data, 1)
+	assert.Equal(t, "Linux", data[0]["os"])
+	assert.Equal(t, "WiiM Pro", data[0]["device"])
+	assert.Equal(t, "conflicting", data[0]["device_suggestion_state"])
+	rows, err := csv.NewReader(download("csv").Body).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "Linux", rows[1][4])
+	assert.Equal(t, []string{"WiiM Pro", "suggested", "source-0", "conflicting"}, rows[1][13:17])
+}

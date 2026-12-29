@@ -940,7 +940,7 @@ func (r *HostRepository) ListHosts(
 		if err != nil {
 			return nil, 0, err
 		}
-		family, err = systems.familySQL(params, "h.id", filterColOSFamily)
+		family, err = systems.bindFamilies(params, "h.id", filterColOSFamily, identity.OSAnswer.DisplayFamily)
 		if err != nil {
 			return nil, 0, err
 		}

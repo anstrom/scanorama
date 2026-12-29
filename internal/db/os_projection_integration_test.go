@@ -315,3 +315,47 @@ func TestAcceptedGuessKeepsClassifierSignals(t *testing.T) {
 	assert.Empty(t, s.OSDeviceClass)
 	assert.Zero(t, s.OSAccuracy)
 }
+
+func TestSuggestedFamilyInInventoryOnly(t *testing.T) {
+	p := newPrecedence(t)
+	id, other := p.host("192.0.2.53"), p.host("192.0.2.54")
+	p.pin(other, &ManualOS{Family: "Windows"})
+	p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+		SELECT id,ip_address,now() - age,address_period(ip_address),source,
+			jsonb_build_array(jsonb_build_object('signal','os','family',family))
+		FROM hosts CROSS JOIN (VALUES
+			('source-a','Linux',interval '2 hours'),
+			('source-b','Linux',interval '1 hour'),
+			('source-c','Windows',interval '1 minute')
+		) AS evidence(source,family,age) WHERE id=$1`, id)
+	a := p.resolve(id).Identity.OS
+	require.Equal(t, identity.AnswerSuggested, a.State)
+	require.Len(t, a.Suggestions, 2)
+	assert.Equal(t, "Linux", a.Suggestions[0].Label)
+	assert.Nil(t, a.Family)
+	ctx := WithExportOS(p.ctx)
+	page, total, err := p.hosts.ListHosts(ctx, &HostFilters{SortBy: "os_family", SortOrder: "asc"}, 0, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, id, page[0].ID)
+	view, ok := TakeExportDevice(ctx, id)
+	require.True(t, ok)
+	assert.Equal(t, a.Suggestions, view.OS.Suggestions)
+	assert.Equal(t, new("Linux"), view.OS.DisplayFamily())
+	ids, err := p.hosts.ListHostIDs(p.ctx, &HostFilters{OSFamily: "Linux"}, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{id}, ids)
+	families, err := NewStatsRepository(p.db).HostsByOSFamily(p.ctx)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []OSFamilyCount{{Family: "Linux", Count: 1}, {Family: "Windows", Count: 1}}, families)
+	signals, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
+	require.NoError(t, err)
+	assert.Empty(t, signals.OSFamily)
+	assert.False(t, signals.OSReported)
+	knowledge, err := NewSmartScanRepository(p.db).Knowledge(p.ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	assert.False(t, knowledge[id].HasOS())
+	_, err = p.hosts.ConfirmOS(p.ctx, id, SeenOS{Family: "Linux"})
+	require.ErrorContains(t, err, "no detected OS")
+}
