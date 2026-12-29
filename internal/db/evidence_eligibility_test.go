@@ -40,6 +40,8 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 			WillReturnRows(banners)
 		mock.ExpectQuery(`FROM identity_observations`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+		mock.ExpectQuery(`JOIN dns_cache`).WithArgs(pq.Array(ids), since, at).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "at"}))
 		mock.ExpectRollback()
 
 		got, err := NewHostRepository(db).DeviceTypeSignals(t.Context(), ids, at)
@@ -57,7 +59,7 @@ var currentCertCols = []string{
 	"host_id", "address", "port", "observed_at", "cn", "issuer", "sans", "dns_names", "is_vip",
 }
 
-// expectSignals expects the four queries of the classifier inputs of ids.
+// expectSignalsOf expects the classifier queries up to reverse DNS.
 func expectSignalsOf(mock sqlmock.Sqlmock, ids []uuid.UUID) {
 	hosts := sqlmock.NewRows(deviceTypeHostCols)
 	for _, id := range ids {

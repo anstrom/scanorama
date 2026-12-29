@@ -12,6 +12,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -358,4 +359,33 @@ func TestMergeHostsHardwareOverride(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, &tc.want, host.HardwareOverride)
 	}
+}
+
+func TestDeviceTypeUsesTheReverseLookupTime(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.37"
+	id := f.host(ip)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	f.listener(id, 4070, "open", at)
+	f.exec(`UPDATE hosts SET hostname='sonos-kitchen', hostname_source='ptr' WHERE id=$1`, id)
+	f.exec(`INSERT INTO host_dns_records(host_id,record_type,value) VALUES($1,'PTR','sonos-kitchen')`, id)
+	repo := NewHostRepository(f.db)
+	check := func(want devicetype.Type) {
+		t.Helper()
+		signals, err := repo.DeviceTypeSignals(f.ctx, []uuid.UUID{id}, at)
+		require.NoError(t, err)
+		assert.Equal(t, want, devicetype.Classify(signals[id].Signals).Type)
+	}
+	check(devicetype.Unknown) // neither copy dates a lookup
+	f.exec(`UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2`, at.Add(-time.Minute), ip)
+	f.exec(`INSERT INTO dns_cache(direction, lookup_key, resolved_value, resolved_at)
+	        VALUES ('reverse', $1, 'sonos-kitchen.example', $2)`, ip, at)
+	check(devicetype.TVMedia)
+	for _, invalid := range []time.Time{at.Add(time.Minute), at.Add(-time.Minute)} {
+		f.exec(`UPDATE dns_cache SET resolved_at=$1`, invalid)
+		check(devicetype.Unknown)
+	}
+	f.exec(`UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2`, at.Add(-32*day*time.Hour), ip)
+	f.exec(`UPDATE dns_cache SET resolved_at=$1`, at.Add(-31*day*time.Hour))
+	check(devicetype.Unknown)
 }

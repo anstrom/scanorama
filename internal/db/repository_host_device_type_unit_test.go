@@ -68,7 +68,7 @@ func expectRefreshed(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectCommit()
 }
 
-// expectSignalQueries queues the four signal queries for one host.
+// expectSignalQueries queues the five signal queries for one host.
 func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -94,6 +94,7 @@ func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 			AddRow(id, SourceNmapScript, "192.0.2.1", "tcp", 443, time.Now(), "", false, "", "",
 				"HP Color LaserJet MFP M281fdw", nil))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 }
 
 func TestLoadDeviceTypeSignals_Success(t *testing.T) {
@@ -175,6 +176,7 @@ func TestLoadDeviceTypeSignals_NotFound(t *testing.T) {
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectRollback()
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
@@ -593,6 +595,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
+	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectRollback()
 
 	sig, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)

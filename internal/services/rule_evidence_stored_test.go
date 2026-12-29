@@ -66,11 +66,12 @@ func TestEvidenceWithoutSignals(t *testing.T) {
 	}
 	inventory := &stubRuleInventory{host: stubbedHost(), evidence: db.HostEvidence{
 		HostSignals: db.HostSignals{
-			Period:    4,
-			Address:   "192.0.2.1",
-			MDNS:      db.ObservedName{Name: "copied"},
-			Detection: db.OSDetection{Name: "Unknown", Family: "Other", Class: "printer"},
-			Reads:     []db.PortRead{{EvidenceEndpoint: endpoint, Service: "https", ServiceGuessed: true}},
+			ReverseNames: []db.ObservedName{{Name: "undated"}},
+			Period:       4,
+			Address:      "192.0.2.1",
+			MDNS:         db.ObservedName{Name: "copied"},
+			Detection:    db.OSDetection{Name: "Unknown", Family: "Other", Class: "printer"},
+			Reads:        []db.PortRead{{EvidenceEndpoint: endpoint, Service: "https", ServiceGuessed: true}},
 			Replies: []probe.Observation{
 				{Source: "ubiquiti.discovery", ObservedAt: sampleNow, Facts: []capability.StoredFact{
 					fact("ubiquiti.discovery.platform", "Sample"),
@@ -80,7 +81,6 @@ func TestEvidenceWithoutSignals(t *testing.T) {
 				}, Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.1:0")}},
 			},
 		},
-		ReverseNames: []db.ObservedName{{Name: "undated"}},
 		Certificates: []*db.CurrentCertificate{{EvidenceEndpoint: endpoint, SubjectCN: "kitchen.example.test"}},
 	}}
 	inventory.evidence.Hostnames, inventory.evidence.Vendor = []string{"kitchen"}, "Example Labs"
