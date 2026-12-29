@@ -607,3 +607,41 @@ func TestHostChangeWithoutIdentity(t *testing.T) {
 	assert.Contains(t, log.String(), "Host updated successfully")
 	assert.Contains(t, log.String(), host.ID.String())
 }
+
+func TestGetHostEmptyLinkedHosts(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	id := uuid.New()
+	host := makeHost(id, "192.0.2.1")
+	store.EXPECT().GetHost(gomock.Any(), id).Return(host, nil)
+	assert.Equal(t, []any{}, getHostJSON(t, h, id)["linked_hosts"])
+	list, err := json.Marshal(h.hostToResponse(host))
+	require.NoError(t, err)
+	assert.NotContains(t, string(list), "linked_hosts")
+}
+
+type linkedPlatform struct {
+	peers []db.LinkedHost
+}
+
+func (linkedPlatform) HostPlatform(context.Context, []uuid.UUID) (map[uuid.UUID]db.HostPlatform, error) {
+	return nil, nil
+}
+
+func (p linkedPlatform) LinkedHosts(context.Context, uuid.UUID) ([]db.LinkedHost, error) {
+	return p.peers, nil
+}
+
+func TestGetHostLinkedNames(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	id, peer := uuid.New(), uuid.New()
+	store.EXPECT().GetHost(gomock.Any(), id).Return(makeHost(id, "192.0.2.1"), nil)
+	h.WithHostPlatform(linkedPlatform{peers: []db.LinkedHost{{ID: peer, IPAddress: "198.51.100.2"}}})
+	h.WithHostNames(services.NewHostNamer(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(peer)}}, nil))
+	raw := getHostJSON(t, h, id)
+	assert.Equal(t, []any{map[string]any{
+		"id": peer.String(), "ip_address": "198.51.100.2", "display_name": "new.example.test",
+	}}, raw["linked_hosts"])
+	assert.NotEqual(t, "new.example.test", raw["display_name"])
+}

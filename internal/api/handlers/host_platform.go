@@ -10,6 +10,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // HostMDNSService is an advertised endpoint, not a verified open port.
@@ -40,6 +41,37 @@ func advertisedServices(item db.HostPlatform) []HostMDNSService {
 
 type hostPlatformReader interface {
 	HostPlatform(context.Context, []uuid.UUID) (map[uuid.UUID]db.HostPlatform, error)
+	LinkedHosts(context.Context, uuid.UUID) ([]db.LinkedHost, error)
+}
+
+// HostLink names another host without copying its identity to this one.
+type HostLink struct {
+	ID          string `json:"id" validate:"required"`
+	IPAddress   string `json:"ip_address" validate:"required"`
+	DisplayName string `json:"display_name" validate:"required"`
+}
+
+func (h *HostHandler) linkedHosts(ctx context.Context, id uuid.UUID) ([]HostLink, error) {
+	if h.platform == nil {
+		return []HostLink{}, nil
+	}
+	peers, err := h.platform.LinkedHosts(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]db.HostName, len(peers))
+	rows := make([]services.NamedHost, len(peers))
+	for i, peer := range peers {
+		rows[i] = services.NamedHost{ID: peer.ID, IPAddress: peer.IPAddress, Name: &names[i]}
+	}
+	if err := h.names.SetNames(ctx, rows); err != nil {
+		return nil, err
+	}
+	links := make([]HostLink, len(peers))
+	for i, peer := range peers {
+		links[i] = HostLink{ID: peer.ID.String(), IPAddress: peer.IPAddress, DisplayName: names[i].DisplayName}
+	}
+	return links, nil
 }
 
 // WithHostPlatform loads evidence for hardware form, platform hints and advertised services.

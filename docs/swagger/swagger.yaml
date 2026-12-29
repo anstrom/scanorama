@@ -2397,6 +2397,19 @@ definitions:
     - action
     - supersedes
     type: object
+  handlers.HostLink:
+    properties:
+      display_name:
+        type: string
+      id:
+        type: string
+      ip_address:
+        type: string
+    required:
+    - display_name
+    - id
+    - ip_address
+    type: object
   handlers.HostMDNSService:
     properties:
       model:
@@ -2706,6 +2719,12 @@ definitions:
         type: integer
       last_seen:
         type: string
+      linked_hosts:
+        description: LinkedHosts lists other confirmed interface addresses on the
+          detail view only.
+        items:
+          $ref: '#/definitions/handlers.HostLink'
+        type: array
       mac_address:
         type: string
       mac_source:

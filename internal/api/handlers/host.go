@@ -114,7 +114,7 @@ func (h *HostHandler) WithIdentityRanking(ranking *services.IdentityRanking) *Ho
 	return h
 }
 
-// WithHostNames sets what resolves the display names of possible duplicates.
+// WithHostNames resolves the display names of linked hosts and possible duplicates.
 func (h *HostHandler) WithHostNames(names *services.HostNamer) *HostHandler {
 	h.names = names
 	return h
@@ -186,6 +186,8 @@ type HostUpdateRequest struct {
 
 // HostResponse represents a host response.
 type HostResponse struct {
+	// LinkedHosts lists other confirmed interface addresses on the detail view only.
+	LinkedHosts *[]HostLink `json:"linked_hosts,omitempty"`
 	// Identity is what the host is: its hardware, OS and software. Every response has it.
 	Identity      identity.HostIdentity     `json:"identity"`
 	PlatformHints []devicetype.PlatformHint `json:"platform_hints,omitempty"`

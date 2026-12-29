@@ -321,6 +321,12 @@ func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status i
 	inputs := fullIdentityInputs(host, rel)
 	summaries.apply(&resp, host)
 	if detail {
+		links, err := h.linkedHosts(ctx, host.ID)
+		if err != nil {
+			h.identityError(w, r, err)
+			return false
+		}
+		resp.LinkedHosts = &links
 		resp.DNSRecords, resp.DNSZoneRecords, resp.SNMPData = rel.dnsRecords, rel.dnsZoneRecords, rel.snmp
 		if rel.certs != nil {
 			resp.Certificates = rel.certs
