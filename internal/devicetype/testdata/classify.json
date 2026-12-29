@@ -260,7 +260,7 @@
 {"signals":{"Vendor":"BSH Hausgeraete GmbH"},"want":{"Type":"appliance","Confidence":45,"Scores":{"appliance":45},"Evidence":[{"source":"vendor","detail":"BSH Hausgeraete GmbH","points":45}]}},
 {"signals":{"Vendor":"Bosch Security Systems"},"want":{"Type":"unknown","Confidence":0,"Scores":{},"Evidence":[]}},
 {"signals":{"Vendor":"Devialet SA"},"want":{"Type":"tv_media","Confidence":50,"Scores":{"tv_media":50},"Evidence":[{"source":"vendor","detail":"Devialet SA","points":50}]}},
-{"signals":{"Vendor":"Espressif Inc.","Hostnames":["ESP_1A2B3C"]},"want":{"Type":"iot","Confidence":75,"Scores":{"iot":75,"smart_home":10},"Evidence":[{"source":"vendor","detail":"Espressif Inc.","points":40},{"source":"hostname","detail":"ESP_1A2B3C","points":35}]}},
+{"signals":{"Vendor":"Espressif Inc.","Hostnames":["ESP_1A2B3C"]},"want":{"Type":"iot","Confidence":40,"Scores":{"iot":40,"smart_home":10},"Evidence":[{"source":"vendor","detail":"Espressif Inc.","points":40}]}},
 {"signals":{"Vendor":"Espressif Inc."},"want":{"Type":"iot","Confidence":40,"Scores":{"iot":40,"smart_home":10},"Evidence":[{"source":"vendor","detail":"Espressif Inc.","points":40}]}},
 {"signals":{"Vendor":"Fortinet, Inc."},"want":{"Type":"firewall","Confidence":50,"Scores":{"firewall":50},"Evidence":[{"source":"vendor","detail":"Fortinet, Inc.","points":50}]}},
 {"signals":{"Vendor":"Hangzhou Hikvision Digital Technology Co.,Ltd."},"want":{"Type":"camera","Confidence":50,"Scores":{"camera":50},"Evidence":[{"source":"vendor","detail":"Hangzhou Hikvision Digital Technology Co.,Ltd.","points":50}]}},

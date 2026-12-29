@@ -139,13 +139,32 @@ func (c Catalog) validatePatterns() error {
 const vendorGroup = "vendor"
 
 func validKeywordOutput(group string, r KeywordRule) bool {
-	if len(r.Exclude) > 0 && group != vendorGroup {
+	if group != vendorGroup && (len(r.Exclude) > 0 || len(r.IncludesText) > 0 || len(r.IncludesHostname) > 0) {
 		return false
 	}
 	if r.Hardware == "" {
 		return validWeights(r.Add)
 	}
 	return group == vendorGroup && r.Hardware == "virtual" && (r.Add == nil || validWeights(r.Add))
+}
+
+func (c Catalog) validateComponents() error {
+	word := regexp.MustCompile("^[a-z]+$")
+	for _, vendor := range c.Vendor {
+		for _, name := range vendor.IncludesHostname {
+			if len(vendor.IncludesText) == 0 || !word.MatchString(name) {
+				return fmt.Errorf("invalid component hostname word %q", name)
+			}
+		}
+		for _, key := range vendor.IncludesText {
+			if vendor.Add[IoT] == 0 || !slices.ContainsFunc(c.Text, func(row KeywordRule) bool {
+				return len(row.Add) == 1 && row.Add[IoT] > 0 && slices.Contains(row.Keywords, key)
+			}) {
+				return fmt.Errorf("invalid component keyword %q", key)
+			}
+		}
+	}
+	return nil
 }
 
 func (c Catalog) validateKeywords() error {
@@ -164,7 +183,7 @@ func (c Catalog) validateKeywords() error {
 			}
 		}
 	}
-	return nil
+	return c.validateComponents()
 }
 
 func (c Catalog) validateModelPatterns() error {
@@ -220,7 +239,7 @@ func (c Catalog) validateComposite() error {
 	}
 	g := c.Guest
 	for _, n := range []int{c.PhysicalNamePoints, c.MacModelPoints, c.NodePoints, c.MacPoints,
-		c.OpenWrt.Points, g.Points, g.NICPoints, g.ServicePoints, g.OSPoints} {
+		c.OpenWrt.Points, c.ComponentPoints, g.Points, g.NICPoints, g.ServicePoints, g.OSPoints} {
 		if !validPoints(n) {
 			return fmt.Errorf("invalid composite points %d", n)
 		}

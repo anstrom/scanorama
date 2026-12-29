@@ -14,6 +14,7 @@ import (
 // The gateway hostname lines were updated when that weight dropped to 25.
 // The three UDP 10001 cases reflect the reduced AP weight for this shared
 // discovery port. A vendor and open port alone cannot distinguish the role.
+// The ESP hostname no longer repeats the Espressif vendor's component score.
 func TestClassificationParity(t *testing.T) {
 	data, err := os.ReadFile("testdata/classify.json")
 	require.NoError(t, err)
