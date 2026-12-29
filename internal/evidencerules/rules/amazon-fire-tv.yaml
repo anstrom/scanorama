@@ -1,0 +1,5 @@
+target: amazon-fire-tv
+provenance: >-
+  https://github.com/avahi/avahi/blob/master/service-type-database/service-types
+rules:
+  - {signal: mdns_service, operator: exact, pattern: '_amzn-wplay._tcp'}

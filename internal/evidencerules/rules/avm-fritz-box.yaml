@@ -1,0 +1,7 @@
+target: avm-fritz-box
+# Both recorded HTML titles use the family alone after whitespace trimming.
+provenance: >-
+  https://administrator.de/tutorial/powershell-fritzbox-ueber-tr-064-im-netzwerk-konfigurieren-und-auslesen-303474.html
+  https://forum.iobroker.net/topic/38443/pegelwerte-fritzbox-6490-cable-auslesen/164
+rules:
+  - {signal: http_title, operator: exact, pattern: 'FRITZ!Box'}

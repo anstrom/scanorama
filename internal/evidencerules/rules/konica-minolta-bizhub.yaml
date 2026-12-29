@@ -1,0 +1,8 @@
+target: konica-minolta-bizhub
+# sysDescr includes the maker in upper or mixed case, followed by a model.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/konica.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/konica_2.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/konica_c250i.snmprec
+rules:
+  - {signal: snmp_text, operator: regex, pattern: '(?i)^Konica Minolta bizhub C?[0-9]{2,4}[a-z]?$'}

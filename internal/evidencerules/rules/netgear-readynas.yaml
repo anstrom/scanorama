@@ -1,0 +1,6 @@
+target: netgear-readynas
+# The recorded Frontview page sets this exact HTML title.
+provenance: >-
+  https://community.netgear.com/t5/s/ejquo23388/attachments/ejquo23388/readynas-general/16359/1/index.html.pdf#page=1
+rules:
+  - {signal: http_title, operator: exact, pattern: 'ReadyNAS Frontview'}

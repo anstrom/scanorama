@@ -78,6 +78,186 @@
     - {signals: {os_text: [Embedded]}}
   suggested: []
 
+- name: amazon-fire-tv-positive
+  observations: [{signals: {mdns_service: ['_amzn-wplay._tcp']}}]
+  suggested: [amazon-fire-tv]
+
+- name: amazon-fire-tv-near-miss
+  observations: [{signals: {mdns_service: ['_amzn-alexa._tcp']}}]
+  suggested: []
+
+- name: signify-philips-hue-positive
+  observations: [{signals: {mdns_service: ['_hue._tcp']}}]
+  suggested: [signify-philips-hue]
+
+- name: signify-philips-hue-near-miss
+  observations: [{signals: {mdns_service: ['_hap._tcp']}}]
+  suggested: []
+
+- name: avm-fritz-box-positive-1
+  observations: [{port: 443, signals: {http_title: ['FRITZ!Box']}}]
+  suggested: [avm-fritz-box]
+
+- name: avm-fritz-box-near-miss-1
+  observations: [{port: 443, signals: {http_title: ['FRITZ!Repeater 3000 AX']}}]
+  suggested: []
+
+- name: avm-fritz-box-near-miss-2
+  observations: [{port: 443, signals: {http_title: ['FRITZ!Powerline 1200']}}]
+  suggested: []
+
+- name: avm-fritz-box-near-miss-3
+  observations: [{port: 443, signals: {http_title: ['FRITZ!Box setup guide']}}]
+  suggested: []
+
+- name: apc-network-management-card-positive-1
+  observations: [{signals: {snmp_text: ['APC Web/SNMP Management Card (MB:v4.1.0 PF:v7.0.1 PN:apc_hw05_aos)']}}]
+  suggested: [apc-network-management-card]
+
+- name: apc-network-management-card-positive-2
+  observations: [{signals: {snmp_text: ['APC Web/SNMP Management Card (MB:v4.2.9 PF:v2.3.1.0 PN:apc_hw21_aos)']}}]
+  suggested: [apc-network-management-card]
+
+- name: apc-network-management-card-near-miss-1
+  observations: [{signals: {snmp_text: ['APC SNMP Agent']}}]
+  suggested: []
+
+- name: apc-network-management-card-near-miss-2
+  observations: [{signals: {snmp_text: ['APC Network Management Card']}}]
+  suggested: []
+
+- name: netgear-readynas-positive-1
+  observations: [{port: 443, signals: {http_title: ['ReadyNAS Frontview']}}]
+  suggested: [netgear-readynas]
+
+- name: netgear-readynas-near-miss-1
+  observations: [{port: 443, signals: {http_title: ['ReadyNAS Remote']}}]
+  suggested: []
+
+- name: netgear-readynas-near-miss-2
+  observations: [{port: 443, signals: {http_title: ['ReadyNAS']}}]
+  suggested: []
+
+- name: sma-sunny-webbox-positive-1
+  observations: [{port: 443, signals: {http_title: ['Sunny WebBox']}}]
+  suggested: [sma-sunny-webbox]
+
+- name: sma-sunny-webbox-near-miss-1
+  observations: [{port: 443, signals: {http_title: ['Sunny WebBox Assistant']}}]
+  suggested: []
+
+- name: sma-sunny-webbox-near-miss-2
+  observations: [{port: 443, signals: {http_title: ['Sunny Boy Storage 2.5']}}]
+  suggested: []
+
+- name: ubiquiti-edgerouter-positive-1
+  observations: [{signals: {snmp_text: ['EdgeRouter Lite']}}]
+  suggested: [ubiquiti-edgerouter]
+
+- name: ubiquiti-edgerouter-near-miss-1
+  observations: [{signals: {snmp_text: ['EdgeOS v2.0.1']}}]
+  suggested: []
+
+- name: ubiquiti-edgerouter-near-miss-2
+  observations: [{signals: {snmp_text: ['EdgeOS v4.4.2.1234.220304.1412']}}]
+  suggested: []
+
+- name: ubiquiti-edgerouter-near-miss-3
+  observations: [{signals: {snmp_text: ['EdgeRouter X']}}]
+  suggested: []
+
+- name: canon-imagerunner-positive-1
+  observations: [{signals: {snmp_text: ['Canon iR-ADV C5235 /P']}}]
+  suggested: [canon-imagerunner]
+
+- name: canon-imagerunner-positive-2
+  observations: [{signals: {snmp_text: ['Canon iR-ADV C5240 /P']}}]
+  suggested: [canon-imagerunner]
+
+- name: canon-imagerunner-near-miss-1
+  observations: [{signals: {snmp_text: ['Canon D1180/MF6680 /P']}}]
+  suggested: []
+
+- name: canon-imagerunner-near-miss-2
+  observations: [{signals: {snmp_text: ['Canon LBP6670 /P']}}]
+  suggested: []
+
+- name: canon-imagerunner-near-miss-3
+  observations: [{signals: {snmp_text: ['Canon imageRUNNER 2425']}}]
+  suggested: []
+
+- name: konica-minolta-bizhub-positive-1
+  observations: [{signals: {snmp_text: ['KONICA MINOLTA bizhub C3110']}}]
+  suggested: [konica-minolta-bizhub]
+
+- name: konica-minolta-bizhub-positive-2
+  observations: [{signals: {snmp_text: ['Konica Minolta bizhub 25e']}}]
+  suggested: [konica-minolta-bizhub]
+
+- name: konica-minolta-bizhub-positive-3
+  observations: [{signals: {snmp_text: ['KONICA MINOLTA bizhub C250i']}}]
+  suggested: [konica-minolta-bizhub]
+
+- name: konica-minolta-bizhub-near-miss-1
+  observations: [{signals: {snmp_text: ['KONICA MINOLTA magicolor 3100']}}]
+  suggested: []
+
+- name: konica-minolta-bizhub-near-miss-2
+  observations: [{signals: {snmp_text: ['KONICA MINOLTA bizhub C250i driver']}}]
+  suggested: []
+
+- name: konica-minolta-bizhub-near-miss-3
+  observations: [{signals: {snmp_text: ['bizhub C250i']}}]
+  suggested: []
+
+- name: hp-jetdirect-positive-1
+  observations: [{signals: {snmp_text: ['HP ETHERNET MULTI-ENVIRONMENT,ROM J.sp.00,JETDIRECT EX,JD28 EEPROM 5.00']}}]
+  suggested: [hp-jetdirect]
+
+- name: hp-jetdirect-near-miss-1
+  observations: [{signals: {snmp_text: ['HP ETHERNET MULTI-ENVIRONMENT,ROM none,JETDIRECT,JD149,EEPROM']}}]
+  suggested: []
+
+- name: hp-jetdirect-near-miss-2
+  observations: [{signals: {snmp_text: ['HP JetDirect 300X']}}]
+  suggested: []
+
+- name: mikrotik-routerboard-positive-1
+  observations: [{signals: {snmp_text: ['RouterOS RB750Gr3']}}]
+  suggested: [mikrotik-routerboard]
+
+- name: mikrotik-routerboard-positive-2
+  observations: [{signals: {snmp_text: ['RouterOS RB952Ui-5ac2nD']}}]
+  suggested: [mikrotik-routerboard]
+
+- name: mikrotik-routerboard-positive-3
+  observations: [{signals: {snmp_text: ['RouterOS RB5009UG+S+']}}]
+  suggested: [mikrotik-routerboard]
+
+- name: mikrotik-routerboard-positive-4
+  observations: [{signals: {snmp_text: ['RouterOS RBDynaDishG-5HacD']}}]
+  suggested: [mikrotik-routerboard]
+
+- name: mikrotik-routerboard-positive-5
+  observations: [{signals: {snmp_text: ['RouterOS RBLHGR']}}]
+  suggested: [mikrotik-routerboard]
+
+- name: mikrotik-routerboard-near-miss-1
+  observations: [{signals: {snmp_text: ['RouterOS CRS317-1G-16S+']}}]
+  suggested: []
+
+- name: mikrotik-routerboard-near-miss-2
+  observations: [{signals: {snmp_text: ['RouterOS CCR2004-1G-12S+2XS']}}]
+  suggested: []
+
+- name: mikrotik-routerboard-near-miss-3
+  observations: [{signals: {snmp_text: ['RB750Gr3']}}]
+  suggested: []
+
+- name: mikrotik-routerboard-near-miss-4
+  observations: [{signals: {snmp_text: ['RouterOS RB']}}]
+  suggested: []
+
 - name: freepbx-positive
   observations: [{port: 443, signals: {http_title: ['FreePBX Administration']}}]
   suggested: [freepbx]

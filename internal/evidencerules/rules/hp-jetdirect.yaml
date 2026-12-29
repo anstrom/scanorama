@@ -1,0 +1,7 @@
+target: hp-jetdirect
+# Only the external EX server. Embedded print servers also say JETDIRECT.
+provenance: >-
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/jetdirect_1.snmprec
+  https://github.com/librenms/librenms/blob/f8f9a7a060deaec93e1aff73c33c7493477a6960/tests/snmpsim/jetdirect_m480.snmprec
+rules:
+  - {signal: snmp_text, operator: regex, pattern: '^HP ETHERNET MULTI-ENVIRONMENT,ROM [^,]+,JETDIRECT EX,JD[0-9]+ '}
