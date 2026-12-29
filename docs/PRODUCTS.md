@@ -4,7 +4,7 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 
-236 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+237 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -202,6 +202,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | RouterOS | routeros | MikroTik | MikroTik RouterOS |
 | Samsung Tizen | samsung-tizen | Samsung | — |
 | DSM | synology-dsm | Synology | Synology DSM, DiskStation Manager, Synology DiskStation Manager |
+| Talos Linux | talos-linux | Sidero Labs | — |
 | Tasmota | tasmota | Tasmota | — |
 | TrueNAS | truenas | TrueNAS | FreeNAS |
 | Ubiquiti airOS | ubiquiti-airos | Ubiquiti | — |

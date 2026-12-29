@@ -45,6 +45,18 @@ func certificateEvidence(certs []PlatformCertificate, port string, names []strin
 	return nil
 }
 
+// CertificateOS requires every DNS SAN on the same leaf. A common name can
+// support a platform hint but does not identify the node's OS.
+func CertificateOS(port Port, sans []string) string {
+	cert := PlatformCertificate{Port: portKey(port), SANs: sans}
+	for _, r := range rules.Platforms {
+		if r.OSProduct != "" && len(certificateEvidence([]PlatformCertificate{cert}, r.Ports[0], r.Certificate)) > 0 {
+			return r.OSProduct
+		}
+	}
+	return ""
+}
+
 // PlatformHints evaluates catalog rules independently of device and OS overrides.
 func PlatformHints(s HardwareSignals, certs []PlatformCertificate) []PlatformHint {
 	if s.Vacated || len(s.OpenPorts) == 0 {

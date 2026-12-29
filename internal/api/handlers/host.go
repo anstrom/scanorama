@@ -1735,6 +1735,9 @@ func populateHardwareFields(r *HostResponse, host *db.Host) {
 		signals.Hostname = "" // on display only: the answer it was taken from may no longer count
 	}
 	r.PlatformHints = devicetype.PlatformHints(signals, host.PlatformCertificates)
+	r.PlatformHints = slices.DeleteFunc(r.PlatformHints, func(h devicetype.PlatformHint) bool {
+		return strings.EqualFold(r.OSName, h.Name)
+	})
 	if host.HardwareOverride != nil {
 		r.Hardware = *host.HardwareOverride
 		r.HardwareSource = db.DeviceTypeSourceManual

@@ -62,10 +62,12 @@ func (db *DB) operatingSystems(ctx context.Context, window evidenceWindow, selec
 }
 
 // Neither an imported report nor a standalone SMB observation needs a
-// fingerprint or a cached OS on hosts. The resolver checks eligibility.
+// fingerprint or a cached OS on hosts. Include Talos API certificates even
+// without a scan fingerprint. The resolver checks eligibility and names.
 const hasOSObservation = `EXISTS (SELECT 1 FROM identity_observations o
 		WHERE o.host_id = hosts.id AND o.state IN ('', 'open')
-		AND (o.source = 'host-os' OR o.evidence @> '[{"signal":"os"}]'))`
+		AND (o.source = 'host-os' OR o.evidence @> '[{"signal":"os"}]'))
+	OR EXISTS (SELECT 1 FROM certificates cert WHERE cert.host_id = hosts.id AND cert.port = 50000)`
 
 func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
 	tx, err := db.beginSnapshot(ctx)

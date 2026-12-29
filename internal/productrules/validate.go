@@ -311,7 +311,7 @@ func (c Catalog) validateComposite() error {
 
 func (c Catalog) validatePlatforms() error {
 	for _, r := range c.Platforms {
-		if r.Certificate != nil && !validPlatformCertificate(r) {
+		if (r.Certificate != nil || r.OSProduct != "") && !validPlatformCertificate(r) {
 			return fmt.Errorf("invalid certificate rule for %q", r.Name)
 		}
 		if strings.TrimSpace(r.Name) == "" || (r.Certificate == nil && len(r.Ports) < 2) {

@@ -449,7 +449,14 @@ priority over an nmap fingerprint. The operator can reject the report.
 A newer exact match for a different family can replace an older SMB
 reply after an OS change.
 
-An evidence rule can only suggest an OS. A page title, server
+Scanorama identifies **Talos Linux** when the same current TLS certificate
+on open TCP port 50000 lists both `talos` and `talos.default` as DNS
+alternative names. This identifies the Linux family and leaves the version
+empty. The API port alone is insufficient. A floating address may show the
+platform hint without inheriting the node's OS. Stored certificates qualify
+as soon as the inventory is read after an upgrade.
+
+A text rule can only suggest an OS. A page title, server
 header, certificate or name may belong to a service behind a proxy. Such
 a hint cannot replace a usable fingerprint.
 A rule that reads the fingerprint itself cannot confirm it.

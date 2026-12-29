@@ -207,6 +207,7 @@ func TypeOrder() []Type { return slices.Clone(typeOrder) }
 
 // PlatformRule describes a possible platform at an address. All ports must match.
 type PlatformRule struct {
+	OSProduct   string `yaml:"os_product"`
 	Certificate []string
 	Name        string
 	Role        string
