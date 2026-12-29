@@ -27,10 +27,11 @@ type CatalogList struct {
 }
 
 type CatalogDetail struct {
-	Revision        string                 `json:"revision" validate:"required"`
-	Product         CatalogProduct         `json:"product" validate:"required"`
-	Rules           []evidencerules.Rule   `json:"rules" validate:"required"`
-	StructuredRules []identity.ProductRule `json:"structured_rules" validate:"required"`
+	Recognition     []identity.RecognitionPath `json:"recognition" validate:"required"`
+	Revision        string                     `json:"revision" validate:"required"`
+	Product         CatalogProduct             `json:"product" validate:"required"`
+	Rules           []evidencerules.Rule       `json:"rules" validate:"required"`
+	StructuredRules []identity.ProductRule     `json:"structured_rules" validate:"required"`
 }
 
 // CatalogView serves a single revision, with no access to stored evidence.
@@ -83,8 +84,20 @@ func (v *CatalogView) Detail(id string) (CatalogDetail, bool) {
 	if !ok {
 		return CatalogDetail{}, false
 	}
-	return CatalogDetail{Revision: v.revision, Product: v.summary(&entry),
-		Rules: v.catalog.BundledRules(id), StructuredRules: v.structured.ProductRules(id)}, true
+	detail := CatalogDetail{Revision: v.revision, Product: v.summary(&entry),
+		Rules: v.catalog.BundledRules(id), StructuredRules: v.structured.ProductRules(id)}
+	detail.Recognition = v.structured.RecognitionPaths(id, detail.StructuredRules)
+	if entry.Product.Kind == productcatalog.Hardware {
+		detail.Recognition = append(detail.Recognition, v.devices.RecognitionPaths(id)...)
+	}
+	for _, rule := range detail.Rules {
+		detail.Recognition = append(detail.Recognition, identity.RecognitionPath{
+			Source: "evidence", SuggestionOnly: true, Conditions: []identity.RecognitionCondition{{
+				Field: string(rule.Signal), Operator: string(rule.Operator), Values: []string{rule.Pattern},
+			}},
+		})
+	}
+	return detail, true
 }
 
 func (v *CatalogView) summary(entry *evidencerules.ProductEntry) CatalogProduct {

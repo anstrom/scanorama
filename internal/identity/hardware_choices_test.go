@@ -112,7 +112,8 @@ func TestEveryPickerTarget(t *testing.T) {
 			reply := structured.Reply{Source: f.source, Fields: map[string]string{f.field: code}}
 			got, _, ok := r.StructuredModel([]structured.Reply{reply})
 			require.True(t, ok, code)
-			require.Equal(t, m, got, code)
+			require.Equal(t, code, f.key(m.code))
+			require.Equal(t, m.ModelMatch, got, code)
 			require.Contains(t, r.Models(m.DeviceID), m.Model)
 		}
 	}

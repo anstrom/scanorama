@@ -7,13 +7,13 @@ and never leave it. Everything here works offline.
 
 Paths are relative to `/api/v1`. All authenticated roles and API keys can read and preview.
 Only confirmation writes. It requires `api.allow_catalog_writes` and an admin session, an API key
-or a session created from a key. With authentication disabled, only the two product reads work
-and both use bundled data exclusively.
+or a session created from a key. With authentication disabled, the catalog and host counts use only bundled products.
 
 | Operation | Request and successful response |
 | --- | --- |
 | GET `/catalog/products` | One `{revision, products}` for client-side search and sort. Send the returned `ETag` in `If-None-Match` for a 304 when unchanged. |
-| GET `/catalog/products/{id}` | Canonical product ID. Returns `{revision, product, rules, structured_rules}` with public text and structured rules only. |
+| GET `/catalog/product-counts` | Host count by visible product ID, omitting zeros. Use `GET /hosts?product={id}` for the matching hosts. Each host counts once per shown product, including suggestions. |
+| GET `/catalog/products/{id}` | Canonical product ID. Returns `{revision, product, rules, structured_rules, recognition}`. The `recognition` paths describe bundled matches only. Each path requires all its conditions, with any one value per condition. |
 | GET `/local-rules` | Reload files and return `{revision, rules, can_rollback, can_save, diagnostics, products}`. The required boolean `can_save` tells whether the server allows this caller to confirm. On a failed reload, show diagnostics alongside the last valid state. |
 | GET `/local-rules/hosts/{id}` | Host UUID. Returns `revision`, `identity`, `matches`, `candidates`, `shared`, `platform_products` and `user_decided`. |
 | POST `/local-rules/preview` | Send `revision`, `action` and optionally a `target_host` UUID. Include `rule` for `upsert`, `rule_id` for `enable` or `disable`, neither for `disable-all` or `rollback`. Returns the changes, impact, diagnostics, optional target, revision, action, `handle` and `expires_at`. |

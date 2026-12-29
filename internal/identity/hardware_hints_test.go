@@ -159,6 +159,13 @@ devices:
 	assert.Empty(t, r.AdapterProduct("server", "Hewlett Packard"))
 	assert.Empty(t, r.AdapterProduct("printer", "Hewlett Packard Enterprise"))
 	assert.Empty(t, r.AdapterProduct("printer", ""))
+	paths := r.RecognitionPaths("hp-printers")
+	require.Len(t, paths, 1)
+	assert.Equal(t, "adapter_vendor", paths[0].Source)
+	assert.True(t, paths[0].SuggestionOnly)
+	require.Len(t, paths[0].Conditions, 2)
+	assert.Contains(t, paths[0].Conditions[0].Values[0], "Hewlett Packard")
+	assert.Equal(t, []string{"printer"}, paths[0].Conditions[1].Values)
 
 	bundled, err := DefaultDeviceRecognition()
 	require.NoError(t, err)
