@@ -165,13 +165,14 @@ func TestCatalogProductsDetached(t *testing.T) {
 func TestBundledRecognitionCoverage(t *testing.T) {
 	c, err := DefaultCatalog()
 	require.NoError(t, err)
-	hintIDs := append(bundledHintIDs(t), bundledTextTargets(t)...)
+	// TestCatalogRecognitionPaths checks all products, including the
+	// historical ports and entries with no structured name rule.
 	manual := manualPorts(t)
 	products := c.Products()
 	for i := range products {
 		p := &products[i]
-		// Manual-only entries need no recognizer. Metadata alone must
-		// never turn role evidence into an accepted identity.
+		// Ported aliases alone must never turn role evidence into an
+		// accepted identity. Independent service evidence is allowed.
 		if manual[p.ID] {
 			checkManualPort(t, c, p)
 			continue
@@ -181,11 +182,9 @@ func TestBundledRecognitionCoverage(t *testing.T) {
 			checkContribution(t, p.ID)
 			continue
 		}
-		if !slices.ContainsFunc(c.rules, func(rule recognitionRule) bool {
-			return slices.ContainsFunc(rule.Outputs, func(o recognitionOutput) bool { return o.Product == p.ID })
+		if !slices.ContainsFunc(c.ProductRules(p.ID), func(rule ProductRule) bool {
+			return rule.Signal == string(p.Kind) || rule.Signal == signalService
 		}) {
-			require.Equal(t, productcatalog.Hardware, p.Kind, p.ID)
-			require.Contains(t, hintIDs, p.ID)
 			continue
 		}
 		t.Run(p.ID, func(t *testing.T) {
@@ -249,9 +248,18 @@ func bundledTextTargets(t *testing.T) []string {
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		require.NoError(t, err)
-		var rule struct{ Target string }
+		var rule struct {
+			Target string
+			Rules  []struct{ Signal string }
+		}
 		require.NoError(t, yaml.Unmarshal(data, &rule))
-		ids = append(ids, rule.Target)
+		for _, match := range rule.Rules {
+			// addReports drops hints derived from the OS guess itself.
+			if match.Signal != "os_text" {
+				ids = append(ids, rule.Target)
+				break
+			}
+		}
 	}
 	return ids
 }
@@ -260,11 +268,17 @@ func bundledTextTargets(t *testing.T) []string {
 func bundledHintIDs(t *testing.T) []string {
 	t.Helper()
 	var doc struct {
-		Devices []deviceRule
-		Names   []nameHint `yaml:"name_hints"`
+		Devices      []deviceRule
+		Names        []nameHint `yaml:"name_hints"`
+		Corporations []Corporation
 	}
 	require.NoError(t, yaml.Unmarshal(deviceHintYAML, &doc))
 	var ids []string
+	for _, company := range doc.Corporations {
+		if company.Suggest != "" {
+			ids = append(ids, company.Suggest)
+		}
+	}
 	for i := range doc.Names {
 		ids = append(ids, doc.Names[i].Product)
 	}

@@ -16,6 +16,47 @@ import (
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
+func TestBundledServiceAndTitleAgree(t *testing.T) {
+	ctx := t.Context()
+	s := newStoredInventory(t)
+	service := NewHostIdentityService(db.NewIdentityRepository(s.db), db.NewDecisionRepository(s.db),
+		s.IdentityCatalog)
+	const ip = "192.0.2.42"
+	id := s.host(ip)
+	read := func() identity.HostIdentity {
+		hosts, err := service.Identities(ctx, []uuid.UUID{id}, time.Now())
+		require.NoError(t, err)
+		return hosts[id]
+	}
+	at := time.Now().Add(-time.Minute)
+	s.port(id, db.PortStateOpen, at)
+	s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(ctx, ip, s.banner(id, at, "", "Home Assistant")))
+	software := read().Software
+	require.Len(t, software, 1)
+	require.Equal(t, identity.AnswerSuggested, software[0].State)
+	require.Equal(t, "home-assistant", *software[0].Suggestions[0].ProductID)
+
+	later := at.Add(time.Second)
+	s.saved(s.hosts.SaveMDNSServices(ctx, ip, s.began(later).Snapshot, later, []db.MDNSService{
+		{Type: "_home-assistant._tcp", Port: storedPort},
+		{Type: "_hue._tcp", Port: 80},
+		{Type: "_hap._tcp", Port: 12345, Model: "BSB002"},
+	}))
+	got := read()
+	require.Len(t, got.Software, 1)
+	require.Equal(t, identity.AnswerAccepted, got.Software[0].State)
+	require.Equal(t, "home-assistant", *got.Software[0].ProductID)
+	require.Equal(t, storedPort, got.Software[0].Scope.Port)
+	require.Empty(t, got.Software[0].Suggestions)
+	require.Equal(t, "signify-hue-bridge-v2", *got.Hardware.ProductID)
+	require.Empty(t, got.Hardware.Suggestions)
+
+	s.port(id, db.PortStateClosed, later.Add(time.Second))
+	require.Empty(t, read().Software)
+	s.port(id, db.PortStateOpen, later.Add(2*time.Second))
+	require.Empty(t, read().Software, "old advertisement cannot identify a reopened port")
+}
+
 func TestRulePreviewMatchesHostIdentity(t *testing.T) {
 	for _, scenario := range []string{"wins", "stronger device evidence", "conflict", "operator choice"} {
 		t.Run(scenario, func(t *testing.T) {

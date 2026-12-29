@@ -88,10 +88,21 @@ func TestBundledRulesMatchPublicFixtures(t *testing.T) {
 	require.NoError(t, err)
 	fixtures, err := readFixtures(fixtureFiles)
 	require.NoError(t, err)
+	reached := make(map[string]bool)
 	for i := range fixtures {
 		t.Run(fixtures[i].Name, func(t *testing.T) {
 			assert.True(t, fixtures[i].matches(catalog))
 		})
+		for _, id := range fixtures[i].Suggested {
+			reached[id] = true
+		}
+	}
+	// A rule file alone could be shared or supporting evidence only.
+	// Require a fixture that actually yields a suggestion for each target.
+	for _, def := range catalog.definitions {
+		if def.shared == nil {
+			assert.True(t, reached[def.productID], "no positive fixture for %s", def.productID)
+		}
 	}
 }
 
