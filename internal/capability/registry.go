@@ -4,6 +4,7 @@ package capability
 
 import (
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +22,8 @@ type StoredFact struct {
 	Source    string
 	ParserRef string
 	Value     string
+	// Interfaces accompanies a console MAC. Only Value is a recognition input.
+	Interfaces map[netip.Addr]string `json:",omitempty"`
 }
 
 // A source may report multiple named fields in the same reply. Only a

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -77,6 +78,18 @@ func (r *probeRecorder) config(t *testing.T) *ScanConfig {
 	require.NoError(t, err)
 	return &ScanConfig{Targets: []string{"127.0.0.1"}, Ports: strconv.Itoa(int(port)), ScanType: scanTypeUDP,
 		Source: db.ScanSourceAPI, Probes: engine}
+}
+
+func TestConfiguredProbeNetworks(t *testing.T) {
+	database := setupTestDB(t)
+	_, err := database.ExecContext(t.Context(), `INSERT INTO networks (name,cidr,discovery_method)
+		VALUES ('East','192.0.2.0/24','tcp')`)
+	require.NoError(t, err)
+	hosts := []probe.Host{{Address: netip.MustParseAddr("192.0.2.1")}}
+	prefixes, err := probePrefixes(t.Context(), db.NewNetworkRepository(database), []string{"198.51.100.0/24"}, hosts)
+	require.NoError(t, err)
+	assert.Contains(t, prefixes, netip.MustParsePrefix("198.51.100.0/24"))
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}, hosts[0].ConfiguredNetworks)
 }
 
 func TestPluginImportAndLocalPolicy(t *testing.T) {

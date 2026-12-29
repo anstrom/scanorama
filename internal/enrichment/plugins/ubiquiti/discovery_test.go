@@ -89,7 +89,10 @@ func TestConsoleModel(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	target := probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.1:10001"), MAC: "02:00:00:00:00:01"}
-	// A second interface, remote access name, IDs, port metadata and a
+	target.ConfiguredNetworks = []netip.Prefix{
+		netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+	}
+	// A public interface, remote access name, IDs, port metadata and a
 	// second version have no place in the stored facts or diagnostics.
 	packet := reply(address, "\x02\x02\x00\x00\x00\x00\x02\xcb\x00\x71\x05",
 		"\x15UDR7", "\x0cUDR7", "\x16test-version", "\x17\x01", "\x2f203.0.113.5",
@@ -190,4 +193,42 @@ func TestCanceled(t *testing.T) {
 	values, err := Plugin().Decode(ctx, probe.Target{}, nil)
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, values)
+}
+
+func TestConsoleInterfaces(t *testing.T) {
+	const peer = "\x02\x02\x00\x00\x00\x00\x02\xc6\x33\x64\x02"
+	target := probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.1:10001"),
+		ConfiguredNetworks: []netip.Prefix{
+			netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.0/28"),
+		},
+	}
+	decodeFields := func(fields ...string) map[netip.Addr]string {
+		t.Helper()
+		values, err := Plugin().Decode(t.Context(), target, reply(fields...))
+		require.NoError(t, err)
+		for _, v := range values {
+			if v.Capability == source+".mac" {
+				return v.Interfaces
+			}
+		}
+		return nil
+	}
+	want := map[netip.Addr]string{netip.MustParseAddr("198.51.100.2"): "02:00:00:00:00:02"}
+	assert.Equal(t, want, decodeFields(peer, address, "\x15UDR7", peer,
+		peer[:7]+"\xc6\x33\x64\x12", peer[:7]+"\xcb\x00\x71\x05",
+		peer[:7]+"\xc6\x33\x64\x0f", peer[:7]+"\xc6\x33\x64\x00",
+		"\x02\x01"+peer[2:7]+"\xc6\x33\x64\x03"))
+	assert.Empty(t, decodeFields(peer, "\x15UDR7"))
+	assert.Empty(t, decodeFields(address, platform, peer))
+	assert.Empty(t, decodeFields(address, "\x15UDR7", peer, address[:7]+peer[7:]))
+	assert.Empty(t, decodeFields(address, "\x15UDR7", peer+"x"))
+	fields := make([]string, 0, maxInterfaces+2)
+	fields = append(fields, address, "\x15UDR7")
+	for range maxInterfaces - 1 {
+		fields = append(fields, peer)
+	}
+	assert.Equal(t, want, decodeFields(fields...))
+	assert.Empty(t, decodeFields(append(fields, peer)...))
+	target.ConfiguredNetworks = target.ConfiguredNetworks[1:]
+	assert.Empty(t, decodeFields(address, "\x15UDR7", peer))
 }
