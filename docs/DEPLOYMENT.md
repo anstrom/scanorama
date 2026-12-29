@@ -13,7 +13,7 @@ This guide covers building Scanorama from source, configuring it for your enviro
 | **Go** | see `go.mod` | Required to build from source |
 | **Node.js** | see `.nvmrc` | Required to build from source (web UI) |
 | **nmap** | 7.80+ (7.95+ recommended) | Must be installed on the host running the daemon; required for all scans and discovery |
-| **PostgreSQL** | 14+ | Primary data store; must be accessible from the host running the daemon |
+| **PostgreSQL** | 15+ | Primary data store; must be accessible from the host running the daemon |
 
 ### Optional
 
@@ -325,67 +325,44 @@ password, and `database.ssl_mode` to `require` in `/etc/scanorama/config.yaml`.
 
 ### Migrations
 
-**Migrations run automatically at startup.** There is no separate migration step. When the daemon (or `scanorama api`) connects to PostgreSQL, it runs all pending SQL migrations in order before accepting requests.
+#### Fresh installation (1.0 draft)
 
-Migrations are embedded in the binary and tracked in the `schema_migrations` table:
+Use a dedicated empty database owned by the Scanorama role on **PostgreSQL 15
+or later** (startup refuses older servers before changing anything). Make the
+`uuid-ossp` and `btree_gist` extensions available on the server. A database
+that contains only extension-owned objects counts as empty.
 
-| Migration | Contents |
-|-----------|----------|
-| `001_initial_schema` | Core tables: `hosts`, `scan_jobs`, `port_scans`, `services`, `discovery_jobs`, `scheduled_jobs`, `scan_profiles` |
-| `002_performance_improvements` | Indexes and materialized views |
-| `003_networks_table` | `networks` table |
-| `004_network_exclusions` | `network_exclusions` table |
-| `005_fix_scan_types` | Scan type constraint updates |
-| `006_api_keys_table` | `api_keys` and `api_key_roles` tables |
+After [database setup](#database-setup), start the service or run `scanorama api`.
+The first start installs the schema and built-in defaults and records
+`001_baseline` in `schema_migrations` in one transaction. No API key is seeded.
+Subsequent starts check the PostgreSQL version, migration names, checksums and
+migration-owned relations before applying pending migrations in order.
+Administrator-added extensions, views or tables do not block startup.
 
-A migration that has already been applied is skipped. Only its name is compared: the SHA-256 checksum is stored when it is first applied and not checked afterwards. **Do not modify migration files after they have been applied** — the change would be ignored without an error on every database that already has the migration.
+#### Breaking change for pre-release installations
 
-**Host tags (`084_normalize_host_tags`).** This migration rewrites every stored host tag in lowercase. The original
-spelling is not kept. When it is done, the log has a line `Normalized stored host tags` with the number of hosts changed.
+There is no in-place upgrade from the pre-release history (through migration
+104 in this draft). Stop the old service before replacing the package or binary.
+Scanorama refuses to start against a pre-release database, leaving the old
+database unchanged so it can be kept for the old binary. Create a new empty
+database owned by the Scanorama role — for example,
+`sudo -u postgres createdb -O scanorama scanorama_v1` — and set
+`database.database` (or `SCANORAMA_DB_NAME`) to `scanorama_v1` before starting
+the service. Running `scanorama setup` again does not empty an existing
+database.
 
-Stop the old version before you start the new one. The migration waits for open transactions that write or lock hosts,
-without a time limit, and holds back new ones until it is done. If the start stops at
-`Applying migration 084_normalize_host_tags...`, run this query in Scanorama's database. It finds the waiting
-migration and shows only the sessions that block it:
+Recreate the inventory, access keys, private rules and operator decisions.
+Scanorama does not convert them. Never copy migration rows or restore
+pre-release tables into the new database.
 
-```sql
-SELECT b.pid, b.application_name, b.client_addr, b.xact_start, b.query
-FROM pg_stat_activity m JOIN pg_stat_activity b ON b.pid = ANY (pg_blocking_pids(m.pid))
-WHERE m.datname = current_database() AND m.wait_event_type = 'Lock' AND m.query LIKE '-- Migration 084:%';
-```
+#### Upgrades after 1.0
 
-Let the session finish or end it with `pg_terminate_backend(pid)`; the start then goes on.
-
-A transaction of your own at Repeatable Read or Serializable that first read data before the migration was done, and
-then edits a host whose tags it changed, gets a serialization error (`40001`). Run that transaction again.
-
-The migration runs once, and nothing in the database refuses a tag in mixed case afterwards. Such a tag can come from an
-old process that is still running, from a time on an older version after a downgrade, or from data restored from an older
-backup into the current database. The new version then does not find it. To normalize the tags once more, stop Scanorama,
-delete the record and start the new version:
-
-```sql
-DELETE FROM schema_migrations WHERE name = '084_normalize_host_tags';
-```
-
-#### Scan history cleanup
-
-Before migration `089_scan_retention`, the settings **Auto-purge scan data** and **Max scan history per host**
-(`retention.auto_purge_days` and `retention.max_scan_history`) were stored but had no effect. A value above 0 that was
-saved then **takes effect the first time the new version starts**, without another confirmation. The first cleanup
-deletes everything past the limits, which can be most of the scan history. Check the values before you upgrade:
-
-```sql
-SELECT key, value FROM settings WHERE key LIKE 'retention.%';
-```
-
-To keep all history, set both to `0` before the upgrade. Otherwise back up the database first: deleted history cannot be
-restored any other way. A large first cleanup runs in small transactions, stops after 10 minutes and continues an hour
-later. PostgreSQL reuses the freed space but does not return it to the file system.
-
-The migration itself deletes nothing. The current ports and scan timing of each host are kept apart from the history.
-Older versions of Scanorama do not read them there, so after a downgrade a host whose scans were deleted shows no ports
-until it is scanned again. See [Data retention](CONFIGURATION.md#data-retention) for what is deleted and what stays.
+Stop the old service before installing the new release, then start the service
+and check its logs. Each pending migration commits with its history record. If
+an upgrade fails, preserve the database and diagnose the failure before
+retrying. An older binary refuses to start against a database migrated by a
+newer release, leaving it unchanged. See
+[Database changes](../CONTRIBUTING.md#database-changes) for authors.
 
 ---
 
@@ -589,8 +566,6 @@ sudo -u scanorama scanorama --config /etc/scanorama/config.yaml apikeys create -
 
 Clients must send the key in the `X-API-Key` request header.
 
-> Older installs had an "Initial Admin Key (CHANGE IMMEDIATELY)" seeded by the first migration. Migration 035 deletes it. If it had ever been used, it is deactivated instead and still appears in `scanorama apikeys list --show-inactive`; it can no longer authenticate, but its recorded use means someone held the key, so review what it accessed.
-
 ### TLS
 
 Serve HTTPS from Scanorama itself, or terminate TLS at a reverse proxy.
@@ -754,7 +729,9 @@ Set `logging.level: debug` to see detailed per-request and per-scan traces. For 
 
 ### Daemon fails to start: "migration failed"
 
-- A migration SQL file may have been modified after it was applied. The SHA-256 checksum no longer matches. Restore the original file or reset the database.
+- For an incompatible migration history, verify the database name and binary version.
+  Follow the [pre-release instructions](#breaking-change-for-pre-release-installations)
+  for a fresh start. Do not edit the migration history.
 - Check that the database user has `CREATE TABLE`, `CREATE INDEX`, and `CREATE VIEW` privileges.
 
 ### API returns 401 Unauthorized
