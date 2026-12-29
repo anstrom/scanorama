@@ -33,9 +33,6 @@ type hostSummary struct {
 	DeviceType           string     `json:"device_type"`
 	DeviceTypeSource     string     `json:"device_type_source,omitempty"`
 	DeviceTypeConfidence *int       `json:"device_type_confidence,omitempty"`
-	OSFamily             string     `json:"os_family,omitempty"`
-	OSAccuracy           *int       `json:"os_accuracy,omitempty"`
-	OSSource             string     `json:"os_source,omitempty"`
 	OpenPorts            int        `json:"open_ports"`
 	LastSeen             *time.Time `json:"last_seen,omitempty"`
 	// UserSupplied holds what users and assistants wrote through the API.
@@ -49,20 +46,15 @@ type hostSummary struct {
 type userSupplied struct {
 	CustomName       string   `json:"custom_name,omitempty"`
 	DeviceTypeReason string   `json:"device_type_reason,omitempty"`
-	OSReason         string   `json:"os_reason,omitempty"`
 	Tags             []string `json:"tags,omitempty"`
 	Notes            string   `json:"notes,omitempty"`
 	Groups           []string `json:"groups,omitempty"`
 	VIPReason        string   `json:"vip_reason,omitempty"`
 }
 
-// untrustedHost is the device-supplied part of a host. The OS name and
-// version are here because a device can choose them (smb-os-discovery
-// reports the name the host announces).
+// untrustedHost includes device text and the mixed sources of identity labels.
 type untrustedHost struct {
-	OSName            string          `json:"os_name,omitempty"`
-	OSVersion         string          `json:"os_version,omitempty"`
-	OSDetected        *detectedOS     `json:"os_detected,omitempty"`
+	identityView
 	Hostname          string          `json:"hostname,omitempty"`
 	DisplayName       string          `json:"display_name,omitempty"`
 	DisplayNameSource string          `json:"display_name_source,omitempty"`
@@ -72,14 +64,6 @@ type untrustedHost struct {
 	Banners           []banner        `json:"banners,omitempty"`
 	Certificates      []certificate   `json:"tls_certificates,omitempty"`
 	SNMP              *snmpData       `json:"snmp,omitempty"`
-}
-
-// detectedOS is nmap's last match, kept while the OS is set manually.
-type detectedOS struct {
-	Family     string `json:"family,omitempty"`
-	Name       string `json:"name,omitempty"`
-	Generation string `json:"generation,omitempty"`
-	Accuracy   *int   `json:"accuracy,omitempty"`
 }
 
 type nameCandidate struct {
@@ -194,6 +178,10 @@ type scanResult struct {
 }
 
 func summarize(h *handlers.HostResponse) hostSummary {
+	return summarizeWithLimit(h, summarySoftwareLimit)
+}
+
+func summarizeWithLimit(h *handlers.HostResponse, limit int) hostSummary {
 	s := hostSummary{
 		ID:                   h.ID,
 		IPAddress:            h.IPAddress,
@@ -208,28 +196,24 @@ func summarize(h *handlers.HostResponse) hostSummary {
 		DeviceType:           h.DeviceType,
 		DeviceTypeSource:     h.DeviceTypeSource,
 		DeviceTypeConfidence: h.DeviceTypeConfidence,
-		OSFamily:             h.OSFamily,
-		OSAccuracy:           h.OSConfidence,
-		OSSource:             h.OSSource,
 		OpenPorts:            h.OpenPorts,
 		LastSeen:             h.LastSeen,
 	}
 	us := &userSupplied{
 		CustomName:       cleanPtr(h.CustomName),
 		DeviceTypeReason: clean(h.DeviceTypeReason),
-		OSReason:         clean(h.OSReason),
 		Tags:             cleanAll(h.Tags),
 	}
-	if us.CustomName != "" || us.DeviceTypeReason != "" || us.OSReason != "" || len(us.Tags) > 0 {
+	if us.CustomName != "" || us.DeviceTypeReason != "" || len(us.Tags) > 0 {
 		s.UserSupplied = us
 	}
-	u := &untrustedHost{OSName: clean(h.OSName), OSVersion: clean(h.OSVersion), Hostname: clean(h.Hostname)}
+	u := &untrustedHost{identityView: inventoryView(h.Identity, limit), Hostname: clean(h.Hostname)}
 	// A custom name is the user's, shown in user_supplied; an IP is no name.
 	if h.DisplayNameSource != sourceCustom && h.DisplayNameSource != "ip" {
 		u.DisplayName = clean(h.DisplayName)
 		u.DisplayNameSource = h.DisplayNameSource
 	}
-	if u.OSName != "" || u.OSVersion != "" || u.Hostname != "" || u.DisplayName != "" {
+	if u.Identity != nil || u.Hostname != "" || u.DisplayName != "" {
 		s.Untrusted = u
 	}
 	return s
@@ -237,7 +221,7 @@ func summarize(h *handlers.HostResponse) hostSummary {
 
 func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail {
 	d := hostDetail{
-		hostSummary:        summarize(h),
+		hostSummary:        summarizeWithLimit(h, len(h.Identity.Software)),
 		HardwareEvidence:   evidenceViews(h.HardwareEvidence),
 		DeviceTypeEvidence: evidenceViews(h.DeviceTypeEvidence),
 		IsVIP:              h.IsVIP,
@@ -282,11 +266,6 @@ func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail 
 	u := d.Untrusted
 	if u == nil {
 		u = &untrustedHost{}
-	}
-	if o := h.OSDetected; o != nil {
-		u.OSDetected = &detectedOS{
-			Family: clean(o.Family), Name: clean(o.Name), Generation: clean(o.Generation), Accuracy: o.Confidence,
-		}
 	}
 	u.MDNSModel = cleanPtr(h.MDNSModel)
 	u.NameCandidates = nameCandidates(h.NameCandidates)
