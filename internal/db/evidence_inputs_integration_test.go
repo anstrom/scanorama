@@ -14,7 +14,7 @@ import (
 
 // An mDNS lookup does not replace what a later one stored while it waited for the host.
 func TestWaitingMDNSLookupKeepsTheDisplay(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	f.db.SetMaxOpenConns(3) // the lock, the lookup that waits for it, and the check that it does
 	const ip = "192.0.2.154"
 	id, hosts := f.host(ip), NewHostRepository(f.db)
@@ -56,7 +56,7 @@ func TestWaitingMDNSLookupKeepsTheDisplay(t *testing.T) {
 // Only a typed hostname counts on its own. A copied answer has no lookup time
 // or address period, so the classifier needs the original observation.
 func TestHostnameOfAnAnswerDoesNotClassify(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	id := f.host("192.0.2.155")
 	for source, counts := range map[string]bool{"mdns": false, "snmp": false, "ptr": false, "manual": true, "": false} {
 		f.exec(`UPDATE hosts SET hostname = 'officejet-printer', hostname_source = NULLIF($2, '')
@@ -67,7 +67,7 @@ func TestHostnameOfAnAnswerDoesNotClassify(t *testing.T) {
 
 // SNMP data comes from UDP 161. Only that port ends it.
 func TestSNMPDataEndsWithItsPort(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.90"
 	id := f.host(ip)
 	now := time.Now().Truncate(time.Microsecond)
@@ -92,7 +92,7 @@ func TestSNMPDataEndsWithItsPort(t *testing.T) {
 // Data without a known origin is kept and shown, but does not count. An answer
 // that is stored late does not replace a newer one.
 func TestSNMPDataOrigin(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.91"
 	id := f.host(ip)
 	repo := NewSNMPRepository(f.db)
@@ -131,7 +131,7 @@ func TestSNMPDataOrigin(t *testing.T) {
 // The latest mDNS name counts, at the time it was read. A lookup without a name,
 // and one of unknown time, renew nothing.
 func TestMDNSNameIsAnObservation(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.92"
 	id := f.host(ip)
 	hosts := NewHostRepository(f.db)
@@ -168,7 +168,7 @@ func TestMergeKeepsTheOriginOfNames(t *testing.T) {
 		retire bool // the target left its address, so the merged host continues at the source's
 	}{{"the target's address stays", false}, {"the source's address stays", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newRetentionFixture(t).migrate()
+			f := newMigratedRetentionFixture(t)
 			const targetIP, sourceIP = "192.0.2.93", "192.0.2.94"
 			target, source := f.host(targetIP), f.host(sourceIP)
 			at := time.Now().Add(-time.Hour)
@@ -188,7 +188,7 @@ func TestMergeKeepsTheOriginOfNames(t *testing.T) {
 // Platform hints infer something from open ports, so the ports have the window of
 // other evidence, in every query that lists hosts.
 func TestPlatformPortsHaveTheWindow(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.95"
 	id := f.host(ip)
 	const day = 24 * time.Hour
@@ -242,7 +242,7 @@ func TestServiceInventoryOfAnEndedRecord(t *testing.T) {
 		{name: "an unknown origin", read: func(*retentionFixture) EvidenceRead { return EvidenceRead{} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newRetentionFixture(t).migrate()
+			f := newMigratedRetentionFixture(t)
 			ip := net.IPv4(192, 0, 2, byte(100+i)).String()
 			id := f.host(ip)
 			read := f.read(now.Add(-time.Hour))
@@ -277,7 +277,7 @@ func TestServiceInventoryOfAnEndedRecord(t *testing.T) {
 // A result that is stored after a later scan's does not come after it in the history,
 // which lists and the service inventory read in the order of scanned_at.
 func TestLateResultIsNotTheLatest(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.97"
 	id := f.host(ip)
 	now := time.Now().Truncate(time.Microsecond)

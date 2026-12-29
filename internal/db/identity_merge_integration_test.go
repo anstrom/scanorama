@@ -122,7 +122,7 @@ func TestMergeHosts_IdentityAddresses(t *testing.T) {
 }
 
 func TestMergeHosts_IdentityPortClosures(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.126"
 	target, source := f.host("192.0.2.125"), f.host(ip)
 	f.exec(`UPDATE hosts SET ip_vacated = true WHERE id = $1`, target)
@@ -145,7 +145,7 @@ func TestMergeHosts_IdentityPortClosures(t *testing.T) {
 }
 
 func TestMergeHosts_IdentityReviewFailureRollsBack(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	target, source := f.host("192.0.2.127"), f.host("192.0.2.128")
 	f.detectedOS(source, "Ubuntu")
 	f.exec(`INSERT INTO identity_reviews (host_id, decisions) VALUES ($1, '{}')`, source)

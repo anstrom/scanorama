@@ -30,7 +30,7 @@ type refreshFixture struct {
 const refreshIP = "192.0.2.10"
 
 func newRefreshFixture(t *testing.T) *refreshFixture {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	f.db.SetMaxOpenConns(4) // a lock, two sessions that wait and the check that they do
 	return &refreshFixture{
 		retentionFixture: f, hosts: NewHostRepository(f.db), id: f.host(refreshIP), ip: refreshIP,

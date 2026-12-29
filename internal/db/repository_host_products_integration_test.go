@@ -14,7 +14,7 @@ import (
 )
 
 func TestHostProductsReadOnlyPage(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	device, empty, omitted := f.host("192.0.2.1"), f.host("192.0.2.2"), f.host("192.0.2.3")
 	const model = "Phantom I 108 dB"
 	repo := NewHostRepository(f.db)
@@ -49,7 +49,7 @@ func TestHostProductsReadOnlyPage(t *testing.T) {
 }
 
 func TestHostProductsFilterInactive(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	late, disputed, stale := f.host("192.0.2.4"), f.host("192.0.2.5"), f.host("192.0.2.6")
 	rejected, withdrawn := f.host("192.0.2.7"), f.host("192.0.2.8")
 	f.port(f.job("completed", 1, ""), late, 443, "closed", "")
@@ -93,7 +93,7 @@ func TestHostProductsFilterInactive(t *testing.T) {
 }
 
 func TestHostProductsApplyDecisions(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	host := f.host("192.0.2.9")
 	repo := NewIdentityRepository(f.db)
 	_, err := repo.Host(f.ctx, host, &IdentityChange{Actor: "operator", Manual: &identity.Evidence{Name: "debian"}})

@@ -51,7 +51,7 @@ func (f *retentionFixture) currentReplies(ids ...uuid.UUID) map[uuid.UUID][]prob
 }
 
 func TestPluginObservationClosure(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.30"
 	id := f.host(ip)
 	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,service_product)
@@ -98,7 +98,7 @@ func TestPluginObservationClosure(t *testing.T) {
 }
 
 func TestPluginHostRescanSupersedesNetworkReply(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.31"
 	id := f.host(ip)
 	old := f.reply(id, ip)
@@ -116,7 +116,7 @@ func TestPluginHostRescanSupersedesNetworkReply(t *testing.T) {
 }
 
 func TestPluginObservationScopeAndAge(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.31"
 	id := f.host(ip)
 	second := f.host("192.0.2.32")
@@ -159,7 +159,7 @@ func TestPluginObservationScopeAndAge(t *testing.T) {
 }
 
 func TestPluginObservationOwnership(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.33"
 	id := f.host(ip)
 	f.storeReply(f.reply(id, ip), true)
@@ -184,7 +184,7 @@ func TestPluginObservationOwnership(t *testing.T) {
 
 func TestPluginObservationMerge(t *testing.T) {
 	for _, adopt := range []bool{false, true} {
-		f := newRetentionFixture(t).migrate()
+		f := newMigratedRetentionFixture(t)
 		const ip = "192.0.2.35"
 		target, source := f.host("192.0.2.36"), f.host(ip)
 		f.storeReply(f.reply(source, ip), true)
@@ -206,7 +206,7 @@ func TestPluginObservationMerge(t *testing.T) {
 }
 
 func TestPluginObservationHostAndEndpointIsolation(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.48"
 	id := f.host(ip)
 	o := f.reply(id, ip)
@@ -228,7 +228,7 @@ func TestPluginObservationHostAndEndpointIsolation(t *testing.T) {
 }
 
 func TestPluginObservationRejectsUnreviewedFacts(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.49"
 	id := f.host(ip)
 	o := f.reply(id, ip)
@@ -241,7 +241,7 @@ func TestPluginObservationRejectsUnreviewedFacts(t *testing.T) {
 }
 
 func TestPluginStructuredEvidenceSharedByPageAndClassifier(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.20"
 	id, other := f.host(ip), f.host("192.0.2.21")
 	reply := f.reply(id, ip)

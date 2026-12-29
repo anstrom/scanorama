@@ -46,7 +46,7 @@ func (f *retentionFixture) openAndClosed(id uuid.UUID) (open, closed []int) {
 
 // The state seen last decides, in whatever order the results are stored.
 func TestListenerStateIsTheNewestObservation(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	now := time.Now().Truncate(time.Microsecond)
 	for i, tc := range []struct {
 		name         string
@@ -115,7 +115,7 @@ func TestListenerStateIsTheNewestObservation(t *testing.T) {
 // A merge keeps the state of the address that stays. What was found at the one
 // that is given up says nothing about it, however late it was found.
 func TestMergeKeepsTheListenersOfTheAddress(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const kept, left = "192.0.2.40", "192.0.2.41"
 	target, source := f.host(kept), f.host(left)
 	f.scanned(target, kept, f.read(time.Now().Add(-time.Hour)), webPort, "closed")
@@ -129,7 +129,7 @@ func TestMergeKeepsTheListenersOfTheAddress(t *testing.T) {
 
 // A scan result belongs to the address and the device that were scanned.
 func TestScanResultOfAnotherOwner(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	now := time.Now()
 
 	t.Run("the host took another address", func(t *testing.T) {
@@ -181,7 +181,7 @@ func (f *retentionFixture) importPort(
 // An imported closure ends evidence like one a scan found. It has no snapshot, so
 // its time must lie in the current period of the address.
 func TestImportedListenerState(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 
 	t.Run("closed", func(t *testing.T) {
 		g := *f
@@ -260,7 +260,7 @@ func TestImportedListenerState(t *testing.T) {
 // The platform of a host is inferred from the ports of the current period, in the
 // list and in the details alike. The others stay visible as history.
 func TestPlatformPortsAreOfTheCurrentPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	hosts := NewHostRepository(f.db)
 	const ip, other = "192.0.2.49", "192.0.2.50"
 	id := f.host(ip)
@@ -288,7 +288,7 @@ func TestPlatformPortsAreOfTheCurrentPeriod(t *testing.T) {
 
 // An mDNS reply belongs to the holder of the address when it was collected.
 func TestMDNSReplyOfALaterOwner(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	hosts := NewHostRepository(f.db)
 	const ip = "192.0.2.51"
 	snapshot, err := hosts.MDNSSnapshot(f.ctx)
@@ -316,7 +316,7 @@ func TestMDNSReplyOfALaterOwner(t *testing.T) {
 // A closure that nmap only summarized is stored for the KnownPorts. These include
 // ports that no scan listed, if something was read from them.
 func TestKnownPortsHaveEvidence(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.52"
 	id := f.host(ip)
 	f.certificate(id, ip, webName, linkplayCA)
@@ -341,7 +341,7 @@ func TestKnownPortsHaveEvidence(t *testing.T) {
 // When a port was last found open stays known when it is only filtered later, and
 // when the scans are deleted. A choice of software on the port depends on it.
 func TestListenerKeepsItsLastOpening(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	hour := func(n int) time.Time { return now.Add(time.Duration(n-10) * time.Hour) }
 	type result struct {

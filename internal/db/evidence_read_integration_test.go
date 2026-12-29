@@ -25,7 +25,7 @@ func webGrab(id uuid.UUID, read EvidenceRead, title, server string) *PortBanner 
 // What was read from one device never counts for the next one at its address,
 // however late it is stored, and not for the first one either when it returns.
 func TestEvidenceOfAnotherDevice(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip, spare = "192.0.2.10", "192.0.2.11"
 	id := f.host(ip)
 	setMAC := func(mac string) { f.exec(`UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, mac) }
@@ -92,7 +92,7 @@ func TestEvidenceOfAnotherDevice(t *testing.T) {
 // A device change that began before a read and commits after it was not visible
 // to the read, whatever the times say.
 func TestEvidenceReadDuringDeviceChange(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.12"
 	id := f.host(ip)
 	f.exec(`UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, deviceA)
@@ -111,7 +111,7 @@ func TestEvidenceReadDuringDeviceChange(t *testing.T) {
 // Whole reads are ordered, not single fields: the later one wins as a whole, in
 // whatever order they are stored.
 func TestGrabsAreWholeRecords(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.13"
 	id := f.host(ip)
 	banners := NewBannerRepository(f.db)
@@ -161,7 +161,7 @@ func TestGrabsAreWholeRecords(t *testing.T) {
 
 // The banner grabber and nmap each renew their own record.
 func TestSourcesRenewTheirOwnRecords(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.14"
 	id := f.host(ip)
 	banners := NewBannerRepository(f.db)
@@ -200,7 +200,7 @@ func TestSourcesRenewTheirOwnRecords(t *testing.T) {
 }
 
 func TestCertificatesAreWholeRecords(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.15"
 	id := f.host(ip)
 	banners := NewBannerRepository(f.db)
@@ -247,7 +247,7 @@ func TestCertificatesAreWholeRecords(t *testing.T) {
 
 // A DNS result says that a name resolves to the address the host had then.
 func TestCertificateDNSResultOfAnotherAddress(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const oldIP, newIP = "192.0.2.16", "192.0.2.17"
 	id := f.host(oldIP)
 	banners := NewBannerRepository(f.db)
@@ -265,7 +265,7 @@ func TestCertificateDNSResultOfAnotherAddress(t *testing.T) {
 // Nor does it hold in another period of the address, or for longer than other
 // evidence, which counts from the lookup and not from the last read.
 func TestCertificateDNSResultHasItsOwnPeriodAndAge(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.18"
 	id := f.host(ip)
 	banners := NewBannerRepository(f.db)
@@ -307,7 +307,7 @@ func TestCertificateDNSResultHasItsOwnPeriodAndAge(t *testing.T) {
 }
 
 func TestEvidenceOfUnknownTime(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.18"
 	id := f.host(ip)
 	banners := NewBannerRepository(f.db)
@@ -340,7 +340,7 @@ func TestEvidenceOfUnknownTime(t *testing.T) {
 // All evidence of a batch comes from one snapshot: a port that closes during the
 // read does not take its certificate and leave its title.
 func TestHostEvidenceReadsOneState(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.21"
 	id := f.host(ip)
 	f.observeWeb(id, ip, time.Now().Add(-time.Hour))
@@ -364,7 +364,7 @@ func TestHostEvidenceReadsOneState(t *testing.T) {
 
 // Each eligible value comes with the endpoint, time and source it was read from.
 func TestHostEvidenceNamesTheEndpoint(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	for name, ip := range map[string]string{"IPv4": "192.0.2.23", "IPv6": "2001:db8:2156::23"} {
 		t.Run(name, func(t *testing.T) {
 			g := *f
@@ -412,7 +412,7 @@ func TestHostEvidenceNamesTheEndpoint(t *testing.T) {
 
 // A closure counts from when the scan saw it. Imported reports are stored later.
 func TestClosureTimeIsTheObservation(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.22"
 	id := f.host(ip)
 	now := time.Now()
