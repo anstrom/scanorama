@@ -19,7 +19,7 @@ const SortHostsByDisplayName = "display_name"
 // the alias h.
 const hostIdentitySelect = `
 	SELECT h.id, h.ip_address, h.hostname, h.hostname_source, h.custom_name, h.mdns_name,
-	       h.vendor, h.device_type, h.last_seen
+	       h.vendor, h.device_type, h.last_seen, h.is_vip
 	FROM hosts h
 	`
 
@@ -47,7 +47,7 @@ func scanHostIdentities(rows *sql.Rows) ([]*Host, error) {
 	for rows.Next() {
 		h := &Host{}
 		if err := rows.Scan(&h.ID, &h.IPAddress, &h.Hostname, &h.HostnameSource, &h.CustomName,
-			&h.MDNSName, &h.Vendor, &h.DeviceType, &h.LastSeen); err != nil {
+			&h.MDNSName, &h.Vendor, &h.DeviceType, &h.LastSeen, &h.IsVIP); err != nil {
 			return nil, sanitizeDBError("scan host identity", err)
 		}
 		hosts = append(hosts, h)
