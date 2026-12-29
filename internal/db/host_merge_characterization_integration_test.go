@@ -513,8 +513,8 @@ func TestMergeHosts_DropsSourceLinks(t *testing.T) {
 	}
 }
 
-// One record can be stored per port. The target's stays, whole, and says
-// nothing about the source having had one too.
+// Without origins the target's row stays. The scans have origins and
+// share a job, so the scan at the surviving address wins.
 func TestMergeHosts_PortCollision(t *testing.T) {
 	f := newMergeFixture(t)
 	for _, address := range []struct{ name, role string }{
@@ -551,7 +551,11 @@ func TestMergeHosts_PortCollision(t *testing.T) {
 					FROM port_banners WHERE host_id = $1 ORDER BY port, protocol`, target))
 				assert.Equal(t, []string{"target"}, f.texts(t,
 					`SELECT sys_name FROM host_snmp_data WHERE host_id = $1`, target))
-				assert.Equal(t, []string{"443 target", "8001 target", "8002 source"}, f.texts(t, `
+				winner := "443 target"
+				if address.role != mergeRoleUp {
+					winner = "443 source"
+				}
+				assert.Equal(t, []string{winner, "8001 target", "8002 source"}, f.texts(t, `
 					SELECT port || ' ' || service_version FROM port_scans WHERE host_id = $1 ORDER BY port`, target))
 				assert.Equal(t, []string{"100"}, f.texts(t,
 					`SELECT duration_ms::text FROM host_scan_timings WHERE host_id = $1`, target))

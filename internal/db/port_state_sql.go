@@ -10,6 +10,11 @@ const newestFirst = `(origin).observed_at DESC NULLS LAST,
 		CASE WHEN (origin).observed_at IS NULL THEN scanned_at END DESC NULLS LAST,
 		port_state_rank(state) DESC, id DESC`
 
+// Rank records in the current period first, including a closed listener.
+// A result with an unknown origin cannot outrank one with a known owner.
+const ownedPort = `((origin).address = owner.ip_address AND (origin).period = owner.period
+		AND ((origin).mac <> owner.mac) IS NOT TRUE) IS TRUE`
+
 // hostPortsSQL has one row for each host, port and protocol, with its latest state.
 // Every list, count and filter of ports uses it, so they agree.
 //
@@ -19,8 +24,8 @@ const newestFirst = `(origin).observed_at DESC NULLS LAST,
 // period of the address or before migration 102, or a MAC conflict is pending. A port
 // that was open once and closed later is not open here. A NULL protocol counts as tcp.
 //
-// columns are taken from the newest record of the port in the history. They are NULL
-// without one. identifies tells whether that record says what runs there now: it is
+// columns come from the newest record of the current owner, falling back to
+// the newest historical record. identifies tells whether that record says what runs there now: it is
 // of the current period of the address and of the device that holds it, no MAC
 // conflict is pending, and the port was not found closed since (see evidenceAt).
 // Unlike evidenceAt.eligible it has no age limit. last_seen is when the port was
@@ -34,8 +39,8 @@ const newestFirst = `(origin).observed_at DESC NULLS LAST,
 // table, so check the plan before using it there. A condition on state stays
 // outside, which is what makes it apply to the latest row only.
 //
-// port_scans is reduced on its own first. Over the union of both tables
-// (port_observations) the planner cannot use that index and sorts every row.
+// Keep the live and retained rows together until ownership has been
+// compared. A newer historical scan may have arrived after a merge.
 func hostPortsSQL(columns ...string) string {
 	return selectedPortsSQL("", columns...)
 }
@@ -53,32 +58,20 @@ func selectedPortsSQL(hosts string, columns ...string) string {
 		selected = " WHERE host_id IN (" + hosts + ")"
 	}
 	return `(
-	SELECT host_id, port, protocol,
-		COALESCE(listener.current_state, record.state) AS state,
-		COALESCE(listener.observed_at, record.scanned_at) AS last_seen,
-		COALESCE((record.origin).address = listener.ip_address AND (record.origin).period = listener.period
-			AND ((record.origin).mac <> listener.mac) IS NOT TRUE
-			AND ((record.origin).observed_at <= listener.closed_at) IS NOT TRUE, false) AS identifies` + names + `
+	SELECT DISTINCT ON (host_id, port, protocol) host_id, port, protocol,
+		COALESCE(owner.current_state, record.state) AS state,
+		COALESCE(owner.observed_at, record.scanned_at) AS last_seen,
+		(` + ownedPort + ` AND ((origin).observed_at <= owner.closed_at) IS NOT TRUE) AS identifies` + names + `
 	FROM (
-		SELECT DISTINCT ON (host_id, port, protocol) *
-		FROM (
-			SELECT * FROM (
-				SELECT DISTINCT ON (host_id, port, COALESCE(protocol, 'tcp'))
-					host_id, port, COALESCE(protocol, 'tcp') AS protocol, state, scanned_at, id, origin` + names + `
-				FROM port_scans` + selected + `
-				ORDER BY host_id, port, COALESCE(protocol, 'tcp'), ` + newestFirst + `
-			) live
-			UNION ALL
-			SELECT host_id, port, protocol, state, scanned_at, id, origin` + names + `
-			FROM retained_port_states` + selected + `
-		) observed
-		ORDER BY host_id, port, protocol, ` + newestFirst + `
+		SELECT host_id, port, COALESCE(protocol, 'tcp') AS protocol, state, scanned_at, id, origin` + names + `
+		FROM port_observations` + selected + `
 	) record
 	FULL JOIN (
 		SELECT host_id, port, transport AS protocol, state AS current_state, observed_at,
 			ip_address, period, closed_at, mac
 		FROM current_ports` + selected + `
-	) listener USING (host_id, port, protocol)
+	) owner USING (host_id, port, protocol)
+	ORDER BY host_id, port, protocol, ` + ownedPort + ` DESC, ` + newestFirst + `
 )`
 }
 

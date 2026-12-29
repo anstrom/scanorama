@@ -49,7 +49,7 @@ func TestPortRepository_PortQueries_FailuresReturnNoPorts(t *testing.T) {
 
 	t.Run("query error", func(t *testing.T) {
 		database, mock := newMockDB(t)
-		mock.ExpectQuery("FROM port_scans").WillReturnError(dbErr)
+		mock.ExpectQuery("FROM port_observations").WillReturnError(dbErr)
 
 		got, err := NewPortRepository(database).FleetTopOpenPorts(ctx, 5)
 
@@ -72,7 +72,7 @@ func TestPortRepository_PortQueries_FailuresReturnNoPorts(t *testing.T) {
 
 	t.Run("unscannable row", func(t *testing.T) {
 		database, mock := newMockDB(t)
-		mock.ExpectQuery("FROM port_scans").
+		mock.ExpectQuery("FROM port_observations").
 			WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(22).AddRow("not-a-port"))
 
 		got, err := NewPortRepository(database).FleetTopOpenPorts(ctx, 5)

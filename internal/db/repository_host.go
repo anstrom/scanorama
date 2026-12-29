@@ -1030,7 +1030,7 @@ func (r *HostRepository) insertHost(
 // host.ObservedPorts.
 func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, host *Host) error {
 	portsQuery := `
-		SELECT port, protocol, state, COALESCE(service_name, ''), last_seen
+		SELECT port, protocol, state, COALESCE(CASE WHEN identifies THEN service_name END, ''), last_seen
 		FROM ` + hostPortsSQL("service_name") + ` cps
 		WHERE host_id = $1
 		ORDER BY port, protocol`

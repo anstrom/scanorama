@@ -93,9 +93,8 @@ const expiredHostJobsSQL = `
 	LIMIT $4
 	FOR NO KEY UPDATE OF j SKIP LOCKED`
 
-// retainPortsSQL stores the latest of the port observations that source
-// selects and those already retained for host $1. source yields the columns of
-// port_observations for the same host.
+// Retain the latest record of the current owner where possible, even
+// during a MAC conflict. The first opening still spans the entire history.
 func retainPortsSQL(source string) string {
 	const columns = `id, port, protocol, state, service_name, service_version, service_product, banner,
 			scanned_at, first_open_at, first_open_job_id, origin`
@@ -116,8 +115,13 @@ func retainPortsSQL(source string) string {
 		service_product, banner, scanned_at,
 		FIRST_VALUE(first_open_at) OVER opened, FIRST_VALUE(first_open_job_id) OVER opened, origin
 	FROM candidates
+	LEFT JOIN (
+		SELECT h.ip_address, held.period, CASE WHEN NOT h.is_vip THEN h.mac_address END AS mac
+		FROM hosts h JOIN address_periods held ON held.ip_address = h.ip_address
+		WHERE h.id = $1 AND NOT h.ip_vacated
+	) owner ON true
 	WINDOW opened AS (PARTITION BY port, protocol ORDER BY first_open_at NULLS LAST, id)
-	ORDER BY port, protocol, ` + newestFirst + `
+	ORDER BY port, protocol, ` + ownedPort + ` DESC, ` + newestFirst + `
 	ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 		id = EXCLUDED.id, state = EXCLUDED.state, service_name = EXCLUDED.service_name,
 		service_version = EXCLUDED.service_version, service_product = EXCLUDED.service_product,
