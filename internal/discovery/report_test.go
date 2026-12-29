@@ -16,6 +16,18 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
+func TestSweepReportVendorEncoding(t *testing.T) {
+	run, err := parseSweepReport([]byte(`<nmaprun><host><status state="up"/>
+		<address addr="192.0.2.7" addrtype="ipv4"/>
+		<address addr="02:00:00:00:00:07" addrtype="mac" vendor="M&#xc3;&#xa4;rk Labs"/>
+		<os><osmatch name="Bl&#xc3;&#xa5; OS"/></os></host></nmaprun>`))
+	require.NoError(t, err)
+	results := (&Engine{}).convertNmapResultsToDiscovery(run, "arp")
+	require.Len(t, results, 1)
+	assert.Equal(t, "Märk Labs", results[0].Vendor, "only nmap knows this vendor")
+	assert.Equal(t, "Blå OS", results[0].OSInfo)
+}
+
 // arpSweepXML is the report of an ARP sweep that found two hosts of
 // 10.0.5.0/29, one of them with a MAC address.
 const arpSweepXML = `<?xml version="1.0"?><nmaprun scanner="nmap" start="1767225600" version="7.95">` +

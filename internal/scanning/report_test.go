@@ -15,6 +15,29 @@ import (
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
+func TestParseReportTextEncoding(t *testing.T) {
+	result, err := ParseReport([]byte(`<nmaprun><host><status state="up"/>
+		<address addr="192.0.2.8" addrtype="ipv4"/>
+		<hostnames><hostname type="PTR" name="bl&#xc3;&#xa5;.example"/></hostnames>
+		<ports><port portid="80" protocol="tcp"><state state="open"/>
+			<service name="http" product="M&#xc3;&#xa4;rk" version="1&#xce;&#xb2;"/>
+			<script id="http-title" output="Caf&#xc3;&#xa9; &amp; Co"/>
+		</port></ports>
+		<hostscript><script id="nbstat">
+			<elem key="NetBIOS_Computer_Name">B&#xc3;&#xbc;ro</elem>
+		</script></hostscript></host></nmaprun>`))
+	require.NoError(t, err)
+	require.Len(t, result.Hosts, 1)
+	h := result.Hosts[0]
+	assert.Equal(t, "blå.example", h.Hostname)
+	assert.Equal(t, "Büro", h.SMBHostname)
+	require.Len(t, h.Ports, 1)
+	assert.Equal(t, "Märk", h.Ports[0].ServiceInfo)
+	assert.Equal(t, "1β", h.Ports[0].Version)
+	require.NotNil(t, h.Ports[0].NSE)
+	assert.Equal(t, "Café & Co", h.Ports[0].NSE.HTTPTitle)
+}
+
 // reportMAC is the MAC that answered in reportXML.
 const reportMAC = "AA:BB:CC:00:11:22"
 

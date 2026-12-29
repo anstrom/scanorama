@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -77,8 +76,8 @@ func ParseReport(report []byte) (*ScanResult, error) {
 
 // parseReportAt is ParseReport with the current time given.
 func parseReportAt(report []byte, now time.Time) (*ScanResult, error) {
-	run := &nmap.Run{}
-	if err := nmap.Parse(report, run); err != nil {
+	run, err := nmapexec.Parse(report)
+	if err != nil {
 		return nil, errors.WrapScanError(errors.CodeValidation, "the report is not nmap XML", err)
 	}
 	if msg := run.Stats.Finished.ErrorMsg; msg != "" {
