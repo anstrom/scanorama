@@ -1018,3 +1018,45 @@ func TestStoreScanResults_CallsPostScanHookAfterEnrichment(t *testing.T) {
 		}
 	}
 }
+
+// The caller marks a scan with an ID completed after its results are stored. The
+// hook reads the timing of the scan, which does not count before that.
+func TestStoreScanResults_HookWaitsForScanEnd(t *testing.T) {
+	database := setupTestDB(t)
+	if database == nil {
+		return
+	}
+	ctx := t.Context()
+	const ip = "10.48.47.1"
+	scanID := uuid.New()
+	createScanJobForTest(t, ctx, database, scanID, ip+"/32")
+	setStatus := func(status string) {
+		_, err := database.ExecContext(ctx, `UPDATE scan_jobs SET status = $2::text,
+			started_at = COALESCE(started_at, now()),
+			completed_at = CASE WHEN $2::text = 'completed' THEN now() END WHERE id = $1`, scanID, status)
+		require.NoError(t, err)
+	}
+	setStatus(db.ScanJobStatusRunning)
+
+	statuses := make(chan string, 1)
+	jobs := db.NewScanJobRepository(database)
+	SetPostScanHook(func(*db.DB, []uuid.UUID) {
+		if job, err := jobs.GetByID(context.Background(), scanID); err == nil {
+			select {
+			case statuses <- job.Status:
+			default:
+			}
+		}
+	})
+	t.Cleanup(func() { SetPostScanHook(nil) })
+
+	followUp, err := storeResults(ctx, database, &ScanConfig{
+		Targets: []string{ip}, Ports: "22", ScanType: "connect", ScanID: &scanID,
+	}, &ScanResult{
+		StartTime: time.Now(), Stats: HostStats{Up: 1, Total: 1}, Hosts: []Host{{Address: ip, Status: "up"}},
+	}, &scanID)
+	require.NoError(t, err)
+	time.AfterFunc(2*scanEndInterval, func() { setStatus(db.ScanJobStatusCompleted) })
+	followUp()
+	assert.Equal(t, db.ScanJobStatusCompleted, <-statuses)
+}
