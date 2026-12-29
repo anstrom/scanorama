@@ -52,9 +52,10 @@ func RoleAllows(role, method, path string) bool {
 	}
 	if method == http.MethodPost {
 		switch path {
-		case "/private-catalog/preview", "/products/contributions/preview":
+		case "/private-catalog/preview", "/products/contributions/preview",
+			"/local-rules/preview", "/catalog/contributions/preview":
 			return true
-		case "/private-catalog/confirm":
+		case "/private-catalog/confirm", "/local-rules/confirm":
 			return role == RoleAdmin
 		}
 	}

@@ -1,0 +1,175 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/api/middleware"
+	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/services"
+)
+
+// Exercise the real service-to-HTTP boundary with the recorded synthetic inventory.
+type catalogInventory struct {
+	Hosts []struct {
+		ID           uuid.UUID                   `json:"id"`
+		Observations []evidencerules.Observation `json:"observations"`
+		UserDecided  bool                        `json:"user_decided"`
+		Names        []string                    `json:"names"`
+	} `json:"hosts"`
+}
+
+func (i *catalogInventory) HostIDs(_ context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, 0, len(i.Hosts))
+	for _, host := range i.Hosts {
+		if bytes.Compare(host.ID[:], after[:]) > 0 && len(ids) < limit {
+			ids = append(ids, host.ID)
+		}
+	}
+	return ids, nil
+}
+
+func (i *catalogInventory) RuleEvidence(_ context.Context, ids []uuid.UUID, _ time.Time) (
+	map[uuid.UUID]services.HostRuleEvidence, error,
+) {
+	result := make(map[uuid.UUID]services.HostRuleEvidence)
+	for _, id := range ids {
+		for _, host := range i.Hosts {
+			if host.ID == id {
+				result[id] = services.HostRuleEvidence{Observations: host.Observations,
+					UserDecided: host.UserDecided, Names: host.Names}
+			}
+		}
+	}
+	return result, nil
+}
+
+func catalogSample(t *testing.T, file string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "test", "fixtures", "localrules", file))
+	require.NoError(t, err)
+	return data
+}
+
+func compareCatalogSample(t *testing.T, file string, actual any) {
+	t.Helper()
+	data, err := json.Marshal(actual)
+	require.NoError(t, err)
+	assert.JSONEq(t, string(catalogSample(t, file)), string(data), file)
+}
+
+type sampleCall func(path string, input map[string]any) map[string]any
+
+func sampleCatalogRoutes(t *testing.T, inventory *catalogInventory) sampleCall {
+	t.Helper()
+	require.NoError(t, json.Unmarshal(catalogSample(t, "inventory.json"), inventory))
+	work, admin := t.TempDir(), t.TempDir()
+	dir := filepath.Join(work, "products.d")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	bundle, err := evidencerules.LoadBundled()
+	require.NoError(t, err)
+	dsm, ok := bundle.Product("synology-dsm")
+	require.True(t, ok)
+	site := bytes.ReplaceAll(catalogSample(t, "administrator-rules.json"),
+		[]byte("sample-version"), []byte(dsm.Version))
+	require.NoError(t, os.WriteFile(filepath.Join(admin, "rules.json"), site, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "rules.json"), catalogSample(t, "private-rules.json"), 0o600))
+	store, err := evidencerules.OpenStore(work, admin)
+	require.NoError(t, err)
+	rules := services.NewLocalRuleService(store, inventory)
+	router := mux.NewRouter()
+	registerCatalogRoutes(router, &handlers.CatalogHandler{AuthEnabled: true,
+		Rules:         func() (handlers.LocalRuleServicer, error) { return rules, nil },
+		Contributions: services.NewRuleContributionService(inventory)})
+	return func(path string, input map[string]any) map[string]any {
+		t.Helper()
+		method := http.MethodGet
+		if input != nil {
+			method = http.MethodPost
+		}
+		body, err := json.Marshal(input)
+		require.NoError(t, err)
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req.WithContext(context.WithValue(req.Context(), middleware.ConfigKeyIDKey, "sample")))
+		return routeObject(t, rec)
+	}
+}
+
+func TestCatalogHTTPRuleSamples(t *testing.T) {
+	var inventory catalogInventory
+	call := sampleCatalogRoutes(t, &inventory)
+	list := call("/local-rules", nil)
+	rev := list["revision"]
+	require.NotEmpty(t, rev)
+	list["revision"] = "sample-revision"
+	// The fixture omits bundled entries that are not overridden.
+	selected := make([]any, 0)
+	for _, row := range list["products"].([]any) {
+		p := row.(map[string]any)
+		if p["source"] != "bundled" || p["overridden_by"] != nil {
+			p["version"] = "sample-version"
+			selected = append(selected, p)
+		}
+	}
+	list["products"] = selected
+	compareCatalogSample(t, "list.json", list)
+	lookups := make([]any, 0, len(inventory.Hosts))
+	for _, host := range inventory.Hosts {
+		out := call("/local-rules/hosts/"+host.ID.String(), nil)
+		assert.Equal(t, rev, out["revision"])
+		out["revision"] = "sample-revision"
+		for _, row := range out["platform_products"].([]any) {
+			row.(map[string]any)["version"] = "sample-version"
+		}
+		lookups = append(lookups, out)
+	}
+	compareCatalogSample(t, "lookup.json", lookups)
+	preview := call("/local-rules/preview", map[string]any{"revision": rev, "action": "upsert",
+		"target_host": inventory.Hosts[5].ID, "rule": map[string]any{"id": "local-r9",
+			"yaml": "product: {kind: hardware, id: local-r9, name: Sample local-r9, vendor: Example Labs}\n" +
+				"rules: [{signal: http_title, operator: exact, pattern: Example Labs Orbit R9}]"}})
+	assert.Equal(t, rev, preview["revision"])
+	assert.NotEmpty(t, preview["handle"])
+	_, err := time.Parse(time.RFC3339, preview["expires_at"].(string))
+	require.NoError(t, err)
+	preview["revision"], preview["handle"] = "sample-revision", "sample-handle"
+	preview["expires_at"] = "2026-01-02T12:35:00Z"
+	compareCatalogSample(t, "preview.json", preview)
+}
+
+func TestCatalogHTTPContributionSample(t *testing.T) {
+	var inventory catalogInventory
+	call := sampleCatalogRoutes(t, &inventory)
+	const path = "/catalog/contributions/preview"
+	input := map[string]any{"target": inventory.Hosts[5].ID, "kind": "hardware", "vendor": "Example Labs",
+		"product": "Orbit R9", "confirmed_public_identity": true}
+	report := call(path, input)
+	public := report["export"].(map[string]any)
+	inventory.Hosts[1].Names = []string{"Orbit-R9.example"}
+	refused := call(path, input)
+	assert.Equal(t, "keep-local", refused["decision"])
+	assert.Equal(t, []any{"Orbit R9"}, refused["local_names"])
+	assert.NotContains(t, refused, "export")
+	input["acknowledged_names"] = []string{"wrong"}
+	assert.NotContains(t, call(path, input), "export")
+	input["acknowledged_names"] = refused["local_names"]
+	accepted := call(path, input)
+	assert.Equal(t, public, accepted["export"], "a host name or acknowledgment must not enter the files")
+	patch := public["patch"].(map[string]any)
+	patch["base_rules_hash"], patch["candidate_rules_hash"] = "sample-base-hash", "sample-candidate-hash"
+	compareCatalogSample(t, "contribution.json", report)
+}
