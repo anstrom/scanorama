@@ -15,7 +15,8 @@ import (
 )
 
 // Name hints match the first DNS label with independent evidence.
-// A named mac capture must equal the adapter address or its last five bytes.
+// A named mac capture must equal the adapter address or its last five
+// bytes. Three bytes suffice only alongside an explicit adapter maker.
 type nameHint struct {
 	Product              string   `yaml:"product"`
 	DeviceType           string   `yaml:"device_type"`
@@ -30,7 +31,7 @@ type nameHint struct {
 	macGroup             int
 }
 
-var macSuffix = regexp.MustCompile(`^[0-9a-f]{10}(?:[0-9a-f]{2})?$`)
+var macSuffix = regexp.MustCompile(`^(?:[0-9a-f]{6}|[0-9a-f]{10}(?:[0-9a-f]{2})?)$`)
 var macPrefix = regexp.MustCompile(`^[0-9a-f]{6,11}$`)
 
 func (r *DeviceRecognition) indexNames(hints []nameHint) error {
@@ -115,7 +116,10 @@ func (h *nameHint) validateAdapter(brand string) error {
 		return errors.New("confirmation requires an exact name and adapter vendors")
 	}
 	for _, vendor := range h.AdapterVendors {
-		if !VendorMatchesBrand(vendor, brand) {
+		// A registered name can start with a multiword brand. This only
+		// validates the configured vendor, matches still require the full name.
+		prefix := strings.HasPrefix(strings.ToLower(vendor), strings.ToLower(brand)+" ")
+		if !VendorMatchesBrand(vendor, brand) && !prefix {
 			return fmt.Errorf("unrelated adapter vendor %q", vendor)
 		}
 	}
@@ -129,8 +133,7 @@ func matchesVendor(vendors []string, vendor string) bool {
 func (h *nameHint) matches(label, mac string, issuers []string) bool {
 	if h.macGroup > 0 {
 		parts := h.pattern.FindStringSubmatch(label)
-		if len(parts) <= h.macGroup || !macSuffix.MatchString(parts[h.macGroup]) ||
-			!strings.HasSuffix(adapterHex(mac), parts[h.macGroup]) {
+		if len(parts) <= h.macGroup || !h.matchesMAC(parts[h.macGroup], mac) {
 			return false
 		}
 	} else if !h.pattern.MatchString(label) {
@@ -144,6 +147,12 @@ func (h *nameHint) matches(label, mac string, issuers []string) bool {
 		h.OrIssuer != "" && slices.ContainsFunc(issuers, func(cn string) bool {
 			return strings.EqualFold(strings.TrimSpace(cn), h.OrIssuer)
 		})
+}
+
+func (h *nameHint) matchesMAC(suffix, mac string) bool {
+	const shortSuffix = 6
+	return macSuffix.MatchString(suffix) && strings.HasSuffix(adapterHex(mac), suffix) &&
+		(len(suffix) != shortSuffix || len(h.AdapterVendors) != 0)
 }
 
 // ObservedName returns only a product ID and whether its maker confirmed

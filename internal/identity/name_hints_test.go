@@ -60,6 +60,45 @@ name_hints:
 	}
 }
 
+func TestMakerAndLabelOnlySuggestFamily(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for _, tc := range []struct{ product, vendor, name, miss string }{
+		{"raspberry-pi", "Raspberry Pi (Trading) Ltd", "raspberrypi", "raspberrypi-proxy"},
+		{"espressif-esp32", "Espressif Inc.", "ESP32-C0FFEE", "ESP8266-C0FFEE"},
+		{"espressif-esp32", "Espressif Inc.", "ESP32S3-C0FFEE", "ESP32S3-C0FFEE1"},
+		{"sony-playstation", "Sony Interactive Entertainment Inc.", "PS5-Demo42", "PS5"},
+		{"sony-playstation", "Sony Computer Entertainment America", "PS3", "PS30"},
+		{"tesla-powerwall", "Tesla Inc", "TeslaPW_demo42", "TeslaWallConnector_demo42"},
+		{"microsoft-xbox", "Microsoft Corporation", "Xbox", "Xbox-App"},
+		{"valve-steam-deck", "Valve Corporation", "steamdeck", "steamdeck-dock"},
+	} {
+		id, confirmed := r.ObservedName(tc.name, tc.vendor, "", nil)
+		require.Equal(t, tc.product, id, tc.name)
+		require.False(t, confirmed)
+		for _, pair := range [][2]string{{tc.name, ""}, {tc.name, "Other"}, {tc.miss, tc.vendor}, {"", tc.vendor}} {
+			id, _ := r.ObservedName(pair[0], pair[1], "", nil)
+			require.Empty(t, id, pair)
+		}
+	}
+}
+
+func TestShortMACSuffixRequiresMaker(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	const mac = "02:00:5e:00:53:42"
+	const label = "ESP_005342"
+	const vendor = "Espressif Inc."
+	id, confirmed := r.ObservedName(label, vendor, mac, nil)
+	require.Equal(t, "espressif-esp8266", id)
+	require.False(t, confirmed)
+	for _, pair := range [][2]string{{label, ""}, {label, "Other"}, {"ESP_005343", vendor}, {"ESP-005342", vendor}} {
+		id, _ := r.ObservedName(pair[0], pair[1], mac, nil)
+		require.Empty(t, id, pair)
+	}
+	require.False(t, (&nameHint{}).matchesMAC("005342", mac))
+}
+
 func TestHomeAssistantNamePairs(t *testing.T) {
 	r, err := DefaultDeviceRecognition()
 	require.NoError(t, err)
