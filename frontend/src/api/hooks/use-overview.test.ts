@@ -7,8 +7,6 @@ vi.mock("../client", () => ({ api: { GET: vi.fn() } }));
 import { api } from "../client";
 import {
   useAddressMap,
-  useFailedDiscoveries,
-  useFailedScans,
   useHostChanges,
 } from "./use-overview";
 
@@ -37,34 +35,6 @@ describe.each([
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockGet).toHaveBeenCalledWith(path);
     expect(result.current.data).toEqual(body);
-  });
-
-  it("reports an error", async () => {
-    mockGet.mockResolvedValue(fail("boom"));
-    const { result } = renderHookWithQuery(() => hook());
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(result.current.error?.message).toContain("boom");
-  });
-});
-
-describe.each([
-  ["useFailedScans", useFailedScans, "/scans"],
-  ["useFailedDiscoveries", useFailedDiscoveries, "/discovery"],
-] as const)("%s", (_name, hook, path) => {
-  it("is loading before the request resolves", () => {
-    mockGet.mockReturnValue(new Promise(() => {}));
-    const { result } = renderHookWithQuery(() => hook());
-    expect(result.current.isLoading).toBe(true);
-  });
-
-  it("asks for the unresolved failures", async () => {
-    mockGet.mockResolvedValue(ok({ data: [{ id: "f" }] }));
-    const { result } = renderHookWithQuery(() => hook());
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual([{ id: "f" }]);
-    expect(mockGet).toHaveBeenCalledWith(path, {
-      params: { query: { unresolved: true, page: 1, page_size: 100 } },
-    });
   });
 
   it("reports an error", async () => {

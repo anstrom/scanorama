@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePollInterval, usePollingPaused } from "../poll";
 import { api } from "../client";
@@ -208,27 +207,9 @@ export function useScanResults(
   });
 }
 
-export function useRecentScans(limit = 5) {
-  return useQuery({
-    queryKey: ["scans", "recent", limit],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/scans", {
-        params: { query: { page: 1, page_size: limit } },
-      });
-      if (error) throw new ApiError(response.status, error);
-      return data;
-    },
-    refetchInterval: usePollInterval(30_000),
-  });
-}
-
-/**
- * Scans that are running now. Shares the "recent" prefix so that whatever
- * refetches the recent scans refetches these too.
- */
 export function useRunningScans() {
   return useQuery({
-    queryKey: ["scans", "recent", "running"],
+    queryKey: ["scans", "running"],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/scans", {
         params: { query: { status: "running", page: 1, page_size: 100 } },
@@ -238,51 +219,4 @@ export function useRunningScans() {
     },
     refetchInterval: usePollInterval(30_000),
   });
-}
-
-export interface ScanActivityDay {
-  date: string;
-  completed: number;
-  failed: number;
-  running: number;
-}
-
-export function useScanActivity(): {
-  data: ScanActivityDay[];
-  isLoading: boolean;
-  isError: boolean;
-  refetch: () => void;
-} {
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["scans", "activity"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/scans/activity", {
-        params: { query: { days: 7 } },
-      });
-      if (error) throw new ApiError(response.status, error);
-      return data;
-    },
-    staleTime: 5 * 60 * 1000,
-  });
-
-  // The server returns one entry per UTC day, oldest first, ending today.
-  // Days are labelled in UTC to match the server's buckets.
-  const activity: ScanActivityDay[] = useMemo(() => {
-    const todayUTC = new Date().toISOString().slice(0, 10);
-    return (data ?? []).map((d) => ({
-      date:
-        d.date === todayUTC
-          ? "Today"
-          : new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-US", {
-              weekday: "short",
-              timeZone: "UTC",
-            }),
-      completed: d.completed ?? 0,
-      failed: d.failed ?? 0,
-      running: d.running ?? 0,
-    }));
-  }, [data]);
-
-  // A failed refetch leaves the days that loaded before.
-  return { data: activity, isLoading, isError: isError && !data, refetch: () => void refetch() };
 }

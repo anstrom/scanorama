@@ -209,20 +209,6 @@ export function openPortsHostsFilter(ports: number[]): string | undefined {
   });
 }
 
-/** How long a host may go unseen before the home page counts it as stale. */
-export const STALE_HOST_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Encoded Hosts-page `?filter=` value matching the home page's stale count:
- * last seen before the cutoff and not already marked gone.
- */
-export function staleHostsFilter(now = Date.now()): string | undefined {
-  return hostsFilter(
-    { field: "last_seen", cmp: "lt", value: new Date(now - STALE_HOST_AGE_MS).toISOString() },
-    { field: "status", cmp: "is_not", value: "gone" },
-  );
-}
-
 const FILTER_CMPS: readonly string[] = ["is", "is_not", "contains", "gt", "lt", "between"];
 /** The limits the API enforces, so a hostile link fails here rather than there. */
 const MAX_FILTER_DEPTH = 3;

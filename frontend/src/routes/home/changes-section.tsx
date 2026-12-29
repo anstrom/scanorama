@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useHostChanges, type HostChange } from "../../api/hooks/use-overview";
-import { deviceTypeLabel, toDeviceType } from "../../lib/device-types";
+import { HostType } from "../hosts/host-type";
+import { toDeviceType } from "../../lib/device-types";
 import { cn, formatAbsoluteTime } from "../../lib/utils";
 import { WindowMark } from "./address-map";
-import { EmptyText, LoadError, Row, Rows, RowSkeletons, Section, rowLink, textLink } from "./parts";
-import { dayLabel, daysBetween, plural } from "./text";
+import { EmptyText, LoadError, RowSkeletons, Section, rowLink, textLink } from "./parts";
+import { dayLabel, daysBetween, makerName, plural } from "./text";
 
 const SHOWN = 7;
 
@@ -14,19 +15,6 @@ function changeText(change: HostChange): string {
   if (change.change === "gone") return "gone";
   const days = change.away_since && change.at ? daysBetween(change.away_since, change.at) : 0;
   return days > 0 ? `back after ${plural(days, "day")}` : "back";
-}
-
-function detailText(change: HostChange): string {
-  const type = toDeviceType(change.device_type);
-  const parts = [change.ip_address ?? ""];
-  if (type !== "unknown") parts.push(deviceTypeLabel(type));
-  parts.push(changeText(change));
-  return parts.join(", ");
-}
-
-function hostTitle(change: HostChange): string {
-  if (change.name) return change.name;
-  return change.vendor ? `Unnamed, ${change.vendor}` : "Unnamed host";
 }
 
 const MARKS = { new: "new", gone: "gone", returned: "answered" } as const;
@@ -41,7 +29,7 @@ export function ChangesSection() {
 
   return (
     <Section
-      title="This week"
+      title="New and changed"
       link={<Link to="/discovery" className={textLink}>Discovery history</Link>}
     >
       {isLoading ? (
@@ -52,38 +40,55 @@ export function ChangesSection() {
         <EmptyText>No hosts appeared or went away in the last 7 days.</EmptyText>
       ) : (
         <>
-          <Rows>
+          <ul className="divide-y divide-border">
             {shown.map((c) => (
-              <Row
-                key={`${c.host_id}-${c.change}-${c.at}`}
-                mark={<WindowMark state={MARKS[c.change ?? "new"]} />}
-                title={
-                  <Link to="/hosts" search={{ hostId: c.host_id }} className={cn(rowLink, "truncate")}>
-                    {hostTitle(c)}
-                  </Link>
-                }
-                detail={detailText(c)}
-                end={
-                  c.at && (
-                    <time dateTime={c.at} title={formatAbsoluteTime(c.at)}>
+              <li key={`${c.host_id}-${c.change}-${c.at}`}>
+                <Link
+                  to="/hosts"
+                  search={{ hostId: c.host_id }}
+                  className={cn(
+                    rowLink,
+                    "grid-cols-[6px_minmax(0,1fr)_auto]",
+                    "@min-[540px]:grid-cols-[6px_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,118px)_94px_66px]",
+                  )}
+                >
+                  <WindowMark state={MARKS[c.change ?? "new"]} />
+                  <span className="truncate text-[13px] font-medium text-text-primary">
+                    {c.name || makerName(c.vendor) || "Unnamed host"}
+                  </span>{" "}
+                  <span className="truncate @max-[540px]:col-start-2 @max-[540px]:row-start-2">
+                    <HostType type={toDeviceType(c.device_type)} showUnknown />
+                  </span>{" "}
+                  <span className="truncate font-mono text-text-muted @max-[540px]:col-start-2 @max-[540px]:row-start-3">
+                    {c.ip_address}
+                  </span>{" "}
+                  <span className={cn(
+                    "text-[11px] font-medium @max-[540px]:col-start-3 @max-[540px]:row-start-2 @max-[540px]:text-right",
+                    c.change === "new" && "text-success",
+                    c.change === "returned" && "text-accent",
+                  )}>{changeText(c)}</span>{" "}
+                  {c.at && (
+                    <time className="text-right text-text-muted @max-[540px]:col-start-3 @max-[540px]:row-start-1"
+                      dateTime={c.at} title={formatAbsoluteTime(c.at)}>
                       {dayLabel(c.at)}
                     </time>
-                  )
-                }
-              />
+                  )}
+                </Link>
+              </li>
             ))}
-          </Rows>
+          </ul>
           {changes.length > SHOWN && (
             <button
               type="button"
               onClick={() => setExpanded((e) => !e)}
-              className={`${textLink} text-xs mt-2`}
+              aria-expanded={expanded}
+              className={`${textLink} text-xs mx-3.5 my-2`}
             >
-              {expanded ? "Show fewer" : `Show ${total - SHOWN} more`}
+              {expanded ? "Show fewer" : `Show ${changes.length - SHOWN} more`}
             </button>
           )}
           {expanded && total > changes.length && (
-            <p className="text-xs text-text-secondary mt-1">
+            <p className="text-xs text-text-secondary px-3.5 pb-2">
               These are the latest {changes.length} of {total} changes.
             </p>
           )}

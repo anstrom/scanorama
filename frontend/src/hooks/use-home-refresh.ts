@@ -21,21 +21,11 @@ function field(msg: WsMessage, key: string): string {
   return value == null ? "" : String(value);
 }
 
-const SCAN_OUTCOMES = [
-  ["scans", "failed"],
-  ["scans", "activity"],
-];
-const INVENTORY = [
+export const INVENTORY = [
   ["networks", "address-map"],
   ["networks", "stats"],
-  ["hosts", "changes"],
+  ["hosts"],
   ["stats", "summary"],
-];
-const DISCOVERIES = [["discovery", "failed"]];
-/** What scan results change besides the inventory. */
-const DECISIONS = [
-  ["certificates", "expiring"],
-  ["smart-scan", "profile-recommendations"],
 ];
 
 /**
@@ -86,14 +76,12 @@ export function useHomeRefresh(): void {
         const id = field(msg, "scan_id");
         const status = field(msg, "status");
         if (!changed(`scan/${id}`, status)) return;
-        soon.add(["scans", "recent"]);
-        if (id) soon.add(["scans", "detail", id], ["scans", "results", id]);
-        if (status === "completed" || status === "failed") later.add(...SCAN_OUTCOMES);
-        if (status === "completed") later.add(...INVENTORY, ...DECISIONS);
+        soon.add(["scans", "running"]);
+        if (status === "completed") later.add(...INVENTORY);
       }),
       manager.on("discovery_update", (msg) => {
         if (changed(`discovery/${field(msg, "job_id")}`, field(msg, "status"))) {
-          soon.add(...INVENTORY, ...DISCOVERIES);
+          soon.add(...INVENTORY);
         }
       }),
       manager.on("host_status_change", () => later.add(...INVENTORY)),

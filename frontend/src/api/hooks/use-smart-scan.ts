@@ -1,7 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
-import { retryRateLimitedOnly } from "../query-client";
 import { bulkScope, type BulkHostScope } from "./use-hosts";
 import type { components } from "../types";
 
@@ -72,25 +71,6 @@ export function useTriggerSmartScan() {
       queryClient.invalidateQueries({ queryKey: ["scans"] });
       queryClient.invalidateQueries({ queryKey: ["smart-scan"] });
     },
-  });
-}
-
-export type ProfileRecommendation =
-  components["schemas"]["services.ProfileRecommendation"];
-
-export function useProfileRecommendations(enabled = true) {
-  return useQuery({
-    queryKey: ["smart-scan", "profile-recommendations"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/smart-scan/profile-recommendations",
-      );
-      if (error) throw new ApiError(response.status, error);
-      return data ?? [];
-    },
-    enabled,
-    staleTime: 120_000,
-    retry: retryRateLimitedOnly,
   });
 }
 

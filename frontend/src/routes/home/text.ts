@@ -1,3 +1,8 @@
+/** The server's oui.RandomizedLabel describes the address, not a maker. */
+export function makerName(value?: string): string | undefined {
+  return value === "Randomized MAC" ? undefined : value;
+}
+
 /** "1 host", "1,204 hosts". */
 export function plural(n: number, noun: string): string {
   return `${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;

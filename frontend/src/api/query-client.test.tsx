@@ -37,7 +37,7 @@ describe("shouldRetryQuery", () => {
   it.each([401, 403])(
     "never retries a plain Error carrying status %i",
     (status) => {
-      // use-dashboard and use-expiring-certs throw these, not ApiErrors.
+      // use-dashboard throws these, not ApiErrors.
       const err = Object.assign(new Error("request failed"), { status });
       expect(shouldRetryQuery(0, err)).toBe(false);
     },
