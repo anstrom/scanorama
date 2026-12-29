@@ -10,6 +10,7 @@ vi.mock("../api/hooks/use-scans", () => ({ useRunningScans: vi.fn() }));
 vi.mock("../api/hooks/use-overview", () => ({ useAddressMap: vi.fn(), useHostChanges: vi.fn() }));
 vi.mock("../api/hooks/use-dashboard", () => ({ useStatsSummary: vi.fn() }));
 vi.mock("../api/hooks/use-hosts", () => ({ useHosts: vi.fn() }));
+vi.mock("../api/hooks/use-refresh", () => ({ useRefresh: vi.fn() }));
 vi.mock("../hooks/use-home-refresh", () => ({ useHomeRefresh: vi.fn() }));
 
 vi.mock("../components/run-scan-modal", () => ({
@@ -34,6 +35,7 @@ import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useHosts } from "../api/hooks/use-hosts";
 import { useNetworkStats } from "../api/hooks/use-networks";
 import { useAddressMap, useHostChanges } from "../api/hooks/use-overview";
+import { useRefresh, type RefreshStatus } from "../api/hooks/use-refresh";
 import { useRunningScans } from "../api/hooks/use-scans";
 import { HomePage } from "./home";
 import { buildingLayout, windowPosition } from "./home/building";
@@ -112,7 +114,16 @@ const summary = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const start = vi.fn();
+const stop = vi.fn();
+
+function mockRefresh(status: RefreshStatus, options = {}) {
+  const running = status.state === "discovering" || status.state === "scanning";
+  mockQuery(useRefresh, undefined, { start, stop, status, running, disabled: running, retry: refetch, ...options });
+}
+
 function setupDefaultMocks() {
+  mockRefresh({ state: "idle" });
   mockQuery(useHosts, { data: [], pagination: { total_items: 0 } });
   mockQuery(useNetworkStats, {
     networks: { total: 6, active: 5 },
@@ -548,5 +559,123 @@ describe.each([
     expect(section(title).getByRole("alert")).toHaveTextContent(`Could not load ${what}.`);
     await userEvent.click(section(title).getByRole("button", { name: "Retry" }));
     expect(refetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("HomePage refresh", () => {
+  it("starts a refresh of all networks or one network and keeps both secondary actions", async () => {
+    const user = userEvent.setup();
+    await renderWithRouter(<HomePage />);
+    await user.click(screen.getByRole("button", { name: "Refresh all" }));
+    expect(start).toHaveBeenCalledWith();
+    screen.getByRole("button", { name: "Refresh Office" }).focus();
+    await user.keyboard("{Enter}");
+    expect(start).toHaveBeenLastCalledWith("n1");
+    await user.click(screen.getByRole("button", { name: "Run a scan" }));
+    expect(screen.getByTestId("run-scan-modal")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close scan dialog" }));
+    await user.click(screen.getByRole("button", { name: "Add a network" }));
+    expect(screen.getByTestId("add-network-modal")).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ state: "discovering", networks_done: 1, networks_total: 3 }, "Looking for hosts: 1 of 3 networks"],
+    [{ state: "discovering", networks_done: 2, networks_failed: 1, networks_total: 3 }, "Looking for hosts: 3 of 3 networks"],
+    [{ state: "discovering", networks_total: 0 }, "Looking for hosts…"],
+    [{ state: "scanning", scans_done: 12, scans_queued: 30 }, "Scanning hosts: 12 of 30 scans done"],
+    [{ state: "scanning", scans_done: 2, scans_failed: 1, scans_queued: 3 }, "Scanning hosts: 3 of 3 scans done"],
+    [{ state: "scanning", scans_queued: 0 }, "Checking which hosts need a scan."],
+  ] as const)("shows %s without announcing every count and offers Stop", async (status, text) => {
+    mockRefresh(status);
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("status")).not.toHaveTextContent(/\d/);
+    for (const button of screen.getAllByRole("button", { name: /^Refresh/ })) expect(button).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["done", "Refreshed 2 minutes ago"],
+    ["stopped", "The refresh was stopped."],
+    ["failed", "The refresh failed."],
+  ] as const)("describes a %s refresh and lets the user start again", async (state, message) => {
+    mockRefresh({ state, finished_at: ago(125_000), error: "private details" });
+    await renderWithRouter(<HomePage />);
+    expect(section("Address map").getByRole("status").parentElement).toHaveTextContent(message);
+    expect(screen.queryByText(/private details/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh all" })).toBeEnabled();
+  });
+
+  it.each([
+    [1, 0, "Discovery failed on 1 network."],
+    [0, 1, "1 scan failed."],
+    [2, 3, "Discovery failed on 2 networks and 3 scans failed."],
+  ] as const)("reports %i failed discoveries and %i failed scans when done", async (networks, scans, sentence) => {
+    mockRefresh({
+      state: "done", finished_at: ago(125_000), networks_failed: networks, scans_failed: scans,
+      networks_total: 3, networks_done: 3 - networks, scans_queued: 5, scans_done: 5 - scans,
+    });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByText("Refreshed 2 minutes ago").parentElement)
+      .toHaveTextContent(`Refreshed 2 minutes ago. ${sentence}`);
+    expect(screen.getByRole("status")).toHaveTextContent(sentence);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps outstanding work separate from failures after Stop", async () => {
+    mockRefresh({ state: "stopped", scans_done: 2, scans_failed: 1, scans_queued: 7 });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The refresh was stopped. Scans already queued can still finish. 1 scan failed.",
+    );
+    expect(screen.queryByText(/of 7 scans/)).not.toBeInTheDocument();
+  });
+
+  it("does not infer a scan count or claim every host was scanned when none were queued", async () => {
+    mockRefresh({ state: "done", finished_at: null, scans_queued: 0, scans_done: 0, scans_failed: 0 });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByRole("status").textContent).toBe("Refresh finished.");
+  });
+
+  it.each([
+    ["start", 400, "Choose an active network."],
+    ["start", 404, "The selected network no longer exists."],
+    ["start", 403, "You don’t have permission to start a refresh."],
+    ["stop", 403, "You don’t have permission to stop a refresh."],
+  ] as const)("explains a rejected %s (%i)", async (failedAction, failureStatus, message) => {
+    mockRefresh({ state: failedAction === "stop" ? "scanning" : "idle" }, { failedAction, failureStatus });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+  });
+
+  it("hides refresh and scan actions from readers", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    await renderWithRouter(<HomePage />);
+    expect(useRefresh).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole("button", { name: /Refresh|Run a scan|Stop/ })).not.toBeInTheDocument();
+  });
+
+  it("allows an operator to refresh without editing networks", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByRole("button", { name: "Refresh all" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Add a network" })).not.toBeInTheDocument();
+  });
+
+  it("offers a retry if status is unavailable", async () => {
+    mockRefresh({ state: "idle" }, { statusError: true });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not check the refresh.");
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(["start", "stop"] as const)("reports a failed %s", async (action) => {
+    mockRefresh({ state: action === "start" ? "idle" : "scanning" }, { failedAction: action });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByRole("alert")).toHaveTextContent(`Could not ${action} the refresh.`);
   });
 });

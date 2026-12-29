@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { AddressCell, AddressMap, AddressMapNetwork } from "../../api/hooks/use-overview";
 import { cn } from "../../lib/utils";
@@ -181,10 +182,17 @@ function WindowLink({ network, layout, onPoint }: {
   );
 }
 
+interface RefreshProps {
+  onRefresh?: (networkId: string) => void;
+  disabled?: boolean;
+}
+
 function Building({
   network,
   scanning,
-}: {
+  onRefresh,
+  disabled,
+}: RefreshProps & {
   network: AddressMapNetwork;
   scanning: boolean;
 }) {
@@ -263,13 +271,27 @@ function Building({
         </div>
       </div>
       <div className="pt-1 px-3 text-[11px] text-text-muted">
-        <Link
-          to="/hosts"
-          search={{ net: network.cidr }}
-          className="block w-fit max-w-full truncate text-[13px] leading-7 font-semibold text-text-primary hover:underline underline-offset-3 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-        >
-          {name}
-        </Link>
+        <div className="flex items-center gap-1">
+          <Link
+            to="/hosts"
+            search={{ net: network.cidr }}
+            className="block w-fit max-w-full truncate text-[13px] leading-7 font-semibold text-text-primary hover:underline underline-offset-3 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+          >
+            {name}
+          </Link>
+          {onRefresh && network.id && (
+            <button
+              type="button"
+              aria-label={`Refresh ${name}`}
+              title={`Refresh ${name}`}
+              className="grid size-7 shrink-0 place-items-center rounded text-text-secondary hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+              onClick={() => onRefresh(network.id!)}
+              disabled={disabled}
+            >
+              <RefreshCw aria-hidden="true" className="size-3.5" />
+            </button>
+          )}
+        </div>
         <p><span className="font-mono break-all">{network.cidr}</span> · <span>{networkSummary(network)}</span></p>
         {activity !== null && <p>{activity}</p>}
       </div>
@@ -291,7 +313,9 @@ function Building({
 export function Skyline({
   networks,
   scanning,
-}: {
+  onRefresh,
+  disabled,
+}: RefreshProps & {
   networks: AddressMapNetwork[];
   /** IDs of the networks a scan is running on. */
   scanning: ReadonlySet<string>;
@@ -304,7 +328,13 @@ export function Skyline({
       style={{ "--ground": `${height + 1}px` } as React.CSSProperties}
     >
       {networks.map((network) => (
-        <Building key={network.id} network={network} scanning={scanning.has(network.id ?? "")} />
+        <Building
+          key={network.id}
+          network={network}
+          scanning={scanning.has(network.id ?? "")}
+          onRefresh={onRefresh}
+          disabled={disabled}
+        />
       ))}
     </ul>
   );

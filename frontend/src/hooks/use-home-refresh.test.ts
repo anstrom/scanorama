@@ -146,6 +146,45 @@ describe("useHomeRefresh", () => {
     expect(flush(HOME_BUSY_REFRESH_DELAY_MS)).toEqual([]);
   });
 
+  it("updates the inventory at a modest interval and once more on completion without a socket", () => {
+    useWs.mockReturnValue({ manager: null });
+    let running = true;
+    const { queryClient, rerender } = renderHookWithQuery(() => useHomeRefresh(running));
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    act(() => void vi.advanceTimersByTime(HOME_BUSY_REFRESH_DELAY_MS - 1));
+    expect(invalidate).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(1));
+    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey?.join("/"))).toEqual(INVENTORY);
+    invalidate.mockClear();
+    running = false;
+    rerender();
+    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey?.join("/"))).toEqual(INVENTORY);
+    invalidate.mockClear();
+    act(() => void vi.advanceTimersByTime(HOME_BUSY_REFRESH_DELAY_MS));
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("updates once for a refresh that finished between status reads", () => {
+    useWs.mockReturnValue({ manager: null });
+    let finishedAt: string | null = null;
+    const { queryClient, rerender } = renderHookWithQuery(() => useHomeRefresh(false, finishedAt));
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    finishedAt = "2026-12-01T10:15:00Z";
+    rerender();
+    rerender();
+    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey?.join("/"))).toEqual(INVENTORY);
+  });
+
+  it("does not reload the inventory for an old result on the first status read", () => {
+    useWs.mockReturnValue({ manager: null });
+    let finishedAt: string | undefined = undefined;
+    const { queryClient, rerender } = renderHookWithQuery(() => useHomeRefresh(false, finishedAt));
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    finishedAt = "2026-12-01T10:15:00Z";
+    rerender();
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it("does nothing without a connection", () => {
     useWs.mockReturnValue({ manager: null });
     expect(() => renderHookWithQuery(() => useHomeRefresh())).not.toThrow();

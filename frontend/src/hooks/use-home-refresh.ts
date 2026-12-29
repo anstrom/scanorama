@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { usePollingPaused } from "../api/poll";
 import { useWs } from "../lib/use-ws";
 import type { WsMessage } from "../lib/ws";
 
@@ -21,7 +22,7 @@ function field(msg: WsMessage, key: string): string {
   return value == null ? "" : String(value);
 }
 
-export const INVENTORY = [
+const INVENTORY = [
   ["networks", "address-map"],
   ["networks", "stats"],
   ["hosts"],
@@ -32,12 +33,34 @@ export const INVENTORY = [
  * Refetches what the home page shows when a scan or discovery changes state
  * or a host's status changes, ahead of the page's regular polling.
  */
-export function useHomeRefresh(): void {
+export function useHomeRefresh(running = false, finishedAt?: string | null): void {
   const { manager } = useWs();
   const queryClient = useQueryClient();
 
+  const paused = usePollingPaused();
+  const previous = useRef({ running, finishedAt });
+
+  // Refresh also works without a websocket. Keep slow requests alive between
+  // ticks, then fetch the final inventory as soon as the server finishes.
   useEffect(() => {
-    if (!manager) return;
+    if (paused) return;
+    function update(cancelRefetch: boolean) {
+      for (const queryKey of INVENTORY) {
+        void queryClient.invalidateQueries({ queryKey }, { cancelRefetch });
+      }
+    }
+    // A short run may start and finish between two status reads.
+    const justFinished = finishedAt && previous.current.finishedAt !== undefined &&
+      finishedAt !== previous.current.finishedAt;
+    if (!running && (previous.current.running || justFinished)) update(true);
+    previous.current = { running, finishedAt };
+    if (!running) return;
+    const timer = setInterval(() => update(false), HOME_BUSY_REFRESH_DELAY_MS);
+    return () => clearInterval(timer);
+  }, [finishedAt, paused, queryClient, running]);
+
+  useEffect(() => {
+    if (!manager || paused) return;
 
     /** Collects keys and refetches them together, `delay` after the first. */
     function batch(delay: number, cancelRefetch: boolean) {
@@ -77,14 +100,14 @@ export function useHomeRefresh(): void {
         const status = field(msg, "status");
         if (!changed(`scan/${id}`, status)) return;
         soon.add(["scans", "running"]);
-        if (status === "completed") later.add(...INVENTORY);
+        if (!running && status === "completed") later.add(...INVENTORY);
       }),
       manager.on("discovery_update", (msg) => {
-        if (changed(`discovery/${field(msg, "job_id")}`, field(msg, "status"))) {
+        if (!running && changed(`discovery/${field(msg, "job_id")}`, field(msg, "status"))) {
           soon.add(...INVENTORY);
         }
       }),
-      manager.on("host_status_change", () => later.add(...INVENTORY)),
+      manager.on("host_status_change", () => { if (!running) later.add(...INVENTORY); }),
     ];
 
     return () => {
@@ -92,5 +115,5 @@ export function useHomeRefresh(): void {
       later.stop();
       unsubscribe.forEach((off) => off());
     };
-  }, [manager, queryClient]);
+  }, [manager, paused, queryClient, running]);
 }
