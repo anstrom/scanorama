@@ -257,6 +257,58 @@
   match: {field: name, exact: GitLab Runner}
   outputs: *gitlab-runner
 
+- id: lighttpd-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: lighttpd}
+  outputs: &lighttpd
+    - product: lighttpd
+      component: web-server
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: lighttpd-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: lighttpd}
+  outputs: *lighttpd
+- id: lighttpd-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: lighttpd}
+  outputs: *lighttpd
+- id: lighttpd-endpoint-imported-server
+  scope: endpoint
+  signal: imported-server
+  match: {field: name, exact: lighttpd}
+  outputs: *lighttpd
+
+- id: envoy-proxy-endpoint-service
+  scope: endpoint
+  signal: service
+  match: {field: name, exact: Envoy}
+  outputs: &envoy-proxy
+    - product: envoy-proxy
+      component: proxy
+      version_from: version
+      edition_from: edition
+      build_from: build
+- id: envoy-proxy-host-software
+  scope: host
+  signal: software
+  match: {field: name, exact: Envoy}
+  outputs: *envoy-proxy
+- id: envoy-proxy-endpoint-software
+  scope: endpoint
+  signal: software
+  match: {field: name, exact: Envoy}
+  outputs: *envoy-proxy
+- id: envoy-proxy-endpoint-imported-server
+  scope: endpoint
+  signal: imported-server
+  match: {field: name, exact: Envoy}
+  outputs: *envoy-proxy
+
 - id: nginx-endpoint-service
   scope: endpoint
   signal: service

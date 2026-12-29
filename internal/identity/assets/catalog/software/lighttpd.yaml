@@ -1,0 +1,8 @@
+kind: software
+id: lighttpd
+name: lighttpd
+vendor: lighttpd
+subtype: daemon
+source:
+  provider: lighttpd
+  revision: https://redmine.lighttpd.net/projects/1/wiki/docs_performance

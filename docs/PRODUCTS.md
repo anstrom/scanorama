@@ -4,7 +4,7 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 
-229 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+231 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -223,6 +223,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | deCONZ | deconz | dresden elektronik | — |
 | Docker | docker | Docker | Docker Engine, Docker Remote API |
 | Dropbear | dropbear | Dropbear | Dropbear sshd |
+| Envoy | envoy-proxy | Envoy Project | — |
 | ESPHome | esphome | ESPHome | — |
 | FreePBX | freepbx | Sangoma | — |
 | GitLab Runner | gitlab-runner | GitLab | — |
@@ -230,6 +231,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | Home Assistant | home-assistant | Home Assistant | HomeAssistant, HASS |
 | Homebridge | homebridge | Homebridge | — |
 | Kodi | kodi | Kodi Foundation | — |
+| lighttpd | lighttpd | lighttpd | — |
 | Lyrion Music Server | lyrion | Lyrion | Lyrion |
 | MariaDB | mariadb | MariaDB | — |
 | Microsoft Hyper-V | microsoft-hyper-v | Microsoft | — |
