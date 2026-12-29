@@ -49,6 +49,9 @@ func displayAnswer(out io.Writer, kind string, a *identity.Answer, details strin
 	}
 	if a.Evidence != nil {
 		outf(out, " evidence=%s/%s", printable(a.Evidence.Source), a.Evidence.State)
+		if a.Evidence.AdapterObservedAt != nil {
+			outf(out, " corroborated-by=mac-vendor")
+		}
 	}
 	outf(out, " support=%s suggestions=%s", a.Support, a.SuggestionState)
 	if len(a.DecisionIDs) > 0 {
