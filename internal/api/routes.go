@@ -108,7 +108,6 @@ func (s *Server) setupRoutes() {
 	profileManager := profiles.NewManager(s.database)
 	smartScanSvc := s.newSmartScanService(profileManager)
 	s.wireRouterARPEnrichment()
-	smartScanHandler := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
 
 	s.setupScheduler(profileManager, smartScanSvc)
 	scheduleHandler := apihandlers.NewScheduleHandler(s.scheduleService(), s.logger, s.metrics)
@@ -132,7 +131,7 @@ func (s *Server) setupRoutes() {
 		s.metrics,
 	)
 
-	s.setupSmartScanRoutes(api, smartScanHandler)
+	s.setupSmartScanRoutes(api, smartScanSvc, networkHandler)
 	s.setupScanRoutes(api, scanHandler.WithHostNames(d.hostNames))
 	s.setupHostRoutes(api, hostHandler.WithSmartScanQueuer(smartScanSvc), localRules)
 	s.setupIdentityRoutes(api)
@@ -282,7 +281,16 @@ func (s *Server) setupSystemRoutes(api *mux.Router) {
 }
 
 // setupSmartScanRoutes registers Smart Scan evaluation and trigger endpoints.
-func (s *Server) setupSmartScanRoutes(api *mux.Router, h *apihandlers.SmartScanHandler) {
+func (s *Server) setupSmartScanRoutes(
+	api *mux.Router, smartScanSvc *services.SmartScanService, networkHandler *apihandlers.NetworkHandler,
+) {
+	s.refresh = services.NewRefreshService(s.database, smartScanSvc, networkHandler.DiscoverForRefresh)
+	refresh := apihandlers.NewRefreshHandler(s.refresh, s.logger)
+	api.HandleFunc("/refresh", refresh.Start).Methods("POST")
+	api.HandleFunc("/refresh", refresh.Status).Methods("GET")
+	api.HandleFunc("/refresh", refresh.Stop).Methods("DELETE")
+
+	h := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
 	api.HandleFunc("/smart-scan/suggestions", h.GetSuggestions).Methods("GET")
 	api.HandleFunc("/smart-scan/profile-recommendations", h.GetProfileRecommendations).Methods("GET")
 	api.HandleFunc("/smart-scan/hosts/{id}/stage", h.EvaluateHost).Methods("GET")

@@ -76,6 +76,8 @@ type Server struct {
 	// stored; nil uses the scan service.
 	imports importWaiter
 
+	refresh *services.RefreshService
+
 	// scanQueue manages the bounded worker pool for scan execution.
 	scanQueue *scanning.ScanQueue
 	// scanRunner shares one plugin budget across interactive, smart and scheduled jobs.
@@ -343,6 +345,9 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 	}
 
+	if s.refresh != nil {
+		s.refresh.Bind(ctx)
+	}
 	s.startMaintenance(ctx)
 	if s.oidc != nil {
 		// Retries in the background: a provider outage delays OIDC sign-in
@@ -429,6 +434,9 @@ func (s *Server) stopWorkers(ctx context.Context) {
 	s.hostStatusCancel = nil
 	s.mu.Unlock()
 
+	if s.refresh != nil {
+		s.refresh.Shutdown(ctx)
+	}
 	if hostStatusCancel != nil {
 		hostStatusCancel()
 	}

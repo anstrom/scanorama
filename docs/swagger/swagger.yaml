@@ -3327,6 +3327,12 @@ definitions:
         description: Queued counts the hosts the background run will reclassify.
         type: integer
     type: object
+  handlers.RefreshRequest:
+    properties:
+      network_id:
+        format: uuid
+        type: string
+    type: object
   handlers.RenameNetworkRequest:
     properties:
       new_name:
@@ -5731,6 +5737,41 @@ definitions:
       profile_id:
         type: string
       profile_name:
+        type: string
+    type: object
+  services.RefreshStatus:
+    properties:
+      error:
+        type: string
+      finished_at:
+        type: string
+        x-nullable: true
+      network_id:
+        type: string
+        x-nullable: true
+      networks_done:
+        type: integer
+      networks_failed:
+        type: integer
+      networks_total:
+        type: integer
+      scans_done:
+        type: integer
+      scans_failed:
+        type: integer
+      scans_queued:
+        type: integer
+      started_at:
+        type: string
+        x-nullable: true
+      state:
+        enum:
+        - idle
+        - discovering
+        - scanning
+        - done
+        - stopped
+        - failed
         type: string
     type: object
   services.RuleContributionExport:
@@ -11971,6 +12012,97 @@ paths:
       summary: Get profile stats
       tags:
       - Profiles
+  /refresh:
+    delete:
+      operationId: stopRefresh
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.RefreshStatus'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Stop queuing work for the inventory refresh
+      tags:
+      - Smart Scan
+    get:
+      description: The server holds the last run in memory. A restart returns it to
+        idle.
+      operationId: getRefresh
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.RefreshStatus'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get inventory refresh status
+      tags:
+      - Smart Scan
+    post:
+      consumes:
+      - application/json
+      description: Discover, then queue Smart Scans until no new stage is needed.
+        Only one refresh may run at a time.
+      operationId: startRefresh
+      parameters:
+      - description: Omit for all active networks
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/handlers.RefreshRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/services.RefreshStatus'
+        "400":
+          description: Invalid input or inactive network
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Unknown network
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Refresh already running
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Refresh inventory on all active networks or one network
+      tags:
+      - Smart Scan
   /scans:
     get:
       description: Get paginated list of scans with optional filtering

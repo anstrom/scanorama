@@ -104,3 +104,12 @@ func TestHigherRole(t *testing.T) {
 	assert.True(t, IsSessionRole(RoleOperator))
 	assert.False(t, IsSessionRole("root"))
 }
+
+func TestRefreshPermissions(t *testing.T) {
+	for _, role := range []string{RoleReadonly, RoleOperator, RoleAdmin} {
+		assert.True(t, RoleAllows(role, http.MethodGet, "/refresh"))
+		for _, method := range []string{http.MethodPost, http.MethodDelete} {
+			assert.Equal(t, RoleAllows(role, http.MethodPost, "/scans"), RoleAllows(role, method, "/refresh"), role)
+		}
+	}
+}

@@ -2473,6 +2473,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get inventory refresh status
+         * @description The server holds the last run in memory. A restart returns it to idle.
+         */
+        get: operations["getRefresh"];
+        put?: never;
+        /**
+         * Refresh inventory on all active networks or one network
+         * @description Discover, then queue Smart Scans until no new stage is needed. Only one refresh may run at a time.
+         */
+        post: operations["startRefresh"];
+        /** Stop queuing work for the inventory refresh */
+        delete: operations["stopRefresh"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scans": {
         parameters: {
             query?: never;
@@ -5102,6 +5127,10 @@ export interface components {
             /** @description Queued counts the hosts the background run will reclassify. */
             queued?: number;
         };
+        "handlers.RefreshRequest": {
+            /** Format: uuid */
+            network_id?: string;
+        };
         "handlers.RenameNetworkRequest": {
             new_name: string;
         };
@@ -6246,6 +6275,20 @@ export interface components {
             os_family?: string;
             profile_id?: string;
             profile_name?: string;
+        };
+        "services.RefreshStatus": {
+            error?: string;
+            finished_at?: string | null;
+            network_id?: string | null;
+            networks_done?: number;
+            networks_failed?: number;
+            networks_total?: number;
+            scans_done?: number;
+            scans_failed?: number;
+            scans_queued?: number;
+            started_at?: string | null;
+            /** @enum {string} */
+            state?: "idle" | "discovering" | "scanning" | "done" | "stopped" | "failed";
         };
         "services.RuleContributionExport": {
             commit_message: string;
@@ -13711,6 +13754,152 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRefresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.RefreshStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    startRefresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Omit for all active networks */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["handlers.RefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.RefreshStatus"];
+                };
+            };
+            /** @description Invalid input or inactive network */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unknown network */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Refresh already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    stopRefresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.RefreshStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
