@@ -1,6 +1,8 @@
 package identity
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -207,4 +209,10 @@ func (h *HostIdentity) DisplayProducts(lookup ProductLookup) []string {
 		add(productcatalog.Software, &h.Software[i].Answer)
 	}
 	return ids
+}
+
+// LocalProductFilter keeps local names and IDs out of browser history.
+// It is a link identifier only. Catalog visibility still governs matching.
+func LocalProductFilter(id string) string {
+	return fmt.Sprintf("~%x", sha256.Sum256([]byte(id)))
 }

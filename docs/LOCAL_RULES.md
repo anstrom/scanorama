@@ -12,7 +12,7 @@ or a session created from a key. With authentication disabled, the catalog and h
 | Operation | Request and successful response |
 | --- | --- |
 | GET `/catalog/products` | One `{revision, products}` for client-side search and sort. Send the returned `ETag` in `If-None-Match` for a 304 when unchanged. |
-| GET `/catalog/product-counts` | Host count by visible product ID, omitting zeros. Use `GET /hosts?product={id}` for the matching hosts. Each host counts once per shown product, including suggestions. |
+| GET `/catalog/product-counts` | Host count by visible product ID, omitting zeros. Use `GET /hosts?product={id}` for the matching hosts. Each host counts once per shown product, including suggestions. For local products use the optional `host_filter` in place of the ID to keep local names out of browser history. |
 | GET `/catalog/products/{id}` | Canonical product ID. Returns `{revision, product, rules, structured_rules, recognition}`. The `recognition` paths describe bundled matches only. Each path requires all its conditions, with any one value per condition. |
 | GET `/local-rules` | Reload files and return `{revision, rules, can_rollback, can_save, diagnostics, products}`. The required boolean `can_save` tells whether the server allows this caller to confirm. On a failed reload, show diagnostics alongside the last valid state. |
 | GET `/local-rules/hosts/{id}` | Host UUID. Returns `revision`, `identity`, `matches`, `candidates`, `shared`, `platform_products` and `user_decided`. |

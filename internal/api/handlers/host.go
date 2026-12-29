@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -900,8 +901,11 @@ func validateHostFilterParams(r *http.Request) error {
 	return validateHostSelection(r)
 }
 
+var localFilter = regexp.MustCompile(`^~[0-9a-f]{64}$`)
+
 func validateHostSelection(r *http.Request) error {
-	if values, ok := r.URL.Query()["product"]; ok && (len(values) != 1 || !catalogID.MatchString(values[0])) {
+	if values, ok := r.URL.Query()["product"]; ok && (len(values) != 1 ||
+		!catalogID.MatchString(values[0]) && !localFilter.MatchString(values[0])) {
 		return fmt.Errorf("provide one valid product ID")
 	}
 	if _, err := hostBoolFilter(r, pendingMACParam); err != nil {

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,6 +22,21 @@ func (r *HostRepository) ProductCounts(ctx context.Context) (map[string]int, err
 		counts[product] = len(ids)
 	}
 	return counts, nil
+}
+
+func (r *HostRepository) hostsForProduct(ctx context.Context, filter string) ([]uuid.UUID, error) {
+	products, err := r.productHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(filter, "~") {
+		for id, hosts := range products {
+			if identity.LocalProductFilter(id) == filter {
+				return hosts, nil
+			}
+		}
+	}
+	return products[filter], nil
 }
 
 // The unfiltered host list includes gone hosts. Resolve all IDs together,

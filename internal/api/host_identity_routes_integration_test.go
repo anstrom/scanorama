@@ -459,3 +459,32 @@ func TestHostIdentityPublicFindingWithHiddenChoice(t *testing.T) {
 	assert.Equal(t, "open", got.Findings[0].State)
 	assert.Equal(t, "apple-iphone-6", got.Findings[0].Product)
 }
+
+func TestProductCountsRespectLocalVisibility(t *testing.T) {
+	a := newIdentityAPI(t)
+	dir := t.TempDir()
+	const product = "local-lab-sensor"
+	saveLocalRule(t, dir, product, localSensorRule)
+	const ip = "192.0.2.53"
+	a.addHTTPRead(t, a.addHost(t, ip), ip, "Sensor page", nil)
+	const other = "192.0.2.54"
+	a.addHTTPRead(t, a.addHost(t, other), other, "Other page", nil)
+	private := a.withServer(t, true, dir)
+	const counts = "/catalog/product-counts"
+	assert.Equal(t, float64(1), private.requestProductJSON(t, http.MethodGet, counts, nil)[product])
+	detail := private.requestProductJSON(t, http.MethodGet, "/catalog/products/"+product, nil)
+	filter := detail["product"].(map[string]any)["host_filter"].(string)
+	assert.NotContains(t, filter, product)
+	assert.Empty(t, detail["recognition"])
+	public := a.withServer(t, false, dir)
+	assert.JSONEq(t, "{}", public.serve(http.MethodGet, counts, "", nil).Body.String())
+	for _, value := range []string{filter, product} {
+		path := "/hosts?product=" + value
+		assert.Len(t, private.requestProductJSON(t, http.MethodGet, path, nil)["data"], 1)
+		result := public.serve(http.MethodGet, path, "", nil)
+		require.Equal(t, http.StatusOK, result.Code)
+		var page struct{ Data []map[string]any }
+		require.NoError(t, json.Unmarshal(result.Body.Bytes(), &page))
+		assert.Empty(t, page.Data)
+	}
+}
