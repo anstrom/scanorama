@@ -58,7 +58,8 @@ it("looks up this host, shows changes and counts, then confirms only the preview
   expect(confirm).not.toHaveBeenCalled();
   expect(dialog().getByText("1 of 7 hosts affected")).toBeVisible();
   expect(dialog().getByText(/Other hosts affected/)).toHaveTextContent("0");
-  expect(dialog().getByText(/suggested/)).toHaveTextContent("Sample local-r9");
+  expect(dialog().getByText("Sample local-r9")).toBeVisible();
+  expect(dialog().getByText("All matches (1)")).toBeVisible();
   expect(dialog().getByText("Before · Absent")).toBeVisible();
   expect(dialog().getByText("After · Enabled")).toBeVisible();
   expect(dialog().getByText(/Example Labs Orbit R9/)).toBeVisible();
@@ -174,8 +175,32 @@ it("shows diagnostics beside the last valid state", async () => {
 
 it("shows host suggestions separately from weaker matches", async () => {
   host.mockReturnValue({ data: lookup[0] });
-  await renderWithRouter(<LocalRules hostId={lookup[0].answers[0].subject.host_id} />);
-  expect(screen.getByText(/hardware · suggested/)).toBeVisible();
+  await renderWithRouter(<LocalRules hostId={lookup[0].matches[0].subject.host_id} />);
+  expect(screen.getByText(lookup[0].identity.hardware.suggestions[0]!.label)).toBeVisible();
+  await userEvent.click(screen.getByText("All matches (2)"));
+  expect(screen.getByText(/Sample Hi-Fi · private/)).toBeVisible();
+});
+
+it("keeps a saved product visible when a different rule matches", async () => {
+  const { after } = preview.target;
+  const hardware = {
+    ...after.identity.hardware, state: "accepted", source: "operator", label: "Selected device",
+    suggestions: [], suggestion_state: "empty",
+  };
+  propose.mockResolvedValueOnce({ ...live(), target: {
+    ...preview.target, after: { ...after, identity: { ...after.identity, hardware } },
+  } });
+  const user = await newRule();
+  expect(dialog().getByText("Selected device")).toBeVisible();
+  expect(dialog().getByText(/Accepted · operator/)).toBeVisible();
+  await user.click(dialog().getByText("All matches (1)"));
+  expect(dialog().getByText(/Sample local-r9 · private/)).toBeVisible();
+});
+
+it("shows a conflict separately from both contributing matches", async () => {
+  host.mockReturnValue({ data: lookup[2] });
+  await renderWithRouter(<LocalRules hostId={lookup[2].matches[0].subject.host_id} />);
+  expect(screen.getByText("Conflicting evidence")).toBeVisible();
   await userEvent.click(screen.getByText("All matches (2)"));
   expect(screen.getByText(/Sample Hi-Fi · private/)).toBeVisible();
 });
