@@ -103,6 +103,51 @@ func TestKnownRouterIdentification(t *testing.T) {
 	check(stageSkip)
 }
 
+func TestRouterModelDoesNotDelayFullIdentification(t *testing.T) {
+	h := knownHost("192.0.2.16")
+	h.DeviceType = strPtr("router")
+	svc := newTestService(true, true)
+	svc.dispatcher = stubEnqueuer{}
+	svc.hostRepo = &mockSmartHostRepo{
+		getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return h, nil },
+	}
+	var jobs []db.CreateScanInput
+	svc.scanRepo = &mockSmartScanRepo{
+		createScanFn: func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+			jobs = append(jobs, in)
+			return &db.Scan{ID: uuid.New()}, nil
+		},
+	}
+	svc.stageTakenFn = func(_ context.Context, name string, _ time.Time) (bool, error) {
+		for _, job := range jobs {
+			if job.Name == name {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	queue := func(want int) {
+		t.Helper()
+		_, err := svc.QueueSmartScan(t.Context(), h.ID)
+		require.NoError(t, err)
+		require.Len(t, jobs, want)
+	}
+	queue(1)
+	require.Equal(t, scanTypeUDP, jobs[0].ScanType)
+	queue(1)
+	h.DeviceTypeConfidence = intPtr(49)
+	svc.inFlightFn = func(_ context.Context, name string) (bool, error) { return jobs[0].Name == name, nil }
+	queue(1)
+	svc.inFlightFn = nil
+	queue(2)
+	require.Equal(t, devicetype.IdentificationPortSpec(), jobs[1].Ports)
+	require.NotEqual(t, jobs[0].Name, jobs[1].Name)
+	queue(2)
+	h.DeviceTypeConfidence = intPtr(95)
+	jobs = jobs[1:]
+	queue(1) // Full identification already covered the discovery port.
+}
+
 func TestEvaluateHost_DeviceIdentificationNotRepeatedWithinInterval(t *testing.T) {
 	host := knownHost("10.0.9.3")
 	host.DeviceType = nil

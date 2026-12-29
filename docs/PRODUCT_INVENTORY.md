@@ -133,8 +133,10 @@ For a confidently inferred router, Smart Scan checks only UDP 10001
 and only when the adapter vendor is Ubiquiti or unknown. A current
 adapter sighting takes precedence over the vendor in the host list.
 Routers with low confidence still get the full identification stage.
-The usual exclusions and seven-day retry interval apply. A manual or
-confirmed type still skips this stage.
+The usual exclusions and seven-day retry interval apply. A full check
+also covers the model. A completed model check does not delay full
+identification if confidence drops. A manual or confirmed type still
+skips this stage.
 
 The reply describes only the contacted address for inventory purposes.
 When another active address shares the MAC, the model remains a suggestion.
