@@ -1162,6 +1162,12 @@ func TestClassifyMDNSModel(t *testing.T) {
 		{"iMac21,1", Workstation}, {"Macmini9,1", Workstation},
 		{"MacPro7,1", Workstation}, {"Mac14,3", Workstation}, {"Mac13,1", Workstation},
 		{"Mac14,2", Laptop}, {"Mac15,12", Laptop}, {"mac16,13", Laptop}, {"Mac16,11", Workstation},
+		{"Mac17,2", Laptop}, {"Mac17,3", Laptop}, {"Mac17,4", Laptop},
+		{"Mac17,6", Laptop}, {"Mac17,7", Laptop}, {"Mac17,8", Laptop}, {"Mac17,9", Laptop},
+		{"Mac17,10", Laptop}, {"Mac17,11", Laptop}, {"mac17,12", Laptop}, {"Mac17,13", Laptop},
+		{"Mac17,14", Workstation}, {"Mac17,15", Workstation}, {"Mac17,16", Workstation},
+		{"Mac18,1", Laptop}, {"Mac18,3", Workstation}, {"Mac18,4", Workstation}, {"Mac18,5", Workstation},
+		{"Mac17,12x", Unknown}, {"Mac18,5 Pro", Unknown},
 		{"WatchGuard", Unknown}, {"iPhoneCase", Unknown}, {"iPadStand", Unknown}, {"iMacPro", Unknown},
 		{"AppleTV11,1", TVMedia}, {"AudioAccessory5,1", TVMedia},
 		{"iPhone15,2", Phone}, {"iPad13,4", Tablet}, {"Watch6,1", IoT},
@@ -1206,6 +1212,9 @@ func TestClassifyMDNSModel_DropsColorSuffix(t *testing.T) {
 }
 
 func TestClassifyUnknownMacModel(t *testing.T) {
+	for _, model := range []string{"Mac17,99", "Mac18,99"} {
+		assert.Equal(t, Unknown, Classify(Signals{MDNSModel: model}).Type, model)
+	}
 	s := Signals{MDNSModel: "Mac99,1"}
 	got := Classify(s)
 	assert.Equal(t, Unknown, got.Type)
