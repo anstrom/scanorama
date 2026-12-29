@@ -617,12 +617,13 @@ describe("HostsPage", () => {
 
   // ── Device type column ────────────────────────────────────────
 
-  it("renders the device type label in the Type column", () => {
+  it("renders the device type label and icon in the Type column", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[1]).getAllByRole("cell");
     // host-1 is a manually set router
     expect(cells[columnIndex("Type")]).toHaveTextContent(/^Router$/);
+    expect(cells[columnIndex("Type")].querySelector("svg")).toBeInTheDocument();
   });
 
   it("uses a dash for missing types", () => {

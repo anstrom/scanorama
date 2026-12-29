@@ -48,7 +48,7 @@ import { serializeFilter } from "../lib/filter-expr";
 import { useActiveFilter } from "./hosts/use-active-filter";
 import { useTags } from "../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../api/hooks/use-groups";
-import { typeLabel } from "./hosts/identity";
+import { HostType } from "./hosts/host-type";
 import { isDeviceType, type DeviceType } from "../lib/device-types";
 import { ConfidenceCell, HostTags, PortScanCell, SkeletonRows } from "./hosts/list-parts";
 import {
@@ -814,7 +814,7 @@ function HostsView() {
                         {colVis.status && <Td><StatusBadge status={host.status ?? "unknown"} /></Td>}
                         {colVis.device_type && (
                           <Td className={host.device_type && host.device_type !== "unknown" ? "text-text-secondary" : "text-text-muted"}>
-                            {typeLabel(host.device_type)}
+                            <HostType type={host.device_type} />
                           </Td>
                         )}
                         {colVis.products && <ProductsCell host={host} kind="hardware" />}

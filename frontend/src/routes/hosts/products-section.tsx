@@ -11,6 +11,7 @@ import { AnswerSummary } from "./answer-summary";
 import { decisionFor, kindName, requestKey, targetFields, unlistedSoftware, type Kind } from "./decision";
 import { DecisionForm, type Edit } from "./decision-form";
 import { DecisionHistory } from "./decision-history";
+import { HostType } from "./host-type";
 import { answerLabel, bestGuess, typeLabel, hostIdentity, scopeLabel, softwareRows, type Answer, type Identity, type Target } from "./identity";
 import type { HostResponse } from "./types";
 
@@ -136,7 +137,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
           <span className="text-text-muted">{label}</span>
           <span title={fullValue}
             className={muted || !value ? "truncate text-text-muted" : "truncate text-sm text-text-primary"}>
-            {value || "—"}
+            {key === "type" ? <HostType type={host.device_type} /> : value || "—"}
             {key === "software" && names.length > 2 && <span className="text-text-muted"> +{names.length - 2}</span>}
           </span>
           <Chevron aria-hidden className="size-4 text-text-muted" />
