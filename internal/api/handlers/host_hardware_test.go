@@ -133,7 +133,7 @@ func TestLinuxGuestHardware(t *testing.T) {
 	require.Len(t, result.HardwareEvidence, 2)
 	assert.Equal(t, "os_manual", result.HardwareEvidence[1].Source)
 	host.SharedMAC = true
-	assert.Equal(t, "unknown", h.hostToResponse(host).Hardware)
+	assert.Equal(t, "virtual", h.hostToResponse(host).Hardware)
 }
 
 func TestRejectedFamilyCannotSupportHardware(t *testing.T) {

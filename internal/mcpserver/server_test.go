@@ -445,6 +445,19 @@ func TestListHosts_PassesFiltersAndWraps(t *testing.T) {
 	assert.Contains(t, req.Query, "sort_order=asc")
 }
 
+func TestListHosts_VirtualMachine(t *testing.T) {
+	api := newFakeAPI(t)
+	api.json("GET /api/v1/hosts", func() any {
+		host := hostJSON()
+		host["device_type"] = "virtual_machine"
+		return map[string]any{"data": []any{host}, "pagination": map[string]any{"total_items": 1}}
+	})
+	cs := connect(t, api, Options{})
+	out := withNotice(t, call(t, cs, "list_hosts", map[string]any{"device_type": "virtual_machine"}))
+	require.Equal(t, "virtual_machine", out["hosts"].([]any)[0].(map[string]any)["device_type"])
+	assert.Contains(t, api.find(http.MethodGet, "/api/v1/hosts").Query, "device_type=virtual_machine")
+}
+
 func TestListHosts_RejectsAnUnknownDeviceType(t *testing.T) {
 	cs := connect(t, newFakeAPI(t), Options{})
 	res := call(t, cs, "list_hosts", map[string]any{"device_type": "toaster"})

@@ -304,7 +304,7 @@ type HostResponse struct {
 	HardwareEvidence   []DeviceTypeEvidenceResponse `json:"hardware_evidence,omitempty"`
 	// DeviceType is the kind of device. Always set; "unknown" when the host
 	// has not been classified or no type scored high enough.
-	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
 	// DeviceTypeSource is "inferred" (classifier), "confirmed" (inferred, and
 	// a user agreed) or "manual" (user override); omitted for hosts that have
 	// not been classified yet.
@@ -340,7 +340,7 @@ type DetectedOSResponse struct {
 // DeviceTypeEvidenceResponse describes a device type or hardware signal.
 type DeviceTypeEvidenceResponse struct {
 	// Source is the kind of signal.
-	Source string `json:"source" enums:"os_guess,os_report,os_manual,vendor,mac_prefix,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,cert_issuer,openwrt,structured"` //nolint:lll // swagger enum list
+	Source string `json:"source" enums:"os_guess,os_report,os_manual,hardware_manual,vendor,mac_prefix,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,cert_issuer,openwrt,structured"` //nolint:lll // swagger enum list
 	// Detail is the matched value: an OS match with its accuracy, a hostname,
 	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
 	Detail string `json:"detail"`
@@ -368,7 +368,7 @@ type NameCandidateResponse struct {
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
-//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
 //	@Param	pending_mac query bool false "Select hosts with (true) or without (false) pending MAC conflicts"
 //	@Param	ignore_scanning query bool false "Select paused (true) or active (false) hosts"
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
@@ -713,7 +713,7 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 // A device type sets a manual override; null or "automatic" clears it, handing the host
 // back to the classifier.
 type DeviceTypeRequest struct {
-	DeviceType *string `json:"device_type" binding:"required" extensions:"x-nullable" enums:"automatic,router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	DeviceType *string `json:"device_type" binding:"required" extensions:"x-nullable" enums:"automatic,router,switch,access_point,firewall,server,workstation,laptop,hypervisor,virtual_machine,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
 	// Reason says why the type was chosen; it is kept with the manual type
 	// and returned as device_type_reason. Only with a device type.
 	Reason string `json:"reason,omitempty" maxLength:"500"`
@@ -1720,8 +1720,8 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 func populateHardwareFields(r *HostResponse, host *db.Host) {
 	signals := devicetype.HardwareSignals{
 		Vendor: r.Vendor, MAC: r.MACAddress, Hostname: r.Hostname, VIP: host.IsVIP, Vacated: host.IPVacated,
-		OpenPorts: host.OpenPortKeys,
-		OSFamily:  host.CurrentOSFamily, OSManual: r.OSSource != "", SharedMAC: host.SharedMAC,
+		OpenPorts: host.OpenPortKeys, Hypervisor: r.DeviceType == string(devicetype.Hypervisor),
+		OSFamily: host.CurrentOSFamily, OSManual: r.OSSource != "", SharedMAC: host.SharedMAC,
 		MDNSName: host.CurrentMDNSName,
 	}
 	if signals.OSManual {
