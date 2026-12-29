@@ -79,7 +79,7 @@ func (r *DecisionRepository) Decide(
 		return nil, sanitizeDBError("commit decision", err)
 	}
 	if stored.IsOSPin() || restore {
-		hosts.reclassifyAfterOSChange(ctx, hostID)
+		hosts.reclassifyAfterEdit(ctx, hostID)
 	}
 	return stored, nil
 }

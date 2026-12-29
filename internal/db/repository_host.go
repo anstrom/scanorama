@@ -1054,7 +1054,7 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	}
 
 	if pin != nil {
-		r.reclassifyAfterOSChange(ctx, hostID)
+		r.reclassifyAfterEdit(ctx, hostID)
 	}
 	return r.GetHost(ctx, hostID)
 }
@@ -1388,8 +1388,8 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
-	if pin != nil {
-		r.reclassifyAfterOSChange(ctx, id)
+	if pin != nil || input.HardwareOverride != nil || input.IsVIP != nil {
+		r.reclassifyAfterEdit(ctx, id)
 	}
 	return r.GetHost(ctx, id)
 }

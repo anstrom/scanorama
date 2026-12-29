@@ -126,15 +126,14 @@ func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID, seen S
 	if err := tx.Commit(); err != nil {
 		return nil, sanitizeDBError("commit os confirmation", err)
 	}
-	r.reclassifyAfterOSChange(ctx, hostID)
+	r.reclassifyAfterEdit(ctx, hostID)
 	return r.GetHost(ctx, hostID)
 }
 
-// reclassifyAfterOSChange refreshes the device type, which the OS feeds. A
-// failure is logged: the OS change itself is saved.
-func (r *HostRepository) reclassifyAfterOSChange(ctx context.Context, hostID uuid.UUID) {
+// Reclassification is best effort after the edit has committed.
+func (r *HostRepository) reclassifyAfterEdit(ctx context.Context, hostID uuid.UUID) {
 	if err := r.RefreshDeviceType(ctx, hostID); err != nil && !errors.IsNotFound(err) {
-		slog.Warn("device type reclassification after an OS change failed",
+		slog.Warn("device type reclassification after a host edit failed",
 			"host_id", hostID, "error", err)
 	}
 }
@@ -219,7 +218,7 @@ func (r *HostRepository) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *Man
 		return 0, sanitizeDBError("commit manual os", err)
 	}
 	for _, id := range hosts {
-		r.reclassifyAfterOSChange(ctx, id)
+		r.reclassifyAfterEdit(ctx, id)
 	}
 	return int64(len(hosts)), nil
 }
