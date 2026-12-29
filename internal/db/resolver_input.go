@@ -54,6 +54,20 @@ func (p *ResolverPage) Resolver(products identity.ProductLookup) *identity.Resol
 	}
 }
 
+// Identities resolves a page for the inventory or a proposed change, applying
+// the same catalog visibility to both.
+func (p *ResolverPage) Identities(catalog SupportCatalog) map[uuid.UUID]identity.HostIdentity {
+	resolver := p.Resolver(catalog.Products)
+	out := make(map[uuid.UUID]identity.HostIdentity, len(p.Hosts))
+	for id, input := range p.Hosts {
+		if catalog.Hidden != nil {
+			input.Decisions = slices.DeleteFunc(input.Decisions, catalog.Hidden)
+		}
+		out[id] = resolver.Resolve(input, p.At).Identity
+	}
+	return out
+}
+
 // ResolverInputs reads what the resolver needs about the hosts at a time. The
 // number of queries does not depend on the hosts, and all see the same data. Only
 // evidence that belongs to a host now is included (see evidenceAt.eligible). A host

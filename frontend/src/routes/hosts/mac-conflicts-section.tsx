@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { DecisionPreview } from "./decision-preview";
+import { Skeleton } from "../../components/skeleton";
 import { AlertTriangle } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -19,7 +22,8 @@ export function MACConflictsSection({
   ipAddress?: string;
   storedMac?: string;
 }) {
-  const { data: conflicts = [] } = useHostMACConflicts(hostId);
+  const { data: conflicts = [], isLoading, isError, refetch } = useHostMACConflicts(hostId);
+  const [review, setReview] = useState<{ mac: string; action: "same_host" | "new_host" }>();
   const { mutateAsync: resolveConflict, isPending } =
     useResolveHostMACConflict();
   const { toast } = useToast();
@@ -29,6 +33,13 @@ export function MACConflictsSection({
     `/hosts/${hostId}/mac-conflicts/x/resolve`,
   );
 
+  if (isLoading) return <Skeleton className="h-12 w-full" />;
+  if (isError) return (
+    <div role="alert" className="flex items-center gap-2 text-xs text-danger">
+      Could not load MAC conflicts.
+      <Button variant="secondary" size="sm" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
   if (conflicts.length === 0) return null;
 
   async function handleResolve(
@@ -37,6 +48,7 @@ export function MACConflictsSection({
   ) {
     try {
       const res = await resolveConflict({ hostId, mac, action });
+      setReview(undefined);
       if (action === "same_host") {
         toast.success(`Updated host MAC to ${mac}.`);
       } else {
@@ -105,13 +117,21 @@ export function MACConflictsSection({
                   </span>
                 )}
               </div>
-              {canResolve && mac && (
+              {canResolve && review && review.mac === mac ? (
+                <DecisionPreview
+                  hostId={hostId}
+                  decision={review}
+                  saving={isPending}
+                  onConfirm={() => void handleResolve(mac, review.action)}
+                  onCancel={() => setReview(undefined)}
+                />
+              ) : canResolve && mac && (
                 <div className="flex flex-wrap gap-2">
                   <Button
                     variant="secondary"
                     size="sm"
                     disabled={isPending}
-                    onClick={() => void handleResolve(mac, "same_host")}
+                    onClick={() => setReview({ mac, action: "same_host" })}
                   >
                     Same host (update MAC)
                   </Button>
@@ -119,7 +139,7 @@ export function MACConflictsSection({
                     variant="secondary"
                     size="sm"
                     disabled={isPending}
-                    onClick={() => void handleResolve(mac, "new_host")}
+                    onClick={() => setReview({ mac, action: "new_host" })}
                   >
                     New host took this IP
                   </Button>

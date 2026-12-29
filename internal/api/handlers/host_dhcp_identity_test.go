@@ -22,6 +22,77 @@ import (
 	"github.com/anstrom/scanorama/internal/services"
 )
 
+func TestPreviewHostUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		err     error
+		message string
+		confirm bool
+	}{
+		{db.ErrPreviewBusy, "The host is being updated. Try again.", true},
+		{db.ErrPreviewTimeout, "The preview timed out. Try again.", true},
+		{services.ErrIdentityCatalogUnavailable, services.ErrIdentityCatalogUnavailable.Error(), false},
+	} {
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		h := NewHostHandler(&stubHostDHCPServicer{}, logger, metrics.NewRegistry()).
+			WithHostIdentities(mockHostIdentities{
+				preview: func(uuid.UUID, db.HostDecision) (*db.HostDecisionPreview, error) { return nil, tc.err },
+			})
+		router := mux.NewRouter()
+		router.HandleFunc("/hosts/{id}/identity-preview", h.PreviewHostDecision).Methods(http.MethodPost)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/hosts/"+uuid.NewString()+"/identity-preview",
+			bytes.NewBufferString(`{"action":"same_host","mac":"02:00:00:00:01:02"}`)))
+		require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+		require.Empty(t, logs.String())
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		require.Equal(t, tc.message, raw["message"])
+		require.Equal(t, tc.confirm, raw["can_confirm"] == true)
+	}
+}
+
+func TestPreviewHostDecision(t *testing.T) {
+	id, other := uuid.New(), uuid.New()
+	for _, tc := range []struct {
+		body string
+		code int
+		err  error
+	}{
+		{`{"action":"merge","source_host_id":"` + other.String() + `"}`, http.StatusOK, nil},
+		{`{"action":"merge"}`, http.StatusBadRequest, nil},
+		{`{"action":"same_host","mac":"bad"}`, http.StatusBadRequest, nil},
+		{`{"action":"new_host","mac":"02:00:00:00:01:02"}`, http.StatusConflict,
+			errors.ErrConflictWithReason("host", "owned")},
+		{`{"action":"same_host","mac":"02:00:00:00:01:02"}`, http.StatusNotFound,
+			errors.ErrNotFoundWithID("host", id.String())},
+		{`{"action":"same_host","mac":"02:00:00:00:01:02"}`, http.StatusInternalServerError, assert.AnError},
+	} {
+		h := newTestHostDHCPHandler(&stubHostDHCPServicer{}).WithHostIdentities(mockHostIdentities{
+			preview: func(got uuid.UUID, req db.HostDecision) (*db.HostDecisionPreview, error) {
+				require.NotEqual(t, http.StatusBadRequest, tc.code)
+				require.Equal(t, id, got)
+				if tc.err != nil {
+					return nil, tc.err
+				}
+				require.Equal(t, other, *req.SourceHostID)
+				return &db.HostDecisionPreview{Result: &db.PreviewHost{IPAddress: "192.0.2.12"}}, nil
+			},
+		})
+		router := mux.NewRouter()
+		router.HandleFunc("/hosts/{id}/identity-preview", h.PreviewHostDecision).Methods(http.MethodPost)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/hosts/"+id.String()+"/identity-preview",
+			bytes.NewBufferString(tc.body)))
+		require.Equal(t, tc.code, w.Code, w.Body.String())
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		if tc.code == http.StatusOK {
+			require.Equal(t, "192.0.2.12", raw["result"].(map[string]any)["ip_address"])
+		}
+	}
+}
+
 type stubHostDHCPServicer struct {
 	HostServicer
 	ipHistoryFn       func(ctx context.Context, hostID uuid.UUID) ([]db.HostIPHistoryEntry, error)

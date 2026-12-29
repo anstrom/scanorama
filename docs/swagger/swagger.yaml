@@ -490,6 +490,37 @@ definitions:
       zone_name:
         type: string
     type: object
+  db.HostDecision:
+    properties:
+      action:
+        enum:
+        - merge
+        - same_host
+        - new_host
+        type: string
+      mac:
+        type: string
+      source_host_id:
+        type: string
+    required:
+    - action
+    type: object
+  db.HostDecisionPreview:
+    properties:
+      current:
+        $ref: '#/definitions/db.PreviewHost'
+      duplicate:
+        $ref: '#/definitions/db.PreviewHost'
+      report:
+        $ref: '#/definitions/db.HostMACConflict'
+      result:
+        $ref: '#/definitions/db.PreviewHost'
+      vacated:
+        $ref: '#/definitions/db.PreviewHost'
+    required:
+    - current
+    - result
+    type: object
   db.HostDuplicateMatch:
     properties:
       custom_name:
@@ -799,6 +830,47 @@ definitions:
         type: string
       state:
         type: string
+    type: object
+  db.PreviewHost:
+    properties:
+      custom_name:
+        type: string
+      device_type:
+        type: string
+      exclude_scheduled_scans:
+        type: boolean
+      hostname:
+        type: string
+      identity:
+        $ref: '#/definitions/identity.HostIdentity'
+      ignore_scanning:
+        type: boolean
+      ip_address:
+        type: string
+      ip_vacated:
+        type: boolean
+      is_vip:
+        type: boolean
+      mac_address:
+        type: string
+      mac_source:
+        type: string
+      notes:
+        type: string
+      pending_mac_conflicts:
+        type: integer
+      status:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      vendor:
+        type: string
+    required:
+    - identity
+    - ip_address
+    - tags
     type: object
   db.ResolveMACConflictResult:
     properties:
@@ -2417,6 +2489,19 @@ definitions:
       version:
         description: Version is the OS version, e.g. "17.4".
         maxLength: 100
+        type: string
+    type: object
+  handlers.HostPreviewUnavailable:
+    properties:
+      can_confirm:
+        type: boolean
+      error:
+        type: string
+      message:
+        type: string
+      request_id:
+        type: string
+      timestamp:
         type: string
     type: object
   handlers.HostRequest:
@@ -9411,6 +9496,53 @@ paths:
       summary: Read evidence history and lifecycle findings
       tags:
       - Product identities
+  /hosts/{id}/identity-preview:
+    post:
+      consumes:
+      - application/json
+      description: Show both inputs and the resulting records without saving changes.
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Merge with source_host_id or resolve a reported mac
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/db.HostDecision'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.HostDecisionPreview'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.HostPreviewUnavailable'
+      summary: Preview a host merge or MAC conflict resolution
+      tags:
+      - Hosts
   /hosts/{id}/ip-history:
     get:
       description: Return current and historical IP addresses observed for a host

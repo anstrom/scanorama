@@ -346,6 +346,7 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler, lo
 	api.HandleFunc("/hosts/"+uuidID+"/mac-conflicts", h.GetHostMACConflicts).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/mac-conflicts/{mac}/resolve", h.ResolveHostMACConflict).Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/duplicates", h.GetHostDuplicates).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/identity-preview", h.PreviewHostDecision).Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/merge", h.MergeHosts).Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/duplicates/"+uuidOtherID+"/dismiss", h.DismissHostDuplicate).Methods("POST")
 	s.setupHostDeviceTypeRoutes(api, h)

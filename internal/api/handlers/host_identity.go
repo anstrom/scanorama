@@ -215,6 +215,7 @@ var errHostNotFound = errors.New("host not found")
 // HostIdentityServicer identifies hosts, and records and reads what operators decide
 // about them.
 type HostIdentityServicer interface {
+	PreviewHostDecision(context.Context, uuid.UUID, db.HostDecision) (*db.HostDecisionPreview, error)
 	Identities(context.Context, []uuid.UUID, time.Time) (map[uuid.UUID]identity.HostIdentity, error)
 	Decide(context.Context, uuid.UUID, identity.OperatorDecision) (*identity.OperatorDecision, error)
 	History(context.Context, uuid.UUID, time.Time, int, int) ([]services.DecisionRecord, int, error)

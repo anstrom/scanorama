@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"context"
+	stderrors "errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -173,6 +175,74 @@ func (h *HostHandler) GetHostDuplicates(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, r, http.StatusOK, matches)
+}
+
+// HostPreviewUnavailable allows confirmation only for a time-limited or busy preview.
+type HostPreviewUnavailable struct {
+	ErrorResponse
+	CanConfirm bool `json:"can_confirm,omitempty"`
+}
+
+func writePreviewUnavailable(w http.ResponseWriter, r *http.Request, message string) {
+	writeJSON(w, r, http.StatusServiceUnavailable, HostPreviewUnavailable{
+		ErrorResponse: ErrorResponse{
+			Error: http.StatusText(http.StatusServiceUnavailable), Message: message,
+			Timestamp: time.Now().UTC(), RequestID: getRequestIDFromContext(r.Context()),
+		},
+		CanConfirm: true,
+	})
+}
+
+// PreviewHostDecision compares a host with a duplicate or pending MAC report.
+//
+//	@Summary		Preview a host merge or MAC conflict resolution
+//	@Description	Show both inputs and the resulting records without saving changes.
+//	@Tags			Hosts
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string	true	"Host UUID"
+//	@Param			body	body		db.HostDecision	true	"Merge with source_host_id or resolve a reported mac"
+//	@Success		200		{object}	db.HostDecisionPreview
+//	@Failure		400		{object}	ErrorResponse
+//	@Failure		404		{object}	ErrorResponse
+//	@Failure		409		{object}	ErrorResponse
+//	@Failure		500		{object}	ErrorResponse
+//	@Failure		503		{object}	HostPreviewUnavailable
+//	@Router			/hosts/{id}/identity-preview [post]
+func (h *HostHandler) PreviewHostDecision(w http.ResponseWriter, r *http.Request) {
+	id, err := extractUUIDFromPath(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	var req db.HostDecision
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if err := req.Validate(id); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if h.identities == nil {
+		h.identityError(w, r, services.ErrHostRepositoryUnavailable)
+		return
+	}
+	preview, err := h.identities.PreviewHostDecision(r.Context(), id, req)
+	switch {
+	case err == nil:
+		writeJSON(w, r, http.StatusOK, preview)
+	case stderrors.Is(err, db.ErrPreviewBusy):
+		writePreviewUnavailable(w, r, "The host is being updated. Try again.")
+	case stderrors.Is(err, db.ErrPreviewTimeout):
+		writePreviewUnavailable(w, r, "The preview timed out. Try again.")
+	case errors.IsConflict(err):
+		writeError(w, r, http.StatusConflict, err)
+	case errors.IsNotFound(err):
+		writeError(w, r, http.StatusNotFound, err)
+	default:
+		h.identityError(w, r, err)
+	}
 }
 
 // MergeHosts handles POST /api/v1/hosts/{id}/merge.

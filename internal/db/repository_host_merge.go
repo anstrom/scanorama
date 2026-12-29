@@ -42,38 +42,9 @@ func (r *HostRepository) MergeHosts(
 	}
 	defer rollbackTx(tx)
 
-	target, source, err := lockMergePair(ctx, tx, targetID, sourceID)
-	if err != nil {
+	if err := mergeHostsTx(ctx, tx, targetID, sourceID); err != nil {
 		return nil, err
 	}
-
-	// Before moving history or changing either host.
-	plan, err := planMerge(target, source)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := moveDecisions(ctx, tx, target.ID, source.ID); err != nil {
-		return nil, err
-	}
-	if err := mergeHostHistoryAndMACs(ctx, tx, target, source, plan.address); err != nil {
-		return nil, err
-	}
-	if err := mergeHostIdentity(ctx, tx, target, source, plan.address); err != nil {
-		return nil, err
-	}
-	if err := mergeHostFields(ctx, tx, target, source, plan); err != nil {
-		return nil, err
-	}
-
-	if err := mergeHostChildTables(ctx, tx, targetID, sourceID); err != nil {
-		return nil, err
-	}
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, sourceID); err != nil {
-		return nil, sanitizeDBError("delete merged source host", err)
-	}
-
 	if err := tx.Commit(); err != nil {
 		return nil, sanitizeDBError("commit merge hosts", err)
 	}
@@ -81,6 +52,42 @@ func (r *HostRepository) MergeHosts(
 		TargetHostID: targetID,
 		SourceHostID: sourceID,
 	}, nil
+}
+
+func mergeHostsTx(ctx context.Context, tx *sqlx.Tx, targetID, sourceID uuid.UUID) error {
+	target, source, err := lockMergePair(ctx, tx, targetID, sourceID)
+	if err != nil {
+		return err
+	}
+
+	// Before moving history or changing either host.
+	plan, err := planMerge(target, source)
+	if err != nil {
+		return err
+	}
+
+	if err := moveDecisions(ctx, tx, target.ID, source.ID); err != nil {
+		return err
+	}
+	if err := mergeHostHistoryAndMACs(ctx, tx, target, source, plan.address); err != nil {
+		return err
+	}
+	if err := mergeHostIdentity(ctx, tx, target, source, plan.address); err != nil {
+		return err
+	}
+	if err := mergeHostFields(ctx, tx, target, source, plan); err != nil {
+		return err
+	}
+
+	if err := mergeHostChildTables(ctx, tx, targetID, sourceID); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, sourceID); err != nil {
+		return sanitizeDBError("delete merged source host", err)
+	}
+
+	return nil
 }
 
 func lockMergePair(

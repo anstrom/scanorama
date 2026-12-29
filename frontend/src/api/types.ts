@@ -1501,6 +1501,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{id}/identity-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a host merge or MAC conflict resolution
+         * @description Show both inputs and the resulting records without saving changes.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Host UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Merge with source_host_id or resolve a reported mac */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["db.HostDecision"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["db.HostDecisionPreview"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.HostPreviewUnavailable"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{id}/ip-history": {
         parameters: {
             query?: never;
@@ -3549,6 +3641,19 @@ export interface components {
             zone_label?: string;
             zone_name?: string;
         };
+        "db.HostDecision": {
+            /** @enum {string} */
+            action: "merge" | "same_host" | "new_host";
+            mac?: string;
+            source_host_id?: string;
+        };
+        "db.HostDecisionPreview": {
+            current: components["schemas"]["db.PreviewHost"];
+            duplicate?: components["schemas"]["db.PreviewHost"];
+            report?: components["schemas"]["db.HostMACConflict"];
+            result: components["schemas"]["db.PreviewHost"];
+            vacated?: components["schemas"]["db.PreviewHost"];
+        };
         "db.HostDuplicateMatch": {
             custom_name?: string;
             /**
@@ -3707,6 +3812,24 @@ export interface components {
             protocol?: string;
             service?: string;
             state?: string;
+        };
+        "db.PreviewHost": {
+            custom_name?: string;
+            device_type?: string;
+            exclude_scheduled_scans?: boolean;
+            hostname?: string;
+            identity: components["schemas"]["identity.HostIdentity"];
+            ignore_scanning?: boolean;
+            ip_address: string;
+            ip_vacated?: boolean;
+            is_vip?: boolean;
+            mac_address?: string;
+            mac_source?: string;
+            notes?: string;
+            pending_mac_conflicts?: number;
+            status?: string;
+            tags: string[];
+            vendor?: string;
         };
         "db.ResolveMACConflictResult": {
             /** @enum {string} */
@@ -4529,6 +4652,13 @@ export interface components {
             reason?: string;
             /** @description Version is the OS version, e.g. "17.4". */
             version?: string;
+        };
+        "handlers.HostPreviewUnavailable": {
+            can_confirm?: boolean;
+            error?: string;
+            message?: string;
+            request_id?: string;
+            timestamp?: string;
         };
         "handlers.HostRequest": {
             /**

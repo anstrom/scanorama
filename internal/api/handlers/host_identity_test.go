@@ -466,9 +466,16 @@ func TestCertSubjectsPreferVerifiedThenSAN(t *testing.T) {
 }
 
 type mockHostIdentities struct {
+	preview func(uuid.UUID, db.HostDecision) (*db.HostDecisionPreview, error)
 	resolve func([]uuid.UUID) (map[uuid.UUID]identity.HostIdentity, error)
 	decide  func(uuid.UUID, identity.OperatorDecision) error
 	history func(uuid.UUID, int, int) ([]services.DecisionRecord, int, error)
+}
+
+func (m mockHostIdentities) PreviewHostDecision(
+	_ context.Context, id uuid.UUID, req db.HostDecision,
+) (*db.HostDecisionPreview, error) {
+	return m.preview(id, req)
 }
 
 func (m mockHostIdentities) Identities(

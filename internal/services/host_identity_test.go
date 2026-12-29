@@ -17,9 +17,34 @@ import (
 )
 
 type fakeDecisionStore struct {
+	preview func(uuid.UUID, db.HostDecision, db.SupportCatalog) (*db.HostDecisionPreview, error)
 	inputs  func(ids []uuid.UUID, at time.Time) (*db.ResolverPage, error)
 	decide  func(uuid.UUID, identity.CheckedDecision) (*identity.OperatorDecision, error)
 	history func(host uuid.UUID, at time.Time, offset, limit int) ([]db.StoredDecision, int, *db.ResolverPage, error)
+}
+
+func (f *fakeDecisionStore) PreviewHostDecision(
+	_ context.Context, id uuid.UUID, d db.HostDecision, catalog db.SupportCatalog,
+) (*db.HostDecisionPreview, error) {
+	return f.preview(id, d, catalog)
+}
+
+func TestPreviewHostDecisionUsesCatalog(t *testing.T) {
+	id := uuid.New()
+	s := identityServiceOf(&fakeDecisionStore{preview: func(got uuid.UUID, d db.HostDecision, c db.SupportCatalog) (
+		*db.HostDecisionPreview, error,
+	) {
+		require.Equal(t, id, got)
+		require.Equal(t, db.MACConflictActionSameHost, d.Action)
+		require.NotNil(t, c.Rules.Devices)
+		require.NotNil(t, c.Hidden)
+		return nil, assert.AnError
+	}})
+	_, err := s.PreviewHostDecision(t.Context(), id, db.HostDecision{Action: db.MACConflictActionSameHost})
+	require.ErrorIs(t, err, assert.AnError)
+	s.catalog = nil
+	_, err = s.PreviewHostDecision(t.Context(), id, db.HostDecision{})
+	require.ErrorIs(t, err, ErrIdentityCatalogUnavailable)
 }
 
 func (f *fakeDecisionStore) ResolverInputs(

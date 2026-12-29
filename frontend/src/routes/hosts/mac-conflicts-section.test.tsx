@@ -33,6 +33,16 @@ describe("MACConflictsSection", () => {
     );
   });
 
+  it("shows loading and error states while checking a host", () => {
+    const mock = vi.mocked(useHostMACConflicts);
+    mock.mockReturnValue({ isLoading: true } as ReturnType<typeof useHostMACConflicts>);
+    const { container, rerender } = render(<MACConflictsSection hostId="h" />);
+    expect(container.querySelector(".animate-pulse")).toBeTruthy();
+    mock.mockReturnValue({ isError: true } as ReturnType<typeof useHostMACConflicts>);
+    rerender(<MACConflictsSection hostId="h" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load MAC conflicts.");
+  });
+
   it("renders nothing without a conflict", () => {
     const { container } = show([]);
     expect(container).toBeEmptyDOMElement();

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { waitFor, act } from "@testing-library/react";
 import { renderHookWithQuery } from "../../test/utils";
 import {
+  useHostDecisionPreview,
   useHostIPHistory,
   useHostMACConflicts,
   useResolveHostMACConflict,
@@ -33,6 +34,26 @@ const fail = (msg = "error", status = 500) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("useHostDecisionPreview", () => {
+  const request = { action: "merge", source_host_id: "other" } as const;
+  it("previews without posting to the merge endpoint", async () => {
+    const preview = { result: { ip_address: "192.0.2.11" } };
+    mockPost.mockReturnValueOnce(ok(preview) as never);
+    const { result } = renderHookWithQuery(() => useHostDecisionPreview("host", request));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data).toEqual(preview));
+    expect(mockPost).toHaveBeenCalledWith("/hosts/{id}/identity-preview", expect.objectContaining({
+      params: { path: { id: "host" } }, body: request,
+    }));
+  });
+
+  it("surfaces refused decisions", async () => {
+    mockPost.mockReturnValueOnce(fail("already owned", 409) as never);
+    const { result } = renderHookWithQuery(() => useHostDecisionPreview("host", request));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+  });
 });
 
 describe("useHostIPHistory", () => {
