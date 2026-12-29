@@ -29,6 +29,7 @@ import {
   type HostListFilters,
   type HostSortColumn,
 } from "../api/hooks/use-hosts";
+import { useCatalog } from "../api/hooks/use-catalog";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useToast } from "../components/toast-provider";
 import {
@@ -85,6 +86,16 @@ import { authGeneration, useAuth } from "../lib/auth";
 import { ProductsCell } from "./hosts/products-cell";
 import { ToolbarToggle } from "./hosts/toolbar-toggle";
 import { useHostPermissions } from "./hosts/use-host-permissions";
+
+function ProductFilter({ value, clear }: { value: string; clear: () => void }) {
+  const { data } = useCatalog();
+  const product = data?.products.find((p) => (p.host_filter ?? p.id) === value);
+  return (
+    <FilterChip label="Product" clearLabel="Clear product filter" onClear={clear}>
+      {product?.name ?? (value.startsWith("~") ? "Local product" : value)}
+    </FilterChip>
+  );
+}
 
 export function HostsPage() {
   const { authRequired } = useAuth();
@@ -183,6 +194,7 @@ function HostsView() {
     ...(search.scanning ? { ignore_scanning: search.scanning === "paused" } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(osFilter ? { os: osFilter } : {}),
+    ...(search.product ? { product: search.product } : {}),
     ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
     ...(vendorFilter ? { vendor: vendorFilter } : {}),
     ...CLASSIFICATION_FILTERS[classificationFilter].params,
@@ -515,6 +527,10 @@ function HostsView() {
             enabled={!awaitingGroupId}
             onFilter={handleApplyFilter}
           />
+        )}
+
+        {search.product && (
+          <ProductFilter value={search.product} clear={() => void updateSearch({ product: undefined })} />
         )}
 
         {/* Set by links from the address map */}

@@ -40,7 +40,7 @@ export const DEFAULT_HOST_ORDER = "desc";
 
 /**
  * Search params of /hosts. Short keys, and only non-default values appear:
- * q (search text), status, scanning, os, type (device type), vendor, class
+ * q (search text), status, scanning, os, product, type (device type), vendor, class
  * (classification), net (IP address or network in CIDR notation), sort, order,
  * page, size, filter (advanced expression), view ("coverage" shows the coverage
  * panel), hostId (open host) and certPort.
@@ -57,6 +57,7 @@ export const hostsSearchSchema = z.object({
   conflicts: enumParam(["pending", "none"] as const),
   scanning: enumParam(["active", "paused"] as const),
   os: textParam,
+  product: z.string().regex(/^(?:[a-z0-9]+(?:-[a-z0-9]+)*|~[0-9a-f]{64})$/).optional().catch(undefined),
   type: z.string().refine(isDeviceType).optional().catch(undefined),
   vendor: textParam,
   class: enumParam(HOST_CLASSIFICATIONS),
@@ -77,6 +78,7 @@ export const HOST_FILTER_KEYS = [
   "scanning",
   "conflicts",
   "os",
+  "product",
   "type",
   "vendor",
   "class",
