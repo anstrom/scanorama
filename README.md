@@ -130,6 +130,12 @@ require a [fresh installation](docs/DEPLOYMENT.md#migrations) on PostgreSQL 15 o
 
 ## Ways to Use Scanorama
 
+**Using a pre-1.0 client?** The API still uses `/api/v1`, but host responses now
+carry `identity` in place of `products`. Scripts that parsed the OS columns in
+`scanorama hosts` or the device name in `hosts --mdns` should read
+`scanorama hosts identity HOST_UUID` as JSON. See the [API, CLI and MCP changes](docs/PRODUCT_INVENTORY.md#pre-10-client-changes)
+and [configuration and rule files](docs/DEPLOYMENT.md#pre-10-inventory-settings).
+
 ### Web UI
 
 Served directly by the binary at `http://127.0.0.1:8080`:
@@ -186,8 +192,8 @@ preview a reusable rule or a public contribution independently.
   revision from `list_local_rules` with `preview_local_rule`. Review the impact, then approve
   the exact preview with `confirm_local_rule`.
   Saving requires both `api.allow_catalog_writes: true` on the server and
-  `--allow-catalog-writes` when starting `scanorama mcp`. Private rules survive upgrades
-  and stay out of public exports. No GitHub account is needed.
+  `--allow-catalog-writes` when starting `scanorama mcp`. Private rules stay in the
+  work directory and out of public exports. No GitHub account is needed.
 - **[Contribute a match](docs/PRODUCT_CONTRIBUTIONS.md)** — after you confirm the public kind,
   vendor and product firsthand, `preview_product_contribution` can prepare a YAML definition and
   synthetic test cases for an exact, distinctive HTTP title. MCP reports aggregate impact. To inspect

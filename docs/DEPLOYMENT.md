@@ -108,6 +108,19 @@ answers browser requests with a "web UI is not built" page. The binary is otherw
 
 Scanorama is configured via a YAML file (default: `./config.yaml`). Pass an alternate path with `--config /path/to/config.yaml`.
 
+### Pre-1.0 inventory settings
+
+- Remove `api.lifecycle.reporting_interval`. Support checks run at startup and
+  hourly. There is no replacement interval setting. Use [lifecycle settings](CONFIGURATION.md#product-lifecycle)
+  to control evidence age, schedule age and optional online refresh.
+- Move `catalog.json` out of `products.d` under the daemon work directory
+  and out of `/etc/scanorama/products.d` if present. Keep a backup.
+  Scanorama leaves these files untouched and
+  ignores their contents. Recreate private rules through preview and confirmation,
+  or write administrator rules in format 2 in `rules.json`.
+  [Old rule fields and replacements](LOCAL_RULES.md#files-of-the-previous-format)
+  and [client changes](PRODUCT_INVENTORY.md#pre-10-client-changes) cover both workflows.
+
 ### Minimal Configuration
 
 ```yaml
