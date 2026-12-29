@@ -77,5 +77,6 @@ func countStatements(t *testing.T, ctx context.Context, cfg *db.Config, size int
 			c.checkList(t, hosts, q, defaultRankOrder, false)
 		}
 	}
+	checkRefresh(t, ctx, cfg, size)
 	return taken
 }
