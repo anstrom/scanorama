@@ -106,8 +106,9 @@ it("shows conflicting choices and replaces every live answer", async () => {
   await open();
   expect(screen.getByText("Conflict")).toBeVisible();
   expect(screen.getAllByText(/Choice · iPhone/)).toHaveLength(2);
-  await click("None");
-  expect(posted()).toEqual({ action: "none", kind: "hardware", scope: { type: "host" }, supersedes: ["d1", "d2"] });
+  expect(screen.queryByRole("button", { name: "None" })).toBeNull();
+  await click("Unknown");
+  expect(posted()).toEqual({ action: "unknown", kind: "hardware", scope: { type: "host" }, supersedes: ["d1", "d2"] });
 });
 
 it("keeps stale evidence and support review visible", async () => {
@@ -246,8 +247,7 @@ it("keeps local product search in memory and restores focus on Escape", async ()
 });
 
 it.each([
-  ["unknown-and-none", 0, "Unknown"],
-  ["unknown-and-none", 1, "None"],
+  ["unknown-hides-suggestions", 0, "Unknown"],
   ["conflicting-hardware-signals", 0, "Conflicting evidence"],
 ] as const)("distinguishes %s[%i] from a suggestion", async (name, index, label) => {
   markSignedIn({ role: "readonly" });
@@ -260,7 +260,7 @@ it.each([
 it("shows the maker and type and lets the operator select a conflicting device report", async () => {
   const first = identity.hardware.suggestions[0]!;
   identity = { ...identity, hardware: {
-    ...identity.hardware, state: "described", label: "Example Audio · TV / media", suggestion_state: "conflicting",
+    ...identity.hardware, state: "unidentified", label: null, description: "Example Audio · TV / media", suggestion_state: "conflicting",
     suggestions: [
       { ...first, product_id: "wiim-pro-plus", label: "WiiM Pro Plus", source: "observed" },
       { ...first, product_id: null, label: "WiiM Pro Receiver", source: "observed" },
@@ -480,13 +480,14 @@ it("keeps release fields while searching and clears them when the product change
 });
 
 it.each([
-  ["reported", "Example Model 22", "Reported by device"],
-  ["described", "Example · Access point", null],
-] as const)("shows the server's %s hardware without a support claim", async (state, label, note) => {
-  identity = { ...identity, hardware: { ...identity.hardware, state, label, suggestions: [], suggestion_state: "empty" } };
+  { state: "reported", label: "Example Model 22", description: undefined },
+  { state: "unidentified", label: null, description: "Example · Access point" },
+] as const)("shows $state hardware without a support claim", async (answer) => {
+  identity = { ...identity, hardware: { ...identity.hardware, ...answer, suggestions: [], suggestion_state: "empty" } };
   await open();
-  expect(screen.getByText(label)).toBeVisible();
-  if (note) expect(screen.getByText(note)).toBeVisible();
+  expect(screen.getByText(answer.label ?? answer.description)).toBeVisible();
+  if (answer.label) expect(screen.getByText("Reported by device")).toBeVisible();
+  else expect(screen.queryByRole("button", { name: /Reject/ })).toBeNull();
   expect(screen.queryByText(/Accepted|Support unknown|Not in catalog/)).toBeNull();
 });
 

@@ -199,12 +199,12 @@ function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, star
             <Button variant="ghost" disabled={disabled} aria-label={`Undo ${answerLabel(answer)} · ${context}`} onClick={() =>
               void save({ action: "revoke", supersedes: answer.decision_ids })}>Undo</Button>
           )}
-          {kind === "hardware" && (["unknown", "none"] as const).map((action) => (
-            <Button key={action} variant="ghost" disabled={disabled || answer.state === action}
-              onClick={() => void save(decisionFor(identity, { kind, scope, action }))}>
-              {action === "unknown" ? "Unknown" : "None"}
+          {kind === "hardware" && (
+            <Button variant="ghost" disabled={disabled || answer.state === "unknown"}
+              onClick={() => void save(decisionFor(identity, { kind, scope, action: "unknown" }))}>
+              Unknown
             </Button>
-          ))}
+          )}
           {kind === "os" && canSetOS && (
             os.source === "operator" ? (
               <Button variant="ghost" disabled={disabled} onClick={() => void save("automatic")}>Automatic</Button>

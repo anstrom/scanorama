@@ -77,7 +77,7 @@ export function AnswerSummary({ answer, device = false, detailed = false, counte
         </div>
       ))}
       {actions}
-      {answer.suggestion_state === "conflicting" && answer.state !== "unidentified" && (
+      {answer.suggestion_state === "conflicting" && (
         <div className="text-warning">Conflicting evidence</div>
       )}
       {answer.suggestions.map((item, index) => (

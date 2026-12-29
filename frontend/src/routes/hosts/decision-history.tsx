@@ -7,7 +7,7 @@ import { catalogNote, releaseLabel, scopeLabel } from "./identity";
 function description(row: Decision) {
   if (row.action === "revoke") return "Undo";
   if (!row.kind || !row.scope) return "Private choice";
-  const action = { select: "Selected", reject: "Rejected", unknown: "Unknown", none: "None" };
+  const action = { select: "Selected", reject: "Rejected", unknown: "Unknown" };
   return [
     kindName[row.kind], action[row.action], row.label, catalogNote(row), row.family, releaseLabel(row),
     row.scope.type === "endpoint" && scopeLabel(row.scope),

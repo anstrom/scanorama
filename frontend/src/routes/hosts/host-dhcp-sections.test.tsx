@@ -228,7 +228,8 @@ describe("DuplicatesSection", () => {
     const identity = identityCase("hint-only");
     const suggestion = identity.hardware.suggestions[0]!;
     const hardware = {
-      ...identity.hardware, state: "described", label: "Example Audio · TV / media", suggestion_state: "conflicting",
+      ...identity.hardware, state: "unidentified", label: null, description: "Example Audio · TV / media",
+      suggestion_state: "conflicting",
       suggestions: [
         { ...suggestion, product_id: "example-player", label: "Example Player", source: "observed" },
         { ...suggestion, product_id: null, label: "Example Receiver", source: "observed" },
