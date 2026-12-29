@@ -60,7 +60,7 @@ func TestHostSearchCondition_AloneStartsWhere(t *testing.T) {
 // same hosts it lists.
 func TestListHosts_SearchByDNSZoneNameInCountAndList(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`SELECT COUNT\(DISTINCT h\.id\).*r\.fqdn ILIKE \$1`).
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts h .*r\.fqdn ILIKE \$1`).
 		WithArgs("%grafana.lab%").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(`r\.fqdn ILIKE \$1`).

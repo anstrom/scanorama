@@ -725,6 +725,7 @@ const (
 	sortColIPAddress           = "ip_address"
 	sortColOpenPorts           = "open_ports"
 	sortColScanDuration        = "scan_duration_ms"
+	sortColScanRate            = "scan_ms_per_port"
 	sortColResponseTimeAvgMS   = "response_time_avg_ms"
 	filterColResponseTimeAvgMS = "h.response_time_avg_ms"
 	sortColIgnoreScanning      = "ignore_scanning"
@@ -782,15 +783,14 @@ var validHostSortColumns = map[string]string{
 	sortColDeviceTypeConf:     "h.device_type_confidence",
 	filterFieldKnowledgeScore: "h.knowledge_score",
 	sortColLastPortScan:       "h.last_port_scan_at",
-	// Aliases from the SELECT clause — valid in PostgreSQL ORDER BY.
-	// These return NULL for unscanned hosts (see HAVING below), so NULLS LAST
-	// naturally pushes them to the bottom without any workaround.
+	// The page selector supplies the expressions for the aggregate sort keys.
+	// They return NULL for unscanned hosts, so NULLS LAST puts them at the end.
 	sortColOpenPorts:          sortColOpenPorts,
 	filterFieldScanCount:      filterFieldScanCount,
 	filterFieldResponseTimeMS: filterColResponseTimeMS,
 	sortColResponseTimeAvgMS:  filterColResponseTimeAvgMS,
-	sortColScanDuration:       sortColScanDuration,
-	"scan_ms_per_port":        "timing.ms_per_port",
+	sortColScanDuration:       "timing.duration_ms",
+	sortColScanRate:           "timing.ms_per_port",
 }
 
 // ValidHostSortColumn accepts the default (empty) and display_name, which uses a separate query.
@@ -799,11 +799,7 @@ func ValidHostSortColumn(column string) bool {
 	return ok || column == "" || column == SortHostsByDisplayName
 }
 
-func hostOrderClause(sortBy, sortOrder string) string {
-	column, ok := validHostSortColumns[sortBy]
-	if !ok {
-		column = filterColLastSeen
-	}
+func hostPageOrder(sortBy, sortOrder string) string {
 	direction := sortOrderDESC
 	if strings.EqualFold(sortOrder, sortOrderASC) {
 		direction = sortOrderASC
@@ -813,7 +809,7 @@ func hostOrderClause(sortBy, sortOrder string) string {
 	if sortBy == sortColLastPortScan && direction == sortOrderASC {
 		nulls = "FIRST"
 	}
-	clause := fmt.Sprintf(" ORDER BY %s %s NULLS %s", column, direction, nulls)
+	clause := " ORDER BY sort_value " + direction + " NULLS " + nulls
 	if sortBy != sortColHostID {
 		// Use the unique host ID to break ties in non-unique sort columns.
 		clause += ", h.id"
@@ -821,12 +817,18 @@ func hostOrderClause(sortBy, sortOrder string) string {
 	return clause
 }
 
-// listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
-// ORDER BY and LIMIT clauses are appended at run time. since and until are
-// the placeholders of the evidenceWindow. The port counts are subqueries of the
-// columns, so PostgreSQL computes those that the order does not need only for the
-// hosts of the page.
-func listHostsBaseQuery(since, until string) string {
+var listHostOpenPortsSQL = `(SELECT COUNT(*) FILTER (WHERE cps.state = 'open') FROM ` + currentPortScans + ` cps
+	WHERE cps.host_id = h.id HAVING COUNT(*) > 0)`
+
+const listHostScanCountSQL = `(SELECT COUNT(DISTINCT sj.id) FILTER (WHERE sj.status = 'completed')
+	FROM port_observations ps LEFT JOIN scan_jobs sj ON sj.id = ps.job_id
+	WHERE ps.host_id = h.id HAVING COUNT(*) > 0)`
+
+const listHostTimingJoin = " LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id"
+
+// listHostsSelect loads the fields shared by the two list queries. since and
+// until are the evidence window placeholders.
+func listHostsSelect(since, until, openPorts, scanCount string) string {
 	return `
 		SELECT
 			h.id,
@@ -856,12 +858,9 @@ func listHostsBaseQuery(since, until string) string {
 			h.tags,
 			h.knowledge_score,
 			h.last_port_scan_at, h.last_port_scan_ports,
-			(SELECT COUNT(*) FILTER (WHERE cps.state = 'open') FROM ` + currentPortScans + ` cps
-			 WHERE cps.host_id = h.id HAVING COUNT(*) > 0) AS open_ports,
+			` + openPorts + ` AS open_ports,
 			(SELECT COUNT(*) FROM ` + currentPortScans + ` cps WHERE cps.host_id = h.id) AS total_ports_scanned,
-			(SELECT COUNT(DISTINCT sj.id) FILTER (WHERE sj.status = 'completed')
-			 FROM port_observations ps LEFT JOIN scan_jobs sj ON sj.id = ps.job_id
-			 WHERE ps.host_id = h.id HAVING COUNT(*) > 0) AS scan_count,
+			` + scanCount + ` AS scan_count,
 			h.mdns_name, h.mdns_model, h.mdns_osxvers,
 			h.custom_name,
 			h.hostname_source,
@@ -874,9 +873,53 @@ func listHostsBaseQuery(since, until string) string {
 			` + openPortKeysSQL(since, until) + ` AS open_port_keys,
 			h.os_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
-		FROM hosts h
-		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
 	`
+}
+
+func listHostsBaseQuery(since, until string) string {
+	return listHostsSelect(since, until, listHostOpenPortsSQL, listHostScanCountSQL) +
+		" FROM hosts h" + listHostTimingJoin
+}
+
+// hostPageSort selects the sort key from the allowlist. Filters that need other
+// tables use subqueries and need no joins in the outer host query.
+func hostPageSort(sortBy string) (column, join string) {
+	switch sortBy {
+	case sortColOpenPorts:
+		return listHostOpenPortsSQL, ""
+	case filterFieldScanCount:
+		return listHostScanCountSQL, ""
+	case sortColScanDuration, sortColScanRate:
+		return validHostSortColumns[sortBy], listHostTimingJoin
+	default:
+		column, ok := validHostSortColumns[sortBy]
+		if !ok {
+			column = filterColLastSeen
+		}
+		return column, ""
+	}
+}
+
+// listHostPageSQL applies pagination to the IDs and the sort key before loading
+// the host rows. The final sort preserves the page order through the joins.
+func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset string) string {
+	column, join := hostPageSort(sortBy)
+	order := hostPageOrder(sortBy, sortOrder)
+	openPorts, scanCount := listHostOpenPortsSQL, listHostScanCountSQL
+	switch sortBy {
+	case sortColOpenPorts:
+		openPorts = "page.sort_value"
+	case filterFieldScanCount:
+		scanCount = "page.sort_value"
+	}
+	return `WITH host_page AS MATERIALIZED (
+		SELECT h.id, ` + column + ` AS sort_value FROM hosts h` + join + " " + where + order +
+		" LIMIT " + limit + " OFFSET " + offset + `
+	)` + listHostsSelect(since, until, openPorts, scanCount) + `
+	FROM host_page page JOIN hosts h ON h.id = page.id
+	LEFT JOIN LATERAL (
+		SELECT duration_ms, port_count, slow FROM latest_host_scan_timing WHERE host_id = page.id LIMIT 1
+	) timing ON true` + order
 }
 
 // ListHosts retrieves hosts with filtering and pagination.
@@ -897,12 +940,9 @@ func (r *HostRepository) ListHosts(
 		return nil, 0, err
 	}
 
-	orderClause := hostOrderClause(filters.SortBy, filters.SortOrder)
-
-	// Combine query parts.
 	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
-	fullQuery := listHostsBaseQuery(params.add(window.since), params.add(window.until)) +
-		whereClause + orderClause + " LIMIT " + params.add(limit) + " OFFSET " + params.add(offset)
+	fullQuery := listHostPageSQL(whereClause, filters.SortBy, filters.SortOrder,
+		params.add(window.since), params.add(window.until), params.add(limit), params.add(offset))
 
 	// Execute query.
 	rows, err := r.db.QueryContext(ctx, fullQuery, params.values...)
@@ -1880,14 +1920,12 @@ func hostNameSearchCondition(n int) string {
 			WHERE r.fqdn ILIKE $%[1]d AND `+dnsZoneRecordOwner+`)`, n, unicodeSpace)
 }
 
-// getHostCount gets total count of hosts matching filters.
+// getHostCount counts matching host rows. The filters that read other tables
+// do so in subqueries, so every matching host contributes exactly one row.
 func (r *HostRepository) getHostCount(ctx context.Context, whereClause string, args []interface{}) (int64, error) {
-	countQuery := fmt.Sprintf( // nosemgrep
-		`SELECT COUNT(DISTINCT h.id)
-		FROM hosts h
-		LEFT JOIN port_scans ps ON h.id = ps.host_id
-		%s`,
-		whereClause)
+	// The WHERE clause holds only allowlisted columns and placeholders.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	countQuery := "SELECT COUNT(*) FROM hosts h " + whereClause
 
 	var total int64
 	err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total)
