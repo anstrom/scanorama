@@ -1226,6 +1226,8 @@ definitions:
       model:
         type: string
       port:
+        description: Port must be present. Zero denotes a DNS-SD listing without a
+          model.
         type: integer
       type:
         type: string
@@ -1254,9 +1256,16 @@ definitions:
     type: object
   discovery.MDNSResult:
     properties:
+      known_listings:
+        description: KnownListings counts bare listings the server requires a resolved
+          endpoint for.
+        type: integer
       saved:
         type: integer
       skipped:
+        type: integer
+      unknown_endpoints:
+        description: UnknownEndpoints counts endpoints the server does not browse.
         type: integer
     required:
     - saved
@@ -2757,6 +2766,12 @@ definitions:
         type: array
       timeout_count:
         type: integer
+      unrecognized_mdns_types:
+        description: UnrecognizedMDNSTypes were listed by this responder without verified
+          endpoints.
+        items:
+          type: string
+        type: array
       updated_at:
         type: string
       vendor:

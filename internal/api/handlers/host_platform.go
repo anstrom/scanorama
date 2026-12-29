@@ -79,6 +79,7 @@ func (page *hostPlatformPage) apply(resp *HostResponse, host *db.Host) {
 	}
 	item := page.items[host.ID]
 	resp.MDNSServices = advertisedServices(item)
+	resp.UnrecognizedMDNSTypes = item.UnrecognizedMDNSTypes
 	if len(item.CertIssuers) != 0 {
 		if rules, err := identity.DefaultDeviceRecognition(); err == nil {
 			company := rules.CorporationFor(stringValue(host.DeviceType), item.CertIssuers)

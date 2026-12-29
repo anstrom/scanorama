@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -103,3 +104,18 @@ func TestHardwareUsesNoHostnameOfAnAnswer(t *testing.T) {
 }
 
 // The name on display can also identify a product, but only while it counts.
+
+func TestHostListedTypes(t *testing.T) {
+	host := db.Host{ID: uuid.New()}
+	page := hostPlatformPage{items: map[uuid.UUID]db.HostPlatform{
+		host.ID: {UnrecognizedMDNSTypes: []string{"_sample._tcp"}},
+	}}
+	var resp HostResponse
+	page.apply(&resp, &host)
+	data, err := json.Marshal(resp)
+	require.NoError(t, err)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(data, &raw))
+	require.Equal(t, []any{"_sample._tcp"}, raw["unrecognized_mdns_types"])
+	require.NotContains(t, raw, "mdns_services")
+}

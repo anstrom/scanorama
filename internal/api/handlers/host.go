@@ -273,6 +273,8 @@ type HostResponse struct {
 	Certificates    []*db.Certificate `json:"certificates"`
 	SNMPData        *db.HostSNMPData  `json:"snmp_data"`
 	KnowledgeScore  int               `json:"knowledge_score"`
+	// UnrecognizedMDNSTypes were listed by this responder without verified endpoints.
+	UnrecognizedMDNSTypes []string `json:"unrecognized_mdns_types,omitempty"`
 	// LastPortScanAt is when the host was last port-scanned, absent if never.
 	LastPortScanAt *time.Time `json:"last_port_scan_at,omitempty"`
 	// LastPortScanPorts is how many ports that scan probed, absent when unknown.

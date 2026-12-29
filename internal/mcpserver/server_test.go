@@ -217,10 +217,11 @@ func hostJSON() map[string]any {
 		"name_candidates": []any{
 			map[string]any{"name": "Phantom108dB", "source": "mdns", "usable": true},
 		},
-		"dns_records": []any{map[string]any{"record_type": "PTR", "value": "phantom.lan"}},
-		"is_vip":      true,
-		"vip_reason":  "cluster address\n" + injection,
-		"mdns_model":  "Phantom\u200b " + injection,
+		"dns_records":             []any{map[string]any{"record_type": "PTR", "value": "phantom.lan"}},
+		"is_vip":                  true,
+		"vip_reason":              "cluster address\n" + injection,
+		"unrecognized_mdns_types": []string{"_ignore._udp"},
+		"mdns_model":              "Phantom\u200b " + injection,
 	}
 }
 
@@ -365,6 +366,8 @@ func TestGetHost_WrapsDeviceSuppliedText(t *testing.T) {
 	assert.NotContains(t, u, "os_detected")
 	assert.Equal(t, "Phantom "+injection, u["mdns_model"])
 	assert.Equal(t, "mdns", u["display_name_source"])
+	assert.NotContains(t, host, "unrecognized_mdns_types")
+	assert.Equal(t, []any{"_ignore._udp"}, u["unrecognized_mdns_types"])
 	banners := u["banners"].([]any)
 	require.Len(t, banners, 1)
 	b0 := banners[0].(map[string]any)

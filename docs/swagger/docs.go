@@ -13822,6 +13822,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "port": {
+                    "description": "Port must be present. Zero denotes a DNS-SD listing without a model.",
                     "type": "integer"
                 },
                 "type": {
@@ -13862,10 +13863,18 @@ const docTemplate = `{
                 "skipped"
             ],
             "properties": {
+                "known_listings": {
+                    "description": "KnownListings counts bare listings the server requires a resolved endpoint for.",
+                    "type": "integer"
+                },
                 "saved": {
                     "type": "integer"
                 },
                 "skipped": {
+                    "type": "integer"
+                },
+                "unknown_endpoints": {
+                    "description": "UnknownEndpoints counts endpoints the server does not browse.",
                     "type": "integer"
                 }
             }
@@ -15736,6 +15745,13 @@ const docTemplate = `{
                 },
                 "timeout_count": {
                     "type": "integer"
+                },
+                "unrecognized_mdns_types": {
+                    "description": "UnrecognizedMDNSTypes were listed by this responder without verified endpoints.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "updated_at": {
                     "type": "string"
