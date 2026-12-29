@@ -1,10 +1,9 @@
 package db
 
 import (
-	"path/filepath"
+	"io/fs"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -12,30 +11,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// lastUnguardedMigration is the newest migration that predates the guard.
-const lastUnguardedMigration = 100
-
-// TestNewMigrationsKeepData stops an incremental migration from discarding
-// data. Migrations run at startup on real installations, so obsolete tables and
-// columns are left out of the #748 baseline and never dropped by a migration.
-// #748 removes this guard.
+// Guard every incremental migration, starting with 002. Only the baseline
+// runs exclusively on empty databases.
 func TestNewMigrationsKeepData(t *testing.T) {
-	files, err := newHistoryMigrator(nil).getMigrationFiles()
+	m := NewMigrator(nil)
+	files, err := m.getMigrationFiles()
 	require.NoError(t, err)
-
 	for _, file := range files {
-		prefix, _, _ := strings.Cut(filepath.Base(file), "_")
-		number, err := strconv.Atoi(prefix)
-		require.NoErrorf(t, err, "migration %q has no number", file)
-		if number <= lastUnguardedMigration {
+		if file == baselineFile {
 			continue
 		}
-
-		content, err := migrationFiles.ReadFile(file)
+		content, err := fs.ReadFile(m.files, file)
 		require.NoError(t, err)
 		assert.Emptyf(t, destructiveChanges(string(content)),
-			"%s discards data: leave obsolete tables and columns out of the #748 baseline instead "+
-				"(a temporary table can use ON COMMIT DROP)", file)
+			"%s discards data (a temporary table can use ON COMMIT DROP)", file)
 	}
 }
 
