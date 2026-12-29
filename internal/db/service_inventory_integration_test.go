@@ -467,7 +467,7 @@ func TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon(t *testing.T) {
 
 // An open port keeps its place in the inventory. What it was before it closed does not.
 func TestServiceInventoryLeavesOutEndedBanners(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.19"
 	id := f.host(ip)
 	banners, inventory := NewBannerRepository(f.db), NewServiceInventoryRepository(f.db)

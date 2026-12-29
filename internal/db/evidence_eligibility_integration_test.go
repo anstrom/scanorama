@@ -70,7 +70,7 @@ func (f *retentionFixture) certificate(id uuid.UUID, ip, cn, issuer string) {
 }
 
 func TestClosedListenerTitleDoesNotClassify(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.10"
 	id := f.host(ip)
 	f.listener(id, 5000, "open", time.Now().Add(-time.Hour))
@@ -104,7 +104,7 @@ func TestClosedListenerTitleDoesNotClassify(t *testing.T) {
 
 // Merging a duplicate retires its address, not the one the host keeps.
 func TestRetiredPeerKeepsCertificate(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip, peerIP = "192.0.2.11", "192.0.2.12"
 	id, peer := f.host(ip), f.host(peerIP)
 	f.certificate(id, ip, "speaker.example", linkplayCA)
@@ -220,7 +220,7 @@ func (f *retentionFixture) eligible(id uuid.UUID) (port, mdns bool) {
 // TestEvidenceEligibility runs every kind of evidence through every event that
 // can end it, and observes it again.
 func TestEvidenceEligibility(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const mac, otherMAC = "02:00:00:00:00:0a", "02:00:00:00:00:0b"
 	const day = 24 * time.Hour
 	seen := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
@@ -356,7 +356,7 @@ func TestEvidenceEligibility(t *testing.T) {
 
 // The evaluation time decides, not the clock at the query.
 func TestEvidenceEvaluationTime(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.14"
 	id := f.host(ip)
 	seen := time.Date(2026, 1, 2, 3, 4, 5, 6000, time.UTC)
@@ -396,7 +396,7 @@ func TestEvidenceEvaluationTime(t *testing.T) {
 // A port says what a host is only as long as other evidence does, and not before it
 // was found. Its state has no age.
 func TestClassifierPortsHaveTheWindow(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	id := f.host("192.0.2.19")
 	seen := time.Now().AddDate(0, 0, -40).Truncate(time.Microsecond)
 	f.listener(id, 8060, "open", seen)
@@ -422,7 +422,7 @@ func TestClassifierPortsHaveTheWindow(t *testing.T) {
 // Banners, certificates, SNMP data and mDNS names count at IPv6 addresses. Structured replies do not:
 // their collectors and probe.Observation accept only IPv4.
 func TestEvidenceAddressFamilies(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "2001:db8::15"
 	id := f.host(ip)
 	f.observeWeb(id, ip, time.Now().Add(-time.Hour))
@@ -441,7 +441,7 @@ func TestEvidenceAddressFamilies(t *testing.T) {
 // the merged host continues at the source's address, that row's address was
 // retired: it identifies nothing until the port is read again.
 func TestMergedEvidenceOfRetiredAddress(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const oldIP, newIP = "192.0.2.16", "192.0.2.17"
 	target, source := f.host(oldIP), f.host(newIP)
 	f.certificate(target, oldIP, "old.example.test", "Old CA")
@@ -457,7 +457,7 @@ func TestMergedEvidenceOfRetiredAddress(t *testing.T) {
 
 // Script output of a long scan can be stored after a newer read of the port.
 func TestLateWriteKeepsNewerEvidence(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.18"
 	id := f.host(ip)
 	banners := NewBannerRepository(f.db)

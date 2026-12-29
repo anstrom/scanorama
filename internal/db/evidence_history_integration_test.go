@@ -114,7 +114,7 @@ func TestServiceInventoryAgreesWithTheCurrentState(t *testing.T) {
 		{"filtered since", []report{{5, map[int]string{80: "filtered"}}, {1, map[int]string{80: "open"}}}, []int{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newRetentionFixture(t).migrate()
+			f := newMigratedRetentionFixture(t)
 			ip := fmt.Sprintf("192.0.2.%d", 110+i)
 			id := f.host(ip)
 			for _, r := range tc.reports {
@@ -138,7 +138,7 @@ func TestServiceInventoryAgreesWithTheCurrentState(t *testing.T) {
 // TestCurrentStateOfRandomHistory stores random results in random order, purges some
 // and compares every view with the state seen last.
 func TestCurrentStateOfRandomHistory(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.120"
 	id := f.host(ip)
 	now := time.Now().Truncate(time.Microsecond).Add(-time.Hour)
@@ -179,7 +179,7 @@ func TestCurrentStateOfRandomHistory(t *testing.T) {
 
 // Deleting a scan changes the history, not what the scan found.
 func TestDeletedScanLeavesTheCurrentState(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.121"
 	id := f.host(ip)
 	now := time.Now()
@@ -271,7 +271,7 @@ func TestServiceViewsShareTheirCondition(t *testing.T) {
 			i++
 			ip := fmt.Sprintf("192.0.2.%d", 130+i)
 			t.Run(source+"/"+tc.name, func(t *testing.T) {
-				f := newRetentionFixture(t).migrate()
+				f := newMigratedRetentionFixture(t)
 				id := f.host(ip)
 				f.exec(`UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, mac)
 				observe(f, id, ip, ago(time.Hour+tc.age))
@@ -288,7 +288,7 @@ func TestServiceViewsShareTheirCondition(t *testing.T) {
 
 // SNMP names the service of its port as long as the answer counts.
 func TestSNMPAnswerIdentifiesItsPort(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.150"
 	id := f.host(ip)
 	now := time.Now()
@@ -315,7 +315,7 @@ func TestSNMPAnswerIdentifiesItsPort(t *testing.T) {
 // A closure that a scan only summarized has to be stored for a port that nothing but
 // an SNMP answer is known of.
 func TestSNMPAnswerMakesItsPortKnown(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.151"
 	id := f.host(ip)
 	known := func() []KnownPort {
@@ -356,7 +356,7 @@ func TestSNMPInterfacesStayWithTheirDevice(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newRetentionFixture(t).migrate()
+			f := newMigratedRetentionFixture(t)
 			ip := fmt.Sprintf("192.0.2.%d", 160+i)
 			id := f.host(ip)
 			f.exec(`UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, mac)
@@ -384,7 +384,7 @@ func TestSNMPInterfacesStayWithTheirDevice(t *testing.T) {
 
 // Storing the results of a job again changes nothing, and a corrected one replaces them.
 func TestReplayedResultsAreStoredOnce(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.152"
 	id, job := f.host(ip), f.job("completed", 0, "")
 	read := f.read(time.Now().Add(-time.Hour))
@@ -413,7 +413,7 @@ func TestReplayedResultsAreStoredOnce(t *testing.T) {
 
 // An mDNS lookup that is stored late does not replace what a later one read.
 func TestLateMDNSLookupKeepsTheDisplay(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.153"
 	id, hosts := f.host(ip), NewHostRepository(f.db)
 	now := time.Now()

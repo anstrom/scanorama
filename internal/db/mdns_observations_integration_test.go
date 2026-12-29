@@ -16,7 +16,7 @@ import (
 )
 
 func TestMDNSModelObservation(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.36"
 	id := f.host(ip)
 	addr := IPAddr{IP: net.ParseIP(ip)}
@@ -69,7 +69,7 @@ func TestMDNSModelObservation(t *testing.T) {
 }
 
 func TestMDNSServiceImport(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.46"
 	id := f.host(ip)
 	hosts := NewHostRepository(f.db)
@@ -115,7 +115,7 @@ func TestMDNSServiceImport(t *testing.T) {
 }
 
 func TestMDNSCurrentHardware(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.49"
 	id := f.host(ip)
 	hosts := NewHostRepository(f.db)
@@ -162,7 +162,7 @@ func (f *retentionFixture) products(id uuid.UUID) HostProducts {
 const macBookCode = "MacBookPro18,3"
 
 func TestSharedPrinterKeepsHostModel(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.13"
 	id := f.host(ip)
 	hosts := NewHostRepository(f.db)
@@ -189,7 +189,7 @@ func TestSharedPrinterKeepsHostModel(t *testing.T) {
 }
 
 func TestUnicastMDNSEvidence(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.20"
 	id := f.host(ip)
 	hosts := NewHostRepository(f.db)

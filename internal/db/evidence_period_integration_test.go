@@ -33,7 +33,7 @@ func (f *retentionFixture) retiredAt(id uuid.UUID, ip string) time.Time {
 // runs ahead does not carry evidence into the next period, and evidence and closures
 // at the very time of the change belong to the period they were read in.
 func TestEvidenceBelongsToTheAddressPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const spare = "192.0.2.90"
 	for i, tc := range []struct {
 		name  string
@@ -77,7 +77,7 @@ func TestEvidenceBelongsToTheAddressPeriod(t *testing.T) {
 
 // A closure ends evidence of its own period only.
 func TestClosureBelongsToTheAddressPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.93"
 	id := f.host(ip)
 	f.observeWeb(id, ip, time.Now())
@@ -100,7 +100,7 @@ func TestClosureBelongsToTheAddressPeriod(t *testing.T) {
 
 // Port states count for the classifier only in the period they were found in.
 func TestPortStateBelongsToTheAddressPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.94"
 	id := f.host(ip)
 	ports := func() (open, closed int) {
@@ -124,7 +124,7 @@ func TestPortStateBelongsToTheAddressPeriod(t *testing.T) {
 // The snapshot of a scan proves the period, whatever the clocks say: nmap reports
 // whole seconds, and an address can change hands while a scan runs.
 func TestScanSnapshotProvesTheAddressPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.99"
 	id := f.host(ip)
 	before := f.read(time.Now())
@@ -140,7 +140,7 @@ func TestScanSnapshotProvesTheAddressPeriod(t *testing.T) {
 // TLS data of an ended period does not hold back what a port answers now, even
 // when its time looks newer.
 func TestTLSDataOfAnEndedPeriodIsReplaced(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.100"
 	id := f.host(ip)
 	banners, title := NewBannerRepository(f.db), "Old"
@@ -165,7 +165,7 @@ func TestTLSDataOfAnEndedPeriodIsReplaced(t *testing.T) {
 // Another device can have another service on the port, so what was tried on the last
 // one says nothing.
 func TestExtendedProbeBelongsToTheAddressPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip, port = "192.0.2.102", 9000
 	id := f.host(ip)
 	banners := NewBannerRepository(f.db)
@@ -191,7 +191,7 @@ func TestExtendedProbeBelongsToTheAddressPeriod(t *testing.T) {
 // A plugin reply of the new period counts next to one of the ended period that has
 // the same time or a later one.
 func TestReplyBelongsToTheAddressPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.101"
 	id := f.host(ip)
 	old := f.reply(id, ip)
@@ -210,7 +210,7 @@ func TestReplyBelongsToTheAddressPeriod(t *testing.T) {
 // The address that survives a merge keeps its period, whichever record does. An
 // address that a merge gives up ends its period like any other.
 func TestMergeKeepsTheAddressPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	hosts := NewHostRepository(f.db)
 	for i, tc := range []struct {
 		name        string

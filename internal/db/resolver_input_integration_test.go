@@ -91,7 +91,7 @@ func (f *retentionFixture) choose(id uuid.UUID, d identity.OperatorDecision) *id
 }
 
 func TestResolverInputHostFacts(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	at := func(n int, change string) uuid.UUID {
 		id := f.host(fmt.Sprintf("192.0.2.%d", n))
 		if change != "" {
@@ -135,7 +135,7 @@ func TestResolverInputHostFacts(t *testing.T) {
 // The name that a host gives over mDNS counts like its other replies. The columns of the
 // host are for display.
 func TestResolverInputMDNSName(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	now := time.Now().Truncate(time.Microsecond)
 	const name = "Denon-AVC-X4800H.local"
 	named := func(name string, age time.Duration) func(*retentionFixture, uuid.UUID, string) {
@@ -183,7 +183,7 @@ func TestResolverInputMDNSName(t *testing.T) {
 }
 
 func TestResolverInputObservations(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	now := time.Now().Truncate(time.Microsecond)
 	ago := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
 	const day = 24
@@ -245,7 +245,7 @@ func TestResolverInputObservations(t *testing.T) {
 }
 
 func TestResolverInputHints(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	now := time.Now()
 	devices, err := identity.LoadDeviceRecognition([]byte(`version: 1
 devices:
@@ -360,7 +360,7 @@ func suggested(a *identity.Answer) []string {
 // Each advertised service is a claim of its own, as for the classifier: a later reply
 // of another one does not replace it.
 func TestResolvedModelOfAdvertisedServices(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	now := time.Now()
 	const first, second = "AppleTV6,2", "AppleTV11,1"
 	airplay, raop := MDNSService{Type: "_airplay._tcp", Port: 7000}, MDNSService{Type: "_raop._tcp", Port: 7000}
@@ -401,7 +401,7 @@ func TestResolvedModelOfAdvertisedServices(t *testing.T) {
 // Two models in one browse have the same time and contradict each other. Their IDs
 // decide nothing.
 func TestResolvedModelsOfOneBrowse(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.1"
 	id := f.host(ip)
 	hosts := NewHostRepository(f.db)
@@ -416,7 +416,7 @@ func TestResolvedModelsOfOneBrowse(t *testing.T) {
 // The company behind a certificate is a guess for a host about which nothing else is
 // known. What has been replaced or does not count is nothing.
 func TestResolvedCompanyOfACertificate(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	now := time.Now().Truncate(time.Microsecond)
 	reject := func(product string) identity.OperatorDecision {
 		return identity.OperatorDecision{Action: identity.ActionReject, Kind: productcatalog.Hardware,
@@ -465,7 +465,7 @@ func TestResolvedCompanyOfACertificate(t *testing.T) {
 
 // PostgreSQL rounds nanoseconds, so an import has to drop them as other writers do.
 func TestImportedTimesHaveMicroseconds(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	base := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 	const late = 750 * time.Nanosecond
 	software := func(g *retentionFixture, id uuid.UUID, ip string, at time.Time) {
@@ -515,7 +515,7 @@ func TestImportedTimesHaveMicroseconds(t *testing.T) {
 // A choice needs to know when its product was last seen, however long ago, and what
 // became of its port, whether or not the scans are still there.
 func TestResolverInputOfChoices(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip, other = "192.0.2.1", "192.0.2.2"
 	now := time.Now().Truncate(time.Microsecond)
 	old := now.Add(-40 * 24 * time.Hour)

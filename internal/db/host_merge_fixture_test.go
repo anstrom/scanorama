@@ -23,7 +23,7 @@ type mergeFixture struct {
 
 func newMergeFixture(t *testing.T) *mergeFixture {
 	t.Helper()
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	return &mergeFixture{retentionFixture: f, hosts: NewHostRepository(f.db)}
 }
 

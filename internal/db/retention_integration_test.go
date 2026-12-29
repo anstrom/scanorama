@@ -35,11 +35,13 @@ func newRetentionFixture(t *testing.T) *retentionFixture {
 	return &retentionFixture{t: t, ctx: t.Context(), db: database, repo: NewRetentionRepository(database)}
 }
 
-func (f *retentionFixture) migrate() *retentionFixture {
-	f.t.Helper()
-	require.NoError(f.t, (&Migrator{db: f.db.DB}).Up(f.ctx))
-	f.migrated = true
-	return f
+// newMigratedRetentionFixture starts from the current schema.
+func newMigratedRetentionFixture(t *testing.T) *retentionFixture {
+	t.Helper()
+	database := newMigratedDatabase(t)
+	return &retentionFixture{
+		t: t, ctx: t.Context(), db: database, repo: NewRetentionRepository(database), migrated: true,
+	}
 }
 
 func (f *retentionFixture) exec(query string, args ...any) {
@@ -244,7 +246,7 @@ func TestRetentionUpgrade(t *testing.T) {
 // only when no host needs it.
 func TestRetentionCountsScansPerHost(t *testing.T) {
 	t.Parallel() // each test has databases of its own
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	busy, quiet := f.host("192.0.2.1"), f.host("192.0.2.2")
 
 	shared := f.job("completed", 50*day, "")
@@ -298,7 +300,7 @@ func TestRetentionCountsScansPerHost(t *testing.T) {
 // and come back when the newer scan is deleted, as older scans do.
 func TestRetentionLaterScans(t *testing.T) {
 	t.Parallel() // each test has databases of its own
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	host := f.host("192.0.2.1")
 	old := f.job("completed", 40*day, "")
 	f.port(old, host, 22, "open", "1")
@@ -340,7 +342,7 @@ func TestRetentionLaterScans(t *testing.T) {
 func TestRetentionMergedHosts(t *testing.T) {
 	t.Parallel() // each test has databases of its own
 	merged := func(purge bool) (inventory, uuid.UUID) {
-		f := newRetentionFixture(t).migrate()
+		f := newMigratedRetentionFixture(t)
 		target, source := f.host("192.0.2.1"), f.host("192.0.2.2")
 		older, newer := f.job("completed", 50*day, ""), f.job("completed", 40*day, "")
 		f.port(older, target, 22, "open", "1")
@@ -372,7 +374,7 @@ func TestRetentionMergedHosts(t *testing.T) {
 // depends on lose their results but not their record, until it has expired.
 func TestRetentionKeepsRecentScanRecords(t *testing.T) {
 	t.Parallel() // each test has databases of its own
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	host := f.host("192.0.2.1")
 	const osStage, fullTCP = "Smart Scan: 192.0.2.1 [os_detection]", "Smart Scan: 192.0.2.1 [full_tcp]"
 	kept := []uuid.UUID{
@@ -418,7 +420,7 @@ func TestRetentionKeepsRecentScanRecords(t *testing.T) {
 // a failure stays while it is listed as unresolved, which goes by when it ended.
 func TestRetentionKeepsRecentlyFinishedScans(t *testing.T) {
 	t.Parallel() // each test has databases of its own
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	host := f.host("192.0.2.1")
 	// job adds a failed scan with one result, created and ended hours ago.
 	job := func(created, ended int, hasEnd bool) uuid.UUID {
@@ -458,7 +460,7 @@ func TestRetentionKeepsRecentlyFinishedScans(t *testing.T) {
 // compares the whole inventory with what it was before the first one.
 func TestRetentionPreservesRandomHistory(t *testing.T) {
 	t.Parallel() // each test has databases of its own
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const hosts, scans = 6, 3 * retentionJobsPerBatch
 	rng := rand.New(rand.NewPCG(1769, 89))
 	ids := make([]uuid.UUID, hosts)
@@ -505,7 +507,7 @@ func TestRetentionPreservesRandomHistory(t *testing.T) {
 // transaction holds, rolls back when cancelled, and does not wait forever.
 func TestRetentionYieldsToLocks(t *testing.T) {
 	t.Parallel() // each test has databases of its own
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	host := f.host("192.0.2.1")
 	job := f.job("completed", 40*day, "")
 	f.port(job, host, 22, "open", "1")

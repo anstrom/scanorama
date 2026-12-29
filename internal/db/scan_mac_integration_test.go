@@ -161,7 +161,7 @@ func TestRemoteScanWrite_RaisesNoConflict(t *testing.T) {
 // Learning the first MAC keeps the evidence of the period, unless a device with
 // another MAC gave some of it: then nothing tells what is whose.
 func TestFirstMACThatDisagreesBeginsAPeriod(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const mac = "02:00:00:00:00:0a"
 	for i, tc := range []struct {
 		name, seen string

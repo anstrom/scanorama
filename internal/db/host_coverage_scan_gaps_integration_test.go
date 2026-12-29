@@ -14,7 +14,7 @@ import (
 // TestHostCoverage_ScanAndServiceGaps checks the port-scan and service counts
 // against hosts with each kind of history, and against their filters.
 func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 
 	scanned := func(ip string, age time.Duration) uuid.UUID {
@@ -109,7 +109,7 @@ func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
 // TestListHosts_SortByScoreAndLastPortScan checks both orders against the
 // database, with a host never port-scanned at the old end.
 func TestListHosts_SortByScoreAndLastPortScan(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 
 	never, old, fresh := f.host("198.18.58.1"), f.host("198.18.58.2"), f.host("198.18.58.3")
@@ -145,7 +145,7 @@ func TestListHosts_SortByScoreAndLastPortScan(t *testing.T) {
 }
 
 func TestHostCoverageDetails_CountsPortsAndCertificates(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 	host, bare, other := f.host("198.18.59.1"), f.host("198.18.59.2"), f.host("198.18.59.3")
 	job := f.job("completed", 1, "scan")
@@ -181,7 +181,7 @@ func TestHostCoverageDetails_CountsPortsAndCertificates(t *testing.T) {
 // TestSmartGapFilter_MatchesSuggestionCounts checks that each suggestion count
 // is the number of hosts its smart_gap filter lists, with and without a network.
 func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 	job := f.job("completed", 1, "scan")
 	host := func(ip, osFamily, osName string, seenDaysAgo int, status string) uuid.UUID {

@@ -318,7 +318,7 @@ func TestConfirmedDeviceTypeMigration(t *testing.T) {
 }
 
 func TestHardwareOverrideAndCurrentPorts(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 	id := f.host("192.0.2.137")
 	f.port(f.job("completed", 2, "initial"), id, 22, "open", "")
@@ -341,7 +341,7 @@ func TestHardwareOverrideAndCurrentPorts(t *testing.T) {
 }
 
 func TestMergeHostsHardwareOverride(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 	for _, tc := range []struct{ targetIP, sourceIP, targetOverride, want string }{
 		{"192.0.2.41", "192.0.2.42", "unknown", "unknown"},

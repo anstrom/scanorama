@@ -21,7 +21,7 @@ func (f *retentionFixture) portScanOf(id uuid.UUID) (at *time.Time, ports *int) 
 
 func TestRecordPortScan_KeepsTheLatest(t *testing.T) {
 	t.Parallel()
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 	id := f.host("192.0.2.1")
 	later := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
@@ -50,7 +50,7 @@ func TestRecordPortScan_KeepsTheLatest(t *testing.T) {
 
 func TestRecordPortScan_SurvivesMerge(t *testing.T) {
 	t.Parallel()
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 	now := time.Now().UTC().Truncate(time.Second)
 

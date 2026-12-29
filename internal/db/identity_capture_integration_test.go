@@ -15,7 +15,7 @@ import (
 )
 
 func TestIdentityCaptureLateReportAfterRetention(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.12"
 	host := f.host(ip)
 	// Results can arrive out of order. The retained state no longer tells
@@ -116,7 +116,7 @@ func TestIdentityCaptureFreshSeed(t *testing.T) {
 }
 
 func TestIdentityCapturePinnedOS(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	for _, source := range []string{"manual", "confirmed"} {
 		t.Run(source, func(t *testing.T) {
 			host, ip := seedScanHost(t, f.db, HostStatusUp, true)
@@ -140,7 +140,7 @@ func TestIdentityCapturePinnedOS(t *testing.T) {
 }
 
 func TestIdentityCaptureRepeatedPinnedDetection(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 	id, ip := seedScanHost(t, f.db, HostStatusUp, true)
 	_, err := repo.SetManualOS(f.ctx, id, &ManualOS{Family: "Linux", Name: "Ubuntu", Reason: "operator"})
@@ -170,7 +170,7 @@ func TestIdentityCaptureRepeatedPinnedDetection(t *testing.T) {
 }
 
 func TestIdentityCaptureResetManualOS(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	repo := NewHostRepository(f.db)
 	products := NewIdentityRepository(f.db)
 	for _, initial := range []string{"Debian", ""} {
@@ -260,7 +260,7 @@ func TestIdentityCaptureResetAfterPreview(t *testing.T) {
 }
 
 func TestIdentityCaptureMergeAfterSourceReset(t *testing.T) {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	target, source := f.host("192.0.2.41"), f.host("192.0.2.42")
 	repo := NewHostRepository(f.db)
 	_, err := repo.SetManualOS(f.ctx, target, &ManualOS{Family: "Linux", Name: "Ubuntu"})

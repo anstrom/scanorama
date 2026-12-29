@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -318,24 +319,41 @@ func TestSetupCleanMigrationDatabase_CleanupAfterCancel(t *testing.T) {
 
 // setupCleanMigrationDatabase creates a completely clean database for migration testing
 func setupCleanMigrationDatabase(ctx context.Context, baseConfig *Config, t *testing.T) (*DB, func(), error) {
-	// Generate unique database name for this test
-	cleanDBName := fmt.Sprintf("scanorama_migration_test_%d", time.Now().UnixNano())
+	return setupMigrationDatabaseFrom(ctx, baseConfig, t, "template1")
+}
 
-	// Create config for connecting to the main database to create our test database
+// scratchDatabases keeps names apart when two tests ask in the same nanosecond.
+var scratchDatabases atomic.Int64
+
+func scratchDatabaseName() string {
+	return fmt.Sprintf("scanorama_migration_test_%d_%d", time.Now().UnixNano(), scratchDatabases.Add(1))
+}
+
+// migrationAdminConfig is for creating and dropping databases, which needs a
+// connection to another one.
+func migrationAdminConfig(baseConfig *Config) *Config {
 	adminConfig := *baseConfig
 	if adminConfig.Database == "scanorama_test" {
-		// Connect to the default postgres database to create our test database
 		adminConfig.Database = "postgres"
 	}
+	return &adminConfig
+}
+
+// setupMigrationDatabaseFrom creates a database as a copy of template.
+func setupMigrationDatabaseFrom(
+	ctx context.Context, baseConfig *Config, t *testing.T, template string,
+) (*DB, func(), error) {
+	cleanDBName := scratchDatabaseName()
+	adminConfig := migrationAdminConfig(baseConfig)
 
 	// Connect to admin database to create clean test database
-	adminDB, err := Connect(ctx, &adminConfig)
+	adminDB, err := Connect(ctx, adminConfig)
 	if err != nil {
 		return nil, nil, fmt.Errorf("cannot connect to admin database: %w", err)
 	}
 
 	// Create the clean test database
-	_, err = adminDB.Exec(fmt.Sprintf("CREATE DATABASE %s", cleanDBName))
+	_, err = adminDB.Exec(fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", cleanDBName, template))
 	if err != nil {
 		adminDB.Close()
 		return nil, nil, fmt.Errorf("cannot create clean test database: %w", err)
@@ -350,14 +368,14 @@ func setupCleanMigrationDatabase(ctx context.Context, baseConfig *Config, t *tes
 	cleanDB, err := Connect(ctx, &cleanConfig)
 	if err != nil {
 		// If connection fails, try to clean up the database
-		dropMigrationDatabase(t, &adminConfig, cleanDBName)
+		dropMigrationDatabase(t, adminConfig, cleanDBName)
 		return nil, nil, fmt.Errorf("cannot connect to clean test database: %w", err)
 	}
 
 	// Create cleanup function
 	cleanup := func() {
 		cleanDB.Close()
-		dropMigrationDatabase(t, &adminConfig, cleanDBName)
+		dropMigrationDatabase(t, adminConfig, cleanDBName)
 	}
 
 	t.Logf("Created clean migration test database: %s", cleanDBName)

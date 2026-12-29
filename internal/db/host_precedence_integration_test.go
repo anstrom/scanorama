@@ -30,7 +30,7 @@ type precedence struct {
 }
 
 func newPrecedence(t *testing.T) *precedence {
-	f := newRetentionFixture(t).migrate()
+	f := newMigratedRetentionFixture(t)
 	return &precedence{f, NewHostRepository(f.db), NewIdentityRepository(f.db)}
 }
 

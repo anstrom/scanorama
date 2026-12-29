@@ -35,15 +35,7 @@ type obsFixture struct {
 // newHostScratchDB isolates fixtures that upsert or merge hosts at fixed addresses.
 func newHostScratchDB(t *testing.T) *DB {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("requires PostgreSQL")
-	}
-	ctx := t.Context()
-	database, cleanup, err := setupCleanMigrationDatabase(ctx, testDBConfig(), t)
-	require.NoError(t, err)
-	t.Cleanup(cleanup)
-	require.NoError(t, NewMigrator(database.DB).Up(ctx))
-	return database
+	return newMigratedDatabase(t)
 }
 
 func newObsFixture(t *testing.T) *obsFixture {
