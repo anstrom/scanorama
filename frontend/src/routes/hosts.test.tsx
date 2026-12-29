@@ -693,8 +693,8 @@ describe("HostsPage", () => {
     await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Time/port" }));
     const rate = screen.getByText("120 ms/port");
     expect(rate).toBeInTheDocument();
-    expect(rate).toHaveAttribute("title", "12.0 s across 100 ports · latest measured scan without service detection");
-    expect(screen.getByTitle("No time per port from a scan without service detection")).toHaveTextContent("—");
+    expect(rate).toHaveAttribute("title", "12.0 s across 100 ports · latest measured scan without service or OS detection");
+    expect(screen.getByTitle("No time per port from a scan without service or OS detection")).toHaveTextContent("—");
 
     await userEvent.click(screen.getByRole("columnheader", { name: "Time/port" }));
     expect(mockUseHosts).toHaveBeenLastCalledWith(

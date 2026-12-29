@@ -704,7 +704,7 @@ The cleanup runs when the server starts and then every hour, for at most 10 minu
 
 What stays:
 
-- A host's current ports, services, slow-scan mark and scan timing, and when a port was first seen open. The slow-scan mark and timing use the latest measured scan without service detection. Service scan durations remain in individual scan history until that history expires. If an older job was deleted or its service detection setting was never recorded, its timing may still affect the mark until a newer qualifying scan replaces it.
+- A host's current ports, services, slow-scan mark and scan timing, and when a port was first seen open. The slow-scan mark and timing use the latest measured scan without service or OS detection, which take a fixed time however few ports they check. The durations of those scans remain in individual scan history until that history expires. If an older job was deleted or its detection settings were never recorded, its timing may still affect the mark until a newer qualifying scan replaces it.
 - Results other hosts still need. A scan of several hosts loses only the results of the hosts that are past the limit, and is deleted when none are left. Until then its number of hosts up is still that of the original scan, but its open ports and results cover only the hosts that remain, and it can still be listed under a host whose results are gone.
 - The entry of a scan created or finished less than a day ago, without its results. A Smart Scan entry stays for 7 days, and a full TCP one for `smartscan.full_tcp_cooldown_days`, because it stops the same stage from being queued again.
 
