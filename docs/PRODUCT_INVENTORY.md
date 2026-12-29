@@ -107,7 +107,7 @@ The host list and details show the source from `identity.hardware.evidence`.
 A reviewed match on a structured device model can be accepted automatically.
 Conflicting models need review. Saved decisions and rejections take precedence.
 
-## UniFi access points
+## UniFi access points and gateways
 
 When a local scan reports UDP 10001 as open or `open|filtered`, Scanorama
 can send one unicast Ubiquiti discovery request to that same IPv4 address.
@@ -120,6 +120,19 @@ The AP bridge platform and description support an access point classification.
 The **U6-LR** model requires platform `UFP-UAP-B`, chipset
 `MT7622_SOC` and board `a620` together. An unknown board leaves the model
 unresolved. Look for **UniFi discovery** in **Products**.
+
+For a gateway, the exact model code or the platform alone can identify a
+[Dream Router 7](https://techspecs.ui.com/unifi/cloud-gateways/udr7)
+(`UDR7`) or [Dream Machine Pro](https://techspecs.ui.com/unifi/cloud-gateways/udm-pro)
+(`UDM-Pro` or [`UDMPRO`](https://tnware.github.io/unifi-controller-api/reference/devices/#udmpro)).
+These codes also support the router role. If both fields are present they
+must agree. An unfamiliar explicit code can appear as a reported model.
+An unfamiliar platform alone cannot establish a model.
+
+The reply describes only the contacted address for inventory purposes.
+When another active address shares the MAC, the model remains a suggestion.
+Scanorama discards other interfaces, physical port details, remote access
+names, installation IDs and the unverified second version field.
 
 ## Which evidence counts
 

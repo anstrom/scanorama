@@ -4,7 +4,7 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 
-228 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+229 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -154,6 +154,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | Ubiquiti EdgeRouter | ubiquiti-edgerouter | Ubiquiti | EdgeRouter | — | — |
 | UniFi U6 Long-Range | ubiquiti-u6-lr | Ubiquiti | — | U6-LR | — |
 | Dream Machine Pro | ubiquiti-udm-pro | Ubiquiti | UDM-Pro, UniFi Dream Machine Pro | UDM-Pro | — |
+| Dream Router 7 | ubiquiti-udr7 | Ubiquiti | UDR7, UniFi Dream Router 7 | UDR7 | — |
 | Ubiquiti UniFi | ubiquiti-unifi | Ubiquiti | UniFi AP, UAP, USW, UDM, UCG, UXG | — | — |
 | Switch Flex | ubiquiti-usw-flex | Ubiquiti | — | USW-Flex | — |
 | Ubiquiti | ubiquiti | Ubiquiti | — | — | — |

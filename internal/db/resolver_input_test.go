@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -159,6 +162,52 @@ func defaultRules(t *testing.T) ResolverRules {
 	devices, err := identity.DefaultDeviceRecognition()
 	require.NoError(t, err)
 	return ResolverRules{Catalog: catalog, Devices: devices}
+}
+
+func TestUniFiConsoleAnswer(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	page := ResolverPage{At: now}
+	resolver := page.Resolver(rules.Catalog.ProductInfo)
+	const source = "ubiquiti.discovery"
+	answer := func(code string, explicit, shared bool) identity.Answer {
+		t.Helper()
+		h := &resolverHost{}
+		h.Host.Address, h.Host.SharedMAC = "192.0.2.14", shared
+		o := probe.Observation{Source: source, ObservedAt: now}
+		o.Target.Endpoint = netip.MustParseAddrPort("192.0.2.14:10001")
+		o.Facts = []capability.StoredFact{{Source: source + ".platform", ParserRef: source + ".v1", Value: code}}
+		if explicit {
+			o.Facts = append(o.Facts, capability.StoredFact{
+				Source: source + ".model_code", ParserRef: source + ".v1", Value: code,
+			})
+		}
+		h.addReply(&o, "Ubiquiti", rules)
+		return resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
+	}
+	for code, product := range map[string]string{
+		"UDR7": "ubiquiti-udr7", "UDM-Pro": "ubiquiti-udm-pro", "UDMPRO": "ubiquiti-udm-pro",
+	} {
+		for _, explicit := range []bool{false, true} {
+			got := answer(code, explicit, false)
+			require.Equal(t, identity.AnswerAccepted, got.State, code)
+			require.Equal(t, product, *got.ProductID)
+			require.Equal(t, source, got.Evidence.Source)
+		}
+	}
+	shared := answer("UDR7", true, true)
+	require.Equal(t, identity.AnswerSuggested, shared.State)
+	require.Nil(t, shared.ProductID)
+	require.Len(t, shared.Suggestions, 1)
+	require.Equal(t, "ubiquiti-udr7", *shared.Suggestions[0].ProductID)
+	for _, code := range []string{"LAB-X9", "UDR7X", "udr7", "DS923+"} {
+		got := answer(code, true, false)
+		require.Equal(t, identity.AnswerReported, got.State, code)
+		assert.Nil(t, got.ProductID)
+		assert.Equal(t, code, *got.Label)
+	}
+	assert.Equal(t, identity.AnswerUnidentified, answer("UFP-UAP-B", false, false).State)
+	assert.Equal(t, identity.AnswerUnidentified, answer("ABCDEF123456", true, false).State)
 }
 
 func TestSNMPModelNeedsExactReviewedProduct(t *testing.T) {
