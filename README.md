@@ -126,8 +126,8 @@ Database migrations run automatically on startup. For 1.0, pre-release databases
 require a [fresh installation](docs/DEPLOYMENT.md#migrations) on PostgreSQL 15 or later.
 
 > **Privileges:** Scanorama itself runs as an unprivileged `scanorama` user. Packages and
-> `make install` grant `CAP_NET_RAW` / `CAP_NET_ADMIN` to the `nmap` binary so SYN scans, OS
-> fingerprinting, and ARP discovery work without running the daemon as root. See
+> `make install` grant the `nmap` binary `CAP_NET_RAW` and `CAP_NET_ADMIN` for SYN scans, OS
+> fingerprinting, and ARP discovery, plus `CAP_NET_BIND_SERVICE` for RPC and IKE service checks. See
 > [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for remote access, TLS, authentication, and upgrades.
 
 ---

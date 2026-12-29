@@ -37,6 +37,7 @@ archives:
       # `sudo ./deploy/install.sh ./scanorama`.
       - deploy/install.sh
       - deploy/ensure-secret-key.sh
+      - deploy/set-nmap-capabilities.sh
       - deploy/scanorama.service
       - deploy/config.example.yaml
 
@@ -79,6 +80,8 @@ nfpms:
         packager: rpm
       - src: deploy/ensure-secret-key.sh
         dst: /usr/lib/scanorama/ensure-secret-key.sh
+      - src: deploy/set-nmap-capabilities.sh
+        dst: /usr/lib/scanorama/set-nmap-capabilities.sh
       - src: deploy/scanorama.service
         dst: /usr/lib/systemd/system/scanorama.service
       - src: deploy/config.example.yaml

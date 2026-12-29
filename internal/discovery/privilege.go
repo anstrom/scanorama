@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math/bits"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,7 +15,9 @@ import (
 
 // Linux capability numbers and vfs_cap_data layout (linux/capability.h).
 const (
-	capNetRaw = 13
+	capNetBindService = 10
+	capNetAdmin       = 12
+	capNetRaw         = 13
 
 	vfsCapRevisionMask   = 0xFF000000
 	vfsCapRevision1      = 0x01000000
@@ -54,7 +57,7 @@ func (e *Engine) rawSocketAccess() RawSocketAccess {
 // sockets.
 const unprivilegedWarning = "discovery is running nmap without raw-socket privileges: " +
 	"it sends TCP connect probes only, no ICMP or ARP, and collects no MAC addresses or vendors; " +
-	"grant nmap cap_net_raw,cap_net_admin+eip (see docs/DEPLOYMENT.md)"
+	"grant nmap cap_net_raw,cap_net_admin,cap_net_bind_service+eip (see docs/DEPLOYMENT.md)"
 
 // isRawSocketError reports whether a failed privileged nmap run failed
 // because nmap could not open a raw socket or capture device. Only nmap's
@@ -148,12 +151,41 @@ func hasCap(set uint64, c uint) bool {
 	return set&(1<<c) != 0
 }
 
+// Name the capabilities the installer grants and keep the number for any
+// additional capabilities an administrator has assigned.
+func missingCapabilityNames(missing uint64) string {
+	var names []string
+	for missing != 0 {
+		id := bits.TrailingZeros64(missing)
+		switch id {
+		case capNetBindService:
+			names = append(names, "CAP_NET_BIND_SERVICE")
+		case capNetAdmin:
+			names = append(names, "CAP_NET_ADMIN")
+		case capNetRaw:
+			names = append(names, "CAP_NET_RAW")
+		default:
+			names = append(names, fmt.Sprintf("capability %d", id))
+		}
+		missing &^= 1 << id
+	}
+	return strings.Join(names, ", ")
+}
+
 // nmapRawSocketAccess decides whether an nmap exec'd by this unprivileged
 // process gets CAP_NET_RAW: through this process's ambient set, or through
 // the nmap binary's file capabilities, which the kernel only honors when the
 // bounding set keeps the capability and no_new_privs is off. fileCaps is nil
 // when the binary has none.
 func nmapRawSocketAccess(proc procCaps, file *fileCaps, nmapPath string) RawSocketAccess {
+	// With +e, Linux checks the entire file grant at exec, even if the
+	// service already has CAP_NET_RAW in its ambient set.
+	if file != nil && file.effective {
+		if missing := file.permitted &^ proc.bounding; missing != 0 {
+			return RawSocketAccess{Reason: "cannot start " + nmapPath +
+				": scanorama's capability bounding set excludes " + missingCapabilityNames(missing)}
+		}
+	}
 	if hasCap(proc.ambient, capNetRaw) {
 		return RawSocketAccess{Available: true, Reason: "scanorama has ambient CAP_NET_RAW"}
 	}
@@ -165,8 +197,6 @@ func nmapRawSocketAccess(proc procCaps, file *fileCaps, nmapPath string) RawSock
 	case proc.noNewPrivs:
 		return RawSocketAccess{Reason: "no_new_privs is set (e.g. systemd NoNewPrivileges=yes), " +
 			"so the kernel ignores " + nmapPath + "'s file capabilities"}
-	case !hasCap(proc.bounding, capNetRaw):
-		return RawSocketAccess{Reason: "CAP_NET_RAW is not in scanorama's capability bounding set"}
 	}
 	return RawSocketAccess{Available: true, Reason: nmapPath + " has cap_net_raw"}
 }
