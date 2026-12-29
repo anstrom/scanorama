@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +26,27 @@ var (
 type IdentityCatalog struct {
 	Products identity.ProductLookup
 	Rules    db.ResolverRules
+	// PublicOnly also hides stored targets that are absent from the bundled
+	// catalog. Their IDs can name private products even after a rule is gone.
+	PublicOnly bool
+}
+
+// PublicIdentityCatalog is the view available with authentication disabled.
+func PublicIdentityCatalog(ctx context.Context) (*IdentityCatalog, error) {
+	catalog, err := BundledIdentityCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog.PublicOnly = true
+	return catalog, nil
+}
+
+func (c *IdentityCatalog) hidden(d identity.OperatorDecision) bool {
+	if !c.PublicOnly || d.Target.ProductID == "" {
+		return false
+	}
+	product, found := c.Products(d.Target.ProductID)
+	return !found || product.Kind != d.Kind || product.Private
 }
 
 // BundledIdentityCatalog is the catalog without any product or rule of this
@@ -119,6 +141,9 @@ func (s *HostIdentityService) Identities(
 	resolver := page.Resolver(catalog.Products)
 	out := make(map[uuid.UUID]identity.HostIdentity, len(page.Hosts))
 	for id, input := range page.Hosts {
+		if catalog.PublicOnly {
+			input.Decisions = slices.DeleteFunc(input.Decisions, catalog.hidden)
+		}
 		out[id] = resolver.Resolve(input, page.At).Identity
 	}
 	return out, nil
@@ -171,6 +196,16 @@ func (s *HostIdentityService) History(
 		record.Label = catalog.Products.Label(record.Kind, record.Target)
 		if record.State == identity.DecisionLive {
 			record.State = states[record.ID] // live or inactive
+		}
+		if catalog.hidden(record.OperatorDecision) {
+			// Preserve pagination, state and the IDs needed to undo the choice.
+			record.Kind, record.Scope = "", identity.Scope{}
+			record.Target, record.Release = identity.Target{}, identity.Release{}
+			record.Label = ""
+		}
+		if catalog.PublicOnly {
+			// It can name a private product that no decision does: "not the Lab sensor".
+			record.Reason = ""
 		}
 		records = append(records, record)
 	}
