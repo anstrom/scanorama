@@ -4,6 +4,7 @@ import { Search, X } from "lucide-react";
 import { isNotFound } from "../api/errors";
 import { useCatalog, useCatalogProduct, type CatalogProduct } from "../api/hooks/use-catalog";
 import { LocalRules } from "./products/local-rules";
+import { showPagination } from "../lib/pagination";
 import { Button, PaginationBar, Skeleton } from "../components";
 import { DetailDrawer } from "../components/detail-drawer";
 import { DataTable, SortTh, TableCard, TableHead, TableMessage, Td, Th } from "../components/data-table";
@@ -12,7 +13,7 @@ import { searchProducts } from "../lib/product-search";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn } from "../lib/utils";
 
-const PAGE_SIZE = 50;
+const DEFAULT_PRODUCT_PAGE_SIZE = 50;
 const kinds = { hardware: "Hardware", os: "OS", software: "Software" };
 const columns = { name: "Product / ID", kind: "Kind", vendor: "Vendor", source: "Source" };
 type SortKey = keyof typeof columns;
@@ -159,9 +160,10 @@ function CatalogView() {
     });
   }, [data, kind, sortBy, sortOrder]);
   const rows = searchProducts(sorted, search);
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageSize = params.size ?? DEFAULT_PRODUCT_PAGE_SIZE;
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const page = Math.min(params.page ?? 1, totalPages);
-  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
 
   return (
     <div className="space-y-3">
@@ -204,8 +206,11 @@ function CatalogView() {
       <p className="text-xs text-text-secondary">
         A mapping lets Scanorama look up support dates. It does not mean a product is still supported.
       </p>
-      <TableCard footer={totalPages > 1 && (
-        <PaginationBar page={page} totalPages={totalPages}
+      <TableCard footer={showPagination(totalPages, rows.length) && (
+        <PaginationBar page={page} totalPages={totalPages} pageSize={pageSize}
+          onPageSizeChange={(size) => update({
+            page: undefined, size: size === DEFAULT_PRODUCT_PAGE_SIZE ? undefined : size,
+          })}
           onPrev={() => update({ page: page === 2 ? undefined : page - 1 })}
           onNext={() => update({ page: page + 1 })} />
       )}>

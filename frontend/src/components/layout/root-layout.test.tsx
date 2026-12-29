@@ -74,6 +74,23 @@ it.each([
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title);
 });
 
+it.each(["/hosts", "/scans", "/services", "/products"] as const)(
+  "restores supported page sizes from %s links and ignores other sizes",
+  async (path) => {
+    async function readSearch(url: string) {
+      const testRouter = createRouter({
+        routeTree: router.routeTree,
+        history: createMemoryHistory({ initialEntries: [url] }),
+      });
+      await testRouter.load();
+      return testRouter.state.matches.at(-1)?.search;
+    }
+
+    expect(await readSearch(`${path}?page=2&size=100`)).toEqual({ page: 2, size: 100 });
+    expect(await readSearch(`${path}?page=2&size=75`)).toEqual({ page: 2 });
+  },
+);
+
 it("redirects /schedules to /networks", async () => {
   const testRouter = createRouter({
     routeTree: router.routeTree,

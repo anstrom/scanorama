@@ -28,17 +28,18 @@ import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn, formatAbsoluteTime, formatRelativeTime } from "../lib/utils";
 import { ExportButton } from "../components/export-button";
 import { openPortsHostsFilter } from "../lib/filter-expr";
+import { showPagination } from "../lib/pagination";
 import { useUrlText } from "../lib/url-state";
 import { FilterChips, SignalBadge, SignalHelp, type FilterChip } from "./services/signal-parts";
 import {
   DEFAULT_SERVICE_ORDER,
+  DEFAULT_SERVICE_PAGE_SIZE,
   DEFAULT_SERVICE_SORT,
   patchServicesSearch,
   type ServicesSearch,
 } from "./services/search";
 import { SIGNALS, SIGNAL_BY_ID } from "./services/signals";
 
-const PAGE_SIZE = 50;
 const HOSTS_PAGE_SIZE = 100;
 const NETWORKS_PAGE_SIZE = 100;
 const networkPagerButton =
@@ -408,7 +409,7 @@ export function ServicesPage() {
         replace: opts?.replace ?? false,
         // Only a new page goes back to the top; a filter, sort or expanded
         // row leaves the view where it is.
-        resetScroll: "page" in patch,
+        resetScroll: "page" in patch || "size" in patch,
       }),
     [navigate],
   );
@@ -423,6 +424,7 @@ export function ServicesPage() {
   const sortBy: ServiceSortColumn = search.sort ?? DEFAULT_SERVICE_SORT;
   const sortOrder: SortOrder = search.order ?? DEFAULT_SERVICE_ORDER;
   const page = search.page ?? 1;
+  const pageSize = search.size ?? DEFAULT_SERVICE_PAGE_SIZE;
   const expandedKey = search.open ?? null;
   const [drillNotice, setDrillNotice] = useState("");
 
@@ -463,7 +465,7 @@ export function ServicesPage() {
   const selectedOffPage =
     networkId !== "" && !networks.some((n) => n.id === networkId);
   const summary = useServiceSummary(summaryFilters, !portInvalid);
-  const list = useServices({ ...listFilters, page, page_size: PAGE_SIZE }, !portInvalid);
+  const list = useServices({ ...listFilters, page, page_size: pageSize }, !portInvalid);
   const { isLoading, isError } = list;
   // While the port is invalid nothing from the (unfiltered) cache is shown.
   const data = portInvalid ? undefined : list.data;
@@ -785,9 +787,11 @@ export function ServicesPage() {
       {/* Table */}
       <TableCard
         footer={
-          totalPages > 1 && (
+          showPagination(totalPages, total) && (
             <PaginationBar
               page={page}
+              pageSize={pageSize}
+              onPageSizeChange={(size) => void updateSearch({ size })}
               totalPages={totalPages}
               onPrev={() => void updateSearch({ page: Math.max(1, page - 1) })}
               onNext={() => void updateSearch({ page: Math.min(totalPages, page + 1) })}

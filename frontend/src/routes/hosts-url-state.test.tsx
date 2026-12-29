@@ -557,14 +557,18 @@ describe("HostsPage URL state", () => {
     expect(urlState.search).toEqual({});
   });
 
-  it("puts the page and the page size in the URL", async () => {
+  it.each([{}, { view: "coverage" }])("keeps paging in the URL for %j", async (view) => {
+    urlState.reset(view);
     manyPages();
     render(<HostsPage />);
     await userEvent.click(screen.getByRole("button", { name: /next page/i }));
-    expect(urlState.search).toEqual({ page: 2 });
+    expect(urlState.search).toEqual({ ...view, page: 2 });
     await userEvent.selectOptions(screen.getByRole("combobox", { name: /rows per page/i }), "100");
     // A new page size starts again from page 1.
-    expect(urlState.search).toEqual({ size: 100 });
+    expect(urlState.search).toEqual({ ...view, size: 100 });
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, page_size: 100 }));
+    act(() => urlState.back());
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, page_size: 25 }));
   });
 
   it("puts the advanced filter in the URL", async () => {

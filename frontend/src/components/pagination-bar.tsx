@@ -1,3 +1,4 @@
+import { PAGE_SIZES } from "../lib/pagination";
 import { cn } from "../lib/utils";
 
 interface PaginationBarProps {
@@ -7,7 +8,7 @@ interface PaginationBarProps {
   onNext: () => void;
   /** Shown beside the page number, e.g. "12 of 58 hosts". */
   summary?: string;
-  /** With pageSizes and onPageSizeChange, shows a rows-per-page select. */
+  /** With onPageSizeChange, shows a rows-per-page select. */
   pageSize?: number;
   pageSizes?: readonly number[];
   onPageSizeChange?: (size: number) => void;
@@ -21,13 +22,13 @@ export function PaginationBar({
   onNext,
   summary,
   pageSize,
-  pageSizes,
+  pageSizes = PAGE_SIZES,
   onPageSizeChange,
   className,
 }: PaginationBarProps) {
   const isFirst = page <= 1;
   const isLast = page >= totalPages;
-  const hasPageSize = pageSizes && pageSize !== undefined && onPageSizeChange;
+  const hasPageSize = pageSize !== undefined && onPageSizeChange;
 
   return (
     <div className={cn("@container pt-3 border-t border-border", className)}>

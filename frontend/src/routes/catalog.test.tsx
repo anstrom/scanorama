@@ -66,6 +66,30 @@ it("paginates after ranking exact matches and resets the page on search", async 
   expect(screen.getAllByRole("row")[1]).toHaveTextContent("apple-iphone-6");
 });
 
+it("keeps the product page size in the URL and returns to the first row", async () => {
+  const products = Array.from({ length: 67 }, (_, i) => ({
+    ...details[0].product, name: `Item ${i}`, id: `item-${i}`,
+  }));
+  catalog.mockReturnValue({ data: { ...list, products } });
+  const user = userEvent.setup();
+  await renderPage();
+  const size = screen.getByLabelText("Rows per page");
+  expect(size).toHaveValue("50");
+  await user.click(screen.getByLabelText("Next page"));
+  expect(screen.getAllByRole("row")).toHaveLength(18);
+  await user.selectOptions(size, "100");
+  expect(screen.getByRole("status").textContent).toBe("?size=100");
+  expect(screen.getByText("Page 1 of 1")).toBeVisible();
+  expect(screen.getAllByRole("row")).toHaveLength(68);
+  await user.selectOptions(size, "25");
+  expect(screen.getAllByRole("row")).toHaveLength(26);
+  await user.click(screen.getByLabelText("Next page"));
+  expect(screen.getByRole("status")).toHaveTextContent("size=25");
+  expect(screen.getAllByRole("row")[1]).toHaveTextContent("Item 25");
+  await user.selectOptions(size, "50");
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
 it("opens by keyboard, restores focus and follows shared product links", async () => {
   const user = userEvent.setup();
   await renderPage();

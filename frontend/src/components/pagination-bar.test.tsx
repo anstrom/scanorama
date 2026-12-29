@@ -143,12 +143,14 @@ describe("PaginationBar", () => {
         onPrev={vi.fn()}
         onNext={vi.fn()}
         pageSize={25}
-        pageSizes={[25, 50, 100]}
         onPageSizeChange={onPageSizeChange}
       />,
     );
     const select = screen.getByRole("combobox", { name: "Rows per page" });
     expect(select).toHaveValue("25");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "25 per page", "50 per page", "100 per page",
+    ]);
     await userEvent.selectOptions(select, "50");
     expect(onPageSizeChange).toHaveBeenCalledWith(50);
   });

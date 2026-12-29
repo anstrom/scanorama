@@ -41,8 +41,8 @@ import type { ColumnDef } from "../components/column-toggle";
 import { ExportButton } from "../components/export-button";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
 import { useCan } from "../lib/permissions";
+import { DEFAULT_PAGE_SIZE } from "../lib/pagination";
 
-const PAGE_SIZES = [25, 50, 100] as const;
 const SEARCH_DEBOUNCE_MS = 300;
 
 type ScanStatus = "all" | "pending" | "running" | "completed" | "failed";
@@ -142,7 +142,7 @@ export function ScansPage() {
   const navigate = useNavigate({ from: "/scans" });
   const search = useSearch({ from: "/scans" });
   const page = search.page ?? 1;
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
+  const pageSize = search.size ?? DEFAULT_PAGE_SIZE;
   const statusFilter = search.status ?? "all";
   const setPage = useCallback((next: number, replace = false) => {
     void navigate({
@@ -298,7 +298,7 @@ export function ScansPage() {
   // Reset keyboard focus when page/filters change
   useEffect(() => {
     setFocusedIndex(-1);
-  }, [page, statusFilter, hideAutomatic, nameSearch, sortBy, sortOrder, setFocusedIndex]);
+  }, [page, pageSize, statusFilter, hideAutomatic, nameSearch, sortBy, sortOrder, setFocusedIndex]);
 
   // Replace out-of-range links so Back skips the invalid page.
   useEffect(() => {
@@ -449,11 +449,12 @@ export function ScansPage() {
                 totalPages={totalPages}
                 summary={summary}
                 pageSize={pageSize}
-                pageSizes={PAGE_SIZES}
-                onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage(1, true);
-                }}
+                onPageSizeChange={(size) => void navigate({
+                  to: "/scans",
+                  search: (prev) => ({
+                    ...prev, page: undefined, size: size === DEFAULT_PAGE_SIZE ? undefined : size,
+                  }),
+                })}
                 onPrev={() => setPage(page - 1)}
                 onNext={() => setPage(page + 1)}
                 className="pt-2"
