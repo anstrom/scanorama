@@ -1,0 +1,111 @@
+package services
+
+import (
+	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/lifecycle"
+	"github.com/anstrom/scanorama/internal/productcatalog"
+)
+
+// CatalogProduct is the picker row. Descriptions, YAML, evidence, diagnostics
+// and recognition rules are deliberately absent from the list.
+type CatalogProduct struct {
+	ID        string               `json:"id" validate:"required"`
+	Kind      productcatalog.Kind  `json:"kind" validate:"required"`
+	Name      string               `json:"name" validate:"required"`
+	Vendor    string               `json:"vendor" validate:"required"`
+	Aliases   []string             `json:"aliases" validate:"required"`
+	Models    []string             `json:"models" validate:"required"`
+	Parent    string               `json:"parent,omitempty"`
+	Lifecycle lifecycle.Mapping    `json:"lifecycle" validate:"required"`
+	Source    evidencerules.Source `json:"source" validate:"required"`
+}
+
+type CatalogList struct {
+	Revision string           `json:"revision" validate:"required"`
+	Products []CatalogProduct `json:"products" validate:"required"`
+}
+
+type CatalogDetail struct {
+	Revision        string                 `json:"revision" validate:"required"`
+	Product         CatalogProduct         `json:"product" validate:"required"`
+	Rules           []evidencerules.Rule   `json:"rules" validate:"required"`
+	StructuredRules []identity.ProductRule `json:"structured_rules" validate:"required"`
+}
+
+// CatalogView serves a single revision, with no access to stored evidence.
+type CatalogView struct {
+	revision   string
+	catalog    *evidencerules.Catalog
+	structured *identity.Catalog
+	devices    *identity.DeviceRecognition
+}
+
+// BundledCatalog does not access any installation files.
+func BundledCatalog() (*CatalogView, error) {
+	c, err := evidencerules.LoadBundled()
+	if err != nil {
+		return nil, err
+	}
+	return newCatalogView(c, c.BundledRevision())
+}
+
+// ActiveCatalog uses the same snapshot as local rule lookups. Listing local
+// rules reloads the files, and a successful confirmation replaces the snapshot.
+func (s *LocalRuleService) ActiveCatalog() (*CatalogView, error) {
+	snapshot := s.store.Snapshot()
+	return newCatalogView(snapshot.Catalog, snapshot.Revision)
+}
+
+func newCatalogView(c *evidencerules.Catalog, revision string) (*CatalogView, error) {
+	structured, err := identity.DefaultCatalog()
+	if err != nil {
+		return nil, err
+	}
+	devices, err := identity.DefaultDeviceRecognition()
+	if err != nil {
+		return nil, err
+	}
+	return &CatalogView{revision: revision, catalog: c, structured: structured, devices: devices}, nil
+}
+
+func (v *CatalogView) List() CatalogList {
+	entries := v.catalog.Products()
+	list := CatalogList{Revision: v.revision, Products: make([]CatalogProduct, len(entries))}
+	for i := range entries {
+		list.Products[i] = v.summary(&entries[i])
+	}
+	return list
+}
+
+func (v *CatalogView) Detail(id string) (CatalogDetail, bool) {
+	entry, ok := v.catalog.Product(id)
+	if !ok {
+		return CatalogDetail{}, false
+	}
+	return CatalogDetail{Revision: v.revision, Product: v.summary(&entry),
+		Rules: v.catalog.BundledRules(id), StructuredRules: v.structured.ProductRules(id)}, true
+}
+
+func (v *CatalogView) summary(entry *evidencerules.ProductEntry) CatalogProduct {
+	p := &entry.Product
+	models := entry.Models
+	var mapping lifecycle.Mapping
+	if entry.Source == evidencerules.SourceBundled {
+		mapping = lifecycle.ProductMapping(p.ID)
+		if p.Kind == productcatalog.Hardware {
+			models = v.devices.Models(p.ID)
+		}
+	}
+	if len(models) == 0 && p.Model != "" {
+		models = []string{p.Model}
+	}
+	if models == nil {
+		models = []string{}
+	}
+	if p.Aliases == nil {
+		p.Aliases = []string{}
+	}
+	return CatalogProduct{ID: p.ID, Kind: p.Kind, Name: p.Name, Vendor: p.Vendor, Aliases: p.Aliases,
+		Models: models, Parent: p.Relations.Parent, Source: entry.Source, Lifecycle: mapping}
+}

@@ -298,6 +298,21 @@ func detachEntry(entry ProductEntry) ProductEntry {
 	return entry
 }
 
+// BundledRules returns only the reviewed text rules for this product, even
+// when a local override suppresses their suggestions.
+func (c *Catalog) BundledRules(id string) []Rule {
+	for i := range c.bundle.definitions {
+		def := &c.bundle.definitions[i]
+		if def.productID == id && def.shared == nil {
+			return plainRules(def.rules)
+		}
+	}
+	return []Rule{}
+}
+
+// BundledRevision covers both the reviewed rules and the product metadata.
+func (c *Catalog) BundledRevision() string { return c.bundle.version }
+
 // RulesHash identifies the effective rules, the kind of product or shared text
 // that they stand for and the platform links. Names and other metadata don't
 // count.
