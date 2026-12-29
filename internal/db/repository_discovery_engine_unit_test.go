@@ -30,6 +30,16 @@ const wantUpdateDiscoveredHostSQL = `
 	COALESCE(discovery_count, 0) + 1, vendor = CASE WHEN $5::macaddr IS NOT NULL
 	AND $5::macaddr IS DISTINCT FROM mac_address THEN $4
 				ELSE COALESCE(NULLIF($4, 'Randomized MAC'), vendor, $4) END,
+	device_type_evidence = CASE
+		WHEN device_type_source = 'confirmed' AND mac_address = $5::macaddr
+		 AND vendor <> $4 AND vendor = convert_from(convert_to($4::text, 'UTF8'), 'LATIN1')
+		 AND jsonb_typeof(device_type_evidence) = 'array'
+		THEN (SELECT COALESCE(jsonb_agg(CASE
+			WHEN item->>'source' = 'vendor' AND item->>'detail' = vendor
+			THEN jsonb_set(item, '{detail}', to_jsonb($4::text))
+			ELSE item END ORDER BY pos), '[]'::jsonb)
+			FROM jsonb_array_elements(device_type_evidence) WITH ORDINALITY AS entries(item, pos))
+		ELSE device_type_evidence END,
 	mac_address = COALESCE($5::macaddr,
 	mac_address), mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 	timeout_count = 0,
