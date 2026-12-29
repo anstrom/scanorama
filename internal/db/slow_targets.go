@@ -99,7 +99,7 @@ func (r *HostRepository) BatchSkips(
 		  AND ($1 = '' OR h.ip_address <<= NULLIF($1, '')::cidr)
 		  AND ($2 = '' OR h.family = $2)
 		  AND (($3 = 0 AND $4::timestamptz IS NULL) OR h.knowledge_score < $3 OR h.last_seen < $4
-		    OR ($7 AND (h.os_due AND NOT h.os_taken OR h.type_uncertain)))
+		    OR ($7 AND (h.os_due AND NOT h.os_taken OR h.needs_identification)))
 		  AND (h.ip_vacated OR ($5 AND h.exclude_scheduled_scans) OR ($6 AND EXISTS (
 		    SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)))
 		ORDER BY h.id`

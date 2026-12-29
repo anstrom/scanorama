@@ -153,6 +153,9 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 	host("192.0.2.4", "device_type='unknown', device_type_source='manual'")
 	host("192.0.2.5", "device_type='unknown', device_type_source=NULL, exclude_scheduled_scans=true")
 	tried := host("192.0.2.6", "device_type='unknown', device_type_source=NULL")
+	router := host("192.0.2.7", "device_type='router', device_type_source='inferred', device_type_confidence=95")
+	host("192.0.2.8", "device_type='router', device_type_source='manual', device_type_confidence=95")
+	host("192.0.2.9", "device_type='router', device_type_confidence=95, exclude_scheduled_scans=true")
 	s.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at,execution_details)
 		VALUES(gen_random_uuid(),'completed',now(),now(),now(),jsonb_build_object('name',$1::text))`,
 		smartScanName("192.0.2.6", stageDeviceIdentification))
@@ -173,11 +176,12 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 	queued, _ := queue(false)
 	assert.Empty(t, queued, "an explicit threshold stays strict")
 	queued, result := queue(true)
-	assert.Len(t, queued, 2)
+	assert.Len(t, queued, 3)
+	assert.Equal(t, "10001", queued[router])
 	assert.Contains(t, queued[open], "6443")
 	assert.Contains(t, queued, uncertain)
 	assert.NotContains(t, queued, tried)
-	assert.Equal(t, 1, result.Excluded, "the host left out of scheduled scans is counted")
+	assert.Equal(t, 2, result.Excluded, "both hosts left out of scheduled scans are counted")
 }
 
 func TestSmartScanPortEvidence(t *testing.T) {

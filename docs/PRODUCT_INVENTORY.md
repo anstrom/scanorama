@@ -129,6 +129,11 @@ These codes also support the router role. If both fields are present they
 must agree. An unfamiliar explicit code can appear as a reported model.
 An unfamiliar platform alone cannot establish a model.
 
+Smart Scan can check an inferred router even when the type confidence
+is high. In that case the identification stage checks only UDP 10001.
+The usual exclusions and seven-day retry interval apply. A manual or
+confirmed type still skips this stage.
+
 The reply describes only the contacted address for inventory purposes.
 When another active address shares the MAC, the model remains a suggestion.
 Scanorama discards other interfaces, physical port details, remote access

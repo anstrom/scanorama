@@ -19,9 +19,9 @@ const IdentificationRetryInterval = 7 * 24 * time.Hour
 // still needs identification.
 const UncertainTypeConfidence = 50
 
-// typeUncertainSQL leaves out the types that a user chose or confirmed.
-var typeUncertainSQL = `((hosts.device_type_source IN ('manual', 'confirmed')) IS NOT TRUE
-	AND (COALESCE(hosts.device_type, '') IN ('', 'unknown')
+// Match Smart Scan's needsDeviceIdentification, including router model checks.
+var needsIdentificationSQL = `((hosts.device_type_source IN ('manual', 'confirmed')) IS NOT TRUE
+	AND (COALESCE(hosts.device_type, '') IN ('', 'unknown', 'router')
 		OR COALESCE(hosts.device_type_confidence, 0) < ` + strconv.Itoa(UncertainTypeConfidence) + `))`
 
 // ScanKnowledge is what the planner knows about a host. An OS can be both
@@ -66,7 +66,7 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 	)
 	SELECT hosts.id, hosts.ip_address, hosts.status, hosts.ip_vacated, hosts.ignore_scanning,
 		hosts.knowledge_score, hosts.last_seen, hosts.exclude_scheduled_scans,
-		` + typeUncertainSQL + ` AS type_uncertain,
+		` + needsIdentificationSQL + ` AS needs_identification,
 		` + currentFamilySQL + ` AS family, ` + currentNameSQL + ` AS name, ` + scanAccuracySQL + ` AS accuracy,
 		(NOT ` + osPinnedSQL + ` AND (` + noOSDetectionSQL + `
 			OR os.observed_at < ` + due + `)) AS os_due,
