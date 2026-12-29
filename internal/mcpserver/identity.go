@@ -47,6 +47,11 @@ func cleanAnswer(a *identity.Answer) {
 	if a.Evidence != nil {
 		e := *a.Evidence
 		e.Source = clean(e.Source)
+		if e.Appliance != nil {
+			app := *e.Appliance
+			app.Maker, app.Model, app.Type = clean(app.Maker), clean(app.Model), clean(app.Type)
+			e.Appliance = &app
+		}
 		a.Evidence = &e
 	}
 	a.Choices = slices.Clone(a.Choices)

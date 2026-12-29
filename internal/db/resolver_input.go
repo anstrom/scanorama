@@ -387,6 +387,7 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 			return
 		}
 		at := &EvidenceEndpoint{Source: source, Address: h.Host.Address, ObservedAt: name.ObservedAt}
+		h.addAppliance(at, name.Name, e)
 		for _, product := range devices.NameProducts(role, name.Name, e.Adapter.Vendor) {
 			report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint)
 			// The current PTR set can contain several names with different
@@ -404,6 +405,22 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 	for _, name := range e.ReverseNames {
 		add(reverseNameSource, name)
 	}
+}
+
+func (h *resolverHost) addAppliance(at *EvidenceEndpoint, name string, e *HostEvidence) {
+	a, agrees := identity.ApplianceName(name, e.Adapter.Vendor, e.Adapter.MAC)
+	if a.Maker == "" {
+		return
+	}
+	report := hardwareAt(at, identity.Target{Label: a.Maker}, identity.StrengthHint)
+	if agrees && !e.Adapter.ObservedAt.IsZero() {
+		report.Target.Label, report.Strength = a.Label(), identity.StrengthDevice
+		report.Appliance, report.AdapterSeen = &a, e.Adapter.ObservedAt.UTC()
+	}
+	if at.Source == reverseNameSource {
+		report.Service = report.Target.Label
+	}
+	h.add(report)
 }
 
 // Keep a display description separate from reports and product decisions.

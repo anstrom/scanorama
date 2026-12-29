@@ -5661,10 +5661,17 @@ export interface components {
         "identity.AnswerEvidence": {
             /** @description AdapterObservedAt dates the independent vendor evidence behind a name. */
             adapter_observed_at?: string;
+            appliance?: components["schemas"]["identity.Appliance"];
             observed_at: string;
             source: string;
             /** @enum {string} */
             state: "fresh" | "stale";
+        };
+        "identity.Appliance": {
+            maker: string;
+            matched_mac: boolean;
+            model?: string;
+            type?: string;
         };
         "identity.Choice": {
             build: string | null;

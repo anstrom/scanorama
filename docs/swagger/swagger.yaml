@@ -4548,6 +4548,8 @@ definitions:
         description: AdapterObservedAt dates the independent vendor evidence behind
           a name.
         type: string
+      appliance:
+        $ref: '#/definitions/identity.Appliance'
       observed_at:
         type: string
       source:
@@ -4561,6 +4563,20 @@ definitions:
     - observed_at
     - source
     - state
+    type: object
+  identity.Appliance:
+    properties:
+      maker:
+        type: string
+      matched_mac:
+        type: boolean
+      model:
+        type: string
+      type:
+        type: string
+    required:
+    - maker
+    - matched_mac
     type: object
   identity.Choice:
     properties:
