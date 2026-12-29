@@ -177,7 +177,10 @@ func hostJSON() map[string]any {
 		"vendor":      "Devialet",
 		"status":      "up",
 		"os_family":   "Linux",
-		// smb-os-discovery stores the OS name a host announces.
+		"identity": map[string]any{"os": map[string]any{
+			"label": "OpenWrt 21.02\n" + injection, "family": "Linux", "version": "21.02", "state": "accepted",
+		}},
+		// Old OS columns must not become answers.
 		"os_name":                "OpenWrt 21.02 " + injection,
 		"os_version_detail":      "21.02",
 		"os_confidence":          96,
@@ -233,7 +236,8 @@ func TestListTools_DefaultIsReadOnly(t *testing.T) {
 		assert.True(t, tool.Annotations.ReadOnlyHint, "%s must be read-only", tool.Name)
 	}
 	assert.Equal(t, map[string]bool{
-		"list_hosts": true, "get_host": true, "list_unidentified_hosts": true,
+		"list_identity_decisions": true,
+		"list_hosts":              true, "get_host": true, "list_unidentified_hosts": true,
 		"search_services": true, "get_network_summary": true,
 		"list_local_rules": true, "lookup_local_rules": true, "preview_local_rule": true,
 		"preview_product_contribution": true, "list_catalog_products": true, "get_catalog_product": true,
@@ -242,7 +246,7 @@ func TestListTools_DefaultIsReadOnly(t *testing.T) {
 
 func TestListTools_FlagsAddWriteAndScanTools(t *testing.T) {
 	writeTools := []string{"set_device_type", "set_os", "set_custom_name", "add_tags", "remove_tags",
-		"set_notes", "append_notes", "reclassify"}
+		"set_notes", "append_notes", "reclassify", "decide_host_identity"}
 
 	cases := []struct {
 		name      string
@@ -251,6 +255,7 @@ func TestListTools_FlagsAddWriteAndScanTools(t *testing.T) {
 		wantScan  bool
 	}{
 		{"writes", Options{AllowWrites: true}, true, false},
+		{"catalog only", Options{AllowCatalogWrites: true}, false, false},
 		{"scans", Options{AllowScans: true}, false, true},
 		{"both", Options{AllowWrites: true, AllowScans: true}, true, true},
 	}
@@ -310,9 +315,9 @@ func TestGetHost_WrapsDeviceSuppliedText(t *testing.T) {
 
 	assert.Equal(t, "192.168.0.222", host["ip_address"])
 	assert.Equal(t, "Devialet", host["vendor"])
-	assert.Equal(t, "Linux", host["os_family"])
+	assert.NotContains(t, host, "os_family")
 	assert.NotContains(t, host, "os_name", "a device can choose its OS name")
-	assert.EqualValues(t, 96, host["os_accuracy"])
+	assert.NotContains(t, host, "os_accuracy")
 	assert.Equal(t, []any{"7000/tcp afs3-fileserver"}, host["open_port_list"])
 	assert.EqualValues(t, 1, host["other_observed_ports"])
 	scans, ok := host["recent_scans"].([]any)
@@ -353,10 +358,12 @@ func TestGetHost_WrapsDeviceSuppliedText(t *testing.T) {
 	u, ok := host["untrusted"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "Phantom108dB "+injection, u["hostname"], "line breaks become spaces")
-	assert.Equal(t, "OpenWrt 21.02 "+injection, u["os_name"])
-	assert.Equal(t, "21.02", u["os_version"])
+	osAnswer := u["identity"].(map[string]any)["os"].(map[string]any)
+	assert.Equal(t, "OpenWrt 21.02 "+injection, osAnswer["label"])
+	assert.Equal(t, "21.02", osAnswer["version"])
+	assert.NotContains(t, u, "os_name")
+	assert.NotContains(t, u, "os_detected")
 	assert.Equal(t, "Phantom "+injection, u["mdns_model"])
-	assert.Equal(t, "Windows "+injection, u["os_detected"].(map[string]any)["name"])
 	assert.Equal(t, "mdns", u["display_name_source"])
 	banners := u["banners"].([]any)
 	require.Len(t, banners, 1)
@@ -467,12 +474,13 @@ func TestListUnidentifiedHosts_MergesAndSummarizes(t *testing.T) {
 	require.Len(t, hosts, 2, "a host in both lists is listed once")
 	first := hosts[0].(map[string]any)
 	assert.Equal(t, testHostID, first["id"])
-	assert.Equal(t, "Linux", first["os_family"])
-	assert.EqualValues(t, 96, first["os_accuracy"])
+	assert.NotContains(t, first, "os_family")
+	assert.NotContains(t, first, "os_accuracy")
 	assert.NotContains(t, first, "os_guess")
 	assert.Equal(t, []any{"7000/tcp afs3-fileserver"}, first["open_ports"])
 	ev := first["untrusted"].(map[string]any)
-	assert.Equal(t, "OpenWrt 21.02 "+injection+" 21.02", ev["os_name"])
+	osAnswer := ev["identity"].(map[string]any)["os"].(map[string]any)
+	assert.Equal(t, "OpenWrt 21.02 "+injection, osAnswer["label"])
 	assert.Contains(t, ev["names"], "Phantom108dB")
 	assert.Equal(t, []any{"Devialet " + injection}, ev["http_titles"])
 	assert.Equal(t, []any{"80/tcp http"}, ev["banners"])
@@ -884,6 +892,9 @@ func updatedHost(extra map[string]any) func() any {
 
 func TestWriteTools_RefuseWhenAuthIsDisabled(t *testing.T) {
 	calls := map[string]map[string]any{
+		"decide_host_identity": {"host_id": testHostID, "decision": map[string]any{
+			"action": "none", "kind": "hardware", "scope": map[string]any{"type": "host"}, "supersedes": []string{},
+		}},
 		"set_device_type": {"host_id": testHostID, "device_type": "tv_media", "reason": "AirPlay"},
 		"set_os":          {"host_id": testHostID, "family": "iOS", "reason": "AirPlay"},
 		"set_custom_name": {"host_id": testHostID, "name": "Speaker"},
@@ -979,12 +990,17 @@ func TestSetOS(t *testing.T) {
 
 	t.Run("manual OS with reason", func(t *testing.T) {
 		api := newFakeAPI(t)
-		api.json("PUT "+path, updatedHost(map[string]any{"os_family": "iOS", "os_source": "manual"}))
+		api.json("PUT "+path, updatedHost(map[string]any{
+			"identity": map[string]any{"os": map[string]any{
+				"state": "accepted", "source": "operator", "family": "iOS",
+			}},
+		}))
 		cs := connect(t, api, Options{AllowWrites: true})
 		out := withNotice(t, call(t, cs, "set_os", map[string]any{
 			"host_id": testHostID, "family": "iOS", "name": "Apple tvOS", "version": "17", "reason": "AirPlay",
 		}))
-		assert.Equal(t, "manual", out["host"].(map[string]any)["os_source"])
+		u := out["host"].(map[string]any)["untrusted"].(map[string]any)
+		assert.Equal(t, "operator", u["identity"].(map[string]any)["os"].(map[string]any)["source"])
 		req := api.find(http.MethodPut, path)
 		require.NotNil(t, req)
 		assert.JSONEq(t,

@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -88,8 +87,8 @@ func (t *tools) addReadTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "list_hosts",
 		Description: "List hosts in the inventory with the same filters as the web UI's host list, one page " +
-			"at a time. Returns each host's identity, device type with its source and confidence, OS and " +
-			"open port count; device-reported names are in \"untrusted\".",
+			"at a time. Read untrusted.identity for hardware, OS and endpoint software. Device type, " +
+			"its source and confidence, and the open port count are separate.",
 		Annotations: readOnly("List hosts"),
 		InputSchema: schemaFor[ListHostsInput](func(p map[string]*jsonschema.Schema) {
 			p["status"].Enum = []any{"up", "down", "unknown", "gone"}
@@ -108,7 +107,7 @@ func (t *tools) addReadTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_host",
 		Description: "Everything known about one host: identity (IP, MAC, vendor, names), device type with " +
-			"confidence, source and the classifier's evidence, OS guess with nmap's accuracy, open ports, " +
+			"confidence, source and the classifier's evidence, resolved identity by scope, open ports, " +
 			"banners, HTTP titles, TLS names, DNS, mDNS and SNMP data, and recent scans.",
 		Annotations: readOnly("Get host"),
 	}, t.getHost)
@@ -116,7 +115,7 @@ func (t *tools) addReadTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "list_unidentified_hosts",
 		Description: "Hosts whose device type is unknown or inferred with low confidence, each with a compact " +
-			"evidence summary (vendor, OS guess, open ports, names, HTTP titles, banners, TLS and SNMP), for " +
+			"summary (identity, vendor, ports, names, HTTP titles, banners, TLS and SNMP), for " +
 			"reviewing many hosts at once. A page shares the limit between the two groups and lists its unknown " +
 			"hosts first, then its low-confidence ones, each group newest discovered first; pass page up to " +
 			"total_pages for the rest. Identifying a host moves later ones to earlier pages, so read every page " +
@@ -241,18 +240,13 @@ type unidentifiedHost struct {
 	DeviceType           string                `json:"device_type"`
 	DeviceTypeSource     string                `json:"device_type_source,omitempty"`
 	DeviceTypeConfidence *int                  `json:"device_type_confidence,omitempty"`
-	OSFamily             string                `json:"os_family,omitempty"`
-	OSAccuracy           *int                  `json:"os_accuracy,omitempty"`
-	OSSource             string                `json:"os_source,omitempty"`
 	OpenPorts            []string              `json:"open_ports"`
 	Untrusted            *unidentifiedEvidence `json:"untrusted,omitempty"`
 }
 
 // unidentifiedEvidence is the compact device-supplied evidence of a host.
 type unidentifiedEvidence struct {
-	// OSName is the OS name with its version, which a device can choose
-	// (smb-os-discovery).
-	OSName     string   `json:"os_name,omitempty"`
+	identityView
 	Names      []string `json:"names,omitempty"`
 	HTTPTitles []string `json:"http_titles,omitempty"`
 	Banners    []string `json:"banners,omitempty"`
@@ -398,15 +392,14 @@ func compact(h *handlers.HostResponse) unidentifiedHost {
 		Vendor: h.Vendor, Status: h.Status,
 		DeviceType: h.DeviceType, DeviceTypeSource: h.DeviceTypeSource,
 		DeviceTypeConfidence: h.DeviceTypeConfidence,
-		OSFamily:             h.OSFamily, OSAccuracy: h.OSConfidence, OSSource: h.OSSource,
-		OpenPorts: make([]string, 0, h.OpenPorts),
+		OpenPorts:            make([]string, 0, h.OpenPorts),
 	}
 	for _, p := range h.Ports {
 		if p.State == "open" {
 			u.OpenPorts = append(u.OpenPorts, portLabel(p))
 		}
 	}
-	ev := &unidentifiedEvidence{OSName: clean(strings.TrimSpace(h.OSName + " " + h.OSVersion))}
+	ev := &unidentifiedEvidence{identityView: inventoryView(h.Identity, summarySoftwareLimit)}
 	names := []string{h.Hostname}
 	for _, c := range h.NameCandidates {
 		if c.Source != sourceCustom {
@@ -434,7 +427,7 @@ func compact(h *handlers.HostResponse) unidentifiedHost {
 		ev.SNMPDescr = cleanPtr(h.SNMPData.SysDescr)
 	}
 	if len(ev.Names)+len(ev.HTTPTitles)+len(ev.Banners)+len(ev.TLSNames) > 0 || ev.SNMPDescr != "" ||
-		ev.OSName != "" {
+		ev.Identity != nil {
 		u.Untrusted = ev
 	}
 	return u

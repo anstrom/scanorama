@@ -185,10 +185,15 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 // for a tool result.
 func errorMessage(raw []byte) string {
 	var body struct {
-		Error   string `json:"error"`
-		Message string `json:"message"`
+		Error      string   `json:"error"`
+		Message    string   `json:"message"`
+		CurrentIDs []string `json:"current_decision_ids"`
 	}
 	if err := json.Unmarshal(raw, &body); err == nil {
+		if body.CurrentIDs != nil {
+			return cleanN(fmt.Sprintf("Review the host before retrying. Current decision IDs %q. %s",
+				body.CurrentIDs, body.Message), maxErrorRunes)
+		}
 		if body.Message != "" {
 			return cleanN(body.Message, maxErrorRunes)
 		}

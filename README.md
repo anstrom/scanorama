@@ -176,16 +176,20 @@ claude mcp add scanorama --env SCANORAMA_API_KEY_FILE="$HOME/.config/scanorama/a
 
 ### When you recognize an unknown product
 
-With authentication enabled, ask your assistant to check `get_product_match` and preview
-how a rule would affect the stored inventory. You can choose either path independently.
+Read `untrusted.identity` in `get_host` for hardware, OS and software by endpoint.
+Use `list_catalog_products` and `get_catalog_product` to check the product ID. For one host,
+review `list_identity_decisions` and approve a change with `decide_host_identity` (`--allow-writes`).
+With authentication enabled, `lookup_local_rules` explains rule suggestions. You can also
+preview a reusable rule or a public contribution independently.
 
-- **[Remember it privately](docs/MCP.md#remember-a-product-on-this-installation)** — preview
-  a reusable rule with `preview_private_rule`, then approve it with `confirm_private_rule`.
+- **[Remember it privately](docs/MCP.md#remember-a-product-on-this-installation)** — use the
+  revision from `list_local_rules` with `preview_local_rule`. Review the impact, then approve
+  the exact preview with `confirm_local_rule`.
   Saving requires both `api.allow_catalog_writes: true` on the server and
   `--allow-catalog-writes` when starting `scanorama mcp`. Private rules survive upgrades
   and stay out of public exports. No GitHub account is needed.
-- **[Contribute a match](docs/PRODUCT_CONTRIBUTIONS.md)** — after you confirm the manufacturer
-  and model firsthand, `preview_product_contribution` can prepare a YAML definition and
+- **[Contribute a match](docs/PRODUCT_CONTRIBUTIONS.md)** — after you confirm the public kind,
+  vendor and product firsthand, `preview_product_contribution` can prepare a YAML definition and
   synthetic test cases for an exact, distinctive HTTP title. MCP reports aggregate impact. To inspect
   individual hosts, run [`scanorama contribution-impact`](docs/PRODUCT_CONTRIBUTIONS.md#inspect-affected-hosts-locally)
   with the saved patch and local database access. The walkthrough explains how to review

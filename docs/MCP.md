@@ -2,7 +2,7 @@
 
 `scanorama mcp` exposes your inventory to an MCP client (such as Claude Desktop or Claude Code) over
 stdio so an assistant can inspect the evidence Scanorama has collected for a host — names, open
-ports, banners, HTTP titles, TLS certificate names, MAC vendor, OS guess and accuracy — and help
+ports, banners, HTTP titles, TLS certificate names, MAC vendor and scoped identity — and help
 identify hosts that the built-in classifier could not.
 
 Scanorama does not call any language model itself; the MCP client performs the reasoning. The
@@ -13,10 +13,10 @@ other CLI commands.
 
 | Flag | Tools |
 |------|-------|
-| *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary`, `list_catalog_products`, `get_catalog_product` (read only) |
+| *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary`, `list_identity_decisions`, `list_catalog_products`, `get_catalog_product` (read only) |
 | *(authenticated reads)* | `list_local_rules`, `lookup_local_rules`, `preview_local_rule`, `preview_product_contribution` |
 | `--allow-catalog-writes` | adds `confirm_local_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
-| `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
+| `--allow-writes` | adds `decide_host_identity`, `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network and refuses a host whose `ip_vacated` is true |
 
 Hosts in the results of `list_hosts`, `get_host` and `list_unidentified_hosts`, and the `host` that a
@@ -24,6 +24,37 @@ write tool returns, have `ip_vacated`. It is `true` when another host has taken 
 known address, so `ip_address` may belong to a different device now. `start_host_scan` refuses such a
 host and says why: with a `profile_id`, that the address is only the last known one and nothing was
 scanned; without one, the server's reason, that the address has been taken over by another host.
+
+### Host identity and decisions
+
+`list_hosts`, `list_unidentified_hosts`, `get_host` and host write results now show
+`untrusted.identity`. It has the [server's answers](PRODUCT_INVENTORY.md#agreed-rules-for-operator-decisions)
+for hardware, OS and each software product by endpoint. Device and operator text can both occur
+in a label. Lists and write results keep the first eight software answers in server order and
+report any extra count as `untrusted.software_omitted`. Use `get_host` for all answers.
+
+These results drop the separate `os_family`, `os_source`, `os_accuracy`, `untrusted.os_name`,
+`untrusted.os_version`, `untrusted.os_detected` and `user_supplied.os_reason` fields.
+Filters and network statistics still use inventory OS families. The top-level `hardware`
+describes physical or virtual form. Read `untrusted.identity.hardware` for the product.
+`device_type` describes role. An unknown role can have accepted hardware and a known role
+can have no product. Keep suggestions, choices and rejections separate. Report support
+only as returned for that answer.
+
+`list_identity_decisions` takes `host_id`, optional `page` and `page_size` (default 25, maximum 100).
+It returns the private history under `result.user_supplied`, including inactive decisions.
+Hidden decisions retain their IDs with null `kind`, `scope` and target details.
+With `--allow-writes`, `decide_host_identity` takes `host_id` and a
+[`decision` object](PRODUCT_INVENTORY.md#host-identity-and-decisions). Ask before each write.
+Always pass `supersedes`, even when empty. For example, to undo a rejection send
+`{"action":"revoke","supersedes":["<decision UUID>"]}` as the decision.
+Reasons are optional and marked as assistant-written. After a conflict read the host
+again and get new approval.
+
+To select an OS, send a known `family` with host scope and `supersedes`. For example,
+`{"action":"select","kind":"os","scope":{"type":"host"},"family":"Linux","product_id":"ubuntu","version":"22.04","supersedes":[]}`.
+The product ID or label and the version are optional. The existing `set_os` tool can
+still pin or reset the OS.
 
 `list_unidentified_hosts` covers two groups: hosts of unknown type, and hosts of another type that
 the classifier inferred with a confidence of at most `max_confidence` (default 50). A call returns
