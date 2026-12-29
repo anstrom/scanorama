@@ -9,6 +9,8 @@ import (
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
+const mdnsServiceSource = "mdns.service"
+
 type structuredHint struct {
 	ID      yaml.Node        `yaml:"id"`
 	Product string           `yaml:"product"`
@@ -33,7 +35,9 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 		return errors.New("source cannot identify host hardware")
 	}
 	p := r.byID[hint.Product]
-	if p == nil || p.Model == "" {
+	// A service can name the whole family (for example a Cast receiver).
+	// Require the exact service/model pair and the family's own device ID.
+	if p == nil || p.Model == "" && (p.ID != deviceID || !namesServiceModel(hint.Match)) {
 		return fmt.Errorf("invalid model %q", hint.Product)
 	}
 	m := ModelMatch{DeviceID: deviceID, Model: p.Model}
@@ -47,21 +51,30 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 	}
 	// More than one structured rule can select a model. A board match
 	// alone never enables hostname matching for the same product.
-	if bound := r.HardwareID(m); bound == "" {
-		if _, err := r.bindModel(deviceID, hint.Product); err != nil {
-			return err
-		}
-	} else if bound != hint.Product {
-		return fmt.Errorf("conflicting model %q", hint.Product)
+	if err := r.bindStructured(m, hint.Product); err != nil {
+		return err
 	}
 	r.structured = append(r.structured, structuredModelRule{id, hint.Match, m})
+	return nil
+}
+
+func (r *DeviceRecognition) bindStructured(m ModelMatch, product string) error {
+	if m.Model == "" {
+		return r.bind(m, product)
+	}
+	if bound := r.HardwareID(m); bound == "" {
+		_, err := r.bindModel(m.DeviceID, product)
+		return err
+	} else if bound != product {
+		return fmt.Errorf("conflicting model %q", product)
+	}
 	return nil
 }
 
 // namesServiceModel accepts a rule for an advertised service only if it reviews the
 // type together with the model: a print server advertises the models of its printers.
 func namesServiceModel(m structured.Match) bool {
-	return m.Source == "mdns.service" && m.Fields["type"] != "" && m.Fields["model"] != ""
+	return m.Source == mdnsServiceSource && m.Fields["type"] != "" && m.Fields["model"] != ""
 }
 
 // StructuredModel considers complete current replies from one host. A false

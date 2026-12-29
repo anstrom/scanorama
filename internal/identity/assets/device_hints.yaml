@@ -278,6 +278,54 @@ devices:
       - id: hue-bridge-v2-homekit
         product: signify-hue-bridge-v2
         match: {source: mdns.service, fields: {type: _hap._tcp, model: BSB002}}
+  # Cast TXT md is the model, not the user-assigned receiver name.
+  # https://github.com/home-assistant-libs/pychromecast/blob/fe9a7686148a2dd88f7902c6af2889fe40b8e8c3/pychromecast/discovery.py
+  # https://github.com/home-assistant-libs/pychromecast/blob/fe9a7686148a2dd88f7902c6af2889fe40b8e8c3/pychromecast/const.py
+  - device_id: google-chromecast
+    brand: Google
+    structured_hints:
+      - id: google-chromecast-cast
+        product: google-chromecast
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Chromecast}}
+      - id: google-chromecast-cast-audio
+        product: google-chromecast
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Chromecast Audio}}
+      - id: google-chromecast-cast-hd
+        product: google-chromecast
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Chromecast HD}}
+      - id: google-chromecast-cast-ultra
+        product: google-chromecast
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Chromecast Ultra}}
+  - device_id: google-home
+    brand: Google
+    structured_hints:
+      - id: google-home-cast
+        product: google-home
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Google Home}}
+      - id: google-home-cast-mini
+        product: google-home
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Google Home Mini}}
+  - device_id: nvidia-shield
+    brand: NVIDIA
+    structured_hints:
+      - id: nvidia-shield-cast
+        product: nvidia-shield
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: SHIELD Android TV}}
+  - device_id: sony-bravia
+    brand: Sony
+    structured_hints:
+      - id: sony-bravia-cast
+        product: sony-bravia
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: BRAVIA 4K VH2}}
+      - id: sony-bravia-cast-gb
+        product: sony-bravia
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: BRAVIA 4K GB}}
+      - id: sony-bravia-cast-gb-atv3
+        product: sony-bravia
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: BRAVIA 4K GB ATV3}}
+      - id: sony-bravia-cast-vh21
+        product: sony-bravia
+        match: {source: mdns.service, fields: {type: _googlecast._tcp, model: BRAVIA 4K VH21}}
   - device_id: google-nest-audio
     brand: Google
     structured_hints:

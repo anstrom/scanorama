@@ -30,10 +30,10 @@ func (r *DeviceRecognition) ReplyTarget(reply structured.Reply, vendor string) T
 	switch {
 	case !consistent || !r.AcceptsVendor(match.DeviceID, vendor):
 		return Target{}
-	case match.Model != "":
+	case match.Model != "" || match.DeviceID != "" && reply.Source == mdnsServiceSource:
 		return Target{ProductID: r.HardwareID(match)}
 	case !reply.ReportsHardware() &&
-		(reply.Source != "mdns.service" || !devicetype.MDNSHardwareService(reply.Fields["type"])):
+		(reply.Source != mdnsServiceSource || !devicetype.MDNSHardwareService(reply.Fields["type"])):
 		return Target{}
 	}
 	// The same exact model may appear on the device and its services.
