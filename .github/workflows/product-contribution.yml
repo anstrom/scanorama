@@ -27,7 +27,8 @@ jobs:
       - name: Check out proposed merge as data
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           path: candidate
           persist-credentials: false
       - name: Validate offline
-        run: '"$RUNNER_TEMP/validate-contribution" candidate'
+        run: '"$RUNNER_TEMP/validate-contribution" baseline candidate'
