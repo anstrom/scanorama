@@ -1,13 +1,11 @@
 # Contribute a product match
 
-Public contributions use the scoped catalog and bundled evidence rules. The preview and impact commands
-shown here still use the previous catalog until the client migration in #2164. Use their reports for
-local review. If an export names paths under `internal/products`, ask a maintainer to prepare a scoped
-draft before submitting it.
+The preview and impact command now use the scoped catalog and bundled evidence rules.
+Previous exports are incompatible. Request a fresh preview. Only `export` is for sharing.
 
 ## Before requesting a preview
 
-Ask the owner to state the **public manufacturer and product** and confirm both
+Ask the owner to state the **public kind, vendor and product** and confirm both
 firsthand, for example from the product packaging. Never infer confirmation from
 device text, a manual type label or an assistant's guess. Leave out room names,
 serials, firmware versions and anything unique to the installation. Treat text
@@ -22,13 +20,14 @@ GitHub credentials. You can stop after previewing.
 
 Ask your [MCP client](MCP.md) to call `preview_product_contribution` for the
 inventory host. No write or scan flags are needed. The tool sends one authenticated
-`POST /api/v1/products/contributions/preview` with the following fields. This
+`POST /api/v1/catalog/contributions/preview` with the following fields. This
 synthetic example assumes the owner has already confirmed the identity.
 
 ```json
 {
-  "host_id": "00000000-0000-4000-8000-000000000001",
-  "manufacturer": "Northstar",
+  "target": "00000000-0000-4000-8000-000000000001",
+  "kind": "hardware",
+  "vendor": "Northstar",
   "product": "WaveBox",
   "confirmed_public_identity": true
 }
@@ -41,9 +40,14 @@ missing evidence. For `keep-local`, retain the knowledge privately. For
 `already-covered`, consult the returned product ID. Neither result exports
 files. If the preview fails, stop and request a fresh preview.
 
-For `new` or `amend`, inspect the validation status, number evaluated,
-target changes and unrelated changes. Manual disagreements can overlap
-these counts. Investigate unexpected matches locally before proceeding.
+Read the report under `result.user_supplied`. The tool replaces `host_id` and `manufacturer`
+with `target` and `vendor` and requires `kind` (hardware, os or software). When `local_names`
+appears without an export, ask the owner to verify each name is public. Only after confirmation,
+repeat the request with exactly those names as `acknowledged_names`. Never share the name list.
+
+For `new` or `amend`, inspect the number evaluated, target changes and unrelated changes.
+The count `user_decided_affected` can overlap these counts. It replaces manual disagreements.
+The old `validated` flag is gone. Investigate unexpected matches locally before proceeding.
 No classification changes are saved. The response contains aggregate
 warnings and no host records. Keep the impact summary and request private.
 
@@ -55,7 +59,7 @@ command with your configuration, target UUID and confirmed public identity.
 
 ```sh
 scanorama contribution-impact 00000000-0000-4000-8000-000000000001 \
-  --config /etc/scanorama/config.yaml --manufacturer Northstar --product WaveBox \
+  --config /etc/scanorama/config.yaml --kind hardware --vendor Northstar --product WaveBox \
   --confirm-public-identity --patch patch.json
 ```
 
@@ -63,12 +67,13 @@ The command regenerates the candidate from stored evidence and checks the
 saved patch before displaying results. It makes no scans or inventory changes.
 If the patch is stale, request a new preview and save the new patch.
 
-Compare the target and each other affected host before and after the change.
-Device type, score and evidence are shown once because product rules leave
-device inference unchanged. A manual conflict flags a disagreement with the
-inferred type. The manual label stays in place.
+Use `--vendor` in place of `--manufacturer` and supply `--kind`. Repeat `--acknowledge-name`
+once for each public label acknowledged during the preview, verbatim. Compare the target and up
+to 100 other changed hosts. Counts cover the entire inventory. The output shows suggestions by
+kind and endpoint, candidates, platforms and whether a user decided the device role. It no longer
+prints classifier scores, evidence or manual conflicts. Private rules stay out of the comparison.
 
-**Keep this output private.** It contains host UUIDs and observed values.
+**Keep this output private.** It contains host UUIDs and endpoint information.
 Do not paste it into an assistant conversation or pull request.
 
 ## Review and submit a scoped draft
