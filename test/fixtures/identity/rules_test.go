@@ -26,7 +26,7 @@ const (
 
 	selectAction = "select"
 	rejectAction = "reject"
-	noneAnswer   = "none"
+	noCredential = "none"
 	unknown      = "unknown"
 	revokeAction = "revoke"
 
@@ -708,7 +708,7 @@ func (l *log) answer(h *hostState, at time.Time, kind string, scope Scope, only 
 	default:
 		l.accept(a, at, chosen[0], answers, reports)
 	}
-	// None and unknown hide suggestions, also when another choice disputes them.
+	// Unknown hides suggestions even when another choice disputes it.
 	if a.SuggestionState != "hidden" {
 		l.observed(a, at, reports, chosen, rejected)
 	}

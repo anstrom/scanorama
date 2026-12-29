@@ -55,9 +55,9 @@
       "requests": []
     },
     {
-      "name": "none-and-unknown",
-      "decisions": ["unknown-and-none", "merge-unknown-with-none", "merge-unknown-with-choice", "merge-none-with-choice"],
-      "requests": ["answer-unknown", "answer-none"]
+      "name": "unknown-hardware",
+      "decisions": ["unknown-hides-suggestions", "merge-unknown-answers", "merge-unknown-with-choice", "replace-merged-unknown-and-choice"],
+      "requests": ["answer-unknown"]
     },
     {"name": "labels-stay-labels", "decisions": ["unlisted-label", "typed-label-is-no-product"], "requests": ["select-unlisted-label"]},
     {
@@ -224,11 +224,11 @@
         "product-of-another-kind",
         "os-choice",
         "hardware-on-endpoint",
-        "none-for-software",
+        "unknown-for-software",
         "unknown-product",
         "missing-target",
         "two-targets",
-        "target-with-none",
+        "target-with-unknown",
         "blank-label",
         "long-label",
         "control-character-label",

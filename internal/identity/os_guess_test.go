@@ -159,7 +159,13 @@ func TestNmapConflicts(t *testing.T) {
 	scan := nmapReport(t, `{"family":"iOS","name":"iOS","accuracy":100,"open_and_closed_tcp":true}`)
 	r, _ := testResolver(t)
 	in := testInput(scan)
-	assert.Equal(t, AnswerAccepted, r.DetectedOS(in, resolvedAt).State)
+	in.HardwareMaker, in.HardwareDescription = "Example", "Printer"
+	got := r.Resolve(in, resolvedAt).Identity
+	assert.Equal(t, AnswerUnidentified, got.Hardware.State)
+	assert.Equal(t, new("Example · Printer"), got.Hardware.Description)
+	assert.Nil(t, got.Hardware.Label)
+	assert.Equal(t, AnswerAccepted, got.OS.State, "display text alone cannot contradict a fingerprint")
+	assert.True(t, got.OS.FingerprintAccepted)
 	in.Host.AdapterVendor = "Example Components"
 	assert.Equal(t, AnswerUnidentified, r.DetectedOS(in, resolvedAt).State)
 	in.Host.AdapterVendor = ""

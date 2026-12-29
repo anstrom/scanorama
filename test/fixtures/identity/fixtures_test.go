@@ -73,7 +73,7 @@ func TestLoadRejectsBrokenFiles(t *testing.T) {
 		{"repeated case", "decisions.json", `"undo-rejection-after-expiry"`,
 			`"undo-rejection-restores-original-time"`, "is repeated"},
 		{"repeated rule", "rules.json", `"name": "os-reset"`, `"name": "os-pins"`, "is repeated"},
-		{"repeated request", "requests.json", `"answer-none"`, `"answer-unknown"`, "is repeated"},
+		{"repeated request", "requests.json", `"select-unlisted-label"`, `"answer-unknown"`, "is repeated"},
 		{"example of no rule", "rules.json", `"decisions": ["hint-only"]`, `"decisions": []`,
 			`rule "hint-is-a-suggestion" has no example`},
 		{"example of two rules", "rules.json", `"decisions": ["hint-only"]`,
@@ -202,7 +202,7 @@ func TestValidateRejectsWrongAnswers(t *testing.T) {
 		{"decision moved with its address", "address-reuse-then-merge-disputes-versions", 0, func(c *Check) {
 			c.Decisions[0].State = text(live)
 		}},
-		{"suggestion during a hidden dispute", "merge-unknown-with-none", 0, func(c *Check) {
+		{"suggestion during a hidden dispute", "merge-unknown-with-choice", 0, func(c *Check) {
 			c.Identity.Hardware.SuggestionState = available
 		}},
 		{"evidence from a vacancy", "vacancy-reports-never-count", 1, func(c *Check) {
@@ -221,7 +221,7 @@ func TestValidateRejectsWrongAnswers(t *testing.T) {
 		{"observed detail called stated", "merge-joins-partial-details", 0, func(c *Check) {
 			c.Identity.Software[0].Stated = []string{"version"}
 		}},
-		{"undone decision called superseded", "merge-unknown-with-none", 2, func(c *Check) {
+		{"undone decision called superseded", "merge-unknown-answers", 2, func(c *Check) {
 			c.Decisions[2].State = text(superseded)
 		}},
 		{"floating address made ordinary", "merge-keeps-a-floating-address", 0, func(c *Check) {

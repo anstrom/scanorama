@@ -280,7 +280,7 @@ func TestHostIdentityWithoutLocalRules(t *testing.T) {
 			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			for _, w := range []*httptest.ResponseRecorder{
 				broken.serve(http.MethodGet, path+decisions, identityTestKey, nil),
-				broken.serve(http.MethodPost, path+decisions, identityTestKey, decisionBody("none", "")),
+				broken.serve(http.MethodPost, path+decisions, identityTestKey, decisionBody("unknown", "")),
 			} {
 				assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 				assert.Contains(t, w.Body.String(), "the product catalog is not available")
@@ -293,8 +293,8 @@ func TestHostIdentityWithoutLocalRules(t *testing.T) {
 	saveLocalRule(t, invalid, "local-lab-sensor", localSensorRule)
 	require.NoError(t, os.WriteFile(filepath.Join(invalid, "products.d", "rules.json"), []byte("{"), 0o600))
 	hardware := hardwareOf(t, a.withServer(t, true, invalid).
-		serve(http.MethodPost, path+decisions, identityTestKey, decisionBody("none", "")))
-	assert.Equal(t, "none", hardware["state"])
+		serve(http.MethodPost, path+decisions, identityTestKey, decisionBody("unknown", "")))
+	assert.Equal(t, "unknown", hardware["state"])
 }
 
 // Every answer with a host has its identity, also the answer to a change.

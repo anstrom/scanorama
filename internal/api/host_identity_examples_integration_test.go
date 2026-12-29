@@ -593,7 +593,7 @@ func (r *identityReplay) checkIdentity(id uuid.UUID, want identityfixture.Identi
 		require.NoError(r.t, r.database.QueryRowContext(r.t.Context(), `
 			SELECT CASE WHEN is_vip OR ip_vacated OR hardware_override = 'virtual' OR vendor IS NULL
 			    THEN 'Printer' ELSE vendor || ' · Printer' END FROM hosts WHERE id=$1`, id).Scan(&description))
-		hw.State, hw.Label = "described", &description
+		hw.Description = &description
 	}
 	assert.JSONEq(r.t, r.expected(want), r.named(got), msg...)
 }

@@ -301,7 +301,7 @@ func checkHardware(t *testing.T, h *Host, a *identity.Answer) {
 	hint := suggestedHardware(h)
 	switch h.Review.Answer {
 	case "none", "unknown":
-		require.Equal(t, h.Review.Answer, string(a.State))
+		require.Equal(t, identity.AnswerUnknown, a.State)
 		require.Equal(t, identity.SuggestionsHidden, a.SuggestionState)
 		require.Nil(t, a.ProductID)
 	case "confirmed":
@@ -315,10 +315,10 @@ func checkHardware(t *testing.T, h *Host, a *identity.Answer) {
 		case hint != "":
 			state = identity.AnswerSuggested
 		case h.Vendor != "" || h.DeviceType != "":
-			state = identity.AnswerDescribed
-			require.NotEmpty(t, value(a.Label))
+			require.Nil(t, a.Label)
+			require.NotEmpty(t, value(a.Description))
 			if h.Vendor != "" {
-				require.Contains(t, value(a.Label), h.Vendor)
+				require.Contains(t, value(a.Description), h.Vendor)
 			}
 		}
 		require.Equal(t, identity.SupportNotAssessed, a.Support)

@@ -182,7 +182,7 @@ func (s *Set) validateRequest(r *Request) error {
 	if r.Name == "" || r.Rule == "" || r.Host == "" || r.Now.IsZero() {
 		return errors.New("name, rule, host and now are required")
 	}
-	if !oneOf(r.Auth.Credential, noneAnswer, "session", "api_key") ||
+	if !oneOf(r.Auth.Credential, noCredential, "session", "api_key") ||
 		r.Auth.Role != "" && (r.Auth.Credential != "session" || !auth.IsSessionRole(r.Auth.Role)) {
 		return errors.New("only a session has a role, which is admin, operator or readonly")
 	}
@@ -264,7 +264,7 @@ func (l *log) respond(r *Request) (any, *refusal, error) {
 		return nil, nil, errors.New(call + " is not part of the contract")
 	}
 	switch {
-	case r.Auth.Enabled && r.Auth.Credential == noneAnswer:
+	case r.Auth.Enabled && r.Auth.Credential == noCredential:
 		return nil, &refusal{status: http.StatusUnauthorized, title: "Authentication required",
 			reason: "Provide API key in X-API-Key header or Authorization: Bearer <key>"}, nil
 	case r.Auth.Enabled && r.Auth.Role != "" &&
@@ -386,9 +386,9 @@ func (s *Set) normalize(d Decision) (*Decision, error) {
 		if targets != 1 {
 			return nil, errors.New("one of product_id and label is required")
 		}
-	case noneAnswer, unknown:
+	case unknown:
 		if targets != 0 || d.Kind != hardware {
-			return nil, errors.New("none and unknown answer the hardware question, without a target")
+			return nil, errors.New("unknown answers the hardware question, without a target")
 		}
 	default:
 		return nil, fmt.Errorf("unknown action %q", d.Action)

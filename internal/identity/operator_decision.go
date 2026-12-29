@@ -124,7 +124,6 @@ const (
 	ActionSelect  DecisionAction = "select"
 	ActionReject  DecisionAction = "reject"
 	ActionUnknown DecisionAction = "unknown" // the operator doesn't know
-	ActionNone    DecisionAction = "none"    // nothing fits
 	ActionRevoke  DecisionAction = "revoke"  // undo the decisions in Supersedes
 )
 
@@ -277,7 +276,7 @@ func (d *OperatorDecision) validateTarget() error {
 		if both || none && !d.IsOSPin() { // which can name just a family
 			return invalidDecision("one of product_id and label is required")
 		}
-	case ActionUnknown, ActionNone:
+	case ActionUnknown:
 		if d.Kind != productcatalog.Hardware || d.Target != (Target{}) {
 			return invalidDecision("%s is an answer about hardware and has no target", d.Action)
 		}

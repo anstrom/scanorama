@@ -280,8 +280,9 @@ func storeIdentities(t *testing.T, ctx context.Context, database *db.DB, hosts [
 	}}
 	live := &copier{t: t, ctx: ctx, table: "identity_live_decisions", columns: []string{"host_id", "decision_id"}}
 	for _, h := range hosts {
-		if action := h.Review.Answer; action != "" {
-			if action == "confirmed" {
+		if h.Review.Answer != "" {
+			action := "unknown"
+			if h.Review.Answer == "confirmed" {
 				action = "select"
 			}
 			id := uuid.NewString()

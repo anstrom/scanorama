@@ -208,7 +208,7 @@ type subject struct {
 
 // knowledge is all that counts for a subject.
 type knowledge struct {
-	answers    []*OperatorDecision // select, none and unknown, oldest first
+	answers    []*OperatorDecision // select and unknown, oldest first
 	rejections []*OperatorDecision // oldest first
 	reports    []*Report           // the most telling first, see compareReports
 }
@@ -260,9 +260,7 @@ func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
 		if v.host.PhysicalCandidate() && in.HardwareMaker != "" {
 			description = strings.TrimSuffix(in.HardwareMaker+" · "+description, " · ")
 		}
-		if description != "" {
-			v.hardware.State, v.hardware.Label = AnswerDescribed, nullable(description)
-		}
+		v.hardware.Description = nullable(description)
 	}
 	return v
 }
