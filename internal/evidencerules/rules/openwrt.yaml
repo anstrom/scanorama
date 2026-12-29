@@ -1,0 +1,6 @@
+target: openwrt
+provenance: >-
+  https://github.com/openwrt/openwrt/blob/openwrt-22.03/package/base-files/files/bin/config_generate
+  https://github.com/openwrt/luci/blob/openwrt-22.03/themes/luci-theme-bootstrap/luasrc/view/themes/bootstrap/header.htm
+rules:
+  - {signal: http_title, operator: exact, pattern: 'OpenWrt - LuCI'}

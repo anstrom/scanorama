@@ -78,6 +78,54 @@
     - {signals: {os_text: [Embedded]}}
   suggested: []
 
+- name: opnsense-positive
+  observations: [{port: 443, signals: {http_title: ['Login | OPNsense']}}]
+  suggested: [opnsense]
+
+- name: opnsense-near-miss
+  observations: [{port: 443, signals: {http_title: ['Login | OPNsense Docs']}}]
+  suggested: []
+
+- name: pfsense-positive
+  observations: [{port: 443, signals: {http_title: ['pfSense - Login']}}]
+  suggested: [pfsense]
+
+- name: pfsense-near-miss
+  observations: [{port: 443, signals: {http_title: ['pfSense - Login Help']}}]
+  suggested: []
+
+- name: openwrt-positive
+  observations: [{port: 443, signals: {http_title: ['OpenWrt - LuCI']}}]
+  suggested: [openwrt]
+
+- name: openwrt-near-miss
+  observations: [{port: 443, signals: {http_title: ['Example - LuCI']}}]
+  suggested: []
+
+- name: truenas-positive
+  observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.50536.3.2']}}]
+  suggested: [truenas]
+
+- name: truenas-near-miss
+  observations: [{signals: {snmp_oid: ['1.3.6.1.4.1.50536.3.20']}}]
+  suggested: []
+
+- name: android-tv-positive
+  observations: [{signals: {mdns_service: ['_androidtvremote2._tcp']}}]
+  suggested: [android-tv]
+
+- name: android-tv-near-miss
+  observations: [{signals: {mdns_service: ['_googlecast._tcp']}}]
+  suggested: []
+
+- name: volumio-positive
+  observations: [{signals: {mdns_service: ['_volumio._tcp']}}]
+  suggested: [volumio]
+
+- name: volumio-near-miss
+  observations: [{signals: {mdns_service: ['_volumio._udp']}}]
+  suggested: []
+
 - name: home-assistant-positive
   observations: [{port: 443, signals: {http_title: ['Home Assistant']}}]
   suggested: [home-assistant]

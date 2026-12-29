@@ -1,0 +1,6 @@
+target: pfsense
+provenance: >-
+  https://github.com/pfsense/pfsense/blob/master/src/etc/inc/authgui.inc
+  https://github.com/pfsense/pfsense/blob/master/src/etc/inc/globals.inc
+rules:
+  - {signal: http_title, operator: exact, pattern: 'pfSense - Login'}

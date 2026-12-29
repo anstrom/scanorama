@@ -1,0 +1,5 @@
+target: android-tv
+provenance: >-
+  https://github.com/home-assistant/core/blob/dev/homeassistant/components/androidtv_remote/manifest.json
+rules:
+  - {signal: mdns_service, operator: exact, pattern: '_androidtvremote2._tcp'}
