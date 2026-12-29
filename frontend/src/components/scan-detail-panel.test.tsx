@@ -151,7 +151,7 @@ describe("Timeout review", () => {
       isLoading: false, isError: false,
       data: {
         total: 1,
-        hosts: [{ id: "h1", ip_address: "192.0.2.8", scan_duration_ms: 16000, scan_port_count: 100, products: [] }],
+        hosts: [{ id: "h1", ip_address: "192.0.2.8", scan_duration_ms: 16000, scan_port_count: 100 }],
       },
     });
     render(<ScanDetailPanel scan={scan} onClose={vi.fn()} />);

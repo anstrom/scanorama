@@ -19,7 +19,7 @@ import { useKeyboardShortcuts } from "../hooks/use-keyboard-shortcuts";
 import { renderWithRouter } from "../test/utils";
 
 function renderPanel(ipVacated: boolean) {
-  const host = { id: "h1", ip_address: "192.0.2.10", ip_vacated: ipVacated, products: [] };
+  const host = { id: "h1", ip_address: "192.0.2.10", ip_vacated: ipVacated };
   render(<HostIdentityPanel host={host} mode="full" />);
 }
 
@@ -82,7 +82,7 @@ describe("HostIdentityPanel custom name length", () => {
 describe("HostIdentityPanel custom name draft and the global shortcuts", () => {
   function Page() {
     useKeyboardShortcuts();
-    const host = { id: "h1", ip_address: "192.0.2.10", custom_name: "router", products: [] };
+    const host = { id: "h1", ip_address: "192.0.2.10", custom_name: "router" };
     return <HostIdentityPanel host={host} mode="full" />;
   }
   const input = () => screen.getByRole("textbox", { name: "Custom name" });
@@ -126,7 +126,7 @@ describe("HostIdentityPanel custom name draft and the global shortcuts", () => {
 
 describe("certificate evidence", () => {
   const host = {
-    products: [], display_name: "HPI123ABC", display_name_source: "ptr" as const,
+    display_name: "HPI123ABC", display_name_source: "ptr" as const,
     name_candidates: [
       { name: "HPI123ABC", source: "ptr" as const, usable: true },
       { name: "HPI123ABC", source: "cert" as const, usable: false, not_usable_reason: "not looked up in DNS yet" },
