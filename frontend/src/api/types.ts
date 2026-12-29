@@ -4069,16 +4069,6 @@ export interface components {
             /** @description UnknownEndpoints counts endpoints the server does not browse. */
             unknown_endpoints?: number;
         };
-        "evidencerules.Answer": {
-            kind: string;
-            /**
-             * @description Matches has the strongest matches only. They name one product unless the
-             *     answer is conflicting.
-             */
-            matches: components["schemas"]["evidencerules.Match"][];
-            state: string;
-            subject: components["schemas"]["identity.Subject"];
-        };
         "evidencerules.ContributionFile": {
             content: string;
             path: string;
@@ -6179,13 +6169,26 @@ export interface components {
             rules: components["schemas"]["evidencerules.LocalRule"][];
         };
         "services.LocalRuleLookup": {
-            answers: components["schemas"]["evidencerules.Answer"][];
             candidates: components["schemas"]["evidencerules.Match"][];
+            identity: components["schemas"]["identity.HostIdentity"];
             matches: components["schemas"]["evidencerules.Match"][];
             platform_products: components["schemas"]["evidencerules.PlatformProduct"][];
             revision: string;
             shared: components["schemas"]["evidencerules.SharedMatch"][];
             user_decided: boolean;
+        };
+        "services.LocalRuleOutcome": {
+            /**
+             * @description Candidates have only shared or supporting evidence, so they are not
+             *     suggested.
+             */
+            candidates: components["schemas"]["services.RuleProduct"][];
+            identity: components["schemas"]["identity.HostIdentity"];
+            matches: components["schemas"]["evidencerules.Match"][];
+            models?: string[];
+            /** @description PlatformProducts are known to use one of the platforms. */
+            platform_products: components["schemas"]["services.RulePlatformProduct"][];
+            platforms: string[];
         };
         "services.LocalRuleProposal": {
             /** @enum {string} */
@@ -6204,8 +6207,8 @@ export interface components {
             target?: components["schemas"]["services.LocalRuleTarget"];
         };
         "services.LocalRuleTarget": {
-            after: components["schemas"]["services.RuleDecision"];
-            before: components["schemas"]["services.RuleDecision"];
+            after: components["schemas"]["services.LocalRuleOutcome"];
+            before: components["schemas"]["services.LocalRuleOutcome"];
             /** Format: uuid */
             host_id: string;
             user_decided: boolean;
@@ -6279,17 +6282,6 @@ export interface components {
             target: string;
             vendor: string;
         };
-        "services.RuleDecision": {
-            /**
-             * @description Candidates have only shared or supporting evidence, so they are not
-             *     suggested.
-             */
-            candidates: components["schemas"]["services.RuleProduct"][];
-            /** @description PlatformProducts are known to use one of the platforms. */
-            platform_products: components["schemas"]["services.RulePlatformProduct"][];
-            platforms: string[];
-            suggestions: components["schemas"]["services.RuleSuggestion"][];
-        };
         "services.RulePlatformProduct": {
             id: string;
             label: string;
@@ -6307,14 +6299,6 @@ export interface components {
             models?: string[];
             /** @enum {string} */
             source: "bundled" | "administrator" | "private";
-        };
-        "services.RuleSuggestion": {
-            /** @description of software */
-            endpoint?: string;
-            /** @enum {string} */
-            kind: "hardware" | "os" | "software";
-            products: components["schemas"]["services.RuleProduct"][];
-            state: string;
         };
         "services.ScanStage": {
             /** @description OSDetection is whether to enable OS fingerprinting. */

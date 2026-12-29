@@ -78,13 +78,17 @@ func evaluateRules(
 	if err != nil {
 		return nil, err
 	}
+	return ruleReports(&result, period, localOnly), nil
+}
+
+func ruleReports(result *evidencerules.Result, period int64, localOnly bool) []identity.Report {
 	var found []identity.Report
 	for i := range result.Matches {
 		if !localOnly || result.Matches[i].Source != evidencerules.SourceBundled {
 			found = append(found, matchReports(&result.Matches[i], period)...)
 		}
 	}
-	return found, nil
+	return found
 }
 
 // matchReports has a report for each observation that identifies the product. The

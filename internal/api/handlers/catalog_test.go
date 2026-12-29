@@ -169,8 +169,9 @@ func TestLocalRuleOperations(t *testing.T) {
 		},
 		lookup: func(id uuid.UUID) (services.LocalRuleLookup, error) {
 			assert.Equal(t, mockTarget, id.String())
-			return services.LocalRuleLookup{Revision: "v2", Answers: []evidencerules.Answer{},
-				Matches: []evidencerules.Match{}, Candidates: []evidencerules.Match{},
+			return services.LocalRuleLookup{Revision: "v2",
+				Identity: identity.HostIdentity{Software: []identity.SoftwareAnswer{}},
+				Matches:  []evidencerules.Match{}, Candidates: []evidencerules.Match{},
 				Shared:           []evidencerules.SharedMatch{},
 				PlatformProducts: []evidencerules.PlatformProduct{}}, nil
 		},
@@ -199,9 +200,10 @@ func TestLocalRuleOperations(t *testing.T) {
 	assert.Equal(t, false, list["can_rollback"])
 	assert.Equal(t, true, list["can_save"])
 	lookup := catalogJSON(t, catalogCall(r, "/hosts/"+mockTarget, "", ""))
-	for _, key := range []string{"answers", "matches", "candidates", "shared", "platform_products"} {
+	for _, key := range []string{"matches", "candidates", "shared", "platform_products"} {
 		assert.Equal(t, []any{}, lookup[key])
 	}
+	assert.Equal(t, []any{}, lookup["identity"].(map[string]any)["software"])
 	assert.Equal(t, false, lookup["user_decided"])
 	proposal := catalogJSON(t, catalogCall(r, "/preview", mockPreview, ""))
 	assert.Equal(t, "proposal", proposal["handle"])

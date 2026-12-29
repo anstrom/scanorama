@@ -9,7 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
+	scanerrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // ErrInvalidLocalRuleAction marks an invalid preview action or arguments.
@@ -66,13 +68,13 @@ type LocalRuleChange struct {
 
 // LocalRuleTarget is the outcome for the requested host.
 type LocalRuleTarget struct {
-	HostID      uuid.UUID    `json:"host_id" validate:"required" format:"uuid"`
-	Before      RuleDecision `json:"before" validate:"required"`
-	After       RuleDecision `json:"after" validate:"required"`
-	UserDecided bool         `json:"user_decided" validate:"required"`
+	HostID      uuid.UUID        `json:"host_id" validate:"required" format:"uuid"`
+	Before      LocalRuleOutcome `json:"before" validate:"required"`
+	After       LocalRuleOutcome `json:"after" validate:"required"`
+	UserDecided bool             `json:"user_decided" validate:"required"`
 }
 
-// LocalRuleImpact counts the stored hosts that get another suggestion, platform
+// LocalRuleImpact counts the stored hosts that get another answer, platform
 // or product of a platform, or one with other models. UserDecidedAffected are
 // those whose device type a user decided.
 type LocalRuleImpact struct {
@@ -103,7 +105,7 @@ type LocalRuleProposal struct {
 // have only shared or supporting evidence.
 type LocalRuleLookup struct {
 	Revision         string                          `json:"revision" validate:"required"`
-	Answers          []evidencerules.Answer          `json:"answers" validate:"required"`
+	Identity         identity.HostIdentity           `json:"identity" validate:"required"`
 	Matches          []evidencerules.Match           `json:"matches" validate:"required"`
 	Candidates       []evidencerules.Match           `json:"candidates" validate:"required"`
 	Shared           []evidencerules.SharedMatch     `json:"shared" validate:"required"`
@@ -120,13 +122,13 @@ type LocalRuleLookup struct {
 // evidencerules.FailureReason. Match the exported errors with errors.Is.
 type LocalRuleService struct {
 	store    *evidencerules.Store
-	evidence RuleEvidenceReader
+	evidence LocalRuleReader
 	now      func() time.Time
 	previews localRulePreviews
 }
 
 // NewLocalRuleService creates a service around an open store.
-func NewLocalRuleService(store *evidencerules.Store, evidence RuleEvidenceReader) *LocalRuleService {
+func NewLocalRuleService(store *evidencerules.Store, evidence LocalRuleReader) *LocalRuleService {
 	return &LocalRuleService{store: store, evidence: evidence, now: time.Now}
 }
 
@@ -219,19 +221,22 @@ func (s *LocalRuleService) Lookup(ctx context.Context, hostID uuid.UUID) (LocalR
 	if hostID == uuid.Nil {
 		return LocalRuleLookup{}, errors.New("a host ID is required")
 	}
-	host, err := hostRuleEvidence(ctx, s.evidence, hostID, s.now())
+	page, err := s.readPage(ctx, []uuid.UUID{hostID}, s.now())
 	if err != nil {
 		return LocalRuleLookup{}, err
 	}
+	if page.Hosts[hostID] == nil {
+		return LocalRuleLookup{}, scanerrors.ErrNotFoundWithID("host", hostID.String())
+	}
 	snapshot := s.store.Snapshot()
-	result, err := evaluateStoredRules(ctx, snapshot.Catalog, host.Observations)
+	answer, result, err := page.resolve(ctx, hostID, snapshot.Catalog)
 	if err != nil {
 		return LocalRuleLookup{}, err
 	}
 	return LocalRuleLookup{
-		Revision: snapshot.Revision, Answers: result.Answers(), Matches: result.Matches,
+		Revision: snapshot.Revision, Identity: answer, Matches: result.Matches,
 		Candidates: result.Candidates, Shared: result.Shared,
-		PlatformProducts: snapshot.Catalog.PlatformProducts(&result), UserDecided: host.UserDecided,
+		PlatformProducts: snapshot.Catalog.PlatformProducts(&result), UserDecided: page.evidence[hostID].UserDecided,
 	}, nil
 }
 

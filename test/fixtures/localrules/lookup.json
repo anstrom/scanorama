@@ -1,44 +1,56 @@
 [
   {
     "revision": "sample-revision",
-    "answers": [
-      {
-        "kind": "hardware",
-        "subject": {
-          "scope": "local",
-          "host_id": "00000000-0000-4000-8000-000000000001"
-        },
+    "identity": {
+      "hardware": {
         "state": "suggested",
-        "matches": [
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "available",
+        "suggestions": [
           {
             "product_id": "wiim-pro",
             "label": "WiiM Pro",
-            "kind": "hardware",
-            "source": "bundled",
-            "rule_id": "wiim-pro",
-            "subject": {
-              "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000001"
+            "source": "hint",
+            "evidence": {
+              "state": "fresh",
+              "observed_at": "2026-01-02T12:00:00Z",
+              "source": "certificate"
             },
-            "evidence": [
-              {
-                "observation_id": "sample-1-1",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000001",
-                  "address": "192.0.2.1",
-                  "transport": "tcp",
-                  "port": 443
-                },
-                "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "certificate",
-                "signal": "tls_product"
-              }
-            ]
+            "refines": false
           }
-        ]
-      }
-    ],
+        ],
+        "rejected": []
+      },
+      "os": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": [],
+        "family": null,
+        "version": null,
+        "stated": []
+      },
+      "software": []
+    },
     "matches": [
       {
         "product_id": "local-hifi",
@@ -100,153 +112,128 @@
   },
   {
     "revision": "sample-revision",
-    "answers": [
-      {
-        "kind": "os",
-        "subject": {
-          "scope": "local",
-          "host_id": "00000000-0000-4000-8000-000000000002"
+    "identity": {
+      "hardware": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
         },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": []
+      },
+      "os": {
         "state": "suggested",
-        "matches": [
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "available",
+        "suggestions": [
           {
             "product_id": "local-nas-os",
             "label": "Site NAS image",
-            "kind": "os",
-            "source": "administrator",
-            "rule_id": "local-nas-os",
-            "subject": {
-              "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000002"
-            },
-            "evidence": [
-              {
-                "observation_id": "sample-2-1",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000002",
-                  "address": "192.0.2.2"
-                },
-                "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "host-os",
-                "signal": "os_class",
-                "supporting": true
-              },
-              {
-                "observation_id": "sample-2-1",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000002",
-                  "address": "192.0.2.2"
-                },
-                "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "host-os",
-                "signal": "os_family",
-                "supporting": true
-              },
-              {
-                "observation_id": "sample-2-1",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000002",
-                  "address": "192.0.2.2"
-                },
-                "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "host-os",
-                "signal": "os_text"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "kind": "software",
-        "subject": {
-          "scope": "local",
-          "host_id": "00000000-0000-4000-8000-000000000002",
-          "address": "192.0.2.2",
-          "transport": "tcp",
-          "port": 8080,
-          "virtual_host": "wiki.example"
-        },
-        "state": "suggested",
-        "matches": [
-          {
-            "product_id": "local-wiki",
-            "label": "Sample Wiki",
-            "kind": "software",
             "source": "private",
-            "rule_id": "local-wiki",
-            "subject": {
-              "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000002",
-              "address": "192.0.2.2",
-              "transport": "tcp",
-              "port": 8080,
-              "virtual_host": "wiki.example"
+            "evidence": {
+              "state": "fresh",
+              "observed_at": "2026-01-02T12:00:00Z",
+              "source": "private"
             },
-            "evidence": [
-              {
-                "observation_id": "sample-2-2",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000002",
-                  "address": "192.0.2.2",
-                  "transport": "tcp",
-                  "port": 8080,
-                  "virtual_host": "wiki.example"
-                },
-                "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "http",
-                "signal": "http_title"
-              }
-            ]
+            "refines": false
           }
-        ]
+        ],
+        "rejected": [],
+        "family": null,
+        "version": null,
+        "stated": []
       },
-      {
-        "kind": "software",
-        "subject": {
-          "scope": "local",
-          "host_id": "00000000-0000-4000-8000-000000000002",
-          "address": "192.0.2.2",
-          "transport": "tcp",
-          "port": 8081
-        },
-        "state": "suggested",
-        "matches": [
-          {
-            "product_id": "local-wiki",
-            "label": "Sample Wiki",
-            "kind": "software",
-            "source": "private",
-            "rule_id": "local-wiki",
-            "subject": {
-              "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000002",
-              "address": "192.0.2.2",
-              "transport": "tcp",
-              "port": 8081
-            },
-            "evidence": [
-              {
-                "observation_id": "sample-2-3",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000002",
-                  "address": "192.0.2.2",
-                  "transport": "tcp",
-                  "port": 8081
-                },
+      "software": [
+        {
+          "state": "suggested",
+          "source": null,
+          "product_id": null,
+          "label": null,
+          "scope": {
+            "type": "endpoint",
+            "address": "192.0.2.2",
+            "transport": "tcp",
+            "port": 8080,
+            "virtual_host": "wiki.example"
+          },
+          "evidence": null,
+          "support": "not-assessed",
+          "decision_ids": [],
+          "choices": [],
+          "suggestion_state": "available",
+          "suggestions": [
+            {
+              "product_id": "local-wiki",
+              "label": "Sample Wiki",
+              "source": "private",
+              "evidence": {
+                "state": "fresh",
                 "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "http",
-                "signal": "http_title"
-              }
-            ]
-          }
-        ]
-      }
-    ],
+                "source": "private"
+              },
+              "refines": false
+            }
+          ],
+          "rejected": [],
+          "version": null,
+          "edition": null,
+          "build": null,
+          "stated": []
+        },
+        {
+          "state": "suggested",
+          "source": null,
+          "product_id": null,
+          "label": null,
+          "scope": {
+            "type": "endpoint",
+            "address": "192.0.2.2",
+            "transport": "tcp",
+            "port": 8081
+          },
+          "evidence": null,
+          "support": "not-assessed",
+          "decision_ids": [],
+          "choices": [],
+          "suggestion_state": "available",
+          "suggestions": [
+            {
+              "product_id": "local-wiki",
+              "label": "Sample Wiki",
+              "source": "private",
+              "evidence": {
+                "state": "fresh",
+                "observed_at": "2026-01-02T12:00:00Z",
+                "source": "private"
+              },
+              "refines": false
+            }
+          ],
+          "rejected": [],
+          "version": null,
+          "edition": null,
+          "build": null,
+          "stated": []
+        }
+      ]
+    },
     "matches": [
       {
         "product_id": "local-nas-os",
@@ -364,102 +351,44 @@
   },
   {
     "revision": "sample-revision",
-    "answers": [
-      {
-        "kind": "hardware",
-        "subject": {
-          "scope": "local",
-          "host_id": "00000000-0000-4000-8000-000000000003"
+    "identity": {
+      "hardware": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
         },
-        "state": "conflicting",
-        "matches": [
-          {
-            "product_id": "local-hifi",
-            "label": "Sample Hi-Fi",
-            "kind": "hardware",
-            "source": "private",
-            "rule_id": "local-hifi",
-            "subject": {
-              "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000003"
-            },
-            "evidence": [
-              {
-                "observation_id": "sample-3-1",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000003",
-                  "address": "192.0.2.3",
-                  "transport": "tcp",
-                  "port": 80
-                },
-                "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "http",
-                "signal": "http_title"
-              }
-            ]
-          },
-          {
-            "product_id": "local-lab-sensor",
-            "label": "Lab sensor",
-            "kind": "hardware",
-            "source": "private",
-            "rule_id": "local-lab-sensor",
-            "subject": {
-              "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000003"
-            },
-            "evidence": [
-              {
-                "observation_id": "sample-3-2",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000003",
-                  "address": "192.0.2.3"
-                },
-                "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "dns.reverse",
-                "signal": "hostname"
-              },
-              {
-                "observation_id": "sample-3-3",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000003",
-                  "address": "192.0.2.3"
-                },
-                "observed_at": "2026-01-02T12:05:00Z",
-                "reported_by": "snmp",
-                "signal": "snmp_oid"
-              },
-              {
-                "observation_id": "sample-3-3",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000003",
-                  "address": "192.0.2.3"
-                },
-                "observed_at": "2026-01-02T12:05:00Z",
-                "reported_by": "snmp",
-                "signal": "snmp_text"
-              },
-              {
-                "observation_id": "sample-3-4",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000003",
-                  "address": "192.0.2.3"
-                },
-                "observed_at": "2026-01-02T12:10:00Z",
-                "reported_by": "mac-vendor",
-                "signal": "mac_vendor",
-                "supporting": true
-              }
-            ]
-          }
-        ]
-      }
-    ],
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "conflicting",
+        "suggestions": [],
+        "rejected": []
+      },
+      "os": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": [],
+        "family": null,
+        "version": null,
+        "stated": []
+      },
+      "software": []
+    },
     "matches": [
       {
         "product_id": "local-hifi",
@@ -553,42 +482,56 @@
   },
   {
     "revision": "sample-revision",
-    "answers": [
-      {
-        "kind": "hardware",
-        "subject": {
-          "scope": "local",
-          "host_id": "00000000-0000-4000-8000-000000000004"
-        },
+    "identity": {
+      "hardware": {
         "state": "suggested",
-        "matches": [
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "available",
+        "suggestions": [
           {
             "product_id": "apple-iphone-6",
             "label": "iPhone 6",
-            "kind": "hardware",
             "source": "private",
-            "rule_id": "local-old-phone",
-            "subject": {
-              "scope": "local",
-              "host_id": "00000000-0000-4000-8000-000000000004"
+            "evidence": {
+              "state": "fresh",
+              "observed_at": "2026-01-02T12:00:00Z",
+              "source": "private"
             },
-            "evidence": [
-              {
-                "observation_id": "sample-4-1",
-                "subject": {
-                  "scope": "local",
-                  "host_id": "00000000-0000-4000-8000-000000000004",
-                  "address": "192.0.2.4"
-                },
-                "observed_at": "2026-01-02T12:00:00Z",
-                "reported_by": "mdns.name",
-                "signal": "hostname"
-              }
-            ]
+            "refines": false
           }
-        ]
-      }
-    ],
+        ],
+        "rejected": []
+      },
+      "os": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": [],
+        "family": null,
+        "version": null,
+        "stated": []
+      },
+      "software": []
+    },
     "matches": [
       {
         "product_id": "apple-iphone-6",
@@ -622,7 +565,44 @@
   },
   {
     "revision": "sample-revision",
-    "answers": [],
+    "identity": {
+      "hardware": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": []
+      },
+      "os": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": [],
+        "family": null,
+        "version": null,
+        "stated": []
+      },
+      "software": []
+    },
     "matches": [],
     "candidates": [
       {
@@ -723,7 +703,44 @@
   },
   {
     "revision": "sample-revision",
-    "answers": [],
+    "identity": {
+      "hardware": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": []
+      },
+      "os": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": [],
+        "family": null,
+        "version": null,
+        "stated": []
+      },
+      "software": []
+    },
     "matches": [],
     "candidates": [],
     "shared": [],
@@ -732,7 +749,44 @@
   },
   {
     "revision": "sample-revision",
-    "answers": [],
+    "identity": {
+      "hardware": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": []
+      },
+      "os": {
+        "state": "unidentified",
+        "source": null,
+        "product_id": null,
+        "label": null,
+        "scope": {
+          "type": "host"
+        },
+        "evidence": null,
+        "support": "not-assessed",
+        "decision_ids": [],
+        "choices": [],
+        "suggestion_state": "empty",
+        "suggestions": [],
+        "rejected": [],
+        "family": null,
+        "version": null,
+        "stated": []
+      },
+      "software": []
+    },
     "matches": [],
     "candidates": [],
     "shared": [],

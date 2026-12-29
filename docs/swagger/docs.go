@@ -14111,33 +14111,6 @@ const docTemplate = `{
                 }
             }
         },
-        "evidencerules.Answer": {
-            "type": "object",
-            "required": [
-                "kind",
-                "matches",
-                "state",
-                "subject"
-            ],
-            "properties": {
-                "kind": {
-                    "type": "string"
-                },
-                "matches": {
-                    "description": "Matches has the strongest matches only. They name one product unless the\nanswer is conflicting.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/evidencerules.Match"
-                    }
-                },
-                "state": {
-                    "type": "string"
-                },
-                "subject": {
-                    "$ref": "#/definitions/identity.Subject"
-                }
-            }
-        },
         "evidencerules.ContributionFile": {
             "type": "object",
             "required": [
@@ -19687,8 +19660,8 @@ const docTemplate = `{
         "services.LocalRuleLookup": {
             "type": "object",
             "required": [
-                "answers",
                 "candidates",
+                "identity",
                 "matches",
                 "platform_products",
                 "revision",
@@ -19696,17 +19669,14 @@ const docTemplate = `{
                 "user_decided"
             ],
             "properties": {
-                "answers": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/evidencerules.Answer"
-                    }
-                },
                 "candidates": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/evidencerules.Match"
                     }
+                },
+                "identity": {
+                    "$ref": "#/definitions/identity.HostIdentity"
                 },
                 "matches": {
                     "type": "array",
@@ -19731,6 +19701,53 @@ const docTemplate = `{
                 },
                 "user_decided": {
                     "type": "boolean"
+                }
+            }
+        },
+        "services.LocalRuleOutcome": {
+            "type": "object",
+            "required": [
+                "candidates",
+                "identity",
+                "matches",
+                "platform_products",
+                "platforms"
+            ],
+            "properties": {
+                "candidates": {
+                    "description": "Candidates have only shared or supporting evidence, so they are not\nsuggested.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.RuleProduct"
+                    }
+                },
+                "identity": {
+                    "$ref": "#/definitions/identity.HostIdentity"
+                },
+                "matches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.Match"
+                    }
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "platform_products": {
+                    "description": "PlatformProducts are known to use one of the platforms.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.RulePlatformProduct"
+                    }
+                },
+                "platforms": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -19797,10 +19814,10 @@ const docTemplate = `{
             ],
             "properties": {
                 "after": {
-                    "$ref": "#/definitions/services.RuleDecision"
+                    "$ref": "#/definitions/services.LocalRuleOutcome"
                 },
                 "before": {
-                    "$ref": "#/definitions/services.RuleDecision"
+                    "$ref": "#/definitions/services.LocalRuleOutcome"
                 },
                 "host_id": {
                     "type": "string",
@@ -20016,43 +20033,6 @@ const docTemplate = `{
                 }
             }
         },
-        "services.RuleDecision": {
-            "type": "object",
-            "required": [
-                "candidates",
-                "platform_products",
-                "platforms",
-                "suggestions"
-            ],
-            "properties": {
-                "candidates": {
-                    "description": "Candidates have only shared or supporting evidence, so they are not\nsuggested.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/services.RuleProduct"
-                    }
-                },
-                "platform_products": {
-                    "description": "PlatformProducts are known to use one of the platforms.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/services.RulePlatformProduct"
-                    }
-                },
-                "platforms": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "suggestions": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/services.RuleSuggestion"
-                    }
-                }
-            }
-        },
         "services.RulePlatformProduct": {
             "type": "object",
             "required": [
@@ -20124,37 +20104,6 @@ const docTemplate = `{
                         "administrator",
                         "private"
                     ]
-                }
-            }
-        },
-        "services.RuleSuggestion": {
-            "type": "object",
-            "required": [
-                "kind",
-                "products",
-                "state"
-            ],
-            "properties": {
-                "endpoint": {
-                    "description": "of software",
-                    "type": "string"
-                },
-                "kind": {
-                    "type": "string",
-                    "enum": [
-                        "hardware",
-                        "os",
-                        "software"
-                    ]
-                },
-                "products": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/services.RuleProduct"
-                    }
-                },
-                "state": {
-                    "type": "string"
                 }
             }
         },

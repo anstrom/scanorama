@@ -3,6 +3,7 @@
 package services
 
 import (
+	"net"
 	"testing"
 	"time"
 
@@ -14,6 +15,67 @@ import (
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 )
+
+func TestRulePreviewMatchesHostIdentity(t *testing.T) {
+	for _, scenario := range []string{"wins", "stronger device evidence", "conflict", "operator choice"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			s := newStoredInventory(t)
+			service := NewHostIdentityService(db.NewIdentityRepository(s.db), db.NewDecisionRepository(s.db),
+				s.IdentityCatalog)
+			const ip = "192.0.2.10"
+			id := s.host(ip)
+			seen := time.Now().Add(-time.Hour)
+			s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(ctx, ip, s.banner(id, seen, "", "Lab player")))
+			rule := evidencerules.LocalRule{ID: "local-phone", YAML: `
+target: apple-iphone-15
+rules: [{signal: http_title, operator: exact, pattern: Lab player}]`}
+			switch scenario {
+			case "stronger device evidence":
+				s.saved(s.hosts.UpdateMDNSInfo(ctx, id, db.IPAddr{IP: net.ParseIP(ip)},
+					db.MDNSInfo{Model: "iPhone15,4", Snapshot: s.began(seen).Snapshot, ObservedAt: seen}))
+			case "conflict":
+				s.withRules(storedRules[0])
+			case "operator choice":
+				_, err := service.Decide(ctx, id, hardwareChoice("apple-iphone-15"))
+				require.NoError(t, err)
+			}
+			at := time.Now()
+			s.now = func() time.Time { return at }
+			current := func() identity.HostIdentity {
+				hosts, err := service.Identities(ctx, []uuid.UUID{id}, at)
+				require.NoError(t, err)
+				lookup, err := s.Lookup(ctx, id)
+				require.NoError(t, err)
+				require.Equal(t, hosts[id], lookup.Identity)
+				return hosts[id]
+			}
+			proposal, err := s.Preview(ctx, "user", LocalRuleRequest{
+				Action: LocalRuleUpsert, Revision: s.List().Revision, Rule: &rule, TargetHost: id,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, current(), proposal.Target.Before.Identity)
+			after := proposal.Target.After
+			require.NotEmpty(t, after.Matches)
+			got := after.Identity.Hardware
+			switch scenario {
+			case "wins":
+				assert.Equal(t, identity.AnswerSuggested, got.State)
+				assert.Equal(t, "apple-iphone-15", *got.Suggestions[0].ProductID)
+			case "conflict":
+				assert.Len(t, after.Matches, 2)
+				assert.Equal(t, identity.SuggestionsConflicting, got.SuggestionState)
+			default:
+				assert.Equal(t, identity.AnswerAccepted, got.State)
+				assert.Equal(t, "apple-iphone-15", *got.ProductID)
+				assert.Empty(t, got.Suggestions)
+				assert.Zero(t, proposal.Impact.Affected)
+			}
+			require.NoError(t, s.Confirm(ctx, "user", proposal.Handle))
+			assert.Equal(t, current(), after.Identity)
+		})
+	}
+}
 
 // The reports of the local rules fit the rule matcher of the stored identities. A
 // match of a catalog product suggests it, and does nothing for one that is chosen.

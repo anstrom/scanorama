@@ -59,18 +59,23 @@ func BundledIdentityCatalog(ctx context.Context) (*IdentityCatalog, error) {
 }
 
 func identityCatalog(ctx context.Context, rules *evidencerules.Catalog) (*IdentityCatalog, error) {
-	catalog, err := identity.DefaultCatalog()
+	inputs, err := resolverRules(hostRuleMatcher(ctx, rules))
 	if err != nil {
 		return nil, err
+	}
+	return &IdentityCatalog{Products: ruleProductLookup(rules), Rules: inputs}, nil
+}
+
+func resolverRules(match db.RuleMatcher) (db.ResolverRules, error) {
+	catalog, err := identity.DefaultCatalog()
+	if err != nil {
+		return db.ResolverRules{}, err
 	}
 	devices, err := identity.DefaultDeviceRecognition()
 	if err != nil {
-		return nil, err
+		return db.ResolverRules{}, err
 	}
-	return &IdentityCatalog{
-		Products: ruleProductLookup(rules),
-		Rules:    db.ResolverRules{Catalog: catalog, Devices: devices, Match: hostRuleMatcher(ctx, rules)},
-	}, nil
+	return db.ResolverRules{Catalog: catalog, Devices: devices, Match: match}, nil
 }
 
 type resolverInputs interface {

@@ -222,7 +222,7 @@ func TestStoredDetectionAcrossRuleLayers(t *testing.T) {
 	assert.Equal(t, evidencerules.SourceBundled, bundled.Matches[0].Source)
 	// Same detection under the sample administrator override and a private rule.
 	setup := setupLocalRules(t)
-	s.LocalRuleService = NewLocalRuleService(setup.store, NewRuleEvidenceReader(s.hosts))
+	s.LocalRuleService = NewLocalRuleService(setup.store, NewLocalRuleReader(s.hosts, db.NewIdentityRepository(s.db)))
 	s.withRules(evidencerules.LocalRule{ID: "local-site", YAML: `
 product: {kind: os, id: local-site, name: Site OS, vendor: Example Labs}
 rules: [{signal: os_text, operator: contains, pattern: DiskStation}]`})
@@ -234,8 +234,7 @@ rules: [{signal: os_text, operator: contains, pattern: DiskStation}]`})
 	for _, match := range lookup.Matches {
 		assert.Equal(t, bundled.Matches[0].Evidence, match.Evidence)
 	}
-	require.Len(t, lookup.Answers, 1)
-	assert.Equal(t, evidencerules.AnswerConflicting, lookup.Answers[0].State)
+	assert.Equal(t, identity.SuggestionsConflicting, lookup.Identity.OS.SuggestionState)
 
 	// Contribution impact uses the public rules, including the same detection.
 	s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(t.Context(), "198.18.0.1",
@@ -308,7 +307,7 @@ func TestStoredVendorOnlySupports(t *testing.T) {
 	lookup, err := s.Lookup(t.Context(), id)
 	require.NoError(t, err)
 	assert.Empty(t, lookup.Matches)
-	assert.Empty(t, lookup.Answers)
+	assert.Empty(t, lookup.Identity.Hardware.Suggestions)
 	require.Len(t, lookup.Candidates, 1)
 	require.Len(t, lookup.Candidates[0].Evidence, 1)
 	seen := lookup.Candidates[0].Evidence[0]
