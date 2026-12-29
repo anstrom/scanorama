@@ -120,12 +120,20 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 // familySQL binds the answer by host ID. A present key with a null value
 // means the family is unknown, even if the scanner cached a family.
 func (systems osProjection) familySQL(params *sqlArgs, id, fallback string) (string, error) {
+	return systems.bindFamilies(params, id, fallback, func(a identity.OSAnswer) *string { return a.Family })
+}
+
+// Inventory views can group by a suggested family. Knowledge scores and
+// automated scans use familySQL so a guess cannot become evidence.
+func (systems osProjection) bindFamilies(
+	params *sqlArgs, id, fallback string, family func(identity.OSAnswer) *string,
+) (string, error) {
 	if len(systems) == 0 {
 		return fallback, nil
 	}
 	families := make(map[uuid.UUID]*string, len(systems))
 	for id := range systems {
-		families[id] = systems[id].Family
+		families[id] = family(systems[id])
 	}
 	data, err := json.Marshal(families)
 	if err != nil {
@@ -146,7 +154,7 @@ func (db *DB) bindOSFamily(ctx context.Context, query string, params *sqlArgs) (
 	if err != nil {
 		return "", err
 	}
-	column, err := systems.familySQL(params, "h.id", filterColOSFamily)
+	column, err := systems.bindFamilies(params, "h.id", filterColOSFamily, identity.OSAnswer.DisplayFamily)
 	if err != nil {
 		return "", err
 	}

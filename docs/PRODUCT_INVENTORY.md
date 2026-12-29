@@ -340,8 +340,8 @@ filters and coverage counts still measure the role.
 The device name appears above its status and source. **Reported by device**
 means the device gave a model that no reviewed rule identified. Without a
 model or suggestion, **Device** shows the adapter maker and type when known.
-If the device reports different models, the maker and type stay visible
-beside **Conflicting evidence**. You can choose a model in the host details.
+If the device reports different models, the best guess comes first.
+You can choose a model in the host details.
 The product stays unidentified even when a description is available.
 Without a description or conflicting reports, the UI shows **Unidentified**.
 A saved decision takes priority. Scanorama reads stored evidence each time
@@ -363,7 +363,7 @@ The dashboard, coverage matrix, OS filter and sort use **OS family**. Follow
 a dashboard count to see the hosts in that family. Select the coverage count
 to find hosts missing the family. The matrix can show **Missing** alongside
 DSM when the product is known but the family is missing. In CSV and JSON
-host exports, `os` is the accepted family. The `nmap_guess` column
+host exports, `os` is the family shown in the inventory. The `nmap_guess` column
 keeps the raw fingerprint separate. The device fields are `device`,
 `device_state`, `device_source`, `device_suggestion_state` and `device_description`.
 For unidentified hardware, `device` stays empty and `device_description`
@@ -374,8 +374,8 @@ If reading hosts or resolving identities fails before download, the server retur
 an error. If it fails later, the server cuts the download short. Discard
 an interrupted file.
 
-An accepted answer comes first. A suggestion is a possibility. **Conflict**
-means live decisions disagree. **Conflicting evidence** means reports disagree.
+An accepted answer comes first. When reports disagree, the first suggestion
+is the best guess. **Conflict** means live decisions disagree.
 Rejected products are marked separately. Support appears only when supplied
 by the server. **Stale evidence** means a saved answer remains in place even
 though the evidence needs review.
@@ -619,16 +619,26 @@ decisions, rejections and support checks apply to both sources.
    reports. The strongest reports left are suggested if they agree. Observations
    are stronger than hints, and hints are stronger than private rules.
 4. If reports of equal strength disagree in step 2 or 3, `suggestion_state`
-   is `conflicting`. For conflicting hardware observations, each distinct
-   model that is safe to display remains available as a suggestion. Other
-   conflicts have no suggestions. Weaker reports cannot break a tie.
+   is `conflicting`. The candidate with the most independent sources comes
+   first in `suggestions`. Each source counts once per candidate. A family
+   supports its models. For ranking only, a shorter hardware name can
+   support a longer one. For example, WiiM Pro Plus comes before WiiM Pro.
+   Both stay suggestions. Similar names cannot establish an accepted model
+   or refine a saved choice. Tied leaders suggest their closest shared
+   catalog family if eligible. Otherwise the newest report wins, then source
+   and target order. Other safe candidates follow. Weaker reports cannot
+   break a tie.
 
-A detection of just an OS family is accepted without a name and not assessed. It
-agrees with a named OS of that family and is never a suggestion.
+A detection of just an OS family agrees with a named OS of that family.
+On its own, it is accepted without a name and never assessed. In a conflict
+the family can be suggested. Inventory filters, sorting, counts and exports
+use the leading suggestion's family when known. A suggestion cannot confirm
+the OS, classify a device or establish scan knowledge.
 
-Rejecting a family leaves its models. Observed software has no conflicts, because
-each product has its own entry. A suggestion, a label or a product of a private
-rule is never assessed.
+Rejecting a family leaves its models. Each software product has its own entry
+on an endpoint. A proxy and the application behind it can both be accepted
+even when different sources report them for the same service. A suggestion,
+a label or a product of a private rule is never assessed.
 
 A bare adapter vendor never suggests hardware. A reviewed hint can map a vendor to
 one catalog product, which is then a hint like any other. Such a hint doesn't

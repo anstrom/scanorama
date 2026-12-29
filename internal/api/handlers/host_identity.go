@@ -276,8 +276,8 @@ func (h *HostHandler) identifiedHost(host *db.Host, view identity.HostIdentity) 
 	current.CurrentOSFamily = stringValue(a.Family)
 	pinned := host.OSSource != nil && (*host.OSSource == osSourceManual || *host.OSSource == osSourceConfirmed)
 	detected := a.NmapGuess != nil || host.OSDetectedAt != nil || host.OSMethod != nil
-	if !pinned && (detected || a.State == identity.AnswerAccepted) {
-		current.OSFamily, current.OSName, current.OSVersion = a.Family, a.Label, a.Version
+	if !pinned && (detected || a.State == identity.AnswerAccepted || a.State == identity.AnswerSuggested) {
+		current.OSFamily, current.OSName, current.OSVersion = a.DisplayFamily(), a.Label, a.Version
 		current.OSConfidence = a.ScanAccuracy()
 	}
 	resp := h.hostToResponse(&current)
