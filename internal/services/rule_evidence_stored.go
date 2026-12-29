@@ -134,6 +134,11 @@ func addHostReads(host *db.HostEvidence, add func(*db.EvidenceEndpoint, evidence
 		signals.AddText(evidencerules.SignalOSClass, os.Class)
 		emit("host-os", os.ObservedAt, signals)
 	}
+	if !host.AdapterSeen.IsZero() && host.Vendor != "" {
+		signals := make(evidencerules.Signals)
+		signals.AddText(evidencerules.SignalMACVendor, host.Vendor)
+		emit(db.SourceAdapter, host.AdapterSeen, signals)
+	}
 	if !host.SNMPObservedAt.IsZero() {
 		signals := make(evidencerules.Signals)
 		signals.AddText(evidencerules.SignalSNMPText, host.SNMPSysDescr)

@@ -248,6 +248,7 @@ type HostSignals struct {
 	ReverseNames   []ObservedName
 	Detection      OSDetection
 	SNMPObservedAt time.Time
+	AdapterSeen    time.Time // zero without a report of the current MAC in the window
 	Listeners      []Listener
 	Reads          []PortRead
 	Replies        []probe.Observation
