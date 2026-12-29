@@ -141,6 +141,12 @@ rejects duplicates and hints reaching the classification threshold. Per role
 the strongest hint counts once, only when ordinary mDNS services give that
 role no points. No integration match implies a maker or product.
 
+The marked pairs in [device hints](../identity/assets/device_hints.yaml)
+adapt first labels and MAC prefixes from `homeassistant/generated/dhcp.py`
+at the same commit. A current adapter must match the full prefix, including
+any partial byte. These pairs only suggest a family. Overkiz keeps its
+existing certificate alternative and requires the full gateway PIN format.
+
 From the repository root, use Python 3.10+ with PyYAML and curl to fetch
 the three files at that commit and compare them locally.
 
@@ -165,5 +171,8 @@ the supplied files.
 The tool reads literal assignments. It keeps integration filters for review,
 skips MAC-only and registration entries, and subtracts catalog service keys
 and simple matching hostname patterns. Complex glob and regex overlaps need
-manual review. There are no paired DHCP or SSDP predicates in this catalog.
+manual review. For paired DHCP rows it removes exact name and prefix
+matches, lists possible overlaps between a wildcard and a narrower pattern
+with the same MAC prefix under `hostname_mac_overlap`, and lists the rest
+under `hostname_mac`. SSDP entries remain review candidates.
 Neither the build nor Scanorama runs this tool.
